@@ -3,6 +3,7 @@
 // `review_report` from the report — and the report's own `mc_lole_h`; nothing
 // is re-computed here, only rounded for reading.
 import type { EhFeederBound, EhReferenceDesignReport, EhReview } from '../../api/simulation'
+import { averageLole, inPeriod, judgedLole } from '../../utils/stageGoal'
 import { certificationHeadline, certificationPayload, fmeaTopRows } from '../results/EhReferenceDesignPanel'
 import { countsPartSteps } from '../results/StepClockNote'
 import { displayName } from '../../utils/displayName'
@@ -58,9 +59,10 @@ const runs = (k: number): string => `${k} simulation run${k === 1 ? '' : 's'}`
 function belowFloor(report: EhReferenceDesignReport | null, target: number): string | null {
   const p = report ? certificationPayload(report) : null
   if (p?.below_floor !== true) return null
-  const floor = num(p.resolution_floor_h)
+  const worst = p.worst_stage
+  const floor = num(worst ? worst.resolution_floor_h_per_year : p.resolution_floor_h)
   const n = num(p.n_samples)
-  const years = num(p.horizon_years) ?? 1
+  const years = worst ? 1 : num(p.horizon_years) ?? 1
   if (floor == null || n == null || !(years > 0)) return null
   const goal = sectionMeta('scenarios')
   const where = `section ${goal.number}, ${goal.label}`
@@ -83,11 +85,11 @@ const capitalised = (text: string): string => text.charAt(0).toUpperCase() + tex
  *  tile shows (expected over the year), rounded as it is read; the bound
  *  follows as what it is, hours of that expectation the study did not
  *  resolve (GK A 51), in short sentences (UX 46). */
-function feederHeld(fb: EhFeederBound, lole: number | null, target: number): string {
+function feederHeld(fb: EhFeederBound, lole: number | null, target: number, where: string): string {
   const shown = lole == null ? null : Number(lole.toFixed(1))
   const expectedClause = lole == null || shown == null ? `${verdictWord('inconclusive')}.`
     : `${verdictWord('inconclusive')}: ${lole < 0.05 ? 'no shortfall expected'
-      : `about ${lole.toFixed(1)} h/yr of shortfall expected`}, ${shown <= target ? 'under' : 'over'} the ${g(target)} h/yr goal.`
+      : `about ${lole.toFixed(1)} h/yr of shortfall expected`}, ${shown <= target ? 'under' : 'over'} the ${g(target)} h/yr goal${where}.`
   const pk = fb.pockets ?? []
   const unbounded = (fb.unbounded ?? []).map((x) => ` ${plainIds(x)}.`).join('')
   if (!pk.length && unbounded) return `${expectedClause}${unbounded}`
@@ -116,16 +118,24 @@ function feederHeld(fb: EhFeederBound, lole: number | null, target: number): str
 export function headline(review: OkReview, report: EhReferenceDesignReport | null): string {
   const s = review.summary ?? {}
   const verdict = typeof s.verdict === 'string' ? s.verdict : null
-  const lole = num(s.mc_lole_h_per_year) ?? num(report?.mc_lole_h)
+  const lole = num(judgedLole(s.worst_stage, s.mc_lole_h_per_year ?? averageLole(report)))
+  const where = inPeriod(s.worst_stage)
+  const most = where && `${where}, the highest`
   const target = num(s.target_lole_h)
 
+  // Supply without failure data holds back a reached goal: the study's own sentence, before every other cause.
+  if (s.no_failure_data_holds === true && s.no_failure_data) return s.no_failure_data
+  // Assumed failure data: the study's own sentence names the case that decides, and what it rests on.
+  const assumed = s.assumed_ranges
+  if (assumed?.text) return `${assumed.text} Shortfall: ${assumed.figure}${target != null ? `, for a goal of ${g(target)} h a year` : ''}.`
+
   if (verdict === 'fail' && lole != null && target != null) {
-    return `${verdictWord('fail')}: about ${lole.toFixed(1)} h/yr of shortfall vs a ${g(target)} h/yr goal, driven by ${topRisk(report)}`
+    return `${verdictWord('fail')}: about ${lole.toFixed(1)} h/yr of shortfall${where} vs a ${g(target)} h/yr goal, driven by ${topRisk(report)}`
   }
   // GK A F6': a pass held back by a must-stay-on bus behind one feeder is
   // not a sampling question; more runs would not settle it.
   const fb = s.feeder_bound
-  if (verdict === 'inconclusive' && fb && target != null) return feederHeld(fb, lole, target)
+  if (verdict === 'inconclusive' && fb && target != null) return feederHeld(fb, lole, target, where)
   // An outage too rare for the runs: the study's own sentence says what it may add and whether more runs help.
   if (verdict === 'inconclusive' && s.rare_outages_held) return `${verdictWord('inconclusive')}: ${s.rare_outages_held.text}`
   // template-e2e 21: a goal under the smallest shortfall the run can show is
@@ -135,17 +145,18 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   if (verdict === 'inconclusive' && target != null) {
     const ci = interval(review, report)
     if (ci) {
-      return `${verdictWord('inconclusive')}: the shortfall estimate (${ci[0].toFixed(1)}–${ci[1].toFixed(1)} h/yr) straddles the ${g(target)} h/yr goal: more simulation runs would settle it.`
+      return `${verdictWord('inconclusive')}: the shortfall estimate${where} (${ci[0].toFixed(1)}–${ci[1].toFixed(1)} h/yr) straddles the ${g(target)} h/yr goal: more simulation runs would settle it.`
     }
   }
   if (verdict === 'pass' && lole != null && target != null) {
     // A computed zero (below the one-decimal rounding) says so (UX audit M7).
-    return lole < 0.05 ? `${verdictWord('pass')}: no shortfall expected, under the ${g(target)} h/yr goal.`
+    return lole < 0.05 ? `${verdictWord('pass')}: no shortfall expected${where && ' in any period'}, under the ${g(target)} h/yr goal.`
+      : where ? `${verdictWord('pass')}: the goal of ${g(target)} h/yr is met in every period. The highest shortfall is about ${lole.toFixed(1)} h/yr,${where}.`
       : `${verdictWord('pass')}: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal.`
   }
   if (lole != null && target == null) {
     return lole < 0.05 ? 'No reliability goal was set: the study expects no shortfall. Set a goal to certify.'
-      : `No reliability goal was set: the study reports ${lole.toFixed(1)} h/yr of shortfall. Set a goal to certify.`
+      : `No reliability goal was set: the study reports ${lole.toFixed(1)} h/yr of shortfall${most}. Set a goal to certify.`
   }
   // No goal and no shortfall number (decided at P24-FE, spec §5.5): the
   // engine's note ("no LOLE target …") would be jargon; ask for a goal.

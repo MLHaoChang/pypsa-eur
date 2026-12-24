@@ -559,7 +559,10 @@ def start_investment_case(
                    completeness=dict(report.completeness))
         except Exception as exc:  # noqa: BLE001
             logger.exception("investment_case worker failed")
-            finish("failed", error=str(exc)[:500], error_code="internal_error")
+            if getattr(exc, "code", None) == "real_rate_unusable":      # `periodized_costs.UnusableRealRate`
+                finish("failed", error=str(exc)[:500], error_code="real_rate_unusable")
+            else:
+                finish("failed", error=str(exc)[:500], error_code="internal_error")
 
     _ctx = _contextvars.copy_context()
     t = _threading.Thread(target=lambda: _ctx.run(worker), daemon=True,
