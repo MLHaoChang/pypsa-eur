@@ -305,7 +305,7 @@ def refresh_ratings(project) -> list[dict]:
                     continue
                 old, new = (target.get(field) or {}).get("value"), unit[field]["value"]
                 if old is None or not math.isclose(float(old), float(new), rel_tol=1e-9, abs_tol=1e-9):
-                    target[field] = {**(target.get(field) or {}), "value": new}
+                    target[field] = dict(unit[field])     # with its source: the new number is the solve's, not the old one's
                     changed.append({"unit": tid, "field": field, "from": old, "to": new})
         elif unit.get("bus") not in campus["buses"]:
             changed.append({"unit": uid, "added": False,

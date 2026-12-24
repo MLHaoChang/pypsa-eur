@@ -617,7 +617,11 @@ def test_the_ic_case_is_the_ic_runs_own_case(client, install_network, monkeypatc
     assert _put(client, _bc()).status_code == 200
     assert client.post(BC_URL).status_code == 200
     assert _bc_poll(client)["status"] == "done"
-    assert len(calls) == 2 and calls[0] == calls[1]  # the same adapter inputs
+    # The same adapter inputs: the case was asked for with no owner, and is rebuilt for the
+    # one it resolved to, which its report names.
+    assert len(calls) == 2 and calls[0]["finance"] == calls[1]["finance"]
+    assert calls[0]["owner"] is None
+    assert calls[1]["owner"] == S.to_finance_case("s2").owner
     assert S.to_finance_case("s2") == S.to_finance_case("s2")
 
 
@@ -1313,6 +1317,160 @@ def test_c3_a_stored_ic_report_without_its_assumptions_hash_is_no_report(
     r = client.post(BC_URL)
     assert r.status_code == 409, r.text
     assert r.json()["detail"]["reason"] == "no_report"
+
+
+def test_the_owner_is_the_checked_reports_own(
+    client, install_network, session_state, monkeypatch
+):
+    """The report is read once per start: the owner comes from the report whose hashes
+    were checked, never from one stored in between (GK I4). A report that names no owner
+    passes None, which the build resolves or refuses itself."""
+    import routers.results as R
+
+    calls = _with_ic(client, install_network, monkeypatch)
+    assert _put(client, _bc()).status_code == 200
+    stored = session_state(client)["investment_case_report"]
+    swapped = _with_owner(stored, "someone_else")
+    _provenance(swapped)["finance_case_hash"] = "another-case"
+    for owner in ("second_owner", None):
+        reads = iter([_with_owner(stored, owner)])
+        with monkeypatch.context() as m:
+            m.setattr(R, "_ics_stored_report", lambda reads=reads: next(reads, swapped))
+            r = client.post(BC_URL)
+        assert r.status_code == 200, r.text
+        assert calls[-1]["owner"] == owner
+        # The run rebuilds the checked report's case: with another's hash it would refuse.
+        body = _bc_poll(client)
+        assert body["status"] == "done", body.get("error")
+
+
+def _provenance(report: dict) -> dict:
+    return report["sections"]["project"]["payload"]["provenance"]
+
+
+def _with_owner(report: dict, owner: str | None) -> dict:
+    import copy
+
+    out = copy.deepcopy(report)
+    prov = _provenance(out)
+    prov.pop("owner", None)
+    if owner is not None:
+        prov["owner"] = owner
+    return out
+
+
+def test_an_edit_that_keeps_the_run_adds_the_cases_reason_to_the_blocks_own(
+    client, install_network, monkeypatch
+):
+    """GK I2: the block keeps its own `changed` entries and adds its investment case, once;
+    a key that cannot be read now keeps its own reason."""
+    import routers.results as R
+    from services.provenance_graph import runs
+
+    _with_ic(client, install_network, monkeypatch)
+    assert _put(client, _bc()).status_code == 200
+    assert client.post(BC_URL).status_code == 200
+    assert _bc_poll(client)["status"] == "done"
+    current = R._ic_current_assumptions()
+
+    def now() -> tuple:
+        st = client.get(BC_URL).json()["staleness"]
+        return st["stale"], st["changed"], st["reason"]
+
+    assert now() == (False, [], None)
+    monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None: True)
+    assert now() == (True, ["investment_case"], "inputs_changed")
+    monkeypatch.setattr(R, "_bc_raw", lambda: {"edited": True})
+    both = ["business_case_inputs", "investment_case"]
+    assert now() == (True, both, "inputs_changed")
+    # The key itself moved too: the case is named once.
+    monkeypatch.setattr(R, "_ic_current_assumptions", lambda: (("other", {}), None))
+    assert now() == (True, both, "inputs_changed")
+    monkeypatch.setattr(
+        R, "_ic_current_assumptions", lambda: (None, "no_solved_network")
+    )
+    assert now() == (True, ["business_case_inputs"], "no_solved_network")
+    assert current[0] is not None  # the premise of the first three
+
+
+def test_the_check_reads_the_stored_report_only_when_none_is_given(
+    client, install_network, session_state, monkeypatch
+):
+    """The report job calls the check without a report, the run with the one it read (GK I4)."""
+    import routers.results as R
+
+    _with_ic(client, install_network, monkeypatch)
+    stored = session_state(client)["investment_case_report"]
+    reads = []
+    monkeypatch.setattr(R, "_ics_stored_report", lambda: reads.append(1) or stored)
+    monkeypatch.setattr(
+        R, "_ic_report_after_stale_run", lambda r: {**r, "stale": False}
+    )
+    given = R._bc_ic_check(stored)
+    assert given[0] and given[1] and reads == []
+    assert R._bc_ic_check() == given
+    assert reads == [1]
+
+
+def test_the_business_case_is_one_owners_own(
+    client, install_network, session_state, monkeypatch
+):
+    """The case's key names no owner: after the case is re-run for another owner, the
+    business case reads out of date, and current again once its own case is back. A
+    refused case names no case, so it reads out of date too."""
+    import routers.results as R
+
+    _with_ic(client, install_network, monkeypatch)
+    assert _put(client, _bc()).status_code == 200
+    assert client.post(BC_URL).status_code == 200
+    assert _bc_poll(client)["status"] == "done"
+    own = session_state(client)["investment_case_report"]
+    other = _with_owner(own, "owner_b")
+    _provenance(other)["finance_case_hash"] = "b"
+    refused = _with_owner(own, None)
+    _provenance(refused).pop("finance_case_hash")
+    for report, stale in ((own, False), (other, True), (own, False), (refused, True)):
+        monkeypatch.setattr(R, "_ics_stored_report", lambda report=report: report)
+        st = client.get(BC_URL).json()["staleness"]
+        assert st["stale"] is stale
+        assert st["changed"] == (["investment_case"] if stale else [])
+
+
+@pytest.mark.parametrize(
+    ("base_owner", "out_of_date"), [("a", False), ("b", True), (None, False)]
+)
+def test_the_sensitivities_are_one_owners_own(
+    client,
+    install_network,
+    session_state,
+    monkeypatch,
+    tmp_path,
+    base_owner,
+    out_of_date,
+):
+    """They step from one owner's case. A run that recorded no owner is not out of date
+    for that alone."""
+    import routers.results as R
+    from services import ic_sensitivity as ics
+
+    _with_ic(client, install_network, monkeypatch)
+    own = _with_owner(session_state(client)["investment_case_report"], "a")
+    base = {"report_hash": own["assumptions_hash"]}
+    if base_owner:
+        base["owner"] = base_owner
+    monkeypatch.setattr(R, "_ics_stored_report", lambda: own)
+    monkeypatch.setattr(ics, "settle", lambda _dir: {"status": "done", "base": base})
+    real = R.PyPSAService.get_active_context
+
+    def with_folder():
+        ctx = real()
+        monkeypatch.setattr(ctx, "storage_dir", tmp_path)
+        return ctx
+
+    monkeypatch.setattr(R.PyPSAService, "get_active_context", with_folder)
+    r = client.get(f"{IC_URL}/sensitivities")
+    assert r.status_code == 200, r.text
+    assert r.json()["out_of_date"] is out_of_date
 
 
 def test_a_german_declining_line_is_current_right_after_its_run(

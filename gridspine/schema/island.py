@@ -35,8 +35,10 @@ import math
 
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import is_finite_number, short
+from gridspine.schema.sources import ASSUMED, DATASHEET, MEASURED, USER
 
-SOURCES = frozenset({"measured", "datasheet", "assumed"})
+#: The app writes ``user`` for a number entered there; the other island values are typed or assumed.
+SOURCES = frozenset({MEASURED, DATASHEET, ASSUMED, USER})
 
 CONTROLS = ("gfl_pq", "gfl_qu", "gfl_pf", "gfl_fw", "gfm_droop", "gfm_vsm")
 GFM_CONTROLS = frozenset({"gfm_droop", "gfm_vsm"})
