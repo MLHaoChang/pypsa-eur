@@ -99,7 +99,8 @@ component (`frontend/src/components/EditCard.tsx`).
   refusal). Solver rows carry the Settings panel's `label`, `unit` and, for
   enumerated values, `words` (Guided shows them); shares carry a `%` `display`;
   `old_applies: false` marks an old value the old settings did not use (the
-  card shows "—"); a dict setting is one row per key (`load_scalers.<key>`).
+  card shows "—"); a dict setting is one row per key (`load_scalers.<key>`),
+  and `design_goal` one row per value of each target, never cut (`services/integrated_design/goal_card.py`).
   A move to rolling dispatch adds an asset-less `note`, which the card shows
   under its table. `finance` and `commercial` refuse with `settings_own_route`.
   Weightings are one row per period and column (`years.<period>`), by period.
