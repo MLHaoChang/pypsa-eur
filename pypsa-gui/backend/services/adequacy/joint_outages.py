@@ -25,8 +25,12 @@ What cannot be followed exactly counts on the unfavourable side and is named, so
 too high, never too low: with too many units of different size, or with a
 size that changes by the hour, some count with what they surely give; the units
 at a must-stay-on bus count for that bus alone. Like the simulation it knows no
-fuel tank that runs empty (E4-43) and no losses of a feeder on the way to such a
-bus (E4-34).
+losses of a feeder on the way to such a bus (E4-34).
+
+With a fuel tank (E4-43, ``_WithTank``) an hour is short only if it is with fuel
+at hand, or if the tank is empty in it. For that, its units have burnt a full tank
+since the last delivery, so within the delivery time: the chance is at most what
+they burn in it on average over what the tank holds.
 """
 
 from __future__ import annotations
@@ -317,6 +321,15 @@ class _Period:
         ]
         self.n = n
 
+    def every_chain(self):
+        yield from self.chains
+        yield from self.hub.fixed.values()
+        for a in self.areas:
+            if a and a.grid is not None:
+                yield from a.grid.fixed.values()
+        for side, feeders, _ in self.own:
+            yield from (*side.fixed.values(), *feeders)
+
     def cells(self) -> float:
         """About how many hours are looked at, over all combinations."""
         grids = 1.0
@@ -389,6 +402,108 @@ class _Period:
         return total
 
 
+class _WithTank:
+    """``_Period`` of a site whose fuel tank can run empty (E4-43)."""
+
+    def __init__(self, inputs, areas, span, planned, past=()):
+        tank = inputs.tank
+        names = {x for x, _ in tank.units}
+        gone = replace(
+            inputs,
+            tank=None,
+            units=tuple(
+                replace(u, capacity_mw=0.0, q=0.0, profile=None, capacity_series=None)
+                if u.name in names
+                else u
+                for u in inputs.units
+            ),
+        )
+        self.period = _Period(inputs, areas, span, planned)
+        #: The same without the units on the tank; and as the hours before were,
+        #: with every maintenance plan they may have had.
+        self.without = _Period(gone, areas, span, planned)
+        self.before = [_Period(gone, areas, span, p) for p in past] or [self.without]
+        self.n = self.period.n
+        self.step = (
+            np.ones(self.n) if inputs.step_h is None else inputs.step_h[span]
+        ).astype(float)
+        self.load = np.clip(np.asarray(inputs.residual, float)[span], 0.0, None)
+        self.delivery_h = float(tank.delivery_h)
+        self.places = _places(inputs, span)
+        # MWh of fuel per MWh the site lacks without these units, and what
+        # filling the batteries can take besides.
+        stores = [s for s in inputs.storage if tank.charges and s.p_nom_mw > 0]
+        arrives = min(
+            (
+                float(np.min(e))
+                for p in inputs.pockets
+                if names & set(p.units)
+                for e in p.back_eff
+            ),
+            default=1.0,
+        )
+        trip = min((s.eff_store * s.eff_dispatch for s in stores), default=1.0)
+        fill = sum(s.e_nom_mwh / s.eff_store for s in stores) / arrives
+        burns = min(eta for _, eta in tank.units)
+        self.holds = (tank.fuel_mwh * burns - fill) * trip * arrives
+
+    @property
+    def roughly(self) -> set:
+        return self.period.roughly
+
+    def cells(self) -> float:
+        parts = (self.period, self.without, *self.before)
+        return sum(p.cells() for p in parts)
+
+    def _dry(self, missing) -> np.ndarray:
+        """``(H,)``: at most the chance of an empty tank, where the site without
+        its units lacks ``missing`` MW on average."""
+        out = np.ones(self.n)
+        if self.holds <= 0.0:
+            return out
+        for a, b, repeats in self.places:
+            step, mwh = self.step[a:b], missing[a:b] * self.step[a:b]
+            again = 0
+            if repeats:
+                again = math.ceil(self.delivery_h / step.sum()) + 1
+            end = np.cumsum(np.tile(step, again + 1))
+            burnt = np.concatenate([[0.0], np.cumsum(np.tile(mwh, again + 1))])
+            at = np.arange(again * (b - a), end.size)
+            # Every step that the delivery time before this step's start reaches.
+            since = end[at] - step - self.delivery_h
+            first = np.searchsorted(end, since + 1e-9, side="right")
+            out[a:b] = np.minimum((burnt[at + 1] - burnt[first]) / self.holds, 1.0)
+        return out
+
+    def short(self, lag=None) -> np.ndarray:
+        without = self.without.short(lag)
+        if lag is None:
+            missing = np.max([p.short()[1] for p in self.before], axis=0)
+        else:
+            since = lag - math.ceil(self.delivery_h / self.step.min()) - 1
+            if since < 0:
+                return without  # no fuel is sure to have come yet
+            if any(c.left < 0.0 for c in self.without.every_chain()):
+                since = 0
+            missing = self.without.short(since)[1]
+        chance = np.minimum(self._dry(missing), without[0])
+        more = np.stack([chance, np.minimum(chance * self.load, without[1])])
+        return np.minimum(self.period.short(lag) + more, without)
+
+
+def _places(inputs, span) -> list:
+    """``(first, end, whether repeated)`` of the stretches of a period, from its
+    start."""
+    from services.adequacy.run_up import _repeated_stretches
+
+    found = [
+        (a - span.start, b - span.start, True)
+        for _, _, a, b in _repeated_stretches(inputs)
+        if span.start <= a < span.stop
+    ]
+    return found or [(0, span.stop - span.start, False)]
+
+
 @dataclass(frozen=True)
 class _Named:
     name: str
@@ -438,7 +553,11 @@ def figures(
         whole = np.array([w.sum(), (w * load[span]).sum()])
         exact, worst = np.zeros(2), np.zeros(2)
         for share, planned in states:
-            period = _Period(inputs, areas, span, planned)
+            if inputs.tank is None:
+                period = _Period(inputs, areas, span, planned)
+            else:
+                past = [p for _, p in states] if len(states) > 1 else ()
+                period = _WithTank(inputs, areas, span, planned, past)
             cells = period.cells()
             if cells > MAX_CELLS:
                 exact, worst = whole, whole

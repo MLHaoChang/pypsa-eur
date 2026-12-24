@@ -10,9 +10,10 @@ import dataclasses
 import numpy as np
 import pytest
 
+from services.adequacy import joint_outages as J  # noqa: N812
 from services.adequacy import mc, mc_zonal, run_up
 from services.adequacy.copt import CoptUnit
-from services.adequacy.fuel_tank import Tank
+from services.adequacy.fuel_tank import Tank, TankRun
 
 GRID, GENSET = "grid", "genset"
 
@@ -245,6 +246,19 @@ def test_a_pocket_with_its_feeder_burns_only_what_the_site_lacks():
     assert eue[0] == pytest.approx(2 * 48)
 
 
+def test_the_hub_s_surplus_saves_the_pocket_s_fuel_as_far_as_its_feeder_carries():
+    # The hub has all the site needs; the feeder brings 1 of the pocket's 4 MW, so
+    # 3 MW burn 7.5: 240 MWh last 32 h of each 72.
+    inputs = _pocket_site(False, _tank(240.0), H=72)
+    [pocket] = inputs.pockets
+    pocket = dataclasses.replace(
+        pocket, feeder_mw=(np.full(72, 1.0),), back_mw=(np.full(72, 1.0),)
+    )
+    lole, eue = _both(dataclasses.replace(inputs, pockets=(pocket,)))
+    assert lole[0] == pytest.approx(40)
+    assert eue[0] == pytest.approx(3 * 40)
+
+
 # ── hours that stand for the year ───────────────────────────────────────────
 
 
@@ -288,3 +302,214 @@ def test_a_tank_that_makes_no_sense_is_refused(kw, word):
 def test_a_unit_that_is_not_there_is_refused():
     with pytest.raises(ValueError, match="not in the fleet"):
         _site(tank=_tank(units=(("other", 0.4),)))
+
+
+# ── the upper end of the range ──────────────────────────────────────────────
+
+
+def _every_path(H, chains):  # noqa: N803
+    """``(states {name: (H, paths) up}, chance of each path)``: every way the
+    ``chains`` ``(name, q, mttr)`` can go through ``H`` hours."""
+    one = 1 << H
+    bits = (np.arange(one)[None, :] >> np.arange(H)[:, None]) & 1 == 1  # up
+    states, chance = {}, np.ones(1)
+    for k, (name, q, mttr) in enumerate(chains):
+        t = mc.transition_probs(q, mttr, name=name)
+        p = np.where(bits[0], 1 - q, q)
+        for h in range(1, H):
+            up = np.where(bits[h - 1], 1 - t.p_fail, t.p_repair)
+            p = p * np.where(bits[h], up, 1 - up)
+        after = one ** (len(chains) - 1 - k)
+        states[name] = np.tile(np.repeat(bits, after, axis=1), one**k)
+        chance = np.multiply.outer(chance, p).ravel()
+    return states, chance
+
+
+def _enumerated(inputs, monkeypatch, simulate=mc.simulate):
+    """Per hour the exact chance of a shortfall and the MW missing."""
+    H = inputs.residual.size  # noqa: N806
+    failing = [(u.name, u.q, u.mttr_hours) for u in inputs.units if u.q > 0]
+    failing += [f for p in inputs.pockets for f in p.feeders]
+    states, chance = _every_path(H, failing)
+    assert chance.sum() == pytest.approx(1.0)
+
+    def chain(rng, u, _H, _draws, _blocks, out, *_a, **_k):
+        out[:] = states[u.name]
+
+    exact = np.zeros((2, H))
+    with monkeypatch.context() as m:
+        m.setattr(mc, "_unit_chain", chain)
+        for h in range(H):
+            one = dataclasses.replace(inputs, weights=np.eye(H)[h])
+            lole, eue = simulate(one, draws=chance.size, seed=0)
+            exact[:, h] = (lole * chance).sum(), (eue * chance).sum()
+    return exact
+
+
+def _upper(inputs):
+    H = inputs.residual.size  # noqa: N806
+    return np.array(
+        [
+            J.figures(dataclasses.replace(inputs, weights=np.eye(H)[h]))[0]
+            for h in range(H)
+        ]
+    ).T
+
+
+ENUMERATED = {
+    "tank": {},
+    "two chains": {"q2": 0.2, "H": 7},
+    "battery": {"battery": (4.0, 8.0)},
+    "battery, gensets charge": {"battery": (6.0, 9.0), "genset": 14.0},
+    "battery, gensets don't charge": {
+        "battery": (6.0, 9.0), "genset": 14.0, "charges": False,
+    },
+    "large battery": {"battery": (10.0, 60.0), "genset": 14.0},
+    "slow delivery": {"delivery": 30.0},
+    "larger tank": {"fuel": 110.0},
+}
+
+
+@pytest.mark.parametrize("name", ENUMERATED)
+def test_the_figure_is_never_below_every_way_the_outages_can_go(name, monkeypatch):
+    c = ENUMERATED[name]
+    battery = c.get("battery")
+    storage = (mc.StorageSpec("b", *battery, 0.9, 0.9),) if battery else ()
+    inputs = _site(
+        H=c.get("H", 12),
+        load=np.tile([10.0, 7.0, 12.0], 4)[: c.get("H", 12)],
+        units=(
+            _unit(GRID, 12.0, q=0.3, mttr=4.0),
+            _unit(GENSET, c.get("genset", 12.0), q=c.get("q2", 0.0), mttr=3.0),
+        ),
+        tank=_tank(c.get("fuel", 80.0), delivery=c.get("delivery", 5.0),
+                   charges=c.get("charges", True)),
+        storage=storage,
+    )
+    exact, upper = _enumerated(inputs, monkeypatch), _upper(inputs)
+    assert exact.sum() > 0
+    assert np.all(upper >= exact - 1e-9), (upper - exact).min(axis=1)
+
+
+def _zonal_seeded(inputs, *, draws, seed):
+    return _zonal(inputs, draws=draws)
+
+
+@pytest.mark.parametrize("sizes", [False, True])
+@pytest.mark.parametrize("charges", [True, False])
+@pytest.mark.parametrize("battery", [None, "hub", "critical"])
+def test_the_figure_with_a_bus_that_must_stay_on(battery, charges, sizes, monkeypatch):
+    # 4 of 10 MW behind a feeder, a genset of 7 MW there and one of 4 at the hub.
+    H = 7  # noqa: N806
+    limits = {"feeder_mw": (np.full(H, 5.0),), "back_mw": (np.full(H, 2.0),),
+              "back_eff": (np.full(H, 0.9),)} if sizes else {}
+    pocket = mc.PocketSpec(
+        "critical", (("feeder", 0.2, 3.0),), np.full(H, 4.0), units=("b",),
+        stores=("s",) if battery == "critical" else (), **limits,
+    )
+    inputs = _site(
+        H=H,
+        units=(_unit(GRID, 11.0, q=0.3, mttr=4.0), _unit("a", 4.0), _unit("b", 7.0)),
+        tank=_tank(45.0, units=(("a", 0.4), ("b", 0.5)), delivery=4.0, charges=charges),
+        storage=(mc.StorageSpec("s", 3.0, 4.0, 0.9, 0.9),) if battery else (),
+        pockets=(pocket,),
+    )
+    exact, upper = _enumerated(inputs, monkeypatch), _upper(inputs)
+    assert exact.sum() > 0
+    assert np.all(upper >= exact - 1e-9), (upper - exact).min(axis=1)
+    np.testing.assert_allclose(_enumerated(inputs, monkeypatch, _zonal_seeded), exact)
+    # Followed from change to change, an hour is the same but for its parts.
+    by_time = dataclasses.replace(inputs, step_h=np.ones(H))
+    followed = _enumerated(by_time, monkeypatch)
+    assert followed[1].sum() == pytest.approx(exact[1].sum(), rel=0.05)
+    assert np.all(upper >= followed - 1e-9)
+
+
+def test_an_hour_can_be_short_with_fuel_while_the_battery_is_still_low(monkeypatch):
+    # The genset gives 6 of 10 MW, the battery the rest. After hours without fuel
+    # the battery is empty, and the site is short although the tank is full again.
+    inputs = _site(
+        H=12,
+        units=(_unit(GRID, 10.0, q=0.3, mttr=6.0), _unit(GENSET, 6.0)),
+        tank=_tank(30.0, delivery=4.0),
+        storage=(mc.StorageSpec("b", 10.0, 20.0, 1.0, 1.0),),
+    )
+    empty = []
+    share = TankRun._share
+
+    def seen(self, h, dt):
+        out = share(self, h, dt)
+        empty.append(out < 1.0)
+        return out
+
+    with monkeypatch.context() as m:
+        m.setattr(TankRun, "_share", seen)
+        exact, upper = _enumerated(inputs, monkeypatch), _upper(inputs)
+    _, chance = _every_path(12, [(GRID, 0.3, 6.0)])
+    dry = np.array(empty[:12]) @ chance
+    endless = _enumerated(dataclasses.replace(inputs, tank=None), monkeypatch)
+    # The figure with the battery and endless fuel, plus the chance of an empty
+    # tank, would be too low. Ours starts from the figure without the battery.
+    assert np.any(exact[0] > endless[0] + dry + 1e-6)
+    assert np.all(upper >= exact - 1e-9)
+
+
+def test_a_large_tank_costs_next_to_nothing_and_none_costs_nothing():
+    units = (_unit(GRID, 10.0, q=0.001), _unit(GENSET, 10.0, q=0.02))
+    inputs = _site(H=8760, units=units)
+    [endless] = J.figures(inputs)
+    [large] = J.figures(dataclasses.replace(inputs, tank=_tank(1e9)))
+    [small] = J.figures(dataclasses.replace(inputs, tank=_tank(600.0)))
+    assert endless[0] == pytest.approx(8760 * 0.001 * 0.02)
+    assert endless[0] < large[0] < endless[0] * 1.001
+    # Never more than without the genset: the grid's own outages.
+    assert endless[0] < small[0] <= 8760 * 0.001 * (1 + 1e-9)
+
+
+def test_what_a_run_may_gather_from_an_hour_on_knows_the_tank(monkeypatch):
+    # From any state in hour 0 on, both out in it: every path, tank empty then.
+    inputs = _site(
+        H=12,
+        units=(_unit(GRID, 10.0, q=0.2, mttr=4.0), _unit(GENSET, 10.0)),
+        tank=_tank(75.0, delivery=4.0),
+    )
+    period = J._WithTank(inputs, (), slice(0, 12), ())
+    states, chance = _every_path(12, [(GRID, 0.2, 4.0)])
+    first_out = ~states[GRID][0]
+    given = np.where(first_out, chance, 0.0) / chance[first_out].sum()
+    short = np.zeros(12)
+    for path, p in zip(states[GRID].T, given):
+        if p:
+            level, due = 0.0, 4  # empty, and ordered this very hour
+            for h in range(12):
+                if not path[h]:
+                    if level < 25.0:
+                        short[h] += p
+                    else:
+                        level -= 25.0
+                        due = due or 4
+                due = max(due - 1, 0) if due else 0
+                if due == 0 and level < 75.0:
+                    level = 75.0
+    bound = [period.short(lag)[0][lag] for lag in range(12)]
+    assert np.all(np.array(bound) >= short - 1e-9)
+    assert short[-1] > 0
+
+
+def test_the_hours_of_a_week_know_the_week_before():
+    units = (_unit(GRID, 10.0, q=0.01), _unit(GENSET, 10.0))
+    week = _site(H=168, units=units, tank=_tank(2000.0), weights=52.0)
+    [upper] = J.figures(week)
+    # 72 h and the hour itself at 1 % x 25 MW over 2000 MWh, in every hour.
+    assert upper[0] == pytest.approx(8736 * 73 * 0.01 * 25 / 2000, rel=1e-6)
+
+
+def test_outages_that_are_too_rare_are_weighed_as_with_a_battery():
+    from services.adequacy import rare_outages as R
+
+    units = (_unit(GRID, 10.0, q=1e-6), _unit(GENSET, 10.0))
+    inputs = _site(H=8760, units=units)
+    tank = dataclasses.replace(inputs, tank=_tank())
+    [plain], [with_tank] = (R.rare_outages(x, 500) for x in (inputs, tank))
+    # Not only in the outage's own hours: a later one can find the tank empty.
+    assert with_tank.hours[0] > 10 * plain.hours[0]
