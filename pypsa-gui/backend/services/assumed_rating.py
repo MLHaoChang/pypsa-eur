@@ -14,6 +14,8 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
+import pandas as pd
+
 try:
     from gridspine.ingest.ratings import assumed_rating_mva, total_load_mva
 except ImportError:  # a build without gridspine: the same rule, held equal by a test
@@ -71,7 +73,10 @@ def no_rating_problem(
         return None
     if value is not None and value > 0:
         return None
-    return "The transformer's impedance is stated on its rating. Enter the real rating, above 0, or leave the assumed one."
+    return (
+        "The rating must be above 0, because the transformer's impedance is per unit of it. Enter the real rating, "
+        "or keep the assumed one."
+    )
 
 
 def mark_entered(n: Any, component_class: str, name: str, before: Mapping) -> None:
@@ -131,29 +136,68 @@ def with_the_number(n: Any) -> Any:
     return n
 
 
+def _same_number(text: str, value: Any) -> bool:
+    """Whether the sheet still holds the number that ``text`` names. A sheet can keep fewer digits than Python."""
+    try:
+        return math.isclose(float(text), float(value), rel_tol=1e-9)
+    except (TypeError, ValueError):
+        return False
+
+
+def _some(names: list[str]) -> str:
+    if len(names) == 1:
+        return names[0]
+    last = f"{len(names) - 5} more" if len(names) > 5 else names[-1]
+    return f"{', '.join(names[:-1][:5])} and {last}"
+
+
 def keep_unchanged(n: Any) -> list[str]:
     """
-    Turn the markers of ``with_the_number`` back: "assumed" where the sheet still has that number, else "file". Returns
-    a sentence for the transformers whose rating changed: their impedance is per unit of it, and a sheet does not say
-    whether it was changed too.
+    Turn the markers of ``with_the_number`` back: "assumed" where the sheet still has that number, else "file". A bare
+    "assumed", as an older export wrote it, does not say which number it is about, so it reads as stated and is named.
+    Transformers whose rating changed are named too: their impedance is per unit of it, and a sheet does not say
+    whether it was changed as well.
     """
     changed: list[str] = []
+    bare: list[str] = []
     for cls, markers in MARKERS.items():
         frame = n.static(cls)
         for nom, column in markers.items():
-            for name, text in frame.get(column, {}).items():
-                if not isinstance(text, str) or not text.startswith(f"{ASSUMED} "):
+            if column not in frame:
+                continue
+            # One kind of value in the column: the network file cannot hold text beside numbers.
+            frame[column] = [
+                v if isinstance(v, str) else "" if pd.isna(v) else str(v)
+                for v in frame[column]
+            ]
+            for name, text in frame[column].items():
+                if text.strip() == ASSUMED:
+                    frame.at[name, column] = "file"
+                    bare.append(f"{cls.lower()} “{name}”")
                     continue
-                same = text == f"{ASSUMED} {float(frame.at[name, nom])}"
+                if not text.startswith(f"{ASSUMED} "):
+                    continue
+                same = _same_number(text.removeprefix(ASSUMED), frame.at[name, nom])
                 frame.at[name, column] = ASSUMED if same else "file"
                 if not same and cls == "Transformer" and not frame.at[name, "type"]:
-                    changed.append(name)
-    if not changed:
-        return []
-    shown = ", ".join(changed[:5]) + (
-        f" and {len(changed) - 5} more" if len(changed) > 5 else ""
-    )
-    return [
-        f"The sheet gives a rating where the app had assumed one: {shown}. Impedances are per unit of the rating, so "
-        "check that x and r of these transformers are stated on the new one."
-    ]
+                    changed.append(f"“{name}”")
+    said = []
+    if bare:
+        one = len(bare) == 1
+        said.append(
+            f"The sheet marks the {'rating' if one else 'ratings'} of {_some(bare)} as assumed, but does not say "
+            "which number was assumed. "
+            + (
+                "It now counts as a stated rating, so check it."
+                if one
+                else "They now count as stated ratings, so check them."
+            )
+        )
+    if changed:
+        one = len(changed) == 1
+        said.append(
+            f"The sheet gives {'a rating for transformer' if one else 'ratings for transformers'} {_some(changed)}, "
+            f"where the app had assumed {'one. Its' if one else 'them. Their'} x, r, g and b are per unit of the "
+            f"rating. Check that they fit the new {'rating' if one else 'ratings'}."
+        )
+    return said

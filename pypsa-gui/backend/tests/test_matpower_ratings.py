@@ -322,14 +322,14 @@ def test_an_assumed_rating_cannot_become_0(client, opened):
         "/api/network/transformers/transformer_2", json=ENDS | {"s_nom": 0.0}
     )
     assert got.status_code == 422
-    assert "Enter the real rating, above 0" in got.text
+    assert "Enter the real rating, or keep" in got.text
     pd.testing.assert_series_equal(opened.transformers.loc["transformer_2"], before)
 
 
 @pytest.mark.parametrize("edit", [_bulk, _chat])
 def test_nor_through_the_table_or_the_chat(client, opened, edit):
     before = opened.transformers.loc["transformer_2"].copy()
-    with pytest.raises(Exception, match="Enter the real rating, above 0"):
+    with pytest.raises(Exception, match="Enter the real rating, or keep"):
         edit(client, {"s_nom": 0.0})
     pd.testing.assert_series_equal(opened.transformers.loc["transformer_2"], before)
 
@@ -504,6 +504,7 @@ def test_the_chats_check_of_the_file_reads_0_as_no_limit():
     n = _read(CASE14.replace(" 0 1 1.06 0.94;", " 132 1 1.06 0.94;"))
     n.lines.loc["line_1", ["s_nom", "s_nom_source"]] = [0.0, "file"]
     n.lines.loc["line_2", ["s_nom", "s_nom_source"]] = [90.0, "file"]
+    n.lines.loc["line_3", ["s_nom", "s_nom_source"]] = [np.inf, "file"]
     n.transformers.loc["transformer_1", "s_nom_source"] = "file"
     n.transformers.loc["transformer_2", "type"] = "40 MVA 110/20 kV"
     # Another load than the assumed ratings were worked out from: the reader comes to other numbers.
