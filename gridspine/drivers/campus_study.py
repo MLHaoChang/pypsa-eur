@@ -1299,7 +1299,10 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         requirement["tie_open"] = True
     net = campus.net
     pcc_bus = str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"])
-    bus, trafo, q = pd.DataFrame(bus_rows), pd.DataFrame(trafo_rows), pd.DataFrame(q_rows)
+    # named columns: a study without one solved case has no rows, and its tables are read all the same
+    bus = pd.DataFrame(bus_rows, columns=["period", "hour", "case", "bus", "vm_pu"])
+    trafo = pd.DataFrame(trafo_rows, columns=["period", "hour", "case", "trafo", "s_mva", "loading_pct"])
+    q = pd.DataFrame(q_rows)
     line = pd.DataFrame(line_rows, columns=["period", "hour", "case", "cable", "i_ka"])
     cap = pd.DataFrame(cap_rows, columns=["period", "hour", "case", *SERIES_CAP_COLUMNS])
     switch = pd.DataFrame([{"period": p, "hour": h, "case": case, **r}

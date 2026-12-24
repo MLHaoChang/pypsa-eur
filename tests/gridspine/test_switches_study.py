@@ -199,6 +199,17 @@ def test_an_hour_without_supply_is_studied_even_when_it_is_the_quietest(tmp_path
     assert set(cut["hour"]) == {2, 3} and not cut["converged"].any()
 
 
+def test_a_study_without_supply_in_any_hour_still_answers(tmp_path):
+    """No case has a bus or a transformer row then."""
+    run, _, rows = study(tmp_path, rated(mill("open")), {0: {}, 1: {"PUMPS": 0.5}})
+    assert rows.at["campus_voltage", "status_as_is"] == "fail"
+    assert "“PUMPS” at bus “PUMP_BOARD”" in rows.at["campus_voltage", "detail"]
+    assert "pass" not in set(rows["status_as_is"]) | set(rows["status_with_measures"])
+    for name in (cs.LF_BUS_CSV, cs.LF_TRAFO_CSV):
+        table = pd.read_csv(run / name)
+        assert table.empty and {"period", "hour", "case"} <= set(table)
+
+
 def test_a_switch_is_judged_at_the_hour_of_its_own_highest_current(tmp_path):
     """The load behind it peaks while the site is low, in an hour nobody chose."""
     spec = rated(mill("A"))
