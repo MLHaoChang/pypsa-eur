@@ -596,3 +596,39 @@ def test_a_table_from_before_the_ride_through_columns_still_reads():
     assert old["shortfall_mwh"].isna().all() and list(old.columns) == list(
         ISLAND_HOURLY_COLUMNS
     )
+
+
+def test_a_ride_through_time_with_two_values_matters_only_where_the_start_rests_on_the_battery():
+    """One hour in the settings, four in the campus file: the energy in the solve's table is that of one of them."""
+    unclear = F.two_values({"sustained_h": (1.0, 4.0)})
+    for load, shortfall, held, rests in (
+        (4.0, 0.0, 0.0, False),
+        (11.0, 4.0, 9.0, True),
+        (11.0, 4.0, 1.0, True),
+    ):
+        ih, iu = tables([load, load], shortfall=shortfall, held=held)
+        st = F.campus_frequency_study(
+            campus(),
+            hourly(),
+            [(2030, 0)],
+            island_unit_hourly=iu,
+            island_hourly=ih,
+            unclear=unclear,
+        )
+        e4 = st.events[st.events["event"] == "E4"]
+        said = (
+            e4["binding"]
+            .astype(str)
+            .str.contains("sustained ride-through: 1 h and 4 h")
+        )
+        assert len(e4) and len(st.bridge)
+        assert (said == rests).all() and (e4["ok"].isna() == rests).all()
+        assert (e4["pickup_complete"].isna() == rests).all() and (
+            st.bridge["ok"].isna() == rests
+        ).all()
+
+
+def test_a_list_of_names_with_two_values_is_said_in_words():
+    held = F.two_values({"ride_through_storage": (["bat_1", "bat_2"], [])})
+    text = str(held["ride_through_storage"])
+    assert text.endswith("the ride-through storage: bat_1 / bat_2 and none")

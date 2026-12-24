@@ -115,6 +115,52 @@ def pack_versions(fin: FinanceInputs | None, *, load_pack=None) -> dict[str, str
         return {fin.tax_pack_id: "not_found"}
 
 
+# A changed part that is no input of the user's, in words (the frontend's STALE_PART_LABELS).
+_CHANGED_WORDS = {"case_rules": "how the app works out this case",
+                  "solve_rules": "how the app solves this project"}
+
+
+def changed_words(part: str) -> str:
+    """One entry of a staleness block's `changed` as the workbook and the study words print it."""
+    return _CHANGED_WORDS.get(part, part)
+
+
+def _has_dated_write_off(finance: dict | None, commercial: dict | None, extra_assets: bool) -> bool:
+    """Whether an asset of the case takes a tax write-off that depends on the date of purchase: a US
+    MACRS class (the bonus), a Canadian CCA class, a German declining balance, typed or possibly the
+    default of an asset without a class."""
+    pack = (finance or {}).get("tax_pack_id")
+    typed = (finance or {}).get("depreciation_class_by_asset")
+    typed = typed if isinstance(typed, dict) else {}
+    dated = {"us_federal": "macrs_", "ca_federal": "cca_", "eu_de": "db_"}.get(pack)
+    if dated is None:
+        return False
+    if any(str(cls).startswith(dated) for cls in typed.values()):
+        return True
+    flows = (commercial or {}).get("value_flows")
+    owners = flows.get("asset_owners") if isinstance(flows, dict) else None
+    names = [o.get("asset_id") for o in owners if isinstance(o, dict)] if isinstance(owners, list) else []
+    return pack == "eu_de" and (extra_assets or any(not typed.get(str(name)) for name in names))
+
+
+def case_rules(commercial: dict | None, finance: dict | None = None, *,
+               extra_assets: bool = False) -> dict[str, int]:
+    """{rule: version} of the app's own rules that reach this case, for the staleness key: a new
+    version makes the cases it touches read out of date, and no other. Raise the version when the
+    rule changes; add a rule only for the cases whose figures it can move.
+
+    `lcoe` 1 (E5-01): the settlement of a sale is revenue, never an asset cost.
+    `lcoe` 2 (E5-02): the cost the investment adds over the electricity it adds. It reaches every
+    case with a commercial config: only its build tells whether there is a comparison site and what
+    counts as electricity. A hand case without one keeps its key.
+    `write_off` 1 (E5-07): each purchase is written off on the schedule open in its own year. A case
+    with a write-off that depends on that date (`_has_dated_write_off`)."""
+    rules = {"lcoe": 2} if commercial else {}
+    if _has_dated_write_off(finance, commercial, extra_assets):
+        rules["write_off"] = 1
+    return rules
+
+
 def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatch: str | None,
                        packs: dict[str, str], solver: dict | None = None,
                        owner_assets: str | None = None, extra_assets: str | None = None,
@@ -144,7 +190,10 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     energization schedule (`energization.schedule_digest`): the case reads it
     at build time (`finance_case._import_capacity`), outside the dispatch.
     A part only when the network carries one, so a key without it stays as
-    it was."""
+    it was.
+
+    `case_rules` is `case_rules(...)`, present only when one of the app's rules
+    reaches the case, so every other key is the key it was."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -166,6 +215,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
+    if rules := case_rules(commercial, finance, extra_assets=extra_assets is not None):
+        parts["case_rules"] = rules
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds
         # with, and its source (`finance_case.degradation_digest`), only when it
@@ -174,20 +225,35 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     return json_digest(parts), parts
 
 
+def _solve_rules_changed(ctx) -> bool:
+    from services.pypsa_service import PyPSAService
+    from services.solver import solve_rules
+
+    ctx = ctx or PyPSAService.get_active_context()
+    if not solve_rules.recorded(ctx.network) and not ctx.network.meta.get("assistant_solve_input_fingerprint"):
+        return False  # no solve recorded: nothing the case could have read
+    return bool(solve_rules.outdated_in(ctx))
+
+
 def after_stale_run(report: dict, ctx=None) -> dict:
     """The case valued the run the inputs have since left (provenance-graph 13): an edit that keeps the
     dispatch's shape leaves the dispatch digest alone, so the key reads fresh while the optimisation's own
     verdict is stale. The report is then out of date on `dispatch`, as it was when an edit cleared the run.
+    The same for a run from before a corrected solve rule (`solve_rules`): the case reads that run's dispatch.
     Every reader of `staleness` (the report route, the business case, the scenarios) passes it through."""
     from services.provenance_graph import runs
 
     if not report.get("present") or report.get("stale") is not False:
         return report
-    if not runs.kept_run_stale(ctx):
+    if runs.kept_run_stale(ctx):
+        part = "dispatch"
+    elif _solve_rules_changed(ctx):
+        part = "solve_rules"
+    else:
         return report
     # The client reads the verdict first (`studyStale`), so it says stale too.
     verdict = {**(report.get("verdict") or {}), "state": "stale"}
-    return {**report, "stale": True, "changed": ["dispatch"], "reason": "inputs_changed", "verdict": verdict}
+    return {**report, "stale": True, "changed": [part], "reason": "inputs_changed", "verdict": verdict}
 
 
 def recorded_parts(stored: Any) -> dict:
@@ -244,6 +310,9 @@ def staleness(stored: dict | None, current: tuple[str, dict] | None,
                    assumptions_hash=stored_hash, current_hash=None)
     else:
         changed = [x.field for x in v.broken if x.dst.startswith(studies.IC_PART)]
+        if "commercial" in changed:
+            # Which rules reach the case follows from the commercial config: the app did not change.
+            changed = [x for x in changed if x != "case_rules"]
         out.update(changed=sorted(changed) if stale else [],
                    reason=None if not stale else ("inputs_changed" if changed else "hash_differs"),
                    assumptions_hash=stored_hash, current_hash=current[0])

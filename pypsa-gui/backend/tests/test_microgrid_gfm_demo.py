@@ -61,7 +61,7 @@ def _frequency_check(row, prepared=lambda run: None):
     spec = yaml.safe_load((ce.campus_dir(row) / ce.CAMPUS_FILE).read_text())
     run = ce.campus_dir(row) / "run"
     ce.cs.prepare_campus(run, spec, ce._network(row))
-    ce._write_island_tables(row, run, spec, ce._network(row))
+    ce._write_island_tables(row, run, spec, ce._network(row), ce._island_settings(row))
     prepared(run)
     ce.cs.rank_campus(run, k=ce.DEFAULTS["k"])
     ce.cs.island_static_campus(run)

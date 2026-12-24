@@ -313,3 +313,27 @@ def test_a_ups_failure_gets_a_row_that_says_no_cut_fixes_it(monkeypatch):
     assert cut["binding"] == r["binding"] and cut["binding"].startswith(
         "UPS U: its battery runs out"
     )
+
+
+# ── a limit with two values beside what the event itself leaves open ───────
+
+TWO = F.two_values({"frequency_limits.transition.rocof_hz_per_s": (2.0, 1.0)})
+MARKED = {
+    **LIMITS,
+    F.TWO_VALUES: {("transition", "rocof_hz_per_s"): t for t in TWO.values()},
+}
+SAID = str(next(iter(TWO.values())))
+
+
+def test_an_open_ups_and_a_limit_with_two_values_are_both_said():
+    trace = opening([battery(p_n=100.0), ups(e=math.nan)], 11.0)
+    r = F._event_row({}, "E1", 11.0, trace, MARKED, 500.0, [], F.F0)
+    assert r["ok"] is None
+    assert r["binding"] == f"not checked: UPS U: its stored energy is not known; {SAID}"
+
+
+def test_a_ups_that_fails_leaves_the_limit_with_two_values_out_of_its_reason():
+    trace = opening([battery(p_n=100.0), ups(e=0.0229)], 11.0)
+    r = F._event_row({}, "E1", 11.0, trace, MARKED, 500.0, [], F.F0)
+    assert r["ok"] is False and r["binding"].startswith("UPS U: its battery runs out")
+    assert F.NOT_JUDGED not in r["binding"]
