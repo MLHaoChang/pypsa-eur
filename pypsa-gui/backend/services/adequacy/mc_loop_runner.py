@@ -393,7 +393,7 @@ def start_mc(
                     metrics, at, ranged, alike=alike, goal_of=goal_of,
                     inputs=inputs, stop_event=stop_event)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
-            goal = range_certificate.hold_feeders(goal, feeders)
+            goal, assumed = range_certificate.hold_feeders(goal, assumed, feeders)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

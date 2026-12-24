@@ -58,10 +58,25 @@ class Plan:
         for r in self.rows:
             h.update(f"{r['name']}\x1f{r['model']}\x1f{r.get('q')}\x1f{r.get('mttr_hours')}\x1f"
                      f"{r.get('chained')}\x1e".encode())  # fmt: skip
-        for p in self.pockets:
-            h.update(f"{p.feeders}\x1f{p.u}\x1f{p.bound}\x1e".encode())
-            h.update(np.asarray(p.load, dtype=np.float64).tobytes())
+        # Every field, so that one added later counts too: ``feeder_mw``, what each feeder carries, was forgotten once.
+        for p in (*self.pockets, *getattr(self.inputs, "pockets", ())):
+            for f in dataclasses.fields(p):
+                _feed(h, getattr(p, f.name))
         return h.hexdigest()
+
+
+def _feed(h, value) -> None:
+    """``value`` (a field of a pocket) into the hash ``h``, with where it starts and ends."""
+    if isinstance(value, np.ndarray):
+        h.update(f"{value.shape}\x1f".encode())
+        h.update(np.asarray(value, dtype=np.float64).tobytes())
+    elif isinstance(value, dict | list | tuple):
+        h.update(f"{len(value)}\x1f".encode())
+        for x in value.items() if isinstance(value, dict) else value:
+            _feed(h, x)
+    else:
+        h.update(repr(value).encode())
+    h.update(b"\x1e")
 
 
 def snapshot(n, *, cfg=None) -> Plan:

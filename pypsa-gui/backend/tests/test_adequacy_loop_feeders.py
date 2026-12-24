@@ -180,6 +180,45 @@ def test_a_change_of_the_feeder_alone_makes_another_plan():
     assert a.digest("x") == lf.snapshot(_hub(feeder_rate=1e-4)).digest("x")
 
 
+def _two_feeders(mw, engine=False):
+    n = _hub(feeder_rate=0.01)
+    n.links.at["crit_feeder", "p_nom"] = mw
+    n.add(
+        "Link",
+        "feeder_2",
+        bus0="island",
+        bus1="crit",
+        carrier="AC",
+        p_nom=mw,
+        outage_rate_value=0.01,
+        outage_rate_basis="EFORd",
+        mttr_hours=8.0,
+    )
+    if engine:
+        n.add(
+            "Generator",
+            "engine",
+            bus="crit",
+            carrier="gas",
+            p_nom=5.0,
+            outage_rate_value=0.05,
+            outage_rate_basis="EFORd",
+            mttr_hours=24.0,
+        )
+    return lf.snapshot(n)
+
+
+@pytest.mark.parametrize("engine", [False, True])
+def test_the_size_of_a_feeder_makes_another_plan(engine):
+    """The search reuses the hours of a plan with the same key. Load 10 MW: at 6 MW each it takes both feeders."""
+    small, large = _two_feeders(6.0, engine), _two_feeders(12.0, engine)
+    assert small.digest("x") != large.digest("x")
+    assert small.digest("x") == _two_feeders(6.0, engine).digest("x")
+    if not engine:
+        assert small.added_h == pytest.approx((1 - 0.99**2) * 8760)
+        assert large.added_h == pytest.approx(0.01**2 * 8760)
+
+
 def test_a_network_without_such_a_feeder_is_read_as_before():
     from services.adequacy.link_supply import sampled_fleet
 
@@ -226,3 +265,25 @@ def test_experts_reliability_check_does_not_call_the_goal_met_without_the_feeder
         assert goal["feeders_left_out"] == ["crit_feeder"]
     else:
         assert goal["verdict"] == "pass" and "feeders_left_out" not in goal
+
+
+def test_the_assumed_failure_data_do_not_say_reached_beside_an_undecided_goal(
+    client, install_network
+):
+    """Both cases reach the goal, but the feeder's hours are not in them."""
+    from tests.test_adequacy_mc_endpoint import _poll, _set_goal
+
+    n = _hub(feeder_rate=0.01)
+    gens = ["gen_a", "gen_b"]
+    n.generators.loc[gens, ["outage_rate_value", "mttr_hours"]] = float("nan")
+    n.generators["outage_range"] = ""
+    n.generators.loc[gens, "outage_range"] = "battery"
+    install_network(n)
+    _set_goal(target_lole_h=500.0)
+    r = client.post("/api/results/mc", json={"draws": 500, "seed": 1})
+    assert r.status_code == 200, r.text
+    result = _poll(client)["result"]
+    said = result["assumed_ranges"]
+    assert result["goal"]["verdict"] == "not_confident"
+    assert said["text"] is None and said["figure"]
+    assert said["bad_case"]["lole_h_per_year"] < 500.0

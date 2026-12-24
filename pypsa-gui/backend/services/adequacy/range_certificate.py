@@ -304,12 +304,12 @@ def hold_check(goal: dict | None, said: dict | None, missing: dict | None):
     return goal, said and _undecided(said), {**missing, "text": text, "holds": True}
 
 
-def hold_feeders(goal: dict | None, names: list[str]):
-    """The goal of the reliability check, whose simulation leaves out the feeders ``names`` of must-stay-on buses: a
+def hold_feeders(goal: dict | None, said: dict | None, names: list[str]):
+    """``(goal, said)`` of the reliability check, whose simulation leaves out the feeders ``names`` of must-stay-on buses: a
     "pass" is not decided, since only the reliability study counts their hours (E4-49)."""
     if not names or not goal or goal["verdict"] != "pass":
-        return goal
-    return {
+        return goal, said
+    goal = {
         **goal,
         "verdict": "not_confident",
         "confident": False,
@@ -317,6 +317,7 @@ def hold_feeders(goal: dict | None, names: list[str]):
         "settle_reason": "the outages of a feeder are not in this figure",
         "feeders_left_out": list(names),
     }
+    return goal, said and _undecided(said)
 
 
 def _certify(st, once, fixed_plan) -> None:
