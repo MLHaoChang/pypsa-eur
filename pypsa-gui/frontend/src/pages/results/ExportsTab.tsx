@@ -13,7 +13,7 @@ import { projectsApi } from '../../api/projects'
 import {
   AS_LAST_SAVED, INPUT_WORKBOOK_DESC, INPUT_WORKBOOK_LABEL, SAVE_FIRST_REASON, TEMPLATE_DESC, TEMPLATE_LABEL,
 } from '../../components/workbook/workbookWords'
-import { matpowerLeftOutSentence } from '../../components/toolOutcome'
+import { matpowerGapSentence, matpowerLeftOutSentence, matpowerSnapshotSentence } from '../../components/toolOutcome'
 import { downloadResultsWorkbook, exportFailureText } from '../../components/downloads/ResultsWorkbookDownload'
 import { saveProjectQuietly, slugify } from '../../utils/projectActions'
 import { nk } from '../../utils/queryKeys'
@@ -34,7 +34,10 @@ export default function ExportsTab() {
   const [staleNotice, setStaleNotice] = useState<string | null>(null)
   // What the downloaded MATPOWER file does not hold: beside its row until the format changes.
   const [leftOut, setLeftOut] = useState<string | null>(null)
-  useEffect(() => { setLeftOut(null) }, [exportFmt])
+  const [held, setHeld] = useState<string | null>(null)
+  const [matpowerHour, setMatpowerHour] = useState('')
+  const [matpowerPeriod, setMatpowerPeriod] = useState('')
+  useEffect(() => { setLeftOut(null); setHeld(null) }, [exportFmt])
   const workbookRunId = useWorkbookRun(exportFmt === 'workbook').data?.run_id ?? null
   useEffect(() => { setStaleNotice(null) }, [exportFmt, workbook, workbookRunId])
   const workbookViews = useWorkbookViews(exportFmt === 'workbook')
@@ -54,6 +57,10 @@ export default function ExportsTab() {
   // The assistant's "export the results workbook" request names a format once: take it, then clear it.
   useEffect(() => { if (useUIStore.getState().ioModalFormat) useUIStore.setState({ ioModalFormat: null }) }, [])
   const currentProject = useUIStore(s => s.currentProject)
+  const periods = useQuery({
+    queryKey: nk(currentProject, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods,
+    enabled: exportFmt === 'matpower',
+  }).data?.periods ?? []
   // The input workbook holds the project as last saved: offer "Save first" while edits are unsaved.
   const { data: undoInfo } = useQuery({
     queryKey: nk(currentProject, 'undoInfo'), queryFn: networkApi.undoInfo,
@@ -98,10 +105,14 @@ export default function ExportsTab() {
         if (exportFmt === 'template') templateName = f.filename
       } else if (exportFmt === 'matpower') {
         setLeftOut(null)
-        const f = await ioApi.exportMatpower()
+        setHeld(null)
+        const f = await ioApi.exportMatpower(matpowerHour, periods.length > 1 ? matpowerPeriod : undefined)
         blob = f.blob
         ext = '.m'
-        setLeftOut(matpowerLeftOutSentence(f.leftOut))
+        setHeld(matpowerSnapshotSentence(f.hour))
+        // The hour's own values of the time series are in the file, which the first sentence says.
+        setLeftOut([matpowerGapSentence(f.hour), matpowerLeftOutSentence((f.hour?.snapshots ?? 0) > 1 ? { ...f.leftOut, series: 0 } : f.leftOut)]
+          .filter(Boolean).join(' ') || null)
       } else {
         const fns = { netcdf: ioApi.exportNetcdf, csv: ioApi.exportCsv, excel: ioApi.exportExcel }
         const exts = { netcdf: '.nc', csv: '.zip', excel: '.xlsx' }
@@ -117,7 +128,7 @@ export default function ExportsTab() {
       toast.success(`Downloaded ${fname}`)
     } catch (e) {
       if (e instanceof WorkbookStaleError) { setStaleNotice(e.message); return }
-      toast.error(['workbook', 'input', 'template', 'excel'].includes(exportFmt) ? exportFailureText(e) : 'Export failed')
+      toast.error(['workbook', 'input', 'template', 'excel', 'matpower'].includes(exportFmt) ? exportFailureText(e) : 'Export failed')
     } finally { setExporting(false) }
   }
 
@@ -175,8 +186,31 @@ export default function ExportsTab() {
                 ))}
               </div>
             </label>
+            {f.id === 'matpower' && exportFmt === 'matpower' && (
+              <div className="mt-2 ml-7 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-muted">
+                <label className="flex items-center gap-2">
+                  Hour
+                  <input type="datetime-local" value={matpowerHour} onChange={e => setMatpowerHour(e.target.value)}
+                    className="bg-bg border border-border rounded px-1.5 py-0.5 text-[11px] text-text" />
+                  Empty: the hour of the highest demand.
+                </label>
+                {periods.length > 1 && (
+                  <label className="flex items-center gap-2">
+                    Period
+                    <select value={matpowerPeriod} onChange={e => setMatpowerPeriod(e.target.value)}
+                      className="bg-bg border border-border rounded px-1.5 py-0.5 text-[11px] text-text">
+                      <option value="" />
+                      {periods.map(p => <option key={p} value={p}>{p}</option>)}
+                    </select>
+                    Empty: the one with the highest demand.
+                  </label>
+                )}
+              </div>
+            )}
             {f.id === 'matpower' && (
-              <p role="status" className={leftOut ? 'mt-2 ml-7 text-[10px] text-warn' : 'sr-only'}>{leftOut}</p>
+              <p role="status" className={held || leftOut ? 'mt-2 ml-7 text-[10px] text-warn' : 'sr-only'}>
+                {held && <span className="text-muted">{held}{leftOut && ' '}</span>}{leftOut}
+              </p>
             )}
             {f.id === 'workbook' && exportFmt === 'workbook' && (
               <ResultsWorkbookPicker value={workbook} onChange={setWorkbook}

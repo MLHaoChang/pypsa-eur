@@ -61,6 +61,13 @@ CSV = b"time,demand_mw\n2026-01-01 00:00,7.5\n2026-01-01 01:00,9.0\n"
 OTHER_CSV = b"time,demand_mw\n2026-01-01 00:00,7.5\n2026-01-01 01:00,9.5\n"
 
 
+def _runner(name):
+    """A runner whose model proposes nothing."""
+    from tests.test_harness_run_loops import Script, say
+
+    return harness_runner.Runner(name, agent_provider=Script(*[say("No change.")] * 6))
+
+
 def ctx():
     return PyPSAService.get_active_context()
 
@@ -204,7 +211,7 @@ def test_a_different_upload_is_a_different_card(site, upload):
 
 def test_c1_a_planned_write_whose_card_equals_the_grant_is_admitted(planned):
     task, path, _ = planned()
-    until(harness_runner.Runner("a"), path, task, stopped)
+    until(_runner("a"), path, task, stopped)
     assert series() == [7.5, 9.0]
     assert len(written(path)) == 1 and not refusals(path)
 
@@ -219,7 +226,7 @@ def test_c1_a_renamed_load_gets_a_card(planned):
     assert component_identity.uid_for(network, "Load", "L1") != uid
     dirty_state.bump_revision(ctx())
     accept(path)
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and not written(path) and missed(path, "uid_changed")
     assert "L1" not in ctx().network.loads_t.p_set.columns
 
@@ -231,7 +238,7 @@ def test_c1_a_load_deleted_and_made_again_under_the_granted_name_gets_a_card(pla
     component_identity.drop(network, "Load", "L1")
     network.add("Load", "L1", bus="B1", p_set=5)  # same name, same values, new uid
     dirty_state.bump_revision(ctx())
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and not written(path) and missed(path, "uid_changed")
     assert series() is None
 
@@ -243,7 +250,7 @@ def test_c1_a_card_that_differs_from_the_pin_gets_a_card(planned):
     ctx().network.loads.at["L1", "p_set"] = 6.0
     dirty_state.bump_revision(ctx())
     accept(path)
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and not written(path) and missed(path, "plan_changed")
     assert series() is None
 
@@ -255,7 +262,7 @@ def test_c1_a_changed_upload_gets_a_card(planned, upload):
     record = json.loads(path.read_text())
     record["steps"][-1]["args"] = args(other)
     path.write_text(json.dumps(record))
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and not written(path)
     assert series() is None
 
@@ -265,7 +272,7 @@ def test_c1_a_row_the_plan_leaves_out_gets_a_card(planned, upload):
     ctx().network.add("Load", "L2", bus="B1", p_set=1.0)
     file_id = upload()
     task, path, _ = planned(file_id, steps=[write_step(file_id, load="L2")])
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and not written(path)
     assert series("L2") is None
 
@@ -275,13 +282,13 @@ def test_c1_a_planned_write_is_admitted_once(planned):
     record = json.loads(path.read_text())
     record["steps"].append(dict(write_step(file_id, n=6), status="pending"))
     path.write_text(json.dumps(record))
-    until(harness_runner.Runner("a"), path, task, stopped)
+    until(_runner("a"), path, task, stopped)
     assert len(written(path)) == 1
 
 
 def test_c1_a_write_never_pinned_at_creation_gets_a_card(planned):
     task, path, _ = planned(pin=False)
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and not written(path) and series() is None
 
 
@@ -296,7 +303,7 @@ def test_c2_a_revision_bump_between_the_plan_check_and_the_write_gets_a_card(
         lambda: writer(lambda n: n.generators.__setitem__("p_nom", 21.0)).join(),
         tool=TOOL,
     )
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert fired
     assert (
         record["run"]["status"] == "paused"
@@ -349,7 +356,7 @@ def test_load_shape_1_no_series_is_written_without_a_confirmed_intake_row(
 ):
     file_id = upload()
     task, path, _ = granted(steps=[write_step(file_id)])  # no planned row on the grant
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and series() is None
 
 
@@ -421,7 +428,7 @@ def test_g2_upload_bytes_swapped_after_admission_write_nothing_and_card(
         return real_series(context, call_args)
 
     monkeypatch.setattr(chat_tools, "demand_series", swapped)
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert swaps and carded(record)
     assert refusals(path)[-1] == "plan_changed"
     assert series() is None
@@ -442,7 +449,7 @@ def test_g2_at_the_write_itself_with_the_card_recheck_off(planned, site, monkeyp
         )
 
     monkeypatch.setattr(upload_service, "get_upload_bytes", swapped)
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and refusals(path)[-1] == "plan_changed"
     assert series() is None
 
@@ -459,7 +466,7 @@ def test_g2_a_series_other_than_the_pinned_one_is_not_written(planned, monkeypat
         return out
 
     monkeypatch.setattr(chat_tools, "demand_series", other)
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and refusals(path)[-1] == "plan_changed"
     assert series() is None
 
@@ -479,7 +486,7 @@ def test_g2_a_load_whose_uid_changed_after_admission_is_not_written(
         )
 
     monkeypatch.setattr(component_identity, "get", moved)
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and refusals(path)[-1] == "uid_changed"
     assert series() is None
 
@@ -499,7 +506,7 @@ def test_g10_a_replaced_series_that_moved_inside_the_handler_is_not_written(
         return real_series(context, call_args)
 
     monkeypatch.setattr(chat_tools, "demand_series", moved)
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and refusals(path)[-1] == "plan_changed"
     assert series() is None
 
@@ -609,7 +616,7 @@ def test_q1_a_card_whose_binding_is_not_the_granted_row_is_never_pinned(
     run_envelope.pin_planned(path, ctx())
     entry = envelope_of(path)["planned"][0]
     assert entry["status"] == "carded" and "pinned" not in entry
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and series() is None
 
 
@@ -620,7 +627,7 @@ def test_g3_a_parse_failure_at_the_pin_cards_and_never_pins(planned, upload):
         p.get("pinned") is None and p.get("carded")
         for p in envelope_of(path)["planned"]
     )
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and not written(path) and series() is None
 
 
@@ -633,14 +640,14 @@ def test_g3_a_parse_failure_at_admission_cards(planned, monkeypatch):
         )
 
     monkeypatch.setattr(chat_tools, "demand_series", broken)
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and not written(path) and series() is None
 
 
 def test_g3_a_uid_lookup_failure_at_admission_cards(planned, monkeypatch):
     task, path, _ = planned()
     monkeypatch.setattr(component_identity, "get", lambda *a: None)
-    record = until(harness_runner.Runner("a"), path, task, stopped)
+    record = until(_runner("a"), path, task, stopped)
     assert carded(record) and not written(path) and series() is None
 
 
@@ -721,7 +728,7 @@ def test_g4_after_a_takeover_the_old_runner_does_not_consume(planned):
     assert not run_envelope.consume_planned(
         path, call_id="call-a", args=args(file_id), holder="a"
     )
-    record = until(harness_runner.Runner("b"), path, task, stopped)  # b takes over
+    record = until(_runner("b"), path, task, stopped)  # b takes over
     assert record["run"]["runner"]["lease_owner"] == "b"
     assert len(written(path)) == 1 and series() == [7.5, 9.0]
     assert envelope_of(path)["planned"][0]["used_by"].startswith("run-")

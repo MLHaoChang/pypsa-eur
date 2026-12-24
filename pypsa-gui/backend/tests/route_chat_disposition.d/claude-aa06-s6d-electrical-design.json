@@ -1,0 +1,5 @@
+{
+ "served_by_tool": {
+  "GET /api/results/displayed/electrical_design": "campus_get_study"
+ }
+}
