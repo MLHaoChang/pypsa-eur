@@ -440,6 +440,7 @@ def test_the_share_is_judged_on_its_peak_too(monkeypatch):
 
 def test_a_switch_without_a_rating_or_never_closed_is_not_judged():
     row = switch(levels(boards()))
+    assert not row["not_decided"]
     assert (row["adequate"], row["basis"]) == (None, "bus") and math.isnan(
         row["rated_ka"]
     )
@@ -573,14 +574,15 @@ def test_the_high_end_may_decide_in_another_position_than_the_low_end(monkeypatc
 
 
 def test_a_board_without_supply_has_no_high_end_either():
-    found = campus_fault_levels(_campus(transfer_campus("open")), set())
+    """A machine on it, which nobody runs alone here, would give it a figure."""
+    spec = transfer_campus("open")
+    spec["campus"]["units"]["G4"] = genset("MV4", 2.0)
+    campus = _campus(spec)
+    found = campus_fault_levels(campus, set(campus.units.index))
     row = found.set_index("bus").loc["MV4"]
     assert row["detail"] == CS.NO_SUPPLY
-    assert (
-        row[["ikss_max_ka", "ip_max_ka", "ikss_max_high_ka", "ip_max_high_ka"]]
-        .isna()
-        .all()
-    )
+    ends = ["ikss_max_ka", "ip_max_ka", "ikss_max_high_ka", "ip_max_high_ka"]
+    assert row[ends].isna().all()
 
 
 def test_a_switch_is_judged_at_both_ends_on_its_own_share():
@@ -608,6 +610,24 @@ def test_a_switch_is_judged_at_both_ends_on_its_own_share():
     assert (row["adequate"], row["not_decided"]) == (False, False)
 
 
+def test_a_switch_between_both_ends_is_also_calculated_with_each_element_out():
+    """Not decided with both transformers; with one out the stated motors alone are too much."""
+
+    def coupled(rating):
+        spec = boards(motors=None, normal="closed", switch={"ik_rated_ka": t(rating)})
+        spec["campus"]["pcc"] |= {"sk_max_mva": t(500.0), "sk_min_mva": t(400.0)}
+        campus = _campus(spec)
+        there = set(campus.units.index)
+        found = campus_fault_levels(campus, there)
+        normal = CS._switch_rows(campus, there, found, 50)[0]
+        return normal, switch(position_fault_levels(campus, there))
+
+    low, _ = needs(coupled(8.0)[0])
+    normal, row = coupled(low * 1.02)
+    assert normal["not_decided"] and row["adequate"] == False  # noqa: E712
+    assert row["out"] in ("TA", "TB")
+
+
 def test_a_switch_between_both_ends_is_not_judged_while_positions_are_missing(
     monkeypatch,
 ):
@@ -626,3 +646,27 @@ def test_a_switch_between_both_ends_is_not_judged_while_positions_are_missing(
     monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", 8)
     row = levels(spec).switches.set_index("switch").loc["T3"]
     assert (row["adequate"], row["not_decided"]) == (None, False)
+
+
+def test_a_switch_is_named_in_the_position_with_the_highest_high_end(monkeypatch):
+    """Within the rating with the stated motors in both positions, above it with all of them in one."""
+
+    def fake(campus, installed, found, f_hz):
+        closed = bool(campus.net.switch["closed"].iloc[0])
+        low, high = (10.0, 13.0) if closed else (11.0, 11.5)
+        return [
+            {
+                "switch": "BC",
+                "basis": "bus",
+                "ikss_max_ka": low,
+                "ip_max_ka": low,
+                "ikss_max_high_ka": high,
+                "ip_max_high_ka": high,
+                "adequate": None if closed else True,
+                "not_decided": closed,
+            }
+        ]
+
+    monkeypatch.setattr(CS, "_switch_rows", fake)
+    row = switch(levels(boards()))
+    assert (row["adequate"], row["not_decided"], row["moved"]) == (None, True, CLOSED)

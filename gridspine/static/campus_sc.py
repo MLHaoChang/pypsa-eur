@@ -413,8 +413,9 @@ def position_fault_levels(campus, installed) -> FaultLevels:
     switches = []
     for name, entry in campus.switches.items():
         mine = [r for r in carried if r["switch"] == name]
-        # a position over the rating decides, then one that is not decided, then the highest current, whichever figure it is judged on
-        top = max(mine, default=None, key=lambda r: (r["adequate"] is False, r["not_decided"],
+        # a position over the rating decides, then the highest current with all that may be motors, whichever figure it
+        # is judged on: a position that is not decided has a higher one than any that passes
+        top = max(mine, default=None, key=lambda r: (r["adequate"] is False,
                                                      _utilisation(r["ikss_max_high_ka"], r["ip_max_high_ka"], f_hz)))
         if top is None:
             rating = entry["ik_rated_ka"] or {"value": math.nan, "source": None}
