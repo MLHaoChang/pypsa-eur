@@ -90,6 +90,21 @@ def test_period_by_period_too(on_off):
     assert np.abs(rise).max() <= 2.0 + 1e-6
 
 
+@pytest.mark.parametrize("strategy", ["myopic", "full"])
+def test_a_plant_built_in_a_later_stage_begins_from_0(strategy):
+    n = _net(load=[8.0] * 6, periods=True, gas=UNUSED)
+    n.generators.loc["steam", ["build_year", "lifetime"]] = [2040, 20.0]
+    _run(n, multi_investment_periods=True, solve_strategy=strategy)
+    np.testing.assert_allclose(_output(n), [0, 0, 0, 2, 4, 6], atol=1e-6)
+
+
+def test_zeros_of_an_earlier_run_do_not_count():
+    n = _run(_net(), **_windows())
+    assert (n.generators_t.status["steam"] == 0.0).any()
+    _run(n, **_windows())
+    np.testing.assert_allclose(_output(n), LOAD, atol=1e-6)
+
+
 @pytest.mark.parametrize("before", [0.0, 12.0], ids=["off", "on"])
 def test_the_on_off_unit_keeps_its_own_state(before, monkeypatch):
     """Off or on at the end of the first window, the next one goes on from there as it did before."""
@@ -122,8 +137,8 @@ def test_the_stored_state_is_left_as_it_was():
     n = _net()
     status = pd.DataFrame({"steam": 0.0, "gas": 1.0}, index=n.snapshots)
     n.generators_t["status"] = status.copy()
-    with always_on._running(n.c.generators):
-        assert (n.generators_t.status["steam"] == 1.0).all()
+    with always_on._unset(n.c.generators):
+        assert n.generators_t.status["steam"].isna().all()
         assert (n.generators_t.status["gas"] == 1.0).all()
     pd.testing.assert_frame_equal(n.generators_t.status, status, check_names=False)
 

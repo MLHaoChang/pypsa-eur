@@ -5,7 +5,8 @@ switched on and off, it stores 0 there for the assets that are always on too. Th
 the next period solved on its own, read that 0 as "was off": the first hour gets the row of a start. With a limit
 downwards the row even asks for a rise, and the window has no plan.
 
-The rows are written here with 1 for these assets, for as long as PyPSA writes them; the stored table stays as it was.
+While PyPSA writes the rows, the state of these assets is unset here, which it reads as running. So zeros left by an
+earlier window, stage or run do not count. The stored table stays as it was, and an on/off unit keeps its state.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import functools
 
+import numpy as np
 import pandas as pd
 from pypsa.optimization import optimize
 
@@ -35,7 +37,7 @@ def install() -> None:
 
     @functools.wraps(plain)
     def define_ramp_limit_constraints(n, sns, component, attr):
-        with _running(n.c[component]):
+        with _unset(n.c[component]):
             return plain(n, sns, component, attr)
 
     setattr(define_ramp_limit_constraints, RULE, True)
@@ -43,13 +45,13 @@ def install() -> None:
 
 
 @contextlib.contextmanager
-def _running(c):
+def _unset(c):
     stored = c.dynamic.get("status")
     if stored is None or stored.empty:
         yield  # no unit of the kind is switched on and off: PyPSA takes all as running
         return
     always_on = stored.columns.intersection(c.static.index[~_flag(c, "committable")])
-    c.dynamic["status"] = stored.assign(**{name: 1.0 for name in always_on})
+    c.dynamic["status"] = stored.assign(**{name: np.nan for name in always_on})
     try:
         yield
     finally:
