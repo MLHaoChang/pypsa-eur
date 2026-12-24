@@ -13,6 +13,7 @@ the open project is as it was saved.
 from __future__ import annotations
 
 import dataclasses
+import datetime as _dt
 import pathlib
 import threading
 import uuid
@@ -22,11 +23,11 @@ from typing import Any
 from services import flow_service, site_facts, study_chain
 from services.integrated_design import contracts as C
 from services.integrated_design import goal as G
-from services.integrated_design import inputs, job, store
+from services.integrated_design import engine, inputs, job, store
 from services.study_chain import record as R
 
 #: What computes a design. None: not built yet, and ``start`` says so.
-ENGINE: job.Engine | None = None
+ENGINE: job.Engine | None = engine.design
 
 QUEUED, RUNNING, STOPPED, FAILED, IDLE = (
     "queued",
@@ -109,7 +110,9 @@ def start(row, *, project_dir, project_key: str, user_id=None) -> dict:
         try:
             ctx = _open_saved(project_dir, row.name)
             config = ctx.solver_state["solver_config"]
-            job.refuse(goal_of(ctx.network, config, project_dir))
+            goal = goal_of(ctx.network, config, project_dir)
+            job.refuse(goal)
+            engine.refuse(ctx.network, goal)
         except job.Refused as exc:
             raise StartError(REFUSED, str(exc)) from exc
         _as_saved(ctx, row.name, project_key)
@@ -124,9 +127,7 @@ def start(row, *, project_dir, project_key: str, user_id=None) -> dict:
         if not created:
             raise StartError(
                 BUSY,
-                "A design is already running for this project."
-                if made.kind == sq.KIND_INTEGRATED_DESIGN
-                else "Another run of this project is waiting or running. Wait for it, or stop it.",
+                "A design of this project is already waiting or running.",
             )
     return sq.solve_queue.get_job(made.id) or {"id": str(made.id), "status": QUEUED}
 
@@ -151,14 +152,17 @@ def _as_saved(saved, name: str, project_key: str) -> None:
         )
 
 
-def abort(project_key: str) -> bool:
-    """Stop the run, waiting or running. False when there is none."""
+def abort(project_dir, project_key: str) -> bool:
+    """Stop the run, waiting or running. False when there is none, or when its result is already being stored."""
     from services import solve_queue as sq
 
     found = _active(project_key)
-    if found is None:
+    at = _progress.get(project_key)
+    if found is None or (at and at.storing):
         return False
-    sq.solve_queue.abort(uuid.UUID(found["id"]))
+    now = sq.solve_queue.abort(uuid.UUID(found["id"]))
+    if now and now["status"] == "aborted" and now["started_at"] is None:
+        job.stopped_while_waiting(project_dir)
     return True
 
 
@@ -170,6 +174,7 @@ def view(project_dir, project_key: str) -> dict:
     attempts = store.read(project_dir).attempts
     # A step left running without a job behind it was cut off, and is settled at the next start of the app.
     failed = [a["reason"] or job.CUT_OFF for a in attempts.values()]
+    ended = None if found else [s for s in R.DESIGN.stages if s in attempts]
     at = _progress.get(project_key) if found else None
     reason = failed[0] if failed and not found else None
     if found:
@@ -188,7 +193,18 @@ def view(project_dir, project_key: str) -> dict:
         "sets_done": at and at.done,
         "sets": at and at.of,
         "reason": reason,
+        # The step in which the last run ended without a result, and when.
+        "ended_in": ended[-1] if ended else None,
+        "ended_at": attempts[ended[-1]]["at"] if ended else None,
+        "started_at": _utc(found and found["started_at"]),
     }
+
+
+def _utc(seconds: float | None) -> str | None:
+    if seconds is None:
+        return None
+    at = _dt.datetime.fromtimestamp(seconds, _dt.UTC)
+    return at.isoformat(timespec="seconds")
 
 
 def settle(project_dir, project_key: str) -> None:
@@ -228,5 +244,5 @@ def run_queued(
     return ended, next(reasons, None) if ended == job.FAILED else None
 
 
-def _none_yet(taken, goal, run):
+def _none_yet(taken, folder, goal, run):
     raise job.Refused("This version of the app cannot run a design yet.")

@@ -1,1 +1,1 @@
-* Feat(pypsa-gui): An integrated design can be started, watched and stopped as a job of the solve queue (not visible yet; the calculation behind it follows).
+* Feat(pypsa-gui): An integrated design can be calculated: every set of units on offer is simulated, and the cheapest one that reaches the reliability goal is the answer. It runs beside the other jobs of the solve queue (not visible yet; the page follows).

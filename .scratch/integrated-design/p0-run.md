@@ -35,6 +35,10 @@ All three answer the same body.
 - `steps[].state`: `waiting`, `running`, `done` or `failed`. `done` during a run means calculated, not stored yet.
 - `sets_done` of `sets`: how many sets of units were simulated once. Both null outside the second step.
 - `reason`: a sentence for the user after `stopped` or `failed`, else null.
+- `ended_in`, `ended_at`: the step in which the last run ended without a result, and when; else null. A run forgets how the one before it ended.
+- `started_at`: when the run under way left the queue; null while it waits.
+
+The design has a lane of its own in the queue (DESIGN-QUEUE-1): one design at a time, and every other run goes on beside it, also one of the same project. `position` in the queue counts designs only. A stop is refused with `integrated_design_not_running` once the result is being stored.
 - A stopped or failed run leaves the last result as it was. There is no resume: a new run starts from the beginning.
 - The read writes nothing and does not open the project, so it can be asked every second or two.
 

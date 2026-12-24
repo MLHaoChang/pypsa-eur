@@ -434,6 +434,9 @@ _SOLVER_BLOCKING_EXEMPT_SUFFIXES = ("/activate",)
 _SOLVER_BLOCKING_EXEMPT_PATTERNS = (
     re.compile(r"^/api/projects/[^/]+/studies(/|$)"),
     re.compile(r"^/api/projects/[^/]+/integrated-design/goal/check$"),
+    # The start and the stop of an integrated design, which works on a private copy (DESIGN-QUEUE-1). The start says
+    # itself when the open project is being changed.
+    re.compile(r"^/api/projects/[^/]+/integrated-design/run(/abort)?$"),
 )
 
 

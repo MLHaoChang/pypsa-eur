@@ -48,7 +48,7 @@ def taken(monkeypatch):
 def engine(proj, result=NEXT, at=None, do=lambda _run: None, **more):
     """Walks through the steps, and calls ``do`` in the step ``at``."""
 
-    def design(taken, goal, run):
+    def design(taken, folder, goal, run):
         for step in STEPS:
             run.begin(step)
             if step == at:
@@ -83,6 +83,7 @@ def test_a_run_stores_its_result_and_tells_where_it_is(proj, taken):
     assert (found.state, found.result, found.attempts) == (store.CURRENT, NEXT, {})
     P = job.Progress
     begun = [P("baseline"), P("upgrade"), P("upgrade", 3, 70), P("compliance")]
+    begun.append(P("compliance", storing=True))
     assert list(dict.fromkeys(told)) == begun
     assert taken and not any(f.exists() for f in taken)
 
@@ -125,6 +126,7 @@ def test_who_may_no_longer_write_stores_nothing(proj):
 
 
 def test_a_run_refused_before_its_first_step_says_why_there(proj):
+    store.mark_attempt(proj, "upgrade", R.FAILED, reason="the run before it")
     assert execute(proj, None, may_write=lambda: False) == job.FAILED
     assert reasons(proj) == {"baseline": job.NO_WRITE}
 
