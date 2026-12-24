@@ -822,7 +822,10 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid, monkeypatch
     from project_templates import eh_templates as T
     from services import workflow_tools
     from services.project_context import ProjectContext
-    from tests.test_energy_hub_template_staged import at_the_nominal_rate
+    from tests.test_energy_hub_template_staged import (
+        at_the_nominal_rate,
+        before_the_smoothing_mark,
+    )
 
     from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
@@ -834,7 +837,7 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid, monkeypatch
     d = tmp_path / tid
     T.write_sidecars(d, tid)
     _without_inflation(d)
-    n = at_the_nominal_rate(build())
+    n = before_the_smoothing_mark(at_the_nominal_rate(build()))
     ctx = ProjectContext(network=n, storage_dir=str(d))
     assert (
         workflow_tools._network_input_fingerprint(ctx, exact=True)
@@ -860,10 +863,11 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid, monkeypatch
 # `routers.results._ic_assumptions` hash (the IC digest half of
 # `ic_sensitivity._saved_key`) of each data-centre template, as master
 # (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit, and the second
-# version of the LCOE (`case_rules`, E5-02), which alone moved them from 48271a4a and 22aeaab8.
+# version of the LCOE (`case_rules`, E5-02), which alone moved them from 48271a4a and 22aeaab8. The
+# rule `first_investment_money` (E5-24) alone moved them on, from 750fc3ee and aede56f4.
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "750fc3ee081658eb8030fb05532fb038",
-    "eh_datacenter_staged": "aede56f41e81e188788e9160be3ee5fe",
+    "eh_datacenter": "f62e7423d194cffab472346777e482b7",
+    "eh_datacenter_staged": "118c8c49345c7c4deb2bf131ff1e2ce4",
 }
 
 

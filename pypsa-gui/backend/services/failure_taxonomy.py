@@ -151,7 +151,7 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         ("time_limit", "time limit", "timelimit"),
         "time_limit",
         "Solver time limit reached",
-        "The solver stopped at the configured time limit before finishing. "
+        "The solver stopped at the configured time limit before it had a valid plan. "
         "Increase the time limit (and, for unit-commitment / MIP runs, loosen "
         "the MIP gap), or shrink the model — fewer snapshots, or use "
         "representative periods — and re-run.",
@@ -160,7 +160,7 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         ("iteration_limit", "iteration limit"),
         "iteration_limit",
         "Solver iteration limit reached",
-        "The solver stopped at the iteration limit in the solver options before it had a plan. "
+        "The solver stopped at the iteration limit in the solver options before it had a valid plan. "
         "Raise or remove that limit and re-run.",
     ),
     (

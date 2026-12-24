@@ -433,11 +433,12 @@ def test_the_default_build_is_masters_apart_from_the_pack_stamp(
         _digest,
         _without_technology,
         at_the_nominal_rate,
+        before_the_smoothing_mark,
     )
     from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
     before_the_engine(monkeypatch)
-    n = T.BUILDERS[tid]()
+    n = before_the_smoothing_mark(T.BUILDERS[tid]())
     # DC 21 M1: without the `eh_technology` label, master's digest.
     assert (
         _digest(_without_technology(with_former_outage_data(at_the_nominal_rate(n))))
