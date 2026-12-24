@@ -107,8 +107,9 @@ function iterate(
 // held in the FIXTURE and never in the component: a backend re-wording must
 // reach the user without a frontend edit.
 const UNREACHABLE_COPY_V1 =
-  'No cap this search could reach produced a plan that met the target on '
-  + "the MC's own LOLE. Three mechanisms produce this, and they call for "
+  'This search did not reach the target; a larger plan may. It only tightened the limit on '
+  + 'unserved energy, and it does not try spare units or a second transformer. '
+  + 'Three mechanisms can produce this, and they call for '
   + 'different responses: (a) the LP has perfect FORESIGHT over storage while '
   + 'the MC dispatches greedily, so a plan that leans on storage looks '
   + 'adequate to the solver and is not; (b) demand response serves the LP\'s '
@@ -513,7 +514,7 @@ describe('LoopPanel verdict', () => {
     await openPanel()
     const chip = await screen.findByTestId('loop-status')
     // UX (20): plain words on the chip; the engine id stays a data attribute.
-    expect(chip.textContent).toBe('Could not be reached')
+    expect(chip.textContent).toBe('Not reached by this search')
     expect(chip.getAttribute('data-status')).toBe('unreachable')
   })
 

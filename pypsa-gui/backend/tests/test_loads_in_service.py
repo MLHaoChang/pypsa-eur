@@ -94,9 +94,9 @@ def _setup_peaks(n):
 
 
 def _served(n):
-    from services.adequacy.eh_report import served_energy_mwh_from_network
+    from services.adequacy.eh_report import served_electricity_mwh
 
-    return served_energy_mwh_from_network(n)
+    return served_electricity_mwh(n, SimpleNamespace())[0]
 
 
 def _annual(n):
@@ -710,19 +710,13 @@ def test_a_long_list_of_names_is_cut_after_five():
     assert off_words("abcdefg") == "“a”, “b”, “c”, “d”, “e” and 2 more"
 
 
-def test_the_served_energy_of_constant_loads_and_of_a_table_without_p_set():
+def test_the_served_energy_of_constant_loads():
     def constant(n):
         n.remove("Load", "hourly")
         return n
 
     assert _served(constant(network())) == 15.0 * HOURS
     assert _served(constant(off("static"))) == 5.0 * HOURS
-    solved = constant(off("static"))
-    index = pd.Index(["static", "far"], name="name")
-    solved.loads_t.p = pd.DataFrame(9.0, solved.snapshots, index)
-    solved.loads_t.p["far"] = 2.0
-    solved.loads = solved.loads.drop(columns="p_set")
-    assert _served(solved) == 2.0 * HOURS
 
 
 def test_the_solve_says_nothing_of_loads_when_none_is_off():

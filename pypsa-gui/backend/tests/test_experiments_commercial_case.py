@@ -155,7 +155,7 @@ def submit(session, call, bound="card"):
         )
 
 
-def finish(env, job, monkeypatch, npv=90.0, irr=0.07, assumptions_hash="h1"):
+def finish(env, job, monkeypatch, npv=90.0, irr=0.07, assumptions_hash="h1", **kept):
     monkeypatch.setattr(
         ics,
         "evaluate",
@@ -165,6 +165,7 @@ def finish(env, job, monkeypatch, npv=90.0, irr=0.07, assumptions_hash="h1"):
             "flags": [],
             "assets": ["pv"],
             "assumptions_hash": assumptions_hash,
+            **kept,
         },
     )
     outcome = ics.run_queued(job, threading.Event())
@@ -177,12 +178,12 @@ def ledger(env, eid):
 
 
 def completed_case(
-    env, monkeypatch, driver="capex", value="high", request_id="c", npv=90.0
+    env, monkeypatch, driver="capex", value="high", request_id="c", npv=90.0, **kept
 ):
     eid = prepared(step(driver, value), request_id=request_id)
     session, state = arm(eid)
     submit(session, state["next_call"])
-    finish(env, env.q.jobs[-1], monkeypatch, npv=npv)
+    finish(env, env.q.jobs[-1], monkeypatch, npv=npv, **kept)
     return eid, engine.refresh_experiment(eid)
 
 
@@ -710,6 +711,21 @@ def test_two_cases_one_fails_and_the_other_stays_intact(commercial, monkeypatch)
 
 
 # ── comparison and export: same kind and basis only ────────────────────────
+
+
+def test_an_irr_keeps_its_note_in_the_case_and_the_comparison(commercial, monkeypatch):
+    """IRR-NOTE-1: the note stands beside the IRR wherever the experiment gives it."""
+    first, plain = completed_case(commercial, monkeypatch, "capex", "high", "a")
+    second, view = completed_case(
+        commercial, monkeypatch, "capex", "low", "b", irr_note="Why."
+    )
+    assert "irr_note" not in plain and view["irr_note"] == "Why."
+    # Read again from its ledger, the case still has it.
+    assert engine.refresh_experiment(second)["irr_note"] == "Why."
+    report = comparison.compare_experiments(second, first)
+    assert report["comparable"] is True and report["deltas"]["irr"]
+    text = json.dumps(report)
+    assert text.count('"irr_note": "Why."') == 1
 
 
 def test_two_completed_steps_compare_on_their_npv(commercial, monkeypatch):

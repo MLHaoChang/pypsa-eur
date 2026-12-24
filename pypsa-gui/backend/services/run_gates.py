@@ -1068,11 +1068,13 @@ def _ic_figure(env, reader, key):
 def _ic_pre_tax_irr(env):
     """I5: the stored case's project pre-tax IRR (a current case, an
     established counterfactual, an IRR the case established), as `{"irr":
-    value}` so the rule asks that it is present, never what it is worth (the
+    value}` with its note, if it has one (`irr_note`), so the rule asks that it is present, never what it is worth (the
     gate reports it, as `ic.returns`)."""
     from services import ic_counterfactual as ic
-    out = _ic_figure(env, ic.read_pre_tax_irr, "irr")
-    return out if isinstance(out, NoEvidence) else {"irr": out}
+    fact = ic.read_pre_tax_irr(env.ctx, lambda fn: _on(env.ctx, fn))
+    if fact["irr"] is None:
+        return NoEvidence(fact["state"], ic.reason_words(fact))
+    return {k: fact[k] for k in ("irr", "irr_note") if k in fact}
 
 
 def _ic_min_dscr(env):
@@ -1388,11 +1390,13 @@ def _mg_frequency(env):
         return NoEvidence(out["state"], out["reason"])
     # SH 40: an island hour with the tie open is named, never counted: E1 and
     # the bridge were not judged there (neither failing nor passing).
-    detail = [f"period {p} hour {h}" for p, h in out["hours"]]
+    detail = [out["two_values"]] if out.get("two_values") else []
+    detail += [f"period {p} hour {h}" for p, h in out["hours"]]
     detail += [f"period {p} hour {h}: E1 and bridge not applicable (tie open)"
                for p, h in out.get("tie_open_hours", [])]
     if out.get("note"):
         detail.append(f"E1 and bridge: {out['note']}")
+    detail += out["governor_notes"]  # where the governor model for PSS/E does worse than this check
     return Detailed(len(out["hours"]), detail, run_actions.MG_FREQUENCY_BASIS)
 
 

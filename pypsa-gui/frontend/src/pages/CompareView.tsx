@@ -177,6 +177,7 @@ export default function CompareView({ embedded = false, onClose, initialTab }: C
             a page reload. */}
         {bothPicked && (
           <ErrorBoundary key={`${a}|${b}|${tab}`} label="This comparison failed to render">
+            <OutdatedSolves a={a} b={b} />
             {tab === 'overview'        && <OverviewTab       a={a} b={b} />}
             {tab === 'capacity'        && <CapacityTab       a={a} b={b} />}
             {tab === 'dispatch'        && <DispatchTab       a={a} b={b} />}
@@ -191,6 +192,23 @@ export default function CompareView({ embedded = false, onClose, initialTab }: C
         )}
       </div>
     </div>
+  )
+}
+
+/** Above every tab: a plan from before a corrected solve rule beside one from after it would show the
+ *  correction as a difference between the two projects. */
+function OutdatedSolves({ a, b }: { a: string; b: string }) {
+  const qA = useQuery({ queryKey: ['results-summary', a], queryFn: () => projectsApi.resultsSummary(a), staleTime: 30_000 })
+  const qB = useQuery({ queryKey: ['results-summary', b], queryFn: () => projectsApi.resultsSummary(b), staleTime: 30_000 })
+  const old = [qA.data?.solve_outdated && a, qB.data?.solve_outdated && b].filter(Boolean) as string[]
+  if (old.length === 0) return null
+  const names = old.map(x => `“${x}”`).join(' and ')
+  return (
+    <p role="status" data-testid="compare-outdated-solves"
+      className="mb-3 rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
+      The app now solves {names} more accurately. Open {old.length > 1 ? 'each project' : 'the project'}, run it
+      again and save it before you compare: until then a difference can come from the correction.
+    </p>
   )
 }
 
@@ -1479,6 +1497,9 @@ export function EmissionsTab({ a, b }: { a: string; b: string }) {
         <PeriodSelector periods={periods} value={period} onChange={setPeriod} />
         <CarrierFilter {...bindCarrierFilter(filter, availableCarriers)} label="Emitter" />
       </div>
+      {[sa, sb].map(s => s.emissions?.efficiency_note && (
+        <p key={s.project} role="note" className="text-[11px] text-warn">{s.project}: {s.emissions.efficiency_note}</p>
+      ))}
 
       <Section title="Total CO₂ emissions" subtitle={periodLabel(period)}>
         <ABKpiPair
@@ -3055,15 +3076,17 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
   const rows: {
     label: string; v: (s: CompareStudy) => number | null; fmt: (n: number) => string; delta?: boolean
     period?: (s: CompareStudy) => string | null | undefined
+    old?: (s: CompareStudy) => boolean | undefined
   }[] = [
-    { label: costLabel, v: s => s.cost_at_target_eur, fmt: n => fmtCurrency(n), delta: sameBasis },
+    { label: costLabel, v: s => s.cost_at_target_eur, fmt: n => fmtCurrency(n), delta: sameBasis,
+      old: s => s.cost_out_of_date },
     { label: 'Unserved energy', v: s => s.achieved_ens_permyriad, fmt: fmtPermyriad },
     { label: 'Expected loss of load', v: s => s.mc_lole_h, fmt: fmtHours, period: s => s.worst_period },
   ]
-  const cell = (s: CompareStudy, v: number | null, fmt: (n: number) => string, period?: string | null) => (
-    <td className={`py-1 text-right font-mono ${s.state === 'current' ? 'text-text' : 'text-muted'}`}>
-      {v != null ? fmt(v) : '—'}
-      {v != null && period && <span className="block text-[10px] text-muted">{period}, the worst period</span>}
+  const cell = (s: CompareStudy, v: number | null, fmt: (n: number) => string, old?: boolean, period?: string | null) => (
+    <td className={`py-1 text-right ${old ? '' : 'font-mono'} ${s.state === 'current' && !old ? 'text-text' : 'text-muted'}`}>
+      {old ? 'out of date' : v != null ? fmt(v) : '—'}
+      {!old && v != null && period && <span className="block text-[10px] text-muted">{period}, the worst period</span>}
     </td>
   )
   const stateWord = (s: CompareStudy) => (s.state === 'current' ? 'Current' : 'Out of date')
@@ -3086,8 +3109,8 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
             return (
               <tr key={r.label} className="border-b border-border/40">
                 <td className="py-1 text-text">{r.label}</td>
-                {cell(sa, va, r.fmt, r.period?.(sa))}
-                {cell(sb, vb, r.fmt, r.period?.(sb))}
+                {cell(sa, va, r.fmt, r.old?.(sa), r.period?.(sa))}
+                {cell(sb, vb, r.fmt, r.old?.(sb), r.period?.(sb))}
                 <td className="py-1 text-right font-mono">
                   {comparable && r.delta !== false && va != null && vb != null
                     ? <Delta v={vb - va} fmt={r.fmt} invert />
@@ -3104,6 +3127,11 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
           </tr>
         </tbody>
       </table>
+      {[a, b].map((p, i) => p.eh_study?.cost_out_of_date && (
+        <p key={i} className="text-[11px] text-muted" data-testid="compare-study-cost-old">
+          “{p.name}”: the cost comes from an older rule. Run the study again.
+        </p>
+      ))}
     </Section>
   )
 }
