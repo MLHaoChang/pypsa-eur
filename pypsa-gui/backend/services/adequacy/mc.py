@@ -882,6 +882,50 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
             out[h] = state
 
 
+def _plant_chain(stream, u, H, draws, blocks, step_h=None) -> np.ndarray:  # noqa: N803
+    """``(H, draws)``: the part of a plant's capacity that is up, from a chain
+    of each of its units and their joint failures (``plant_chain``, E4-56).
+    Every block starts from the plant's stationary state. It reads only the
+    row's own ``stream``."""
+    from services.adequacy import plant_chain
+
+    shares = np.asarray(u.shares, dtype=np.float64)
+    m = len(shares)
+    lengths = [None] if step_h is None else np.unique(step_h)
+    laws = {None if d is None else float(d): plant_chain.unit_law(
+        u, None if d is None else float(d)) for d in lengths}
+    out = np.empty((H, draws), dtype=np.float64)
+    whole = math.fsum(u.shares)
+
+    def some(count):
+        """``(m, len(count))`` True for ``count`` units chosen at random."""
+        rank = stream.random((m, len(count))).argsort(axis=0).argsort(axis=0)
+        return rank < count
+
+    for _label, start, end in blocks:
+        law = laws[None if step_h is None else float(step_h[start])]
+        cum = np.cumsum(law.stationary)
+        down = some(np.searchsorted(cum, stream.random(draws) * cum[-1], side="right"))
+        for h in range(start, end):
+            if h > start:
+                if step_h is not None:
+                    law = laws[float(step_h[h - 1])]
+                u01 = stream.random((m, draws))
+                fails = u01 < law.p_alone
+                if law.events:
+                    # At most one joint failure a step; it spares no chosen unit.
+                    sizes, chances = zip(*law.events)
+                    which = np.searchsorted(np.cumsum(chances), stream.random(draws),
+                                            side="right")
+                    hit = np.flatnonzero(which < len(sizes))
+                    if len(hit):
+                        fails[:, hit] |= some(np.asarray(sizes)[which[hit]])
+                down = np.where(down, u01 >= law.p_repair, fails)
+            # Exactly the whole capacity when all are up, whatever the parts' rounding.
+            out[h] = np.where(down.any(axis=0), shares @ ~down, whole)
+    return out / whole
+
+
 def with_certain_outage(chain):
     """``chain`` (a unit, a common-cause or a common-mode event) marked so that
     every draw holds an outage of it (``_certain_outage_chain``)."""
@@ -1099,7 +1143,11 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
 
         # One block of uniforms per unit, consumed identically whether or not
         # the unit is included — that identity IS the bit-identity guarantee.
-        if q > 0.0:
+        level = None
+        if q > 0.0 and getattr(u, "shares", ()):
+            level = _plant_chain(children[i], u, H, draws, blocks, step_h)
+            state_path.fill(True)
+        elif q > 0.0:
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
         else:
             state_path.fill(True)
@@ -1110,6 +1158,8 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
             # Out for maintenance in its windows (DC chain 72 PR 2a).
             state_path[out_mask] = False
         if included:
+            if level is not None:
+                cap = level * cap
             np.add(acc, cap, out=acc, where=state_path)
             for k in mine:
                 np.add(parts[k], cap, out=parts[k], where=state_path)

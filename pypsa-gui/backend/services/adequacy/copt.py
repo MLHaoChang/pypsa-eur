@@ -115,6 +115,12 @@ class CoptUnit:
     # branch review, M4/M5): the row note and `deterministic_units` claim
     # the flag only when it is set.
     outages_in_availability: bool = field(default=False, compare=False)
+    # E4-56: the asset is a plant of several units. Each unit's part of the
+    # capacity (they sum to 1; empty: one unit), and the failures that take out
+    # exactly k of them as ``(k, multiple of one unit's rate)``
+    # (``plant_chain``). ``q`` and ``mttr_hours`` are one unit's.
+    shares: tuple[float, ...] = ()
+    joint: tuple[tuple[int, float], ...] = ()
 
 
 #: Exact per-hour mixture for up to this many profiled units (``2^K`` states
@@ -237,23 +243,33 @@ class CapacityDistribution:
         return np.where(x <= 0.0, 0.0, es)
 
 
-def _unit_states(capacity_mw: float, q: float, delta_mw: float) -> list[tuple[int, float]]:
-    """Two-state unit → [(state_index, prob)], the up-state apportioned
+def unit_levels(u) -> list[tuple[float, float]]:
+    """``[(part of its capacity that is up, chance), ...]``: down and up, or
+    every level of a plant of several units (E4-56)."""
+    if not getattr(u, "shares", ()):
+        return [(0.0, float(u.q)), (1.0, 1.0 - float(u.q))]
+    from services.adequacy import plant_chain
+
+    return plant_chain.levels(u.shares, plant_chain.unit_law(u).stationary)
+
+
+def _on_grid(capacity_mw: float, p: float, delta_mw: float) -> list[tuple[int, float]]:
+    """``capacity_mw`` with chance ``p`` → [(state_index, prob)], apportioned
     between the adjacent grid points so the mean is exact."""
     lo = int(math.floor(capacity_mw / delta_mw))
     frac = capacity_mw / delta_mw - lo
-    p_up = 1.0 - q
-    states = [(0, q)]
     if frac < 1e-12:
-        states.append((lo, p_up))
-    else:
-        states.append((lo, p_up * (1.0 - frac)))
-        states.append((lo + 1, p_up * frac))
-    return states
+        return [(lo, p)]
+    return [(lo, p * (1.0 - frac)), (lo + 1, p * frac)]
+
+
+def _unit_states(capacity_mw: float, q: float, delta_mw: float) -> list[tuple[int, float]]:
+    """Two-state unit → [(state_index, prob)]."""
+    return [(0, q), *_on_grid(capacity_mw, 1.0 - q, delta_mw)]
 
 
 def build_copt(units: list[CoptUnit], delta_mw: float = 1.0) -> CapacityDistribution:
-    """Convolve two-state units into the table. A unit carrying a profile is
+    """Convolve the units into the table. A unit carrying a profile is
     REFUSED rather than convolved at its nameplate: that silent flattening
     was the Phase 12a defect, and ``split_fleet`` is the one way in."""
     profiled = [u.name for u in units if u.profile is not None]
@@ -276,10 +292,11 @@ def build_copt(units: list[CoptUnit], delta_mw: float = 1.0) -> CapacityDistribu
     size = 1
     for u in units:
         nxt = np.zeros_like(probs)
-        for k, p in _unit_states(u.capacity_mw, u.q, delta_mw):
-            if p <= 0:
-                continue
-            nxt[k:k + size] += p * probs[:size]
+        for up, chance in unit_levels(u):
+            for k, p in _on_grid(up * u.capacity_mw, chance, delta_mw):
+                if p <= 0:
+                    continue
+                nxt[k:k + size] += p * probs[:size]
         probs = nxt
         size = min(len(probs), size + int(math.ceil(u.capacity_mw / delta_mw)) + 1)
     return CapacityDistribution(probs[:size], delta_mw)
@@ -316,7 +333,7 @@ def mixture_hourly(dist: CapacityDistribution, residual, mixed=(),
     if not mixed:
         return 1.0 - dist.survival_vec(r), dist.expected_shortfall_vec(r)
     avail = np.stack([_availability_mw(u, H) for u in mixed])   # (k, H)
-    qs = np.array([float(u.q) for u in mixed], dtype=np.float64)
+    levels = [unit_levels(u) for u in mixed]
     # A unit that can supply NOTHING in any hour needs no state of its own.
     # Its two states differ by `s_i · a_{i,h}` = 0, so the pair contributes
     # `(1−q_i)·X + q_i·X = X` to every term — the law of total probability
@@ -342,12 +359,12 @@ def mixture_hourly(dist: CapacityDistribution, residual, mixed=(),
               if np.isfinite(avail[i]).all() and not np.any(avail[i])}
     free = [i for i in range(len(mixed))
             if i not in fixed_up and i not in silent]
-    for bits in itertools.product((0, 1), repeat=len(free)):
+    for states in itertools.product(*(levels[i] for i in free)):
         s = np.ones(len(mixed), dtype=np.float64)
         prob = 1.0
-        for i, b in zip(free, bits):
-            s[i] = float(b)
-            prob *= (1.0 - qs[i]) if b else qs[i]
+        for i, (up, chance) in zip(free, states):
+            s[i] = up
+            prob *= chance
         if prob <= 0.0:
             continue
         x = r - (s[:, None] * avail).sum(axis=0)
@@ -1009,10 +1026,9 @@ def _eue_cells(residual, mixed, weights, delta_mw, *, fixed_up=frozenset()):
     mixed = tuple(mixed)
     if mixed:
         avail = np.stack([_availability_mw(u, H) for u in mixed])
-        qs = np.array([float(u.q) for u in mixed], dtype=np.float64)
     else:
         avail = np.zeros((0, H))
-        qs = np.zeros(0)
+    levels = [unit_levels(u) for u in mixed]
     free = [i for i in range(len(mixed)) if i not in fixed_up]
     # One bin per grid index, plus one for everything beyond the longest
     # table. The top bin has to cover the largest `x` the mixture can produce,
@@ -1037,12 +1053,12 @@ def _eue_cells(residual, mixed, weights, delta_mw, *, fixed_up=frozenset()):
         max(x_max, float(r.max(initial=0.0)), 0.0) / delta_mw)) + 2
     A = np.zeros(n_max + 1, dtype=np.float64)
     B = np.zeros(n_max + 1, dtype=np.float64)
-    for bits in itertools.product((0, 1), repeat=len(free)):
+    for states in itertools.product(*(levels[i] for i in free)):
         s = np.ones(len(mixed), dtype=np.float64)
         prob = 1.0
-        for i, b in zip(free, bits):
-            s[i] = float(b)
-            prob *= (1.0 - qs[i]) if b else qs[i]
+        for i, (up, chance) in zip(free, states):
+            s[i] = up
+            prob *= chance
         if prob <= 0.0:
             continue
         x = r - (s[:, None] * avail).sum(axis=0) if len(mixed) else r
@@ -1194,7 +1210,8 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     for u, eue_perfect, note in todo:
         delta_eue = max(base_eue - eue_perfect, 0.0)
         crit_eur = delta_eue * max(float(voll), 0.0) * scale
-        occ = (8760.0 * u.q / u.mttr_hours
+        # A plant's mode is one of its units out, so each unit counts (E4-56).
+        occ = (8760.0 * u.q / u.mttr_hours * max(len(u.shares), 1)
                if math.isfinite(u.mttr_hours) and u.mttr_hours > 0 else 0.0)
         severity = crit_eur / occ if occ > 0 else 0.0
         fm = {

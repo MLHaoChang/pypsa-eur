@@ -67,6 +67,20 @@ class PlantLaw:
         return out
 
 
+def unit_law(u, step_h: float | None = None) -> PlantLaw:
+    """The law of a plant ``u`` (``copt.CoptUnit`` with ``shares``) for a step of ``step_h`` hours, None for one."""
+    from services.adequacy.mc import transition_probs
+
+    t = transition_probs(
+        float(u.q),
+        u.mttr_hours,
+        name=u.name,
+        **({} if step_h is None else {"step_h": step_h}),
+    )
+    m = len(u.shares)
+    return plant_law(m, dict(u.joint) or {1: float(m)}, t.p_fail, t.p_repair)
+
+
 def _binomial(n: int, p: float) -> np.ndarray:
     n = int(n)
     return np.array(
