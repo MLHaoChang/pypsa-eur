@@ -1983,11 +1983,11 @@ def test_a_point_the_app_cannot_judge_says_why_and_the_front_repeats_it(monkeypa
     from services.adequacy import mc
 
     def refuses(*_a, **_k):
-        raise BatteryOrderUnknown
+        raise BatteryOrderUnknown(["bess"])
 
     monkeypatch.setattr(mc, "mc_adequacy", refuses)
     res = _run(_hand(), lever="ens_cap", levels=[100.0], co2_caps_t=[None])
     (point,) = res["points"]
-    assert point["mc"] is None and point["mc_error"] == str(BatteryOrderUnknown())
+    assert point["mc"] is None and point["mc_error"] == BatteryOrderUnknown(["bess"]).short
     assert res["reliability_basis"] == "lp_ens"
-    assert res["reliability_basis_note"].endswith(str(BatteryOrderUnknown()))
+    assert res["reliability_basis_note"].endswith(BatteryOrderUnknown(["bess"]).short)

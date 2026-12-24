@@ -820,7 +820,7 @@ def test_the_hours_depend_on_which_battery_is_the_fullest(states):
 @pytest.mark.parametrize("second", [None, _control(), _control(fails=0.5)])
 def test_several_batteries_with_a_control_get_no_hours(second):
     inp = _several(_bat("one", control=_control()), _bat("two", control=second))
-    with pytest.raises(BatteryOrderUnknown, match="several batteries"):
+    with pytest.raises(BatteryOrderUnknown, match="more than one battery"):
         M.mc_adequacy(inp, draws=2)
     grid = Z.ZonalInputs(hub=inp, areas=())
     with pytest.raises(BatteryOrderUnknown):
@@ -856,3 +856,28 @@ def test_a_connection_that_never_fails_counts_as_one():
                   import_firm=(("a", np.full(H, 60.0)),))  # fmt: skip
     with pytest.raises(BatteryOrderUnknown):
         M.mc_adequacy(inp, draws=2)
+
+
+def test_the_reason_names_the_batteries_and_the_way_out():
+    one = _several(_bat("one", control=_control()), _bat("two"))
+    with pytest.raises(BatteryOrderUnknown) as got:
+        M.mc_adequacy(one, draws=2)
+    assert str(got.value) == (
+        "Not decided: this site has more than one battery, and at least one (“one”) reacts to a failure by itself. The "
+        "app can't yet tell which of them covers the planned use, so it states no hours without supply. To get a "
+        "result, clear “Automatic overload control” on that battery. All batteries then count for planned use only, "
+        "which is on the safe side."
+    )
+    many = str(BatteryOrderUnknown([f"b{i}" for i in range(7)]))
+    assert (
+        "(“b0”, “b1”, “b2”, “b3”, “b4” and 2 more)" in many
+        and "on these batteries." in many
+    )
+
+
+def test_the_way_out_gives_a_result():
+    both = (_bat("one", control=_control()), _bat("two"))
+    cleared = tuple(dataclasses.replace(s, control=None) for s in both)
+    with pytest.raises(BatteryOrderUnknown):
+        M.mc_adequacy(_several(*both), draws=2)
+    assert M.mc_adequacy(_several(*cleared), draws=2)["lole_hours"] >= 0.0

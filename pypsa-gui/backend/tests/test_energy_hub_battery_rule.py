@@ -302,5 +302,5 @@ def test_several_batteries_with_a_control_get_a_reason_and_no_hours():
     report, cert = _certificate(n, 350.0)
     section = report.sections["certification"]
     assert section.status == "not_established"
-    assert section.note.startswith("Not decided: this site has several batteries")
+    assert section.note.startswith("Not decided: this site has more than one battery, and at least one (“bess”)")
     assert "mc_lole_h" not in (cert or {}) and "verdict" not in (cert or {})

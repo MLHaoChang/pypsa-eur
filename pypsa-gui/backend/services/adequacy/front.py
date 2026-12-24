@@ -665,7 +665,7 @@ def _mc_point(
                 cov_target=cov_target,
             )
     except BatteryOrderUnknown as exc:
-        return None, str(exc)
+        return None, exc.short
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: MC failed")
         return None, f"MC failed: {exc}"
@@ -1299,9 +1299,9 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         else "Sampled-outage reliability was not available for every point, so the "
         "whole front is ranked on the dispatch model's ENS instead."
     )
-    undecided = str(BatteryOrderUnknown())
-    if any(p.get("mc_error") == undecided for p in ok):
-        result["reliability_basis_note"] += " " + undecided
+    undecided = [e for p in ok if (e := p.get("mc_error") or "").startswith("Not decided: ")]
+    if undecided:
+        result["reliability_basis_note"] += " " + undecided[0]
     rare = [
         f"#{p['index'] + 1}"
         for p in ok

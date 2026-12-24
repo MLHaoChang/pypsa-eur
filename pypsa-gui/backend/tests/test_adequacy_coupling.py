@@ -732,7 +732,7 @@ def test_the_rows_and_the_result_carry_exactly_the_spec_keys():
     fake = Fake([{"hash": "A", "lole": 1.0}], tail={"hash": "A", "lole": 1.0})
     res = _run(fake, target=3.0, eps0=100.0)
 
-    assert set(res) == {"status", "iterations", "final", "nearest",
+    assert set(res) == {"status", "iterations", "final", "nearest", "not_decided",
                         "confident", "eps_star", "solves_used"}
     row = res["iterations"][0]
     assert set(row) == {"eps_permyriad", "solve_status", "condition",
@@ -998,7 +998,7 @@ def _undecided_at(fake, solve: int):
 
     def evaluate():
         if len(fake.eps_calls) == solve:
-            raise BatteryOrderUnknown
+            raise BatteryOrderUnknown(["bess"])
         return fake.evaluate()
 
     return evaluate
@@ -1008,7 +1008,7 @@ def test_the_search_stops_undecided_at_a_plan_the_app_cannot_judge():
     fake = Fake([], tail={"hash": "p", "lole": 9.0})
     out = run_coupling_loop(fake.solve_at, _undecided_at(fake, 2), target_lole_h=1.0,
                             eps0=100.0, max_solves=6)  # fmt: skip
-    assert out["status"] == "not_confident" and out["not_decided"] == str(BatteryOrderUnknown())
+    assert out["status"] == "not_confident" and out["not_decided"] == str(BatteryOrderUnknown(["bess"]))
     assert out["solves_used"] == 2 and out["final"] is None and out["nearest"] is None
     assert out["iterations"][-1]["mc"] is None
 

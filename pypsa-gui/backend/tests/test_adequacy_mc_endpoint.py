@@ -1121,5 +1121,5 @@ def test_a_site_whose_hours_cannot_be_told_reads_not_decided(client, install_net
     body = _poll(client)
     assert (body["status"], body["result"], body["error"]) == ("done", None, None)
     assert body["not_decided"].startswith(
-        "Not decided: this site has several batteries"
+        "Not decided: this site has more than one battery, and at least one (“bess”)"
     )
