@@ -78,6 +78,28 @@ LESS_THAN_A_YEAR = (
     "there is no figure per year."
 )
 
+BATTERIES_TAKE_TURNS = (
+    "The site has several batteries, and at least one of them has an automatic control "
+    "for an overloaded grid connection. In the simulation they can take turns many times "
+    "within one outage, and each turn would count as an interruption. So there is no "
+    "figure per year."
+)
+
+
+def _take_turns(inputs) -> bool:
+    """Whether the batteries can trade places without end within one outage
+    (``mc._TRADE``): some may serve what a failure leaves missing and some may not,
+    and a control that fails leaves its battery among those."""
+    from services.adequacy.mc import _active_storage, rule_applies
+
+    stores = _active_storage(inputs, True, ())
+    return (
+        len(stores) > 1
+        and any(s.control is not None for s in stores)
+        and rule_applies(inputs)
+        and not inputs.connection_unknown
+    )
+
 
 @dataclass(frozen=True)
 class CriticalLoad:
@@ -309,12 +331,16 @@ def interruptions(
     exact = per_period(inputs, feeders) if feeders else {}
     subjects = [s for s in count.subjects if not (cut_last and s == CUT_FIRST)]
     w = np.asarray(inputs.weights, dtype=float)
+    turns = _take_turns(inputs)
     out: dict = {}
     for label, a, b in inputs.periods:
         total = float(w[a:b].sum())
         years = total / HOURS_PER_YEAR
         if years < 1.0 - NYEARS_TOLERANCE:
             out[label] = {"not_judged": LESS_THAN_A_YEAR}
+            continue
+        if turns:
+            out[label] = {"not_judged": BATTERIES_TAKE_TURNS}
             continue
         events, hours, own = (
             count.draws(label, x) for x in ("events", "hours", "carried")
