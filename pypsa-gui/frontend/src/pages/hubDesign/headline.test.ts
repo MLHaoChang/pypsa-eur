@@ -135,6 +135,13 @@ describe('headline (§5.5)', () => {
     expect(headline(rv, null)).toBe(`${text} Shortfall: 3 h a year in the good case, 41 in the bad case, for a goal of 25 h a year.`)
   })
 
+  it('supply without failure data holds the goal back: that sentence, and no other cause', () => {
+    const text = 'Not decided. The goal is reached if “Solar 1” never fails, but it has no failure data. Enter its failure rate and repair time.'
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 3, target_lole_h: 25, no_failure_data: text, no_failure_data_holds: true,
+      assumed_ranges: { text: null, figure: '3 h a year in the good case, 4 in the bad case', notes: [] } })
+    expect(headline(rv, null)).toBe(text)
+  })
+
   it('inconclusive held by a feeder bound names the feeder, not more runs (GK A F6\')', () => {
     // The interval (≈ 10–21 h/yr) sits under the 25 h/yr goal: it does not straddle.
     const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 15,

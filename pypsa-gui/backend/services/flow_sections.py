@@ -98,6 +98,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "gen_control_invalid": "assets",
     "gen_uc_param_invalid": "assets",
     "gen_zero_costs": "assets",
+    "generator_fuel_no_efficiency": "assets",
     "multi_period_no_extendable": "assets",
     "outage_params_implausible": "assets",
     "outages_folded_into_availability": "assets",

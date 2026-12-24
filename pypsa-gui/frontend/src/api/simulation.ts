@@ -285,9 +285,24 @@ export interface ActivitySummary {
   note: string | null
 }
 
+/** E4-11: one period of a staged plan against the goal, per year. */
+export interface EhStage {
+  period: string
+  years: number
+  lole_h_per_year: number
+  lole_ci_h_per_year: [number, number]
+  /** The certification's words or `lole_verdict`'s; null without a goal. */
+  verdict: string | null
+  resolution_floor_h_per_year?: number | null
+}
+
 /** The MC run judged against the project's goal (`lole_verdict`, the one
  *  LOLE-vs-goal rule); `null` when no goal applies. */
 export interface McGoalVerdict {
+  /** E4-11: every period of a staged plan against the goal; absent with one period. */
+  stages?: EhStage[]
+  /** The period the verdict comes from. */
+  worst_stage?: EhStage
   /** The goal in h/yr. */
   target_lole_h: number
   /** `default`: nobody set it; it is the site type's assumed goal. */
@@ -541,6 +556,8 @@ export interface CouplingLoopPayload {
   nearest?: CouplingIteration | null
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -673,6 +690,8 @@ export interface MarginLoopPayload {
   nearest?: MarginIteration | null
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -782,8 +801,14 @@ export interface EhTeaBlock {
   lcoa_eur_per_t?: number | null
   lcoa_status?: EhSectionStatus | null
   lcoa_note?: string | null
-  /** The two costs above are withheld: they counted plants for years they are not in service. */
+  /** Electrolysers built but never run: their fixed cost is in the cost of hydrogen. */
+  idle_electrolysers?: string[] | null
+  /** A cost above is withheld: an older rule worked it out, and its note says which. */
   unit_costs_out_of_date?: boolean
+  /** Why there is no cost per MWh. */
+  lcoe_note?: string | null
+  /** A study from before E1-28: its cost per MWh is withheld. */
+  lcoe_out_of_date?: boolean
   /** Currency of the cost figures, as the engine reports it (absent in older reports). */
   currency?: string | null
 }
@@ -812,6 +837,8 @@ export type EhImportFirmness =
   | 'planning_limit_only' | 'outage_sampled' | 'partially_outage_sampled'
   | 'grid_sampled' | 'outage_and_grid_sampled' | 'common_mode_sampled'
   | 'outage_and_common_mode_sampled' | 'not_counted'
+  /** A grid without outage data: it never fails, but gives no more than its size. */
+  | 'grid_limited' | 'outage_and_grid_limited'
 
 /** One import Link in `fleet_scope.import_link_models`. */
 export interface EhImportLinkModel {
@@ -831,6 +858,8 @@ export interface EhGridArea {
   links: string[]
   buses?: string[]
   sampled: boolean
+  /** Without outage data, held to what its generators have left. */
+  limited?: boolean
   reason?: string | null
   units: string[]
   n_units: number
@@ -896,9 +925,18 @@ export interface EhAssumedRanges {
   /** The shortfall of each case; no bad one where none is published or entered. The study's review gives them. */
   good_h_per_year?: number | null
   bad_h_per_year?: number | null
+  /** The periods the two cases are for, only where both miss the goal in different ones (the review gives them). */
+  period?: string
+  good_period?: string
+  /** Which case the hours in the list of periods are for. */
+  stages_note?: string
 }
 /** Supply without failure data, counted as never failing. */
-export interface NoFailureData { names: string[]; text: string }
+export interface NoFailureData {
+  names: string[]; text: string
+  /** It alone holds back a reached goal: `text` is then the verdict. */
+  holds?: boolean
+}
 
 /** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
 export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number | null }
@@ -963,6 +1001,9 @@ export interface EhCertificationPayload {
   /** LOLE per YEAR (the report headline). */
   mc_lole_h?: number | null
   lole_h_per_year?: number | null
+  /** E4-11: every period, and the one the verdict comes from; null with one period. The two above are averages. */
+  stages?: EhStage[] | null
+  worst_stage?: EhStage | null
   lole_h_per_horizon?: number | null
   horizon_years?: number | null
   target_lole_h_per_horizon?: number | null
@@ -1044,6 +1085,8 @@ export interface EhReferenceDesignReport {
   out_of_date_note?: string | null
   /** Export route only: the study record's own. */
   corrected_since_study?: boolean
+  /** The cause in words. */
+  corrected_since_text?: string
   pack_hash: string
   assumptions_hash: string
   ens_cap_permyriad?: number | null
@@ -1054,6 +1097,8 @@ export interface EhReferenceDesignReport {
   /** Decision 2: true only on a `pass` verdict; null = not established. */
   certified?: boolean | null
   cost_at_target_eur?: number | null
+  /** Why the cost at target is withheld: an older rule worked it out. */
+  cost_note?: string | null
   period_basis?: string | null
   /** The year a multi-period study's cost runs to, recorded when it was solved (issue 28). */
   valued_to_year?: number | null
@@ -1230,7 +1275,11 @@ export type EhReview =
         rare_outages_held?: EhRareOutagesHeld | null
         assumed_ranges?: EhAssumedRanges | null
         no_failure_data?: string | null
+        /** The sentence above is the verdict: only this supply holds back a reached goal. */
+        no_failure_data_holds?: boolean
+        /** The average over all years; `worst_stage` holds what the verdict is about in a staged plan. */
         mc_lole_h_per_year?: number | null
+        worst_stage?: EhStage | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null
         achieved_ens_permyriad?: number | null
@@ -1305,6 +1354,8 @@ export interface EhStudyPayload {
   out_of_date_note?: string | null
   /** True when an app update corrected the Monte Carlo since; absent otherwise. */
   corrected_since_study?: boolean
+  /** The cause in words. */
+  corrected_since_text?: string
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }
@@ -1550,9 +1601,23 @@ export type CurtailmentByCausePayload =
   | { status: 'not_established'; reason: CurtailmentNotEstablishedReason | (string & {})
       plants: Record<string, CurtailmentByCausePlant> }
 
+export interface AcPfNotes {
+  // `carried_mw`: the part of `peak_mw` that the flow still carries, as the input of a link.
+  unserved: { hours: number; peak_mw: number; carried_mw: number } | null
+  // Snapshots in which the optimisation's record is incomplete; the flow carries the whole load there.
+  no_balance: number
+  above_rating: Array<{ generator: string; hours: number; worst_mw: number; limit_mw: number }>
+  // Largest change against the optimisation, per generator that balances the flow.
+  balancing: Array<{ generator: string; max_mw: number }>
+  // `max_mw` is null when no snapshot has a solution.
+  without_generator: Array<{ bus: string; buses: number; max_mw: number | null }>
+  // Buses with neither a generator nor a branch: only links reach them.
+  single_buses: string[]
+}
+
 // One AC PF convergence row: `ok: null` means PyPSA did not report convergence
 // for that snapshot (unknown: neither converged nor failed).
-export type AcPfConvergenceRow = { snapshot: string; period?: number | string | null; ok: boolean | null }
+export type AcPfConvergenceRow = { snapshot: string | null; period?: number | string | null; ok: boolean | null }
 
 /** One card of the Results headline strip (`GET /results/headline_kpis`). */
 export interface HeadlineCard {
@@ -1702,6 +1767,8 @@ export const resultsApi = {
       by_period?: Array<LcohPeriodEntry>
     }
     currency: string
+    /** Links left out because the carriers of their buses don't say what they make. Only when there are any. */
+    unsure_links?: string[]
   }>('/results/lcoh').then(r => r.status === 204 ? null : r.data),
   // The cost per tonne of ammonia (guided-results 10): the Energy Hub report's figure
   // (`eh_report._fill_lcoa`), read from the served run. `total.buses` names the product bus it
@@ -1784,6 +1851,8 @@ export const resultsApi = {
   getEmissions: () =>
     client.get<{
       total_tCO2: number
+      // Set while a fuel unit states no efficiency, so every figure is too low (E5-34).
+      efficiency_note?: string | null
       by_carrier: Array<{ carrier: string; tCO2: number; share_pct: number }>
       by_generator: Array<{
         name: string; carrier: string; energy_mwh: number; tCO2: number
@@ -2151,10 +2220,13 @@ export const resultsApi = {
   // when transmission_losses was off during Stage 1.
   getLosses: (source?: ResultSource) => client.get<{
     enabled: boolean
-    total_mwh: number
-    peak_mw: number
-    total_demand_mwh: number
-    loss_pct_of_demand: number
+    // null when the AC power flow solved no snapshot.
+    total_mwh: number | null
+    peak_mw: number | null
+    total_demand_mwh: number | null
+    loss_pct_of_demand: number | null
+    // AC PF only: the figures cover the solved snapshots. `left_out` names at most 50 of the others.
+    hours?: { total: number; solved: number; left_out: Array<{ snapshot: string | null; period: number | string | null }> } | null
     by_branch: Array<{ component: string; name: string; loss_mwh: number; peak_mw: number; share_pct: number }>
   }>('/results/losses', tsParams(source)).then(r => r.status === 204 ? null : r.data),
   // Stage 2 (AC PF) status. `available=false` when no AC PF has run since
@@ -2163,10 +2235,16 @@ export const resultsApi = {
   // (badges in the picker, banner on the canvas for non-converged hours).
   getAcPfStatus: () => client.get<{
     available: boolean
+    // Why the last flow gave no result; absent when it did not fail.
+    failed?: string
+    // `failed` names no cause: the log does.
+    failed_internally?: boolean
     slack_bus_used?: string | null
     stripped_voll_slacks?: string[]
     // Shifting transformers that made lpf() seed the flow (DGS-SEED-1); empty = flat start.
     seeded_by?: string[]
+    // What the flow did that the optimisation did not; null for a flow run before these notes existed.
+    notes?: AcPfNotes | null
     // Legacy `{iso: bool}` dict — ambiguous on multi-period (same iso under
     // different periods collapses). Kept for backward compatibility.
     // `null` = PyPSA did not report convergence for that snapshot (AA-12).

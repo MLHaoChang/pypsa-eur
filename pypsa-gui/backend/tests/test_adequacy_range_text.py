@@ -237,6 +237,55 @@ def test_a_sizing_loop_says_it_uses_the_bad_case():
     assert note.endswith("Where no bad case is published, the good case is used.")
 
 
+def test_supply_without_failure_data_holds_the_verdict_back_in_words():
+    assert T.hold_text(["Solar 1"]) == (
+        "Not decided. The goal is reached if “Solar 1” never fails, but it has no failure data. Enter its failure rate "
+        "and repair time, or choose assumed failure data for it."
+    )
+    assert T.hold_text(["a", "b"]).endswith(
+        "never fail, but they have no failure data. Enter their failure rates and repair times, or choose assumed "
+        "failure data for them."
+    )
+    held = {"names": ["s"], "text": "Not decided. No data.", "holds": True}
+    review = review_report(_report(no_failure_data=held))
+    found = {f["id"]: f for f in review["findings"]}
+    assert (
+        found["certification_inconclusive"]["recommendation"] == "Not decided. No data."
+    )
+    assert found["certification_inconclusive"]["actions"] == []
+    assert "certification_no_failure_data" not in found
+    assert review["summary"]["no_failure_data_holds"] is True
+
+
+def test_the_comparison_names_several_machines_without_data_in_the_plural():
+    assert T.front_note_without_data(["a", "b"]) == (
+        "Every design counts “a” and “b” as never failing, because they have no failure data. The real shortfall can "
+        "be higher."
+    )
+
+
+def test_a_met_verdict_of_a_sizing_loop_says_what_it_rests_on():
+    one, two = {"names": ["Solar 1"], "text": ""}, {"names": ["a", "b"], "text": ""}
+    assert T.met_condition("met", one) == (
+        " This holds only if “Solar 1” never fails: it has no failure data, so a reliability study of this plan stays "
+        "not decided."
+    )
+    assert "“a” and “b” never fail: they have" in T.met_condition("met", two)
+    assert T.met_condition("unreachable", one) == T.met_condition("met", None) == ""
+
+
+def test_a_sizing_loop_names_the_supply_without_failure_data():
+    from services.adequacy.link_supply import sampled_fleet
+
+    n = pypsa.Network()
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=1.0)
+    n.add("Generator", "Solar 1", bus="b", carrier="my source", p_nom=1.0)
+    missing = T.without_data(n, storage=sampled_fleet(n).storage)
+    assert T.missing_note(missing).startswith(" “Solar 1” has no failure data")
+    assert T.missing_note(None) == ""
+
+
 def test_the_comparison_of_designs_says_which_case_of_which_machine():
     assert T.front_note({}) == ""
     assert T.front_note({"a": True, "b": False}) == (

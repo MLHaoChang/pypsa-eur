@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  aggregateTS,
   isTruncatedPayload, weightedSum, snapshotWeightAt, effectiveWeightAt, fmtEnergy, fmtMwhNumber,
   type TSPayload, type WeightCtx, type SnapshotWeightRow,
 } from './shared'
@@ -352,5 +353,16 @@ describe('fmtMwhNumber (P31 C3)', () => {
       { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
     expect(fmtMwhNumber(-0)).toBe('0')
     expect(fmtMwhNumber(Number.NaN)).toBe('—')
+  })
+})
+
+describe('aggregateTS with a snapshot that has no solution', () => {
+  const ts = (data: (number | null)[][]) => ({ index: data.map((_, i) => `2030-01-01T0${i}:00:00`), columns: ['a', 'b'], data }) as never
+  it('gives a gap for a row without any value, and still sums a row with some', () => {
+    const rows = aggregateTS(ts([[1, 2], [null, null], [null, 3]]), new Set(['a', 'b']))!
+    expect(rows.map(r => r.value)).toEqual([3, NaN, 3])
+  })
+  it('keeps 0 for a picked column that is empty beside others that are not', () => {
+    expect(aggregateTS(ts([[null, 3]]), new Set(['a']))!.map(r => r.value)).toEqual([0])
   })
 })

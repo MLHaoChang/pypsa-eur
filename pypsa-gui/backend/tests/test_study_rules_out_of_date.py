@@ -306,14 +306,13 @@ def test_the_business_case_route_reads_the_project_s_own_links(
     monkeypatch.setattr(
         results,
         "_state",
-        {"investment_case_report": {"x": 1}, "solver_config": None},
+        {"investment_case_report": {"assumptions_hash": "ic"}, "solver_config": None},
     )
     stored = {"inputs_digest": config_digest(_case()), "ic_assumptions_hash": "ic"}
-    assert results._bc_staleness_now(stored, (("ic",), None))["stale"] is False
+    case_key = (("ic", {}), None)
+    assert results._bc_staleness_now(stored, case_key)["stale"] is False
     n.meta["vintage_results"] = {"Link": {"tie": STAGED}}
-    assert results._bc_staleness_now(stored, (("ic",), None))["changed"] == [
-        "app_update"
-    ]
+    assert results._bc_staleness_now(stored, case_key)["changed"] == ["app_update"]
 
 
 def test_one_reason_for_a_front_that_a_correction_and_a_rule_reach():

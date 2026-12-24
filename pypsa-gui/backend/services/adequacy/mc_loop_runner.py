@@ -388,6 +388,7 @@ def start_mc(
                 metrics, goal, assumed = range_certificate.check(
                     metrics, at, ranged, alike=alike, goal_of=goal_of,
                     inputs=inputs, stop_event=stop_event)
+            goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
@@ -408,7 +409,7 @@ def start_mc(
                     "goal": _with_maintenance(_with_common_cause(
                         goal, common_cause_block), maintenance_block),
                     **({"assumed_ranges": assumed} if assumed else {}),
-                    **({"no_failure_data": no_data} if no_data else {}),
+                    **({"no_failure_data": missing} if missing else {}),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
                     "elcc": rows,
@@ -622,21 +623,18 @@ def _sidecar_basis(project_dir) -> dict | None:
 
 
 def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
-    """``lole_verdict`` of this run against the project's goal, with the goal
+    """``plan_verdict`` of this run against the project's goal, with the goal
     in h/yr and where it came from (``default`` = the site type's assumed
     goal); None when no goal applies. Stored with the result, so a later
     goal change never re-labels it."""
     if target_horizon is None:
         return None
-    from services.adequacy.lole_verdict import lole_verdict
+    from services.adequacy.lole_verdict import plan_verdict
     from services.adequacy.mc import MAX_DRAWS
 
     return {"target_lole_h": float(target["value"]),
             "target_source": target["source"],
-            **lole_verdict(metrics["lole_hours"], metrics.get("lole_ci"),
-                           target_horizon, metrics.get("event_h"),
-                           metrics["n_samples"], MAX_DRAWS,
-                           metrics.get("rare_outages"))}
+            **plan_verdict(metrics, target_horizon, MAX_DRAWS)}
 
 
 def _installed(n, name: str) -> dict | None:
