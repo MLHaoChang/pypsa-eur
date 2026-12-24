@@ -452,7 +452,7 @@ def _model_set(campus_bytes: bytes, network: str):
     # The UI shows this message under the Freeze button, so it is a plain
     # sentence with a next step; the parser or engine message goes to the log.
     try:
-        spec = yaml.safe_load(campus_bytes.decode("utf-8"))
+        spec = ce.load_yaml(campus_bytes.decode("utf-8"))
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
         raise _refused(UNREADABLE, exc) from exc
     try:

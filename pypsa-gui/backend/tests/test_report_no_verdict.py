@@ -251,6 +251,28 @@ def test_the_evidence_hash_on_unchanged_inputs_is_masters():
     assert SUMMARY_FIGURES not in net_ic.tables
 
 
+def test_the_report_says_from_when_the_payback_counts():
+    """The wording is the page's, put in at assembly: the collected evidence, and so its hash, keeps
+    the label every stored report was hashed with."""
+    from services import figure_words as FW
+    from services.reports.chapters import INVESTMENT
+
+    ev = collect_evidence(
+        study_report=None,
+        eh_report=None,
+        worksheet=None,
+        network=_sources(),
+        ic_report=_ic_report(),
+        ic_stale=False,
+    )
+    said = f"{FW.name('payback_years')} (years)"
+    assert "from financial close" in said
+    collected = [r[0] for r in ev.tables[INVESTMENT].rows]
+    shown = [r[0] for r in _doc(ev).tables[INVESTMENT].rows]
+    assert "Payback (years)" in collected and said not in collected
+    assert shown == [said if r == "Payback (years)" else r for r in collected]
+
+
 def _summary_rows(section):
     from services.reports.evidence import summary_figures_table
 

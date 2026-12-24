@@ -22,6 +22,7 @@ import { networkApi } from '../api/network'
 import { useUIStore } from '../store/uiStore'
 import { invalidateNetworkQueries, formatRelativeTime } from '../utils/projectActions'
 import { nk } from '../utils/queryKeys'
+import { showImportNotes } from '../utils/importNotes'
 import { appLog } from '../store/simulationStore'
 import { Dialog } from '../components/Dialog'
 import { gridspineApi } from '../api/gridspine'
@@ -44,7 +45,8 @@ import { CREATE_LABEL } from './newProjectVocabulary'
 
 export interface NewProjectWizardProps {
   existingProjects: ProjectInfo[]
-  onConfirm: (name: string) => void  // legacy "create blank" handler
+  // "Create blank". `overwrite` is true only when the overwrite warning was shown.
+  onConfirm: (name: string, overwrite: boolean) => void
   onClose: () => void
   isPending: boolean
   // Which tab to land on. The projects home surfaces the four tabs as four
@@ -71,7 +73,7 @@ type Tab = NewProjectTab
 // the energy-hub rows of this same table.
 export const TEMPLATES = [
   { id: '3bus',    name: '3-Bus Tutorial', description: 'Minimal AC network — 3 buses, 3 lines, 1 generator. Best starting point for learning PyPSA.', buses: 3,  lines: 3,  badge: 'simple',    available: true },
-  { id: 'ieee14',  name: 'IEEE 14-Bus',    description: 'Classic test case. 14 buses, 20 lines, 5 generators. Stable baseline for benchmarking.',     buses: 14, lines: 20, badge: 'reference', available: true },
+  { id: 'ieee14',  name: 'IEEE 14-Bus',    description: 'Classic test case. 14 buses, 17 lines, 3 transformers, 5 generators. Stable baseline for benchmarking.',     buses: 14, lines: 17, badge: 'reference', available: true },
   { id: 'belgium', name: 'Belgium Grid',   description: "PyPSA-Eur's Belgian network — OSM-derived HV grid clustered to 5 regions, with wind, solar, nuclear, gas, batteries and H2. Solves out of the box.", buses: 10, lines: 6, badge: 'PyPSA-Eur', available: true },
   // Built by gridspine's own producer (project_templates/_build.py::build_ieee39),
   // so a project made from it, solved and saved, is a valid dispatch source for
@@ -184,8 +186,9 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
 
   const trimmed = name.trim()
   const existing = existingProjects.find(p => p.name === trimmed)
-  const willOverwrite = existing !== undefined && existing.bus_count > 0
-  const commit = () => { if (trimmed) onConfirm(trimmed) }
+  // Whatever its bus count: an empty project can still hold a chat history.
+  const willOverwrite = existing !== undefined
+  const commit = () => { if (trimmed) onConfirm(trimmed, willOverwrite) }
   // P30 (B6): the backend's own projects root (local mode). Hosted mode
   // (404 → null) and a failed read show no line rather than a wrong path.
   // The folder itself is never named (gate B6-1): the backend's allocator
@@ -250,7 +253,7 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
             A project named <strong>{trimmed}</strong> already exists with {existing.bus_count} buses.
-            Creating a new project here will <strong>overwrite it</strong>.
+            Creating a new project here will <strong>overwrite it</strong>, including its chat history.
           </span>
         </div>
       )}
@@ -454,6 +457,7 @@ function FromFileTab({ onClose }: { onClose: () => void }) {
       setProjectName(res.imported)
       appLog('INFO', `Imported '${res.imported}' via wizard (${res.summary.buses} buses)`)
       toast.success(`Opened project “${res.imported}”`)
+      showImportNotes(res.summary)
       onClose()
       openInWorkbench(res.imported)
     },
@@ -584,7 +588,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
   const loadStage = useRef<'before' | 'loading' | 'loaded'>('before')
 
   const cloneMut = useMutation({
-    mutationFn: async ({ src, dest }: { src: string; dest: string }) => {
+    mutationFn: async ({ src, dest, overwrite }: { src: string; dest: string; overwrite: boolean }) => {
       // Load source into memory then save under destination. Two-step is
       // simpler than a backend clone endpoint and uses existing primitives.
       // After load(src) the backend is bound to `src`; save(dest, rebind=true)
@@ -592,6 +596,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       // to `dest` so the post-clone setCurrentProject(dest) below stays in sync
       // — otherwise saving the clone would 409 against the stale `src` binding.
       // expect is omitted: this is a deliberate save-under-a-new-name.
+      // force only after the overwrite warning: it also replaces the chat there.
       // Duplicating the open project: its unsaved edits belong in the copy, and
       // load(src) would drop them from memory, so save them first. In a
       // read-only tab they are someone else's: load(src) saves those itself,
@@ -618,7 +623,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       loadStage.current = 'loading'
       await projectsApi.load(src)
       loadStage.current = 'loaded'
-      const res = await projectsApi.save(dest, false, true, undefined, true)
+      const res = await projectsApi.save(dest, overwrite, true, undefined, true)
       return res
     },
     onSuccess: (res) => {
@@ -630,7 +635,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       setProjectName(res.saved)
       qc.invalidateQueries({ queryKey: ['projects'] })
       appLog('INFO', `Cloned '${sourceId}' → '${res.saved}' via wizard`)
-      toast.success(`Cloned to “${res.saved}”`)
+      if (!res.side_files_warning) toast.success(`Cloned to “${res.saved}”`)
       onClose()
       openInWorkbench(res.saved)
     },
@@ -669,10 +674,10 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
 
   const trimmed = newName.trim()
   // Overwrite detection. Mirrors BlankTab's `willOverwrite` logic so users
-  // see the same yellow banner pattern across tabs. `bus_count > 0` filters
-  // out empty projects (which are safe to overwrite without warning).
+  // see the same yellow banner pattern across tabs. Empty projects count
+  // too: they can hold a chat history.
   const destExisting = freshList.find(p => p.name === trimmed)
-  const willOverwrite = destExisting !== undefined && destExisting.bus_count > 0
+  const willOverwrite = destExisting !== undefined
   // Will the load step lose unsaved edits to the current project? Only when
   // there's an active project AND it's different from both src/dest AND there
   // are unsaved edits or results. If src === currentProject, the clone saves them
@@ -728,7 +733,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
 
       {/* Warnings (yellow). Two cases worth flagging up-front so the user
           doesn't lose work:
-            1. Destination overwrites an existing non-empty project.
+            1. Destination overwrites an existing project.
             2. The current project has unsaved edits that the load step will
                discard (load replaces in-memory state).
           Both surface as the same banner style as BlankTab.willOverwrite. */}
@@ -737,7 +742,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
             A project named <strong>{trimmed}</strong> already exists with {destExisting!.bus_count} buses.
-            Cloning will <strong>overwrite it</strong>.
+            Cloning will <strong>overwrite it</strong>, including its chat history.
           </span>
         </div>
       )}
@@ -760,7 +765,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
           Cancel
         </button>
         <button
-          onClick={() => sourceId && canClone && cloneMut.mutate({ src: sourceId, dest: trimmed })}
+          onClick={() => sourceId && canClone && cloneMut.mutate({ src: sourceId, dest: trimmed, overwrite: willOverwrite })}
           disabled={!canClone || cloneMut.isPending}
           className={`px-4 py-1.5 rounded text-xs font-semibold transition-colors disabled:opacity-40 ${
             willOverwrite || willDropDirty
@@ -773,7 +778,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
             : willOverwrite
             ? 'Overwrite & Clone'
             : willDropDirty
-            ? 'Discard edits & Clone'
+            ? 'Discard changes & clone'
             : willSaveSource
             ? 'Save & clone'
             : 'Duplicate project'}

@@ -60,13 +60,26 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.responses import Response
+from starlette.types import Scope
 import local_bootstrap
 import local_mode
 import security
 import static_gate
 from db import session as db_session_module
-from deps import bind_active_project, resolve_request_session, resolve_request_user
+from deps import (
+    ProjectLookupUnavailable,
+    bind_active_project,
+    is_logout,
+    project_lookup_refusal,
+    resolve_request_session,
+    resolve_request_user,
+)
+from services import app_workers
 from services import project_write_gate
+from services import request_text
 from services import active_project
 from services.app_version import APP_VERSION
 from services import fs_permission
@@ -92,6 +105,7 @@ from routers import (
     product_cost,
     party_scenarios,
     flow,
+    integrated_design,
     study_chain,
     time_base_fidelity,
     site_scene,
@@ -145,6 +159,16 @@ _UNDO_PREFIXES = ("/api/network/", "/api/io/")
 # Exact paths that must never trigger a snapshot (the undo endpoint itself,
 # and the info probe which is a GET anyway but listed for safety).
 _UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info"}
+
+
+def _authentication_required() -> JSONResponse:
+    return JSONResponse(
+        status_code=401,
+        content={"detail": "Authentication required"},
+        # Nudge stale Cursor preview sessions to drop cached SPA modules
+        # so the next real navigation picks up the login gate.
+        headers={"Clear-Site-Data": '"cache"'},
+    )
 
 
 def _bump_request_inputs() -> None:
@@ -619,6 +643,9 @@ def _load_skills_at_startup() -> None:
 
 
 async def lifespan(app: FastAPI):
+    # Before the schema, the queue and every sweep: a second server on this
+    # store must stop here (ONE-PROCESS-1).
+    app_workers.hold_project_store(get_settings().database_url, get_settings().projects_root)
     if local_mode.is_local_mode():
         # First run on a fresh machine has no app-data directory, no database
         # and no identity. Order matters: the directories must exist before
@@ -714,6 +741,13 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 — dream jobs wait for the next boot
         logger.exception("memory: dream worker did not start")
     _load_skills_at_startup()
+    # Called here and not registered with `on_event`: FastAPI ignores those
+    # handlers when the app has its own lifespan.
+    for step in (_chatbot_startup_check, _speech_boot_sweep):
+        try:
+            step()
+        except Exception:  # noqa: BLE001 — neither may fail boot
+            logger.exception("startup step failed; continuing without it")
     # Ask macOS for the projects root NOW, on a thread, rather than letting
     # the first data request discover it is gated. On a granted machine this
     # costs microseconds; on a fresh build it is what turns an unbounded hang
@@ -756,7 +790,12 @@ app = FastAPI(
     # its active project so the ~110 routes that name no project resolve
     # per-user instead of through a process global (Step 0b). Then refuses a
     # project viewer's write, after the binding it reads (project-viewer-role 01).
-    dependencies=[Depends(bind_active_project), Depends(project_write_gate.require_project_write)],
+    # Last, a JSON body with an invalid character (services/request_text.py).
+    dependencies=[
+        Depends(bind_active_project),
+        Depends(project_write_gate.require_project_write),
+        Depends(request_text.refuse_invalid_characters),
+    ],
 )
 
 # The Tariff model's defaults-pack stamp lookup (gridspine-library-eu 05, GK A G5-1):
@@ -786,11 +825,18 @@ async def _request_validation_as_422(request: Request, exc: RequestValidationErr
     Same body FastAPI's default handler builds, with non-finite inputs
     rendered as their repr. A tariff stamp refusal keeps its own kind
     (gridspine-library-eu 05, GK A G5-1): pydantic reports any ValueError as
-    ``value_error``, so it is re-typed ``tariff_stamp_unreadable`` here."""
-    return JSONResponse(
-        status_code=422,
-        content={"detail": _json_safe(jsonable_encoder(
-            [_typed_tariff_stamp_error(e) for e in exc.errors()]))})
+    ``value_error``, so it is re-typed ``tariff_stamp_unreadable`` here.
+    An ``input`` nested too deep to write is left out."""
+    errors = [_typed_tariff_stamp_error(e) for e in exc.errors()]
+    try:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": _json_safe(jsonable_encoder(errors))})
+    except RecursionError:
+        errors = [{k: v for k, v in e.items() if k != "input"} for e in errors]
+        return JSONResponse(
+            status_code=422,
+            content={"detail": _json_safe(jsonable_encoder(errors))})
 
 
 def _typed_tariff_stamp_error(err: dict) -> dict:
@@ -810,6 +856,12 @@ async def _scene_error_as_its_status(request: Request, exc: SceneError):
     ``{detail: {error_kind, message, …}}`` body the scene routes raise,
     never an unclassified 500."""
     return JSONResponse(status_code=exc.status, content=exc.to_body())
+
+
+@app.exception_handler(ProjectLookupUnavailable)
+async def _project_lookup_unavailable(request: Request, exc: ProjectLookupUnavailable):
+    return project_lookup_refusal()
+
 
 def _csrf_rejection(request: Request) -> JSONResponse | None:
     """
@@ -963,27 +1015,19 @@ async def undo_snapshot_middleware(request: Request, call_next):
                 )
             return JSONResponse(status_code=503, content={"detail": detail})
         if request.state.auth_user is None:
-            return JSONResponse(
-                status_code=401,
-                content={"detail": "Authentication required"},
-                # Nudge stale Cursor preview sessions to drop cached SPA modules
-                # so the next real navigation picks up the login gate.
-                headers={"Clear-Site-Data": '"cache"'},
-            )
+            return _authentication_required()
 
-        # ── Session-bound active project, MIDDLEWARE-LOCAL half (Step 0b) ──
-        # The binding the ENDPOINT sees is made in `deps.bind_active_project`,
-        # an app-level dependency: `BaseHTTPMiddleware` runs the downstream app
-        # in a task spawned by its own task group, and that task does not
-        # inherit contextvars set here.
+        # ── Session-bound active project (Step 0b) ─────────────────────────
+        # Bound here for the whole request: for this middleware's own code (the
+        # gates, the undo snapshot push, the dispatch-invalidation probe) and
+        # for the endpoint, which runs in a task that starts with a copy of
+        # this context. `deps.bind_active_project` binds the same project again
+        # and refuses if this binding did not arrive.
         #
-        # But this middleware ALSO runs code of its own against "the active
-        # network" — the undo snapshot push and the dispatch-invalidation probe
-        # below — and that code executes in THIS context. Without the binding
-        # here, both silently operated on the process foreground: undo stopped
-        # recording, and a topology edit no longer cleared stale solver
-        # dispatch, so the Results tab kept showing numbers for a network that
-        # had changed. Hence both bindings; they are not redundant.
+        # No binding, no request: a signed-in request whose project cannot be
+        # looked up is refused here, before any gate, undo snapshot or route.
+        # The one exemption is signing out (`deps.LOGOUT`): it needs no project
+        # and must work while lookups fail, so nothing is looked up for it.
         try:
             # Local re-import, deliberately. Later in THIS function several
             # blocks do `from services.pypsa_service import PyPSAService`, which
@@ -995,18 +1039,24 @@ async def undo_snapshot_middleware(request: Request, call_next):
             # to prevent. Keep this import, or hoist every other one.
             from services.pypsa_service import PyPSAService
 
-            with db_session_module.SessionLocal() as db:
-                session_row = resolve_request_session(request, db)
-                if session_row is not None:
-                    ctx, slot = active_project.resolve_for_session(db, session_row)
-                    # Context, P33b box (shared with the handler's context
-                    # copy, so the edit-counter bump below lands on the ctx
-                    # the request ENDED on), registry slot and scratch slot.
-                    PyPSAService.bind_request_scope(
-                        ctx, slot, active_project.scratch_key(session_row)
-                    )
+            if not is_logout(request):
+                with db_session_module.SessionLocal() as db:
+                    session_row = resolve_request_session(request, db)
+                    if session_row is not None:
+                        ctx, slot = active_project.resolve_for_session(db, session_row)
+                        # Context, P33b box (shared with the handler's context
+                        # copy, so the edit-counter bump below lands on the ctx
+                        # the request ENDED on), registry slot and scratch slot.
+                        PyPSAService.bind_request_scope(
+                            ctx, slot, active_project.scratch_key(session_row)
+                        )
+                    elif not local_mode.is_local_mode():
+                        # The session ended between the two lookups. The desktop
+                        # app has no session and works on the process network.
+                        return _authentication_required()
         except Exception:  # noqa: BLE001
             logger.exception("could not bind the session's active project")
+            return project_lookup_refusal()
 
     # ── Shutting-down gate (workstream H, step 1) ─────────────────────
     # Set before the quit confirmation is even shown, and cleared again if the
@@ -1415,7 +1465,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     # The results pages read which solve they show and whether it is out of date (template-e2e 58).
-    expose_headers=[security.REPLICA_HEADER, RESULTS_SOURCE_HEADER, "X-Results-State"],
+    expose_headers=[security.REPLICA_HEADER, RESULTS_SOURCE_HEADER, "X-Results-State", io.NOT_CARRIED_HEADER,
+                    io.SNAPSHOT_HEADER],
 )
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -1562,6 +1613,12 @@ app.include_router(
     study_chain.router, prefix="/api/projects", tags=["study-chain"],
     dependencies=_projects_router_guard,
 )
+# The integrated design (P0): `/{name}/integrated-design`, the stored result in
+# words, read only. Same guard; before the catch-all.
+app.include_router(
+    integrated_design.router, prefix="/api/projects", tags=["integrated-design"],
+    dependencies=_projects_router_guard,
+)
 # Time-base fidelity (DC chain 12): `/{name}/time-base-fidelity`, read only.
 # Same guard; before the catch-all.
 app.include_router(
@@ -1666,25 +1723,24 @@ app.include_router(memory.router, prefix="/api/memory", tags=["memory"])
 app.include_router(memory_dream.router, prefix="/api/memory", tags=["memory"])
 
 
-@app.on_event("startup")
 def _speech_boot_sweep() -> None:
     """LC-07: settle speech sessions a previous process left holding budget.
 
-    Live-voice 01: when speech is enabled, install the LiveKit transport from
-    the environment first, so the sweep can also delete the rooms it settles.
+    Live-voice 01: install the LiveKit transport from the environment first, so
+    the sweep can also delete the rooms it settles. Nothing runs with speech off.
     """
     from services import live_speech
-    if live_speech.enabled():
-        try:
-            from harness.providers import hosted_speech
+    if not live_speech.enabled():
+        return
+    try:
+        from harness.providers import hosted_speech
 
-            live_speech.configure_transport(hosted_speech.transport_from_env())
-        except Exception as exc:  # noqa: BLE001 — speech stays off; the app boots
-            logger.warning("speech transport not configured: %s", type(exc).__name__)
+        live_speech.configure_transport(hosted_speech.transport_from_env())
+    except Exception as exc:  # noqa: BLE001 — speech stays off; the app boots
+        logger.warning("speech transport not configured: %s", type(exc).__name__)
     live_speech.start_boot_sweep()
 
 
-@app.on_event("startup")
 def _chatbot_startup_check() -> None:
     """
     Soft probe — log whether ANTHROPIC_API_KEY is set so operators see a
@@ -1757,6 +1813,44 @@ class _DistAssets(StaticFiles):
         self.all_directories = [_dist() / "assets"]
         return super().lookup_path(path)
 
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        """
+        The `.gz` file the build wrote beside the asset when the client takes
+        gzip, else the asset itself.
+
+        A range request is answered from the same file a full request would be:
+        the two have different ETags, and a client resuming a compressed
+        download needs compressed bytes. `Vary` goes on both.
+        """
+        if path.endswith(".gz"):
+            # Only reachable as an encoding of the asset, never as a file.
+            raise HTTPException(status_code=404)
+        response = None
+        if static_gate.accepts_gzip(", ".join(Headers(scope=scope).getlist("accept-encoding"))):
+            try:
+                # Content-Type comes out as the asset's own: `guess_type` reads
+                # `spa.js.gz` as JavaScript, gzip-encoded.
+                response = await super().get_response(f"{path}.gz", scope)
+            except StarletteHTTPException:
+                pass  # no `.gz`; the plain lookup below raises any real error
+            else:
+                if response.status_code != 304:
+                    response.headers["Content-Encoding"] = "gzip"
+        if response is None:
+            response = await super().get_response(path, scope)
+        response.headers["Vary"] = "Accept-Encoding"
+        return response
+
+    def file_response(
+        self, full_path: str | Path, stat_result: os.stat_result, scope: Scope, status_code: int = 200
+    ) -> Response:
+        # Set here because this is the stat the response's length comes from.
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = static_gate.asset_cache_control(
+            str(full_path).removesuffix(".gz"), age=time.time() - stat_result.st_mtime
+        )
+        return response
+
 
 def _entry_under(root: Path, relative: str) -> Path | None:
     """
@@ -1828,7 +1922,8 @@ def _entry_under(root: Path, relative: str) -> Path | None:
     return resolved if resolved.is_file() else None
 
 
-app.mount("/assets", _DistAssets(check_dir=False), name="assets")
+_dist_assets = _DistAssets(check_dir=False)
+app.mount("/assets", _dist_assets, name="assets")
 
 
 @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -1842,7 +1937,12 @@ def serve_spa(full_path: str, request: Request):
         candidate = _entry_under(dist, full_path)
         if candidate is None:
             raise HTTPException(status_code=404, detail="Not found")
-        return FileResponse(candidate)
+        # These names carry no hash, so without a header a browser may keep the
+        # previous version's brand.css and pair it with this version's app. The
+        # assets app's `file_response` is used for its 304 answers.
+        response = _dist_assets.file_response(candidate, candidate.stat(), request.scope)
+        response.headers["Cache-Control"] = static_gate.unhashed_cache_control(path)
+        return response
 
     # NOT request.state.auth_user: the auth middleware only sets it for /api/*
     # paths, so for an HTML route it is always None and every authenticated deep
@@ -1860,4 +1960,6 @@ def serve_spa(full_path: str, request: Request):
     )
     if kind == "redirect":
         return RedirectResponse(url=target, status_code=302)
-    return FileResponse(dist / target)
+    # The page names the hashed files, so a kept copy would ask for the previous
+    # version's (why not `no-cache`: `static_gate.unhashed_cache_control`).
+    return FileResponse(dist / target, headers={"Cache-Control": static_gate.NO_STORE})

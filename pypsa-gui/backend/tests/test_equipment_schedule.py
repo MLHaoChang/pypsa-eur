@@ -450,6 +450,26 @@ def test_the_transformer_criterion_names_the_case_that_set_it(tmp_path, kw, flow
 
 
 @pytest.mark.parametrize(
+    "kw, said",
+    [
+        ({}, None),
+        ({"unconverged_hours": math.nan}, None),
+        ({"unconverged_hours": 1}, "1 hour without a load-flow solution is left out."),
+        (
+            {"unconverged_hours": 2},
+            "2 hours without a load-flow solution are left out.",
+        ),
+    ],
+)
+def test_a_size_that_leaves_out_unsolved_hours_says_so(tmp_path, kw, said):
+    governing = _sizing(_run(tmp_path, rated=False), **kw)["governing"]
+    if said is None:
+        assert "not confirmed" not in governing.lower()
+    else:
+        assert governing.endswith(f". Not confirmed: {said}")
+
+
+@pytest.mark.parametrize(
     "declared, flag",
     [(40.0, "declared_below_chosen"), (63.0, None), (80.0, None), (math.nan, None)],
 )
@@ -988,3 +1008,13 @@ def test_an_assumption_unit_writes_mm_squared(tmp_path):
     out = es.build(_run(tmp_path))
     units = [a["unit"] for a in out["assumptions"] if isinstance(a.get("unit"), str)]
     assert any("mm²" in u for u in units) and not any("mm2" in u for u in units)
+
+
+def test_the_schedule_refuses_a_campus_with_switches(tmp_path):
+    run = _run(tmp_path)
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    tie = {"kind": "tie", "from_bus": "MV1", "to_bus": "MV2", "normal_position": "open"}
+    spec["campus"]["switches"] = {"TIE": tie}
+    (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    with pytest.raises(cs.ContractError, match="switches are not supported yet"):
+        es.build(run)

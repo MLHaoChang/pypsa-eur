@@ -84,13 +84,13 @@ def test_hydrogen_generator_row_has_no_curtailment():
     n = _network({'h2': 'hydrogen', 'catalogue_h2': 'H2', 'pv': 'solar', 'water': 'hydro', 'thermal': 'gas'})
     rows = _rows(n)
     for carrier in ['hydrogen', 'Hydrogen']:
-        assert rows[carrier]['curtailment_mwh'] == 0.0
-        assert rows[carrier]['curtailment_pct'] == 0.0
+        assert rows[carrier]['curtailment_mwh'] is None
+        assert rows[carrier]['curtailment_pct'] is None
         assert rows[carrier]['energy_mwh'] == pytest.approx(16.0)
     for carrier in ['solar', 'hydro']:
         assert rows[carrier]['curtailment_mwh'] == pytest.approx(24.0)
         assert rows[carrier]['curtailment_pct'] == pytest.approx(60.0)
-    assert rows['gas']['curtailment_mwh'] == 0.0
+    assert rows['gas']['curtailment_mwh'] is None
 
 
 def test_curtailment_tab_agrees_with_carrier_kpis_on_hydrogen():
@@ -105,7 +105,7 @@ def test_curtailment_tab_agrees_with_carrier_kpis_on_hydrogen():
     assert 'hydro_unit' in columns
     assert 'h2_unit' not in columns
     rows = _rows(n)
-    assert rows['hydrogen']['curtailment_mwh'] == 0.0
+    assert rows['hydrogen']['curtailment_mwh'] is None
     assert rows['hydro']['curtailment_mwh'] == pytest.approx(24.0)
     # Subsidy is an independent opt-in and remains effective for hydrogen.
     n.generators['curtailment_cost'] = 0.0

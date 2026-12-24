@@ -10,7 +10,7 @@ _collect(where, spec, _UPS_REQUIRED, out)
 if "ups_bridged" in sc and "pickup_blocks" not in spec:
 raise ContractError(f"{where}: the ups_bridged scenario needs pickup_blocks")
 bad = wrong(u["it_load"], "load")
-raise ContractError(f"{where}.{name}.it_load names {bad}, which are not loads")
+raise ContractError(f"{where}.{name}.it_load names {short(bad)}, which are not loads")
 if "ups_bridged" in req["scenarios"]:
 _UPS_GOVERNED = frozenset({"walk_in_s", "f_window_hz", "transfers_on_islanding"})
 governed = _UPS_GOVERNED if kind == "ups" else _CONVERTER_GOVERNED

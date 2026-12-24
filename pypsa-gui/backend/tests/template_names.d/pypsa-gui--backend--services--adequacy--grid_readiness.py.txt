@@ -10,6 +10,7 @@ if _load_words(inp) != _LOAD_WORDS["eh_datacenter"]:
 from models.flex_archetypes import DataCentreLoadSpec
 spec = DataCentreLoadSpec.model_validate(inp.dc_spec)
 f"dc_load: the stored data-centre spec with its cooling plant does not "
+why = "the UPS walk-in time is not known" if many else "its walk-in time is not known"
 from models.flex_archetypes import DataCentreLoadSpec
 spec = DataCentreLoadSpec.model_validate(raw)
 + after["ups_ramp_mw_per_min"] + frac * before) if before is not None else None

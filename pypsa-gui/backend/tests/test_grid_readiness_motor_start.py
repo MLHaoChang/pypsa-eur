@@ -148,6 +148,13 @@ def test_the_grid_forming_battery_supplies_q_gfm(tmp_path):
     assert row["motor_start"]["q_gfm_mvar"] == pytest.approx(q, rel=1e-9)
     assert row["project_value"] == pytest.approx((Q_DOL - q) / (sk / 1.1) * 100, abs=1e-4)
     assert f"Q_gfm {q:.4g} Mvar (bess_new" in row["note"] and "conservative" not in row["note"]
+    # Integrated design, issue 28: the remedy's figures count the battery's support too. A 20 times bigger motor
+    # fails; on a drive 40 000 kW draws 20 · 2.352941 · 0.312250 = 14.694118 Mvar.
+    n.links.loc["mill", "motor_kw"] = 40000.0
+    row = _row(d, n)
+    by = {o["method"]: o["du_pct"] for o in row["motor_start"]["options"]}
+    assert row["verdict"] == "warn" and by["dol"] == pytest.approx(row["project_value"], abs=1e-4)
+    assert by["vfd"] == pytest.approx((14.694118 - q) / (sk / 1.1) * 100, abs=1e-4)
 
 
 def test_without_a_limit_the_row_is_unknown(tmp_path):
@@ -173,3 +180,68 @@ def test_a_string_yes_flagged_process_unit_gets_its_motor_start_row(tmp_path):
     n.links["eh_process"] = pd.Series([False, "yes"], index=n.links.index, dtype=object)
     row = _row(tmp_path, n)
     assert row["project_value"] == pytest.approx(9.8761, abs=1e-4) and row["verdict"] == "warn"
+
+
+# ── the remedy of a failed row (integrated design, issue 28) ──────────────────
+
+
+def test_a_failed_row_names_the_start_method_as_the_remedy_right_after_the_result(tmp_path):
+    # The fixture's 2000 kW: DOL 9.876 %, soft starter 4.849 %, drive 0.539 % (hand values in tests/gridspine).
+    row = _row(tmp_path, _site(method="dol"))
+    assert ("dU 9.876 % (above 3 %). Another start method would meet the limit of 3 %. Estimated voltage change: "
+            "variable-speed drive 0.5 % (within the limit), soft starter 4.8 % (above, only for a motor that starts "
+            "unloaded through a clutch), direct on line 9.9 % (in use, above). Assumed data behind this result: "
+            "start current and power factor, the limit, the fault level. The PoC has no minimum") in row["note"]
+    ms = row["motor_start"]
+    assert [(o["method"], o["verdict"], o["in_use"]) for o in ms["options"]] == [
+        ("dol", "fail", True), ("soft", "fail", False), ("vfd", "pass", False)]
+    assert ms["remedy"] in row["note"]
+    assert ms["assumed_inputs"] == ["start current and power factor", "the limit", "the fault level"]
+
+
+def test_applying_the_remedy_to_a_unit_with_its_own_multiple_gives_the_named_value(tmp_path):
+    n = _site(method="dol")
+    n.links["i_start_pu"] = [math.nan, 7.0]
+    row = _row(tmp_path, n)
+    assert "also clear or replace the entered start current multiple" in row["note"]
+    named = next(o for o in row["motor_start"]["options"] if o["method"] == "vfd")["du_pct"]
+    n.links.loc["mill", ["start_method", "i_start_pu"]] = ["vfd", math.nan]
+    after = _row(tmp_path, n)
+    assert after["verdict"] == "pass" and after["project_value"] == pytest.approx(named, abs=1e-4)
+    assert named == pytest.approx(0.538784, rel=1e-5)
+
+
+def test_a_pass_has_no_remedy_and_stays_marked_assumed(tmp_path):
+    row = _row(tmp_path, _site(method="vfd"))
+    assert row["verdict"] == "pass" and row["assumed"] is True
+    assert row["motor_start"]["options"] == [] and row["motor_start"]["remedy"] is None
+    assert "start method would" not in row["note"]
+
+
+def test_without_a_fault_level_there_is_no_remedy(tmp_path):
+    row = _row(tmp_path, _site(sk=math.nan))
+    assert row["motor_start"]["remedy"] is None and row["motor_start"]["assumed_inputs"] == []
+    assert "within the limit" not in row["note"]
+
+
+def test_without_a_limit_there_is_no_remedy(tmp_path):
+    from tests.test_grid_readiness import _profile_without
+
+    name, dirs = _profile_without(tmp_path, "rvc_limit_pct")
+    row = _rows(G.grid_readiness(tmp_path, _site(), name, profile_dirs=dirs))["motor_start:mill"]
+    assert row["motor_start"]["remedy"] is None and "within the limit" not in row["note"]
+    assert "the limit" not in row["motor_start"]["assumed_inputs"]
+
+
+def test_a_limit_from_the_grid_code_is_not_listed_as_assumed(tmp_path):
+    from tests.test_grid_readiness import _profile_without
+
+    name, dirs = _profile_without(tmp_path)
+    path = dirs[0] / f"{name}.yaml"
+    code = json.loads(path.read_text())
+    code["rvc_limit_pct"].update(value=3.0, clause="Code 4.2", source="code")
+    path.write_text(json.dumps(code))
+    row = _rows(G.grid_readiness(tmp_path, _site(), name, profile_dirs=dirs))["motor_start:mill"]
+    assert row["verdict"] == "warn"
+    assert row["motor_start"]["assumed_inputs"] == ["start current and power factor", "the fault level"]
+    assert "Assumed data behind this result: start current and power factor, the fault level." in row["note"]

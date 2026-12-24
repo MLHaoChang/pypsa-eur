@@ -1,2 +1,1 @@
-LIMIT = ("Bridge-energy and pickup failures (E4, ups_bridged) get no cut: a cut bounds the "
-"inertia, headroom or droop gain at the instant of islanding, not the UPS energy or "
+LIMIT = ("There are no cuts for a lack of stored energy, a UPS that runs empty, a start from a dead bus or planned "

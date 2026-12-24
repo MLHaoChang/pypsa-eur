@@ -14,7 +14,9 @@ database whose identity was never seeded. The frontend falls back to
 """
 from __future__ import annotations
 
+import json
 import os
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -77,6 +79,18 @@ def test_an_auth_none_profile_is_ready(client, monkeypatch):
     assert _by_id(body)["local"]["chat_ready"] is True
 
 
+def test_run_ready_needs_the_key_and_a_price(client, monkeypatch):
+    rate = {"input_tokens": 1, "cache_read_tokens": 1, "cache_create_tokens": 1, "output_tokens": 1}
+    monkeypatch.setenv("PYPSA_GUI_MODEL_RATES_EUR", json.dumps({"priced": rate}))
+    profiles = [replace(_profile(pid, auth=auth), model=model) for pid, auth, model in (
+        ("both", "none", "priced"), ("no-price", "none", "unlisted"), ("no-key", "bearer", "priced"))]
+    monkeypatch.delenv(profiles[2].key_env, raising=False)
+    llm_config.save_profiles(profiles, llm_config.BUILTIN_SONNET_ID)
+    by = _by_id(client.get("/api/chat/profiles").json())
+    assert {pid: by[pid]["run_ready"] for pid in ("both", "no-price", "no-key")} == {
+        "both": True, "no-price": False, "no-key": False}
+
+
 def test_each_profile_agrees_with_health_for_the_active_one(client, monkeypatch):
     """The per-profile rule IS the `/health` rule: for the active profile both
     routes say the same thing, with and without its key."""
@@ -90,13 +104,13 @@ def test_each_profile_agrees_with_health_for_the_active_one(client, monkeypatch)
         assert active["chat_ready"] is h["chat_ready"]
 
 
-def test_profiles_carry_no_key_name_and_only_the_four_fields(client, monkeypatch):
+def test_profiles_carry_no_key_name_and_only_the_five_fields(client, monkeypatch):
     p = _profile("keyed", auth="bearer")
     llm_config.save_profiles([p], llm_config.BUILTIN_SONNET_ID)
     monkeypatch.setenv(p.key_env, "sk-secret-value")
     r = client.get("/api/chat/profiles")
     for prof in r.json()["profiles"]:
-        assert set(prof) == {"id", "label", "wire", "chat_ready"}
+        assert set(prof) == {"id", "label", "wire", "chat_ready", "run_ready"}
         assert isinstance(prof["chat_ready"], bool)
     assert "PYPSA_GUI_LLM_KEY" not in r.text
     assert "sk-secret-value" not in r.text
