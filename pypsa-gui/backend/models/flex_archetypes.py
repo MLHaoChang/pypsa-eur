@@ -116,6 +116,10 @@ class DcPhase(BaseModel):
         return data
 
 
+#: MWh of fuel per MWh of electricity of a genset nobody entered one for; the fuel studies use it too.
+GENSET_HEAT_RATE = 2.8
+
+
 class GensetSpec(BaseModel):
     """The backup genset's fuel and run limits. Its size comes from the template and
     sizing, its fuel price from the backup block (DC 05e removed ``power_mw`` and
@@ -123,7 +127,7 @@ class GensetSpec(BaseModel):
 
     fuel: Literal["diesel", "gas", "hvo", "hydrogen"] = "diesel"
     run_hours_cap_per_year: float | None = Field(default=None, ge=0)
-    heat_rate_mwh_fuel_per_mwh_el: float = Field(default=2.8, gt=0)
+    heat_rate_mwh_fuel_per_mwh_el: float = Field(default=GENSET_HEAT_RATE, gt=0)
 
 
 class AiWorkloadSpec(BaseModel):

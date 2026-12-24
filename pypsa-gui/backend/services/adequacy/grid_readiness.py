@@ -2657,8 +2657,9 @@ def _lole_row(inp: _Inputs) -> dict:
                         f"{', '.join(map(str, p.get('feeders') or []))} could add "
                         + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
                            else "hours the study did not resolve, and its bound was not recorded"))
-    if verdict in ("pass", "fail") and (rests := stored_if(payload)):
-        why += f"; it {'is within' if verdict == 'pass' else 'misses'} the goal {rests}"
+    missed = payload.get("verdict") == "fail"
+    if (missed or verdict == "pass") and (rests := stored_if(payload)):
+        why += f"; it {'misses' if missed else 'is within'} the goal {rests}"
     if payload.get("common_cause_note"):
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.

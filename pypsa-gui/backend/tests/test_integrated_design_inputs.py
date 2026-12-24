@@ -56,6 +56,8 @@ RULE_MODULES = {
     "services.adequacy.run_up",
     "services.adequacy.joint_outages",
     "services.adequacy.fuel_tank",
+    "services.adequacy.fuel_source",
+    "services.adequacy.site_fuel",
     "services.adequacy.common_cause",
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
@@ -78,6 +80,9 @@ RULE_MODULES = {
 CHANGES_NO_FIGURE = {
     "models.schemas": {"FIRM_POWER_K_MAX": "the limit of a sizing setting"},
     "services.adequacy.eh_review": {"_fmt": "writes a number in a sentence"},
+    "services.adequacy.island_config": {
+        "SIDECAR_NAME": "the name of a pinned file"
+    },
     "services.adequacy.ram_exchange": {
         "RamExchangeError": "a refusal",
         "floor_row": "the reserve of a sizing run, which no design runs",
@@ -90,7 +95,9 @@ CHANGES_NO_FIGURE = {
         "eh_custom_columns": "the names of the tag columns, whose values are pinned"
     },
     "services.process_products": {"bus_unit": "refuses a grid side not in MW"},
+    "services.pypsa_service": {"PyPSAService": "says where the run's files are"},
     "services.solver": {"firm_power": "a sizing setting, which no design runs"},
+    "services.solver.island": {"_named": "writes names in a sentence"},
     "services.solver.runtime": {"_safe_log": "writes to the log"},
     "services.solver_service": {
         "_canonical_load_carrier_key": "passes on the one of services.solver.assumptions"

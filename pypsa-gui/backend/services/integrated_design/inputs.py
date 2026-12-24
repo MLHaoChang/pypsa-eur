@@ -72,6 +72,8 @@ RULE_MODULES = (
             "run_up",
             "joint_outages",
             "fuel_tank",
+            "fuel_source",
+            "site_fuel",
             "common_cause",
             "maintenance",
             "eh_stages",
@@ -93,6 +95,7 @@ RULE_MODULES = (
 )
 #: The functions and constants the engine uses of modules that do much else, so an edit elsewhere in them changes nothing.
 RULE_HELPERS = {
+    "models.flex_archetypes": ("GENSET_HEAT_RATE",),
     "services.solver.assumptions": (
         "_canonical_load_carrier_key",
         "_LOAD_ELECTRICAL_ALIASES",
@@ -100,6 +103,7 @@ RULE_HELPERS = {
         "_LOAD_HYDROGEN_TOKENS",
     ),
     "services.adequacy.eh_study": ("critical_buses",),
+    "services.adequacy.island_config": ("load_island_config",),
     "services.adequacy.scr_gate": ("_solved",),
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),

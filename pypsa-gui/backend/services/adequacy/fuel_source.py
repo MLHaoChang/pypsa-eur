@@ -32,9 +32,9 @@ def source_of(carrier) -> str | None:
 
 def default_efficiency() -> float:
     """The load spec's default heat rate as an efficiency (a diesel figure, lower heating value)."""
-    from models.flex_archetypes import GensetSpec
+    from models.flex_archetypes import GENSET_HEAT_RATE
 
-    return 1.0 / GensetSpec.model_fields["heat_rate_mwh_fuel_per_mwh_el"].default
+    return 1.0 / GENSET_HEAT_RATE
 
 
 def efficiency_of(n, generator) -> tuple[float, bool]:
