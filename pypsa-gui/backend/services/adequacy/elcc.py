@@ -344,6 +344,9 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         h.update(f"\x1b{p.name!r}\x1f{tuple(p.feeders)!r}\x1f"  # repr-ok: key
                  f"{tuple(p.units)!r}\x1f{tuple(p.stores)!r}\x1f".encode())  # repr-ok: key
         h.update(np.ascontiguousarray(p.load, dtype=np.float64).tobytes())
+        if p.lossy_load is not None:  # E4-41
+            h.update(b"\x15" + bytes([p.counts_inner])
+                     + np.ascontiguousarray(p.lossy_load, dtype=np.float64).tobytes())
         for mw in p.feeder_mw:  # E4-06
             h.update(np.ascontiguousarray(mw, dtype=np.float64).tobytes())
         if p.back_mw:  # E4-28

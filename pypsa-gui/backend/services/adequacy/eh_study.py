@@ -818,7 +818,7 @@ def _stage_mc_certify(st: _Study) -> None:
             *(x / horizon_years for x in (lole, lo, hi)), float(target),
             draws=int(res["n_samples"]), most=mc_mod.MAX_DRAWS,
             covers=[*(["the worst chance measured that a generator fails to start"] if worst else []),
-                    *(["the cable or transformer that loses most, where power has several ways"] if ways else [])])
+                    *(ways["covers"] if ways else [])])
     if verdict != "pass" and confident:
         confident = False
     pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),

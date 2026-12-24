@@ -169,12 +169,22 @@ HELD = (
     "The goal holds if power takes the cable or transformer that loses least, but not if it takes the one that loses "
     "most. Plan more supply, or reduce the losses of that way."
 )
+#: The same where only the losses inside a cut-off section break it.
+HELD_INSIDE = (
+    "The goal holds without what is lost inside a section that must stay on while its feeders are out, but not with the "
+    "most that can be. Give that section more supply of its own, or reduce its losses."
+)
 
 
 def worst_ways(inputs):
-    """``inputs`` with all power on the open way that loses most, or None where
-    that is no other than the one that loses least."""
-    if not any(p.worst for p in inputs.parts):
+    """``inputs`` with all power on the open way that loses most, and with what
+    the cables inside a section lose while it is on its own
+    (``PocketSpec.lossy_load``); None where neither makes a difference."""
+    ways = any(p.worst for p in inputs.parts)
+    inside = any(
+        p.lossy_load is not None and not p.counts_inner for p in inputs.pockets
+    )
+    if not ways and not inside:
         return None
     parts = tuple(
         dataclasses.replace(p, into=p.worst[0], back=p.worst[1], worst=None)
@@ -182,15 +192,110 @@ def worst_ways(inputs):
         else p
         for p in inputs.parts
     )
-    return dataclasses.replace(inputs, parts=parts)
-
-
-def worst_ways_text(per_year: float) -> str:
-    return (
-        "Power can reach some loads over more than one cable or transformer, and which one carries it changes with the "
-        f"outages. If it always took the one that loses most, {per_year:.3g} h/yr would be expected. The upper end of "
-        "the range covers that."
+    pockets = tuple(
+        p if p.lossy_load is None else dataclasses.replace(p, counts_inner=True)
+        for p in inputs.pockets
     )
+    return dataclasses.replace(inputs, parts=parts, pockets=pockets)
+
+
+def worst_ways_said(inputs, per_year: float) -> dict:
+    """What a result says about the run of ``worst_ways(inputs)``: ``text``,
+    what the upper end ``covers`` and why a pass is ``held``."""
+    ways = any(p.worst for p in inputs.parts)
+    names = [f"“{p.name}”" for p in inputs.pockets if p.lossy_load is not None]
+    text, covers = [], []
+    if ways:
+        covers.append(
+            "the cable or transformer that loses most, where power has several ways"
+        )
+        text.append(
+            "Power can reach some loads over more than one cable or transformer, and which one carries it changes with "
+            "the outages. The expected hours count the one that loses least, the upper end of the range the one that "
+            "loses most."
+        )
+    if names:
+        covers.append(
+            f"the most that is lost inside {' and '.join(names)} while cut off"
+        )
+        text.append(
+            f"What cables and transformers inside {' and '.join(names)} lose while its feeders are out is only in the "
+            "upper end of the range, at the most it can be."
+        )
+    text.append(f"At that end {per_year:.3g} h/yr would be expected.")
+    return {
+        "text": " ".join(text),
+        "covers": covers,
+        "held": HELD if ways else HELD_INSIDE,
+    }
+
+
+def inner_load(n, buses, units, stores, inputs, load):
+    """``load`` (MW per step) of the section ``buses`` with what its own cables
+    lose at most when its ``units`` and ``stores`` alone feed it, or None where
+    nothing loses any: every load over the worst way from any of its supplies
+    (GK A2: a bound, not a balance)."""
+    from services.adequacy.connected import electrical_demand
+    from services.adequacy.losses import site_losses
+    from services.solver.storage_inventory import list_storages
+
+    inside = {str(b) for b in buses}
+    here: dict = {}
+    for name, mw in electrical_demand(n):
+        bus = str(n.loads.at[name, "bus"])
+        if bus in inside:
+            here[bus] = here.get(bus, 0.0) + mw
+    size = {
+        u.name: float(
+            np.max(u.capacity_mw if u.capacity_series is None else u.capacity_series)
+        )
+        for u in inputs.units
+    }
+    gives, holds = {}, {}
+    for u in units:
+        link = u.removeprefix("link:")
+        bus = str(n.links.at[link, "bus1"] if link != u else n.generators.at[u, "bus"])
+        gives[bus] = gives.get(bus, 0.0) + size[u]
+    place = {str(e.name): str(e.bus) for e in list_storages(n)}
+    for s in inputs.storage:
+        if s.name in stores:
+            bus = place[s.name]
+            holds[bus] = holds.get(bus, 0.0) + float(s.p_nom_mw)
+    peaks = {bus: float(np.max(mw, initial=0.0)) for bus, mw in here.items()}
+    found = site_losses(n, inside, gives, peaks, holds)
+    if found is None:
+        return None
+    of = {b: j for j, p in enumerate(found.parts) for b in p.buses}
+
+    def way(j) -> list:
+        out = []
+        while j is not None:
+            out.append(j)
+            j = found.parts[j].parent
+        return out
+
+    def arrives(start, end):
+        up, down = way(of.get(start)), way(of.get(end))
+        out = 1.0
+        for k, which in ((1, up), (0, down)):
+            for j in which:
+                if not (j in up and j in down):
+                    p = found.parts[j]
+                    out = out * (p.worst or (p.into, p.back))[k]
+        return np.broadcast_to(out, np.shape(load))
+
+    total = sum(here.values())
+    raised = 0.0
+    for bus, mw in here.items():
+        # From where nothing arrives, nothing is lost on the way.
+        ways = [
+            np.where((s := arrives(b, bus)) > 0.0, s, 1.0) for b in {*gives, *holds}
+        ]
+        raised = raised + mw / np.min(ways, axis=0) if ways else raised + mw
+    more = np.divide(
+        raised, total, out=np.ones(np.shape(load)), where=np.asarray(total) > 0.0
+    )
+    return np.asarray(load, dtype=float) * more if (more > 1.0).any() else None
 
 
 def loss_notes(found, cfg) -> list[str]:

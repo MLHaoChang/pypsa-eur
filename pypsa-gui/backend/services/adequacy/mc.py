@@ -292,6 +292,11 @@ class PocketSpec:
     certain: tuple = ()
     #: Its buses, for the losses of the part of the site it lies in (E4-41).
     buses: tuple = ()
+    #: ``load`` with the most that its own cables lose while its feeders don't
+    #: carry it (``lossy_run.inner_load``), None without any; and whether this
+    #: run counts that: only the one for the upper end does.
+    lossy_load: np.ndarray | None = None
+    counts_inner: bool = False
 
     def __post_init__(self):
         # GK A C5: the units' own chain check for every feeder, and a load
@@ -1931,14 +1936,18 @@ class _PocketRun:
         for k, p in enumerate(self.pockets):
             carried = self._carried(k, h)
             gap = float(p.load[h]) - self.own_t[k][h].astype(np.float64)
-            short = gap > np.where(carried <= 0.0, 0.0, carried + SHORTFALL_TOL)
+            alone_gap = gap
+            if p.counts_inner:
+                alone_gap = float(p.lossy_load[h]) - self.own_t[k][h].astype(np.float64)
+            short = alone_gap > np.where(carried <= 0.0, SHORTFALL_TOL * p.counts_inner,
+                                         carried + SHORTFALL_TOL)
             back, arrives = self._back(k, h)
             sent = np.minimum(np.maximum(-gap, 0.0), back)
             lost = np.maximum(-gap, 0.0) - sent
             alone = short | (lost > 0.0)
             deficit = deficit + np.where(short, carried - gap,
                                          lost + sent * (1.0 - arrives))
-            self.own_def.append(np.where(short, gap - carried, -lost))
+            self.own_def.append(np.where(short, alone_gap - carried, -lost))
             self.alone.append(alone)
             drawn = np.where(short, carried, np.maximum(gap, 0.0))
             self.net.append(drawn - sent * arrives)
@@ -1950,7 +1959,9 @@ class _PocketRun:
 
     def lacks(self, k: int, h: int):
         """MW the pocket's units have to give at least for its own load."""
-        return (float(self.pockets[k].load[h]) - self._carried(k, h)
+        p = self.pockets[k]
+        load = p.lossy_load if p.counts_inner else p.load
+        return (float(load[h]) - self._carried(k, h)
                 - self.own_t[k][h].astype(np.float64))
 
     def _mine(self) -> list:

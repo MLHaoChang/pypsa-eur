@@ -315,3 +315,71 @@ def test_an_import_that_a_shared_event_takes_away_comes_back_with_its_loss(firm)
     scope.copt_fractions = {}
     left, need = _screening_fleet(hub, z, scope, down=frozenset({0}))
     assert [u.name for u in left] == ["hub"] and np.allclose(need, 12 / 0.95)
+
+
+def _ward(eff):
+    """9.8 MW of load on one board, a set of 10 MW on another, a transformer between; the feeder is out half the time."""
+    from types import SimpleNamespace
+
+    from services.adequacy.lossy_run import inner_load
+    from services.adequacy.mc import MCInputs, PocketSpec, with_pockets
+
+    n = _site(eff, own=0.0, hub=10.0)
+    n.loads["p_set"] = 9.8
+    unit = CoptUnit(name="hub", capacity_mw=10.0, q=0.0, mttr_hours=24.0)
+    load, flat = np.full(HOURS, 9.8), np.ones(HOURS)
+    raised = inner_load(
+        n, ["mv", "it"], ["hub"], [], SimpleNamespace(units=(unit,), storage=()), load
+    )
+    pocket = PocketSpec(
+        name="ward", feeders=(("feeder", 0.5, 1e6),), load=load, units=("hub",), lossy_load=raised
+    )  # fmt: skip
+    x = MCInputs(
+        units=(unit,), residual=load, weights=flat, periods=(("ALL", 0, HOURS),)
+    )
+    return with_pockets(x, (pocket,))
+
+
+@pytest.mark.parametrize("eff, short", [(0.97, HOURS), (0.98, 0), (1.0, 0)])
+def test_what_a_cut_off_section_loses_inside_counts_in_the_upper_end(eff, short):
+    """GK A2 (14): 10 x 0.97 = 9.7 MW, 0.1 short; 10 x 0.98 = 9.8, enough."""
+    from services.adequacy.lossy_run import worst_ways
+    from services.adequacy.mc import exactly, mc_adequacy
+    from services.adequacy.rare_outages import with_rare_outages
+
+    x = _ward(eff)
+    assert (x.pockets[0].lossy_load is None) == (eff == 1.0)
+    [(lole, _eue)] = _simulate_blocks(x, draws=40, seed=0).values()
+    assert not lole.any()
+    if eff == 1.0:
+        assert worst_ways(x) is None
+        return
+    [(lole, _eue)] = _simulate_blocks(worst_ways(x), draws=40, seed=0).values()
+    assert set(lole) == ({0.0, short} if short else {0.0})
+
+    def run(inputs, _areas, draws):
+        return mc_adequacy(inputs, **exactly(draws), seed=0)
+
+    res = with_rare_outages(run(x, (), 40), x, run)
+    assert res["lole_hours"] == res["lole_ci"][0] == 0.0
+    assert (res["lole_ci"][1] > 5.0) == bool(short)
+    assert "“ward”" in res["worst_ways"]["text"]
+
+
+def test_an_import_that_ends_in_two_parts_is_split_by_size():
+    """12 MW of load behind 95 %, and one grid with two Links of 6 MW: one ends there, the other at the hub. While both
+    are in, the part draws 6 MW, as it should. While the first is out, the other's 6 MW are taken as 3 and 3: the part
+    draws 9 MW instead of 12 and 0.16 MW of its loss is missed. So this errs towards too few hours, by at most the
+    loss on what the Link that is out would have brought."""
+    from types import SimpleNamespace
+
+    from services.adequacy.lossy_run import LossyPart, landing
+
+    units = [
+        CoptUnit(name=f"link:{x}", capacity_mw=6.0, q=0.1, mttr_hours=24.0)
+        for x in "ab"
+    ]
+    flat = np.ones(2)
+    part = LossyPart("it", 12 * flat, ("link:a",), (), 0.95 * flat, 0 * flat)
+    area = SimpleNamespace(import_idx=(0, 1), firm_links=())
+    assert landing((part,), (area,), units) == [{0: (0.5, 0.0)}]

@@ -798,6 +798,7 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
     treatment: a pocket with nothing of its own stays composed in closed form,
     which is exact where a sampled rare outage would read 0; the rest stay
     bounded with their wording."""
+    from services.adequacy.lossy_run import inner_load
     from services.adequacy.mc import PocketSpec
 
     unit_names = {str(u.name) for u in getattr(inputs, "units", ()) or ()}
@@ -864,6 +865,7 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
                 back_mw=tuple(w[2] for w in ways) if p.feeder_mw else (),
                 back_eff=tuple(w[3] for w in ways) if p.feeder_mw else (),
                 buses=tuple(p.pocket_buses),
+                lossy_load=inner_load(n, p.pocket_buses, units, stores, inputs, p.load),
             )
         )
         p.sampled, p.bound = True, False

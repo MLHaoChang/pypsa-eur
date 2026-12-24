@@ -635,7 +635,7 @@ def with_rare_outages(
 def _at_worst_ways(res: dict, inputs, run, areas, n: int, whole=None) -> tuple:
     """``(res, inputs, lines)`` whose upper end holds whichever way the power takes to a load (E4-41). Stopped before
     that is known, any hour may be short."""
-    from services.adequacy.lossy_run import HELD, WAYS, worst_ways, worst_ways_text
+    from services.adequacy.lossy_run import WAYS, worst_ways, worst_ways_said
     from services.adequacy.mc import BatchStopped
     from services.adequacy.start_range import ends_of, unknown
 
@@ -657,8 +657,7 @@ def _at_worst_ways(res: dict, inputs, run, areas, n: int, whole=None) -> tuple:
         "lole_h_per_year": hours,
         "event_h": there.get("event_h"),
         "range_h": out["lole_ci"],
-        "text": worst_ways_text(hours),
-        "held": HELD,
+        **worst_ways_said(inputs, hours),
     }
     return out, worst, []
 

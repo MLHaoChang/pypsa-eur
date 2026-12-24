@@ -118,7 +118,9 @@ def test_shipped_templates_without_a_trusted_import_link_are_byte_equal(builder)
 
     n = getattr(_build, builder)()
     for kz in (False, True):
-        plain, study = (f(n, keep_zero_capacity=kz) for f in (snapshot_inputs, sampled_fleet))
+        plain, study = (
+            f(n, keep_zero_capacity=kz) for f in (snapshot_inputs, sampled_fleet)
+        )
         # but for the sets that have to start (E4-40) and what the lines lose (E4-41), which only a study has
         assert study.parts or any("are not counted" in x for x in study.fleet_notes)
         notes = tuple(x for x in study.fleet_notes if x in plain.fleet_notes)

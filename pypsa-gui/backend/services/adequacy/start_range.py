@@ -448,7 +448,14 @@ def undecided_note(goal: float) -> str:
 
 
 def undecided_text(
-    hours: float, low: float, high: float, goal: float, *, draws: int, most: int, covers=()
+    hours: float,
+    low: float,
+    high: float,
+    goal: float,
+    *,
+    draws: int,
+    most: int,
+    covers=(),
 ) -> str:
     """Why a study with such generators is not decided, and what helps; all hours per year. ``covers``: what the upper
     end covers besides chance, else the worst starts."""
