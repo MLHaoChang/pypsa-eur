@@ -760,6 +760,27 @@ def test_the_budget_counts_what_the_project_builds_in_any_case(client, opened, b
     )
 
 
+def test_the_budget_of_a_project_with_one_period_counts_it_too(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"bess_new": 1}, genset_new=(0.0, 10.0))
+    cfg = ctx.solver_state["solver_config"]
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, capex_budget_per_period={"2030": 8e6})  # fmt: skip
+    assert "That includes € 5.8 m" in listed(client, name)["budget"]
+
+
+def test_a_unit_that_stands_there_is_not_in_the_budget_again(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"bess_new": 1}, genset_new=(10.0, 10.0))
+    cfg = ctx.solver_state["solver_config"]
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, capex_budget_per_period={"2030": 8e6})  # fmt: skip
+    assert listed(client, name)["budget"] == ""
+
+
+def test_the_budget_names_what_the_project_builds_without_a_price(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"bess_new": 1}, unpriced="genset_new", genset_new=(0.0, 10.0))  # fmt: skip
+    cfg = ctx.solver_state["solver_config"]
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, capex_budget_per_period={"2030": 8e6})  # fmt: skip
+    assert listed(client, name)["budget"].startswith("“genset_new” has no price yet")
+
+
 @pytest.mark.parametrize("today, grows", [(10.0, 10.0), (0.0, 10.0)])
 def test_what_the_site_has_is_not_bought_again(client, opened, today, grows):  # fmt: skip
     """10 MW that stand there and 20 MW more are an investment for 20; 10 MW that must be built are one too."""
