@@ -14,6 +14,9 @@ from __future__ import annotations
 
 import dataclasses
 
+#: The reactive check stops within this of the band (``reactive_need``'s ``tol``); a smaller gap is none.
+TOLERANCE_MVAR = 0.01
+
 
 @dataclasses.dataclass(frozen=True)
 class HourReactive:
@@ -21,7 +24,8 @@ class HourReactive:
     One hour's dispatch as the study stored it: ``setpoints`` for
     ``static.campus_flow.apply_setpoints``, or None with ``why`` there is none.
     ``not_installed_mvar`` is what the installed equipment is short of the band
-    (+ capacitive, - inductive); no file holds it.
+    (+ capacitive, - inductive); no file holds it. ``why`` is whole sentences:
+    the page shows them beside the case.
     """
 
     setpoints: dict | None = None
@@ -33,15 +37,17 @@ def reactive_manifest(hour, reactive: HourReactive) -> dict:
     """The manifest's ``reactive``: ``state`` (``before`` or ``after``), ``text`` for people, and the dispatch."""
     if reactive.setpoints is None:
         text = (
-            f"This case is hour {hour} before reactive correction: the steps are those of the campus's own load flow "
-            f"of the hour, and the converters give 0 Mvar. {reactive.why}"
+            f"This case is hour {hour} before reactive correction: any capacitor banks and shunt reactors are switched "
+            f"off, and the converters give 0 Mvar. {reactive.why}"
         )
-        return {"reactive": {"state": "before", "text": text}}
+        return {"reactive": {"state": "before", "text": text, "why": reactive.why}}
     text = (
         f"This case is hour {hour} after reactive correction: the steps of the capacitor banks and shunt reactors and "
         "the converters' Mvar are those of the study's reactive check of this hour, and the dynamic models start there."
     )
     short = reactive.not_installed_mvar
+    if abs(short) < TOLERANCE_MVAR:
+        short = 0.0
     if short:
         text += (
             f" The installed equipment does not reach the band: {abs(short):.2f} Mvar "

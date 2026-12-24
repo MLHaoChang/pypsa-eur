@@ -276,6 +276,13 @@ def test_each_case_says_whether_its_hour_is_corrected(island_run):
     for held in (None, "after"):  # written before the app recorded it, or not readable
         f.write_text(json.dumps(manifest | {"reactive": held}))
         assert ce.psse_bundles(project)["bundles"][0]["reactive"] is None
+    for held in (
+        {"why": "No solution."},
+        {"not_installed_mvar": -3.2},
+    ):  # what the page says beside the download
+        f.write_text(json.dumps(manifest | {"reactive": held}))
+        sent = ce.psse_bundles(project)["bundles"][0]["reactive"]
+        assert held.items() <= sent.items()
 
 
 def _write_assignment(run, name, text):

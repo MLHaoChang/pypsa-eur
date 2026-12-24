@@ -16,7 +16,7 @@ import pytest
 
 from gridspine.drivers import campus_study as cs
 from gridspine.handoff import campus_bundle as CB
-from gridspine.handoff.hour_reactive import HourReactive
+from gridspine.handoff.hour_reactive import HourReactive, reactive_manifest
 from gridspine.handoff.psse_pack import SUBDIR
 from gridspine.static.campus_flow import solve_cases
 from gridspine.static.campus_reactive import ReactiveRequirement, reactive_need
@@ -90,8 +90,6 @@ def test_both_readmes_name_the_hour_and_the_dispatch(tmp_path):
 
 
 def test_an_hour_inside_the_band_says_that_it_needed_none():
-    from gridspine.handoff.hour_reactive import reactive_manifest
-
     def text(short=0.0, **setpoints):
         return reactive_manifest("h18", HourReactive(setpoints, short))["reactive"][
             "text"
@@ -131,7 +129,7 @@ def test_without_a_dispatch_the_files_say_before_and_why(tmp_path):
         assert "hour h18 before reactive correction" in text
         assert "give 0 Mvar. Run it again." in text
         man = json.loads((where / "manifest.json").read_text())["reactive"]
-        assert set(man) == {"state", "text"} and man["state"] == "before"
+        assert set(man) == {"state", "text", "why"} and man["state"] == "before"
 
 
 def store(path, **change):
@@ -146,9 +144,16 @@ def store(path, **change):
     (path / cs.REACTIVE_DISPATCH_JSON).write_text(json.dumps([entry | change]))
 
 
+def test_a_gap_inside_the_checks_own_tolerance_is_none():
+    for mvar, held in ((0.004, 0.0), (-0.5, -0.5)):
+        r = reactive_manifest("h18", HourReactive({}, mvar))["reactive"]
+        assert r["not_installed_mvar"] == held
+        assert ("missing" in r["text"]) is (held != 0)
+
+
 def test_the_stored_dispatch_is_used_for_its_own_hour_and_dispatch_only(tmp_path):
     held = cs.hour_reactive(tmp_path, 1, 18, rows())
-    assert held.setpoints is None and "run the study again" in held.why
+    assert held.setpoints is None and "Run the study again" in held.why
     store(tmp_path)
     held = cs.hour_reactive(tmp_path, 1, 18, rows().iloc[::-1])
     assert (held.setpoints["sgen_q"], held.not_installed_mvar) == ({"X": 1.0}, 0.5)
@@ -156,7 +161,7 @@ def test_the_stored_dispatch_is_used_for_its_own_hour_and_dispatch_only(tmp_path
     other.loc[other.index[0], "p_mw"] += 1.0
     for args in ((1, 19, rows()), (2, 18, rows()), (1, 18, other)):
         held = cs.hour_reactive(tmp_path, *args)
-        assert held.setpoints is None and "does not cover this dispatch" in held.why
+        assert held.setpoints is None and "does not cover this hour" in held.why
     store(tmp_path, converged=False)
     assert "no solution" in cs.hour_reactive(tmp_path, 1, 18, rows()).why
 

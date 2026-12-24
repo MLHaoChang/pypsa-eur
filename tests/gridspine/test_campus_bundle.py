@@ -252,7 +252,7 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: say that this case is before it; every .raw and .dyr is unchanged.
 MASTER_SHA256 = {
     "model_assignment.csv": "20be58bd618fea0e66da8f419bf7d33cfa8a5fc197796f078433e248ba7fb829",
-    "README.md": "bbdae5b168a1852b59481c80681a62dc10cf62c554c0c893c3d941df6166056c",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
+    "README.md": "2ee98300c5436c4e10aacae29aab3461efeb313d9d64c74541ccad75c9644849",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
     "TEST_HUB_h18.dyr": "bcb922af747ce3d9831b314c6fb48ee390c71919ba3d5b3f206c28a89b5decd2",
     "TEST_HUB_h18.raw": "e326b91847fc5ff6f943f6ccf7529ed9bf1e18a4b262b41619444047aef06ef7",
     "emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",  # DC 10: the converter control note; GC-14: README's source-impedance line states the c bracket; GC-14 follow-up: its basis is IEC 60909-0 Table 1; DC 50 PR-1: the network files
@@ -279,8 +279,8 @@ MASTER_SHA256 = {
     "emt/to_be_supplied.csv": "b79b25074b2bfb1082311371df8e452bc3830cd21c5cda67289b3c43621784d2",  # DC 50 PR-1: the network files
     "emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "manifest.json": "f87817d7ca9d552576a08d6297ee36d3446637859e416aff0bb2fc173ba4121d",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
-    "psse_v35/README.md": "b01f4801b9d927ab3ed01e4ad6465eb79ff40da45c8b992fc6c7e4ac3b7bf56c",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
+    "manifest.json": "b2a65b3aeb2b62cf0e5844f028f48c561b3691df3ec016d891862524f08a8692",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
+    "psse_v35/README.md": "df048bbcdd97e6debe51ee9af2d2b0af6b40f124fe1155e545c76a9c265f5d9c",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
     "psse_v35/TEST_HUB_h18.con": "e646da8c52d6c573434fc702d8af4f5f03c3dba47b2430bffab220d1d8302d63",
     "psse_v35/TEST_HUB_h18.conmap.csv": "4d343381be2bcda347d5fd9044ab9e6da9eb2f229a231eda4e39b1659df3d257",
     "psse_v35/TEST_HUB_h18.dyr": "034372b8b55df6846798a8796c1e91b990a41bdd4527f5442aa327bc1d88aa37",
@@ -288,7 +288,7 @@ MASTER_SHA256 = {
     "psse_v35/TEST_HUB_h18.raw": "f0a2da11ff28cb02890c6c905c43a84978e92908c5479563a980aa142487acd0",
     "psse_v35/TEST_HUB_h18.seq": "4a2e6414ffe78e19b299e7490bfe2dbc2516e2b4d3be86e65a596f425bea547d",
     "psse_v35/TEST_HUB_h18.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
-    "psse_v35/manifest.json": "3c1746ac8f69c42028b7c7f265042e04ea17a93138acdd5059a66f6c1ee7a069",
+    "psse_v35/manifest.json": "f43cdc7816c7e3a29682bc557ec4e23fb8dcbd66978898db705bfb31e4c38a8e",
 }
 
 #: One psspy script per case of the default test battery (GC-04), by name.

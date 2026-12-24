@@ -724,6 +724,37 @@ function oldCaseNotice(bundles: { load_kinds_known?: boolean | null; shunts?: st
 export const caseWhenAria = (b: { name: string, period: number | null, hour: number | null }): string =>
   caseWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')
 
+/** At most five, then how many more. */
+const firstFive = (words: string[]): string =>
+  words.length > 5 ? `${words.slice(0, 5).join(', ')} and ${words.length - 5} more` : words.join(', ')
+
+/** The hours for which the installed equipment does not reach the required reactive range, the largest gap first. */
+function PsseShortfall({ bundles }: { bundles: PsseBundle[] }) {
+  const gap = (b: PsseBundle) => b.reactive?.not_installed_mvar ?? 0
+  const short = bundles.filter(b => gap(b) !== 0).sort((a, b) => Math.abs(gap(b)) - Math.abs(gap(a)))
+  if (short.length === 0) return null
+  const size = (b: PsseBundle) => `${num(Math.abs(gap(b)))} Mvar`
+  const kind = (b: PsseBundle) => gap(b) > 0 ? 'capacitive' : 'inductive'
+  return (
+    <p data-testid="psse-shortfall" className="text-[12px] text-warn mb-2">
+      {short.length === 1
+        ? `In ${caseWhen(short[0])} the installed equipment is ${size(short[0])} (${kind(short[0])}) short of the required range. The case holds only what is installed.`
+        : `In ${short.length} cases the installed equipment is short of the required range: ${firstFive(short.map(b => `${caseWhen(b)} (${size(b)} ${kind(b)})`))}. These cases hold only what is installed.`}
+    </p>
+  )
+}
+
+/** Why these cases are not corrected: one sentence for each reason, with its hours when there are several reasons. */
+function whyUncorrected(before: PsseBundle[]): string {
+  const hours = new Map<string, string[]>()
+  for (const b of before) {
+    const why = b.reactive ? b.reactive.why ?? 'The README says why.' : 'Run the study again to get the corrected hour.'
+    hours.set(why, [...(hours.get(why) ?? []), caseWhen(b)])
+  }
+  if (hours.size === 1) return [...hours.keys()][0]
+  return [...hours].map(([why, when]) => `${firstFive(when)}: ${why}`).join(' ')
+}
+
 /** Whether the cases are their hours before or after the study's reactive correction. */
 function PsseReactive({ bundles }: { bundles: PsseBundle[] }) {
   const banks = (of: PsseBundle[]) => of.some(b => b.shunts === 'written')
@@ -737,11 +768,11 @@ function PsseReactive({ bundles }: { bundles: PsseBundle[] }) {
   if (before.length === 0) return null
   const which = after.length === 0
     ? 'Each case holds its hour before reactive correction:'
-    : `Before reactive correction: ${before.map(caseWhen).join(', ')}. In a case like this`
+    : `Before reactive correction: ${firstFive(before.map(caseWhen))}. In a case like this`
   return (
     <p data-testid="psse-uncorrected" className="text-[12px] text-warn mb-2">
       {which} {banks(before) && 'the capacitor banks and shunt reactors are switched off, and '}the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study's results with the correction.
-      {before.some(b => !b.reactive) ? ' Run the study again to get the corrected hour.' : ' The README says why.'}
+      {' '}{whyUncorrected(before)}
     </p>
   )
 }
@@ -777,6 +808,7 @@ export function CampusPsseSection({ name }: { name: string }) {
         </p>
       )}
       <PsseReactive bundles={d.bundles} />
+      <PsseShortfall bundles={d.bundles} />
       {sharedGap && (
         <p data-testid="psse-incomplete" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">{incompleteWords(d.bundles[0].incomplete, true)}</p>
       )}

@@ -16,7 +16,7 @@ Islanding: trip the grid machine at bus 1, ID '1', at t = 0 (the .raw is the hou
 
 ## Reactive power of the hour
 
-This case is hour h18 before reactive correction: the steps are those of the campus's own load flow of the hour, and the converters give 0 Mvar. No reactive check of this hour was given.
+This case is hour h18 before reactive correction: any capacitor banks and shunt reactors are switched off, and the converters give 0 Mvar. No reactive check of this hour was given.
 
 ## Pending verification
 

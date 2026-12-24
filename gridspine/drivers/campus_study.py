@@ -974,11 +974,10 @@ def hour_reactive(run_dir, period, hour, rows):
 
     path = Path(run_dir) / REACTIVE_DISPATCH_JSON
     if not path.is_file():
-        return HourReactive(why="This study was stored before the app kept the corrected hour: run the study again.")
+        return HourReactive(why="This study was stored before the app kept the corrected hour. Run the study again.")
     found = [d for d in json.loads(path.read_text()) if (d["period"], d["hour"]) == (period, hour)]
     if not found or found[0]["rows"] != _rows_key(rows):
-        return HourReactive(why="The study's reactive check does not cover this dispatch of the hour: run the study "
-                                "again.")
+        return HourReactive(why="The study's reactive check does not cover this hour. Run the study again.")
     if not found[0]["converged"]:
         return HourReactive(why="The study's reactive check found no solution for this hour.")
     return HourReactive(found[0]["setpoints"], float(found[0]["not_installed_mvar"]))

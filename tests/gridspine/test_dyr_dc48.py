@@ -863,8 +863,8 @@ def test_the_bundle_checks_the_dc_load_set(tmp_path, monkeypatch):
 #: master 3cb8c91b, the reference campus without its load (recorded before DC 48 PR2).
 #: README.md and manifest.json re-recorded: they say that the hour is before its reactive correction.
 NO_LOAD_MASTER_SHA256 = {
-    "README.md": "d1213c03acb928fa7ba8c3adb49e022407a6a1bfa46638824ac67543d63b3fce",
-    "manifest.json": "a2602d156e80c849352fff7952ac18dafda2206c35d4138613e1a89545040b0f",  # DC 50 PR-1: the EMT data_hash (network files; commits 8a25f1f2, 5b04f9a6, be364467, eb8a03b4)
+    "README.md": "060d1b589eb9d9656a8e5fc761e0a6c7178aeb4556f2d505903f0c25caf97995",
+    "manifest.json": "6bc08c16aefb8079ecc205f63ab5e91467aef931a8e0813f8886be5ab689127d",  # DC 50 PR-1: the EMT data_hash (network files; commits 8a25f1f2, 5b04f9a6, be364467, eb8a03b4)
     "model_assignment.csv": "779d62a8f50647b6d23a9e2412cd92cd2f8a41587af66a1900018c984bf01d32",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
 }

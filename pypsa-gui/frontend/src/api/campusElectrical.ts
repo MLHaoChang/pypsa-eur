@@ -242,8 +242,10 @@ export interface PsseBundle {
    *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
   shunts?: 'written' | 'left_out' | 'none' | 'unknown'
   /** PSS/E cases only: whether the case is its hour before or after the study's reactive correction, and why, in the
-   *  README's words; null for a case written before this was recorded, which is the hour before it. */
-  reactive?: { state: 'before' | 'after'; text: string } | null
+   *  README's words; null for a case written before this was recorded, which is the hour before it. `why`: whole
+   *  sentences, before the correction only. `not_installed_mvar`: what the installed equipment is short of the
+   *  required range (+ capacitive, - inductive), after it only. */
+  reactive?: { state: 'before' | 'after'; text: string; why?: string | null; not_installed_mvar?: number | null } | null
 }
 
 /** Why a PSS/E pack gives no frequency result: gensets written without a governor, and without any dynamic model. */
