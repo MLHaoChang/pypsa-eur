@@ -1089,6 +1089,10 @@ def _job_network(project, study_run: str | None) -> Path:
     if not nc.is_file():
         raise HTTPException(status_code=422, detail=f"Project '{project.name}' has no saved network yet — save it first")
     if study_run is None:
+        from routers.projects import saved_flow_only
+
+        if why := saved_flow_only(nc.parent):
+            raise HTTPException(status_code=422, detail=f"Project '{project.name}' is not solved. {why}")
         return nc
     started = study_run.removeprefix("study:")
     try:
@@ -1565,6 +1569,11 @@ def hub_cost(project) -> tuple:
         import pypsa
         with _netcdf_lock():
             n = pypsa.Network(str(nc))
+        if nc.name == NETWORK_FILE:
+            from routers.projects import _drop_unopened_staged_flow
+
+            if why := _drop_unopened_staged_flow(n, nc.parent)[1]:
+                return None, why
         out = hub_cost_of(n, _solver_config(project))
     except Exception as exc:                                    # a comparison figure must never fail the state
         # Logged, never swallowed (LOG-WHAT-YOU-SWALLOW-1); the reason in words: a refusal's own
