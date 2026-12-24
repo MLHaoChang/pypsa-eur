@@ -150,6 +150,10 @@ def test_the_units_go_in_as_the_search_counted_them_and_undo_brings_all_back(
                 pd.testing.assert_series_equal(
                     frame.loc[x], of.loc[x][frame.columns], check_dtype=False
                 )
+            ours, theirs = (getattr(net, f"{take._TABLES[c.component]}_t") for net in (n, found.network))  # fmt: skip
+            for attr, series in theirs.items():
+                for x in {*names[:k]} & {*series.columns}:
+                    pd.testing.assert_series_equal(ours[attr][x], series[x], check_freq=False)  # fmt: skip
     assert not any(
         getattr(n, df)[f"{size}_extendable"].any() for df, size, _ in take._SIZED
     )
@@ -533,6 +537,25 @@ def test_a_place_in_the_3d_view_is_told(client, opened):
     assert [*left] == ["Generator:genset_1"]
 
 
+def test_the_campus_page_says_which_unit_of_its_file_is_gone(client, opened):
+    """The file stays as it is, and undo does not touch it: so the page has to say it, until it is drafted again."""
+    from services import campus_electrical_service as ce
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    folder = pathlib.Path(ctx.storage_dir)
+    path = folder / ce.SUBDIR / ce.CAMPUS_FILE
+    path.parent.mkdir(exist_ok=True)
+    units = {"a": {"pypsa_name": "genset_new"}, "b": {"pypsa_name": "genset_1"}}
+    path.write_text(json.dumps({"campus": {"units": units}}))  # JSON is YAML
+    before, told = path.read_bytes(), listed(client, name)
+    assert take.CAMPUS in told["notes"]
+    assert use(client, name, told["seen"]).status_code == 200
+    assert client.post(f"/api/projects/{name}", params={"force": True}).status_code == 200  # fmt: skip
+    gone = client.get(f"/api/campus-electrical/{name}").json()["site_missing"]
+    assert gone == {"genset_new": "removed"}
+    assert path.read_bytes() == before
+
+
 def test_no_battery_left_to_bridge_is_told(client, opened):
     name, *_ = opened("eh_datacenter", {"genset_new": 2})
     assert take.NO_BRIDGE in listed(client, name)["notes"]
@@ -603,6 +626,7 @@ def test_the_list_of_one_project_is_not_that_of_another(client, opened, tmp_path
     a, b = (take.of(*args, shutil.copytree(ctx.storage_dir, tmp_path / x), take.store.read()).told for x in "ab")  # fmt: skip
     assert {k: v for k, v in a.items() if k != "seen"} == {k: v for k, v in b.items() if k != "seen"}  # fmt: skip
     assert a["seen"] != b["seen"]
+    assert str(tmp_path) not in json.dumps([a, b])
 
 
 def test_a_waiting_run_or_another_project_refuses(client, opened, monkeypatch):
