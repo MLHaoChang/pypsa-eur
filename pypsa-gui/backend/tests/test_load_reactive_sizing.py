@@ -334,3 +334,22 @@ def test_the_note_names_what_is_not_counted_and_says_the_effect_once(folder):
     said = _note(n)
     assert "“h3” 0.95 and 2 more). " in said
     assert "“it”, “h0”, “h1”, “h2”, “h3” and 2 more is not counted" in said
+
+
+def test_growth_takes_the_hourly_mvar_before_the_fixed_and_leaves_a_load_without_any():
+    n = pypsa.Network(
+        snapshots=pd.MultiIndex.from_product([[2030, 2035], [0, 1]]),
+    )
+    n.add("Bus", "b")
+    n.add("Load", "both", bus="b", p_set=5.0, q_set=9.0)
+    n.loads_t.q_set["both"] = [1.0, 2.0, 1.0, 2.0]
+    n.add("Load", "fixed", bus="b", p_set=5.0, q_set=3.0)
+    n.add("Load", "none", bus="b", p_set=5.0)
+    q = load_reactive.grown_q_set(
+        n, [(2035, x, "", 2.0) for x in ("both", "fixed", "none")]
+    )
+    assert {x: q[x].tolist() for x in q} == {
+        "both": [1.0, 2.0, 2.0, 4.0],
+        "fixed": [3.0, 3.0, 6.0, 6.0],
+    }
+    assert n.loads_t.q_set["both"].tolist() == [1.0, 2.0, 1.0, 2.0]
