@@ -17,6 +17,7 @@ import pytest
 
 from services.adequacy import mc, run_up
 from services.adequacy import outage_frequency as of
+from services.adequacy.battery_relief import ReliefControl, Split
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, mc_adequacy
 
@@ -658,6 +659,31 @@ def test_other_load_in_a_pocket_helps_the_hub_by_what_gets_there(site, short, st
     assert got[of.CUT_FIRST]["per_year"] == pytest.approx(8760.0 / 160)
 
 
+@pytest.mark.parametrize("step", ["whole step", "moment"])
+@pytest.mark.parametrize("eff, left", [((), 1.0), ((0.9,), 0.9)])
+def test_a_way_back_is_filled_by_both_parts_of_the_dispatch(eff, left, step):
+    """5 MW may leave the pocket. Both batteries (2 MW each) serve the first
+    3 MW, then the free one gives its last MW for the rest: 1 MW is left."""
+    stores = (_battery(40, 2.0), replace(_battery(20, 2.0), name="free"))
+    x = _joined(20.0, 5.0, eff=eff, stores=stores)
+    _, run = mc._PocketRun.sample(x.pockets, x.units, 160, 1, 0)
+    run.start_block(stores, 0, 160, any_series=False)
+    need = run.split(12, np.array([9.0]))
+    halves = Split(
+        np.array([3.0 if not eff else 2.7]),
+        need - 3.0,
+        np.array([[False], [True]]),
+        np.array([True]),
+    )
+    soc, one = np.array([[400.0], [200.0]]), np.ones(2)
+    args = (12, need, soc, np.array([2.0, 2.0]), np.array([400.0, 200.0]), one, one)
+    if step == "moment":
+        run.flow(*args, halves)
+    else:
+        run.dispatch(*args, np.array([[1], [0]]), halves)
+    assert run.frees(0, np.array([5.0])) == pytest.approx(left)
+
+
 @pytest.mark.parametrize("back, first", [(0.0, 0), (20.0, 1)])
 def test_a_pocket_that_gives_the_hub_nothing_is_not_cut_for_it(back, first):
     critical = _critical(0.0, 5.0, hours=160, it=(5.0, 0.0))
@@ -738,6 +764,32 @@ def test_no_critical_load_does_not_apply():
 def test_less_than_a_year_on_its_own_has_no_yearly_figure():
     got = _count(_inputs([_outage((1, 2))], weight=1.0))
     assert got == {"not_judged": of.LESS_THAN_A_YEAR}
+
+
+@pytest.mark.parametrize(
+    "controls, grid, judged",
+    [
+        ((True, False), {"import_idx": (0,)}, False),
+        ((True, True), {"import_idx": (0,)}, False),  # one of them can fail to start
+        ((True, False), {"import_firm": (("cable", np.ones(168)),)}, False),
+        ((False, False), {"import_idx": (0,)}, True),
+        ((True,), {"import_idx": (0,)}, True),
+        ((True, False), {}, True),  # off the grid
+        # Without knowing the connection all are held.
+        ((True, False), {"import_idx": (0,), "connection_unknown": ("x",)}, True),
+    ],
+)
+def test_batteries_that_can_take_turns_are_not_judged(controls, grid, judged):
+    """Two level batteries, of which one may serve what a failure leaves missing,
+    trade places all the time: one outage would count as dozens of interruptions."""
+    control = ReliefControl(("cable",), 1.0, 0.1)
+    stores = [
+        replace(_battery(2, 5.0), name=f"b{i}", control=control if c else None)
+        for i, c in enumerate(controls)
+    ]
+    x = _inputs([_unit("cable", 5.0), _rare(3.0, 12, 24)], stores, load=6.0, **grid)
+    got = _count(x)
+    assert (got == {"not_judged": of.BATTERIES_TAKE_TURNS}) is not judged
 
 
 def test_short_interruptions_are_not_judged_never_zero():
