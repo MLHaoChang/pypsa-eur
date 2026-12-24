@@ -339,8 +339,12 @@ def _assumed(n, cls: str):
     return (table.get(assumed_rating.SOURCE_COLUMN["s_nom"], pd.Series("", table.index)) == assumed_rating.ASSUMED) & own
 
 
+def _assumed_names(n) -> list[str]:
+    return [name for cls in ("Line", "Transformer") for name in n.static(cls).index[_assumed(n, cls)]]
+
+
 def _assumed_ratings(n) -> int:
-    return int(_assumed(n, "Line").sum() + _assumed(n, "Transformer").sum())
+    return len(_assumed_names(n))
 
 
 def _unrated(n) -> list[str]:
@@ -804,9 +808,10 @@ async def import_matpower(
     flagged = ranges.import_flags(n)
     with PyPSAService.get_lock():
         _replace_with(n)
-    assumed = _assumed_ratings(n)
+    names = _assumed_names(n)
+    assumed = len(names)
     summary = MatpowerImportSummary(**_build_summary(n, flagged).model_dump(), assumed_ratings=assumed,
-                                    notes=_voltage_notes(n) + _rating_notes(assumed))
+                                    notes=_voltage_notes(n) + _rating_notes(names))
     change_log_service.log(
         "import", "Network", file.filename or "network.m",
         f"Imported MATPOWER '{file.filename}': {summary.buses} buses, {summary.generators} generators"
@@ -816,14 +821,14 @@ async def import_matpower(
     return summary
 
 
-def _rating_notes(assumed: int) -> list[str]:
+def _rating_notes(assumed: list[str]) -> list[str]:
     """What the user is told of branches that the case gives no limit."""
     if not assumed:
         return []
-    branches, them, theirs = (("1 branch", "it", "its") if assumed == 1 else
-                              (f"{assumed} branches", "them", "their"))
-    return [f"The file states no limit (rateA 0) for {branches}. The app assumes a rating too high to limit {them}, and "
-            f"shows no loading for {them}. If you know {theirs} real rating, enter it on the line or transformer."]
+    branches, them, theirs = (("1 branch", "it", "its") if len(assumed) == 1 else
+                              (f"{len(assumed)} branches", "them", "their"))
+    return [f"The file states no limit (rateA 0) for {branches}: {_names(assumed)}. The app assumes a rating too high "
+            f"to limit {them}, and shows no loading for {them}. If you know {theirs} real rating, enter it on the line or transformer."]
 
 
 def _voltage_notes(n) -> list[str]:

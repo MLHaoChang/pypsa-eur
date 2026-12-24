@@ -11,7 +11,7 @@ import pypsa
 import pytest
 
 from gridspine.ingest import excel_layout as L
-from services import excel_workbook
+from services import assumed_rating, excel_workbook
 from services.pypsa_service import PyPSAService
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -230,3 +230,15 @@ def test_the_marks_of_lines_and_generators_come_back_too():
     assert got.network.lines["s_nom_source"].tolist() == ["file", "file"]
     # A line's impedance is in ohms: nothing to check.
     assert not [w for w in got.report.warnings if "had assumed one" in w]
+
+
+@pytest.mark.parametrize(
+    "count, said", [(5, "t0, t1, t2, t3, t4. "), (7, "t0, t1, t2, t3, t4 and 2 more. ")]
+)
+def test_the_question_about_impedances_names_five(count, said):
+    n = _network()
+    names = [f"t{i}" for i in range(count)]
+    n.add("Transformer", names, bus0="HV", bus1="LV", x=0.1, s_nom=60.0)
+    n.transformers.loc[names, "s_nom_source"] = "assumed 50.0"
+    (said_now,) = assumed_rating.keep_unchanged(n)
+    assert f"had assumed one: {said}" in said_now

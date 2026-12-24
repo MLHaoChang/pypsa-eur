@@ -143,13 +143,19 @@ def test_the_import_says_how_many_ratings_it_assumed(client):
     summary = _import(client, CASE5).json()
     assert summary["assumed_ratings"] == 4
     (note,) = summary["notes"]
-    assert note.startswith("The file states no limit (rateA 0) for 4 branches.")
+    assert note.startswith(
+        "The file states no limit (rateA 0) for 4 branches: "
+        "“line_2”, “line_3”, “line_4”, “line_5”. The app assumes"
+    )
     entries = client.get("/api/changelog/").json()
     assert any("4 assumed ratings" in e["description"] for e in entries)
     one = _import(client, _case("0")).json()
     assert (
-        "for 1 branch. The app assumes a rating too high to limit it" in one["notes"][0]
+        "for 1 branch: “transformer_1”. The app assumes a rating too high to limit it"
+        in one["notes"][0]
     )
+    many = _import(client, CASE14).json()
+    assert " and 15 more. The app assumes" in many["notes"][-1]
     none = _import(client, _case("40")).json()
     assert (none["assumed_ratings"], none["notes"]) == (0, [])
 
