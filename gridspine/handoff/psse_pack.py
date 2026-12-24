@@ -55,8 +55,10 @@ from gridspine.handoff.dyr_writer import (
     PocBranch,
     converter_records,
     machine_records,
+    source_reactances,
     unequal_dispatch,
 )
+from gridspine.handoff.hour_reactive import reactive_readme
 from gridspine.handoff.psse_system_cases import (
     ASSUMED,
     CONL_SPLIT,
@@ -97,6 +99,7 @@ from gridspine.handoff.test_battery import (
     ratings_json,
 )
 from gridspine.ingest.pandapower_source import registry_from_net
+from gridspine.schema.chain import chain_record
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.model_set import manifest as model_set_manifest
 from gridspine.schema.switches import refuse_built
@@ -190,7 +193,6 @@ _REPCA1_NEEDS_PLANT = (
 )
 #: The head line of a .dyr record: bus number, 'MODEL', 'ID'.
 _DYR_HEAD = re.compile(r"^\s*(\d+)\s+'[^']*'\s+'([^']*)'")
-_FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 #: how a load case changes its load, per kind (D3, D4)
 _LOAD_NOTES = {
     "load_step": "one step of constant-MVA PL at t_event_s",
@@ -238,6 +240,15 @@ def grid_following(campus, unit_id) -> bool:
         return False
     block = campus.island["units"].get(unit_id)
     return block is None or block.get("control") not in ("gfm_droop", "gfm_vsm")
+
+
+#: What the README says of a pack with a genset (DC 47, issue 83)
+ZX_NOTE = (
+    "Each genset's ZX in a RAW is the X''d of its record in the .dyr. PSS/E requires the two to "
+    "match (SPP Model Development Procedure Manual v9.0, XSOURCE Table). That X''d is the "
+    "campus's xd_pp. The manual asks for the unsaturated value, and the campus does not state "
+    "whether it is the saturated or the unsaturated one. ZR is 0 (assumed)."
+)
 
 
 def _dyr_heads(dyr_lines) -> set:
@@ -353,7 +364,7 @@ def _dispatch_raw(label) -> str:
     return f"dp_{label}.raw"
 
 
-def _write_dispatch_raw(point, label, path, title) -> None:
+def _write_dispatch_raw(point, label, path, title, xdpp) -> None:
     try:
         write_raw(
             point.net,
@@ -361,6 +372,7 @@ def _write_dispatch_raw(point, label, path, title) -> None:
             title=f"{title} dispatch point {label}",
             f_hz=float(point.net.f_hz),
             version=VERSION,
+            xdpp=xdpp,
         )
     except ContractError as exc:
         raise ContractError(f"dispatch point {label}: {exc}") from exc
@@ -393,6 +405,7 @@ def check_system_request(
     system_cases=None,
     dispatch_points=None,
     chain_fingerprint=None,
+    chain_stage=None,
 ) -> tuple:
     """
     ``(system cases, {raw: RawIds})`` of a pack for these ``write_psse_pack``
@@ -405,13 +418,7 @@ def check_system_request(
     in that .dyr; and no id is a battery case's, no file name already the pack's.
     """
     refuse_built(campus)
-    if chain_fingerprint is not None and not (
-        isinstance(chain_fingerprint, str) and _FINGERPRINT.fullmatch(chain_fingerprint)
-    ):
-        raise ContractError(
-            f"psse pack: chain_fingerprint {chain_fingerprint!r} is not 64 lower-case "
-            "hex digits"
-        )
+    chain_record("psse pack", chain_fingerprint, chain_stage)
     if (system_cases is None) != (dispatch_points is None):
         raise ContractError(
             "psse pack: give system_cases and their dispatch_points together, or neither"
@@ -442,7 +449,7 @@ def check_system_request(
         raise ContractError(
             f"psse pack: no system case uses dispatch point(s) {unused}"
         )
-    own, ids = _shared_records(campus.net), {}
+    own, ids, xdpp = _shared_records(campus.net), {}, source_reactances(sync_lines)
     for label, point in dispatch_points.items():
         ids[_dispatch_raw(label)] = dispatch_ids(point, label)
         for what, records in _shared_records(point.net).items():
@@ -452,7 +459,9 @@ def check_system_request(
                     f"dispatch point {label}: its {what} records differ from the pack's "
                     f"at {differ}; the cases share the pack's .dyr"
                 )
-        _write_dispatch_raw(point, label, os.devnull, case)  # its own refusals, now
+        _write_dispatch_raw(
+            point, label, os.devnull, case, xdpp
+        )  # its own refusals, now
     cases = check_cases(cases, dyr=f"{case}.dyr", ids=ids)
     records = machine_records(campus.net)
     following = set(_following(campus, records))
@@ -483,7 +492,7 @@ def check_system_request(
     return cases, ids
 
 
-def _write_system(out, cases, dispatch_points, ids, dyr, title) -> tuple:
+def _write_system(out, cases, dispatch_points, ids, dyr, title, xdpp) -> tuple:
     """
     Write the dispatch points' RAWs and the cases' scripts and playback CSVs
     into ``out``; return ``(files written, manifest keys)``.
@@ -491,11 +500,11 @@ def _write_system(out, cases, dispatch_points, ids, dyr, title) -> tuple:
     points = {}
     for label, point in dispatch_points.items():
         raw = _dispatch_raw(label)
-        _write_dispatch_raw(point, label, out / raw, title)
+        _write_dispatch_raw(point, label, out / raw, title, xdpp)
         points[label] = {
             "raw": raw,
             "sha256": file_sha256((out / raw).read_bytes()),
-            "not_held": not_held(point),
+            "not_held": not_held(point, xdpp),
         }
     written = write_system_scripts(cases, out, dyr=dyr, ids=ids)
     rows = {
@@ -615,6 +624,8 @@ def write_psse_pack(
     system_cases=None,
     dispatch_points=None,
     chain_fingerprint=None,
+    chain_stage=None,
+    reactive=None,
 ) -> dict:
     """
     Write the pack into ``out`` and return its manifest (also written as
@@ -641,7 +652,8 @@ def write_psse_pack(
     present only then, and ``system_cases.json`` repeats them. The dispatch
     points share ``sync_lines``: the caller drafts records that hold for all of
     them (``campus_bundle`` refuses others). ``chain_fingerprint`` (64 lower-case hex digits) is
-    repeated in the manifest when given.
+    repeated in the manifest when given. ``reactive`` (``hour_reactive.reactive_manifest``)
+    says whether ``campus`` is the hour before or after its reactive correction.
 
     The manifest names the pack (``pack``, ``pack_version``), lists every file
     but itself with its SHA-256 and carries their ``data_hash``
@@ -676,7 +688,9 @@ def write_psse_pack(
         system_cases=system_cases,
         dispatch_points=dispatch_points,
         chain_fingerprint=chain_fingerprint,
+        chain_stage=chain_stage,
     )
+    xdpp = source_reactances(sync_lines)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     net = campus.net
@@ -688,6 +702,7 @@ def write_psse_pack(
         title=f"{case} PSS/E v35 pack",
         f_hz=f_hz,
         version=VERSION,
+        xdpp=xdpp,
     )
     seq_notes = write_seq(
         campus, out / names["seq"], version=VERSION, case="max", f_hz=f_hz
@@ -818,12 +833,10 @@ def write_psse_pack(
         )
         files.append(RATINGS_JSON)
     system = {}
-    fingerprint = (
-        {} if chain_fingerprint is None else {"chain_fingerprint": chain_fingerprint}
-    )
+    cited = chain_record("psse pack", chain_fingerprint, chain_stage)
     if sys_cases:
         new, system = _write_system(
-            out, sys_cases, dispatch_points, raw_ids, names["dyr"], case
+            out, sys_cases, dispatch_points, raw_ids, names["dyr"], case, xdpp
         )
         files += new
         for label, point in dispatch_points.items():
@@ -831,7 +844,7 @@ def write_psse_pack(
             if notes:
                 system["dispatch_points"][label]["plant_assumed"] = notes
         (out / SYSTEM_JSON).write_text(
-            json.dumps(system | fingerprint, indent=2) + "\n",
+            json.dumps(system | cited, indent=2) + "\n",
             encoding="utf-8",
             newline="\n",
         )
@@ -861,6 +874,17 @@ def write_psse_pack(
             if bypasses
             else {}
         ),
+        **(
+            {
+                "raw_genset_zx": [
+                    {"bus": num, "id": mid, "zx_pu": x}
+                    for (num, mid), x in xdpp.items()
+                ]
+            }
+            if xdpp
+            else {}
+        ),
+        **(reactive or {}),
         **shunts_manifest(net),
         "dyr": {"not_written": no_record},
         "contingencies": {
@@ -887,8 +911,7 @@ def write_psse_pack(
     manifest.update(system)
     if incomplete := _incomplete(campus, sync_lines):  # only then, so bytes stay
         manifest["incomplete"] = incomplete
-    if chain_fingerprint is not None:
-        manifest["chain_fingerprint"] = chain_fingerprint
+    manifest.update(cited)
     (out / "README.md").write_text(_readme(manifest), encoding="utf-8")
     # every file but the manifest, hashed from its bytes on disk (GC-27)
     manifest["files"] = {f: file_sha256((out / f).read_bytes()) for f in files}
@@ -983,10 +1006,9 @@ def _system_readme(m) -> list:
         "PSS/E reads a blank RAW field as its own default, so each RAW states a value here. "
         "A starting value is solved by the power flow. An assumed value is an input: a "
         "machine with an assumed 0 Mvar gives no reactive support before the event, so the "
-        "voltages the case starts from can differ from the real plant's. A machine's "
-        "source impedance ZR, ZX is assumed too; PSS/E expects a synchronous machine's ZX "
-        "to equal the X''d of its .dyr record, so where the two differ below its case can "
-        "start from a wrong state.",
+        "voltages the case starts from can differ from the real plant's. A "
+        "converter's source impedance ZR, ZX is assumed too; of a genset's, only ZR is (see "
+        "Genset source impedance).",
         "",
     ]
     for label, p in points.items():
@@ -1037,10 +1059,12 @@ def _readme(m) -> str:
         lines += [
             "## Study chain",
             "",
+            f"- record: the {m['chain_stage']} stage's",
             f"- fingerprint: `{m['chain_fingerprint']}`",
             "",
         ]
     lines += _system_readme(m)
+    lines += reactive_readme(m) if "reactive" in m else []
     lines += shunts_readme(m)
     lines += ["## Assumed values", ""]
     lines += [
@@ -1083,6 +1107,11 @@ def _readme(m) -> str:
         "",
         TRAFO_NOTE,
         "",
+        *(
+            ["## Genset source impedance", "", ZX_NOTE, ""]
+            if "raw_genset_zx" in m
+            else []
+        ),
         "## Thevenin source voltage factor c",
         "",
         C_NOTE,

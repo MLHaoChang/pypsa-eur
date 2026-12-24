@@ -237,15 +237,15 @@ def test_the_grid_equivalent_needs_one_grid_connection_and_a_known_case():
         grid_equivalent(net, "min")
 
 
-def test_at_low_voltage_the_strong_grids_c_is_iec_60909s_0_95():
+def test_at_low_voltage_the_strong_grids_c_is_iec_60909s_0_90():
     net = pp.create_empty_network()
     b = pp.create_bus(net, vn_kv=0.4)
     pp.create_ext_grid(
         net, b, s_sc_max_mva=20.0, s_sc_min_mva=10.0, rx_max=0.1, rx_min=0.1
     )
     assert grid_equivalent(copy.deepcopy(net), "max")[1:] == (
-        pytest.approx(0.95 * 0.4**2 / 20.0),
-        0.95,
+        pytest.approx(0.90 * 0.4**2 / 20.0),
+        0.90,
     )
     assert grid_equivalent(copy.deepcopy(net), "min")[1:] == (
         pytest.approx(1.1 * 0.4**2 / 10.0),
@@ -854,6 +854,11 @@ def test_the_step_writes_the_chart_the_droop_on_both_grids_and_the_scorecard(tmp
     assert card.at["q_v_droop", "status_as_is"] in ("pass", "fail")
     assert card.at["voltage_control_modes", "status_as_is"] == "reported"
     assert "S_k''max" in card.at["q_v_droop", "detail"]
+    # the droop alone is judged in the load flow of the chosen hours, and says so (E9-01)
+    n = len(lf[["period", "hour"]].drop_duplicates())
+    words = f"Judged at the chosen hours only, {n} of {len(pd.read_csv(run / 'campus_pcc.csv'))}."
+    assert card.at["q_v_droop", "detail"].endswith(words)
+    assert not card.drop("q_v_droop")["detail"].str.contains("chosen hours").any()
     assert (
         "c_max on S_k''min / c_min on S_k''max (conservative bracket, not the IEC 60909 pairing)"
         in card.at["q_v_droop", "detail"]

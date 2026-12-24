@@ -57,13 +57,15 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
+from services import load_reactive
 from services.adequacy import bess_four_stage as bfs
 from services.adequacy import sizing_loop as sl
 from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
-from services.solver.envelope_floors import _flagged, floors_from_envelope
-from services.solver import inactive_parts
+from services.solver.envelope_floors import (_flagged, floors_from_envelope, has_smoothing_battery, marked_out_of_service,
+                                             smoothing_reach)
+from services.solver import built_rings, inactive_parts, open_branches
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import (
     hours_in,
@@ -74,11 +76,13 @@ from services.solver.pcs_statcom import (
     stands,
     store_stands,
 )
+from services.solver.run_deadline import one_run
 from services.solver.runtime import _AbortWatcher
 from services.solver.torsional_bands import ASSUMED_INPUTS
 from services.solver.vintage_store import _frozen_vintage_store
 
 inactive_parts.install()
+open_branches.install()
 
 logger = logging.getLogger(__name__)
 
@@ -106,10 +110,12 @@ BASIS_NOTE = ("the loop's LP matches the project solve's: the same extra_functio
 
 
 #: The only `commercial` keys with no effect on a solve's LP: the PoC link and timezone are read by the
-#: connection agreement and the price adders, the site party by contract checks, and the value flows
-#: only after the solve (participants, results, finance case). An allowlist: any other truthy key
+#: connection agreement and the price adders, the site party by contract checks, and the value flows,
+#: the CO2 price path and the purchases a product is compared with only after the solve (participants, results,
+#: finance case); `test_sizing_loop_commercial` holds the last two against the project's solve. An allowlist: any other truthy key
 #: (a contract, connection, price ref, a key added later) refuses (GK A, #1711).
-COMMERCIAL_NO_LP_KEYS = frozenset({"poc_link", "site_party", "timezone", "value_flows"})
+COMMERCIAL_NO_LP_KEYS = frozenset({"co2_price", "poc_link", "reference_purchases", "site_party", "timezone",
+                                   "value_flows"})
 #: The `commercial` keys the loop applies itself, per solve, as the project solve does (AS-20): the import tariff,
 #: admitted while its LP terms are per-hour energy adders (`_tariff_refusals`).
 COMMERCIAL_APPLIED_KEYS = frozenset({"import_tariff", "import_tariff_id", "import_tariff_ref"})
@@ -601,14 +607,10 @@ def _size_notes(n, inp: SizingInputs, final: dict) -> list[str]:
 
 
 def _has_capex_budget(config) -> bool:
-    """Whether the project sets a capex budget: a finite value above 0, as `objective._wrap_with_capex_budget` reads it."""
-    for v in (getattr(config, "capex_budget_per_period", None) or {}).values():
-        try:
-            if 0 < float(v) < math.inf:
-                return True
-        except (TypeError, ValueError):
-            continue
-    return False
+    """Whether the project sets a capex budget, read as the solve reads it, also when the sizes are fixed."""
+    from services.solver import capex_budget
+
+    return bool(capex_budget.budgets(config)) or capex_budget.not_applied(config)
 
 
 def _freeze(n, link: str, size_mva: float) -> None:
@@ -624,9 +626,8 @@ def _freeze(n, link: str, size_mva: float) -> None:
     n.links.at[link, "pq_p_cap_mw"] = size_mva * pu
 
 
-def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
+def _prepare(n, cfg, undo: list) -> dict:
     """The project solve's pre-LP transforms on the private copy `n`, and the `n.optimize` keywords it would pass.
-    `frozen` maps a link held at a size to that size, which its connection schedule is read against.
     Each transform's restore goes on `undo`: the modelling assumptions register their VOLL and DSR slacks in the
     open project's transient rows, and only their restore clears them."""
     from services import fuel_curve
@@ -645,10 +646,10 @@ def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
         n, getattr(cfg, "commercial", None), solve_strategy="full",
         multi_period=bool(getattr(cfg, "multi_investment_periods", False)),
         inflation=ss.rates_in_force(cfg).inflation).undo)
-    undo.append(apply_energization(n, frozen))
+    undo.append(apply_energization(n))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
-        kw["transmission_losses"] = ss._compute_loss_atol(n)
+        kw["transmission_losses"] = True
     return kw
 
 
@@ -729,15 +730,15 @@ def _mip_note(n, cfg, *, time_limit: bool) -> str | None:
     return None
 
 
-def _classify_mip(n, cfg, condition: str, info: dict) -> tuple[str, str]:
+def _classify_mip(n, cfg, condition: str, info: dict, status: str = "ok") -> tuple[str, str]:
     """`(status, condition)` of a binary-UC solve PyPSA returned "ok" (GK A U5). A MIP stopped by its time limit
-    passes only on an incumbent (a finite objective), as "optimal" with the stop in `info["mip"]`; with none it
+    passes only on an incumbent ("ok" with a finite objective, `stopped_solves`), as "optimal" with the stop in `info["mip"]`; with none it
     is a failed round. A gap that binds is named in `info["mip"]` too. Other solves pass through."""
     if info.get("uc") != UC_BINARY:
         return "ok", condition
     if condition == "time_limit":
         limit = float(getattr(cfg, "mip_time_limit_s", 0) or 0)
-        if not math.isfinite(float(n.objective)):
+        if status != "ok" or not math.isfinite(float(n.objective)):
             return "warning", f"no feasible solution before the {limit:g} s MIP time limit"
         info["mip"] = _mip_note(n, cfg, time_limit=True)
         return "ok", "optimal"
@@ -797,25 +798,29 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     own = undo is None
     undo = [] if own else undo
     vintages = dict(_frozen_vintage_store())
+    from services.solver.objective import _rescale_results_for_objective
+
     try:
         watcher.arm()
-        # The sizes the solve is held to, which a connection schedule is read against.
-        held = dict(frozen)
-        if bool(n.links.at[inp.link, "p_nom_extendable"]) and math.isfinite(_set_size(n, inp.link)):
-            held.setdefault(inp.link, _set_size(n, inp.link))
-        kw = _prepare(n, cfg, undo, held)
+        kw = _prepare(n, cfg, undo)
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
-            status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
-        watcher.disarm()
-        # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does: every
-        # round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
-        from services.solver.objective import _rescale_results_for_objective
+            def solve():
+                ensure_link_port_frames(n)
+                got = n.optimize(solver_name=solver_name, **kw, **uc_kw)
+                # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does:
+                # every round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
+                _rescale_results_for_objective(n)
+                return got
 
-        _rescale_results_for_objective(n)
-        if status != "ok":
+            undo.append(built_rings.give(n, built_rings.held_sizes(n)))
+            status, condition = built_rings.size(
+                n, n.snapshots, solve, lambda text: logger.info("sizing loop: %s", text),
+                rounding=built_rings.rounding(n, cfg, solver_options or {}))
+        watcher.disarm()
+        if status != "ok" and not (condition == "time_limit" and info["uc"] == UC_BINARY):
             return {"status": status, "condition": condition, "info": info}
-        status, condition = _classify_mip(n, cfg, condition, info)
+        status, condition = _classify_mip(n, cfg, condition, info, status)
         if status != "ok":
             return {"status": status, "condition": condition, "info": info, "kind": KIND_MIP_NO_INCUMBENT}
         if info["uc"] != UC_NONE:
@@ -959,7 +964,7 @@ def _pq_in(n, inp, flow, s_n, period) -> dict:
     pcs_s_mva, statcom_split = cr.pcs_s_mva, cr.statcom_split
     t = n.links.loc[inp.link]
     flow = flow.iloc[hours_in(flow.index, period)]
-    q_load = _bus1_load(n, inp.link, "q_set").reindex(flow.index).to_numpy()
+    q_load = load_reactive.behind(n, inp.link)[0].reindex(flow.index).to_numpy()   # as the pq row reads it
     p = flow.to_numpy()
     q_need = float((q_load + float(t["pq_x_pu"]) * (p / float(t["pq_pf"])) ** 2 / s_n
                     - math.tan(math.acos(float(t["pq_pf_req"]))) * p).max())   # signed, as AS-05's pq row
@@ -1012,6 +1017,45 @@ def _smoothing_floors(inp) -> tuple[dict, dict]:
     return closed, floors_with_smoothing(closed, inp.simulated_floors)
 
 
+def _no_smoothing_battery(n) -> str:
+    """Why no battery counts as smoothing: the marked ones out of service, else the load-side ones in service that are
+    not marked (never guessed)."""
+    from services.solver import bess_roles
+
+    off = [f"“{b}”" for b in marked_out_of_service(n)]
+    if off:
+        return (f"The smoothing battery {off[0]} is out of service. Put it back in service." if len(off) == 1
+                else f"The smoothing batteries {', '.join(off)} are out of service. Put them back in service.")
+    unmarked = [f"“{u}”" for u in n.storage_units.index[n.components["StorageUnit"].get_active_assets()]
+                if bess_roles.role_of(n.storage_units, u) == "load_side"]
+    beside = "" if not unmarked else (f" {unmarked[0]} is on the load side but not marked." if len(unmarked) == 1
+                                      else f" {', '.join(unmarked)} are on the load side but not marked.")
+    return (f"No battery is marked as a smoothing battery.{beside} The app has no setting for this mark yet; the data "
+            "centre templates come with a marked battery.")
+
+
+def _apart(a: float, b: float) -> tuple[str, str]:
+    """Two different figures, with as many digits as it takes to tell them apart."""
+    for digits in range(4, 12):
+        if f"{a:.{digits}g}" != f"{b:.{digits}g}":
+            break
+    return f"{a:.{digits}g}", f"{b:.{digits}g}"
+
+
+def _out_of_reach(n, need_mw: float, need_mwh: float = 0.0) -> str | None:
+    """Why no size of the marked smoothing batteries meets the need, or None: a cut for it would only leave the
+    next round without a plan (E6-18)."""
+    if not has_smoothing_battery(n):
+        return _no_smoothing_battery(n)
+    mw, mwh = smoothing_reach(n)
+    short = []
+    for need, have, unit in ((need_mw, mw, "MW"), (need_mwh, mwh, "MWh")):
+        if need > have * (1 + 1e-9) + 1e-6:
+            asked, most = _apart(need, have)
+            short.append(f"{asked} {unit} is needed, but the smoothing batteries reach {most} {unit} at most.")
+    return " ".join([*short, "Raise their largest size, or lower the load swing."]) if short else None
+
+
 def _smoothing(n, inp, sizes) -> dict:
     closed, floors = _smoothing_floors(inp)
     p_floor, e_floor = floors["power_floor_mw"], floors["energy_floor_mwh"]
@@ -1021,9 +1065,9 @@ def _smoothing(n, inp, sizes) -> dict:
     ok = sizes["p_sm"] >= p_floor - 1e-6 and sizes["e_sm"] >= e_floor - 1e-6
     if ok:
         return _check("smoothing", True, value=sizes["p_sm"], limit=p_floor, **shown)
-    if not _flagged(n.stores, "smoothing_tier"):
-        return _check("smoothing", False, lever="none", value=sizes["p_sm"], limit=p_floor,
-                      note="no store is flagged smoothing_tier", **shown)
+    why = _out_of_reach(n, p_floor, e_floor)
+    if why is not None:
+        return _check("smoothing", False, lever="none", value=sizes["p_sm"], limit=p_floor, note=why, **shown)
     return _check("smoothing", False, cut={"p_floor_mw": p_floor, "e_floor_mwh": e_floor}, value=sizes["p_sm"],
                   limit=p_floor, **shown)
 
@@ -1043,10 +1087,23 @@ def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
         return _check("pst", True, value=pst, limit=inp.pst_limit, note=xr_note(inp))
     rhs0 = sc.pst_rhs_mva(inp.pst_limit, r, inp.sk_mva)
     d_lim_pct = rhs0 / sk_min * 100.0
+    # The least step any plan can reach: every marked battery at its largest size, and dynamic reactive power, which
+    # the plan may buy without limit, for the whole reactive swing. Above the limit no cut can help (E6-18). The row
+    # holds Q_res >= 0, so a STATCOM swinging against the active power is not counted; the note says so.
+    reach = smoothing_reach(n)[0] if has_smoothing_battery(n) else 0.0
+    least = sc.pst_step_mva(swing, reach, math.inf, tan_phi, inp.xr)
+    if least > rhs0 * (1 + 1e-6):
+        left, allowed = _apart(least, rhs0)
+        batteries = (f"The smoothing batteries reach {reach:.4g} MW at most. Raise their largest size, lower the load "
+                     "swing, or plan a stronger grid connection." if has_smoothing_battery(n) else _no_smoothing_battery(n))
+        return _check("pst", False, lever="none", value=pst, limit=inp.pst_limit,
+                      note=f"The load's swing of {swing:.4g} MW leaves a step of at least {left} MVA, and the limit "
+                           f"allows {allowed} MVA. {batteries} Not counted: reactive power that swings against the "
+                           "load and cancels the voltage step.")
     step_lp = sc.pst_step_mva(swing, sizes["p_sm"], sizes["q_dyn"], tan_phi, inp.xr)
     rhs = sc.tightened_pst_rhs(state["cuts"].get("pst_rhs_mva", rhs0), step_lp_mva=step_lp, d_pct=d_pct,
                                d_lim_pct=d_lim_pct, sk_min_mva=sk_min)
-    return _check("pst", False, cut={"pst_rhs_mva": max(rhs, 0.0)}, value=pst, limit=inp.pst_limit,
+    return _check("pst", False, cut={"pst_rhs_mva": max(rhs, least)}, value=pst, limit=inp.pst_limit,
                   note=xr_note(inp))
 
 
@@ -1095,9 +1152,10 @@ def _torsional(n, inp, sizes) -> dict | None:
     shaped = by["pass_shaped"]
     need = float(t["power_floor_mw"]) if shaped else 0.0
     if shaped and sizes["p_sm"] < need - 1e-6:
-        if not _flagged(n.stores, "smoothing_tier"):
-            return _check("torsional", False, lever="none", verdict="fail", value=sizes["p_sm"], limit=need,
-                          note="no store is flagged smoothing_tier", **shown)
+        why = _out_of_reach(n, need)
+        if why is not None:
+            return _check("torsional", False, lever="none", verdict="fail", value=sizes["p_sm"], limit=need, note=why,
+                          **shown)
         source = (f"{TORSIONAL_SOURCE}, band(s) " + ", ".join(_band_name(r) for r in shaped)
                   + (f"; {assumed}" if assumed else ""))
         return _check("torsional", False, cut={"p_floor_mw": need}, value=sizes["p_sm"], limit=need,
@@ -1170,6 +1228,7 @@ def _bess_check(n, inp, state, sizes) -> dict | None:
 # ── the loop ────────────────────────────────────────────────────────────────
 
 
+@one_run()
 def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_ROUNDS,
                freeze_after: int = sl.FREEZE_AFTER, stop_event=None, on_iteration=None, solver_name: str = "highs",
                solver_options: dict | None = None, solve=None, storage_dir=None, initial_cuts=None) -> dict:
@@ -1245,6 +1304,9 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                           if r.get("basis") == "rounds"):
         lines.append("tsam not available: inner rounds solve the full year" if not _tsam_available()
                      else "the year reduction fell back to the full year for some inner rounds")
+    _, loads, unread = load_reactive.behind(base, inp.link)
+    if said := load_reactive.sizing_note(base, inp.link, loads, unread):
+        lines.append(said)
     _label_uc(out, inp, config)
     lines.extend(out.pop("uc_lines"))
     out["basis_note"] = _join_basis([BASIS_NOTE, *lines])

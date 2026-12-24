@@ -55,7 +55,7 @@ const REPORT: IslandReport = {
       model: 'steady-state island load flow (pandapower)', caveat: CAVEAT,
       columns: ['period', 'hour', 'viable', 'assumed'],
       rows: [[0, 3, true, 'g.droop_pct'], [0, 5, false, null]], assumed_rows: [0] },
-    { id: 'freq_events', group: 'frequency', title: 'Frequency events at the island hours (E1–E6)',
+    { id: 'freq_events', group: 'frequency', title: 'Frequency events at every hour (E1–E6)',
       model: 'frequency screening', caveat: CAVEAT,
       columns: ['period', 'hour', 'event', 'ok'], rows: [[0, 3, 'E1', false]], assumed_rows: [] },
   ],
@@ -199,6 +199,13 @@ describe('island section: the report', () => {
     expect(within(flow).getByTestId('island-cable-r-basis').textContent).toBe(
       'Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the losses and voltage drop are an upper bound.')
     expect(screen.getAllByTestId('island-cable-r-basis')).toHaveLength(1)
+  })
+
+  it('says above the verdicts that only chosen hours were judged', async () => {
+    const id = REPORT.tables.find(t => t.group === 'static')!.id
+    renderReport({ ...REPORT, tables: REPORT.tables.map(t => t.id === id ? { ...t, hours_note: 'Judged at the chosen hours only, 5 of 168.' } : t) })
+    const notes = await screen.findAllByTestId('island-hours-note')
+    expect(notes.map(n => n.textContent)).toEqual(['Judged at the chosen hours only, 5 of 168.'])
   })
 
   it("shows a table's note, and only where it has one", async () => {

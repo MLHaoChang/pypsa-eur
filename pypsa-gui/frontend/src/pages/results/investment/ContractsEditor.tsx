@@ -141,7 +141,7 @@ function Field({ spec, contract, type, label, ctx, set, illustrative = false }: 
     case 'number': case 'int': {
       // NumInput keeps the typed text ("0.0" stays while typing 0.05 — WP4.7
       // review B1, the same controlled-number reset).
-      const hint = spec.bounds ? boundsHint(spec.bounds) : ''
+      const hint = spec.hint ?? (spec.bounds ? boundsHint(spec.bounds) : '')
       control = <>
         <NumInput step={spec.kind === 'int' ? 1 : 'any'} aria-label={name}
                   className={`${input} w-28`} value={v} onChange={set} />

@@ -284,8 +284,11 @@ def test_the_investment_case_is_the_developers_standalone_case(solved):
     # The PPAs settle; the wholesale import is one line apart from the tariff (trap 2).
     assert lines["contract:ppa_wind:ppa_energy"].amount is not None
     assert lines["contract:ppa_wind:ppa_energy"].price_qty_mwh is not None
-    wholesale = [k for k in lines if k.startswith("import_price")]
-    assert len(wholesale) <= 1
+    wholesale = [k for k, ln in lines.items() if k.startswith("import_price")]
+    # The sizing counts the wear of cells and builds no battery here, so no line has a part that fades (E5-23).
+    assert n.storage_units.at["bess", "p_nom_opt"] == pytest.approx(0.0, abs=1e-6)
+    assert not any(ln.battery for ln in lines.values())
+    assert len(wholesale) == 1
     assert not any(f.startswith("difference_line_single_class") for f in case.flags)
 
 

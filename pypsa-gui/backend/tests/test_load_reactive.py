@@ -13,8 +13,14 @@ import pypsa
 import pytest
 import yaml
 
-from services import ac_pf_service, campus_electrical_service as ces, load_reactive
+from services import (
+    dirty_state,
+    ac_pf_service,
+    campus_electrical_service as ces,
+    load_reactive,
+)
 from services.pypsa_service import PyPSAService
+from services.results import stored_flow
 from services.solver_service import SolverConfig
 
 
@@ -86,6 +92,8 @@ def test_a_load_without_mvar_gets_the_default_and_the_network_keeps_none(ctx):
                 "source": "assumed",
                 "pf": 0.95,
                 "pf_campus_file": None,
+                "pf_load": None,
+                "file_zero": False,
                 "kind": None,
             }
         ],
@@ -223,8 +231,13 @@ def test_an_old_flow_stays_valid_where_the_open_load_never_draws(ctx):
 
 
 def _state(*sources):
-    rows = [{"load": f"L{i}", "source": s, "pf": 0.95} for i, s in enumerate(sources)]
-    return {"ac_pf_results": {}, "ac_pf_load_mvar": {"rows": rows, "error": None}}
+    empty = {"pf_campus_file": None, "kind": None}
+    rows = [
+        {"load": f"L{i}", "source": s, "pf": 0.95, **empty}
+        for i, s in enumerate(sources)
+    ]
+    table = {"rows": rows, "error": None, "campus_file": False, "links": []}
+    return {"ac_pf_results": {}, "ac_pf_load_mvar": table}
 
 
 def test_the_short_line_counts_only_the_assumed_loads():
@@ -297,7 +310,7 @@ def test_an_electrolyser_is_named_also_where_no_load_is_assumed(ctx):
     )
     both = {
         "ac_pf_load_mvar": {
-            "rows": _state("assumed")["ac_pf_load_mvar"]["rows"],
+            **_state("assumed")["ac_pf_load_mvar"],
             "links": ["a", "b"],
         }
     }
@@ -326,3 +339,218 @@ def test_a_switched_off_load_is_not_counted(ctx):
     out, said = _flow(n)
     assert [r["load"] for r in out["ac_pf_load_mvar"]["rows"]] == ["mill"]
     assert "1 of 1 loads" in said
+
+
+def test_a_flow_with_an_infinite_demand_is_refused_by_name_and_reading_it_is_not(ctx):
+    n = _net()
+    n.loads.at["mill", "q_set"] = math.inf
+    with pytest.raises(ValueError, match="load mill is infinite"):
+        _flow(n)
+    ctx.network = n
+    assert (
+        load_reactive.outdated(ctx, {"ac_pf_results": {}}) is None
+    )  # polled: never raises
+
+
+def test_a_typed_power_factor_moves_the_flow_and_the_campus_file_no_longer_does(ctx):
+    n = _net(load_pf=0.9)
+    _campus(ctx, 0.82, "user")
+    out, said = _flow(n)
+    assert _q(out) == pytest.approx([60 * _tan(0.9), 30 * _tan(0.9)])
+    (row,) = out["ac_pf_load_mvar"]["rows"]
+    assert (row["source"], row["pf"], row["pf_campus_file"]) == ("load", 0.9, 0.82)
+    assert "assumed" not in said
+    _campus(ctx, 0.7, "user")
+    assert load_reactive.campus_changed(ctx, out) == []
+
+
+def test_the_field_is_told_what_counts_without_it(ctx):
+    n = _net(load_pf=0.9)
+    ctx.network = n
+    want = {
+        "load": "mill",
+        "source": "assumed",
+        "pf": 0.95,
+        "series": False,
+        "file_zero": False,
+    }
+    assert load_reactive.without_card(ctx) == [want]
+    _campus(ctx, 0.82, "user")
+    assert load_reactive.without_card(ctx) == [
+        {**want, "source": "campus file", "pf": 0.82}
+    ]
+    n.loads["q_set_source"] = "file"
+    assert load_reactive.without_card(ctx) == [
+        {**want, "source": "project", "pf": 1.0, "file_zero": True}
+    ]
+    n.loads_t["q_set"]["mill"] = [3.0, 0.0]
+    (row,) = load_reactive.without_card(ctx)
+    assert (row["source"], row["series"], row["file_zero"]) == ("project", True, False)
+
+
+def test_the_field_is_saved_checked_and_cleared_through_the_api(
+    client, install_network, bound_ctx
+):
+    url = "/api/network/loads"
+    n = pypsa.Network()
+    n.add("Bus", "b", v_nom=110.0)
+    install_network(n)
+    assert client.post(url, json={"name": "mill", "bus": "b"}).status_code == 201
+    assert "load_pf" not in n.loads
+
+    def revision():
+        with bound_ctx(client):
+            return dirty_state.revision(PyPSAService.get_active_context())
+
+    before = revision()
+    assert (
+        client.put(
+            f"{url}/mill", json={"name": "mill", "bus": "b", "load_pf": 0.9}
+        ).status_code
+        == 200
+    )
+    # an AC power flow is held to this revision, a campus run to the saved network
+    assert revision() > before
+    assert n.loads.at["mill", "load_pf"] == 0.9
+    for bad in (0, 1.01, -0.5):
+        r = client.put(f"{url}/mill", json={"name": "mill", "bus": "b", "load_pf": bad})
+        assert r.status_code in (400, 422) and "above 0 and up to 1" in r.text
+    assert n.loads.at["mill", "load_pf"] == 0.9
+    r = client.get("/api/network/asset_schema/Load/units/mill")
+    assert r.json()["reactive"] == {
+        "load": "mill",
+        "source": "assumed",
+        "pf": 0.95,
+        "series": False,
+        "file_zero": False,
+    }
+    assert (
+        client.put(
+            f"{url}/mill", json={"name": "mill", "bus": "b", "load_pf": None}
+        ).status_code
+        == 200
+    )
+    assert math.isnan(n.loads.at["mill", "load_pf"])
+
+
+def test_the_field_says_why_a_load_never_reads_it():
+    n = pypsa.Network()
+    n.add("Bus", "ac")
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Load", "mill", bus="ac", p_set=1.0)
+    n.add("Load", "off", bus="ac", p_set=1.0, active=False)
+    n.add("Load", "gas", bus="h2", p_set=1.0)
+    ctx = SimpleNamespace(network=n, project_dir=None)
+    assert load_reactive.card_basis(ctx, "mill")["source"] == "assumed"
+    assert load_reactive.card_basis(ctx, "off")["unused"] == "switched off"
+    assert load_reactive.card_basis(ctx, "gas")["unused"] == "not on an AC bus"
+
+
+def test_the_card_works_out_its_own_load_only_and_agrees_with_all(monkeypatch):
+    n = pypsa.Network()
+    n.set_snapshots(range(3))
+    n.add("Bus", "b")
+    n.add("Load", "flat", bus="b", p_set=5.0)
+    n.add("Load", "zero", bus="b", p_set=5.0, q_set_source="file")
+    n.add("Load", "hourly", bus="b", p_set=[1.0, 2.0, 3.0], q_set=[0.0, 1.0, 0.0])
+    ctx = SimpleNamespace(network=n, project_dir=None)
+    every = {r["load"]: r for r in load_reactive.without_card(ctx)}
+    real, sizes = load_reactive.gl.load_mvar, []
+
+    def counted(n, *a, **k):
+        q, table = real(n, *a, **k)
+        sizes.append(q.shape)
+        return q, table
+
+    monkeypatch.setattr(load_reactive.gl, "load_mvar", counted)
+    assert {
+        name: load_reactive.card_basis(ctx, name) for name in n.loads.index
+    } == every
+    assert every["zero"]["file_zero"] and every["hourly"]["series"]
+    assert sizes == [(3, 1)] * 3
+
+
+def test_a_card_whose_demand_cannot_be_read_keeps_its_units(
+    client, install_network, monkeypatch
+):
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Load", "mill", bus="b", p_set=1.0)
+    install_network(n)
+    url = "/api/network/asset_schema/Load/units/mill"
+    want = client.get(url).json()
+
+    def broken(*_):
+        raise TypeError("text in q_set")
+
+    monkeypatch.setattr(load_reactive, "card_basis", broken)
+    r = client.get(url)
+    assert r.status_code == 200 and r.json() == {**want, "reactive": None}
+
+
+def _damaged(value):
+    """``value`` with one part after another replaced by something the flow never writes."""
+    for wrong in (object(), "x", -5.5, [], {}, None, math.nan):
+        yield wrong
+        if isinstance(value, dict):
+            for key in value:
+                yield {**value, key: wrong}
+                yield {k: v for k, v in value.items() if k != key}
+        for key in ("rows", "links"):
+            if isinstance(value, dict) and value.get(key):
+                yield {**value, key: [wrong]}
+                if key == "rows":
+                    for k in value[key][0]:
+                        yield {**value, key: [{**value[key][0], k: wrong}]}
+
+
+def test_a_stored_table_reads_whole_or_not_at_all(ctx):
+    out, _ = _flow(_net())
+    out["ac_pf_load_mvar"]["links"] = ["hall"]
+    table, campus = out["ac_pf_load_mvar"], out["ac_pf_campus_pf"]
+    assert stored_flow.load_table(table) == table
+    assert stored_flow.campus_pf(campus) == campus
+    ctx.network = _net()
+    for key, value in (("ac_pf_load_mvar", table), ("ac_pf_campus_pf", campus)):
+        for damaged in _damaged(value):
+            state = {"ac_pf_results": {}, **out, key: damaged}
+            load_reactive.campus_changed(ctx, state)
+            load_reactive.outdated(ctx, state)
+            load_reactive.assumed_line(state)
+            read = stored_flow.load_table(state["ac_pf_load_mvar"])
+            json.dumps(read, allow_nan=False).encode()
+
+
+def test_the_loads_an_older_flow_left_open_are_worked_out_once_per_edit(monkeypatch):
+    n = _net()
+    ctx = SimpleNamespace(network=n, storage_dir=None, network_revision=1)
+    real, calls = load_reactive.gl.load_mvar, []
+    monkeypatch.setattr(
+        load_reactive.gl, "load_mvar", lambda *a, **k: calls.append(1) or real(*a, **k)
+    )
+    old = {"ac_pf_results": {}}
+    assert load_reactive.counted_at_one(ctx, old) == ["mill"]
+    assert load_reactive.counted_at_one(ctx, old) == ["mill"] and len(calls) == 1
+    n.loads.loc["mill", "load_pf"] = 0.9
+    ctx.network_revision = 2
+    assert load_reactive.counted_at_one(ctx, old) == [] and len(calls) == 2
+    ctx.network = _net()  # another network with the same counter
+    assert load_reactive.counted_at_one(ctx, old) == ["mill"]
+
+
+def test_the_status_answers_for_a_table_it_cannot_read(
+    client, install_network, bound_ctx
+):
+    n = _net()
+    install_network(n)
+    out, _ = _flow(n)
+    for stored, read in ((out["ac_pf_load_mvar"], 1), ({"rows": [math.nan]}, None)):
+        with bound_ctx(client):
+            PyPSAService.get_solver_state().update(
+                {"ac_pf_results": {}, "ac_pf_convergence": {}, **out}
+                | {"ac_pf_load_mvar": stored}
+            )
+        r = client.get("/api/results/ac_pf/status")
+        assert r.status_code == 200, r.text
+        table = r.json()["load_mvar"]
+        assert (table and len(table["rows"])) == read

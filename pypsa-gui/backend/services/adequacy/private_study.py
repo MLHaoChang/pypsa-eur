@@ -184,6 +184,7 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
     and the marker `edited_since` reads; ``common_cause_note`` when the
     project stores common-cause groups, ``maintenance_note`` when it stores
     maintenance windows."""
+    from services.adequacy import study_rules
     from services.adequacy.ram_inputs import mw_note_field, note_field
 
     basis = private.basis
@@ -194,6 +195,7 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
         project_dir=private.project_dir,
         sidecar_digests=basis,
         **{FRESHNESS_KEY: FRESHNESS_STUDY_BASIS},
+        **study_rules.mark(),
         # Stored common-cause groups this study's engines do not model (DC
         # chain 72 1b); no key at all without groups, so records stay as were.
         **note_field(private.common_cause_note),

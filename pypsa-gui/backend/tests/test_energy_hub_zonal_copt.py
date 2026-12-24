@@ -78,9 +78,13 @@ def test_an_unbound_grid_screens_exactly_like_v1():
     v1 = _freeze(n2, import_model="sampled_unit")
     assert zonal.scope["import_model"] == "zonal"
     exact = dict(zonal.copt_metrics).pop("import_exact")
+    # The screening it ranks with is v1's to the bit; the exact headline to rounding.
     screened = {k: v for k, v in zonal.copt_metrics.items()
-                if k != "import_exact"}
+                if k not in ("import_exact", "ranking_totals")}
+    screened.update(zonal.copt_metrics["ranking_totals"])
     assert screened == v1.copt_metrics
+    assert zonal.copt_metrics["lole_hours"] == pytest.approx(v1.copt_metrics["lole_hours"], rel=1e-12)
+    assert zonal.copt_metrics["eue_mwh"] == pytest.approx(v1.copt_metrics["eue_mwh"], rel=1e-12)
     # With the grid never binding, the exact import metric IS the v1 COPT
     # (the Link a plain two-state unit): two independent routes, one number.
     assert exact["lole_hours"] == pytest.approx(v1.copt_metrics["lole_hours"],

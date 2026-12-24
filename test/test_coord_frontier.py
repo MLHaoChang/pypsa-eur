@@ -144,3 +144,11 @@ def test_an_open_pr_beats_a_listed_session_in_the_stage(tmp_path):
     prs.write_text("#12 .scratch/g2p/issues/21-claimed.md\n")
     got = stages(root, "--sessions", str(sessions), "--open-prs", str(prs))
     assert got["g2p/21"] == "In review"
+
+
+def test_a_session_to_archive_still_marks_its_package_as_taken(tmp_path):
+    root = make_root(tmp_path)
+    sessions = tmp_path / "sessions.txt"
+    sessions.write_text("abc Build · g2p 21 — claimed: ci-only; to archive\n")
+    assert stages(root)["g2p/21"] == "Ready"
+    assert stages(root, "--sessions", str(sessions))["g2p/21"] == "In progress"
