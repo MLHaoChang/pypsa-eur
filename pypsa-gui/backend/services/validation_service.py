@@ -724,6 +724,20 @@ def _check_sclopf(n, cfg) -> list[Issue]:
             "transformers to check (all of them, a voltage threshold or a "
             "list), or switch N-1 security off under What the Run computes."))
         return out
+    # PyPSA works out where the power of a lost branch goes once per solve, from the grid of the last period in it.
+    from services.period_utils import branches_change
+    if getattr(cfg, "multi_investment_periods", False) and branches_change(n):
+        if getattr(cfg, "solve_strategy", "full") != "myopic":
+            out.append(_err("sclopf_grid_changes", "", "",
+                "N-1 security can't cover all investment periods in one solve when a line or transformer is in "
+                "service in some periods only: it would check every period with the grid of the last one. Solve "
+                "period by period (the myopic-foresight strategy), or switch N-1 security off under What the Run "
+                "computes."))
+        elif getattr(cfg, "sclopf_scope", "horizon") != "current_period" and getattr(cfg, "lf_aggregate_future", False):
+            out.append(_err("sclopf_grid_changes", "", "",
+                "N-1 security can't look ahead to later investment periods when a line or transformer is in "
+                "service in some periods only: it would check this period with the grid of a later one. Set the "
+                "N-1 scope to 'current period', or switch the look-ahead off."))
     if len(outages) > 200:
         out.append(_warn("sclopf_large_contingency_set", "", "",
             f"N-1 security will check {len(outages)} contingencies. Each adds "

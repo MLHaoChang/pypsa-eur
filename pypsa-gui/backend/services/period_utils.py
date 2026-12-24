@@ -42,6 +42,17 @@ def has_stages(n) -> bool:
     return is_multi_period(n) or len(n.investment_periods) > 0
 
 
+def branches_change(n) -> bool:
+    """Whether a line or transformer is in service in one investment period and not in another."""
+    for name in ("Line", "Transformer"):
+        if n.c[name].static.empty:
+            continue
+        per_period = [n.get_active_assets(name, period) for period in n.investment_periods]
+        if any((now != per_period[0]).any() for now in per_period[1:]):
+            return True
+    return False
+
+
 def period_years_map(n) -> dict:
     """
     `{period -> investment_period_weightings.years}` for a multi-period network.

@@ -18,6 +18,8 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
+import pandas as pd
+
 logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
@@ -48,8 +50,37 @@ def _power_flow_with_stages(n, cfg) -> bool:
     It is refused now, so only a stored one is reached."""
     from services.period_utils import has_stages
 
-    mode = cfg.get("mode") if isinstance(cfg, dict) else getattr(cfg, "mode", None)
-    return mode == "pf" and has_stages(n)
+    return _setting(cfg, "mode") == "pf" and has_stages(n)
+
+
+def _n1_with_stages(n, cfg) -> bool:
+    """E3-13: a solve over several periods checked each with the outages of the last one's grid (refused now), and a
+    period that had nothing left to size was solved without N-1. A size limit per build period gives a period something
+    to size that this does not see: such a plan is marked too, though it was right."""
+    from services.period_utils import branches_change
+
+    if not (_setting(cfg, "sclopf") and _setting(cfg, "multi_investment_periods")):
+        return False
+    if _setting(cfg, "solve_strategy") != "myopic":
+        return branches_change(n)
+    ahead = _setting(cfg, "lf_aggregate_future") and _setting(cfg, "sclopf_scope") != "current_period"
+    return (ahead and branches_change(n)) or _a_period_sizes_nothing(n)
+
+
+def _a_period_sizes_nothing(n) -> bool:
+    """Whether a period has no asset to size that comes into service in it: the ones before it are fixed by then."""
+    sizing: set = set()
+    for name in ("Generator", "Link", "Line", "Transformer", "StorageUnit", "Store"):
+        c = n.c[name]
+        if not len(c.extendables):
+            continue
+        in_service = pd.DataFrame({p: c.get_active_assets(p) for p in n.investment_periods}).loc[c.extendables]
+        sizing |= set(in_service[in_service.any(axis=1)].idxmax(axis=1))
+    return bool(set(n.investment_periods) - sizing)
+
+
+def _setting(cfg, name: str):
+    return cfg.get(name) if isinstance(cfg, dict) else getattr(cfg, name, None)
 
 
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
@@ -62,6 +93,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
     "power_flow_with_stages": (1, _power_flow_with_stages),
+    "n1_with_stages": (1, _n1_with_stages),
 }
 
 
