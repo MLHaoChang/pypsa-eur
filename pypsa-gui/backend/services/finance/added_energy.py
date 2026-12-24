@@ -6,8 +6,8 @@ cost above it is the added cost, so both cover the same units. Without one the s
 the owner's, and all of its output counts.
 
 Not established, with one reason code (`NOT_ESTABLISHED`), when the output of a unit is not known,
-when part of the investment makes another product (with a comparison site or without), when it adds
-almost no electricity (`LIMIT`), or when it lowers the cost it is divided by."""
+when part of the investment makes another product (with a comparison site or without), when it makes no
+electricity or adds almost none (`LIMIT`), or when it lowers the cost it is divided by."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ FUEL_MIXED = "fuel_partly_made_on_site"
 OUTPUT_KIND_UNKNOWN = "output_kind_unknown"
 ALMOST_NO_ENERGY = "investment_adds_almost_no_energy"
 COST_NOT_ADDED = "investment_lowers_the_cost"
+NO_ELECTRICITY = "makes_no_electricity"
 MAKES_PRODUCT = "investment_makes_another_product"  # and its units
 #: BC-LCOE-2, open with the owner: no LCOE for an investment in product equipment. The one switch.
 PRODUCT_RULE = True
@@ -44,6 +45,7 @@ WORDS = {
     "is not known. Set the carrier and unit of its bus",
     ALMOST_NO_ENERGY: "the investment adds almost no electricity, so a cost per MWh of it says nothing. "
     "Use NPV and IRR instead",
+    NO_ELECTRICITY: "nothing in this investment case makes electricity. Use NPV and IRR instead",
     MAKES_PRODUCT: "part of the investment makes something other than electricity ({units}), so its cost can't be "
     "put on the electricity alone. Use the cost per kg or tonne of the product, where the app shows one, or NPV "
     "and IRR",

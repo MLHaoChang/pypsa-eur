@@ -86,7 +86,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from services.adequacy.mc import MAX_DRAWS, mc_adequacy
+from services.adequacy.mc import MAX_DRAWS, mc_adequacy, relief_key
 
 logger = logging.getLogger(__name__)
 
@@ -340,6 +340,7 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     if step_h is not None:
         h.update(b"\x19")
         h.update(np.ascontiguousarray(step_h, dtype=np.float64).tobytes())
+    h.update(relief_key(inputs))
     # E4-10: and where the hours stand for the year, each set of units out.
     for share, out in getattr(inputs, "planned_states", ()) or ():
         h.update(f"\x18{float(share)!r}".encode())  # repr-ok: hash key material

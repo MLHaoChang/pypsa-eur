@@ -116,7 +116,9 @@ generation and value the report retains (reports stored before that read
 `lcoe_inputs_not_retained`; a case that says why it has no LCOE reads `lcoe_not_established`); payback, cover ratios and the solved PPA stay withheld.
 `copt-screening/1` (opt-in) reconvolves the COPT's two-state fleet in plain numpy on the
 1 MW grid (strict LOLP, the engine's 1e-12 snap, generator weights, horizon totals) against a
-residual it recomputes; profiled, period-varying, folded or off-grid fleets are refused.
+residual it recomputes; profiled, period-varying, folded or off-grid fleets are refused, and so is a site whose
+grid units have outages of their own (`copt_grid_sampled`); each refusal gives the reason and the
+app's own figures, unchecked.
 `grid-readiness/1` (opt-in) checks the grid-readiness scorecard as the route reads it: a row
 is checked when it declares the code's rule for its id and its stored value, judged by that
 rule against its stored limit, gives its verdict; boundary disagreements are withheld, and

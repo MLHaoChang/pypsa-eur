@@ -3,7 +3,7 @@
 
 # 08 — Adding a less available unit behind a grid import lowers the firm capacity
 
-Status: needs-triage
+Status: ready-for-human
 Rank: B
 Blocked by: 06 (E1-31)
 Gated: GK A; the plan goes to the gatekeeper first
@@ -34,3 +34,7 @@ GK A: fill the import's cap with the most available units first. The gas unit fi
 - The rows still add up to the period's firm capacity.
 - A stored plan whose figure changes reads out of date (a solve rule).
 - The firm capacity of the nine shipped templates before and after.
+
+## Done
+
+With issue 07: what the import passes is filled with the most available supply first, 89.1 MW in both rows. No template shows an effect. `test_a_further_unit_never_lowers_the_figure_and_a_shut_branch_never_raises_it` covers random sites with unequal availabilities.

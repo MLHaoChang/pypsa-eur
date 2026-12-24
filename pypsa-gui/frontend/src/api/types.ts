@@ -357,8 +357,7 @@ export interface SolverConfig {
   // Stage 2 — post-solve AC Power Flow. When run_ac_pf_after_lopf is true,
   // the solver auto-chains an AC PF run with dispatch fixed from the LP
   // solution. Standalone trigger lives at POST /api/simulation/run_ac_pf.
-  // ac_pf_slack_bus="" ⇒ backend auto-picks the bus with the largest
-  // aggregate generation.
+  // ac_pf_slack_bus="" ⇒ the generator marked Slack, or else the first in service.
   run_ac_pf_after_lopf: boolean
   ac_pf_slack_bus: string
   ac_pf_x_tol: number
@@ -908,10 +907,15 @@ export interface CompareStudy {
   // Unserved energy reached and allowed, ‱ of demand.
   achieved_ens_permyriad: number | null
   ens_cap_permyriad: number | null
-  // Expected loss of load, h per year.
+  // Expected loss of load, h per year; the worst period's on a staged plan.
   mc_lole_h: number | null
-  // True on a pass, false on a fail, null when no goal was set.
+  // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
+  // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
+  verdict?: string | null
+  worst_period?: string | null
+  // A period of the stored study cannot be read: no hours, no verdict.
+  periods_unreadable?: boolean
 }
 
 // ── Results-Summary types (Compare Scenarios v2) ─────────────────────────────

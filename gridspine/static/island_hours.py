@@ -70,7 +70,7 @@ EARTH_RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "fault_bus", "i_pickup_e_k
                        "grid_e_ka", "sensitivity", "verdict", "detail", "assumed")
 SUMMARY_KEYS = ("label", "ledger", "models", "island_hours", "not_viable_hours", "gate_failing_hours",
                 "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_determinable_hours",
-                "running_rule", "fault_rule")
+                "running_rule", "fault_rule", "hours_note")
 #: Two more, only in a run where a relay requirement has two values (``island_static_campus``' ``differences``).
 TWO_VALUES_KEYS = ("not_judged", "not_judged_relay_hours")
 #: The model behind each table (the panel names it from this text).
@@ -363,4 +363,5 @@ def summary(study: IslandStatic, hours) -> dict:
                                        lambda d: d["note"].fillna("").str.startswith(NOT_DETERMINABLE))]),
         "running_rule": RUNNING_RULE,
         "fault_rule": SC.FAULT_RULE,
+        "hours_note": None,  # the driver knows how many hours the run has
     }

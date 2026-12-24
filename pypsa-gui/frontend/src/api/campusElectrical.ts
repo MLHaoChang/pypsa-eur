@@ -52,6 +52,11 @@ export interface ComplianceRow {
    *  absent in an older run. */
   limit_min?: number | null
   limit_max?: number | null
+  /** How many hours the check judged, in how many of them it fails as is, and in how many a case it reads has no
+   *  load-flow solution; null for a check of no hour, absent in a run from before every hour was judged. */
+  hours_judged?: number | null
+  hours_failing?: number | null
+  hours_unsolved?: number | null
   clause: string
   source: 'code' | 'assumed'
   detail: string
@@ -185,6 +190,22 @@ export interface InvestedComplianceRow extends ComplianceRow {
   limit_with_measures?: number | null
   limit_min_with_measures?: number | null
   limit_max_with_measures?: number | null
+  hours_judged_with_measures?: number | null
+  hours_failing_with_measures?: number | null
+  hours_unsolved_with_measures?: number | null
+}
+
+/** What the sizing judged and what the run's per-hour tables keep of it. */
+export interface CampusHours {
+  hours_total: number
+  /** Those with a load-flow solution. */
+  hours_judged: number
+  hours_per_period: Record<string, number>
+  ranked: number
+  studied_further: number
+  rows_kept_of_hours: number
+  /** Failing hours whose rows are not kept, per check; the counts above include them. */
+  failing_hours_left_out: Record<string, number>
 }
 
 /** One row of a case's `model_assignment.csv` (DC 48). `status` is gridspine's word as written:
@@ -466,6 +487,8 @@ export interface CampusResults {
   /** Cases without a load flow solution, null when there is nothing to say. `out`: the shown table names one with
    *  equipment out. `older`: the study had such a case and is from before its table said so. */
   unsolved?: { out: boolean; older: boolean } | null
+  /** Absent in a run from before every hour was judged. */
+  hours?: CampusHours | null
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]
@@ -693,8 +716,14 @@ export interface HarmonicFilterResults {
 export interface HarmonicEmissionRow {
   level: 'poc' | 'unit'
   poc?: string | null
+  /** The element's class (Load, Link, ...); absent in runs from before E6-03. */
+  component?: string | null
   unit?: string | null
   label?: string | null
+  /** The sources without inputs at a connection point, as the run's table holds them: "[]" for none. */
+  no_input_units?: string | string[] | null
+  /** Where a source's spectrum comes from: "declared linear" for one that emits nothing. */
+  spectrum_source?: string | null
   u_h_pct?: Record<string, number> | string | null
   thd_pct?: number | null
   thd_limit_pct?: number | null
@@ -843,6 +872,8 @@ export interface CampusState {
   settings: CampusSettings | null
   results: CampusResults | null
   stale: boolean
+  /** The run is from before the sizing judged every hour; it reads stale too. */
+  chosen_hours_only?: boolean
   /** The run's grid-code profile was published again with other content since (SCORECARD-STALE-1). */
   grid_code_changed?: boolean
   /** Null, with `hub_cost_reason`, when the hub's cost cannot be computed. */
@@ -889,6 +920,9 @@ export interface CampusRunJob {
   stage?: CampusRunStage | null
   stage_done?: number | null
   stage_total?: number | null
+  /** The hours done and to do of a stage that runs hour by hour. */
+  hours_done?: number | null
+  hours_total?: number | null
 }
 
 export const isActiveRun = (j: CampusRunJob | null | undefined): boolean =>
@@ -1061,6 +1095,8 @@ export interface IslandTable {
    *  shown as the whole line; present only when a cable has `r_basis`
    *  (LG-05, GK A R3). */
   cable_r_basis?: string
+  /** That the verdicts rest on chosen hours only; on the group's "what fails" table. */
+  hours_note?: string
   /** A sentence on how to read the table, shown above it (below a summary). */
   note?: string
 }
@@ -1344,8 +1380,11 @@ export interface GridReadinessHarmonics {
   worst_order: number | null
   worst_u_h_pct: number | null
   failing_orders: number[]
+  /** The first five names; the count is of all. */
   no_input_units: string[]
+  no_input_count?: number
   demo_spectrum_units: string[]
+  demo_spectrum_count?: number
 }
 
 export type GridLimitItem = 'connection_ramp' | 'oscillation' | 'fault_level'
@@ -1708,7 +1747,8 @@ export interface DcHiresSettings {
 }
 
 /** GET .../dc-cooling-plant: `plant` null with the plant off. `basis` is `solved` or an unsolved
- *  estimate (never screen text); `run_state` is null before a solve. */
+ *  estimate (never screen text); `run_state` is null before a solve and `not_compared` when no solve
+ *  recorded the inputs of the results on the network. */
 export type DcCoolingPlantView = { plant: null } | {
   plant: {
     pue_hourly: (number | null)[]
@@ -1717,7 +1757,7 @@ export type DcCoolingPlantView = { plant: null } | {
     notes: string[]
   }
   basis: string
-  run_state: 'fresh' | 'out_of_date' | null
+  run_state: 'fresh' | 'out_of_date' | 'not_compared' | null
   cooling_plant_note: string
 }
 

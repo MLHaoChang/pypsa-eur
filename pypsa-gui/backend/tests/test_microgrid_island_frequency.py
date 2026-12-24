@@ -45,6 +45,8 @@ from tests.test_microgrid_gfm_demo import _frequency_check
 
 MICROGRIDS = ("eh_microgrid", "eh_microgrid_staged")
 #: ``{(event, period): hours}`` of every result that fails today; empty once issue 04 is done.
+#: Which hours the diesels of ``eh_microgrid`` stand still is a tie: other hours cost
+#: the same. A change of costs may move the hours; issue 04 says how to check that.
 FAILING_HOURS = {
     "eh_microgrid": {
         ("E2", 2030): [6, 7, 45, 69, 71, 78, 81, 103, 104, 150],

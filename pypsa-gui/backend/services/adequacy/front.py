@@ -620,6 +620,7 @@ def _mc_point(
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal
 
+    hub_buses = None
     try:
         if pack is not None:
             from services.adequacy import archetypes as arch
@@ -628,8 +629,15 @@ def _mc_point(
             frozen = eh_stages.freeze_fixed_plan(
                 work, cfg, lock, overlay=pack.import_overlay, boundary=boundary
             )
+            hub_buses = set(boundary["hub_buses"])
         else:
-            frozen = eh_stages.freeze_fixed_plan(work, cfg, lock)
+            # E7-02: without a pack the site is read as the Monte Carlo tab
+            # reads it, never the supply behind the grid link in full.
+            from models.energy_hub import ImportOverlaySpec
+
+            frozen = eh_stages.freeze_fixed_plan(
+                work, cfg, lock, overlay=ImportOverlaySpec(import_carriers=[])
+            )
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: freezing the fleet failed")
         return None, f"fleet could not be frozen: {exc}"
@@ -669,6 +677,19 @@ def _mc_point(
             hub, rec["n_samples"], areas=areas, states=res.get("pocket_states_drawn")
         ):
             rec["rare_outages_left_out"] = True
+        from services.adequacy.range_certificate import fleet_ranges
+
+        ranged = {
+            name: r.bad is not None
+            for side in (hub, *(a.grid for a in areas))
+            for (_c, name), (r, _key) in fleet_ranges(work, side)[0].items()
+        }
+        if ranged:
+            rec["assumed_failure_data"] = ranged
+        from services.adequacy.range_text import without_data
+
+        if missing := without_data(work, buses=hub_buses, storage=hub.storage):
+            rec["no_failure_data"] = missing["names"]
         return rec, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
         logger.exception("front: MC result unreadable")
@@ -701,6 +722,7 @@ def _mc_record(res: dict, cov_target: float) -> dict:
         "time_basis": res.get("time_basis"),
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
+        **({"batteries": res["batteries"]} if "batteries" in res else {}),
     }
 
 
@@ -1278,10 +1300,26 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         for p in ok
         if (p.get("mc") or {}).get("rare_outages_left_out")
     ]
+    notes = []
     if rare:
-        result["range_note"] = (
+        notes.append(
             f"Rare outages are not in the simulated ranges of {', '.join(rare)}, so their upper ends can be too low."
         )
+    from services.adequacy.range_text import front_note, front_note_without_data
+
+    ranged: dict[str, bool] = {}
+    for p in ok:
+        ranged.update((p.get("mc") or {}).get("assumed_failure_data") or {})
+    if ranged:
+        notes.append(front_note(ranged))
+    # In the order the designs name them, each once.
+    missing = dict.fromkeys(
+        x for p in ok for x in (p.get("mc") or {}).get("no_failure_data") or ()
+    )
+    if missing:
+        notes.append(front_note_without_data(list(missing)))
+    if notes:
+        result["range_note"] = " ".join(notes)
     mark_dominance(points, basis)
     _flag_indistinct(points, basis)
     result["degenerate"] = degenerate_findings(

@@ -11,6 +11,8 @@ Since only running gensets count off the grid (#3124, OFFGRID-DIESEL-1), four re
 
 Since 2026-12-23 `eh_microgrid_staged` has no failing result at the hours checked: the sizing uses the real rate (#3116), which gives other battery sizes. The cause below remains, and a check of every hour can still find failing ones.
 
+Since the batteries are charged for their wear (#3213) `eh_microgrid` fails at other hours: E2 and E3 at 45 and 69 instead of the hours in the table; `DIESEL_1` at 0.9 MW makes both pass. Sizes and the energy of diesels, PV and wind are unchanged; the new battery discharges less and the existing one more. Which hours the diesels stand still is a tie in the solve: forcing the earlier hours costs the same (3,470,746) and fails at 68, 141 and 165 again. So the pinned hours are one of several equal answers, and only the repair below ends that. If they move again: run the solve twice, compare sizes, energy and cost with the hours before, and change the pin only when the cost of both is the same or the new cost is explained.
+
 Since 2026-12-24 a battery gives only what it has stored (E3-02) and the sizing pays for battery wear (#3213): 21 results in all 10 hours fail in `eh_microgrid`, 64 results in 28 of 34 hours in `eh_microgrid_staged` (18 and 59 before the wear). `DIESEL_1` at 0.9 MW is enough at hours 45 and 69 of the first, and at hour 89 of 2027 and hour 78 of 2030 of the second; elsewhere no single genset is. In most of these hours at least one battery is empty.
 
 Causes, read and measured:

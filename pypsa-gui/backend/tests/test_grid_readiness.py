@@ -833,6 +833,24 @@ def test_the_lole_row_names_stored_groups_the_study_did_not_model(tmp_path):
     assert row["verdict"] == "pass" and note in row["note"]
 
 
+def test_the_lole_row_says_how_the_batteries_count(tmp_path):
+    """BATTERY-RELIEF-2: the figure carries the study's own note."""
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _study(1.0, [0.0, 2.0])
+    study["report"]["sections"]["certification"]["payload"]["batteries"] = {"notes": ["“bess” is held."]}
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "pass" and "“bess” is held." in row["note"]
+
+
+@pytest.mark.parametrize("damaged", [3, "text", [3], *({"notes": x} for x in (3, [3], "text", {}, ["a", 1]))])
+def test_the_lole_row_leaves_out_damaged_battery_notes(tmp_path, damaged):
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _study(1.0, [0.0, 2.0])
+    clean = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    study["report"]["sections"]["certification"]["payload"]["batteries"] = damaged
+    assert _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"] == clean
+
+
 def test_the_period_count_is_whole(tmp_path):
     # DC COH 03: a horizon summed from snapshot weights reads 4, never 4.000000000000004.
     d, n = _project(tmp_path, "eh_datacenter")
@@ -1276,11 +1294,10 @@ def test_without_a_harmonic_limit_the_row_is_unknown(tmp_path):
 
 def test_without_a_process_unit_the_row_is_unknown(tmp_path):
     n = _harmonic_site()
-    n.links["eh_process"] = [False, False]
-    n.links["harmonic_source"] = ["", ""]
+    n.remove("Link", "compressor")
     row = _harmonic_row_of(tmp_path, n)
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert "No process unit" in row["note"] and row["target"]["field"] == "eh_process"
+    assert "No load, generator, battery or process unit" in row["note"] and row["target"]["field"] == "eh_process"
 
 
 @pytest.mark.parametrize("source, spectrum, field", [("12-pulse", "5:abc", "harmonic_spectrum"),
@@ -1289,7 +1306,7 @@ def test_an_invalid_stored_unit_input_makes_the_row_unknown(tmp_path, source, sp
     # A malformed stored value must not take the whole scorecard down with it.
     row = _harmonic_row_of(tmp_path, _harmonic_site(source=source, spectrum=spectrum))
     assert row["verdict"] == "unknown" and row["assumed"] and row["project_value"] is None
-    assert row["note"].startswith("compressor: Harmonic ")
+    assert row["note"].startswith("Link compressor: Harmonic ")
     assert row["target"]["field"] == field and row["target"]["entity"] == "compressor"
 
 
@@ -1310,8 +1327,8 @@ def test_a_six_pulse_drive_warns_where_a_twelve_pulse_passes(tmp_path, source, v
 
 def test_a_demo_spectrum_makes_the_row_assumed_and_says_so(tmp_path):
     row = _harmonic_row_of(tmp_path, _harmonic_site("12-pulse"))
-    assert row["assumed"] is True and row["harmonics"]["demo_spectrum_units"] == ["compressor"]
-    assert "demo default spectrum for compressor" in row["note"].lower()
+    assert row["assumed"] is True and row["harmonics"]["demo_spectrum_units"] == ["Link compressor"]
+    assert "demo default spectrum for link compressor" in row["note"].lower()
     assert "a screening estimate" in row["note"].lower()
     assert row["target"]["field"] == "harmonic_spectrum"
 
@@ -1324,7 +1341,7 @@ def test_a_vendor_spectrum_or_a_linear_unit_is_no_demo(tmp_path):
 
 def test_a_unit_without_its_rating_blocks_a_pass(tmp_path):
     row = _harmonic_row_of(tmp_path, _harmonic_site("12-pulse", rated=math.nan))
-    assert row["verdict"] == "unknown" and row["harmonics"]["no_input_units"] == ["compressor"]
+    assert row["verdict"] == "unknown" and row["harmonics"]["no_input_units"] == ["Link compressor"]
     assert row["target"] == {**row["target"], "entity": "compressor", "field": "rated_mva"}
 
 
@@ -1607,3 +1624,118 @@ def test_the_lole_row_names_stored_windows_the_study_did_not_model(tmp_path):
     row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=noted, study_edited=False))["lole"]
     cc = row["note"].index("1 common-cause group stored, not modelled here")
     assert cc < row["note"].index(note)
+
+
+@pytest.mark.parametrize("late, verdict", [((4.38, 4.2, 4.6), "fail"), ((2.8, 2.5, 3.2), "warn"), ((2.0, 1.8, 2.2), "pass")])
+def test_lole_row_judges_a_staged_plan_on_its_worst_period(tmp_path, late, verdict):
+    """E4-11: the average of 2030 (5 years, no shortfall) and 2035 (10 years) would pass each time."""
+    d, n = _project(tmp_path, "eh_datacenter")
+    def stage(period, years, h, lo, hi):
+        return {"period": period, "years": years, "lole_h_per_year": h, "lole_ci_h_per_year": [lo, hi]}
+    study = _study(late[0] * 10 / 15, [late[1] * 10, late[2] * 10])
+    payload = study["report"]["sections"]["certification"]["payload"]
+    payload.update(horizon_years=15.0, verdict=verdict if verdict != "warn" else "inconclusive",
+                   stages=[stage("2030", 5.0, 0.0, 0.0, 0.0), stage("2035", 10.0, *late)])
+    payload["worst_stage"] = payload["stages"][1]
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == verdict
+    assert row["project_value"]["lole_h_per_year"] == late[0] and row["project_value"]["period"] == "2035"
+    assert row["note"].startswith(
+        "This is the 2035 period, the worst of 2. The goal has to be met in every period. "
+    )
+
+
+@pytest.mark.parametrize("early, late, shown, verdict", [
+    # 2030 has fewer hours, but its feeder bound (3 h/yr) takes its upper end past the goal of 3 h/yr
+    ((2.0, 1.9, 2.1, 3.0), (2.5, 2.4, 2.6, None), "2030", "warn"),
+    # 2030 fails with fewer hours than the undecided 2035
+    ((3.2, 3.1, 3.3, None), (3.4, 1.0, 6.0, None), "2030", "fail"),
+    # both pass: the one with the most hours a year
+    ((1.0, 0.9, 1.1, None), (2.0, 1.9, 2.1, None), "2035", "pass"),
+])
+def test_lole_row_never_shows_a_better_period_than_the_worst(tmp_path, early, late, shown, verdict):
+    d, n = _project(tmp_path, "eh_datacenter")
+    stages = [{"period": p, "years": y, "lole_h_per_year": h, "lole_ci_h_per_year": [lo, hi],
+               "critical_pocket_bound_h_per_year": bound}
+              for p, y, (h, lo, hi, bound) in (("2030", 5.0, early), ("2035", 10.0, late))]
+    study = _study(2.0, [28.0, 32.0], target=3.0)
+    payload = study["report"]["sections"]["certification"]["payload"]
+    payload.update(horizon_years=15.0, stages=stages, worst_stage=stages[1],
+                   verdict={"warn": "inconclusive"}.get(verdict, verdict))
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert (row["project_value"]["period"], row["verdict"]) == (shown, verdict)
+
+
+ODD = [None, True, 0, -1, 10**400, float("nan"), float("inf"), "", "x" * 400, "1", [], [None], [1, 2, 3], {}, {"a": 1}]
+#: The values above that a field may hold.
+FINE = {
+    ("period", "1"),
+    ("lole_h_per_year", "0"),
+    ("critical_pocket_bound_h_per_year", "0"),
+    ("critical_pocket_bound_h_per_year", "None"),
+    ("verdict", "None"),
+}
+
+
+def _odd_stages():
+    """``(stages, worst_stage)`` of a stored study with one odd value each."""
+    good = {"period": "2030", "years": 5.0, "lole_h_per_year": 0.0, "lole_ci_h_per_year": [0.0, 0.0], "verdict": "pass"}
+    later = {**good, "period": "2035"}
+    for v in ODD:
+        yield v, good
+        yield [good, v], good
+        yield [good, later], v
+        yield [good, later], {**good, "period": v}
+        for i in (0, 1):
+            ci = [0.0, 0.0]
+            ci[i] = v
+            if (repr(v) != "0") and not (v == -1 and i == 0):
+                yield [good, {**later, "lole_ci_h_per_year": ci}], good
+        for key in (*good, "critical_pocket_bound_h_per_year"):
+            if (key, str(v)) not in FINE:
+                yield [good, {**later, key: v}], good
+    for key in ("period", "years", "lole_h_per_year", "lole_ci_h_per_year"):
+        yield [good, {k: x for k, x in later.items() if k != key}], good
+    yield [good, good], good
+    yield [good, later], {**good, "period": "2050"}
+
+
+def test_a_damaged_period_of_an_imported_study_is_unknown_for_every_reader(tmp_path):
+    """Security (15): the record travels with an exported project. No reader raises, and none passes the periods left."""
+    from services.adequacy.eh_review import review_report
+    from services.adequacy.lole_verdict import STAGES_UNREADABLE
+    from services.adequacy.verdict_line import verdict_line
+    from services.reports.evidence import _t_certification
+
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _study(0.0, [0.0, 0.0], target=3.0)
+    payload = study["report"]["sections"]["certification"]["payload"]
+    payload.update(horizon_years=15.0, verdict="pass", mc_lole_h=0.0)
+    study["report"].update(certified=True, mc_lole_h=0.0)
+    inp = G._Inputs(d, n, None, None, study, False)
+    count = 0
+    for stages, worst in _odd_stages():
+        if stages is None and worst is None:
+            continue
+        payload.update(stages=stages, worst_stage=worst)
+        case = f"{str(stages)[:200]} / {str(worst)[:80]}"
+        row = G._lole_row(inp)
+        assert (row["verdict"], row["note"]) == ("unknown", STAGES_UNREADABLE), case
+        rows = dict(_t_certification(payload).rows)
+        assert rows["Periods"] == STAGES_UNREADABLE and "pass" not in rows["Verdict"], case
+        out = review_report(study["report"])
+        assert out["summary"]["verdict"] is None and out["summary"]["certified"] is False, case
+        assert out["summary"]["mc_lole_h_per_year"] is None and "worst_stage" not in out["summary"], case
+        assert [f["title"] for f in out["findings"] if f["id"].startswith("certification")] == [STAGES_UNREADABLE], case
+        assert verdict_line(out["summary"]) == "The study could not certify reliability", case
+        count += 1
+    assert count > 100
+
+
+@pytest.mark.parametrize("ci", ODD)
+@pytest.mark.parametrize("years", [15.0, *ODD])
+def test_the_report_s_interval_reads_any_stored_value(ci, years):
+    from services.reports.evidence import _t_certification
+
+    _t_certification({"lole_ci": ci, "horizon_years": years})
+    _t_certification({"lole_ci": [0.0, ci], "horizon_years": years})

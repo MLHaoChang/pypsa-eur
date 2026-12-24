@@ -461,6 +461,16 @@ INDICATIVE = (
     "indicative: the resonance is cleared; IEEE 519 and the harmonic duty are not evaluated "
     "(no harmonic spectrum); the duty covers the fundamental only"
 )
+#: Sources without inputs: the set is sized on the known ones, so its size and price are not final.
+KNOWN_ONLY = "covers the known harmonic sources only, so its size and price are not final: no input for "
+NONE_KNOWN = (
+    "no harmonic source has inputs, so its size and price are not final: no input for "
+)
+SMALLEST_KNOWN = (
+    "the smallest set that passes for the known sources, not a passing design"
+)
+#: A set blocked by a resonance alone while a source has no inputs: neither a pass nor a fail.
+RESONANCE_OPEN = "a resonance is too close, but a source without inputs can still move it, so the set is not judged"
 SMALLEST_CLEARING = "the smallest resonance-clearing set, not a passing design"
 #: A C-type's C2 rating is the screen's specification, not a verified unit (GK A ruling on H3, C1).
 C2_SPEC = (
@@ -475,7 +485,7 @@ DEMO_SPECTRUM = "demo spectrum"
 VENDOR_SPECTRUM = "vendor"
 #: IEEE 519 is unknown (no unit spectrum): the TDD and the harmonic duty are not evaluated.
 NO_SPECTRUM = "none"
-#: The campus declares no harmonic source (no process unit, no ``harmonic_source``): IEEE 519 is unknown.
+#: The campus declares no harmonic source (no load, generator, battery or converting Link): IEEE 519 is unknown.
 NO_SOURCE = "no harmonic source is declared in the campus"
 
 
@@ -488,7 +498,8 @@ class Site:
     ``basis`` are ``current_tdd.tdd_table``'s; ``net``, ``poc_bus``, ``cases``, ``limit_h``,
     ``limit_assumed`` and ``scan_notes`` ``harmonic_scan.impedance_scan``'s. ``buses``:
     ``[(name, bus index, vn_kv, (r, x) ohm at f0 of the transformers from the PoC, or None)]``, the PoC
-    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty.
+    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty. ``generation``:
+    the site's generation that is no harmonic source (``tdd_table``'s ``generation_by_poc``).
     """
 
     units: object
@@ -506,6 +517,7 @@ class Site:
     limit_h: float | None = None
     limit_assumed: bool = False
     scan_notes: tuple = ()
+    generation: tuple = ()
     background_pct: dict = dataclasses.field(default_factory=dict)
 
 
@@ -598,12 +610,23 @@ def _status(verdict: str, note: str, tdd_before=None) -> dict:
 def _triggers(tdd: dict, resonance) -> list:
     """
     ``[(order, why)]``: each failing IEEE 519 order (the worst, for a TDD-only fail), and each
-    flagged resonance's nearest order.
+    flagged resonance's nearest order. An order that fails only through the strict reading for
+    sites with generation says so, and with it the branch that is bought for it.
     """
+    from gridspine.static.current_tdd import READING_ONLY
+
     out = []
     if tdd["verdict"] == "fail":
         failing = tdd["failing_orders"] or [tdd["worst_order"]]
-        out += [(int(h), f"IEEE 519 fails at order {h}") for h in failing]
+        only = tdd.get("reading_only_orders") or ()
+        out += [
+            (
+                int(h),
+                f"IEEE 519 fails at order {h}"
+                + (f" {READING_ONLY}" if h in only else ""),
+            )
+            for h in failing
+        ]
     for r in resonance[resonance["verdict"] == "flag"].itertuples(index=False):
         out.append(
             (
@@ -623,6 +646,7 @@ def design(site: Site) -> Design:
 
     from gridspine.static import current_tdd as td
     from gridspine.static import harmonic_scan as hs
+    from gridspine.static import harmonics as hm
 
     def tdd(transfer=None):
         table = td.tdd_table(
@@ -634,6 +658,7 @@ def design(site: Site) -> Design:
             law=site.law,
             basis=site.basis,
             transfer_by_poc=None if transfer is None else {site.poc: transfer},
+            generation_by_poc={site.poc: site.generation},
         )
         if table.empty:  # no unit at all: IEEE 519 is unknown, never a pass
             return {"verdict": "unknown", "note": NO_SOURCE, "tdd_pct": None}
@@ -667,9 +692,13 @@ def design(site: Site) -> Design:
             ),
         )
 
-    tdd_unknown = before["verdict"] == "unknown"
+    partial = list(before.get("no_input_units") or [])
+    # With some sources known and a limit to hold them to, a set is judged on those: it can fail, never pass.
+    tdd_unknown = before["verdict"] == "unknown" and not (
+        partial and i_h and before.get("tdd_limit_pct") is not None
+    )
     if not triggers:
-        if tdd_unknown:
+        if before["verdict"] == "unknown":
             return status(
                 NOT_EVALUATED,
                 f"not evaluated: IEEE 519 is unknown ({before['note']}) "
@@ -701,6 +730,11 @@ def design(site: Site) -> Design:
             if tdd_unknown
             else []
         )
+        + (
+            [(KNOWN_ONLY if i_h else NONE_KNOWN) + hm.name_list(partial)]
+            if partial
+            else []
+        )
     )
     if len({h for h, _ in triggers}) > MAX_BRANCHES:
         notes.append(f"branches on the lowest {MAX_BRANCHES} triggered orders only")
@@ -708,7 +742,18 @@ def design(site: Site) -> Design:
     for k, branches in enumerate(sets):
         idx, vn, z_tr = where[branches[0].bus]
         row, b_rows, scan_rows, env = _judge(
-            k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan_kw
+            k,
+            branches,
+            idx,
+            vn,
+            z_tr,
+            site,
+            i_h,
+            orders,
+            tdd,
+            tdd_unknown,
+            partial,
+            scan_kw,
         )
         row.update(
             orders=";".join(map(str, targets)),
@@ -723,9 +768,14 @@ def design(site: Site) -> Design:
         if row["verdict"] == "pass" and chosen is None:
             row["verdict"], chosen, chosen_env = "chosen", branches, env
         elif row["verdict"] == "unknown":
-            row["note"] += "; " + INDICATIVE
-            if not any(r["verdict"] == "unknown" for r in rows):
-                row["note"] += "; " + SMALLEST_CLEARING
+            if tdd_unknown:
+                row["note"] += "; " + INDICATIVE
+            if row["blocking"]:
+                row["note"] += "; " + RESONANCE_OPEN
+            elif not any(r["verdict"] == "unknown" and not r["blocking"] for r in rows):
+                row["note"] += "; " + (
+                    SMALLEST_CLEARING if tdd_unknown else SMALLEST_KNOWN
+                )
         if any(b.x_c2 is not None for b in branches):
             row["note"] += "; " + C2_SPEC
         rows.append(row)
@@ -808,7 +858,9 @@ def _tdd_block(t: dict) -> str:
     return f"IEEE 519 fails at {what}"
 
 
-def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan_kw):
+def _judge(
+    k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, partial, scan_kw
+):
     """One candidate set's row, its branch rows, its re-scan rows and its nominal envelope."""
     from gridspine.static import harmonic_scan as hs
 
@@ -832,7 +884,7 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
             t = tdd(grid_transfer(bc, hs_, f, vn, site.sk_mva, z_tr))
             if nominal_corner:
                 nominal_tdd = t
-            if t["verdict"] != "pass":
+            if t["verdict"] == "fail" or (t["verdict"] == "unknown" and not partial):
                 tdd_verdict = "fail"
                 blocking.append(f"{label}: {_tdd_block(t)}")
             use[label] = max(
@@ -952,6 +1004,11 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
             }
         )
     failed = bool(blocking)
+    # A missing source only adds current, so a TDD or duty over its limit stays a fail. A resonance it can
+    # still move, by an impedance or a filter of its own, so that alone decides nothing yet.
+    undecided = (
+        bool(partial) and not tdd_unknown and tdd_verdict == "pass" and not any(over)
+    )
     row = {
         "candidate": k,
         "kind": " + ".join(b.kind for b in branches),
@@ -964,7 +1021,9 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
         "tdd_pct": None if nominal_tdd is None else nominal_tdd["tdd_pct"],
         "tdd_limit_pct": None if nominal_tdd is None else nominal_tdd["tdd_limit_pct"],
         "worst_order": None if nominal_tdd is None else nominal_tdd["worst_order"],
-        "tdd_verdict": "unknown" if tdd_unknown else tdd_verdict,
+        "tdd_verdict": "unknown"
+        if tdd_unknown or (partial and tdd_verdict == "pass")
+        else tdd_verdict,
         "h_p": h_p,
         "resonance_verdict": res_verdict,
         **{key: max(w[key] for w in worst) for key in DUTY_LIMITS},
@@ -980,7 +1039,9 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
         "binding_corner": blocking[0].split(": ")[0]
         if failed
         else max(use, key=lambda lb: use[lb]),
-        "verdict": "reject" if failed else ("unknown" if tdd_unknown else "pass"),
+        "verdict": "reject"
+        if failed and not undecided
+        else ("unknown" if tdd_unknown or partial else "pass"),
         "blocking": "; ".join(blocking),
         "assumed": True,
         "label": LABEL,

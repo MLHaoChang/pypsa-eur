@@ -28,7 +28,7 @@ def periods_env(
     years=(10.0, 10.0),
     frame_index=None,
     columns=("site",),
-    load_carrier=None,
+    bus_carrier="AC",
 ):
     """Two investment periods of two snapshots each; generator weightings
     differ between the periods, and investment-period years are not 1."""
@@ -42,14 +42,8 @@ def periods_env(
     n.snapshot_weightings.loc[:, "generators"] = [w for p in weights for w in p]
     n.snapshot_weightings.loc[:, "objective"] = [w for p in weights for w in p]
     n.investment_period_weightings.loc[:, "years"] = list(years)
-    n.add("Bus", "b")
-    n.add(
-        "Load",
-        "site",
-        bus="b",
-        p_set=5.0,
-        **({"carrier": load_carrier} if load_carrier else {}),
-    )
+    n.add("Bus", "b", carrier=bus_carrier)
+    n.add("Load", "site", bus="b", p_set=5.0)
     n.meta = {"assistant_solve_exact_input_fingerprint": "x1"}
     data = {c: [v for p in shed for v in p] for c in columns}
     frame = pd.DataFrame(
@@ -353,7 +347,7 @@ def test_more_loads_than_the_cap_are_unsupported(tmp_path, monkeypatch, cap, ref
 
 
 def test_a_capture_of_no_electrical_load_is_no_evidence(tmp_path, monkeypatch):
-    env = periods_env(tmp_path, monkeypatch, load_carrier="heat")
+    env = periods_env(tmp_path, monkeypatch, bus_carrier="heat")
     value = read("kpi.unserved_mwh", env)
     assert isinstance(value, NoEvidence) and value.value == "no_electrical_loads"
 

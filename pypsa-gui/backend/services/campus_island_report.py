@@ -224,6 +224,10 @@ def _hours_text(entries) -> str:
     return "; ".join(" ".join([f"p{e[0]}", f"h{e[1]}", *(str(x) for x in e[2:])]) for e in entries)
 
 
+#: Beside a frequency run's ``hours_note``: this one check is not limited to the chosen hours.
+E1_EVERY_HOUR = "E1 was judged at every hour of the seamless scenario."
+
+
 def _old_rule(rule) -> bool:
     from services.campus_electrical_service import RUNNING_RULE
 
@@ -297,11 +301,12 @@ _SUMMARY_TEXT = {
 
 def _summary_table(tid, title, summary, keys, group) -> dict:
     """A driver summary as ``(item, value)`` rows: its hour lists as text, its
-    other values as they are, then one row per governor note and per ledger line."""
+    other values as they are, then one row per governor note and per ledger line. A run
+    that judged chosen hours only says so in the table's ``hours_note``."""
     rows = []
     for key in keys:
         # a run from before the rule was recorded names none, which says that it used an earlier one
-        if key in ("label", "ledger", "models", "governor_notes", "fault_rule") \
+        if key in ("label", "ledger", "models", "governor_notes", "fault_rule", "hours_note") \
                 or key not in summary and key not in ("running_rule", "event_rule"):
             continue
         value = summary.get(key)
@@ -314,7 +319,10 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
         rows.append([key, value])
     rows += [["governor_notes", line] for line in summary.get("governor_notes", [])]
     rows += [["ledger", line] for line in summary.get("ledger", [])]
-    return _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    table = _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    if note := summary.get("hours_note"):
+        table["hours_note"] = f"{note} {E1_EVERY_HOUR}" if summary.get("every_hour_e1") else note
+    return table
 
 
 #: Columns a later contract added, and what a run written before them lacks.

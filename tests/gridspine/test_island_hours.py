@@ -188,7 +188,7 @@ def test_the_summary_names_how_the_fault_currents_were_calculated():
 
 def test_an_empty_study_summarises_to_empty_lists():
     s = IH.summary(frames(**{name: pd.DataFrame(columns=list(cols)) for name, cols in IH.TABLES}), [])
-    assert all(s[k] == [] for k in IH.SUMMARY_KEYS if k not in ("label", "ledger", "models", "running_rule", "fault_rule"))
+    assert all(s[k] == [] for k in IH.SUMMARY_KEYS if k not in ("label", "ledger", "models", "running_rule", "fault_rule", "hours_note"))
 
 
 # ── through the driver ───────────────────────────────────────────────────────

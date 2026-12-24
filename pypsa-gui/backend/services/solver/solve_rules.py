@@ -60,6 +60,14 @@ def _cells_wear(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _electric_by_bus(n, cfg) -> bool:
+    """E1-46: a solve left out the load on a bus named DC, LV or low voltage. Whatever the limits: a study
+    adds its own, and the hours of unserved energy are counted at the solve."""
+    from services.carrier_kind import reads_differently
+
+    return reads_differently(n)
+
+
 def _constant_load_growth(n, cfg) -> bool:
     """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
     from services.adequacy.demand import scaled_constant_loads
@@ -78,11 +86,35 @@ def _converter_period_weights(n, cfg) -> bool:
     )
 
 
+def _shut_branch_opens_its_ring(n, cfg) -> bool:
+    """E1-41: a line or transformer that can carry nothing in an hour kept its ring closed, and the others with
+    it. The load flow after the solve let power through one that is not in a ring too."""
+    from services.solver.open_branches import by_opening, in_a_ring
+
+    if getattr(cfg, "run_ac_pf_after_lopf", False):
+        return any(gone for _hours, gone in by_opening(n, n.snapshots))
+    return bool(in_a_ring(n, n.snapshots))
+
+
 def _margin_counts_reach(n, cfg) -> bool:
     """E1-31: the reserve margin or the firm-power rule counted a supply that cannot reach a load."""
     from services.solver.adequacy import reach_changes_the_margin
 
     return reach_changes_the_margin(n, cfg)
+
+
+def _margin_branch_limits(n, cfg) -> bool:
+    """Issue 07: the reserve margin counted more than the branches let through to the loads."""
+    from services.solver.adequacy import branch_limits_change_the_margin
+
+    return branch_limits_change_the_margin(n, cfg)
+
+
+def _margin_rings(n, cfg) -> bool:
+    """Issue 09: the reserve margin let power choose its way in a ring of lines."""
+    from services.solver.adequacy import ring_changes_the_margin
+
+    return ring_changes_the_margin(n, cfg)
 
 
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
@@ -101,9 +133,13 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
+    "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
     "battery_wear": (1, _cells_wear),
+    "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
     "margin_counts_reach": (1, _margin_counts_reach),
+    "margin_branch_limits": (1, _margin_branch_limits),
+    "margin_rings": (1, _margin_rings),
 }
 
 

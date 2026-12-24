@@ -687,6 +687,48 @@ describe('CampusElectricalPanel', () => {
     expect(await screen.findByText(/^The campus file, the project or the app's own checks have changed since this run\. Run the study again/)).toBeTruthy()
   })
 
+  it('says that an older run judged the chosen hours only', async () => {
+    api.state.mockResolvedValue({ ...sized(), stale: true, chosen_hours_only: true })
+    renderPanel()
+    const banner = await screen.findByTestId('campus-results-stale')
+    expect(banner.textContent).toMatch(/judged the chosen hours only, not every hour/)
+    expect(banner.textContent).not.toMatch(/has changed/)
+  })
+
+  it('says in how many hours a check fails, as is from every hour and with the assets from its own', async () => {
+    const results = sized().results!
+    const counted = results.compliance.map(c => (
+      { ...c, hours_judged: 168, hours_failing: c.check === 'pcc_reactive' ? 41 : 0, hours_unsolved: 0 }))
+    const hours = { hours_total: 168, hours_judged: 168, hours_per_period: { 2030: 168 }, ranked: 9, studied_further: 12, rows_kept_of_hours: 50, failing_hours_left_out: {} }
+    api.state.mockResolvedValue({ ...sized(), results: { ...results, compliance: counted, hours } })
+    renderPanel()
+    const cell = (check: string, n: number) => screen.getByTestId(`compliance-${check}`).querySelectorAll('td')[n].textContent
+    await screen.findByTestId('compliance-pcc_reactive')
+    expect(cell('pcc_reactive', 1)).toContain('Fails in 41 of 168 hours')
+    expect(cell('pcc_voltage', 1)).toContain('168 hours judged')
+    expect(screen.getByTestId('compliance-hours').textContent).toBe('The checks as is cover all 168 hours of the run.')
+    cleanup()
+    const lower = { case: 'lower', check: 'pcc_voltage', status: 'pass', unsolved: 0 }
+    api.state.mockResolvedValue({ ...sized(), results: { ...results, compliance: counted, hours, load_pf: { rows: [lower], loads: [] } } as never })
+    renderPanel()
+    expect((await screen.findByTestId('compliance-hours')).textContent).toMatch(/The checks at other load power factors judged chosen hours only\.$/)
+    cleanup()
+    // the investment's own table read the chosen hours: 2 of 12 as is, and one of them without a solution after
+    const invested = counted.map(c => ({ ...c, status_as_is: 'pass' as const, hours_judged: 12, hours_failing: 0, value_with_measures: 1,
+      limit_with_measures: 99, detail_with_measures: 'Worst at the bus. Judged at the chosen hours only, 11 of 168.', hours_judged_with_measures: 11, hours_failing_with_measures: 0, hours_unsolved_with_measures: 1 }))
+    api.state.mockResolvedValue({ ...sized(), results: { ...results, compliance: counted, compliance_invested: invested, hours: { ...hours, hours_judged: 165 } } })
+    renderPanel()
+    await screen.findByTestId('compliance-pcc_reactive')
+    expect(cell('pcc_reactive', 1)).toMatch(/fail.*Fails in 41 of 168 hours/i)
+    expect(cell('pcc_reactive', 2)).toContain('11 of 168 hours judged, 1 without a solution')
+    // each verdict stands with its own worst value, and the reason is not told again in the detail
+    expect(cell('pcc_reactive', 1)).toMatch(/Worst [\d.]+ Mvar, limit [\d.]+/)
+    expect(cell('pcc_reactive', 5)).toMatch(/^Worst at the bus\.(?!.*chosen hours)/)
+    expect(screen.getByText('Worst with the assets')).toBeTruthy()
+    expect(screen.getByTestId('compliance-hours').textContent).toMatch(
+      /cover the 168 hours of the run; 3 of them have no load-flow solution\. .*judged 12 chosen hours/)
+  })
+
   it('names what the island settings and the campus file hold differently, and why a run is out of date', async () => {
     const why = 'The island settings have changed since this run. Run the study again before using these numbers.'
     api.state.mockResolvedValue({ ...sized(), stale: true, island_out_of_date: why, island_notes: [
@@ -974,6 +1016,12 @@ describe('CampusElectricalPanel', () => {
 
 
 describe('the run is a solve-queue job (E2E demo plan 2026-10-14, D1)', () => {
+  it('says how many hours of the sizing are done', async () => {
+    api.state.mockResolvedValue({ ...sized(), run_job: job({ stage: 'size', stage_done: 4, stage_total: 12, hours_done: 17, hours_total: 168 }) })
+    renderPanel()
+    expect((await screen.findByTestId('campus-run-status')).textContent).toMatch(/step 5 of 12, 17 of 168 hours/)
+  })
+
   const job = (over: Partial<CampusRunJob>): CampusRunJob => ({
     id: 'j1', kind: 'campus', status: 'running', position: null, error: null, enqueued_at: 1, started_at: Date.now() / 1000 - 75,
     finished_at: null, stage: 'island_checks', stage_done: 2, stage_total: 5, ...over,
@@ -985,7 +1033,7 @@ describe('the run is a solve-queue job (E2E demo plan 2026-10-14, D1)', () => {
     renderPanel()
     const status = await screen.findByTestId('campus-run-status')
     expect(status.textContent).toMatch(/island checks: the frequency sweep at the island hours/)
-    expect(status.textContent).toMatch(/step 3 of 5/)
+    expect(status.textContent).toMatch(/step 3 of 5\)/)
     expect(status.textContent).toMatch(/please wait/i)
     expect(status.textContent).toMatch(/1:1[45]/)
     const runBtn = screen.getByRole('button', { name: /Running…/ }) as HTMLButtonElement

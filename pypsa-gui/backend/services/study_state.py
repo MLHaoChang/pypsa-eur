@@ -225,11 +225,24 @@ def corrected_since_field(record, *, ctx=None) -> dict:
     """``{"corrected_since_study": True, "corrected_since_text": …}`` (the
     cause in words) for a payload of that study, or ``{}``: only a study from
     before a correction carries the keys."""
-    from services.adequacy.engine_revision import CORRECTED_TEXT
+    from services.adequacy.engine_revision import battery_cause, cause_text
 
     if not corrected_since(record, ctx=ctx):
         return {}
-    return {"corrected_since_study": True, "corrected_since_text": CORRECTED_TEXT}
+    text = cause_text(record)
+    if ctx is None:
+        try:
+            ctx = PyPSAService.get_active_context()
+        except Exception:  # noqa: BLE001  no project proves nothing
+            ctx = None
+    n = getattr(ctx, "network", None)
+    if n is not None and (proven := cause_text(record, n)) != text:
+        # The network proves that the corrected calculation changes nothing here, if it is the study's own.
+        if not _inputs_moved(record, ctx):
+            text = proven
+    if battery := battery_cause(record, n):
+        text = f"{text} {battery}"
+    return {"corrected_since_study": True, "corrected_since_text": text}
 
 
 def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:
