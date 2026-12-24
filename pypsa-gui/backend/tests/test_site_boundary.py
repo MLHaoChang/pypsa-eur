@@ -719,3 +719,13 @@ def test_what_charged_a_battery_is_open_while_it_is_not_behind_the_meter(reset_b
     assert (first.charge_import_cost, first.charge_surplus_cost) == (None, None)
     assert second.charge_import_cost is not None
     assert "lcos_not_applicable:bess" in case.flags
+
+
+def test_a_two_way_converter_of_any_period_is_named_once():
+    n = _staged()
+    n.add("Carrier", "H2")
+    n.add("Bus", "h2", carrier="H2")
+    for name, bus in (("here", "site"), ("there", "far")):
+        n.add("Link", name, bus0=bus, bus1="h2", p_nom=5.0, p_min_pu=-1.0)
+    found = converters_per_period(n, PARSED, lp.sites(n, PARSED))
+    assert found.reversible == ["here", "there"]

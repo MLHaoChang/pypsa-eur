@@ -277,14 +277,13 @@ def test_a_case_with_a_switched_off_part_beside_the_plants_reads_out_of_date():
 )
 def test_every_kind_of_part_beside_the_plants_counts(component):
     n = _net(False)
+    branch = component in ("Link", "Line", "Transformer")
     ends = {"bus0": "grid", "bus1": "site"}
-    n.add(
-        component,
-        "beside",
-        active=False,
-        **(ends if component in ("Link", "Line", "Transformer") else {"bus": "site"}),
-    )
-    assert network_rules(n, _commercial(copy.deepcopy(OWNED)), {}) == SWITCHED
+    n.add(component, "beside", active=False, **(ends if branch else {"bus": "site"}))
+    # Such a branch also read as a connection past the meter (E1-55).
+    past = {"site_boundary": 1} if branch else {}
+    rules = network_rules(n, _commercial(copy.deepcopy(OWNED)), {})
+    assert rules == SWITCHED | past
     # Nobody owns anything: the same part, and no plant to leave to the other digest.
     assert network_rules(n, None, None) == SWITCHED
 
