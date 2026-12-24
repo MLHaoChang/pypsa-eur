@@ -789,27 +789,30 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #    scalar + surcharge. Bumping only the scalar silently dropped the
         #    CO2 cost of every series; writing scalar + surcharge into the
         #    table overwrote the user's series.
-        from services.co2_override import co2_price_applies
+        #
+        #    With `co2_price_pays_removal`, a carrier with negative emissions is
+        #    priced the same way: its cost falls by what it removes.
+        from services.co2_override import (
+            SOLVED_PRICE, co2_price_applies, co2_price_series, pays_removal, priced_carriers, priced_intensity, prices_anything,
+            removing_plants)
+        # The kept price is that of the dispatch on the network: not this solve's before it has
+        # one (`run_simulation` records it then), and back again when it fails.
+        if SOLVED_PRICE in n.meta:
+            kept_price = n.meta.pop(SOLVED_PRICE)
+            undo_actions.append(("call", lambda: n.meta.__setitem__(SOLVED_PRICE, kept_price)))
         co2_priced, has_per_period_price = co2_price_applies(n, cfg)
-        if co2_priced and not n.generators.empty and not n.carriers.empty:
-            co2 = n.carriers["co2_emissions"] if "co2_emissions" in n.carriers.columns else pd.Series(dtype=float)
-            co2 = co2[co2 > 0]
-            if not co2.empty:
+        if co2_priced and not n.generators.empty:
+            co2 = priced_carriers(n, cfg)
+            paid = pays_removal(cfg)
+            if count := len(removing_plants(n)):
+                who = "1 plant earns" if count == 1 else f"{count} plants earn"
+                phase(f"The CO2 price is {'' if paid else 'not '}paid for removed CO2: "
+                      f"{who} {'it' if paid else 'nothing for it'}.")
+            priced_as = "generator(s)" if paid and count else "fossil generator(s)"
+            if prices_anything(n, cfg):
                 gens = n.generators
                 if has_per_period_price:
-                    # Build per-snapshot price series keyed by period.
-                    raw_dict = cfg.co2_price_per_period or {}
-                    period_price: dict[int, float] = {}
-                    for k, v in raw_dict.items():
-                        try:
-                            period_price[int(k)] = float(v)
-                        except (TypeError, ValueError):
-                            continue
-                    period_lvl = n.snapshots.get_level_values(0)
-                    price_series = pd.Series(
-                        [period_price.get(int(p), cfg.co2_price) for p in period_lvl],
-                        index=n.snapshots, dtype=float,
-                    )
+                    price_series = co2_price_series(n, cfg)
                 # A generator whose t per MWh el varies by snapshot (`services.co2_override.intensity_series`:
                 # an override, whatever its carrier says, else its hourly efficiency) is priced snapshot by
                 # snapshot, as every emissions view counts it; every other emitter keeps its carrier's
@@ -819,7 +822,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                 for g in gens.index:
                     if emitter[g] or has_override(n, g):
                         fuel_t = float(co2.get(gens.at[g, "carrier"], 0.0))
-                        series = intensity_series(n, g, fuel_t, flat_t_per_mwh(gens.loc[g], fuel_t))
+                        series = priced_intensity(
+                            cfg, intensity_series(n, g, fuel_t, flat_t_per_mwh(gens.loc[g], fuel_t)))
                         if series is not None:
                             by_snapshot[g] = series
                 mask = (emitter & (gens["efficiency"] > 0)) | gens.index.isin(list(by_snapshot))
@@ -862,12 +866,12 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                             n.generators_t.marginal_cost[g] = base_mc[g] + surcharge[g]
                         undo_actions.append(("t_marginal_cost", saved_t_mc, list(new_cols)))
                         by_period_msg = ", ".join(
-                            f"{p}: {period_price.get(p, cfg.co2_price):.1f}"
-                            for p in sorted(set(int(x) for x in period_lvl))
+                            f"{int(p)}: {v:.1f}"
+                            for p, v in price_series.groupby(level=0).first().items()
                         )
                         phase(
                             f"Applied per-period CO2 price ({by_period_msg} EUR/tCO2) to "
-                            f"{len(idx)} fossil generator(s) via time-varying marginal_cost."
+                            f"{len(idx)} {priced_as} via time-varying marginal_cost."
                         )
                     else:
                         # Single-period network OR no per-period dict: uniform price path.
@@ -901,7 +905,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                             undo_actions.append(("t_marginal_cost", saved, added))
                         phase(
                             f"Applied CO2 price {cfg.co2_price:.1f} EUR/tCO2 to {len(idx)} "
-                            f"fossil generator(s) (sum surcharge {add_per_mwh.sum():.2f} EUR/MWh)."
+                            f"{priced_as} (sum surcharge {add_per_mwh.sum():.2f} EUR/MWh)."
                         )
                 # homer-parity 02e: a curve genset's no-load fuel emits too, per committed hour, so its CO2 is
                 # priced on the stand-by term: no_load × p_nom × co2_emissions × price (EUR/h while on). No
@@ -914,7 +918,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                     },
                     dtype=float,
                 )
-                no_load_t_co2_per_h = no_load_t_co2_per_h[no_load_t_co2_per_h > 0]
+                no_load_t_co2_per_h = no_load_t_co2_per_h[no_load_t_co2_per_h.abs() > 0]
                 if not no_load_t_co2_per_h.empty:
                     nl_idx = list(no_load_t_co2_per_h.index)
                     # A curve genset never carries a stand-by cost series (`fuel_curve.guard` refuses one before

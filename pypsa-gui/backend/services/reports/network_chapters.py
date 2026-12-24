@@ -288,14 +288,21 @@ def _headline(results: dict | None, emissions: dict | None) -> dict | None:
         for k in ("total", "capex", "opex", "fom")
         if _num(cost.get(k)) is not None
     }
+    # What the CO2 price pays for removed CO2, inside `opex` and the total: named only where there is some.
+    if _num(cost.get("co2_removal_credit")):
+        out["co2_removal_credit"] = cost["co2_removal_credit"]
     co2 = (emissions or {}).get("emissions") or {}
     total = co2.get("total_tCO2")
     if _num(total) is not None:
         out["emissions_tCO2"] = total
     if not out:
         return None
+    unpaid = cost.get("co2_removal_unpaid") or []
+    names = ", ".join(f"“{g}”" for g in unpaid[:5])
+    more = f" and {len(unpaid) - 5} more" if len(unpaid) > 5 else ""
     return {
         "cost_eur": {k: v for k, v in out.items() if k != "emissions_tCO2"},
+        **({"co2_removal_unpaid": names + more} if unpaid else {}),
         **(
             {"emissions_tCO2": out["emissions_tCO2"], **_co2_note(co2)}
             if "emissions_tCO2" in out

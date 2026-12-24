@@ -218,6 +218,9 @@ class SolverConfig:
     # On flat (single-period) networks this dict is ignored — log a warning
     # at solve time so the user notices the silent no-op.
     co2_price_per_period: dict = field(default_factory=dict)
+    # Pay the CO2 price for removed CO2 too: a generator on a carrier with
+    # negative co2_emissions, or with an hourly figure below 0, earns it (owner decision CO2-REMOVAL-1).
+    co2_price_pays_removal: bool = False
     # CO2 limit goal (DC template review 02): t CO2 per YEAR, written per
     # investment period as PyPSA's primary_energy CO2 cap for the solve only
     # (`services/solver/co2_cap.py`). None = off; 0 = no emissions at all.
@@ -1720,7 +1723,10 @@ def run_simulation(
                     # DC-07 S2: the curtailed energy, apart from unserved energy.
                     _dc_curtailment.commit(network, captured)
                     # Template-e2e 18: the basis this solve was priced on, stamped only now it succeeded.
+                    # So is its CO2 price, which the cost of a kept dispatch is read with (E1-05).
+                    from services.co2_override import record_price
                     _assumptions.commit_solve_basis(network, captured)
+                    record_price(network, config)
                     # Published only after a successful solve, like the commit
                     # (WP1.5a review #6); None after a plain successful solve.
                     _emit_state(last_commercial_terms=(
