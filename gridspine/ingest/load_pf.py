@@ -87,6 +87,6 @@ def stated_demands(n) -> pd.DataFrame:
 
 def left_out_mvar(n, name, pf) -> float:
     """The largest Mvar of any hour that load ``name`` states above what the constant power factor ``pf`` gives it."""
-    p = n.get_switchable_as_dense("Load", "p_set")[name]
-    q = n.get_switchable_as_dense("Load", "q_set").fillna(0.0)[name]
+    p = n.get_switchable_as_dense("Load", "p_set", inds=[name])[name]
+    q = n.get_switchable_as_dense("Load", "q_set", inds=[name]).fillna(0.0)[name]
     return max(float((q - p.clip(lower=0.0) * math.tan(math.acos(pf))).max()), 0.0)
