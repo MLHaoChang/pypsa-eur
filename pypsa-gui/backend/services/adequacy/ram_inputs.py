@@ -736,45 +736,95 @@ def missing_components(windows, known) -> None:
         )
 
 
-def hour_of_year(snapshots):
-    """Each snapshot's hour of a 365-day year (``Window`` hours): Feb 29
-    reads as Feb 28, and every later day of a leap year one day back, so a
-    window recurs on the same dates every modelled year (GK A (55) M3).
-    ``MaintenanceError`` ``mw_horizon_not_hourly`` unless the snapshots are
-    contiguous hourly timestamps."""
+def _step_starts(snapshots, weights) -> tuple:
+    """``(hour_of_year, step_h, weighted)`` per snapshot, stage by stage (E4-10).
+
+    ``hour_of_year`` is the hour of a 365-day year the step starts in
+    (``Window`` hours): Feb 29 reads as Feb 28, and every later day of a leap
+    year one day back, so a window recurs on the same dates every modelled
+    year (GK A (55) M3). A step lasts until the next one. ``weighted`` marks
+    a stage whose steps count for more (or less) time than they last: it
+    stands for the year, so its dates place nothing. ``MaintenanceError``
+    ``mw_horizon_not_hourly`` without timestamps, or for a weighted stage
+    made of several stretches: which part of the year each stands for is not
+    recorded."""
+    import numpy as np
     import pandas as pd
 
+    from services.adequacy.activity import period_blocks
     from services.adequacy.maintenance import MaintenanceError
 
     idx = snapshots
     if isinstance(idx, pd.MultiIndex):
         idx = idx.get_level_values(-1)
-    try:
-        idx = pd.DatetimeIndex(idx)
-    except (TypeError, ValueError):
-        idx = None
-    step = pd.Timedelta(hours=1)
-    if (
-        idx is None
-        or not len(idx)
-        or (len(idx) > 1 and not (idx[1:] - idx[:-1] == step).all())
-    ):
+    if not isinstance(idx, pd.DatetimeIndex) or not len(idx):
         raise MaintenanceError(
             "mw_horizon_not_hourly",
-            "Maintenance windows: the network's snapshots are not contiguous "
-            "hours, so a window's hours cannot be placed on them.",
+            "The network's snapshots have no dates, so a maintenance window's hours "
+            "cannot be placed on them.",
         )
+    w = np.asarray(weights, dtype=float)
+    step = np.ones(len(idx))
+    weighted = np.zeros(len(idx), dtype=bool)
+    for _label, start, end in period_blocks(snapshots):
+        gap = (idx[start + 1 : end] - idx[start : end - 1]) / pd.Timedelta(hours=1)
+        gap = np.array(gap, dtype=float)
+        # A leap year without its 29 February runs on in the 365-day year.
+        a, b = idx[start : end - 1], idx[start + 1 : end]
+        gap[(a.month == 2) & (a.day == 28) & (b.month == 3) & a.is_leap_year] -= 24.0
+        # A full year of 8,784 or 8,736 hours scaled to 8,760 keeps its dates.
+        lasts = gap.sum() + (gap[-1] if gap.size else 1.0)
+        near = 0.01 if abs(lasts / YEAR_H - 1.0) < 0.01 else 1e-6
+        if (
+            gap.size
+            and (gap > 0).all()
+            and np.allclose(w[start : end - 1], gap, rtol=near)
+            # The last step may be cut short by the end of the year.
+            and 0 < w[end - 1] <= gap.max() * (1 + near)
+        ):
+            # On its dates, whether its steps are equally long or not.
+            step[start:end] = [*gap, min(w[end - 1], gap.max())]
+            continue
+        if gap.size and not ((gap > 0).all() and np.allclose(gap, gap[0])):
+            raise MaintenanceError(
+                "mw_horizon_not_hourly",
+                "The modelled time is several stretches, and which part of the year "
+                "each stands for is not recorded, so a maintenance window cannot be "
+                "placed on them. Model a full year, or one stretch.",
+            )
+        step[start:end] = gap[0] if gap.size else 1.0
+        weighted[start:end] = not np.allclose(w[start:end], step[start:end], rtol=1e-6)
     doy = idx.dayofyear.to_numpy()
     leap = idx.is_leap_year
     doy = doy - (leap & (doy >= 60)).astype(int)
-    return (doy - 1) * 24 + idx.hour.to_numpy()
+    return (doy - 1) * 24 + idx.hour.to_numpy(), step, weighted
 
 
-#: The MC summary's tail when a window names an element it does not sample.
-NOT_IN_FLEET_WINDOWS = (
-    "; windows on elements the MC does not sample as units (storage, feeders) "
-    "are not modelled; storage stays fully credited"
+#: Different copies of a representative week the windows may make, each a run.
+MAX_RUNS = 40
+#: Tails of the MC summary, a sentence each. Hours that stand for more time than
+#: they last:
+REPEATED = (
+    ". The modelled hours are repeated over the year, and each window falls on its "
+    "dates there. The modelled hours have no season, so a window has none either"
 )
+#: ... and the fleet has storage: a run holds one repeat, not two in a row.
+STORES_REFILLED = (
+    ". Each repeat starts with full storage, so a window that runs from one into the "
+    "next can give too few hours without supply"
+)
+#: Steps longer than an hour:
+WHOLE_STEPS = ". A step that a window touches counts as out in full"
+#: A window on an element the MC does not sample:
+NOT_IN_FLEET_WINDOWS = (
+    ". Windows on elements the MC does not sample as units (storage, feeders) "
+    "are not modelled, and storage stays fully credited"
+)
+
+
+def _outside(n: int) -> str:
+    """The tail for ``n`` windows on none of the modelled dates."""
+    return f". {n} {'is' if n == 1 else 'are'} outside the modelled hours" if n else ""
 
 
 def apply_windows_to_fleet(
@@ -787,7 +837,13 @@ def apply_windows_to_fleet(
     for none). A component neither a fleet unit nor in ``diagram_names``
     refuses (``missing_components``); one the fleet does not sample (a
     feeder) is listed as not applied. No windows leaves the inputs as they
-    are (bit-identical draws)."""
+    are (bit-identical draws).
+
+    E4-10: a stage whose steps stand for more time than they last (a
+    representative week) is repeated over the year (``window_runs``). It is
+    simulated once for each different copy, and ``MCInputs.planned_states``
+    carries each with its share of the year; a stage on dates is the same in
+    every run. The block then has ``runs``, how many there are."""
     from dataclasses import replace
 
     import numpy as np
@@ -798,26 +854,43 @@ def apply_windows_to_fleet(
         return inputs, {"applied": [], "not_in_fleet": [], "summary": ""}
     index = {u.name: i for i, u in enumerate(inputs.units)}
     missing_components(windows, set(index) | set(diagram_names))
-    hoy = hour_of_year(snapshots)
-    if len(hoy) != len(inputs.residual):
+    if len(snapshots) != len(inputs.residual):
         raise MaintenanceError(
             "mw_horizon_not_hourly",
             "Maintenance windows: the study's hours do not match the network's "
             "snapshots, so a window's hours cannot be placed on them.",
         )
     by_comp = windows_map(windows)
-    planned = []
-    for comp in sorted(by_comp):
-        if comp not in index:
-            continue
-        mask = np.zeros(len(hoy), dtype=bool)
-        for start, end in by_comp[comp]:
-            mask |= (hoy >= start) & (hoy < end)
-        planned.append((index[comp], mask))
     applied = [c for c in sorted(by_comp) if c in index]
-    n_applied = sum(len(by_comp[c]) for c in applied)
     not_in_fleet = [c for c in sorted(by_comp) if c not in index]
+    hoy, step, weighted = _step_starts(snapshots, inputs.weights)
+
+    def on_dates(spans):
+        """Per snapshot, whether one of ``spans`` takes any hour of the step."""
+        year = np.zeros(YEAR_H, dtype=bool)
+        for start, end in spans:
+            year[start:end] = True
+        out = np.zeros(len(hoy), dtype=bool)
+        for k in range(int(np.ceil(step.max()))):
+            out |= year[(hoy + k) % YEAR_H] & (k < step)
+        return out & ~weighted
+
+    planned = [(index[c], on_dates(by_comp[c])) for c in applied]
+    if weighted.any() and applied:
+        return _over_the_year(
+            inputs,
+            windows,
+            by_comp,
+            planned,
+            snapshots,
+            (hoy, step, weighted),
+            not_in_fleet,
+        )
+    n_applied = sum(bool(on_dates([s]).any()) for c in applied for s in by_comp[c])
     summary = f"{n_applied} of {len(windows)} maintenance windows modelled"
+    summary += _outside(sum(len(by_comp[c]) for c in applied) - n_applied)
+    if n_applied and step.max() > 1.0:
+        summary += WHOLE_STEPS
     if not_in_fleet:
         # GK A (56) on 2a: a window on storage is not a unit's planned outage;
         # the storage walk still credits it in full, and the summary says so.
@@ -826,3 +899,157 @@ def apply_windows_to_fleet(
     if planned:
         inputs = replace(inputs, planned_out=tuple(planned))
     return inputs, block
+
+
+def _repeated(snapshots, hoy, step, weighted) -> tuple:
+    """``(hour of the year it starts in, steps, step in hours)`` of the hours
+    that stand for the year; ``MaintenanceError`` when two stages differ."""
+    from services.adequacy.activity import period_blocks
+    from services.adequacy.maintenance import MaintenanceError
+
+    kinds = {
+        (int(hoy[a]), b - a, float(step[a]))
+        for _, a, b in period_blocks(snapshots)
+        if weighted[a]
+    }
+    if len(kinds) > 1:
+        raise MaintenanceError(
+            "mw_stages_differ",
+            "The stages model stretches of different length or start, so a "
+            "maintenance window cannot be placed the same way in each. Model the "
+            "same hours in every stage, or a full year.",
+        )
+    return kinds.pop()
+
+
+def window_runs(by_comp: dict, first: int, n: int, step: float) -> list:
+    """``[(share of the year, {component: mask over the n steps}), ...]`` (E4-10).
+
+    The year is the modelled hours repeated: they start in hour ``first`` of
+    it and copies follow without a gap before and after. Each copy the windows
+    touch is a run of its own with its share of the year, copies with equal
+    masks are one, and the rest of the year is the run without windows. Of a
+    copy cut off by the year's end only the hours within the year can be out;
+    it counts in full like the others, so the shares of the touched copies can
+    add up to a little over 1 and the run without windows then takes that off
+    again: hour by hour, what a window changes counts once."""
+    import numpy as np
+
+    length = n * step
+    before = int(np.ceil(first / length))
+    after = int(np.ceil((YEAR_H - first) / length))
+    # Every hour each step of each copy touches.
+    start = first + np.arange(-before, after)[:, None] * length + np.arange(n) * step
+    hours = np.floor(start[..., None] + np.arange(int(np.ceil(step)))).astype(int)
+    inside = (hours >= 0) & (hours < YEAR_H)
+    comps = sorted(by_comp)
+    masks = []
+    for comp in comps:
+        year = np.zeros(YEAR_H, dtype=bool)
+        for a, b in by_comp[comp]:
+            year[a:b] = True
+        masks.append((year[hours % YEAR_H] & inside).any(axis=2))
+    kinds, count = np.unique(np.concatenate(masks, axis=1), axis=0, return_counts=True)
+    share = count * length / YEAR_H
+    hit = kinds.any(axis=1)
+    rest = 1.0 - float(share[hit].sum())
+    runs = [
+        (float(x), dict(zip(comps, np.split(row, len(comps)))))
+        for x, row in zip(share[hit], kinds[hit])
+    ]
+    if abs(rest) > 1e-9 or not runs:
+        runs.insert(0, (rest, {c: np.zeros(n, dtype=bool) for c in comps}))
+    return runs
+
+
+def _too_many(n: int) -> str:
+    return (
+        f"The study can't run with these windows: they make {n} different copies of "
+        f"the modelled hours, and at most {MAX_RUNS} can be simulated. The modelled "
+        "hours stand for the whole year, so each different copy is a simulation of "
+        "its own. Let windows share dates, or model a full year."
+    )
+
+
+def simulation_note(windows, snapshots, weights, may_sample, *, stores=False) -> dict:
+    """What the reliability simulation will do with the saved windows, said
+    before it starts (E4-10): ``simulation_note``, with ``simulation_refused``
+    when it cannot run with them; empty where it simply places them on dates.
+    ``may_sample``: the elements it can sample as units. "Up to": it may
+    sample fewer, and a window on another adds no run. ``stores``: whether the
+    network has storage."""
+    from services.adequacy.maintenance import MaintenanceError
+
+    mine = {c: spans for c, spans in windows_map(windows).items() if c in may_sample}
+    if not mine:
+        return {}
+    try:
+        hoy, step, weighted = _step_starts(snapshots, weights)
+        if not weighted.any():
+            return {}
+        n = len(window_runs(mine, *_repeated(snapshots, hoy, step, weighted)))
+    except MaintenanceError as exc:
+        return {"simulation_note": str(exc), "simulation_refused": True}
+    if n > MAX_RUNS:
+        return {"simulation_note": _too_many(n), "simulation_refused": True}
+    said = REPEATED.removeprefix(". ") + (STORES_REFILLED if stores else "")
+    return {
+        "simulation_note": f"{said}. The reliability simulation "
+        f"runs up to {n} {'time' if n == 1 else 'times'}, once for each different copy "
+        "the windows make. Capacity credit (ELCC) with these windows needs a full "
+        "modelled year."
+    }
+
+
+def _over_the_year(
+    inputs, windows, by_comp, dated, snapshots, axis, not_in_fleet
+) -> tuple:
+    """``apply_windows_to_fleet`` where a stage stands for the year (E4-10).
+    ``dated``: each unit's mask on the stages that have dates; ``axis``:
+    ``_step_starts``' result."""
+    from dataclasses import replace
+
+    import numpy as np
+    from services.adequacy.activity import period_blocks
+    from services.adequacy.maintenance import MaintenanceError
+
+    index = {u.name: i for i, u in enumerate(inputs.units)}
+    mine = {c: spans for c, spans in by_comp.items() if c in index}
+    runs = window_runs(mine, *_repeated(snapshots, *axis))
+    if len(runs) > MAX_RUNS:
+        raise MaintenanceError("mw_too_many_states", _too_many(len(runs)))
+    weighted = axis[2]
+    stages = [(a, b) for _, a, b in period_blocks(snapshots) if weighted[a]]
+    masks = dict(dated)
+
+    def everywhere(name, copy):
+        out = np.array(masks[index[name]], dtype=bool)
+        for a, b in stages:
+            out[a:b] = copy
+        return out
+
+    planned = tuple(
+        (
+            share,
+            tuple(
+                (index[name], mask)
+                for name, copy in sorted(out.items())
+                if (mask := everywhere(name, copy)).any()
+            ),
+        )
+        for share, out in runs
+    )
+    n = sum(len(spans) for spans in mine.values())
+    summary = f"{n} of {len(windows)} maintenance windows modelled{REPEATED}"
+    if inputs.storage:
+        summary += STORES_REFILLED
+    if axis[1][weighted].max() > 1.0:
+        summary += WHOLE_STEPS
+    if not_in_fleet:
+        summary += NOT_IN_FLEET_WINDOWS
+    return replace(inputs, planned_states=planned), {
+        "applied": sorted(mine),
+        "not_in_fleet": not_in_fleet,
+        "summary": summary,
+        "runs": len(runs),
+    }

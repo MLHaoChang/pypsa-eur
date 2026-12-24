@@ -393,8 +393,8 @@ def _merge_months(parts: list[Path], final: Path) -> None:
         try:
             for p in parts:
                 ds = xr.open_dataset(str(p))
+                opened.append(ds)  # first: a load that fails is closed below too
                 ds.load()
-                opened.append(ds)
             xr.concat(opened, dim="time").to_netcdf(tmp)
             os.replace(tmp, final)
         finally:

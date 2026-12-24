@@ -15,7 +15,7 @@ from harness import events, progress_ids
 from harness import job_adapters as ja
 from services import chat_service, chat_tools
 from services.pypsa_service import PyPSAService
-from tests.test_lv11a_job_contract import _start, _stop_all
+from tests.test_lv11a_job_contract import _no_start_time_left, _start, _stop_all  # noqa: F401 -- autouse cleanup
 from tests import test_workflow_tools as _workflow_tools
 
 

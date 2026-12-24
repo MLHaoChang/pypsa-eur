@@ -38,6 +38,7 @@ from __future__ import annotations
 import math
 import pathlib
 import sys
+import threading
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -48,6 +49,8 @@ from tests import qa_support          # noqa: E402
 
 import pandas as pd                   # noqa: E402
 import pypsa                          # noqa: E402
+
+from services.adequacy import sweep   # noqa: E402
 
 PROJECT = "qa_adequacy_studies"
 VOLL = 6000.0
@@ -406,14 +409,30 @@ def section_4b_margin_loop() -> None:
 def section_5_abort() -> None:
     print("\n[5] abort — mid-flight, then twice more")
     c = qa_support.client()
-    # A long enough study to be caught: eight solves, where a request round
-    # trip is milliseconds. A frontier that has already finished by the next
-    # line has not run at all, so that is a failure rather than a skip.
+    # A long enough study to be caught: seven solves after the first, where a
+    # request round trip is milliseconds. A frontier that has already finished
+    # by the next line was not stopped at all, so that is a failure rather than
+    # a skip.
     targets = [90.0, 70.0, 50.0, 40.0, 30.0, 20.0, 10.0, 5.0]
-    r = c.post("/api/results/frontier", json={"targets_permyriad": targets})
-    _step("a fresh frontier starts", r.status_code == 200, r.text[:200])
-    if r.status_code != 200:
-        return
+    # The engine reads the abort between points, also before the first: sent at
+    # once, it can end the study with none. So it waits for the first solve.
+    solve_once, first_point = sweep._solve_once, threading.Event()
+
+    def solve_and_tell(*args, **kwargs):
+        try:
+            return solve_once(*args, **kwargs)
+        finally:
+            first_point.set()
+
+    sweep._solve_once = solve_and_tell
+    try:
+        r = c.post("/api/results/frontier", json={"targets_permyriad": targets})
+        _step("a fresh frontier starts", r.status_code == 200, r.text[:200])
+        if r.status_code != 200:
+            return
+        _step("its first point is solved", first_point.wait(300))
+    finally:
+        sweep._solve_once = solve_once
     live = c.get("/api/results/frontier").json().get("status")
     _step("the study is running when the abort is sent", live == "running",
           f"status={live!r} one round trip after the POST")

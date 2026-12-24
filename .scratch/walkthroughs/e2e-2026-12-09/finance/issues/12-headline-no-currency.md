@@ -1,6 +1,6 @@
 # Investment case headline amounts carry no unit or rounding
 
-Status: needs-triage
+Status: done (rechecked 2026-12-22 on f11b1555: seen in the app)
 Severity: polish
 Area: finance (e2e walkthrough 2026-12-09)
 

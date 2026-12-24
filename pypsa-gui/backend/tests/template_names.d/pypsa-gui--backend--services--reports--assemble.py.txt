@@ -1,0 +1,1 @@
+return [i for i, c in enumerate(columns) if c in ("Limit", "Project", "After battery/UPS")]

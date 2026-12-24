@@ -89,6 +89,7 @@ OUTSIDE_EDIT_SET = "outside_edit_set"
 EDIT_KIND_MISMATCH = "edit_kind_mismatch"
 DRAFT_BUDGET = "draft_budget"
 DRAFT_UNAVAILABLE = "draft_unavailable"
+DRAFT_NO_MODEL = "draft_no_model"
 
 REASON_TEXT = {
     NO_EDIT_TARGET: "The comment names a whole section, not one paragraph, bullet list or "
@@ -114,6 +115,8 @@ REASON_TEXT = {
     "the edit yourself, or raise the run's budget.",
     DRAFT_UNAVAILABLE: "No draft could be made for this comment. Write the edit yourself, "
     "or ask the run for a draft again.",
+    DRAFT_NO_MODEL: "No draft could be made: the run's model can't be used, and no "
+    "other model was asked. Write the edit yourself.",
 }
 
 _ANCHOR_KINDS = {
@@ -910,9 +913,9 @@ def note_draft_refused(
     project_dir, report_id: str, comment_id: str, reason: str
 ) -> bool:
     """A draft for an open comment was refused (07d): the comment stays open
-    with `reason` (`draft_budget` or `draft_unavailable`). A comment that is
+    with `reason` (a `DRAFT_*` one). A comment that is
     gone or closed is left alone. Returns whether it was written."""
-    if reason not in (DRAFT_BUDGET, DRAFT_UNAVAILABLE):
+    if reason not in (DRAFT_BUDGET, DRAFT_UNAVAILABLE, DRAFT_NO_MODEL):
         raise ValueError(f"not a draft reason: {reason}")
     with store.report_lock(project_dir, report_id):
         comments = load_comments(project_dir, report_id)

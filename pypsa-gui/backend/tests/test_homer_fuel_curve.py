@@ -1036,7 +1036,7 @@ def test_any_other_sizing_solve_error_keeps_its_type_name_and_no_kind(monkeypatc
 
     from tests.test_sizing_loop_runner import _config, _inputs, _tiny
 
-    def boom(n, cfg, undo):
+    def boom(n, cfg, undo, frozen=None):
         raise ValueError("boom")
 
     monkeypatch.setattr(slr, "_prepare", boom)

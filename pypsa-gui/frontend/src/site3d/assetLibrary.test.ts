@@ -33,11 +33,11 @@ describe('DEFAULT_LIBRARY', () => {
     for (const id of ['switchyard', 'transformer', 'feeder', 'bess', 'pv', 'wind', 'electrolyser', 'h2store', 'load', 'thermal', 'store']) expect(ids.has(id), id).toBe(true)
   })
 
-  it('has 19 asset types and 6 infrastructure types (the DC plant counts)', () => {
+  it('has 20 asset types and 6 infrastructure types (the DC plant counts)', () => {
     const infra = DEFAULT_LIBRARY.filter(t => t.flags?.infrastructure).map(t => t.id).sort()
     expect(infra).toEqual(['dcSubstation', 'dcSwitchgear', 'feeder', 'manifold', 'switchyard', 'transformer'])
     // The generic energy store is the Store class's fallback, not one of the 17.
-    expect(DEFAULT_LIBRARY.filter(t => !t.flags?.infrastructure && t.id !== 'store')).toHaveLength(19)
+    expect(DEFAULT_LIBRARY.filter(t => !t.flags?.infrastructure && t.id !== 'store')).toHaveLength(20)
   })
 })
 
@@ -46,7 +46,7 @@ describe('hero models', () => {
     const heroOf = Object.fromEntries(DEFAULT_LIBRARY.filter(t => t.hero).map(t => [t.id, t.hero]))
     expect(heroOf).toEqual({
       pvRoof: 'pvTable', pv: 'pvTable', wind: 'turbine', thermal: 'container', h2store: 'tank', bess: 'container',
-      electrolyser: 'container', fuelCell: 'container', heatPump: 'container', load: 'hall',
+      electrolyser: 'container', fuelCell: 'container', heatPump: 'container', dataHall: 'hall',
     })
   })
   it('refuses an unknown hero', () => {
@@ -145,7 +145,7 @@ describe('matchType', () => {
   })
 
   it.each([
-    ['datacenter', 'load'], ['DC', 'feeder'], ['H2 pipeline', 'feeder'], ['H2 fuel cell', 'fuelCell'], ['H2 electrolysis', 'electrolyser'],
+    ['datacenter', 'dataHall'], ['DC', 'feeder'], ['H2 pipeline', 'feeder'], ['H2 fuel cell', 'fuelCell'], ['H2 electrolysis', 'electrolyser'],
   ])('Link %s → %s', (carrier, id) => {
     const bus1 = carrier === 'H2 fuel cell' ? 'AC bus' : 'H2 bus'
     const bus0 = carrier === 'H2 fuel cell' ? 'H2 bus' : 'AC bus'
@@ -220,11 +220,12 @@ describe('placement rules', () => {
     expect(rule('transformer')).toMatchObject({ anchor: 'between', orientation: 'faceFar' })
     expect(rule('feeder')).toMatchObject({ anchor: 'yard', orientation: 'faceFar' })
     expect(rule('bess')?.adjacentTo).toEqual(['transformer', 'switchyard'])
-    expect(rule('thermal')?.keepOutM).toEqual([{ from: ['load'], m: expect.any(Number) }])
-    expect(rule('gasTurbine')?.keepOutM).toEqual([{ from: ['load'], m: expect.any(Number) }])
+    expect(rule('thermal')?.keepOutM).toEqual([{ from: ['dataHall', 'load'], m: expect.any(Number) }])
+    expect(rule('gasTurbine')?.keepOutM).toEqual([{ from: ['dataHall', 'load'], m: expect.any(Number) }])
     expect(rule('h2store')?.keepOutM).toEqual([{ from: ['*'], m: expect.any(Number) }])
     expect(rule('pv')?.clearanceM).toBeGreaterThan(0)
     // The hall is what the others arrange around: no rule of its own.
+    expect(rule('dataHall')).toBeUndefined()
     expect(rule('load')).toBeUndefined()
   })
   it('every rule is frozen with the library', () => {
@@ -259,7 +260,10 @@ describe('data-centre plant kinds', () => {
   const kind = (cls: string, comp: Record<string, unknown> & { name: string }) => matchType(cls, comp, ctx)?.type.id
   it('matches the staged template by component name', () => {
     expect(kind('Load', { name: 'cooling', bus: 'dc_mv', carrier: 'AC' })).toBe('dcCooling')
-    expect(kind('Load', { name: 'it_load', bus: 'it_bus', carrier: 'AC' })).toBe('load')
+    expect(kind('Load', { name: 'it_load', bus: 'it_bus', carrier: 'AC' })).toBe('dataHall')
+    expect(kind('Load', { name: 'village', bus: 'it_bus', carrier: 'AC' })).toBe('load')
+    expect(kind('Load', { name: 'tenant', bus: 'it_bus', carrier: 'data centre' })).toBe('dataHall')
+    expect(kind('Load', { name: 'transit_load', bus: 'it_bus', carrier: 'AC' })).toBe('load')
     expect(kind('Link', { name: 'site_transformer', bus0: 'dc_mv', bus1: 'it_bus', carrier: 'AC' })).toBe('dcSubstation')
     expect(kind('Link', { name: 'grid_import', bus0: 'grid', bus1: 'dc_mv', carrier: 'AC' })).toBe('dcSubstation')
     expect(kind('Bus', { name: 'dc_mv', carrier: 'AC' })).toBe('dcSwitchgear')

@@ -282,7 +282,7 @@ def test_on_a_real_basis_the_real_lcoe_is_the_nominal_one(project, checked):
     assert values["lcoe_real"] == values["lcoe_nominal"]
 
 
-def test_a_counterfactual_says_the_lcoe_is_on_incremental_value(project, checked):
+def test_a_counterfactual_says_what_the_lcoe_divides(project, checked):
     def incremental(payload):
         lcoe_hand(payload)
         payload["has_counterfactual"] = True
@@ -291,7 +291,7 @@ def test_a_counterfactual_says_the_lcoe_is_on_incremental_value(project, checked
     real = published(project, {"lcoe_real": 169.42148760330576 / (10 / 1.0784313725490196 + 10 / 1.0784313725490196**2)},
                      LCOE)
     frames = ask(checked, project, {**values, **real}, LCOE)
-    assert "on the incremental value against the counterfactual" in public_text(frames)
+    assert "divides the cost the investment adds by the electricity it adds" in public_text(frames)
 
 
 def test_a_counterfactual_adds_no_lcoe_note_to_the_returns():
