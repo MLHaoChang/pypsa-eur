@@ -204,6 +204,9 @@ export interface PsseBundle {
   /** PSS/E cases only: false when the case was written before load kinds, so every load in it has data-centre
    *  load parameters; null when it has no load to say it of. */
   load_kinds_known?: boolean | null
+  /** PSS/E cases only: whether the case holds the campus's capacitor banks and shunt reactors. `left_out`: written
+   *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
+  shunts?: 'written' | 'left_out' | 'none' | 'unknown'
 }
 
 /** `GET /psse`: the latest campus run's PSS/E bundles. `skipped` and `error` say why a run wrote none. */

@@ -71,7 +71,7 @@ from gridspine.handoff.converter_controls import CSV as CC_CSV
 from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_SOURCE, NoPublicLayout, check_model,
                                           format_record, machine_records)
 from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMMENT, raw_fixed_shunts
-from gridspine.handoff.raw_writer import raw_elements, write_raw
+from gridspine.handoff.raw_writer import raw_elements, shunts_manifest, shunts_readme, write_raw
 from gridspine.ingest.campus import LoadKind, check_load_kind
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import refuse_built
@@ -572,7 +572,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if any(b.get("prime_mover") == "combined_cycle" for b in campus.island["units"].values()):  # gensets only
         own_ledger = (*own_ledger, LEDGER_CC, LEDGER_CC_LIMITS)
     _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,
-            [*own_ledger, *ledger], assignment)
+            [*own_ledger, *ledger], assignment, shunts_manifest(net))
     manifest = {"case": case, "hour": str(hour), "f_hz": f_hz,
                 "files": [f"{case}.raw", f"{case}.dyr", "gfm_models.csv",
                           *([DC_LOAD_CSV] if len(dc_load) else []), ASSIGNMENT, "README.md", "manifest.json"],
@@ -588,6 +588,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
                 **({"assumed_fel": DC_LOAD_PARAMS["Fel"]} if k.kind == IT_LOAD else {}),
                 **({"contradicts": dict(zip(("campus_file", "site_facts"), k.contradicts))} if k.contradicts else {})}
             for u, k in kinds.items()}
+    manifest.update(shunts_manifest(net))
     manifest["psse_pack"] = psse
     raw_r_note = export_note(net, f"RAW branch R is {OPERATING_WRITTEN}; {PSSE_SPLIT}")
     if raw_r_note:   # LG-05: only then, so a bundle without a library cable keeps its bytes
@@ -658,7 +659,7 @@ def _refusal(model) -> str:
     raise ContractError(f"{model} is now pinned; write its record instead of listing it")
 
 
-def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger, assignment):
+def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger, assignment, shunts):
     if grid_id is None:
         raise ContractError("the campus net has no grid machine to trip; the islanding event cannot be named")
     lines = [f"# {campus.name}: island hour {hour}", "",
@@ -670,6 +671,7 @@ def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger,
              "## Records", ""]
     lines += [f"- {model}: {n}" for model, n in records.items()]
     lines += [f"- grid-forming converters in gfm_models.csv: {gfm['unit_id'].nunique()}", "",
+              *shunts_readme(shunts),
               "## Pending verification", "", f"- {PENDING}", "",
               "## Drafted values", "",
               "Every value below was drafted, not given by a datasheet for this unit; replace them with the "
