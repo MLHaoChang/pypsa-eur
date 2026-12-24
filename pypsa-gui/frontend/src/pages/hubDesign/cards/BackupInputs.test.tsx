@@ -130,7 +130,7 @@ describe('BackupInputs (section 5)', () => {
     mount()
     await user.click(await screen.findByTestId('island-backup-edit'))
     const unit = screen.getByLabelText('Unit of the fuel tank')
-    const m3 = () => screen.getByLabelText('Fuel tank on site (m³ of diesel)') as HTMLInputElement
+    const m3 = () => screen.getByLabelText('Fuel tank on site (m³)') as HTMLInputElement
     const mwh = () => screen.getByLabelText('Fuel tank on site (MWh)') as HTMLInputElement
     // The unit converts the number and changes nothing that is saved.
     await user.selectOptions(unit, 'm³ of diesel')

@@ -139,7 +139,7 @@ function BackupEditor({ name, config, revision, reload, embedded, tankUse }: {
               const field = (
                 <label key={f} className="flex flex-col gap-1">
                   <span className="text-[10px] text-muted">
-                    {f === 'fuel_tank_mwh' && inM3 ? 'Fuel tank on site (m³ of diesel)' : label}
+                    {f === 'fuel_tank_mwh' && inM3 ? 'Fuel tank on site (m³)' : label}
                   </span>
                   <input type="text" inputMode="decimal" value={shown(f)}
                     onChange={e => setText(prev => ({ ...prev, [f]: e.target.value }))}
