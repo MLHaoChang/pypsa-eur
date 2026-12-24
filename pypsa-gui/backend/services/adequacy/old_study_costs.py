@@ -1,7 +1,7 @@
 """Take the study figures out of a project saved before their definition was corrected.
 
-A save keeps the study's cost, its cost per MWh and the front's yearly cost and CO2 price
-in `results_state.pkl`, in several copies. Before `.scratch/study-cost-lcoe/definition.md`
+A save keeps the study's cost and the front's yearly cost and CO2 price in
+`results_state.pkl`, in several copies. Before `.scratch/study-cost-lcoe/definition.md`
 some were wrong, and an opened project would still show them. Every reader of that file goes
 through `routers.projects._unwrap_results_state`, which calls `withhold` on a payload that
 does not carry `BASIS_KEY`; a save writes the key, so this version's own records are not touched.
@@ -9,11 +9,12 @@ does not carry `BASIS_KEY`; a save writes the key, so this version's own records
 One rule: a figure stays only where the record itself shows the old formula was right. Else it
 is None with the reason `solve_basis.OLD_BASIS`, "run the study again". The old formula was wrong:
 
-* cost: on a plan with investment periods that left anything unserved, and on a solve in parts;
-* cost per MWh: on every plan with investment periods, and where something besides electricity
-  is supplied (STUDY-LCOE-2);
+* cost: on a plan with investment periods that left anything unserved, unless the study is from
+  after that was corrected (E1-28, `_corrected`); and on a solve in parts;
 * the front's yearly cost and CO2 price, and a product's bought-in or missing energy: on every
   plan with investment periods.
+
+The costs per MWh, kg and tonne of an older study are `eh_report.mark_legacy_report`'s.
 """
 
 from __future__ import annotations
@@ -25,7 +26,6 @@ from typing import Any
 from services.adequacy.solve_basis import (
     MYOPIC,
     OLD_BASIS,
-    PRODUCT,
     REASON_TEXT,
 )
 
@@ -62,7 +62,7 @@ def withhold(state: dict) -> None:
 
 
 def _withhold(state: dict) -> None:
-    _adequacy_report(state.get("adequacy_report"))
+    _adequacy_report(state.get("adequacy_report"), state.get("last_lost_load"))
     record = state.get("eh_study_record")
     reports = [
         r
@@ -75,13 +75,13 @@ def _withhold(state: dict) -> None:
     for report in reports:
         _report(report)
     # The tables carry neither the plan's periods nor its products: their study's report does.
-    staged = any(map(_staged_report, reports)) or not reports
-    product = any(map(_may_serve_a_product, reports)) or not reports
+    rules = [_cost_rule(r) for r in reports] or [(True, True)]
+    staged, product = (any(column) for column in zip(*rules))
     base = reports[0].get("cost_at_target_eur") if reports else None
     _redundancy(state.get("eh_redundancy_comparison"), staged, product)
     _levers(state.get("eh_lever_comparison"), staged, product, base)
     _options(state.get("eh_dtc_planning"), "contingencies", staged, product)
-    if staged:
+    if any(map(_staged_report, reports)) or not reports:
         _front(state.get("eh_front"))
 
 
@@ -119,6 +119,29 @@ def _may_serve_a_product(report: dict) -> bool:
     return section.get("status") != "skipped"
 
 
+def _corrected(report: dict) -> bool:
+    """Whether the study is from after the shed was taken off as the objective holds it (E1-28)."""
+    return bool((report.get("tea") or {}).get("electricity_only"))
+
+
+def _in_parts(report: dict) -> bool:
+    """A solve window by window, which a study from after E1-28 says in its cost per MWh's reason."""
+    from services.adequacy.eh_report import WINDOWED_SOLVE_NOTE
+
+    return (report.get("tea") or {}).get("lcoe_note") == WINDOWED_SOLVE_NOTE
+
+
+def _cost_rule(report: dict) -> tuple[bool, bool]:
+    """``(staged, product)`` for the study's own cost and the costs of its options: a cost is
+    withheld on a staged plan that left something unserved, which a site with a product
+    does not record. A solve in parts counts as both: its cost is wrong whatever it served."""
+    if _in_parts(report):
+        return True, True
+    if _corrected(report):
+        return False, False
+    return _staged_report(report), _may_serve_a_product(report)
+
+
 def _set_section(report: dict, name: str, status: str, note: str | None) -> None:
     section = (report.get("sections") or {}).get(name)
     if isinstance(section, dict):
@@ -127,14 +150,16 @@ def _set_section(report: dict, name: str, status: str, note: str | None) -> None
             report["completeness"][name] = status
 
 
-def _adequacy_report(report: Any) -> None:
+def _adequacy_report(report: Any, captured: Any) -> None:
     cost = report.get("cost") if isinstance(report, dict) else None
     if not isinstance(cost, dict) or cost.get("total_system_cost_eur") is None:
         return
     if (report.get("reserve_margin") or {}).get("partial_periods"):
         why = MYOPIC
-    elif _staged(cost.get("period_basis"), report.get("target")) and not _none(
-        (report.get("energy") or {}).get("involuntary_mwh")
+    elif (
+        "lost_load_objective_eur" not in (captured or {})
+        and _staged(cost.get("period_basis"), report.get("target"))
+        and not _none((report.get("energy") or {}).get("involuntary_mwh"))
     ):
         why = OLD_BASIS
     else:
@@ -143,16 +168,14 @@ def _adequacy_report(report: Any) -> None:
 
 
 def _report(report: dict) -> None:
-    staged = _staged_report(report)
-    product = _may_serve_a_product(report)
-    _tea(report, staged, product)
+    staged, product = _cost_rule(report)
     if staged and report.get("cost_at_target_eur") is not None:
         ens = (_payload(report, "target").get("system") or {}).get("achieved_ens_mwh")
         by_carrier = _payload(report, "multi_energy").get("ens_by_carrier_mwh")
         others = not product or (
             isinstance(by_carrier, dict) and all(map(_none, by_carrier.values()))
         )
-        if not (_none(ens) and others):
+        if _in_parts(report) or not (_none(ens) and others):
             report["cost_at_target_eur"] = None
             _payload(report, "cost").update(
                 total_system_cost_eur=None, reason=OLD_BASIS
@@ -160,7 +183,7 @@ def _report(report: dict) -> None:
             _set_section(
                 report, "cost", "not_established", f"Study cost not established: {_WHY}"
             )
-    if staged:
+    if _staged_report(report):
         for slack in _payload(report, "sizing").get("product_slacks") or []:
             if slack.get("energy"):
                 slack.update(energy=None, energy_note=f"Energy not established: {_WHY}")
@@ -174,46 +197,6 @@ def _report(report: dict) -> None:
     dtc = _payload(report, "dtc")
     # The planning table alone, or beside the stress table.
     _options(dtc.get("planning") or dtc, "contingencies", staged, product)
-
-
-def _tea(report: dict, staged: bool, product: bool) -> None:
-    """The cost per MWh; the section and its completeness say the same, as `eh_study` writes them."""
-    tea = report.get("tea")
-    if not isinstance(tea, dict) or tea.get("lcoe_eur_per_mwh") is None:
-        return
-    delivers = any(
-        tea.get(k) is not None for k in ("lcoh_eur_per_kg", "lcoa_eur_per_t")
-    )
-    if delivers:
-        left, why, status = "left out", REASON_TEXT[PRODUCT], "skipped"
-    elif staged or product or not _divided_by_the_demand(report, tea):
-        left, why, status = "not established", _WHY, "not_established"
-    else:
-        return
-    tea.update(
-        lcoe_eur_per_mwh=None,
-        lcoe_status=status,
-        lcoe_note=f"{left.capitalize()}: {why}",
-        notes=f"Cost per MWh served {left}: {why}",
-    )
-    section = (report.get("sections") or {}).get("tea")
-    if isinstance(section, dict):
-        section["payload"] = dict(tea)
-        # The cost per kg or tonne is still the section's figure.
-        _set_section(report, "tea", "ok" if delivers else status, tea["notes"])
-
-
-def _divided_by_the_demand(report: dict, tea: dict) -> bool:
-    """Whether a single-period figure divided by the demand the ENS target counted, less the
-    ENS. The old reader missed a fixed Load beside one with a series, and counted a
-    switched-off one. True where the target does not say the demand."""
-    system = _payload(report, "target").get("system") or {}
-    cap, ens = system.get("cap_mwh"), system.get("achieved_ens_mwh")
-    share, cost = report.get("ens_cap_permyriad"), report.get("cost_at_target_eur")
-    if not (cap and share) or ens is None or cost is None:
-        return True
-    served = cap / (share / 1e4) - ens
-    return math.isclose(tea["lcoe_eur_per_mwh"] * served, cost, rel_tol=1e-6)
 
 
 def _options(table: Any, rows: str, staged: bool, product: bool) -> bool:

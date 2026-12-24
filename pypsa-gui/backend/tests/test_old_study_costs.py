@@ -83,7 +83,7 @@ def _withheld(report: dict) -> dict:
 @pytest.fixture
 def saved(client, api_project, project_storage_dir, session_state):
     """A project saved with a staged study that shed load, in every stored copy.
-    ``reopen(old)`` reads it back, as saved before this version when ``old``."""
+    ``reopen(old)`` reads it back, as saved before the corrections when ``old``."""
     api_project("p")
     state = session_state(client)
     report = _report()
@@ -106,9 +106,12 @@ def saved(client, api_project, project_storage_dir, session_state):
     def reopen(old: bool) -> None:
         raw = pickle.loads(path.read_bytes())
         assert raw[O.BASIS_KEY] == O.BASIS
-        if old:
+        if not old:
+            for r in (raw["data"]["eh_reference_design_report"], raw["data"]["eh_study_record"]["report"]):
+                r["tea"]["electricity_only"] = True
+        else:
             del raw[O.BASIS_KEY]
-            path.write_bytes(pickle.dumps(raw))
+        path.write_bytes(pickle.dumps(raw))
         for key in O._KEYS:
             session_state(client)[key] = None
         session_state(client)["eh_study"] = None
@@ -150,8 +153,10 @@ def test_an_old_project_shows_no_wrong_figure_on_any_route(client, saved):
     assert compare["cost_reason"] == WHY and WHY.endswith(
         "Run the study again to get it"
     )
+    from services.adequacy.eh_report import OLD_COST_PER_MWH_NOTE
+
     report = client.get("/api/results/eh_reference_design").json()
-    assert report["tea"]["lcoe_note"] == f"Not established: {WHY}"
+    assert report["tea"]["lcoe_note"] == OLD_COST_PER_MWH_NOTE
 
 
 def test_a_project_of_this_version_keeps_every_figure(client, saved):
@@ -293,79 +298,58 @@ def test_a_missing_cost_keeps_the_reason_it_was_saved_with():
     assert after["note"] == "solved in parts"
 
 
-# ── the cost per MWh ─────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("kw", "status"),
-    [
-        ({"periods": FLAT}, None),
-        ({"ens": 0.0}, "not_established"),  # the energy left the years out
-        ({"periods": FLAT, "others": {"heat": 0.0}}, "not_established"),  # heat
-        (
-            {"periods": FLAT, "others": {}},
-            "not_established",
-        ),  # hydrogen, no cost per kg
-        (
-            {"periods": FLAT, "tea": {"lcoh_status": "not_established"}},
-            None,
-        ),  # idle plant
-        ({"periods": FLAT, "others": {}, "tea": {"lcoh_eur_per_kg": 4.0}}, "skipped"),
-        ({"others": {}, "tea": {"lcoa_eur_per_t": 900.0}}, "skipped"),
-        # A Load the old reader missed: not cost ÷ served energy.
-        ({"periods": FLAT, "tea": {"lcoe_eur_per_mwh": 20.0}}, "not_established"),
-    ],
-)
-def test_the_cost_per_mwh(kw, status):
-    before = _report(**kw)["tea"]["lcoe_eur_per_mwh"]
-    report = _withheld(_report(**kw))
-    tea, section = report["tea"], report["sections"]["tea"]
-    assert tea.get("lcoe_status") == status
-    assert tea["lcoe_eur_per_mwh"] == (before if status is None else None)
-    # The section and its completeness agree: the panel reads the reason there.
-    assert section["payload"] == tea
-    assert section["status"] == report["completeness"]["tea"]
-    assert section["status"] == (
-        "not_established" if status == "not_established" else "ok"
-    )
-    if status:
-        words = {
-            "skipped": f"left out: {SB.REASON_TEXT[SB.PRODUCT]}",
-            "not_established": f"not established: {WHY}",
-        }[status]
-        assert section["note"] == tea["notes"] == f"Cost per MWh served {words}"
-        assert tea["lcoe_note"] == words[0].upper() + words[1:]
-
-
-def test_a_flat_figure_whose_target_does_not_say_the_demand_stands():
-    report = _report(periods=FLAT, tea={"lcoe_eur_per_mwh": 20.0})
-    report["ens_cap_permyriad"] = None
-    assert _withheld(report)["tea"]["lcoe_eur_per_mwh"] == 20.0
-
-
-@pytest.mark.parametrize("missing", ["ens", "cost", "cap", "periods", "target"])
-def test_a_flat_figure_that_cannot_be_checked_stands(missing):
-    report = _report(periods=FLAT, tea={"lcoe_eur_per_mwh": 20.0})
-    target = report["sections"]["target"]
-    if missing == "ens":
-        target["payload"]["system"]["achieved_ens_mwh"] = None
-    elif missing == "cost":
-        report["cost_at_target_eur"] = None
-    elif missing == "cap":
-        target["payload"]["system"]["cap_mwh"] = None
-    elif missing == "periods":
-        target["payload"]["system"].update(by_period=None, cap_mwh=None)
-    else:
-        target["payload"] = {"system": None}
-    assert _withheld(report)["tea"]["lcoe_eur_per_mwh"] == 20.0
-
-
-def test_a_staged_figure_goes_also_where_the_target_has_no_periods():
+def test_an_old_cost_goes_also_where_the_target_has_no_periods():
     report = _report()
     report["sections"]["target"]["payload"] = None
-    after = _withheld(report)
-    assert after["tea"]["lcoe_eur_per_mwh"] is None
-    assert after["cost_at_target_eur"] is None  # its shed is not known either
+    assert _withheld(report)["cost_at_target_eur"] is None  # its shed is not known
+
+
+# ── a study from after the shed was taken off as charged (E1-28) ─────────
+
+
+def _tables(report: dict) -> dict:
+    report["sections"]["sizing"] = _section({"product_slacks": [{"name": "b", "energy": 9.0}]})
+    state = {
+        "eh_reference_design_report": report,
+        "eh_lever_comparison": {"options": [_option(5.0)]},
+        "eh_front": _front(),
+    }
+    O.withhold(state)
+    return state
+
+
+def test_a_corrected_study_keeps_its_costs_and_loses_what_was_still_wrong():
+    state = _tables(_report(tea={"electricity_only": True}))
+    report = state["eh_reference_design_report"]
+    assert report["cost_at_target_eur"] == 1e6
+    assert report["sections"]["cost"]["status"] == "ok"
+    assert state["eh_lever_comparison"]["options"][0]["cost_at_target_eur"] == 900.0
+    assert report["sections"]["sizing"]["payload"]["product_slacks"][0]["energy"] is None
+    assert state["eh_front"]["points"][0]["point"]["total_eur_per_yr"] is None
+
+
+@pytest.mark.parametrize("periods", [STAGED, FLAT])
+def test_a_corrected_study_solved_in_parts_loses_its_costs(periods):
+    """Its cost covers the last window only, also where nothing was unserved."""
+    from services.adequacy.eh_report import WINDOWED_SOLVE_NOTE
+
+    tea = {"electricity_only": True, "lcoe_eur_per_mwh": None, "lcoe_note": WINDOWED_SOLVE_NOTE}
+    state = _tables(_report(periods=periods, ens=0.0, tea=tea))
+    report = state["eh_reference_design_report"]
+    assert report["cost_at_target_eur"] is None
+    assert report["sections"]["cost"]["payload"]["reason"] == SB.OLD_BASIS
+    assert state["eh_lever_comparison"]["options"][0]["cost_at_target_eur"] is None
+    energy = report["sections"]["sizing"]["payload"]["product_slacks"][0]["energy"]
+    assert energy == (None if periods == STAGED else 9.0)
+
+
+def test_an_adequacy_report_whose_capture_holds_the_charged_shed_keeps_its_cost():
+    state = {"adequacy_report": _adequacy(), "last_lost_load": {"lost_load_objective_eur": 1.0}}
+    O.withhold(state)
+    assert state["adequacy_report"]["cost"]["total_system_cost_eur"] == 1e6
+
+
+# ── the other costs per unit are `mark_legacy_report`'s ──────────────────
 
 
 def test_a_report_without_a_cost_block_still_opens():
@@ -386,11 +370,6 @@ def test_a_report_that_never_had_a_cost_per_mwh_keeps_its_own_reason():
     assert after["tea"] == before["tea"]
     assert after["sections"]["tea"] == before["sections"]["tea"]
     assert after["completeness"]["tea"] == "skipped"
-
-
-def test_an_old_report_without_sections_loses_the_figure():
-    report = _withheld({"tea": {"lcoe_eur_per_mwh": 500.6}})
-    assert report["tea"]["lcoe_eur_per_mwh"] is None and "sections" not in report
 
 
 # ── the compared options, the curve and the front ────────────────────────
@@ -569,13 +548,13 @@ def test_blocks_saved_as_null_do_not_cost_the_rest_of_the_record():
         "eh_front": front,
     }
     O.withhold(state)
-    assert state["eh_reference_design_report"]["tea"]["lcoe_eur_per_mwh"] is None
+    assert state["eh_reference_design_report"]["cost_at_target_eur"] is None
     assert state["adequacy_report"]["cost"]["total_system_cost_reason"] == SB.OLD_BASIS
     assert state["eh_front"] == {"points": None}
 
     partial = {**_report(), "completeness": None}
     after = _withheld(partial)
-    assert after["sections"]["tea"]["status"] == "not_established"
+    assert after["sections"]["cost"]["status"] == "not_established"
 
 
 def _front() -> dict:

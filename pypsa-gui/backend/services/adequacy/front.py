@@ -660,7 +660,18 @@ def _mc_point(
         logger.exception("front: MC failed")
         return None, f"MC failed: {exc}"
     try:
-        return _mc_record(res, cov_target), None
+        rec = _mc_record(res, cov_target)
+        from services.adequacy.rare_outages import left_out
+
+        zonal = frozen.zonal_inputs
+        hub, areas = (
+            (frozen.mc_inputs, ()) if zonal is None else (zonal.hub, tuple(zonal.areas))
+        )
+        if left_out(
+            hub, rec["n_samples"], areas=areas, states=res.get("pocket_states_drawn")
+        ):
+            rec["rare_outages_left_out"] = True
+        return rec, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
         logger.exception("front: MC result unreadable")
         return None, f"MC result unreadable: {exc}"
@@ -690,6 +701,8 @@ def _mc_record(res: dict, cov_target: float) -> dict:
         "resolution_floor_h": floor,
         "below_floor": bool(floor is not None and lole < floor),
         "time_basis": res.get("time_basis"),
+        # E4-03: the steps' length, only when a reader needs it.
+        **({"clock": res["clock"]} if "clock" in res else {}),
     }
 
 
@@ -1131,6 +1144,8 @@ def run_front_study(
     # read off the private copy: no lock, and the same state the points start from
     outage_model = lp_has_outage_model(base)
     points: list[dict] = []
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
+
     currency, currency_assumed = _currency(cfg)
     result = {
         "lever": lever_used,
@@ -1167,6 +1182,7 @@ def run_front_study(
         "currency_assumed": currency_assumed,
         "reference_co2_t_per_yr": None,
         "warning": non_convexity_warning(base, cfg),
+        "efficiency_note": efficiency_note(fuel_units_without_efficiency(base)),
         "aborted": False,
     }
     try:
@@ -1259,6 +1275,15 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         else "Sampled-outage reliability was not available for every point, so the "
         "whole front is ranked on the dispatch model's ENS instead."
     )
+    rare = [
+        f"#{p['index'] + 1}"
+        for p in ok
+        if (p.get("mc") or {}).get("rare_outages_left_out")
+    ]
+    if rare:
+        result["range_note"] = (
+            f"Rare outages are not in the simulated ranges of {', '.join(rare)}, so their upper ends can be too low."
+        )
     mark_dominance(points, basis)
     _flag_indistinct(points, basis)
     result["degenerate"] = degenerate_findings(

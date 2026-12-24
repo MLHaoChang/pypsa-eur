@@ -49,6 +49,7 @@ from routers.deps import AuthorizedProject, ProjectAccessDep
 from routers.reports import (
     _bound,
     _check_lock,
+    _require_open,
     _current_chapter_sources,
     _current_eh_report,
     _current_study_report,
@@ -57,6 +58,7 @@ from routers.reports import (
     _render_figures,
     _resolve_template,
     _template_not_untagged,
+    open_project_view,
     store_evidence_only_report,
 )
 from services.pypsa_service import PyPSAService
@@ -123,7 +125,16 @@ class RegenerateSectionBody(BaseModel):
 
 def _resolve_profile() -> Any:
     from services import llm_config
-    return llm_config.resolve_profile(None)
+    try:
+        return llm_config.resolve_profile(None)
+    except llm_config.ActiveProfileUnusableError as exc:
+        raise HTTPException(status_code=409, detail={
+            "error_kind": "active_profile_unusable",
+            "message": (
+                f"{exc.problem}. Choose another model in Settings, then make "
+                "the report again."
+            ),
+        }) from exc
 
 
 def _provider_for_profile(profile: Any) -> tuple[Any, str | None]:
@@ -170,12 +181,16 @@ def _evidence_for(project: AuthorizedProject, *, harness_run: dict | None = None
     from services.adequacy.worksheet import load_worksheet
     from services.reports.evidence import collect_evidence
 
-    eh_report = _current_eh_report()
-    study_report = _current_study_report()
-    worksheet = load_worksheet(project.directory)
-    evidence = collect_evidence(study_report=study_report, eh_report=eh_report,
-                                worksheet=worksheet, harness_run=harness_run,
-                                **_current_chapter_sources(project))
+    with open_project_view(project):
+        eh_report = _current_eh_report()
+        study_report = _current_study_report()
+        worksheet = load_worksheet(project.directory)
+        evidence = collect_evidence(study_report=study_report, eh_report=eh_report,
+                                    worksheet=worksheet, harness_run=harness_run,
+                                    **_current_chapter_sources(project))
+        figure_pngs = _render_figures(eh_report, project.directory,
+                                      charts=harness_run is None and not assistant_strict_active(),
+                                      evidence=evidence)
     # Screening, template assumptions and the model summary alone are not
     # evidence to report on; a current solve's network chapters are (LC-21).
     if not any(s.status == "ok" for s in evidence.sections.values()
@@ -189,8 +204,7 @@ def _evidence_for(project: AuthorizedProject, *, harness_run: dict | None = None
                        "in this session. Solve the network, run a study (run_eh_study or "
                        "an adequacy study), or create an evidence-only report.",
         })
-    return evidence, _render_figures(eh_report, project.directory,
-                                     charts=harness_run is None and not assistant_strict_active())
+    return evidence, figure_pngs
 
 
 def _in_flight(exc: Exception) -> HTTPException:
@@ -246,10 +260,16 @@ def _summaries(declared: list[SummaryDeclaration] | None) -> dict[str, list[str]
 
 
 def _stored_ic_report() -> dict | None:
-    """The stored investment-case report as a dump, or None when there is none."""
+    """The stored investment-case report as a dump, or None when there is none or it cannot be read."""
+    from pydantic import ValidationError
+
     from services.finance.report import load_ic_report
 
-    report = load_ic_report(_state())
+    try:
+        report = load_ic_report(_state())
+    except ValidationError:
+        logger.warning("reports: the stored investment case could not be read", exc_info=True)
+        return None
     return None if report is None else report.model_dump(mode="json")
 
 
@@ -310,7 +330,8 @@ _NO_LLM_KINDS = ("missing_api_key", "sdk_not_installed")
 
 
 def _plain_report_if_no_llm(project: AuthorizedProject, profile: Any,
-                            body: GenerateReportBody, option_ranking: Any = None) -> dict | None:
+                            body: GenerateReportBody, option_ranking: Any = None,
+                            unusable: str | None = None) -> dict | None:
     """TE2E-16-PLAIN-1: with no usable LLM profile (`missing_api_key` or
     `sdk_not_installed` only), Generate report stores the plain evidence-only
     report built from the stored results (no key needed) and answers
@@ -320,20 +341,25 @@ def _plain_report_if_no_llm(project: AuthorizedProject, profile: Any,
     body with an LLM-only input — a template, an instruction, summaries, a
     section subset or a language other than English — which a plain report
     cannot honour, so those keep the 400 naming the missing key. `title`
-    carries over."""
+    carries over.
+
+    `unusable` says that and why the chosen profile cannot be read; there is no
+    `profile` then, and the answer carries the reason as `model_problem`."""
     if assistant_strict_active():
         return None
     if (body.template_file_id is not None or (body.instruction or "").strip()
             or body.summaries or body.sections
             or (body.language or "en").strip().lower() != "en"):
         return None
-    _provider, err = _provider_for_profile(profile)
-    if err not in _NO_LLM_KINDS:
-        return None
+    if unusable is None:
+        _provider, err = _provider_for_profile(profile)
+        if err not in _NO_LLM_KINDS:
+            return None
     evidence, figure_pngs = _evidence_for(project)
     stored = store_evidence_only_report(project, evidence, figure_pngs, body.title,
                                         option_ranking=option_ranking)
-    return {"status": "done", "report_id": stored["report_id"], "mode": "plain"}
+    out = {"status": "done", "report_id": stored["report_id"], "mode": "plain"}
+    return out if unusable is None else {**out, "model_problem": unusable}
 
 
 # ── routes ──────────────────────────────────────────────────────────────────
@@ -368,6 +394,7 @@ def generate_report(body: GenerateReportBody,
     through `GET /{name}/reports/{report_id}` once `done` or `aborted`.
     """
     _check_lock(project, db, user)
+    _require_open(project)
     template_kwargs: dict[str, Any] = {}
     language = body.language
     if body.template_file_id is not None:
@@ -380,8 +407,17 @@ def generate_report(body: GenerateReportBody,
                              "template_language": outline.language},
         }
         language = language or outline.language
-    option_ranking = _option_ranking(project, db, body)
-    profile = _resolve_profile()
+    with open_project_view(project):
+        option_ranking = _option_ranking(project, db, body)
+    try:
+        profile = _resolve_profile()
+    except HTTPException as exc:
+        # Only a report that needs the model stops here.
+        plain = _plain_report_if_no_llm(
+            project, None, body, option_ranking, unusable=exc.__cause__.problem)
+        if plain is None:
+            raise
+        return plain
     plain = _plain_report_if_no_llm(project, profile, body, option_ranking)
     if plain is not None:
         return plain
@@ -411,6 +447,8 @@ def propose_template_plan(report_id: str, body: ProposeMappingBody,
     """
     doc = _latest_or_404(project, report_id)
     _check_lock(project, db, user)
+    # The run record goes to the open project.
+    _require_open(project, "The template is mapped in the open project", "map the template")
     _data, outline = _bound(project, doc)
     if outline.mode != "untagged":
         raise _template_not_untagged(outline.mode)
@@ -504,6 +542,7 @@ def regenerate_section(report_id: str, section_id: str, body: RegenerateSectionB
     except store.ReportStoreError as exc:
         raise _http(exc) from exc
     _check_lock(project, db, user)
+    _require_open(project)
     try:
         base = store.load_report(project.directory, report_id)
     except store.ReportStoreError as exc:

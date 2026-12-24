@@ -461,6 +461,14 @@ def sanitize_reserve_margin_payload(payload: dict) -> dict:
     return out
 
 
+def old_shortfall_capture(n, captured: dict | None) -> bool:
+    """Whether an older solve over several periods kept its lost-load cost by the years only (E1-28):
+    the objective may hold it discounted, so what was left without it is not known."""
+    captured = captured or {}
+    return bool("lost_load_objective_eur" not in captured and captured.get("lost_load_cost_eur")
+                and isinstance(getattr(n, "snapshots", None), pd.MultiIndex))
+
+
 def cost_before_shortfall(n, captured: dict | None) -> float | None:
     """The solve's cost before any shortfall costs: the LP objective less the lost-load (VoLL) cost
     the solve captured, as the LP charged it. The study's `cost_at_target` and the Results Summary read

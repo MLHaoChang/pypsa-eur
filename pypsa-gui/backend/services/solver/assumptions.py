@@ -43,7 +43,7 @@ from services.adequacy.slack import (
 from services.pypsa_service import PyPSAService
 from services.solver import dc_curtailment as _dc_curtailment
 from services.solver import lost_production as _lost_production
-from services.solver.periodized_costs import fill_periodized_cost_defaults
+from services.solver.periodized_costs import fill_periodized_cost_defaults, real_rate
 from services.solver.vintage_store import _frozen_vintage_store
 from services.vintage_service import apply_vintage_bounds
 
@@ -169,7 +169,7 @@ def auto_discount_factors(n, cfg) -> dict | None:
     ref_year = periods_active[0]
     r_nom = float(cfg.discount_rate or 0.0)
     infl = float(getattr(cfg, "inflation_rate", 0.0) or 0.0)
-    r = (1.0 + r_nom) / (1.0 + infl) - 1.0 if 1.0 + infl > 0 else r_nom
+    r = real_rate(r_nom, infl) if 1.0 + infl > 0 else r_nom
     if r <= -0.999:
         r = -0.999
     ipw = n.investment_period_weightings
@@ -1235,6 +1235,12 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                                 captured["lost_load_t"] = sub
                                 captured["lost_load_total_mwh"] = totals["total_mwh"]
                                 captured["lost_load_cost_eur"] = totals["cost_eur"]
+                                # The same cost as the objective holds it: by the period weights in force
+                                # here (discounted when the solve discounts), not by the years.
+                                from services.solver.process_uc import objective_weight
+                                captured["lost_load_objective_eur"] = lost_load_totals(
+                                    sub, energy_weights=w_energy,
+                                    cost_weights=objective_weight(n, sub.index), voll=float(voll))["cost_eur"]
                                 # Solve-time achieved values for the adequacy
                                 # report: per-Load and per-bus per-period weighted
                                 # MWh, and electrical shed-hours (spec §5.1).

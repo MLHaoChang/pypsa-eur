@@ -1,8 +1,8 @@
 """The period weights a run's solve charged, and the study cost on them.
 
-One basis for the study's cost and the energy it is divided by
-(`.scratch/study-cost-lcoe/definition.md`): each snapshot counts its own
-weighting × the weight ``F`` the LP gave its period. ``F`` is read from the
+One basis for the study's cost, the front's yearly cost and CO2 price and the frontier's
+knee (`.scratch/study-cost-lcoe/definition.md`; the electricity the cost is divided by is
+`eh_report.served_electricity_mwh`): each snapshot counts its own weighting × the weight ``F`` the LP gave its period. ``F`` is read from the
 solve's stamp (``assumptions.solve_discount``): present value × years when
 auto-discount ran, the network's ``investment_period_weightings.objective``
 when the stamp records that it did not, 1 on a single period and when the
@@ -24,13 +24,8 @@ OBJECTIVE_NOT_FINITE = "objective_not_finite"
 WEIGHTS_UNKNOWN = "solve_weights_unknown"
 MYOPIC = "objective_covers_last_period_only"
 ROLLING = "objective_covers_last_window_only"
-NO_ENERGY = "no_served_electricity"
-PRODUCT = "cost_covers_a_product"
-HEAT = "cost_covers_heat"
 #: A figure saved before its definition was corrected (`old_study_costs`).
 OLD_BASIS = "saved_before_the_correction"
-#: Left out by rule (STUDY-LCOE-2 and -3), not a gap.
-LEFT_OUT = (PRODUCT, HEAT)
 
 #: Why a study cost (or the cost per MWh over it) has no value, in the words
 #: every reader shows.
@@ -48,13 +43,6 @@ REASON_TEXT = {
         "the plan was solved in rolling windows, so the solve's cost covers only the "
         "last window"
     ),
-    NO_ENERGY: "no electricity was served",
-    # Owner decision STUDY-LCOE-2: true of the site, so running again changes nothing.
-    PRODUCT: (
-        "the site delivers another product besides electricity, and the study's cost "
-        "covers both"
-    ),
-    HEAT: "the site also supplies heat, and the study's cost covers both",
     OLD_BASIS: (
         "this result was saved before a correction to how the figure is worked out. "
         "Run the study again to get it"
@@ -118,6 +106,7 @@ def _shed(n, captured: dict | None) -> pd.DataFrame | None:
 def study_cost(n, captured: dict | None) -> tuple[float | None, str | None]:
     """``(cost, reason)``: the LP objective less the shed cost, the shed at the
     weights the LP charged it. Exactly one of the two is None."""
+    from services.adequacy.report import old_shortfall_capture
     from services.solver.assumptions import solve_strategy
 
     strategy = solve_strategy(n)
@@ -129,17 +118,12 @@ def study_cost(n, captured: dict | None) -> tuple[float | None, str | None]:
         return None, OBJECTIVE_NOT_FINITE
     if not math.isfinite(objective):
         return None, OBJECTIVE_NOT_FINITE
+    if old_shortfall_capture(n, captured):
+        return None, OLD_BASIS
     captured = captured or {}
-    # On the years, undiscounted: the LP's own charge on a single period only.
-    shed_cost = float(captured.get("lost_load_cost_eur", 0.0) or 0.0)
-    if shed_cost and isinstance(getattr(n, "snapshots", None), pd.MultiIndex):
-        w = snapshot_weights(n, "objective")
-        shed = _shed(n, captured)
-        voll = captured.get("voll_eur_per_mwh")
-        if w is None or shed is None or voll is None:
-            return None, WEIGHTS_UNKNOWN
-        shed_cost = float(shed.mul(w, axis=0).to_numpy().sum()) * float(voll)
-    return objective - shed_cost, None
+    # As the objective holds it (E1-28); a single-period capture may name it by the years only.
+    shed_cost = captured.get("lost_load_objective_eur", captured.get("lost_load_cost_eur"))
+    return objective - float(shed_cost or 0.0), None
 
 
 def _is_on(n, load: str) -> bool:
@@ -150,27 +134,16 @@ def _is_on(n, load: str) -> bool:
 
 def product_loads(n) -> list[str]:
     """The Loads that take something other than electricity (hydrogen, ammonia,
-    tonnes, heat) and ask for any of it. A switched-off Load asks for nothing."""
-    from services.adequacy.metrics import electrical_columns
+    tonnes, heat) and ask for any of it, told by the bus as `served_electricity_mwh` does.
+    A switched-off Load asks for nothing."""
+    from services.adequacy.site_peak import electric_bus
 
-    electrical = set(electrical_columns(n, list(n.loads.index)))
-    products = [x for x in n.loads.index if x not in electrical and _is_on(n, x)]
+    products = [x for x in n.loads.index
+                if _is_on(n, x) and not electric_bus(n, n.loads.at[x, "bus"])]
     if not products:
         return []
     demand = n.get_switchable_as_dense("Load", "p_set")[products]
     return [x for x in products if float(demand[x].sum()) > 0]
-
-
-def _is_heat(n, load: str) -> bool:
-    from services.solver.assumptions import _canonical_load_carrier_key
-
-    own = n.loads.at[load, "carrier"]
-    carrier = (
-        own
-        if isinstance(own, str) and own.strip()
-        else n.buses.at[n.loads.at[load, "bus"], "carrier"]
-    )
-    return _canonical_load_carrier_key(carrier) == "heat"
 
 
 def _demand(n, cols: list[str]) -> pd.DataFrame:
@@ -185,25 +158,6 @@ def _demand(n, cols: list[str]) -> pd.DataFrame:
         demand[have] = p[have]
     demand[[c for c in cols if not _is_on(n, c)]] = 0.0
     return demand
-
-
-def served_electricity_mwh(n, captured: dict | None) -> tuple[float | None, str | None]:
-    """``(MWh, reason)``: electrical demand less the electrical Loads' own shed,
-    each snapshot on the weights the solve charged. Exactly one is None. A site
-    that also delivers a product has none to divide its cost by (STUDY-LCOE-2)."""
-    from services.adequacy.metrics import electrical_columns
-
-    if n.loads is None or n.loads.empty:
-        return None, NO_ENERGY
-    if products := product_loads(n):
-        return None, HEAT if all(_is_heat(n, x) for x in products) else PRODUCT
-    w = snapshot_weights(n, "generators")
-    if w is None:
-        return None, WEIGHTS_UNKNOWN
-    demand = _demand(n, electrical_columns(n, list(n.loads.index)))
-    served = float(demand.mul(w, axis=0).sum().sum())
-    served -= shed_electricity_mwh(n, captured) or 0.0
-    return (served, None) if served > 0 else (None, NO_ENERGY)
 
 
 def shed_electricity_mwh(n, captured: dict | None) -> float | None:

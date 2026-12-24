@@ -55,15 +55,17 @@ def _staged() -> pypsa.Network:
     return n
 
 
-def _capture(n) -> dict:
+def _capture(n, charged: float = 306_600_000.0) -> dict:
+    """``charged``: what the objective holds for the shed, 8,760 × (3 + 4) × 5,000 at the stamp's weights."""
     # 1 MW shed all year in each period at 5,000 EUR/MWh.
     shed = pd.DataFrame({"el": 1.0}, index=n.snapshots)
     return {
         "lost_load_t": shed,
         "voll_eur_per_mwh": 5000.0,
         "lost_load_total_mwh": 70_080.0,  # 8,760 × (3 + 5)
-        "lost_load_cost_eur": 350_400_000.0,
-    }  # undiscounted
+        "lost_load_cost_eur": 350_400_000.0,  # undiscounted
+        "lost_load_objective_eur": charged,
+    }
 
 
 def test_shed_cost_comes_off_at_the_weights_the_solve_charged():
@@ -101,21 +103,6 @@ def _with_series(n):
     return n
 
 
-def test_cost_per_mwh_is_present_value_over_present_value_on_the_hand_case():
-    """Served 13 MW then 15 MW (1 MW shed): 8,760 × (3 × 13 + 4 × 15) = 867,240 MWh. Cost
-    43.362 m EUR → 50 EUR/MWh.
-    Bite: leave out the fixed load, the shed, or weigh on the years (8,760 × 114)."""
-    n = _with_series(_staged())
-    n._objective = 306_600_000.0 + 43_362_000.0
-    served, why = SB.served_electricity_mwh(n, _capture(n))
-    assert why is None and served == pytest.approx(867_240.0)
-    cost, why = SB.study_cost(n, _capture(n))
-    assert why is None
-    assert R.compute_tea(
-        cost_eur=cost, served_energy_mwh=served
-    ).lcoe_eur_per_mwh == pytest.approx(50.0)
-
-
 def test_shed_electricity_counts_electrical_loads_only():
     n = _staged()
     n.add("Bus", "h", carrier="H2")
@@ -132,7 +119,6 @@ def test_a_single_period_counts_every_weight_once():
     n.add("Load", "el", bus="b", carrier="AC", p_set=10.0)
     n._objective = 1_000_000.0
     assert SB.period_weights(n) == {}
-    assert SB.served_electricity_mwh(n, {}) == (pytest.approx(87_600.0), None)
     assert SB.study_cost(n, {"lost_load_cost_eur": 400_000.0}) == (
         pytest.approx(600_000.0),
         None,
@@ -143,69 +129,15 @@ def test_a_single_period_counts_every_weight_once():
 # ── a site that also delivers a product (owner decision STUDY-LCOE-2) ────
 
 
-@pytest.mark.parametrize("carrier", ["H2", "NH3", "concentrate"])
-def test_a_product_site_has_no_cost_per_mwh_and_says_why(carrier):
-    n = _staged()
-    n.add("Bus", "p", carrier=carrier)
-    n.add("Load", "offtake", bus="p", carrier=carrier, p_set=2.0)
-    assert SB.served_electricity_mwh(n, {}) == (None, SB.PRODUCT)
-    tea = R.compute_tea(cost_eur=1.0e6, served_energy_mwh=None, reason=SB.PRODUCT)
-    assert tea.lcoe_eur_per_mwh is None and tea.lcoe_status == "skipped"
-    assert tea.lcoe_note == (
-        "Left out: the site delivers another product besides electricity, "
-        "and the study's cost covers both"
-    )
-
-
-@pytest.mark.parametrize(
-    ("carriers", "code"),
-    [
-        (("heat",), SB.HEAT),
-        (("", "district heat"), SB.HEAT),
-        (("heat", "H2"), SB.PRODUCT),
-    ],
-)
-def test_a_site_that_supplies_heat_says_so(carriers, code):
-    """Owner decision STUDY-LCOE-3. A Load without a carrier takes its bus's."""
-    n = _staged()
-    for i, c in enumerate(carriers):
-        n.add("Bus", f"p{i}", carrier=c or "heat")
-        n.add("Load", f"l{i}", bus=f"p{i}", carrier=c, p_set=2.0)
-    assert SB.served_electricity_mwh(n, {}) == (None, code)
-    tea = R.compute_tea(cost_eur=1.0e6, served_energy_mwh=None, reason=SB.HEAT)
-    assert tea.lcoe_status == "skipped"
-    assert tea.lcoe_note == (
-        "Left out: the site also supplies heat, and the study's cost covers both"
-    )
-
-
-def test_a_product_load_that_asks_for_nothing_leaves_the_cost_per_mwh():
-    n = _staged()
-    n.add("Bus", "p", carrier="H2")
-    n.add("Load", "offtake", bus="p", carrier="H2", p_set=0.0)
-    assert SB.served_electricity_mwh(n, {}) == (pytest.approx(613_200.0), None)
-
-
-def test_the_product_reason_comes_before_an_unknown_discount():
-    """Running the study again would not give a product site the figure."""
-    n = _staged()
-    del n.meta[SOLVE_DISCOUNT_META]
-    n.add("Bus", "p", carrier="H2")
-    n.add("Load", "offtake", bus="p", carrier="H2", p_set=2.0)
-    assert SB.served_electricity_mwh(n, {}) == (None, SB.PRODUCT)
-
-
 # ── reasons ──────────────────────────────────────────────────────────────
 
 
-def test_a_staged_solve_without_its_stamp_establishes_neither_figure():
+def test_a_staged_solve_without_its_stamp_has_no_yearly_figures():
     n = _staged()
     n._objective = 1.0e9
     del n.meta[SOLVE_DISCOUNT_META]
-    assert SB.study_cost(n, _capture(n)) == (None, SB.WEIGHTS_UNKNOWN)
-    # Nothing shed: the objective is the cost, but the energy's weights are still unknown.
+    # The study cost needs no weights: the capture holds what the objective charged.
     assert SB.study_cost(n, {}) == (1.0e9, None)
-    assert SB.served_electricity_mwh(n, {}) == (None, SB.WEIGHTS_UNKNOWN)
     assert SB.shed_electricity_mwh(n, _capture(n)) is None
     assert F._objective_years(n) is None
 
@@ -226,8 +158,8 @@ def test_a_solve_without_multi_investment_counts_each_period_once():
     n.meta[SOLVE_DISCOUNT_META] = None
     n.meta[SOLVE_MULTI_META] = False
     n._objective = 95_484_000.0  # 7,884,000 of plant and 87,600,000 of shed
-    assert SB.study_cost(n, _capture(n)) == (pytest.approx(7_884_000.0), None)
-    assert SB.served_electricity_mwh(n, _capture(n)) == (pytest.approx(157_680.0), None)
+    assert SB.study_cost(n, _capture(n, 87_600_000.0)) == (pytest.approx(7_884_000.0), None)
+    assert SB.shed_electricity_mwh(n, _capture(n)) == pytest.approx(17_520.0)
 
 
 def test_a_stamp_without_one_of_the_periods_is_unknown():
@@ -252,8 +184,7 @@ def test_every_reason_reads_in_words():
         SB.WEIGHTS_UNKNOWN,
         SB.MYOPIC,
         SB.ROLLING,
-        SB.NO_ENERGY,
-        SB.PRODUCT,
+        SB.OLD_BASIS,
     ):
         assert SB.reason_text(code) != code
     assert SB.reason_text(None) is None and SB.reason_text("new_code") == "new_code"
@@ -401,8 +332,7 @@ def test_the_report_chapter_says_why_a_figure_is_missing():
     report["sections"]["cost"] = _no_cost_sections()["cost"]
     report["tea"].update(
         lcoe_eur_per_mwh=None,
-        lcoe_status="not_established",
-        lcoe_note=f"Not established: {SB.reason_text(SB.MYOPIC)}",
+        lcoe_note=R.WINDOWED_SOLVE_NOTE,
     )
     report["sections"]["frontier"]["payload"]["points"][2].update(
         status="cost_not_established", cost_reason=SB.reason_text(SB.MYOPIC)
@@ -422,8 +352,8 @@ def test_the_report_chapter_says_why_a_figure_is_missing():
     ).tables
     head = dict(tables["headline"].rows)
     assert MYOPIC_WORDS in head["Cost at target"]
-    assert MYOPIC_WORDS in head["Cost per MWh served (study)"]
-    assert MYOPIC_WORDS in dict(tables["tea"].rows)["Cost per MWh served (study)"]
+    assert "covers only the last window" in head["Cost per MWh served (study)"]
+    assert "covers only the last window" in dict(tables["tea"].rows)["Cost per MWh served (study)"]
     assert MYOPIC_WORDS in tables["frontier"].rows[2][2]
     assert dict(tables["levers"].rows)["Cost not established"] == SB.reason_text(
         SB.MYOPIC
@@ -435,36 +365,11 @@ def test_the_report_chapter_says_why_a_figure_is_missing():
 
 def test_cost_reads_the_objective_column_and_energy_the_generators_column():
     """The objective column is half the generators column: 4,380 h against 8,760 h.
-    Shed cost 4,380 × (3 + 4) × 1 MW × 5,000 = 153.3 m EUR; shed 8,760 × 7 = 61,320 MWh;
-    served 8,760 × 7 × 9 MW = 551,880 MWh."""
+    Shed 8,760 × 7 = 61,320 MWh; the objective counts 7 / 2 years."""
     n = _staged()
     n.snapshot_weightings["objective"] = 4380.0
-    n._objective = 153_300_000.0 + 5_518_800.0
-    assert SB.study_cost(n, _capture(n)) == (pytest.approx(5_518_800.0), None)
     assert SB.shed_electricity_mwh(n, _capture(n)) == pytest.approx(61_320.0)
-    assert SB.served_electricity_mwh(n, _capture(n)) == (
-        pytest.approx(551_880.0),
-        None,
-    )
     assert SB.objective_years(n) == pytest.approx(3.5)
-
-
-def test_a_switched_off_load_is_no_demand_but_its_shed_still_counts():
-    """PyPSA writes the 3 MW of a Load that is off into ``loads_t.p``, and leaves it out
-    of the balance. Its slack (2 MW) covers `el`'s shortfall: 8 of 10 MW are served,
-    8,760 × 7 × 8 = 490,560 MWh."""
-    n = _staged()
-    n.add("Load", "off", bus="b", carrier="AC", p_set=3.0, active=False)
-    n.add("Generator", "g", bus="b", p_nom=8.0)
-    n.add("Generator", "slack", bus="b", p_nom=100.0, marginal_cost=5000.0)
-    n.optimize(solver_name="highs", multi_investment_periods=True)
-    assert n.loads_t.p["off"].tolist() == [3.0, 3.0]
-    shed = pd.DataFrame(
-        {"el": 0.0, "off": n.generators_t.p["slack"]}, index=n.snapshots
-    )
-    assert shed["off"].tolist() == pytest.approx([2.0, 2.0])
-    served, why = SB.served_electricity_mwh(n, {"lost_load_t": shed})
-    assert why is None and served == pytest.approx(490_560.0)
 
 
 def test_a_solved_site_with_a_switched_off_load_costs_49_12_per_mwh():
@@ -509,7 +414,7 @@ def test_a_solved_site_with_a_switched_off_load_costs_49_12_per_mwh():
     sink: dict = {}
     args = (cfg, n, threading.RLock(), threading.Event(), queue.SimpleQueue())
     assert run_simulation(*args, state_update=lambda **k: sink.update(k))[0] == "ok"
-    served, _ = SB.served_electricity_mwh(n, sink["last_lost_load"])
+    served, _ = R.served_electricity_mwh(n, cfg, captured=sink["last_lost_load"])
     cost, _ = SB.study_cost(n, sink["last_lost_load"])
     assert served == pytest.approx(454_915.0, abs=1.0)
     assert R.compute_tea(
@@ -517,21 +422,11 @@ def test_a_solved_site_with_a_switched_off_load_costs_49_12_per_mwh():
     ).lcoe_eur_per_mwh == pytest.approx(49.12, abs=0.001)
 
 
-def test_a_switched_off_product_load_leaves_the_cost_per_mwh():
-    n = _staged()
-    n.add("Bus", "h", carrier="H2")
-    n.add("Load", "h2", bus="h", carrier="H2", p_set=2.0, active=False)
-    assert SB.product_loads(n) == [] and SB.unmet_products(n, {}) == []
-    assert SB.served_electricity_mwh(n, {}) == (pytest.approx(613_200.0), None)
-
-
 def test_a_switched_off_loads_shed_counts_toward_the_product_it_covered():
-    """1 MW shed by a Load that is off on the hydrogen bus, of the 20 MW asked there. An
-    electrical Load's shed on that bus is not hydrogen."""
+    """1 MW shed by a Load that is off on the hydrogen bus, of the 20 MW asked there."""
     n = _hub(0.0)
     n.add("Load", "off", bus="p", carrier="H2", p_set=5.0, active=False)
-    n.add("Load", "aux", bus="p", carrier="AC", p_set=5.0)
-    shed = pd.DataFrame({"off": 1.0, "aux": 1.0}, index=n.snapshots)
+    shed = pd.DataFrame({"off": 1.0}, index=n.snapshots)
     (u,) = SB.unmet_products(n, {"lost_load_t": shed})
     assert u["loads"] == ["offtake"]
     assert u["demand"] == pytest.approx(1_401_600.0) and u["share"] == pytest.approx(
@@ -702,7 +597,7 @@ def test_the_words_name_each_energys_basis():
     from services import figure_words as FW
 
     basis = FW.basis("study_cost_per_mwh")
-    assert "present value" in basis and "product" in basis
+    assert "same discounting" in basis
     ((_label, cell),) = E._slack_rows(
         {
             "horizon": "2027–2035",
@@ -860,9 +755,7 @@ def test_a_saved_network_gives_the_same_figures(tmp_path):
     for net in (n, back):
         assert SB.period_weights(net) == {2027: 3.0, 2030: 4.0}
         assert SB.study_cost(net, _capture(net))[0] == pytest.approx(10_000_000.0)
-        assert SB.served_electricity_mwh(net, _capture(net))[0] == pytest.approx(
-            551_880.0
-        )
+        assert SB.objective_years(net) == pytest.approx(7.0)
 
 
 @pytest.mark.parametrize(
@@ -903,12 +796,6 @@ def test_a_missing_slack_capture_stays_unknown_after_a_reload(tmp_path):
     assert u["unmet"] is None
 
 
-def test_a_cost_per_mwh_missing_for_no_known_reason_still_says_something():
-    tea = R.compute_tea(cost_eur=None, served_energy_mwh=1.0)
-    assert tea.lcoe_status == "not_established"
-    assert "recorded no cost or no served electricity" in tea.lcoe_note
-
-
 @pytest.mark.parametrize("objective", [float("nan"), float("inf")])
 def test_an_objective_that_is_no_number_is_no_cost(objective):
     n = _staged()
@@ -921,41 +808,16 @@ def test_a_solve_that_recorded_no_shed_costs_its_objective():
     n._objective = 100.0
     assert SB.study_cost(n, None) == (100.0, None)
     assert SB.study_cost(n, {"lost_load_cost_eur": None}) == (100.0, None)
-    # A shed cost whose energy was not kept cannot be taken off.
-    lost = {**_capture(n), "lost_load_t": pd.DataFrame()}
-    assert SB.study_cost(n, lost) == (None, SB.WEIGHTS_UNKNOWN)
-    unpriced = {**_capture(n), "voll_eur_per_mwh": None}
-    assert SB.study_cost(n, unpriced) == (None, SB.WEIGHTS_UNKNOWN)
-
-
-def test_a_site_that_asks_for_no_electricity_has_no_cost_per_mwh():
-    n = _staged()
-    n.loads.loc["el", "p_set"] = 0.0
-    assert SB.served_electricity_mwh(n, None) == (None, SB.NO_ENERGY)
+    # An older capture names the shed's cost by the years only: what the objective holds is not known.
+    old = _capture(n)
+    del old["lost_load_objective_eur"]
+    assert SB.study_cost(n, old) == (None, SB.OLD_BASIS)
 
 
 def test_an_unsolved_network_reads_its_own_demand_not_a_left_over_dispatch():
     n = _staged()
     n.loads_t.p = pd.DataFrame({"el": 99.0}, index=n.snapshots)
     assert SB._demand(n, ["el"])["el"].tolist() == [10.0, 10.0]
-
-
-def test_a_heat_load_without_a_carrier_takes_its_bus_carrier():
-    n = _staged()
-    n.add("Bus", "h", carrier="heat")
-    n.add("Load", "warm", bus="h", p_set=1.0)
-    n.loads["carrier"] = n.loads["carrier"].astype(object)
-    n.loads.loc["warm", "carrier"] = np.nan
-    assert SB._is_heat(n, "warm") and not SB._is_heat(n, "el")
-
-
-def test_the_report_words_a_cost_per_mwh_only_where_it_is_missing():
-    note = "Left out: a product"
-    assert "49.1" in E._study_cost_per_mwh(
-        {"lcoe_eur_per_mwh": 49.12, "lcoe_note": note}
-    )
-    assert E._study_cost_per_mwh({"lcoe_eur_per_mwh": None, "lcoe_note": note}) == note
-    assert E._study_cost_per_mwh({"lcoe_eur_per_mwh": None}) == E.F.NOT_ESTABLISHED
 
 
 def test_the_headline_cost_has_its_basis_or_its_reason():

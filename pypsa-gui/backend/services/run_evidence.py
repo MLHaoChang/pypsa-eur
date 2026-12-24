@@ -930,10 +930,10 @@ def _comparison(root: Path, run: dict, base: dict, metrics: list[str] | None,
             'run': {'value': a['value'], 'unit': a['unit']},
             'baseline': {'value': b['value'], 'unit': b['unit']},
             'delta': {'value': delta, 'unit': a['unit']},
-            'delta_pct': (delta / b['value'] * 100.0) if b['value'] else None,
+            'delta_pct': (delta / abs(b['value']) * 100.0) if b['value'] else None,
         }
     out['note'] = ('delta = run - baseline, computed from recorded metrics only; '
-                   'delta_pct is null when the baseline value is zero.')
+                   'delta_pct is of the baseline\'s absolute value, null when it is zero.')
     return out
 
 
@@ -1441,7 +1441,7 @@ def publish_study_run(study_key: str, record: dict) -> dict | None:
             raw = record.get('status')
             if raw == 'unreachable':
                 message = (
-                    'The study finished and no plan meets the target (unreachable).'
+                    'The study finished, and none of the plans it tried meets the target.'
                 )
             elif raw == 'not_confident':
                 message = (

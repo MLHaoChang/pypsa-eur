@@ -210,6 +210,7 @@ def load_job(job_id: uuid.UUID) -> dict | None:
                 "project_id": r.project_id,
                 "project_key": r.project_key,
                 "storage_dir": r.storage_dir,
+                "kind": r.kind,
                 "status": r.status,
                 "solver_config": r.solver_config,
                 "capture": json.loads(r.capture) if r.capture else None,
@@ -535,6 +536,21 @@ def reconcile_on_boot() -> tuple[int, int]:
     except Exception:  # noqa: BLE001 — R26: this must never fail the boot
         logger.exception("solve-queue boot reconciliation failed; continuing without it")
         return interrupted, resumed
+    try:
+        # DC 32 PR2 (GK B (112) K2): a feedback run whose job died with the
+        # process ends `interrupted` once its lease has expired; one still
+        # leased is left for a later read (`feedback_run.settle`).
+        from services.solve_queue import KIND_CHAIN_FEEDBACK
+        from services.study_chain import feedback_run
+        for row in running:
+            if row.get("kind") != KIND_CHAIN_FEEDBACK or not row.get("storage_dir"):
+                continue
+            try:
+                feedback_run.settle(row["storage_dir"])
+            except Exception:  # noqa: BLE001 — one unreadable log keeps no other from its end
+                logger.exception("solve-queue boot reconciliation: a feedback run was not settled")
+    except Exception:  # noqa: BLE001 — never fail the boot over a feedback log
+        logger.exception("solve-queue boot reconciliation: feedback runs not settled")
     try:
         # HH-10 (study harness 05, C6g): captures no live job names.
         from services import solve_capture

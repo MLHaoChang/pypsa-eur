@@ -40,7 +40,7 @@ from db.session import get_db
 from deps import optional_user
 from services import project_acl, project_write_gate
 from services.pypsa_service import PyPSAService
-from services.solve_queue import _TERMINAL, _row_epoch, solve_queue
+from services.solve_queue import _TERMINAL, CHAINED_KINDS, KIND_CHAIN_FEEDBACK, KIND_SOLVE, _row_epoch, solve_queue
 
 router = APIRouter()
 
@@ -1016,6 +1016,14 @@ def requeue_job(
             f"Job {job_id} is {old['status']}, not finished. Only a finished job "
             "can be requeued; abort it first if you want to start over.",
         )
+    if old.get("kind") == KIND_CHAIN_FEEDBACK:
+        # Its settings are the loop's own request, never a solver config: a copy
+        # of the job would run a plain solve and save over the project.
+        raise HTTPException(409, {
+            "error_kind": "chain_feedback_requeue",
+            "message": "The chain feedback loop is not run again from the queue. "
+                       "Start it again from the study chain.",
+        })
 
     parsed = _parse_job_id(job_id)
     with solve_queue._lock:
@@ -1085,7 +1093,17 @@ def requeue_job(
             "project before queuing it to solve.",
         )
 
-    _refuse_unlocated(old["project_key"], pathlib.Path(storage_dir))
+    kind = old.get("kind") or KIND_SOLVE
+    if kind in CHAINED_KINDS:
+        # Its record lives with the study that started it; a bare copy of the
+        # job would run without one.
+        raise HTTPException(409, {
+            "error_kind": "requeue_not_supported",
+            "message": "This run belongs to a comparison or sensitivity study. "
+                       "Start it again from that study.",
+        })
+    if kind == KIND_SOLVE:
+        _refuse_unlocated(old["project_key"], pathlib.Path(storage_dir))
 
     job, created = solve_queue.enqueue_unique(
         project_name,
@@ -1093,6 +1111,7 @@ def requeue_job(
         storage_dir=storage_dir,
         solver_config_json=snapshot,
         enqueued_by_user_id=user.id,
+        kind=kind,
     )
     return {**(solve_queue.get_job(job.id) or job.to_public(None)), "already_queued": not created}
 

@@ -65,6 +65,12 @@ describe('frontModel', () => {
     expect(pickSource(f, null, 'eh_study')?.source).toBe('front')
   })
 
+  it('says that the CO₂ axis is too low when a unit has no efficiency (E5-34)', () => {
+    const record = degenerateRecord()
+    record.result!.efficiency_note = 'diesel_1 has no efficiency.'
+    expect(frontNotices(record)).toContain('diesel_1 has no efficiency.')
+  })
+
   it('carries the degenerate finding and the ranking note in plain words', () => {
     expect(frontNotices(degenerateRecord())).toEqual([DEGENERATE_TEXT])
     for (const t of frontNotices(degenerateRecord())) {
@@ -76,6 +82,8 @@ describe('frontModel', () => {
     const base = degenerateRecord()
     const withNote = (note: string) => ({ ...base, result: { ...base.result!, maintenance_note: note } })
     expect(frontNotices(base)).toEqual([DEGENERATE_TEXT])
+    const range_note = 'Rare outages are not in the simulated ranges of #1, so their upper ends can be too low.'
+    expect(frontNotices({ ...base, result: { ...base.result!, range_note } })).toEqual([DEGENERATE_TEXT, range_note])
     const [, one] = frontNotices(withNote('1 maintenance window stored, not modelled here'))
     expect(one).toMatch(/^This front ignored the maintenance window saved with the project/)
     expect(frontNotices(withNote('3 maintenance windows stored, not modelled here'))[1]).toContain('3 maintenance windows')

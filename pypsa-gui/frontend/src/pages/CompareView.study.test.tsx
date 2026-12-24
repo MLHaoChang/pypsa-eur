@@ -69,8 +69,8 @@ describe('Compare: Guided study headline', () => {
   it('says which study has no cost, and why', async () => {
     renderWith(study(), study({ cost_at_target_eur: null, cost_reason: 'the solve recorded no finite objective' }))
     expect(await screen.findByText(
-      'What if has no study cost: the solve recorded no finite objective.')).toBeTruthy()
-    expect(screen.queryByText(/Base has no study cost/)).toBeNull()
+      '“What if” has no study cost: the solve recorded no finite objective.')).toBeTruthy()
+    expect(screen.queryByText(/“Base” has no study cost/)).toBeNull()
   })
 
   it('shows both studies side by side with plain labels, equal numbers and no delta', async () => {
@@ -100,6 +100,13 @@ describe('Compare: Guided study headline', () => {
     expect(await screen.findByText('Cost at target (€, per year vs NPV)')).toBeTruthy()
     expect(screen.getByText('€9.00M')).toBeTruthy()
     expect(screen.queryByText(/^\+€/)).toBeNull()
+  })
+
+  it('says that a cost from an older rule is out of date, and names the project', async () => {
+    renderWith(study(), study({ cost_at_target_eur: null, cost_out_of_date: true }))
+    expect(await screen.findByText('out of date')).toBeTruthy()
+    expect(screen.getAllByTestId('compare-study-cost-old').map(p => p.textContent))
+      .toEqual(['“What if”: the cost comes from an older rule. Run the study again.'])
   })
 
   it('names the one side that has results', async () => {

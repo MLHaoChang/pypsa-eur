@@ -1,6 +1,6 @@
 # 'Not available for this run' tiles tell the admin to ask an administrator, with no route to the setting
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present)
 Severity: polish
 Area: results (e2e walkthrough 2026-12-09)
 

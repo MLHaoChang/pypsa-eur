@@ -204,6 +204,7 @@ export default function MaintenanceSection() {
                 </tr>))}
             </tbody>
           </table>)}
+        {d.simulation_note && <p className="mt-1 text-[10.5px]" data-testid="mw-simulation-note">Saved windows: {d.simulation_note}</p>}
         {drafts.length > 1 && !(same.length > 0 && overlap.pairs.length === 0) && (
           <div className="mt-1 text-[10.5px]" data-testid="mw-overlap">
             <p>{overlap.pairs.length === 0 ? 'Overlap: none.' : `Overlap: ${overlap.totalHours} h with 2 or more elements out.`}</p>
