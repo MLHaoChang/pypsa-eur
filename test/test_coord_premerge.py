@@ -1933,6 +1933,7 @@ PYPI = "- pypi: https://files.pythonhosted.org/packages/a-{}.whl\n"
         (CONDA.format(1) + "- pypi: https:/x.org/a\n", True),
         (CONDA.format(1) + "- pypi:\n    https:x.org/a\n", True),
         (CONDA.format(1) + PYPI.format(1) + "- pypi: ./a\n", True),
+        (CONDA.format(1) + PYPI.format(1) + "  - b @ https:x.org/b\n", True),
         (CONDA.format(2) + PYPI.format(1) + "  purls:\n  - pkg:pypi/a\n", False),
     ],
 )
