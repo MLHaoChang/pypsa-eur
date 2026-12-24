@@ -44,6 +44,8 @@ Blocked by: PR 1: #3059 (or stacked on `claude/batch-1222-52`, which holds it) a
 8. Cost: the discounted sum on the project's rate, and purchases by year. Two rounds are compared on that sum only, and only on the same hours: a round on reduced hours is first priced on all hours. The result is "a plan that passes", never "the cheapest".
 9. The stored record carries figures per period; a record written before stays readable.
 
+10. **Added 24 December, needed before PR 3: a baseline that serves the load.** Staged sites with growing load don't serve their last period with today's units. BASELINE-1 (owner) then wants the baseline "as first dimensioned": today's units plus the least-cost ones that serve the load when nothing fails. #3351 leaves `Baseline.dimensioned` empty, and the search starts from none, which stays right for the design. So the record must allow a baseline that is one of the simulated sets: new schema version; result page, report and issue 45 read it.
+
 ## PRs
 
 | PR | Content | Size |
