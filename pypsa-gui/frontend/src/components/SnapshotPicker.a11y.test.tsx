@@ -16,6 +16,7 @@ beforeEach(() => {
   vi.mocked(networkApi.getSnapshots).mockResolvedValue({ count: 4, snapshots: ['2030-01-01T00:00:00', '2030-01-01T01:00:00', '2030-01-01T02:00:00', '2030-01-01T03:00:00'] } as never)
   vi.mocked(simulationApi.getStatus).mockResolvedValue({ status: 'completed', condition: 'optimal', solve_time: 1, dispatch: 'fresh' } as never)
   vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ available: false } as never)
+  vi.mocked(networkApi.listVintageResults).mockResolvedValue({ results: {}, study: null } as never)
 })
 
 describe('SnapshotPicker slider', () => {
@@ -26,6 +27,18 @@ describe('SnapshotPicker slider', () => {
     expect(slider.getAttribute('aria-label')).toBe('Snapshot')
     expect(slider.getAttribute('aria-valuetext')).toBe('2030-01-01 02:00 (3 of 4)')
   })
+})
+
+it.each([
+  ['a run of its own', null, 'Hide results overlay'],
+  ['the Guided study', { sizes: {}, results: {} }, 'Hide results overlay. From the last Guided study. The sizes are the ones it chose.'],
+])('the Results button says where the results come from: %s', async (_, study, title) => {
+  vi.mocked(networkApi.listVintageResults).mockResolvedValue({ results: {}, study } as never)
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={qc}><SnapshotPicker /></QueryClientProvider>)
+  await screen.findByRole('slider')
+  await waitFor(() => expect(networkApi.listVintageResults).toHaveBeenCalled())
+  expect(await screen.findByTitle(title)).toBeTruthy()
 })
 
 it('moves the period selector to an externally selected snapshot without clamping it', async () => {
@@ -88,3 +101,13 @@ it('enables the Results toggle once a solve run through the queue lands, without
   await waitFor(() => expect(toggle.disabled).toBe(false), { timeout: 8000 })
   expect(useUIStore.getState().resultsOverlayEnabled).toBe(false)
 }, 12000)
+
+it('shows the results of a finished Guided study, which records no solve of its own', async () => {
+  vi.mocked(simulationApi.getStatus).mockResolvedValue({
+    status: 'idle', condition: null, solve_time: null, dispatch: 'fresh', objective: 3_473_806 } as never)
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={qc}><SnapshotPicker /></QueryClientProvider>)
+  const toggle = await screen.findByRole('button', { name: /Results/ }) as HTMLButtonElement
+  await waitFor(() => expect(toggle.disabled).toBe(false))
+  expect(screen.queryByText('Run a simulation to enable')).toBeNull()
+})

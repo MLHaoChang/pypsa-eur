@@ -86,6 +86,9 @@ def test_a_pre_aa12_state_without_unknown_count_reads_as_before(tmp_path, client
         "ac_pf_total_snapshots": 3}))
     _restore_results_state(proj, "pre_aa12")
     assert sim_router._state.get("ac_pf_unknown_count") is None
+    from services.pypsa_service import PyPSAService
+
+    PyPSAService.get_active_context().adoptable = True  # for the session under test
     body = client.get("/api/results/ac_pf/status").json()
     assert (body["converged_count"], body["known_converged_count"],
             body["unknown_count"], body["total_snapshots"]) == (2, 2, 0, 3)

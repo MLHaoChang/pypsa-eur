@@ -1,6 +1,6 @@
 # After the investment case ran, the button still reads 'Run the investment case' in the primary red
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there)
 Severity: polish
 Area: finance (e2e walkthrough 2026-12-09)
 

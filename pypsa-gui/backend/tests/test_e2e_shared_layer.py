@@ -127,13 +127,13 @@ def netcdf_calls(monkeypatch):
         def watched(
             self, *args, _real=getattr(pypsa.Network, name), _name=name, **kwargs
         ):
-            calls.append((_name, PyPSAService.get_netcdf_io_lock().locked()))
+            calls.append((_name, PyPSAService.get_netcdf_io_lock()._is_owned()))
             return _real(self, *args, **kwargs)
 
         monkeypatch.setattr(pypsa.Network, name, watched)
 
     def opened(*args, _real=xr.open_dataset, **kwargs):
-        calls.append(("open_dataset", PyPSAService.get_netcdf_io_lock().locked()))
+        calls.append(("open_dataset", PyPSAService.get_netcdf_io_lock()._is_owned()))
         return _real(*args, **kwargs)
 
     monkeypatch.setattr(xr, "open_dataset", opened)

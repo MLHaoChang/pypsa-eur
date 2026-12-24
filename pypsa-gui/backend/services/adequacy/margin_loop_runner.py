@@ -132,6 +132,7 @@ def start_margin_loop(
         MAX_DRAWS,
         MC_WARNING_V1,
         clock_field,
+        fleet_disclosures,
         mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
@@ -715,7 +716,7 @@ def start_margin_loop(
         "study": "margin_loop",
         "goal_sources": goal_sources,
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
-        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **fleet_disclosures(inputs),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
         # The frontend discriminator (spec §3): the column header, the badge
@@ -938,7 +939,8 @@ def start_margin_loop(
                 "No reserve margin this search could reach produced a plan "
                 f"that met {target:g} h on the MC's own LOLE. The search is "
                 f"bounded above by {ceiling} — {reason} — and beyond it no "
-                "plan exists at all: the margin is refused by the same "
+                "plan exists with the supply and connections you allow: the "
+                "margin is refused by the same "
                 "blocking preflight the solver runs, rather than by an "
                 "infeasible LP. Under that ceiling, three mechanisms produce "
                 "a miss and they call for different responses: (a) the added "

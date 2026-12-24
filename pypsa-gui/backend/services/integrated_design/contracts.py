@@ -54,13 +54,15 @@ from harness.guards import fingerprint
 from services.study_chain.record import PROVENANCES
 
 #: Raised by every change of a field: a stored result is read only when it has exactly the fields of its version.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 5
 #: No whole number in a record is larger: a JSON reader in the browser is exact up to here.
 MAX_WHOLE = 2**53 - 1
 #: No amount in a record is as large, so sums and products of them stay finite.
 LARGEST = 1e15
 #: More sets than this are not walked through to show that every cheaper one was simulated.
 MAX_SETS = 100_000
+#: Reading a design goes through every goal and product for every figure, so their number is bounded.
+MAX_TARGETS = MAX_PRODUCTS = 50
 
 ASSUMED = "assumed"
 CALCULATED = "calculated"
@@ -232,9 +234,25 @@ WORSE, BETTER, EITHER = "worse", "better", "either"
 EFFECTS = (WORSE, BETTER, EITHER)
 #: The outage type of one event that takes several units (``Index.counted``).
 COMMON_CAUSE = "common_cause"
+#: Why a figure is not decided although its machines without failure data have a good and a bad case (``AssumedRange``):
+#: some machines each change the answer alone; no single one does; no bad case is published; one of the two cases is
+#: not decided by itself; not every machine was tried alone. The words of ``adequacy.assumed_ranges.Bracket.cause``.
+ONE_ALONE, SEVERAL_TOGETHER, NO_BAD_CASE = "units", "several", "no_bad_end"
+CASE_NOT_DECIDED, NOT_ALL_TRIED = "draws", "not_looked"
+RANGE_CAUSES = (
+    ONE_ALONE,
+    SEVERAL_TOGETHER,
+    NO_BAD_CASE,
+    CASE_NOT_DECIDED,
+    NOT_ALL_TRIED,
+)
 INDEPENDENT, OTHER_CAUSES = "independent_outages", "other_common_causes"
+#: Lines of ``NOT_MODELLED`` that hold only for some studies: a site with a must-stay-on bus, and
+#: maintenance windows on hours that stand for the whole year. The engine names them where they apply.
+MUST_STAY_ON = ("must_stay_on_return", "must_stay_on_one_way")
+MAINTENANCE_SEASON = "maintenance_season"
 #: What no run counts and has no size for, in the words the user reads. It stands right beside the word "validated"
-#: and does not refuse it (VALIDATED-1). Of the last two, ``OTHER_CAUSES`` applies where a common cause is stated.
+#: and does not refuse it (VALIDATED-1). ``OTHER_CAUSES`` applies where a common cause is stated, else ``INDEPENDENT``.
 NOT_MODELLED = {
     "voltage_dips": "Voltage dips during a fault in the grid or on the site",
     # A relay or breaker that fails to clear a fault, and a trip without a fault, have library values:
@@ -244,7 +262,12 @@ NOT_MODELLED = {
     "outside_events": "Events that the failure data do not include, such as a flood or a storm",
     INDEPENDENT: "One cause that takes out several units at the same time: units are taken to fail independently",
     OTHER_CAUSES: "Common causes other than the ones counted in this run",
+    "must_stay_on_return": "What a must-stay-on bus sends back to the hub is not limited by the size of its feeders",
+    "must_stay_on_one_way": "In the simulation, power can flow both ways through a feeder of a must-stay-on bus, even if the feeder runs one way only",
+    MAINTENANCE_SEASON: "The modelled hours have no season, so a maintenance window has none either",
 }
+#: ``Sized.id`` of the faults of the switchgear that the units share, which the page names beside the answer.
+SWITCHGEAR = "switchgear_faults"
 #: The one type of the ``Cause`` that holds what was not split.
 NOT_SPLIT = "not_split"
 #: The ``LeftOut.id`` a result needs when no load flow says which share of the outage states was judged.
@@ -380,7 +403,8 @@ class Site:
 @dataclass(frozen=True)
 class Product:
     """What the site promises to deliver besides power, whether a store may bridge an outage of it, and whether a
-    bought-in amount counts as delivered."""
+    bought-in amount counts as delivered. ``contract_by_period``, by the period's name, when the contract is not the same
+    in every period: it names every period of the site, and ``contract`` is the first one's (``Result`` checks both)."""
 
     id: str
     label: str
@@ -390,11 +414,27 @@ class Product:
     store_may_bridge: bool
     source: Source
     bought_in_counts: bool = False
+    contract_by_period: Mapping[str, float] | None = None
 
     def __post_init__(self):
         for what in ("id", "label", "unit", "contract_unit"):
             _text(getattr(self, what), f"a product's {what}")
         _number(self.contract, "a product's contract")
+        if self.contract_by_period is None:
+            return
+        _need(bool(self.contract_by_period), "a contract by period names its periods")
+        for period, contract in self.contract_by_period.items():
+            _text(period, "a period of a product's contract")
+            _number(contract, f"a product's contract in {period}")
+            _need(
+                contract > 0,
+                f"a product without a contract in {period} is not supported: it would be a product that starts or ends "
+                "with a period",
+            )
+        object.__setattr__(self, "contract_by_period", dict(self.contract_by_period))
+
+    def __hash__(self) -> int:
+        return hash((self.id, self.contract))
 
 
 @dataclass(frozen=True)
@@ -473,6 +513,14 @@ class Goal:
 
     def __post_init__(self):
         _one_of(self.minimise, MINIMISE, "what is minimised")
+        _need(
+            len(self.targets) <= MAX_TARGETS,
+            f"a goal has at most {MAX_TARGETS} limits",
+        )
+        _need(
+            len(self.products) <= MAX_PRODUCTS,
+            f"a goal has at most {MAX_PRODUCTS} products",
+        )
         _once((p.id for p in self.products), "each product")
         _once((t.scope for t in self.targets), "a limit for each scope")
         known = {p.id: p for p in self.products}
@@ -835,6 +883,62 @@ class LeftOut:
 
 
 @dataclass(frozen=True)
+class Machine:
+    """One machine, by its name in the network and its ``component``; a unit on offer has none, and its ``name`` is
+    the id of the candidate."""
+
+    name: str
+    component: str | None = None
+
+    def __post_init__(self):
+        _text(self.name, "a machine's name")
+        if self.component is not None:
+            _text(self.component, "a machine's component")
+
+
+@dataclass(frozen=True)
+class AssumedRange:
+    """The machines behind a figure whose failure data are a range, from an assumed good to an assumed bad case.
+    ``cause`` (``RANGE_CAUSES``): why that leaves the figure undecided, None when both cases agree. ``deciding``: the
+    machines it names, in groups of exactly alike ones. For ``ONE_ALONE`` that is every one that changes the answer
+    alone, not only the one with the largest effect. The value of the figure is that of the bad case.
+    ``good_only``: the machines without a published bad case, whatever the cause. They stand at their good one, so the
+    figure may be too good: it reaches no goal, and shows no set better than another. No default, so that no engine
+    forgets them; with ``NO_BAD_CASE`` they are the deciding ones."""
+
+    machines: tuple[Machine, ...]
+    cause: str | None = None
+    deciding: tuple[tuple[Machine, ...], ...] = ()
+    good_only: tuple[Machine, ...] = field(kw_only=True)
+
+    def __post_init__(self):
+        _need(self.machines, "an assumed range names its machines")
+        _once(self.machines, "each machine with an assumed range")
+        if self.cause is not None:
+            _one_of(self.cause, RANGE_CAUSES, "why an assumed range is not decided")
+        _need(
+            bool(self.deciding) == (self.cause in (ONE_ALONE, NO_BAD_CASE)),
+            "machines are named as deciding exactly when they are the cause",
+        )
+        _need(all(self.deciding), "a group of deciding machines is not empty")
+        named = [m for group in self.deciding for m in group]
+        _once(named, "each deciding machine")
+        _need(
+            set(named) <= set(self.machines),
+            "a deciding machine is one with an assumed range",
+        )
+        _once(self.good_only, "each machine without a bad case")
+        _need(
+            set(self.good_only) <= set(self.machines),
+            "a machine without a bad case is one with an assumed range",
+        )
+        _need(
+            self.cause != NO_BAD_CASE or set(named) == set(self.good_only),
+            "the machines without a bad case are the deciding ones when that is the cause",
+        )
+
+
+@dataclass(frozen=True)
 class Index:
     """One figure of one design in one period.
 
@@ -846,7 +950,9 @@ class Index:
     side, and so does ``sized``, the effects of known size that are not simulated. ``held_back``: what it does not count, so that it shows no goal reached, and a missed one only when all of
     that can only make it worse. ``reference``: what a share of a fixed amount is a share of. ``beside``: figures
     shown beside it. ``battery_matters``: whether in some draw a battery was held or its control was needed, so
-    that the other treatment would have changed what it does; None without a battery and for the site as a whole. ``assumed``: the inputs behind it that are assumed."""
+    that the other treatment would have changed what it does; None without a battery and for the site as a whole. ``assumed``: the inputs behind it that are assumed.
+    ``assumed_range``: its machines with an assumed good and bad case, None without one; with a ``cause`` it decides
+    no goal."""
 
     index: str
     subject: str
@@ -873,6 +979,7 @@ class Index:
     beside: tuple[Beside, ...] = ()
     battery_matters: bool | None = None
     sized: tuple[Sized, ...] = ()
+    assumed_range: AssumedRange | None = None
 
     def __post_init__(self):
         _check_index("a figure", self)
@@ -898,7 +1005,8 @@ class Index:
                 and not self.sized
                 and not self.causes
                 and not self.beside
-                and self.battery_matters is None,
+                and self.battery_matters is None
+                and self.assumed_range is None,
                 f"a figure that is {self.state} has no value",
             )
             return
@@ -1011,12 +1119,17 @@ def target_state(target: Target, figure: Index) -> str:
         return NOT_DECIDED
     if figure.covered not in (None, 1) and not figure.unjudged:
         return NOT_DECIDED
+    assumed = figure.assumed_range
+    if assumed is not None and assumed.cause is not None:
+        return NOT_DECIDED
     if target.rule == AT_MOST:
         good, bad = figure.high <= target.limit, figure.low > target.limit
     else:
         good, bad = figure.low >= target.limit, figure.high < target.limit
     # Held back: never reached, and missed only when the rest can only make it worse.
     if figure.held_back and (good or {x.effect for x in figure.held_back} != {WORSE}):
+        return NOT_DECIDED
+    if good and assumed is not None and assumed.good_only:
         return NOT_DECIDED
     return REACHED if good else NOT_REACHED if bad else NOT_DECIDED
 
@@ -1562,7 +1675,8 @@ def search_outcome(
 @dataclass(frozen=True)
 class Check:
     """One grid check of the design, as its engine reported it. ``low_limit`` and ``high_limit``: the lowest and the
-    highest value allowed. ``remedy``: what would make a failed one pass."""
+    highest value allowed. ``remedy``: what would make a failed one pass. ``assumed``: the inputs behind it that are
+    assumed, in the words of ``Index.assumed``; None when that is not known, said by the engine and never by default."""
 
     id: str
     label: str
@@ -1576,8 +1690,11 @@ class Check:
     unit: str | None = None
     period: str = SINGLE_PERIOD
     remedy: str | None = None
+    assumed: tuple[str, ...] | None = field(kw_only=True)
 
     def __post_init__(self):
+        if self.assumed is not None:
+            _texts(self.assumed, "each assumed input behind a check")
         for what in ("id", "label", "engine", "period"):
             _text(getattr(self, what), f"a check's {what}")
         _one_of(self.status, CHECK_STATUSES, "a check's status")
@@ -1703,10 +1820,13 @@ class Verdict:
 @dataclass(frozen=True)
 class TimeBasis:
     """The hours the model covers, and whether the yearly figures are scaled up from them. ``same_all_year``: no input
-    changes over the year, so the hours stand for all of it; with the reason."""
+    changes over the year, so the hours stand for all of it; with the reason. ``repeated_series``: the inputs whose year
+    is a shorter run in copies, by name; without a default, so that a run that never looked cannot pass for one that
+    found none."""
 
     hours: int
     scaled_to_year: bool
+    repeated_series: tuple[str, ...]
     same_all_year: bool = False
     reason: str | None = None
 
@@ -1716,18 +1836,25 @@ class TimeBasis:
             self.scaled_to_year or self.hours >= HOURS_A_YEAR,
             "yearly figures from a part of the year are scaled up",
         )
+        _texts(self.repeated_series, "each series that repeats")
+        _need(
+            not (self.same_all_year and self.repeated_series),
+            "a series that repeats is one that changes over the year",
+        )
         if self.same_all_year:
             _text(self.reason, "why the hours stand for the whole year")
 
 
 @dataclass(frozen=True)
 class InputValue:
-    """One input as it was at the run, so a later reader can say what changed and from which value."""
+    """One input as it was at the run, so a later reader can say what changed and from which value. ``source``: None when
+    it is not known, said by the engine and never by default. One that the user only confirmed stays "assumed"."""
 
     id: str
     label: str
     value: str | float | None
     unit: str = ""
+    source: Source | None = field(kw_only=True)
 
     def __post_init__(self):
         _text(self.id, "an input's id")
@@ -1849,6 +1976,18 @@ class Result:
 
     def _check_together(self) -> None:
         """What has to be the same in every row, and what the load flow of the outage states has to have judged."""
+        names = [p.name for p in self.site.periods]
+        for product in self.goal.products:
+            by_period = product.contract_by_period
+            if by_period is not None:
+                _need(
+                    set(by_period) == set(names),
+                    f"the contract of {product.id} by period names every period of the site and no other",
+                )
+                _need(
+                    by_period[names[0]] == product.contract,
+                    f"the contract of {product.id} is the one of the site's first period",
+                )
         rows = self._rows()
         _need(
             len({(r.annual_of, frozenset(r.annual_parts)) for r in rows}) == 1,
@@ -2019,6 +2158,12 @@ class Result:
                 _need(
                     not open_,
                     f"{', '.join(sorted(open_))} has no outage data, so the figure is held back by it",
+                )
+            if i.assumed_range is not None:
+                own = {m.name for m in i.assumed_range.machines if m.component is None}
+                _need(
+                    own <= set(row.units.counts),
+                    "an assumed range names a unit on offer that the set does not have",
                 )
         for t in self.goal.targets:
             have = {i.period for i in row.indices if i.answers(t)}
@@ -2232,6 +2377,7 @@ class Result:
             and self.compliance.status == PASS
             and not self.left_out
             and (not self.time.scaled_to_year or self.time.same_all_year)
+            and not self.time.repeated_series
             # Only a load flow judges the outage states.
             and self._ran(OUTAGE_LOAD_FLOW)
             and all(i.covered == 1 for i in judged)
@@ -2239,8 +2385,8 @@ class Result:
             and len({frozenset(x.id for x in i.sized) for i in judged}) <= 1
             and (not stated or all(common)),
             "a design is validated only when it reaches its goal, passes every check, the load flow is run, every "
-            "outage state is judged, this run left nothing out, the model covers the year, a stated common cause is "
-            "counted, and an effect of known size has one in each figure of the goal",
+            "outage state is judged, this run left nothing out, the model covers the year without copies, a "
+            "stated common cause is counted, and an effect of known size has one in each figure of the goal",
         )
 
     def to_dict(self) -> dict:
@@ -2269,10 +2415,17 @@ def _worst_value(row: Evaluated, target: Target) -> float:
     return max(sign * i.value for i in found)
 
 
-def _held(row: Evaluated, targets: Iterable[Target]) -> frozenset[str]:
-    """What the figures for ``targets`` are held back by."""
+def _held(row: Evaluated, targets: Iterable[Target]) -> frozenset[str | Machine]:
+    """What the figures for ``targets`` are held back by, and the machines without a published bad case: such a
+    figure shows the good case only."""
     found = [i for i in row.indices if any(i.answers(t) for t in targets)]
-    return frozenset(x.id for i in found for x in i.held_back)
+    ranges = [i.assumed_range for i in found if i.assumed_range is not None]
+    return frozenset(
+        (
+            *(x.id for i in found for x in i.held_back),
+            *(m for a in ranges for m in a.good_only),
+        )
+    )
 
 
 def _closer(row: Evaluated, than: Evaluated, goal: Goal) -> bool:
@@ -2287,6 +2440,12 @@ def _closer(row: Evaluated, than: Evaluated, goal: Goal) -> bool:
     return all(a <= b for a, b in gaps) and any(a < b for a, b in gaps)
 
 
+def alike(row: Evaluated, target: Target) -> tuple:
+    """Sets with the same of these can be compared: the prices they lack and what their figure is held back by."""
+    lacks = tuple((c, row.units.counts[c]) for c in row.unpriced)
+    return lacks, _held(row, [target])
+
+
 def curve_of(sets: Iterable[Evaluated], target: Target) -> tuple[int, ...]:
     """The places of the sets no other beats on both cost and the target's index, in the order given (cheapest
     first). The worst period counts. A set without a judged figure in it, or that does not serve its load when nothing
@@ -2295,8 +2454,7 @@ def curve_of(sets: Iterable[Evaluated], target: Target) -> tuple[int, ...]:
     best: dict[tuple, float] = {}
     for k, s in enumerate(sets):
         worst = _worst_value(s, target)
-        lacks = tuple((c, s.units.counts[c]) for c in s.unpriced)
-        like = lacks, _held(s, [target])
+        like = alike(s, target)
         if worst < best.get(like, math.inf):
             best[like] = worst
             out.append(k)
