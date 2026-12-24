@@ -128,7 +128,7 @@ def test_a_library_rate_beside_the_assets_own_repair_time_names_the_rate_alone()
     assert "outage_rate:Generator:gas" not in _keys(rows)
     row = _row(rows, "outage_rate:Generator:gas:own_repair_time")
     assert row["shown"] == "5 % forced outage rate on demand"
-    assert row["reason"].endswith("; the repair time is the asset's own")
+    assert row["reason"].endswith(". The repair time is the asset's own")
     # An empty basis is none.
     n.generators["outage_rate_basis"] = ""
     assert run_assumptions(n, {}, None) == rows
@@ -139,7 +139,7 @@ def test_a_library_rate_beside_the_assets_own_repair_time_names_the_rate_alone()
     assert [(r["key"], r["value"]) for r in with_basis] == [(r["key"], r["value"]) for r in rows]
     row = _row(with_basis, "outage_rate:Generator:gas:own_repair_time")
     assert row["reason"].endswith(
-        "; the repair time is the asset's own; the rate basis entered on gt is not used")
+        ". The repair time is the asset's own. The rate basis entered on gt is not used")
 
 
 def test_an_asset_rate_without_a_basis_is_assumed_forced_outage():

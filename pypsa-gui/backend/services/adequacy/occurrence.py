@@ -215,6 +215,17 @@ def _as_float(v: object) -> float:
         return float("nan")
 
 
+#: Why a typed repair time is not used, for every text that says so.
+NOT_A_REPAIR_TIME = "it is not a length of time above 0 h"
+#: The components whose repair time no engine reads: a storage's outage rate is taken as a loss.
+STORAGES = ("storage_units", "stores")
+
+
+def is_entered(v: object) -> bool:
+    """Whether something stands in the field, also an infinity, which ``_is_set`` reads as blank."""
+    return _is_set(v) or (isinstance(v, float) and math.isinf(v))
+
+
 def is_repair_time(v: object) -> bool:
     """Whether ``v`` is a positive, finite number of hours."""
     hours = _as_float(v)

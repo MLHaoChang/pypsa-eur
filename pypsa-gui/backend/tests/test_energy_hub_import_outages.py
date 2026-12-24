@@ -91,6 +91,28 @@ def test_link_with_occurrence_data_is_a_sampled_unit_at_its_planning_cap():
     assert frozen.zonal_inputs is None
 
 
+@pytest.mark.parametrize("cap", [50.0, 0.0])
+def test_an_import_link_says_when_its_repair_time_is_its_own_beside_the_librarys_rate(cap):
+    from services.adequacy.occurrence import CARRIER_DEFAULTS
+
+    def model(**typed):
+        n = _weak_capped(cap)
+        # A library rate: a carrier of the table on the Link, no rate of its own.
+        n.links.loc["import_poc", ["carrier", "outage_rate_value"]] = ["gas", float("nan")]
+        n.links["outage_rate_basis"] = ""
+        for field in ("outage_rate_value", "mttr_hours"):
+            n.links.at["import_poc", field] = typed.get(field, float("nan"))
+        [lm] = ST.hub_fleet_scope(n, OVERLAY, keep_zero_capacity=True).link_models
+        return lm.as_payload()
+
+    own = model(mttr_hours=500.0)
+    assert (own["model"], own["mttr_hours"]) == ("sampled_unit", 500.0)
+    assert (own["source"], own["mttr_source"]) == ("carrier_default", "asset")
+    library = model()
+    assert library["mttr_hours"] == CARRIER_DEFAULTS["gas"].mttr_hours and "mttr_source" not in library
+    assert "mttr_source" not in model(mttr_hours=500.0, outage_rate_value=0.01)
+
+
 def test_sampled_link_raises_lole_against_the_firm_block_on_the_same_seed():
     sampled = _freeze(_weak_capped(), import_model="sampled_unit")
     firm = _freeze(_weak_capped(), import_model="firm_block")

@@ -15,6 +15,8 @@ Wanted: the reason names the switch, and an asset whose record is right apart fr
 is not listed as drifted. Code: `provenance_report` in
 `pypsa-gui/backend/services/adequacy/asset_health.py`; test with one such asset.
 
+## Comments
+
 A repair time typed on such an asset has no effect either (the rate is 0), but the
 record still counts it as used, so the study report's gap says that every reliability
 number rests on it (found in the review of E4-30).

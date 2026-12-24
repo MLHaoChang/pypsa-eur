@@ -45,6 +45,9 @@ from services.adequacy.occurrence import (
     VALID_BASES,
     _as_float,
     _is_set,
+    NOT_A_REPAIR_TIME,
+    STORAGES,
+    is_entered,
     is_repair_time,
     resolve_outage_params,
 )
@@ -293,7 +296,7 @@ def _close(a: float | None, b: float | None) -> bool:
 def _typed(row, field: str) -> float | str | None:
     """What stands on the asset itself in ``field``; None when nothing does."""
     value = row.get(field)
-    if not _is_set(value):
+    if not (is_entered if field == "mttr_hours" else _is_set)(value):
         return None
     return str(value) if field == "outage_rate_basis" else _as_float(value)
 
@@ -333,7 +336,7 @@ def _unused(component: str, typed: dict, resolved) -> dict[str, str]:
     for f, value in typed.items():
         if value is None:
             continue
-        if f == "mttr_hours" and component in ("storage_units", "stores"):
+        if f == "mttr_hours" and component in STORAGES:
             out[f] = "storage"
         elif f == "mttr_hours" and not own_rate and not is_repair_time(value):
             out[f] = "no_time"
@@ -357,9 +360,8 @@ def _unused_sentence(unused: dict[str, str], resolved) -> str:
     if why := unused.get("mttr_hours"):
         if why == "no_time":
             parts.append(
-                "The asset's own repair time is not used, because it is not a length of time "
-                + ("above 0 h." if missing else
-                   "above 0 h; the library's repair time is used instead."))
+                f"The asset's own repair time is not used, because {NOT_A_REPAIR_TIME}"
+                + ("." if missing else "; the library's repair time is used instead."))
         elif why == "storage":
             parts.append("The studies do not use the repair time of a storage, only its outage rate.")
     return _sentences(*parts)

@@ -89,7 +89,7 @@ class CoptUnit:
     # P7: citation from CARRIER_DEFAULTS when ``source == "carrier_default"``.
     # Empty for asset overrides / missing — never invent a library line.
     library_citation: str = ""
-    #: Where the repair time comes from: "asset" beside a library rate (E4-30).
+    #: Where the repair time comes from: "asset", "carrier_default" or "missing" (E4-30).
     mttr_source: str = ""
     # Availability fraction per modelled hour, ``(H,)``, or None for a plain
     # two-state unit. Excluded from equality and hashing: an ndarray has no
@@ -1221,6 +1221,8 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
         }
         if u.source == "carrier_default" and u.library_citation:
             fm["library_citation"] = u.library_citation
+        if u.source == "carrier_default" and u.mttr_source == "asset":
+            fm["mttr_source"] = u.mttr_source  # the occurrence rests on it
         # P29 (B3): why a €0 row is €0 — additive, no number changes.
         fm["zero_reason"] = zero_reason(
             severity_eur=severity, delta_eue_mwh=delta_eue,

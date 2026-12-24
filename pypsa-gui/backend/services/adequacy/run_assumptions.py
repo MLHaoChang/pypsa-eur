@@ -129,6 +129,7 @@ def _carrier_label(n, carrier: str) -> str:
 def _outage_rows(n) -> list[dict]:
     from services.adequacy.occurrence import (
         CARRIER_DEFAULTS,
+        STORAGES,
         _is_set,
         resolve_outage_params,
     )
@@ -186,9 +187,10 @@ def _outage_rows(n) -> list[dict]:
                 own = kind == "rate_only"
                 repair = "" if own else f", repair {_number(d.mttr_hours)} h"
                 if own:
-                    reason += "; the repair time is the asset's own"
+                    reason += (". The studies do not use the repair time of a storage" if attr in STORAGES
+                               else ". The repair time is the asset's own")
                 if ignored := [x for x in names if x in unused_basis]:
-                    reason += f"; the rate basis entered on {', '.join(ignored)} is not used"
+                    reason += f". The rate basis entered on {', '.join(ignored)} is not used"
                 out.append(
                     _row(
                         f"outage_rate:{component}:{carrier}{':own_repair_time' if own else ''}",

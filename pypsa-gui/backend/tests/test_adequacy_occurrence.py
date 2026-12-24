@@ -517,7 +517,7 @@ def test_an_implausible_repair_time_is_flagged_without_a_rate_too():
     assert _check_outage_params(n) == []
 
 
-@pytest.mark.parametrize("hours", [0.0, -5.0])
+@pytest.mark.parametrize("hours", [0.0, -5.0, float("inf")])
 def test_a_repair_time_that_is_no_length_of_time_is_not_used(hours):
     """0 h with the library's rate gave 1 h of shortfall instead of 56."""
     from services.adequacy import asset_health
@@ -528,13 +528,45 @@ def test_a_repair_time_that_is_no_length_of_time_is_not_used(hours):
     assert (row["mttr_hours"], row["mttr_source"]) == (50.0, "carrier_default")
     messages = [i.message for i in _check_outage_params(n)]
     assert messages == [
-        f"“{g}”: the repair time is not a length of time above 0 h, so the library's 50 h is used."
+        f"“{g}”: the repair time is not used, because {occurrence.NOT_A_REPAIR_TIME}; the library's 50 h is used instead."
         for g in ("g1", "g2", "g3")]
     n.generators["outage_rate_basis"] = "FOR"
     found = asset_health.provenance_report(n, [])["unsourced"][0]
     assert found["used"] is False
     assert "own rate basis is not used, because the asset has no outage rate" in found["reason"]
-    assert found["reason"].endswith("; the library's repair time is used instead.")
+    assert f"because {occurrence.NOT_A_REPAIR_TIME}; the library's repair time is used" in found["reason"]
+
+
+@pytest.mark.parametrize("hours", [0.0, 0.5, 500.0])
+def test_no_text_says_that_a_storages_repair_time_is_used(hours):
+    from services.adequacy import asset_health
+    from services.adequacy.run_assumptions import _outage_rows
+    from services.validation_service import _check_outage_params
+
+    n = _gas_units()
+    n.storage_units["mttr_hours"] = hours
+    assert _check_outage_params(n) == []
+    found = asset_health.provenance_report(n, [])["unsourced"][0]
+    assert found["used"] is False and "do not use the repair time of a storage" in found["reason"]
+    (row,) = [r for r in _outage_rows(n) if r["component"] == "StorageUnit"]
+    assert "the asset's own" not in row["reason"]
+    if hours == 500.0:
+        assert row["reason"].endswith(". The studies do not use the repair time of a storage")
+
+
+def test_the_failure_mode_says_whose_repair_time_its_occurrence_rests_on():
+    from services.adequacy import copt
+
+    def mode(**typed):
+        n = _gas_units(**typed)
+        units, residual = copt.fleet_and_residual(n)[:2]
+        weights = n.snapshot_weightings["generators"]
+        return copt.screening_analysis(units, residual, weights=weights, voll=1000.0)["rows"][0]["failure_mode"]
+
+    assert "mttr_source" not in mode()
+    own = mode(mttr_hours=500.0)
+    assert (own["rate_source"], own["mttr_source"]) == ("carrier_default", "asset")
+    assert "mttr_source" not in mode(mttr_hours=500.0, outage_rate_value=0.05)
 
 
 def test_the_reliability_diagram_says_whose_repair_time_it_shows():

@@ -2791,7 +2791,9 @@ def _check_outage_params(n) -> list[Issue]:
     so the UI can group them.
     """
     from services.adequacy.occurrence import (
-        _is_set,
+        NOT_A_REPAIR_TIME,
+        STORAGES,
+        is_entered,
         resolve_outage_params,
         validate_outage_params,
     )
@@ -2810,15 +2812,16 @@ def _check_outage_params(n) -> list[Issue]:
             continue
         try:
             all_params = resolve_outage_params(n, component)
+            own_time = component not in STORAGES and "mttr_hours" in df.columns
             params = all_params[(all_params["source"] == "asset")
-                                | (all_params["mttr_source"] == "asset")]
+                                | (own_time & (all_params["mttr_source"] == "asset"))]
             messages = validate_outage_params(params)
-            if "mttr_hours" in df.columns:
+            if own_time:
                 messages += [
-                    f"“{name}”: the repair time is not a length of time above 0 h, so the library's "
-                    f"{all_params.at[name, 'mttr_hours']:g} h is used."
+                    f"“{name}”: the repair time is not used, because {NOT_A_REPAIR_TIME}; the library's "
+                    f"{all_params.at[name, 'mttr_hours']:g} h is used instead."
                     for name in df.index[all_params["mttr_source"] == "carrier_default"]
-                    if _is_set(df.at[name, "mttr_hours"])]
+                    if is_entered(df.at[name, "mttr_hours"])]
             for msg in messages:
                 issues.append(_warn("outage_params_implausible", cls, "", msg))
         except Exception:
