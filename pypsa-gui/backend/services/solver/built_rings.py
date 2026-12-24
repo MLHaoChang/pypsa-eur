@@ -88,6 +88,8 @@ class Report:
     plain_says: float = np.nan
     plain_costs: float = np.nan
     not_tried: int = 0
+    #: The prices are those of a solve with the sizes held.
+    prices_held: bool = False
     keeps_ohms: list[Branch] = field(default_factory=list)
 
     @property
@@ -107,6 +109,7 @@ class Report:
             if np.isfinite(real) and self.cost > 0
             else None,
             "not_tried": self.not_tried,
+            "prices_held": self.prices_held,
             "keeps_impedance": [str(name) for _cls, name in self.keeps_ohms],
         }
 
@@ -535,6 +538,7 @@ class Search:
                     return ahead
             box /= 10
         final = self.built(sizes)
+        self.report.prices_held = bool(sizes)
         if final is None or (wrong := misses(n, self.sns, sizes)):
             what = open_branches.named(self.names if final is None else wrong)
             raise NoPlan(
@@ -591,6 +595,8 @@ def notes(n) -> list[str]:
             text += f" A plan that uses the entered impedances, as before, would cost {more:.1%} more once it is built."
         if facts["not_tried"]:
             text += f" The search stopped at its limit of {LONGEST_S / 3600:.0f} hours, so there may be a cheaper plan."
+        if facts["prices_held"]:
+            text += " The prices take the sizes as fixed, so where a line is full they can be as high as lost load."
         out.append(text)
         if held := facts["keeps_impedance"]:
             one = len(held) == 1
