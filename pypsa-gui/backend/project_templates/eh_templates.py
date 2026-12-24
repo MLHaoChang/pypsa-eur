@@ -2230,10 +2230,10 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "study tie-connected operation.",
             "Class-C stress scenarios (dunkelflaute, heatwave) are "
             "preloaded for the FMEA sweep.",
-            "As shipped, this example currently fails its island frequency check in 56 of its 168 "
-            "hours: the loss of a battery in 46 of them, the largest load step in 24 and the loss of the PV in 18 "
-            "(23 hours fail more than one). The island rows are off, so the plan is not sized for these events. "
-            "A battery counts only with the energy it has stored, and in 34 of these hours a battery is empty or "
+            "As shipped, this example currently fails its island frequency check in 70 of its 168 "
+            "hours: the loss of a battery in 53 of them, the largest load step in 33 and the loss of the PV in 31 "
+            "(34 hours fail more than one). The island rows are off, so the plan is not sized for these events. "
+            "A battery counts only with the energy it has stored, and in 55 of these hours a battery is empty or "
             "full.",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "
