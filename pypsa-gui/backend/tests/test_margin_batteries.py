@@ -6,6 +6,7 @@ By hand (GK A2 on the plan): 60 MW from the grid, a peak of 80 MW, a battery of 
 
 from __future__ import annotations
 
+import json
 import queue
 import random
 
@@ -42,6 +43,19 @@ def _battery(n, name="bat", mw=25.0, *, bus="site", control=None, **more):
                 else pd.Series("", n.storage_units.index, dtype=object)
             )
         n.storage_units.at[name, field] = value
+
+
+def stated(n):
+    """``n`` with a control on every battery that watches every grid import and never fails: each counts in full."""
+    links = [str(x) for x in n.links.index[n.links["eh_role"].eq("grid_import")]]
+    control = {
+        **STATED,
+        "relief_protects": json.dumps(links),
+        "relief_failure_on_demand": 0.0,
+    }
+    for field, value in control.items():
+        n.storage_units[field] = value
+    return n
 
 
 def _hub(load=80.0, **battery):
