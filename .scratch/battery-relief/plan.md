@@ -96,7 +96,7 @@ A field of the payload says whether the two differ; no reader compares rounded f
 
 ## 6. Saved results
 
-The energy-hub study is the one study a project keeps on disk. `engine_revision.py` (engine fixes PR) goes from 2 to 3: a study made before reads as corrected since, as there. Spared on proof only: no battery that is credited hourly, or no identified import connection in use. So this PR lands after that one. A saved project has no control stated, so its batteries are held at the connection.
+The energy-hub study is the one study a project keeps on disk. `engine_revision.py` (engine fixes PR) goes to 19 (its place among the PRs that change the engine): a study made before reads as corrected since, as there. Spared on proof only: no battery that is credited hourly, or no identified import connection in use. So this PR lands after that one. A saved project has no control stated, so its batteries are held at the connection.
 
 ## 7. Tests first, each with a mutant
 
