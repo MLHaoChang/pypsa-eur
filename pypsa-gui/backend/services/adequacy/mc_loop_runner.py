@@ -97,7 +97,7 @@ def start_mc(
     from services.adequacy.elcc import _resolve as _resolve_elcc_asset
     from services.adequacy.mc import (
         MAX_DRAWS,
-        MC_WARNING_V1,
+        mc_warning,
         BatchStopped,
         mc_adequacy,
         transition_probs,
@@ -385,7 +385,7 @@ def start_mc(
                     "elcc_installed": installed,
                     # Phase 12c: a SIBLING of `elcc`, never a row in it.
                     "elcc_portfolio": portfolio,
-                    "warning": with_loads_off(MC_WARNING_V1, inputs.loads_off),
+                    "warning": with_loads_off(mc_warning(inputs), inputs.loads_off),
                     # Phase 12c-pre: the units whose outages were sampled ON
                     # their availability series rather than at nameplate.
                     #

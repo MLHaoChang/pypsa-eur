@@ -847,7 +847,7 @@ def _stage_mc_certify(st: _Study) -> None:
         "min_draws": (min_draws_to_resolve(floor, res.get("n_samples"), target_h)
                       if is_below else None),
         "time_basis": res.get("time_basis"),
-        "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
+        "warning": res.get("warning") or mc_mod.mc_warning(inputs),
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
         **({"run_up": res["run_up"]} if "run_up" in res else {}),  # E4-35

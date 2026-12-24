@@ -89,6 +89,17 @@ MC_WARNING_V1 = (
 )
 
 
+def mc_warning(inputs) -> str:
+    """``MC_WARNING_V1``, true where units can fail together too (E4-40, and common causes)."""
+    starts = getattr(inputs, "starts", None)
+    if not (starts and starts.groups) and not getattr(inputs, "common_cause", ()):
+        return MC_WARNING_V1
+    return MC_WARNING_V1.replace(
+        "unit outages are drawn INDEPENDENT of one another (no common-mode or cold-snap-correlated derating)",
+        "apart from the failures that units share, unit outages are drawn INDEPENDENT of one another "
+        "(no cold-snap-correlated derating)")
+
+
 # ── §2.1 input snapshot ───────────────────────────────────────────────────
 
 @dataclass(frozen=True)
@@ -2672,7 +2683,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # snapshot — on the weights LOLE was accumulated with and the very
         # per-draw array `lole_mean` is the mean of. What `lole_verdict` reads.
         "event_h": event_hours(inputs.weights, n_total, lole_all),
-        "warning": with_loads_off(MC_WARNING_V1, inputs.loads_off),
+        "warning": with_loads_off(mc_warning(inputs), inputs.loads_off),
         # DC COH 29b: per pocket, the (hour, draw) cells drawn cut off with
         # load; 0 is "no outage was drawn" (``critical_feeders``).
         **({"pocket_cut_cells_drawn": {k: v for k, v in drawn.items()

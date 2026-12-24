@@ -313,6 +313,16 @@ def test_only_ranges_that_meet_are_called_chance(low, says):
     assert says in out["worst_starts"]["text"]
 
 
+def test_the_standing_note_does_not_call_shared_failures_independent():
+    from services.adequacy import mc
+
+    alone = sampled_fleet(_net(carrier="solar"))
+    assert mc.mc_warning(alone) == mc.MC_WARNING_V1
+    said = _run(sampled_fleet(_net()), (), 100)["warning"]
+    assert "apart from the failures that units share, unit outages are drawn" in said
+    assert "no common-mode" not in said
+
+
 def test_without_sets_nothing_changes_with_or_without_the_module():
     fleet = sampled_fleet(_net(carrier="solar"))
     own = _run(fleet, (), 300, 7)

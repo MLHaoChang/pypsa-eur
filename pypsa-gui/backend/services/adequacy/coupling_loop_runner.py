@@ -192,7 +192,7 @@ def start_coupling_loop(
     from services.adequacy.lever_text import format_lever_value
     from services.adequacy.mc import (
         MAX_DRAWS,
-        MC_WARNING_V1,
+        mc_warning,
         clock_field,
         mc_adequacy,
     )
@@ -503,7 +503,7 @@ def start_coupling_loop(
         "nearest": None,
         "verdict": None,
         "warning": with_loads_off(
-            MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs.loads_off
+            mc_warning(inputs) + " " + LOOP_WARNING_V1, inputs.loads_off
         ),
         "error": None,
         "started_at": time.time(),
@@ -760,7 +760,7 @@ def start_coupling_loop(
             if iterations is None:
                 iterations = record["iterations"]
             warning = with_loads_off(
-                MC_WARNING_V1 + " " + LOOP_WARNING_V1, inputs.loads_off
+                mc_warning(inputs) + " " + LOOP_WARNING_V1, inputs.loads_off
             )
             if any(
                 len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations

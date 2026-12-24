@@ -131,7 +131,7 @@ def start_margin_loop(
     )
     from services.adequacy.mc import (
         MAX_DRAWS,
-        MC_WARNING_V1,
+        mc_warning,
         clock_field,
         mc_adequacy,
     )
@@ -763,7 +763,7 @@ def start_margin_loop(
         "final": None,
         "nearest": None,
         "verdict": None,
-        "warning": with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1, inputs.loads_off),
+        "warning": with_loads_off(mc_warning(inputs) + " " + MARGIN_LOOP_WARNING_V1, inputs.loads_off),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -1034,7 +1034,7 @@ def start_margin_loop(
                     (out for src, out in zip(src_rows, rows_out)
                      if src is nearest_src), None)
 
-            warning = with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1, inputs.loads_off)
+            warning = with_loads_off(mc_warning(inputs) + " " + MARGIN_LOOP_WARNING_V1, inputs.loads_off)
             if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
                    for r in rows_out):
                 warning += " " + MARGIN_MULTI_PERIOD_WARNING_V1

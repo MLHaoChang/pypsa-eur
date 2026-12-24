@@ -20,13 +20,14 @@ from __future__ import annotations
 import threading
 import time
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pandas as pd
 import pypsa
 import pytest
 
 from services.adequacy.elcc import MAX_ELCC_ASSETS
-from services.adequacy.mc import MAX_DRAWS, MC_WARNING_V1
+from services.adequacy.mc import MAX_DRAWS, mc_warning
 
 # Small enough that a full ELCC bisection is a couple of seconds, large enough
 # that the LOLE of this fixture is many multiples of the resolution floor.
@@ -275,7 +276,10 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
     res = body["result"]
     assert res["engine"] == "mc"
     assert res["fidelity"] == "sequential_mc"
-    assert res["warning"] == MC_WARNING_V1
+    # Its generators can fail together (E4-40).
+    shared = SimpleNamespace(starts=SimpleNamespace(groups=[1]))
+    assert res["warning"] == mc_warning(shared)
+    assert "apart from the failures that units share" in res["warning"]
     assert res["elcc"] == []
 
     m = res["metrics"]
