@@ -3715,7 +3715,7 @@
       "places": []
      },
      {
-      "text": "No failure data for “roof solar”. The run takes it as never failing, so the real shortfall can be higher.",
+      "text": "No failure data for “roof solar”. The run takes it as never failing, so the real shortfall can be higher. Enter its failure rate and repair time.",
       "places": [
        {
         "id": "assets",
@@ -3992,7 +3992,7 @@
       "places": []
      },
      {
-      "text": "No failure data for “roof solar”. The run takes it as never failing, so the real figures can be worse.",
+      "text": "No failure data for “roof solar”. The run takes it as never failing, so the real figures can be worse. Enter its failure rate and repair time.",
       "places": [
        {
         "id": "assets",
@@ -4476,7 +4476,7 @@
       "places": []
      },
      {
-      "text": "No failure data for “roof solar”. The run takes it as never failing, so the real delivery can be lower.",
+      "text": "No failure data for “roof solar”. The run takes it as never failing, so the real delivery can be lower. Enter its failure rate and repair time.",
       "places": [
        {
         "id": "assets",

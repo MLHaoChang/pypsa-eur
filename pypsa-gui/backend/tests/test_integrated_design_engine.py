@@ -1,0 +1,599 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The whole run on a small site: one load of 10 MW, a grid connection that is out a tenth of the time, and spare
+engines on offer. Every expected figure is worked out by hand."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import shutil
+import types
+from pathlib import Path
+
+import pypsa
+import pytest
+
+import project_templates.eh_templates as T
+from services.adequacy import ram_inputs
+from services.adequacy.island_config import SIDECAR_NAME, load_island_config, validate
+from services.integrated_design import candidates, engine, inputs, job, store, words
+from services.integrated_design import contracts as C
+from services.integrated_design import (
+    grid_checks,
+    input_values,
+    known_effects,
+    normal_operation,
+    search,
+)
+from services.integrated_design.store import Now
+from services.solver_service import SolverConfig
+
+ASSUMED = C.Source(C.ASSUMED, "a test")
+SPARE = C.UnitSet({"spare": 1})
+YEAR = 8760
+
+
+def hours(limit, subject=C.ALL_LOAD, **more):
+    return C.Target("lole", subject, "<=", limit, "h/yr", ASSUMED, **more)
+
+
+def share(limit):
+    return C.Target("eens_share", C.ALL_LOAD, "<=", limit, C.SHARE, ASSUMED, share_of=C.OF_DEMAND)  # fmt: skip
+
+
+def site(q=0.1, spare_cost=1.0, most=20.0, **own):
+    """A day that stands for the year. ``own``: other values of the engine on offer, which is cheaper to run than the
+    grid and so never has to start."""
+    n = pypsa.Network()
+    n.set_snapshots(range(24))
+    n.snapshot_weightings.loc[:] = 365.0
+    for bus in ("far", "main"):
+        n.add("Bus", bus, carrier="AC")
+    n.add("Generator", "utility", bus="far", p_nom=50.0, marginal_cost=60.0)
+    n.add("Link", "tie", bus0="far", bus1="main", p_nom=20.0)
+    n.links["eh_role"] = "grid_import"
+    n.links["outage_rate_value"], n.links["mttr_hours"] = q, 12.0
+    n.links["outage_rate_basis"] = "FOR"
+    n.add("Load", "plant", bus="main", p_set=10.0)
+    data = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
+    n.add(
+        "Generator",
+        "spare",
+        bus="main",
+        carrier="an engine",
+        p_nom_extendable=True,
+        p_nom_max=most,
+        p_nom_mod=10.0,
+        marginal_cost=spare_cost,
+        capital_cost=1000.0,
+        **{**data, **own},
+    )
+    return n
+
+
+class Run:
+    def __init__(self):
+        self.steps, self.told = [], []
+
+    def begin(self, step):
+        self.steps.append(step)
+
+    def progress(self, *at):
+        self.told.append(at)
+
+    def stopped(self):
+        return False
+
+    def check(self):
+        pass
+
+
+def config(**more):
+    return SolverConfig(finance={"currency_year": 2030}, **more)
+
+
+def design(folder, n, *targets, cfg=None, run=None):
+    cfg = cfg or config()
+    taken = types.SimpleNamespace(
+        network=n,
+        solver_config=cfg,
+        grid_code={"id": "a_code", "profile": {}},
+        network_fingerprint="net",
+        files=inputs.files(folder),
+        pins={
+            inputs.SETTINGS: "s",
+            inputs.OUTAGE_INPUTS: "o",
+            inputs.RULES: "r",
+            inputs.GRID_CODE: "g",
+        },
+    )
+    goal = C.Goal(C.CAPEX, targets or (hours(150.0),))
+    return engine.design(taken, folder, goal, run or Run())
+
+
+#: What the grid checks were asked for, a call each. The study itself has its own tests.
+ASKED = []
+
+
+def checked(n, cfg, island, folder, code, pin, of, *, stopped):
+    ASKED.append(types.SimpleNamespace(network=n, code=code, island=island))
+    rule = C.Pinned("a test", "x")
+    passed = C.Check("one", "One", C.PASS, "", "a test", ASSUMED, assumed=())
+    grid_code = C.Pinned(code["id"], pin) if code else None
+    left = C.LeftOut("screen", "A screen", C.WORSE)
+    return C.Compliance(of, C.PASS, (passed,), grid_code, rule), (left,)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def no_study():
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(grid_checks, "run", checked)
+        yield
+
+
+@pytest.fixture(scope="module")
+def plain(tmp_path_factory):
+    """A run whose goal one engine reaches, and what it told on its way."""
+    run = Run()
+    return design(tmp_path_factory.mktemp("p"), site(), run=run), run
+
+
+def figure(row, index="lole"):
+    return next(i for i in row.indices if i.index == index)
+
+
+def ids(row):
+    return {x.id for x in figure(row).held_back}
+
+
+# --- the answer -----------------------------------------------------------------------------------------------------
+
+
+def test_the_cheapest_set_that_reaches_the_goal(plain):
+    """The connection alone: a tenth of the year. With an engine that fails a twentieth of it: 43.8 h."""
+    r = plain[0].result
+    up = r.upgrade
+    assert (up.count, up.of, up.outcome) == (3, 3, C.PROVEN)
+    assert up.row.units == SPARE and up.confirmed.goal_state == C.REACHED
+    assert figure(r.baseline.result).value == pytest.approx(876, rel=0.05)
+    assert figure(up.confirmed).value == pytest.approx(43.8, rel=0.08)
+    assert figure(up.confirmed, "eens").value == pytest.approx(438, rel=0.08)
+    assert r.baseline.result.goal_state == C.NOT_REACHED
+    assert r.verdict.state == C.NOT_VALIDATED
+
+
+def test_the_result_can_be_stored_and_told(plain, tmp_path):
+    r = plain[0].result
+    assert C.Result.from_dict(json.loads(json.dumps(r.to_dict()))) == r
+    told = words.view(store.Design(store.CURRENT, r, "2026-01-01T00:00:00Z"), 50)
+    json.dumps(told, allow_nan=False)
+    assert told["answer"]["marks"]
+
+
+def test_the_run_goes_through_its_steps(plain):
+    """The first one begins before the engine does (``job.execute``)."""
+    done, run = plain
+    assert run.steps == [C.UPGRADE, C.COMPLIANCE]
+    assert run.told[-1] == (3, 3)
+    assert done.left_out == {}
+    assert [s.status for s in done.result.steps] == [C.DONE, C.DONE, C.NOT_RUN, C.DONE]
+    assert done.result.compliance.status == C.PASS
+    assert "screen" in {x.id for x in done.result.left_out}
+    assert done.result.compliance.grid_code == C.Pinned("a_code", "g")
+    assert done.result.verdict.reasons == ("No load flow of the outage states was made",)  # fmt: skip
+
+
+def test_the_grid_checks_are_of_exactly_the_chosen_set(tmp_path):
+    for limit in (150.0, 2000.0):
+        row = design(tmp_path, site(), hours(limit)).result.upgrade.row
+        there = [x for x in ASKED[-1].network.generators.index if "spare" in x]
+        assert len(there) == row.units.counts.get("spare", 0) == (limit == 150.0)
+    assert ASKED[-1].island is None
+
+
+def test_the_grid_checks_get_the_settings_without_the_grid_as_they_were_written(
+    tmp_path,
+):
+    """The study reads them again, and refuses what only reading adds."""
+    theirs = Path(T.__file__).parent / "eh_datacenter" / SIDECAR_NAME
+    theirs = json.loads(theirs.read_text())
+    engine_, load = theirs["units"]["genset_1"], theirs["units"]["cooling"]
+    needs = theirs["requirements"]
+    del needs["ride_through_storage"]
+    needs["genset_redundancy_n"]["value"] = 0
+    written = {"units": {"spare": engine_, "plant": load}, "requirements": needs}
+    (tmp_path / SIDECAR_NAME).write_text(json.dumps(written))
+    r = design(tmp_path, site(), hours(150.0)).result
+    assert r.upgrade.row.units.counts == {"spare": 1}
+    island = ASKED[-1].island
+    name = next(x for x in ASKED[-1].network.generators.index if "spare" in x)
+    assert island == {"units": {name: engine_, "plant": load}, "requirements": needs}
+    validate(island)
+
+
+@pytest.mark.parametrize(
+    "status,reason",
+    [(C.FAIL, "At least one grid check fails"), (C.OPEN, "Not every grid check")],
+)
+def test_a_check_that_does_not_pass_is_a_reason(tmp_path, monkeypatch, status, reason):
+    def found(*a, **k):
+        all_, left = checked(*a, **k)
+        x = dataclasses.replace(all_.checks[0], status=status, detail="why")
+        return dataclasses.replace(all_, status=status, checks=(x,)), left
+
+    monkeypatch.setattr(grid_checks, "run", found)
+    r = design(tmp_path, site()).result
+    assert r.compliance.status == status and reason in r.verdict.reasons[1]
+
+
+def test_a_stop_during_the_grid_checks_ends_the_run(tmp_path, monkeypatch):
+    from services import campus_electrical_service as ce
+
+    def aborted(*a, **k):
+        raise ce.CampusRunAborted("aborted before size")
+
+    monkeypatch.setattr(grid_checks, "run", aborted)
+    with pytest.raises(search.Stopped):
+        design(tmp_path, site())
+
+
+def test_a_build_without_the_study_says_that_the_checks_were_not_made(tmp_path, monkeypatch):  # fmt: skip
+    monkeypatch.setattr(grid_checks, "available", lambda: False)
+    done = design(tmp_path, site())
+    why = "this build of the app has no campus study"
+    assert done.left_out == {C.COMPLIANCE: why}
+    assert done.result.compliance.cause == C.MODEL_ABSENT
+
+
+def test_the_faults_that_are_not_simulated_are_on_the_bad_end_only(plain):
+    row = plain[0].result.upgrade.confirmed
+    i = figure(row)
+    assert {s.id for s in i.sized} == {C.SWITCHGEAR, known_effects.TRIP, known_effects.NOT_CLEARED, known_effects.COOLING}  # fmt: skip
+    own = i.high - sum(s.adds for s in i.sized)
+    assert i.value < own < i.value * 1.1
+
+
+def test_what_the_first_version_does_not_do_is_in_the_result(plain):
+    r = plain[0].result
+    there = {x.id for x in r.left_out}
+    assert {C.OUTAGE_LOAD_FLOW, C.COVERAGE, "grid_behind"} <= there
+    assert "cooling" not in there  # it is a line of the upper end
+    assert "full_stores" not in there
+    assert r.time.scaled_to_year and r.time.hours == 24
+    assert r.money_year == 2030
+
+
+def test_the_money_of_a_set(tmp_path):
+    """The engine runs at 40 instead of 60 €/MWh for 10 MW all year, and costs 10 MW × 1000 € a year."""
+    r = design(tmp_path, site(spare_cost=40.0)).result
+    row = next(x for x in r.upgrade.simulated if x.units == SPARE)
+    assert row.annual_of == C.OF_DIFFERENCE
+    assert row.annual_parts[C.OPERATION] == pytest.approx(-20 * 10 * YEAR)
+    assert row.annual_parts[C.CAPITAL] == pytest.approx(10_000)
+    assert r.baseline.result.annual_cost_eur == 0
+
+
+def test_a_goal_on_the_share_of_the_demand(tmp_path):
+    """438 of 87,600 MWh are half a percent."""
+    n = site()
+    n.add("Load", "a neighbour's", bus="far", p_set=5.0)
+    r = design(tmp_path, n, share(0.01)).result
+    i = figure(r.upgrade.confirmed, "eens_share")
+    assert r.upgrade.row.units == SPARE
+    assert i.value == pytest.approx(0.005, rel=0.1)
+    assert i.reference.value == pytest.approx(87_600)
+    ratio = 1 / 87_600
+    assert sum(s.adds for s in i.sized) == pytest.approx(
+        ratio * sum(s.adds for s in figure(r.upgrade.confirmed, "eens").sized)
+    )
+
+
+# --- what keeps an answer open --------------------------------------------------------------------------------------
+
+
+def test_a_machine_without_failure_data_leaves_the_answer_open(tmp_path):
+    n = site()
+    n.add("Generator", "old", bus="main", p_nom=0.5, carrier="nothing known")
+    r = design(tmp_path, n).result
+    assert r.baseline.no_outage_data == ("old",)
+    assert "old" in ids(r.baseline.result)
+    assert r.upgrade.outcome != C.PROVEN
+
+
+def test_an_engine_on_offer_without_failure_data_leaves_its_sets_open(tmp_path):
+    n = site(outage_rate_value=float("nan"), mttr_hours=float("nan"))
+    r = design(tmp_path, n).result
+    rows = {x.units: x for x in r.upgrade.simulated}
+    assert "spare" in ids(rows[SPARE]) and "spare" not in ids(rows[C.UnitSet()])
+    assert rows[SPARE].goal_state == C.NOT_DECIDED
+
+
+def test_failure_data_that_nobody_entered_is_told_as_assumed(tmp_path):
+    n = site()
+    n.add("Generator", "old", bus="main", p_nom=0.5, carrier="OCGT")
+    r = design(tmp_path, n).result
+    i = figure(r.baseline.result)
+    assert i.assumed == ("failure data of old",)
+    (kept,) = [x for x in i.held_back if x.id == "assumed_data"]
+    assert "of old are assumed" in kept.text and kept.effect == C.EITHER
+
+
+@pytest.mark.parametrize("cost,idle", [(200.0, True), (1.0, False)])
+def test_a_generator_that_stands_still_can_fail_to_start(tmp_path, cost, idle):
+    """One that runs in every hour is not started, so only the other keeps the goal open for it."""
+    rows = design(tmp_path, site(spare_cost=cost), hours(200.0)).result.upgrade.simulated  # fmt: skip
+    kept = {x.units: [h.text for h in figure(x).held_back if h.id == "starts"] for x in rows}  # fmt: skip
+    assert kept[C.UnitSet()] == []
+    assert ["spare" in x for x in kept[SPARE]] == [True] * idle
+    row = next(x for x in rows if x.units == SPARE)
+    assert row.goal_state == (C.NOT_DECIDED if idle else C.REACHED)
+
+
+def test_two_machines_of_one_kind_leave_the_answer_open(tmp_path):
+    """Together they can fail of one cause, so a goal that only two reach is not shown as reached."""
+    r = design(tmp_path, site(), hours(12.0)).result
+    rows = {x.units: x for x in r.upgrade.simulated}
+    two = C.UnitSet({"spare": 2})
+    assert "alike" not in ids(rows[SPARE]) and rows[SPARE].goal_state == C.NOT_REACHED
+    assert figure(rows[two]).high < 12 and rows[two].goal_state == C.NOT_DECIDED
+    (kept,) = [x for x in figure(rows[two]).held_back if x.id == "alike"]
+    assert "spare (unit 1), spare (unit 2)" in kept.text and kept.effect == C.WORSE
+
+
+def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
+    n = site()
+    n.add("Generator", "old", bus="main", p_nom=0.5, p_max_pu=0.0, carrier="unknown")
+    own = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
+    for name in ("a", "b"):
+        n.add(
+            "Generator", name, bus="main", p_nom=0.5, p_max_pu=0.0, carrier="e", **own
+        )
+    r = design(tmp_path, n).result
+    assert r.baseline.no_outage_data == ()
+    assert r.upgrade.outcome == C.PROVEN
+
+
+def test_a_row_that_stands_for_several_machines_is_not_judged(tmp_path):
+    n = site()
+    own = dict(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
+    n.add("Generator", "three", bus="main", p_nom=3.0, p_nom_mod=1.0, carrier="e", **own)  # fmt: skip
+    r = design(tmp_path, n).result
+    assert "several:three" in ids(r.upgrade.row)
+    assert "several machines of 1 MW" in figure(r.upgrade.row).held_back[0].text
+    assert r.upgrade.outcome != C.PROVEN
+
+
+@pytest.mark.parametrize(
+    "note,key",
+    [
+        ("not_modelled_note", "common_causes"),
+        ("maintenance_note", "maintenance"),
+    ],  # fmt: skip
+)
+def test_what_the_project_states_and_the_run_does_not_count(tmp_path, monkeypatch, note, key):  # fmt: skip
+    monkeypatch.setattr(ram_inputs, note, lambda folder: "1 stored")
+    r = design(tmp_path, site()).result
+    assert key in ids(r.upgrade.row) and r.upgrade.outcome != C.PROVEN
+
+
+def test_maintenance_windows_are_dates_of_the_modelled_year(tmp_path, monkeypatch):
+    assert design(tmp_path, site()).result.time.same_all_year
+    monkeypatch.setattr(ram_inputs, "maintenance_note", lambda folder: "3 stored")
+    assert not design(tmp_path, site()).result.time.same_all_year
+
+
+def test_a_battery_of_the_site_is_named_with_its_best_help_beside(tmp_path):
+    n = site()
+    n.add("StorageUnit", "pack", bus="main", p_nom=10.0, max_hours=4, carrier="battery")
+    new = dict(p_nom_extendable=True, p_nom_max=1.0, p_nom_mod=1.0, capital_cost=1.0)
+    n.add("StorageUnit", "more", bus="main", max_hours=4, carrier="battery", **new)
+    r = design(tmp_path, n).result
+    base = r.baseline.result
+    (use,) = base.batteries
+    assert (use.battery, use.use) == ("pack", C.BATTERY_HELD)
+    assert {"full_stores"} <= {x.id for x in r.left_out}
+    i = figure(base)
+    # A battery whose help is not counted keeps nothing open with its own failure data.
+    one_more = next(x for x in r.upgrade.simulated if x.units == C.UnitSet({"more": 1}))
+    assert i.assumed == figure(one_more).assumed == ()
+    assert i.battery_matters and i.beside[0].value < i.value
+    assert i.low == pytest.approx(i.beside[0].low) and i.value == pytest.approx(876, rel=0.05)  # fmt: skip
+
+
+def test_a_site_that_is_not_served_when_nothing_fails_says_so(tmp_path):
+    n = site()
+    n.links.loc["tie", "p_nom"] = 5.0
+    r = design(tmp_path, n).result
+    # One engine serves the load: whether it does costs less than before is not known, and does not read as nothing.
+    row = next(x for x in r.upgrade.simulated if x.units == SPARE)
+    assert row.dispatch == C.SERVED and row.capex_eur > 0
+    assert {x.annual_cost_eur for x in r.upgrade.simulated} == {None}
+    assert "running_cost" in {x.id for x in r.left_out}
+    told = words.view(store.Design(store.CURRENT, r, "2026-01-01T00:00:00Z"), 50)
+    assert "not known" in json.dumps(told["answer"])
+    assert C.Result.from_dict(json.loads(json.dumps(r.to_dict()))) == r
+    assert r.baseline.result.dispatch == C.NOT_SERVED
+    assert "does not serve every load" in r.baseline.note
+    assert r.baseline.result.goal_state != C.REACHED
+
+
+def test_more_sets_than_there_is_time_for(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "MOST_SETS", 2)
+    up = design(tmp_path, site()).result.upgrade
+    assert (up.count, up.of) == (2, 3)
+    assert "at most 8 hours and 2 sets" in up.limit.reason
+
+
+@pytest.mark.parametrize("out,least,most", [(0.0, 500, 700), (0.9, 800, 960)])
+def test_a_site_without_a_grid_counts_its_battery(tmp_path, out, least, most):
+    """One engine of 10 MW that is out a tenth of the time, and a battery for 4 h, or one that is seldom there: under
+    876 h, and no second figure."""
+    n = site(outage_rate_value=0.1, mttr_hours=12.0)
+    n.links.loc["tie", ["p_nom", "p_max_pu"]] = 0.0
+    own = dict(outage_rate_value=0.1, mttr_hours=12.0, outage_rate_basis="FOR")
+    n.add("Generator", "main", bus="main", p_nom=10.0, carrier="e", **own)
+    pack = dict(p_nom=100.0, max_hours=0.4, outage_rate_value=out, mttr_hours=1.0)
+    n.add("StorageUnit", "pack", bus="main", carrier="battery", **pack)
+    r = design(tmp_path, n).result
+    base, i = r.baseline.result, figure(r.baseline.result)
+    assert r.site.grid == C.GRID_ABSENT
+    assert [b.use for b in base.batteries] == [C.BATTERY_OFF_GRID]
+    assert least < i.value < most and i.beside == () and not i.battery_matters
+    assert "battery_failures" in {x.id for x in r.left_out}
+    assert ({"battery_failures", "full_stores"} <= ids(base)) == (out == 0)
+
+
+# --- refused by name ------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "target,why",
+    [
+        (C.Target("share_delivered", C.EXPORT, ">=", 0.97, C.SHARE, ASSUMED, share_of=C.OF_NO_FAILURES), "electrical load only"),
+    ],
+)  # fmt: skip
+def test_a_goal_that_nothing_judges_is_refused(target, why):
+    with pytest.raises(job.Refused, match=why):
+        engine.refuse(site(), C.Goal(C.CAPEX, (target,)))
+
+
+def with_critical(mw, **more):
+    """``site`` with ``mw`` of its 10 MW at a critical bus of its own, on a cable that never fails."""
+    n = site(**more)
+    n.add("Bus", "vital", carrier="AC")
+    n.buses["eh_critical"] = n.buses.index == "vital"
+    n.loads.loc["plant", "p_set"] = 10.0 - mw
+    n.add("Load", "control", bus="vital", p_set=mw)
+    data = dict(outage_rate_value=0.0, mttr_hours=12.0, outage_rate_basis="FOR")
+    n.add("Link", "cable", bus0="main", bus1="vital", p_nom=20.0, eh_role="feeder", **data)  # fmt: skip
+    return n
+
+
+def critical(row, index="lole"):
+    return next(i for i in row.indices if (i.index, i.subject) == (index, C.CRITICAL_LOAD))  # fmt: skip
+
+
+def test_the_critical_load_has_its_own_hours_and_the_worst_end_of_the_whole_site(
+    tmp_path,
+):
+    """A generator of 5 MW carries the 4 critical ones, not the site: with one the critical load is short in 0.1 x 0.05
+    of the time and the site in 0.1 of it."""
+    n = with_critical(4.0)
+    n.generators.loc["spare", "p_nom_mod"] = 5.0
+    r = design(tmp_path, n, hours(100.0, C.CRITICAL_LOAD)).result
+    row = next(x for x in r.upgrade.simulated if x.units == SPARE)
+    own, whole = critical(row), figure(row)
+    assert own.value == pytest.approx(YEAR * 0.1 * 0.05, rel=0.15)
+    assert whole.value == pytest.approx(YEAR * 0.1, rel=0.05)
+    assert own.low < 0.005 * YEAR and own.high == whole.high
+    # Nobody has said that the rest is switched off first, so the goal is open.
+    assert own.value < 100 < own.high and row.goal_state == C.NOT_DECIDED
+    assert "others_first" in {x.id for x in r.left_out}
+    none = next(x for x in r.upgrade.simulated if x.units == C.UnitSet())
+    assert critical(none).low > 100 and none.goal_state == C.NOT_REACHED
+
+
+def with_a_hall(**feeder):
+    """``with_critical``, and 2 MW of the plant in a hall of its own that nobody marked as critical."""
+    n = with_critical(4.0, q=0.0)
+    n.add("Bus", "hall", carrier="AC")
+    n.buses["eh_critical"] = n.buses.index == "vital"
+    n.loads.loc["plant", "p_set"] = 4.0
+    n.add("Load", "press", bus="hall", p_set=2.0)
+    n.add("Link", "hall_cable", bus0="main", bus1="hall", p_nom=20.0, eh_role="feeder", **feeder)  # fmt: skip
+    return n
+
+
+def test_the_cable_of_a_load_that_is_not_critical_counts_for_the_whole_site(tmp_path):
+    n = with_a_hall(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
+    base = design(tmp_path, n, hours(3.0, C.CRITICAL_LOAD)).result.baseline.result
+    own, whole = critical(base), figure(base)
+    assert whole.value == pytest.approx(YEAR * 0.05, rel=0.05)
+    assert own.value == own.low == 0 and own.high == whole.high
+    assert "feeders" not in ids(base)
+
+
+def test_a_cable_that_cannot_be_drawn_keeps_the_goal_open(tmp_path):
+    base = design(tmp_path, with_a_hall(), hours(8000.0)).result.baseline.result
+    (kept,) = [x for x in figure(base).held_back if x.id == "feeders"]
+    assert "feeds plant, press is not" in kept.text and kept.effect == C.WORSE
+    assert base.goal_state == C.NOT_DECIDED
+
+
+def test_the_share_of_the_critical_load_is_of_its_own_demand(tmp_path):
+    target = dataclasses.replace(share(0.05), subject=C.CRITICAL_LOAD)
+    r = design(tmp_path, with_critical(4.0), target).result
+    own = critical(r.baseline.result, "eens_share")
+    assert own.reference.value == pytest.approx(4.0 * YEAR)
+    assert own.value == pytest.approx(0.1, rel=0.05)
+
+
+def test_a_goal_on_a_critical_load_that_nobody_marked_is_refused(tmp_path):
+    with pytest.raises(job.Refused, match="marked as critical"):
+        design(tmp_path, site(), hours(3.0, C.CRITICAL_LOAD))
+
+
+def test_a_site_in_stages_is_refused():
+    n = site()
+    n.investment_periods = [2030, 2040]
+    with pytest.raises(job.Refused, match="stages"):
+        engine.refuse(n, C.Goal(C.CAPEX, (hours(3.0),)))
+
+
+def test_a_project_without_a_price_year_is_refused(tmp_path):
+    with pytest.raises(job.Refused, match="year its prices are of"):
+        design(tmp_path, site(), cfg=SolverConfig())
+
+
+def test_a_grid_connection_that_cannot_be_told_is_refused(tmp_path):
+    n = site()
+    n.links["eh_role"] = ""
+    with pytest.raises(job.Refused, match="connected to the grid"):
+        design(tmp_path, n)
+
+
+# --- the inputs ------------------------------------------------------------------------------------------------------
+
+
+def test_the_inputs_say_what_changed_since(plain, tmp_path):
+    r = plain[0].result
+    n = site(q=0.2)
+    changed = store._changed(r, Now(inputs=input_values.of(n, tmp_path)))
+    (one,) = changed
+    assert (one.id, one.before, one.now, one.unit) == (
+        "links:tie:rate",
+        10.0,
+        20.0,
+        "%",
+    )
+    assert store._changed(r, Now(inputs=input_values.of(site(), tmp_path))) == ()
+
+
+# --- without the grid -----------------------------------------------------------------------------------------------
+
+
+def test_the_rule_for_running_without_the_grid_is_checked_on_each_set(tmp_path):
+    """The project's own solve builds four engines for its rule: with them it holds, without them it does not."""
+    folder = tmp_path / "p"
+    source = Path(T.__file__).parent / "eh_datacenter"
+    shutil.copytree(source, folder)
+    island = load_island_config(folder / "island_config.json")
+    offered = candidates.offer(T.BUILDERS["eh_datacenter"](), SolverConfig(), island)
+    found = {}
+    for k in (0, 4):
+        n = offered.network.copy()
+        for cid, names in offered.members.items():
+            c = next(c for c in offered.candidates if c.id == cid)
+            for x in names[k if c.kind == "generator" else 0 :]:
+                n.remove(c.component, x)
+        units = C.UnitSet({c.id: k for c in offered.candidates if c.kind == "generator"})  # fmt: skip
+        normal = normal_operation.dispatch(n, SolverConfig(), folder)
+        assert normal.state == C.SERVED
+        own = normal_operation.island_of(island, offered.members, units)
+        assert not set(own["units"]) & set(offered.members)
+        found[k] = normal_operation.holds_island(normal, own)
+    assert (found[0].state, found[4].state) == (C.BROKEN, C.HELD)
+    assert found[0].reason
+    unsolved = normal_operation.holds_island(dataclasses.replace(normal, solved=None), own)  # fmt: skip
+    assert unsolved.state == C.NOT_JUDGED

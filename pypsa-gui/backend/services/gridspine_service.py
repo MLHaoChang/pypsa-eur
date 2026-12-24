@@ -363,7 +363,8 @@ def _active_job_for(project):
 
     return next(
         (j for j in sq.solve_queue.list_jobs()
-         if j.get("project_id") == project.name and j.get("status") in ("queued", "running")),
+         if j.get("project_id") == project.name and j.get("status") in ("queued", "running")
+         and not sq.has_own_lane(j.get("kind"))),
         None,
     )
 

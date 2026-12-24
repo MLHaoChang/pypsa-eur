@@ -199,7 +199,9 @@ def _costs(t: W._Told) -> list[dict]:
 
     def yearly(x: C.Evaluated) -> str:
         """A yearly cost of nothing is not known, not free, where a price is missing."""
-        unknown = (x.unpriced or unsure) and not x.annual_cost_eur
+        unknown = x.annual_cost_eur is None or (
+            (x.unpriced or unsure) and not x.annual_cost_eur
+        )
         return "not known" if unknown else t.money(x.annual_cost_eur)
 
     if row.annual_of == C.OF_DIFFERENCE:
