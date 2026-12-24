@@ -86,6 +86,19 @@ def _rows(n, sns, c, names: list[str], belongs_to, size) -> None:
     add("most", 1 * loss, most, "<=", there)
 
 
+def keep_other_flows(accessor) -> None:
+    """PyPSA adds the losses of the hours it solved to a table with every hour, which empties the line flows of the
+    others: those of the earlier periods or windows. They stay, and so does the flow of a line that has no loss."""
+    lines = accessor._n.c.lines.dynamic
+    if "Line-loss" not in accessor._n.model.variables:
+        keep_other_flows.pypsa_original(accessor)
+        return
+    before = {end: lines[end].copy() for end in ("p0", "p1")}
+    keep_other_flows.pypsa_original(accessor)
+    for end, flows in before.items():
+        lines[end] = lines[end].fillna(flows)
+
+
 def touches(n, cfg) -> bool:
     """Whether a plan from before E1-50 can differ from today's (``solve_rules``)."""
     return bool(getattr(cfg, "transmission_losses", False)) and any(
@@ -101,3 +114,6 @@ def install() -> None:
     if own is not define_losses:
         define_losses.pypsa_original = own
         optimize.define_secant_loss_constraints = define_losses
+        accessor = optimize.OptimizationAccessor
+        keep_other_flows.pypsa_original = accessor.post_processing
+        accessor.post_processing = keep_other_flows

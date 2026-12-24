@@ -275,3 +275,103 @@ def test_a_ring_with_losses_costs_what_it_costs_once_built(seed):
         m.lines.loc[name, "s_nom"] = size
         m.lines.loc[name, "s_nom_extendable"] = False
     assert _cost(m) + paid == pytest.approx(report.cost, rel=1e-4)
+
+
+@pytest.mark.parametrize("tap", [0.9, 1.0, 1.1])
+@pytest.mark.parametrize("sized", [False, True])
+def test_a_transformer_with_a_tap_ratio_reaches_its_rating(tap, sized):
+    n = _net()
+    n.remove("Line", "ab")
+    n.add("Transformer", "ab", bus0="a", bus1="b", x=0.1, r=0.01, s_nom=100.0)
+    n.transformers["tap_ratio"] = tap
+    if sized:
+        n.transformers["s_nom_extendable"] = True
+        n.transformers["s_nom_max"] = 100.0
+    _solve(n)
+    t = n.transformers_t
+    assert (t.p0["ab"] + t.loss["ab"]).tolist() == pytest.approx([100.0] * 2, rel=1e-6)
+    true = n.transformers.at["ab", "r_pu_eff"] * t.p0["ab"] ** 2
+    assert t.loss["ab"].tolist() == pytest.approx(true.tolist(), rel=0.01)
+
+
+def test_a_sized_line_without_a_largest_size():
+    n = _sized(capital_cost=1.0)
+    limited = _cost(n)
+    n = _sized(capital_cost=1.0, s_nom_max=float("inf"))
+    assert _cost(n) == pytest.approx(limited)
+    # A line of size 0 keeps its resistance at every size, so its loss has no largest one.
+    n = _sized(s_nom=0.0, s_nom_max=float("inf"))
+    with pytest.raises(ValueError, match="largest size .* ab"):
+        _solve(n)
+
+
+def test_the_segments_never_lie_below_the_loss():
+    """In shares of the loss at full load, at every flow. Above it they are 1/400 at most."""
+    ends = line_losses.ENDS
+    for k in range(1001):
+        u = k / 1000
+        there = max((a + b) * u - a * b for a, b in zip(ends, ends[1:]))
+        assert -1e-12 <= there - u * u <= 1 / 400 + 1e-12
+
+
+def _app(n, install_network, **cfg):
+    import queue
+    import threading
+
+    from services.solver_service import run_simulation
+
+    n = install_network(n)
+    log: queue.Queue = queue.Queue()
+    status, _condition = run_simulation(
+        SolverConfig(transmission_losses=True, voll=0.0, **cfg),
+        n,
+        threading.RLock(),
+        threading.Event(),
+        log,
+        lambda **_kw: None,
+    )
+    assert status == "ok", "\n".join(map(str, log.queue))[-3000:]
+    return n
+
+
+def test_a_period_with_nothing_left_to_size_has_losses(install_network):
+    n = _net(load=50.0)
+    n.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2030, 2040], range(2)], names=["period", "timestep"]
+        )
+    )
+    n.investment_periods = [2030, 2040]
+    n.loads_t.p_set["load"] = 50.0
+    n.add("Generator", "new", bus="a", marginal_cost=1.0, capital_cost=1.0)
+    n.generators.loc["new", ["p_nom_extendable", "p_nom_max"]] = [True, 500.0]
+    for df in (n.generators, n.lines):
+        df["build_year"], df["lifetime"] = 2030, 40.0
+    n = _app(n, install_network, multi_investment_periods=True, solve_strategy="myopic")
+    true = 3 / 220**2 * n.lines_t.p0["ab"] ** 2
+    assert (true > 0.1).all()
+    assert _loss(n).tolist() == pytest.approx(true.tolist(), rel=0.05)
+
+
+@pytest.mark.parametrize("fixed_sizes", ["off", "nameplate"])
+def test_a_rolling_run_has_losses(fixed_sizes, install_network):
+    n = _net(hours=6, load=50.0)
+    n.set_snapshots(pd.date_range("2030-01-01", periods=6, freq="h"))
+    cfg = {"solve_strategy": "rolling", "rolling_horizon": 3, "rolling_overlap": 1}
+    n = _app(n, install_network, fixed_sizes=fixed_sizes, **cfg)
+    true = 3 / 220**2 * n.lines_t.p0["ab"] ** 2
+    assert (true > 0.1).all()
+    assert _loss(n).tolist() == pytest.approx(true.tolist(), rel=0.05)
+
+
+def test_the_check_of_the_units_after_the_plan_has_losses():
+    from services.solver import process_uc
+
+    n = _net(load=50.0)
+    cfg = SolverConfig(transmission_losses=True)
+    status, _condition, cost = process_uc._solve_window(
+        n, n.snapshots, False, cfg, {}, {}
+    )
+    assert status == "ok"
+    assert _loss(n).tolist() == pytest.approx([3 / 220**2 * 50.0**2] * 2, rel=0.05)
+    assert cost == pytest.approx(10.0 * 2 * (50.0 + _loss(n)[0]))

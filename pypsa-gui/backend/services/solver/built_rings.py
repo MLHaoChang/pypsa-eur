@@ -22,7 +22,6 @@ import gc
 import itertools
 import logging
 import math
-import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -30,7 +29,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from services.solver import open_branches, whole_numbers
+from services.solver import open_branches, run_deadline, whole_numbers
 from services.solver.open_branches import LINES, Branch
 
 logger = logging.getLogger(__name__)
@@ -314,7 +313,7 @@ class Search:
         solve: Callable[[], tuple[str, str]],
         say: Callable[[str], None] = lambda _text: None,
         seconds: float = np.inf,
-        clock: Callable[[], float] = lambda: _now(),
+        clock: Callable[[], float] = lambda: run_deadline._now(),
         rounding: float = 0.0,
     ):
         # A plan of whole numbers is only exact up to the solver's gap: what is cheaper by less is no gain.
@@ -626,18 +625,12 @@ class Search:
 
 #: Where the last solve keeps its ``Report`` for the results: per period, or under "ALL".
 META_KEY = "built_rings"
-#: The searches of one run stop here together and keep the best plans they have.
-LONGEST_S = 20 * 3600.0
-
-
-def _now() -> float:
-    return time.monotonic()
+#: The searches stop this long before the end of the run (``run_deadline``), so that its last solves still fit.
+FOR_THE_LAST_SOLVES_S = 4 * 3600.0
 
 
 def forget(n) -> None:
-    """At the start of a run, whose time counts from here."""
     n._built_rings = {}
-    n._built_rings_until = _now() + LONGEST_S
     n._built_rings_before = n.meta.pop(META_KEY, None)
 
 
@@ -679,11 +672,6 @@ def _results_stay(n) -> Iterator[None]:
         if before is not None and not getattr(n, "_built_rings", None):
             n.meta[META_KEY] = before
         raise
-
-
-def deadline(n) -> float:
-    until = getattr(n, "_built_rings_until", None)
-    return _now() + LONGEST_S if until is None else until
 
 
 def _names(value) -> list[str]:
@@ -736,7 +724,7 @@ def _texts(start: str, facts: dict) -> list[str]:
         elif more >= 1e-3:
             text += f" A plan that uses the entered impedances, as before, would cost {more:.1%} more once it is built."
         if facts["not_tried"]:
-            text += f" The search stopped at its limit of {LONGEST_S / 3600:.0f} hours, so there may be a cheaper plan."
+            text += " The search stopped at the time limit of the run, so there may be a cheaper plan."
         if facts["prices_held"]:
             text += " The prices take the sizes as fixed, so where a line is full they can be as high as lost load."
         out.append(text)
@@ -768,11 +756,9 @@ def size(
     say: Callable[[str], None],
     rounding: float = 0.0,
     label: str = "ALL",
-    until: float | None = None,
 ) -> tuple[str, str]:
-    """``solve()``, repeated until the lines of rings that it sizes have the impedances of their sizes. ``until``:
-    when the run's searches end (`deadline`)."""
-    left = (deadline(n) if until is None else until) - _now()
+    """``solve()``, repeated until the lines of rings that it sizes have the impedances of their sizes."""
+    left = run_deadline.left() - FOR_THE_LAST_SOLVES_S
     search = Search(n, sns, solve, say, left, rounding=rounding)
     if not search.names:
         return solve()

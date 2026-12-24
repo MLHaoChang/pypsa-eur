@@ -15,7 +15,7 @@ import pypsa
 import pytest
 
 from services import solver_service as ss
-from services.solver import built_rings, solve_rules
+from services.solver import built_rings, run_deadline, solve_rules
 from services.solver.built_rings import Search
 from services.validation_service import validate_for_run
 
@@ -371,7 +371,7 @@ def test_the_results_say_what_the_plan_counts():
     n.meta[built_rings.META_KEY] = {"2030": facts, "2040": {**facts, "gap": 0.0}}
     first, held, second, _held = built_rings.notes(n)
     assert first.startswith("2030: “ab”") and "could not serve all loads" in first
-    assert "stopped at its limit of 20 hours" in first and "% cheaper" not in second
+    assert "stopped at the time limit of the run" in first and "% cheaper" not in second
     assert held.startswith("2030: “cd” has no size today, so it keeps its entered")
     assert "or choose a line type" in held
     assert "prices" not in first
@@ -544,7 +544,7 @@ def test_random_networks_whose_limits_are_no_multiples_of_the_unit(seed):
 def test_all_searches_of_a_run_share_one_time_limit(monkeypatch):
     """A clock on which every solve takes half an hour."""
     now = [0.0]
-    monkeypatch.setattr(built_rings, "_now", lambda: now[0])
+    monkeypatch.setattr(run_deadline, "_now", lambda: now[0])
 
     def solves(n):
         before, solve = now[0], _solver(n)
@@ -559,13 +559,13 @@ def test_all_searches_of_a_run_share_one_time_limit(monkeypatch):
         return (now[0] - before) / 1800.0
 
     n = _ring()
-    built_rings.forget(n)
-    first, second, third = solves(n), solves(n), solves(n)
+    with run_deadline.one_run():
+        first, second, third = solves(n), solves(n), solves(n)
     assert first > second > third
     assert third <= 10  # a plan and its prices, without a search
-    assert "stopped at its limit of 20 hours" in built_rings.notes(n)[0]
-    built_rings.forget(n)
-    assert solves(n) == first
+    assert "stopped at the time limit of the run" in built_rings.notes(n)[0]
+    with run_deadline.one_run():
+        assert solves(n) == first
 
 
 @pytest.mark.parametrize(

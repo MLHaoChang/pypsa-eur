@@ -745,6 +745,7 @@ def _run_myopic_foresight(
                 op_status, op_condition = network.optimize(
                     snapshots=sns,
                     solver_name=cfg.solver_name,
+                    transmission_losses=bool(cfg.transmission_losses),
                     multi_investment_periods=True,
                     extra_functionality=extra_fn,
                     log_fn=str(tmp_log),
@@ -765,6 +766,7 @@ def _run_myopic_foresight(
                 op_status, op_condition = network.optimize(
                     snapshots=sns,
                     solver_name=cfg.solver_name,
+                    transmission_losses=bool(cfg.transmission_losses),
                     extra_functionality=extra_fn,
                     log_fn=str(tmp_log),
                     solver_options=merged_solver_options,

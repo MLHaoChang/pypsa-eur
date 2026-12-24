@@ -99,6 +99,7 @@ from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import assumptions as _assumptions
 from services.solver import built_rings as _built_rings
+from services.solver import run_deadline as _run_deadline
 from services.solver import whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
@@ -844,6 +845,7 @@ def _seal_applied(network, record) -> None:
         network.meta[APPLIED_KEY] = record
 
 
+@_run_deadline.one_run()
 def run_simulation(
     config: SolverConfig,
     network: pypsa.Network,
@@ -1514,6 +1516,7 @@ def run_simulation(
                                 _windows = _operational.run_windows(
                                     network, horizon=H, overlap=O,
                                     solver_name=config.solver_name,
+                                    transmission_losses=bool(config.transmission_losses),
                                     extra_functionality=extra_fn,
                                     **proc_uc_kwargs,
                                     **merged_solver_options,
@@ -1557,6 +1560,7 @@ def run_simulation(
                                 horizon=H,
                                 overlap=O,
                                 solver_name=config.solver_name,
+                                transmission_losses=bool(config.transmission_losses),
                                 extra_functionality=extra_fn,
                                 **proc_uc_kwargs,
                                 **merged_solver_options,
