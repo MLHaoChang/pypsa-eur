@@ -398,3 +398,46 @@ SLOW = {"ramp_limit_up": 0.1}
 def test_which_stored_plans_read_out_of_date(unit, how, reached):
     n = _net([8.0, 10.0], unit, **how)
     assert (module_units.RULE in solve_rules.touching(n, None)) is reached
+
+
+def _in_the_app(n, **cfg):
+    """The cost of the solve that the app runs: it reads the shadow price of every row back into the network."""
+    import queue
+    import threading
+
+    from services.solver_service import SolverConfig, run_simulation
+
+    log = queue.SimpleQueue()
+    status, condition = run_simulation(
+        SolverConfig(**cfg),
+        n,
+        threading.Lock(),
+        threading.Event(),
+        log,
+        state_update=lambda **kw: None,
+    )
+    lines = [str(log.get()) for _ in range(log.qsize())]
+    assert status in ("ok", "optimal"), (condition, lines[-15:])
+    return n.objective
+
+
+IN_PERIODS = {"multi_investment_periods": True}
+
+
+@pytest.mark.parametrize("kind", ["Generator", "Link"])
+@pytest.mark.parametrize("plant", ["fixed", "built"])
+@pytest.mark.parametrize(
+    "cfg", [{}, IN_PERIODS, {**IN_PERIODS, "solve_strategy": "myopic"}]
+)
+def test_the_app_solves_a_plant_whose_modules_are_planned_one_by_one(cfg, plant, kind):
+    """Finance on #3333: every such solve stopped with "Data must be 1-dimensional"."""
+    load = [12.0, 14.0, 16.0, 14.0, 12.0, 14.0, 16.0, 18.0]
+    unit = {"ramp_limit_up": 0.2, "ramp_limit_down": 0.2, "min_down_time": 2, **STAYS}
+    unit |= {"ramp_limit_start_up": 0.6, "ramp_limit_shut_down": 0.6}
+    how = {"kind": kind, "periods": bool(cfg)}
+    whole = _net(load, unit, plant=plant, **how)
+    cost = _in_the_app(whole, **cfg)
+    assert any(v.startswith("module_units") for v in whole.model.variables)
+    apart = _net(load, unit, plant=_apart(plant), **how)
+    assert cost == pytest.approx(_in_the_app(apart, **cfg))
+    assert whole.generators_t.p["buy"].sum() == pytest.approx(0.0, abs=1e-6)

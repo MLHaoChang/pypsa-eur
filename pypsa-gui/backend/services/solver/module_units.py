@@ -159,7 +159,9 @@ def add(
     )
 
     def rows(name, row, mask=each):
-        m.add_constraints(row, name=f"{comp}-module-units-{name}", mask=mask)
+        # A name that starts with the component has PyPSA read the row's shadow prices into its tables, which have
+        # no place for a module: the solve then fails.
+        m.add_constraints(row, name=label(name), mask=mask)
 
     rows("output", out.sum("module") - p.sel(**at) == 0, here)
     rows("on", on.sum("module") - status.sel(**at) == 0, here)
