@@ -131,10 +131,19 @@ def test_every_step_of_a_search_counts_the_same_hours_behind_the_feeders():
             assert np.array_equal(x.load, y.load)
 
 
-@pytest.mark.parametrize("what", ["Link", "Generator", "StorageUnit"])
-def test_a_loop_that_may_build_at_the_pocket_is_not_refused(what):
+@pytest.mark.parametrize(
+    ("what", "at"),
+    [
+        ("Link", {"bus0": "island", "bus1": "crit"}),
+        # A CHP with its heat at bus1 and its electricity at bus2.
+        ("Link", {"bus0": "island", "bus1": "heat", "bus2": "crit"}),
+        ("Generator", {"bus": "crit"}),
+        ("StorageUnit", {"bus": "crit"}),
+    ],
+)
+def test_a_loop_that_may_build_at_the_pocket_is_not_refused(what, at):
     n = _hub(feeder_rate=0.01)
-    at = {"bus0": "island", "bus1": "crit"} if what == "Link" else {"bus": "crit"}
+    n.add("Bus", "heat", carrier="heat")
     n.add(what, "new", p_nom_extendable=True, p_nom=0.0, **at)
     assert lf.feeders_alone(n, lf.snapshot(n), 3.0, 1.0) is None
 

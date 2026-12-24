@@ -85,17 +85,21 @@ def snapshot(n, *, cfg=None) -> Plan:
 def _can_change(n, pocket) -> bool:
     """Whether the loop may build something at the pocket: another feeder, or supply of its own."""
     buses = set(pocket.pocket_buses)
-    for frame, size, ends in (
-        ("generators", "p_nom", ("bus",)),
-        ("storage_units", "p_nom", ("bus",)),
-        ("stores", "e_nom", ("bus",)),
-        ("links", "p_nom", ("bus0", "bus1")),
-        ("lines", "s_nom", ("bus0", "bus1")),
-        ("transformers", "s_nom", ("bus0", "bus1")),
+    for frame, size in (
+        ("generators", "p_nom"),
+        ("storage_units", "p_nom"),
+        ("stores", "e_nom"),
+        ("links", "p_nom"),
+        ("lines", "s_nom"),
+        ("transformers", "s_nom"),
     ):
         df = getattr(n, frame)
         if df.empty:
             continue
+        # Every port: a CHP may give its electricity at bus2.
+        ends = [
+            c for c in df.columns if c == "bus" or c[:3] == "bus" and c[3:].isdigit()
+        ]
         can = df[f"{size}_extendable"].astype(bool) & ~df.index.isin(pocket.feeders)
         if any(df.loc[can, end].astype(str).isin(buses).any() for end in ends):
             return True
