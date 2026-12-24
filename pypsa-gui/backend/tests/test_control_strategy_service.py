@@ -6,6 +6,7 @@ and the exports that read the applied modes. GK B plan conditions P1-P7."""
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 import yaml
@@ -153,6 +154,122 @@ def test_no_strength_table_is_not_run(hub):
     assert cst.proposal(hub)["state"] == "not_run"
 
 
+def _off_grid():
+    """An off-grid site: its own words say grid, but nothing in it is one."""
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "Microgrid bus", carrier="AC")
+    n.add("Generator", "genset", bus="Microgrid bus", carrier="microgrid diesel")
+    n.add("StorageUnit", "grid-forming BESS", bus="Microgrid bus", carrier="battery")
+    return n
+
+
+@pytest.mark.parametrize(
+    "cause", ["no_connection", "unmarked_connection", "open_connection"]
+)
+def test_a_project_without_the_grid_is_not_asked_for_a_run(hub, cause):
+    """Walkthrough issue 18: no campus run can give a grid strength here, so none is asked for.
+    With a grid import whose bus is not marked, the mark is asked for first."""
+    import pypsa
+
+    path = project_registry.project_dir(hub) / "network.nc"
+    n = pypsa.Network(str(path))
+    if cause != "open_connection":
+        n.buses["eh_poc"] = False
+        if cause == "no_connection":
+            n = _off_grid()
+    else:
+        n.links.loc["grid_import", ["p_min_pu", "p_max_pu"]] = 0.0
+    n.export_to_netcdf(str(path))
+    prop = cst.proposal(hub)
+    assert (prop["state"], prop["cause"]) == ("not_run", cause)
+    assert prop["reason"] == cst.NO_STRENGTH[cause]
+
+
+def _heat_demo():
+    from services.process_heat import build_two_level_heat_demo
+
+    return build_two_level_heat_demo()
+
+
+def _with(component, name, **attrs):
+    def build():
+        n = _off_grid()
+        n.add("Bus", "far", carrier="AC")
+        ends = {"bus": "far"} if component == "Generator" else {}
+        if component == "Link":
+            ends = {"bus0": "far", "bus1": "Microgrid bus"}
+        n.add(component, name, **ends, **attrs)
+        return n
+
+    return build
+
+
+@pytest.mark.parametrize(
+    ("build", "cause"),
+    [
+        (_heat_demo, "unmarked_connection"),
+        (_with("Bus", "Utility grid", carrier="AC"), "unmarked_connection"),
+        (_with("Generator", "Grid supply", carrier="AC"), "unmarked_connection"),
+        (_with("Generator", "utility", carrier="grid"), "unmarked_connection"),
+        (_with("Link", "tie", carrier="grid_import"), "unmarked_connection"),
+        (_with("Link", "tie", carrier="AC"), None),
+    ],
+)
+def test_a_site_whose_connection_is_not_marked_is_never_called_off_grid(
+    hub, build, cause
+):
+    """Only the mark is missing: a name or a carrier says grid. A plain AC link may be an import or an
+    inner tie, so the run is asked for, whose refusal names what is missing."""
+    path = project_registry.project_dir(hub) / "network.nc"
+    build().export_to_netcdf(str(path))
+    prop = cst.proposal(hub)
+    assert (prop["state"], prop["cause"]) == ("not_run", cause)
+
+
+def test_looking_for_a_grid_connection_reads_the_network_under_the_netcdf_lock(
+    hub, monkeypatch
+):
+    """Every netCDF read of the process takes the one netCDF lock, and frees it again."""
+    import pypsa
+
+    def taken():
+        """Asked from another thread: an RLock lets its own thread in again."""
+        got = []
+
+        def ask():
+            lock = ce._netcdf_lock()
+            free = lock.acquire(blocking=False)
+            if free:
+                lock.release()
+            got.append(not free)
+
+        t = threading.Thread(target=ask)
+        t.start()
+        t.join()
+        return got[0]
+
+    held = []
+
+    def watched(self, *args, _real=pypsa.Network.import_from_netcdf, **kwargs):
+        held.append(taken())
+        return _real(self, *args, **kwargs)
+
+    monkeypatch.setattr(pypsa.Network, "import_from_netcdf", watched)
+    cst.proposal(hub)
+    assert held and all(held)
+    assert not taken()
+
+
+def test_a_network_that_cannot_be_read_still_asks_for_a_run(hub):
+    (project_registry.project_dir(hub) / "network.nc").write_bytes(b"damaged")
+    prop = cst.proposal(hub)
+    assert prop["cause"] is None and prop["reason"].startswith(
+        "Run the campus study first"
+    )
+
+
 def _no_table(project, error=None, meta=None):
     """A finished run without a strength table, with what its strength stage recorded."""
     run = _run(project)
@@ -187,7 +304,7 @@ def test_failed_does_not_apply_and_never_run_are_three_answers(hub):
         (neither, "no_results"),
     ):
         assert prop["cause"] == cause and prop["reason"] == cst.NO_STRENGTH[cause]
-    assert len(set(cst.NO_STRENGTH.values())) == len(cst.NO_STRENGTH) == 4
+    assert len(set(cst.NO_STRENGTH.values())) == len(cst.NO_STRENGTH) == 6
     assert all(p["rows"] == [] for p in (failed, not_judged, neither))
 
 
