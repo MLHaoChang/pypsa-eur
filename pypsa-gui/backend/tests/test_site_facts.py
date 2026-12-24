@@ -1057,6 +1057,7 @@ def test_a_product_that_is_left_out_says_why():
     assert why(_block(), n)[1] == "the network counts it in MWh, not in t"
     rows = [{"set": False, "kind": "load_scale", "value": {"offtake": 1.5}}]
     assert "not set yet" in why(_block() | {"growth_inputs": rows})[1]
+    assert why(_block([ROW, ROW]), _hub(p_set=0.0))[1] == "it has no amount"  # once
     assert why(_block([3])) == ("A product", "what the project states about it cannot be read")  # fmt: skip
     n = _hub()
     n.set_scenarios({"a": 0.5, "b": 0.5})

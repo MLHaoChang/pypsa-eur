@@ -7,6 +7,7 @@ tested on what this gives today (``frontend/src/pages/hubDesign/__fixtures__/int
 """
 
 import dataclasses
+import itertools
 import json
 import uuid
 from pathlib import Path
@@ -503,10 +504,48 @@ def test_typing_a_looser_value_takes_the_apps_tick_away_and_not_the_users():
     assert ticked(page(WEAK, CARE, hours=dict(value="10", on=False))) == (False, True)
 
 
-def test_a_looser_value_typed_after_the_goal_was_saved_takes_the_tick_too():
-    saved = after(WEAK, page(WEAK, CARE, minimise=C.LIFETIME_COST))
+def test_a_looser_value_from_anywhere_takes_the_apps_tick_too():
+    saved = after(WEAK, page(WEAK, CARE, minimise=C.LIFETIME_COST, energy=dict(on=True, value="5")))  # fmt: skip
     assert ticked(page(saved, CARE)) == (True, True)
     assert ticked(page(saved, CARE, hours=dict(value="10"))) == (True, False)
+    elsewhere = {**saved, "target_lole_h": 10.0}
+    v = page(elsewhere, CARE)
+    assert ticked(v) == (True, False) and not v["changed"]
+    assert ("lole", C.CRITICAL_LOAD) not in {(t.index, t.subject) for t in G.read(elsewhere, None, CARE).goal.targets}  # fmt: skip
+
+
+def test_a_tick_the_user_set_stays_whatever_the_value_for_all_load_does():
+    config = after(WEAK, page(WEAK, CARE, hours=dict(value="10"), critical=dict(on=True)))  # fmt: skip
+    for hours in (dict(value="2"), dict(value="10"), dict(on=False), dict(on=True)):
+        config = after(config, page(config, CARE, hours=hours))
+        assert ticked(page(config, CARE)) == (hours.get("on", True), True)
+    # Unticked, it is a proposal again.
+    config = after(config, page(config, CARE, critical=dict(on=False)))
+    assert "chosen" not in json.dumps(config)
+    assert ticked(page(config, CARE)) == (True, False)
+
+
+def test_a_value_the_user_confirmed_is_their_own():
+    template = {"pack_overrides": {"target_lole_h": 10.0}}
+    assert ticked(P.view({}, template, CARE)) == (True, True)
+    v = P.view({}, template, CARE, (), P.Edits(rows={HOURS: P.RowEdit(confirmed=True)}))
+    assert ticked(v) == (True, False)
+    assert len(G.read(v["patch"], template, CARE).goal.targets) == 1
+
+
+def test_the_page_and_the_goal_agree_on_what_counts():
+    """Every mix of who set which value, with the critical load's row as the app, or the user, left it."""
+    entry = {"index": "lole", "subject": C.CRITICAL_LOAD, "limit": 3.0, "source": {"kind": "assumed", "text": "x"}}  # fmt: skip
+    marks = ({}, {"off": True}, {"confirmed": True}, {"chosen": True}, {"source": None})
+    whole = {"index": "lole", "subject": C.ALL_LOAD}
+    lists = [None, *([w, {**entry, **m}] for m in marks for w in (whole, {**whole, "off": True}, {**whole, "confirmed": True}))]  # fmt: skip
+    for own, templated, targets in itertools.product((None, 2.0, 10.0), (4.0, 10.0), lists):  # fmt: skip
+        config = {"target_lole_h": own, "design_goal": targets and {"targets": targets}}
+        template = {"pack_overrides": {"target_lole_h": templated}}
+        v = P.view(config, template, CARE)
+        counted = {(t.index, t.subject) for t in G.read(config, template, CARE).goal.targets}  # fmt: skip
+        assert ticked(v) == (("lole", C.ALL_LOAD) in counted, ("lole", C.CRITICAL_LOAD) in counted)  # fmt: skip
+        assert not v["changed"]
 
 
 def test_a_proposal_on_other_interruptions_or_another_index_stays():
@@ -521,12 +560,13 @@ def test_a_proposal_on_other_interruptions_or_another_index_stays():
 
 def test_the_contract_of_each_period_is_shown():
     def said(**by_period):
-        p = dataclasses.replace(H2, contract_by_period={k[1:]: x for k, x in by_period.items()})  # fmt: skip
+        p = dataclasses.replace(H2, contract=by_period["y2027"], contract_by_period={k[1:]: x for k, x in by_period.items()})  # fmt: skip
         v = page(offer=dataclasses.replace(EVERY, products=(p,)))
         return next(g["reference"] for g in v["groups"] if g["id"] == "product/h2")
 
     assert said(y2027=9000.0, y2030=12000.0) == "Contract: 9,000 t a year in 2027 and 12,000 in 2030."  # fmt: skip
     assert said(y2027=94279.5, y2030=0.123456) == "Contract: 94,280 t a year in 2027 and 0.1235 in 2030."  # fmt: skip
+    assert said(y2027=876.0000000000001, y2030=876.0) == "Contract: 876 t a year."
     assert said(y2027=9000.0, y2030=9000.0) == "Contract: 9,000 t a year."
 
 

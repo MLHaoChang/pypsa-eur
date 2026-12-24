@@ -347,7 +347,7 @@ def _products(marker: dict | None, n) -> tuple[tuple, tuple]:
             label = r.get("label") if isinstance(r, dict) else None
             left.append((label if isinstance(label, str) and label else "A product", why))  # fmt: skip
     _left_out("product", len(rows) - len(out))
-    return tuple(out.values()), tuple(left)
+    return tuple(out.values()), tuple(dict.fromkeys(left))
 
 
 def _placeholders(marker: dict | None) -> set[str]:

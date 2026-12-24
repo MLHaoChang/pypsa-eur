@@ -16,6 +16,8 @@ lists the targets the user chose:
 * ``off`` keeps a target with its value and does not count it. ``confirmed`` says that the user looked at an assumed
   value and agrees; it stays assumed. The make-up days have a source of their own (``make_up_source``) and a mark of
   their own (``make_up_confirmed``).
+* A proposed limit on the critical load does not count beside a looser one that the user set on all load, by the same
+  index: the app never makes the user's goal stricter unasked. ``chosen`` says that the user ticked it, so it counts.
 * A limit is in the unit of its index. The amount not delivered has the unit of the contract, so it is stored with that
   ``unit``, and another one at the site is refused: the same number would mean something else.
 * A target that has no meaning for the site is refused by name, never 0. A limit the user set elsewhere that does not
@@ -56,7 +58,7 @@ SUBJECTS = {
 }
 _KEYS = frozenset(
     ("index", "subject", "product", "duration", "share_of", "limit", "unit", "source",
-     "make_up_days", "make_up_source", "make_up_confirmed", "confirmed", "off")
+     "make_up_days", "make_up_source", "make_up_confirmed", "confirmed", "chosen", "off")
 )  # fmt: skip
 _MOST_TEXT = 200
 #: A plant can deliver more than it would without failures, by a second unit say, but not by much. More than this is
@@ -84,8 +86,12 @@ def offer_of(marker: Mapping | None, n: Any) -> Offer:
     """What the site of the network ``n`` can be judged on (``site_facts``)."""
     from services import site_facts
 
-    facts = (site_facts.subjects, site_facts.products, site_facts.proposed_targets, site_facts.products_left_out)  # fmt: skip
-    return Offer(*(f(marker, n) for f in facts))
+    return Offer(
+        subjects=site_facts.subjects(marker, n),
+        products=site_facts.products(marker, n),
+        proposed=site_facts.proposed_targets(marker, n),
+        left_out=site_facts.products_left_out(marker, n),
+    )
 
 
 @dataclass(frozen=True)
@@ -173,14 +179,15 @@ def _entry(raw: Any) -> dict:
     _need(isinstance(subject, str) and subject in SUBJECTS, "a target needs a subject the app knows")  # fmt: skip
     for key in ("product", "duration", "share_of", "unit"):
         _need(_text(out.get(key, "x")), f"a target's {key} must be a text")
-    for key in ("confirmed", "make_up_confirmed", "off"):
+    for key in ("confirmed", "make_up_confirmed", "chosen", "off"):
         _need(isinstance(out.get(key, False), bool), f"a target's {key} is true or false")  # fmt: skip
     _need("make_up_days" in out or "make_up_source" not in out, "a source of the make-up days needs the days")  # fmt: skip
     _need(index not in C.NOT_YET_JUDGED, f"no simulation can judge a target on {index} yet")  # fmt: skip
     # What is said by leaving it out is left out, so one goal has one form.
-    for key, usual in (("confirmed", False), ("make_up_confirmed", False), ("off", False), ("duration", C.ANY_LENGTH)):  # fmt: skip
+    for key, usual in (("confirmed", False), ("make_up_confirmed", False), ("chosen", False), ("off", False), ("duration", C.ANY_LENGTH)):  # fmt: skip
         if out.get(key) == usual:
             del out[key]
+    _need("chosen" not in out or subject == C.CRITICAL_LOAD, "only a target on the critical load can be chosen beside one on all load")  # fmt: skip
     held = SETTINGS.get((index, subject))
     if held is not None:
         _need(
@@ -267,18 +274,13 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
     stored = {"minimise": C.CAPEX} if raw is None else validate(raw)
     settings = settings_of(config, template, offer)
     if "targets" in stored:
-        targets = [counted(x, settings, offer) for x in stored["targets"] if not x.get("off")]  # fmt: skip
+        targets = [(counted(x, settings, offer), x) for x in stored["targets"] if not x.get("off")]  # fmt: skip
     else:
         own = [{"index": i, "subject": s} for i, s in settings if s in offer.subjects]
-        targets = [_of_setting(x, settings) for x in own]
-        scopes = {t.scope for t in targets}
-        own_all = {(t.index, t.duration): t.limit for t in targets if t.subject == C.ALL_LOAD and t.source == BY_USER}  # fmt: skip
-        targets += [
-            t
-            for t in offer.proposed
-            if t.scope not in scopes
-            and not beside_own(t.subject, t.limit, own_all.get((t.index, t.duration)))
-        ]
+        targets = [(_of_setting(x, settings), x) for x in own]
+        scopes = {t.scope for t, _ in targets}
+        targets += [(t, {}) for t in offer.proposed if t.scope not in scopes]
+    targets = _without_stricter(targets)
     scoped = {(t.index, t.subject) for t in targets}
     listed = {(x["index"], x["subject"]) for x in stored.get("targets", ())}
     left_out = [
@@ -293,10 +295,27 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
     return Read(goal, tuple(left_out))
 
 
+def is_own(source: C.Source | None, confirmed: bool | None) -> bool:
+    """Whether the user stands behind a value: it is their own, or they confirmed it."""
+    return bool(confirmed) or source is not None and source.kind != C.ASSUMED
+
+
 def beside_own(subject: str, limit: float | None, own: float | None) -> bool:
     """Whether a proposed ``limit`` is not to count by itself: it is on the critical load and stricter than ``own``,
     the user's limit on all load by the same index. The app never makes a goal the user set stricter unasked."""
     return subject == C.CRITICAL_LOAD and None not in (limit, own) and limit < own
+
+
+def _without_stricter(targets: list[tuple[C.Target, Mapping]]) -> list[C.Target]:
+    """The targets that count, of these with their stored entries (``beside_own``)."""
+    own = {(t.index, t.duration): t.limit for t, x in targets if t.subject == C.ALL_LOAD and is_own(t.source, x.get("confirmed"))}  # fmt: skip
+    return [
+        t
+        for t, x in targets
+        if x.get("chosen")
+        or is_own(t.source, x.get("confirmed"))
+        or not beside_own(t.subject, t.limit, own.get((t.index, t.duration)))
+    ]
 
 
 def _why_not(key: tuple[str, str], listed: set, offer: Offer) -> str:

@@ -101,6 +101,8 @@ def test_a_goal_is_stored_as_it_was_given_with_what_is_minimised():
         (goal({**SHARE, "make_up_days": 1, "make_up_source": "me"}), "a target's source"),
         (goal({**HOSPITAL, "off": 1}), "off is true or false"),
         (goal({**HOSPITAL, "confirmed": "yes"}), "confirmed is true or false"),
+        (goal({**HOSPITAL, "chosen": "yes"}), "chosen is true or false"),
+        (goal({**SHARE, "chosen": True}), "only a target on the critical load"),
         (goal({**HOSPITAL, "duration": "weekly"}), "duration"),
         (goal({**HOSPITAL, "source": ["kind", "text"]}), "a target's source"),
         (goal({**HOSPITAL, "source": {"kind": "user", "text": "x", "by": "me"}}), "a target's source"),
@@ -120,7 +122,7 @@ def test_a_wrong_goal_is_refused_with_the_reason(raw, why):
 def test_the_largest_goal_is_accepted():
     said = {"kind": "user", "text": "x" * 200}
     every = {**SHARE, "duration": "long", "source": said, "make_up_days": 7.0, "make_up_source": said, "make_up_confirmed": True, "confirmed": True, "off": True}  # fmt: skip
-    assert set(every) == G._KEYS - {"unit"}
+    assert set(every) == G._KEYS - {"chosen"} - {"unit"}
     many = [{**SHARE, "product": f"p{i}"} for i in range(49)]
     assert G.validate(goal(every, *many))["targets"] == [every, *many]
 
@@ -131,6 +133,7 @@ def test_what_says_nothing_is_not_stored():
         "off": False,
         "confirmed": False,
         "make_up_confirmed": False,
+        "chosen": False,
         "duration": "any",
     }
     assert G.validate(goal(more)) == G.validate(goal(HOSPITAL))

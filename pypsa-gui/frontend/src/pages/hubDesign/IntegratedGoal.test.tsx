@@ -310,6 +310,13 @@ describe('IntegratedGoal', () => {
     await screen.findByText(GOAL_READ_FAILED)
   })
 
+  it('says why a change cannot be checked for now', async () => {
+    http.post.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'The project is not open.' } } })
+    render(ui())
+    await type('5')
+    await screen.findByText(`The project is not open. ${GOAL_CHECK_FAILED}`)
+  })
+
   it('a read-only project shows the goal and stores nothing', async () => {
     useUIStore.setState({ readOnly: true })
     render(ui())

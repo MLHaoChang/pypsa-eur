@@ -74,7 +74,7 @@ NO_RELIABILITY = (
 )
 NO_PROPOSAL = "No proposal. Tick it to type your own value."
 NO_VALUE = "has no value yet"
-STRICTER = " It is stricter than your own value for all load, so it is not ticked for you."
+STRICTER = " It is stricter than your own value for all load, so the app does not tick it."
 NOT_SET = "not set"
 #: Where a limit is edited that the goal does not hold.
 PLACES = {
@@ -121,6 +121,8 @@ class _Row:
     unit_now: str | None = None
     on: bool = False
     confirmed: bool = False
+    #: The user ticked a proposal on the critical load, so it counts beside a looser value of theirs too.
+    chosen: bool = False
     make_up: C.MakeUp | None = None
     make_up_confirmed: bool = False
     #: The stored goal has it; a row that is only offered is not kept while it is off.
@@ -222,35 +224,27 @@ def _read_rows(config: Mapping, template: Mapping | None, offer: G.Offer, stored
                 unit_now=unit,
                 on=on,
                 confirmed=x.get("confirmed", False),
+                chosen=x.get("chosen", False),
                 make_up=make_up,
                 make_up_confirmed=x.get("make_up_confirmed", False),
             )
         )
-    if not listed:
-        out = [r if not _beside_own(r, out) else dataclasses.replace(r, on=False) for r in out]  # fmt: skip
     # The page has the days once for a product, so a target that is ticked anew takes those of the others.
     own = _days(out)
     return [r if r.on or r.make_up is None else _with_days(r, own[r.scope[2]]) for r in out]  # fmt: skip
 
 
 def _beside_own(r: _Row, rows: Iterable[_Row]) -> bool:
-    """Whether the row is a proposal nobody confirmed that is stricter than the user's own value (``G.beside_own``)."""
+    """Whether the row is a proposal the user has not chosen that is stricter than their own value (``G.beside_own``)."""
     index, subject, _, duration = r.scope
     whole = next((x for x in rows if x.scope == (index, C.ALL_LOAD, None, duration)), None)  # fmt: skip
-    own = whole.limit if whole and whole.on and whole.source == G.BY_USER else None
-    return _assumed(r) and not r.confirmed and G.beside_own(subject, r.limit, own)
+    own = whole.limit if whole and whole.on and G.is_own(whole.source, whole.confirmed) else None  # fmt: skip
+    return not r.chosen and not G.is_own(r.source, r.confirmed) and G.beside_own(subject, r.limit, own)  # fmt: skip
 
 
-def _held_back(rows: list[_Row], before: list[_Row], edits: Edits) -> list[_Row]:
-    """The rows without the ticks the app set beside a looser value typed just now. A tick the user sets, or one saved
-    beside that value, stays."""
-    was = {r.id: _beside_own(r, before) for r in before}
-    return [
-        dataclasses.replace(r, on=False)
-        if r.on and not edits.rows.get(r.id, RowEdit()).on and not was[r.id] and _beside_own(r, rows)
-        else r
-        for r in rows
-    ]  # fmt: skip
+def _held_back(rows: list[_Row]) -> list[_Row]:
+    """The rows without a tick that only the app set, where it would make the user's own goal stricter."""
+    return [dataclasses.replace(r, on=False) if _beside_own(r, rows) else r for r in rows]  # fmt: skip
 
 
 def _days(rows: Iterable[_Row]) -> dict[str, _Row]:
@@ -290,11 +284,13 @@ def _edited(row: _Row, e: RowEdit) -> _Row:
             limit=limit,
             source=G.BY_USER if text else None,
             confirmed=False,
+            chosen=False,
         )
     elif e.confirmed is not None and _assumed(row):
         row = dataclasses.replace(row, confirmed=e.confirmed)
     if e.on is not None:
-        row = dataclasses.replace(row, on=e.on)
+        ticked = e.on and row.scope[1] == C.CRITICAL_LOAD and _assumed(row)
+        row = dataclasses.replace(row, on=e.on, chosen=ticked)
     if row.text and row.limit is None and not row.on:
         return dataclasses.replace(before, on=False)
     return row
@@ -323,7 +319,7 @@ def _assumed(row: _Row) -> bool:
 
 def _stored_form(row: _Row) -> dict:
     index, subject, product, duration = row.scope
-    out = {"index": index, "subject": subject, "confirmed": row.confirmed, "off": not row.on}  # fmt: skip
+    out = {"index": index, "subject": subject, "confirmed": row.confirmed, "chosen": row.chosen, "off": not row.on}  # fmt: skip
     if row.held is not None:
         return out
     out |= {"product": product, "duration": duration, "share_of": row.share_of, "limit": row.limit, "unit": row.unit}  # fmt: skip
@@ -446,9 +442,10 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
         stored, damaged = {"minimise": C.CAPEX}, True
         config = {**config, G.FIELD: None}
         notes.append(DAMAGED)
-    before = _read_rows(config, template, offer, stored)
-    rows = _edited_days([_edited(r, edits.rows.get(r.id, RowEdit())) for r in before], edits.make_up)  # fmt: skip
-    rows = _held_back(rows, before, edits)
+    read = _read_rows(config, template, offer, stored)
+    before = _held_back(read)
+    rows = _edited_days([_edited(r, edits.rows.get(r.id, RowEdit())) for r in read], edits.make_up)  # fmt: skip
+    rows = _held_back(rows)
     minimise = edits.minimise or stored["minimise"]
     if edits.rows.keys() - {r.id for r in before}:
         notes.append(GONE)
@@ -607,11 +604,11 @@ def _whole(amount: float) -> str:
 def _contract(p: C.Product) -> str:
     """The amount promised in a year, or that of each period."""
     unit = W._UNITS.get(p.contract_unit, W._clean(p.contract_unit, 20))
-    amounts = p.contract_by_period or {}
+    amounts = {k: _whole(x) for k, x in (p.contract_by_period or {}).items()}
     if len(set(amounts.values())) < 2:
         return f"{_whole(p.contract)} {unit}"
     return W._and(
-        f"{_whole(x)}{'' if i else f' {unit}'} in {W._clean(k)}"
+        f"{x}{'' if i else f' {unit}'} in {W._clean(k)}"
         for i, (k, x) in enumerate(amounts.items())
     )
 

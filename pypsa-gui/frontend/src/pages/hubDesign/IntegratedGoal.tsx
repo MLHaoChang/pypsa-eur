@@ -136,7 +136,7 @@ function GoalOf({ project }: { project: string }) {
   const counts = page.groups.some(g => g.rows.some(r => r.on))
   const why = readOnly ? 'This project is read-only.'
     : save.isError ? GOAL_SAVE_FAILED
-      : failed ? GOAL_CHECK_FAILED
+      : failed ? [refusal(checked.error), GOAL_CHECK_FAILED].filter(Boolean).join(' ')
         : !settled ? GOAL_CHECKING : page.problem ? `Cannot be saved: ${page.problem.text}`
           : !page.changed ? (save.isSuccess ? 'Saved.' : page.stored || !counts ? 'Nothing new to save.' : GOAL_PROPOSED)
             : `Not saved yet.${hasResult ? ' Saving makes the last result out of date.' : ''}`
