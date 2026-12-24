@@ -500,6 +500,7 @@ def test_a_link_networks_fingerprint_ignores_ports_another_network_registered():
 
 
 def test_a_populated_extra_port_still_changes_the_fingerprint():
+    _load_a_three_port_link()          # a fresh process does not know the port yet
     n = _link_network()
     n.add("Bus", "heat")
     before = _fingerprints(n)
@@ -512,6 +513,7 @@ def test_a_populated_extra_port_still_changes_the_fingerprint():
 
 
 def test_a_time_varying_extra_port_efficiency_changes_the_fingerprint():
+    _load_a_three_port_link()          # a fresh process does not know the port yet
     n = _link_network()
     n.add("Bus", "heat")
     n.links.loc["trafo", "bus2"] = "heat"
