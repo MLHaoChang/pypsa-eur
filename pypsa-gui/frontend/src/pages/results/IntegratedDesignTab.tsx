@@ -273,7 +273,7 @@ export default function IntegratedDesignTab() {
   return (
     <PageBody>
       {runUnknown && <p role="alert" className="text-[12px] text-warn">{RUN_READ_FAILED} <button type="button" className={link} onClick={() => void readRun()}>Read it again</button></p>}
-      {run && on && project && <IntegratedRunSteps project={project} run={run} />}
+      {run && on && project && <IntegratedRunSteps key={run.job_id} project={project} run={run} />}
       {run && !on && <RunEnded run={run} />}
       {on && data?.answer && !isError && <p className="text-[12px] text-text">{DESIGN_EARLIER}</p>}
       {isLoading && <p className="text-[12px] text-muted">Reading the integrated design…</p>}

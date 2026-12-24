@@ -304,6 +304,10 @@ class _Of:
         if isinstance(t, C.Index):
             return
         self.limit = f"{'at most' if self.at_most else 'at least'} {_plain(t.limit * self.scale, 12)}"
+        if t.index == "eens_share":
+            # A limit can be a ten-thousandth of a percent: a figure has a digit more than it.
+            typed = _decimals(_plain(t.limit * self.scale, 12))
+            self.digits = max(self.digits, typed + 1)
         #: The target inside the sentence of the goal.
         self.sentence = (
             f"{self.limit} {self.long}{whose}"

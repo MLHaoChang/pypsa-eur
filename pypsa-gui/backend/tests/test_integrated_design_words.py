@@ -1341,3 +1341,14 @@ def test_a_goal_on_the_share_of_the_demand_is_told_as_one(tmp_path):
         out,
     )
     assert "failure-free" not in out and "Export" not in out
+
+
+@pytest.mark.parametrize(
+    "limit, says",
+    [(1e-6, "0.00040"), (1.5e-6, "0.000400"), (1e-5, "0.0004"), (1e-2, "< 0.001")],
+)
+def test_a_small_share_of_the_demand_has_a_digit_more_than_its_limit(limit, says):
+    from tests import test_integrated_design_engine as E
+
+    site = SimpleNamespace(goal=C.Goal(C.CAPEX), short_interruption=None)
+    assert W._Of(E.share(limit), site).show(4e-6) == says

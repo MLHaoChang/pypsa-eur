@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from services import flow_service, site_facts, study_chain
+from services import flow_service, study_chain
 from services.integrated_design import contracts as C
 from services.integrated_design import goal as G
 from services.integrated_design import engine, inputs, job, store
@@ -61,13 +61,10 @@ def goal_of(network, config, folder) -> C.Goal:
     marker = flow_service.read_template(pathlib.Path(folder))
     if marker and not isinstance(marker.get("pack_overrides") or {}, dict):
         marker = {**marker, "pack_overrides": None}
-    offer = G.Offer(
-        site_facts.subjects(marker, network),
-        site_facts.products(marker, network),
-        site_facts.proposed_targets(marker, network),
-    )
+    settings = _plain(config)
     try:
-        return G.read(_plain(config), marker, offer).goal
+        # As the goal page reads it, growth factors included.
+        return G.read(settings, marker, G.offer_of(marker, network, settings)).goal
     except G.GoalError as exc:
         raise job.Refused(f"The goal cannot be used: {exc}") from exc
 

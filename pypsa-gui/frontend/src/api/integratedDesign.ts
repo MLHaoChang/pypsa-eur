@@ -238,6 +238,8 @@ export interface DesignRun {
   /** How many sets of units were simulated once; both null outside the second step. */
   sets_done: number | null
   sets: number | null
+  /** The job of the run under way; null when nothing runs. */
+  job_id: string | null
   /** After `stopped` or `failed`: why, as a sentence, in which step, and when. */
   reason: string | null
   ended_in: RunStepId | null

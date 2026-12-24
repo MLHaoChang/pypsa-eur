@@ -14,7 +14,7 @@ import { ASK_EVERY_MS } from '../../hooks/useIntegratedDesign'
 import { IntegratedRun, RUN_NOT_SAVED, RUN_NOT_VALIDATED, RUN_READ_FAILED, RUN_START_FAILED, RUN_STOP_FAILED, RUN_UNDER_WAY, RUN_WAITS } from './IntegratedRun'
 
 const URL = '/projects/My%20site/integrated-design'
-const IDLE: DesignRun = { state: 'idle', steps: ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' })) as DesignRun['steps'], sets_done: null, sets: null, reason: null, ended_in: null, ended_at: null, started_at: null }
+const IDLE: DesignRun = { state: 'idle', job_id: null, steps: ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' })) as DesignRun['steps'], sets_done: null, sets: null, reason: null, ended_in: null, ended_at: null, started_at: null }
 const at = (n: number, more: Partial<DesignRun> = {}): DesignRun => ({
   ...IDLE, state: 'running', ...more,
   steps: IDLE.steps.map((s, i) => ({ ...s, state: i < n ? 'done' : i === n ? 'running' : 'waiting' })),
@@ -184,6 +184,21 @@ describe('IntegratedRun', () => {
     await ready()
     expect(http.post.mock.calls.map(c => c[0])).toEqual([`${URL}/run/abort`])
     expect(screen.getByTestId('integrated-run-ended').textContent).toBe('The run was stopped.')
+  })
+
+  it('a stop that worked says nothing of the next run', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    run = at(1, { job_id: 'a' })
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop the run' }))
+    // It is stopped, and somebody starts the next one, before the page asks again.
+    http.post.mockImplementationOnce(async () => ({ data: run }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop it' }))
+    await screen.findByRole('button', { name: 'Stopping…' })
+    run = at(0, { job_id: 'b' })
+    await act(() => vi.advanceTimersByTimeAsync(ASK_EVERY_MS))
+    await screen.findByText('Step 1 of 3: baseline')
+    expect((screen.getByRole('button', { name: 'Stop the run' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('says when a stop failed', async () => {

@@ -168,7 +168,7 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
         {goal.data?.no_reliability && <p className="text-[12px] text-warn">{goal.data.no_reliability}</p>}
       </header>
       {isError && <p role="alert" className="flex flex-wrap items-center gap-2 text-[12px] text-warn">{RUN_READ_FAILED} <Btn onClick={() => void refetch()}>Read it again</Btn></p>}
-      {run && on ? <IntegratedRunSteps project={project} run={run} /> : (
+      {run && on ? <IntegratedRunSteps key={run.job_id} project={project} run={run} /> : (
         <>
           <ol className={`flex list-decimal flex-col gap-0.5 pl-5 ${note}`}>
             {Object.values(STEPS).map(s => <li key={s.name}><span className="font-semibold text-text">{s.name}:</span> {s.text}</li>)}
