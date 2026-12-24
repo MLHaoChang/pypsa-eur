@@ -1,4 +1,9 @@
 {
+  "modelSettings": {
+    "claude-sonnet-5-6": {
+      "autoCompactWindow": 200000
+    }
+  },
   "hooks": {
     "SessionStart": [
       {
