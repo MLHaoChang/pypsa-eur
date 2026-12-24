@@ -164,7 +164,7 @@ def _rows(
         array = np.asarray(values, dtype=float)
         return xr.DataArray(array, dims="name", coords={"name": names})
 
-    m = n.model
+    m = flow.model
     loss, flow = (of.sel(name=names) for of in (loss, flow))
     curve = each(curve)
     pu = c.da.s_max_pu.sel(snapshot=sns, name=names)

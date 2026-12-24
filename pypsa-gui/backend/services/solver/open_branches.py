@@ -231,7 +231,8 @@ def _write(
     import xarray as xr
     from linopy import LinearExpression
 
-    m, multi = n.model, bool(n._multi_invest)
+    m = next(iter(flows.values())).model if flows else n.model
+    multi = bool(n._multi_invest)
     nothing = carries_nothing(n, sns)
     n.calculate_dependent_values()
     column = {cls: pd.Index(flow.indexes["name"]) for cls, flow in flows.items()}

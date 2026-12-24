@@ -222,6 +222,161 @@ def _refuse(text: str, short: float):
     return exc
 
 
+@dataclass
+class _Hours:
+    """What the balances read per hour: the critical load ``need`` per bus, the gensets as fixed MW and as sizes the
+    solve chooses with their availability. ``lossy``: the kinds of branch whose losses count."""
+
+    n: Any
+    coord: pd.Index
+    ways: _Ways
+    need: dict[str, pd.Series]
+    fixed: dict[str, pd.Series]
+    chosen: dict[str, list[tuple[Any, pd.Series]]]
+    lossy: frozenset[str]
+
+    def part(self, at: slice) -> _Hours:
+        """Some of the hours, for gensets with fixed sizes."""
+        coord = self.coord[at]
+        coord.name = self.coord.name
+        need, fixed = (
+            {bus: values.iloc[at] for bus, values in of.items()}
+            for of in (self.need, self.fixed)
+        )
+        ways = _Ways(self.n, self.ways.sns[at], self.ways.ends)
+        return _Hours(self.n, coord, ways, need, fixed, self.chosen, self.lossy)
+
+
+def _case(n, m, hours: _Hours, case, end: str, units, power, k: int):
+    """The balances of one case, in the model ``m``: the storage output they need, in all and per bus. ``units``: the
+    largest genset per bus. ``power``: per bus what the storages can give, as sizes the solve chooses and a sum."""
+    from services.solver.island import _Lin, _row
+
+    sns = hours.ways.sns
+    deficit = m.add_variables(
+        lower=0.0, coords=[hours.coord], name=f"Island-deficit{end}"
+    )
+    inflow: dict[str, _Lin] = {}
+    total = _Lin(sns)
+    for bus in units:
+        given = m.add_variables(
+            lower=0.0, coords=[hours.coord], name=f"Island-gensets-{bus}{end}"
+        )
+        most = _Lin(sns).plus(hours.fixed[bus])
+        for var, available in hours.chosen[bus]:
+            most.var(var, available, hours.coord)
+        if case is not None and bus in case:
+            most.plus(-case[bus] * units[bus])
+            if not hours.chosen[bus]:
+                most.const = most.const.clip(lower=0.0)
+        _row(m, most, _Lin(sns).var(given), f"Site-gensets-{bus}{end}", hours.coord)
+        inflow[bus] = _Lin(sns).var(given)
+        total.var(given)
+    beyond = None
+    if case is None and units:
+        most = _Lin(sns).plus(
+            sum(hours.fixed.values()) - k * max(units.values(), default=0.0)
+        )
+        sizes = [pair for pairs in hours.chosen.values() for pair in pairs]
+        for var, available in sizes:
+            most.var(var, available, hours.coord)
+        if not sizes:
+            most.const = most.const.clip(lower=0.0)
+        elif float(most.const.min()) < 0:
+            # Without it, the lost units alone would force a purchase. What the gensets give beyond the limit
+            # counts as storage output, as in the row of a site on one bus.
+            beyond = m.add_variables(
+                lower=0.0, coords=[hours.coord], name=f"Island-beyond{end}"
+            )
+            most.var(beyond)
+        _row(m, most, total, f"Island-genset-reserve{end}", hours.coord)
+    stored: dict[str, Any] = {}
+    out_of_storage = _Lin(sns)
+    for bus, (sizes, size) in power.items():
+        given = stored[bus] = m.add_variables(
+            lower=0.0, coords=[hours.coord], name=f"Island-storage-{bus}{end}"
+        )
+        most = _Lin(sns).plus(size)
+        for var in sizes:
+            most.var(var)
+        if sizes or math.isfinite(size):
+            _row(m, most, _Lin(sns).var(given), f"Site-storage-{bus}{end}", hours.coord)
+        inflow.setdefault(bus, _Lin(sns)).var(given)
+        out_of_storage.var(given)
+    if beyond is not None:
+        out_of_storage.var(beyond)
+    _row(m, _Lin(sns).var(deficit), out_of_storage, f"Site-deficit{end}", hours.coord)
+    _flows(n, m, hours.ways, hours.coord, end, inflow, hours.lossy)
+    for bus in dict.fromkeys([*inflow, *hours.need]):
+        need = _Lin(sns)
+        if bus in hours.need:
+            need.plus(hours.need[bus])
+        have = inflow.get(bus, _Lin(sns))
+        _row(m, have, need, f"Site-balance-{bus}{end}", hours.coord)
+    return deficit, stored
+
+
+#: Hours in one portion of ``_least``: a model twice as long takes more than twice the time.
+PORTION = 1000
+
+
+def _least(
+    n, hours: _Hours, cases, units, power, k: int
+) -> dict[str, np.ndarray] | None:
+    """Per case the least output of the storages in every hour, worked out before the solve. None where some hour has
+    no answer. No hour depends on another one here, so this goes in portions."""
+    import linopy
+
+    free = {bus: ([], math.inf) for bus in power}
+    out: dict[str, list[np.ndarray]] = {end: [] for end in cases}
+    for at in range(0, len(hours.coord), PORTION):
+        part = hours.part(slice(at, at + PORTION))
+        m = linopy.Model()
+        outputs = {
+            end: _case(n, m, part, case, end, units, free, k)[0]
+            for end, case in cases.items()
+        }
+        m.add_objective(sum(1 * v.sum() for v in outputs.values()))
+        status, _condition = m.solve(solver_name="highs", output_flag=False)
+        if status != "ok":
+            return None
+        for end, v in outputs.items():
+            out[end].append(np.maximum(v.solution.to_numpy(), 0.0))
+    return {end: np.concatenate(values) for end, values in out.items()}
+
+
+def _alike(n, sns, ways, load, gensets) -> tuple[Any, np.ndarray]:
+    """One hour for each set of hours with the same loads, gensets and ratings, and per hour which one it is."""
+    from services.solver.island import _dense, _genset_out
+
+    out = [_genset_out(n, g) for g in gensets]
+    given = [
+        _dense(n, comp, "p_max_pu", sns, [g]) * efficiency
+        for g, (comp, efficiency) in zip(gensets, out, strict=True)
+    ]
+    seen = [load, *given, ways.most, ways.back, ways.efficiency, *ways.share.values()]
+    values = np.hstack([frame.to_numpy(dtype=float) for frame in seen])
+    _rows, first, which = np.unique(
+        values, axis=0, return_index=True, return_inverse=True
+    )
+    order = np.argsort(first)
+    return sns[first[order]], np.argsort(order)[which.reshape(-1)]
+
+
+def _every_hour(variable, which: np.ndarray, coord):
+    """A variable of the hours of ``_alike``, given to every hour."""
+    import xarray as xr
+
+    data = variable.data.isel(snapshot=which).reset_index("snapshot", drop=True)
+    data = data.drop_vars("snapshot", errors="ignore")
+    data = data.assign_coords(
+        xr.Coordinates.from_pandas_multiindex(coord, "snapshot")
+        if isinstance(coord, pd.MultiIndex)
+        else {"snapshot": coord}
+    )
+    return type(variable)(data, variable.model, variable.name)
+
+
 def add_rows(
     n,
     sns_p,
@@ -236,11 +391,44 @@ def add_rows(
     unit_rating: dict[str, float],
     k: int,
 ) -> Site:
-    """The balances of one period, for every case. ``island`` adds the energy rows, which need the bridge energy."""
-    from services.solver.island import _dense, _genset_out, _Lin, _nominal, _row
+    """The balances of one period, for every case. ``island`` adds the energy rows, which need the bridge energy.
+
+    Hours with the same loads, gensets and ratings share one balance where the storages stand on one bus: the least
+    they have to give is then the same, and no other hour gains from more. On several buses the split between them
+    may differ from hour to hour, with what is stored. Where the gensets, links and lines have fixed sizes as well,
+    that least is worked out beforehand (``_least``), and the solve only holds the storages to it."""
+    from services.solver.island import (
+        _dense,
+        _genset_out,
+        _Lin,
+        _nominal,
+        _row,
+        xr_series,
+    )
 
     m = n.model
+    every, which = coord, None
+    ends = branches(
+        n,
+        period,
+        units,
+        {
+            *(_bus(n, g) for g in gensets),
+            *(str(n.storage_units.at[s, "bus"]) for s in storages),
+        },
+        {str(n.loads.at[x, "bus"]) for x in critical},
+    )
+    ways = _Ways(n, sns_p, ends)
     load = _dense(n, "Load", "p_set", sns_p, critical)
+    if len({str(n.storage_units.at[s, "bus"]) for s in storages}) <= 1:
+        few, which = _alike(n, sns_p, ways, load, gensets)
+        if len(few) < len(sns_p):
+            coord = coord[coord.get_indexer(few)]
+            coord.name = every.name  # a MultiIndex loses it
+            load, sns_p = load.loc[few], few
+            ways = _Ways(n, sns_p, ends)
+        else:
+            which = None
     at_load: dict[str, list[str]] = {}
     for x in critical:
         at_load.setdefault(str(n.loads.at[x, "bus"]), []).append(x)
@@ -275,10 +463,7 @@ def add_rows(
         stored = bus in power and (bool(power[bus][0]) or power[bus][1] > 0)
         return there or stored
 
-    sources = set(at_genset) | set(at_storage)
-    ends = branches(n, period, units, sources, set(at_load))
-    ways = _Ways(n, sns_p, ends)
-    starts = {bus for bus in sources if gives(bus)}
+    starts = {bus for bus in {*at_genset, *at_storage} if gives(bus)}
     peak = load.max()
 
     def unserved(starts: set[str]) -> list[str]:
@@ -325,73 +510,48 @@ def add_rows(
                 )
             lost.append(case)
 
-    out = []
+    lossy = frozenset(cls for cls in ways.lines if f"{cls}-loss" in m.variables)
+    need = {bus: load[names].sum(axis=1) for bus, names in at_load.items()}
+    hours = _Hours(n, coord, ways, need, fixed, chosen, lossy)
+    cases = {}
     for i, case in enumerate(lost):
         end = tag if case is None else f"-lost-{'+'.join(map(str, case))}" + tag
         if case is not None and len({*case.values()}) > 1:
             end = f"-{i}{end}"  # two of one bus and one of another, and the reverse
-        deficit = m.add_variables(
-            lower=0.0, coords=[coord], name=f"Island-deficit{end}"
-        )
-        inflow: dict[str, _Lin] = {}
-        total = _Lin(sns_p)
-        for bus in at_genset:
-            given = m.add_variables(
-                lower=0.0, coords=[coord], name=f"Island-gensets-{bus}{end}"
+        cases[end] = case
+
+    least = None
+    if (
+        len(power) <= 1
+        and not any(chosen.values())
+        and not any(ways.sized(way) for way in ends)
+    ):
+        least = _least(n, hours, cases, unit, power, k)
+    out = []
+    for end, case in cases.items():
+        name = "" if case is None else end[: len(end) - len(tag)]
+        if least is None:
+            deficit, stored = _case(n, m, hours, case, end, unit, power, k)
+            if which is not None:
+                deficit = _every_hour(deficit, which, every)
+                stored = {b: _every_hour(v, which, every) for b, v in stored.items()}
+        else:
+            lower = least[end] if which is None else least[end][which]
+            lower = pd.Series(lower, index=every)
+            deficit = m.add_variables(
+                lower=xr_series(lower, every),
+                coords=[every],
+                name=f"Island-deficit{end}",
             )
-            most = _Lin(sns_p).plus(fixed[bus])
-            for var, available in chosen[bus]:
-                most.var(var, available, coord)
-            if case is not None and bus in case:
-                most.plus(-case[bus] * unit[bus])
-                if not chosen[bus]:
-                    most.const = most.const.clip(lower=0.0)
-            _row(m, most, _Lin(sns_p).var(given), f"Site-gensets-{bus}{end}", coord)
-            inflow[bus] = _Lin(sns_p).var(given)
-            total.var(given)
-        beyond = None
-        if case is None and at_genset:
-            most = _Lin(sns_p).plus(
-                sum(fixed.values()) - k * max(unit.values(), default=0.0)
-            )
-            sizes = [pair for pairs in chosen.values() for pair in pairs]
-            for var, available in sizes:
-                most.var(var, available, coord)
-            if not sizes:
-                most.const = most.const.clip(lower=0.0)
-            elif float(most.const.min()) < 0:
-                # Without it, the lost units alone would force a purchase. What the gensets give beyond the limit
-                # counts as storage output, as in the row of a site on one bus.
-                beyond = m.add_variables(
-                    lower=0.0, coords=[coord], name=f"Island-beyond{end}"
+            stored = dict.fromkeys(power, deficit)
+            for bus, (sizes, size) in power.items():
+                most = _Lin(every).plus(size)
+                for var in sizes:
+                    most.var(var)
+                _row(
+                    m, most, _Lin(every).var(deficit), f"Site-storage-{bus}{end}", every
                 )
-                most.var(beyond)
-            _row(m, most, total, f"Island-genset-reserve{end}", coord)
-        stored: dict[str, Any] = {}
-        out_of_storage = _Lin(sns_p)
-        for bus, (sizes, size) in power.items():
-            given = stored[bus] = m.add_variables(
-                lower=0.0, coords=[coord], name=f"Island-storage-{bus}{end}"
-            )
-            most = _Lin(sns_p).plus(size)
-            for var in sizes:
-                most.var(var)
-            _row(m, most, _Lin(sns_p).var(given), f"Site-storage-{bus}{end}", coord)
-            inflow.setdefault(bus, _Lin(sns_p)).var(given)
-            out_of_storage.var(given)
-        if beyond is not None:
-            out_of_storage.var(beyond)
-        _row(m, _Lin(sns_p).var(deficit), out_of_storage, f"Site-deficit{end}", coord)
-        _flows(n, m, ways, coord, end, inflow)
-        for bus in dict.fromkeys([*inflow, *at_load]):
-            need = _Lin(sns_p)
-            if bus in at_load:
-                need.plus(load[at_load[bus]].sum(axis=1))
-            have = inflow.get(bus, _Lin(sns_p))
-            _row(m, have, need, f"Site-balance-{bus}{end}", coord)
-        out.append(
-            Case("" if case is None else end[: len(end) - len(tag)], deficit, stored)
-        )
+        out.append(Case(name, deficit, stored))
     return Site(out, only_in_the_sum)
 
 
@@ -419,7 +579,9 @@ def _name_a_narrow_bus(ways: _Ways, load, at_load, fixed, chosen, power) -> None
             )
 
 
-def _flows(n, m, ways: _Ways, coord, end: str, inflow: dict[str, Any]) -> None:
+def _flows(
+    n, m, ways: _Ways, coord, end: str, inflow: dict[str, Any], lossy: frozenset[str]
+) -> None:
     """One flow per branch and hour; what arrives and leaves goes into ``inflow`` of its buses."""
     from services.solver.island import _Lin, _nominal, _row
 
@@ -462,7 +624,7 @@ def _flows(n, m, ways: _Ways, coord, end: str, inflow: dict[str, Any]) -> None:
         kw = {"coords": [coord, index]}
         flow = flows[cls] = m.add_variables(name=f"Island-{cls.lower()}{end}", **kw)
         loss = None
-        if f"{cls}-loss" in m.variables:
+        if cls in lossy:
             loss = m.add_variables(
                 lower=0.0, name=f"Island-{cls.lower()}-loss{end}", **kw
             )

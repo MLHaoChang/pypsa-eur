@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -106,6 +107,33 @@ def test_a_load_that_no_source_can_reach_is_refused_by_name(how):
         n.links["active"] = False
     with pytest.raises(IslandRefusal, match="can reach the critical load “crit”"):
         _solve(n, _island())
+
+
+@pytest.mark.parametrize("how", ["electrolyser", "process", "unknown bus"])
+def test_the_check_names_the_load_that_only_such_a_way_reaches(how):
+    n = _behind(max_hours=8.0)
+    if how == "electrolyser":
+        n.links["eh_role"] = "electrolyser"
+    if how == "process":
+        n.links["eh_process"] = True
+    if how == "unknown bus":
+        n.buses.loc["site", "carrier"] = "sludge"
+    text = "can reach the critical load “crit”"
+    with pytest.raises(IslandRefusal, match=text):
+        _solve(n.copy(), _island())
+    n.optimize(solver_name="highs")
+    n.storage_units["p_nom_opt"] = 100.0
+    out = island_survival.survival(n, _island())
+    assert out["state"] == island_survival.FAILS and text in out["reason"]
+
+
+def test_a_chiller_needs_a_third_of_the_cooling_it_gives():
+    n = _behind(3.0, hall="cooling", max_hours=2.0)
+    n.loads["p_set"] = n.loads["p_set"].where(n.loads.index != "crit", 3.0)
+    n.loads_t.p_set = n.loads_t.p_set.drop(columns="crit", errors="ignore")
+    solved = _solve(n, _island())
+    given = solved.model.solution["Island-deficit"]
+    assert given.max().item() == pytest.approx(1.0, abs=TOL)
 
 
 def test_a_link_with_another_role_is_a_way():
@@ -368,3 +396,41 @@ def test_the_check_loses_the_genset_at_its_own_bus():
     ):
         n.storage_units["p_nom_opt"] = size
         assert island_survival.survival(n, island)["state"] == state
+
+
+@pytest.mark.parametrize("losses", [False, True])
+def test_the_short_ways_to_the_same_plan(losses, monkeypatch):
+    """The critical load repeats after 6 hours, and a genset stands still for a time. Hours that are alike share a
+    balance, and what the battery has to give is worked out beforehand."""
+    line_losses.install()
+
+    def plan():
+        n = _two_halls(hours=24, max_hours=2.0)
+        n.remove("Link", "feeder")
+        n.buses["v_nom"] = 20.0
+        n.add("Line", "feeder", bus0="site", bus1="hall", x=1.0, r=0.5, s_nom=4.0)
+        n.loads_t.p_set["crit"] = [6.0, 7.0, 8.0, 10.0, 9.0, 6.5] * 4
+        n.generators_t.p_max_pu["a"] = [1.0] * 20 + [0.0] * 4
+        rows = island_extra_functionality(_with("a", "b", "c", k=1))
+        n.optimize(
+            solver_name="highs", extra_functionality=rows, transmission_losses=losses
+        )
+        return n.objective, _p_nom(n), n.model.constraints
+
+    def hours(rows):
+        return rows["Site-balance-hall"].sizes["snapshot"]
+
+    cost, size, rows = plan()
+    same = pytest.approx(cost), pytest.approx(size)
+    assert size > 1.0 and "Site-balance-hall" not in rows
+    monkeypatch.setattr(island_site, "PORTION", 5)
+    assert plan()[:2] == same
+    with monkeypatch.context() as without:
+        without.setattr(island_site, "_least", lambda *_: None)
+        *found, rows = plan()
+        assert tuple(found) == same and hours(rows) == 10
+        without.setattr(
+            island_site, "_alike", lambda n, sns, *_: (sns, np.arange(len(sns)))
+        )
+        *found, rows = plan()
+        assert tuple(found) == same and hours(rows) == 24
