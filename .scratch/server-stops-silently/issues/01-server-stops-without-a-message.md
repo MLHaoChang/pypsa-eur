@@ -20,3 +20,9 @@ The page shows "The investment case could not finish" and "Network Error"; the s
 The microgrid journey crashed in a local repeat with the crash trace on (segmentation fault, memory fine). Two requests read a netCDF file at the same moment; `control_strategy.py` `_without_grid` read it without the netCDF lock. Fixed by 81d97f9618, on master since 54f602ad5c. Both crashed heads (3a3cf702, a7b26249) lacked it.
 
 Still open: whether the investment case's crash (#3324) is the same; 50 rounds with the fix; a guard in the tests that fails on any netCDF read or write outside the lock.
+
+## 24 December, 06:27Z: the investment case's crash is the same
+
+Reproduced on the version CI tested (the merge of #3324 with master e973d4e3), in 2 of 4 runs; the trace read points at the same line. The server died at the page's first click, before any solve, because the page also asks for the control strategy. The read without the lock was on master from 23 December until 54f602ad5c.
+
+Still open: 25 rounds before and after the fix, the guard, the log and exit code of the test server, and switching off PyPSA's question to GitHub for its newest version, which it asks in the middle of a read.
