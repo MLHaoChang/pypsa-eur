@@ -242,3 +242,24 @@ def test_a_plant_built_over_the_years_has_whole_units_behind_a_grid_link_too():
     two = _screen([_plant(2, 20.0)], 20.0)["metrics"]["lole_hours"] / 8760
     assert chance[0] == pytest.approx(two)
     assert chance[150] < 0.01
+
+
+def test_a_battery_beside_a_grid_connection_does_not_stand_in_for_one_unit():
+    """The battery rule (revision 7) reads a plant's units: one of four out is a failure, all four up is none."""
+    hours = 2000
+    grid = np.full(hours, 10.0)
+    battery = mc.StorageSpec(name="battery", p_nom_mw=10.0, e_nom_mwh=1e6, eff_store=1.0, eff_dispatch=1.0)  # fmt: skip
+    plain = mc.MCInputs(
+        units=(_plant(),),
+        residual=np.full(hours, 50.0) - grid,
+        weights=np.ones(hours),
+        periods=(("ALL", 0, hours),),
+        nyears=1.0,
+    )
+    held = dataclasses.replace(plain, storage=(battery,), import_firm=(("grid", grid),))
+
+    def short(inputs, **kw):
+        return mc.simulate(inputs, draws=100, seed=3, **kw)[0]
+
+    assert np.array_equal(short(held), short(plain))
+    assert short(held, battery_help=True).mean() < 0.5 * short(plain).mean()
