@@ -181,6 +181,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "capex_budget_unclear": "scenarios",
     "capex_budget_asset_not_covered": "scenarios",
     "capex_budget_not_applied": "scenarios",
+    "capex_budget_unreadable": "scenarios",
     "rolling_horizon_exceeds_snapshots": "scenarios",
     "rolling_horizon_invalid": "scenarios",
     "rolling_overlap_exceeds_horizon": "scenarios",

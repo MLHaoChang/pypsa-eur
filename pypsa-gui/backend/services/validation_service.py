@@ -2458,6 +2458,8 @@ def _check_capex_budget(n, solver_config) -> list[Issue]:
     from services.solver import capex_budget
 
     issues: list[Issue] = []
+    if capex_budget.unreadable(solver_config):
+        issues.append(_warn("capex_budget_unreadable", "", "", capex_budget.UNREADABLE))
     if capex_budget.not_applied(solver_config):
         issues.append(_warn("capex_budget_not_applied", "", "",
                             f"{capex_budget.NOT_APPLIED} Nothing is built in this run. The budget applies again "
