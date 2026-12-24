@@ -304,11 +304,12 @@ def _peak_site(stores=()):
 
 @pytest.mark.parametrize("stores", [(), (mc.StorageSpec("battery", 1.0, 2.0, 1.0, 1.0),)], ids=["none", "battery"])
 def test_one_usual_outage_at_a_rare_hour_is_on_the_upper_end(stores):
-    """With the battery the first two hours are carried."""
+    """With the battery the first two hours of an outage within the peak are carried: summed
+    over the 32 courses of five hours (out 5 % of the time, back within an hour with 1/40)."""
     from services.adequacy import enough_draws as E  # noqa: N812
 
     site = _peak_site(stores)
-    exact = 0.25 if not stores else 0.15
+    exact = 0.25 if not stores else 0.142603
     assert _run(site, 20_000)["lole_hours"] == pytest.approx(exact, rel=0.15)
     for seed in range(12):
         res = E.draw_plan(lambda hub, _a, **k: mc.mc_adequacy(hub, **k), site, 0.9 * exact, first=500,
