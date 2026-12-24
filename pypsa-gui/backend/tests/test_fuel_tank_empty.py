@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import dataclasses
+import threading
 
 import numpy as np
 import pytest
@@ -267,6 +268,76 @@ def test_the_hub_s_surplus_saves_the_pocket_s_fuel_as_far_as_its_feeder_carries(
     assert eue[0] == pytest.approx(3 * 40)
 
 
+def test_gensets_that_do_not_charge_leave_a_pocket_on_its_own_alone():
+    # 4 MW are cut off and lack everything. The hub's 6 MW have the grid for 24 h,
+    # so its genset burns nothing, and then lasts 24 h without the grid.
+    H = 48  # noqa: N806
+    pocket = mc.PocketSpec("critical", (("feeder", 1.0 - 1e-9, 1e10),), np.full(H, 4.0))
+    inputs = _site(
+        H=H,
+        out=[(24, 48)],
+        units=(_unit(GRID, 6.0), _unit(GENSET, 10.0)),
+        tank=_tank(360.0, charges=False),
+        storage=(mc.StorageSpec("s", 10.0, 500.0, 0.5, 1.0),),
+        pockets=(pocket,),
+    )
+    _, eue = mc.simulate(inputs, draws=1, seed=0, initial_soc_frac=0.0)
+    assert eue[0] == pytest.approx(4 * 48)
+    assert _zonal(inputs, draws=1, initial_soc_frac=0.0)[1][0] == eue[0]
+
+
+def test_gensets_that_do_not_charge_send_the_hub_what_the_way_out_carries():
+    # 6 of 10 MW at the hub, without a grid; 2 MW can leave the pocket. Its genset
+    # gives 4 + 2 of its 7 MW, 15 MW of fuel: 24 h, and its battery gets nothing.
+    H = 48  # noqa: N806
+    pocket = mc.PocketSpec(
+        "critical",
+        (("feeder", 0.0, 50.0),),
+        np.full(H, 4.0),
+        units=(GENSET,),
+        stores=("s",),
+        feeder_mw=(np.full(H, 2.0),),
+        back_mw=(np.full(H, 2.0),),
+    )
+    inputs = _site(
+        H=H,
+        units=(_unit(GRID, 0.0), _unit(GENSET, 7.0)),
+        tank=_tank(360.0, charges=False),
+        storage=(mc.StorageSpec("s", 10.0, 500.0, 0.5, 1.0),),
+        pockets=(pocket,),
+    )
+    _, eue = mc.simulate(inputs, draws=1, seed=0, initial_soc_frac=0.0)
+    assert eue[0] == pytest.approx(4 * 24 + 10 * 24)
+    assert _zonal(inputs, draws=1, initial_soc_frac=0.0)[1][0] == eue[0]
+
+
+def test_what_the_pocket_s_battery_takes_from_the_feeder_its_units_must_give():
+    # For 24 h the feeder brings 5 MW, all for the battery (a tenth is kept: 12 MWh),
+    # so the genset carries the 4 MW: 240 of 480 MWh of fuel. Then no feeder: 24 h
+    # of fuel and 3 h of battery.
+    H = 64  # noqa: N806
+    feeder = np.where(np.arange(H) < 24, 5.0, 0.0)
+    pocket = mc.PocketSpec(
+        "critical",
+        (("feeder", 0.0, 50.0),),
+        np.full(H, 4.0),
+        units=(GENSET,),
+        stores=("s",),
+        feeder_mw=(feeder,),
+        back_mw=(np.zeros(H),),
+    )
+    inputs = _site(
+        H=H,
+        units=(_unit(GRID, 20.0), _unit(GENSET, 4.0)),
+        tank=_tank(480.0),
+        storage=(mc.StorageSpec("s", 5.0, 500.0, 0.1, 1.0),),
+        pockets=(pocket,),
+    )
+    lole, _ = mc.simulate(inputs, draws=1, seed=0, initial_soc_frac=0.0)
+    assert lole[0] == pytest.approx(40 - 24 - 3)
+    assert _zonal(inputs, draws=1, initial_soc_frac=0.0)[0][0] == lole[0]
+
+
 # ── hours that stand for the year ───────────────────────────────────────────
 
 
@@ -283,6 +354,29 @@ def test_the_run_up_carries_the_tank_into_the_counted_hours():
     assert a.mean() == pytest.approx(b.mean(), rel=0.05)
     zonal = _zonal(week, draws=4000)[0]
     np.testing.assert_allclose(zonal, mc.simulate(week, draws=4000, seed=3)[0])
+
+
+def test_each_period_starts_with_a_full_tank():
+    # The first period ends 30 h into an outage, 6 h after its fuel; the second
+    # begins with one of 24 h.
+    inputs = _site(H=100, out=[(20, 74)], tank=_tank())
+    inputs = dataclasses.replace(inputs, periods=((2030, 0, 50), (2040, 50, 100)))
+    assert _both(inputs)[0][0] == pytest.approx(6)
+
+
+def test_a_genset_that_runs_every_day_does_not_unsettle_the_battery():
+    # Every evening needs the genset, and a delivery takes four days: the tank
+    # is never at the same level a week later. The battery still refills.
+    load = np.tile([8.0] * 18 + [14.0] * 6, 7)
+    week = _site(
+        H=168,
+        load=load,
+        units=(_unit(GRID, 10.0, q=0.01), _unit(GENSET, 3.0)),
+        tank=_tank(250.0, delivery=100.0),
+        storage=(mc.StorageSpec("s", 4.0, 12.0, 0.9, 0.9),),
+        weights=52.0,
+    )
+    assert mc.run_up_plan(week).refills
 
 
 def test_the_longer_hours_keep_the_tank():
@@ -478,6 +572,36 @@ def test_an_hour_can_be_short_with_fuel_while_the_battery_is_still_low(monkeypat
     assert np.all(upper >= exact - 1e-9)
 
 
+@pytest.mark.parametrize(
+    ("charges", "arrives", "mwh"),
+    [
+        (True, 1.0, (240 - 50 / 0.9) * 0.81),
+        (False, 1.0, 240.0),
+        (True, 0.8, (240 * 0.8 - 50 / 0.9) * 0.81),
+        (False, 0.8, 240 * 0.8),
+    ],
+)
+def test_how_much_the_site_can_lack_before_the_tank_is_empty(charges, arrives, mwh):
+    # 600 MWh at 0.4 give 240. A 50 MWh battery that is empty takes 55.6 of it, and
+    # what goes through it loses 19 %. A pocket may lose some on the way out.
+    battery = dataclasses.replace(BATTERY, eff_store=0.9, eff_dispatch=0.9)
+    one = np.ones(24)
+    pocket = mc.PocketSpec(
+        "critical",
+        (("feeder", 0.01, 50.0),),
+        one,
+        units=(GENSET,),
+        feeder_mw=(one,),
+        back_mw=(one,),
+        back_eff=(arrives * one,),
+    )
+    inputs = _site(
+        H=24, tank=_tank(charges=charges), storage=(battery,), pockets=(pocket,)
+    )
+    site = J._WithTank(inputs, (), slice(0, 24), ())
+    assert site.holds == pytest.approx(mwh)
+
+
 def test_a_large_tank_costs_next_to_nothing_and_none_costs_nothing():
     units = (_unit(GRID, 10.0, q=0.001), _unit(GENSET, 10.0, q=0.02))
     inputs = _site(H=8760, units=units)
@@ -570,3 +694,35 @@ def test_gas_and_oil_are_fuel_and_the_table_names_it():
     assert "too low" in row["shown"]
     n.remove("Generator", ["g", "d"])
     assert fuel_rows(n, ()) == []
+
+
+def test_a_certified_study_says_what_its_pass_rests_on():
+    from tests.eh_stage_fixtures import certifiable_weak_network
+    from tests.test_energy_hub_zonal_areas import _freeze
+
+    from services.adequacy import eh_study as S  # noqa: N812
+    from models.energy_hub import default_strong_grid_pack
+    from services.solver_service import SolverConfig
+    from services.adequacy.eh_review import review_report
+    from services.adequacy.verdict_line import verdict_line
+
+    frozen = _freeze(certifiable_weak_network())
+    pack = default_strong_grid_pack()
+    pack.availability.target_lole_h = 8000.0
+    st = S._Study(pack=pack, fixed_plan=({}, frozen), records=[], sections={})
+    st.mc_draws, st.mc_seed, st.mc_cov_target, st.ens_met = 200, 0, 0.05, None
+    st.stop_event, st.cfg = threading.Event(), SolverConfig(voll=150.0)
+    S._stage_mc_certify(st)
+    status, cert, reason = st.sections["certification"]
+    assert status == "ok", reason
+    assert {"base", "peaker"} <= set(cert["fuel_assumed"])
+    report = {
+        "mc_lole_h": cert["mc_lole_h"],
+        "sections": {"certification": {"status": "ok", "payload": cert}},
+    }
+    summary = review_report(report)["summary"]
+    assert summary["fuel_assumed"] is True
+    said = verdict_line({**summary, "verdict": "pass", "target_lole_h": 8000.0})
+    assert said.endswith("goal, if the fuel lasts through every outage.")
+    del cert["fuel_assumed"]
+    assert "fuel_assumed" not in review_report(report)["summary"]
