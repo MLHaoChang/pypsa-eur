@@ -220,12 +220,24 @@ def test_one_line_for_80_mw_whatever_its_size_today(today, true):
     _solve(n)
     loss = _loss(n)[0]
     assert n.lines.at["ab", "s_nom_opt"] == pytest.approx(80.0 + 1.5 * loss, abs=1e-3)
-    # The segments lie above the curve by 0.64 % at most of the loss at full load: at 300 MW where the resistance stays,
-    # at the built size otherwise.
     flow = n.lines_t.p0["ab"][0] - loss / 2
-    exact = true * (flow / 80.0) ** 2
-    full = 3 / 220**2 * 300.0**2 if today == 0 else true
-    assert exact * 0.99 <= loss <= exact * 1.01 + 0.0064 * full
+    built = today / n.lines.at["ab", "s_nom_opt"] if today > 0 else 1.0
+    exact = 3 / 220**2 * built * flow**2
+    assert exact == pytest.approx(true, rel=0.02)
+    assert exact * (1 - 1e-6) <= loss <= exact * 1.045
+
+
+@pytest.mark.parametrize("load", [2.0, 80.0, 250.0])
+def test_the_largest_size_hardly_changes_the_loss(load):
+    """Of a line that keeps its resistance. Its segments end at the largest size, however high that is."""
+    seen = []
+    for largest in (300.0, 2e3, 1e4, 1e6):
+        n = _sized(s_nom=0.0, r=3.0, s_nom_max=largest, capital_cost=1.0)
+        n.loads_t.p_set["load"] = n.loads["p_set"] = load
+        _solve(n)
+        true = 3 / 220**2 * n.lines_t.p0["ab"][0] ** 2
+        seen.append(_loss(n)[0] / true)
+    assert 0.99 <= min(seen) and max(seen) <= 1.045, seen
 
 
 def test_a_line_of_size_0_keeps_its_typed_resistance():
