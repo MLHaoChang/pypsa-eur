@@ -116,3 +116,22 @@ def test_what_needs_the_whole_net_is_refused():
         solve_cases(
             site(), rows(), inspect=lambda case, net: None, flows=PreparedFlows()
         )
+
+
+def test_a_switch_that_moves_gets_its_own_tables():
+    campus, flows = site(), PreparedFlows()
+    net = campus.net
+    mv1, mv2 = (int(net.bus.index[net.bus["name"] == b][0]) for b in ("MV1", "MV2"))
+    behind = pp.create_bus(net, 20.0, name="BEHIND")
+    net.load["bus"] = behind
+    pp.create_switch(net, mv1, behind, et="b", closed=True, name="S1")
+    two = pp.create_switch(net, mv2, behind, et="b", closed=False, name="S2")
+    at_one = solve_cases(campus, rows(), flows=flows)
+    net.switch["closed"] = False
+    assert "No supply" in solve_cases(campus, rows(), flows=flows)["intact"].no_supply
+    net.switch.at[two, "closed"] = True
+    at_two = solve_cases(campus, rows(), flows=flows)
+    same(solve_cases(campus, rows()), at_two)
+    assert not at_one["intact"].bus["vm_pu"].equals(at_two["intact"].bus["vm_pu"])
+    net.switch["closed"] = [True, False]
+    same(solve_cases(campus, rows(), flows=flows), at_one)

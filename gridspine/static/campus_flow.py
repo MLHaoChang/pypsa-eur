@@ -234,7 +234,8 @@ class PreparedFlows:
 
 #: What a study changes on a campus besides the power: a value of its own needs its own tables in ``PreparedFlows``.
 _STATE = (("load", "name"), ("load", "in_service"), ("sgen", "name"), ("sgen", "in_service"), ("trafo", "in_service"),
-          ("trafo", "tap_pos"), ("shunt", "name"), ("shunt", "step"), ("shunt", "q_mvar"))
+          ("trafo", "tap_pos"), ("shunt", "name"), ("shunt", "step"), ("shunt", "q_mvar"),
+          ("switch", "closed"))
 
 
 def copy_net(net):

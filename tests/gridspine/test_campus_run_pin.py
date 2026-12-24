@@ -74,7 +74,11 @@ def _v(x):
 def _as_assumed(x):
     """The marks a draft gave when the hashes were made (E7-07): the pin shows that nothing else in it changed."""
     if isinstance(x, dict):
-        return _v(x["value"]) if set(x) == {"value", "source"} else {k: _as_assumed(v) for k, v in x.items()}
+        return (
+            _v(x["value"])
+            if set(x) == {"value", "source"}
+            else {k: _as_assumed(v) for k, v in x.items()}
+        )
     return x
 
 
