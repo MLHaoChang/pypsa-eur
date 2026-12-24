@@ -385,3 +385,31 @@ def test_what_the_draws_hold_no_longer_counts_as_too_rare(battery):
     # And the goal it passes at does hold in many more draws.
     long = mc_adequacy(start_range.worst(fleet), draws=60_000, max_draws=60_000, seed=5)
     assert long["lole_ci"][1] < 30.0
+
+
+def test_a_plan_exactly_at_the_goal_is_rarely_called_either_way():
+    """GK A2: also where the allowance for rare failures shrinks with the draws. The draws are taken again and again
+    from one long run whose mean is the goal. Allowed: 2.5 % each side, 4.9 % with the scatter of 400 plans."""
+    from services.adequacy.enough_draws import PlanDraws
+
+    net = _net(tuple("abcde"), load=12.0, mw=5.0, rate=0.03)
+    net.snapshot_weightings.loc[:] = YEAR / HOURS
+    worst = start_range.worst(sampled_fleet(net))
+    pool, _ = simulate(worst, draws=200_000, seed=8)
+    verdicts = {"pass": 0, "miss": 0, None: 0}
+    allowed = []
+    for seed in range(400):
+        plan = PlanDraws(worst, pool.mean(), limit=32_000)
+        lole = np.random.default_rng(seed).choice(pool, plan.limit)
+        allowed.append(plan.line_h)
+        next((k for k in plan.counts if plan(lole[:k])), None)
+        verdicts[plan.verdict] += 1
+        allowed[-1] -= plan.line_h
+    assert max(allowed) > 0.0  # it did shrink
+    assert verdicts["pass"] <= 0.049 * 400 and verdicts["miss"] <= 0.049 * 400
+
+
+def test_a_plant_of_more_sets_than_the_source_has_says_so():
+    said = "the source ends at eight units; above that, its largest event takes the whole plant"
+    assert said in str(start_rows(_net(tuple("abcdefghi"))))
+    assert said not in str(start_rows(_net(tuple("abcdefgh"))))

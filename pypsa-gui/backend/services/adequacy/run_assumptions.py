@@ -396,8 +396,14 @@ def start_rows(n) -> list[dict]:
                     "default",
                     "one cause takes several sets, and each is repaired on its own, so the first "
                     "is back long before the last; as measured on emergency diesels in "
-                    "US nuclear plants (Idaho National Laboratory, 2020); a "
-                    "common-cause group of your own replaces it",
+                    "US nuclear plants (Idaho National Laboratory, 2020); "
+                    + (
+                        "the source ends at eight units; above that, its largest event "
+                        "takes the whole plant; "
+                        if len(names) > 8
+                        else ""
+                    )
+                    + "a common-cause group of your own replaces it",
                     ASSET_SECTION,
                     component="Generator",
                     entity=", ".join(names),
