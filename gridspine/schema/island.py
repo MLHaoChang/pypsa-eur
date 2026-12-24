@@ -34,6 +34,7 @@ import copy
 import math
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import is_finite_number, short
 
 SOURCES = frozenset({"measured", "datasheet", "assumed"})
 
@@ -328,8 +329,8 @@ def ffr_sizing(rating_mw) -> dict:
 
 
 def _check_preset_name(where, name):
-    if name is not None and name not in PRESETS:
-        raise ContractError(f"{where}.preset is {name!r}; allowed {list(PRESETS)} or null")
+    if name is not None and (not isinstance(name, str) or name not in PRESETS):
+        raise ContractError(f"{where}.preset is {short(name)}; allowed {list(PRESETS)} or null")
     return name
 
 
@@ -372,7 +373,7 @@ def _expand_preset(where, kind, spec, project_preset):
         return spec, None
     if "control" in spec and spec["control"] != block.get("control", spec["control"]):
         raise ContractError(
-            f"{where}: control {spec['control']!r} conflicts with preset {name!r} ({block['control']!r}); "
+            f"{where}: control {short(spec['control'])} conflicts with preset {name!r} ({block['control']!r}); "
             "drop the control, or set \"preset\": null to keep the unit's own block")
     if block.get("control") == "gfl_fw":
         missing = [f for f in FFR_SIZED if f not in spec]
@@ -386,15 +387,15 @@ def _expand_preset(where, kind, spec, project_preset):
 def _tag(where, field, entry):
     """``(value, source)`` of a ``{value, source}`` entry, checked."""
     if not isinstance(entry, dict) or set(entry) != {"value", "source"}:
-        raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {entry!r}")
-    if entry["source"] not in SOURCES:
-        raise ContractError(f"{where}.{field} has unknown source {entry['source']!r}; allowed {sorted(SOURCES)}")
+        raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {short(entry)}")
+    if not isinstance(entry["source"], str) or entry["source"] not in SOURCES:
+        raise ContractError(f"{where}.{field} has unknown source {short(entry['source'])}; allowed {sorted(SOURCES)}")
     return entry["value"], entry["source"]
 
 
 def _number(where, field, v):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-        raise ContractError(f"{where}.{field} value must be a finite number, got {v!r}")
+    if not is_finite_number(v):
+        raise ContractError(f"{where}.{field} value must be a finite number, got {short(v)}")
     return float(v)
 
 
@@ -410,23 +411,23 @@ def _scalar(where, field, entry):
 def _points(where, field, entry, x_check, y_check, wording):
     v, src = _tag(where, field, entry)
     if not isinstance(v, list) or len(v) < 2 or not all(isinstance(p, list) and len(p) == 2 for p in v):
-        raise ContractError(f"{where}.{field} must be a list of at least two [x, y] pairs, got {v!r}")
+        raise ContractError(f"{where}.{field} must be a list of at least two [x, y] pairs, got {short(v)}")
     pts = [[_number(where, field, x), _number(where, field, y)] for x, y in v]
     xs = [p[0] for p in pts]
     if any(b <= a for a, b in zip(xs, xs[1:])):
-        raise ContractError(f"{where}.{field}: x must be strictly increasing, got {xs}")
+        raise ContractError(f"{where}.{field}: x must be strictly increasing, got {short(xs)}")
     if not all(x_check(x) and y_check(y) for x, y in pts):
-        raise ContractError(f"{where}.{field}: {wording}, got {pts}")
+        raise ContractError(f"{where}.{field}: {wording}, got {short(pts)}")
     return pts, src
 
 
 def _number_list(where, field, entry, check, wording):
     v, src = _tag(where, field, entry)
     if not isinstance(v, list) or not v:
-        raise ContractError(f"{where}.{field} must be a non-empty list of numbers, got {v!r}")
+        raise ContractError(f"{where}.{field} must be a non-empty list of numbers, got {short(v)}")
     out = [_number(where, field, x) for x in v]
     if not all(check(x) for x in out):
-        raise ContractError(f"{where}.{field}: every entry must be {wording}, got {out}")
+        raise ContractError(f"{where}.{field}: every entry must be {wording}, got {short(out)}")
     return out, src
 
 
@@ -447,9 +448,9 @@ def _value(where, field, entry):
 def _allowed(where, spec, allowed):
     if not isinstance(spec, dict):
         raise ContractError(f"{where}: expected a mapping, got {type(spec).__name__}")
-    unknown = sorted(set(spec) - set(allowed))
+    unknown = sorted(set(spec) - set(allowed), key=str)
     if unknown:
-        raise ContractError(f"{where}: unknown field(s) {unknown}; allowed {sorted(allowed)}")
+        raise ContractError(f"{where}: unknown field(s) {short(unknown)}; allowed {sorted(allowed)}")
 
 
 def _require(where, spec, fields):
@@ -460,20 +461,20 @@ def _require(where, spec, fields):
 
 def _enum(where, field, v, allowed):
     if v not in allowed:
-        raise ContractError(f"{where}.{field} is {v!r}; allowed {list(allowed)}")
+        raise ContractError(f"{where}.{field} is {short(v)}; allowed {list(allowed)}")
     return v
 
 
 def _flag(where, field, spec, default=False):
     v = spec.get(field, default)
     if not isinstance(v, bool):
-        raise ContractError(f"{where}.{field} must be true or false, got {v!r}")
+        raise ContractError(f"{where}.{field} must be true or false, got {short(v)}")
     return v
 
 
 def _names(where, field, v):
     if not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v):
-        raise ContractError(f"{where}.{field} must be a non-empty list of names, got {v!r}")
+        raise ContractError(f"{where}.{field} must be a non-empty list of names, got {short(v)}")
     return list(v)
 
 
@@ -490,7 +491,7 @@ def validate_unit_island(where, kind, spec, sidecar=False, preset=None) -> dict:
     (see "control presets" above). The block carries ``preset`` only when
     one applied."""
     if kind not in UNIT_KINDS:
-        raise ContractError(f"{where}: unknown kind {kind!r}; allowed {list(UNIT_KINDS)}")
+        raise ContractError(f"{where}: unknown kind {short(kind)}; allowed {list(UNIT_KINDS)}")
     spec, applied = _expand_preset(where, kind, spec, preset)
     extra = _SIDECAR_ONLY.get(kind, ()) if sidecar else ()
     out = {"kind": kind, "values": {}, "sources": {}}
@@ -568,8 +569,8 @@ def validate_requirements(spec, where="requirements") -> dict:
     out["values"]["genset_redundancy_n"] = int(out["values"]["genset_redundancy_n"])
 
     sc = spec["scenarios"]
-    if not isinstance(sc, list) or not sc or not set(sc) <= set(SCENARIOS) or len(set(sc)) != len(sc):
-        raise ContractError(f"{where}.scenarios must be a non-empty list of distinct {list(SCENARIOS)}, got {sc!r}")
+    if not isinstance(sc, list) or not sc or any(x not in SCENARIOS for x in sc) or len(set(sc)) != len(sc):
+        raise ContractError(f"{where}.scenarios must be a non-empty list of distinct {list(SCENARIOS)}, got {short(sc)}")
     out["scenarios"] = list(sc)
     if "ups_bridged" in sc and "pickup_blocks" not in spec:
         raise ContractError(f"{where}: the ups_bridged scenario needs pickup_blocks")
@@ -623,14 +624,14 @@ def check_cross(units, requirements, where="island", strict=True):
         if u["kind"] == "ups":
             bad = wrong(u["it_load"], "load")
             if bad:
-                raise ContractError(f"{where}.{name}.it_load names {bad}, which are not loads")
+                raise ContractError(f"{where}.{name}.it_load names {short(bad)}, which are not loads")
     rts = requirements["ride_through_storage"]
     if rts is None:
         requirements["ride_through_storage"] = sorted(n for n, k in kinds.items() if k == "bess")
     else:
         bad = wrong(rts, "bess")
         if bad:
-            raise ContractError(f"{where}.requirements.ride_through_storage names {bad}, which are not bess units")
+            raise ContractError(f"{where}.requirements.ride_through_storage names {short(bad)}, which are not bess units")
     n_gen = sum(k == "genset" for k in kinds.values())
     k = requirements["values"]["genset_redundancy_n"]
     if n_gen and k >= n_gen:
@@ -860,8 +861,8 @@ def _numbers(out, col, where, *, required):
                 raise ContractError(f"{where}: {col} is empty on row {i}")
             vals.append(math.nan)
             continue
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-            raise ContractError(f"{where}: {col} must be a finite number, got {v!r} on row {i}")
+        if not is_finite_number(v):
+            raise ContractError(f"{where}: {col} must be a finite number, got {short(v)} on row {i}")
         vals.append(float(v))
     out[col] = vals
     return vals

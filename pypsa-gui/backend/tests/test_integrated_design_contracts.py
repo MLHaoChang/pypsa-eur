@@ -127,6 +127,18 @@ NO_LOAD_FLOW = C.LeftOut("outage_load_flow", "No load flow.", C.WORSE)
 UNCOVERED = C.LeftOut(C.COVERAGE, "The share judged is not worked out.", C.EITHER)
 NO_DATA = C.LeftOut("g", "The generator has no outage data.", C.WORSE)
 OLD = R(NO_DATA, id="old")
+GAS, OIL = C.Machine("gas_1", "Generator"), C.Machine("oil_1", "Generator")
+MORE_GAS = C.Machine("gas_2", "Generator")
+
+
+def ranged(machines, cause=None, deciding=(), good_only=None):
+    """``good_only``: those the cause names, unless told."""
+    if good_only is None:
+        named = (m for group in deciding for m in group)
+        good_only = tuple(named) if cause == C.NO_BAD_CASE else ()
+    return C.AssumedRange(machines, cause, deciding, good_only=good_only)
+
+
 NO_MODEL = C.Absent("electrical_model", "the project has none")
 SHARE_OF_CONTRACT = dict(
     name="share_delivered", subject=C.EXPORT, unit="share", share_of=C.OF_CONTRACT
@@ -134,7 +146,7 @@ SHARE_OF_CONTRACT = dict(
 
 
 def compliance(where, status=C.PASS, **kw):
-    check = C.Check("v", "Voltage", status, "why", "campus study", CALC)
+    check = C.Check("v", "Voltage", status, "why", "campus study", CALC, assumed=())
     base = dict(checks=(check,), grid_code=CODE, strategy=STRATEGY)
     return C.Compliance(where, status, **{**base, **kw})
 
@@ -152,7 +164,8 @@ def upgrade(sets, outcome, chosen, goal=GOAL, confirm=None, **kw):
 
 
 #: What no run counts, without a stated common cause.
-ALWAYS = tuple(k for k in C.NOT_MODELLED if k != C.OTHER_CAUSES)
+SOME_STUDIES = (*C.MUST_STAY_ON, C.MAINTENANCE_SEASON)
+ALWAYS = tuple(k for k in C.NOT_MODELLED if k not in (C.OTHER_CAUSES, *SOME_STUDIES))
 
 
 def result(sets=None, outcome=C.PROVEN, chosen=2, up=None, **kw):
@@ -169,9 +182,9 @@ def result(sets=None, outcome=C.PROVEN, chosen=2, up=None, **kw):
         verdict=C.Verdict(C.NOT_VALIDATED, ("no load flow of the outage states",)),
         left_out=(NO_LOAD_FLOW, UNCOVERED),
         not_modelled=ALWAYS,
-        time=C.TimeBasis(168, True),
+        time=C.TimeBasis(168, True, ()),
         money_year=2025,
-        inputs=(C.InputValue("load.it_load", "IT load", 55.0, "MW"),),
+        inputs=(C.InputValue("load.it_load", "IT load", 55.0, "MW", source=ASSUMED),),
     )
     if "baseline" not in kw:
         kw["baseline"] = baseline(C.FIRST_DIMENSIONED, "its assets", up.simulated[0])
@@ -1332,7 +1345,7 @@ def valid(**kw):
         steps=steps(outage_load_flow=C.DONE),
         verdict=C.Verdict(C.VALIDATED, ()),
         left_out=(),
-        time=C.TimeBasis(8760, False),
+        time=C.TimeBasis(8760, False, ()),
     )
     return result(**{**base, **kw})
 
@@ -1349,7 +1362,7 @@ def test_validated_needs_the_goal_every_check_every_step_and_every_state():
         dict(compliance=compliance(design(G), C.OPEN)),
         dict(compliance=compliance(design(G), C.FAIL)),
         *(dict(left_out=(R(NO_LOAD_FLOW, effect=e),)) for e in C.EFFECTS),
-        dict(time=C.TimeBasis(168, True)),
+        dict(time=C.TimeBasis(168, True, ())),
         dict(up=part),
         dict(up=upgrade(unsure, C.UNDECIDED, 0)),
     ):
@@ -1418,17 +1431,27 @@ def test_a_size_for_the_hours_is_none_for_the_energy():
 
 def test_a_part_of_the_year_is_validated_only_when_nothing_changes_over_it():
     with refused("validated only"):
-        valid(time=C.TimeBasis(168, True))
-    valid(time=C.TimeBasis(168, True, True, "one flat load, no wind or sun"))
+        valid(time=C.TimeBasis(168, True, ()))
+    valid(time=C.TimeBasis(168, True, (), True, "one flat load, no wind or sun"))
     with refused("stand for the whole year"):
-        C.TimeBasis(168, True, True)
+        C.TimeBasis(168, True, (), True)
+
+
+def test_a_year_of_copied_weeks_is_never_validated():
+    valid(time=C.TimeBasis(8760, False, ()))
+    with refused("without copies"):
+        valid(time=C.TimeBasis(8760, False, ("Load site, p_set",)))
+    with refused("changes over the year"):
+        C.TimeBasis(168, True, ("Load site, p_set",), True, "one flat load")
+    with pytest.raises(TypeError):
+        C.TimeBasis(8760, False)  # a run that never looked says so by failing
 
 
 def test_yearly_figures_from_a_part_of_the_year_are_scaled():
     for hours in (1, 168, 8759):
         with refused("part of the year"):
-            C.TimeBasis(hours, False)
-    C.TimeBasis(8760, False)
+            C.TimeBasis(hours, False, ())
+    C.TimeBasis(8760, False, ())
 
 
 def test_a_figure_that_is_no_goal_does_not_refuse_validated():
@@ -2702,7 +2725,7 @@ def test_only_offered_units_and_one_candidate_per_id():
 @pytest.mark.parametrize("field", ["inputs", "left_out", "limits"])
 def test_nothing_is_named_twice(field):
     twice = {
-        "inputs": C.InputValue("a", "A", 1.0),
+        "inputs": C.InputValue("a", "A", 1.0, source=None),
         "left_out": UNCOVERED,
         "limits": ISLAND,
     }
@@ -2750,6 +2773,7 @@ def test_a_site_names_only_known_parts_and_periods_once():
 
 
 def check(status=C.PASS, **kw):
+    kw.setdefault("assumed", ())
     return C.Check(
         "v", "Voltage", status, kw.pop("detail", "why"), "campus study", CALC, **kw
     )
@@ -3014,6 +3038,7 @@ def rich():
         beside=(HELP,),
         battery_matters=True,
         sized=(BREAKER,),
+        assumed_range=ranged((OIL, GAS), C.ONE_ALONE, ((OIL, GAS),), (GAS,)),
     )
     product = C.Target(
         "not_delivered", C.PRODUCT, "<=", 90.0, "t/yr", ASSUMED, product="h2"
@@ -3044,6 +3069,7 @@ def rich():
     ]
     cc = dict(common_cause_group="gas", common_cause_share=0.1, sources=ALL)
     seen = check(value=1.0, low_limit=0.9, high_limit=1.1, unit="pu", remedy="tap")
+    seen = R(seen, assumed=("y",))
     return result(
         sets,
         C.UNDECIDED,
@@ -3376,3 +3402,184 @@ def test_the_records_hold_an_example_of_every_shipped_template(template):
             first: product.contract
         }
         R(r, goal=R(goal, products=(R(product, contract_by_period=same),)))
+
+
+def test_the_lines_for_some_studies_are_named_only_where_they_apply():
+    assert result().not_modelled == ALWAYS
+    for some in (SOME_STUDIES, *((k,) for k in SOME_STUDIES)):
+        named = result(not_modelled=(*ALWAYS, *some))
+        assert C.Result.from_dict(named.to_dict()) == named
+
+
+def test_an_input_names_its_source_or_says_that_it_is_not_known():
+    with pytest.raises(TypeError, match="source"):
+        C.InputValue("a", "A", 1.0)
+    known = C.InputValue("a", "A", 1.0, source=ASSUMED)
+    kept = result(inputs=(known, R(known, id="b", source=None)))
+    back = C.Result.from_dict(json.loads(json.dumps(kept.to_dict())))
+    assert [x.source for x in back.inputs] == [ASSUMED, None]
+
+
+def test_the_ids_that_the_pages_read_stay_as_they_are():
+    assert C.SWITCHGEAR == "switchgear_faults"
+    assert SOME_STUDIES == (
+        "must_stay_on_return",
+        "must_stay_on_one_way",
+        "maintenance_season",
+    )
+    # Each stands alone: one can go when the engine changes.
+    assert not any("such" in C.NOT_MODELLED[k] for k in SOME_STUDIES)
+
+
+def test_a_check_names_its_assumed_inputs_or_says_that_they_are_not_known():
+    with pytest.raises(TypeError, match="assumed"):
+        C.Check("v", "Voltage", C.PASS, "why", "campus study", CALC)
+    for wrong in (("",), ("a", "a")):
+        with refused("each assumed input behind a check"):
+            check(assumed=wrong)
+    said = (("Cable length", "Fault level"), (), None)
+    checks = tuple(R(check(assumed=x), id=str(k)) for k, x in enumerate(said))
+    kept = result(compliance=compliance(design(G), checks=checks))
+    back = C.Result.from_dict(json.loads(json.dumps(kept.to_dict())))
+    assert tuple(x.assumed for x in back.compliance.checks) == said
+
+
+def test_the_causes_are_those_of_the_reliability_engine():
+    assert C.RANGE_CAUSES == ("units", "several", "no_bad_end", "draws", "not_looked")
+
+
+def test_an_assumed_range_names_deciding_machines_exactly_when_they_are_the_cause():
+    three = (GAS, MORE_GAS, OIL)
+    for cause in (C.ONE_ALONE, C.NO_BAD_CASE):
+        ranged(three, cause, ((GAS, MORE_GAS), (OIL,)))
+        with refused("exactly when they are the cause"):
+            ranged(three, cause)
+    for cause in (None, C.SEVERAL_TOGETHER, C.CASE_NOT_DECIDED, C.NOT_ALL_TRIED):
+        ranged(three, cause)
+        with refused("exactly when they are the cause"):
+            ranged(three, cause, ((GAS,),))
+    with refused("why an assumed range"):
+        ranged(three, "something else")
+
+
+def test_an_assumed_range_names_each_machine_once():
+    with refused("names its machines"):
+        ranged(())
+    with refused("each machine with"):
+        ranged((GAS, GAS))
+    for deciding, words in (
+        (((),), "not empty"),
+        (((GAS,), (GAS,)), "each deciding machine"),
+        (((MORE_GAS,),), "one with an assumed range"),
+        # The same name on another component is another machine.
+        (((C.Machine("gas_1", "Link"),),), "one with an assumed range"),
+    ):
+        with refused(words):
+            ranged((GAS, OIL), C.ONE_ALONE, deciding)
+    for wrong in (("",), ("gas_1", "")):
+        with refused("a machine's"):
+            C.Machine(*wrong)
+
+
+def test_a_range_that_leaves_the_answer_open_decides_no_goal():
+    target = GOAL.targets[0]
+    for figure, decided in ((index(*HIT), C.REACHED), (index(*MISS), C.NOT_REACHED)):
+        assert C.target_state(target, figure) == decided
+        agree = R(figure, assumed_range=ranged((GAS,)))
+        assert C.target_state(target, agree) == decided
+        for cause in C.RANGE_CAUSES:
+            named = ((GAS,),) if cause in (C.ONE_ALONE, C.NO_BAD_CASE) else ()
+            open_ = R(figure, assumed_range=ranged((GAS,), cause, named))
+            assert C.target_state(target, open_) == C.NOT_DECIDED
+
+
+def test_a_figure_that_was_not_judged_has_no_assumed_range():
+    with refused("has no value"):
+        not_judged(assumed_range=ranged((GAS,)))
+
+
+def test_an_assumed_range_names_only_units_that_the_set_has():
+    offered = SETS[2]
+    own = C.Machine(next(iter(offered.counts)))
+    absent = C.Machine("not in this set")
+
+    def of(machine):
+        sets = list(rows(MISS, MISS, HIT, HIT, HIT, HIT))
+        both = ranged((GAS, machine))
+        sets[2] = row(offered, index(*HIT, assumed_range=both))
+        return result(sets)
+
+    kept = of(own)
+    assert C.Result.from_dict(json.loads(json.dumps(kept.to_dict()))) == kept
+    with refused("a unit on offer that the set does not have"):
+        of(absent)
+
+
+def _good_case_only(units, machine=GAS, cause=C.NO_BAD_CASE):
+    """3.0, but ``machine`` stands at its good case: no bad one is published."""
+    named = ((machine,),) if cause in (C.ONE_ALONE, C.NO_BAD_CASE) else ()
+    only = ranged((machine,), cause, named, (machine,))
+    return row(units, index(3.0, 2.0, 4.0, assumed_range=only))
+
+
+@pytest.mark.parametrize("cause", [None, *C.RANGE_CAUSES])
+def test_a_figure_without_a_bad_case_drops_no_other_from_the_curve(cause):
+    cheap, dear = SETS[1], SETS[2]
+    honest = row(dear, index(4.0, 3.5, 4.5))
+    assert C.curve_of([row(cheap, index(3.0, 2.0, 4.0)), honest], LOLE3) == (0,)
+    assert C.curve_of([_good_case_only(cheap, cause=cause), honest], LOLE3) == (0, 1)
+    # Two that lack it for the same machine are compared; for different machines not.
+    for machine, places in ((GAS, (0,)), (OIL, (0, 1))):
+        pair = [
+            _good_case_only(cheap, cause=cause),
+            _good_case_only(dear, machine, cause),
+        ]
+        assert C.curve_of(pair, LOLE3) == places
+
+
+@pytest.mark.parametrize("cause", [None, *C.RANGE_CAUSES])
+def test_a_figure_without_a_bad_case_is_not_closer_than_one_that_has_it(cause):
+    goal = C.Goal(C.CAPEX, (R(LOLE3, limit=1.0),))
+    honest = row(SETS[2], index(4.0, 3.5, 4.5))
+    assert C._closer(row(SETS[1], index(3.0, 2.0, 4.0)), honest, goal)
+    good = _good_case_only(SETS[1], cause=cause)
+    assert not C._closer(good, honest, goal)
+    # The other way round it can be: an honest figure below a good case is better.
+    assert C._closer(row(SETS[2], index(2.0, 1.5, 2.5)), good, goal)
+
+
+def test_with_a_bad_case_for_every_machine_the_sets_stay_comparable():
+    honest = row(SETS[2], index(4.0, 3.5, 4.5))
+    for cause in (None, *C.RANGE_CAUSES):
+        if cause != C.NO_BAD_CASE:
+            of = ranged((GAS,), cause, ((GAS,),) if cause == C.ONE_ALONE else ())
+            sets = [row(SETS[1], index(3.0, 2.0, 4.0, assumed_range=of)), honest]
+            assert C.curve_of(sets, LOLE3) == (0,)
+
+
+def test_a_figure_without_a_bad_case_can_miss_a_goal_but_not_reach_it():
+    target, of = GOAL.targets[0], ranged((GAS,), good_only=(GAS,))
+    for figure, state in ((HIT, C.NOT_DECIDED), (MISS, C.NOT_REACHED)):
+        assert C.target_state(target, index(*figure, assumed_range=of)) == state
+
+
+def test_the_machines_without_a_bad_case_are_always_said():
+    with pytest.raises(TypeError, match="good_only"):
+        C.AssumedRange((GAS,))
+    for wrong, words in (((GAS, GAS), "each machine without"), ((OIL,), "is one with")):
+        with refused(words):
+            ranged((GAS,), good_only=wrong)
+    for wrong in ((), (GAS, OIL)):
+        with refused("are the deciding ones"):
+            ranged((GAS, OIL), C.NO_BAD_CASE, ((GAS,),), wrong)
+
+
+def test_a_goal_has_a_bounded_number_of_limits_and_products():
+    products = tuple(R(H2, id=f"p{i}") for i in range(C.MAX_PRODUCTS + 1))
+    limits = tuple(R(_sold(H2), product=p.id) for p in products[:-1])
+    more = R(_sold(H2), product="p0", duration=C.LONG)
+    C.Goal(C.CAPEX, limits, products[:-1])
+    with refused("at most 50 limits"):
+        C.Goal(C.CAPEX, (*limits, more), products[:-1])
+    with refused("at most 50 products"):
+        C.Goal(C.CAPEX, limits, products)

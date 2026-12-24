@@ -7,6 +7,8 @@ _ups_logs(units, ups_log))
 _ups_step(units, x, dt, ups_log, tt + dt)
 return Trace(t, df, dp, saturated, collapse, float(rocof0), _ups_logs(units, ups_log), trip=trip)
 def _ups_logs(units, log):
+"bridge_s": ("UPS bridge", "s"), "genset_redundancy_n": ("genset redundancy", ""),
+_SCENARIO_WORDS = {"seamless": "Seamless", "ups_bridged": "UPS-bridged", "planned": "Planned"}
 it = sum(-float(plan.at[lid, "p0_mw"]) for lid in r["block"]["it_load"])
 def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_hz=0.1, settle_hz_per_s=0.05,
 out.append((f"UPS window {uid}", f0 - v["f_window_hz"], f0 + v["f_window_hz"]))
@@ -17,4 +19,4 @@ if r["p_ups_it_mw"] == r["p_ups_it_mw"]:
 it[r["unit_id"]] = r["p_ups_it_mw"]
 elif scenario == "ups_bridged":
 res = e4_ups_bridged(gens, rv["pickup_blocks"], feeds, rv["bridge_s"], rv["genset_redundancy_n"],
-(ups, UPS_COLUMNS))))
+(ups, UPS_COLUMNS), (keep, KEEP_COLUMNS), (whole, EVENT_COLUMNS))))

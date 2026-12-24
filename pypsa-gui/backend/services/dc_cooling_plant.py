@@ -56,6 +56,8 @@ DISCHARGE = "chw_discharge"
 ELECTRIC_BUS = "dc_mv"
 IT_LOAD = "it_load"
 COOLING_LOAD = "cooling"
+#: The components whose series an edit of the load or the plant writes.
+SERIES_NAMES = frozenset({IT_LOAD, COOLING_LOAD, STORE, CHARGE, DISCHARGE})
 #: ``n.meta`` key: what ``outputs`` needs besides the solved flows.
 META_KEY = "dc_cooling_plant"
 #: A blank ``chiller_mw_th`` sizes the plant to the phase's peak IT heat × this.

@@ -136,6 +136,18 @@ describe('ResultsCard product cost (issue 28)', () => {
     expect(tile.textContent).toContain('Cost of hydrogen')
     expect(tile.querySelector('[data-kpi-value]')?.getAttribute('data-kpi-value')).toBe('€\u00a02.35/kg')
   })
+  it('names the electrolysers that never run, whose cost the figure includes', async () => {
+    const tea = { lcoh_eur_per_kg: 2.345, lcoh_status: 'ok' as const, idle_electrolysers: [] as string[] }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea: { ...tea, idle_electrolysers: ['spare'] } }))
+    mount()
+    expect((await screen.findByTestId('hub-results-lcoh-idle')).textContent)
+      .toBe('The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: spare.')
+    cleanup()
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea }))
+    mount()
+    await screen.findByTestId('hub-results-lcoh')
+    expect(screen.queryByTestId('hub-results-lcoh-idle')).toBeNull()
+  })
   it('shows no hydrogen tile for a design with none', async () => {
     mount()
     await screen.findByTestId('hub-results-cost')
@@ -177,6 +189,24 @@ describe('ResultsCard product cost (issue 28)', () => {
       expect(tile.textContent).not.toContain('Out of date')
       expect(tile.querySelector('.opacity-60')).not.toBeNull()
     }
+  })
+  it('says that the costs of an older study are out of date', async () => {
+    const note = 'Out of date: run the study again.'
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea: { unit_costs_out_of_date: true,
+      lcoh_eur_per_kg: null, lcoh_status: 'not_established', lcoh_note: note,
+      lcoa_eur_per_t: null, lcoa_status: 'not_established', lcoa_note: note } }))
+    mount()
+    for (const id of ['hub-results-lcoh', 'hub-results-lcoa']) {
+      expect((await screen.findByTestId(id)).textContent).toContain(note)
+    }
+  })
+  it('says why the cost of an older study is missing, in its place', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
+      study({ ...REPORT, cost_at_target_eur: null, cost_note: 'The reason.' }))
+    mount()
+    const tile = await screen.findByTestId('hub-results-cost')
+    expect(tile.textContent).toContain('Out of date')
+    expect(tile.textContent).toContain('The reason.')
   })
   it('shows no ammonia tile for a design with no ammonia synthesis', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea: {

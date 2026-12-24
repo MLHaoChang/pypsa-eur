@@ -1,3 +1,3 @@
 FREQ_UPS_CSV = "campus_freq_ups.csv"
-(FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups)):
+(FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups),
 "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
