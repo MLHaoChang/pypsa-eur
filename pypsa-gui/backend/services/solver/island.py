@@ -911,7 +911,7 @@ def fuel_notes(facts) -> str:
             "batteries are left out, which can make it last longer."]
     states = {b.get("status") for b in (fuel.get("buses") or {}).values()}
     if states and states <= {"pipeline", "pipeline held"}:
-        said = [f"No tank limits the fuel here. The gensets and the batteries together have to carry the critical load "
+        said = [f"No tank limits the fuel here. The generators and the batteries together have to carry the critical load "
                 f"for {hours}."]
     if held:
         drawn = [f"to {name}" for name in held if name != fuel_name(SITE_PIPELINE)]

@@ -723,7 +723,7 @@ def test_the_check_of_a_plan_counts_the_batteries_too():
     out = _solved(n, island)
     assert out["state"] == S.SURVIVES, out["reason"]
     assert "gensets_short" not in out["fuel"]
-    assert "The gensets and the batteries together" in I.fuel_notes(out)
+    assert "The generators and the batteries together" in I.fuel_notes(out)
     n, island = _short_of_power(2.79)
     assert _solved(n, island)["state"] == S.FAILS
 
