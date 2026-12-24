@@ -55,6 +55,7 @@ RULE_MODULES = {
     "services.adequacy.hub_parts",
     "services.adequacy.run_up",
     "services.adequacy.joint_outages",
+    "services.adequacy.fuel_tank",
     "services.adequacy.common_cause",
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
