@@ -273,7 +273,7 @@ def refresh_ratings(project) -> list[dict]:
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
     path = ce.campus_dir(project) / ce.CAMPUS_FILE
-    spec = yaml.safe_load(path.read_text())
+    spec = ce.stored_campus(path)
     campus = spec["campus"]
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     from services import dc_layout
@@ -284,11 +284,12 @@ def refresh_ratings(project) -> list[dict]:
         except dc_layout.DcLayoutError as exc:
             raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
         draft = ce.cs.draft_from_project(ce._network(project), island=island, layout=layout).spec["campus"]
+    ce.state_load_kinds(project, draft["units"])
     try:
         mine = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(campus["units"]).items()}
         drafted = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(draft["units"]).items()}
     except ce.ContractError as exc:
-        raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
+        raise HTTPException(status_code=422, detail=ce.clip(f"refreshing the ratings: {exc}")) from exc
     for name, ids in sorted(drafted.items()):
         if name in mine and len(ids) + len(mine[name]) > 2 and not _same_split(ids, mine[name]):
             raise HTTPException(status_code=422, detail=(

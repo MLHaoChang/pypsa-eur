@@ -2173,12 +2173,22 @@ def mg_frequency(project, task, revision) -> dict:
         note = summary.get("e1_bridge_note")
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
+        governor = summary.get("governor_notes", [])
+        if not isinstance(governor, list) or any(
+            not isinstance(x, str) for x in governor
+        ):
+            raise TypeError(governor)
     except (KeyError, TypeError, ValueError, AttributeError):
         return {
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
-    out = {"hours": hours, "tie_open_hours": tie_open, "note": note}
+    out = {
+        "hours": hours,
+        "tie_open_hours": tie_open,
+        "note": note,
+        "governor_notes": governor,
+    }
     if two_values:
         unclear = "; ".join(two_values)
         if not hours:
