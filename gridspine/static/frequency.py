@@ -58,6 +58,25 @@ import numpy as np
 
 from gridspine.static import parallel
 
+#: Which gensets count in E2, E3 and E5 (owner, 2026-12-22: OFFGRID-DIESEL-1,
+#: GRID-DIESEL-RUNNING-1). A stored summary that does not name this rule was
+#: judged under an earlier one and is out of date.
+RUNNING_RULE = "running-gensets-1"
+#: How an event is judged, in the frequency summary only: the steepest rate of
+#: change over any window of the event (E3-01), the event run until it has
+#: settled (E3-04), and what each UPS did in it (E3-03, E3-08).
+EVENT_RULE = "settled-event-with-ups-2"
+
+
+def rule_changed(summary):
+    """What a stored frequency ``summary`` judged by an earlier rule than the
+    ones applied now, as the words after "an earlier rule for"; None when it
+    names both rules."""
+    if summary.get("running_rule") != RUNNING_RULE:
+        return "which gensets count"
+    return None if summary.get("event_rule") == EVENT_RULE else "how an event is judged"
+
+
 LABEL = "frequency screening (single-bus aggregate; no voltage dynamics)"
 COLLAPSE = "frequency collapse: no grid-forming headroom"
 F0 = 50.0
@@ -84,7 +103,8 @@ class Unit:
     ``none``. Powers in MW; ``r`` is the droop in pu on P_n; ``h`` H on S_n
     (a genset's H, a VSM's H_v). A genset's ``start_s`` + ``sync_s`` is its
     join time when cold (``ready_s``). A UPS's ``ups`` holds ``it_mw``,
-    ``walk_in_s``, ``f_window_hz``, ``transfers`` and ``e_mwh``."""
+    ``walk_in_s``, ``f_window_hz``, ``transfers`` and ``e_mwh``; it carries
+    its rating ``p_n`` at most (``ups_mw``)."""
     name: str
     model: str
     p0: float
@@ -136,6 +156,8 @@ class Trace:
     ups: dict = dataclasses.field(default_factory=dict)    # UPS -> UpsLog
     label: str = LABEL
     trip: tuple | None = None    # (t, what): Δf crossed the trip floor or ceiling at t (``TripFloor``)
+    settled: bool = True         # False: still moving at the longest run (``settled_run``)
+    note: str = ""               # what the run does not show, though it judged the event
 
 
 @dataclasses.dataclass
@@ -147,11 +169,24 @@ class UpsLog:
     energy_mwh: float
     t_online_s: float | None
     e_mwh: float
+    it_mw: float = 0.0
+    rating_mw: float = math.inf
 
     @property
     def autonomy_ok(self):
         """The battery held out, and the load is back on the island."""
         return self.t_online_s is not None and self.energy_mwh <= self.e_mwh + 1e-12
+
+
+def ups_mw(u):
+    """What UPS ``u`` carries on its battery: its IT load, at most its rating
+    (E3-03), as the hub solve caps its relief."""
+    return min(u.ups["it_mw"], u.p_n)
+
+
+def overloaded(it_mw, rating_mw):
+    """Whether an IT load is above the rating of the UPS that must carry it."""
+    return it_mw > rating_mw * (1.0 + 1e-6)
 
 
 def _gfm_m(u, f0):
@@ -183,7 +218,7 @@ class _Island:
                 self.plain.append(("genset", u.name, 2.0 * u.h * u.s_n / f0, u.join_s))
                 k = u.p_n / ((u.r if u.r == u.r and u.r else ISO_DROOP) * f0)
                 self.gensets.append((u, u.name, f"{u.name}~i" if u.isochronous else None, k, u.t_g, u.join_s,
-                                     (u.step_mw, u.ramp_mw_per_s, 0.0 - u.p0, u.p_n - u.p0)))
+                                     (u.step_mw, u.ramp_mw_per_s, 0.0 - u.p0, max(0.0, u.p_n - u.p0))))
             elif u.model == "inertia":
                 self.plain.append(("inertia", u.name, 2.0 * u.h * u.s_n / f0, 0.0))
             elif u.model in ("gfl_fw", "ups"):
@@ -282,7 +317,7 @@ def _genset_bounds(u, t):
     moves (the ramp while it binds, else 0)."""
     elapsed = t - u.join_s
     room = u.step_mw + (u.ramp_mw_per_s * elapsed if elapsed > 0.0 else 0.0)
-    lo, hi = max(-room, 0.0 - u.p0), min(room, u.p_n - u.p0)
+    lo, hi = max(-room, 0.0 - u.p0), min(room, max(0.0, u.p_n - u.p0))   # P0 may round above the running units
     ramp = u.ramp_mw_per_s
     return lo, hi, -ramp if -room > 0.0 - u.p0 else 0.0, ramp if room < u.p_n - u.p0 else 0.0
 
@@ -308,12 +343,12 @@ def _ups_step(units, x, dt, log, t):
             continue
         a, rec, before = u.ups, log[u.name], x[u.name]
         if abs(x["df"]) > a["f_window_hz"]:
-            if before < a["it_mw"] - 1e-12:
+            if before < ups_mw(u) - 1e-12:
                 rec["drops"].append(float(t))
-            x[u.name] = a["it_mw"]
+            x[u.name] = ups_mw(u)
             rec["energy_mws"] += before * dt              # on its battery from the end of the step
         elif before > 0.0:
-            rate = a["it_mw"] / a["walk_in_s"] if a["walk_in_s"] > 0 else math.inf
+            rate = ups_mw(u) / a["walk_in_s"] if a["walk_in_s"] > 0 else math.inf
             x[u.name] = max(0.0, before - rate * dt)
             rec["energy_mws"] += 0.5 * (before + x[u.name]) * dt if rate * dt <= before else 0.5 * before ** 2 / rate
             if x[u.name] == 0.0:
@@ -341,7 +376,7 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
         if u.model == "genset" and u.isochronous:
             x[f"{u.name}~i"] = 0.0
         if u.model == "ups":
-            x[u.name] = u.ups["it_mw"] if islanding and u.ups["transfers"] else 0.0
+            x[u.name] = ups_mw(u) if islanding and u.ups["transfers"] else 0.0
             ups_log[u.name] = {"drops": [], "energy_mws": 0.0, "t_online": None if x[u.name] > 0 else 0.0}
     advance = getattr(dp_event, "advance", None)
     n = int(round(t_end / dt)) + 1
@@ -417,7 +452,73 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
 
 def _ups_logs(units, log):
     return {u.name: UpsLog(log[u.name]["drops"], log[u.name]["energy_mws"] / 3600.0, log[u.name]["t_online"],
-                           u.ups["e_mwh"]) for u in units if u.model == "ups"}
+                           u.ups["e_mwh"], u.ups["it_mw"], u.p_n) for u in units if u.model == "ups"}
+
+
+#: An event is run until every UPS has its load back on the island, every
+#: genset has joined and the frequency is steady (E3-04), at most this long.
+EVENT_T_MAX = 600.0
+EVENT_STEADY_HZ_PER_S = 1e-4
+#: The time step (s) of a run beyond its first horizon.
+EVENT_LONG_DT = 5e-3
+#: Further from f0 than any limit the schema takes (40 to 70 Hz): such an
+#: event has failed, so its run is not made longer.
+RUNAWAY_HZ = 20.0
+
+
+def _settled(trace, units):
+    """Whether nothing in the event is left to happen: a collapse or a trip,
+    or every UPS load back, every genset joined and a steady tail. A genset
+    that joins after ``EVENT_T_MAX`` is not waited for."""
+    if trace.collapse is not None or trace.trip is not None:
+        return True
+    return (all(rec.t_online_s is not None for rec in trace.ups.values())
+            and all(u.join_s <= trace.t[-1] for u in units if u.model == "genset" and u.join_s <= EVENT_T_MAX)
+            and _steady_tail(trace, tol=EVENT_STEADY_HZ_PER_S))
+
+
+def settled_run(units, run, t_end=20.0, dt=1e-3) -> Trace:
+    """``run(t_end, dt)``, an event on ``units``, from its first horizon
+    doubled until it has settled (``_settled``), at most ``EVENT_T_MAX`` and
+    no longer once the frequency has run away (``RUNAWAY_HZ``);
+    ``Trace.settled`` False where it still has not."""
+    trace = run(t_end, dt)
+    while (not (done := _settled(trace, units)) and t_end < EVENT_T_MAX
+           and np.max(np.abs(trace.df)) <= RUNAWAY_HZ):
+        t_end, dt = min(2.0 * t_end, EVENT_T_MAX), max(dt, EVENT_LONG_DT)
+        trace = run(t_end, dt)
+    trace.settled = done
+    late = [f"{u.name} joins after {u.join_s:g} s" for u in units if u.model == "genset" and u.join_s > EVENT_T_MAX]
+    if late:
+        trace.note = f"judged for the first {t_end:g} s: {', '.join(late)}, which was not simulated"
+    return trace
+
+
+#: How the ``binding`` of a row starts whose event could not be judged to its
+#: end: ``ok`` None, neither a pass nor a failure.
+NOT_CHECKED = "not checked"
+
+
+def ups_findings(trace):
+    """``(failures, open questions)`` of the UPSs in an event, as text
+    (E3-03, E3-08): a UPS asked for more than its rating or more energy than
+    it holds fails; one whose load is still not back, or whose energy is not
+    known, leaves the event open. Nothing where the island is lost anyway."""
+    fails, open_ = [], []
+    if trace.collapse is not None or trace.trip is not None:
+        return fails, open_
+    for name, rec in trace.ups.items():
+        if not rec.energy_mwh > 0.0:
+            continue                                     # it stayed on line
+        if overloaded(rec.it_mw, rec.rating_mw):
+            fails.append(f"UPS {name}: rated {rec.rating_mw:.4g} MW, below its IT load of {rec.it_mw:.4g} MW")
+        if rec.energy_mwh > rec.e_mwh + 1e-12:
+            fails.append(f"UPS {name}: its battery runs out ({rec.energy_mwh:.3g} MWh needed, {rec.e_mwh:.3g} MWh stored)")
+        elif rec.e_mwh != rec.e_mwh:
+            open_.append(f"UPS {name}: its stored energy is not known")
+        elif rec.t_online_s is None:
+            open_.append(f"UPS {name}: its IT load is not back after {trace.t[-1]:g} s")
+    return fails, open_
 
 
 def native_droop_reference(genset, gfm, dp, t_end=5.0, dt=1e-3, f0=F0):
@@ -461,7 +562,7 @@ def native_droop_reference(genset, gfm, dp, t_end=5.0, dt=1e-3, f0=F0):
 @dataclasses.dataclass
 class Metrics:
     rocof0_hz_per_s: float
-    rocof_window_hz_per_s: float
+    rocof_window_hz_per_s: float  # the largest change over any ``window_ms`` (signed), as a rate
     window_ms: float
     nadir_hz: float              # the extreme Δf (signed: below 0 for a deficit)
     t_nadir_s: float
@@ -528,9 +629,11 @@ def metrics(trace, window_ms=500.0, band_hz=0.1) -> Metrics:
     if trace.trip is not None:
         return Metrics(trace.rocof0, math.nan, window_ms, math.nan, math.nan, math.nan, math.nan,
                        dict(trace.saturated), None, trace.trip)
-    w = window_ms / 1000.0
-    iw = min(int(round(w / (trace.t[1] - trace.t[0]))), len(trace.t) - 1)
-    rocof_w = (trace.df[iw] - trace.df[0]) / trace.t[iw]
+    # RoCoF: the steepest window anywhere in the event, Δf 0 before it (E3-01)
+    dt = trace.t[1] - trace.t[0]
+    iw = max(1, int(round(window_ms / 1000.0 / dt)))
+    change = trace.df - np.concatenate([np.zeros(iw), trace.df])[:len(trace.df)]
+    rocof_w = change[int(np.argmax(np.abs(change)))] / (iw * dt)
     i_ext = int(np.argmax(np.abs(trace.df)))
     qss = float(trace.df[-1])
     outside = np.flatnonzero(np.abs(trace.df - qss) > band_hz)
@@ -665,10 +768,60 @@ def e2_load_step(units, step_mw, **kw):
 
 
 def e3_unit_trip(units, name, **kw):
-    """E3: ``name`` trips: its P0 is lost and its response goes with it."""
+    """E3 of a whole source: ``name`` trips, a genset with all its units; its
+    P0 is lost and its response goes with it. ``unit_out`` is E3 of a unit."""
     lost = next(u for u in units if u.name == name)
     rest = [u for u in units if u.name != name]
     return simulate(rest, step(lost.p0), **kw)
+
+
+@dataclasses.dataclass
+class UnitTrip:
+    """What E3 takes out: ``mw`` lost with ``rating_mw`` of ``name``;
+    ``left`` is what stays of its genset (None: nothing); ``trips`` says how
+    much of a genset it is (None: no genset)."""
+    name: str
+    mw: float
+    rating_mw: float
+    left: Unit | None = None
+    trips: str | None = None
+
+
+#: E3's ``trips`` where a genset's unit size is not stated.
+WHOLE_GENSET = "whole genset trips, unit size not stated"
+
+
+def unit_out(u, all_run):
+    """The trip of the largest running unit of ``u`` (owner, 2026-12-22,
+    UNIT-TRIP-1), a ``UnitTrip``: one unit of a genset whose unit size is
+    known, else the whole source. A unit's output is the genset's, shared in
+    proportion to the rating over the units that carry it: those counted
+    where only running units are (``all_run``, an open tie), else the fewest
+    that can (``_fewest``), since every built one has joined there."""
+    if u.model != "genset":
+        return UnitTrip(u.name, u.p0, u.p_n)
+    if not u.unit_mw > 0:
+        return UnitTrip(u.name, u.p0, u.p_n, trips=WHOLE_GENSET)
+    if u.unit_mw >= u.p_n * (1.0 - 1e-9):
+        return UnitTrip(u.name, u.p0, u.p_n, trips="1 of 1 unit trips")
+    n = min(_fewest(u.p_n if all_run else u.p0, u.unit_mw), _fewest(u.p_n, u.unit_mw))
+    lost = u.p0 * u.unit_mw / min(u.p_n, n * u.unit_mw)
+    left = dataclasses.replace(_scaled(u, 1.0 - u.unit_mw / u.p_n), p0=u.p0 - lost)
+    joined = _fewest(u.p_n, u.unit_mw)
+    return UnitTrip(u.name, lost, u.unit_mw, left, f"1 of {n} unit" + ("" if n == 1 else "s")
+                    + (f" carrying the output trips · {joined} units run in all" if joined > n else " trips"))
+
+
+def _after_trip(units, trip):
+    """``units`` once ``trip`` has happened."""
+    return [u if u.name != trip.name else trip.left for u in units if u.name != trip.name or trip.left is not None]
+
+
+def largest_trip(units, all_run):
+    """The ``unit_out`` of ``units`` that loses the most power, the larger
+    rating at a tie; None without a source."""
+    trips = [unit_out(u, all_run) for u in units if u.model not in ("ups", "none")]
+    return max(trips, key=lambda x: (abs(x.mw), x.rating_mw), default=None)
 
 
 def e5_pv_loss(units, lost_mw, **kw):
@@ -682,13 +835,15 @@ def e5_pv_loss(units, lost_mw, **kw):
 class Bridge:
     """The Q1 bridge check for one UPS under ``ups_bridged``: its stored
     energy at the IT load lasts ``autonomy_s``; it must last ``needed_s`` =
-    max(``bridge_s``, the gensets' ready time + the last block's pickup)."""
+    max(``bridge_s``, the gensets' ready time + the last block's pickup), and
+    its rating must carry the load."""
     ups: str
     it_mw: float
     e_mwh: float
     autonomy_s: float
     needed_s: float
     ok: bool
+    rating_mw: float = math.inf
 
 
 @dataclasses.dataclass
@@ -705,6 +860,13 @@ class BridgedStart:
     complete: bool
     bridge: list
     dropped: list                # the gensets left out (N+k)
+
+
+def _scaled(g, f):
+    """Genset ``g`` with the share ``f`` of its units: its rating, MVA (and
+    with it the inertia), droop gain, load step and ramp scale."""
+    return dataclasses.replace(g, p_n=g.p_n * f, s_n=g.s_n * f, p_max=g.hi * f, step_mw=g.step_mw * f,
+                               ramp_mw_per_s=g.ramp_mw_per_s * f)
 
 
 def _remove_units(gens, k):
@@ -725,9 +887,7 @@ def _remove_units(gens, k):
             gens.remove(g)
             removed.append(g.name)
             continue
-        f = (g.p_n - u) / g.p_n
-        gens[gens.index(g)] = dataclasses.replace(g, p_n=g.p_n - u, s_n=g.s_n * f, p_max=g.hi * f,
-                                                  step_mw=g.step_mw * f, ramp_mw_per_s=g.ramp_mw_per_s * f)
+        gens[gens.index(g)] = _scaled(g, (g.p_n - u) / g.p_n)
         removed.append(f"{g.name}: 1 x {u:g} MW")
     return gens, removed
 
@@ -786,8 +946,9 @@ def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_h
     (start + sync, the join I2b uses), pick up ``blocks`` one at a time.
     The ``redundancy_n`` largest units fail to start (N+k as I2b's pickup
     row, ``_remove_units``). ``ups`` is ``(name, it_mw, e_mwh)`` per UPS,
-    e_mwh being e(t−1); the bridge check needs each to last
-    max(``bridge_s``, ready + the last pickup).
+    e_mwh being e(t−1), and its rating (MW) where known; the bridge check
+    needs each to last max(``bridge_s``, ready + the last pickup) and to be
+    rated for its load.
 
     **Between blocks** (owner, 2026-10-14; ledgered): once a block has
     settled (Δf within ``band_hz`` of −block/ΣK, or of 0 with an isochronous
@@ -820,10 +981,11 @@ def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_h
             cache[key] = (trace, times, per, complete)
     last_pickup = ready + times[-1] if complete else math.inf
     bridge = []
-    for name, it, e in ups:
+    for name, it, e, *rated in ups:
         autonomy = e * 3600.0 / it if it > 0 else math.inf
         needed = max(bridge_s, last_pickup)
-        bridge.append(Bridge(name, it, e, autonomy, needed, autonomy >= needed))
+        rating = rated[0] if rated else math.inf
+        bridge.append(Bridge(name, it, e, autonomy, needed, autonomy >= needed and not overloaded(it, rating), rating))
     return BridgedStart(trace, ready, times, per, complete, bridge, dropped)
 
 
@@ -888,8 +1050,9 @@ def e6_planned(units, import_mw, residual_mw=0.0, **kw) -> PlannedIslanding:
     """E6, ``planned`` islanding (plan I6b): the gensets and the storage
     ramp to cover ``import_mw`` (negative: the export is taken back), then
     the PCC opens with ``residual_mw`` left (≈ 0). Cold gensets start on
-    their clock and ramp from their join. The take-over is shared in
-    proportion to what each unit can give at the ramp time."""
+    their clock and ramp from their join; one that has not joined by then is
+    not there yet, and the PCC waits for the first grid former. The take-over
+    is shared in proportion to what each unit can give at the ramp time."""
     units = list(units)
     need, up = abs(import_mw), import_mw > 0
 
@@ -909,15 +1072,17 @@ def e6_planned(units, import_mw, residual_mw=0.0, **kw) -> PlannedIslanding:
             break
         mid = 0.5 * (lo + hi)
         lo, hi = (lo, mid) if room(mid) >= need else (mid, hi)
-    tau = hi
+    formers = [u.join_s for u in units if u.model in ("genset", "gfm_droop", "gfm_vsm")]
+    tau = max([hi, *([min(formers)] if formers else [])])      # nothing holds the island before the first has joined
     total = room(tau)
     sign = 1.0 if up else -1.0
     shifted = []
     for u in units:
         share = _ramp_room(u, tau, up) * need / total if total > 0 else 0.0
-        shifted.append(dataclasses.replace(u, p0=u.p0 + sign * share, join_s=0.0) if u.model != "ups"
+        shifted.append(dataclasses.replace(u, p0=u.p0 + sign * share, join_s=max(0.0, u.join_s - tau)) if u.model != "ups"
                        else u)
-    trace = simulate(shifted, step(residual_mw), **kw)
+    trace = settled_run(shifted, lambda t, h: simulate(shifted, step(residual_mw), **{**kw, "t_end": t, "dt": h}),
+                        kw.get("t_end", 20.0), kw.get("dt", 1e-3))
     return PlannedIslanding(True, tau, 0.0, {u.name: u.p0 for u in shifted}, trace)
 
 
@@ -950,6 +1115,26 @@ LEDGER += (
     "frequency: E6 takes a converter's ramp as instantaneous; gensets ramp at ramp_pu_per_s from their join",
     "frequency: E2, E3 and E5 start from I4's island dispatch at the nominal frequency (secondary control "
     "has restored it after the islanding)",
+    "frequency: at an hour with the tie open, E2, E3 and E5 count only the gensets that run in that hour; a "
+    "stopped one is out of the island and its start during the event is not credited. With the tie closed, "
+    "every built genset has joined before them",
+    "frequency: at the moment the grid opens (E1, the energy of the grid-forming units, E6) only the running units of a "
+    "genset count; its other units, and a stopped genset, start and join on their clock. A genset without a stated unit "
+    "size counts whole when it runs",
+    "frequency: a genset runs when it is marked as always running or delivers more than 0.1 % of the rating of one of its units (under "
+    "linearised unit commitment, from a share of 0.5)",
+    "frequency: the solve does not record how many units of a genset run. Where a genset stands for several units "
+    "(unit_mw), an hour with the tie open, and the moment the grid opens, count the fewest that can carry its dispatch: the rating, the inertia, the "
+    "droop gain, the load step and the ramp are those of that many units",
+    "frequency: E3 trips the source that loses the most power: one unit of a genset whose unit size (unit_mw) is known, "
+    "a whole battery, or the whole genset where no unit size is stated, which the row says. One unit loses its share of "
+    "the output over the fewest units that can carry it; the genset's other units stay",
+    f"frequency: an event runs until every UPS has its load back, every genset has joined and the frequency is steady, at "
+    f"most {EVENT_T_MAX:g} s; one that has not settled by then is not checked, unless it broke a limit",
+    "frequency: a UPS carries its rating at most. An event fails when a UPS on its battery is rated below its IT load "
+    "or runs out of energy",
+    "frequency: the loss of a whole genset of several units at once is a separate, harder case: it is shown and "
+    "decides nothing",
 )
 
 
@@ -1053,9 +1238,40 @@ def built(rows):
     return {str(u) for u, st in zip(rows["unit_id"], rows["status"]) if int(st) == 1}
 
 
+#: A genset delivers power in an hour from this share of one of its units'
+#: rating up: a solved dispatch's zero is not exactly 0.
+RUNNING_MIN_PU = 1e-3
+
+
+def _unit_size(campus, uid):
+    """``(MW of one unit of genset uid, how many it has)``: its ``unit_mw``,
+    the last unit the smaller one where the rating is no multiple of it;
+    its rating and 1 where no size is stated."""
+    rating = float(campus.units.at[uid, "p_mw"])
+    unit = campus.island["units"][uid]["values"].get("unit_mw", math.nan)
+    return (unit, _fewest(rating, unit)) if 0 < unit < rating else (rating, 1)
+
+
+def _size_stated(campus, uid):
+    return campus.island["units"][uid]["values"].get("unit_mw", 0.0) > 0
+
+
+def _fewest(p_mw, unit_mw):
+    """The fewest units of ``unit_mw`` that carry ``p_mw``, at least one;
+    ``RUNNING_MIN_PU`` of a unit is left out as rounding. Taking the fewest is
+    the safe side for the running rating and for the power one unit loses
+    only while a genset may go down to 0 MW in the solve: look again if a
+    minimum load binds there."""
+    return max(1, math.ceil(p_mw / unit_mw - RUNNING_MIN_PU))
+
+
 def cold_gensets(campus, rows, unit_rows=None):
-    """The gensets with island data that are not running at the hour: from
-    I3a's ``online`` where it has the unit, else not in service or at 0."""
+    """The gensets with island data that are not running at the hour (owner,
+    2026-12-22, GRID-DIESEL-RUNNING-1). A genset runs when I3a's ``online``
+    marks it as always running (1), or when it is built and delivers more
+    than ``RUNNING_MIN_PU`` of one unit's rating (``_unit_size``). An ``online`` strictly between 0
+    and 1 is a share under linearised unit commitment: it runs from 0.5,
+    whatever it delivers (committed off, 0, it delivers nothing)."""
     online = {}
     if unit_rows is not None:
         online = {r["unit_id"]: r["online"] for _, r in unit_rows.iterrows() if r["online"] == r["online"]}
@@ -1064,43 +1280,72 @@ def cold_gensets(campus, rows, unit_rows=None):
     for uid, b in campus.island["units"].items():
         if b["kind"] != "genset":
             continue
-        running = (online[uid] >= 0.5 if uid in online
-                   else int(hour.at[uid, "status"]) == 1 and float(hour.at[uid, "p_mw"]) > 0.0)
+        share = online.get(uid, 0.0)
+        running = (share >= 0.5 if share > 0.0
+                   else int(hour.at[uid, "status"]) == 1
+                   and float(hour.at[uid, "p_mw"]) > RUNNING_MIN_PU * _unit_size(campus, uid)[0])
         if not running:
             out.add(uid)
     return out
 
 
+def _judged(trace, m, limits, f0, eq):
+    """``(ok, binding, worst)`` of an event: the limits (``judge``), then what
+    its UPSs did (``ups_findings``). An event that broke nothing but has not
+    settled, or whose UPS is open, is not checked: ``ok`` None."""
+    v = judge(m, limits, f0, eq)
+    fails, open_ = ups_findings(trace)
+    if fails:
+        return False, "; ".join([v.binding, *fails] if v.binding else fails), v.worst
+    if not trace.settled and not open_:
+        open_ = [f"the frequency is not steady after {trace.t[-1]:g} s"]
+    if v.ok and open_:
+        return None, f"{NOT_CHECKED}: {'; '.join(open_)}", v.worst
+    return v.ok, v.binding, v.worst
+
+
 def _event_row(key, event, dp_mw, trace, limits, window_ms, eq, f0, emt=None, **extra):
     m = metrics(trace, window_ms)
-    v = judge(m, limits, f0, eq)
+    ok, binding, worst = _judged(trace, m, limits, f0, eq)
     flags = emt_flags(m, limits, f0, **(emt or {}))
     return {**key, "event": event, **extra, "dp_mw": dp_mw, "rocof0_hz_per_s": m.rocof0_hz_per_s,
             "rocof_window_hz_per_s": m.rocof_window_hz_per_s, "nadir_hz": m.nadir_hz, "t_nadir_s": m.t_nadir_s,
             "df_qss_hz": m.df_qss_hz, "t_return_s": m.t_return_s, "saturated": ", ".join(sorted(m.saturated)),
-            "collapse_s": m.collapse, "trip_s": m.trip[0] if m.trip else None, "ok": v.ok, "binding": v.binding,
-            "worst": v.worst, "emt": "; ".join(flags)}
+            "collapse_s": m.collapse, "trip_s": m.trip[0] if m.trip else None, "ok": ok, "binding": binding,
+            "worst": worst, "emt": "; ".join(flags), "note": trace.note}
 
 
 #: The fixed columns of the sweep and the study tables (plan I6c): a table
 #: carries every column whatever events ran, empty where one does not apply.
 _METRIC_COLUMNS = ("dp_mw", "rocof0_hz_per_s", "rocof_window_hz_per_s", "nadir_hz", "t_nadir_s", "df_qss_hz",
-                   "t_return_s", "saturated", "collapse_s", "trip_s", "ok", "binding", "worst", "emt")
+                   "t_return_s", "saturated", "collapse_s", "trip_s", "ok", "binding", "worst", "emt", "note")
 E1_HOURLY_COLUMNS = ("period", "hour", "scenario", "event", "direction", "dp_source", "ups_drops", *_METRIC_COLUMNS)
-#: ``unit``: E3's tripped unit; ``i_max_pu``: a Q8 rerun; ``block``,
-#: ``t_block_s``: an E4 block.
-EVENT_COLUMNS = ("period", "hour", "scenario", "event", "dp_source", "unit", "i_max_pu", "block", "t_block_s",
+#: ``unit``: the source E3 trips, ``trips``: how much of a genset (``UnitTrip``);
+#: ``i_max_pu``: a Q8 rerun; ``block``, ``t_block_s``: an E4 block.
+EVENT_COLUMNS = ("period", "hour", "scenario", "event", "dp_source", "unit", "trips", "i_max_pu", "block", "t_block_s",
+                 "pickup_complete",
                  *_METRIC_COLUMNS)
 LOSSES_COLUMNS = ("period", "hour", "i4_viable", "i4_reason", "dp_ac_mw", "import_lossless_mw", "losses_mw")
 #: ``kind`` ``ups``: E4's Q1 check (``it_mw``, ``autonomy_s``, ``needed_s``,
-#: the pickup); ``gfm``: the energy a GFM gives until the gensets join
+#: ``rating_mw``, the pickup); ``gfm``: the energy a GFM gives until the gensets join
 #: (``energy_mwh``, ``join_s``, ``until_s``). ``ok`` is empty where there is
 #: no e(t−1) to judge.
 BRIDGE_COLUMNS = ("period", "hour", "scenario", "unit", "kind", "e_mwh", "ok", "it_mw", "autonomy_s", "needed_s",
-                  "pickup_complete", "ready_s", "dropped", "energy_mwh", "join_s", "until_s")
+                  "pickup_complete", "ready_s", "dropped", "energy_mwh", "join_s", "until_s", "rating_mw")
+#: What would help at an open-tie hour that fails: ``units`` of the genset
+#: ``unit`` running, ``p_mw`` in all (``units`` empty where its unit size is
+#: not stated: the whole genset), or empty with the reason in ``note``
+#: (``_keep_running``).
+KEEP_COLUMNS = ("period", "hour", "unit", "units", "p_mw", "note")
+KEEP_HELPS = "kept running, this check passes in this hour"
+KEEP_RUNNING_ALREADY = "; {} of them run already"
+KEEP_NO_MINIMUM = "; no minimum load is stated, so it was tried at 0 MW"
+KEEP_NONE = "no single genset kept running is enough, whatever the number of its units"
+KEEP_NO_IDLE = "every unit of every genset already runs in this hour"
+KEEP_NO_GENSET = "there is no genset to keep running"
 PLANNED_COLUMNS = ("period", "hour", "scenario", "import_mw", "feasible", "ramp_s", "shortfall_mw")
 UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_drop_s", "energy_mwh", "e_mwh",
-               "t_online_s", "autonomy_ok")
+               "t_online_s", "autonomy_ok", "it_mw", "rating_mw")
 
 
 #: The ``binding`` of an E1 row at an hour whose solved PCC tie is open
@@ -1110,6 +1355,11 @@ UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_dro
 TIE_OPEN_NA = "not applicable: tie open"
 #: What E1 and the bridge read when every island hour is tie-open.
 TIE_OPEN_NOT_EVALUATED = "not evaluated (tie open on every island hour)"
+
+
+#: How the ``binding`` of an E2, E3 or E5 row starts at an open-tie hour whose
+#: running units have no viable island flow: the hour fails (``ok`` False).
+NOT_VIABLE = "the units running in this hour cannot form the island"
 
 
 def failed(ok) -> bool:
@@ -1131,12 +1381,40 @@ def _not_applicable(key, event, columns, **extra):
     return {**dict.fromkeys(columns), **key, "event": event, **extra, "ok": None, "binding": TIE_OPEN_NA}
 
 
+#: What the name of a running genset's units that stand still ends in (``_at_opening``).
+STANDING = " (units standing still)"
+
+
+def _at_opening(campus, rows, units, cold):
+    """``units`` at the moment the grid opens: a running genset counts only
+    its running units (``_running_shares``); its others stand still and join
+    on the clock of a cold genset, as a ``Unit`` of their own (``STANDING``).
+    A genset without a stated unit size stays whole."""
+    shares = _running_shares(campus, rows, cold)
+    out = []
+    for u in units:
+        share = shares.get(u.name, 1.0)
+        if share < 1.0:
+            out += [_scaled(u, share), dataclasses.replace(_scaled(u, 1.0 - share), name=u.name + STANDING, p0=0.0,
+                                                           join_s=u.ready_s)]
+        else:
+            out.append(u)
+    return out
+
+
+def _emt_running(campus, rows, cold):
+    """``emt_inputs`` on the running units alone."""
+    return emt_inputs(_running_campus(campus, _running_shares(campus, rows, cold)), rows[~rows["unit_id"].isin(cold)])
+
+
 def _sweep_units(campus, rows, urows):
-    """``e1_every_hour``'s units at one hour: the built ones, the cold
-    gensets on their clock, a UPS that transfers left out; the rest on the
-    plan's values (no e(t−1), no I3a IT load)."""
-    return [u for u in units_from_campus(campus, rows, online=built(rows), cold=cold_gensets(campus, rows, urows))
-            if not (u.model == "ups" and u.ups["transfers"])]
+    """``e1_every_hour``'s units at one hour: the built ones as the grid
+    opens (``_at_opening``), the cold gensets on their clock, a UPS that
+    transfers left out; the rest on the plan's values (no e(t−1), no I3a IT
+    load)."""
+    cold = cold_gensets(campus, rows, urows)
+    return _at_opening(campus, rows, [u for u in units_from_campus(campus, rows, online=built(rows), cold=cold)
+                                      if not (u.model == "ups" and u.ups["transfers"])], cold)
 
 
 def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenario="seamless",
@@ -1144,8 +1422,8 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
     """E1 at every hour (plan I6b): the PCC opens on I3a's lossless 0⁺ steps,
     ``dp_up_mw`` (an import lost, under-frequency) and ``dp_down_mw`` (an
     export lost, over-frequency), each run where it is above 0, on the
-    units at the hour; the gensets not running start and join on their
-    clock. A UPS that transfers is left out: I3a's steps already net its
+    units at the hour (``_at_opening``); the gensets, and the units of one,
+    that are not running start and join on their clock. A UPS that transfers is left out: I3a's steps already net its
     transfer (the walk-in runs at the critical hours,
     ``campus_frequency_study``); one that stays on line is kept, so a
     drop-out from its window is seen (``ups_drops``).
@@ -1182,7 +1460,8 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
         for direction, dp in steps:
             ck = (repr(units), round(dp, 9), floor)
             if ck not in cache:
-                cache[ck] = simulate(units, step(dp), t_end=t_end, dt=dt, f0=f0, floor=floor)
+                cache[ck] = settled_run(units, lambda t, h, dp=dp, us=units: simulate(
+                    us, step(dp), t_end=t, dt=h, f0=f0, floor=floor), t_end, dt)
             drops = sorted(n for n, rec in cache[ck].ups.items() if rec.drops)
             out.append(_event_row(key, "E1", dp, cache[ck], limits, window, eq, f0, direction=direction,
                                   dp_source="I3a lossless", ups_drops=", ".join(drops)))
@@ -1196,12 +1475,17 @@ class FrequencyStudy:
     the Q8 reruns with their ``i_max_pu``); ``losses``: ΔP_AC against the
     lossless import; ``bridge``: E4's Q1 check per UPS and, under
     ``seamless``, each GFM's energy until the gensets join; ``planned``:
-    E6's ramp; ``ups``: what each UPS did in each event."""
+    E6's ramp; ``ups``: what each UPS did in each event; ``keep_running``:
+    per failing open-tie hour, the genset that would help (``KEEP_COLUMNS``);
+    ``whole_genset``: E3 with every unit of a genset lost at once, which
+    decides nothing (``_genset_set_trip``)."""
     events: object
     losses: object
     bridge: object
     planned: object
     ups: object
+    keep_running: object
+    whole_genset: object
     label: str = LABEL
 
 
@@ -1232,6 +1516,12 @@ def _hour_units(campus, hourly, iu, period, hour):
     the built units, the cold gensets, I3a's e(t−1) and UPS IT load."""
     rows = _hour_rows(hourly, period, hour)
     urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
+    units, soc = _units_at(campus, rows, urows, cold_gensets(campus, rows, urows))
+    return rows, urows, units, soc
+
+
+def _units_at(campus, rows, urows, cold):
+    """``(units, soc)`` of ``_hour_units`` with the ``cold`` gensets given."""
     soc, it = {}, {}
     if urows is not None:
         for _, r in urows.iterrows():
@@ -1239,16 +1529,191 @@ def _hour_units(campus, hourly, iu, period, hour):
                 soc[r["unit_id"]] = r["soc_start_mwh"]
             if r["p_ups_it_mw"] == r["p_ups_it_mw"]:
                 it[r["unit_id"]] = r["p_ups_it_mw"]
-    units = units_from_campus(campus, rows, online=built(rows), cold=cold_gensets(campus, rows, urows), soc=soc)
+    units = units_from_campus(campus, rows, online=built(rows), cold=cold, soc=soc)
     units = [dataclasses.replace(u, ups={**u.ups, "it_mw": it[u.name]}) if u.name in it else u for u in units]
-    return rows, urows, units, soc
+    return units, soc
 
 
 def _island_units(units, i4):
-    """The units at I4's island dispatch, every genset joined: the start of
-    E2, E3 and E5."""
+    """``units`` at I4's island dispatch, its gensets joined: the start of
+    E2, E3 and E5 (``_island_start`` gives the units of the hour)."""
     p_isl = i4.units.set_index("unit_id")["p_mw"]
     return [dataclasses.replace(u, p0=float(p_isl[u.name]), join_s=0.0) if u.model != "ups" else u for u in units]
+
+
+def _share_of(campus, uid, n):
+    """The share of genset ``uid`` that ``n`` of its units are."""
+    unit, count = _unit_size(campus, uid)
+    return 1.0 if n >= count else n * unit / float(campus.units.at[uid, "p_mw"])
+
+
+def _running_share(campus, uid, p_mw):
+    """The share of genset ``uid`` that runs at ``p_mw``: the fewest of its
+    units that carry it (``_fewest``), at most all."""
+    return _share_of(campus, uid, _fewest(p_mw, _unit_size(campus, uid)[0]))
+
+
+def _running_shares(campus, rows, cold):
+    """``{genset: _running_share}`` of the gensets that run at the hour."""
+    p = dict(zip(rows["unit_id"], rows["p_mw"].astype(float)))
+    return {uid: _running_share(campus, uid, p[uid]) for uid, b in campus.island["units"].items()
+            if b["kind"] == "genset" and uid not in cold}
+
+
+def _island_start(campus, rows, units, cold, tie_open, shares=None):
+    """``(I4's island flow, the units E2, E3 and E5 start from)``, the units
+    empty where the flow is not viable. With the tie closed: every built
+    unit, the ``cold`` gensets joined. With the tie open: the ``cold``
+    gensets are out (owner, OFFGRID-DIESEL-1) and one of several units
+    counts only those that run (``shares``, default ``_running_shares``),
+    in the island flow too."""
+    from gridspine.static.island_flow import island_flow
+
+    online = built(rows) - set(cold) if tie_open else built(rows)
+    units = [u for u in units if u.name in online]
+    if tie_open:
+        shares = _running_shares(campus, rows, cold) if shares is None else shares
+        campus = _running_campus(campus, shares)
+        units = [_scaled(u, shares[u.name]) if shares.get(u.name, 1.0) < 1.0 else u for u in units]
+    i4 = island_flow(campus, rows, online=online)
+    return i4, _island_units(units, i4) if i4.viable else []
+
+
+def _running_campus(campus, shares):
+    """``campus`` with each genset at the rating and MVA of its running units."""
+    if all(f >= 1.0 for f in shares.values()):
+        return campus
+    table = campus.units.copy()
+    for uid, f in shares.items():
+        table.loc[uid, ["p_mw", "s_mva"]] = table.loc[uid, ["p_mw", "s_mva"]].astype(float) * f
+    return dataclasses.replace(campus, units=table)
+
+
+def _pv_mw(campus, p):
+    """The PV output of ``p``, ``{unit: MW}``."""
+    return float(sum(mw for uid, mw in p.items() if campus.units.at[uid, "kind"] == "pv"))
+
+
+def _start_events(c, key, campus, isl, i4, step_mw, emt, tie_open):
+    """E2, E3 and E5 on ``isl`` (``_island_start``): ``(rows, E2's Q8 rerun
+    rows, [(event, trace)])``."""
+    limits, eq, kw, f0 = c["limits"], c["eq"], c["kw"], c["f0"]
+    rv = c["req"]["values"]
+    window = rv["rocof_window_ms"]
+    out, traces = [], []
+
+    def add(event, dp, tr, **extra):
+        out.append(_event_row(key, event, dp, tr, limits, window, eq, f0, emt, **extra))
+        traces.append((event, tr))
+
+    def run(event, us, dp):
+        return settled_run(us, lambda t, h: event(us, dp, **{**kw, "t_end": t, "dt": h}), kw["t_end"], kw["dt"])
+
+    def e2(us):
+        return run(e2_load_step, us, step_mw)
+    add("E2", step_mw, e2(isl))
+    trip = largest_trip(isl, tie_open)
+    if trip is not None:
+        add("E3", trip.mw, run(lambda us, dp, **k: simulate(us, step(dp), **k), _after_trip(isl, trip), trip.mw), unit=trip.name, trips=trip.trips)
+    pv = _pv_mw(campus, i4.units.set_index("unit_id")["p_mw"])
+    if pv > 1e-9:
+        add("E5", pv, run(e5_pv_loss, isl, pv))
+    reruns = [_event_row(key, "E2", step_mw, tr, limits, window, eq, f0, emt, i_max_pu=v)
+              for v, tr in i_max_sensitivity(isl, e2, rv["i_max_sensitivity_pu"])]
+    return out, reruns, traces
+
+
+def _genset_set_trip(c, key, isl, tie_open, emt):
+    """The loss of a whole genset of several units at once, a common cause
+    beside E3's single unit (owner, UNIT-TRIP-1): the genset that loses the
+    most, ``[]`` where every genset is one unit. It decides nothing."""
+    several = [u for u in isl if unit_out(u, tie_open).left is not None]
+    if not several:
+        return []
+    limits, eq, kw = c["limits"], c["eq"], c["kw"]
+    u = max(several, key=lambda u: (abs(u.p0), u.p_n))
+    n = _fewest(u.p_n, u.unit_mw)
+    tr = settled_run([x for x in isl if x is not u],
+                     lambda t, h: e3_unit_trip(isl, u.name, **{**kw, "t_end": t, "dt": h}), kw["t_end"], kw["dt"])
+    return [_event_row(key, "E3", u.p0, tr, limits, c["req"]["values"]["rocof_window_ms"],
+                       eq, c["f0"], emt, unit=u.name, trips=f"whole genset trips, {n} units")]
+
+
+def _min_load_mw(campus, uid, share):
+    """``(MW, stated)``: the minimum load of the ``share`` of a genset that
+    runs, 0 where none is stated."""
+    p_min = campus.island["units"][uid]["values"].get("p_min_pu")
+    return (0.0, False) if p_min is None else (float(p_min) * share * float(campus.units.at[uid, "p_mw"]), True)
+
+
+def _make_room(campus, rows, running, uid, mw, shares):
+    """``rows`` with genset ``uid`` at ``mw`` and the ``running`` units giving
+    way by as much: the other gensets down to the minimum load of their
+    running units (``shares``), then the
+    batteries' discharge, then the rest down to 0; None where they cannot. A
+    battery is never asked to charge (more): the hour's room in it is not
+    known here."""
+    p = dict(zip(rows["unit_id"], rows["p_mw"].astype(float)))
+    order = {"genset": 0, "bess": 1}
+    kinds = campus.units["kind"]
+    left = mw - p[uid]
+    p[uid] = mw
+    for u in sorted((u for u in running if kinds[u] not in ("load", "ups")),
+                    key=lambda u: (order.get(kinds[u], 2), u)):
+        floor = _min_load_mw(campus, u, shares[u])[0] if kinds[u] == "genset" and u in campus.island["units"] else 0.0
+        give = min(left, max(0.0, p[u] - floor))
+        p[u] -= give
+        left -= give
+    return rows.assign(p_mw=rows["unit_id"].map(p)) if left <= 1e-9 else None
+
+
+def _keep_options(campus, rows, cold):
+    """The gensets with idle units at the hour, ``[(units more, MW, genset,
+    units that run then)]``, the fewest units more first, then the least MW:
+    the minimum load of the units that run then, or the dispatch if larger."""
+    p = dict(zip(rows["unit_id"], rows["p_mw"].astype(float)))
+    out = []
+    for g in built(rows) & {uid for uid, b in campus.island["units"].items() if b["kind"] == "genset"}:
+        size, count = _unit_size(campus, g)
+        run = 0 if g in cold else min(count, _fewest(p[g], size))
+        for n in range(run + 1, count + 1):
+            out.append((n - run, max(p[g], _min_load_mw(campus, g, _share_of(campus, g, n))[0]), g, n))
+    return sorted(out)
+
+
+def _keep_running(c, key, rows, urows, cold, step_mw):
+    """What would help at a failing open-tie hour (``KEEP_COLUMNS``): the
+    first of ``_keep_options`` with which E2, E3 and E5 all pass (E2's Q8
+    reruns are a sensitivity and decide nothing), the running units giving way (``_make_room``) and the island
+    flow solved again. It speaks of these checks only."""
+    campus = c["campus"]
+    at = {"period": key["period"], "hour": key["hour"], "unit": None, "units": math.nan, "p_mw": math.nan}
+    running = _running_shares(campus, rows, cold)
+    options = _keep_options(campus, rows, cold)
+    if not options:
+        gensets = {u for u, b in campus.island["units"].items() if b["kind"] == "genset"}
+        return {**at, "note": KEEP_NO_IDLE if gensets & built(rows) else KEEP_NO_GENSET}
+    for more, mw, g, n in options:
+        shares = {**running, g: _share_of(campus, g, n)}
+        trial = _make_room(campus, rows, built(rows) - set(cold), g, mw, shares)
+        if trial is None:
+            continue
+        rest = set(cold) - {g}
+        units, _ = _units_at(campus, trial, urows, rest)
+        i4, isl = _island_start(campus, trial, units, rest, True, shares)
+        if not isl:
+            continue
+        p_g = next(u.p0 for u in isl if u.name == g)
+        p_min, stated = _min_load_mw(campus, g, shares[g])
+        size, count = _unit_size(campus, g)
+        if p_g < p_min - RUNNING_MIN_PU * size:
+            continue                                 # the island flow pushes it below its minimum load
+        base, _, _ = _start_events(c, key, campus, isl, i4, step_mw, None, True)
+        if all(passed(r["ok"]) for r in base):
+            return {**at, "unit": g, "units": n if _size_stated(campus, g) else math.nan, "p_mw": mw,
+                    "note": KEEP_HELPS + (KEEP_RUNNING_ALREADY.format(n - more) if n > more else "")
+                    + ("" if stated else KEEP_NO_MINIMUM)}
+    return {**at, "note": KEEP_NONE}
 
 
 def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=frozenset()):
@@ -1266,87 +1731,86 @@ def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=fro
 
 def _study_hour(c, hour_key):
     """One island hour of ``campus_frequency_study``: its rows of the
-    events, losses, bridge, planned and UPS tables."""
-    from gridspine.static.island_flow import island_flow
-
+    events, losses, bridge, planned, UPS, keep-running and whole-genset
+    tables."""
     period, hour = hour_key
     campus, hourly, iu, load_step_mw, f0 = c["campus"], c["hourly"], c["iu"], c["load_step_mw"], c["f0"]
     limits, req, eq, kw, e4_cache = c["limits"], c["req"], c["eq"], c["kw"], c["e4_cache"]
     rv = req["values"]
     window, floor = rv["rocof_window_ms"], kw["floor"]
-    ev, losses, bridge, planned, ups = [], [], [], [], []
+    ev, losses, bridge, planned, ups, keep, whole = [], [], [], [], [], [], []
 
     def log_ups(key, event, trace):
         for name, rec in trace.ups.items():
             ups.append({**key, "event": event, "ups": name, "drops": len(rec.drops),
                         "first_drop_s": rec.drops[0] if rec.drops else math.nan, "energy_mwh": rec.energy_mwh,
-                        "e_mwh": rec.e_mwh, "t_online_s": rec.t_online_s, "autonomy_ok": rec.autonomy_ok})
+                        "e_mwh": rec.e_mwh, "t_online_s": rec.t_online_s, "autonomy_ok": rec.autonomy_ok,
+                        "it_mw": rec.it_mw, "rating_mw": rec.rating_mw})
 
     key = {"period": int(period), "hour": int(hour)}
     rows, urows, units, soc = _hour_units(campus, hourly, iu, period, hour)
     lossless = -float((rows["p_mw"] * (rows["status"] == 1)).sum())
-    i4 = island_flow(campus, rows, online=built(rows))
+    # The solved tie is open this hour: no import, so no islanding step. E1
+    # and the GFM bridge are not judged (TIE_OPEN_NA); E2, E3 and E5 are, on
+    # the gensets that run.
+    tie_open = (int(period), int(hour)) in c["tie_open"]
+    cold = cold_gensets(campus, rows, urows)
+    i4, isl = _island_start(campus, rows, units, cold, tie_open)
     dp_ac = i4.delta_p_ac_mw if i4.viable else math.nan
     losses.append({**key, "i4_viable": i4.viable, "i4_reason": i4.reason, "dp_ac_mw": dp_ac,
                    "import_lossless_mw": lossless, "losses_mw": dp_ac - lossless})
-    emt = emt_inputs(campus, rows)
+    opening = _at_opening(campus, rows, units, cold)     # E1, its reruns, the GFM bridge and E6's ramp
+    emt_opening = _emt_running(campus, rows, cold)
+    emt = emt_opening if tie_open else emt_inputs(campus, rows)
     dp_e1 = dp_ac if i4.viable else lossless
-    # The solved tie is open this hour: no import, so no islanding step. E1
-    # and the GFM bridge are not judged (TIE_OPEN_NA); E2, E3 and E5 are.
-    tie_open = (int(period), int(hour)) in c["tie_open"]
 
     for scenario in req["scenarios"]:
         sk = {**key, "scenario": scenario}
         if scenario == "seamless":
             def e1(us):
-                return e1_islanding(us, dp_e1, **kw)
+                return settled_run(us, lambda t, h: e1_islanding(us, dp_e1, **{**kw, "t_end": t, "dt": h}),
+                                   kw["t_end"], kw["dt"])
             source = "I4 ΔP_AC" if i4.viable else "lossless import"
             if tie_open:
                 ev.append(_not_applicable(sk, "E1", EVENT_COLUMNS, dp_mw=dp_e1, dp_source=source))
             else:
-                tr = e1(units)
-                ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt, dp_source=source))
+                tr = e1(opening)
+                ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt_opening, dp_source=source))
                 log_ups(sk, "E1", tr)
-                bridge += _gfm_bridge(sk, units, tr, soc)
-            if not i4.viable:
-                continue
-            isl = _island_units(units, i4)
-            p_isl = i4.units.set_index("unit_id")["p_mw"]
+                bridge += _gfm_bridge(sk, opening, tr, soc)
             step_mw = load_step_mw
             if step_mw is None:
                 blocks = rv.get("pickup_blocks")
                 step_mw = max(blocks) if blocks else float((-rows["p_mw"].clip(upper=0.0)).max())
-
-            def e2(us):
-                return e2_load_step(us, step_mw, **kw)
-            tr = e2(isl)
-            ev.append(_event_row(sk, "E2", step_mw, tr, limits, window, eq, f0, emt))
-            log_ups(sk, "E2", tr)
-            sources = [u for u in isl if u.model not in ("ups", "none")]
-            if sources:
-                lost = max(sources, key=lambda u: (abs(u.p0), u.p_n))
-                tr = e3_unit_trip(isl, lost.name, **kw)
-                ev.append(_event_row(sk, "E3", lost.p0, tr, limits, window, eq, f0, emt, unit=lost.name))
-                log_ups(sk, "E3", tr)
-            pv = float(sum(p_isl[uid] for uid in p_isl.index if campus.units.at[uid, "kind"] == "pv"))
-            if pv > 1e-9:
-                tr = e5_pv_loss(isl, pv, **kw)
-                ev.append(_event_row(sk, "E5", pv, tr, limits, window, eq, f0, emt))
-                log_ups(sk, "E5", tr)
-            for name, run, base, dp in (("E1", e1, units, dp_e1), ("E2", e2, isl, step_mw)):
-                if name == "E1" and tie_open:
-                    continue
-                for v, tr in i_max_sensitivity(base, run, rv["i_max_sensitivity_pu"]):
-                    ev.append(_event_row(sk, name, dp, tr, limits, window, eq, f0, emt, i_max_pu=v))
+            started, reruns = [], []
+            if i4.viable:
+                whole += _genset_set_trip(c, sk, isl, tie_open, emt)
+                started, reruns, traces = _start_events(c, sk, campus, isl, i4, step_mw, emt, tie_open)
+                for event, tr in traces:
+                    log_ups(sk, event, tr)
+            elif tie_open:
+                # the hour cannot be judged on its running units: that is a failure, never a gap
+                p = dict(zip(rows["unit_id"], rows["p_mw"].where(rows["status"] == 1, 0.0)))
+                pv = _pv_mw(campus, p)
+                for event, dp in (("E2", step_mw), ("E3", math.nan), *([("E5", pv)] if pv > 1e-9 else [])):
+                    started.append({**dict.fromkeys(EVENT_COLUMNS), **sk, "event": event, "dp_mw": dp, "ok": False,
+                                    "binding": f"{NOT_VIABLE}: {i4.reason}"})
+            ev += started
+            if i4.viable and not tie_open:
+                for v, tr in i_max_sensitivity(opening, e1, rv["i_max_sensitivity_pu"]):
+                    ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt_opening, i_max_pu=v))
+            ev += reruns
+            if tie_open and any(failed(r["ok"]) for r in started):
+                keep.append(_keep_running(c, key, rows, urows, cold, step_mw))
         elif scenario == "ups_bridged":
             gens = [u for u in units if u.model == "genset"]
-            feeds = [(u.name, u.ups["it_mw"], u.ups["e_mwh"]) for u in units if u.model == "ups"]
+            feeds = [(u.name, u.ups["it_mw"], u.ups["e_mwh"], u.p_n) for u in units if u.model == "ups"]
             res = e4_ups_bridged(gens, rv["pickup_blocks"], feeds, rv["bridge_s"], rv["genset_redundancy_n"],
                                  window_ms=window, f0=f0, cache=e4_cache, floor=floor)
             for i, m in enumerate(res.blocks):
                 v = judge(m, limits, f0, eq)
                 ev.append({**sk, "event": "E4", "block": i + 1, "dp_mw": rv["pickup_blocks"][i],
-                           "t_block_s": res.ready_s + res.block_times_s[i],
+                           "t_block_s": res.ready_s + res.block_times_s[i], "pickup_complete": res.complete,
                            "rocof_window_hz_per_s": m.rocof_window_hz_per_s, "nadir_hz": m.nadir_hz,
                            "t_nadir_s": m.t_nadir_s, "df_qss_hz": m.df_qss_hz, "t_return_s": m.t_return_s,
                            "trip_s": m.trip[0] if m.trip else None,
@@ -1355,15 +1819,16 @@ def _study_hour(c, hour_key):
             for b in res.bridge:
                 bridge.append({**sk, "unit": b.ups, "kind": "ups", "it_mw": b.it_mw, "e_mwh": b.e_mwh,
                                "autonomy_s": b.autonomy_s,
-                               "needed_s": b.needed_s, "ok": b.ok, "pickup_complete": res.complete,
+                               "needed_s": b.needed_s, "ok": b.ok, "rating_mw": b.rating_mw, "pickup_complete": res.complete,
                                "ready_s": res.ready_s, "dropped": ", ".join(res.dropped)})
         elif scenario == "planned":
-            res = e6_planned([u for u in units if u.model != "ups"], dp_e1, **kw)
+            res = e6_planned([u for u in opening if u.model != "ups"], dp_e1, **kw)
             planned.append({**sk, "import_mw": dp_e1, "feasible": res.feasible, "ramp_s": res.ramp_s,
                             "shortfall_mw": res.shortfall_mw})
             if res.trace is not None:
-                ev.append(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0, emt))
-    return ev, losses, bridge, planned, ups
+                ev.append(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0,
+                                     emt_opening if any(u.join_s > res.ramp_s for u in opening) else emt))
+    return ev, losses, bridge, planned, ups, keep, whole
 
 
 def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_step_mw=None,
@@ -1374,7 +1839,8 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     * ``seamless``: E1 on I4's ΔP_AC with the UPS transfers and walk-in, its
       losses against the lossless import reported; then, from I4's island
       dispatch, E2 (``load_step_mw``, else the largest pickup block, else the
-      hour's largest load), E3 (the unit with the largest |P|) and E5 (the
+      hour's largest load), E3 (the largest
+      running unit, ``largest_trip``, with the whole genset beside it) and E5 (the
       island's PV output lost); Q8 reruns E1 and E2 at each
       ``i_max_sensitivity_pu``;
     * ``ups_bridged``: E4 with the ``pickup_blocks`` at N+k, and the bridge
@@ -1389,8 +1855,13 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
 
     ``tie_open``: the ``(period, hour)`` pairs whose solved PCC tie is open
     (``campus_pcc.csv``): there E1 is written ``TIE_OPEN_NA`` with ``ok``
-    None and not run (nor its Q8 reruns), and no GFM bridge row is judged;
-    E2, E3, E4, E5 and E6 run as at any hour."""
+    None and not run (nor its Q8 reruns), and no GFM bridge row is judged.
+    E2, E3 and E5 (and E2's reruns) count only the gensets that run in the
+    hour (``cold_gensets`` are out); where those units cannot form the
+    island, each is a failing row that says so (``NOT_VIABLE``); and
+    ``keep_running`` names, for each such hour that fails, a genset that
+    would help if kept running. E4 and E6 run as at any hour, E6 on the
+    running units' ΔP_AC."""
     import pandas as pd
 
     from gridspine.schema.island import validate_island_unit_hourly
@@ -1400,10 +1871,10 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
                                  (campus, hourly, iu, load_step_mw, dt, t_end, f0,
                                   frozenset((int(p), int(h)) for p, h in tie_open)),
                                  n_workers=workers, should_stop=should_stop)
-    ev, losses, bridge, planned, ups = ([row for part in parts for row in part[i]] for i in range(5))
+    ev, losses, bridge, planned, ups, keep, whole = ([row for part in parts for row in part[i]] for i in range(7))
     return FrequencyStudy(*(pd.DataFrame(t, columns=list(c)) for t, c in (
         (ev, EVENT_COLUMNS), (losses, LOSSES_COLUMNS), (bridge, BRIDGE_COLUMNS), (planned, PLANNED_COLUMNS),
-        (ups, UPS_COLUMNS))))
+        (ups, UPS_COLUMNS), (keep, KEEP_COLUMNS), (whole, EVENT_COLUMNS))))
 
 
 # ── I7: frequency cuts back into sizing ─────────────────────────────────────
@@ -1414,9 +1885,14 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
 #: I7, contract agreed with pypsa-gui's I7). ``required = current + delta``;
 #: ``current`` is the hub LP's own value from I3a; ``feasible`` False
 #: (``required`` inf) when no cut fixes the event, or the cut is beyond
-#: ``CUT_CAP`` times ``current``.
+#: ``CUT_CAP`` times ``current``. ``outcome`` says which: ``cut`` (the only
+#: feasible one), ``none_found`` (a search ended without one, which is no
+#: proof that none exists), ``not_fixable``.
 CUT_COLUMNS = ("period", "hour", "scenario", "event", "kind", "required", "current", "delta", "unit", "binding",
-               "derivation", "heuristic", "feasible", "note")
+               "derivation", "heuristic", "feasible", "note", "outcome")
+#: The derivations of a search on re-runs of the event.
+BISECTION = "engine bisection on a pure-inertia increment, response held"
+RERUN = "re-run"
 CUT_KINDS = {"inertia": "MW·s", "headroom_up": "MW", "headroom_down": "MW", "droop_gain": "MW/Hz"}
 #: The scenarios whose cuts map onto the hub's 0⁺ rows (pypsa-gui's I7 has
 #: them for ``seamless`` only; ``planned`` gives none, E6 being its event).
@@ -1486,6 +1962,12 @@ def _settled_allowed(m, limits, f0, equipment_):
     return min([st["qss_band_hz"], *sides])
 
 
+def _at_the_end(trace) -> bool:
+    """Whether ``settled_run`` already took this run to its longest: asking
+    for a longer horizon would only repeat it."""
+    return trace.t[-1] >= EVENT_T_MAX - 1e-9
+
+
 def _settle_run(run, units, t_end, tries=5):
     """``run(units, t)`` from the caller's horizon, doubled until the trace
     has settled (Δf moved less than 0.5 % + 1 mHz over its second half) or
@@ -1495,7 +1977,7 @@ def _settle_run(run, units, t_end, tries=5):
         if i:
             t *= 2.0
         trace = run(units, t)
-        if trace.collapse is not None:
+        if trace.collapse is not None or _at_the_end(trace):
             break
         half = trace.df[int(np.searchsorted(trace.t, 0.5 * trace.t[-1]))]
         if abs(trace.df[-1] - half) <= 0.005 * abs(trace.df[-1]) + 1e-3:
@@ -1538,7 +2020,7 @@ def cuts_for_event(units, run, limits, f0=F0, equipment_=(), window_ms=500.0, t_
         out = _response_cuts(units, run, tr, m, v, t_end, limits, f0, equipment_, window_ms)
     if not out and failing is not None:
         at = ", ".join(x for x in (where, f"run to {t_set:g} s") if x)
-        out.append(("droop_gain" if _steady(failing) else "inertia", math.inf, failing, "re-run", False,
+        out.append(("droop_gain" if _steady(failing) else "inertia", math.inf, failing, RERUN, False,
                     f"re-run passes; not reproduced at {at}"))
     return out
 
@@ -1618,14 +2100,14 @@ def _response_cuts(units, run, trace, m, v, t_end, limits, f0, equipment_, windo
                 trace = run([*units, extra], t)
                 if trace.collapse is not None:
                     return False
-                if abs(trace.df[-1] - qss) <= 0.02 * abs(qss) + 1e-3:
+                if _at_the_end(trace) or abs(trace.df[-1] - qss) <= 0.02 * abs(qss) + 1e-3:
                     break
                 t *= 2.0
             vv = judge(metrics(trace, window_ms), limits, f0, equipment_)
             return not any(fixable(f) for f in vv.failures)
         dm = _bisect(passes, CUT_CAP * max(m_now, 1.0))
-        out.append(("inertia", dm, target[0], "engine bisection on a pure-inertia increment, response held",
-                    dm < math.inf, "" if dm < math.inf else f"no increment up to {CUT_CAP:g} x M passes"))
+        out.append(("inertia", dm, target[0], BISECTION,
+                    dm < math.inf, "" if dm < math.inf else f"no cut found: no increment up to {CUT_CAP:g} x M passes"))
     return out
 
 
@@ -1659,13 +2141,12 @@ def _i3a_current(kind, scenario, units, ih_row, urows, f0):
     return float(sel[col].fillna(0.0).sum()), ""
 
 
-def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0):
+def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0, tie_open=frozenset()):
     """``(units, run, (dt, t_end))`` of one failing event row, rebuilt as its
     table ran it: a ``sweep`` row (``e1_every_hour``) on ``_sweep_units``, a
-    study row (``campus_frequency_study``) on ``_hour_units``, each at its
-    own ``(dt, t_end)``; None where the island has no dispatch."""
-    from gridspine.static.island_flow import island_flow
-
+    study row (``campus_frequency_study``) on ``_hour_units``, E1 on
+    ``_at_opening`` of them, each at its own ``(dt, t_end)``; None where the island has no dispatch.
+    ``tie_open``: the study's own open-tie hours."""
     period, hour, event = int(r["period"]), int(r["hour"]), str(r["event"])
     dp = float(r["dp_mw"])
     if event == "E1" and r.get("dp_source") == "I3a lossless":
@@ -1675,7 +2156,7 @@ def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0):
         units = _sweep_units(campus, rows, urows)
 
         def run(us, t, dp=dp):
-            return simulate(us, step(dp), t_end=t, dt=dt, f0=f0)
+            return settled_run(us, lambda t, h: simulate(us, step(dp), t_end=t, dt=h, f0=f0), t, dt)
         return units, run, sweep
     dt, t_end = study
     if (period, hour) not in ctx:
@@ -1684,30 +2165,29 @@ def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0):
     c = ctx[(period, hour)]
     if event == "E1":
         def run(us, t, dp=dp):
-            return e1_islanding(us, dp, t_end=t, dt=dt, f0=f0)
-        return c["units"], run, study
+            return settled_run(us, lambda t, h: e1_islanding(us, dp, t_end=t, dt=h, f0=f0), t, dt)
+        return _at_opening(campus, c["rows"], c["units"], cold_gensets(campus, c["rows"], c["urows"])), run, study
     if c["isl"] is None:
-        i4 = island_flow(campus, c["rows"], online=built(c["rows"]))
-        c["isl"] = _island_units(c["units"], i4) if i4.viable else []
+        _, c["isl"] = _island_start(campus, c["rows"], c["units"], cold_gensets(campus, c["rows"], c["urows"]),
+                                    (period, hour) in tie_open)
     units = c["isl"]
     if not units:
         return None
     if event == "E3":
-        lost = next(u for u in units if u.name == r["unit"])
-        units = [u for u in units if u.name != r["unit"]]
-        dp = lost.p0
+        trip = unit_out(next(u for u in units if u.name == r["unit"]), (period, hour) in tie_open)
+        units, dp = _after_trip(units, trip), trip.mw
 
     def run(us, t, dp=dp):
-        return simulate(us, step(dp), t_end=t, dt=dt, f0=f0)
+        return settled_run(us, lambda t, h: simulate(us, step(dp), t_end=t, dt=h, f0=f0), t, dt)
     return units, run, study
 
 
-def _cuts_context(campus, hourly, ih, iu, f0, study, sweep_run):
+def _cuts_context(campus, hourly, ih, iu, f0, study, sweep_run, tie_open=frozenset()):
     """What every failing event of ``propose_cuts`` shares; built once per
     worker (``parallel.ordered_map``)."""
     limits, req = _limits(campus)
     return {"campus": campus, "hourly": hourly, "ih": ih, "iu": iu, "f0": f0, "study": study,
-            "sweep_run": sweep_run, "limits": limits, "window": req["values"]["rocof_window_ms"],
+            "sweep_run": sweep_run, "tie_open": tie_open, "limits": limits, "window": req["values"]["rocof_window_ms"],
             "eq": equipment(campus, f0), "ctx": {}}     # ctx: the hours' units, built once (``_event_run``)
 
 
@@ -1716,23 +2196,35 @@ def _event_cuts(c, r):
     campus, hourly, ih, iu, f0, ctx = c["campus"], c["hourly"], c["ih"], c["iu"], c["f0"], c["ctx"]
     limits, window, eq, study, sweep_run = c["limits"], c["window"], c["eq"], c["study"], c["sweep_run"]
     period, hour, scenario, event = int(r["period"]), int(r["hour"]), str(r["scenario"]), str(r["event"])
-    built_ = _event_run(campus, hourly, iu, r, ctx, study, sweep_run, f0)
+    built_ = _event_run(campus, hourly, iu, r, ctx, study, sweep_run, f0, c["tie_open"])
     if built_ is None:
-        return []
+        return [{"period": period, "hour": hour, "scenario": scenario, "event": event, "kind": "inertia",
+                 "required": math.inf, "current": math.nan, "delta": math.inf, "unit": CUT_KINDS["inertia"],
+                 "binding": r.get("binding"), "derivation": "island flow of the running units", "heuristic": True,
+                 "feasible": False, "note": "the running units need a grid former, not a cut", "outcome": "not_fixable"}]
     units, run, (dt, t_end) = built_
+    binding_ = r.get("binding")
+    failed = str(binding_) if binding_ == binding_ and binding_ is not None else "failing in the study"
+    ups_fails = ups_findings(run(units, t_end))[0] if any(u.model == "ups" for u in units) else []
+    out = [{"period": period, "hour": hour, "scenario": scenario, "event": event, "kind": "inertia",
+            "required": math.inf, "current": math.nan, "delta": math.inf, "unit": CUT_KINDS["inertia"],
+            "binding": fail, "derivation": "what the UPS was asked for", "heuristic": False, "feasible": False,
+            "note": "the UPS itself needs a larger rating or more energy, not a cut on the island's total",
+            "outcome": "not_fixable"} for fail in ups_fails]
+    if ups_fails and failed == "; ".join(ups_fails):
+        return out                                       # the UPS is all that failed: no limit to invert
     urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
     ih_row = None
     if ih is not None:
         hit = ih[(ih["period"] == period) & (ih["hour"] == hour) & (ih["scenario"] == scenario)]
         ih_row = hit.iloc[0] if len(hit) else None
-    fw, out = any(u.model == "gfl_fw" for u in units), []
-    binding_ = r.get("binding")
-    failed = str(binding_) if binding_ == binding_ and binding_ is not None else "failing in the study"
+    fw = any(u.model == "gfl_fw" for u in units)
     for kind, delta, binding, derivation, feasible, note in cuts_for_event(
             units, run, limits, f0, eq, window, t_end=t_end, failing=failed,
             where=f"dt {dt:g} s, t_end {t_end:g} s"):
         current, cnote = _i3a_current(kind, scenario, units, ih_row, urows, f0)
         heuristic = kind != "droop_gain" or fw or note.startswith("at a limit")
+        searched = derivation.startswith((BISECTION, RERUN)) and delta == math.inf
         if scenario not in CUT_SCENARIOS:
             feasible, note = False, f"{scenario}: no 0+ row in the hub for this scenario"
         elif event == "E3" and feasible:
@@ -1742,11 +2234,13 @@ def _event_cuts(c, r):
             feasible, note = False, (f"{delta:.4g} {CUT_KINDS[kind]} is beyond {CUT_CAP:g} x the current "
                                      f"{ref:.4g}: not offered as a cut")
         notes = "; ".join(n for n in (note, cnote) if n)
+        open_ = searched and scenario in CUT_SCENARIOS and event != "E3"      # those get no cut, whatever a search finds
         out.append({"period": period, "hour": hour, "scenario": scenario, "event": event, "kind": kind,
                     "required": current + delta if feasible else math.inf, "current": current,
                     "delta": delta if feasible else math.inf, "unit": CUT_KINDS[kind], "binding": binding,
                     "derivation": derivation,
-                    "heuristic": heuristic, "feasible": bool(feasible), "note": notes})
+                    "heuristic": heuristic, "feasible": bool(feasible), "note": notes,
+                    "outcome": "cut" if feasible else "none_found" if open_ else "not_fixable"})
     return out
 
 
@@ -1767,7 +2261,7 @@ def cut_events(events, sweep=None) -> list:
 
 
 def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_unit_hourly=None, f0=F0,
-                 study=(1e-3, 20.0), sweep_run=(5e-3, 10.0), workers=1, should_stop=None):
+                 study=(1e-3, 20.0), sweep_run=(5e-3, 10.0), workers=1, should_stop=None, tie_open=()):
     """I7's cuts (``CUT_COLUMNS``) for the failing events of a frequency
     study: E1, E2, E3 and E5 in ``events`` (``FrequencyStudy.events``, Q8
     reruns aside) and E1 in ``sweep`` (``e1_every_hour``). Each event is
@@ -1777,7 +2271,8 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     ``island_unit_hourly``). No cut for E4 or E6. Per (period, hour,
     scenario, kind): the tightest feasible row, and an infeasible one where
     an event has no cut. The events run over ``workers`` processes and
-    ``should_stop`` is asked between them, as in ``campus_frequency_study``."""
+    ``should_stop`` is asked between them, as in ``campus_frequency_study``,
+    whose ``tie_open`` hours are given again here."""
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
@@ -1787,7 +2282,8 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
     failing = cut_events(events, sweep)
     parts = parallel.ordered_map(_event_cuts, failing, _cuts_context,
-                                 (campus, hourly, ih, iu, f0, study, sweep_run),
+                                 (campus, hourly, ih, iu, f0, study, sweep_run,
+                                  frozenset((int(p), int(h)) for p, h in tie_open)),
                                  n_workers=workers, should_stop=should_stop)
     rows_out = [row for part in parts for row in part]
     df = pd.DataFrame(rows_out, columns=list(CUT_COLUMNS))

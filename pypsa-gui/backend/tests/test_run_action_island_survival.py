@@ -1191,8 +1191,65 @@ def _campus_step(hub, monkeypatch, summary, revision=7, files_match=True):
 
 
 def _summary(**over):
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
+
     base = {k: [] for k in run_actions.MG_FREQUENCY_LISTS}
-    return {**base, **over}
+    return {
+        **base,
+        "running_rule": RUNNING_RULE,
+        "event_rule": EVENT_RULE,
+        "not_checked_hours": [],
+        **over,
+    }
+
+
+@pytest.mark.parametrize("rule", [None, "an earlier rule"])
+def test_frequency_judged_under_an_earlier_rule_is_no_evidence(hub, monkeypatch, rule):
+    """OFFGRID-DIESEL-1: a clean summary that counted idle diesels passes nothing, whether it names its rule or not."""
+    summary = _summary(running_rule=rule)
+    if rule is None:
+        del summary["running_rule"]
+    task = _campus_step(hub, monkeypatch, summary)
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "old_rule"
+    assert (
+        "earlier rule for which gensets count. Run the campus study again"
+        in g["reason"]
+    )
+
+
+def test_frequency_judged_over_the_first_window_only_is_no_evidence(hub, monkeypatch):
+    """E3-01: a clean summary that read the rate of change over the first window passes nothing."""
+    summary = _summary()
+    del summary["event_rule"]
+    task = _campus_step(hub, monkeypatch, summary)
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "old_rule"
+    assert "earlier rule for how an event is judged" in g["reason"]
+
+
+@pytest.mark.parametrize(
+    "failing, open_, verdict, words",
+    [
+        ([], [[2030, 5]], "not_evaluated", "could not judge 1 island hour to the end"),
+        (
+            [[2030, 7]],
+            [[2030, 5], [2030, 6]],
+            "not_evaluated",
+            "could not judge 2 island hours to the end",
+        ),
+        ([[2030, 5]], [[2030, 5]], "fail", None),
+    ],
+)
+def test_an_hour_not_judged_to_its_end_is_never_a_pass(
+    hub, monkeypatch, failing, open_, verdict, words
+):
+    """E3-04: an event that had not settled at 600 s."""
+    task = _campus_step(
+        hub, monkeypatch, _summary(failing_hours=failing, not_checked_hours=open_)
+    )
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == verdict and (words is None or words in g["reason"])
 
 
 def test_frequency_counts_each_failing_hour_once_and_names_it(hub, monkeypatch):

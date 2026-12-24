@@ -14,12 +14,13 @@ either way (MW) or the droop gain ΣK (MW/Hz). Here they are:
   cuts are written to the project's ``island_cuts.json`` (owner QB), which
   the solve reads with the sidecar; the hub is re-solved and the campus
   study rerun, which proposes the next cuts; until nothing fails, nothing
-  more can be cut, or ``MAX_TRIALS``. Every trial is kept, as C11's loop;
+  more can be cut, or ``MAX_TRIALS``. What fails is read from the rerun's
+  own checks (``campus_island_verdict``), never from the cuts: some
+  failures have none. Every trial is kept, as C11's loop;
 - taken back (``remove_cut``, ``clear_cuts``).
 
 The cuts are heuristic where gridspine says so, and the estimate is primal:
-neither is a certificate. Bridge-energy failures (E4, ``ups_bridged``) get
-no cut (``LIMIT``).
+neither is a certificate. What never gets a cut is in ``LIMIT``.
 """
 from __future__ import annotations
 
@@ -35,12 +36,11 @@ from services.solver.island import CUTS_FILE, IslandRefusal, campus_f_hz, cut_es
 #: gridspine's frozen contract (``frequency.CUT_COLUMNS``,
 #: ``campus_study.FREQ_CUTS_CSV``).
 CUT_COLUMNS = ("period", "hour", "scenario", "event", "kind", "required", "current", "delta", "unit",
-               "binding", "derivation", "heuristic", "feasible", "note")
+               "binding", "derivation", "heuristic", "feasible", "note", "outcome")
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
 MAX_TRIALS = 3
-LIMIT = ("Bridge-energy and pickup failures (E4, ups_bridged) get no cut: a cut bounds the "
-         "inertia, headroom or droop gain at the instant of islanding, not the UPS energy or "
-         "the gensets' pickup.")
+LIMIT = ("There are no cuts for a lack of stored energy, a UPS that runs empty, a start from a dead bus or planned "
+         "islanding: a cut is made only for the moment the grid opens, a load step, a unit trip or a loss of PV.")
 #: What identifies an applied cut: one per hour, scenario and kind.
 _KEY = ("period", "hour", "scenario", "kind")
 
@@ -76,6 +76,8 @@ def _proposed_rows(project) -> list[dict]:
     if not path.is_file():
         return []
     df = pd.read_csv(path)
+    if list(df.columns) == [c for c in CUT_COLUMNS if c != "outcome"]:
+        df["outcome"] = None                                # a run from before the column
     if list(df.columns) != list(CUT_COLUMNS):
         raise HTTPException(status_code=422, detail=f"{FREQ_CUTS_CSV} does not have the cut "
                                                     f"contract's columns {', '.join(CUT_COLUMNS)}")
@@ -152,6 +154,9 @@ def get_cuts(project) -> dict:
                    estimate=est["estimate"] if est else None,
                    label=est["label"] if est else "")
     state = _state(project)
+    for trial in state["trials"]:
+        if "judged" not in trial and trial.get("verdict") == OLD_PASS:
+            trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
            "applied": state["cuts"], "trials": state["trials"]}
     from services.campus_island_report import _finite
@@ -159,11 +164,63 @@ def get_cuts(project) -> dict:
     return _finite(json.loads(json.dumps(out, default=ce._jsonable)))
 
 
-def _verdict(proposed) -> str:
-    hours = {(r["period"], r["hour"]) for r in proposed}
-    if not hours:
-        return "pass"
-    return f"fails at {len(hours)} hour" + ("" if len(hours) == 1 else "s")
+#: The verdict an older trial (without ``judged``) stored when no cut was
+#: proposed, and how it reads now.
+OLD_PASS = "pass"
+NO_CUT = "no cut proposed. Whether everything passes was not checked."
+
+
+def _judge(project, proposed, new):
+    """What the last campus run's own tables say (``campus_island_verdict``)."""
+    from services import campus_island_verdict
+    from services.campus_electrical_service import campus_dir
+
+    return campus_island_verdict.judge(campus_dir(project) / "run", proposed, new)
+
+
+def _cuts_to_apply(project, applied) -> list[dict]:
+    """The new cuts of the last campus run; refused with none (422), naming
+    what fails all the same."""
+    from services import campus_island_verdict
+    from services.campus_electrical_service import campus_dir
+
+    if old := campus_island_verdict.old_rule(campus_dir(project) / "run"):
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "campus_cuts_out_of_date",
+            "message": f"The proposed cuts are out of date: {old}. Run the campus study "
+                       "again."})
+    proposed = _proposed_rows(project)
+    new = _new_cuts(proposed, applied)
+    if not new:
+        raise HTTPException(status_code=422, detail=(
+            "Nothing to apply: the last campus run proposes no new cut that the hub solve can take"
+            + _judge(project, proposed, new).refusal))
+    return new
+
+
+def _idle_growth(project, cuts, proposed, refreshed) -> dict:
+    """The ``cuts`` of a trial that the solve met only by enlarging gensets
+    whose new units do not run at the cut's hour (its tie open), so that the
+    same hour and kind is proposed again: ``{cut key: [(unit, MW before, MW
+    now)]}``. A hub row counts a genset at its whole rating, the frequency
+    check off the grid only the units that run. Left out: an hour where any
+    enlarged genset or battery does respond, since a further trial may help
+    there."""
+    from services import campus_electrical_service as ce
+
+    before = {r["unit"]: 0.0 for r in refreshed if r.get("added")}
+    before |= {r["unit"]: float(r["from"] or 0.0) for r in refreshed if r.get("field") == "p_mw"}
+    again = sorted({_key(c) for c in cuts} & {_key(c) for c in proposed if c["applicable"]})
+    if not before or not again:
+        return {}
+    at = ce.cs.responding_mw(ce.campus_dir(project) / "run", {key[:2] for key in again})
+    out = {}
+    for key in again:
+        grown = {u: (was, *at[key[:2]][u]) for u, was in before.items() if u in at.get(key[:2], ())}
+        grown = {u: g for u, g in grown.items() if g[2] > g[0] + 1e-9}
+        if grown and all(responds <= was + 1e-9 for was, responds, _ in grown.values()):
+            out[key] = [(u, was, now) for u, (was, _, now) in sorted(grown.items())]
+    return out
 
 
 #: The ratings a trial refreshes from the re-solved hub (owner, 2026-10-14):
@@ -294,12 +351,12 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
     read the cuts and the campus YAML (both solve inputs), they stay, and so
     does trial N, unfinished, in the history; a rerun's YAML stays with the
     campus results made from it."""
+    from services import campus_island_verdict
+
     state = _state(project)
-    new = _new_cuts(_proposed_rows(project), state["cuts"])
-    if not new:
-        raise HTTPException(status_code=422, detail="nothing to apply: the last campus run proposes "
-                                                    "no cut the hub can take")
-    trials, stopped, refused = [], "N reached", None
+    new = _cuts_to_apply(project, state["cuts"])
+    trials, stopped, refused = [], f"all {MAX_TRIALS} trials were used", None
+    idle: dict = {}     # the cuts that only units that do not run have met: applying them again buys more of the same
     files = _trial_files(project)
     for i in range(MAX_TRIALS):
         before, read, step = _snapshot(files), set(), "cuts"
@@ -318,7 +375,12 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
             may_write()
             refreshed = rerun(project) or []
             proposed = _proposed_rows(project)
-            trial.update(objective=objective, refreshed=refreshed, verdict=_verdict(proposed))
+            here = _idle_growth(project, new, proposed, refreshed)
+            idle |= here
+            new = [c for c in _new_cuts(proposed, state["cuts"]) if _key(c) not in idle]
+            found = _judge(project, proposed, new)
+            verdict = ". ".join([found.verdict, *campus_island_verdict.idle_growth_notes(here)])
+            trial.update(objective=objective, refreshed=refreshed, verdict=verdict, judged=found.record)
             step = "record"
             may_write()
         except project_write_gate.RequesterViewOnly:
@@ -328,12 +390,12 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
             break
         trials.append(trial)
         _write(project, state)
-        new = _new_cuts(proposed, state["cuts"])
-        if not proposed:
-            stopped = "all pass"
+        if not found.fails:
+            stopped = found.stopped
             break
         if not new:
-            stopped = "no cut can fix what still fails"
+            only_idle = found.fails <= {key[:2] for key in idle} and not found.beyond_running
+            stopped = campus_island_verdict.idle_growth_end(idle) if only_idle else found.dead_end
             break
         if stop_event.is_set():
             stopped = "stopped by the user"
@@ -498,9 +560,7 @@ def start_apply_job(project, user_id) -> dict:
             "message": f"The last campus study ran on {known.get(settings.get('profile'), settings.get('profile'))}, "
                        f"and the project's grid code is now {known.get(set_code, set_code)}. Run the campus "
                        "study again first: each trial reruns it."})
-    if not _new_cuts(_proposed_rows(project), _state(project)["cuts"]):
-        raise HTTPException(status_code=422, detail="nothing to apply: the last campus run proposes no "
-                                                    "cut the hub can take")
+    _cuts_to_apply(project, _state(project)["cuts"])
     record = {"state": "running", "project": project.name, "started_at": time.time(), "finished_at": None,
               "trials": 0, "max_trials": MAX_TRIALS, "stopped": None, "error": None,
               "message": "applying the cuts", "thread": None, "stop_event": threading.Event()}

@@ -517,10 +517,10 @@ def test_e6_opens_on_the_residual_with_the_shifted_dispatch():
     # shifted to 9 of 10 MW, the genset has 1 MW left for a 2 MW residual: the shift matters
     res = F.e6_planned([gen(p0=5.0, ramp_mw_per_s=1.0)], 4.0, residual_mw=2.0, t_end=2.0)
     assert res.ramp_s == pytest.approx(4.0, abs=1e-6) and res.p0["G"] == pytest.approx(9.0)
-    by_hand = F.simulate([gen(p0=9.0, ramp_mw_per_s=1.0)], F.step(2.0), t_end=2.0)
-    unshifted = F.simulate([gen(p0=5.0, ramp_mw_per_s=1.0)], F.step(2.0), t_end=2.0)
+    by_hand, unshifted = (F.settled_run(us, lambda t, h, us=us: F.simulate(us, F.step(2.0), t_end=t, dt=h), 2.0) for us in (  # noqa: B023
+        [gen(p0=9.0, ramp_mw_per_s=1.0)], [gen(p0=5.0, ramp_mw_per_s=1.0)]))
     assert np.allclose(res.trace.df, by_hand.df, atol=1e-12)
-    assert not np.allclose(by_hand.df, unshifted.df, atol=1e-3)
+    assert abs(by_hand.df[-1] - unshifted.df[-1]) > 1e-3
 
 
 def test_e6_counts_a_frequency_watt_unit_at_its_ramp():
@@ -581,7 +581,7 @@ def ups_campus(transfers=True, scenarios=("seamless", "ups_bridged", "planned"),
 
 def ups_campus_spec(transfers=True, scenarios=("seamless", "ups_bridged", "planned"), walk_in=15.0, f_trip=None):
     s = spec()
-    s["campus"]["units"]["UPS1"] = {"kind": "ups", "bus": "MV2", "p_mw": t(8.0), "e_mwh": t(2.0), "s_mva": t(9.0),
+    s["campus"]["units"]["UPS1"] = {"kind": "ups", "bus": "MV2", "p_mw": t(25.0), "e_mwh": t(2.0), "s_mva": t(27.0),
                                     "island": {**ups(), "walk_in_s": t(walk_in), "it_load": ["DC_LOAD"],
                                                "transfers_on_islanding": transfers}}
     if f_trip:
@@ -667,19 +667,19 @@ def island_tables(dp_up=(10.0, 0.0), dp_down=(-10.0, 3.0), online=(1.0, 0.0)):
     return ih, iu
 
 
-def hourly():
-    return pd.concat([ups_rows().assign(period=2030, hour=h) for h in (0, 1)], ignore_index=True)
+def hourly(gen=(5.0, 5.0)):
+    return pd.concat([ups_rows(gen=g).assign(period=2030, hour=h) for h, g in enumerate(gen)], ignore_index=True)
 
 
 def test_e1_at_every_hour_runs_i3a_s_lossless_steps_each_way_on_the_hours_units():
     camp = ups_campus()
     ih, iu = island_tables()
-    out = F.e1_every_hour(camp, hourly(), ih, iu)
+    out = F.e1_every_hour(camp, hourly(gen=(5.0, 0.0)), ih, iu)
     assert list(zip(out["hour"], out["direction"])) == [(0, "import"), (1, "export")]
     assert set(out["dp_source"]) == {"I3a lossless"}
     # hour 0: the genset runs; hour 1: I3a says it is off, so it starts cold; no UPS in either
     for hour, dp, cold in ((0, 10.0, set()), (1, -3.0, {"GEN1"})):
-        units = [u for u in F.units_from_campus(camp, ups_rows(), cold=cold) if u.model != "ups"]
+        units = [u for u in F.units_from_campus(camp, ups_rows(gen=0.0 if cold else 5.0), cold=cold) if u.model != "ups"]
         m = F.metrics(F.simulate(units, F.step(dp), t_end=10.0, dt=5e-3))
         row = out[out["hour"] == hour].iloc[0]
         assert row["dp_mw"] == dp and row["nadir_hz"] == pytest.approx(m.nadir_hz, abs=1e-12)
@@ -765,10 +765,11 @@ def test_the_study_reports_the_gfm_energy_until_the_cold_genset_joins():
     iu = pd.concat([iu, pd.DataFrame({"period": [2030], "hour": [0], "unit_id": ["BESS1"], "soc_start_mwh": [0.01],
                                       "online": [1.0], "headroom_up_mw": [20.0], "headroom_down_mw": [20.0],
                                       "p_ups_it_mw": [math.nan]})], ignore_index=True)
-    st = F.campus_frequency_study(camp, hourly(), [(2030, 0)], island_unit_hourly=iu, t_end=20.0)
+    st = F.campus_frequency_study(camp, hourly(gen=(0.0, 0.0)), [(2030, 0)], island_unit_hourly=iu, t_end=20.0)
     b = st.bridge.set_index("unit").loc["BESS1"]
-    units = F.units_from_campus(camp, ups_rows(), cold={"GEN1"})
-    tr = F.e1_islanding(units, st.losses["dp_ac_mw"].iloc[0], t_end=20.0)
+    units = F.units_from_campus(camp, ups_rows(gen=0.0), cold={"GEN1"})
+    dp = st.losses["dp_ac_mw"].iloc[0]
+    tr = F.settled_run(units, lambda t, h: F.e1_islanding(units, dp, t_end=t, dt=h), 20.0)
     sel = tr.t <= 15.0 + 1e-12
     p = 0.0 + tr.dp["BESS1"][sel]
     assert b["join_s"] == 15.0 and b["until_s"] == 15.0

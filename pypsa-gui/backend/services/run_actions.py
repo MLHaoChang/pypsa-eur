@@ -2137,6 +2137,12 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
+    if isinstance(summary, dict) and (changed := ce.rule_changed(summary)):
+        return {
+            "state": "old_rule",
+            "reason": f"the campus run judged the frequency under an earlier rule for {changed}. "
+            "Run the campus study again",
+        }
     try:
         hours = sorted(
             {(int(p), int(h)) for key in MG_FREQUENCY_LISTS for p, h in summary[key]}
@@ -2146,6 +2152,7 @@ def mg_frequency(project, task, revision) -> dict:
         tie_open = sorted(
             {(int(p), int(h)) for p, h in summary.get(MG_FREQUENCY_TIE_OPEN, [])}
         )
+        unchecked = {(int(p), int(h)) for p, h in summary["not_checked_hours"]}
         note = summary.get("e1_bridge_note")
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
@@ -2153,5 +2160,12 @@ def mg_frequency(project, task, revision) -> dict:
         return {
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
+        }
+    if unchecked - set(hours):
+        n = len(unchecked - set(hours))
+        return {
+            "state": "not_checked",
+            "reason": f"the frequency check could not judge {n} island hour{'' if n == 1 else 's'} to the end: an event had not "
+            f"settled at the longest simulated time ({len(hours)} fail{'s' if len(hours) == 1 else ''})",
         }
     return {"hours": hours, "tie_open_hours": tie_open, "note": note}

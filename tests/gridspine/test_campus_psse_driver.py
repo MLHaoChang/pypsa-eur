@@ -48,7 +48,8 @@ PLANT = Plant("PV1", PocBranch("trafo", 0, 0))  # TR1, grid end at the PCC
 #: manifest.json and added emt/build_network.py and emt/network/*.csv, recomputed from this
 #: branch on base origin/master 3cf79487: README gains only the network note, to_be_supplied
 #: only the network rows (checked by stripping them back to master's digests); every other
-#: entry is master's.
+#: entry is master's. The running-genset rule (#3124) re-recorded each hour's README.md: six assumption lines
+#: more (checked by stripping them back to master's digest).
 MASTER_SHA256 = {
     "TEST_HUB_p2030_h0/emt/build_network.py": "8f3ab0b009e72a19489ce1070914d81096eef673fc60fd75dc0b828d8f8b9f6c",  # DC 50 PR-1
     "TEST_HUB_p2030_h0/emt/network/branches.csv": "3e5009a0c0611e830a688af80272521afda8ccce006b81d552cdc09a4c50697c",  # DC 50 PR-1
@@ -66,7 +67,7 @@ MASTER_SHA256 = {
     "TEST_HUB_p2030_h2/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
     "TEST_HUB_p2030_h2/model_assignment.csv": "acee3d35311f43374133449023cdc0197de1f53a6390cdfe43210f3a47a45e9a",
     "TEST_HUB_p2030_h0/model_assignment.csv": "acee3d35311f43374133449023cdc0197de1f53a6390cdfe43210f3a47a45e9a",
-    "TEST_HUB_p2030_h0/README.md": "be1ac35903ecd1573a59d6b1ea762771ca7c2399d54df7db339de1ac1065f1d3",
+    "TEST_HUB_p2030_h0/README.md": "3c040c356639c3c7673a67884265541e008fea7db73f1d294b9441700242f74f",
     "TEST_HUB_p2030_h0/TEST_HUB_p2030_h0.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
     "TEST_HUB_p2030_h0/TEST_HUB_p2030_h0.raw": "86b2d3133bc332049baf4c5225a58c3b1ebf3cba31219f55b6703b9bd14f3d2f",
     "TEST_HUB_p2030_h0/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",
@@ -97,7 +98,7 @@ MASTER_SHA256 = {
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.seq": "e92ca7eac5e470b7080a4995ed37f1231f96abc11251b62b84ddd7e164f057b0",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
     "TEST_HUB_p2030_h0/psse_v35/manifest.json": "1ae1c27393ee99e5a3138a722b602d3b5a4d1bfc9de217e66487a95fbb77089c",
-    "TEST_HUB_p2030_h2/README.md": "4450d64c83e3c2153adc1c96965923f7a25291938e85c090566268bba65763ea",
+    "TEST_HUB_p2030_h2/README.md": "2feea46b67432f97d4b6ad4ef8c9c2a5d0a8d5d96a9748d79cf9c33cb40b65ee",
     "TEST_HUB_p2030_h2/TEST_HUB_p2030_h2.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
     "TEST_HUB_p2030_h2/TEST_HUB_p2030_h2.raw": "0ef76ab523c2cca01f59de8bf7ffb480444635952e81db9d89f8264369b6f373",
     "TEST_HUB_p2030_h2/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",
