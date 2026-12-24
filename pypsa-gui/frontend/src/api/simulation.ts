@@ -772,6 +772,8 @@ export interface EhTeaBlock {
   lcoa_eur_per_t?: number | null
   lcoa_status?: EhSectionStatus | null
   lcoa_note?: string | null
+  /** The two costs above are withheld: they counted plants for years they are not in service. */
+  unit_costs_out_of_date?: boolean
   /** Currency of the cost figures, as the engine reports it (absent in older reports). */
   currency?: string | null
 }
@@ -1641,6 +1643,8 @@ export const resultsApi = {
       // The name predates FOM and is API; `fom_eur_per_year` is the O&M share.
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       h2_produced_mwh: number
@@ -1652,6 +1656,8 @@ export const resultsApi = {
       h2_produced_mwh: number
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       lcoh_eur_per_mwh_h2: number
