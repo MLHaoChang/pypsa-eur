@@ -1029,3 +1029,16 @@ def test_no_run_stops_where_a_plan_exists(seed):
     }
     found = P.Dispatch(system).run(down, np.arange(hours) % 24, full=0.2)
     assert np.isfinite(found.levels).all()
+
+
+def test_with_enough_for_all_the_battery_goes_before_the_tank():
+    """Nothing is missed either way, and the tank is what later days with a loss need."""
+    n = _big_solar_site()
+    n.generators.loc["sun", "p_nom"] = 0.0
+    n.loads.loc[["critical", "contract"], "p_set"] = 1.0, 7.0
+    n.stores.loc["tank", "e_nom"] = 5_000.0
+    # The battery's 2,500 MWh make 1,600 MWh of hydrogen after its losses: more than the 336 MWh of two days.
+    found = P.Dispatch(read_system(n)).run({}, np.arange(24), full=1.0)
+    assert found.short["h2"].sum() == found.short["hub"].sum() == 0.0
+    tank = [s.battery for s in read_system(n).stores].index(False)
+    np.testing.assert_allclose(found.levels[:, tank], 5_000.0, atol=1e-3)
