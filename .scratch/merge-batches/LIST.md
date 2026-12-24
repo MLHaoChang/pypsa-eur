@@ -29,11 +29,11 @@ A PR goes into the next batch as soon as its reviews are in on its last version;
 4. Batch 35 = claude/batch-1222-79 @40e905e7 (#3108 #3187)
 4. Batch 36 = claude/batch-1222-80 @567fd9ae (#3280 #3308 #3319)
 4. Batch 37 = claude/batch-1222-81 @ec65ac00 (#3126 #3305)
-4. Batch 38 = claude/batch-1222-82 @4bebd592 (#3361 #3248 #3346)
-4. Batch 39 = claude/batch-1222-83 @c44c4a42 (#3345 #3333 #3362 #3358), one fix being read
-4. Batch 40 = claude/batch-1222-84 @088564e2 (#3363 #3360 #3375 #3309 #3376 #3372), complete
-4. Batch 41 = claude/batch-1222-85 @318b0853 (#3177 #3294 #3310 #3227), complete
-4. Batch 42 = claude/batch-1222-86 @128e4b8a (#3099 #3131 #3133 #3159), complete
+4. Batch 38 = claude/batch-1222-82 @7353f698 (#3361 #3248 #3346 #3333; next #3367 #3369)
+4. Batch 39 = claude/batch-1222-83 @bfe3770b (#3345 #3362 #3358), one fix being read
+4. Batch 40 = claude/batch-1222-84 @87073374 (#3363 #3360 #3375 #3309 #3376 #3372), complete
+4. Batch 41 = claude/batch-1222-85 @50024c21 (#3177 #3294 #3310 #3227), complete
+4. Batch 42 = claude/batch-1222-86 @497b122e (#3099 #3131 #3133 #3159), complete
 4. Batch 43: the island changes #3215 with #3197 #3199 #3212 #3204 #3142, then #3219 #3261
 4. Then: #3158 #3239 #3115 #3243 #3276
 4. #3323, #3309 → #3273 (both join batch 34 first), #3158 → #3239 → #3115 → #3243 → #3276
