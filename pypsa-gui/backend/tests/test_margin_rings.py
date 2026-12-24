@@ -6,8 +6,6 @@ direct way has half the impedance of the other one, so it takes two thirds: with
 
 from __future__ import annotations
 
-import logging
-
 import numpy as np
 import pandas as pd
 import pypsa
@@ -229,7 +227,6 @@ def test_random_meshes_give_what_voltage_angles_give(seed):
 @pytest.mark.parametrize("seed", range(12))
 def test_pypsas_own_power_flow_and_dispatch_agree(seed):
     """At the figure the dispatch still covers the loads, and 1 % above it no longer does."""
-    logging.disable(logging.CRITICAL)
     n = _mesh(np.random.default_rng(100 + seed))
     peak, firm = float(n.loads.p_set.sum()), _firm(n)
     n.loads["p_set"] *= firm / peak * (1 - 1e-6)
@@ -351,6 +348,22 @@ def test_a_line_on_which_supplies_pass_each_other_is_not_called_full():
         "can reach the load at “b”, and with the margin it needs 13.2 MW, because “ab” is at its limit"
         in text
     )
+
+
+def _arrives(n) -> float:
+    """What the dispatch brings from “unit” to a load that is too large for it."""
+    n.loads["p_set"] = 300.0
+    n.add("Generator", "last", bus="b", p_nom=1e3, marginal_cost=1e3)
+    assert n.optimize(solver_name="highs", log_to_console=False)[1] == "optimal"
+    return float(n.generators_t.p["unit"].min())
+
+
+@pytest.mark.parametrize("shut", [{"s_max_pu": 0.0}, {"direct": 0.0}])
+def test_a_shut_line_opens_its_ring_in_the_margin_and_in_the_dispatch(shut):
+    """The margin shows 100 MW, and the dispatch delivers them (E1-41)."""
+    n = _ring(**shut)
+    assert _firm(n) == pytest.approx(100.0)
+    assert _arrives(n) == pytest.approx(100.0)
 
 
 def _to_size(n, comp, name, **more):
