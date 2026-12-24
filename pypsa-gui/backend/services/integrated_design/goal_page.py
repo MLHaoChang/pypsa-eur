@@ -79,6 +79,9 @@ PLACES = {
     "cfe": "Scenarios & optimisation",
     "connection": "Connection & grid",
 }
+GONE = (
+    "A target you changed is no longer on this page, so the change to it is not kept."
+)
 DAMAGED = "The stored goal cannot be read, so the page starts from the project’s limits. Saving replaces it."
 
 
@@ -159,7 +162,7 @@ def _parsed(
         return None, f"cannot be more than {G.MOST_OF_NO_FAILURES * 100:.0f} %"
     if hours and value > C.HOURS_A_YEAR:
         return None, f"cannot be more than the {C.HOURS_A_YEAR:,} h of a year"
-    return round(value / _scale(share_of), 12), ""
+    return round(value / _scale(share_of), 12) + 0.0, ""  # never -0
 
 
 # ── the rows ─────────────────────────────────────────────────────────────────
@@ -338,27 +341,57 @@ def _setting_name(name: str) -> str:
 # ── the page ─────────────────────────────────────────────────────────────────
 
 
-def _usable(config: Mapping) -> dict:
-    """The settings without a value of the wrong kind, which a saved file can hold: such a one is not set. The goal
-    itself has a check of its own (``goal.validate``)."""
+#: The settings beside the goal that the page reads: a number, or one for each period.
+NUMBERS = {
+    "target_lole_h": "limit on hours without supply",
+    "co2_limit_t_per_yr": "CO₂ limit",
+    "min_cfe_share": "carbon-free energy target",
+    "min_renewable_fraction": "minimum renewable share",
+    "co2_price": "CO₂ price",
+}
+BY_PERIOD = {
+    "capex_budget_per_period": "budget",
+    "co2_price_per_period": "CO₂ price for each period",
+}
 
-    def number(x: Any) -> bool:
-        return isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < C.LARGEST  # fmt: skip
 
-    out = dict(config)
-    for key in ("target_lole_h", "co2_limit_t_per_yr", "min_cfe_share", "min_renewable_fraction", "co2_price"):  # fmt: skip
-        if not number(out.get(key)):
+def _is_number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < C.LARGEST  # fmt: skip
+
+
+def planning_years(config: Mapping) -> tuple[tuple[str, ...], bool]:
+    """The periods of a staged project, and whether the setting could be read."""
+    years = config.get("investment_periods")
+    if not config.get("multi_investment_periods") or years is None:
+        return (), True
+    kept = [x for x in years if type(x) is int and 0 < x < 10_000] if isinstance(years, list) else []  # fmt: skip
+    return tuple(map(str, kept)), isinstance(years, list) and len(kept) == len(years)
+
+
+def _usable(config: Mapping) -> tuple[dict, list[str]]:
+    """The settings without a value of the wrong kind, which a saved file can hold, and the names of those: such a one
+    is not set. The goal itself has a check of its own (``goal.validate``)."""
+    out, unread = dict(config), []
+    for key, name in NUMBERS.items():
+        if out.get(key) is not None and not _is_number(out[key]):
             out[key] = None
-    for key in ("capex_budget_per_period", "co2_price_per_period"):
-        x = out.get(key)
-        out[key] = {k: v for k, v in x.items() if number(v)} if isinstance(x, Mapping) else None  # fmt: skip
-    return out
+            unread.append(name)
+    for key, name in BY_PERIOD.items():
+        if (x := out.get(key)) is not None:
+            kept = {k: v for k, v in x.items() if _is_number(v)} if isinstance(x, Mapping) else {}  # fmt: skip
+            if kept != x:
+                out[key] = kept
+                unread.append(name)
+    if not planning_years(config)[1]:
+        unread.append("planning years")
+    return out, unread
 
 
 def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tuple[str, ...] = (), edits: Edits = Edits()) -> dict:  # fmt: skip
     """The page for the solver settings ``config``, with ``edits`` on top."""
-    config = _usable(config)
-    raw, notes, damaged = config.get(G.FIELD), [], False
+    config, unread = _usable(config)
+    notes = [f"These settings of the project cannot be read and count as not set: {', '.join(unread)}."] if unread else []  # fmt: skip
+    raw, damaged = config.get(G.FIELD), False
     try:
         stored = {"minimise": C.CAPEX} if raw is None else G.validate(raw)
     except G.GoalError:
@@ -368,6 +401,8 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
     before = _read_rows(config, template, offer, stored)
     rows = _edited_days([_edited(r, edits.rows.get(r.id, RowEdit())) for r in before], edits.make_up)  # fmt: skip
     minimise = edits.minimise or stored["minimise"]
+    if edits.rows.keys() - {r.id for r in before}:
+        notes.append(GONE)
 
     draft = W.Draft(C.Goal(C.CAPEX, (), _products(rows, offer)))
     told = {r.id: W._Of(_shape(r, draft.goal.products), draft) for r in rows}

@@ -782,11 +782,14 @@ stamp_currency.register()
 
 def _json_safe(obj):
     """Replace a non-finite float anywhere in ``obj`` with its repr string,
-    so the object can be serialised by a JSON encoder that refuses NaN/inf."""
+    so the object can be serialised by a JSON encoder that refuses NaN/inf.
+    Half a character (a lone surrogate) has no UTF-8 form: a question mark."""
+    if isinstance(obj, str):
+        return obj.encode("utf-8", "replace").decode()
     if isinstance(obj, float) and not math.isfinite(obj):
         return repr(obj)
     if isinstance(obj, dict):
-        return {k: _json_safe(v) for k, v in obj.items()}
+        return {_json_safe(k): _json_safe(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [_json_safe(v) for v in obj]
     return obj

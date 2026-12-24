@@ -116,10 +116,7 @@ def _goal_page(
     template = flow_service.read_template(proj.directory)
     if template and not isinstance(template.get("pack_overrides") or {}, dict):
         template = {**template, "pack_overrides": None}
-    staged = config.get("investment_periods")
-    if not config.get("multi_investment_periods") or not isinstance(staged, list):
-        staged = []
-    periods = tuple(str(x) for x in staged if type(x) is int and abs(x) < 10**9)
+    periods, _ = goal_page.planning_years(config)
     return goal_page.view(config, template, _offer(proj, template), periods, edits)
 
 

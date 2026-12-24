@@ -525,10 +525,42 @@ def test_a_saved_setting_of_the_wrong_kind_is_not_set(client, api_project, proje
                 if key not in ("site_archetype", "co2_price_per_period", "investment_periods"):  # fmt: skip
                     assert r.json()["elsewhere"] == usual["elsewhere"], (key, value)
                     assert r.json()["groups"] == usual["groups"], (key, value)
+                    empty = key in P.BY_PERIOD and value == {}
+                    assert ("cannot be read" in str(r.json()["notes"])) != empty, (key, value)  # fmt: skip
     (d / "solver_config.json").write_text("{}")
     for block in ({"pack_overrides": odd}, {"pack_overrides": {"target_lole_h": odd}}, {"recommended_archetype": odd}):  # fmt: skip
         (d / "eh_template.json").write_text(json.dumps(block))
         assert client.get(_url(name)).status_code == 200, block
+
+
+def test_years_that_cannot_be_read_are_said():
+    config = {"multi_investment_periods": True, "investment_periods": [2030, "x", True]}
+    assert P.planning_years(config) == (("2030",), False)
+    assert P.planning_years(config | {"investment_periods": [2030]}) == (("2030",), True)  # fmt: skip
+    assert P.planning_years(config | {"multi_investment_periods": False}) == ((), True)
+    assert P.view(config, None, G.Offer(frozenset({C.WHOLE_SITE})))["notes"] == [
+        "These settings of the project cannot be read and count as not set: planning years."
+    ]
+
+
+def test_half_a_character_is_refused(client, api_project):
+    row = page()["groups"][0]["rows"][0]["id"]
+    body = json.dumps({"rows": {row: {"on": True, "value": "\ud800"}, "\ud800": {}}, "make_up": {"\ud800": {"value": "\ud800"}}})  # fmt: skip
+    r = client.post(_url(api_project("goal"), "check"), content=body, headers={"content-type": "application/json"})  # fmt: skip
+    assert r.status_code == 422
+    r = client.post(_url("goal", "check"), content='{"\\ud800": 1}', headers={"content-type": "application/json"})  # fmt: skip
+    assert r.status_code == 422
+
+
+def test_a_change_to_a_row_that_is_gone_is_said():
+    offer = G.Offer(frozenset({C.WHOLE_SITE}))
+    edits = P.Edits(None, {"gone": P.RowEdit(value="3")}, {})
+    assert P.view({}, None, offer, (), edits)["notes"] == [P.GONE]
+    assert P.view({}, None, offer)["notes"] == []
+
+
+def test_minus_zero_is_zero():
+    assert str(P._parsed("-0")[0]) == "0.0"
 
 
 def test_the_largest_number_of_days_is_refused():
