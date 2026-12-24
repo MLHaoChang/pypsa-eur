@@ -310,6 +310,7 @@ def _off_and_deleted(n, cls, name):
                     for p in notes["without_generator"]
                 ],
                 notes["single_buses"],
+                out["ac_pf_slack_bus_used"],
             )
         )
     return outs
@@ -317,9 +318,9 @@ def _off_and_deleted(n, cls, name):
 
 def _comparable(out):
     """Plain numbers on one side: two ``approx`` never compare equal."""
-    count, frames, parts, power, alone = out
+    count, frames, parts, power, alone, slack = out
     plain = {k: v.expected for k, v in frames.items()}
-    return count, plain, parts, [p.expected for p in power], alone
+    return count, plain, parts, [p.expected for p in power], alone, slack
 
 
 def test_a_link_fed_site_flows_alike_with_its_own_unit_off_or_deleted():
@@ -337,6 +338,20 @@ def test_a_site_fed_by_a_link_in_reverse_flows_alike_with_its_own_unit_off_or_de
     off, deleted = _off_and_deleted(n, "Generator", "backup")
     assert _comparable(off) == deleted
     assert off[0] == 1 and off[2] == [("site", 2)]
+
+
+@pytest.mark.parametrize("off", [True, False])
+def test_the_slack_bus_shown_is_the_one_that_balanced_the_flow(off):
+    """The site's own unit is at "far", first by name; the link arrives at "site"."""
+    n = _fed_by_a_link([60])
+    if off:
+        n.add("Generator", "backup", bus="far", p_nom=50, active=False)
+    n.optimize(solver_name="highs")
+    config = SolverConfig(ac_pf_slack_bus="far")
+    out = run_ac_pf_stage(n, config, queue.Queue())
+    assert out["ac_pf_slack_bus_used"] == "site"
+    (part,) = out["ac_pf_notes"]["without_generator"]
+    assert part["bus"] == "site"
 
 
 @pytest.mark.parametrize("cls", ["StorageUnit", "Store"])

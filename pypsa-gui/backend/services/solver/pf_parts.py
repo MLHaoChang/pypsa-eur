@@ -108,6 +108,7 @@ def solve(network, pf) -> tuple[object, list[dict]]:
             copy.add(c, end, bus0=buses[0], bus1=end, x=0.1, r=0.0, s_nom=1.0)
     result = pf(copy)
     _copy_outputs(copy, network)
+    _copy_slack_buses(copy, network, parts)
     fed = [
         {
             "bus": bus,
@@ -118,6 +119,14 @@ def solve(network, pf) -> tuple[object, list[dict]]:
         if (bus := names.get(f"{_NAME}{i}")) is not None
     ]
     return result, fed
+
+
+def _copy_slack_buses(source, target, parts) -> None:
+    """The bus that balanced each part. The names of the parts may differ between the two, their buses don't."""
+    for part in parts:
+        bus = part.buses_i()[0]
+        used = source.sub_networks.at[source.buses.at[bus, "sub_network"], "slack_bus"]
+        target.sub_networks.at[target.buses.at[bus, "sub_network"], "slack_bus"] = used
 
 
 def _copy_outputs(source, target) -> None:
