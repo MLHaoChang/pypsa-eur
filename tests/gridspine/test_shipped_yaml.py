@@ -8,6 +8,7 @@ import importlib
 import pytest
 import yaml
 
+from gridspine.schema.refusal import UnreadableYaml
 from gridspine.templates import (
     campus_assets,
     grid_codes,
@@ -62,6 +63,14 @@ def test_a_file_that_is_not_shipped_is_refused_with_pyyamls_own_text(tmp_path):
     with pytest.raises(yaml.YAMLError) as ours:
         campus_assets.load_asset_library(f)
     assert type(ours.value) is type(pure.value) and str(ours.value) == str(pure.value)
+
+
+@pytest.mark.parametrize("content", [b"a: \xff", b"a: &a [*a]", b"a: " + b"9" * 5000])
+def test_a_file_that_is_not_shipped_is_read_with_the_bounds(tmp_path, content):
+    f = tmp_path / "campus_assets.yaml"
+    f.write_bytes(content)
+    with pytest.raises(UnreadableYaml):
+        yaml_read.read_yaml(f)
 
 
 @pytest.mark.parametrize("path", SHIPPED, ids=lambda p: p.name)

@@ -33,7 +33,7 @@ vi.mock('../../api/simulation', async (importOriginal) => {
       ...actual.resultsApi,
       getMc: vi.fn(), startMc: vi.fn(), getElccCandidates: vi.fn(),
       abortMc: vi.fn(),
-      getAdequacy: vi.fn(), getCopt: vi.fn(),
+      getAdequacy: vi.fn(), getCopt: vi.fn(), getMaintenance: vi.fn(),
     },
   }
 })
@@ -188,6 +188,7 @@ beforeEach(() => {
   vi.mocked(resultsApi.startMc).mockReset().mockResolvedValue({ status: 'running' })
   vi.mocked(resultsApi.getAdequacy).mockReset().mockResolvedValue(null as never)
   vi.mocked(resultsApi.getCopt).mockReset().mockResolvedValue(null as never)
+  vi.mocked(resultsApi.getMaintenance).mockReset().mockResolvedValue({ windows: [] } as never)
   vi.mocked(resultsApi.getElccCandidates).mockReset().mockResolvedValue(CANDIDATES)
 })
 
@@ -203,6 +204,31 @@ async function openPanel() {
   await user.click(await screen.findByTestId('mc-toggle'))
   return user
 }
+
+describe('maintenance windows on hours that stand for the year (E4-10)', () => {
+  it('says before the run how often it simulates, and nothing without the note', async () => {
+    await openPanel()
+    expect(screen.queryByTestId('mc-maintenance-note')).toBeNull()
+    cleanup()
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue({ simulation_note: 'The simulation runs up to 3 times.' } as never)
+    await openPanel()
+    expect((await screen.findByTestId('mc-maintenance-note')).textContent)
+      .toBe('Maintenance windows: The simulation runs up to 3 times.')
+    expect(screen.getByTestId('mc-maintenance-note').className).not.toContain('text-warn')
+    expect((screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('turns the run off when the study cannot run with the windows, and says why', async () => {
+    const why = "The study can't run with these windows: they make 41 different copies."
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue({ simulation_note: why, simulation_refused: true } as never)
+    await openPanel()
+    expect((await screen.findByTestId('mc-maintenance-note')).className).toContain('text-warn')
+    const run = screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement
+    expect(run.disabled).toBe(true)
+    expect(run.title).toBe(why)
+    expect(run.getAttribute('aria-describedby')).toBe('mc-maintenance-note')
+  })
+})
 
 // ── pure helpers ────────────────────────────────────────────────────────────
 
@@ -934,5 +960,22 @@ describe('McPanel — edited since the study (LC-41)', () => {
     } else {
       expect(screen.queryByTestId('mc-edited')).toBeNull()
     }
+  })
+})
+
+
+describe('McPanel: a site side that was assumed (E4-14)', () => {
+  it('stands beside the goal verdict and under the figure', async () => {
+    const row = {
+      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', site_critical: [], grid_critical: [], hub_study_differs: false,
+      text: 'This figure takes “hub” as the site.',
+    }
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE, result: { ...DONE.result, metrics: { ...METRICS, site_assumed: [row] },
+        goal: { target_lole_h: 3, verdict: 'miss', settle_draws: null, target_source: 'stored' } } } as never)
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent)
+      .toBe('Goal missed: above the 3 h/yr goal, with “hub” taken as the site')
+    expect(screen.getByTestId('site-assumed').textContent).toContain(row.text)
   })
 })

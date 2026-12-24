@@ -262,7 +262,8 @@ def _values(read) -> dict:
                                    ("lost_load_mwh", "lost_load", "total_mwh", "lost load")):
         b = block(key) if solved else None
         value = _total(b.get(field)) if b else None
-        out[name] = (value, None if value is not None else f"no {what} saved for this run", None)
+        note = b.get("efficiency_note") if value is not None else None
+        out[name] = (value, None if value is not None else f"no {what} saved for this run", note)
     loading = block("loading") if solved else None
     peaks = [_total(line.get("peak_loading")) for line in (loading or {}).get("lines") or []]
     peaks = [p for p in peaks if p is not None]
