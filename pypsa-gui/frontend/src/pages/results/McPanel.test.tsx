@@ -544,6 +544,9 @@ describe('mcGoalText', () => {
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, feeders_left_out: ['feeder A'] }))
       .toBe('Not decided: at or under the 3 h/yr goal, but outages of “feeder A” are not in this figure. '
         + 'The reliability study counts them.')
+    const seven = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+    expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, feeders_left_out: seven }))
+      .toContain('outages of “a”, “b”, “c”, “d”, “e” and 2 more are not in this figure')
     // A goal nobody set: the same words; the panel marks it with the chip.
     expect(mcGoalText({ ...g, verdict: 'miss', target_source: 'default' }))
       .toBe('Goal missed: above the 3 h/yr goal')

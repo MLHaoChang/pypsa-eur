@@ -516,3 +516,24 @@ def test_the_capacity_table_says_that_it_leaves_the_line_out():
     )
     n = site(1, carrier="diesel")
     assert G.capacity_table_note(n, fleet(n).units) is None
+
+
+def test_the_assumed_failure_data_do_not_say_reached_beside_a_goal_that_gas_decides(
+    client, install_network
+):
+    """Expert's check: both cases reach the goal while the gas flows, and nobody said whether it may be cut."""
+    from tests.test_adequacy_mc_endpoint import _poll, _set_goal
+
+    n = site(2)
+    n.generators[["outage_rate_value", "mttr_hours"]] = float("nan")
+    n.generators["outage_range"] = "battery"
+    install_network(n)
+    _set_goal(target_lole_h=500.0)
+    r = client.post("/api/results/mc", json={"draws": 300, "seed": 1})
+    assert r.status_code == 200, r.text
+    result = _poll(client)["result"]
+    said = result["assumed_ranges"]
+    assert said["bad_case"]["lole_h_per_year"] < 500.0
+    assert result["goal"]["verdict"] == "not_confident"
+    assert result["no_failure_data"]["cause"] == G.KEY
+    assert said["text"] is None and said["figure"]

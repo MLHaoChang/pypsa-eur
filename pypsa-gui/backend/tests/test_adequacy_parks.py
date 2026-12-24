@@ -311,6 +311,18 @@ def test_the_reserve_margin_and_the_capacity_table_take_the_bad_case_off_once():
         )
 
 
+def test_the_capacity_table_counts_a_park_of_ten_or_more_at_its_average_share():
+    """Four turbines are one block that is out or not; ten are always there, less the share that is out."""
+    from services.adequacy.copt import split_fleet
+
+    out = R.CLASSES["wind_farm"].range.bad.out
+    (block,) = split_fleet([_park(_net(20.8))]).table
+    (average,) = split_fleet([_park(_net(52.0))]).table
+    assert (block.q, block.capacity_mw) == (out, 20.8)
+    assert average.q == 0.0
+    assert average.capacity_mw == pytest.approx(52.0 * (1 - out))
+
+
 def test_the_check_before_a_run_says_what_an_assumed_range_does_to_an_output_over_time():
     from services.validation_service import _check_profiled_occurrence_units
 

@@ -20,6 +20,7 @@ import pypsa
 import pytest
 
 from models.energy_hub import AvailabilityTarget, default_off_grid_pack
+from tests.firm_gas import firm_gas
 from services.adequacy import eh_study as S
 from services.solver_service import SolverConfig
 
@@ -97,7 +98,7 @@ def _hub_with_one_critical_feeder(*, feeder_rate: float = 0.01) -> pypsa.Network
     n.links.at["crit_feeder", "mttr_hours"] = 8.0
     n.buses["eh_critical"] = False
     n.buses.at["crit", "eh_critical"] = True
-    return n
+    return firm_gas(n)  # every hour lost is a feeder hour
 
 
 def _run(n, pack):

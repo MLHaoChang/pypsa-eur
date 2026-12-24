@@ -123,7 +123,9 @@ export function mcGoalText(g: McGoalVerdict): string {
   if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
   if (g.verdict === 'miss') return `Goal missed: above the ${goal}`
   if (g.feeders_left_out?.length) {
-    const names = g.feeders_left_out.map(f => `“${f}”`).join(', ')
+    const more = g.feeders_left_out.length - 5
+    const names = g.feeders_left_out.slice(0, 5).map(f => `“${f}”`).join(', ')
+      + (more > 0 ? ` and ${more} more` : '')
     return `${NATIVE_OUTCOME_WORDS.not_confident}: at or under the ${goal}, but outages of ${names} are not in this figure. `
       + 'The reliability study counts them.'
   }

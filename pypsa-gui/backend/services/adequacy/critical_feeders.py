@@ -1367,7 +1367,9 @@ def loop_note(rows: list[dict]) -> str | None:
 def counted_note(rows: list[dict]) -> str | None:
     """What the sizing loops say of the same Links: they count (E4-49)."""
     names = depended_on(rows)
-    return COUNTED.format(names=", ".join(names)) if names else None
+    from services.adequacy.rare_outages import quoted
+
+    return COUNTED.format(names=quoted(names)) if names else None
 
 
 def depended_on(rows: list[dict]) -> list[str]:

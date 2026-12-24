@@ -405,9 +405,9 @@ def start_mc(
                 return m["lole_hours"] / years, goal_of(m)
 
             years = float(inputs.nyears) or 1.0
-            goal, missing, notes = range_certificate.check_without_gas(
-                goal, missing, doubt, dry, left_out, metrics["lole_hours"] / years)
-            goal = range_certificate.hold_feeders(goal, feeders)
+            goal, assumed, missing, notes = range_certificate.check_without_gas(
+                goal, assumed, missing, doubt, dry, left_out, metrics["lole_hours"] / years)
+            goal, assumed = range_certificate.hold_feeders(goal, assumed, feeders)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

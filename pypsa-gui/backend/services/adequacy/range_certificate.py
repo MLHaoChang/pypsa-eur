@@ -314,17 +314,17 @@ def _only_with_gas(st, once, fixed_plan, payload) -> dict | None:
 
 
 def check_without_gas(
-    goal, missing, doubt: dict, run, left_out: list[str], lole_h: float
+    goal, said, missing, doubt: dict, run, left_out: list[str], lole_h: float
 ):
-    """``(goal, missing, notes)`` of the reliability check by the same rule. ``run()`` gives ``(hours a year, goal)`` of
+    """``(goal, said, missing, notes)`` of the reliability check by the same rule. ``run()`` gives ``(hours a year, goal)`` of
     the fleet without the machines ``doubt`` names, ``lole_h`` the hours a year with them."""
     if not doubt or not goal or goal["verdict"] != "pass":
-        return goal, missing, left_out
+        return goal, said, missing, left_out
     dry, judged = run()
     reached = judged["verdict"] == "pass"
     left_out = gas_line.answered(left_out, reached)
     if reached:
-        return goal, missing, left_out
+        return goal, said, missing, left_out
     why = gas_line.held(doubt, lole_h, dry)
     goal = {
         **goal,
@@ -333,7 +333,7 @@ def check_without_gas(
         "settle_draws": None,
         "settle_reason": "the goal is reached only while the gas flows",
     }
-    return goal, why, left_out
+    return goal, said and _undecided(said), why, left_out
 
 
 def _undecided(said: dict) -> dict:
@@ -361,12 +361,12 @@ def hold_check(goal: dict | None, said: dict | None, missing: dict | None):
     return goal, said and _undecided(said), {**missing, "text": text, "holds": True}
 
 
-def hold_feeders(goal: dict | None, names: list[str]):
-    """The goal of the reliability check, whose simulation leaves out the feeders ``names`` of must-stay-on buses: a
+def hold_feeders(goal: dict | None, said: dict | None, names: list[str]):
+    """``(goal, said)`` of the reliability check, whose simulation leaves out the feeders ``names`` of must-stay-on buses: a
     "pass" is not decided, since only the reliability study counts their hours (E4-49)."""
     if not names or not goal or goal["verdict"] != "pass":
-        return goal
-    return {
+        return goal, said
+    goal = {
         **goal,
         "verdict": "not_confident",
         "confident": False,
@@ -374,6 +374,7 @@ def hold_feeders(goal: dict | None, names: list[str]):
         "settle_reason": "the outages of a feeder are not in this figure",
         "feeders_left_out": list(names),
     }
+    return goal, said and _undecided(said)
 
 
 def _certify(st, once, fixed_plan) -> None:
