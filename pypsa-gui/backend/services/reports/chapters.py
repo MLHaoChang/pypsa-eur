@@ -637,7 +637,7 @@ GRID_RISK_FLAG_WORDS = {
     "lost_production_value_missing": "no lost-production value",
     "several_shortfall_products": "several products, so the EUR cannot be given one value",
     "feedstock_inventory_not_credited": "feedstock tanks are not credited",
-    "tank_standing_loss_counted": "the tank's standing loss is counted in full, so this is conservative",
+    "tank_standing_loss_counted": "the standing loss of the tank is counted in full, so this is conservative",
     "tank_level_not_repeating": "a tank ends the period at another level than it starts from, though the period is "
                                 "taken to repeat",
     "mttr_missing": "no mean time to repair",
