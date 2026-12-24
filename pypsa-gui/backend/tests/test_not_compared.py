@@ -438,3 +438,18 @@ def test_a_cell_of_the_design_map_names_the_systems_too_close_to_its_winner():
     table = {"rows": rows, "best_architecture_id": "a"}
     assert cell_of(0, 0, {**table, "undecided_with": ["b"]})["undecided_with"] == ["b"]
     assert "undecided_with" not in cell_of(0, 0, table)
+
+
+def test_every_hour_of_a_year_keeps_the_old_method_with_no_limit_of_the_apps(
+    monkeypatch,
+):
+    n = _process_net()
+    monkeypatch.setattr(U, "is_year_base", lambda _n: True)
+    cfg = SolverConfig()
+    assert U.planning_uc_mode(n, cfg) == U.relaxed_uc_mode(n) == "plain"
+    assert U.plan_time_limit(n, cfg) == 0 and not U.may_fall_back(n, cfg)
+
+
+def test_a_plan_the_user_asked_for_never_falls_back():
+    assert U.may_fall_back(_process_net(), SolverConfig())
+    assert not U.may_fall_back(_process_net(), SolverConfig(process_uc="binary"))

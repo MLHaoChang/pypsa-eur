@@ -127,3 +127,45 @@ def test_no_process_unit_leaves_the_report_as_it_was():
     n = _plan()
     n.links["eh_process"] = False
     assert P.summary(n, None) is None and P.report_notes(None, compared=True) == []
+
+
+def test_the_islands_relaxed_plan_is_never_called_real_starts():
+    n = _plan(gap=1e-4)
+    n.meta[V.APPLIED_KEY]["linearized_unit_commitment"] = True
+    got = P.summary(n, None)
+    assert got["state"] == P.NOT_VERIFIED and "below their minimum load" in got["text"]
+
+
+def test_a_gap_without_a_plan_cost_is_no_amount():
+    got = P.summary(_plan(gap=1e-3, cost=None), None)
+    assert got["gap_eur"] is None and "is not known" in got["text"]
+
+
+@pytest.mark.parametrize(
+    "why, words",
+    [
+        (None, "minimum load."),
+        ("time_limit", "within the time limit. How much more"),
+        ("numeric", "because no plan with real starts was found. How much more"),
+    ],
+)
+def test_a_relaxed_plan_says_why(why, words):
+    assert words in P.summary(_plan("linearised", why=why), None)["text"]
+
+
+def test_a_check_that_broke_off_is_never_the_whole_story():
+    flagged = _row(flagged=True, delta=2e6)
+    relaxed = _plan("linearised")
+    assert "Other periods" not in P.summary(relaxed, _check(flagged))["text"]
+    assert (
+        "Other periods could not be checked."
+        in P.summary(relaxed, _check(flagged, status="error"))["text"]
+    )
+
+
+@pytest.mark.parametrize("delta", [None, 0.0, -5.0])
+def test_a_flag_for_product_alone_names_no_eur(delta):
+    got = P.summary(
+        _plan("linearised"), _check(_row(flagged=True, delta=delta, t=120.0))
+    )
+    assert "real starts and stops add 120 t less product in" in got["text"]
