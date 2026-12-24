@@ -574,12 +574,24 @@ def certification_verdict(*, lole_ci, target_h: float | None,
     return "inconclusive", "the LOLE 95% CI straddles the target"
 
 
+def _batteries_per_year(res: dict, years: float) -> dict | None:
+    """The run's ``batteries`` with the LOLE beside in h/yr too, the page's own
+    unit; None without a battery."""
+    batteries = res.get("batteries")
+    if not (batteries or {}).get("beside"):
+        return batteries
+    beside = batteries["beside"]
+    return {**batteries, "beside": {
+        **beside, "lole_h_per_year": float(beside["lole_hours"]) / years}}
+
+
 def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
-                   weights, frozen, feeders) -> dict:
+                   weights, frozen, feeders, *, other_h=None) -> dict:
     """The certification's rule on one block of modelled hours, the whole
     horizon or one stage (E4-11): ``{verdict, note, feeder_bound, below_floor,
-    min_draws, rare_held}``. All hours are over the block, whose snapshots carry
-    ``weights`` (horizon-long, zero outside the block)."""
+    min_draws, rare_held, by_battery}``. All hours are over the block, whose snapshots
+    carry ``weights`` (horizon-long, zero outside the block). ``other_h``: the LOLE of
+    the second result where either may be the right one (``either_h``)."""
     from services.adequacy import critical_feeders as cf
     from services.adequacy.lole_verdict import deciding_outages
     from services.adequacy.mc import MAX_DRAWS
@@ -593,6 +605,13 @@ def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
             n_samples=n_samples, ens_met=st.ens_met, horizon_years=years)
 
     verdict, note = rule(res["lole_ci"])
+    by_battery = (
+        verdict == "inconclusive" and other_h is not None
+        and not below_floor(target_h, floor)
+        and (float(res["lole_hours"]) <= target_h) != (other_h <= target_h))
+    if by_battery:
+        note = ("the goal is met by only one of the two results, with and "
+                "without the batteries' help")
     rare_held = None
     if (verdict == "inconclusive" and res.get("rare_outages")
             and rule(res["drawn_lole_ci"])[0] == "pass"):
@@ -612,7 +631,7 @@ def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
         pockets=list(frozen.critical_pockets or []),
         rows=feeders, weights=weights, target_h=target_h, years=years)
     return {"verdict": verdict, "note": note, "feeder_bound": feeder_bound,
-            "below_floor": is_below, "rare_held": rare_held,
+            "below_floor": is_below, "rare_held": rare_held, "by_battery": by_battery,
             "min_draws": (min_draws_to_resolve(floor, n_samples, target_h)
                           if is_below else None)}
 
@@ -624,6 +643,7 @@ def _certify_stages(st: _Study, res: dict, target, inputs, frozen, feeders) -> d
     from services.adequacy import critical_feeders as cf
     import numpy as np
 
+    from services.adequacy.grid_connection import either_h
     from services.adequacy.lole_verdict import stage_verdicts
 
     by_period = res.get("by_period") or {}
@@ -642,7 +662,7 @@ def _certify_stages(st: _Study, res: dict, target, inputs, frozen, feeders) -> d
         judged = _certify_block(
             st, {**row, "n_samples": res.get("n_samples")}, target_h,
             row.get("resolution_floor_h"), float(row["years"]), weights[lab],
-            frozen, feeders)
+            frozen, feeders, other_h=either_h(res, lab))
         years, floor = float(row["years"]), row.get("resolution_floor_h")
         bound = cf.bound_hours(list(frozen.critical_pockets or []), weights[lab])
         return {"verdict": judged["verdict"], "judged": judged,
@@ -654,6 +674,8 @@ def _certify_stages(st: _Study, res: dict, target, inputs, frozen, feeders) -> d
     out = stage_verdicts(by_period, target, judge)
     if out is None:
         return None
+    # The stages that meet the goal by only one of the two battery results.
+    out["by_battery"] = {s["period"] for s in out["stages"] if s["judged"]["by_battery"]}
     for stage in out["stages"]:
         if stage is not out["worst"]:
             stage.pop("judged")
@@ -685,6 +707,7 @@ def _stage_mc_certify(st: _Study) -> None:
     """
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal as zonal_mod
+    from services.adequacy.grid_connection import either_h, span_both
 
     pack = st.pack
     target = pack.availability.target_lole_h
@@ -757,13 +780,15 @@ def _stage_mc_certify(st: _Study) -> None:
                     zonal.hub, pockets=mc_pockets))
             res = zonal_mod.zonal_mc_adequacy(
                 zonal, draws=st.mc_draws, seed=st.mc_seed,
-                cov_target=st.mc_cov_target, stop_event=st.stop_event)
+                cov_target=st.mc_cov_target, stop_event=st.stop_event,
+                beside=True)
         else:
             pocketed = (dataclasses.replace(inputs, pockets=mc_pockets)
                         if mc_pockets else inputs)
             res = mc_mod.mc_adequacy(
                 pocketed, draws=st.mc_draws, seed=st.mc_seed,
-                cov_target=st.mc_cov_target, stop_event=st.stop_event)
+                cov_target=st.mc_cov_target, stop_event=st.stop_event,
+                beside=True)
     except mc_mod.BatchStopped:
         pass  # no figures; the stop itself is recorded below
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
@@ -802,14 +827,24 @@ def _stage_mc_certify(st: _Study) -> None:
     state_draws = expected_state_outages(
         sampled_hub, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
     try:
-        res = cf.compose(res, list(frozen.critical_pockets or []),
-                         weights=inputs.weights, periods=inputs.periods)
-        # DC COH 29b: a sampled pocket whose draws held no outage carries its
-        # closed-form figure on the interval's upper end, not a bare [0, 0].
-        res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
-                               weights=inputs.weights, periods=inputs.periods,
-                               years=horizon_years, expected=pocket_draws,
-                               expected_states=state_draws)
+        def with_pockets(figures):
+            out = cf.compose(figures, list(frozen.critical_pockets or []),
+                             weights=inputs.weights, periods=inputs.periods)
+            # DC COH 29b: a sampled pocket whose draws held no outage carries its
+            # closed-form figure on the interval's upper end, not a bare [0, 0].
+            return cf.bound_undrawn(out, list(frozen.critical_pockets or []), feeders,
+                                    weights=inputs.weights, periods=inputs.periods,
+                                    years=horizon_years, expected=pocket_draws,
+                                    expected_states=state_draws)
+
+        res_mc, res = res, with_pockets(res)
+        # BATTERY-RELIEF-2: the figure beside is of the same site, so it carries
+        # the same pockets, and the range spans both where either may be right.
+        batteries = res.get("batteries") or {}
+        if batteries.get("beside"):
+            other = with_pockets({**res_mc, **batteries["beside"]})
+            res = span_both({**res, "batteries": {**batteries, "beside": {
+                k: other[k] for k in batteries["beside"]}}})
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
 
@@ -864,9 +899,12 @@ def _stage_mc_certify(st: _Study) -> None:
         target_h = float(target) * horizon_years
         met = lole <= target_h
         confident = hi <= target_h
+    batteries = _batteries_per_year(res, horizon_years)
     judged = _certify_block(
         st, {**res, "drawn_lole_ci": drawn_ci}, target_h, floor, horizon_years,
-        inputs.weights, frozen, feeders)
+        inputs.weights, frozen, feeders, other_h=either_h(res))
+    if judged["by_battery"]:
+        met = None
     # E4-11: a staged plan reaches the goal in every stage, or it does not.
     staged = _certify_stages(st, res, target, inputs, frozen, feeders)
     worst = staged["worst"] if staged else None
@@ -878,7 +916,11 @@ def _stage_mc_certify(st: _Study) -> None:
     if worst is not None:
         judged = worst.pop("judged")
     if worst is not None and target is not None:
-        met = all(s["lole_h_per_year"] <= float(target) for s in staged["stages"])
+        # None where a stage meets it by only one of the two battery results
+        # and no other stage misses it.
+        met = (False if any(s["lole_h_per_year"] > float(target) for s in staged["stages"]
+                            if s["period"] not in staged["by_battery"])
+               else None if staged["by_battery"] else True)
         confident = all(s["lole_ci_h_per_year"][1] <= float(target)
                         for s in staged["stages"])
     verdict, note, feeder_bound = judged["verdict"], judged["note"], judged["feeder_bound"]
@@ -929,6 +971,10 @@ def _stage_mc_certify(st: _Study) -> None:
         "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
+        **({"batteries": batteries} if batteries is not None else {}),
+        # B5: only one of the two results meets the goal; no draw count and no
+        # tighter plan settles it, the connection's data does.
+        **({"undecided_by_battery": True} if judged["by_battery"] else {}),
         "engine": "mc_zonal" if zonal is not None else "mc",
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),

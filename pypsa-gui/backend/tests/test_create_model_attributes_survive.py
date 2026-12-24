@@ -129,6 +129,7 @@ def test_every_declared_field_survives_the_filter(live, component_class, attr, m
     declared.update({k: v for k, v in {"criticality_tier": "safety", "throughput_unit": "t/h",
                                          "physical_connection": "cable 1",
                                          "harmonic_source": "6-pulse", "harmonic_spectrum": "5:20",
+                                         "relief_control": "automatic", "relief_protects": ["grid"],
                                          "start_method": "dol", "ride_through_curve": "20:0.5", "process_role": "shortfall"}.items()
                      if k in declared})
     kept = _drop_unknown_extras(component_class, attr, dict(declared))
