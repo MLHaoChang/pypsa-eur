@@ -2395,6 +2395,26 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
     return out
 
 
+def _check_capex_budget(n, solver_config) -> list[Issue]:
+    """The investment budget covers what the solve can build, or says what it leaves out (E1-10)."""
+    from services.solver import capex_budget
+
+    issues: list[Issue] = []
+    if capex_budget.not_applied(solver_config):
+        issues.append(_warn("capex_budget_not_applied", "", "",
+                            f"{capex_budget.NOT_APPLIED} Nothing is built in this run. The budget applies again "
+                            "when the run sizes the assets."))
+    if names := capex_budget.unclear(n, solver_config):
+        issues.append(_err("capex_budget_unclear", "", "", capex_budget.unclear_message(names, solver_config)))
+    if names := capex_budget.outside_the_periods(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.outside_the_periods_message(names)))
+    if names := capex_budget.without_an_upfront_cost(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.without_an_upfront_cost_message(names)))
+    return issues
+
+
 def _check_reserve_margin(n, solver_config) -> list[Issue]:
     """
     Firm-capacity (reserve-margin) coherence — Phase 8 spec §3.
@@ -2501,6 +2521,12 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "availability profile, or unset the margin.",
         ))
 
+    not_counted = dict(facts.get("not_counted") or {})
+    if not_counted:
+        from services.solver.adequacy import not_counted_message
+        issues.append(_warn("reserve_margin_supply_not_counted", "", "",
+                            not_counted_message(not_counted)))
+
     # Option (y): extendable capacity behind a grid_import Link. The margin
     # cannot credit it, so the run is refused by name rather than enforced
     # against a fleet that silently left the candidate out.
@@ -2597,7 +2623,8 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
         from services.adequacy.copt import (
             _membership_walk, occurrence_units, series_is_informative)
         from services.adequacy.metrics import electrical_columns
-        from services.adequacy.occurrence import FLAG_COL, flag_is_set
+        from services.adequacy.occurrence import (
+            FLAG_COL, RANGE_SOURCE, flag_is_set)
         rows = occurrence_units(n)
     except Exception:                                         # noqa: BLE001
         return []
@@ -2654,7 +2681,8 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
         # A typed q of 0 has no outages to sample; the series is honoured
         # exactly as a must-take unit's would be, and a sentence about
         # sampled outages would be false (shipped-code review, finding 4).
-        if has_series and str(row["source"]) == "asset" and q > 0.0:
+        if has_series and str(row["source"]) in ("asset", RANGE_SOURCE) \
+                and q > 0.0:
             modelled.append(name)
         # The fold's own population: a static below 1 with NO column. A
         # static beside ANY column is inert everywhere — PyPSA reads the
@@ -2702,21 +2730,15 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
 
     issues: list[Issue] = []
     if modelled:
-        names, more = _names(modelled)
+        from services.adequacy.rare_outages import quoted
+
+        one = len(modelled) == 1
         issues.append(_warn(
-            "profile_and_outage_modelled", "Generator", "",
-            f"{len(modelled)} generator(s) carry BOTH an availability profile "
-            f"and outage data you entered: {names}{more}. The adequacy "
-            "engines model both: outages are sampled on the availability "
-            "series (available at the series' value when up, zero when "
-            "down) and the COPT mixes the unit exactly per hour over its "
-            "outage states. The reserve margin credits the same unit at "
-            "(1 - q) x the profile's mean over its peak window, the same "
-            "expectation (on a NaN hour the engines count 0 availability "
-            "while the margin's mean skips it). If the profile is a "
-            "historical capacity factor that already accounts for outages, "
-            "set p_max_pu_includes_outages on the asset so the rate is not "
-            "applied on top of it.",
+            "profile_and_outage_modelled", "Generator", str(sorted(modelled)[0]),
+            f"{quoted(sorted(modelled))} {'has' if one else 'have'} an availability over time and failure data, "
+            "and the reliability runs apply both. That is right if the availability comes from weather data. If "
+            "it comes from measured output, which already contains outages, tick “Availability includes outages” "
+            f"on the {'asset' if one else 'assets'}, so that they are not counted twice."
         ))
     if may_include:
         names, more = _names(may_include)
@@ -2781,6 +2803,25 @@ def _check_fuel_curves(n) -> list[Issue]:
     return issues
 
 
+def _check_assumed_ranges(df, cls: str) -> list[Issue]:
+    """A range that cannot be read, on a unit without a rate of its own: the reliability studies refuse the unit."""
+    from services.adequacy import assumed_ranges as ranges
+
+    if df is None or df.empty or ranges.CLASS_COL not in df.columns:
+        return []
+    out = []
+    typed = df["outage_rate_value"] if "outage_rate_value" in df.columns else None
+    for name in df.index:
+        if typed is not None and typed.notna()[name]:
+            continue
+        try:
+            ranges.range_of(df.loc[name])
+        except ranges.AssumedRangeError as exc:
+            out.append(_warn("assumed_range_unreadable", cls, str(name),
+                             f"The good and bad case of its failures cannot be used: {exc}"))
+    return out
+
+
 def _check_outage_params(n) -> list[Issue]:
     """
     Adequacy occurrence attributes (design spec §5.4): warn on implausible
@@ -2801,6 +2842,7 @@ def _check_outage_params(n) -> list[Issue]:
         ("stores", "Store"), ("links", "Link"), ("lines", "Line"),
     ):
         df = getattr(n, component, None)
+        issues += _check_assumed_ranges(df, cls)
         if df is None or df.empty or "outage_rate_value" not in df.columns:
             # Only networks where someone actually entered outage data get
             # validated — carrier defaults alone are library values and
@@ -2904,6 +2946,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
         # margin left in the config cannot make an AC power flow wrong, and
         # blocking one on it would be a refusal with no standard behind it.
         issues += _check_reserve_margin(n, solver_config)
+        issues += _check_capex_budget(n, solver_config)
         # Edge Investment Case commercial layer (P1 WP1.8): the solve's own
         # binding refusals, stated at preflight, plus the warnings that bind
         # but mislead (arbitrage loop, demand resolution / partial months,

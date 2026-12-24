@@ -19,18 +19,25 @@ import sys
 import textwrap
 from pathlib import Path
 
+from services.adequacy.assumed_ranges import BAD_COLS, CLASS_COL, GOOD_COLS, OWN, REPLACEMENT_COL
 from services.asset_schema.fields import FieldSpec, fields_for, known_components
 from services.asset_schema.schema import composite_parts
 
 _RULES = (
-    "Attributes by class (other PyPSA attributes work too; unlisted classes take PyPSA's own). Stored "
-    "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
-    "required. Price assets by overnight cost and lifetime (or parts); omit derived columns."
+    "Attributes by class (other PyPSA attributes and classes work too). Units: money per MW, MWh or MVA "
+    "(not kW); shares and efficiencies as fractions (0.4, not 40). * = required. Price assets by overnight cost and lifetime (or parts); omit derived columns."
 )
+
+
+#: What stands in for a missing outage rate, the same on every class that has it.
+_SHARED = frozenset({CLASS_COL, *GOOD_COLS, *BAD_COLS, REPLACEMENT_COL})
 
 
 def _entry(f: FieldSpec) -> str:
     star = "*" if f.required else ""
+    if f.key == CLASS_COL:
+        # The machine classes grow; their keys, cases and sources are one lookup away.
+        return f"{f.key}={OWN}|a key from get_asset_reference view assumed_ranges"
     if f.kind == "enum" and f.options:
         return f"{f.key}{star}={'|'.join(f.options)}"
     if f.kind == "bool":
@@ -55,7 +62,7 @@ def _parts_note(component: str) -> str:
 
 def class_line(component: str) -> str:
     """One class's attributes: typed ones in the card's order, then the derived ones."""
-    specs = [f for f in fields_for(component) if f.key != "name"]
+    specs = [f for f in fields_for(component) if f.key != "name" and f.key not in _SHARED]
     # Comma without a space: this text rides in the tool catalogue on every turn, and the 4000-character cap
     # (`test_the_docs_stay_compact`) is tight.
     typed = ",".join(_entry(f) for f in specs if not f.derived)
@@ -64,9 +71,16 @@ def class_line(component: str) -> str:
     return f"{component}: {typed}{tail}.{_parts_note(component)}"
 
 
+def shared_line() -> str:
+    """The columns that several classes have alike, written once: the text rides on every turn."""
+    rows = {c: [f for f in fields_for(c) if f.key in _SHARED] for c in known_components()}
+    holders = [c for c, r in rows.items() if r]
+    return f"{', '.join(holders)} also: {','.join(_entry(f) for f in rows[holders[0]])}."
+
+
 def attrs_doc() -> str:
-    """The `attrs` description of `create_component`: the rules, then one line per described class."""
-    return "\n".join((_RULES, *(class_line(c) for c in known_components())))
+    """The `attrs` description of `create_component`: the rules, one line per described class, the shared columns."""
+    return "\n".join((_RULES, *(class_line(c) for c in known_components()), shared_line()))
 
 
 _BEGIN = "# BEGIN GENERATED (python -m services.asset_schema.attrs_doc --write)\n"
@@ -95,9 +109,9 @@ def _write() -> None:
 
 # BEGIN GENERATED (python -m services.asset_schema.attrs_doc --write)
 ATTRS_DOC = (
-    "Attributes by class (other PyPSA attributes work too; unlisted classes take PyPSA's own). Stored "
-    "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
-    "required. Price assets by overnight cost and lifetime (or parts); omit derived columns.\n"
+    "Attributes by class (other PyPSA attributes and classes work too). Units: money per MW, MWh or MVA "
+    "(not kW); shares and efficiencies as fractions (0.4, not 40). * = required. Price assets by "
+    "overnight cost and lifetime (or parts); omit derived columns.\n"
     "Bus: carrier,control=PQ|PV|Slack,country,unit,mwh_per_t (MWh/t),product_value,lost_production_value "
     "(EUR/unit),temperature_c (°C),pressure_bar (barg),sub_network,x (°E),y (°N),v_nom (kV),v_mag_pu_set "
     "(per unit),v_mag_pu_min (per unit),v_mag_pu_max (per unit).\n"
@@ -154,7 +168,10 @@ ATTRS_DOC = (
     "Transformer: bus0*,bus1*,s_nom (MVA),s_nom_extendable (bool),s_nom_min (MVA),s_nom_max "
     "(MVA),overnight_cost (EUR/MVA),lifetime (years),build_year (year),discount_rate (fraction),fom_cost "
     "(EUR/MVA/yr),v_nom_0 (kV),v_nom_1 (kV),r (pu),x (pu),tap_ratio,phase_shift (°),b (per unit),g (per "
-    "unit),type,tap_position,tap_side,s_max_pu (per unit),num_parallel; derived: capital_cost."
+    "unit),type,tap_position,tap_side,s_max_pu (per unit),num_parallel; derived: capital_cost.\n"
+    "Generator, Link, StorageUnit, Store also: outage_range=own|a key from get_asset_reference view "
+    "assumed_ranges,failures_per_year_good (per year),repair_hours_good (h),failures_per_year_bad (per "
+    "year),repair_hours_bad (h),replacement_hours (h)."
 )
 # END GENERATED
 

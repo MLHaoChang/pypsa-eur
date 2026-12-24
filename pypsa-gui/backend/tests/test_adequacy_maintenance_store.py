@@ -459,52 +459,55 @@ def test_a_windows_edit_leaves_every_study_basis_as_it_was(tmp_path):
 # ── Hours on the network's snapshots (GK A (55) M3) ───────────────────────
 
 
+def _hoy(idx):
+    return R._step_starts(idx, np.ones(len(idx)))[0]
+
+
 def test_hour_of_year_counts_from_1_january():
     idx = pd.date_range("2030-01-01", periods=8760, freq="h")
-    assert (R.hour_of_year(idx) == np.arange(8760)).all()
+    assert (_hoy(idx) == np.arange(8760)).all()
 
 
 def test_a_mid_year_start_maps_by_timestamp_not_by_index():
     idx = pd.date_range("2030-07-01", periods=3, freq="h")
-    assert R.hour_of_year(idx).tolist() == [4344, 4345, 4346]
+    assert _hoy(idx).tolist() == [4344, 4345, 4346]
 
 
 def test_a_two_year_horizon_repeats_each_window():
     idx = pd.date_range("2030-01-01", periods=2 * 8760, freq="h")
-    hoy = R.hour_of_year(idx)
+    hoy = _hoy(idx)
     assert (hoy[:8760] == hoy[8760:]).all()
 
 
 def test_29_february_reads_as_28_february():
     leap = pd.date_range("2028-02-28", periods=72, freq="h")
-    hoy = R.hour_of_year(leap)
+    hoy = _hoy(leap)
     feb28 = (31 + 27) * 24
     assert hoy[:24].tolist() == list(range(feb28, feb28 + 24))
     assert hoy[24:48].tolist() == list(range(feb28, feb28 + 24))  # Feb 29
     assert hoy[48] == feb28 + 24  # 1 March, as in a common year
     common = pd.date_range("2030-03-01", periods=1, freq="h")
-    assert R.hour_of_year(common)[0] == hoy[48]
+    assert _hoy(common)[0] == hoy[48]
 
 
 @pytest.mark.parametrize(
     "idx",
     [
-        pd.date_range("2030-01-01", periods=4, freq="2h"),
         pd.DatetimeIndex(["2030-01-01 00:00", "2030-01-01 01:00", "2030-01-01 03:00"]),
         pd.RangeIndex(4),
         pd.DatetimeIndex([]),
     ],
 )
-def test_snapshots_that_are_not_contiguous_hours_refuse(idx):
+def test_snapshots_with_a_gap_or_without_dates_refuse(idx):
     with pytest.raises(M.MaintenanceError) as e:
-        R.hour_of_year(idx)
+        _hoy(idx)
     assert _kind(e) == "mw_horizon_not_hourly"
 
 
 def test_a_multi_period_index_reads_its_timesteps():
     ts = pd.date_range("2030-01-01", periods=3, freq="h")
     idx = pd.MultiIndex.from_arrays([[2030] * 3, ts])
-    assert R.hour_of_year(idx).tolist() == [0, 1, 2]
+    assert _hoy(idx).tolist() == [0, 1, 2]
 
 
 # ── The fleet (GK A (55) E4/E6) ────────────────────────────────────────────
@@ -514,12 +517,13 @@ def test_a_multi_period_index_reads_its_timesteps():
 class _Inputs:
     units: tuple
     residual: np.ndarray
+    weights: np.ndarray
     planned_out: tuple = field(default=())
 
 
 def _fleet(hours=48):
     units = tuple(SimpleNamespace(name=n) for n in ("genset_1", "genset_2"))
-    return _Inputs(units, np.zeros(hours))
+    return _Inputs(units, np.zeros(hours), np.ones(hours))
 
 
 def _snaps(hours=48, start="2030-01-01"):
@@ -555,8 +559,8 @@ def test_a_window_on_an_element_the_fleet_does_not_sample_is_not_applied():
     assert block["not_in_fleet"] == ["site_transformer"]
     # GK A (56) G4: the clause only with an element the MC does not sample.
     assert block["summary"] == (
-        "1 of 2 maintenance windows modelled; windows on elements the MC does not "
-        "sample as units (storage, feeders) are not modelled; storage stays fully "
+        "1 of 2 maintenance windows modelled. Windows on elements the MC does not "
+        "sample as units (storage, feeders) are not modelled, and storage stays fully "
         "credited"
     )
     from services.adequacy.mc_loop_runner import _with_maintenance
@@ -615,15 +619,15 @@ def _payload(n, windows=(), groups=()):
         )
 
 
-def test_fmeca_without_windows_is_unchanged(dc_network):
-    body = _payload(dc_network)
+def test_fmeca_without_windows_is_unchanged(dc_network, monkeypatch):
+    from tests import _fmeca_master_pin as pin
+    from tests._outage_data_before import with_former_outage_data
+
+    pin.former_gas_line(monkeypatch)
+    body = _payload(with_former_outage_data(dc_network))
     assert "maintenance" not in body
-    # The literal pin of test_adequacy_ram_inputs: no windows is master.
-    assert hashlib.sha256(
-        json.dumps(body, sort_keys=True, default=str).encode()
-    ).hexdigest() == (
-        "8c7dc432c468dc8544c13c90d342fd4d9da1d7f8b41148b1718c7b4365e64832"
-    )
+    # The same recording as in test_adequacy_ram_inputs: no windows is master.
+    assert pin.digest(body) == pin.MASTER_SHA256
 
 
 def test_fmeca_adds_the_calendar_block_and_keeps_the_stationary_rows(

@@ -303,13 +303,25 @@ def _run_defaults(flow: dict) -> list[str]:
                   if i["source"] == "run_defaults" and i["in_scope"])
 
 
-# The microgrid study's five assumed run inputs (template-e2e 08): the goal's
-# two, the batteries' carrier-default rate, and the read-as-FOR basis of the
-# diesels' and the hospital feeder's outage rates.
-MICROGRID_RUN_DEFAULTS = sorted([
-    "assumed_run_mc_draws", "assumed_run_site_archetype",
-    "assumed_run_outage_rate:StorageUnit:battery",
-    "assumed_run_outage_basis:Generator", "assumed_run_outage_basis:Link"])
+# The microgrid study's assumed run inputs (template-e2e 08): the goal's two and
+# the assumed failure data. No machine has a typed rate, so none lacks a basis.
+def _microgrid_run_defaults(generators, batteries):
+    """The run inputs nobody chose, and one row per kind of machine with assumed failure data (ASSUMED-RANGE-1),
+    under its first machine's name."""
+    return sorted(["assumed_run_mc_draws", "assumed_run_site_archetype",
+                   *(f"assumed_run_outage_range:Generator:{g}" for g in generators),
+                   *(f"assumed_run_outage_range:StorageUnit:{b}" for b in batteries)])
+
+
+ISLAND_MACHINES = ["diesel_1", "pv_plant", "wind_turbines"]
+
+
+FEEDER_ROWS = ["assumed_hospital_feeder_failure_data"]
+
+
+def _feeder_rows(flow):
+    return sorted(i["code"] for s in flow["sections"] for i in s["items"]
+                  if i["code"].startswith("assumed_hospital_feeder") and i["in_scope"])
 
 
 def test_an_off_grid_section_keeps_its_defaults_out_of_scope(client, tmp_projects_dir):
@@ -330,10 +342,17 @@ def test_an_off_grid_section_keeps_its_defaults_out_of_scope(client, tmp_project
     # (WALK-IMPROVE-1 b).
     assert not [i for s in flow["sections"] for i in s["items"]
                 if i["code"] == "eh_outage_data_missing"]
-    assert _run_defaults(flow) == MICROGRID_RUN_DEFAULTS
+    assert _run_defaults(flow) == _microgrid_run_defaults(
+        ISLAND_MACHINES, ["island_battery"])
     # 21: 19 rows plus the off-grid dispatch limits (operating reserve,
-    # minimum renewable fraction; RESERVE-SHOW-1).
-    assert by_id["readiness"]["summary"] == "0 to do, 20 to check"
+    # minimum renewable fraction; RESERVE-SHOW-1), less the three rate rows of
+    # the battery, the diesels and the feeder; plus one row each for the failure
+    # data of diesels, solar parks, wind farms, batteries and the feeder. Whether
+    # the sun and wind profiles hold outages is a hint, not a row to check.
+    [hint] = [i for i in by_id["assets"]["items"] if i["code"] == "profile_and_outage_modelled"]
+    assert hint["severity"] == "info" and hint["target"]["entity"] == "pv_plant"
+    assert _feeder_rows(flow) == FEEDER_ROWS
+    assert by_id["readiness"]["summary"] == "0 to do, 22 to check"
     assert [i["target"]["entity"] for i in by_id["commercial"]["items"]
             if i["code"] == "assumed_default" and i["target"].get("entity") == "tax"] == ["tax"]
     # The assumed rows of the sections the project does need are still asked for.
@@ -358,10 +377,13 @@ def test_the_staged_microgrid_keeps_its_feeder_losses_counted(client, tmp_projec
     # inputs (template-e2e 08).
     assert not [i for s in flow["sections"] for i in s["items"]
                 if i["code"] == "eh_outage_data_missing"]
-    assert _run_defaults(flow) == MICROGRID_RUN_DEFAULTS
+    assert _run_defaults(flow) == _microgrid_run_defaults(
+        ISLAND_MACHINES, ["island_battery"])
     # plus the tax rule as an assumption (WALK-IMPROVE-1 b), plus the two
-    # dispatch limits (RESERVE-SHOW-1).
-    assert readiness["summary"] == "0 to do, 17 to check"
+    # dispatch limits (RESERVE-SHOW-1); 18 machines of four kinds are four rows,
+    # and the feeder's failure data are one.
+    assert _feeder_rows(flow) == FEEDER_ROWS
+    assert readiness["summary"] == "0 to do, 19 to check"
 
 
 def test_a_section_the_scope_leaves_out_says_so(client, tmp_projects_dir, monkeypatch):

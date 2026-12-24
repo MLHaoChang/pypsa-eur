@@ -139,6 +139,32 @@
       "source": "assumed",
       "unit": "MW/min",
       "value": 2.0
+    },
+    {
+      "component": "Link",
+      "entity": "grid_import",
+      "field": "outage_range",
+      "item": "grid_import_failure_data",
+      "label": "Grid import failure data (assumed)",
+      "note": "Out 0.3 h/yr in the good case and 4.0 h/yr in the bad case. Good case: Breaker of 110 kV, open: one failure in 48 years, 15 h (recommended values of Kloeppel et al. 1990, from industry and public supply in East Germany, in EUT report 93-E-276, p. 21). Bad case: Breaker of 100 to 200 kV: one failure in 24 years, the rate of minor failures, with the 95 h of major ones (CIGRE 1974 to 1977, in EUT report 93-E-276, tables 15 and 16, pp. 24 and 25). The line or cable to the grid is not counted. If you have records of your own, enter them instead: failures a year and the mean repair time. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "",
+      "value": "Grid connection without transformer"
+    },
+    {
+      "component": "Link",
+      "entity": "grid_export",
+      "field": "outage_range",
+      "item": "grid_export_failure_data",
+      "label": "Grid export failure data (assumed)",
+      "note": "Out 0.3 h/yr in the good case and 4.0 h/yr in the bad case. Good case: Breaker of 110 kV, open: one failure in 48 years, 15 h (recommended values of Kloeppel et al. 1990, from industry and public supply in East Germany, in EUT report 93-E-276, p. 21). Bad case: Breaker of 100 to 200 kV: one failure in 24 years, the rate of minor failures, with the 95 h of major ones (CIGRE 1974 to 1977, in EUT report 93-E-276, tables 15 and 16, pp. 24 and 25). The line or cable to the grid is not counted. If you have records of your own, enter them instead: failures a year and the mean repair time. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "",
+      "value": "Grid connection without transformer"
     }
   ],
   "name": "Renewables IPP with battery",

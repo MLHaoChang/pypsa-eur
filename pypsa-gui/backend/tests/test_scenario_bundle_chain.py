@@ -542,7 +542,7 @@ def test_a_member_gone_from_the_bundle_fails_planning_by_name(made, monkeypatch)
 
 
 def _solve_stub(calls, result=("ok", "optimal"), stop=False):
-    def solve(cfg, n, lock, stop_event, q, state_update):
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
         calls.append(n)
         if stop:
             stop_event.set()
@@ -780,6 +780,27 @@ def _heat(mult=1.3):
     }
 
 
+@pytest.mark.parametrize(("weather", "marked"), [(0.5, True), (1.0, False)])
+def test_a_run_from_before_weak_weather_reached_every_unit_is_out_of_date(
+    made, weather, marked
+):
+    """E4-48: such a run left units with failure data at full output. Other stresses stand."""
+    from harness.guards import fingerprint
+    from services.adequacy import stress as ST
+
+    ST.save_scenarios(
+        made.dirs[0], [{**_heat(), "renewable_availability_multiplier": weather}]
+    )
+    row, problem = B.stress_inputs_row(made.dirs[0])
+    before = fingerprint(
+        {
+            "scenarios": ST.load_scenarios(made.dirs[0]),
+            "bundle": ST.load_bundle_config(made.dirs[0]),
+        }
+    )
+    assert problem is None and (row["value"] != before) is marked
+
+
 def test_editing_a_forks_stress_scenario_marks_it_out_of_date(made, monkeypatch):
     from services.adequacy import stress as ST
 
@@ -1002,7 +1023,7 @@ def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
     _dc17_three_units(monkeypatch)
     seen = []
 
-    def solve(cfg, n, lock, stop_event, q, state_update):
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
         seen.append(cfg)
         return ("ok", "optimal")
 
@@ -1194,3 +1215,25 @@ def test_dc17_an_older_ram_skip_reason_reads_as_one_sentence(tmp_path):
         [],
         "No firm floor is held: the RAM stage was skipped.",
     )
+
+
+def test_a_forks_plan_leaves_only_the_binary_check_out(made):
+    """Its check could reach nobody; the method and every solver setting are the fork's."""
+    path = made.dirs[0] / "solver_config.json"
+    cfg = json.loads(path.read_text()) if path.exists() else {}
+    path.write_text(json.dumps({**cfg, "process_uc": "binary", "mip_gap": 0.03}))
+    seen = []
+
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
+        seen.append((cfg.process_uc, cfg.mip_gap, uc_check))
+        return ("ok", "optimal")
+
+    BC.run_fork(
+        made.dirs[0],
+        made.names[0],
+        "r1",
+        threading.Event(),
+        solve=solve,
+        read_keys=BC.B.SCENARIO_READ_KEYS,
+    )
+    assert seen == [("binary", 0.03, False)]

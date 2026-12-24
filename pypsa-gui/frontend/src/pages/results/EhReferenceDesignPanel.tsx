@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AssumedDataLines } from './AssumedDataLines'
+import { readAssumedData } from './assumedData'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
 import { SizedDesignTable } from './SizedDesignTable'
@@ -51,7 +53,7 @@ import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
-import { CORRECTED_EXPORT_TEXT, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { CORRECTED_EXPORT_TEXT, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { countsPartSteps, StepClockNote, type StepClock } from './StepClockNote'
 
 const ARCHETYPES: { id: EhArchetype; label: string; blurb: string }[] = [
@@ -305,10 +307,13 @@ export const CERTIFICATION_NEXT = {
   // GK R2: a feeder without outage data is taken as always out; its data
   // comes first.
   feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more simulation draws would not settle this verdict.",
+  // E4-06: the bus has several feeders already; the note says what each needs.
+  feederUnbounded: "Next: change the must-stay-on bus's feeders as the note says; more simulation draws would not settle this verdict.",
 } as const
 
 function feederNext(fb: unknown): string {
-  const pockets = (fb as { pockets?: { no_data?: string[] }[] } | null)?.pockets ?? []
+  const { pockets = [], unbounded = [] } = (fb ?? {}) as { pockets?: { no_data?: string[] }[]; unbounded?: string[] }
+  if (!pockets.length && unbounded.length) return CERTIFICATION_NEXT.feederUnbounded
   return pockets.some((p) => (p.no_data ?? []).length > 0)
     ? CERTIFICATION_NEXT.feederNoData : CERTIFICATION_NEXT.feederBound
 }
@@ -348,9 +353,11 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
     ? [raw[0] / years, raw[1] / years] as [number, number]
     : null
   const verdict = normalisedVerdict(payload.verdict)
+  const { said: assumed, holds } = readAssumedData(payload)
   // No target (the study reports LOLE but certifies nothing) and the 'none'
   // metric both leave the verdict empty: the next step is to set a target.
-  const next = verdict === 'fail' ? CERTIFICATION_NEXT.fail
+  const next = holds ?? (assumed?.text ? `${assumed.text} Shortfall: ${assumed.figure}.${verdict === 'fail' ? ` ${CERTIFICATION_NEXT.fail}` : ''}`
+    : verdict === 'fail' ? CERTIFICATION_NEXT.fail
     : verdict === 'inconclusive'
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
         : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
@@ -359,7 +366,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null
         : (verdict == null || verdict === 'none' || payload.metric === 'none')
-          ? CERTIFICATION_NEXT.noTarget : null
+          ? CERTIFICATION_NEXT.noTarget : null)
   return {
     perYear,
     ci,
@@ -1325,6 +1332,7 @@ export function EhReferenceDesignPanel() {
   )
   const noVerdict = hasNoVerdict(template?.id)
   const cert = report && !noVerdict ? certificationHeadline(report) : null
+  const onAssumed = readAssumedData(report?.sections?.certification?.payload as Record<string, unknown> | undefined)
   const frPoints = report ? frontierPoints(report) : []
   const frPayload = report?.sections?.frontier?.payload as
     | EhFrontierPayload | null | undefined
@@ -1751,6 +1759,7 @@ export function EhReferenceDesignPanel() {
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
 
+              <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} notCounted={onAssumed.notCounted} testId="eh-report-assumed-data" />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
                   {cert.next}
@@ -1783,7 +1792,7 @@ export function EhReferenceDesignPanel() {
                   <span data-testid="eh-report-stale"
                     className={`text-[10px] ${studyOutOfDate(exportMeta) ? 'text-warn' : 'text-muted'}`}>
                     {studyCorrected(exportMeta)
-                      ? CORRECTED_EXPORT_TEXT
+                      ? forStudy(exportMeta, CORRECTED_EXPORT_TEXT)
                       : exportMeta.edited_since_study
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}
@@ -1843,6 +1852,7 @@ export function EhReferenceDesignPanel() {
                         <span className="text-text font-mono">
                           {Number(certification.mc_lole_h).toFixed(2)} h
                           {certification.horizon_years != null ? '/yr' : ''}
+                          {readAssumedData(certification as Record<string, unknown>).said ? ' in the bad case' : ''}
                           {cert?.ci
                             ? ` [${cert.ci[0].toFixed(2)}, ${cert.ci[1].toFixed(2)}]`
                             : ''}
@@ -1874,6 +1884,11 @@ export function EhReferenceDesignPanel() {
                       {certification.critical_feeder_note && (
                         <span data-testid="eh-certification-feeders" className="text-muted">
                           {plainIds(certification.critical_feeder_note)}
+                        </span>
+                      )}
+                      {certification.repair_note && (
+                        <span data-testid="eh-certification-repair" className={certification.repair_low ? 'text-warn' : 'text-muted'}>
+                          {certification.repair_note}
                         </span>
                       )}
                       {importModelLabel(certification) && (

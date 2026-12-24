@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from models.process_unit import HARMONIC_SOURCES, START_METHODS
+from services.adequacy import assumed_ranges as _ranges
 from services.asset_schema.schema import CLASS_ATTR, part_columns
 
 GROUPS = ("identity", "size", "investment", "fom", "variable", "performance", "replacement", "provenance")
@@ -139,7 +140,35 @@ def _investment_common() -> tuple[FieldSpec, ...]:
     )
 
 
-def _outages(with_cf_flag: bool) -> tuple[FieldSpec, ...]:
+def _assumed_range() -> tuple[FieldSpec, ...]:
+    """What stands in where no outage rate is typed (`services/adequacy/assumed_ranges.py`)."""
+    own = {_ranges.CLASS_COL: _ranges.OWN}
+
+    def case(cols, which: str, more: str) -> tuple[FieldSpec, ...]:
+        return (
+            FieldSpec(cols[0], "performance", f"{which} case: failures a year", f"How often it fails in a year "
+                      f"in the {which.lower()} case.{more}", "per year", "per year", reveal_when=own),
+            FieldSpec(cols[1], "performance", f"{which} case: hours to repair", "How long one failure lasts on "
+                      f"average in the {which.lower()} case.", "h", "h", reveal_when=own),
+        )
+
+    return (
+        FieldSpec(_ranges.CLASS_COL, "performance", "Without failure data, assume", "Used only while no forced-outage "
+                  "rate is set. The reliability studies then run with the good and with the bad case, and a goal "
+                  "counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's "
+                  "library value applies; without one, it is counted as never failing.", kind="enum",
+                  options=(*_ranges.CLASSES, _ranges.OWN),
+                  options_plain=(*(c.label for c in _ranges.CLASSES.values()), "My own good and bad case")),
+        *case(_ranges.GOOD_COLS, "Good", ""),
+        *case(_ranges.BAD_COLS, "Bad", " It has to be at least as bad as the good case. Empty: no bad case is known, "
+              "and the goal stays undecided."),
+        FieldSpec(_ranges.REPLACEMENT_COL, "performance", "Hours until the transformer is replaced", "From the "
+                  "failure until the spare runs, or until a new transformer is delivered and installed.", "h", "h",
+                  reveal_when={_ranges.CLASS_COL: tuple(k for k, c in _ranges.CLASSES.items() if c.replaced)}),
+    )
+
+
+def _outages(with_cf_flag: bool, assumed: bool = True) -> tuple[FieldSpec, ...]:
     rows = (
         _share("outage_rate_value", "performance", "Forced-outage rate", "Share of time the asset is out on a "
                "forced outage, e.g. 5 %. Empty uses the carrier's library default. Read by the adequacy and FMEA "
@@ -151,6 +180,8 @@ def _outages(with_cf_flag: bool) -> tuple[FieldSpec, ...]:
         FieldSpec("mttr_hours", "performance", "Mean time to repair", "How long one forced outage lasts on "
                   "average. With the rate it implies an event frequency (8760 × rate / MTTR per year).", "h", "h"),
     )
+    if assumed:
+        rows += _assumed_range()
     if with_cf_flag:
         rows += (
             FieldSpec("p_max_pu_includes_outages", "performance", "Availability includes outages", "Tick when the "
@@ -594,7 +625,7 @@ LINE: tuple[FieldSpec, ...] = (
               "whose per-km impedances replace the entered ones in the load flow. Empty: the entered values.",
               kind="text"),
     *_branch_rating_use("line"),
-    *_outages(with_cf_flag=False),
+    *_outages(with_cf_flag=False, assumed=False),
 )
 
 # ── Transformer (single part, on PyPSA's own columns) ────────────────────────
@@ -732,7 +763,9 @@ SHUNT_IMPEDANCE: tuple[FieldSpec, ...] = (
 _ZERO = {"marginal_cost", "fom_cost", "curtailment_cost", "start_up_cost", "shut_down_cost", "stand_by_cost"}
 _CLEAR = {"p_nom_max", "e_nom_max", "s_nom_max", "v_nom_0", "v_nom_1", "lifetime", "overnight_cost", "discount_rate", "ramp_limit_up",
           "ramp_limit_down", "e_sum_min", "e_sum_max",
-          "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages"}
+          "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages",
+          _ranges.CLASS_COL, *_ranges.GOOD_COLS, *_ranges.BAD_COLS,
+          _ranges.REPLACEMENT_COL}
 
 
 # M5: per class. `empty` sends "" (a text column the write model types `str = ""`: an emptied country or display

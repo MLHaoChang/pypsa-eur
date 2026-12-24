@@ -47,6 +47,9 @@ YEARS = (2027, 2030, 2035)
 HORIZON_END = 2045
 DISCOUNT_RATE = 0.07
 
+#: The assumed failure data of a park, by carrier (``assumed_ranges.CLASSES``).
+PARKS = {"wind": "wind_farm", "solar": "solar_park"}
+
 #: The H2 offtake grows as the customer's demand ramps (MW of H2, LHV); the
 #: process load stays at the single-year template's 40 MW.
 H2_OFFTAKE_MW = {2027: 10.0, 2030: 18.0, 2035: 25.0}
@@ -166,18 +169,20 @@ def build_eh_h2_hub_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
             net.add("Generator", g, bus="hub", carrier=carrier, p_nom=0.0,
                     p_nom_extendable=True, p_nom_max=pmax, build_year=y)
             T._price(net, "generators", g, tech)
+            T._assume(net, "generators", g, PARKS[carrier])
             net.generators_t.p_max_pu[g] = np.tile(prof, len(years))
         b = f"bess_new_{y}"
         net.add("StorageUnit", b, bus="hub", carrier="battery", p_nom=0.0,
                 p_nom_extendable=True, p_nom_max=80.0, max_hours=4.0, efficiency_store=0.95,
                 efficiency_dispatch=0.95, cyclic_state_of_charge=True, build_year=y)
         T._price(net, "storage_units", b, "battery")
+        T._assume(net, "storage_units", b, "battery")
         e = f"electrolyser_new_{y}"
         net.add("Link", e, bus0="hub", bus1="h2", p_nom=0.0, p_nom_extendable=True,
                 p_nom_max=40.0, efficiency=0.68, carrier="electrolysis", build_year=y)
         T._price(net, "links", e, "electrolysis")
         net.links.at[e, "eh_role"] = "electrolyser"
-        T._outage(net, "links", e, 0.04, 48.0)
+        T._assume(net, "links", e, "electrolyser")
 
     # The existing electrolyser is 30 MW: 20 MW of H2, the 2027 offtake with room.
     n.links.at["electrolyser", "p_nom"] = 30.0
@@ -325,17 +330,19 @@ def build_eh_microgrid_staged(T, planning=None) -> "pypsa.Network":  # noqa: F82
         net.add("Generator", g, bus="island", carrier="diesel", p_nom=0.0, p_nom_extendable=True,
                 p_nom_max=8.0, marginal_cost=260.0, build_year=y)
         T._price(net, "generators", g, "diesel-genset")
-        T._outage(net, "generators", g, 0.05, 48.0)
+        T._assume(net, "generators", g, "diesel_engine")
         b = f"bess_new_{y}"
         net.add("StorageUnit", b, bus="island", carrier="battery", p_nom=0.0,
                 p_nom_extendable=True, p_nom_max=10.0, max_hours=4.0, efficiency_store=0.94,
                 efficiency_dispatch=0.94, cyclic_state_of_charge=True, build_year=y)
         T._price(net, "storage_units", b, "battery")
+        T._assume(net, "storage_units", b, "battery")
         for v, carrier, tech, pmax, prof in ((f"pv_new_{y}", "solar", "solar-utility", 10.0, sun),
                                              (f"wind_new_{y}", "wind", "onwind", 6.0, wind)):
             net.add("Generator", v, bus="island", carrier=carrier, p_nom=0.0,
                     p_nom_extendable=True, p_nom_max=pmax, build_year=y)
             T._price(net, "generators", v, tech)
+            T._assume(net, "generators", v, PARKS[carrier])
             net.generators_t.p_max_pu[v] = np.tile(prof, len(years))
 
     _site().stage_network(

@@ -311,10 +311,10 @@ def test_common_cause_sources_are_hashed_and_each_reader_moves_the_digest(tmp_pa
     beta = _fp(n, cfg, storage)[0]
     assert beta != base
     # a member's outage rate and MTTR (the network's outage columns, read through rbd.template_rbd)
-    n.generators.loc["genset_1", "outage_rate_value"] *= 2
+    n.generators.loc["genset_1", ["outage_rate_value", "mttr_hours"]] = (0.06, 24.0)
     rate = _fp(n, cfg, storage)[0]
     assert rate != beta
-    n.generators.loc["genset_1", "mttr_hours"] *= 2
+    n.generators.loc["genset_1", "mttr_hours"] = 48.0
     assert _fp(n, cfg, storage)[0] != rate
 
 

@@ -226,7 +226,8 @@ def test_off_grid_excludes_every_energization_period_it_emitted(tmp_path, monkey
         SP,
         "peak_check",
         lambda n, island, unset=None: [
-            {"period": p, "unset": ["load"], "energized_max_mw": 10.0} for p in periods
+            {"period": p, "unset": ["load"], "energized_max_mw": 10.0, "all_off": False}
+            for p in periods
         ],
     )
     out = G.grid_readiness(_off_grid(tmp_path), _open_tie(_site()), PROFILE)

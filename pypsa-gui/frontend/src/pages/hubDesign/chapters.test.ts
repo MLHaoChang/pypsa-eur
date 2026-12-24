@@ -45,6 +45,22 @@ describe('chapterTiles', () => {
       basis: 'Not certified: the goal is 3 h/yr · Monte Carlo, 8 760 h', open: { panel: 'results', tab: 'adequacy' } })
   })
 
+  it.each([
+    ['pass', '41', 'In the bad case. Certified: the goal is 25 h/yr · Monte Carlo'],
+    ['fail', '3.2', 'Even in the good case. Not certified: the goal is 25 h/yr · Monte Carlo'],
+    ['inconclusive', '3.2–41.0', 'Good to bad case. Not decided: the goal is 25 h/yr · Monte Carlo'],
+  ] as const)('reliability on assumed failure data, %s: the figure of the case that decides', (verdict, value, basis) => {
+    const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 41, target: 25, verdict,
+      assumed: { good: 3.2, bad: 41, verdict } } })
+    expect(t.reliability).toMatchObject({ value, basis, unit: 'h/yr' })
+  })
+
+  it('reliability on assumed failure data without a bad case: the good case, named as the only one', () => {
+    const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 3.2, target: 25, verdict: 'inconclusive',
+      assumed: { good: 3.2, bad: null, verdict: 'inconclusive' } } })
+    expect(t.reliability).toMatchObject({ value: '3.2', basis: 'Good case only. Not decided: the goal is 25 h/yr · Monte Carlo' })
+  })
+
   it('reliability: the basis names the hours the study modelled (N10)', () => {
     const basis = (horizonYears?: number | null) => byId({ ...NONE, reliability: {
       hasResults: true, running: false, lole: 1, target: 3, verdict: 'pass', horizonYears } }).reliability.basis
@@ -157,7 +173,7 @@ describe('chapterTiles', () => {
       basis: 'Grid checks, with the proposed measures', open: { panel: 'campusResults' } })
     // an unknown check is neither passed nor counted; the tile says how many were left out and why
     t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({ pass: 1, judged: 1, without_limit: 1, not_checked: 1 }) } })
-    expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass · 1 without a limit · 1 not checked' })
+    expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass', caveat: '1 without a limit · 1 not checked' })
     t = byId({ ...NONE, grid: { campus: campus(true), notHub: false, count: count({ state: 'stale' }) } })
     expect(t.grid_plan.state).toBe('stale')
     t = byId({ ...NONE, grid: { campus: null, notHub: false, count: count({ state: 'not_run', judged: null, pass: null }) } })

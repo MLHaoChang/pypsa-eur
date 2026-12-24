@@ -203,6 +203,10 @@ def build_eh_ipp_hybrid(load_spec=None, planning=None) -> "pypsa.Network":  # no
           efficiency_store=BESS_EFF, efficiency_dispatch=BESS_EFF,
           cyclic_state_of_charge=True, marginal_cost=BESS_THROUGHPUT_EUR_PER_MWH)
     _price(n, "storage_units", "bess", "battery")
+    for frame, name, machine_class in (("generators", "wind_farm", "wind_farm"), ("generators", "pv_plant", "solar_park"),
+                                       ("storage_units", "bess", "battery")):
+        getattr(n, frame).loc[name, "outage_range"] = machine_class
+        getattr(n, frame)["outage_range"] = getattr(n, frame)["outage_range"].fillna("")
     _tag(n)
     return n
 
@@ -219,13 +223,9 @@ def _tag(n) -> None:
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The export meter carries no role: `export_link` names it (7a), and `grid_export` is no
     # Energy Hub role, so the Link form would refuse every edit of a Link tagged with it.
-    # Outage data on the meter (a POI outage costs the export): the FMEA ranks it.
-    for link in ("grid_import", "grid_export"):
-        for col, default in (("outage_rate_value", float("nan")), ("mttr_hours", float("nan"))):
-            if col not in n.links.columns:
-                n.links[col] = default
-        n.links.at[link, "outage_rate_value"] = 0.002
-        n.links.at[link, "mttr_hours"] = 12.0
+    # Outage data on the meter (a POI outage costs the export): the FMEA ranks it. The plant is connected at the grid's
+    # own voltage, so no transformer is counted.
+    n.links["outage_range"] = "grid_connection_without_transformer"
 
 
 # ── Commercial and finance (spec §6, §8.3a; every value lives in section 7) ─

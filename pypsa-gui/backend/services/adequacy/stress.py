@@ -29,8 +29,9 @@ settings (``stress_bundle.py``, DC chain issue 11); a scenario save keeps it.
 Scope rules reuse the adequacy classifiers: the load multiplier hits
 ELECTRICAL loads only; the availability multiplier hits generators whose
 availability is PROFILE-BORNE (no resolvable occurrence data — the same
-must-take rule the COPT applies), never the thermal fleet, whose outages
-are classes A/B's business.
+must-take rule the COPT applies — or a wind or solar carrier, whose weather
+is separate from its failures), never the thermal fleet, whose outages are
+classes A/B's business.
 
 Phase 12h note: a generator whose availability is declared to already
 include its outages (``p_max_pu_includes_outages``) still resolves outage
@@ -391,18 +392,21 @@ def save_scenarios(project_dir: pathlib.Path, scenarios: list[dict]) -> list[dic
 
 def profile_borne_generators(n, elec: set) -> list[str]:
     """The generators the availability multiplier scales: profile-borne
-    (must-take, no resolvable occurrence data, the COPT's rule) and on an
-    electrical bus (``elec``). The stress bundle's renewable series uses the
-    same set."""
+    (must-take, no resolvable occurrence data, the COPT's rule; or wind and
+    solar with failure data of their own, or with a profile that already
+    includes the outages: a weak year lowers either) and on an electrical bus
+    (``elec``). The stress bundle's renewable series uses the same set."""
     from services.adequacy.occurrence import resolve_outage_params
+    from services.profile_gen.families import is_weather_carrier
 
     gens = n.generators
     if gens is None or gens.empty:
         return []
     params = resolve_outage_params(n, "generators")
     return [g for g in gens.index
-            if params.loc[g, "source"] == "missing"
-            and str(gens.at[g, "bus"]) in elec]
+            if str(gens.at[g, "bus"]) in elec
+            and (params.at[g, "source"] == "missing"
+                 or is_weather_carrier(gens.at[g, "carrier"]))]
 
 
 def _parametric_mutate(scenario: dict):
@@ -445,8 +449,7 @@ def _parametric_mutate(scenario: dict):
 
                         undo_ops.append(_undo_t)
 
-        # Profile-borne (must-take) electrical generators × rm — the same
-        # membership rule the COPT applies: no resolvable occurrence data.
+        # Profile-borne electrical generators × rm (``profile_borne_generators``).
         gens = n.generators
         if rm != 1.0 and gens is not None and not gens.empty:
             targets = profile_borne_generators(n, elec)
@@ -501,7 +504,6 @@ def _profiles_mutate(scenario: dict):
         import pandas as pd
 
         from services.adequacy.metrics import electrical_columns
-        from services.adequacy.occurrence import resolve_outage_params
 
         h = len(n.snapshots)
         for series_map, label in ((loads_map, "loads_p_set"),
@@ -567,12 +569,7 @@ def _profiles_mutate(scenario: dict):
         if gens_map:
             gens = n.generators
             if gens is not None and not gens.empty:
-                params = resolve_outage_params(n, "generators")
-                must_take = {
-                    g for g in gens.index
-                    if params.loc[g, "source"] == "missing"
-                    and str(gens.at[g, "bus"]) in elec
-                }
+                must_take = set(profile_borne_generators(n, elec))
                 pmp_t = getattr(getattr(n, "generators_t", None), "p_max_pu", None)
                 for name, series in gens_map.items():
                     if name not in must_take:

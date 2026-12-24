@@ -1517,6 +1517,7 @@ def get_maintenance():
         RamInputError,
         load_windows,
         member_candidates,
+        simulation_note,
         window_dicts,
     )
     from services.network_read import ctx_read
@@ -1527,18 +1528,27 @@ def get_maintenance():
     except RamInputError as exc:
         raise _ram_error(exc) from exc
 
+    windows = stored.windows if stored else ()
+
     def read(n):
         with PyPSAService.get_lock():
-            return member_candidates(rbd.template_rbd(n), for_windows=True)
+            return member_candidates(
+                rbd.template_rbd(n), for_windows=True
+            ), simulation_note(
+                windows,
+                n.snapshots,
+                n.snapshot_weightings.generators,
+                {*n.generators.index, *n.links.index},
+                stores=bool(len(n.storage_units) or len(n.stores)),
+            )
 
     try:
-        candidates = ctx_read(PyPSAService.get_active_context(), read)
+        candidates, note = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         raise HTTPException(
             422, {"error_kind": "mw_no_diagram", "message": str(exc)}
         ) from exc
     known = {c["name"] for c in candidates}
-    windows = stored.windows if stored else ()
     return {
         "version": stored.version if stored else 0,
         "windows": window_dicts(windows),
@@ -1553,6 +1563,8 @@ def get_maintenance():
         "horizon_h": YEAR_H,
         "hours_of": "a 365-day year from 1 January 00:00; 29 February reads as 28 February",
         "saved": project_dir is not None,
+        # E4-10: only where the simulation does more than place them on dates.
+        **note,
     }
 
 
@@ -2056,8 +2068,8 @@ def post_coupling_loop_abort():
     """
     Ask a running coupling loop to stop (spec §3, plan [S8]).
 
-    200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight; the loop
+    200 sets the record's stop event; it is read before each solve and while
+    outages are drawn, so an abort costs at most the solve in flight; the loop
     runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing or finished: "stop" on something that has stopped is
     satisfied, and a 409 there would make the button flicker into an error at
@@ -2149,8 +2161,8 @@ def post_margin_loop_abort():
     """
     Ask a running margin loop to stop (the coupling loop's contract, §2).
 
-    200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight; the loop
+    200 sets the record's stop event; it is read before each solve and while
+    outages are drawn, so an abort costs at most the solve in flight; the loop
     runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing: "stop" on something that has stopped is satisfied.
     404 only when no run has ever been recorded.

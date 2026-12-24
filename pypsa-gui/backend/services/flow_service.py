@@ -927,6 +927,10 @@ def _readiness_key(revision: int, voll: float, template: dict, cfg_hash: str) ->
 
 # ── Sources ─────────────────────────────────────────────────────────────────
 
+# Preflight warnings that the flow shows as a hint: nothing to fix or confirm unless the text applies (UX (68)).
+HINT_CODES = frozenset({"profile_and_outage_modelled"})
+
+
 def _validation_items(issues, connection_links: frozenset[str]) -> list[dict]:
     out = []
     # A line with r = x = 0 trips `line_x_invalid` and Stage 2's
@@ -942,7 +946,8 @@ def _validation_items(issues, connection_links: frozenset[str]) -> list[dict]:
         source = "loadflow" if i.code in STAGE2_CODES else "validation"
         # An aggregate count ("3 item(s)") names no element: no drawer can open it.
         counted = bool(re.fullmatch(r"\d+ item\(s\)", i.name or ""))
-        out.append(_item(i.code, i.severity, i.message, source, section,
+        severity = "info" if i.code in HINT_CODES else i.severity
+        out.append(_item(i.code, severity, i.message, source, section,
                          component="" if counted else i.component_class or "",
                          entity="" if counted else i.name or "",
                          blocking=i.severity == "error", title=ISSUE_TITLES.get(i.code)))
@@ -1348,6 +1353,7 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
     goal field the project stores (``cfg``, W3b-R) is not raised: the stored
     value, not the template's, is the one the run uses."""
     from services.reliability_goal import STORED, effective_goal
+    from services.study_chain.data_gaps import outage_rate_text
 
     goal = effective_goal(cfg or {}, template)
     stored = {k for k, v in goal.items() if v["source"] == STORED}
@@ -1365,6 +1371,11 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
         value = row.get("value")
         unit = row.get("unit")
         shown = f"{_shown(value)} {unit}" if unit else _shown(value)
+        # Easier to read; ``value`` below stays as stored, as it binds the acknowledgement.
+        if row.get("field") == "outage_rate_value":
+            shown = outage_rate_text(value) or shown
+        elif row.get("field") == "mttr_hours" and isinstance(value, float):
+            shown = f"{value:,.10g} {unit}" if unit else f"{value:,.10g}"
         plain_label, shown = _plain_words(item, shown)
         # "<label>: <value> <unit> (assumed): <hint>"; without a label the
         # item, humanised (checklist §6.9: no raw ids in the UI).
@@ -1440,6 +1451,15 @@ def _run_default_items(rows: list[dict], template: dict | None) -> list[dict]:
     out: list[dict] = []
     for r in rows:
         if (r["entity"], r["field"]) in ledger:
+            continue
+        if r["key"] == "loads_off":
+            # The user's own switch, not a fallback to confirm.
+            out.append(_item("loads_switched_off", "warning",
+                             f"{r['label']}: {r['shown']}. {r['reason'][0].upper()}{r['reason'][1:]}. "
+                             "Switch a load on if it should count.", "run_defaults", r["section"],
+                             component=r["component"], entity=r["entity"], fld=r["field"],
+                             value=json.dumps(r["value"])))
+            out[-1]["card"] = r["card"]
             continue
         out.append(_item(f"assumed_run_{r['key']}", "warning",
                          f"{r['label']}: {r['shown']} (assumed: {r['reason']}): "

@@ -260,6 +260,10 @@ def test_a_zero_rated_link_credits_nothing_and_says_why():
     assert "no import capacity" in _asset(f, "up")["cap"]["reason"]
 
 
+#: The bad case of the campus's connection, one breaker and one transformer: 0.069967 failures a year of 1,395.8 h.
+CONNECTION_OUT = 0.0699667 * 1395.80 / 8760
+
+
 def test_the_staged_campus_caps_each_period_at_its_own_import():
     from project_templates import eh_templates as T
 
@@ -267,7 +271,7 @@ def test_the_staged_campus_caps_each_period_at_its_own_import():
     f = reserve_margin_facts(n, _cfg())
     periods = [int(p) for p in f["stash"]["periods"]]
     assert periods == sorted(T.DC_ENERGIZATION_MW)
-    a_l = 1.0 - 0.002
+    a_l = 1.0 - CONNECTION_OUT
     a_up = 1.0 - T.GRID_SUPPLY_FOR
     for P in periods:
         cap = _asset(f, "grid_supply", P)["cap"]
@@ -294,7 +298,7 @@ def test_the_single_year_campus_no_longer_credits_the_grid_beyond_the_poc():
     # 40 MW at the PoC's 0.995 efficiency: what reaches dc_mv.
     assert cap["link_mw"] == pytest.approx(40.0 * 0.995)
     assert cap["credited_mw"] == pytest.approx(
-        40.0 * 0.995 * (1 - T.GRID_SUPPLY_FOR) * 0.998
+        40.0 * 0.995 * (1 - T.GRID_SUPPLY_FOR) * (1 - CONNECTION_OUT)
     )
 
 

@@ -530,6 +530,11 @@ def test_a_study_without_front_is_masters():
             "step as 1095 h for the batteries, so the two can differ."
         ],
     }
+    # Issue 32: the repairs outlast the 8 h modelled at a time; pinned by value, the digest sees the rest.
+    assert report.sections["certification"].payload.pop("repair_note") == (
+        "The longest repair (100 h) is longer than the 8 h modelled at a time. "
+        "It is cut off at the end. The yearly hours stay right on average."
+    )
     # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
     # their basis. Pinned here by value; the digest sees master's form (the
     # held ΔEUE, no basis fields), so it still pins every field master wrote.
@@ -539,6 +544,9 @@ def test_a_study_without_front_is_masters():
     assert all(r["delta_eue_mwh"] <= r["full_outage_eue_mwh"] for r in b_rows)
     a_rows = fmea["class_a"]["rows"]
     assert all(r["delta_eue_basis"].startswith("expected_per_") for r in a_rows)
+    # What the hours leave out: pinned here by value.
+    [gas] = report.sections["certification"].payload.pop("not_counted")
+    assert "“base” and “peaker” at once" in gas
     c14 = {"delta_eue_basis", "full_outage_eue_mwh"}
     report.sections["fmea_top"].payload = {
         **fmea,

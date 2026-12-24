@@ -45,7 +45,8 @@ def _quiet():
     logging.disable(logging.NOTSET)
 
 
-def _setup(target=0.99, **kw):
+# In the bad case the site transformer, without a spare, is out 0.0283 x 3,311 = 93.7 h a year: no plan passes 98.93 %.
+def _setup(target=0.98, **kw):
     n = M._campus()
     cfg = SolverConfig(
         commercial=M._block(n, tariff=True),
@@ -102,8 +103,9 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling(tmp_p
         "firm_cover_mw" in out["rounds"][0]["added"]
         and out["rounds"][-1]["added"] == {}
     )
+    # At the bad case of the engines' failure data each round's larger plan needs more cover, until round 3.
     assert out["firm"]["k"] >= 1 and out["sources"]["firm"].startswith(
-        "round 1 ram: RAM run t/r1/ram"
+        "round 3 ram: RAM run t/r3/ram"
     )
     # GK A F9: the network handed in is the same object, unchanged.
     assert t.network is n and _digest(n) == before
@@ -114,20 +116,20 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling(tmp_p
 
 @pytest.mark.parametrize(
     ("saved_mw", "library_mva", "meets", "firm_mw"),
-    [(58.0, 10.0, False, 10.0), (58.0, 30.0, False, 29.85), (0.0, 63.0, True, 62.685)],
+    [(58.0, 10.0, False, 20.0), (58.0, 30.0, False, 39.85), (0.0, 63.0, True, 72.685)],
 )
 def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     saved_mw, library_mva, meets, firm_mw
 ):
     """E8-25. The project's last solve left `saved_mw`; the plan freezes the grid transformer at `library_mva`.
 
-    By hand, without the balance-of-plant blocks: the site needs 37.9 MW; gensets of 10 MW are out 3 % of the
-    time each, the grid link 0.2 %, the site transformer 0.5 %. With 63 MW: 0.995 * (1 - 0.002 * (1 - 0.97**4))
-    = 99.48 %. Without a link: 0.995 * 0.97**4 = 88.09 %. The engine gives that figure for a link too small to
-    carry the load alone as well. It is strict on purpose: gensets on one fuel line get no credit beside a partial
-    grid connection (issue 55). The exact count is 98.96 % at 10 MW, which misses the 99 % target
-    too, and 99.48 % at 30 MW, which only the engine's strict rule fails."""
-    n, t = _setup(target=0.99)
+    By hand at the bad ends, without the balance-of-plant blocks: the site needs 37.9 MW; gensets of 10 MW are out
+    2.26 x 478 = 1,080.3 h a year each (12.33 %), the grid connection 0.0283 x 3,311 + 95 / 24 = 97.7 h (1.11 %), the
+    site transformer 0.0283 x 3,311 = 93.7 h (1.07 %).
+    With 63 MW: 0.98930 * (1 - 0.01115 * (1 - 0.87668**4)) = 98.48 %. Without a link: 0.98930 * 0.87668**4 = 58.44 %.
+    The engine gives that figure for a link too small to carry the load alone as well. It is strict on purpose:
+    gensets on one fuel line get no credit beside a partial grid connection (issue 55)."""
+    n, t = _setup(target=0.98)
     for col, v in (
         ("p_nom_extendable", True),
         ("p_nom", 0.0),
@@ -145,11 +147,14 @@ def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     plan = t.plan(state)
     assert plan["sizes"][f"links:{M.LINK}"] == library_mva
     seen = t.ram(plan, state)
-    hand = 0.995 * (1 - 0.002 * (1 - 0.97**4)) if meets else 0.995 * 0.97**4
+    transformer, gensets = 1 - 0.0283 * 3311 / 8760, (1 - 2.26 * 478 / 8760) ** 4
+    grid_out = (0.0283 * 3311 + 95 / 24) / 8760
+    hand = transformer * (1 - grid_out * (1 - gensets) if meets else gensets)
     # The balance-of-plant library values the hand count leaves out are worth under 0.2 points.
     assert seen["value"] == pytest.approx(hand, abs=0.002)
     assert seen["ok"] is meets
-    # The floor the next round has to keep: the largest single unit, a genset of 10 MW or the link at 99.5 %.
+    # The floor the next round has to keep. Two of the four gensets or more are out 7.7 % of the time, three or more
+    # 0.7 %: at 98 % the two largest units count as out, the link at 99.5 % of its size and a genset of 10 MW.
     assert seen["firm"]["value"] == pytest.approx(firm_mw)
     handed = {}
     t.sizing = lambda n, cfg, inp, **kw: (

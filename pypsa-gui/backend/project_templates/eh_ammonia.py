@@ -68,7 +68,10 @@ RE_FLEET_SCALE = 1.75
 
 #: Existing hub assets: the fuel cell and the H2 offtake are gone, the H2 tank is a candidate now, and the
 #: Haber-Bosch loop is the client's flowsheet, in service from the first period.
-EXISTING = ("wind_farm", "solar_park", "site_battery", "electrolyser", "haber_bosch")
+EXISTING = ("wind_farm", "solar_park", "site_battery", "electrolyser", "haber_bosch", "nh3_tank_existing")
+#: The NH3 tank the site already has (t, assumed): one day of the 2027 delivery. Without one the site as it stands
+#: could not run its Haber-Bosch loop in 2027: 2.67 t/h at minimum load, 2.08 t/h delivered.
+EXISTING_NH3_TANK_T = 50.0
 #: Upper bound of each extendable tank (MWh; the validator wants a finite one): about 10 days of the 2035
 #: Haber-Bosch H2 draw, and about 8 days of the 2035 delivery. The week cannot use more.
 TANK_E_NOM_MAX = {"h2_storage": 10000.0, "nh3_tank": 6000.0}
@@ -168,6 +171,7 @@ def build_eh_ammonia_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
           # would force it to run 23 h at its minimum load, above the 2027 delivery.
           up_time_before=0, down_time_before=HB_MIN_DOWN_H)
     n.links.at["haber_bosch", "eh_process"] = True
+    T._assume(n, "links", "haber_bosch", "ammonia_synthesis")
     n.links.at["haber_bosch", "criticality_tier"] = "process_critical"
     n.links.at["haber_bosch", "throughput_unit"] = "t/d"
     n.links.at["haber_bosch", "specific_energy_kwh_per_t"] = EL_MWH_PER_T * 1000.0
@@ -183,6 +187,9 @@ def build_eh_ammonia_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
         n.add("Store", name, bus=bus, carrier=carrier, e_nom=0.0, e_nom_extendable=True,
               e_nom_max=TANK_E_NOM_MAX[name], build_year=years[0], e_cyclic=True)
         price_from_pack(n, "stores", name, tech, version=pv, inflation=T.INFLATION)
+    n.add("Store", "nh3_tank_existing", bus="nh3", carrier="NH3", e_nom=EXISTING_NH3_TANK_T * MWH_PER_T,
+          e_nom_extendable=False, build_year=years[0], e_cyclic=True)
+    T._assume(n, "stores", "h2_storage", "hydrogen_store")
     n.stores["e_cyclic_per_period"] = True
 
     # Delivery and its two slacks, scaled per period like the other staged loads.
@@ -205,6 +212,7 @@ def build_eh_ammonia_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
     n.links["eh_process"] = n.links["eh_process"].astype(bool)
     n.buses[["eh_poc", "eh_critical"]] = n.buses[["eh_poc", "eh_critical"]].astype(bool)
     n.links["eh_role"] = n.links["eh_role"].fillna("")
+    n.generators["outage_range"] = n.generators["outage_range"].fillna("")
     for frame, cols in ((n.buses, ("mwh_per_t", "product_value")),
                         (n.links, ("specific_energy_kwh_per_t",))):
         for c in cols:
@@ -212,6 +220,9 @@ def build_eh_ammonia_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
 
     # Existing: the Haber-Bosch loop is sunk and in service in every period.
     n.links.loc["haber_bosch", ["overnight_cost", "discount_rate", "lifetime"]] = \
+        [0.0, DISCOUNT_RATE, float("inf")]
+    # So is the tank: no cost to charge.
+    n.stores.loc["nh3_tank_existing", ["overnight_cost", "discount_rate", "lifetime"]] = \
         [0.0, DISCOUNT_RATE, float("inf")]
     n.name = "Green Ammonia Hub (staged growth)"
     # Links without a port 2 read NaN in a fresh process and 1.0 once any network has used one (issue 226).
@@ -272,6 +283,12 @@ def _ledger(plan) -> list[dict]:
          "note": f"technology-data v0.14.0 'hydrogen storage tank type 1 including compressor', pack "
                  f"{AMMONIA_PACK_VERSION} (h2-tank); extendable from 0 (the hub's 2000 MWh tank "
                  f"is replaced), one row built in {years[0]}"},
+        {"item": "existing NH3 tank", "value": f"{EXISTING_NH3_TANK_T:g} t "
+                                               f"({EXISTING_NH3_TANK_T * MWH_PER_T:.0f} MWh_NH3)",
+         "source": "assumed",
+         "note": "about one day of the first delivery; already there, so no cost. The loop makes at least "
+                 f"{HB_TPD * HB_P_MIN_PU / 24:.2f} t/h and stays off for at least {HB_MIN_DOWN_H} h, so it "
+                 "needs a tank to run while the delivery is smaller; replace with the site's own tank"},
         {"item": "tank size limits", "value": "H2 tank up to 10,000 MWh, NH3 tank up to 6,000 MWh_NH3 "
                                               "(about 1,160 t)", "source": "assumed",
          "note": "finite upper bounds the solver needs; about 10 days of the 2035 H2 draw and 8 days of "

@@ -157,6 +157,11 @@
           "owner": "site"
         },
         {
+          "asset_id": "nh3_tank_existing",
+          "component": "Store",
+          "owner": "site"
+        },
+        {
           "asset_id": "grid_import",
           "component": "Link",
           "owner": "site"
@@ -187,8 +192,8 @@
           "owner": "site"
         }
       ],
-      "built_digest": "00362a3ad14e764c",
-      "built_inputs_digest": "ae2057211c845252",
+      "built_digest": "5b183bfa38e2f9a8",
+      "built_inputs_digest": "334ef67e96dab3e2",
       "connection_fee_payee": null,
       "export_revenue_to": "site_party",
       "externals": [
@@ -226,6 +231,7 @@
     "cod_by_asset": {
       "electrolyser": "2027-01-01",
       "haber_bosch": "2027-01-01",
+      "nh3_tank_existing": "2027-01-01",
       "site_battery": "2027-01-01",
       "solar_park": "2027-01-01",
       "wind_farm": "2027-01-01"
@@ -263,6 +269,7 @@
       "h2_storage": "afa_30",
       "haber_bosch": "afa_20",
       "nh3_tank": "afa_20",
+      "nh3_tank_existing": "afa_20",
       "site_battery": "afa_10",
       "solar_new_2027": "afa_20",
       "solar_new_2030": "afa_20",
@@ -323,6 +330,7 @@
       "value": {
         "electrolyser": "2027-01-01",
         "haber_bosch": "2027-01-01",
+        "nh3_tank_existing": "2027-01-01",
         "site_battery": "2027-01-01",
         "solar_park": "2027-01-01",
         "wind_farm": "2027-01-01"
@@ -368,6 +376,7 @@
         "h2_storage": "afa_30",
         "haber_bosch": "afa_20",
         "nh3_tank": "afa_20",
+        "nh3_tank_existing": "afa_20",
         "site_battery": "afa_10",
         "solar_new_2027": "afa_20",
         "solar_new_2030": "afa_20",

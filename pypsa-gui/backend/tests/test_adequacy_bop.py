@@ -19,6 +19,35 @@ def _c(name, q, mttr=10.0, cap=0.0):
     return Component(name, q, mttr, cap)
 
 
+def data_centre_by_hand(balance_of_plant=True) -> float:
+    """The data centre's availability from the numbers alone, at the bad ends (h/yr = failures x hours): the grid
+    connection or all four engines carry the load, behind one site transformer."""
+
+    def typed(failures, hours):
+        return 1 - failures * hours / 8760
+
+    def library(failures, hours):  # a rate per year of running time
+        return 8760 / (8760 + failures * hours)
+
+    bop_on = float(balance_of_plant)
+    grid = (1 - 7.506e-6) * typed(1, 0.0283 * 3311 + 95 / 24)
+    engine = typed(2.26, 478.0) * library(0.0062 * bop_on, 336.0)
+    gas_line = library(bop_on, 0.0064 * 176.1 / 60 + 4 / 60)
+    supply = 1 - (1 - grid) * (1 - engine**4 * gas_line)
+    transformer = typed(0.0283, 3311)  # no spare on site: 93.7 h/yr in the bad case
+    total = supply * transformer
+    if balance_of_plant:
+        cooling, controls = library(1.0, 24.0), library(0.1, 8.0)
+        total *= library(0.0036, 83.0) * library(0.05, 2.0)
+        total *= cooling**3 + 3 * cooling**2 * (1 - cooling)
+        total *= 1 - (1 - controls) ** 2
+        # One in a hundred failures of ten zones is not cleared: 4 h each.
+        engines = 4 * (2.26 / typed(2.26, 478.0) + 0.0062)
+        connection = (0.0283 + 1 / 24) / typed(1, 0.0283 * 3311 + 95 / 24)
+        total *= library(0.01 * (engines + connection + 0.0283 / transformer), 4.0)
+    return total
+
+
 # ── the library ───────────────────────────────────────────────────────────
 
 
@@ -32,7 +61,7 @@ def test_every_row_has_a_sourced_rate_and_repair_time(kind):
     assert row.rate_source.strip() and row.repair_source.strip()
     assert row.label.strip()
     assert row.provenance == "assumed"
-    assert "IEEE" in row.source or "EGIG" in row.source or "judgement" in row.source
+    assert any(x in row.source for x in ("IEEE", "Netbeheer Nederland", "judgement"))
 
 
 def test_the_issue_classes_are_all_in_the_library():
@@ -75,6 +104,89 @@ def test_an_override_replaces_the_value_and_the_source():
     assert "λ: IEEE Std 493" in c.source and c.source.endswith("repair: user override")
     c = bop.bop_component("step_up_transformer", "t", failure_rate_per_year=0.1)
     assert c.q == pytest.approx(bop.unavailability(0.1, 336.0), abs=1e-18)
+
+
+def test_the_step_up_repair_time_says_it_is_an_assumption():
+    # OUTAGE-DATA-1: 336 h is no published figure, so its text says so. The
+    # values stay.
+    row = bop.BOP_LIBRARY["step_up_transformer"]
+    assert (row.failure_rate_per_year, row.mttr_hours) == (0.0062, 336.0)
+    assert row.repair_source.startswith("assumed 336 h (two weeks), no source")
+    assert "IEEE" not in row.repair_source
+
+
+# ── OUTAGE-DATA-1: rows read in Bollen 1993 ───────────────────────────────
+
+BOLLEN = "TU Eindhoven report 93-E-276 (1993)"
+
+
+@pytest.mark.parametrize(
+    "kind, rate, hours, table",
+    [
+        ("power_transformer_above_10mva", 1 / 65, 1178.5, "Table 3, p. 7"),
+        ("mv_cable_per_km", 1 / 49.4, 95.5, "Table 42, p. 94"),
+        ("mv_cable_termination", 1 / 3300, 25.0, "Table 46, p. 99"),
+    ],
+)
+def test_the_rows_read_in_bollen_name_the_report_and_the_page(kind, rate, hours, table):
+    row = bop.BOP_LIBRARY[kind]
+    assert row.failure_rate_per_year == pytest.approx(rate, rel=1e-12)
+    assert row.mttr_hours == hours
+    for text in (row.rate_source, row.repair_source):
+        # The report that was read, not only the survey it quotes.
+        assert BOLLEN in text and "as reported in" in text and table in text
+
+
+def test_a_transformer_is_repaired_unless_a_spare_is_on_site():
+    kind = "power_transformer_above_10mva"
+    repaired = bop.bop_component(kind, "t")
+    assert repaired.mttr_hours == 1178.5
+    # Hand check: λr = 1178.5 / 65 = 18.1308 h; q = 18.1308 / 8778.1308.
+    assert repaired.q == pytest.approx(18.130769 / 8778.130769, rel=1e-7)
+    assert repaired.q * 8760.0 == pytest.approx(18.09, abs=5e-3)
+
+
+def test_a_spare_on_site_uses_the_replacement_time():
+    kind = "power_transformer_above_10mva"
+    swapped = bop.bop_component(kind, "t", spare_on_site=True)
+    assert swapped.mttr_hours == 192.0
+    assert swapped.q == pytest.approx(bop.unavailability(1 / 65, 192.0), abs=1e-18)
+    assert "spare" in swapped.source and BOLLEN in swapped.source
+
+
+def test_a_row_without_a_replacement_time_refuses_a_spare_by_name():
+    with pytest.raises(ValueError, match="step_up_transformer.*no replacement time"):
+        bop.bop_component("step_up_transformer", "t", spare_on_site=True)
+    # A typed repair time and a spare are two answers to one question.
+    with pytest.raises(ValueError, match="spare"):
+        bop.bop_component(
+            "power_transformer_above_10mva", "t", mttr_hours=10.0, spare_on_site=True
+        )
+
+
+def test_parts_in_series_add_their_rates_and_weigh_their_repair_times():
+    lam, r = bop.series_rate_and_repair([(0.5, 10.0), (1.5, 2.0)])
+    assert lam == pytest.approx(2.0, abs=1e-15)
+    assert r == pytest.approx((0.5 * 10.0 + 1.5 * 2.0) / 2.0, abs=1e-15)  # 4 h
+    for bad in ([], [(0.0, 5.0)], [(-1.0, 5.0), (2.0, 5.0)], [(1.0, 0.0)]):
+        with pytest.raises(ValueError):
+            bop.series_rate_and_repair(bad)
+
+
+def test_a_cable_feeder_is_its_length_and_its_terminations():
+    lam, r = bop.cable_feeder(1.0)
+    # Hand check: 1/49.4 + 2/3300 = 0.0208490 a year; Σλr = 1.93320 + 0.01515
+    # = 1.94835 h/yr; 1.94835 / 0.0208490 = 93.45 h.
+    assert lam == pytest.approx(0.020849, abs=5e-7)
+    assert r == pytest.approx(93.45, abs=5e-3)
+    assert bop.unavailability(lam, r) * 8760.0 == pytest.approx(1.95, abs=5e-3)
+    # The length scales the cable, not the terminations.
+    lam2, r2 = bop.cable_feeder(2.0)
+    assert lam2 == pytest.approx(2 / 49.4 + 2 / 3300, rel=1e-12)
+    assert lam2 * r2 == pytest.approx(2 * 95.5 / 49.4 + 2 * 25.0 / 3300, rel=1e-12)
+    for bad in (0.0, -1.0, math.nan, math.inf):
+        with pytest.raises(ValueError, match="length"):
+            bop.cable_feeder(bad)
 
 
 def test_cooling_plant_is_n_plus_one_and_controls_a_hot_pair():
@@ -186,10 +298,13 @@ def test_template_gains_the_balance_of_plant(dc_network):
 def test_template_before_and_after(dc_network):
     bare = rbd.template_rbd(dc_network, balance_of_plant=False)
     full = rbd.template_rbd(dc_network)
-    # Before (issue 13): 0.994770877718067, 45.8 h/yr down.
-    assert rbd.availability(bare.root) == pytest.approx(0.994770877718067, abs=1e-12)
-    # After (issue 14): 48.3 h/yr down.
-    assert rbd.availability(full.root) == pytest.approx(0.9944870649760871, abs=1e-12)
+    # Without the balance of plant: 58.0 h/yr down, at the bad ends of the assumed
+    # failure data (20.1 with the typed values before ASSUMED-RANGE-1).
+    assert rbd.availability(bare.root) == pytest.approx(
+        data_centre_by_hand(balance_of_plant=False), abs=1e-9
+    )
+    # With it: 59.1 h/yr down (22.6 before).
+    assert rbd.availability(full.root) == pytest.approx(data_centre_by_hand(), abs=1e-9)
 
 
 def test_template_with_bop_agrees_with_the_mc(dc_network):
@@ -341,7 +456,7 @@ def test_rows_used_and_the_system_note(dc_network):
         "protection_spurious_trip",
         "step_up_transformer",
     }
-    assert "10 km" in b["library_rows"]["gas_supply_line"]["rate_source"]
+    assert "PDF p. 3" in b["library_rows"]["gas_supply_line"]["rate_source"]
     assert "336 h" in b["library_rows"]["step_up_transformer"]["repair_source"]
     assert (
         "no on-site spare" in b["library_rows"]["step_up_transformer"]["repair_source"]
@@ -389,7 +504,7 @@ def test_the_default_1_kv_fails_closed_and_below_it_is_lv(dc_network):
     n.buses["v_nom"] = 1.0
     m = rbd.template_rbd(n)
     assert m.assumptions["balance_of_plant"]["step_up_transformers"] is True
-    assert rbd.availability(m.root) == pytest.approx(0.9944870649760871, abs=1e-12)
+    assert rbd.availability(m.root) == pytest.approx(data_centre_by_hand(), abs=1e-9)
     n.buses.loc["dc_mv", "v_nom"] = 0.99
     m = rbd.template_rbd(n)
     assert m.assumptions["balance_of_plant"]["step_up_transformers"] is False
@@ -402,7 +517,7 @@ def test_a_model_without_explicit_step_ups_still_builds(dc_network):
     m = bop.with_balance_of_plant(
         rbd.RBDModel(bare.root, bare.not_credited, a), dc_network
     )
-    assert rbd.availability(m.root) == pytest.approx(0.9944870649760871, abs=1e-12)
+    assert rbd.availability(m.root) == pytest.approx(data_centre_by_hand(), abs=1e-9)
 
 
 def test_hydro_units_have_no_fuel_path_and_are_not_flagged(dc_network):

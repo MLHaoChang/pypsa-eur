@@ -172,15 +172,16 @@ def _fmea_summary(body):
     }
 
 
+# The hours are master's with E4-27's 500 draws (16 draws gave 0.4375).
 K2_MARGIN = {
     "status": "met",
     "star": 0.0001,
-    "rows": [(0.0001, "ok", 42409.3375, 0.0, 0.4375)],
+    "rows": [(0.0001, "ok", 42409.3375, 0.0, 0.686)],
 }
 K2_COUPLING = {
     "status": "met",
     "star": 50.0,
-    "rows": [(50.0, "ok", 42407.3059, 0.0, 0.4375)],
+    "rows": [(50.0, "ok", 42407.3059, 0.0, 0.686)],
 }
 K2_FRONTIER = {
     "status": "done",

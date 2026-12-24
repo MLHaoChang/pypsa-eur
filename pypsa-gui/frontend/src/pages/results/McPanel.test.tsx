@@ -33,7 +33,7 @@ vi.mock('../../api/simulation', async (importOriginal) => {
       ...actual.resultsApi,
       getMc: vi.fn(), startMc: vi.fn(), getElccCandidates: vi.fn(),
       abortMc: vi.fn(),
-      getAdequacy: vi.fn(), getCopt: vi.fn(),
+      getAdequacy: vi.fn(), getCopt: vi.fn(), getMaintenance: vi.fn(),
     },
   }
 })
@@ -188,6 +188,7 @@ beforeEach(() => {
   vi.mocked(resultsApi.startMc).mockReset().mockResolvedValue({ status: 'running' })
   vi.mocked(resultsApi.getAdequacy).mockReset().mockResolvedValue(null as never)
   vi.mocked(resultsApi.getCopt).mockReset().mockResolvedValue(null as never)
+  vi.mocked(resultsApi.getMaintenance).mockReset().mockResolvedValue({ windows: [] } as never)
   vi.mocked(resultsApi.getElccCandidates).mockReset().mockResolvedValue(CANDIDATES)
 })
 
@@ -203,6 +204,31 @@ async function openPanel() {
   await user.click(await screen.findByTestId('mc-toggle'))
   return user
 }
+
+describe('maintenance windows on hours that stand for the year (E4-10)', () => {
+  it('says before the run how often it simulates, and nothing without the note', async () => {
+    await openPanel()
+    expect(screen.queryByTestId('mc-maintenance-note')).toBeNull()
+    cleanup()
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue({ simulation_note: 'The simulation runs up to 3 times.' } as never)
+    await openPanel()
+    expect((await screen.findByTestId('mc-maintenance-note')).textContent)
+      .toBe('Maintenance windows: The simulation runs up to 3 times.')
+    expect(screen.getByTestId('mc-maintenance-note').className).not.toContain('text-warn')
+    expect((screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('turns the run off when the study cannot run with the windows, and says why', async () => {
+    const why = "The study can't run with these windows: they make 41 different copies."
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue({ simulation_note: why, simulation_refused: true } as never)
+    await openPanel()
+    expect((await screen.findByTestId('mc-maintenance-note')).className).toContain('text-warn')
+    const run = screen.getByRole('button', { name: 'Run study' }) as HTMLButtonElement
+    expect(run.disabled).toBe(true)
+    expect(run.title).toBe(why)
+    expect(run.getAttribute('aria-describedby')).toBe('mc-maintenance-note')
+  })
+})
 
 // ── pure helpers ────────────────────────────────────────────────────────────
 
@@ -513,8 +539,11 @@ describe('mcGoalText', () => {
     expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Goal missed: above the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_draws: 4200 }))
-      .toBe('Not confident: at or under the 3 h/yr goal, but not by enough to call it a pass; '
+      .toBe('Not decided: at or under the 3 h/yr goal, but not by enough to call it a pass; '
         + 'about 4,200 draws would settle it')
+    expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, feeders_left_out: ['feeder A'] }))
+      .toBe('Not decided: at or under the 3 h/yr goal, but outages of “feeder A” are not in this figure. '
+        + 'The reliability study counts them.')
     // A goal nobody set: the same words; the panel marks it with the chip.
     expect(mcGoalText({ ...g, verdict: 'miss', target_source: 'default' }))
       .toBe('Goal missed: above the 3 h/yr goal')
@@ -561,6 +590,42 @@ describe('McPanel goal verdict', () => {
       'Samples the network as it stands: an asset a solve sizes counts at the last solve\'s size, '
       + 'and as 0 MW until a solve builds it; the Guided verdict uses the sized design.')
     expect(screen.getByTestId('elcc-size-Wind-North').textContent).toMatch(/6 MW installed · .* MW peak/)
+  })
+
+  it('assumed failure data: the server\'s sentence with the goal, the figure and what is left out', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE,
+      result: {
+        ...DONE.result!,
+        goal: { target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false,
+          settle_draws: null, settle_reason: 'it depends on assumed failure data' },
+        assumed_ranges: { text: 'Not decided. It depends on “Mill 1”.', figure: '1 h a year in the good case, 9 in the bad case',
+          notes: ['A note.'] },
+        no_failure_data: { names: ['Solar'], text: '“Solar” has no failure data.' },
+      },
+    })
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent)
+      .toBe('Not decided. It depends on “Mill 1”. Goal: 3 h a year.')
+    expect(screen.getByTestId('mc-assumed-figure').textContent)
+      .toBe('Shortfall: 1 h a year in the good case, 9 in the bad case.')
+    expect(screen.getByTestId('mc-assumed-data').textContent).toBe('“Solar” has no failure data.A note.')
+  })
+
+  it('supply without failure data holds the goal back: said once, as the verdict', async () => {
+    const text = 'Not decided. The goal is reached if “Solar” never fails, but it has no failure data.'
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE,
+      result: {
+        ...DONE.result!,
+        goal: { target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false,
+          settle_draws: null, settle_reason: 'some supply has no failure data' },
+        no_failure_data: { names: ['Solar'], text, holds: true },
+      },
+    })
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent).toBe(`${text} Goal: 3 h a year.`)
+    expect(screen.queryByTestId('mc-assumed-data')).toBeNull()
   })
 
   it('a finished run states its own draws, not the defaults (GK B3 (3) 3)', async () => {

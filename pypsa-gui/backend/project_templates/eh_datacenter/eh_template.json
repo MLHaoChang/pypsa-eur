@@ -61,7 +61,7 @@
       "field": "target_lole_h",
       "item": "lole_goal",
       "label": "Reliability goal (LOLE)",
-      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study certifies the site against it",
+      "note": "assumed: the recommended pack's target_lole_h (3 h/yr); the reliability study certifies the site against it. The study's figure leaves out failures of the gas supply line, which would stop all gas gensets at once",
       "panel": "simparams",
       "section": "scenarios",
       "source": "assumed",
@@ -99,6 +99,32 @@
       "note": "ride-through is sub-hourly; issue 07. The UPS and the smoothing battery are load-side: the hourly plan and the adequacy Monte Carlo give them no discharge until the smoothing schedule sets one. Ride-through comes from the UPS: the smoothing battery is grid-following and does not carry the island",
       "source": "assumed",
       "value": "no hourly discharge credited"
+    },
+    {
+      "component": "Link",
+      "entity": "site_transformer",
+      "field": "outage_range",
+      "item": "site_transformer_failure_data",
+      "label": "Site transformer failure data (survey averages, no spare)",
+      "note": "Assumed for this site from surveys, not its own record. Good case: one failure in 65 years for a transformer above 10 MVA, repaired in 1,178.5 h with no spare on site. The survey's range of 35 to 400 years gives about 33.5 to 2.9 h/yr. The 1,178.5 h is the survey's estimate for work around the clock, not a measured time; replacing with a spare is estimated at 192 h. Source: 1979 IEEE survey, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993), Table 3, p. 7. Bad case: 0.0283 failures a year (220 kV in Germany, 2004 to 2011, 90 failures; FNN, pp. 36 to 39), out 1.07 % of the hours (North America, 200 kV and above, 2012, planned work left out; NERC, State of Reliability 2016, figure 4.23, p. 48).",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "",
+      "value": "out 18.1 h/yr in the good case, 93.7 h/yr in the bad case"
+    },
+    {
+      "component": "Link",
+      "entity": "grid_import",
+      "field": "outage_range",
+      "item": "grid_import_failure_data",
+      "label": "Grid connection failure data (assumed)",
+      "note": "Out 18.4 h/yr in the good case and 97.7 h/yr in the bad case. Good case: One transformer without a spare: one failure in 65 years, 1,178.5 h (IEEE survey, in EUT report 93-E-276, table 3, p. 7). Breaker of 110 kV, open: one failure in 48 years, 15 h (recommended values of Kloeppel et al. 1990, from industry and public supply in East Germany, in EUT report 93-E-276, p. 21). Bad case: One transformer without a spare: 0.0283 failures a year (220 kV in Germany, 2004 to 2011, 90 failures; FNN, pp. 36 to 39), out 1.07 % of the hours (North America, 200 kV and above, 2012, planned work left out; NERC, State of Reliability 2016, figure 4.23, p. 48). Breaker of 100 to 200 kV: one failure in 24 years, the rate of minor failures, with the 95 h of major ones (CIGRE 1974 to 1977, in EUT report 93-E-276, tables 15 and 16, pp. 24 and 25). The line or cable to the grid is not counted. A new transformer takes 12 to 24 months to arrive. If you have a spare or an agreed delivery time, choose \u201cGrid connection with spare transformer\u201d and enter the hours. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "",
+      "value": "Grid connection"
     },
     {
       "item": "import tariff",
