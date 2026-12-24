@@ -230,6 +230,17 @@ describe('CommonCauseSection', () => {
     await waitFor(() => expect(head.getAttribute('aria-expanded')).toBe('true'))
     expect(scroll).toHaveBeenCalled()
   })
+  it('a link from another page unfolds the box and scrolls to it once it is on screen', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload() as never)
+    useUIStore.setState({ resultsSectionRequest: 'common_cause' } as never)
+    renderIt()
+    const head = await screen.findByRole('button', { name: /Common-cause groups/ })
+    await waitFor(() => expect(head.getAttribute('aria-expanded')).toBe('true'))
+    expect(scroll).toHaveBeenCalled()
+    expect(useUIStore.getState().resultsSectionRequest).toBeNull()
+  })
   it('folds a long list of missing members behind Show all', async () => {
     const lost = Array.from({ length: 7 }, (_, k) => `old_${k}`)
     vi.mocked(resultsApi.getCommonCause).mockResolvedValue(

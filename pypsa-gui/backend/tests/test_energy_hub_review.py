@@ -85,6 +85,20 @@ def test_inconclusive_offers_more_draws_and_no_target_offers_one():
     _validate_action(act)
 
 
+def test_an_undecided_study_says_why_and_offers_only_runs_it_can_make():
+    # E4-40: at the most runs a study can make, "more draws" was a dead end.
+    cert = {"verdict": "inconclusive", "target_lole_h": 3.0,
+            "undecided": "Not decided: the goal lies in the range. Plan more supply."}
+    for draws, offered in ((2000, []), (1500, [{"draws": 2000}])):
+        out = review_report(_report(sections={"certification": {
+            "status": "ok", "payload": {**cert, "draws": draws}}}), RECORD)
+        f = _by_id(out, "certification_inconclusive")
+        assert f["recommendation"] == "Not a failure. " + cert["undecided"]
+        assert [a["args"]["mc"] for a in f["actions"]] == offered
+        for act in f["actions"]:
+            _validate_action(act)
+
+
 @pytest.mark.parametrize("note,expect_tool", [
     ("budget_solves exhausted before every contingency was solved", "run_eh_study"),
     ("fmea_top needs VOLL > 0 (the session VOLL is 0)", "update_solver_config"),

@@ -1115,6 +1115,23 @@ def with_certain_outage(chain):
     return marked
 
 
+def without_certain_outages(inputs):
+    """``inputs`` with no outage brought about in every draw (``with_certain_outage``)."""
+    import copy
+
+    def plain(chain):
+        if not getattr(chain, "certain_outage", False):
+            return chain
+        chain = copy.copy(chain)
+        del chain.__dict__["certain_outage"]
+        return chain
+
+    return replace(
+        inputs, units=tuple(map(plain, inputs.units)),
+        common_cause=tuple(map(plain, inputs.common_cause)),
+        pockets=tuple(replace(p, certain=()) if p.certain else p for p in inputs.pockets))
+
+
 def first_outage_chances(q, mttr_hours, steps: int, *, name: str = "",
                          step_h=None) -> np.ndarray:
     """``(steps,)``: the chance that a unit has been out by the end of each

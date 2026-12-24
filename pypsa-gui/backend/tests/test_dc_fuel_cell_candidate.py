@@ -822,9 +822,15 @@ from services.asset_schema.fields import schema_payload
 from tests.test_energy_hub_template_staged import _without_technology
 # DC 21 M1: without the `eh_technology` label, master's export.
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
-print(json.dumps([_h(_heads(X.template_bytes())),
-                  _h(_heads(X._write(n, None, template=False))),
-                  _h(schema_payload("Generator"))]))
+# E4-40: the chance of a failed start is an input of every generator, so it has a column; without it, master's.
+heads, export = _heads(X.template_bytes()), _heads(X._write(n, None, template=False))
+for cols in (heads, export):
+    cols["Generators"].remove("Chance to fail at a start")
+schema = schema_payload("Generator")
+fields = [g["fields"] for g in schema["groups"]]
+[at] = [(g, f) for g in fields for f in g if f["key"] == "start_failure_rate"]
+at[0].remove(at[1])
+print(json.dumps([_h(heads), _h(export), _h(schema)]))
 """
 
 

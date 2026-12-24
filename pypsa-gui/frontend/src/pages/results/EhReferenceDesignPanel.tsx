@@ -358,6 +358,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
         : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
           ? (payload.rare_outages_held as EhRareOutagesHeld).text
+        : typeof payload.undecided === 'string' ? payload.undecided
         : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -146,12 +147,26 @@ def test_a_chance_outside_0_to_1_is_refused(client, install_network, bad):
 def test_the_assumed_values_are_listed():
     chance, shared = start_rows(_net())
     assert "0.13 % per start; a pass must also hold at 1.88 %" in chance["shown"]
-    assert chance["field"] == "start_failure_rate" and "one, two" in chance["label"]
+    assert (
+        chance["field"] == "start_failure_rate" and "“one” and “two”" in chance["label"]
+    )
     assert "of the failed starts" in shared["shown"]
     [only] = start_rows(_net(("one",)))
     assert only["field"] == "start_failure_rate"
     [left] = start_rows(_net(start_failure_rate={"one": 0.01, "two": 0.02}))
     assert left["key"].startswith("shared_failures")
+
+
+def test_figures_of_diesels_used_for_another_fuel_are_called_that():
+    assert not any("no figures" in r["reason"] for r in start_rows(_net()))
+    many = [f"g{k}" for k in range(8)]
+    for row in start_rows(_net(many, carrier="biomass")):
+        assert (
+            "no figures for biomass generators were found, so those of diesels are used"
+            in row["reason"]
+        )
+        assert row["entity"].count(",") == 7 and "“g4” and 3 more" in row["label"]
+        assert "sets" not in row["label"] + row["shown"] + row["reason"]
 
 
 # ── the upper end ───────────────────────────────────────────────────────────
@@ -286,6 +301,20 @@ def test_sampled_weeks_beside_a_grid_measure_the_sets_like_a_site_without():
     one, _ = simulate(site, draws=3000, seed=2)
     blocks = mc_zonal.simulate_zonal_blocks(zonal, draws=3000, seed=2)
     assert np.array_equal(one, blocks["ALL"][0])
+
+
+def test_the_way_on_names_only_what_can_decide_the_goal():
+    below = start_range.unsure(500, 2000)
+    assert "Raise the simulation runs per check, or enter the chance" in below
+    at = start_range.unsure(2000, 2000)
+    assert "2,000 runs, the most a study can make. Enter the chance" in at
+    assert "Raise" not in at
+    open_ = {"draws": 2000, "most": 2000}
+    said = start_range.undecided_text(3.15, 1.95, 6.93, 3.0, **open_)
+    assert "the goal of 3 h/yr lies between the lower and the upper end" in said
+    assert "1.95 to 6.93 h/yr" in said and said.endswith("Plan more supply.")
+    more = start_range.undecided_text(3.15, 1.95, 6.93, 3.0, draws=500, most=2000)
+    assert more.endswith("Raise the simulation runs per check.")
 
 
 def test_fewer_hours_at_the_worst_values_are_called_chance():
@@ -448,3 +477,73 @@ def test_a_plant_of_more_sets_than_the_source_has_says_so():
     said = "the source ends at eight units; above that, its largest event takes the whole plant"
     assert said in str(start_rows(_net(tuple("abcdefghi"))))
     assert said not in str(start_rows(_net(tuple("abcdefgh"))))
+
+
+def _behind_a_grid(grid_rate):
+    """Two sets that start only while the import is short, so the grid says how often."""
+    from services.adequacy import mc_zonal
+
+    H = 24 * 60  # noqa: N806
+    poc = _set("link:poc", 10.0)
+    hub = _site(
+        [poc, _set("a", 10.0, 0.05, 24.0), _set("b", 10.0, 0.05, 24.0)],
+        np.full(H, 10.0),
+        [None, 0.05, 0.05],
+    )
+    grid = _site([_set("grid", 20.0, grid_rate, 24.0)], np.full(H, 5.0), [None])
+    area = mc_zonal.GridArea(
+        grid=grid,
+        import_idx=(0,),
+        firm_import_mw=np.zeros(H),
+        delivery_ratio=np.ones(H),
+        common_mode=(mc_zonal.CommonMode("poc", 1e-4, 24.0, 0),),
+    )
+    return hub, area
+
+
+def _own_rate(hub, area):
+    from services.adequacy import mc_zonal
+
+    out = mc_zonal.settled(mc_zonal.ZonalInputs(hub=hub, areas=(area,))).hub
+    return out.units[1].q
+
+
+def test_each_grid_is_measured_as_itself(monkeypatch):
+    from services.adequacy import mc_zonal
+
+    # As if every new area got the address of one that is gone.
+    monkeypatch.setattr(mc_zonal, "id", lambda _x: 1, raising=False)
+    hub, _ = _behind_a_grid(0.0)
+    got = [_own_rate(hub, _behind_a_grid(q)[1]) for q in (0.5, 0.3, 0.1, 0.05, 0.02)]
+    alone = []
+    for q in (0.5, 0.3, 0.1, 0.05, 0.02):
+        fresh_hub, area = _behind_a_grid(q)
+        alone.append(_own_rate(fresh_hub, area))
+    assert got == alone and got == sorted(got) and got[0] < got[-1]
+
+
+@pytest.mark.parametrize("where", ["grid", "common_mode"])
+def test_the_sets_are_measured_without_the_outage_that_a_run_brings_about(where):
+    hub, area = _behind_a_grid(0.001)
+    marked = ro._with_certain(hub, (area,), (where, 0, 0))[1][0]
+    want = _own_rate(hub, area)
+    assert _own_rate(_behind_a_grid(0.001)[0], marked) == want
+    assert len(hub.starts.measured) == 1
+    _own_rate(hub, marked)
+    assert len(hub.starts.measured) == 1  # the same grid: not measured again
+
+
+def test_a_shared_cause_that_a_run_brings_about_is_not_measured_either():
+    from services.adequacy import mc
+
+    n = _net()
+    n.add("Generator", "wind", bus="site", p_nom=1.0, carrier="onwind")
+    n.generators.loc["wind", ["outage_rate_value", "mttr_hours"]] = 0.05, 24.0
+    fleet = sampled_fleet(n)
+    event = SimpleNamespace(
+        name="fire", q=0.01, mttr_hours=24.0, members=(0, 1)
+    )  # fmt: skip
+    plain = replace(fleet, common_cause=(event,))
+    marked = replace(plain, common_cause=(mc.with_certain_outage(event),))
+    marked = replace(marked, starts=replace(fleet.starts, measured={}))
+    assert starts.settled(marked).units[0].q == starts.settled(plain).units[0].q

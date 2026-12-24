@@ -1156,6 +1156,7 @@ def test_the_front_names_the_points_whose_range_leaves_an_outage_out(monkeypatch
         rec, err = real(*a, **k)
         calls.append(1)
         rec.pop("rare_outages_left_out", None)
+        rec.pop("worst_starts_left_out", None)
         if len(calls) == 2:
             rec["rare_outages_left_out"] = True
         return rec, err
@@ -1903,3 +1904,19 @@ def test_the_budget_never_rises_above_the_maximum():
 def test_an_integer_argument_refuses_overflow_and_bools(v):
     with pytest.raises(fr.FrontConfigError, match="mc_draws .* is not a number"):
         fr._int_arg("mc_draws", v, 0, 10)
+
+
+def test_a_range_that_leaves_the_worst_starts_out_says_so(monkeypatch):
+    # E4-40: the study's upper end holds for the worst starts measured, the front's doesn't.
+    from services.adequacy import start_range
+
+    said = (
+        "The simulated ranges of #1 use the assumed chance that a generator fails to start, not the worst one "
+        "measured, so their upper ends can be too low."
+    )
+    monkeypatch.setattr(start_range, "worst", lambda inputs: inputs)
+    res = _run(_hand(), lever="ens_cap", levels=[100.0])
+    assert said in res["range_note"]
+    monkeypatch.setattr(start_range, "worst", lambda inputs: None)
+    res = _run(_hand(), lever="ens_cap", levels=[100.0])
+    assert "fails to start" not in (res.get("range_note") or "")

@@ -9,6 +9,7 @@ import ResultState, { type ResultAction } from '../../components/ResultState'
 import { SkeletonLines } from '../../components/Skeleton'
 import { resultsApi, type CommonCauseGroup, type CommonCausePayload } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
+import { COMMON_CAUSE_SECTION } from '../../layout/flowNavigation'
 import { nk } from '../../utils/queryKeys'
 import { assetLabel, sentenceStart } from './investment/financeModel'
 import { failedReadState } from '../../components/ResultState'
@@ -98,6 +99,12 @@ export default function CommonCauseSection() {
   useEffect(() => {
     if (seq !== seen.current) { seen.current = seq; setOpen(true); setScrollPending(true) }
   }, [seq])
+  // The same from another page: the request waits until this box is on screen.
+  const sectionRequest = useUIStore(s => s.resultsSectionRequest)
+  const clearSectionRequest = useUIStore(s => s.clearResultsSectionRequest)
+  useEffect(() => {
+    if (sectionRequest === COMMON_CAUSE_SECTION) { clearSectionRequest(); setOpen(true); setScrollPending(true) }
+  }, [sectionRequest, clearSectionRequest])
   useEffect(() => {
     if (scrollPending && open) { box.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); setScrollPending(false) }
   }, [scrollPending, open])

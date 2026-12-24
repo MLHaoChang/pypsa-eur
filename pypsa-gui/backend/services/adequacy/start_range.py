@@ -411,8 +411,42 @@ HELD = (
     "The goal holds with the assumed chance that a generator fails to start, but not with the worst one measured. "
     "Enter the chance your generators have, or plan more supply."
 )
-#: The same where the hours at the worst values meet the goal, but not their range.
-UNSURE = (
-    "The goal holds with the assumed chance that a generator fails to start. With the worst one measured the expected "
-    "hours meet it too, but that isn't certain yet. Simulate more years, or enter the chance your generators have."
-)
+
+
+def _way_on(draws: int, most: int, *, chance: bool) -> str:
+    """What can still decide the goal: more runs only while more are allowed, the entered chance only where it alone
+    holds the goal back."""
+    enter = "enter the chance your generators have to fail at a start"
+    if draws < most:
+        return (
+            f"Raise the simulation runs per check{', or ' + enter if chance else ''}."
+        )
+    way = (
+        f"{enter[0].upper()}{enter[1:]}, or plan more supply."
+        if chance
+        else "Plan more supply."
+    )
+    return f"This took {draws:,} runs, the most a study can make. {way}"
+
+
+def unsure(draws: int, most: int) -> str:
+    """``HELD`` where the hours at the worst values meet the goal, but not their range."""
+    return (
+        "The goal holds with the assumed chance that a generator fails to start. With the worst one measured the "
+        f"expected hours meet it too, but that isn't certain yet. {_way_on(draws, most, chance=True)}"
+    )
+
+
+def undecided_note(goal: float) -> str:
+    return f"the goal of {goal:.3g} h/yr lies between the lower and the upper end of the range"
+
+
+def undecided_text(
+    hours: float, low: float, high: float, goal: float, *, draws: int, most: int
+) -> str:
+    """Why a study with such generators is not decided, and what helps; all hours per year."""
+    return (
+        f"Not decided: about {hours:.3g} h/yr are expected, and {undecided_note(goal)}, {low:.3g} to {high:.3g} h/yr. "
+        f"The upper end also covers the worst chance measured that a generator fails to start. "
+        f"{_way_on(draws, most, chance=False)}"
+    )

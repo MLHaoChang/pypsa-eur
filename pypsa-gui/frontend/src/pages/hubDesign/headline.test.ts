@@ -123,6 +123,13 @@ describe('headline (§5.5)', () => {
       'Not decided: with 500 simulation runs, the smallest shortfall it can show is 0.104 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
   })
 
+  it('inconclusive with the reason the study wrote: that text, and no run count it cannot set', () => {
+    const undecided = 'Not decided: about 3.15 h/yr are expected, and the goal of 3 h/yr lies between the lower and the upper end.'
+    const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 3.15, lole_ci: [1.95, 6.93],
+      horizon_years: 1, target_lole_h: 3, undecided }) })
+    expect(headline(review({ verdict: 'inconclusive', mc_lole_h_per_year: 3.15, target_lole_h: 3 }), r)).toBe(undecided)
+  })
+
   it('inconclusive held by an outage too rare for the runs says so in the study\'s own sentence', () => {
     const held = { text: 'An outage of “grid_import” is so rare that few runs hold one.',
       names: ['grid_import'], draws_needed: 3585 }

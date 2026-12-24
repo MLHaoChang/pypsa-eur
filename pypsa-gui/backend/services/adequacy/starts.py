@@ -173,13 +173,15 @@ def _alone(stop_event):
 def _measure(inputs, run) -> tuple:
     """``(q, blocked)`` per set: the rate of its other outages, and the share of
     the time its own failed starts take it out."""
-    # Marked units (``rare_outages``) are measured as they are without the mark.
+    from services.adequacy.mc import without_certain_outages
+
+    # What ``rare_outages`` brings about in every draw is measured without it.
     # Without the stores: they make a set start less often, not more.
+    plain = without_certain_outages(inputs)
     plain = replace(
-        inputs,
-        units=tuple(replace(u) for u in inputs.units),
+        plain,
         storage=(),
-        pockets=tuple(replace(p, stores=()) for p in inputs.pockets),
+        pockets=tuple(replace(p, stores=()) for p in plain.pockets),
     )
     stated = np.array([float(plain.units[i].q) for i, _p in plain.starts.sets])
     years = _in_a_row(plain)

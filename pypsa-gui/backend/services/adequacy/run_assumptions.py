@@ -351,6 +351,8 @@ def start_rows(n) -> list[dict]:
     from services.adequacy import start_failures as sf
     from services.adequacy.joint_unit_failures import joint_shares
 
+    from services.adequacy.rare_outages import quoted
+
     def percent(x: float) -> str:
         return f"{_number(round(100 * x, 2))} %"
 
@@ -361,18 +363,24 @@ def start_rows(n) -> list[dict]:
     out = []
     for carrier, names in of.items():
         what = _carrier_label(n, carrier).lower()
+        borrowed = (
+            ""
+            if "diesel" in carrier
+            else f"; no figures for {what} generators were found, so those of diesels are used"
+        )
         assumed = [x for x in names if sf.entered(n, x) is None]
         if assumed:
             out.append(
                 _row(
                     f"start_failure_rate:Generator:{carrier}",
-                    f"Chance that {what} generators fail to start ({', '.join(assumed)})",
+                    f"Chance that {what} generators fail to start ({quoted(assumed)})",
                     sf.START_FAILURE,
                     f"{percent(sf.START_FAILURE)} per start; a pass must also hold at "
                     f"{percent(sf.START_FAILURE_HIGH)}",
                     "default",
-                    "the average of the best kept and the worst of the badly kept "
-                    f"standby diesels measured, {sf.SOURCE}; part of the outage rate",
+                    f"{percent(sf.START_FAILURE)} is the average of the best kept standby diesels measured, "
+                    f"{percent(sf.START_FAILURE_HIGH)} the worst value of the badly kept ones ({sf.SOURCE}); part of "
+                    f"the outage rate{borrowed}",
                     ASSET_SECTION,
                     component="Generator",
                     entity=", ".join(assumed),
@@ -388,13 +396,13 @@ def start_rows(n) -> list[dict]:
             out.append(
                 _row(
                     f"shared_failures:Generator:{carrier}",
-                    f"Failures that {what} generators share ({', '.join(names)})",
+                    f"Failures that {what} generators share ({quoted(names)})",
                     None,
                     f"{percent(ends[0])} of the failed starts and {percent(ends[2])} of the "
                     f"failures while running; a pass must also hold at {percent(ends[1])} "
                     f"and {percent(ends[3])}",
                     "default",
-                    "one cause takes several sets, and each is repaired on its own, so the first "
+                    "one cause takes several generators, and each is repaired on its own, so the first "
                     "is back long before the last; as measured on emergency diesels in "
                     "US nuclear plants (Idaho National Laboratory, 2020); "
                     + (
@@ -403,7 +411,7 @@ def start_rows(n) -> list[dict]:
                         if len(names) > 8
                         else ""
                     )
-                    + "a common-cause group of your own replaces it",
+                    + f"a common-cause group of your own replaces it{borrowed}",
                     ASSET_SECTION,
                     component="Generator",
                     entity=", ".join(names),

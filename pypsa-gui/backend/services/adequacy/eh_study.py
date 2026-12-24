@@ -784,11 +784,11 @@ def _stage_mc_certify(st: _Study) -> None:
     if worst:
         # E4-40: the range with the worst chance of a failed start, before
         # what is too rare for the draws.
-        from services.adequacy.start_range import HELD, UNSURE
+        from services.adequacy.start_range import HELD, unsure
 
         if (verdict == "inconclusive" and _passes({**res, "lole_ci": drawn_ci})
                 and not _passes({**res, "lole_ci": worst["range_h"]})):
-            note = f"{worst['text']} {HELD if worst['lole_hours'] > target_h else UNSURE}"
+            note = f"{worst['text']} {HELD if worst['lole_hours'] > target_h else unsure(int(res['n_samples']), mc_mod.MAX_DRAWS)}"
             rare_held = {"text": note, "names": [], "draws_needed": None, "starts": True}
         drawn_ci = worst["range_h"]
     if rare_held is None and verdict == "inconclusive" and res.get("rare_outages") and _passes(
@@ -809,6 +809,14 @@ def _stage_mc_certify(st: _Study) -> None:
         verdict, note, hi=hi, pockets=list(frozen.critical_pockets or []),
         rows=feeders, weights=inputs.weights, target_h=target_h,
         years=horizon_years, short=scope.get("critical_parts"))
+    undecided = None
+    if worst and verdict == "inconclusive" and not (rare_held or is_below or feeder_bound):
+        from services.adequacy.start_range import undecided_note, undecided_text
+
+        note = undecided_note(float(target))
+        undecided = undecided_text(
+            *(x / horizon_years for x in (lole, lo, hi)), float(target),
+            draws=int(res["n_samples"]), most=mc_mod.MAX_DRAWS)
     if verdict != "pass" and confident:
         confident = False
     pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),
@@ -866,6 +874,8 @@ def _stage_mc_certify(st: _Study) -> None:
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"worst_starts": worst} if worst else {}),
+        # Why it stayed undecided and what helps, in the user's words.
+        **({"undecided": undecided} if undecided else {}),
         **({"store_order": STORE_ORDER} if store_order else {}),
         "critical_feeders": feeders,
         # E4-29: only when a part of the hub can be short or was not checked.

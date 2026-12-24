@@ -515,6 +515,19 @@ export function showResultsTab(tab: string, opts: { section?: string; from?: str
   if (opts.back && o) useUIStore.setState({ flowReturn: { ...o, resultsBack: opts.back } })
 }
 
+/** The `resultsSectionRequest` that unfolds the common-cause groups and scrolls to them. */
+export const COMMON_CAUSE_SECTION = 'common_cause'
+
+/** The common-cause groups, which only Expert edits: Results' FMEA tab at that box, Back to where the user was. */
+export function openCommonCauseGroups(): void {
+  withReturnFrom(() => {
+    const ui = useUIStore.getState()
+    ui.setUiMode('expert')
+    ui.setSlidePanel('results')
+    ui.requestResultsTab('fmea', COMMON_CAUSE_SECTION)
+  })
+}
+
 /** Show the Grid readiness scorecard ("Readiness › Grid readiness ›"): Issues
  *  scrolled to its group in Expert; in Guided the Site card, in place, with the
  *  scorecard expanded (never flips the mode). Back returns to the view it left. */

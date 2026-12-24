@@ -830,6 +830,10 @@ def test_island_microgrid_is_not_decided_where_its_generators_may_not_start():
     pay = sec.payload
     assert pay["verdict"] == "inconclusive", sec.note
     assert pay["lole_ci"][0] < 3.0 * pay["horizon_years"] < pay["lole_ci"][1]
+    assert "straddles" not in sec.note and "the goal of 3 h/yr lies between" in sec.note
+    most = pay["n_samples"] == 2000
+    assert pay["undecided"].endswith("Plan more supply.") == most
+    assert ("Raise the simulation runs" in pay["undecided"]) != most
 
 
 @pytest.mark.live_solve

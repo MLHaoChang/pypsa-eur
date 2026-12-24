@@ -16,7 +16,7 @@ import { StatePill } from '../../../components/ResultState'
 import { Skeleton } from '../../../components/Skeleton'
 import { siteTypeLabel } from '../../../components/reliabilityGoal/SiteTypeSelect'
 import { SECTION_META } from '../../../layout/flowSections'
-import { openFlowTargetInPlace, withReturnFrom } from '../../../layout/flowNavigation'
+import { openCommonCauseGroups, openFlowTargetInPlace, withReturnFrom } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { SECTION_STEP, useHubDesignStore } from '../hubDesignStore'
@@ -114,6 +114,8 @@ const KNOWN_SECTIONS = new Set<string>(SECTION_META.map(m => m.id))
  *  a unit's field opens in place; anything else opens in Expert, with "Back to" Results either way. */
 export function editFor(row: EhStudyAssumption, unit: string | null): { label: string; run: () => void } | null {
   if (!KNOWN_SECTIONS.has(row.section)) return null
+  // Failures several generators share are replaced by a common-cause group, which is no field of theirs.
+  if (row.key.startsWith('shared_failures:')) return { label: 'Edit in Expert ›', run: openCommonCauseGroups }
   const section = row.section as FlowSectionId
   const step = SECTION_STEP[section]
   if (step) {

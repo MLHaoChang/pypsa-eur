@@ -953,6 +953,8 @@ export interface EhFleetScope {
 
 /** `sections.certification.payload` from the mc_certify stage. */
 export interface EhCertificationPayload {
+  /** Why the study stayed undecided and what helps, in its own words (E4-40). */
+  undecided?: string
   /** On a fail whose stores reach different loads: the order they were used in. */
   store_order?: string
   /** E4-03: the time steps' length; absent when every step is one hour. */

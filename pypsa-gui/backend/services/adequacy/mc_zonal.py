@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -462,6 +462,24 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
         initial_soc_frac=1.0 if initial_soc_frac is None else initial_soc_frac, **kw)
 
 
+def _as_measured(area: GridArea) -> tuple:
+    """``(area without an outage brought about in every draw, its content as a
+    key)``: another area may get the address of one that is gone."""
+    import hashlib
+    import pickle
+
+    from services.adequacy.mc import without_certain_outages
+    from services.adequacy.run_up import kept
+
+    def work_out():
+        plain = replace(
+            area, common_mode=tuple(replace(c) for c in area.common_mode),
+            grid=None if area.grid is None else without_certain_outages(area.grid))
+        return plain, hashlib.sha256(pickle.dumps(plain)).hexdigest()
+
+    return kept(area, "as measured", work_out)
+
+
 def settled(z: ZonalInputs, *, stop_event=None) -> ZonalInputs:
     """``starts.settled`` on the zonal simulation: the grid's surplus bounds the
     import, and so says how often the hub's sets are called."""
@@ -470,16 +488,18 @@ def settled(z: ZonalInputs, *, stop_event=None) -> ZonalInputs:
     if z.hub.starts is None:
         return z
 
+    plain = [_as_measured(a) for a in z.areas]
+
     def run(hub, draws, seed, seen):
         repeats = max((d - c) // (b - a) for (_, a, b), (_, c, d)
                       in zip(z.hub.periods, hub.periods)) - 1
         areas = tuple(run_up.extend_area(a, z.hub, repeats) if repeats else a
-                      for a in z.areas)
+                      for a, _key in plain)
         _run_zonal(ZonalInputs(hub=hub, areas=areas), draws=draws, seed=seed,
                    storage_enabled=False, grid_storage_enabled=False,
                    starts_seen=seen, stop_event=stop_event)
 
-    hub = starts.settled(z.hub, run, key=("areas", *map(id, z.areas)))
+    hub = starts.settled(z.hub, run, key=("areas", *(key for _a, key in plain)))
     return z if hub is z.hub else ZonalInputs(hub=hub, areas=z.areas)
 
 
