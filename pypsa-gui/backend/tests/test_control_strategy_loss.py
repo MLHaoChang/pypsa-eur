@@ -7,6 +7,7 @@ and keeps the values from before an apply (``services/control_strategy_loss.py``
 
 import json
 
+import pandas as pd
 import pytest
 
 from gridspine.static.separation import Separation
@@ -59,8 +60,13 @@ def check(tmp_path, monkeypatch):
                 }
             )
         )
-        rows = "".join(f"1,{h},{t}\n" for h, t in enumerate(tie))
-        (run / ce.cs.PCC_CSV).write_text("period,hour,tie_open\n" + rows)
+        rows = [
+            {"period": 1, "hour": h, "tie_open": t} for h, t in enumerate(tie or [0])
+        ]
+        table = pd.DataFrame(rows)
+        if tie is None:  # a run from before the column
+            table = table.drop(columns="tie_open")
+        table.to_csv(run / ce.cs.PCC_CSV, index=False)
         asked = {}
 
         def judge(r, only=None):
@@ -107,10 +113,31 @@ PART, EARTH = Separation(("L",), ()), Separation((), ("MV",))
         ({"tie": (True, False)}, "always_open"),
         ({"tie": (True, False), "every": True}, "passes"),
         ({"tie": (False, True)}, "passes"),
+        ({"tie": None}, "passes"),
     ],
 )
 def test_the_verdict_on_the_loss(check, kw, cause):
     assert check(**kw)["cause"] == cause
+
+
+def test_with_several_outages_the_reason_names_the_one_it_is_about(check):
+    assert check(lost=[Separation((), ()), PART])["reason"].startswith(
+        "The loss of T1 is not judged. It cuts off only"
+    )
+    assert check(lost=[EARTH, EARTH])["reason"].startswith(
+        "The loss of T0 or T1 is not judged. It also takes"
+    )
+    assert check(lost=[PART])["reason"].startswith(
+        "This loss is not judged. It cuts off only"
+    )
+
+
+def test_the_sentences_that_ask_for_a_run_end_as_guided_rewords_them():
+    """``guidedAction`` (controlStrategyWords.ts) names the button of Guided in this ending."""
+    asks = [w for _, w in csl.WORDS.values() if "campus study again" in w]
+    assert len(asks) == 3 and all(
+        w.endswith("run the campus study again.") for w in asks
+    )
 
 
 @pytest.mark.parametrize(
@@ -142,6 +169,49 @@ def test_a_check_of_an_older_rule_gives_no_verdict(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(civ, "old_rule", lambda r: "older rule")
     assert csl.judge_loss(tmp_path, [T])["cause"] == "out_of_date"
+
+
+def _islands(project, events, **tables):
+    from tests.test_campus_island_cuts import _propose
+
+    _propose(project, [], events=events, **tables)
+    return ce.campus_dir(project) / "run"
+
+
+@pytest.mark.parametrize("failing", ["seamless", "ups_bridged"])
+def test_a_run_with_both_scenarios_never_takes_the_better_one(
+    hub, monkeypatch, failing
+):
+    from tests.test_campus_island_cuts import _event
+
+    monkeypatch.setattr(ce.cs, "load_run_campus", lambda r: None)
+    monkeypatch.setattr(csl, "separation", lambda campus, o: Separation((), ()))
+
+    def events(*fail):
+        return [
+            _event(e, scenario=s, ok=s not in fail)
+            for e, s in (("E1", "seamless"), ("E4", "ups_bridged"))
+        ]
+
+    run = _islands(hub, events())
+    assert csl.judge_loss(run, [T])["cause"] == "passes"
+    run = _islands(hub, events(failing))
+    assert csl.judge_loss(run, [T])["cause"] == "fails"
+    # each scenario alone keeps its own result
+    assert {s: bool(civ.judge(run, only=(s,)).fails) for s in csl.SUDDEN} == {
+        s: s == failing for s in csl.SUDDEN
+    }
+
+
+def test_a_planned_separation_that_fails_is_not_this_loss(hub, monkeypatch):
+    from tests.test_campus_island_cuts import _event
+
+    monkeypatch.setattr(ce.cs, "load_run_campus", lambda r: None)
+    monkeypatch.setattr(csl, "separation", lambda campus, o: Separation((), ()))
+    run = _islands(
+        hub, [_event("E1", ok=True)], planned=[{"hour": 0, "feasible": False}]
+    )
+    assert civ.judge(run).fails and csl.judge_loss(run, [T])["cause"] == "passes"
 
 
 # ── in the proposal, the card and the apply ──────────────────────────────────
@@ -179,14 +249,39 @@ def test_changed_settings_are_not_judged_and_the_ones_in_use_are(
     notes = _notes(gfl_hub)
     assert (
         notes[0]
-        == f"The loss of {T} separates a part of the site from the grid. {loss['reason']}"
+        == f"The loss of {T} cuts converters off from the grid. {loss['reason']}"
     )
     said = {"passes": "passes", "fails": "fails", "gaps": "is not judged"}[cause]
     assert notes[1].startswith(
         f"With the settings in use now, the island screening {said} for this loss."
     )
     assert (loss["current"]["reason"] in notes[1]) == (cause == "gaps")
+    assert notes[1].count("for this loss") == 1
     assert notes[2] == csl.NO_UNDO
+
+
+def test_the_card_s_pass_says_what_it_covers_as_the_page_s_does():
+    now = csl.answer("passes", csl._COVERS[csl.SUDDEN], csl._NOT_COVERED, HOURS)
+    found = {**csl.answer("settings"), "outages": ["A", "B", "C"], "current": now}
+    notes = csl.card_notes(found, [])
+    assert notes[0].startswith(
+        "The loss of A, B or C cuts converters off from the grid. "
+    )
+    for said in ("It checks two cases", csl._NOT_COVERED, HOURS):
+        assert said in notes[1]
+
+
+def test_the_card_names_a_unit_whose_old_state_cannot_be_entered_again():
+    def change(unit, field, old):
+        return {"unit": unit, "field": field, "from": old, "to": "x"}
+
+    held = [change("A", "control", "gfl_qu"), change("A", "tau_f_s", None)]
+    assert csl.card_notes(None, held) == [csl.NO_UNDO]
+    one, two = change("B", "control", None), change("C", "control", None)
+    assert csl.card_notes(None, [*held, one])[0].endswith(
+        "enter them again. B has no control mode now, and that can't be entered again."
+    )
+    assert "B, C have no control mode now" in csl.card_notes(None, [one, two])[0]
 
 
 def test_settings_that_stay_take_the_verdict_of_the_run(gfl_hub, monkeypatch):

@@ -26,13 +26,13 @@ from gridspine.static.switches import dead_buses
 class Separation(NamedTuple):
     #: The units, compensation and earthing transformers that stay on the grid.
     grid_side: tuple
-    #: The separated buses that the island study counts as earthed and that are not, once the
-    #: branch and its grid side are gone. Gensets are left out: they may not run yet.
+    #: The separated buses that lose their path to earth with the branch and all on its grid side,
+    #: the grid's own neutral included. Gensets are left out: they may not run yet.
     unearthed: tuple
 
 
-def _earthed(campus) -> set:
-    sn = sequence_net(campus, {}, island=True)
+def _earthed(campus, island) -> set:
+    sn = sequence_net(campus, {}, island=island)
     return {b for b in sn.buses if earth_zone(sn, sn.node[b])[0]}
 
 
@@ -64,5 +64,8 @@ def separation(campus, outage: str) -> Separation:
         campus, net=net, earthing_transformers=ets[ets["bus"].astype(str).isin(off)]
     )
     return Separation(
-        tuple(sorted(held)), tuple(sorted((_earthed(campus) - _earthed(left)) & off))
+        tuple(sorted(held)),
+        tuple(
+            sorted((_earthed(campus, island=False) - _earthed(left, island=True)) & off)
+        ),
     )

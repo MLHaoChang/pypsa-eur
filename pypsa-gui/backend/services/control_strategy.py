@@ -968,7 +968,7 @@ def card_rows(project) -> list[dict]:
         raise cit._card_refusal(exc) from exc
     rows = [_typed_row(c) for c in plan["changes"]]
     notes = [
-        *csl.card_notes(plan["proposal"]["loss"]),
+        *csl.card_notes(plan["proposal"]["loss"], plan["changes"]),
         "Control strategy: screening, confirm in EMT/RMS; values a preset fills are written tagged "
         "assumed to the island data and the campus file.",
         "The island study made with the current controls is discarded.",

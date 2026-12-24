@@ -153,10 +153,8 @@ export function cutOffWords(
   const more = cutOff.length - said.length
   const rest = more ? `, and ${more} more ${more === 1 ? 'bus is' : 'buses are'} cut off by an outage` : ''
   const reason = loss ? loss.reason : 'This loss is not judged.'
-  return `${said.join('. ')}${rest}. ${guided ? guidedLoss(reason) : reason}`
+  return `${said.join('. ')}${rest}. ${guided ? guidedAction(reason) : reason}`
 }
-
-const guidedLoss = (words: string) => words.replace('run the campus study again.', 'run the grid checks again.')
 
 const BEFORE_WORDS = { passes: 'Before, it passed.', fails: 'Before, it failed too.', not_judged: 'Before, it was not judged.' }
 /** The study after an apply fails this loss (UX (68)). */
@@ -178,7 +176,7 @@ export const NO_STRENGTH_WORDS: Record<NonNullable<ControlStrategyState['cause']
   no_results: 'Not yet available: the last campus run has no grid-strength results. Run the campus study again.',
 }
 /** Guided names the action as its button does (RunGridChecks). */
-export const guidedAction = (words: string) => words.replace('Run the campus study again.', 'Run the grid checks again.')
+export const guidedAction = (words: string) => words.replace(/([Rr])un the campus study again\.$/, '$1un the grid checks again.')
 /** The words of the failed sentence that link to the scorecard, which has the study's own message. */
 export const READINESS_LIST = 'grid readiness list'
 /** The refusal of a campus file, run or strength record that cannot be read, and its sentence. */

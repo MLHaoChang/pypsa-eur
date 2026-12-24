@@ -72,6 +72,12 @@ def test_earthing_that_reaches_the_site_through_the_lost_transformer_is_missed()
     assert _of(s) == (("ET",), ("MV",))
 
 
+def test_a_site_earthed_only_by_the_grid_loses_its_earthing():
+    s, c = _hv(vector_group="YNyn0", earthing_lv="solid")
+    c["transformers"]["T1"]["earthing_hv"] = "solid"
+    assert _of(s) == ((), ("MV",))
+
+
 def test_a_second_transformer_keeps_the_site_on_the_grid():
     s, c = _hv(vector_group="YNd5")
     c["transformers"]["T2"] = dict(c["transformers"]["T1"])

@@ -1258,7 +1258,8 @@ export interface ControlStrategyPoc {
 
 export interface LossVerdict {
   verdict: 'passes' | 'fails' | 'not_judged'
-  cause: string
+  /** A key of the server's WORDS (services/control_strategy_loss.py). */
+  cause: 'passes' | 'fails' | 'no_check' | 'settings' | 'part' | 'earthing' | 'planned_only' | 'always_open' | 'gaps' | 'out_of_date'
   reason: string
 }
 

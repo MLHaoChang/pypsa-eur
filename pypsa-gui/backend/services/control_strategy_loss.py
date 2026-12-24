@@ -143,16 +143,22 @@ def judge_loss(run, outages) -> dict:
         lost = [separation(campus, o) for o in outages]
     except ce.ContractError:  # a campus the earthing check cannot read
         return answer("gaps")
-    if any(s.grid_side for s in lost):
-        return answer("part")
-    if any(s.unearthed for s in lost):
-        return answer("earthing")
+    for cause, found_at in (
+        ("part", [o for o, s in zip(outages, lost) if s.grid_side]),
+        ("earthing", [o for o, s in zip(outages, lost) if s.unearthed]),
+    ):
+        if found_at:
+            out = answer(cause)
+            if len(outages) > 1:  # say which of them it is about
+                which = f"The loss of {_either(found_at)}"
+                out["reason"] = out["reason"].replace("This loss", which, 1)
+            return out
     if not found.passes:
         return answer("gaps")
     return answer("passes", covers, _NOT_COVERED, summary.get("hours_note"))
 
 
-def loss(run, cut_off, changes: bool) -> dict | None:
+def loss(run, cut_off, changes_control: bool) -> dict | None:
     """What the proposal says of the losses in ``cut_off``: ``judge_loss`` when it changes no control
     (``current``, the settings in use), else not judged. None when no outage cuts a converter's bus off."""
     outages = sorted({o for c in cut_off for o in c["outages"]})
@@ -160,27 +166,41 @@ def loss(run, cut_off, changes: bool) -> dict | None:
         return None
     current = judge_loss(run, outages)
     return {
-        **(answer("settings") if changes else current),
+        **(answer("settings") if changes_control else current),
         "outages": outages,
         "current": current,
     }
 
 
-def card_notes(found) -> list[str]:
+def _either(names) -> str:
+    return " or ".join(filter(None, (", ".join(names[:-1]), names[-1])))
+
+
+def _no_undo(changes) -> str:
+    """The unit's Controls block sets a control mode; it cannot take one away again."""
+    bare = [c["unit"] for c in changes if c["field"] == "control" and c["from"] is None]
+    if not bare:
+        return NO_UNDO
+    has = "has" if len(bare) == 1 else "have"
+    return f"{NO_UNDO} {', '.join(bare)} {has} no control mode now, and that can't be entered again."
+
+
+def card_notes(found, changes) -> list[str]:
     """The edit card's sentences: the loss, the settings in use when they differ, and that nothing undoes it."""
     if found is None:
-        return [NO_UNDO]
-    lost = " or ".join(found["outages"])
+        return [_no_undo(changes)]
     notes = [
-        f"The loss of {lost} separates a part of the site from the grid. {found['reason']}"
+        f"The loss of {_either(found['outages'])} cuts converters off from the grid. {found['reason']}"
     ]
     if found["cause"] == "settings":
         now = found["current"]
         words = f"With the settings in use now, the island screening {VERDICT_WORDS[now['verdict']]} for this loss."
-        notes.append(
-            f"{words} {now['reason']}" if now["verdict"] == "not_judged" else words
-        )
-    return [*notes, NO_UNDO]
+        # a pass or a fail says it in ``words``; what it covers follows
+        rest = now["reason"]
+        if now["verdict"] != "not_judged":
+            rest = rest.removeprefix(WORDS[now["cause"]][1]).strip()
+        notes.append(f"{words} {rest}".strip())
+    return [*notes, _no_undo(changes)]
 
 
 # ── the values from before an apply ──────────────────────────────────────────
@@ -238,7 +258,6 @@ def keep_old(project, run, changes, units, current, value):
         prior
         if kept
         else {
-            "at": time.time(),
             "run": _run_id(run),
             "before": current and {k: current[k] for k in ("verdict", "cause")},
         }
