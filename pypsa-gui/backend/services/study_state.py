@@ -247,7 +247,7 @@ def corrected_since_field(record, *, ctx=None) -> dict:
     """``{"corrected_since_study": True, "corrected_since_text": …}`` (the
     cause in words) for a payload of that study, or ``{}``: only a study from
     before a correction carries the keys."""
-    from services.adequacy.engine_revision import cause_text
+    from services.adequacy.engine_revision import battery_cause, cause_text
 
     if not corrected_since(record, ctx=ctx):
         return {}
@@ -262,6 +262,8 @@ def corrected_since_field(record, *, ctx=None) -> dict:
         # The network proves that the corrected calculation changes nothing here, if it is the study's own.
         if not _inputs_moved(record, ctx):
             text = proven
+    if battery := battery_cause(record, n):
+        text = f"{text} {battery}"
     return {"corrected_since_study": True, "corrected_since_text": text}
 
 

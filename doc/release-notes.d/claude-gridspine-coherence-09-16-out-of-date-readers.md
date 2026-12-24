@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The grid-compliance pack, the energization timeline, the cooling plant, "Cover the loss of a unit" and the investment case now say when the run behind them no longer matches the model. The pack marks out-of-date tables in the document, the CSV files and the manifest, and the investment case leaves out campus equipment studied under another grid code.

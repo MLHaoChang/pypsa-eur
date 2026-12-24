@@ -585,7 +585,9 @@ def solve_freshness(ctx=None, after_pf=False):
     its inputs: no claim either way. `results_current` is Check answers' own
     guard (`calculations.solve_matches_inputs`), so every read agrees on it; a
     stale verdict is never current. `after_pf` (study harness 15) also accepts
-    the solve's own AC power flow as current."""
+    the solve's own AC power flow as current. `only_rules_changed` is there, and
+    true, when the solve is stale and yet no input changed: the app's own solve
+    rules did (`runs.only_rules_changed`), so a text must not blame the inputs."""
     from harness.calculations import solve_matches_inputs
     from services.provenance_graph import runs
     from services.pypsa_service import PyPSAService
@@ -595,7 +597,8 @@ def solve_freshness(ctx=None, after_pf=False):
         return {"inputs_changed_since_solve": None, "results_current": False}
     changed = runs.results_verdicts(read)["optimisation"].state != "fresh"
     return {"inputs_changed_since_solve": changed,
-            "results_current": not changed and solve_matches_inputs(ctx, after_pf=after_pf)}
+            "results_current": not changed and solve_matches_inputs(ctx, after_pf=after_pf),
+            **({"only_rules_changed": True} if changed and runs.only_rules_changed(ctx) else {})}
 
 
 _EXTRA_PORT = re.compile(r"(bus|efficiency)(\d+)")
@@ -990,6 +993,11 @@ def _walk_digests(ctx, forms, recipes=None, topology=None):
     for label, tags in _bess_role_tags(n):
         both(label)
         frame(tags, iso=label.startswith("bess-schedule"))
+    # BATTERY-RELIEF-2: a battery's stated control at the grid connection, appended only when one is entered.
+    from services.adequacy.grid_connection import control_tags
+    for label, tags in control_tags(n):
+        both(label)
+        frame(tags)
     # DC 07 S2: the curtailable load's price, share and duration come from the saved DC
     # spec, outside the network and the config; appended only when curtailment is on.
     from services.solver import dc_curtailment as _dcc

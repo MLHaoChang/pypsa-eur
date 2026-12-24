@@ -38,7 +38,9 @@ const CUTS: IslandCuts = {
   applied: [{ period: 2030, hour: 1, scenario: 'seamless', kind: 'headroom_up', required: 12 }],
   trials: [{ trial: 1, added: [{ period: 2030, hour: 1, scenario: 'seamless', kind: 'headroom_up', required: 12 }],
              objective: 2000, verdict: 'fails in 1 hour',
-             refreshed: [{ unit: 'BESS', field: 'p_mw', from: 10, to: 20 }, { unit: 'PV2', added: true }] }],
+             refreshed: [{ unit: 'BESS', field: 'p_mw', from: 10, to: 20 }, { unit: 'PV2', added: true },
+                         { unit: 'PV3', added: false, reason: 'its bus is gone' },
+                         { unit: 'GEN', built: false, reason: 'this solve does not build genset' }] }],
 }
 const running: CutJobRecord = { state: 'running', started_at: 1, finished_at: null, trials: 1, max_trials: 3,
                                 stopped: null, error: null, message: 'applying the cuts' }
@@ -161,6 +163,8 @@ describe('frequency cuts: the record', () => {
     // what the trial brought up to the re-solved hub in the campus file
     expect(row.textContent).toMatch(/BESS p_mw 10 → 20/)
     expect(row.textContent).toMatch(/PV2 added/)
+    expect(row.textContent).toContain('PV3 not added: its bus is gone')
+    expect(row.textContent).toContain('“GEN” is out of service in the study, because this solve does not build it')
   })
 
   it('takes one cut back, or all of them', async () => {

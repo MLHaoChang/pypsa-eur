@@ -64,7 +64,6 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
-import re
 from pathlib import Path
 
 import numpy as np
@@ -96,6 +95,7 @@ from gridspine.readback.judge import (
     case_status,
     judge,
 )
+from gridspine.schema.chain import check_fingerprint, check_stage
 from gridspine.schema.contracts import ContractError
 
 MANIFEST = "manifest.json"
@@ -109,7 +109,6 @@ KNOWN_PACKS = {"pscad_emt": ("1", "2"), "psse": ("1",)}
 #: Windows write may differ), so only ``battery.json`` and ``ratings.json`` are
 #: checked for them, as before; every other known pack has each file checked
 LEGACY_PACKS = {("pscad_emt", "1")}
-_FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 #: the system cases' file (DC 47, ``psse_pack.SYSTEM_JSON``)
 SYSTEM_JSON = "system_cases.json"
 _NO_RAW = object()  # equal to no RAW name
@@ -229,14 +228,17 @@ def read_manifest(pack_dir) -> dict:
     if (pack, version) not in LEGACY_PACKS:
         for name, sha in sorted(files.items()):
             _check_listed(pack_dir, name, sha)
-    fingerprint = manifest.get("chain_fingerprint", "0" * 64)
-    if not isinstance(fingerprint, str) or not _FINGERPRINT.fullmatch(fingerprint):
-        raise ContractError(
-            f"{MANIFEST}: chain_fingerprint {fingerprint!r} is not 64 lower-case hex digits"
-        )
+    if "chain_fingerprint" in manifest:
+        check_fingerprint(MANIFEST, manifest["chain_fingerprint"])
+    if (
+        "chain_stage" in manifest
+    ):  # DC 50; a DC 47 pack cites its record by the fingerprint alone
+        check_stage(MANIFEST, manifest["chain_stage"])
     if SYSTEM_JSON in files or {"system_cases", "dispatch_points"} & set(manifest):
         # DC 47: only a pack written with system cases has any of them
         _check_system_cases(pack_dir, manifest)
+    if "chain_stage" in manifest and "chain_fingerprint" not in manifest:
+        raise ContractError(f"{MANIFEST}: chain_stage without a chain_fingerprint")
     return manifest
 
 
@@ -289,7 +291,7 @@ def _check_system_cases(pack_dir, manifest) -> None:
         raise ContractError(f"{SYSTEM_JSON} is not JSON: {exc}") from None
     if not isinstance(written, dict):
         raise ContractError(f"{SYSTEM_JSON} is not a JSON object")
-    for key in ("dispatch_points", "system_cases", "chain_fingerprint"):
+    for key in ("dispatch_points", "system_cases", "chain_fingerprint", "chain_stage"):
         if manifest.get(key) != written.get(key):
             raise ContractError(f"{MANIFEST}: {key} differs from {SYSTEM_JSON}")
 

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A line or transformer that can carry nothing (usable share of rating 0, or a fixed size of 0) no longer blocks the ring it lies in. The solve leaves it out of the ring in those hours, and so does the AC power flow after the solve. Stored plans with such a branch read as out of date. N-1 security is refused when a ring opens in some hours only.

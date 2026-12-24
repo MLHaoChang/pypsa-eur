@@ -314,13 +314,15 @@ def start_mc(
         # outages sampled. Imported from the COPT so `/mc`'s lists and
         # `split_fleet`'s buckets cannot disagree about the same fleet.
         from services.adequacy.copt import is_flag_deterministic as _is_flag_deterministic, rate_is_zero as _rate_is_zero
+        from services.adequacy.grid_connection import span_both
         from services.adequacy.occurrence import RAM_NOTE, provenance_entry
         try:
             # The ONLY call in the codebase that may carry the flag: this
             # is the study's own baseline, not a replay of one. Every ELCC
             # and loop call passes `stop_event=None` (see `mc_adequacy`).
             metrics = mc_adequacy(inputs, draws=draws, seed=seed,
-                                  cov_target=cov_target, stop_event=stop_event)
+                                  cov_target=cov_target, stop_event=stop_event,
+                                  beside=True)
             # Phase 12c: the headline metrics ARE the baseline every ELCC
             # row needs, argument for argument; injected with a content key
             # the callee recomputes (the N+1 baseline, closed with CRN kept).
@@ -382,7 +384,10 @@ def start_mc(
                     case = fleet_with(range_certificate.fleet_at(fleet, ends))
                     return judged(
                         mc_adequacy(case, draws=draws, seed=seed,
-                                    cov_target=cov_target, stop_event=stop_event),
+                                    cov_target=cov_target, stop_event=stop_event,
+                                    # B5: a goal needs both results where the
+                                    # app cannot tell which connection limits.
+                                    beside=bool(case.connection_unknown)),
                         case)
 
                 metrics, goal, assumed = range_certificate.check(
@@ -403,7 +408,7 @@ def start_mc(
                     **({"process_loss": {"status": "not_established",
                                          "reason": "no_process_link_outages_in_sequential_mc"}}
                        if has_process else {}),
-                    "metrics": metrics,
+                    "metrics": span_both(metrics),
                     # Walkthrough 01/08: the goal this run is judged against
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
                     "goal": _with_maintenance(_with_common_cause(
@@ -629,12 +634,18 @@ def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
     goal change never re-labels it."""
     if target_horizon is None:
         return None
+    from services.adequacy.grid_connection import span_both, undecided
     from services.adequacy.lole_verdict import plan_verdict
     from services.adequacy.mc import MAX_DRAWS
 
-    return {"target_lole_h": float(target["value"]),
-            "target_source": target["source"],
-            **plan_verdict(metrics, target_horizon, MAX_DRAWS)}
+    metrics = span_both(metrics)
+    goal = {"target_lole_h": float(target["value"]), "target_source": target["source"]}
+    if undecided(metrics):
+        return {**goal, "confident": False, "event_h": metrics.get("event_h"),
+                "settle_draws": None, "verdict": "not_confident",
+                "settle_reason": "the run was stopped before the result with "
+                "the batteries' help was ready"}
+    return {**goal, **plan_verdict(metrics, target_horizon, MAX_DRAWS, both=True)}
 
 
 def _installed(n, name: str) -> dict | None:

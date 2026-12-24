@@ -497,6 +497,8 @@ def test_a_study_without_front_is_masters():
     # master's report had no valued_to_year (template-e2e 28, None on this single-period run): leave it out, so
     # the digest still pins every field master wrote.
     assert report.valued_to_year is None
+    # Nor the battery wear in the sizing (None: no battery here is charged for it): pinned here by value.
+    assert report.battery_wear_eur is None
     # Nor the TEA block's cost-of-ammonia fields and currency (template-e2e 28a): pinned here by value.
     # So is the mark that the unit costs count years in service only (E1-27), and the cost per MWh's (E1-28).
     new = {
@@ -562,6 +564,26 @@ def test_a_study_without_front_is_masters():
     assert all(r["delta_eue_mwh"] <= r["full_outage_eue_mwh"] for r in b_rows)
     a_rows = fmea["class_a"]["rows"]
     assert all(r["delta_eue_basis"].startswith("expected_per_") for r in a_rows)
+    # E7-02: the screening's totals are the exact calculation's; those it ranks
+    # with stay beside them. Pinned here by value; the digest sees master's form.
+    totals = ("lole_hours", "eue_mwh", "lolp_max", "by_period")
+    metrics = fmea["class_a"]["copt_metrics"]
+    exact, ranking = metrics["import_exact"], metrics["ranking_totals"]
+    # …and the sentences beside them, as the Reliability tab shows them.
+    counted = fmea["class_a"]["scope"]
+    assert counted["mode"] == "hub_side"
+    assert [s["id"] for s in counted["statements"]][-1:] == ["ranking"]
+    assert {k: metrics[k] for k in totals} == {k: exact[k] for k in totals}
+    assert exact["lole_hours"] == pytest.approx(576.222945)
+    assert exact["eue_mwh"] == pytest.approx(12165.5376)
+    screening = {
+        **{k: ranking.get(k, v) for k, v in metrics.items() if k != "ranking_totals"},
+        "import_exact": {
+            k: v
+            for k, v in exact.items()
+            if k not in ("lolp_max", "by_period", "rounded_mw")
+        },
+    }
     c14 = {"delta_eue_basis", "full_outage_eue_mwh"}
     report.sections["fmea_top"].payload = {
         **fmea,
@@ -573,7 +595,8 @@ def test_a_study_without_front_is_masters():
             for r in b_rows
         ],
         "class_a": {
-            **fmea["class_a"],
+            **{k: v for k, v in fmea["class_a"].items() if k != "scope"},
+            "copt_metrics": screening,
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
@@ -593,6 +616,7 @@ def test_a_study_without_front_is_masters():
             report.model_dump_json(
                 exclude={
                     "valued_to_year": True,
+                    "battery_wear_eur": True,
                     "tea": new,
                     "sections": {
                         "tea": {"payload": new},

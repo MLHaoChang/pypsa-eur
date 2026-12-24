@@ -1,0 +1,1 @@
+in service are named, data-centre or not: `load_models` in the bundle's `manifest.json` states each

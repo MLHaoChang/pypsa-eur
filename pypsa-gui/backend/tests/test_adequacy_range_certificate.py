@@ -363,6 +363,29 @@ def test_a_case_that_is_not_decided_gives_its_own_reason(undecided):
     assert st.certified is False
 
 
+@pytest.mark.parametrize("undecided", ["bad", "good", None])
+def test_the_two_battery_results_are_the_reason_only_of_the_case_that_says_so(
+    undecided,
+):
+    """BATTERY-RELIEF-2 (B5): the bad case's own flag never explains the good case's or the range's verdict."""
+
+    def figures(q, _h, _c):
+        case = "bad" if q["local0"] == pytest.approx(BAD.out) else "good"
+        verdict = (
+            "inconclusive"
+            if case == undecided
+            else ("pass" if case == "good" else "fail")
+        )
+        flag = {"undecided_by_battery": True}
+        more = flag if case == "bad" and undecided != "good" else {}
+        return {"lole": 5.0, "verdict": verdict, "more": more, "note": "n"}
+
+    st, _cases = _by_hand(_hub(local0="wide"), figures)
+    payload = st.sections["certification"][1]
+    assert payload["verdict"] == "inconclusive"
+    assert payload.get("undecided_by_battery") == (True if undecided == "bad" else None)
+
+
 def test_a_range_that_decides_clears_the_reasons_of_the_single_cases():
     def figures(q, _h, _c):
         bad = q["local0"] == pytest.approx(BAD.out)

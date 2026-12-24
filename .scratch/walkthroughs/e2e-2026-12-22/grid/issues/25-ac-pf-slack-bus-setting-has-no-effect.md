@@ -1,6 +1,6 @@
 # The AC power flow's slack bus setting has no effect
 
-Status: needs-triage
+Status: fixed (claude/ac-pf-slack-setting)
 Severity: major
 Review: GK B
 Area: grid (e2e walkthrough 2026-12-22)

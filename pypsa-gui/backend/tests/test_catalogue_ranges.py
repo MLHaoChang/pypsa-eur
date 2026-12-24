@@ -199,6 +199,7 @@ NAN_IS_UNSET = {
     ("Link", "single_phase_share"),
     ("Link", "specific_energy_kwh_per_t"),
     ("Load", "rated_mva"),
+    ("StorageUnit", "rated_mva"),
     ("StorageUnit", "discount_rate"),
     ("StorageUnit", "inv_energy_fom_share"),
     ("StorageUnit", "inv_energy_lifetime"),

@@ -428,7 +428,7 @@ export function importModelLabel(payload: EhCertificationPayload | null): string
     case 'zonal':
       if (firmness === 'grid_limited' || firmness === 'outage_and_grid_limited') {
         return `${firmness === 'grid_limited' ? 'Links firm' : 'Link outages sampled'}; `
-          + `the grid gives no more than its generators have left, and has no outage data${capText}`
+          + `the grid gives no more than its generators have left after the grid's own loads, and has no outage data${capText}`
       }
       return firmness === 'grid_sampled'
         ? `grid-side surplus sampled; Links firm at their planning cap (two-area MC)${capText}`
@@ -465,7 +465,7 @@ export function gridAreasSummary(scope: EhFleetScope | null | undefined): string
   const parts = [`${areas.length} grid area${areas.length === 1 ? '' : 's'}, ${sampled.length} sampled`]
   const limited = areas.filter(a => a.limited)
   for (const a of limited) {
-    parts.push(`${a.links.join(', ')}: no more than the grid's generators have left (no outage data, so none fails)`)
+    parts.push(`${a.links.join(', ')}: no more than the grid's generators have left after the grid's own loads (no outage data, so none fails)`)
   }
   const stores = [...sampled, ...limited].flatMap(a => (a.storage_dispatched ? a.storage : []))
   if (stores.length > 0) parts.push(`grid storage dispatched: ${stores.join(', ')}`)
@@ -885,6 +885,7 @@ export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
     ['achieved_shed_hours', r.achieved_shed_hours],
     ['mc_lole_h', averageLole(r)], ...verdictCells(r),
     ['cost_at_target_eur', r.cost_at_target_eur],
+    ...(r.battery_wear_eur ? [['battery_wear_eur', r.battery_wear_eur] as [string, unknown]] : []),
     ['period_basis', r.period_basis],
     ['solves_consumed', r.pipeline?.solves_consumed],
     ['budget_solves', r.pipeline?.budget_solves],
@@ -1718,6 +1719,13 @@ export function EhReferenceDesignPanel() {
                     {report.excludes_shed_cost !== false && (
                       <span className="text-muted"> excl. shed</span>
                     )}
+                    {/* Beside a cost in millions, a wear that would read €0.00m says nothing. */}
+                    {report.battery_wear_eur && (report.cost_at_target_eur < 1e6 || report.battery_wear_eur >= 5e3) ? (
+                      <span className="text-muted" data-testid="eh-report-wear">
+                        , incl. {report.cost_at_target_eur >= 1e6
+                          ? `€${(report.battery_wear_eur / 1e6).toFixed(2)}m` : eur(report.battery_wear_eur)} battery wear, not a payment
+                      </span>
+                    ) : null}
                   </span>
                 )}
                 {report.cost_note && (
@@ -1761,11 +1769,12 @@ export function EhReferenceDesignPanel() {
                   </span>
                 )}
                 {report.tea?.lcoe_eur_per_mwh != null && (
-                  <span data-testid="eh-report-lcoe" title={figureBasis('study_cost_per_mwh')}>
+                  <span data-testid="eh-report-lcoe" title={figureBasis('study_cost_per_mwh') + (report.battery_wear_eur ? ' Battery wear is part of it and is not a payment.' : '')}>
                     <span className="text-muted">{figureName('study_cost_per_mwh')} </span>
                     <span className="text-text font-mono">
                       €{report.tea.lcoe_eur_per_mwh.toFixed(1)}/MWh
                     </span>
+                    {report.battery_wear_eur ? <span className="text-muted"> incl. wear</span> : null}
                   </span>
                 )}
                 {report.tea?.lcoe_eur_per_mwh == null && report.tea?.lcoe_note && (

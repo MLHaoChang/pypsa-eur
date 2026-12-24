@@ -1080,3 +1080,30 @@ def test_a_battery_on_a_range_is_simulated_at_both_ends(client, install_network)
     said = _check(client, install_network, n, target=100.0)["assumed_ranges"]
     assert [u["name"] for u in said["units"]] == ["b1"]
     assert said["good_case"]["lole_h_per_year"] < said["bad_case"]["lole_h_per_year"]
+
+
+def test_every_case_with_an_unknown_connection_is_simulated_with_both_battery_results(
+    client, install_network, monkeypatch
+):
+    """BATTERY-RELIEF-2 (B5) beside a range: a case without the second result would read as a stopped run."""
+    from services.adequacy import mc
+
+    beside = []
+    simulate = mc.mc_adequacy
+
+    def spy(fleet, **kw):
+        out = simulate(fleet, **kw)
+        beside.append((kw.get("beside"), out["batteries"].get("matters")))
+        return out
+
+    monkeypatch.setattr(mc, "mc_adequacy", spy)
+    n = _ranged("g1")
+    n.remove("Generator", "g2")
+    n.add("StorageUnit", "batt", bus="b", p_nom=5.0, max_hours=2.0, outage_rate_value=0.0,
+          outage_rate_basis="FOR", mttr_hours=1.0)  # fmt: skip
+    n.buses["eh_poc"] = True
+    result = _check(client, install_network, n, target=100.0)
+    assert result["metrics"]["batteries"]["connection_unknown"]
+    assert len(beside) > 1 and all(told for told, _matters in beside)
+    assert any(matters for _told, matters in beside)
+    assert "stopped" not in str(result["goal"]["settle_reason"])

@@ -182,6 +182,41 @@ class NetWindowBlock(BaseModel):
     firm_net_mw: float | None = None
 
 
+class NextHour(BaseModel):
+    """The lowest peak hour with another cause than the one that decides."""
+    hour: str
+    firm_mw: float
+    shut: list[str] = Field(default_factory=list)
+    at_limit: list[str] = Field(default_factory=list)
+    split_by: list[str] = Field(default_factory=list)
+
+
+class DecidingHour(BaseModel):
+    """The peak hour that decides the firm capacity (MARGIN-HOUR-1): the one that is covered least."""
+    hour: str
+    # The load in that hour, and what arrives then at most when all loads grow alike. The rows of the assets add up to
+    # it. Divided by the load, times the peak, it is the period's firm capacity.
+    load_mw: float
+    arrives_mw: float | None
+    # The loads that hold it down, by bus; empty when they are all the loads there are.
+    buses: list[str] = Field(default_factory=list)
+    # What can reach them then, with outages and losses, and what they need with the margin.
+    reaches_mw: float | None
+    needs_mw: float
+    # In how many peak hours there is too little.
+    hours_short: int
+    # Connections on the way to them that are shut in that hour, or carry all they can.
+    shut: list[str] = Field(default_factory=list)
+    at_limit: list[str] = Field(default_factory=list)
+    # Those at their limit that hold back their ring, because power splits by impedance there.
+    split_by: list[str] = Field(default_factory=list)
+    # Lines of rings that were built at another size, where the margin is missed: the solve split power by the old one.
+    resized: list[str] = Field(default_factory=list)
+    # What feeds them but isn't counted by the margin.
+    uncounted: list[str] = Field(default_factory=list)
+    next: NextHour | None = None
+
+
 class ReserveMarginPeriod(BaseModel):
     """One investment period's firm-capacity standard and what met it.
 
@@ -192,7 +227,8 @@ class ReserveMarginPeriod(BaseModel):
 
     ``met`` and ``binding`` are separate questions. ``met`` is "the plan
     reaches the standard"; ``binding`` is "the standard SHAPED the plan" —
-    firm capacity sitting on its lower bound. A margin the existing fleet
+    firm capacity sitting on its lower bound in the solve. As built, a new
+    size in a ring can miss the margin, so a row can be binding and not met. A margin the existing fleet
     already satisfies is met and not binding, and calling it binding would
     credit the margin for capacity that was always there."""
     period: str
@@ -218,6 +254,11 @@ class ReserveMarginPeriod(BaseModel):
     max_achievable_mw: float | None = None
     max_achievable_unbounded: bool = False
     net_window: NetWindowBlock | None = None
+    # None when the period has no demand.
+    deciding: DecidingHour | None = None
+    # What the last MW of the margin costs in the plan; None when the solve chose no size under it.
+    price_eur_per_mw: float | None = None
+    price_covers: str = "year"  # or "horizon": all investment periods, as the objective weighs them
 
 
 class ReserveMarginBlock(BaseModel):
@@ -246,6 +287,12 @@ class ReserveMarginBlock(BaseModel):
     # applies to the COPT's metrics, with more force: here a wrong basis
     # moves the built plan, not a diagnostic.
     derating_bases: dict[str, int] = Field(default_factory=dict)
+    # Grid imports without outage data, counted as always available.
+    imports_without_data: list[str] = Field(default_factory=list)
+    # Judged by an older rule: the average over the peak hours, not the lowest one.
+    judged_by_average: bool = False
+    # Where the dispatch can differ from the figure, in a ring of lines. Must not be passed on without it.
+    warning: str | None = None
 
 
 class MetricsBlock(BaseModel):
@@ -299,6 +346,9 @@ class CostBlock(BaseModel):
     # the reason says why, and is set if and only if the cost is None.
     total_system_cost_eur: float | None
     total_system_cost_reason: CostNotEstablishedReason | None = None
+    # The part of it the sizing charged for the wear of battery cells (`solver.battery_wear`): no payment.
+    # None where none was charged.
+    battery_wear_eur: float | None = None
     excludes_shed_cost: Literal[True] = True
     # Multi-period runs discount via investment_period_weightings.objective,
     # making the figure an NPV — not the annualised number a reliability

@@ -4,6 +4,7 @@
 // aggregator /results/fmea_modes both satisfy it.
 import { GOAL_CARD_TITLE, GOAL_VOLL_LABEL } from '../hubDesign/cards/goalCardWords'
 import { isStudySourced, STUDY_REPRICE } from './fmeaSourceWords'
+import type { CoptPayload } from './adequacy'
 
 export interface ModesPayload {
   per_mode: Array<Record<string, unknown>>
@@ -23,6 +24,8 @@ export interface ModesPayload {
    *  study's `fmea_top` rows (the ones the report lists), `live` for the
    *  COPT screening of the current network plus the last sweep. */
   source?: 'eh_study' | 'live' | null
+  /** E7-02: what the live COPT rows count of the site and its grid link. */
+  scope?: CoptPayload['scope']
   /** When the study that wrote those rows finished (epoch seconds). */
   study_finished_at?: number | null
   /** Whether the network was edited after that study (null: cannot tell). */

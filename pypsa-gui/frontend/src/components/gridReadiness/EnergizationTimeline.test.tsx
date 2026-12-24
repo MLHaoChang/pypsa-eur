@@ -1,8 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { readFileSync } from 'node:fs'
-import { EnergizationTimelineView, shortfallSentences } from './EnergizationTimeline'
-import type { EnergizationTimeline } from '../../api/flow'
+import { EnergizationTimeline as Mounted, EnergizationTimelineView, shortfallSentences } from './EnergizationTimeline'
+import { getEnergizationTimeline, getProjectFlow, type EnergizationTimeline } from '../../api/flow'
+import { useUIStore } from '../../store/uiStore'
+
+vi.mock('../../api/flow', async () => ({
+  ...(await vi.importActual<typeof import('../../api/flow')>('../../api/flow')),
+  getEnergizationTimeline: vi.fn(), getProjectFlow: vi.fn(),
+}))
+vi.mock('../../api/network', async () => {
+  const real = await vi.importActual<typeof import('../../api/network')>('../../api/network')
+  return { ...real, networkApi: { ...real.networkApi, undoInfo: async () => ({ network_revision: 1 }) } }
+})
 
 vi.mock('recharts', async () => {
   const actual = await vi.importActual<typeof import('recharts')>('recharts')
@@ -53,6 +64,35 @@ describe('EnergizationTimeline', () => {
     expect(screen.getByTestId('energization-timeline-basis').textContent).toContain('out of date')
     expect(screen.getByTestId('energization-timeline-run').textContent).toContain('MWh (not power)')
     expect(screen.getByTestId('energization-timeline-key').textContent).toContain('assumed profile')
+  })
+
+  it.each([
+    ['an input changed', { sections: [{ section: 'results' }] }, 'Last run (out of date: inputs changed since): '],
+    ['only a solve rule changed', { sections: [{ section: 'results', only_rules_changed: true }] },
+      "Last run (out of date: the app's calculation was corrected since): "],
+    ['the flow has no answer yet', { deferred: true, sections: [{ section: 'results' }] }, 'Last run (out of date): '],
+    ['the flow cannot be read', null, 'Last run (out of date): '],
+  ])('names the cause of an out-of-date run: %s', async (_, flow, words) => {
+    const run = { ...base, basis: 'run' as const, run_state: 'out_of_date' as const, basis_note: 'Note.' }
+    vi.mocked(getEnergizationTimeline).mockResolvedValue(run)
+    if (flow) vi.mocked(getProjectFlow).mockResolvedValue(flow as never)
+    else vi.mocked(getProjectFlow).mockRejectedValue(new Error('down'))
+    useUIStore.setState({ currentProject: 'p' })
+    const client = new QueryClient()
+    render(<QueryClientProvider client={client}><Mounted /></QueryClientProvider>)
+    await waitFor(() => expect(screen.getByTestId('energization-timeline-basis').textContent).toBe(`${words}Note.`))
+    client.clear()
+  })
+
+  it('says when nothing compared the run with its inputs, and nothing when they match', () => {
+    const run = (run_state: 'fresh' | 'not_compared') => ({ ...base, basis: 'run' as const, run_state,
+      periods: base.periods.map(p => ({ ...p, run: { served_mwh: 1, shed_mwh: 0, curtailed_mwh: 0 } })) })
+    const { rerender } = render(<EnergizationTimelineView data={run('not_compared')} />)
+    const line = () => screen.getByTestId('energization-timeline-basis').textContent
+    expect(line()).toContain('Last run (not checked against the current inputs): ')
+    expect(line()).not.toContain('out of date')
+    rerender(<EnergizationTimelineView data={run('fresh')} />)
+    expect(line()).toContain('Last run: ')
   })
 
   it('reads a missing time to power as not available, never 0', () => {
