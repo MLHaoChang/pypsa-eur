@@ -28,3 +28,8 @@ A typed repair time below 1 h is also raised to 1 h in the diagram's MTBF, repai
 **Fix.** Refuse the run naming the units, as the diagram does, or take a stated default repair time with an assumption row that opens the field. For the diagram, use the typed repair time: only the Monte Carlo needs the hour.
 
 **Test.** Blank repair time never gives a figure without a row that names it.
+
+**2026-12-24, review of the branch.** A unit that would fail more than once a step keeps at least the share of time out
+that was entered. A member that never fails no longer pulls the repair time of a shared event towards one hour. The
+out-of-date rules also read a Link's common outage, and a Link the study leaves out needs no repair time for it. A
+firm backup Link without a repair time stays "not credited, 0 MW" with its note: that errs on the safe side.

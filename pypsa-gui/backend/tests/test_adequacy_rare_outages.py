@@ -232,18 +232,20 @@ def _touched(unit, *, steps=168, draws=100_000, step_h=None, seed=11):
 
 
 @pytest.mark.parametrize(
-    "q,repair,p,out_h",
-    # 0.487 h: 7.506e-6 / 0.487 = 1.5413e-5 failures an hour, 168 chances of one (E4-12).
-    [(Q, REPAIR, 0.0027898, 126.6), (7.506e-6, 0.487, 0.0025860, 1.0)],
+    "q,repair,p,out_h,share",
+    # 0.487 h: 7.506e-6 / 0.487 = 1.5413e-5 failures an hour, 168 chances of one, and each lasts the hour (E4-12).
+    [(Q, REPAIR, 0.0027898, 126.6, Q), (7.506e-6, 0.487, 0.0025860, 1.0, 1.5412e-5)],
 )
-def test_every_draw_holds_an_outage_and_the_hours_out_add_up(q, repair, p, out_h):
+def test_every_draw_holds_an_outage_and_the_hours_out_add_up(
+    q, repair, p, out_h, share
+):
     down = _touched(_unit(q=q, mttr=repair))
     assert down.any(axis=0).all()
     hours = down.sum(axis=0)
     spread = 4 * hours.std() / hours.size**0.5
     assert hours.mean() == pytest.approx(out_h, abs=0.1 + spread)
     # The chance x the hours of such a draw is exactly the chain's share of time out.
-    share = mc.transition_probs(q, repair).q
+    assert mc.transition_probs(q, repair).q == pytest.approx(share, rel=1e-4)
     got = R.touch_probability(q, repair, 168)
     assert got == pytest.approx(p, rel=1e-3)
     assert got * hours.mean() == pytest.approx(share * 168, abs=got * spread)

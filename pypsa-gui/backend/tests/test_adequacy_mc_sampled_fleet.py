@@ -470,6 +470,8 @@ def test_each_firm_block_import_is_refused_with_its_own_cause():
     n = _net(import_data=None)
     n.add("Link", "grid_import_b", bus0="grid", bus1="hub", p_nom=5.0, efficiency=1.0)
     n.links.at["grid_import_b", "eh_role"] = "grid_import"
+    # A rate of 0 needs no repair time; above 0 the study refuses (E4-12).
+    n.links.at["grid_import_b", "outage_rate_value"] = 0.0
     _, _, inputs = _study_inputs(n)
     causes = {}
     for lk in ("grid_import", "grid_import_b"):
@@ -480,7 +482,7 @@ def test_each_firm_block_import_is_refused_with_its_own_cause():
         "grid_import is taken as never failing (no outage data);"
     )
     assert causes["grid_import_b"].startswith(
-        "grid_import_b is taken as never failing (no outage data);"
+        "grid_import_b is taken as never failing (no finite MTTR in its outage data);"
     )
 
 

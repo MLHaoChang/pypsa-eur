@@ -118,7 +118,10 @@ def test_a_rate_without_mttr_refuses_the_snapshot(mttr):
     """E4-12: left out with a note, the event would make the result too good."""
     frozen = _freeze(_weak(rate=0.05, mttr=mttr))
     assert frozen.mc_inputs is None
-    assert "import_poc (common_mode_rate without a common_mode_mttr_hours above 0 h" in frozen.mc_error
+    assert (
+        "import_poc (the common outage of the link and its grid has a rate but no repair time above 0 h, "
+        "so it would be left out and the result too good: enter common_mode_mttr_hours)" in frozen.mc_error
+    )
 
 
 def test_a_zero_rate_needs_no_mttr():

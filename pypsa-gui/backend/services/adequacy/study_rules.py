@@ -41,52 +41,61 @@ def staged_links_or_stores(_record: dict, network) -> bool:
     return bool(staged(network, "Link") or staged(network, "Store"))
 
 
-def own_repair_time_alone(_record: dict, network) -> bool:
-    """Whether an asset whose outages a study draws has a usable repair time of its own
-    beside the library's rate (E4-30). A storage has none: a study takes its rate as a loss."""
+def _outage_data(network, *components: str):
+    """Each component's outage data as a study reads it."""
     from services.adequacy.occurrence import resolve_outage_params
 
-    for component in ("generators", "links", "lines", "transformers"):
-        df = getattr(network, component, None)
-        if df is None or df.empty or "mttr_hours" not in df.columns:
-            continue
-        try:
-            found = resolve_outage_params(network, component)
-        except Exception:  # noqa: BLE001 - a frame no study can read has no study
-            continue
-        if (
-            (found["source"] == "carrier_default")
-            & (found["mttr_source"] == "asset")
-            & (found["rate"] > 0)
-        ).any():
-            return True
-    return False
-
-
-def rate_without_repair_time(_record: dict, network) -> bool:
-    """Whether a unit or Link has an outage rate above 0 and no usable repair time (E4-12):
-    a study took its outages as one hour long, or an import Link as never failing."""
-    from services.adequacy.occurrence import missing_repair_time, resolve_outage_params
-
-    for component in ("generators", "links"):
+    for component in components:
         df = getattr(network, component, None)
         if df is None or df.empty:
             continue
         try:
-            found = resolve_outage_params(network, component)
+            yield resolve_outage_params(network, component)
         except Exception:  # noqa: BLE001 - a frame no study can read has no study
             continue
-        if any(map(missing_repair_time, found["rate"], found["mttr_hours"])):
-            return True
-    return False
+
+
+def _sampled_outages(network):
+    """``(rate, repair hours)`` of every unit, Link and common outage of a Link and its grid."""
+    import pandas as pd
+
+    for found in _outage_data(network, "generators", "links"):
+        yield from zip(found["rate"], found["mttr_hours"])
+    links = getattr(network, "links", None)
+    if links is not None and "common_mode_rate" in links.columns:
+        hours = links.get("common_mode_mttr_hours", pd.Series(float("nan"), links.index))
+        yield from zip(
+            pd.to_numeric(links["common_mode_rate"], errors="coerce"),
+            pd.to_numeric(hours, errors="coerce"),
+        )
+
+
+def own_repair_time_alone(_record: dict, network) -> bool:
+    """Whether an asset whose outages a study draws has a usable repair time of its own
+    beside the library's rate (E4-30). A storage has none: a study takes its rate as a loss."""
+    return any(
+        (
+            (found["source"] == "carrier_default")
+            & (found["mttr_source"] == "asset")
+            & (found["rate"] > 0)
+        ).any()
+        for found in _outage_data(network, "generators", "links", "lines", "transformers")
+    )
+
+
+def rate_without_repair_time(_record: dict, network) -> bool:
+    """Whether a unit, a Link or a Link's common outage has a rate above 0 and no usable repair time
+    (E4-12): a study took its outages as one hour long, or left them out."""
+    from services.adequacy.occurrence import missing_repair_time
+
+    return any(missing_repair_time(rate, hours) for rate, hours in _sampled_outages(network))
 
 
 def repair_shorter_than_a_step(_record: dict, network) -> bool:
-    """Whether a unit or Link with an outage rate above 0 is repaired in less than the longest time
-    step (E4-12): a simulation stretched each outage to a step and made as many fewer of them."""
+    """Whether a unit, a Link or a Link's common outage with a rate above 0 is repaired in less than the
+    longest time step (E4-12): a simulation stretched each outage to a step and made as many fewer of them."""
     from services.adequacy.activity import period_blocks
     from services.adequacy.mc import step_clock
-    from services.adequacy.occurrence import resolve_outage_params
 
     snapshots = getattr(network, "snapshots", ())
     if not len(snapshots):
@@ -94,18 +103,7 @@ def repair_shorter_than_a_step(_record: dict, network) -> bool:
     weights = network.snapshot_weightings["stores"].reindex(snapshots).to_numpy(dtype=float)
     steps, _clock = step_clock(snapshots, weights, period_blocks(snapshots))
     longest = 1.0 if steps is None else float(max(steps))
-    for component in ("generators", "links"):
-        df = getattr(network, component, None)
-        if df is None or df.empty:
-            continue
-        try:
-            found = resolve_outage_params(network, component)
-        except Exception:  # noqa: BLE001 - a frame no study can read has no study
-            continue
-        hours = found["mttr_hours"]
-        if ((found["rate"] > 0) & (hours > 0) & (hours < longest)).any():
-            return True
-    return False
+    return any(rate > 0 and 0 < hours < longest for rate, hours in _sampled_outages(network))
 
 
 STAGED = "staged_links_and_stores"

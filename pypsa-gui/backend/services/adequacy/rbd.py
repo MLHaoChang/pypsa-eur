@@ -452,7 +452,8 @@ def simulate(
 def cross_check(
     b, *, hours: int = int(HOURS_PER_YEAR), draws: int = 200, seed=0
 ) -> CrossCheck:
-    """Closed form against the sequential MC on the same tree."""
+    """Closed form against the sequential MC on the same tree. A repair time under one hour
+    sets them apart: the MC's outages last at least its hourly step (E4-12)."""
     per_draw = simulate(b, hours=hours, draws=draws, seed=seed)
     m, ci, sem = mc._mean_ci(per_draw)
     return CrossCheck(

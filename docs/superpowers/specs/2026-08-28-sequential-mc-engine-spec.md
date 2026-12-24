@@ -62,7 +62,9 @@ class MCInputs:
 ### 2.2 Transition math (exact, no silent coercion)
 
 For a unit with `q ∈ (0,1)`:
-- `mttr = max(mttr_hours, 1.0)`; flooring logs a warning naming the unit.
+- No repair time above 0 h: refused, naming the unit (E4-12). It was read as one hour until then.
+- A repair shorter than the step: `p_fail = step·q/((1 − q)·mttr)`, at most 1, and `p_repair = 1`, so the unit fails
+  as often as entered and its share of time out is above q (E4-12). The three lines below hold from one step upward.
 - `mttf = mttr * (1 - q) / q`. If `mttf < 1.0` → `ValueError` ("implied MTTF < 1 h —
   inconsistent pair", surfaces as 422 at the route). Never clamp.
 - `p_fail = 1/mttf`, `p_repair = 1/mttr` (both now guaranteed ≤ 1).

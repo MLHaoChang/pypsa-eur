@@ -550,7 +550,8 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
         cap_max = float(delivered.max()) if H else 0.0
         occ = params.loc[lk]
         src = str(occ["source"])
-        cm = _common_mode_entry(ldf, str(lk), islanded=cap_max <= 0.0)
+        cm = _common_mode_entry(ldf, str(lk), islanded=cap_max <= 0.0,
+                                left_out=str(lk) in boundary_excluded)
         if cm is not None:
             why = cm.pop("_bad", None)
             if why:
@@ -703,12 +704,13 @@ def _common_mode_basis(ldf, lk: str) -> str:
     return "FOR"
 
 
-def _common_mode_entry(ldf, lk: str, *, islanded: bool) -> dict | None:
+def _common_mode_entry(ldf, lk: str, *, islanded: bool, left_out: bool) -> dict | None:
     """
     The Link's opt-in common-mode data (plan 2026-09-28, WP4) → payload
     entry, or None when the Link carries no ``common_mode_rate``. Never
     defaulted: a rate above 0 without a finite positive MTTR (E4-12) and a rate
     outside ``[0, 1)`` are flagged ``_bad`` for the caller to refuse, like any rate.
+    ``left_out``: the study leaves the Link out, so its missing MTTR refuses nothing.
     """
     from services.adequacy.occurrence import missing_repair_time, rate_is_usable
 
@@ -724,9 +726,9 @@ def _common_mode_entry(ldf, lk: str, *, islanded: bool) -> dict | None:
         return entry
     if islanded:
         entry["reason"] = "Link islanded — no live import for the event to take down"
-    elif missing_repair_time(rate, mttr):
-        entry["_bad"] = ("common_mode_rate without a common_mode_mttr_hours above 0 h: the "
-                         "event would be left out and the result too good")
+    elif not left_out and missing_repair_time(rate, mttr):
+        entry["_bad"] = ("the common outage of the link and its grid has a rate but no repair time above 0 h, "
+                         "so it would be left out and the result too good: enter common_mode_mttr_hours")
     elif mttr is None or mttr <= 0.0:
         entry["reason"] = ("common_mode_rate given without a finite positive "
                            "common_mode_mttr_hours — not modelled (an MTTR is "

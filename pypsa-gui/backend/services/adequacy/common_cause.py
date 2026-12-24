@@ -50,6 +50,7 @@ from dataclasses import dataclass, replace
 
 from services.adequacy import mc, rbd
 from services.adequacy.metrics import HOURS_PER_YEAR
+from services.adequacy.occurrence import is_repair_time
 
 KINDS = ("gas_supply", "shared_switchgear", "shared_cooling")
 
@@ -181,7 +182,11 @@ def _split(g: CommonCauseGroup, units_by_name: Mapping, member_ids) -> tuple:
     rates = {m: _rates(units_by_name[m]) for m in g.members}
     scaled = {m: _q((1.0 - g.beta) * lam, r) for m, (lam, r) in rates.items()}
     lam_cc = g.beta * sum(lam for lam, _ in rates.values()) / len(rates)
-    mttr_cc = sum(r for _, r in rates.values()) / len(rates)
+    # A member that never fails may have no repair time; it has no say in the event's (E4-12).
+    typed = [
+        r for m, (_, r) in rates.items() if is_repair_time(units_by_name[m].mttr_hours)
+    ]
+    mttr_cc = sum(typed) / len(typed) if typed else 1.0  # none: the event never happens
     return scaled, SharedEvent(g.name, _q(lam_cc, mttr_cc), mttr_cc, tuple(member_ids))
 
 

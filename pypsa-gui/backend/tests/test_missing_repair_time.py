@@ -235,3 +235,81 @@ def test_a_shared_failure_counts_a_short_repair_as_entered():
     assert event.mttr_hours == pytest.approx(2.25)
     assert event.q == pytest.approx(x / (1 + x))
     assert scaled["a"] == pytest.approx(0.9 * odds / (1 + 0.9 * odds))
+
+
+def test_a_member_that_never_fails_has_no_say_in_the_shared_events_repair_time():
+    """A rate of 0 needs no hours; a blank read as 1 h would halve the event's 50 h."""
+    from services.adequacy import common_cause as cc
+
+    units = {
+        "never": rbd.Component("never", 0.0, NAN, 10.0),
+        "b": rbd.Component("b", 0.05, 50.0, 10.0),
+    }
+    group = cc.CommonCauseGroup("g", "gas_supply", ("never", "b"), 0.1)
+    _, [event] = cc._split_all([group], units, lambda g: g.members)
+    assert event.mttr_hours == 50.0
+    # beta x the members' mean rate x the repair time: 0.1 x (0 + 0.05/0.95/50) / 2 x 50.
+    x = 0.1 * 0.05 / 0.95 / 2
+    assert event.q == pytest.approx(x / (1 + x))
+    units["b"] = rbd.Component("b", 0.0, NAN, 10.0)
+    _, [event] = cc._split_all([group], units, lambda g: g.members)
+    assert event.q == 0.0
+
+
+@pytest.mark.parametrize(
+    "q, repair, step, p_fail, p_repair, share",
+    [
+        # MTTF 0.5 x 0.98 / 0.02 = 24.5 h: 1 / 24.5 = 0.0408, out 0.0408 / 1.0408 of the time.
+        (0.02, 0.5, 1.0, 0.040816, 1.0, 0.039216),
+        # MTTF 2 x 0.4 / 0.6 = 1.33 h, more than one failure a step of 3 h: out at least the 0.6 entered.
+        (0.6, 2.0, 3.0, 1.0, 0.666667, 0.6),
+        # MTTF 2 h in a step of 3 h: 1 of 2 steps, above the 0.5 / 2.5 = 0.2 entered.
+        (0.2, 0.5, 3.0, 1.0, 1.0, 0.5),
+    ],
+)
+def test_a_repair_shorter_than_the_step_never_gives_less_time_out(
+    q, repair, step, p_fail, p_repair, share
+):
+    t = mc.transition_probs(q, repair, step_h=step)
+    assert (t.p_fail, t.p_repair, t.q) == pytest.approx(
+        (p_fail, p_repair, share), rel=1e-4
+    )
+    assert t.q >= q - 1e-12
+
+
+def test_a_link_that_the_study_leaves_out_needs_no_hours_for_its_common_outage():
+    from services.adequacy.eh_stages import _common_mode_entry
+
+    links = pd.DataFrame({"common_mode_rate": [0.01]}, index=["poc"])
+    counted = _common_mode_entry(links, "poc", islanded=False, left_out=False)
+    assert "no repair time above 0 h" in counted["_bad"]
+    entry = _common_mode_entry(links, "poc", islanded=False, left_out=True)
+    assert "_bad" not in entry and entry["applied"] is False
+    assert "not modelled" in entry["reason"]
+
+
+@pytest.mark.parametrize(
+    "rate, hours, missing, short",
+    [
+        (0.01, None, True, False),
+        (0.01, 0.0, True, False),
+        (0.01, 0.5, False, True),
+        (0.01, 1.0, False, False),
+        (0.0, None, False, False),
+        (None, None, False, False),
+    ],
+)
+def test_an_older_study_with_a_common_outage_reads_out_of_date(
+    rate, hours, missing, short
+):
+    from services.adequacy import study_rules
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq="h"))
+    n.add("Bus", ["a", "b"])
+    n.add("Link", "poc", bus0="a", bus1="b")
+    n.links["common_mode_rate"] = NAN if rate is None else rate
+    if hours is not None:
+        n.links["common_mode_mttr_hours"] = hours
+    assert study_rules.rate_without_repair_time({}, n) is missing
+    assert study_rules.repair_shorter_than_a_step({}, n) is short

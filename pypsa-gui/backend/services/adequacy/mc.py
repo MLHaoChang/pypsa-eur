@@ -575,7 +575,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         demand_scaled_in_place=demand_scaled_in_place)
     # Here and not in the walk: the analytic screening needs no repair time.
     refuse_missing_repair_time(
-        (u.name for u in units if missing_repair_time(u.q, u.mttr_hours)))
+        u.name for u in units if missing_repair_time(u.q, u.mttr_hours))
     snapshots = n.snapshots
 
     # np.ascontiguousarray on .to_numpy(copy=True): no view onto a pandas block
@@ -802,6 +802,8 @@ def transition_probs(q, mttr_hours, *, name: str = "",
       ``p_fail = step·q/((1−q)·MTTR)``, ``p_repair = 1``. Each outage lasts one
       step, so ``Transition.q``, the chain's own share out, is above the q
       entered: too much time out, never too little. ``clock_field`` names it.
+      Where the unit would fail more than once a step, ``p_fail`` is 1 and
+      ``p_repair`` at most ``(1−q)/q``, so the share out stays at q or above.
     * A pair whose implied MTTF is under one hour is REJECTED — that is an
       inconsistent pair (the occurrence validator flags the same class via
       events/yr), and it surfaces as a 422 at the route rather than as a
@@ -850,8 +852,9 @@ def transition_probs(q, mttr_hours, *, name: str = "",
             f"(unavailability {q:g}, MTTR {mttr:g} h) pair")
     if mttr < step:
         p_fail = min(1.0, step / mttf)
-        return Transition(p_fail=p_fail, p_repair=1.0, mttr_hours=step,
-                          mttf_hours=step / p_fail, q=p_fail / (1.0 + p_fail))
+        p_repair = min(1.0, p_fail * (1.0 - q) / q)
+        return Transition(p_fail=p_fail, p_repair=p_repair, mttr_hours=step / p_repair,
+                          mttf_hours=step / p_fail, q=p_fail / (p_fail + p_repair))
     if step != 1.0:
         p_repair = min(1.0, step / mttr, (1.0 - q) / q)
         p_fail = p_repair * q / (1.0 - q)

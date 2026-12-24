@@ -695,7 +695,8 @@ def exact_import_metrics(z: ZonalInputs, *,
     convolved per hour. ``D`` is rounded DOWN to the level grid (≤ δ MW
     conservative; exact when every quantity is a multiple of δ, e.g. δ = 1
     MW on integer data). With no hub or grid storage this equals the MC's
-    expected LOLE / EUE (pinned against a 4000-draw MC).
+    expected LOLE / EUE (pinned against a 4000-draw MC), unless a repair is
+    shorter than a step: the MC then counts more time out (E4-12).
     """
     from services.adequacy.copt import _availability_mw
 
