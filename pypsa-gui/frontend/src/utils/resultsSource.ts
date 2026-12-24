@@ -66,6 +66,9 @@ export interface ResultsSourceBinding {
   control_strategy_state?: PartState
   study_at?: string | null
   freshness?: 'current' | 'stale' | 'unreadable'
+  /** A5.2 S6d: Electrical design's part states, the campus state and the equipment schedule. */
+  state_state?: PartState
+  equipment_schedule_state?: PartState
   run_id?: string
   section?: string | null
   baseline_run_id?: string | null

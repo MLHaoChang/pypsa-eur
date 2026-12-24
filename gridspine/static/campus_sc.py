@@ -35,6 +35,7 @@ import math
 
 import pandas as pd
 
+from gridspine.schema.switches import refuse_built
 from gridspine.static import voltage_factor as VF
 from gridspine.static.island_sc import machine_net
 from gridspine.static.island_sc_seq import NOT_SETTLED
@@ -100,6 +101,7 @@ def campus_fault_levels(campus, installed, *, island=False, end_of_fault=False) 
     adds ``ikss_min_end_ka``, the minimum for protection with the cables as
     hot as the fault leaves them; ``ikss_min_ka`` has them at their operating
     limit."""
+    refuse_built(campus)
     net = machine_net(campus, installed, island=island)
     VF.calc_sc(net, case="max", ip=True)
     ik_max = net.res_bus_sc["ikss_ka"].copy()

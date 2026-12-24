@@ -64,6 +64,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static import fault_heat as FH
 from gridspine.static import island_sc as ISC
 from gridspine.static import series_caps as SC
@@ -270,6 +271,7 @@ def _x_own(net, k):
 def genset_k(campus, uid, unit_trafo=None):
     """IEC 60909's correction for a genset: K_G, or K_S / K_SO behind its
     unit transformer (index ``unit_trafo``), as pandapower applies them."""
+    refuse_built(campus)
     net = campus.net
     block = campus.island["units"].get(uid)
     xd = ISC._param(campus, uid, "xd_pp")
@@ -294,6 +296,7 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
     bus behind its unit transformer): that unit then takes K_G and its
     transformer no correction. ``theta`` is ``{cable: degC}`` for the minimum
     case (``hot_net``); a cable it does not name is at its operating limit."""
+    refuse_built(campus)
     theta = theta or {}
     net = campus.net
     sbase = float(net.sn_mva)
@@ -797,6 +800,7 @@ def unbalanced_fault_levels(campus, online=None, island=True, gfl_min_case=None,
     capacitive earth-fault current, else NaN), ``note`` and ``method``.
     ``online`` as in ``ISC.island_fault_levels``; ``island=False`` is the
     grid-connected campus with every unit installed in ``online``."""
+    refuse_built(campus)
     gfl = _gfl_min_case(campus, gfl_min_case)
     sources = ISC._sources(campus, online)
     nets = {case: sequence_net(campus, sources, island, case, gfl, gfm_override) for case in ("max", "min")}
@@ -827,6 +831,7 @@ def earth_reference(campus, online=None) -> pd.DataFrame:
     ``island_assumed`` (the island's earth paths are all assumed) and the
     ``finding``. Losing the earth reference on islanding is a headline
     finding for the island design."""
+    refuse_built(campus)
     sources = ISC._sources(campus, online)
     grid = sequence_net(campus, ISC._sources(campus, None), island=False)
     isl = sequence_net(campus, sources, island=True)
@@ -845,19 +850,22 @@ def earth_reference(campus, online=None) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.DataFrame:
+def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_built=None) -> pd.DataFrame:
     """One row per relay with an earth-fault pickup: the residual current
     3 I0 through its branch for a 1-phase fault at its ``fault_bus`` in the
     island's min case, the cables as hot as the fault leaves them
     (``hot_net``; ``relay_e_ka``), the fault's earth current there
     (``fault_e_ka``), the same residual grid-connected (``grid_e_ka``), and
     the verdict at s * ``i_pickup_e_ka`` (s: the requirements'
-    ``relay_sensitivity``, else 1.5). A screening, not a protection study."""
+    ``relay_sensitivity``, else 1.5). ``as_built``: as in
+    ``ISC.relay_check``. A screening, not a protection study."""
+    refuse_built(campus)
     req = campus.island.get("requirements")
     gfl = _gfl_min_case(campus, gfl_min_case)
     s = sensitivity or (req["values"]["relay_sensitivity"] if req else ISC.RELAY_S_DEFAULT)
-    sources, every = ISC._sources(campus, online), ISC._sources(campus, None)
-    nets = {}
+    as_built = as_built or campus
+    sources, every = ISC._sources(campus, online), ISC._sources(as_built, None)
+    nets, grid = {}, {}
     rows = []
     for _, r in campus.relays.iterrows():
         pickup = r["i_pickup_e_ka"]
@@ -865,19 +873,19 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
             continue
         need = s * float(pickup)
 
-        def seen(units, island):
+        def seen(site, units, island, cache):
             """``(Fault, the relay's 3 I0, settled)``; a relay that does not see
             the fault does not clear it, so its cables reach their limit."""
             for t_s in (relay_clearing_s(r), math.inf):
-                sn, _, settled = hot_net(campus, units, island, gfl, r["fault_bus"], "1ph", t_s, nets)
+                sn, _, settled = hot_net(site, units, island, gfl, r["fault_bus"], "1ph", t_s, cache)
                 res = solve_fault(sn, r["fault_bus"], "1ph")
                 i_e = float(res.branch.set_index("branch").at[r["branch"], "i_e_ka"])
                 if not i_e < need:
                     break
             return res, i_e, settled
 
-        fi, relay_ka, settled = seen(sources, True)
-        grid_ka = seen(every, False)[1]
+        fi, relay_ka, settled = seen(campus, sources, True, nets)
+        grid_ka = seen(as_built, every, False, grid)[1]
         if not fi.determinable:
             verdict, detail = "not determinable", fi.note
         elif relay_ka >= need:

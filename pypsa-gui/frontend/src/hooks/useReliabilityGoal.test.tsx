@@ -163,5 +163,7 @@ describe('invalidateReliabilityGoal', () => {
     invalidateReliabilityGoal(qc, 'p')
     expect(spy.mock.calls.map(c => c[0]?.queryKey)).toContainEqual(studyBasisKey('p'))
     expect(viewKey).toBe(studyBasisKey)
+    // The answer of the integrated design is out of date with it.
+    expect(spy.mock.calls.map(c => c[0]?.queryKey)).toContainEqual(['results', 'p', 'integrated_design'])
   })
 })

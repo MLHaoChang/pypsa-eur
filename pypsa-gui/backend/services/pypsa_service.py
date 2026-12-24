@@ -109,8 +109,11 @@ class PyPSAService:
     # endpoints only take this lock; the active-network load/save paths take
     # pypsa_lock first, then this one. STAYS A SINGLE SHARED INSTANCE even once
     # multiple project contexts are resident — it guards process-global HDF5
-    # library state, not per-project data.
-    _netcdf_io_lock: threading.Lock = threading.Lock()
+    # library state, not per-project data. Re-entrant: gridspine's reader takes
+    # it too (`gridspine/netcdf_lock.py`), also when its caller already holds it.
+    # Never `await` or `yield` while holding it: every coroutine of the event
+    # loop runs on one thread, and a re-entrant lock lets that thread in again.
+    _netcdf_io_lock: threading.RLock = threading.RLock()
 
     # Thread-local "solving context" (B4). When a solver worker thread binds it
     # (via `solving_context()`), the transient-registry mark/unmark/clear target
@@ -333,31 +336,51 @@ class PyPSAService:
     @classmethod
     def adopt_process_foreground(cls) -> ProjectContext | None:
         """
-        Hand the process foreground context to the first session that asks, ONCE.
+        Hand the process foreground context to the session that asks, ONCE, or
+        return None: the session then starts with an empty draft.
 
         `_active` is a BOOTSTRAP slot, not a shared workspace. Before Step 0b it
         was the one place an unbound network could live; now each session owns
         its own scratch context, and `_active` exists only for callers with no
         session at all (the solve dispatcher, eviction, direct in-process use).
 
-        Adopt-once resolves the handover without reintroducing sharing: the
-        first session to need a scratch context takes `_active` over and CLEARS
-        it under the registry lock, so a second session cannot adopt the same
-        object. Returns None when there is nothing to adopt.
-
-        In production this is nearly always a no-op on an empty network — the
-        lifespan creates one at startup and no request-path code writes `_active`
-        any more. It matters for two real cases: a process that was serving
-        before this change and still holds a bound foreground, and any
-        in-process caller (tests, scripts) that installs a network directly and
-        then drives the app over HTTP.
+        Local mode hands it over: the process has one user. Outside local mode
+        nothing is handed over, because the slot is for callers without a
+        session. The exception is a context marked `adoptable`, which only the
+        test helpers set. Such a hand-over clears the slot under the registry
+        lock, so a second session cannot adopt the same object.
         """
+        import local_mode
+
         with cls._registry_lock:
             ctx = cls._active
-            if ctx is None:
+            # A saved project's context stays where it is: a session reaches a
+            # project through its pointer.
+            if ctx is None or ctx.project_uuid:
                 return None
-            cls._active = None
-            return ctx
+            if ctx.adoptable or local_mode.is_local_mode():
+                ctx.adoptable = False
+                cls._active = None
+                return ctx
+        if len(ctx.network.buses):
+            # No request path writes this slot, so something else did.
+            logger.warning("the process foreground holds a network with components")
+        return None
+
+    @classmethod
+    def discard_bound_scratch(cls, key: str | None) -> None:
+        """
+        Empty the scratch slot `key` when it holds a saved project's context.
+
+        A scratch slot is for unsaved drafts. Only this slot entry goes: the
+        project's own entry is untouched, and nothing is written back.
+        Checked and removed in one `_registry_lock` section, so a draft another
+        request has just registered is never the one removed.
+        """
+        with cls._registry_lock:
+            ctx = cls._contexts.get(key)
+            if ctx is not None and ctx.project_uuid:
+                del cls._contexts[key]
 
     @classmethod
     def rekey_context(cls, ctx: ProjectContext) -> None:
@@ -853,13 +876,10 @@ class PyPSAService:
         # become readable — and persistable — from another session's project.
         #
         # The isolation is the dataclass default (`field(default_factory=dict)`),
-        # NOT the absence of a line here: `prev` above is `cls._active`, which
-        # after Step 0b is None for the whole life of a serving process (the first
-        # session adopts the foreground and clears it), so every `carry_*` in this
-        # method is already dead on a real server. A `carry_user_ts` flag would
-        # therefore look harmless AND be untestable through the request path —
-        # which is why there isn't one. Measured: a mutant that added the carry
-        # changed nothing, because `prev` is None.
+        # NOT the absence of a line here: `prev` above is the process
+        # foreground, not the session's context. That is why there is no
+        # `carry_user_ts` flag, and no caller in the app passes the two that
+        # exist.
         return ProjectContext(network=n, **kwargs)
 
     @classmethod
@@ -930,7 +950,7 @@ class PyPSAService:
         return cls._ensure_active().mutation_lock
 
     @classmethod
-    def get_netcdf_io_lock(cls) -> threading.Lock:
+    def get_netcdf_io_lock(cls) -> threading.RLock:
         return cls._netcdf_io_lock
 
     @staticmethod
@@ -945,16 +965,39 @@ class PyPSAService:
         Normalising HERE fixes the project save, the io export and the undo
         snapshot at once, and a fourth caller added later inherits it.
 
-        It deliberately does NOT take ``get_netcdf_io_lock()``: that lock is
-        not reentrant and all three callers already hold it, so taking it
-        again would deadlock the save while the mutation lock is held — the
-        app would wedge rather than error.
+        It deliberately does NOT take ``get_netcdf_io_lock()``: every caller
+        holds it around the whole write, so that the rename belongs to it
+        (``tests/test_netcdf_lock_paths.py`` checks the callers).
         """
         from services.adequacy.eh_columns import normalise_eh_columns
         from services.adequacy.occurrence import normalise_flag_column
         normalise_flag_column(n)
         normalise_eh_columns(n)
-        n.export_to_netcdf(str(path))
+        # The same network is written as the same bytes (E6-16): what compares the
+        # file's hash (the grid study, a decision study, a comparison) must not
+        # read "out of date" after a save that changed nothing. PyPSA itself walks
+        # its components as a set, in another order after every restart, and puts
+        # the columns of a result in the order of the components only at a load.
+        ds = n.export_to_netcdf()
+        lists = []
+        for name in sorted(n.all_components):
+            c = n.components[name]
+            lists.append(c["list_name"])
+            place = {x: i for i, x in enumerate(n.static(name).index)}
+            for attr in c["defaults"].index[~c["defaults"]["static"].astype(bool)]:
+                dim = f"{c['list_name']}_t_{attr}_i"
+                if dim in ds.dims:
+                    columns = list(ds[dim].values)
+                    order = sorted(range(len(columns)), key=lambda i: (place.get(columns[i], len(place)), columns[i]))
+                    if order != list(range(len(columns))):
+                        ds = ds.isel({dim: order})
+        lists.sort(key=len, reverse=True)
+
+        def component(variable) -> str:
+            return next((x for x in lists if str(variable).startswith(f"{x}_")), "")
+
+        # Within a component the order stays: it is the order of its columns after a load.
+        ds[sorted(ds.variables, key=component)].to_netcdf(path)
 
     @staticmethod
     def import_network_from_netcdf(n, path) -> None:
@@ -968,7 +1011,7 @@ class PyPSAService:
         means the dtype is right from the first request after a load.
 
         Like the export helper it does NOT take ``get_netcdf_io_lock()`` —
-        the lock is not reentrant and every caller already holds it.
+        every caller already holds it.
         """
         from services.adequacy.eh_columns import normalise_eh_columns
         from services.adequacy.occurrence import normalise_flag_column
@@ -1469,7 +1512,7 @@ class PyPSAService:
         cls._contexts.pop(project_id, None)
         active = cls._active
         if active is not None and active.registry_key == project_id:
-            cls.bind_project(None, org_id=None, project_uuid=None, storage_dir=None)
+            cls.bind_project(None, org_id=None, project_uuid=None, storage_dir=None, ctx=active)
 
     @classmethod
     def list_ids(cls) -> list[str]:
@@ -1743,3 +1786,13 @@ class PyPSAService:
             return
         with ctx.transient_lock:
             ctx.transient_rows.clear()
+
+
+# gridspine reads netCDF files too, on the queue's threads: one lock for both.
+# A build without the engine has no gridspine (see `gridspine_service`).
+try:
+    from gridspine.netcdf_lock import use_lock as _use_lock
+except ImportError:
+    pass
+else:
+    _use_lock(PyPSAService.get_netcdf_io_lock())

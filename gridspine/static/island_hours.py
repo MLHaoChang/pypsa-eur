@@ -12,8 +12,10 @@ each ``(period, hour)``:
 * **I5** (``island_fault_levels``, ``relay_check``) and **I5b**
   (``unbalanced_fault_levels``, ``earth_reference``,
   ``earth_fault_relay_check``) in two ``case``s:
-  * ``islanding``: just after the PCC opens, with the gensets that run at
-    the hour (I3a's ``online``, else the dispatch);
+  * ``islanding``: just after the PCC opens, with the genset units that run
+    at the hour (``frequency.cold_gensets``: marked as always running, or
+    delivering power; of several units the fewest that carry the dispatch).
+    The grid-connected figures beside a relay keep every built unit;
   * ``steady``: after every genset with island data has joined.
 
 The island holds the units built in the hour's period (``status`` 1) and no
@@ -31,12 +33,14 @@ import pickle
 
 import pandas as pd
 
+from gridspine.schema.island import REQ_DEFAULTS
+from gridspine.schema.switches import refuse_built
 from gridspine.static import fault_heat as FH
 from gridspine.static import island_flow as IF
 from gridspine.static import island_sc as SC
 from gridspine.static import island_sc_seq as SEQ
 from gridspine.static import voltage_factor as VF
-from gridspine.static.frequency import built, cold_gensets
+from gridspine.static.frequency import NOT_JUDGED, RUNNING_RULE, _running_campus, _running_shares, built, cold_gensets
 
 CASES = ("islanding", "steady")
 _KEY = ("period", "hour")
@@ -65,7 +69,9 @@ EARTH_RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "fault_bus", "i_pickup_e_k
                        "grid_e_ka", "sensitivity", "verdict", "detail", "assumed")
 SUMMARY_KEYS = ("label", "ledger", "models", "island_hours", "not_viable_hours", "gate_failing_hours",
                 "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_determinable_hours",
-                "fault_rule")
+                "running_rule", "fault_rule")
+#: Two more, only in a run where a relay requirement has two values (``island_static_campus``' ``differences``).
+TWO_VALUES_KEYS = ("not_judged", "not_judged_relay_hours")
 #: The model behind each table (the panel names it from this text).
 MODELS = {
     "flow": "steady-state island load flow (pandapower), droop-weighted distributed slack, P and current limits "
@@ -81,9 +87,11 @@ MODELS = {
 for _name, _same in (("flow_units", "flow"), ("flow_bus", "flow"), ("flow_branch", "flow"),
                      ("relays_imax", "relays")):
     MODELS[_name] = MODELS[_same]
-CASE_NOTE = ("island_hours: the islanding case is the instant the PCC opens with the gensets that run at the hour "
-             "(the seamless and planned scenarios); under ups_bridged the bus is dead at 0+ and the gensets start "
+CASE_NOTE = ("island_hours: the islanding case is the instant the PCC opens with the genset units that run at the hour, "
+             "the fewest that carry the dispatch where the unit size is stated, else the whole genset (the seamless and planned scenarios); under ups_bridged the bus is dead at 0+ and the gensets start "
              "cold, so only the steady case applies there")
+STEADY_NOTE = ("island_hours: the steady case keeps every unit built in the period, stopped gensets included, also at an "
+               "hour whose tie is open; the frequency check there counts only the gensets that run")
 #: The inputs each model reads, by unit field (``campus.params`` names). A
 #: row's ``assumed`` names those of its island's units, branches and
 #: requirements whose source is ``assumed``, and the defaults the model
@@ -136,6 +144,7 @@ def island_cases(campus, rows, unit_rows=None) -> dict:
     """``{case: the units in the island}`` at one hour: ``steady`` every
     unit built in the period, ``islanding`` less the gensets that are not
     running (``frequency.cold_gensets``)."""
+    refuse_built(campus)
     steady = built(rows)
     return {"islanding": steady - cold_gensets(campus, rows, unit_rows), "steady": steady}
 
@@ -153,6 +162,7 @@ def assumed_inputs(campus, online, model) -> list:
     ``unbalanced``, ``earth_relays``) rests on in an island of ``online``
     units, as ``ELEMENT.param`` (sorted). A relay's own pickup is added per
     row by the caller."""
+    refuse_built(campus)
     branches = (set(campus.net.line["name"].astype(str)) | set(campus.net.trafo["name"].astype(str))
                 | set(campus.series_capacitors.index.astype(str)))
     kinds = campus.units["kind"]
@@ -186,25 +196,26 @@ def _tagged(df, key, cols):
     return [{**key, **{c: r.get(c) for c in cols if c not in key}} for r in df.to_dict("records")]
 
 
-def _fault_tables(campus, online, kept) -> dict:
+def _fault_tables(campus, online, kept, as_built=None) -> dict:
     """The five I5/I5b tables of the island of ``online`` units, by function
-    name. They read nothing but the campus and ``online``, so they are
-    computed once per campus content (every field, by digest) and set of
-    online units; ``kept`` holds them and lives as long as its caller's run.
+    name. They read nothing but the campus (its gensets at their running
+    units), the site ``as_built`` for the grid-connected figures and
+    ``online``, so they are computed once per content of both (every field,
+    by digest) and set of online units; ``kept`` holds them and lives as long as its caller's run.
     A campus that cannot be pickled is computed each time. The frames are
     shared: a caller copies before it changes one."""
     try:
-        key = (hashlib.sha256(pickle.dumps(campus, pickle.HIGHEST_PROTOCOL)).digest(), frozenset(online))
+        key = (hashlib.sha256(pickle.dumps((campus, as_built or campus), pickle.HIGHEST_PROTOCOL)).digest(), frozenset(online))
     except Exception:  # whatever a field's own pickling raises: the tables do not need it
         key = None
     if key in kept:
         return kept[key]
     tables = {
         "island_fault_levels": SC.island_fault_levels(campus, online=online),
-        "relay_check": SC.relay_check(campus, online=online),
+        "relay_check": SC.relay_check(campus, online=online, as_built=as_built),
         "unbalanced_fault_levels": SEQ.unbalanced_fault_levels(campus, online=online),
         "earth_reference": SEQ.earth_reference(campus, online=online),
-        "earth_fault_relay_check": SEQ.earth_fault_relay_check(campus, online=online),
+        "earth_fault_relay_check": SEQ.earth_fault_relay_check(campus, online=online, as_built=as_built),
     }
     if key is not None:
         kept[key] = tables
@@ -215,9 +226,11 @@ def island_static_hour(campus, rows, unit_rows=None, key=None, kept=None) -> dic
     """``{table: [rows]}`` for one hour (see the module docstring); ``key``
     (``period``, ``hour``) goes in front of every row. ``kept``: the run's
     ``_fault_tables`` so far."""
+    refuse_built(campus)
     key = dict(key or {})
     kept = {} if kept is None else kept
     cases = island_cases(campus, rows, unit_rows)
+    running = _running_campus(campus, _running_shares(campus, rows, cold_gensets(campus, rows, unit_rows)))
     out = {name: [] for name, _ in TABLES}
     res = IF.island_flow(campus, rows, online=cases["steady"])
     gate = IF.check_gate(res)
@@ -234,8 +247,9 @@ def island_static_hour(campus, rows, unit_rows=None, key=None, kept=None) -> dic
                                   FLOW_BRANCH_COLUMNS)
     for case in CASES:
         online = cases[case]
+        site = running if case == "islanding" else campus
         ck = {**key, "case": case}
-        tables = _fault_tables(campus, online, kept)
+        tables = _fault_tables(site, online, kept, campus)
         out["sc"] += _tagged(tables["island_fault_levels"].assign(
             assumed="; ".join(assumed_inputs(campus, online, "sc"))), ck, SC_COLUMNS)
         relays = tables["relay_check"]
@@ -264,9 +278,36 @@ def _with_pickup(campus, df, base, pickup):
                               for r in df["relay"]])
 
 
-def island_static_study(campus, hourly, hours, island_unit_hourly=None) -> IslandStatic:
+def _two_values(rows, unclear, current, pickup, sees) -> list:
+    """The relay ``rows`` with the verdicts that rest on a requirement with two values not judged
+    (``unclear``, ``frequency.two_values``): one that the two sensitivities decide differently, and a relay
+    that ``sees`` the fault when the fault's own sources have two values. One that is blind stays blind."""
+    sensitivity, sources = unclear.get("relay_sensitivity"), unclear.get("gfl_min_case")
+    out = []
+    for r in rows:
+        why = []
+        if sensitivity is not None and r["verdict"] != NOT_DETERMINABLE:
+            low, high = sorted(REQ_DEFAULTS["relay_sensitivity"] if v is None else float(v)
+                               for v in (sensitivity.settings, sensitivity.campus))
+            if low * r[pickup] <= r[current] < high * r[pickup]:
+                why.append(str(sensitivity))
+        if sources is not None and r["verdict"] == sees:
+            why.append(str(sources))
+        out.append({**r, "verdict": NOT_JUDGED, "detail": "; ".join(why)} if why else r)
+    return out
+
+
+def not_judged_relay_hours(study: IslandStatic) -> list:
+    """The relays not judged, by hour and case."""
+    return sorted([list(x) for df in (study.relays, study.earth_relays)
+                   for x in _pairs(df, (*_CASE_KEY, "relay"), lambda d: d["verdict"] == NOT_JUDGED)])
+
+
+def island_static_study(campus, hourly, hours, island_unit_hourly=None, unclear=None) -> IslandStatic:
     """I4, I5 and I5b at ``hours``, ``[(period, hour)]``, from the campus
-    hourly table and, when given, I3a's per-unit table (validated)."""
+    hourly table and, when given, I3a's per-unit table (validated).
+    ``unclear``: the relay requirements with two values (``_two_values``)."""
+    refuse_built(campus)
     from gridspine.schema.island import validate_island_unit_hourly
 
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
@@ -279,6 +320,9 @@ def island_static_study(campus, hourly, hours, island_unit_hourly=None) -> Islan
         key = {"period": int(period), "hour": int(hour)}
         for name, part in island_static_hour(campus, rows, urows, key, kept).items():
             acc[name] += part
+    if unclear:
+        acc["relays"] = _two_values(acc["relays"], unclear, "relay_ka", "pickup_ka", SC.SEES)
+        acc["earth_relays"] = _two_values(acc["earth_relays"], unclear, "relay_e_ka", "i_pickup_e_ka", SEQ.SEES_E)
     return IslandStatic(**{name: pd.DataFrame(acc[name], columns=list(cols)) for name, cols in TABLES})
 
 
@@ -296,7 +340,7 @@ def summary(study: IslandStatic, hours) -> dict:
     f = study.flow
     return {
         "label": LABEL,
-        "ledger": [*SC.LEDGER, *SEQ.LEDGER, *FH.LEDGER, *VF.LEDGER, CASE_NOTE],
+        "ledger": [*SC.LEDGER, *SEQ.LEDGER, *FH.LEDGER, *VF.LEDGER, CASE_NOTE, STEADY_NOTE],
         "models": dict(MODELS),
         "island_hours": [[int(p), int(h)] for p, h in hours],
         "not_viable_hours": [list(x) for x in _pairs(f, ("period", "hour", "reason"), lambda d: ~d["viable"].astype(bool))],
@@ -314,5 +358,6 @@ def summary(study: IslandStatic, hours) -> dict:
                                        lambda d: d["verdict"] == SC.NOT_CALCULATED)]
             + [list(x) for x in _pairs(study.unbalanced, (*_CASE_KEY, "bus"),
                                        lambda d: d["note"].fillna("").str.startswith(NOT_DETERMINABLE))]),
+        "running_rule": RUNNING_RULE,
         "fault_rule": SC.FAULT_RULE,
     }
