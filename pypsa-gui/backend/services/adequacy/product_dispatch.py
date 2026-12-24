@@ -8,13 +8,12 @@ that its caller gives it.
 
 * **No foresight of outages.** A linear plan over ``WINDOW`` hours is made again every ``STEP`` hours and at every
   outage change. It takes the present outages as lasting; weather and demand inside the window are taken as known.
-* **Order of value.** Loads by priority; then missed product, first what is at its deadline, then in the order of
-  serving; then the stores. ``_prices`` sets each price above all that comes after it. An hour goes before every later
-  one, whatever the rank (``_hour_by_hour``), so no loss is placed while a store could still serve. The
-  step per hour of a make-up is larger than the reward for a full store: otherwise the store fills first and the
-  figure depends on the window.
-* **Late delivery.** A missed amount can come in up to ``make_up_hours`` later, from production only: drawing on a
-  product store costs more than a make-up earns. The deadlines inside the window are rows of the plan.
+* **Order of serving**, decided in steps (``_in_steps``): each keeps what the one before has reached, so no price has to
+  weigh one against the other. First the losses: an hour before every later one, and in an hour the loads by rank, so
+  no loss is placed while a store could still serve. Then as little as possible from the product stores; then the
+  amounts at their deadline; then the other missed amounts, in the order of serving and early; then full stores.
+* **Late delivery.** A missed amount can come in up to ``make_up_hours`` later, from production only: product stores
+  give no more than the losses ask for. The deadlines inside the window are rows of the plan.
 * **A reserve is kept for the whole window.** A store that leaks therefore stops a little above its lowest level.
 * **Prices play no part.** Stores fill whenever they can, as in ``mc.py``. A plant run for cost can hold less.
 * **One plan for one state.** Every solve starts cold, so its answer depends on its inputs alone, never on the draws
@@ -47,13 +46,11 @@ __all__ = [
 #: Hours after which a plan is made again at the latest.
 STEP = 24
 
-# The plan's prices (``_prices``), per unit of value: what a full store earns in a window, and a make-up at least.
-_KEEP, _MAKE_UP = 0.2, 1.0
+# The prices of the first and the last step, per unit of value. The first one's plan is final when nothing is missed
+# and nothing is open; else the steps decide, and these prices only fill the stores.
+_LOSS, _GONE, _MAKE_UP, _DRAW, _KEEP = 100.0, 2.0, 1.0, 3.0, 0.2
 #: How much more the first hour of the window counts than the one after its last.
 _EARLY, _EARLY_MAKE_UP = 0.1, 0.5
-#: Each price outweighs whatever its supply could give to all that comes after it, by this factor. It is more than the
-#: first hour's extra.
-_ABOVE = 2.0
 #: The smallest load is one unit of value, unless the largest is more than this many times as large.
 _SPREAD = 1e4
 #: The solver's error per row and bound, and the slack an hour's result has while later hours are served. The slack is
@@ -61,6 +58,13 @@ _SPREAD = 1e4
 _EXACT, _HELD = 1e-9, 5e-7
 #: Decimals of a level or an open amount that one plan hands to the next, in the plan's own units.
 _DECIMALS = 6
+#: HiGHS' simplex strategies, and what is tried in turn when it finds no plan: option, value, usual value.
+_DUAL, _PRIMAL = 1, 4
+_OTHER_WAYS = (
+    ("presolve", "off", "choose"),
+    ("simplex_strategy", _PRIMAL, _DUAL),
+    ("solver", "ipm", "choose"),
+)
 _TOL = 1e-6
 #: Plans kept for use again; past it the store of plans starts afresh.
 MAX_PLANS = 100_000
@@ -98,39 +102,6 @@ def _best_yield(system: ProductSystem, worth: np.ndarray) -> np.ndarray:
     return out
 
 
-def _burden(
-    system: ProductSystem, worth: np.ndarray, bus: int, seen: frozenset = frozenset()
-) -> float:
-    """What one unit delivered at ``bus`` takes from the others at most, by any way that supplies it."""
-    most = float(worth[bus])
-    for f in system.flows:
-        gives = max((float(np.max(k)) for b, k in f.ports if b == bus), default=0.0)
-        takes = [
-            (b, float(np.max(-np.asarray(k))))
-            for b, k in f.ports
-            if b != bus and np.min(k) < 0.0
-        ]
-        if gives > 0.0 and not any(b in seen for b, _ in takes):
-            more = seen | {bus}
-            total = sum(x * _burden(system, worth, b, more) for b, x in takes)
-            most = max(most, total / gives)
-    return most
-
-
-@dataclass(frozen=True)
-class _Prices:
-    """``value``: the unit each bus is counted in. The others say what a unit costs: ``loss`` not served, ``now`` not
-    served in the hour that goes first, ``gone`` not made up in time, ``draw`` taken from a product store at the bus.
-    ``late``: what a unit made up earns."""
-
-    value: np.ndarray
-    late: dict
-    gone: dict
-    draw: np.ndarray
-    loss: dict
-    now: dict
-
-
 def _unit_values(system: ProductSystem) -> np.ndarray:
     """What a unit at each bus can give the load of the lowest rank that it reaches, whose largest hour counts 1."""
     value = np.zeros(len(system.buses))
@@ -142,49 +113,6 @@ def _unit_values(system: ProductSystem) -> np.ndarray:
     value[value <= 0.0] = 1.0
     sizes = [float(mw.max()) * value[b] for b, mw in system.demand.items()]
     return value / min(1.0, max(min(sizes), max(sizes) / _SPREAD))
-
-
-def _prices(system: ProductSystem) -> _Prices:
-    """One ladder: a store that is full, a make-up, an amount at its deadline, product taken from a store, a load not
-    served, one not served now. Within each step the loads go by rank and the products in their order of serving."""
-    value = _unit_values(system)
-    products = [b for b, _terms in system.products.values()]
-    worth = np.zeros(value.size)
-    # An hour earlier has to outweigh an hour earlier of all that comes after, too: here of a store filled.
-    for s in system.stores:
-        worth[s.bus] = _KEEP / _EARLY_MAKE_UP * value[s.bus]
-
-    def step(groups, most: float, least: float = 0.0) -> dict:
-        """The next prices, ``groups`` from the last to the first; ``most``: the largest factor on one of them."""
-        prices: dict = {}
-        for group in groups:
-            below = _best_yield(system, worth)
-            for b in group:
-                burden = _burden(system, below, b)
-                prices[b] = max(_ABOVE * burden, least * value[b])
-            for b in group:
-                worth[b] = max(worth[b], prices[b] * most)
-        return prices
-
-    by_product = [(b,) for b in reversed(products)]
-    late = step(by_product, 1.0 + _EARLY_MAKE_UP, _MAKE_UP)
-    gone = step(by_product, 1.0)
-    # A unit made up at its deadline earns the one and saves the other.
-    both = np.zeros(value.size)
-    for b in products:
-        both[b] = late[b] * (1.0 + _EARLY_MAKE_UP) + gone[b]
-    draw = _ABOVE * _best_yield(system, both)
-    worth = np.maximum(worth, both)
-    for s in system.stores:
-        if not s.battery:
-            worth[s.bus] = max(worth[s.bus], draw[s.bus])
-    for s in system.stores:
-        worth[s.bus] = max(worth[s.bus], _KEEP / _EARLY * value[s.bus])
-    for b in products:
-        worth[b] = max(worth[b], late[b] * _EARLY_MAKE_UP / _EARLY)
-    ranks = list(reversed(system.ranks))
-    loss = step(ranks, 1.0 + _EARLY, _MAKE_UP)
-    return _Prices(value, late, gone, draw, loss, step(ranks, 1.0))
 
 
 class _Model:
@@ -243,12 +171,26 @@ class _Model:
                 self.limit[i, t] = row(
                     -math.inf, math.inf, [(t, p.late, 1.0), (t, p.short, -1.0)]
                 )
+        # What a step has reached, so that the next ones keep it: free until then.
+        draws = [s.draw for s in d.stores if not s.of.battery]
+        self.drawn = row(
+            -math.inf, math.inf, [(t, c, 1.0) for t in range(hours) for c in draws]
+        )
+        self.gone = [
+            row(-math.inf, math.inf, [(t, p.gone, 1.0) for t in range(hours)])
+            for p in d.products
+        ]
+        early = 1.0 + _EARLY_MAKE_UP * (1.0 - np.arange(hours) / hours)
+        self.late = [
+            row(-math.inf, math.inf, [(t, p.late, early[t]) for t in range(hours)])
+            for p in d.products
+        ]
         shape = (len(low), hours * nc)
         matrix = sp.csc_matrix((vals, (rows, cols)), shape=shape)
         lp = highspy.HighsLp()
         lp.num_col_, lp.num_row_ = shape[1], shape[0]
-        self.costs, self.now = d.cost(hours)
-        lp.col_cost_ = self.costs.ravel()
+        self.costs = d.cost(hours)
+        lp.col_cost_ = self.costs.ravel().copy()
         lp.col_lower_, lp.col_upper_ = np.zeros(shape[1]), np.zeros(shape[1])
         lp.row_lower_, lp.row_upper_ = np.array(low), np.array(high)
         lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
@@ -269,18 +211,37 @@ class _Model:
         self.all_rows = np.arange(shape[0], dtype=np.int32)
         self.low, self.high = np.array(low), np.array(high)
 
-    def solve(self) -> np.ndarray:
+    def solve(self, costs: np.ndarray, *, cold: bool = False) -> np.ndarray:
+        """The best plan for ``costs``. After the first one (``cold``) the last plan still keeps to all limits, so the
+        solver goes on from it."""
+        self.solver.changeColsCost(
+            self.all_columns.size, self.all_columns, costs.ravel()
+        )
+        self.solver.setOptionValue("simplex_strategy", _DUAL if cold else _PRIMAL)
         self.solver.run()
-        if self.solver.getModelStatus() != self.optimal:
-            # Going on from the last solution, HiGHS can end in an error of its own; a fresh start has none of it.
+        for key, value, usual in _OTHER_WAYS:
+            if self.solver.getModelStatus() == self.optimal:
+                break
+            # HiGHS can give up on a plan that exists. Then it starts afresh in another way.
             self.solver.clearSolver()
+            self.solver.setOptionValue(key, value)
             self.solver.run()
+            self.solver.setOptionValue(key, usual)
         if (status := self.solver.getModelStatus()) != self.optimal:
             raise RuntimeError(
                 f"The product simulation found no plan for the next {self.hours} h ({status}). This is a fault in "
                 "the program, not in the project."
             )
         return np.asarray(self.solver.getSolution().col_value).reshape(self.hours, -1)
+
+    def keep(self, row: int, terms: np.ndarray, plan: np.ndarray, most: bool) -> None:
+        """Later steps keep the sum over ``terms`` that ``plan`` has in ``row``, at ``most`` or at least."""
+        reached = float((terms * plan).sum())
+        slack = _HELD + _EXACT * abs(reached)
+        low, high = (
+            (-math.inf, reached + slack) if most else (reached - slack, math.inf)
+        )
+        self.solver.changeRowBounds(row, low, high)
 
 
 @dataclass(frozen=True)
@@ -321,8 +282,7 @@ class Dispatch:
             int(step),
             float(early),
         )
-        self.prices = _prices(system)
-        self.value = self.prices.value
+        self.value = _unit_values(system)
         hours = system.year.max() + 1
         self.highs: list[np.ndarray] = []
         self.lows: list[np.ndarray] = []
@@ -394,22 +354,20 @@ class Dispatch:
         self.plans: dict = {}
         self.solves = 0
 
-    def cost(self, hours: int) -> tuple[np.ndarray, np.ndarray]:
-        """What each column costs per unit of value, hour by hour of the window; and what each load costs in the hour
-        that goes first."""
-        cost, x = np.zeros((hours, self.columns)), self.prices
+    def cost(self, hours: int) -> np.ndarray:
+        """What each column costs per unit of value in the first and the last step, hour by hour of the window."""
+        cost = np.zeros((hours, self.columns))
         sooner = 1.0 - np.arange(hours) / hours
-        for b, c in self.short.items():
-            cost[:, c] = x.loss[b] / self.value[b] * (1.0 + self.early * sooner)
+        for c in self.short.values():
+            cost[:, c] = _LOSS * (1.0 + self.early * sooner)
         for p in self.products:
-            earned = x.late[p.bus] / self.value[p.bus]
-            cost[:, p.late] = -earned * (1.0 + _EARLY_MAKE_UP * sooner)
-            cost[:, p.gone] = x.gone[p.bus] / self.value[p.bus]
+            cost[:, p.late] = -_MAKE_UP * (1.0 + _EARLY_MAKE_UP * sooner)
+            cost[:, p.gone] = _GONE
         for s in self.stores:
             cost[:, s.level] = -_KEEP / hours
             if not s.of.battery:
-                cost[:, s.draw] = x.draw[s.of.bus] / self.value[s.of.bus]
-        return cost, np.array([x.now[b] / self.value[b] for b in self.short])
+                cost[:, s.draw] = _DRAW
+        return cost
 
     def _plan(
         self, idx, down: tuple, levels: tuple, still: tuple, due: tuple
@@ -449,36 +407,71 @@ class Dispatch:
                     p.terms.delivery_limit * self.value[p.bus] - self.demand[p.bus, idx]
                 )
         m.solver.changeRowsBounds(m.all_rows.size, m.all_rows, at, to)
-        plan = self._hour_by_hour(m, m.solve())[: self.step].copy()
+        plan = self._in_steps(m, any(still))[: self.step].copy()
         self.solves += 1
         if len(self.plans) >= MAX_PLANS:
             self.plans.clear()
         self.plans[key] = plan
         return plan
 
-    def _hour_by_hour(self, m: _Model, plan: np.ndarray) -> np.ndarray:
-        """``plan``, or the one that serves each hour before any later one.
-
-        One set of prices can hold product back from its contract now, to turn it into electricity for a later hour.
-        How much then depends on the window. So where an hour has a loss while a store still holds something, that hour
-        is served as far as it can be, with the losses of the hours before it held, and so on up to the next plan."""
+    def _in_steps(self, m: _Model, is_open: bool) -> np.ndarray:
+        """The plan that serves in the order of the module's text. ``is_open``: a missed amount can still come in."""
+        plan = m.solve(m.costs, cold=True)
         shorts = np.array(list(self.short.values()), dtype=np.int32)
-        levels = [s.level for s in self.stores]
-        if not levels or shorts.size < 2:
-            return plan
-        for t in range(min(self.step, m.hours)):
-            if plan[t, shorts].max() <= _TOL or plan[t, levels].max() <= _TOL:
-                continue
-            before = (np.arange(t)[:, None] * self.columns + shorts).ravel()
-            held = np.maximum(plan[:t, shorts], 0.0) + _HELD
-            m.solver.changeColsBounds(
-                t * shorts.size, before, np.zeros(before.size), held.ravel()
-            )
-            now = t * self.columns + shorts
-            m.solver.changeColsCost(now.size, now, m.now)
-            plan = m.solve()
-            m.solver.changeColsCost(now.size, now, m.costs[t, shorts])
-        return plan
+        misses = plan[:, shorts].max() > _TOL
+        if not misses and not is_open:
+            return plan  # nothing to weigh up
+
+        # What the steps so far have reached has a price in the later ones: they are not to use up its slack.
+        kept = np.zeros_like(m.costs)
+
+        def terms(columns, hours=slice(None), factor=1.0) -> np.ndarray:
+            x = np.zeros_like(m.costs)
+            x[hours, columns] = factor
+            return x
+
+        def hold(t, columns) -> None:
+            """Later steps miss no more than this plan does in the hours ``t``."""
+            t = np.atleast_1d(t)
+            at = (t[:, None] * self.columns + columns).ravel().astype(np.int32)
+            reached = np.maximum(plan[t][:, columns], 0.0).ravel()
+            most = reached + _HELD + _EXACT * reached
+            m.solver.changeColsBounds(at.size, at, np.zeros(at.size), most)
+            kept[t[:, None], columns] = _LOSS
+
+        if misses:
+            loss = np.zeros_like(m.costs)
+            loss[:, shorts] = m.costs[:, shorts] / _LOSS
+            plan = m.solve(loss)
+            for t in range(min(self.step, m.hours)):
+                for group in self.system.ranks:
+                    columns = np.array([self.short[b] for b in group], dtype=np.int32)
+                    if plan[t, columns].max() > _TOL:
+                        plan = m.solve(terms(columns, t) + kept)
+                    hold(t, columns)
+            if m.hours > self.step:
+                loss[: self.step] = 0.0
+                plan = m.solve(loss + kept)
+                hold(np.arange(self.step, m.hours), shorts)
+        else:
+            hold(np.arange(m.hours), shorts)
+        late = [p for p in self.products if p.terms.make_up_hours]
+        if late:
+            draws = [s.draw for s in self.stores if not s.of.battery]
+            if draws:
+                x = terms(draws)
+                m.keep(m.drawn, x, m.solve(x + kept), most=True)
+                kept += _DRAW * x
+            for p in late:
+                x = terms(p.gone)
+                m.keep(m.gone[self.products.index(p)], x, m.solve(x + kept), most=True)
+                kept += _DRAW * x
+            sooner = 1.0 - np.arange(m.hours) / m.hours
+            for p in late:
+                x = terms(p.late, factor=1.0 + _EARLY_MAKE_UP * sooner)
+                m.keep(m.late[self.products.index(p)], x, m.solve(kept - x), most=False)
+                kept -= _DRAW * x
+        return m.solve(m.costs + kept)
 
     def run(
         self,
