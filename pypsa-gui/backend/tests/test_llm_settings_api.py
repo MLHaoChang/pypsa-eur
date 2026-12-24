@@ -165,7 +165,7 @@ def test_profiles_route_allows_any_authenticated_member(client):
     # id/label/wire plus the P28 `chat_ready` boolean (deferred spec §3.1,
     # D-3) — no base_url, no key hint, no key-env name.
     for p in body["profiles"]:
-        assert set(p.keys()) == {"id", "label", "wire", "chat_ready"}
+        assert set(p.keys()) == {"id", "label", "wire", "chat_ready", "run_ready"}
         assert isinstance(p["chat_ready"], bool)
 
 
