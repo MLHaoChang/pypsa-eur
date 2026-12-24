@@ -8,10 +8,8 @@ Carved out of ``services/solver_service.py`` in the same spirit as the
 backend decomposition (spec `2026-09-04-backend-god-file-decomposition-design`):
 this is solver-layer code, it is imported back into ``solver_service`` as a
 re-export so every existing caller and test keeps its import path, and it
-never imports back from there. What it does import from the solver layer is
-``_canonical_load_carrier_key`` — the load-carrier canonicalisation the
-scalers and this module must agree on — which lives in
-``services/solver/assumptions.py``.
+never imports back from there. Which buses and loads are electric comes from
+``services/carrier_kind.py``, as for the certification.
 
 These four are the FMEA/adequacy phases' contribution to the solver layer:
 
@@ -38,10 +36,13 @@ import pypsa  # noqa: F401  (string annotations below)
 
 from services import period_utils as _period_utils
 from services.adequacy.window import snapshot_label as _snapshot_label
-from services.solver.assumptions import _canonical_load_carrier_key
+from services.carrier_kind import demand_buses, electric_buses, electric_loads
 from services.solver.runtime import _safe_log
 
 logger = logging.getLogger(__name__)
+
+#: Every electrical load is switched off: there is no demand to hold a standard against.
+NO_LOAD_IN_SERVICE = "Every load is switched off ({names}), so {so}."
 
 
 def _prm_margin(cfg) -> float | None:
@@ -265,8 +266,8 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
     after the modelling-assumption transforms, so load scalers are already
     applied and the cap is a fraction of the demand the LP actually serves.
     Slack membership via services/adequacy/slack (never name literals);
-    "electrical" via the same _canonical_load_carrier_key the load views
-    use, so the target and the Results tab can never disagree on scope.
+    "electrical" via ``carrier_kind``, as the certification and the Results
+    tab read it, so they can never disagree on scope.
 
     The cap sums the INVOLUNTARY tier only (spec §4.4): demand response is a
     resource, not unserved energy — the DSR tests assert it stays
@@ -308,14 +309,7 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
         if gens is None or gens.empty or buses is None or loads is None:
             return
 
-        # Electrical bus set — canonical classifier, blank counts electrical.
-        elec_buses: set[str] = set()
-        if "carrier" in buses.columns:
-            for b in buses.index:
-                if _canonical_load_carrier_key(buses.at[b, "carrier"]) == "electrical":
-                    elec_buses.add(str(b))
-        else:
-            elec_buses = set(map(str, buses.index))
+        elec_buses = demand_buses(n)
 
         mask = involuntary_slack_mask(gens)
         slack_names = [
@@ -337,11 +331,18 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
         w = _period_utils.snapshot_weights(n, "generators", sns=snapshots)
 
         # Electrical demand per snapshot: static p_set overridden per-column
-        # by loads_t.p_set where present, restricted to electrical buses.
-        elec_loads = [
-            str(l) for l in loads.index
-            if str(loads.at[l, "bus"]) in elec_buses
-        ]
+        # by loads_t.p_set where present. A load that counts only because the
+        # app doesn't know its bus must be served, but buys no allowance.
+        from services.adequacy.demand import loads_in_service, off_words, with_loads_off
+        wired = electric_loads(n, certain=True)
+        on = set(map(str, loads_in_service(n)))
+        elec_loads = [l for l in wired if l in on]
+        if wired and not elec_loads:
+            # The limit stays, at 0 MWh as without these loads: a converter
+            # could else run on unserved supply.
+            _emit(NO_LOAD_IN_SERVICE.format(names=off_words(wired), so="no shortfall is allowed"))
+        elif len(elec_loads) < len(wired):
+            _emit(with_loads_off(None, [l for l in wired if l not in on]))
         demand = pd.Series(0.0, index=snapshots)
         p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
         for l in elec_loads:
@@ -829,7 +830,7 @@ def _only_over_other_carriers(n, imports: list[str], paths: dict) -> dict[str, n
     left out."""
     from services.adequacy.activity import period_blocks
 
-    elec_buses = _electrical_buses(n.buses)
+    elec_buses = electric_buses(n)
     all_ways = [(way, when) for branch in paths["ways"].values() for way, when in branch.items()]
     elec_ways = _electrical_ways(paths, elec_buses)
     if len(elec_ways) == len(all_ways):
@@ -863,7 +864,7 @@ def branch_limits_change_the_margin(n, cfg) -> bool:
     the answer is yes. The same where it takes long to work out."""
     if _prm_margin(cfg) is None:
         return False
-    elec_buses = _electrical_buses(n.buses)
+    elec_buses = electric_buses(n)
     imports = set(_grid_imports(n, elec_buses) or ())
     from services.solver.margin_flow import only_imports_bind
 
@@ -904,7 +905,7 @@ def reach_changes_the_margin(n, cfg) -> bool:
     from services.adequacy.activity import period_blocks
     from services.adequacy.energization import energized_mw_by_period
 
-    elec_buses = _electrical_buses(n.buses)
+    elec_buses = electric_buses(n)
     imports = _grid_imports(n, elec_buses)
     paths = supply_paths(n, imports)
     blocks = list(period_blocks(n.snapshots))
@@ -1188,16 +1189,6 @@ def _finite(v, default=float("nan")) -> float:
     return f if math.isfinite(f) else default
 
 
-def _electrical_buses(buses) -> set[str]:
-    """The SAME canonical classifier the ENS cap and the load views use, so
-    the standard and the Results tab can never disagree on scope. Blank
-    counts electrical."""
-    if "carrier" not in buses.columns:
-        return set(map(str, buses.index))
-    return {str(b) for b in buses.index
-            if _canonical_load_carrier_key(buses.at[b, "carrier"]) == "electrical"}
-
-
 def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) -> dict | None:
     """The scope both firm-capacity rows read (the reserve margin and the DC
     chain 20 firm-power rule): the electrical buses, the demand series on
@@ -1212,21 +1203,21 @@ def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) 
     if snapshots is None:
         snapshots = n.snapshots
 
-    elec_buses = _electrical_buses(buses)
+    # The supply side: the buses whose units the margin may credit.
+    elec_buses = electric_buses(n)
 
-    # ── the demand series, built EXACTLY as _wrap_with_ens_cap builds it
-    #    (electrical buses; loads_t.p_set overriding the static value per
-    #    column) — the two standards must read the same demand.
-    elec_loads = [
-        str(l) for l in loads.index
-        if str(loads.at[l, "bus"]) in elec_buses
-    ]
+    # ── the demand series, built as _wrap_with_ens_cap builds it
+    #    (loads_t.p_set overriding the static value per column), with the
+    #    loads on a bus the app doesn't know: the margin must cover them.
+    from services.adequacy.demand import demand_frame_for, loads_in_service
+    on = set(map(str, loads_in_service(n)))
+    wired = electric_loads(n)
+    elec_loads = [l for l in wired if l in on]
     demand = pd.Series(0.0, index=snapshots)
     # Phase 12c-0: the LP's demand basis. From a route (preflight, the
     # margin loop, the payload comparison) the frame is scaled through the
     # shared helper; inside the solve wrapper it is already scaled in place
     # and the caller says so.
-    from services.adequacy.demand import demand_frame_for
     p_set_t = demand_frame_for(
         n, cfg, demand_scaled_in_place=demand_scaled_in_place)
     for l in elec_loads:
@@ -1248,7 +1239,8 @@ def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) 
         period_of = pd.Series("ALL", index=snapshots)
         periods = ["ALL"]
     return {"snapshots": snapshots, "elec_buses": elec_buses, "demand": demand,
-            "period_of": period_of, "periods": periods}
+            "period_of": period_of, "periods": periods,
+            "off": [l for l in wired if l not in on], "all_off": bool(wired) and not elec_loads}
 
 
 def _load_by_bus(n, cfg, scope: dict, *, demand_scaled_in_place: bool) -> dict[str, np.ndarray]:
@@ -1517,6 +1509,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     that, because the stash is solve-time truth and its lifetime is the
     solve's.
     """
+    from services.adequacy.demand import off_words, with_loads_off
     from services.adequacy.occurrence import basis_refusal, resolve_outage_params
     from services.adequacy.supply_reach import reach_through
     from services.solver import margin_flow
@@ -1549,6 +1542,13 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                        demand_scaled_in_place=demand_scaled_in_place)
     if scope is None:
         return None
+    if scope["all_off"]:
+        if emit is not None:
+            emit(NO_LOAD_IN_SERVICE.format(
+                so="the reserve margin is skipped", names=off_words(scope["off"])))
+        return None
+    if scope["off"] and emit is not None:
+        emit(with_loads_off(None, scope["off"]))
     snapshots = scope["snapshots"]
     elec_buses = scope["elec_buses"]
     demand = scope["demand"]

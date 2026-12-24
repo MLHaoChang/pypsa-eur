@@ -175,6 +175,8 @@ def test_another_users_job_is_not_found(baseline):
 
 
 class _Ctx:
+    project_uuid = None
+
     def __init__(self):
         from routers.simulation import BufferedLogQueue
 
