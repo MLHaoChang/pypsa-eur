@@ -188,12 +188,19 @@ def _no_undo(changes) -> str:
     return f"{NO_UNDO} {', '.join(bare)} {has} no control mode now, and that can't be entered again."
 
 
-def card_notes(found, changes) -> list[str]:
-    """The edit card's sentences: the loss, the settings in use when they differ, and that nothing undoes it."""
+def card_notes(found, changes) -> list[dict]:
+    """The edit card's notes, ``{note, tone?}``: the loss, the settings in use when they differ (``tone`` warn
+    for a fail), and that nothing undoes it."""
+    undo = {"note": _no_undo(changes)}
     if found is None:
-        return [_no_undo(changes)]
+        return [undo]
+    lost = f"The loss of {_either(found['outages'])} cuts converters off from the grid."
+    warn = {"tone": "warn"}
     notes = [
-        f"The loss of {_either(found['outages'])} cuts converters off from the grid. {found['reason']}"
+        {
+            "note": f"{lost} {found['reason']}",
+            **(warn if found["verdict"] == "fails" else {}),
+        }
     ]
     if found["cause"] == "settings":
         now = found["current"]
@@ -202,8 +209,13 @@ def card_notes(found, changes) -> list[str]:
         rest = now["reason"]
         if now["verdict"] != "not_judged":
             rest = rest.removeprefix(WORDS[now["cause"]][1]).strip()
-        notes.append(f"{words} {rest}".strip())
-    return [*notes, _no_undo(changes)]
+        notes.append(
+            {
+                "note": f"{words} {rest}".strip(),
+                **(warn if now["verdict"] == "fails" else {}),
+            }
+        )
+    return [*notes, undo]
 
 
 # ── the values from before an apply ──────────────────────────────────────────

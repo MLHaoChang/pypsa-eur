@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ControlStrategyRow } from '../api/campusElectrical'
 import { NOTE_WORDS, noteLines,
-  BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit, NO_STRENGTH_WORDS, READINESS_LIST, appliedWords, cutOffWords } from './controlStrategyWords'
+  BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit, NO_STRENGTH_WORDS, READINESS_LIST, appliedWords, cutOffWords, lossWords } from './controlStrategyWords'
 
 const ENGINE = /ESCR|GFM|GFL|gfm_|gfl_|_/
 
@@ -120,27 +120,28 @@ describe('controlStrategyStateWords', () => {
 
 describe('cutOffWords', () => {
   const at = (n: number) => Array.from({ length: n }, (_, i) => ({ bus: `B${i + 1}`, outages: [`L${i + 1}`] }))
-  const END = 'This loss is not judged, because of X. Apply them, then run the campus study again.'
-  const verdict = { verdict: 'not_judged' as const, cause: 'settings' as const, reason: END }
-  const loss = { ...verdict, outages: ['L1'], current: verdict }
-  it('one sentence per bus, and once what the island check says of the loss (UX (68))', () => {
-    expect(cutOffWords([{ bus: 'HUB', outages: ['GRID-HUB-1'] }], loss))
-      .toBe(`The outage of GRID-HUB-1 cuts bus HUB off from the grid. ${END}`)
-    expect(cutOffWords([{ bus: 'HUB', outages: ['GRID-HUB-1', 'TR-2'] }], loss))
-      .toBe(`The outage of GRID-HUB-1 or TR-2 cuts bus HUB off from the grid. ${END}`)
-    expect(cutOffWords([{ bus: 'HUB', outages: ['A', 'B', 'C'] }], loss)).toContain('The outage of A, B or C cuts bus HUB')
-    expect(cutOffWords(at(2), loss))
-      .toBe(`The outage of L1 cuts bus B1 off from the grid. The outage of L2 cuts bus B2 off from the grid. ${END}`)
+  it('one sentence per bus (UX (68))', () => {
+    expect(cutOffWords([{ bus: 'HUB', outages: ['GRID-HUB-1'] }]))
+      .toBe(`The outage of GRID-HUB-1 cuts bus HUB off from the grid.`)
+    expect(cutOffWords([{ bus: 'HUB', outages: ['GRID-HUB-1', 'TR-2'] }]))
+      .toBe(`The outage of GRID-HUB-1 or TR-2 cuts bus HUB off from the grid.`)
+    expect(cutOffWords([{ bus: 'HUB', outages: ['A', 'B', 'C'] }])).toContain('The outage of A, B or C cuts bus HUB')
+    expect(cutOffWords(at(2)))
+      .toBe(`The outage of L1 cuts bus B1 off from the grid. The outage of L2 cuts bus B2 off from the grid.`)
   })
   it('names five buses and counts the rest; nothing without a cut-off bus', () => {
-    expect(cutOffWords(at(5), loss)).not.toContain('more')
-    expect(cutOffWords(at(6), loss)).toMatch(/L5 cuts bus B5 off from the grid, and 1 more bus is cut off by an outage\. This loss/)
-    expect(cutOffWords(at(8), loss)).toMatch(/, and 3 more buses are cut off by an outage\. This loss/)
-    expect(cutOffWords([], null)).toBeNull()
+    expect(cutOffWords(at(5))).not.toContain('more')
+    expect(cutOffWords(at(6))).toMatch(/L5 cuts bus B5 off from the grid, and 1 more bus is cut off by an outage\.$/)
+    expect(cutOffWords(at(8))).toMatch(/, and 3 more buses are cut off by an outage\.$/)
+    expect(cutOffWords([])).toBeNull()
   })
   it('Guided names the action as its button does; without a verdict the loss is not judged', () => {
-    expect(cutOffWords(at(1), loss, true)).toMatch(/Apply them, then run the grid checks again\.$/)
-    expect(cutOffWords(at(1), null)).toBe('The outage of L1 cuts bus B1 off from the grid. This loss is not judged.')
+    const END = 'This loss is not judged, because of X. Apply them, then run the campus study again.'
+    const verdict = { verdict: 'not_judged' as const, cause: 'settings' as const, reason: END }
+    const loss = { ...verdict, outages: ['L1'], current: verdict }
+    expect(lossWords(loss)).toBe(END)
+    expect(lossWords(loss, true)).toMatch(/Apply them, then run the grid checks again\.$/)
+    expect(lossWords(null)).toBe('This loss is not judged.')
   })
   it('says when the settings that fail were applied and how it was before (UX (68))', () => {
     const at_ = new Date(2026, 11, 24, 12).getTime() / 1000

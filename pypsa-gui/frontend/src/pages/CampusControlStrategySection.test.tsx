@@ -165,13 +165,27 @@ describe('CampusControlStrategySection ready', () => {
     api.controlStrategy.mockResolvedValue({ ...READY, cut_off: CUT, loss: lossOf(verdict, cause, 'Why.') })
     renderSection()
     const line = await screen.findByTestId('cs-cut-off')
-    expect(line.querySelector('span')?.className ?? '').toBe(verdict === 'fails' ? 'text-warn' : '')
+    expect(screen.getByTestId('cs-loss').className).toBe(verdict === 'fails' ? 'text-warn' : '')
     const link = screen.queryByTestId('cs-island')
     expect(!!link).toBe(linked)
     if (!link) return
     await userEvent.click(link)
     expect(useUIStore.getState().activeSlidePanel).toBe('results')
     expect(useUIStore.getState().resultsTabRequest).toBe('island')
+  })
+
+  it.each(['guided', 'expert'] as const)('%s: a known fail of the settings in use stands on the page, before the proposed ones', async uiMode => {
+    useUIStore.setState({ uiMode })
+    const loss = lossOf('not_judged', 'settings', 'Not judged for the proposed settings.')!
+    const current: LossVerdict = { verdict: 'fails', cause: 'fails', reason: 'It fails.' }
+    api.controlStrategy.mockResolvedValue({ ...READY, cut_off: CUT, loss: { ...loss, current } })
+    renderSection()
+    expect((await screen.findByTestId('cs-cut-off')).textContent).toBe(
+      'The outage of GRID-HUB-1 cuts bus HUB off from the grid. With the settings in use now, the island screening fails for this loss. ' +
+      'Open the island results Not judged for the proposed settings.')
+    expect(screen.getByTestId('cs-in-use-fails').className).toBe('text-warn')
+    expect(screen.getByTestId('cs-loss').className).toBe('')
+    expect(screen.getAllByTestId('cs-island')).toHaveLength(1)
   })
 
   it.each(['guided', 'expert'] as const)('%s: after an apply whose study fails, the values from before stand there', async uiMode => {
@@ -188,7 +202,9 @@ describe('CampusControlStrategySection ready', () => {
     const box = await screen.findByTestId('cs-applied')
     expect(box.textContent).toMatch(/fails with the settings applied on 24 December\. Before, it passed\. The values before were:/)
     expect([...box.querySelectorAll('th')].map(h => h.textContent)).toEqual(['Asset', 'Field', 'Before', 'In use now', 'Unit'])
-    if (uiMode === 'guided') expect(box.textContent).toContain('(0.9, 0.33) (1.1, -0.33)')
+    expect(box.textContent).toContain('(0.9, 0.33) (1.1, -0.33)')
+    expect(screen.getByTestId('cs-go-back').textContent).toBe('To go back, enter them in the Controls block of the unit, then run the '
+      + (uiMode === 'guided' ? 'grid checks' : 'campus study') + ' again.')
     if (uiMode === 'guided') expect(box.textContent).not.toMatch(/gfl_qu|gfm_droop/)
   })
 

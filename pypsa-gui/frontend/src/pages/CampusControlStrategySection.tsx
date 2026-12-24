@@ -27,7 +27,7 @@ import { useUIStore } from '../store/uiStore'
 import { controlModeLabel } from '../plainNames'
 import { ISLAND_REPORT_KEY } from './CampusIslandSection'
 import {
-  BAND_WORDS, CONTROL_STRATEGY_KEY, READINESS_LIST, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords, appliedWords,
+  BAND_WORDS, CONTROL_STRATEGY_KEY, READINESS_LIST, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords, appliedWords, lossWords, GO_BACK, IN_USE_FAILS,
   UNREADABLE_KIND, UNREADABLE_WORDS, controlStrategyWords, cutOffWords, guidedAction, modeWords, noteLines, pocWords, qModeWords,
 } from './controlStrategyWords'
 
@@ -48,14 +48,13 @@ const range = (r: [number, number] | null) =>
 /** A control-mode row in the Controls block's words, which Guided shows instead of the engine's
  *  keys; the card's digest is unchanged, as the rows are only displayed. */
 const modeLabel = (v: EditCardRow['old']) => (typeof v === 'string' ? controlModeLabel(v) : v)
-/** Q(V) points as pairs, "(0.9, 0.33) (0.97, 0)": as one string they would not wrap in Guided's narrow column. */
-const pointsLabel = (v: unknown) =>
-  (Array.isArray(v) ? v.map(p => `(${Array.isArray(p) ? p.join(', ') : p})`).join(' ') : v) as EditCardRow['old']
-const WORDED: Partial<Record<string, (v: EditCardRow['old']) => EditCardRow['old']>> = { control: modeLabel, qu_points: pointsLabel }
-const wordedRow = (r: EditCardRow): EditCardRow => {
-  const say = WORDED[r.field]
-  return say && !r.words ? { ...r, words: { old: say(r.old), new: say(r.new) } } : r
-}
+/** Q(V) points as pairs in both modes, "(0.9, 0.33) (0.97, 0)": as one string they run together, and would
+ *  not wrap in Guided's narrow column. */
+const pairs = <T,>(v: T): T | string =>
+  Array.isArray(v) ? v.map(p => `(${Array.isArray(p) ? p.join(', ') : p})`).join(' ') : v
+const wordedRow = (r: EditCardRow): EditCardRow =>
+  r.field === 'control' && !r.words ? { ...r, words: { old: modeLabel(r.old), new: modeLabel(r.new) } }
+    : r.field === 'qu_points' ? { ...r, old: pairs(r.old), new: pairs(r.new), readback: pairs(r.readback) } : r
 const worded = <T extends { rows: EditCardRow[] }>(c: T): T => ({ ...c, rows: c.rows.map(wordedRow) })
 
 /** The card's notes with the action named as Guided's button names it. */
@@ -141,8 +140,14 @@ export default function CampusControlStrategySection(
   const stateLine = data ? controlStrategyStateWords(data, guided) : null
   const ready = data?.state === 'ready'
   const poc = ready ? pocWords(data.poc, data.reachable) : null
-  const cutOff = ready ? cutOffWords(data.cut_off, data.loss, guided) : null
-  const openCheck = ready && (data.loss?.verdict === 'fails' || data.loss?.cause === 'gaps')
+  const cutOff = ready ? cutOffWords(data.cut_off) : null
+  const fails = data?.loss?.verdict === 'fails'
+  // a known fail of the settings in use never waits behind the Review button
+  const inUseFails = !fails && data?.loss?.current.verdict === 'fails'
+  const islandLink = (
+    <button type="button" data-testid="cs-island" className="text-link underline underline-offset-2"
+      onClick={() => showResultsTab('island', { from: backLabel })}>Open the island results</button>
+  )
 
   return (
     <div className="mt-2" data-testid="cs-section">
@@ -174,9 +179,10 @@ export default function CampusControlStrategySection(
             ? <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening">{SCREENING_LINE}</p>
             : <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening-expert">{SCREENING_LINE_EXPERT}</p>}
           {cutOff && <p className="text-[11.5px] text-muted mt-1" data-testid="cs-cut-off">
-            <span className={data.loss?.verdict === 'fails' ? 'text-warn' : ''}>{cutOff}</span>
-            {openCheck && <>{' '}<button type="button" data-testid="cs-island" className="text-link underline underline-offset-2"
-              onClick={() => showResultsTab('island', { from: backLabel })}>Open the island results</button></>}
+            {cutOff}{' '}
+            {inUseFails && <><span className="text-warn" data-testid="cs-in-use-fails">{IN_USE_FAILS}</span> {islandLink} </>}
+            <span className={fails ? 'text-warn' : ''} data-testid="cs-loss">{lossWords(data.loss, guided)}</span>
+            {(fails || data.loss?.cause === 'gaps') && <> {islandLink}</>}
           </p>}
           {data.applied && (
             <div className="mt-2" data-testid="cs-applied">
@@ -184,6 +190,7 @@ export default function CampusControlStrategySection(
               <EditCardTable guided={guided} labels={{ header: '', caption: 'Values from before the apply', old: 'Before', new: 'In use now' }}
                 card={worded({ version: 1, kind: 'settings_edit', tool: 'campus_control_strategy', rows: data.applied.rows,
                   says: '', complete: true, digest: '' })} />
+              <p className="text-[11.5px]" data-testid="cs-go-back">{guided ? guidedAction(GO_BACK) : GO_BACK}</p>
             </div>
           )}
           {!guided && <ExpertDetail rows={data.rows} ledger={data.ledger} />}

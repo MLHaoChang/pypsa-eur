@@ -140,11 +140,8 @@ function busList(buses: string[]): string {
 }
 
 const CUT_OFF_SHOWN = 5
-/** The buses that an outage cuts off from the grid, one sentence each, and what the island check of the last
- *  run says about that loss: the server's own reason (services/control_strategy_loss.py, UX (68)). Null without one; past five buses the rest are counted, and the ledger names them all. */
-export function cutOffWords(
-  cutOff: ControlStrategyState['cut_off'], loss: ControlStrategyState['loss'], guided = false,
-): string | null {
+/** The buses that an outage cuts off from the grid, one sentence each (UX (68)). Null without one; past five buses the rest are counted, and the ledger names them all. */
+export function cutOffWords(cutOff: ControlStrategyState['cut_off']): string | null {
   if (!cutOff.length) return null
   const said = cutOff.slice(0, CUT_OFF_SHOWN).map(({ bus, outages }) => {
     const names = outages.length > 1 ? `${outages.slice(0, -1).join(', ')} or ${outages[outages.length - 1]}` : outages[0]
@@ -152,9 +149,20 @@ export function cutOffWords(
   })
   const more = cutOff.length - said.length
   const rest = more ? `, and ${more} more ${more === 1 ? 'bus is' : 'buses are'} cut off by an outage` : ''
-  const reason = loss ? loss.reason : 'This loss is not judged.'
-  return `${said.join('. ')}${rest}. ${guided ? guidedAction(reason) : reason}`
+  return `${said.join('. ')}${rest}.`
 }
+
+/** What the island check of the last run says about that loss: the server's own reason
+ *  (services/control_strategy_loss.py). */
+export function lossWords(loss: ControlStrategyState['loss'], guided = false): string {
+  const reason = loss ? loss.reason : 'This loss is not judged.'
+  return guided ? guidedAction(reason) : reason
+}
+
+/** Beside a proposal that changes settings: the ones in use are known to fail (UX (68)). */
+export const IN_USE_FAILS = 'With the settings in use now, the island screening fails for this loss.'
+/** Under the values from before an apply. */
+export const GO_BACK = 'To go back, enter them in the Controls block of the unit, then run the campus study again.'
 
 const BEFORE_WORDS = { passes: 'Before, it passed.', fails: 'Before, it failed too.', not_judged: 'Before, it was not judged.' }
 /** The study after an apply fails this loss (UX (68)). */

@@ -258,13 +258,15 @@ def test_changed_settings_are_not_judged_and_the_ones_in_use_are(
     )
     assert (loss["current"]["reason"] in notes[1]) == (cause == "gaps")
     assert notes[1].count("for this loss") == 1
+    warned = [r["note"] for r in cst.card_rows(gfl_hub) if r.get("tone") == "warn"]
+    assert warned == ([notes[1]] if cause == "fails" else [])
     assert notes[2] == csl.NO_UNDO
 
 
 def test_the_card_s_pass_says_what_it_covers_as_the_page_s_does():
     now = csl.answer("passes", csl._COVERS[csl.SUDDEN], csl._NOT_COVERED, HOURS)
     found = {**csl.answer("settings"), "outages": ["A", "B", "C"], "current": now}
-    notes = csl.card_notes(found, [])
+    notes = [n["note"] for n in csl.card_notes(found, [])]
     assert notes[0].startswith(
         "The loss of A, B or C cuts converters off from the grid. "
     )
@@ -277,12 +279,14 @@ def test_the_card_names_a_unit_whose_old_state_cannot_be_entered_again():
         return {"unit": unit, "field": field, "from": old, "to": "x"}
 
     held = [change("A", "control", "gfl_qu"), change("A", "tau_f_s", None)]
-    assert csl.card_notes(None, held) == [csl.NO_UNDO]
+    assert csl.card_notes(None, held) == [{"note": csl.NO_UNDO}]
     one, two = change("B", "control", None), change("C", "control", None)
-    assert csl.card_notes(None, [*held, one])[0].endswith(
+    assert csl.card_notes(None, [*held, one])[0]["note"].endswith(
         "enter them again. B has no control mode now, and that can't be entered again."
     )
-    assert "B, C have no control mode now" in csl.card_notes(None, [one, two])[0]
+    assert (
+        "B, C have no control mode now" in csl.card_notes(None, [one, two])[0]["note"]
+    )
 
 
 @pytest.mark.parametrize("cause", ["no_check", "part", "earthing", "planned_only"])
