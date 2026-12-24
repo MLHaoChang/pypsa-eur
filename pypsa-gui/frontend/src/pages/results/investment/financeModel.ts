@@ -986,6 +986,10 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
     const split = v.lastIndexOf(':')
     return `${assetLabel(v.slice(0, split))} charges from ${energyWords(v.slice(split + 1))} of surplus generation, valued at the export price.`
   },
+  extra_asset_same_as_network_asset: v => {
+    const [asset, element] = sameEquipment(v)
+    return sameEquipmentWords([asset], element)
+  },
   extra_asset_may_double_count: v => `${assetLabel(v)} may duplicate a transformer or cable already costed in the network.`,
   not_built: v => `${assetLabel(v)} was sized to zero in a later period and is not bought.`,
   template_annualised: v => `The sampled operating cash is scaled to a full year by a factor of ${v}.`,
@@ -1104,6 +1108,22 @@ export function projectFlagWords(flags: string[], stated: ReadonlySet<string> = 
   return projectFlagLines(flags, stated).map(line => line.text)
 }
 
+const SAME_EQUIPMENT = 'extra_asset_same_as_network_asset:'
+
+/** `<study asset>#<k>:<network element>` as its two names; the element's name may hold a colon itself. */
+function sameEquipment(v: string): [string, string] {
+  const split = v.search(/#\d+:/)
+  const cut = split < 0 ? v.lastIndexOf(':') : v.indexOf(':', split)
+  return [assetLabel(v.slice(0, cut)), v.slice(cut + 1)]
+}
+
+function sameEquipmentWords(assets: string[], element: string): string {
+  const named = assets.slice(0, 5).map(a => `“${a}”`)
+  const names = assets.length > 5 ? `${named.join(', ')} and ${assets.length - 5} more` : listWords(named)
+  return `${names} from the grid study ${assets.length > 1 ? 'were' : 'was'} drawn from “${element}”, which has a cost in the network too. `
+    + 'If they are the same equipment, its cost is counted twice and the investment is too high. The case can\'t leave one out yet.'
+}
+
 /** The lines on a write-off that is not open to a purchase, for a page that shows no other flag (the business case). */
 export function writeOffLines(flags: unknown): string[] {
   return (Array.isArray(flags) ? flags as string[] : [])
@@ -1116,6 +1136,12 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
   const lifeEnds = flags.filter(f => f.startsWith(LIFE_ENDS))
     .map(f => f.slice(LIFE_ENDS.length).split(':').slice(0, -2).join(':'))
   const noLifetime = flags.filter(f => f.startsWith(LIFETIME_UNKNOWN)).map(f => assetLabel(f.slice(LIFETIME_UNKNOWN.length)))
+  const drawnFrom = new Map<string, string[]>()      // network element -> the study's units drawn from it
+  for (const f of flags) {
+    if (!f.startsWith(SAME_EQUIPMENT)) continue
+    const [asset, element] = sameEquipment(f.slice(SAME_EQUIPMENT.length))
+    drawnFrom.set(element, [...(drawnFrom.get(element) ?? []), asset])
+  }
   const declining = [...new Set(flags.filter(f => f.startsWith(DECLINING_BALANCE)).map(f => f.slice(DECLINING_BALANCE.length)))]
   let lifetimeSaid = false, decliningSaid = false
   const line = (text: string, code: string) =>
@@ -1129,6 +1155,12 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
       const many = noLifetime.length > 1
       return [line(`No lifetime is stated for ${listWords(noLifetime)}: the case does not check whether ${many ? 'they need' : 'it needs'} `
         + 'replacing inside its horizon.', f)]
+    }
+    if (f.startsWith(SAME_EQUIPMENT)) {
+      // One line for a network element, where its first unit stood: N-1 buys two or more units for one.
+      const [asset, element] = sameEquipment(f.slice(SAME_EQUIPMENT.length))
+      const assets = drawnFrom.get(element) ?? []
+      return asset === assets[0] ? [line(sameEquipmentWords(assets, element), f)] : []
     }
     if (f.startsWith(DECLINING_BALANCE)) {
       if (decliningSaid) return []
