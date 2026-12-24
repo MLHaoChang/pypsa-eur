@@ -600,6 +600,13 @@ def test_a_study_without_front_is_masters():
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
+    # What was counted as one unit (E4-56), newer than the digest.
+    counted = report.sections["certification"].payload.pop("one_unit")
+    assert [(r["name"], r["mw"], r["units"]) for r in counted["rows"]] == [
+        ("base", 60.0, 1),
+        ("peaker", 40.0, 1),
+        ("grid_supply", 200.0, 1),
+    ]
     # The note on the cost per MWh is in words, so that a PDF may carry it (DC 51). Pinned here by value; the digest sees
     # master's wording.
     notes = (
