@@ -1250,6 +1250,9 @@ class CompareStudy(BaseModel):
     mc_lole_h: float | None = None
     #: True on a pass verdict, False on a fail, None when no goal was set.
     certified: bool | None = None
+    #: Why a pass is not shown (``certified`` False, not a fail): the project's
+    #: critical bus carries less than its IT load (E6-04).
+    critical_load_note: str | None = None
 
 
 class CompareState(BaseModel):

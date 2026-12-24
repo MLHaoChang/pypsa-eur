@@ -73,7 +73,9 @@ export interface ChapterInputs {
                   *  (review `summary.feeder_bound`, GK A F6'). */
                  feederBound?: boolean
                  /** The goal is under the run's resolution floor (template-e2e 21). */
-                 belowFloor?: boolean }
+                 belowFloor?: boolean
+                 /** Set when the critical load studied is below the IT load (review `summary.critical_load_note`, E6-04). */
+                 criticalLoadShort?: boolean }
   /** `gfm`: the campus GFM settings (null when the project has no campus or no island). */
   /** `noLoad`: a plant with no load (template-e2e 27), whose figure above is its net revenue. */
   operation: {

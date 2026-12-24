@@ -3045,6 +3045,7 @@ function fmtPermyriad(v: number): string { return `${v.toFixed(2)} ‱` }
 function fmtHours(v: number): string { return `${v.toFixed(1)} h per year` }
 
 function reliabilityWord(s: CompareStudy): string {
+  if (s.critical_load_note) return 'Not decided'
   if (s.certified === true) return 'Pass'
   if (s.certified === false) return 'Fail'
   return 'No goal set'
@@ -3125,6 +3126,11 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
       {[a, b].map((p, i) => p.eh_study?.cost_out_of_date && (
         <p key={i} className="text-[11px] text-muted" data-testid="compare-study-cost-old">
           “{p.name}”: the cost comes from an older rule. Run the study again.
+        </p>
+      ))}
+      {[a, b].map((p, i) => p.eh_study?.critical_load_note && (
+        <p key={i} className="text-[11px] text-muted" data-testid="compare-study-critical-load">
+          “{p.name}”: {p.eh_study.critical_load_note} Correct it in the Data centre card, then run the study again.
         </p>
       ))}
     </Section>

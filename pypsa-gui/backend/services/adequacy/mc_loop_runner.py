@@ -16,7 +16,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
-from services.adequacy import critical_load
+from services.adequacy import critical_load_gate
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
@@ -378,7 +378,7 @@ def start_mc(
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
                     "goal": _with_maintenance(_with_common_cause(
                         _goal_block(metrics, mc_goal["target_lole_h"], target_horizon,
-                                    critical_load.short_note(project_dir)),
+                                    critical_load_gate.with_next(critical_load_gate.short_note(project_dir))),
                         common_cause_block), maintenance_block),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},

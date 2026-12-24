@@ -318,7 +318,8 @@ def test_no_room_beside_the_curtailable_share_keeps_the_share_and_says_so(
     row = _share_row(client, name)
     assert row["notice_fix"] is False
     assert "curtailable share of 25 % leaves at most 75 %" in row["notice"]
-    assert "a PUE at design of 1.38 or more" in row["notice"]
+    assert "the IT load needs 79.3 %" in row["notice"]
+    assert "Only if the real PUE at design is 1.38 or more, enter it" in row["notice"]
     r = _put(client, name, pue_at_design=1.35)
     assert r.status_code == 200, r.text
     assert "critical_bus" not in r.json()
@@ -472,7 +473,7 @@ def _old_project(directory, **fields):
 
 
 def test_the_note_is_there_only_while_the_bus_is_too_small(tmp_path):
-    from services.adequacy.critical_load import short_note
+    from services.adequacy.critical_load_gate import short_note
 
     assert short_note(None) is None and short_note(tmp_path) is None
     assert "35.1 MW against 37.1 MW" in short_note(_old_project(tmp_path, **_STORED))
@@ -539,7 +540,7 @@ def test_the_refusal_names_the_typed_share_in_percent():
     ],
 )
 def test_a_stored_pass_is_withheld_and_a_miss_stays(verdict, note, want):
-    from services.adequacy.critical_load import withheld_report
+    from services.adequacy.critical_load_gate import withheld_report
     from services.adequacy.eh_review import review_report
 
     body = {
@@ -577,7 +578,7 @@ def test_a_stored_pass_is_withheld_and_a_miss_stays(verdict, note, want):
 
 
 def test_a_report_without_a_certification_is_left_alone():
-    from services.adequacy.critical_load import withheld_report
+    from services.adequacy.critical_load_gate import withheld_report
 
     for body in (
         {},
@@ -640,7 +641,7 @@ def test_both_loop_runners_pass_the_note_of_the_project(kind):
         importlib.import_module(f"services.adequacy.{kind}_loop_runner")
     )
     assert "load_note[0] = private.critical_load_note" in src
-    assert "withheld=load_note[0]" in src
+    assert "withheld=critical_load_gate.with_next(load_note[0])" in src
 
 
 def test_the_grid_checks_read_no_pass_from_a_withheld_study(tmp_path):
@@ -661,6 +662,17 @@ def test_the_grid_checks_read_no_pass_from_a_withheld_study(tmp_path):
     path.write_text(json.dumps(meta))
     assert lole()["verdict"] == "warn"
     assert "carries less than the IT load" in lole()["note"]
+    assert "Data centre card, then run the Energy Hub study again." in lole()["note"]
+
+
+def test_the_monte_carlo_goal_names_the_next_step(tmp_path):
+    from services.adequacy import critical_load_gate, mc_loop_runner
+
+    note = critical_load_gate.short_note(_old_project(tmp_path, **_STORED))
+    assert critical_load_gate.with_next(None) is None
+    assert critical_load_gate.with_next(note) == f"{note} {critical_load_gate.NEXT}"
+    src = pathlib.Path(mc_loop_runner.__file__).read_text(encoding="utf-8")
+    assert "with_next(critical_load_gate.short_note(project_dir))" in src
 
 
 def test_the_study_withholds_the_pass_at_a_pue_of_1_3_with_75_and_25_percent(project):
@@ -742,6 +754,129 @@ def test_the_study_withholds_the_pass_at_a_pue_of_1_3_with_75_and_25_percent(pro
             assert "35.1 MW against 37.1 MW" in summary["critical_load_note"]
     finally:
         PyPSAService._request_ctx.reset(token)
+
+
+def test_every_reader_of_a_stored_study_withholds_its_pass(client, project):
+    """One stored study, read on all five ways, on a share that falls short and
+    on one that carries the IT load."""
+    name, ctx = project(share=0.75, curtailable=0.25)
+    cert = {
+        "verdict": "pass",
+        "confident": True,
+        "mc_lole_h": 0.5,
+        "target_lole_h": 3.0,
+        "lole_h_per_year": 0.5,
+        "lole_ci": [0.2, 0.8],
+        "horizon_years": 1.0,
+        "draws": 500,
+    }
+    ctx.solver_state["eh_study"] = {
+        "status": "done",
+        "network_revision": int(ctx.network_revision or 0),
+        "report": {
+            "archetype": "strong_grid",
+            "pack_hash": "p",
+            "assumptions_hash": "a",
+            "completeness": {"certification": "ok"},
+            "certified": True,
+            "mc_lole_h": 0.5,
+            "sections": {
+                "certification": {"status": "ok", "note": None, "payload": cert}
+            },
+        },
+    }
+    assert client.post(f"/api/projects/{name}").status_code == 200
+
+    def reads():
+        def get(path):
+            r = client.get(path)
+            assert r.status_code == 200, (path, r.text)
+            return r.json()
+
+        study = get("/api/results/eh_study")["report"]
+        design = get("/api/results/eh_reference_design")
+        review = get("/api/results/eh_review")["summary"]
+        why = get("/api/results/eh_study/why/verdict")
+        compared = get(f"/api/projects/{name}/compare-state")["eh_study"]
+        return study, design, review, why, compared
+
+    study, design, review, why, compared = reads()
+    for body in (study, design):
+        held = body["sections"]["certification"]["payload"]
+        assert body["certified"] is False and held["verdict"] == "inconclusive"
+        assert "35.1 MW against 37.1 MW" in held["critical_load_note"]
+    assert review["verdict"] == "inconclusive" and review["critical_load_note"]
+    assert "pass" not in json.dumps(why) and "inconclusive" in json.dumps(why)
+    assert compared["certified"] is False
+    assert "35.1 MW against 37.1 MW" in compared["critical_load_note"]
+
+    path = pathlib.Path(ctx.storage_dir) / "eh_template.json"
+    meta = json.loads(path.read_text())
+    meta["dc_load"]["spec"]["critical_share"] = 0.8
+    meta["dc_load"]["spec"]["curtailable_share"] = 0.0
+    path.write_text(json.dumps(meta))
+    study, design, review, why, compared = reads()
+    assert study["certified"] is design["certified"] is compared["certified"] is True
+    assert review["verdict"] == "pass" and compared["critical_load_note"] is None
+    assert "inconclusive" not in json.dumps(why)
+
+
+@pytest.mark.parametrize("sections", [None, [], {"certification": "x"}])
+def test_a_damaged_certification_beside_a_pass_shows_none(sections):
+    from services.adequacy.critical_load_gate import withheld_report
+
+    body = {"certified": True, "sections": sections}
+    assert withheld_report(body, "short") == {**body, "certified": False}
+    assert withheld_report(body, None) is body
+
+
+@pytest.mark.parametrize(
+    "marker", ["[1]", "3", '{"id": []}', '{"id": "eh_datacenter", "dc_load": 4}']
+)
+def test_an_odd_set_up_withholds_nothing_and_never_raises(tmp_path, marker):
+    from services.adequacy.critical_load_gate import short_note
+
+    (tmp_path / "eh_template.json").write_text(marker)
+    assert short_note(tmp_path) is None
+
+
+def test_the_island_checks_show_no_pass_on_a_load_that_is_too_small(tmp_path):
+    from tests import test_grid_readiness as GR
+
+    d, n = GR._project(tmp_path, SINGLE, dc_load={"critical_share": 0.8})
+    (d / "campus_electrical").mkdir()
+
+    def rows(share, status):
+        path = d / "eh_template.json"
+        meta = json.loads(path.read_text())
+        meta["dc_load"]["spec"]["critical_share"] = share
+        path.write_text(json.dumps(meta))
+        config = json.loads((d / "island_config.json").read_text())
+        scenario = config["requirements"]["scenarios"][0]
+        config["requirements"]["fuel_autonomy_h"] = {
+            "value": 24.0,
+            "source": "assumed",
+        }
+        (d / "island_config.json").write_text(json.dumps(config))
+        facts = {"critical_loads": ["it_load"], "missing": {}}
+        facts["fuel"] = {"status": "row", "unchecked": [], "buses": {}}
+        condition = "optimal" if status == "ok" else status
+        variant = {"status": status, "condition": condition, "facts": facts}
+        (d / "campus_electrical" / "island_study.json").write_text(
+            json.dumps({"variants": {scenario: variant}})
+        )
+        got = GR._rows(GR.G.grid_readiness(d, n, GR.PROFILE))
+        return got[f"ride_through:{scenario}"], got["fuel_on_site"], got["grid_former"]
+
+    ride, fuel, former = rows(0.8, "ok")
+    assert ride["verdict"] == fuel["verdict"] == former["verdict"] == "pass"
+    ride, fuel, former = rows(0.75, "ok")
+    assert former["verdict"] == "pass"  # it reads no load
+    for row in (ride, fuel):
+        assert (row["verdict"], row["project_value"]) == ("unknown", "not decided")
+        assert row["note"].startswith("Not decided. The critical bus carries less")
+        assert row["note"].endswith("then run the island study again.")
+    assert rows(0.75, "infeasible")[0]["verdict"] == "fail"  # a fail stays a fail
 
 
 def test_a_typed_share_and_the_curtailable_share_hold_the_load_once():

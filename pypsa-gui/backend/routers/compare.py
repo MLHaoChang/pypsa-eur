@@ -354,6 +354,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     (``study_state.edited_since``); so does one whose inherited template
     marker changed after it finished, or one an app update corrected the
     calculation of since."""
+    from services.adequacy import critical_load_gate
     from services.adequacy.eh_report import old_shortfall_cost
     from services.adequacy.engine_revision import outdated
     from services.study_state import edited_since
@@ -368,7 +369,10 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     # The project is not open, so its network cannot prove the study unaffected.
     if edited is False and outdated(rec):
         edited = True
-    certified = report.get("certified")
+    # A project's own folder: its set-up, not the open one's (E6-04).
+    note = critical_load_gate.short_note(project_dir)
+    held = critical_load_gate.withheld_report(report, note)
+    certified = held.get("certified")
     period = report.get("period_basis")
     old_cost = old_shortfall_cost(report)
     return CompareStudy(
@@ -380,6 +384,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
         ens_cap_permyriad=_safe_float(report.get("ens_cap_permyriad"), None),
         mc_lole_h=_safe_float(report.get("mc_lole_h"), None),
         certified=certified if isinstance(certified, bool) else None,
+        critical_load_note=note if held is not report else None,
     )
 
 

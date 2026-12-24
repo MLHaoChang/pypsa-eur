@@ -689,7 +689,7 @@ def _stage_mc_certify(st: _Study) -> None:
     # is out loses supply whatever the hub's fleet does; the copper-plate MC
     # never draws that, so its hours are added here (`critical_feeders`).
     from services.adequacy import critical_feeders as cf
-    from services.adequacy import critical_load
+    from services.adequacy import critical_load_gate
 
     # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
     # frozen plan a later stage (fmea_top) records.
@@ -848,7 +848,7 @@ def _stage_mc_certify(st: _Study) -> None:
         # Why a pass was withheld (F6'), or None: read by the review and the
         # Guided headline so they name the feeder, not "more draws".
         "feeder_bound": feeder_bound,
-        **({critical_load.FIELD: load_note} if load_note else {}),
+        **({critical_load_gate.FIELD: load_note} if load_note else {}),
         "critical_pocket_lole_h_per_year": (
             res["critical_pocket_lole_hours"] / horizon_years
             if "critical_pocket_lole_hours" in res else None),

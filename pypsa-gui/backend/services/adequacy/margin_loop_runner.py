@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
+from services.adequacy import critical_load_gate
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
@@ -979,7 +980,7 @@ def start_margin_loop(
                     solve_at, evaluate, target_lole_h=target, eps0=x0,
                     max_solves=max_solves, stop_event=stop_event,
                     on_iteration=on_iteration,
-                    withheld=load_note[0])
+                    withheld=critical_load_gate.with_next(load_note[0]))
             except BaseException as exc:                      # noqa: BLE001
                 # The controller is total by construction; this is the belt
                 # for a broken binding above, and it must never leave the

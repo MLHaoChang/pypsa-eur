@@ -23,9 +23,9 @@ export const DC_CARD_TITLE = 'Data centre'
 export const COOLING_LABEL = 'Cooling'
 export const COOLING_FROM_PUE = 'from PUE: the facility load less the critical share, so it follows the two values above'
 export const COOLING_FROM_PLANT = 'from the cooling plant'
-/** What the critical share does (E6-04): empty, typed, or with the cooling plant on. */
+/** The percentage is rounded up, so typing it is accepted. What the critical share does (E6-04): empty, typed, or with the cooling plant on. */
 export const CRITICAL_SHARE_HELP = {
-  follows: (percent: number) => `Empty: the critical bus carries the IT load with its losses (${+percent.toFixed(1)} % of the facility load at the design PUE).`,
+  follows: (percent: number) => `Empty: the critical bus carries the IT load with its losses (${Math.ceil(percent * 10 - 1e-6) / 10} % of the facility load at the design PUE).`,
   cleared: 'Empty: the critical bus will carry the IT load with its losses.',
   typed: 'Leave it empty to carry the IT load with its losses at any PUE.',
   plant: 'Not used while the cooling plant is on.',

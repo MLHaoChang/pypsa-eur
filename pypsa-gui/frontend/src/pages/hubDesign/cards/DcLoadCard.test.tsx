@@ -103,7 +103,7 @@ describe('Data centre card: critical share (E6-04)', () => {
     expect(input.value).toBe('')
     expect(screen.getByTestId('dc-card-chip-critical_share').textContent).toContain('Assumed')
     expect(screen.getByTestId('dc-card-source-critical_share').textContent).toBe('template default')
-    expect(screen.getByTestId('dc-card-share-help').textContent).toContain('79.2 % of the facility load')
+    expect(screen.getByTestId('dc-card-share-help').textContent).toContain('79.3 % of the facility load')
     expect(save().disabled).toBe(true)
     await userEvent.type(input, '85')
     expect(screen.getByTestId('dc-card-chip-critical_share').textContent).toContain('Stated')

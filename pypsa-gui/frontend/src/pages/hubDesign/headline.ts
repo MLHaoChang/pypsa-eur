@@ -123,7 +123,9 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
     return `${verdictWord('fail')}: about ${lole.toFixed(1)} h/yr of shortfall vs a ${g(target)} h/yr goal, driven by ${topRisk(report)}`
   }
   // E6-04: a critical load below the IT load can show a miss, not a pass.
-  if (verdict === 'inconclusive' && s.critical_load_note) return `${verdictWord('inconclusive')}. ${s.critical_load_note}`
+  if (verdict === 'inconclusive' && s.critical_load_note) {
+    return `${verdictWord('inconclusive')}. ${s.critical_load_note} Correct it in the Data centre card, then run the study again.`
+  }
   // GK A F6': a pass held back by a must-stay-on bus behind one feeder is
   // not a sampling question; more runs would not settle it.
   const fb = s.feeder_bound

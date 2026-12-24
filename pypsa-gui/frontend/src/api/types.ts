@@ -910,6 +910,8 @@ export interface CompareStudy {
   mc_lole_h: number | null
   // True on a pass, false on a fail, null when no goal was set.
   certified: boolean | null
+  // Why a pass is not shown (certified false, not a fail): the critical bus carries less than the IT load.
+  critical_load_note?: string | null
 }
 
 // ── Results-Summary types (Compare Scenarios v2) ─────────────────────────────

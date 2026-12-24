@@ -47,7 +47,7 @@ import re
 import pathlib
 from typing import Any
 
-from services.adequacy import critical_load
+from services.adequacy import critical_load_gate
 
 logger = logging.getLogger(__name__)
 try:
@@ -2560,7 +2560,16 @@ def _island_rows(inp: _Inputs) -> list[dict]:
                          project_value=value, verdict=verdict,
                          assumed=_sidecar_assumed(inp.island_raw), note=note, section="assets",
                          target=target))
-    return [*rows, fuel] if fuel else rows
+    if fuel:
+        rows.append(fuel)
+    # E6-04: the study read a critical load that is too small, so what it survives proves nothing.
+    if short := critical_load_gate.short_note(inp.dir):
+        for row in rows:
+            if row["verdict"] == "pass" and (row["id"].startswith("ride_through:") or row["id"] == "fuel_on_site"):
+                row.update(verdict="unknown", project_value="not decided",
+                           note=f"Not decided. {short} Correct it in the Data centre card, "
+                                "then run the island study again.")
+    return rows
 
 
 NO_ISLAND_STUDY = "No island study since the island requirements were saved"
@@ -2673,7 +2682,7 @@ def _lole_row(inp: _Inputs) -> dict:
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
-    payload = critical_load.withheld(payload, critical_load.short_note(inp.dir))
+    payload = critical_load_gate.withheld(payload, critical_load_gate.short_note(inp.dir))
     ci = payload.get("lole_ci") or []
     lo, hi = (_num(ci[0]), _num(ci[1])) if len(ci) == 2 else (None, None)
     # GK R1 (shared gate): the certification's own feeder bound counts toward
@@ -2717,7 +2726,8 @@ def _lole_row(inp: _Inputs) -> dict:
                         + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
                            else "hours the study did not resolve, and its bound was not recorded"))
     if payload.get("critical_load_note"):
-        why += f"; {payload['critical_load_note']}"
+        why += (f"; {payload['critical_load_note']} Correct it in the Data centre card, "
+                "then run the Energy Hub study again.")
     if payload.get("common_cause_note"):
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.

@@ -1051,6 +1051,7 @@ def test_assess_proves_both_legs_and_prices_the_mode():
 def test_a_critical_load_below_the_it_load_proves_nothing(monkeypatch):
     """E6-04: a pass on it is not shown; a miss stays a miss."""
     from project_templates import eh_templates as t
+    from services.adequacy import critical_load_gate
 
     spec = _dc("bess").model_copy(update={"critical_share": 0.75})
     n = t.build_eh_datacenter(
@@ -1074,6 +1075,7 @@ def test_a_critical_load_below_the_it_load_proves_nothing(monkeypatch):
     assert verdict == "not_shown"
     assert all(p["verdict"] == "not_shown" for p in proofs.values())
     assert "carries less than the IT load" in proofs["bess"]["reason"]
+    assert proofs["bess"]["reason"].endswith(critical_load_gate.NEXT)
     miss = {"verdict": "fail", "reason": "1 MWh", "strings_in_service": 1}
     monkeypatch.setattr(dc_backup, "_proof", lambda *a, **k: {**proofs["bess"], **miss})
     verdict, proofs = verdicts()

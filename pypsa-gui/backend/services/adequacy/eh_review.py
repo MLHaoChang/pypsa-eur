@@ -687,7 +687,7 @@ def review_latest(store: dict, record: dict | None, *,
     a later solve cleared the store — ``stale`` is then true (a boolean, so
     no client parses the ``source`` prose); ``no_data`` when neither exists.
     """
-    from services.adequacy import critical_load
+    from services.adequacy import critical_load_gate
     from services.adequacy.engine_revision import corrected_fields
     from services.adequacy.ram_inputs import mw_note_field, recorded_maintenance_note
     from services.adequacy.eh_report import (
@@ -704,8 +704,8 @@ def review_latest(store: dict, record: dict | None, *,
     if status == 204 or not isinstance(body, dict):
         body = record_report(record)
         if isinstance(body, dict):
-            body = critical_load.withheld_report(  # LC-30 and E6-04, as the route does
-                mark_legacy_report(body), critical_load.open_project_note())
+            body = critical_load_gate.withheld_report(  # LC-30 and E6-04, as the route does
+                mark_legacy_report(body), critical_load_gate.open_project_note())
         source, stale = _STALE_SOURCE, True
     if not isinstance(body, dict):
         return {"status": "no_data", "message": no_data_message}

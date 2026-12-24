@@ -17,6 +17,8 @@ import logging
 logger = logging.getLogger(__name__)
 
 FIELD = "critical_load_note"
+#: What a reader of the note does next, where it stands without the study's own.
+NEXT = "Correct it in the Data centre card, then run this again."
 
 
 def short_note(project_dir) -> str | None:
@@ -32,7 +34,7 @@ def short_note(project_dir) -> str | None:
 
         _tid, spec, _planning = project_spec(project_dir, eh_templates)
         return critical_shortfall(spec)
-    except (DcBackupError, OSError, ValueError):
+    except (DcBackupError, OSError, ValueError, TypeError, AttributeError, KeyError):
         return None  # not a data centre with a readable load spec
 
 
@@ -48,6 +50,11 @@ def open_project_note() -> str | None:
     return short_note(directory)
 
 
+def with_next(note: str | None) -> str | None:
+    """``note`` with its next step; None stays None."""
+    return f"{note} {NEXT}" if note else None
+
+
 def withheld(cert: dict | None, note: str | None) -> dict | None:
     """A certification payload with its pass withheld for ``note`` (a copy);
     any other verdict, or no note, comes back as it was."""
@@ -58,16 +65,22 @@ def withheld(cert: dict | None, note: str | None) -> dict | None:
 
 def withheld_report(body: dict, note: str | None) -> dict:
     """A stored study report with its pass withheld for ``note`` (a copy)."""
-    section = (body.get("sections") or {}).get("certification")
+    sections = body.get("sections")
+    section = sections.get("certification") if isinstance(sections, dict) else None
     cert = section.get("payload") if isinstance(section, dict) else None
     held = withheld(cert, note)
     if held is cert:
-        return body
+        # A damaged certification beside a stored pass: the pass alone goes.
+        return (
+            {**body, "certified": False}
+            if note and body.get("certified") is True
+            else body
+        )
     return {
         **body,
         "certified": False,
         "sections": {
-            **body["sections"],
+            **sections,
             "certification": {**section, "payload": held, "note": note},
         },
     }

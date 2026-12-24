@@ -42,6 +42,7 @@ import numpy as np
 
 from models.flex_archetypes import BackupSpec, RedundancyTier
 from services import fuel_curve
+from services.adequacy import critical_load_gate
 from services.adequacy.site_peak import BACKUP_STRING_PREFIX as STRING_PREFIX
 from services.adequacy.site_peak import BACKUP_SPARE_PREFIX as SPARE_PREFIX
 from services.solver.periodized_costs import real_rate
@@ -1556,7 +1557,7 @@ def assess(
     short = critical_shortfall(spec)
     if short:  # E6-04: what a too small critical load survives proves nothing
         proofs = {
-            leg: {**p, "verdict": "not_shown", "reason": short}
+            leg: {**p, "verdict": "not_shown", "reason": critical_load_gate.with_next(short)}
             if p["verdict"] == "pass"
             else p
             for leg, p in proofs.items()

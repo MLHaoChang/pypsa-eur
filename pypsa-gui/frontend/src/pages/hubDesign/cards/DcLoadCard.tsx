@@ -148,11 +148,11 @@ export function DcLoadCard({ embedded = false }: { embedded?: boolean }) {
             : shareFollows ? CRITICAL_SHARE_HELP.follows(shareStored) : CRITICAL_SHARE_HELP.cleared}
       </p>
       {shareRow?.notice && !shareDirty && (
-        <p role="status" data-testid="dc-card-share-notice" className="text-warn">
-          {shareRow.notice}
-          {!readOnly && shareRow.notice_fix !== false && <>{' '}
-            <Btn disabled={save.isPending} onClick={() => save.mutate({ critical_share: null })}>{CRITICAL_SHARE_FIX}</Btn></>}
-        </p>
+        <div role="status" className="space-y-1">
+          <p data-testid="dc-card-share-notice" className="text-warn">{shareRow.notice}</p>
+          {!readOnly && shareRow.notice_fix !== false && (
+            <Btn disabled={save.isPending} onClick={() => save.mutate({ critical_share: null })}>{CRITICAL_SHARE_FIX}</Btn>)}
+        </div>
       )}
       {plant ? <PlantPueField project={project} label={W.pue_at_design.label} origin={DC_CARD_TITLE} /> : (
         <label className="flex flex-wrap items-center gap-2">

@@ -152,10 +152,13 @@ def _critical(spec, source: str, studied: bool) -> dict:
         room = 1.0 - spec.curtailable_share
         row["notice_fix"] = least <= room + 1e-9
         if not row["notice_fix"]:
+            pue = math.ceil(least * spec.pue_at_design / room * 100 - 1e-9) / 100
             row["notice"] += (
-                f" It stays, because the curtailable share of {spec.curtailable_share * 100:g} % "
-                f"leaves at most {room * 100:g} % for the critical bus; a PUE at design of "
-                f"{math.ceil(least * spec.pue_at_design / room * 100 - 1e-9) / 100:g} or more makes room."
+                f" The app cannot correct this here, because the curtailable share of "
+                f"{spec.curtailable_share * 100:g} % leaves at most {room * 100:g} % for the "
+                f"critical bus. With its losses the IT load needs "
+                f"{math.ceil(least * 1000 - 1e-9) / 10:g} %. Only if the real PUE at design is "
+                f"{pue:g} or more, enter it: then both fit."
             )
     return row
 
