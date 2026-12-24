@@ -365,6 +365,7 @@ RAW = {
         "_links_reason",  # rows of a result table
         "_read_site_values",
         "_results",
+        "start_milp_job",  # "cables" is the name of an argument: the usable current
     },
     "pypsa-gui/backend/services/equipment_schedule.py": {
         "_bays",
