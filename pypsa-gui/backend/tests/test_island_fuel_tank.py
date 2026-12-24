@@ -258,6 +258,15 @@ def test_an_assumed_tank_nobody_needs_leaves_the_pass_as_it_is():
 
 
 @pytest.mark.live_solve
+def test_a_missing_size_is_named_where_a_drawn_store_would_pass():
+    out, facts = _facts(_oil_beside_a_drawn_store(700.0))
+    assert out["fuel"]["status"] == "row"
+    assert "the size of the fuel tank for “G oil” is not entered" in I.fuel_not_held(
+        facts
+    )
+
+
+@pytest.mark.live_solve
 @pytest.mark.parametrize("stored, status", [(48.0, "not checked"), (47.0, "fail")])
 def test_a_burner_that_empties_its_own_store_fails_beside_an_assumed_tank(
     stored, status
