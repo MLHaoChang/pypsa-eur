@@ -19,6 +19,8 @@ import xarray as xr
 #: The segments end at these shares of the highest rating. They lie at most 0.64 % of the full-load loss above the
 #: curve, and less at low load.
 ENDS = (0.0, 0.1, 0.22, 0.36, 0.52, 0.68, 0.84, 1.0)
+#: How many ends ``_fine_shares`` sets between the first and the last.
+FINE = 24
 
 
 def define_losses(n, sns, component: str, *args, **kwargs) -> None:
@@ -46,16 +48,42 @@ def define_losses(n, sns, component: str, *args, **kwargs) -> None:
             finally:
                 back()
                 n.calculate_dependent_values()
-        _rows(n, sns, c, sized, per_mva, None)
-    # The others have one resistance at every size. A sized one of them has room for the flow of its largest size.
+        _rows(n, sns, c, "sized", per_mva, None, _shares(sized))
+    # The others have one resistance at every size.
     others = df.loc[df.index.difference(sized)]
-    if len(others):
-        size = others["s_nom_max"].where(others["s_nom_extendable"], others["s_nom"])
+    chosen = others["s_nom_extendable"].astype(bool)
+    fixed, kept = others.index[~chosen], others.index[chosen]
+    if len(fixed):
+        size = others.loc[fixed, "s_nom"]
+        curve = _resistance(c, fixed) * size
+        _rows(n, sns, c, "fixed", curve, size, _shares(fixed))
+    if len(kept):
         if names := without_a_largest_size(n):
             raise ValueError(largest_size_message(names))
+        size = others.loc[kept, "s_nom_max"]
         size = size.where(np.isfinite(size), 0.0)  # no resistance, so no loss
-        names = list(others.index)
-        _rows(n, sns, c, names, _resistance(c, names) * size, size)
+        resistance = _resistance(c, kept)
+        curve, shares = resistance * size, _fine_shares(resistance, size)
+        _rows(n, sns, c, "kept", curve, size, shares)
+
+
+def _shares(names) -> pd.DataFrame:
+    return pd.DataFrame({name: ENDS for name in names})
+
+
+def _fine_shares(resistance: pd.Series, size: pd.Series) -> pd.DataFrame:
+    """For lines that keep their resistance: only the largest size says how far their segments go, and it can be far
+    above every flow. So the segments grow by half from one to the next, and lie at most 4.2 % above the loss. The
+    first one ends where 0.01 % of the flow is lost, the last but one where all of it would be."""
+    out = pd.DataFrame(index=range(FINE + 2), columns=size.index, dtype=float)
+    for name, most in size.items():
+        if not resistance[name] * most > 0:
+            out[name] = np.linspace(0.0, 1.0, FINE + 2)
+            continue
+        end = min(most, 1.0 / resistance[name])
+        start = min(1e-4 / resistance[name], end / 10)
+        out[name] = [0.0, *np.geomspace(start, end, FINE) / most, 1.0]
+    return out
 
 
 def without_a_largest_size(n) -> list[str]:
@@ -88,9 +116,10 @@ def _resistance(c, names: list[str]) -> pd.Series:
     return resistance.where(np.isfinite(resistance) & (resistance > 0), 0.0)
 
 
-def _rows(n, sns, c, names: list[str], curve, size) -> None:
+def _rows(n, sns, c, kind: str, curve: pd.Series, size, ends: pd.DataFrame) -> None:
     """``curve``: loss times size over the square of the flow, the same at every size. ``size``: None where the solve
-    chooses it."""
+    chooses it. ``ends``: where the segments of each branch end, as shares of the size."""
+    names = list(curve.index)
 
     def each(values) -> xr.DataArray:
         array = np.asarray(values, dtype=float)
@@ -100,7 +129,9 @@ def _rows(n, sns, c, names: list[str], curve, size) -> None:
     loss, flow = (m[f"{c.name}-{of}"].sel(name=names) for of in ("loss", "s"))
     curve = each(curve)
     pu = c.da.s_max_pu.sel(snapshot=sns, name=names)
-    at = xr.DataArray(list(ENDS), dims="segment") * pu.max("snapshot")
+    at = xr.DataArray(
+        ends[names].to_numpy(), dims=("segment", "name"), coords={"name": names}
+    ) * pu.max("snapshot")
     low, high = at.isel(segment=slice(None, -1)), at.isel(segment=slice(1, None))
     slope, less = curve * (low + high), curve * low * high
     most = (slope * pu - less).max("segment")
@@ -108,7 +139,7 @@ def _rows(n, sns, c, names: list[str], curve, size) -> None:
 
     def add(name: str, left, share, sign: str, on) -> None:
         """``left`` against ``share`` of the size."""
-        name = f"losses_{name}_{'sized' if size is None else 'fixed'}_{c.name}"
+        name = f"losses_{name}_{kind}_{c.name}"
         if size is None:
             m.add_constraints(
                 left - share * m[f"{c.name}-s_nom"].sel(name=names),
