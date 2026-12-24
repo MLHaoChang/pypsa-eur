@@ -91,6 +91,15 @@ def asset_of(c: Component) -> str:
     return c.asset or c.name
 
 
+def units_of(b) -> dict[str, tuple[Component, ...]]:
+    """``{the network's name: its units}`` of every generator that ``b`` splits."""
+    out: dict[str, tuple] = {}
+    for c in components(b):
+        if c.asset:
+            out[c.asset] = (*out.get(c.asset, ()), c)
+    return out
+
+
 @dataclass(frozen=True)
 class Series:
     name: str
@@ -813,7 +822,7 @@ def template_rbd(n, *, balance_of_plant: bool = True, units=None) -> RBDModel:
         return [
             replace(
                 one,
-                name=f"{g}, unit {i} of {k}",
+                name=f"{g}, unit {i}",
                 capacity_mw=mw * cap / built,
                 asset=str(g),
             )

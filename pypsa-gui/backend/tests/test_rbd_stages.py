@@ -279,7 +279,9 @@ def test_the_replanning_loop_does_not_converge_on_an_open_goal(monkeypatch):
     n = _site({2027: 25.0, 2030: 35.0})
     n.loads_t.p_set.loc[2027, "servers"] = 0.0
     monkeypatch.setattr(FT, "fixed", lambda network, caps: network)
-    me = SimpleNamespace(network=n, caps={}, run_id="r", target=0.5)
+    me = SimpleNamespace(
+        network=n, caps={}, run_id="r", target=0.5, config=None, storage_dir=None
+    )
     row = feedback._check_row(FT.Template.ram(me, {}, {"round": 1}))
     assert row["ok"] is True
     assert "2027 has no" in feedback._unjudged("ram", row)
@@ -340,6 +342,7 @@ def test_the_study_chain_records_the_worst_period_with_its_check(monkeypatch, tm
             stop_event=SimpleNamespace(is_set=lambda: False),
             ledger_keys=[],
             overrides={},
+            ctx=SimpleNamespace(solver_state={}),
         )
     )
     check = json.loads(kept["table"][1])["check"]

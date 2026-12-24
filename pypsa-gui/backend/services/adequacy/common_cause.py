@@ -242,7 +242,21 @@ def split_tree(b, groups) -> tuple:
     root, not_credited = diagram_root(b)
     rbd.validate(root)
     comps = {c.name: c for c in rbd.components(root)}
-    groups = _check_groups(groups, comps, {**not_credited, **standby_members(root)})
+    # A saved group names the generator; where the diagram splits it, that is all its units (E6-23).
+    units = rbd.units_of(root)
+    named = {**{g: us[0] for g, us in units.items()}, **comps}
+    groups = _check_groups(groups, named, {**not_credited, **standby_members(root)})
+    groups = tuple(
+        replace(
+            g,
+            members=tuple(
+                x
+                for m in g.members
+                for x in ([u.name for u in units[m]] if m in units else [m])
+            ),
+        )
+        for g in groups
+    )
     scaled, events = _split_all(groups, comps, lambda g: g.members)
     return with_q(root, scaled), events
 

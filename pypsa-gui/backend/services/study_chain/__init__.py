@@ -65,6 +65,8 @@ class NetworkProbe:
     floor_rules: dict = field(default_factory=dict, compare=False)
     #: The network has more than one investment period.
     staged: bool = field(default=False, compare=False)
+    #: The generators' known unit sizes (``unit_sizes.pin``), None when not read.
+    unit_sizes: str | None = field(default=None, compare=False)
 
     def matching(self, pinned: str) -> str | None:
         return (
@@ -134,7 +136,21 @@ def context_probe(ctx) -> NetworkProbe:
         solve_rules.touching_in(ctx),
         solve_rules.touching_with_a_margin(ctx),
         staged(ctx),
+        _unit_sizes(ctx),
     )
+
+
+def _unit_sizes(ctx) -> str:
+    from services.adequacy import unit_sizes
+
+    state = getattr(ctx, "solver_state", None) or {}
+    try:
+        of = unit_sizes.sources(
+            state.get("solver_config"), getattr(ctx, "storage_dir", None)
+        )
+    except unit_sizes.UnitSizeError as exc:
+        return str(exc)
+    return unit_sizes.pin(ctx.network, of)
 
 
 def staged(ctx) -> bool:
@@ -611,6 +627,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         solve_rules=probe.solve_rules,
         floor_rules=probe.floor_rules,
         staged=probe.staged,
+        unit_sizes=probe.unit_sizes,
     )
     if problem:
         problems = [problem]
@@ -749,6 +766,7 @@ def record_stage(
     criteria: Iterable[str] = (),
     judged: Mapping[str, Mapping] | None = None,
     solve_rules: Mapping[str, int] | None = None,
+    unit_sizes: str | None = None,
     guard=None,
     also=None,
     group: R.StageGroup = R.STUDY,
@@ -772,7 +790,8 @@ def record_stage(
     or a ``criteria`` that names others, is refused), and a criterion whose fingerprint changed since the read is
     refused, so a pin is never taken from a basis the runner did not see
     (DC 40c). ``solve_rules`` are the rules that reached the solve of a stage
-    that solves (``evaluate``). ``guard(stored)``, under the same lock, refuses the write by
+    that solves (``evaluate``), ``unit_sizes`` those the ram stage counted with.
+    ``guard(stored)``, under the same lock, refuses the write by
     raising; ``also(stored, out)`` returns top-level keys written in the
     same write, beside the records (DC 32's round log, so a round and its
     record land together or not at all). A step of the integrated design
@@ -826,6 +845,7 @@ def record_stage(
             basis=basis,
             criteria=criteria,
             solve_rules=solve_rules,
+            unit_sizes=unit_sizes,
             group=group,
             files=files,
             pins=pins,

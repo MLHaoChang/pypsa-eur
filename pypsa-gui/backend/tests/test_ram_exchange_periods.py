@@ -237,7 +237,9 @@ def test_the_loops_ram_check_hands_on_every_periods_floor(monkeypatch):
     """The goal of 99.85 % is more than either supply reaches: 1 - 0.01 * 0.19 = 99.81 % in 2030, 99 % in 2035."""
     _units(monkeypatch)
     n = _site({2030: 20.0, 2035: 20.0}, old_until=2035)
-    me = SimpleNamespace(network=n, caps={}, run_id="run", target=0.9985)
+    me = SimpleNamespace(
+        network=n, caps={}, run_id="run", target=0.9985, config=None, storage_dir=None
+    )
     firm = feedback_template.Template.ram(me, {}, {"round": 1})["firm"]
     assert firm == _firm(p2030=(40.0, 2), p2035=(30.0, 1))
     me.target = 0.9995

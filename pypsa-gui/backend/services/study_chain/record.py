@@ -407,6 +407,8 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
         "which is not a study-basis criterion",
     )
     rules = _or_empty(inputs.get("solve_rules"))
+    sizes = inputs.get("unit_sizes")
+    _need(sizes is None or isinstance(sizes, str), "inputs.unit_sizes must be text")
     _need(
         isinstance(rules, Mapping)
         and all(isinstance(k, str) and isinstance(v, int) for k, v in rules.items()),
@@ -434,6 +436,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             ),
             **({"basis": judged} if judged else {}),
             **({"solve_rules": rules} if rules else {}),
+            **({"unit_sizes": sizes} if sizes else {}),
             **more,
         },
         "artefacts": [_artefact(a) for a in _list(raw.get("artefacts"), "artefacts")],
@@ -496,6 +499,7 @@ def build_record(
     basis: Mapping | None = None,
     criteria: Iterable[str] = (),
     solve_rules: Mapping[str, int] | None = None,
+    unit_sizes: str | None = None,
     group: StageGroup = STUDY,
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
@@ -504,7 +508,8 @@ def build_record(
     it read (by ``ledger_key``), the network it ran on, the current upstream
     records (each valid one in ``records``) and the study-basis ``criteria``
     it judged, as they are in ``basis``. ``solve_rules`` are the rules that
-    reached a stage that solves; a record that none reached has no such key. A
+    reached a stage that solves; a record that none reached has no such key.
+    ``unit_sizes`` are those the ram stage counted with (``unit_sizes.pin``). A
     step of the integrated design also pins the ``files`` it read and its other
     inputs (``pins``)."""
     _in_group(stage, group)
@@ -536,6 +541,7 @@ def build_record(
                 },
                 "basis": {c: B.criterion_fingerprint(judged[c]) for c in criteria},
                 "solve_rules": solve_rules,
+                "unit_sizes": unit_sizes,
                 "files": files,
                 "pins": pins,
             },
@@ -589,6 +595,7 @@ def evaluate(
     solve_rules: Mapping[str, int] | None = None,
     floor_rules: Mapping[str, int] | None = None,
     staged: bool = False,
+    unit_sizes: str | None = None,
     group: StageGroup = STUDY,
     files: Mapping[str, str | None] | None = None,
     pins: Mapping[str, str | None] | None = None,
@@ -606,6 +613,8 @@ def evaluate(
     ``pin:<name>``, and one that is None or not given reads ``unknown``.
 
     ``staged``: the network has more than one investment period.
+    ``unit_sizes`` (``unit_sizes.pin``): the generators' known unit sizes, which the
+    ram stage counts with (E6-23), None when they cannot be read now.
 
     - No record and no attempt: ``not_run``. A record or attempt that does not
       validate: ``unreadable``, with the problem named.
@@ -724,6 +733,16 @@ def evaluate(
             )
         ):
             because.append("solve_rules")
+        # The diagram counts each unit of a known size; a record from before that
+        # has none, and counted every generator as one unit (E6-23).
+        if group is STUDY and stage == "ram" and rec["status"] == DONE:
+            counted = rec["inputs"].get("unit_sizes")
+            if unit_sizes is None:
+                unknown = True
+            elif counted is None and unit_sizes:
+                because.append("solve_rules")
+            elif (counted or "") != unit_sizes:
+                because.append("pin:unit_sizes")
         for up in group.upstream[stage]:
             if status_of[up] not in RECORD_STATUSES:
                 because.append(f"upstream:{up}:{status_of[up]}")

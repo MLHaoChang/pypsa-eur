@@ -243,6 +243,7 @@ def _run_ram(r: StageRun) -> None:
         not_modelled_note,
         note_field,
     )
+    from services.adequacy import unit_sizes
     from services.adequacy.rbd import template_rbd
     from services.adequacy.rbd_stages import judged as worst_period
 
@@ -264,7 +265,8 @@ def _run_ram(r: StageRun) -> None:
         return skip(RAM_NO_TARGET)
     n, _member_unused = _fork_network(r, notes=False)
     try:
-        model = template_rbd(n)
+        units = unit_sizes.sources(r.ctx.solver_state.get("solver_config"), r.fork_dir)
+        model = template_rbd(n, units=units)
     except ValueError as exc:
         # The cause is for the log, never the note (UX (48) on #2690, 1).
         logger.info("RAM stage skipped, no reliability diagram: %s", exc)
@@ -277,7 +279,7 @@ def _run_ram(r: StageRun) -> None:
             target,
             artefact_id,
             pairs=X.transformers(n),
-            judged=worst_period(n, model),
+            judged=worst_period(n, model, units),
         )
     except (ValueError, X.RamExchangeError) as exc:
         raise StepRefused(f"the RAM exchange cannot be built: {exc}") from exc
@@ -335,6 +337,7 @@ def _run_ram(r: StageRun) -> None:
         assumptions=B.assumptions(r.overrides) + not_modelled,
         constraints_out=ex["rows"],
         judged=judged,
+        unit_sizes=unit_sizes.pin(n, units),
     )
 
 
@@ -460,7 +463,7 @@ def _run_planning(r: StageRun) -> None:
         raise StepRefused("the solved network has no lifecycle cost")
     # The planned design's availability, CO2 and CFE (DC chain 21): additive
     # fields the mix comparison ranks on; the bundle's ranking ignores them.
-    figures = M.planned_figures(n, cfg, _ram_target(r)[0])
+    figures = M.planned_figures(n, cfg, _ram_target(r)[0], r.fork_dir)
     artefact_id = f"{RESULT_FILE}#{r.run_id}"
     table = (
         pathlib.Path(r.fork_dir) / RESULT_FILE,

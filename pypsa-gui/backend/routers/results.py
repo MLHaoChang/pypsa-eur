@@ -1382,7 +1382,7 @@ def _fmeca_payload() -> dict:
     # AA 39: read through the context's write epoch (409 network_busy during
     # a gated write) and under the mutation lock, like /fmea_modes: a solve
     # scales the load frame in place for its duration.
-    from services.adequacy import critical_load
+    from services.adequacy import critical_load, unit_sizes
     from services.adequacy.common_cause import CommonCauseError
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
     from services.adequacy.maintenance import MaintenanceError
@@ -1404,13 +1404,16 @@ def _fmeca_payload() -> dict:
         with PyPSAService.get_lock():
             return {**build_fmeca_payload(n, _state.get("solver_config"),
                                           sweep_record=_state.get("fmea_sweep"),
-                                          groups=groups, windows=windows),
+                                          groups=groups, windows=windows,
+                                          units=unit_sizes.sources(_state.get("solver_config"), project_dir)),
                     **critical_load.note_field(PyPSAService.get_active_context())}
     try:
         return ctx_read(PyPSAService.get_active_context(), read)
     except FmecaRefusal as exc:
         raise HTTPException(422, {"error_kind": "no_diagram", "message": str(exc),
                                   "plain": exc.plain}) from exc
+    except unit_sizes.UnitSizeError as exc:
+        raise HTTPException(422, {"error_kind": "unit_size", "message": str(exc)}) from exc
     except (CommonCauseError, MaintenanceError) as exc:
         raise _ram_error(exc) from exc
 

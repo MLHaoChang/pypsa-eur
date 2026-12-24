@@ -57,6 +57,26 @@ class UnitSources(NamedTuple):
     island: Mapping | None = None
 
 
+def sources(cfg, project_dir=None) -> UnitSources:
+    """The sources of a project: its solver settings and the island settings saved in ``project_dir``."""
+    if project_dir is None:
+        return UnitSources(cfg)
+    from pathlib import Path
+
+    from services.adequacy.island_config import (
+        SIDECAR_NAME,
+        ContractError,
+        load_island_config,
+    )
+
+    try:
+        return UnitSources(cfg, load_island_config(Path(project_dir) / SIDECAR_NAME))
+    except (ContractError, OSError) as exc:
+        raise UnitSizeError(
+            f"The unit sizes are not known, because the island settings cannot be read: {exc}"
+        ) from exc
+
+
 def _entered(name: str, value) -> float:
     if (
         isinstance(value, bool)
@@ -113,6 +133,20 @@ def named_sizes(
     """``(place, MW, assumed)`` of every place that names a unit size for the asset, the one that counts first."""
     overrides = getattr(cfg, "firm_power_unit_mw", None) or {}
     return _known(n, component, name, overrides, island)
+
+
+def pin(n, of: UnitSources) -> str:
+    """What a stored reliability result was counted with: the known unit sizes of the generators, "" without one.
+    A size that cannot be used has its own text, so the result reads as out of date and the next run says why."""
+    try:
+        sizes = {
+            str(g): size[0][1]
+            for g in n.generators.index
+            if (size := named_sizes(n, "Generator", g, of.cfg, of.island))
+        }
+    except UnitSizeError as exc:
+        return str(exc)
+    return ";".join(f"{g}={mw:g}" for g, mw in sorted(sizes.items()))
 
 
 def _split(name: str, mw: float, unit: float) -> tuple[float, ...]:

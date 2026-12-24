@@ -747,14 +747,18 @@ def _cfe(n, cfg) -> dict:
     )
 
 
-def _availability(n, target: float | None) -> dict:
+def _availability(n, target: float | None, cfg=None, project_dir=None) -> dict:
+    from services.adequacy import unit_sizes
     from services.adequacy.rbd import template_rbd
     from services.adequacy.rbd_stages import judged
     from services.study_chain import availability as AV
 
     try:
-        of = judged(n, template_rbd(n))
-        m = AV.system_metric(of.model, target=target, undecided=of.undecided, as_one=of.as_one)
+        units = unit_sizes.sources(cfg, project_dir)
+        of = judged(n, template_rbd(n, units=units), units)
+        m = AV.system_metric(
+            of.model, target=target, undecided=of.undecided, as_one=of.as_one
+        )
     except (ValueError, AV.MetricInputError) as exc:
         return _figure(None, f"the planned design has no availability: {exc}")
     except Exception:  # noqa: BLE001 - a figure, never the run
@@ -774,11 +778,12 @@ def _availability(n, target: float | None) -> dict:
     )
 
 
-def planned_figures(n, cfg, target: float | None) -> dict:
+def planned_figures(n, cfg, target: float | None, project_dir=None) -> dict:
     """The planned design's availability, CO2 (t/yr) and CFE share, read off
-    the fork's solved network (module docstring)."""
+    the fork's solved network (module docstring). ``project_dir``: the
+    fork's, whose island settings name unit sizes."""
     return {
-        "availability": _availability(n, target),
+        "availability": _availability(n, target, cfg, project_dir),
         "co2_t_per_yr": _co2(n),
         "cfe": _cfe(n, cfg),
     }

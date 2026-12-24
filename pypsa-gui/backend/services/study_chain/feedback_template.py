@@ -213,13 +213,15 @@ class Template:
     # ── checks ──────────────────────────────────────────────────────────────
 
     def ram(self, plan: Mapping, state: Mapping) -> dict:
+        from services.adequacy import unit_sizes
         from services.adequacy.rbd import template_rbd
         from services.adequacy.rbd_stages import judged
 
         n_fixed = fixed(self.network, self.caps)
         run = f"{self.run_id}/r{state['round']}/ram"
         try:
-            model = template_rbd(n_fixed)
+            units = unit_sizes.sources(self.config, self.storage_dir)
+            model = template_rbd(n_fixed, units=units)
         except ValueError as exc:
             return {
                 "ok": False,
@@ -234,7 +236,7 @@ class Template:
             run,
             pairs=X.transformers(n_fixed),
             planned=True,
-            judged=judged(n_fixed, model),
+            judged=judged(n_fixed, model, units),
         )
         check = ex["check"]
         why = check.get("undecided")

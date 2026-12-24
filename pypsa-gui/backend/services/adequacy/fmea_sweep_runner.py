@@ -186,7 +186,7 @@ def fmeca_roles(n, model) -> dict:
     storage = set(n.storage_units.index) | set(n.stores.index)
     roles: dict[str, str] = {}
     for c in rbd.components(model.root):
-        if c.name in n.generators.index:
+        if rbd.asset_of(c) in n.generators.index:
             roles[c.name] = fmeca.ROLE_GENERATION
         elif c.name in storage:
             roles[c.name] = fmeca.ROLE_STORAGE
@@ -247,7 +247,7 @@ def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
 
 
 def build_fmeca_payload(
-    n, cfg, *, sweep_record: dict | None, groups=(), windows=()
+    n, cfg, *, sweep_record: dict | None, groups=(), windows=(), units=None
 ) -> dict:
     """The FMECA worksheet (``GET /results/fmeca`` and its xlsx): one row per
     failure mode of the site's template RBD (``fmeca.fmeca_table``), each row
@@ -272,6 +272,9 @@ def build_fmeca_payload(
     before. A window on a component the network no longer has raises
     ``maintenance.MaintenanceError`` naming it, never dropped.
 
+    ``units`` (``unit_sizes.UnitSources``): a generator of a known unit size has one row
+    per unit (E6-23); what the sweep measured is of the whole generator and stays off them.
+
     ``n`` is read as given: the route reads it through ``ctx_read``.
     Raises ``ValueError`` when the network has no RBD (no critical bus): the
     route's 422."""
@@ -279,7 +282,7 @@ def build_fmeca_payload(
     from services.adequacy.run_assumptions import loads_off_rows, voll_is_set, voll_missing_row
 
     try:
-        model = rbd.template_rbd(n)
+        model = rbd.template_rbd(n, units=units)
     except ValueError as exc:
         raise FmecaRefusal(str(exc), rbd.plain_refusal(exc)) from exc
     priced = voll_is_set(cfg)
@@ -293,7 +296,8 @@ def build_fmeca_payload(
 
     def figures(net, model) -> dict:
         peak = float(model.assumptions["critical_peak_mw"])
-        there = {c.name for c in rbd.components(model.root)}
+        there = {x for c in rbd.components(model.root) for x in (c.name, rbd.asset_of(c))}
+        whole = {c.name for c in rbd.components(model.root) if c.asset}
         mine = _groups_there(groups, there)
         table = fmeca.fmeca_table(
             model, critical_peak_mw=peak, voll_eur_per_mwh=voll,
@@ -308,7 +312,8 @@ def build_fmeca_payload(
             r["sweep_criticality_eur_per_year"] = (
                 fm.get("criticality_eur_per_year") if fm and per_year and priced else None)
             r["sweep_criticality_basis"] = (
-                None if not fm else "per year, measured by the sweep" if per_year
+                "measured for the whole generator, not for one unit" if r["name"] in whole
+                else None if not fm else "per year, measured by the sweep" if per_year
                 else f"{_BASIS_WORDS.get(fm.get('criticality_basis'), 'another basis')}, not shown")
         mw = [w for w in windows if w.component in there]
         calendar = _maintenance_block(model, mine, mw) if windows else None
@@ -327,7 +332,7 @@ def build_fmeca_payload(
             **({"maintenance": calendar} if calendar is not None else {}),
         }
 
-    staged = _by_stage(n, figures)
+    staged = _by_stage(n, figures, units)
     lead = staged.pop("lead", None) or figures(n, model)
     return {
         **lead,
@@ -405,7 +410,7 @@ def _groups_there(groups, there: set[str]) -> tuple:
     return tuple(g for g in kept if len(g.members) > 1)
 
 
-def _by_stage(n, figures) -> dict:
+def _by_stage(n, figures, units=None) -> dict:
     """A plan built in stages (E4-55): every stage's figures, and the worst stage's (most
     hours a year without supply) as ``lead``; nothing for a plan with one stage. A stage
     without a diagram gives its reason; with none, the plan's own diagram stands."""
@@ -414,7 +419,7 @@ def _by_stage(n, figures) -> dict:
     stages = []
     for stage, years, net in rbd_stages.stage_networks(n):
         try:
-            model = rbd.template_rbd(net)
+            model = rbd.template_rbd(net, units=units)
         except ValueError as exc:
             stages.append({"stage": stage, "years": years, "refused": rbd.plain_refusal(exc)})
             continue
@@ -464,7 +469,9 @@ def _refuse_unknown_windows(model, windows) -> None:
     from services.adequacy import rbd
     from services.adequacy.ram_inputs import missing_components
 
-    missing_components(windows, {c.name for c in rbd.components(model.root)})
+    missing_components(
+        windows, {x for c in rbd.components(model.root) for x in (c.name, rbd.asset_of(c))}
+    )
 
 
 def _maintenance_block(model, groups, windows) -> dict:
@@ -472,11 +479,18 @@ def _maintenance_block(model, groups, windows) -> dict:
     availability and overlap hours of ``windows`` (``ram_inputs.Window``s)
     on ``model``. ``support={}``: the app keeps no planned hours per year,
     so the both-given refusal cannot fire from here (GK A (55) M6)."""
-    from services.adequacy import maintenance
+    from services.adequacy import maintenance, rbd
     from services.adequacy.ram_inputs import YEAR_H, windows_map
 
+    # A saved window names the generator: every unit of it is out.
+    split = rbd.units_of(model.root)
+    spans = {
+        x: s
+        for name, s in windows_map(windows).items()
+        for x in ([u.name for u in split[name]] if name in split else [name])
+    }
     availability, overlap_h = maintenance.calendar_availability(
-        model, windows_map(windows), groups, hours=YEAR_H, support={}
+        model, spans, groups, hours=YEAR_H, support={}
     )
     return {
         "availability": availability,

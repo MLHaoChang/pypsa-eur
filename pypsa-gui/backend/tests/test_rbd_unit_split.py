@@ -43,7 +43,7 @@ def test_a_generator_of_known_size_is_drawn_as_its_units():
     """40 MW of 10 MW units for 20 MW: up while at least two of four run, 1 - (4 * 0.1^3 * 0.9 + 0.1^4) = 99.63 %."""
     n = _one_plant()
     split = _model(n, _units(g2=10.0))
-    assert _names(split)[:4] == [f"g2, unit {i} of 4" for i in range(1, 5)]
+    assert _names(split)[:4] == [f"g2, unit {i}" for i in range(1, 5)]
     assert {rbd.asset_of(c) for c in rbd.components(split.root)} == {"g2", "feeder"}
     assert rbd.availability(split.root) == pytest.approx(0.9963)
     assert rbd.availability(_model(n).root) == pytest.approx(0.9)
@@ -159,3 +159,86 @@ def test_no_known_size_leaves_the_diagram_as_it_was():
     n = T.build("eh_microgrid") if hasattr(T, "build") else T.BUILDERS["eh_microgrid"]()
     plain, asked = rbd.template_rbd(n), rbd.template_rbd(n, units=_units())
     assert rbd.rbd_table(plain) == rbd.rbd_table(asked)
+
+
+def test_a_saved_group_or_window_of_the_generator_means_all_its_units():
+    """The import (1 %) and `g2` (10 %) share a cause: with it, all units and the import are out."""
+    from services.adequacy import common_cause as cc
+
+    n = _one_plant(grid=True)
+    group = (cc.CommonCauseGroup("Gas", "gas_supply", ("g2", "import"), 0.2),)
+    split = _model(n, _units(g2=10.0))
+    _, (event,) = cc.split_tree(split, group)
+    assert event.members == (*(f"g2, unit {i}" for i in range(1, 5)), "import")
+    with pytest.raises(cc.CommonCauseError, match="“g3”"):
+        cc.split_tree(
+            split, (cc.CommonCauseGroup("Gas", "gas_supply", ("g3", "import"), 0.2),)
+        )
+
+
+def test_the_failure_table_has_a_row_per_unit_and_no_single_point_where_others_carry_on():
+    from services.adequacy.fmea_sweep_runner import build_fmeca_payload
+    from services.adequacy.ram_inputs import Window
+
+    n = _one_plant()
+    cfg = SimpleNamespace(voll=5000.0)
+    whole = build_fmeca_payload(n, cfg, sweep_record=None)
+    split = build_fmeca_payload(
+        n,
+        cfg,
+        sweep_record=None,
+        units=_units(g2=10.0),
+        windows=(Window("g2", 0, 100),),
+    )
+    assert "g2" in whole["spofs"] and not any(
+        "g2" in s and "unit" in s for s in split["spofs"]
+    )
+    rows = [r for r in split["rows"] if r["name"].startswith("g2, unit")]
+    assert len(rows) == 4
+    assert {r["sweep_criticality_basis"] for r in rows} == {
+        "measured for the whole generator, not for one unit"
+    }
+    # The window takes every unit out, so nothing feeds the site for its 100 hours.
+    lost = split["system_availability"] - split["maintenance"]["availability"]
+    assert lost == pytest.approx(split["system_availability"] * 100 / 8760, rel=1e-6)
+
+
+def test_the_floor_row_says_that_joint_failures_are_not_counted():
+    n = _one_plant(grid=True)
+    for units, said in ((_units(g2=10.0), True), (None, False)):
+        ex = X.constraints_out(_model(n, units), n.generators.index, 0.995, "r1")
+        assert (
+            "failing together are not counted yet" in X.floor_row(ex["rows"])["source"]
+        ) is said
+
+
+@pytest.mark.parametrize(
+    ("counted", "now", "because"),
+    [
+        ("g2=10", "g2=10", []),
+        ("g2=10", "g2=20", ["pin:unit_sizes"]),
+        ("g2=10", "", ["pin:unit_sizes"]),
+        (None, "g2=10", ["solve_rules"]),  # from before the units were counted
+        (None, "", []),
+    ],
+)
+def test_a_stored_reliability_result_goes_out_of_date_with_the_unit_sizes(
+    counted, now, because
+):
+    from services.study_chain import record as R
+
+    rec = R.build_record(
+        "ram", status=R.DONE, ledger=[], records={}, unit_sizes=counted
+    )
+    assert ("unit_sizes" in rec["inputs"]) is (counted is not None)
+    rows = R.evaluate({"ram": rec}, [], unit_sizes=now)
+    row = next(r for r in rows if r["stage"] == "ram")
+    assert [b for b in row["stale_because"] if not b.startswith("upstream")] == because
+
+
+def test_the_pin_names_every_known_size_and_a_size_that_cannot_be_used():
+    from services.adequacy.unit_sizes import pin
+
+    n = _one_plant()
+    assert pin(n, _units()) == "" and pin(n, _units(g2=10.0)) == "g2=10"
+    assert "above 0" in pin(n, _units(g2=-1.0))

@@ -333,7 +333,7 @@ def _run_project_dir(run):
 def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     """DC chain 16: the FMECA worksheet's rows (`GET /results/fmeca`), in its
     order and under its columns; a network with no RBD says why instead."""
-    from services.adequacy import fmeca
+    from services.adequacy import fmeca, unit_sizes
     from services.adequacy.common_cause import CommonCauseError
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload, stage_lines
     from services.adequacy.ram_inputs import RamInputError, load_groups, maintenance_note
@@ -348,7 +348,9 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
         groups = load_groups(project_dir).groups if project_dir else ()
         with get_lock():
             p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
-                                    groups=groups)
+                                    groups=groups, units=unit_sizes.sources(run.cfg, project_dir))
+    except unit_sizes.UnitSizeError as exc:
+        return None, f"FMECA: not shown. {exc}{mw_tail}"
     except FmecaRefusal as exc:
         return None, f"FMECA: no reliability-block diagram for this network. {exc.plain}{mw_tail}"
     except (CommonCauseError, RamInputError) as exc:

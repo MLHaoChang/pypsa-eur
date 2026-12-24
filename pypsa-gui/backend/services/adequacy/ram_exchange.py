@@ -87,6 +87,10 @@ FLEET_ALL_OUT = (
 PAIR_LOST_H = 0.0194 * 78.8
 
 
+#: Said on a floor row whose cover counts single units (GK A2 on E6-23).
+_JOINT = "; several units of one generator failing together are not counted yet"
+
+
 class RamExchangeError(ValueError):
     """A RAM result that cannot be handed on, with the cause in words."""
 
@@ -547,7 +551,8 @@ def constraints_out(
                 "direction": R.FIRM_FLOOR_DIRECTION,
                 "value": floor["cover_mw"],
                 "k": floor["k"],
-                "source": src,
+                "source": src
+                + (_JOINT if any(rbd.units_of(_root(m)) for _, m, _ in needs) else ""),
                 "run": run,
             }
         )
