@@ -279,8 +279,8 @@ def test_ac_pf_uses_apparent_power_where_reactive_flows_exist(solved):
 def test_ac_pf_says_how_many_loads_rest_on_an_assumed_power_factor(solved):
     _install_ac(solved['network'])
     assert 'load_power_factor' not in lf.get_loadflow_summary(source='ac_pf')['ac_pf']
-    rows = [{'load': str(i), 'source': source} for i, source in enumerate(['assumed', 'project', 'assumed', 'campus file'])]
-    PyPSAService.get_solver_state()['ac_pf_load_mvar'] = {'rows': rows, 'error': None}
+    rows = [{'load': str(i), 'source': source, 'pf': 0.95, 'pf_campus_file': None, 'kind': None} for i, source in enumerate(['assumed', 'project', 'assumed', 'campus file'])]
+    PyPSAService.get_solver_state()['ac_pf_load_mvar'] = {'rows': rows, 'error': None, 'campus_file': True, 'links': []}
     assert lf.get_loadflow_summary(source='ac_pf')['ac_pf']['load_power_factor'] == 'Assumes a power factor for 2 of 4 loads.'
 
 
@@ -296,7 +296,7 @@ def test_an_ac_pf_on_outdated_power_factors_is_not_called_fresh_and_says_why(sol
         k: v.copy() for k, v in PyPSAService.get_solver_state()['ac_pf_results'].items() if '.p' in k}
     lopf = lf.get_loadflow_summary(source='lopf')
     assert lopf['status'] == 'ok' and lopf['freshness'] == 'fresh' and 'out_of_date' not in lopf
-    PyPSAService.get_solver_state()['ac_pf_load_mvar'] = {'rows': [], 'error': None}
+    PyPSAService.get_solver_state()['ac_pf_load_mvar'] = {'rows': [], 'error': None, 'campus_file': False, 'links': []}
     now = lf.get_loadflow_summary(source='ac_pf')
     assert now['freshness'] == 'fresh' and 'out_of_date' not in now
     monkeypatch.setattr(load_reactive, 'campus_changed', lambda ctx, state: ['town'])

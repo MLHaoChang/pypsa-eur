@@ -20,6 +20,7 @@ from services import (
     load_reactive,
 )
 from services.pypsa_service import PyPSAService
+from services.results import stored_flow
 from services.solver_service import SolverConfig
 
 
@@ -230,8 +231,13 @@ def test_an_old_flow_stays_valid_where_the_open_load_never_draws(ctx):
 
 
 def _state(*sources):
-    rows = [{"load": f"L{i}", "source": s, "pf": 0.95} for i, s in enumerate(sources)]
-    return {"ac_pf_results": {}, "ac_pf_load_mvar": {"rows": rows, "error": None}}
+    empty = {"pf_campus_file": None, "kind": None}
+    rows = [
+        {"load": f"L{i}", "source": s, "pf": 0.95, **empty}
+        for i, s in enumerate(sources)
+    ]
+    table = {"rows": rows, "error": None, "campus_file": False, "links": []}
+    return {"ac_pf_results": {}, "ac_pf_load_mvar": table}
 
 
 def test_the_short_line_counts_only_the_assumed_loads():
@@ -304,7 +310,7 @@ def test_an_electrolyser_is_named_also_where_no_load_is_assumed(ctx):
     )
     both = {
         "ac_pf_load_mvar": {
-            "rows": _state("assumed")["ac_pf_load_mvar"]["rows"],
+            **_state("assumed")["ac_pf_load_mvar"],
             "links": ["a", "b"],
         }
     }
@@ -480,3 +486,71 @@ def test_a_card_whose_demand_cannot_be_read_keeps_its_units(
     monkeypatch.setattr(load_reactive, "card_basis", broken)
     r = client.get(url)
     assert r.status_code == 200 and r.json() == {**want, "reactive": None}
+
+
+def _damaged(value):
+    """``value`` with one part after another replaced by something the flow never writes."""
+    for wrong in (object(), "x", -5.5, [], {}, None, math.nan):
+        yield wrong
+        if isinstance(value, dict):
+            for key in value:
+                yield {**value, key: wrong}
+                yield {k: v for k, v in value.items() if k != key}
+        for key in ("rows", "links"):
+            if isinstance(value, dict) and value.get(key):
+                yield {**value, key: [wrong]}
+                if key == "rows":
+                    for k in value[key][0]:
+                        yield {**value, key: [{**value[key][0], k: wrong}]}
+
+
+def test_a_stored_table_reads_whole_or_not_at_all(ctx):
+    out, _ = _flow(_net())
+    out["ac_pf_load_mvar"]["links"] = ["hall"]
+    table, campus = out["ac_pf_load_mvar"], out["ac_pf_campus_pf"]
+    assert stored_flow.load_table(table) == table
+    assert stored_flow.campus_pf(campus) == campus
+    ctx.network = _net()
+    for key, value in (("ac_pf_load_mvar", table), ("ac_pf_campus_pf", campus)):
+        for damaged in _damaged(value):
+            state = {"ac_pf_results": {}, **out, key: damaged}
+            load_reactive.campus_changed(ctx, state)
+            load_reactive.outdated(ctx, state)
+            load_reactive.assumed_line(state)
+            read = stored_flow.load_table(state["ac_pf_load_mvar"])
+            json.dumps(read, allow_nan=False).encode()
+
+
+def test_the_loads_an_older_flow_left_open_are_worked_out_once_per_edit(monkeypatch):
+    n = _net()
+    ctx = SimpleNamespace(network=n, storage_dir=None, network_revision=1)
+    real, calls = load_reactive.gl.load_mvar, []
+    monkeypatch.setattr(
+        load_reactive.gl, "load_mvar", lambda *a, **k: calls.append(1) or real(*a, **k)
+    )
+    old = {"ac_pf_results": {}}
+    assert load_reactive.counted_at_one(ctx, old) == ["mill"]
+    assert load_reactive.counted_at_one(ctx, old) == ["mill"] and len(calls) == 1
+    n.loads.loc["mill", "load_pf"] = 0.9
+    ctx.network_revision = 2
+    assert load_reactive.counted_at_one(ctx, old) == [] and len(calls) == 2
+    ctx.network = _net()  # another network with the same counter
+    assert load_reactive.counted_at_one(ctx, old) == ["mill"]
+
+
+def test_the_status_answers_for_a_table_it_cannot_read(
+    client, install_network, bound_ctx
+):
+    n = _net()
+    install_network(n)
+    out, _ = _flow(n)
+    for stored, read in ((out["ac_pf_load_mvar"], 1), ({"rows": [math.nan]}, None)):
+        with bound_ctx(client):
+            PyPSAService.get_solver_state().update(
+                {"ac_pf_results": {}, "ac_pf_convergence": {}, **out}
+                | {"ac_pf_load_mvar": stored}
+            )
+        r = client.get("/api/results/ac_pf/status")
+        assert r.status_code == 200, r.text
+        table = r.json()["load_mvar"]
+        assert (table and len(table["rows"])) == read

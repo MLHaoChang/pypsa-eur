@@ -12,10 +12,13 @@ import contextlib
 import functools
 import json
 import logging
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+
+from services.results import stored_flow
 
 try:
     from gridspine.ingest import load_pf as gl
@@ -64,8 +67,9 @@ def _campus(folder: Path | None) -> pd.DataFrame | None:
 def campus_changed(ctx, state: dict) -> list[str]:
     """The loads for which a run now would take another power factor from the campus file than the load flow in
     ``state`` did. A load that takes the project's own number is not among them: the file does not move its result."""
-    recorded, table = state.get(CAMPUS_KEY), state.get(RESULT_KEY)
-    if gl is None or not recorded or not table:
+    recorded = stored_flow.campus_pf(state.get(CAMPUS_KEY))
+    table = stored_flow.load_table(state.get(RESULT_KEY))
+    if gl is None or recorded is None or table is None:
         return []
     rows = [r for r in table["rows"] if r["source"] in (gl.CAMPUS_FILE, gl.DEFAULT)]
     try:
@@ -73,37 +77,56 @@ def campus_changed(ctx, state: dict) -> list[str]:
         now = {} if campus is None else campus["pf"].to_dict()
     except Exception:  # noqa: BLE001 - any unreadable file is one state: it may hold a number for any of them
         return [r["load"] for r in rows] if recorded["readable"] else []
+    # a load that ``without`` does not name reads as changed
     without = recorded["without"]
     return [
         r["load"]
         for r in rows
-        if abs(now.get(r["load"], without[r["load"]]) - r["pf"]) > gl.PF_SAME
+        if (pf := now.get(r["load"], without.get(r["load"]))) is None
+        or abs(pf - r["pf"]) > gl.PF_SAME
     ]
 
 
+#: id of a network -> (the network, its edit counter, `counted_at_one`'s answer then). A Network has no hash.
+_AT_ONE: dict[int, tuple] = {}
+
+
 def counted_at_one(ctx, state: dict) -> list[str]:
-    """The loads a flow from before LOAD-PF-2 (no table in ``state``) took at power factor 1 for want of a number."""
+    """The loads a flow from before LOAD-PF-2 (no table in ``state``, or none that can be read) took at power factor 1
+    for want of a number. Polled, so worked out once per edit of the network."""
     n = getattr(ctx, "network", None)
     if (
         gl is None
         or n is None
         or state.get("ac_pf_results") is None
-        or state.get(RESULT_KEY) is not None
+        or stored_flow.load_table(state.get(RESULT_KEY)) is not None
     ):
         return []
+    edit = getattr(ctx, "network_revision", None)
+    known = _AT_ONE.get(id(n))
+    if edit is not None and known and known[0]() is n and known[1] == edit:
+        return list(known[2])
     q, table = gl.load_mvar(n, imported=_imported(_folder(ctx)))
     open_ = table.loc[table["source"].isin((gl.CAMPUS_FILE, gl.DEFAULT)), "load"]
-    return [
-        name for name in open_ if q[name].any()
-    ]  # a load that never draws took nothing
+    # a load that never draws took nothing
+    found = [name for name in open_ if q[name].any()]
+    if edit is not None:
+        _AT_ONE[id(n)] = (
+            weakref.ref(n, lambda _, key=id(n): _AT_ONE.pop(key, None)),
+            edit,
+            found,
+        )
+    return list(found)
 
 
 def assumed_line(state: dict) -> str | None:
     """The line that goes with any figure of the load flow in ``state``: how many loads rest on an assumed power
     factor, and how many Links count at 1. None when neither."""
-    rows = (state.get(RESULT_KEY) or {}).get("rows") or []
+    table = stored_flow.load_table(state.get(RESULT_KEY))
+    if table is None:
+        return None
+    rows, links = table["rows"], len(table["links"])
     assumed = sum(1 for r in rows if gl is not None and r["source"] == gl.DEFAULT)
-    links = len((state.get(RESULT_KEY) or {}).get("links") or [])
     said = []
     if assumed:
         loads = f"{len(rows)} load{'' if len(rows) == 1 else 's'}"
