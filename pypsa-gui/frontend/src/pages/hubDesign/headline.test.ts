@@ -35,6 +35,12 @@ describe('headline (§5.5)', () => {
       .toBe('Not certified: about 12.4 h/yr of shortfall vs a 3 h/yr goal, driven by Grid import')
   })
 
+  it('fail on an assumed tank: names the tank, not the top risk (E4-43)', () => {
+    expect(headline(review({ verdict: 'fail', mc_lole_h_per_year: 7.6, target_lole_h: 2.5,
+      fuel_held: { text: 'This is with a tank of 1 MWh (assumed).' } }), report()))
+      .toBe('Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal. This is with a tank of 1 MWh (assumed).')
+  })
+
   it('fail without ranked risks: driven by the plan\'s energy limit', () => {
     expect(headline(review({ verdict: 'fail', mc_lole_h_per_year: 7.6, target_lole_h: 2.5 }), report()))
       .toBe('Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal, driven by the plan\'s energy limit')

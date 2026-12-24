@@ -128,9 +128,9 @@ def undecided(inputs, met: bool, still_missed) -> str:
     the fuel; "" where it is decided. The one place for that rule.
 
     Met with the fuel of a tank taken as endless, because its size or the time to
-    a delivery is not entered: not decided. Missed: ``still_missed(tank)`` says
-    whether it is on the same draws with another tank (None: endless fuel). A
-    goal that is missed either way is missed."""
+    a delivery is not entered: not decided. Missed: not decided where the same
+    draws meet it once the gensets no longer charge the batteries, which
+    ``still_missed(tank)`` says."""
     if met:
         return (
             f"The goal is met only {IF_LASTS}. {inputs.fuel_why}"
@@ -138,28 +138,36 @@ def undecided(inputs, met: bool, still_missed) -> str:
             else ""
         )
     tank = inputs.tank
-    if tank is None:
-        return ""
-    said = []
-    if tank.charges and inputs.storage and not still_missed(replace(tank, charges=False)):
-        said.append(
-            "The goal is missed when the gensets also charge the batteries, but not when "
-            "they only serve the load."
-        )
-    if (tank.size_assumed or tank.delivery_assumed) and not still_missed(None):
-        enter = " and ".join(
-            x
-            for x, on in (
-                ("the size of your tank", tank.size_assumed),
-                ("how long a delivery takes", tank.delivery_assumed),
+    if tank and tank.charges and inputs.storage:
+        if not still_missed(replace(tank, charges=False)):
+            return (
+                "The goal is missed when the gensets also charge the batteries, but not when "
+                "they only serve the load."
             )
-            if on
+    return ""
+
+
+def missed_on(inputs, still_missed) -> str:
+    """What a missed goal rests on: a tank size or a delivery time that is only
+    assumed, where the same draws meet the goal with endless fuel. The goal is
+    missed all the same (owner, FUEL-TANK-2); "" where the fuel changes nothing."""
+    tank = inputs.tank
+    if tank is None or not (tank.size_assumed or tank.delivery_assumed):
+        return ""
+    if still_missed(None):
+        return ""
+    enter = " and ".join(
+        x
+        for x, on in (
+            ("the size of your tank", tank.size_assumed),
+            ("how long a delivery takes", tank.delivery_assumed),
         )
-        said.append(
-            f"The goal is missed with a tank of {_tank_words(tank)}, but not if the fuel always "
-            f"lasts. Enter {enter} to decide it."
-        )
-    return " ".join(said)
+        if on
+    )
+    return (
+        f"This is with a tank of {_tank_words(tank)}. If the fuel always lasted, the goal "
+        f"would not be missed. Enter {enter} to check your own."
+    )
 
 
 def followed(inputs) -> dict | None:

@@ -203,15 +203,21 @@ def test_a_loop_that_met_its_goal_without_a_tank_is_no_evidence():
     none = {"fuel": {"why_not": site_fuel.NO_SIZE}}
     got = reading("met", **none)
     assert isinstance(got, run_gates.NoEvidence)
-    assert got.value == "fuel_not_checked" and site_fuel.NO_SIZE in got.reason
+    assert got.value == "fuel_not_checked"
+    assert got.reason == (
+        "Not decided: the goal is met only if the fuel lasts through every outage. Enter “Fuel tank "
+        "on site” and “Time until a fuel delivery” in the backup requirements to have it checked."
+    )
+    off_grid = reading("met", fuel={"why_not": site_fuel.NO_DELIVERY}).reason
+    assert "Fuel tank on site" not in off_grid and "fuel delivery”" in off_grid
     assert reading("met", fuel={"tank_mwh": 570.0}).value is True
     assert reading("met").value is True
     assert reading("unreachable", **none).value is False
 
 
-@pytest.mark.parametrize("hours, verdict", [(12.0, "not_confident"), (1.0, "miss")])
-def test_the_simulation_s_own_goal_waits_for_the_size_of_an_assumed_tank(
-    client, install_network, monkeypatch, hours, verdict
+@pytest.mark.parametrize("hours, on_the_tank", [(12.0, True), (1.0, False)])
+def test_the_simulation_s_own_missed_goal_names_the_assumed_tank(
+    client, install_network, monkeypatch, hours, on_the_tank
 ):
     from tests.test_adequacy_mc_endpoint import _network, _poll, _set_goal
 
@@ -227,9 +233,9 @@ def test_the_simulation_s_own_goal_waits_for_the_size_of_an_assumed_tank(
     assert r.status_code == 200, r.text
     result = _poll(client)["result"]
     assert result["metrics"]["lole_hours"] > 20.0
-    assert result["goal"]["verdict"] == verdict
+    assert result["goal"]["verdict"] == "miss"
     held = "Enter the size of your tank" in result["goal"].get("held", "")
-    assert held == (verdict == "not_confident")
+    assert held == on_the_tank
 
 
 @pytest.mark.parametrize("loop", ["coupling", "margin"])

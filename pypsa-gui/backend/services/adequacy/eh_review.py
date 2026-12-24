@@ -50,7 +50,8 @@ def _stored_text(v, most: int) -> str:
 
 
 def _fuel_held(cert: dict) -> str:
-    """Why the fuel leaves the verdict open (``fuel_tank.undecided``), or ""."""
+    """Why the fuel leaves the verdict open (``fuel_tank.undecided``), or the assumed tank a missed goal rests on
+    (``missed_on``), or ""."""
     held = cert.get("fuel_held")
     return _stored_text(held.get("text"), 2000) if isinstance(held, dict) else ""
 
@@ -199,7 +200,12 @@ def review_report(report: dict, record: dict | None = None,
     ev = {"verdict": verdict, "lole_h_per_year": lole, "target_lole_h": target,
           "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
           "converged": cert.get("converged")}
-    if verdict == "fail":
+    if verdict == "fail" and fuel_held:
+        add("certification_fail", "high",
+            f"Not certified: LOLE {_fmt(lole, 'h/yr')} exceeds the "
+            f"{_fmt(target, 'h/yr')} target, because the assumed fuel runs out",
+            {**ev, "fuel": cert.get("fuel")}, fuel_held, [])
+    elif verdict == "fail":
         achieved0 = _num(report.get("achieved_ens_permyriad"))
         energy_limited = (achieved0 is not None and pack_ens
                           and achieved0 >= 0.5 * pack_ens)

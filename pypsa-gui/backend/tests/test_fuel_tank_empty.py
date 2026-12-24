@@ -495,8 +495,13 @@ def test_a_genset_that_always_runs_forgets_when_its_run_up_began(step):
     # 48 h of fuel, full again every 72 h: short a third of the time, whichever
     # hours of the cycle the week falls on and however long the run-up is.
     H = int(168 / step)  # noqa: N806
-    week = _site(H=H, units=(_unit(GENSET, 10.0),), tank=_tank(1200.0),
-                 weights=8736 / H, step_h=None if step == 1.0 else np.full(H, step))
+    week = _site(
+        H=H,
+        units=(_unit(GENSET, 10.0),),
+        tank=_tank(1200.0),
+        weights=8736 / H,
+        step_h=None if step == 1.0 else np.full(H, step),
+    )
     for repeats in (2, 3):
         longer = run_up.extend(week, repeats)
         hours = mc._run_blocks(longer, draws=4000, seed=1)["ALL"][0]
@@ -507,11 +512,18 @@ def test_a_genset_that_always_runs_forgets_when_its_run_up_began(step):
 
 def test_a_delivery_that_takes_weeks_does_not_depend_on_the_run_up():
     # 48 h of fuel every 500 h.
-    week = _site(H=168, units=(_unit(GENSET, 10.0),), tank=_tank(1200.0, delivery=500.0), weights=52.0)
+    week = _site(
+        H=168,
+        units=(_unit(GENSET, 10.0),),
+        tank=_tank(1200.0, delivery=500.0),
+        weights=52.0,
+    )
     plan = mc.run_up_plan(week)
     assert plan.repeats * 168 >= 1000
     for repeats in (plan.repeats, 2 * plan.repeats):
-        hours = mc._run_blocks(run_up.extend(week, repeats), draws=4000, seed=1)["ALL"][0]
+        hours = mc._run_blocks(run_up.extend(week, repeats), draws=4000, seed=1)["ALL"][
+            0
+        ]
         assert hours.mean() == pytest.approx(8736 * 452 / 500, rel=0.01)
 
 
@@ -887,16 +899,25 @@ def test_a_result_says_which_tank_it_followed_or_why_none():
     assert fuel(inputs) is None
     why = dataclasses.replace(inputs, fuel_why="No tank size is entered.")
     assert fuel(why) == {"why_not": "No tank size is entered."}
-    assert "No tank size is entered." in mc.mc_adequacy(why, draws=2, max_draws=2)["warning"]
+    assert (
+        "No tank size is entered."
+        in mc.mc_adequacy(why, draws=2, max_draws=2)["warning"]
+    )
     said = fuel(dataclasses.replace(inputs, tank=_tank(size_assumed=True)))
-    assert (said["tank_mwh"], said["tank_assumed"], said["units"]) == (600.0, True, [GENSET])
+    assert (said["tank_mwh"], said["tank_assumed"], said["units"]) == (
+        600.0,
+        True,
+        [GENSET],
+    )
     assert (said["delivery_h"], said["delivery_assumed"]) == (72.0, False)
 
     def warning(**kw):
         x = dataclasses.replace(inputs, tank=_tank(size_assumed=True), **kw)
         return mc.mc_adequacy(x, draws=2, max_draws=2)["warning"]
 
-    assert "600 MWh (assumed) and a delivery in 72 h. The tank starts full." in warning()
+    assert (
+        "600 MWh (assumed) and a delivery in 72 h. The tank starts full." in warning()
+    )
     assert "charge the batteries" not in warning()
     assert "charge the batteries" in warning(storage=(BATTERY,))
 
@@ -996,7 +1017,9 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
     for where, said in surfaces(cert, inputs).items():
         assert IF_LASTS in said, where
     # A result from before the tank was read from the project lists the units.
-    before = {k: v for k, v in cert.items() if k != "fuel_if"} | {"fuel_assumed": ["base"]}
+    before = {k: v for k, v in cert.items() if k != "fuel_if"} | {
+        "fuel_assumed": ["base"]
+    }
     for where, said in surfaces(before, inputs).items():
         assert IF_LASTS in said, where
     # An assumed tank is named as one.
@@ -1046,19 +1069,10 @@ def test_rare_outages_are_not_judged_all_at_once_with_a_tank():
 # ── what the fuel leaves open ───────────────────────────────────────────────
 
 
-@pytest.mark.parametrize(
-    "assumed, charges_only, endless, words",
-    [
-        ({}, True, True, []),
-        ({}, False, True, ["also charge the batteries"]),
-        ({"size_assumed": True}, True, False, ["600 MWh (assumed)", "Enter the size"]),
-        ({"delivery_assumed": True}, True, False, ["72 h (assumed)", "how long"]),
-        ({"size_assumed": True}, True, True, []),
-        ({"size_assumed": True}, False, False, ["batteries", "600 MWh (assumed)"]),
-    ],
-)
-def test_a_missed_goal_is_decided_only_if_it_is_missed_either_way(
-    assumed, charges_only, endless, words
+@pytest.mark.parametrize("assumed", [{}, {"size_assumed": True}])
+@pytest.mark.parametrize("charges_only", [True, False])
+def test_a_miss_that_only_the_charging_of_batteries_makes_is_not_decided(
+    assumed, charges_only
 ):
     from services.adequacy.fuel_tank import undecided
 
@@ -1066,17 +1080,41 @@ def test_a_missed_goal_is_decided_only_if_it_is_missed_either_way(
     asked = []
 
     def still_missed(tank):
-        asked.append(tank)
-        return endless if tank is None else charges_only
+        asked.append(tank.charges)
+        return charges_only
 
     said = undecided(inputs, False, still_missed)
-    assert bool(said) == bool(words) and all(w in said for w in words)
-    # An entered tank is not doubted, and without a battery nothing is charged.
-    assert (None in asked) == bool(assumed)
-    asked.clear()
-    undecided(dataclasses.replace(inputs, storage=()), False, still_missed)
-    assert all(t is None for t in asked)
+    assert ("also charge the batteries" in said) is (not charges_only)
+    assert asked == [False]
+    # Without a battery nothing is charged, and nothing is drawn again.
+    assert undecided(dataclasses.replace(inputs, storage=()), False, still_missed) == ""
     assert undecided(dataclasses.replace(inputs, tank=None), False, still_missed) == ""
+    assert asked == [False]
+
+
+@pytest.mark.parametrize(
+    "assumed, endless, words",
+    [
+        ({}, False, []),  # entered: nothing is doubted, and nothing is drawn again
+        ({"size_assumed": True}, False, ["600 MWh (assumed)", "Enter the size"]),
+        ({"delivery_assumed": True}, False, ["72 h (assumed)", "how long"]),
+        ({"size_assumed": True}, True, []),  # missed whatever the tank holds
+    ],
+)
+def test_a_missed_goal_names_the_assumed_tank_it_rests_on(assumed, endless, words):
+    from services.adequacy.fuel_tank import missed_on
+
+    inputs = _site(H=24, tank=_tank(**assumed))
+    asked = []
+
+    def still_missed(tank):
+        asked.append(tank)
+        return endless
+
+    said = missed_on(inputs, still_missed)
+    assert bool(said) == bool(words) and all(w in said for w in words)
+    assert asked == ([None] if assumed else [])
+    assert missed_on(dataclasses.replace(inputs, tank=None), still_missed) == ""
 
 
 def test_a_met_goal_on_a_tank_nobody_entered_is_not_decided():
@@ -1109,24 +1147,32 @@ def test_the_study_and_the_simulation_leave_open_what_the_fuel_leaves_open():
     assert cert["verdict"] == "fail" and "fuel_held" not in cert
     assert cert["fuel"]["tank_mwh"] == 1.0
     cert, _ = _certified(with_tank(size_assumed=True), between)
-    assert cert["verdict"] == "inconclusive" and not cert["confident"]
+    # Missed, and it says that this rests on the assumed tank (owner, FUEL-TANK-2).
+    assert cert["verdict"] == "fail"
     assert "Enter the size of your tank" in cert["fuel_held"]["text"]
-    review = review_report({"sections": {"certification": {"status": "ok", "payload": cert}}})
-    [found] = [f for f in review["findings"] if f["id"] == "certification_inconclusive"]
+    review = review_report(
+        {"sections": {"certification": {"status": "ok", "payload": cert}}}
+    )
+    [found] = [f for f in review["findings"] if f["id"] == "certification_fail"]
     assert cert["fuel_held"]["text"] in str(found)
     assert review["summary"]["fuel_held"] == cert["fuel_held"]
+    from services.adequacy.verdict_line import verdict_line
+
+    assert verdict_line(review["summary"]).endswith(cert["fuel_held"]["text"])
     # Missed also with endless fuel: missed, and nothing weakens it.
     cert, _ = _certified(with_tank(size_assumed=True), endless / 4)
     assert cert["verdict"] == "fail" and "fuel_held" not in cert
     # No size entered: a pass is not decided.
-    cert, _ = _certified(lambda x: dataclasses.replace(x, fuel_why="No tank size is entered."))
+    cert, _ = _certified(
+        lambda x: dataclasses.replace(x, fuel_why="No tank size is entered.")
+    )
     assert cert["verdict"] == "inconclusive"
     assert "No tank size is entered." in cert["fuel_held"]["text"]
 
     metrics = {"lole_hours": 9.0, "lole_ci": [8.0, 10.0], "n_samples": 500}
     goal = {"value": 3.0, "source": "stored"}
     assumed = with_tank(size_assumed=True)(plain)
-    for missed, verdict in ((True, "miss"), (False, "not_confident")):
+    for missed in (True, False):
         got = _goal_block(metrics, goal, 3.0, assumed, still_missed=lambda _t: missed)
-        assert got["verdict"] == verdict
+        assert got["verdict"] == "miss"
         assert ("held" in got) == (not missed)

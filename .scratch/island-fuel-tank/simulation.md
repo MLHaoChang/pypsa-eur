@@ -18,11 +18,12 @@ Builds on #3324 (the engine can follow a tank) and FUEL-TANK-1 (the tank's size 
 | met | size and delivery entered | met |
 | met | either assumed | met, "if the tank holds 570 MWh (assumed)" |
 | met | no size, or no delivery time off the grid | not decided |
-| missed | missed also if generators don't charge batteries, and (if a value is assumed) with endless fuel | missed |
-| missed | one of those reruns meets it | not decided, and which one |
+| missed | missed also if generators don't charge batteries | missed; if a value is assumed and endless fuel would meet it, it names the tank (owner, FUEL-TANK-2) |
+| missed | met if generators don't charge batteries | not decided |
 
 - The reruns use the same draws and as many of them.
-- "No size: not decided" waits for the owner's answer.
+- No size: not decided. A guided run finishes all the same, and its report names the two fields (owner, FUEL-TANK-2): the gate row counts as a warning (`run_gates.OPEN_WITHOUT_A_STOP`).
+- The site template's diesel sites get an assumed tank: 72 h at the rating of the standing generators, or at the last stage's critical load where that is more (commercial 210, hospital 1,210, other 810 MWh), and a delivery in 72 h. 72 h: BBK, Praxis im Bevölkerungsschutz 13, p. 17; Kohler G6-141 lists 72 h at full load. At full power where the use is unknown: Schedel, Brandwacht 3, pp. 100-104.
 - The coupling and margin loops do no rerun. A loop that met its goal without a followed tank is no evidence for the run's gate (`fuel_not_checked`). One that found no plan says that a larger tank or faster deliveries may help.
 
 ## Limits

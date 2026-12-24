@@ -45,7 +45,9 @@ def verdict_line(summary: dict | None) -> str | None:
     lole = _num(summary.get("mc_lole_h_per_year"))
     target = _num(summary.get("target_lole_h"))
     if verdict == "fail" and lole is not None and target is not None:
-        return f"{_word('fail')}: about {lole:.1f} h/yr of shortfall vs a {_g(target)} h/yr goal"
+        held = summary.get("fuel_held")  # the assumed tank it rests on (E4-43)
+        said = f". {held['text']}" if isinstance(held, dict) and held.get("text") else ""
+        return f"{_word('fail')}: about {lole:.1f} h/yr of shortfall vs a {_g(target)} h/yr goal{said}"
     if verdict == "inconclusive" and target is not None:
         return _word("inconclusive")
     if verdict == "pass" and lole is not None and target is not None:

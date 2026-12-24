@@ -298,7 +298,7 @@ export interface McGoalVerdict {
   settle_reason: string | null
   /** What a pass rests on, in words (E4-43: the fuel is taken as endless). */
   holds?: string
-  /** Why the fuel leaves the goal open, with ``verdict`` not_confident (E4-43). */
+  /** Why the fuel leaves the goal open (not_confident), or the assumed tank a miss rests on (E4-43). */
   held?: string
 }
 
@@ -938,7 +938,7 @@ export interface EhCertificationPayload {
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
   rare_outages_held?: EhRareOutagesHeld | null
-  /** Why the fuel leaves the verdict open (E4-43). */
+  /** Why the fuel leaves the verdict open, or the assumed tank a fail rests on (E4-43). */
   fuel_held?: { text: string } | null
   /** What a pass rests on, "if the fuel lasts through every outage" (E4-43). */
   fuel_if?: string
@@ -1208,7 +1208,7 @@ export type EhReview =
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
-  /** Why the fuel leaves the verdict open (E4-43). */
+  /** Why the fuel leaves the verdict open, or the assumed tank a fail rests on (E4-43). */
   fuel_held?: { text: string } | null
         /** What a pass rests on, "if the fuel lasts through every outage" (E4-43). */
         fuel_if?: string

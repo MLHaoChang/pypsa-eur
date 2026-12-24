@@ -1693,7 +1693,8 @@ from tests.test_assistant_tasks_study_brief import (  # noqa: E402,F401
     wait_until,
 )
 from tests.test_harness_envelope import granted, on_run, profile  # noqa: E402,F401
-from tests.test_harness_run_eh_site_v2 import _tick_to, goal_host  # noqa: E402,F401
+from tests.test_harness_run_eh_site_v2 import _tick_to  # noqa: E402
+from tests.test_harness_run_eh_site_v2 import goal_host as _goal_host  # noqa: E402
 from tests.test_harness_run_report_handoff import fake_report  # noqa: E402,F401
 from tests.test_harness_run_skeleton import RUN, site, start  # noqa: E402,F401
 from tests.test_harness_runner import detached, task_path  # noqa: E402,F401
@@ -1702,6 +1703,7 @@ from tests.test_harness_runner import detached, task_path  # noqa: E402,F401
 def _spies(monkeypatch):
     """Each start of the run's case (`run_ic.wait`, step ids) and each LP its
     baseline solves."""
+    B.clear_cache()  # another pilot of the same plan may have left its baseline
     spy = {"starts": [], "lps": []}
     wait, solve_baseline = run_ic.wait, B.solve_baseline
 
@@ -1750,7 +1752,33 @@ def _project_ctx(record):
     )
 
 
-def _pilot(goal_host, session, site, monkeypatch, left=None, tank_mwh=100_000.0):
+@pytest.fixture
+def goal_host(site, session, profile, monkeypatch):
+    """v2's, with a goal of 24 h/yr: at its 2 h/yr the hospital is a coin toss (0 to 72 h for 36 h allowed,
+    by the seed of the 500 draws), and these tests follow a run that met its goal."""
+    from services import run_intake
+    from services import assistant_tasks as tasks
+    from services.pypsa_service import PyPSAService
+
+    host = _goal_host.__wrapped__(site, session, profile, monkeypatch)
+    real, owner = run_intake.host_for, tasks._authority()[2]
+    (turn,) = real(PyPSAService.get_active_context(), owner, site[0]).turns
+    turn = {**turn, "user": turn["user"].replace("2 h/yr", "24 h/yr")}
+    tid = run_intake.turn_id(turn)
+
+    def host_for(ctx, owner_id, project_id):
+        found = real(ctx, owner_id, project_id)
+        return run_intake.Host(found.name, found.dir, found.owner_id, (turn,))
+
+    monkeypatch.setattr(run_intake, "host_for", host_for)
+    for c in [*host["citations"], host["goal"]]:
+        if "turn_id" in c:
+            c["turn_id"] = tid
+    host["goal"]["quote"] = "Reliability goal is 24 h/yr"
+    return host
+
+
+def _pilot(goal_host, session, site, monkeypatch, left=None, no_tank=False):
     import uuid
 
     from services import run_handover
@@ -1760,9 +1788,8 @@ def _pilot(goal_host, session, site, monkeypatch, left=None, tank_mwh=100_000.0)
     from tests.test_run_intake_grant import _new_task
 
     mail(monkeypatch)
-    # The user's entries for the tank, which the template leaves empty (E4-43).
-    said = {"fuel_tank_mwh": (tank_mwh, False), "fuel_delivery_h": (24.0, False)}
-    monkeypatch.setattr(site_fuel, "entered", lambda d: said if tank_mwh else {})
+    if no_tank:  # a user took the template's assumed tank out
+        monkeypatch.setattr(site_fuel, "entered", lambda d: {})
     name = f"Pilot {uuid.uuid4().hex[:6]}"
     view = start(
         request_id=f"v4-{uuid.uuid4().hex[:6]}",
@@ -1799,21 +1826,22 @@ def _pilot(goal_host, session, site, monkeypatch, left=None, tank_mwh=100_000.0)
     return path, record, audit, clicks
 
 
-def test_a_pilot_with_no_tank_entered_stops_and_says_so(
+def test_a_pilot_with_no_tank_finishes_and_reads_not_decided(
     goal_host, session, site, fake_report, monkeypatch
 ):
-    """E4-43: the loop met its goal with fuel that never ends, so the run asks."""
-    _, record, _, _ = _pilot(goal_host, session, site, monkeypatch, tank_mwh=None)
+    """FUEL-TANK-2 (owner): fuel that never ends decides nothing, and it stops no run either."""
+    from harness.run_handoff import checks
+
+    _, record, _, _ = _pilot(goal_host, session, site, monkeypatch, no_tank=True)
     run = record["run"]
-    assert (run["status"], run["stage"]) == ("needs_user", "result_gate")
-    (held,) = [
-        r
-        for r in run["stages"]["result_gate"]["gate"]["rules"]
-        if r["verdict"] != "pass" and r["severity"] == "block"
-    ]
+    assert run["status"] == "completed", (run.get("reason"), run["stage"])
+    counted = checks(run)
+    (held,) = [r for r in counted["not_evaluated"] if r["rule"] == "eh.adequacy.lole"]
+    assert held["severity"] == "warn"
     assert held["reason"].startswith(
-        "the goal is met only if the fuel lasts through every outage. No tank size"
+        "Not decided: the goal is met only if the fuel lasts through every outage. Enter “Fuel tank"
     )
+    assert "“Time until a fuel delivery”" in held["reason"]
 
 
 def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(

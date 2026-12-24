@@ -353,11 +353,12 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   const verdict = normalisedVerdict(payload.verdict)
   // No target (the study reports LOLE but certifies nothing) and the 'none'
   // metric both leave the verdict empty: the next step is to set a target.
-  const next = verdict === 'fail' ? CERTIFICATION_NEXT.fail
+  const held = (payload.fuel_held as { text?: string } | null | undefined)?.text
+  const fuel = typeof held === 'string' ? held : null
+  const next = verdict === 'fail' ? (fuel ?? CERTIFICATION_NEXT.fail)
     : verdict === 'inconclusive'
       ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
-        : typeof (payload.fuel_held as { text?: string } | null | undefined)?.text === 'string'
-          ? (payload.fuel_held as { text: string }).text
+        : fuel ? fuel
         : typeof (payload.rare_outages_held as EhRareOutagesHeld | null | undefined)?.text === 'string'
           ? (payload.rare_outages_held as EhRareOutagesHeld).text
         : payload.below_floor === true ? belowFloorNext(payload.min_draws, countsPartSteps(payload.clock as StepClock | undefined))

@@ -401,6 +401,30 @@ def test_the_frontend_fixture_is_the_form_data():
 
 # ── grid-outage ride-through (owner decision: opt-in, default off) ──────────
 
+@pytest.mark.parametrize("site_type, mwh", [
+    ("commercial", 210.0), ("hospital", 1210.0), ("other", 810.0), ("industrial", None), ("campus", None)])
+def test_a_diesel_site_comes_with_an_assumed_tank_of_72_h_at_full_power(site_type, mwh):
+    """FUEL-TANK-2 (owner): 72 h x the standing gensets' MW x 2.8, rounded up to 10; gas comes by pipeline."""
+    p = S.site_params({"site_type": site_type})
+    req = S.island_config(p)["requirements"]
+    row = [r for r in S.template_meta(p)["ledger"] if r["item"] == "fuel tank and delivery"]
+    if mwh is None:
+        assert "fuel_tank_mwh" not in req and "fuel_delivery_h" not in req and not row
+        return
+    g = p["existing"]["gensets"]
+    assert g["count"] * g["unit_mw"] * 72 * 2.8 <= mwh < g["count"] * g["unit_mw"] * 72 * 2.8 + 10
+    assert req["fuel_tank_mwh"] == {"value": mwh, "source": "assumed"}
+    assert req["fuel_delivery_h"] == {"value": 72.0, "source": "assumed"}
+    assert row[0]["source"] == "assumed" and f"{mwh:g} MWh" in row[0]["value"]
+
+
+def test_the_tank_follows_a_critical_load_the_standing_gensets_cannot_carry():
+    """1.5 MW critical against 1 MW of gensets: 1.5 x 72 x 2.8 = 302.4 MWh."""
+    raw = {"site_type": "commercial", "critical_share": 0.5, "connection_mw": 12.0,
+           "stages": [{"year": 2027, "peak_mw": 1.0}, {"year": 2030, "peak_mw": 3.0}]}
+    assert S.fuel_tank_mwh(S.site_params(raw)) == 310.0
+
+
 def test_ride_through_is_off_by_default_and_adds_the_seamless_scenario():
     p = S.site_params({"site_type": "industrial"})
     assert p["ride_through"] is False

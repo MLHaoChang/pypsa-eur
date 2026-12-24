@@ -18,7 +18,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy.demand import with_loads_off
-from services.adequacy.fuel_tank import only_if, undecided, with_fuel
+from services.adequacy.fuel_tank import missed_on, only_if, undecided, with_fuel
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
@@ -606,10 +606,12 @@ def _goal_block(metrics: dict, target: dict, target_horizon, inputs, *,
                         metrics.get("rare_outages"))
     held = ""
     if goal["verdict"] in ("pass", "miss"):
-        # E4-43: what the fuel leaves open; never a pass and never a miss.
+        # E4-43: what the fuel leaves open; an assumed tank only names what a miss rests on.
         held = undecided(inputs, goal["verdict"] == "pass", still_missed)
     if held:
         goal = {**goal, "verdict": "not_confident", "confident": False, "held": held}
+    elif goal["verdict"] == "miss" and (held := missed_on(inputs, still_missed)):
+        goal = {**goal, "held": held}
     return {"target_lole_h": float(target["value"]),
             "target_source": target["source"], **goal,
             # E4-43: what a pass rests on, in words.

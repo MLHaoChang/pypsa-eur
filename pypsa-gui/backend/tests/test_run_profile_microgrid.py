@@ -1811,11 +1811,11 @@ def test_the_hand_off_run_on_each_template(
     - mg.island.frequency (not_run, 12c runs no campus study),
       mg.fuel.autonomy (not_checked) and both mg.ic.* rules (not_run, no
       investment case) are warns that read not_evaluated with their own value
-      and words, never pass;
+      and words, never pass; so does the met goal, whose fuel is not checked;
     - G2: solves used 6 = the queued solve 1 + the EH study 2 + the island
       check 1 + the loop's (solves_used 1 + probe 0 + closing 1), within the
       pass's mg_pass_solves(1) = 5 reserved and mg_budget(1) = 19, the budget.
-    G8 (A2, #1409): the four warn rules not evaluated are their own state on
+    G8 (A2, #1409): the five rules not evaluated are their own state on
     the hand-off (`handoff.checks`) and "Stated targets" reads partly with
     their count, never covered."""
     from harness import run_eh
@@ -1878,19 +1878,22 @@ def test_the_hand_off_run_on_each_template(
     assert {
         rule: r["reason"]
         for rule, r in verdicts.items()
-        if r["verdict"] == "not_evaluated" and rule != "mg.fuel.autonomy"
+        if r["verdict"] == "not_evaluated"
+        and rule not in ("mg.fuel.autonomy", "eh.adequacy.lole")
     } == {
         "mg.island.frequency": "the run's own campus study has not finished",
         "mg.ic.counterfactual": "No investment case has been run",
         "mg.ic.baseline_keeps": "No investment case has been run",
     }
     lole = verdicts["eh.adequacy.lole"]
+    # Off the grid nobody assumed a delivery time: not decided, and the run goes on (FUEL-TANK-2).
     assert (lole["verdict"], lole["severity"], lole["facts"][0]["value"]) == (
-        "pass",
-        "block",
-        True,
+        "not_evaluated",
+        "warn",
+        "fuel_not_checked",
     )
-    loop = lole["facts"][0]["loop"]
+    assert "Enter “Time until a fuel delivery”" in lole["reason"]
+    loop = run_gates.engine_step(record, "eh.adequacy.lole")["result"]["loop"]
     years = float(horizon_years(_live().network))
     assert years == pytest.approx(1.0 if template == "eh_microgrid" else 18.0)
     assert (loop["status"], loop["error"], loop["solves_used"]) == ("met", None, 1)
@@ -1908,9 +1911,10 @@ def test_the_hand_off_run_on_each_template(
     [targets] = [p for p in run["handoff"]["coverage"] if p["part"] == "Stated targets"]
     assert (targets["status"], targets["basis"]) == (
         "partly",
-        "the result gate passed; 4 checks not evaluated (see the gates table)",
+        "the result gate passed; 5 checks not evaluated (see the gates table)",
     )
     unevaluated = {
+        "eh.adequacy.lole",
         "mg.island.frequency",
         "mg.fuel.autonomy",
         "mg.ic.counterfactual",

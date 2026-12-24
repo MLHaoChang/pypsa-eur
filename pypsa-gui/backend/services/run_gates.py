@@ -284,6 +284,16 @@ def _firm_import_words(loop):
 # pass.
 LOOP_NOT_CONFIDENT = "not_confident"
 LOOP_FUEL_NOT_CHECKED = "fuel_not_checked"
+#: Open for want of an entry only the user has: named in the report, never met, and no reason to stop a run
+#: (owner, FUEL-TANK-2). The reading counts as a `warn` one.
+OPEN_WITHOUT_A_STOP = frozenset({LOOP_FUEL_NOT_CHECKED})
+
+
+def _fuel_fields(why):
+    """The fields that decide it: the delivery's alone where the tank is entered (off grid)."""
+    from services.adequacy.site_fuel import NO_DELIVERY
+    delivery = "“Time until a fuel delivery”"
+    return delivery if why == NO_DELIVERY else f"“Fuel tank on site” and {delivery}"
 
 
 def _not_confident_words(loop):
@@ -348,7 +358,8 @@ def _loop_converged(env, rule):
     if converged(loop) and isinstance(fuel, dict) and fuel.get("why_not"):
         # E4-43: met with fuel that is taken as endless, because no tank is entered.
         from services.adequacy.fuel_tank import IF_LASTS
-        return NoEvidence(LOOP_FUEL_NOT_CHECKED, f"the goal is met only {IF_LASTS}. {str(fuel['why_not'])[:240]}")
+        return NoEvidence(LOOP_FUEL_NOT_CHECKED, f"Not decided: the goal is met only {IF_LASTS}. Enter "
+                          f"{_fuel_fields(fuel['why_not'])} in the backup requirements to have it checked.")
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
 
 
@@ -1854,6 +1865,8 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
                                                            for m in measured.measures)
         if problem is not None:
             result.update(verdict="not_evaluated", reason=problem)
+            if shown in OPEN_WITHOUT_A_STOP:
+                result["severity"] = "warn"
         out.append(result)
     return out
 

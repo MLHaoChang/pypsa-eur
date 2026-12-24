@@ -369,6 +369,26 @@ def has_gfm_storage(p: dict) -> bool:
                for u in _island_units(p).values())
 
 
+#: Hours the assumed fuel tank lasts at full power, and the time to a fuel delivery (FUEL-TANK-2, owner).
+TANK_H = DELIVERY_H = 72.0
+
+
+def fuel_tank_mwh(p: dict) -> float | None:
+    """MWh of diesel that run the standing gensets at their rating for 72 h, or the critical load of the last stage
+    where that is more (the plan then builds the gensets for it), rounded up to 10. None for a site on gas.
+
+    72 h: BBK, Praxis im Bevoelkerungsschutz 13, p. 17, and a size on the makers' lists (Kohler G6-141, "full load
+    standby operation of up to 72 hours"). At full power where the load is not known: Schedel, Brandwacht 3 (Bavarian
+    fire service), pp. 100-104. It is assumed, does not follow later edits, and is no statement about a real tank."""
+    from services.adequacy.fuel_source import default_efficiency
+
+    g = p["existing"]["gensets"]
+    if g["fuel"] != "diesel" or not (g["count"] or p["candidates"]["genset"]["enabled"]):
+        return None
+    mw = max(g["count"] * g["unit_mw"], p["critical_share"] * p["stages"][-1]["peak_mw"])
+    return 10.0 * math.ceil(mw * TANK_H / default_efficiency() / 10.0 - 1e-9)
+
+
 def island_scenarios(p: dict) -> list[str]:
     """The island scenarios the site is studied under: ``ups_bridged`` with a
     UPS (the gensets start behind it), plus ``seamless`` when the owner opts in
@@ -830,6 +850,8 @@ def island_config(p: dict) -> dict | None:
     }
     if rts:
         req["ride_through_storage"] = rts
+    if tank := fuel_tank_mwh(p):
+        req["fuel_tank_mwh"], req["fuel_delivery_h"] = _a(tank), _a(DELIVERY_H)
     if p["site_type"] == "hospital":
         # A hospital's safety supply starts within 10 s (IEC 60364-7-710,
         # NFPA 110 Type 10): the gensets' start and sync are tightened.
@@ -988,6 +1010,13 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
                          "checks it does not cost less); the extra is the difference from "
                          "the same site with ride-through off"}]
                if p["ride_through"] else []),
+            *([{"item": "fuel tank and delivery",
+                "value": f"{tank:g} MWh of diesel ({tank / 10:g} m³), full again {DELIVERY_H:g} h after an order",
+                "source": "assumed",
+                "note": "72 h at the rating of the standing generators, or at the last stage's critical load where "
+                        "that is more (BBK, Praxis im Bevölkerungsschutz 13, p. 17; Kohler G6-141 lists 72 h at full "
+                        "load); it does not follow later edits; enter the size of your own tank"}]
+               if (tank := fuel_tank_mwh(p)) and island_scenarios(p) else []),
             *([_pv_ledger_row()] if p["candidates"]["pv"]["enabled"] else []),
             {"item": "fault level at the PoC", "value": f"{p['fault_level_mva']:g} MVA",
              "source": "assumed", "note": "20 × the connection unless set"},

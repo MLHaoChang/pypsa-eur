@@ -807,7 +807,7 @@ def _stage_mc_certify(st: _Study) -> None:
     else:
         verdict, note, feeder_bound = _bounded(verdict, note, hi)
     # E4-43: what the fuel leaves open, on as many of the same draws.
-    fuel_held = ""
+    fuel_held, on_assumed = "", False
     if verdict in ("pass", "fail"):
         def _still_missed(tank):
             other = _again(dataclasses.replace(sampled_hub, tank=tank),
@@ -820,11 +820,14 @@ def _stage_mc_certify(st: _Study) -> None:
 
         try:
             fuel_held = fuel_tank.undecided(inputs, verdict == "pass", _still_missed)
+            on_assumed = verdict == "fail" and not fuel_held
+            if on_assumed:
+                fuel_held = fuel_tank.missed_on(inputs, _still_missed)
         except mc_mod.BatchStopped:
             pass  # read below
         if st.stop_event.is_set():
             return _stopped()
-        if fuel_held:
+        if fuel_held and not on_assumed:
             verdict, note = "inconclusive", fuel_held
     if verdict != "pass" and confident:
         confident = False
