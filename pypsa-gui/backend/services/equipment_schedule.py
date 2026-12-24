@@ -705,6 +705,8 @@ def _filter_governing(row: dict, b: dict) -> str:
         )
     if row.get("spectrum") == hf.DEMO_SPECTRUM:
         text += f"; {hf.DEMO_SPECTRUM}"
+    if hf.NO_BACKGROUND in str(row.get("note") or ""):
+        text += f". {hf.NO_BACKGROUND}"
     return text
 
 

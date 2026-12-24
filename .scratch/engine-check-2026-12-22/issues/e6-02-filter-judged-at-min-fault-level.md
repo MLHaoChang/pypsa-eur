@@ -50,6 +50,8 @@ The 500/900 MVA case must not choose 7.05 Mvar. It fails today, so it stays out 
 - An assumed end is no level to pass or fail at: the design is held to the stated end alone. A pass there is "not judged" until both ends are stated; a fail there stays a fail. With neither end stated, nothing passes or fails, and a set over a limit says that the level is only assumed.
 - The filter block, the schedule and the export note ask for the missing end or ends by name.
 - The harmonic voltage at the connection point is judged with the plant's current entering there and at each filter bus, and the worse counts. A set on the medium-voltage bus can cancel the transformer's reactance and lift the voltage, which the first view alone hides.
+- The current distortion is judged the same way, with the plant's current entering at the filter's bus and at the connection point (`filter_range.worst_current`).
+- A pass without background harmonics says that only the site's own emission was judged, in the row, on the page and in the schedule.
 - Each level is held to the row of its own Isc/IL, and to both rows at an edge. A fail that rests on that alone says so, since IEEE 519 takes the row from the maximum.
 - The sum of each order's own worst level is used for the duty first. Only when that is over a limit is the worst single level searched.
 - A parallel resonance is followed between the two ends, so one that crosses an order only in between is found.

@@ -124,6 +124,7 @@ def test_a_chosen_set_is_one_row_per_branch_priced_per_mvar(tmp_path):
             f"{chosen['trigger']}: tuned to h {b.h_n:.2f}, Q {b.quality:g}"
         )
         assert hf.C2_SPEC not in r["governing"]
+        assert r["governing"].endswith(hf.NO_BACKGROUND)
     assert assumptions[-1] == {
         "applies_to": "filter",
         "name": "filter_price",
@@ -266,5 +267,11 @@ def test_the_screen_asks_for_the_missing_maximum_in_the_same_words():
     from pathlib import Path
 
     words = Path(__file__).parents[2] / "frontend/src/pages/harmonicFilterWords.ts"
-    for text in (hf.NO_SK_MAX, hf.NO_SK_MIN, hf.NO_SK_BOTH, hf.NO_U_LIMITS):
+    for text in (
+        hf.NO_SK_MAX,
+        hf.NO_SK_MIN,
+        hf.NO_SK_BOTH,
+        hf.NO_U_LIMITS,
+        hf.NO_BACKGROUND,
+    ):
         assert f'"{text}"' in words.read_text(encoding="utf-8")

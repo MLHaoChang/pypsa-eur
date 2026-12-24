@@ -5,7 +5,7 @@ import { useUIStore } from '../store/uiStore'
 import CampusHarmonicFilterBlock, { FILTER_NOT_COMPUTED } from './CampusHarmonicFilterBlock'
 import CampusHarmonicScanSection, { OVERLAY_WORDS } from './CampusHarmonicScanSection'
 import {
-  FILTER_FAILED, FILTER_LEVEL_OPEN_ROW, FILTER_NO_SK_BOTH, FILTER_NO_SK_MAX, FILTER_NO_SK_MIN, FILTER_OPEN_ROW, FILTER_RESONANCE_OPEN_ROW, FILTER_UNKNOWN_ROW, rowNoteWords, FILTER_GENERIC_NOT_EVALUATED, FILTER_GENERIC_UNKNOWN, freshnessLine, kindWords, notEvaluatedWords, notJudgedReasons, unknownWords,
+  FILTER_FAILED, FILTER_LEVEL_OPEN_ROW, FILTER_NO_BACKGROUND, FILTER_NO_SK_BOTH, FILTER_NO_SK_MAX, FILTER_NO_SK_MIN, FILTER_OPEN_ROW, FILTER_RESONANCE_OPEN_ROW, FILTER_UNKNOWN_ROW, rowNoteWords, FILTER_GENERIC_NOT_EVALUATED, FILTER_GENERIC_UNKNOWN, freshnessLine, kindWords, notEvaluatedWords, notJudgedReasons, unknownWords,
 } from './harmonicFilterWords'
 
 afterEach(() => cleanup())
@@ -101,6 +101,14 @@ describe('CampusHarmonicFilterBlock', () => {
     cleanup()
     render(<CampusHarmonicFilterBlock filter={filter({ state: 'no passing set', branches: [], scan: [], envelope: [], rows: [reject] })} />)
     expect(screen.queryByTestId('filter-not-judged')).toBeNull()
+  })
+
+  it.each([['chosen', 'chosen'], ['no filter needed', 'no filter needed']] as const)('says beside %s that no background was measured, and only then', (state, verdict) => {
+    render(<CampusHarmonicFilterBlock filter={filter({ state, rows: [row({ verdict, note: `x; ${FILTER_NO_BACKGROUND}` })] })} />)
+    expect(screen.getByTestId('filter-no-background').textContent).toBe(FILTER_NO_BACKGROUND)
+    cleanup()
+    render(<CampusHarmonicFilterBlock filter={filter({ state, rows: [row({ verdict, note: 'x' })] })} />)
+    expect(screen.queryByTestId('filter-no-background')).toBeNull()
   })
 
   it('writes one level as one and a range with thousands separators', () => {

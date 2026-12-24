@@ -30,6 +30,11 @@ export const FILTER_NO_SK_MIN = "The lowest fault level is not known: the number
 export const FILTER_NO_SK_BOTH = "The lowest and the highest fault level are not known: the numbers in the Campus file are only assumed. Enter your grid operator's figures there, under “Minimum short-circuit power (MVA)” and “Maximum short-circuit power (MVA)”."
 export const FILTER_NO_U_LIMITS = "The grid code states no harmonic voltage limits, so the harmonic voltage is not judged. Enter them in the grid code, or choose a grid code that has them."
 
+/** Beside a pass: the limits hold for everything at the connection point, and the background is not known. */
+export const FILTER_NO_BACKGROUND = "No background harmonics are entered, so only the site's own emission was judged against the harmonic voltage limits. Confirm it with a measurement at the connection point."
+export const lacksBackground = (rows: readonly HarmonicFilterRow[]): boolean =>
+  rows.some(r => r.verdict !== 'reject' && (r.note ?? '').includes(FILTER_NO_BACKGROUND))
+
 /** Why IEEE 519 is not judged; matched on the engine's reason. */
 const NO_TDD_WORDS: ReadonlyArray<[RegExp, string]> = [
   [/names no current-distortion standard/i, 'the grid code names no current-distortion standard. Choose a grid code that names one.'],

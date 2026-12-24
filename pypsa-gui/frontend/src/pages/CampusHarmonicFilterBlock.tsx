@@ -9,7 +9,7 @@ import { useUIStore } from '../store/uiStore'
 import { TableScroll } from './CampusInvestmentSection'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
 import {
-  FILTER_FAILED, freshnessLine, kindWords, notEvaluatedWords, notJudgedReasons, passFailWords, rowNoteWords, scanVerdictWords,
+  FILTER_FAILED, FILTER_NO_BACKGROUND, freshnessLine, kindWords, lacksBackground, notEvaluatedWords, notJudgedReasons, passFailWords, rowNoteWords, scanVerdictWords,
 } from './harmonicFilterWords'
 
 const fig = (v: number | null | undefined, digits = 3): string =>
@@ -218,6 +218,9 @@ export default function CampusHarmonicFilterBlock({ filter }: { filter: Harmonic
         <p data-testid="filter-line" className={`text-[12px] ${filter.state === 'error' ? 'text-warn' : 'text-text'}`}>
           {stateLine(filter, chosen, picked)}
         </p>
+      )}
+      {lacksBackground(filter.rows) && (
+        <p data-testid="filter-no-background" className="text-[12px] text-text">{FILTER_NO_BACKGROUND}</p>
       )}
       {reasons.length > 0 && (
         <div data-testid="filter-not-judged" className="text-[12px] text-text">

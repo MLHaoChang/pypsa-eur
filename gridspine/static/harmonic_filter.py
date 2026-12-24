@@ -662,6 +662,11 @@ NOT_MEASURED = (
     "The measured background leaves out orders that the site emits ({orders}), so the harmonic voltage is not judged. "
     "Measure these orders and add them to the background harmonics."
 )
+#: A pass without a background record: the limits hold for everything at the PoC, not for the site alone.
+NO_BACKGROUND = (
+    "No background harmonics are entered, so only the site's own emission was judged against the harmonic voltage "
+    "limits. Confirm it with a measurement at the connection point."
+)
 #: What an undecided limit reads, by the limit.
 TOO_CLOSE = "The {limit} is too close to call over the range of fault levels."
 
@@ -948,7 +953,8 @@ def design(site: Site) -> Design:
             )
         return status(
             NO_FILTER_NEEDED,
-            "IEEE 519, the harmonic voltage limits and the resonance scan pass at every fault level",
+            "IEEE 519, the harmonic voltage limits and the resonance scan pass at every fault level"
+            + ("" if site.background_pct else f". {NO_BACKGROUND}"),
             before["tdd_pct"],
         )
     if not _positive(site.i_l_mva):
@@ -1015,6 +1021,8 @@ def design(site: Site) -> Design:
         )
         if row["verdict"] == "pass" and chosen is None:
             row["verdict"], chosen, chosen_env = "chosen", branches, env
+            if not site.background_pct:
+                row["note"] += "; " + NO_BACKGROUND
         elif row["verdict"] == "unknown":
             if tdd_unknown and not row["blocking"]:
                 row["note"] += "; " + INDICATIVE
@@ -1074,18 +1082,6 @@ def _divide_set(branches, z_s, hs):
     z_f = set_z(branches, hs)
     total = z_f + np.asarray(z_s)
     return np.abs(z_f / total), np.abs(np.asarray(z_s) / total)
-
-
-def grid_transfer(branches, orders, f_factor, vn_kv, sk_mva, z_tr=None) -> dict:
-    """
-    ``{order: |I_grid / I_h|}`` with the set in: each order's content sits at h f / f0, so the
-    divider is taken there (the TDD's ``transfer_by_poc``).
-    """
-    h_eff = np.asarray(orders, dtype=float) * f_factor
-    to_grid, _ = _divide_set(
-        branches, grid_impedance(h_eff, vn_kv, sk_mva, z_tr), h_eff
-    )
-    return dict(zip((int(h) for h in orders), to_grid))
 
 
 #: The basis of the IEEE 519 rows with a set in place: with a filter the lowest fault level is not the worst.
@@ -1186,8 +1182,13 @@ def _judge(
         use[label] = -math.inf
         # the TDD with the grid's share of each order, at every fault level
         if not tdd_unknown and len(hs_):
-            c = rg.current(
-                terms(bc, hs_, f),
+            behind = terms(bc, hs_, f)
+            # the plant's current enters at the filter's bus or, on the grid's side of the transformer, at the PoC
+            entries = [behind] + (
+                [fr.Terms(behind.z_f + behind.z_tr, 0.0, behind.hs, vn)] if z_tr else []
+            )
+            c, entry = rg.worst_current(
+                entries,
                 [int(h) for h in hs_],
                 i_h,
                 site.i_l_mva,
@@ -1197,13 +1198,17 @@ def _judge(
                 strictest,
             )
             if nominal_corner:
-                nominal_tdd = tdd(
-                    grid_transfer(bc, hs_, f, vn, c.sk_mva, z_tr), c.sk_mva
-                )
+                share = entry.share(1.0 / c.sk_mva)[:, 0]
+                nominal_tdd = tdd(dict(zip((int(h) for h in hs_), share)), c.sk_mva)
             if c.verdict == "fail":
                 tdd_verdict = "fail"
                 blocking.append(
                     f"{label}: IEEE 519 {c.text}"
+                    + (
+                        ""
+                        if entry is behind
+                        else " (the plant's current entering at the PoC)"
+                    )
                     + (
                         ""
                         if not c.reading

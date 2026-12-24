@@ -9,7 +9,8 @@ per candidate set and tolerance corner.
   The range is cut at the rows' edges, and an edge belongs to both neighbours, so
   a set is tested there on both rows. The standard takes the row from the maximum
   short-circuit current, so this is stricter below it; ``Finding.reading`` names a
-  fail that rests on that alone.
+  fail that rests on that alone. A filter behind the transformer is judged with the plant's current
+  entering at its bus and at the connection point (``worst_current``).
 * **Voltage** (the grid code's planning levels and THD): the grid's share of the
   plant's current through h U^2 / S, summed with the background by the IEC law. The
   site is one impedance behind the connection point (``SiteImpedance``): its cables and
@@ -173,6 +174,16 @@ def current(
         standard = run([(sk_min, sk_max, td.band_index(sk_max / i_l, table.bounds))])
         out = dataclasses.replace(out, reading=standard.verdict == "pass")
     return out
+
+
+def worst_current(entries, *args) -> tuple:
+    """
+    ``(Finding, terms)`` of ``current`` over ``entries``, the ``fr.Terms`` of each bus the plant's current may
+    enter at: the worst of them.
+    """
+    found = [(current(terms, *args), terms) for terms in entries]
+    worst = _worse([f for f, _ in found])
+    return next((f, t) for f, t in found if f is worst)
 
 
 class SiteImpedance:

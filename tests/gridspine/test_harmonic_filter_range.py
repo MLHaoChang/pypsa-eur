@@ -503,6 +503,58 @@ def test_the_plants_current_behind_the_transformer_is_judged_at_the_connection_p
     assert len(small) and (small["voltage_verdict"] == "fail").all()
 
 
+def test_the_current_is_judged_with_the_plant_on_either_side_of_the_transformer():
+    """GridSpine review of E6-02: 2 Mvar passed with the plant at the filter's bus and failed at the PoC."""
+    site, r, x = _mv_site(i_l_mva=20.0, limits=hm.Limits(thd_pct=90.0))
+    spec = {5: 1.84, 7: 2.11}
+    scale = {
+        h: p * 50 / 20 for h, p in spec.items()
+    }  # % of the unit's 50 MVA as % of I_L
+
+    def worst(b, entry):
+        filt = hf.single_tuned("MV", 11.0, b["q_mvar"], b["h_n"], b["quality"], 50.0)
+        found = 0.0
+        for c, f in hf.CORNERS:
+            h = np.array(list(spec)) * f
+            z_f = np.array([_branch_z(filt.at_corner(c), o) for o in h])
+            z_tr = r * np.sqrt(h) + 1j * h * x
+            into = z_f + (z_tr if entry == "PoC" else 0.0)
+            for s in np.linspace(236.7, 255.3, 60):
+                share = np.abs(into / (z_f + z_tr + 1j * h * 11.0**2 / s))
+                pct = share * np.array(list(scale.values()))
+                found = max(found, pct.max() / 4.0, _rss(dict(enumerate(pct))) / 5.0)
+        return found
+
+    d = hf.design(site)
+    only_at_the_poc = 0
+    for row in d.rows.to_dict("records"):
+        b = d.branches[d.branches["candidate"] == row["candidate"]]
+        if len(b) != 1 or b.iloc[0]["kind"] != "single-tuned":
+            continue
+        at_mv, at_poc = worst(b.iloc[0], "MV"), worst(b.iloc[0], "PoC")
+        if max(at_mv, at_poc) > 1 + 1e-6:
+            assert row["tdd_verdict"] == "fail" and row["verdict"] == "reject"
+        if at_mv < 1 < at_poc:
+            only_at_the_poc += 1
+            assert "entering at the PoC" in row["blocking"]
+    assert only_at_the_poc
+    chosen = d.rows[d.rows["verdict"] == "chosen"]
+    assert (chosen["q_mvar"] > 2.0 + 1e-9).all()
+
+
+def test_a_pass_without_a_measured_background_says_so():
+    clean = {5: 0.5, 7: 0.3}
+    for spec, verdict in ((None, "chosen"), (clean, hf.NO_FILTER_NEEDED)):
+        rows = hf.design(_site(500, 900, 47, 20, spec)).rows
+        (note,) = rows.loc[rows["verdict"] == verdict, "note"]
+        assert hf.NO_BACKGROUND in note
+        assert rows["note"].str.contains(hf.NO_BACKGROUND, regex=False).sum() == 1
+    row = hf.design(
+        _site(500, 900, 47, 20, clean, background_pct={5: 0.1, 7: 0.1})
+    ).rows.iloc[0]
+    assert row["verdict"] == hf.NO_FILTER_NEEDED and hf.NO_BACKGROUND not in row["note"]
+
+
 def test_a_minimum_on_a_row_edge_is_held_to_the_row_below():
     # Isc/IL exactly 20 at 800 MVA: "<= 20" is the row with 5 % TDD
     rows = hf.design(_site(800, 1500, 40, 20)).rows

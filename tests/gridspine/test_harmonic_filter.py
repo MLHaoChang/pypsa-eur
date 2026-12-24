@@ -11,6 +11,7 @@ import pandapower as pp
 import pytest
 
 from gridspine.schema.contracts import ContractError
+from gridspine.static import fault_range as fr
 from gridspine.static import filter_range as rg
 from gridspine.static import harmonic_filter as hf
 from gridspine.static import harmonic_scan as hs
@@ -702,9 +703,9 @@ def test_the_grid_share_at_a_frequency_corner_is_taken_at_h_f_by_hand():
     # 33 kV, 10 Mvar at h_n 4.7, f0 +1 %: the 5th sits at 5.05;
     # |Z_f(5.05) / (Z_f(5.05) + j 5.05 * 33^2 / 500)|
     b = hf.single_tuned("PoC", 33.0, 10.0, 4.7, 40.0, 60.0)
-    t = hf.grid_transfer((b,), [5, 7], 1.01, 33.0, 500.0)
-    assert list(t) == [5, 7]
-    assert t[5] == pytest.approx(0.24423463480782368, rel=1e-9)
+    hs = np.array([5.05])
+    t = fr.Terms(hf.set_z((b,), hs), 0.0, hs, 33.0).share(1.0 / 500.0)
+    assert t[0, 0] == pytest.approx(0.24423463480782368, rel=1e-9)
 
 
 def test_a_bad_tuning_order_infinity_is_refused():
