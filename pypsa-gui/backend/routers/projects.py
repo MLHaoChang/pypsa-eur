@@ -45,6 +45,7 @@ from services.atomic_io import (
     atomic_write_text,
     atomic_write_with,
 )
+from services.results import solved_hours
 from services.dispatch_status import network_has_dispatch
 from services.project_context import RESULT_STATE_KEYS
 from services.pypsa_service import PyPSAService
@@ -591,10 +592,13 @@ def _unwrap_results_state(raw: object) -> dict | None:
     """
     Return the side-results dict from a loaded results_state.pkl payload,
     accepting BOTH the versioned envelope (`{"__schema__": N, "data": {...}}`)
-    and the legacy bare dict (pre-versioning saves). Returns None when the
+    and the legacy bare dict (pre-versioning saves), with the IRR notes an older
+    investment or business case lacks (`add_irr_notes`). Returns None when the
     payload isn't a dict, or carries a schema version this build doesn't
     understand (forward-incompat) — callers skip rather than misread.
     """
+    from services.finance import business_case, report
+
     if not isinstance(raw, dict):
         return None
     if "__schema__" in raw:
@@ -604,9 +608,12 @@ def _unwrap_results_state(raw: object) -> dict | None:
             return None
         if ver != _RESULTS_STATE_SCHEMA:
             return None  # unknown / newer version — skip, don't guess
-        data = raw.get("data")
-        return data if isinstance(data, dict) else None
+        raw = raw.get("data")
+        if not isinstance(raw, dict):
+            return None
     # Legacy bare dict (pre-versioning): the result keys ARE the top level.
+    report.add_irr_notes(raw.get("investment_case_report"))
+    business_case.add_irr_notes(raw.get("business_case_report"))
     return raw
 
 
@@ -3052,9 +3059,9 @@ def _carry_sidecars_on_move(
             src_dir = None  # not accessible; the save itself is already on disk
         if src_dir is None:  # or the source project no longer exists
             return (
-                f"{name} was saved, but the chat, uploads, layout and other side files of "
-                "the project it was saved from were not copied, because that project is no "
-                "longer available to you."
+                f"“{name}” was saved, but without the chat, uploads, layout, reports, studies "
+                "and run history, because the project it was saved from is no longer available "
+                "to you."
             )
 
         try:
@@ -4741,7 +4748,13 @@ def load_project(
         # study, during the disk read. Their context stays the registered one.
         # So can someone whose context was registered during the read.
         mark = kept_mark if resident is displaced else fresh_mark
-        if nc_path.stat().st_mtime_ns != read_from or (
+        try:
+            on_disk = nc_path.stat().st_mtime_ns
+        except FileNotFoundError:  # deleted during the read
+            with PyPSAService.get_lock():
+                PyPSAService.reset_network()
+            raise HTTPException(404, f"Project '{name}' not found") from None
+        if on_disk != read_from or (
             resident is not None and mark is not None and _moved_since(resident, mark)
         ):
             with PyPSAService.get_lock():
@@ -5464,6 +5477,8 @@ def get_results_bundle(
                 snap = data.get("ac_pf_results")
                 ac_pf_snap = snap if isinstance(snap, dict) else None
                 ac_pf_convergence_list = data.get("ac_pf_convergence_list")
+                ac_pf_snap = ac_pf_snap and {
+                    key: solved_hours.mask(df, key, data, temp_n.snapshots) for key, df in ac_pf_snap.items()}
         except Exception:  # noqa: BLE001 — corrupt pkl ⇒ treat AC-PF as absent
             ac_pf_snap = None
 

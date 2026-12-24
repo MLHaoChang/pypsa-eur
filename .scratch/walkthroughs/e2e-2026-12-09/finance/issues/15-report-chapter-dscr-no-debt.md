@@ -1,6 +1,6 @@
 # The report chapter's Minimum DSCR should say 'n/a: there is no debt' for an all-equity case
 
-Status: ready-for-agent
+Status: ready-for-agent (rechecked 2026-12-22 on f11b1555: still there, by reading)
 Severity: minor
 Area: finance (e2e walkthrough 2026-12-09; asked for by UX 2 on #2459)
 

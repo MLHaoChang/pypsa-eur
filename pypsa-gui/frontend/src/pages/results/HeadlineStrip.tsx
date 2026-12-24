@@ -76,7 +76,7 @@ function Tile({ card, dimmed, tall }: { card: HeadlineCard; dimmed: boolean; tal
         caveat={card.caveat} state={state} reason={card.reason ?? undefined} dimmed={dimmed}
         delta={headlineDelta(card)} trend={<Trend card={card} />}
         action={card.state === 'not_run' || (card.id === 'lcoe' && card.value == null && card.state !== 'running')
-          ? { label: `${words.tabLabel} ›`, onClick: () => showResultsTab(words.tab, { from: 'Summary' }) }
+          ? { label: `${words.tabLabel} ›`, onClick: () => showResultsTab(words.tab, { section: words.section, from: 'Summary' }) }
           : undefined}
         // The CO₂ limit's figure links to Emissions, where the limit's rows are (DC review 02).
         link={card.id === 'co2_annual'

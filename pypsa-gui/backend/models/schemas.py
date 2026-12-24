@@ -1022,6 +1022,8 @@ class MatpowerImportSummary(ImportSummary):
     """/api/io/import/matpower: the summary, and what the reader assumed, in sentences for the user."""
 
     notes: list[str] = []
+    #: Branches that the case gives no limit (rateA 0); the reader assumed a rating that never limits them.
+    assumed_ratings: int = 0
 
 
 class ImportFolderRequest(BaseModel):
@@ -1228,6 +1230,8 @@ class CompareStudy(BaseModel):
     #: EUR, excluding the cost of shed load; ``period_basis`` says per year
     #: (``single_period``) or a multi-period NPV.
     cost_at_target_eur: float | None = None
+    #: The cost is withheld: an older rule worked it out.
+    cost_out_of_date: bool = False
     period_basis: str | None = None
     #: Unserved energy reached and allowed, ‱ of demand.
     achieved_ens_permyriad: float | None = None
