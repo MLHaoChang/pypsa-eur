@@ -77,6 +77,18 @@ def test_the_count_is_each_periods_own(monkeypatch):
     assert (_floor(ex)["k"], _floor(ex)["value"]) == (2, 40.0)
 
 
+def test_the_rows_count_is_the_highest_of_any_period(monkeypatch):
+    """Not that of the period with the highest cover: many small units, then few large."""
+    rows = [
+        {"period": p, "cover_mw": mw, "k": k, "refused": None}
+        for p, mw, k in ((2030, 30.0, 3), (2035, 50.0, 1))
+    ]
+    lead = {**rows[1], "by_period": rows}
+    monkeypatch.setattr(X, "_floor_by_period", lambda *a: lead)
+    row = _floor(_exchange(_site({2030: 20.0, 2035: 20.0}))[0])
+    assert (row["value"], row["k"]) == (50.0, 3)
+
+
 def test_the_margin_holds_each_periods_cover_against_its_own_peak(monkeypatch):
     """By hand: 2030 40 MW on a peak of 80, 2035 30 MW on 20: 1.5. The highest cover on
     the lowest peak would ask for 2.0."""
@@ -152,7 +164,7 @@ def test_a_derate_holds_in_every_period(monkeypatch):
     n = _site({2030: 20.0, 2035: 20.0})
     model = rbd.template_rbd(n)
     of = rbd_stages.judged(n, model)
-    lows = iter([{"old": 0.9, "g2": 0.8}, {"g2": 0.7, "new": 0.95}])
+    lows = iter([{"old": 0.9, "g2": 0.8}, {"old": 0.95, "g2": 0.7, "new": 0.95}])
     monkeypatch.setattr(X, "block_derates", lambda m, g: next(lows))
     ex = X.constraints_out(model, n.generators.index, TARGET, "run#1", of)
     assert ex["derates"] == {"old": 0.9, "g2": 0.7, "new": 0.95}
@@ -235,4 +247,3 @@ def test_a_plan_with_periods_is_staged():
     n.set_snapshots(n.snapshots[n.snapshots.get_level_values(0) == 2035])
     n.investment_periods = [2035]
     assert not study_chain.staged(SimpleNamespace(network=n))
-
