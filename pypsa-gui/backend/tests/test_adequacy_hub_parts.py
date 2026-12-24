@@ -244,6 +244,18 @@ def test_hours_too_few_to_name_still_count_towards_the_goal():
     assert "The largest is “crit” and “mid” together" in note
 
 
+def test_hours_on_top_hold_a_pass_back_at_the_limit_and_are_the_reason(monkeypatch):
+    """The case above at 1.76 h/yr passes with more draws. Where the limit ends them, it is not decided, and the text
+    names the parts, not the number of draws (GK A2 (14))."""
+    monkeypatch.setattr("services.adequacy.enough_draws.MAX_LOOP_DRAWS", 64_000)
+    n = _on_the_way(0.1, before_rate=4e-7)
+    n.links.at["crit_feeder", "outage_rate_value"] = 2e-4
+    _, payload, note = _held(n, target=1.76)
+    assert payload["n_samples"] == 64_000 and payload["verdict"] == "inconclusive"
+    assert payload["lole_ci"][1] / payload["horizon_years"] < 1.76
+    assert "Parts of the hub can lack supply for up to 0.0035 h/yr together" in note
+
+
 def test_a_link_without_outage_data_is_said_to_be_taken_as_out():
     n = _on_the_way(0.1)
     n.links.loc["before", ["outage_rate_value", "mttr_hours"]] = np.nan

@@ -866,3 +866,14 @@ def test_what_the_caller_adds_keeps_the_drawing_going():
     more, narrower = draws(0.1 - high / 2.0)
     assert more > n and narrower <= high / 2.0
     assert draws(0.2)[0] == n
+
+
+def test_hours_on_top_never_make_a_miss():
+    """An upper bound is no result: a plan far within its goal stays "reached" with 100 h on top of a goal of 0.1 h."""
+    res = E.draw_plan(
+        lambda hub, sides, **kw: mc.mc_adequacy(hub, **kw),
+        _plan(units=((10.0, 1e-9),), feeders=()),
+        0.1,
+        on_top=100.0,
+    )
+    assert res["goal"]["verdict"] == "pass" and res["lole_ci"][0] < 0.1

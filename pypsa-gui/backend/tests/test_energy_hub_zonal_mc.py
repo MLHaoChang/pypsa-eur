@@ -124,10 +124,14 @@ def test_sampled_unit_mode_never_builds_the_grid_area():
 
 
 def test_zonal_payload_has_the_single_area_shape():
+    # 600 draws: with fewer than 30 short among the usual ones (24 of 210 here) a result says so
+    # in a key of its own (integrated design 34 shares the draws out).
     frozen = _freeze(_weak())
-    z, v = _zonal(frozen), _v1(frozen)
+    more = {"draws": 600, "seed": SEED, "cov_target": 0.0, "max_draws": 600}
+    z = Z.zonal_mc_adequacy(frozen.zonal_inputs, **more)
+    v = MC.mc_adequacy(frozen.mc_inputs, **more)
     assert set(z) == set(v)
-    assert z["n_samples"] == DRAWS
+    assert z["n_samples"] == 600
 
 
 def test_mc_adequacy_default_path_is_unchanged_by_the_hook():
