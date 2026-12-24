@@ -54,6 +54,16 @@ def round_size(mw: float) -> float:
     return min(steps, key=lambda s: abs(math.log(mw / s)))
 
 
+#: The columns with which a row says what it costs.
+PRICE_FIELDS = (
+    "overnight_cost",
+    "fom_cost",
+    "lifetime",
+    "discount_rate",
+    "capital_cost",
+)
+
+
 def upfront_per_mw(row: Mapping, resolved: float | None) -> float | None:
     """EUR per MW paid up front. A battery priced in a power and an energy part is their sum: PyPSA's own figure
     would work back from the yearly cost with one lifetime for both parts, which gives another number."""
@@ -489,7 +499,18 @@ def _second_transformers(
                 },
             )
         )
-        row = link.to_dict() | {"p_nom_extendable": False}
+        row = link.to_dict() | {
+            "p_nom_extendable": False,
+            # Its own price: the one of the first is what the project paid for that, often nothing.
+            "overnight_cost": value(pick["capex_eur"]) * scale / mw,
+            "fom_cost": value(pick["capex_eur"])
+            * scale
+            * value(pick["opex_frac"])
+            / mw,
+            "lifetime": value(pick["lifetime_a"]),
+            "discount_rate": value(library["discount_rate"]),
+            "capital_cost": 0.0,
+        }
         if q is None:
             row |= {
                 "outage_rate_value": unavailability(

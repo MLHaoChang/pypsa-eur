@@ -129,35 +129,40 @@ AT_MOST, AT_LEAST = "<=", ">="
 
 class IndexKind(NamedTuple):
     """The subjects an index has a meaning for, its unit (None: the subject's own, tonnes of a product or MWh of
-    export) and the rule of a target on it, which is also the way that is better."""
+    export), the rule of a target on it, which is also the way that is better, and what a share can be a share of."""
 
     subjects: tuple[str, ...]
     unit: str | None
     rule: str = AT_MOST
+    shares_of: tuple[str, ...] = ()
 
 
 SHARE = "share"
+#: What a share is a share of. A delivered one: the contracted yearly amount, or a fixed amount (``Index.reference``),
+#: what the baseline as first dimensioned delivers when nothing fails; an upgraded plant can deliver more than that.
+#: Energy not supplied: the yearly electricity demand of the same loads as simulated, before any of it is shifted
+#: (``Index.reference``, in MWh/yr). Load served later in its allowed time is not missing; load cut by a price or a
+#: contract is not in it either and stands on a line of its own.
+OF_CONTRACT, OF_NO_FAILURES, OF_DEMAND = "contract", "no_failures", "demand"
 #: Every index. A new one is a new row.
 INDICES: dict[str, IndexKind] = {
     "lole": IndexKind(_LOADS, "h/yr"),
     "eens": IndexKind(_LOADS, "MWh/yr"),
+    "eens_share": IndexKind((ALL_LOAD, CRITICAL_LOAD), SHARE, shares_of=(OF_DEMAND,)),
     # An outage already running when a modelled period starts is no event; its hours count.
     "outage_frequency": IndexKind((*_LOADS, EXPORT), "1/yr"),
     "outage_hours": IndexKind((CRITICAL_LOAD,), "h/yr"),
     "hours_below_contract": IndexKind(_GOODS, "h/yr"),
     "not_delivered": IndexKind(_GOODS, None),
-    "share_delivered": IndexKind(_GOODS, SHARE, AT_LEAST),
+    "share_delivered": IndexKind(
+        _GOODS, SHARE, AT_LEAST, (OF_CONTRACT, OF_NO_FAILURES)
+    ),
     "co2": IndexKind((WHOLE_SITE,), "t/yr"),
 }
 #: The indices no engine can judge yet: today's count takes an outage already running for a new one (issue 04).
 NOT_YET_JUDGED = ("outage_frequency",)
 #: The most hours a yearly figure can count.
 HOURS_A_YEAR = 8760
-#: What a delivered share is a share of: the contracted yearly amount, or a fixed amount (``Index.reference``), what the
-#: baseline as first dimensioned delivers when nothing fails. An upgraded plant can deliver more than that.
-OF_CONTRACT, OF_NO_FAILURES = "contract", "no_failures"
-SHARES_OF = (OF_CONTRACT, OF_NO_FAILURES)
-
 #: Interruptions of any length, or only the long or the short ones (``Result.short_interruption`` is the boundary).
 ANY_LENGTH, LONG, SHORT = "any", "long", "short"
 DURATIONS = (ANY_LENGTH, LONG, SHORT)
@@ -465,7 +470,7 @@ def _check_index(what: str, x: Any) -> None:
         f"{what} says what it is a share of exactly when it is one",
     )
     if x.share_of is not None:
-        _one_of(x.share_of, SHARES_OF, f"what {what} is a share of")
+        _one_of(x.share_of, kind.shares_of, f"what {what} is a share of")
 
 
 @dataclass(frozen=True)
@@ -489,8 +494,8 @@ class Target:
         rule = INDICES[self.index].rule
         _need(self.rule == rule, f"a target on {self.index} is a limit with {rule}")
         _number(self.limit, "a target's limit")
-        if self.share_of == OF_CONTRACT:
-            _share(self.limit, "a target on a share of a contract")
+        if self.share_of in (OF_CONTRACT, OF_DEMAND):
+            _share(self.limit, f"a target on a share of the {self.share_of}")
         if self.subject == PRODUCT and self.make_up is None:
             object.__setattr__(self, "make_up", MakeUp())
         _need(
@@ -1012,15 +1017,20 @@ class Index:
             return
         _need(self.index not in NOT_YET_JUDGED, f"no engine can judge {self.index} yet")
         _check_range(self, "a figure")
-        if self.share_of == OF_CONTRACT:
-            _share(self.high, "a share of a contract")
+        if self.share_of in (OF_CONTRACT, OF_DEMAND):
+            _share(self.high, f"a share of the {self.share_of}")
         _need(
             self.unit != "h/yr" or self.high <= HOURS_A_YEAR,
             f"a year has at most {HOURS_A_YEAR} hours",
         )
         _need(
-            (self.reference is not None) == (self.share_of == OF_NO_FAILURES),
+            (self.reference is not None)
+            == (self.share_of in (OF_NO_FAILURES, OF_DEMAND)),
             "a figure names its reference exactly when it is a share of a fixed amount",
+        )
+        _need(
+            self.share_of != OF_DEMAND or self.reference.unit == "MWh/yr",
+            "the demand is given in MWh/yr",
         )
         _need(
             (self.draws is None) != (self.proof is None),
@@ -1038,11 +1048,12 @@ class Index:
         self._check_causes()
 
     def _at_worst(self, value: float) -> bool:
-        """Whether ``value`` cannot be worse: nothing delivered, or every hour short. The worst amount in another unit
-        is not known here."""
+        """Whether ``value`` cannot be worse: nothing delivered, every hour short, or no demand supplied. The worst
+        amount in another unit is not known here."""
         if INDICES[self.index].rule == AT_LEAST:
             return value <= 0
-        return self.unit == "h/yr" and value >= HOURS_A_YEAR
+        most = {"h/yr": HOURS_A_YEAR, SHARE: 1}.get(self.unit)
+        return most is not None and value >= most
 
     def _check_coverage(self) -> None:
         if self.covered is not None:
@@ -1087,7 +1098,7 @@ class Index:
     def _check_causes(self) -> None:
         if not self.causes:
             return
-        _need(self.unit != SHARE, "a delivered share has no causes")
+        _need(INDICES[self.index].rule == AT_MOST, "a delivered share has no causes")
         _need(
             self.draws is not None or not any(c.sampled for c in self.causes),
             "an exact figure has no sampled cause",
@@ -1181,11 +1192,12 @@ class Evaluated:
     makes it negative, and the lifetime cost too. ``controls``: the automatic controls its figures count, which the
     design needs. ``batteries``: how each of its batteries is treated. A lifetime cost says whether it counts the cost of outages
     (``OUTAGE_COSTS``); one that does has a range, as has any other with something drawn in it. ``unpriced`` names the units without a price, by candidate: with one, every cost
-    of this set is only the part that is known, and the set costs more than that."""
+    of this set is only the part that is known, and the set costs more than that. A set whose yearly cost is not known,
+    because it or the site without upgrades is not served, has none and no parts."""
 
     design: DesignVersion
     capex_eur: float
-    annual_cost_eur: float
+    annual_cost_eur: float | None
     annual_parts: Mapping[str, float]
     indices: tuple[Index, ...]
     target_states: tuple[str, ...]
@@ -1204,8 +1216,12 @@ class Evaluated:
 
     def __post_init__(self):
         _number(self.capex_eur, "a set's capex")
-        _finite(self.annual_cost_eur, "a set's annual cost")
-        _need(bool(self.annual_parts), "a yearly cost says what it contains")
+        if self.annual_cost_eur is not None:
+            _finite(self.annual_cost_eur, "a set's annual cost")
+        _need(
+            bool(self.annual_parts) == (self.annual_cost_eur is not None),
+            "a yearly cost says what it contains",
+        )
         for part, amount in self.annual_parts.items():
             _one_of(part, COST_PARTS, "a part of a yearly cost")
             _finite(amount, f"the {part} part of a yearly cost")
@@ -1214,7 +1230,8 @@ class Evaluated:
                 f"the {part} part of a yearly cost is not negative",
             )
         _need(
-            _same(math.fsum(self.annual_parts.values()), self.annual_cost_eur),
+            self.annual_cost_eur is None
+            or _same(math.fsum(self.annual_parts.values()), self.annual_cost_eur),
             "the parts of a yearly cost add up to it",
         )
         _one_of(self.annual_of, ANNUAL_OF, "whose yearly cost it is")
@@ -1299,6 +1316,14 @@ class Evaluated:
                 index != "lole" or energy is None or (energy > 0) == (own > 0),
                 "energy is missing exactly when hours are short",
             )
+        for i in self.indices:
+            if i.state != JUDGED or i.index != "eens_share":
+                continue
+            energy = value.get(("eens", *i.scope[1:], i.period))
+            _need(
+                energy is None or _same(energy, i.value * i.reference.value),
+                "the share of the demand and the missing energy are the same figure",
+            )
         self._check_critical()
 
     def _check_critical(self) -> None:
@@ -1308,13 +1333,21 @@ class Evaluated:
             whole = judged.get((i.index, ALL_LOAD, i.product, i.duration, i.period))
             if whole is None or i.subject != CRITICAL_LOAD or i.duration == SHORT:
                 continue
+            # A share of the smaller demand of the critical load can be the larger share, so the energy is compared.
+            part = i.reference.value / whole.reference.value if i.reference else 1.0
+            _need(
+                part <= 1 or _same(part, 1.0),
+                "the demand of the critical load is part of all demand",
+            )
             if i.index == "outage_frequency":
                 # One long outage of the whole site can hold several short ones of the critical load.
                 fits = i.duration != ANY_LENGTH or whole.value > 0 or i.value == 0
             elif i.draws and whole.draws:
-                fits = i.value <= whole.value or _same(i.value, whole.value)
+                own = i.value * part
+                fits = own <= whole.value or _same(own, whole.value)
             else:
-                fits = i.low <= whole.high or _same(i.low, whole.high)
+                own = i.low * part
+                fits = own <= whole.high or _same(own, whole.high)
             _need(
                 fits,
                 "the critical load is short only while all load is, which contains it",
@@ -1384,17 +1417,18 @@ def evaluated(
     site: Site,
     goal: Goal,
     capex_eur: float,
-    annual_parts: Mapping[str, float],
+    annual_parts: Mapping[str, float] | None,
     indices: Iterable[Index],
     **more: Any,
 ) -> Evaluated:
+    """``annual_parts``: None where the yearly cost is not known."""
     rows = tuple(indices)
     states = target_states(goal, rows, site.periods)
     return Evaluated(
         design,
         capex_eur,
-        math.fsum(annual_parts.values()),
-        annual_parts,
+        None if annual_parts is None else math.fsum(annual_parts.values()),
+        annual_parts or {},
         rows,
         states,
         _worst(states) if states else NO_GOAL,
@@ -1560,13 +1594,13 @@ def cost_key(units: UnitSet, cost: float, missing: int = 0) -> tuple:
     return missing, round(cost, 2), sum(counts.values()), tuple(counts.items())
 
 
-def _capex_key(units: UnitSet, prices: Mapping[str, float | None]) -> tuple:
+def capex_key(units: UnitSet, prices: Mapping[str, float | None]) -> tuple:
     return cost_key(units, _capex(units, prices), sum(_missing(units, prices).values()))
 
 
-def _key(goal: Goal, prices: Mapping[str, float | None], row: Evaluated) -> tuple:
+def goal_key(goal: Goal, prices: Mapping[str, float | None], row: Evaluated) -> tuple:
     if goal.minimise == CAPEX:
-        return _capex_key(row.units, prices)
+        return capex_key(row.units, prices)
     missing, cost = sum(_missing(row.units, prices).values()), row.lifetime_cost_eur
     _need(cost is not None or missing, "a set has no lifetime cost")
     # Without a price even the known part can be open: nothing is known to be cheaper then.
@@ -1590,7 +1624,7 @@ def _offered_before(
     """Every offered set that may cost less than ``chosen`` by capex; None when there are too many to walk through."""
     prices = _prices(candidates)
     needs = _missing(chosen, prices)
-    than = _capex_key(chosen, prices)
+    than = capex_key(chosen, prices)
     # With a price missing in the chosen set, a set without that unit may cost less whatever its own cost is.
     most = math.inf if needs else than[1] + 0.01
     found = [({}, 0.0)]
@@ -1608,7 +1642,7 @@ def _offered_before(
     out = set()
     for counts, _ in found:
         u = UnitSet(counts)
-        if _may_cost_less(_capex_key(u, prices), u, than, needs):
+        if _may_cost_less(capex_key(u, prices), u, than, needs):
             out.add(u)
     return out
 
@@ -1625,14 +1659,14 @@ def _ranges_overlap(row: Evaluated, upgrade: Upgrade) -> bool:
 def _before(goal: Goal, candidates: Iterable[Candidate], upgrade: Upgrade) -> list[int]:
     """The places of the simulated sets that may cost less than the chosen one."""
     prices = _prices(candidates)
-    than = _key(goal, prices, upgrade.row)
+    than = goal_key(goal, prices, upgrade.row)
     needs = _missing(upgrade.row.units, prices)
     return [
         k
         for k, r in enumerate(upgrade.simulated)
         if k != upgrade.chosen
         and (
-            _may_cost_less(_key(goal, prices, r), r.units, than, needs)
+            _may_cost_less(goal_key(goal, prices, r), r.units, than, needs)
             or (goal.minimise == LIFETIME_COST and _ranges_overlap(r, upgrade))
         )
     ]
@@ -1989,8 +2023,10 @@ class Result:
                     f"the contract of {product.id} is the one of the site's first period",
                 )
         rows = self._rows()
+        priced = [r for r in rows if r.annual_cost_eur is not None]
         _need(
-            len({(r.annual_of, frozenset(r.annual_parts)) for r in rows}) == 1,
+            len({r.annual_of for r in rows}) == 1
+            and len({frozenset(r.annual_parts) for r in priced}) <= 1,
             "the yearly cost contains the same parts in every row",
         )
         living = [r for r in rows if r.lifetime_cost_eur is not None]
@@ -2003,7 +2039,7 @@ class Result:
             first_row is None
             or first_row.annual_of == OF_SITE
             or (
-                _same(first_row.annual_cost_eur, 0)
+                _same(first_row.annual_cost_eur or 0, 0)
                 and all(
                     _same(x or 0, 0)
                     for x in (
@@ -2191,7 +2227,7 @@ class Result:
             "the number of sets on offer does not match the candidates",
         )
         prices = _prices(self.candidates)
-        keys = [_key(self.goal, prices, r) for r in up.simulated]
+        keys = [goal_key(self.goal, prices, r) for r in up.simulated]
         _need(
             all(a < b for a, b in zip(keys, keys[1:])),
             "the simulated sets are cheapest first, each once",
@@ -2234,7 +2270,7 @@ class Result:
             )
             _need(
                 not any(
-                    _closer(r, up.row, self.goal)
+                    closer(r, up.row, self.goal)
                     for r in up.simulated
                     if bool(r.breaks) == bool(up.row.breaks)
                 ),
@@ -2428,7 +2464,7 @@ def _held(row: Evaluated, targets: Iterable[Target]) -> frozenset[str | Machine]
     )
 
 
-def _closer(row: Evaluated, than: Evaluated, goal: Goal) -> bool:
+def closer(row: Evaluated, than: Evaluated, goal: Goal) -> bool:
     """Whether ``row`` is closer to one target than another set and no further from any. A figure held back by
     something the other's is not shows nothing."""
     if not _held(row, goal.targets) <= _held(than, goal.targets):

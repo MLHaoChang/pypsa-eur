@@ -497,7 +497,8 @@ def test_a_check_says_on_how_many_assumed_values_it_rests():
     assert said["rows"][3]["assumed"]["rows"] == ["cable length", "transformer impedance"]  # fmt: skip
     # The reason stands where there is no pass.
     assert said["rows"][1]["detail"] == "No fault level."
-    assert said["rows"][5]["detail"] == ""
+    # A pass can hold only on an assumed value, which its detail then says.
+    assert said["rows"][5]["detail"] == "Why."
 
 
 @pytest.mark.parametrize(
