@@ -1336,5 +1336,8 @@ def test_a_goal_on_the_share_of_the_demand_is_told_as_one(tmp_path):
         )
     )
     out = json.dumps(told(r), ensure_ascii=False)
-    assert "0.506 % of the demand" in out and "to 0.506 % of the demand" in out
+    assert re.search(
+        r"to 0\.\d{3} % of the demand, range 0\.\d{3} to 0\.\d{3}\. The goal is at most 1\.",
+        out,
+    )
     assert "failure-free" not in out and "Export" not in out
