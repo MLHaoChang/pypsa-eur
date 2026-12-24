@@ -370,3 +370,29 @@ def test_random_sites_against_every_combination_of_outages(seed):
             if out(combo) and not any(set(w) < set(combo) for w in want):
                 want.append(combo)
     assert {frozenset(w) for w in want} == set(sets)
+
+
+def test_a_template_whose_verdict_the_unit_sizes_alone_open():
+    """The microgrid at its largest sizes: 5.3 h a year with every plant as one unit, 6.4 h
+    in units of its island settings, each with a breaker of its own. A goal of 6 h is reached
+    by the first count only, so it isn't decided."""
+    import pathlib
+
+    from project_templates import eh_templates as T
+    from services.adequacy.rbd_stages import JOINT_FAILURES, judged
+    from services.adequacy.unit_sizes import sources
+    from services.study_chain.availability import system_metric
+
+    n = T.BUILDERS["eh_microgrid"]()
+    for frame in (n.generators, n.links, n.storage_units):
+        new = frame.index[frame["p_nom_extendable"].astype(bool)]
+        frame.loc[new, "p_nom_opt"] = frame.loc[new, "p_nom_max"]
+    units = sources(None, pathlib.Path(T.__file__).parent / "eh_microgrid")
+    goal = 1 - 6.0 / 8760
+    whole = judged(n, rbd.template_rbd(n))
+    split = judged(n, rbd.template_rbd(n, units=units), units)
+    before = system_metric(whole.model, target=goal, as_one=whole.as_one)
+    after = system_metric(split.model, target=goal, as_one=split.as_one)
+    assert before["meets_target"] is True
+    assert (after["meets_target"], after["undecided"]) == (None, JOINT_FAILURES)
+    assert after["lole_hours_per_year"] == pytest.approx(6.43, abs=0.01)
