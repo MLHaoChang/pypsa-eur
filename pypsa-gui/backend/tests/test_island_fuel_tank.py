@@ -419,6 +419,7 @@ def test_the_checklist_and_the_report_never_read_an_assumed_tank_as_a_pass():
         _, facts = _facts(n, **kw)
         variant = {"status": "ok", "condition": "optimal", "facts": facts}
         inp = SimpleNamespace(island=_island(n))
+        inp.island["requirements"]["sources"]["fuel_autonomy_h"] = "datasheet"
         return G._fuel_row(inp, [variant], None, {}), _outcome(variant)
 
     found, (status, reason) = row(fuel_tank_mwh=600.0, tank_source="assumed")
@@ -429,10 +430,25 @@ def test_the_checklist_and_the_report_never_read_an_assumed_tank_as_a_pass():
     assert found["verdict"] == "unknown"
     assert found["note"].startswith("Not decided: a tank of 60 MWh (assumed)")
     found, (status, reason) = row(fuel_tank_mwh=600.0)
-    assert found["verdict"] == "pass" and reason is None
+    assert found["verdict"] == "pass" and reason is None and not found["assumed"]
     found, (status, _) = row(fuel_tank_mwh=60.0)
     assert found["verdict"] == "fail" and status == "Fuel too small"
     found, (_, reason) = row()
     assert found["verdict"] == "unknown"
     assert "Enter it as “Fuel tank on site (MWh)”" in found["note"]
     assert reason.startswith("The fuel is not checked: the size of the fuel tank")
+
+
+@pytest.mark.live_solve
+def test_the_run_has_no_evidence_from_an_assumed_tank(monkeypatch):
+    from services import run_gates as R  # noqa: N812
+
+    def said(**kw):
+        out, _ = _facts(_net(D), **kw)
+        monkeypatch.setattr(R, "_mg_check", lambda env: {"result": out})
+        return R._mg_fuel(None)
+
+    found = said(fuel_tank_mwh=600.0, tank_source="assumed")
+    assert isinstance(found, R.NoEvidence)
+    assert "Reached, if the tank holds 600 MWh (assumed)" in str(vars(found))
+    assert not isinstance(said(fuel_tank_mwh=600.0), R.NoEvidence)
