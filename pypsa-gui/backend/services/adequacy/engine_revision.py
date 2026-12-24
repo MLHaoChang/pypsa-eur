@@ -70,7 +70,7 @@ def outdated(record, n=None) -> bool:
     report = record["report"]
     if revision < 4 and (_may_have_passed(report) or _has_critical_feeders(report)):
         return True
-    if _battery_rule_may_matter(n) or _joins_links(n):
+    if revision < 7 and (_battery_rule_may_matter(n) or _joins_links(n)):
         return True
     return revision < 2 and not _unaffected(n)
 
