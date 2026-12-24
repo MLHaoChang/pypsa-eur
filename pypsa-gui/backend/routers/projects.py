@@ -592,10 +592,13 @@ def _unwrap_results_state(raw: object) -> dict | None:
     """
     Return the side-results dict from a loaded results_state.pkl payload,
     accepting BOTH the versioned envelope (`{"__schema__": N, "data": {...}}`)
-    and the legacy bare dict (pre-versioning saves). Returns None when the
+    and the legacy bare dict (pre-versioning saves), with the IRR notes an older
+    investment or business case lacks (`add_irr_notes`). Returns None when the
     payload isn't a dict, or carries a schema version this build doesn't
     understand (forward-incompat) — callers skip rather than misread.
     """
+    from services.finance import business_case, report
+
     if not isinstance(raw, dict):
         return None
     if "__schema__" in raw:
@@ -605,9 +608,12 @@ def _unwrap_results_state(raw: object) -> dict | None:
             return None
         if ver != _RESULTS_STATE_SCHEMA:
             return None  # unknown / newer version — skip, don't guess
-        data = raw.get("data")
-        return data if isinstance(data, dict) else None
+        raw = raw.get("data")
+        if not isinstance(raw, dict):
+            return None
     # Legacy bare dict (pre-versioning): the result keys ARE the top level.
+    report.add_irr_notes(raw.get("investment_case_report"))
+    business_case.add_irr_notes(raw.get("business_case_report"))
     return raw
 
 
