@@ -511,6 +511,58 @@ def test_what_comes_back_is_taken_off_the_hours_that_drew_it():
     _assert_rows_add_up(per)
 
 
+@pytest.mark.parametrize(
+    "pv, matched",
+    [
+        # The hours that drew hold enough: the two that drew nothing keep all of theirs.
+        ((15.0, 15.0, 10.0, 10.0), (25 / 7, 25 / 7, 10.0, 10.0)),
+        # They hold 10 of the 160/7 MWh that came back; the rest comes off the other hours.
+        ((5.0, 5.0, 10.0, 10.0), (0.0, 0.0, 25 / 7, 25 / 7)),
+        # One hour that drew has nothing matched: the other gives up what is missing.
+        ((30.0, 0.0, 0.0, 0.0), (50 / 7, 0.0, 0.0, 0.0)),
+        # One hour that drew has 5, short of its 80/7: what it lacks comes off the other one, not hours 3 and 4.
+        ((30.0, 5.0, 10.0, 10.0), (85 / 7, 0.0, 10.0, 10.0)),
+    ],
+)
+def test_an_hour_that_drew_nothing_gives_up_matched_energy_last(pv, matched):
+    per = _converter_rows(_h2_site(pv=pv))["_"]
+    rows = per["hourly"]["rows"]
+    assert [r["load_mwh"] for r in rows] == pytest.approx(
+        [130 / 7, 130 / 7, 10.0, 10.0]
+    )
+    assert [r["matched_mwh"] for r in rows] == pytest.approx(list(matched), abs=1e-9)
+    _assert_rows_add_up(per)
+
+
+def test_the_returned_electricity_on_random_hours():
+    rng = np.random.default_rng(0)
+    for _ in range(3000):
+        size = int(rng.integers(1, 9))
+        draw = np.where(rng.random(size) < 0.5, rng.uniform(0.0, 40.0, size), 0.0)
+        if not draw.any():
+            draw[0] = 1.0
+        load = rng.uniform(0.0, 20.0, size) + draw
+        clean = np.where(rng.random(size) < 0.7, rng.uniform(0.0, 60.0, size), 0.0)
+        gross = np.minimum(load, clean)
+        back = float(rng.uniform(0.0, 1.0) * draw.sum())
+        total = max(float(gross.sum()) - back, 0.0)
+        net, matched = cfe_score._less_returned(load, gross, draw, back, total)
+        assert net.sum() == pytest.approx(load.sum() - back)
+        assert matched.sum() == pytest.approx(total, abs=1e-9)
+        assert (matched >= -1e-9).all()
+        assert (matched <= np.minimum(net, clean) + 1e-9).all()
+        if gross[draw > 0].sum() >= back:
+            assert matched[draw == 0] == pytest.approx(gross[draw == 0])
+
+
+def test_a_draw_that_is_solver_noise_does_not_count_as_drawing():
+    load = np.array([30.0, 10.0, 10.0])
+    draw = np.array([20.0, 1e-9, 0.0])
+    gross = np.array([0.0, 10.0, 10.0])
+    _, matched = cfe_score._less_returned(load, gross, draw, 10.0, 10.0)
+    assert matched == pytest.approx([0.0, 5.0, 5.0])
+
+
 def test_matched_rows_are_all_0_when_more_came_back_than_was_matched():
     per = _converter_rows(_h2_site(pv=(12.0, 5.0, 0.0, 0.0)))["_"]
     assert per["matched_mwh"] == 0.0 < per["returned_mwh"]
@@ -564,6 +616,29 @@ def test_an_unknown_converter_flow(gives_back):
         assert [r[k] is None for r in rows] == null
 
 
+def test_an_unknown_converter_flow_empties_the_rows_of_its_own_period_only():
+    n = _site()
+    n.set_investment_periods([2030, 2040])
+    _electrolyser(n)
+    _fuel_cell(n)
+    n.add("Load", "mill", bus="site", p_set=10.0)
+    _dispatch(
+        n,
+        gen={"pv": 30.0},
+        links={
+            "electrolyser": [20.0, 0.0, 20.0, 0.0],
+            "fuel_cell": [0.0, 8.0, 0.0, 8.0],
+        },
+        loads={"mill": 10.0},
+    )
+    n.links_t.p0.loc[n.snapshots[2], "electrolyser"] = np.nan  # in 2040
+    got = _converter_rows(n)
+    for k in ("load_mwh", "clean_mwh", "matched_mwh"):
+        assert None not in [r[k] for r in got["2030"]["hourly"]["rows"]]
+        assert [r[k] for r in got["2040"]["hourly"]["rows"]] == [None, None]
+    _assert_rows_add_up(got["2030"])
+
+
 def test_an_unknown_clean_hour_leaves_every_matched_row_open_when_power_came_back():
     n = _h2_site()
     n.generators_t.p.loc[n.snapshots[3], "pv"] = np.nan
@@ -571,6 +646,17 @@ def test_an_unknown_clean_hour_leaves_every_matched_row_open_when_power_came_bac
     assert [r["matched_mwh"] for r in rows] == [None] * 4
     assert [r["clean_mwh"] is None for r in rows] == [False, False, False, True]
     assert None not in [r["load_mwh"] for r in rows]
+
+
+def test_with_every_matched_row_open_the_cut_does_not_read_them(monkeypatch):
+    """Two hours of four are kept, the last one's sun unknown: hours 1-2 and 2-3 have no unknown hour. With something
+    back, no matched value is served, so the earlier run is kept, although the other has more unmatched load."""
+    monkeypatch.setattr(cfe_score, "MAX_HOURLY_ROWS", 2)
+    n = _h2_site(pv=(30.0, 30.0, 0.0, 0.0))
+    n.generators_t.p.loc[n.snapshots[3], "pv"] = np.nan
+    rows = _converter_rows(n)["_"]["hourly"]["rows"]
+    assert [r["matched_mwh"] for r in rows] == [None, None]
+    assert [r["snapshot"][11:13] for r in rows] == ["00", "01"]
 
 
 def test_a_converter_without_a_dispatch_column_serves_no_rows():

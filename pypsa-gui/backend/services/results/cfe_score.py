@@ -25,7 +25,9 @@
         flagged `grid_cfe_share_missing`);
   * energy per row = MW × its represented hours (objective weighting), summed
     into local clock hours. In the hourly rows (`?hourly=true`), R leaves the
-    hours that drew, pro rata to their draw (`_less_returned`).
+    load of the hours that drew, pro rata to their draw, and their matched
+    energy first: other hours lose matched energy only when those have none
+    left (`_less_returned`).
 
 Disclosed limitation: storage-shifted clean energy is not credited (charging
 counts as consumption of what charged it; discharge is not clean supply).
@@ -239,7 +241,8 @@ HOURLY_TIE_RTOL = 1e-6
 HOURLY_NOTE = (
     "Each row is one local clock hour of the model's snapshots: weighted energy (Σ w·MW). The rows add up to the "
     "period only when none is cut or null. On a sampled network, consecutive rows are not consecutive hours of the "
-    "year. Electricity that came back through a converter is taken off the hours that drew it. "
+    "year. Electricity that came back through a converter is taken off the load of the hours that drew it, and off "
+    "the matched energy of those hours first: other hours lose matched energy only when those have none left. "
     "A null is a value the run did not establish, never 0."
 )
 HOURLY_MISSING = "No hourly rows: {what} has no dispatch row in this run."  # a load, clean unit, link or converter
@@ -254,15 +257,26 @@ def _hour_label(key: int, tz) -> str:
 
 def _less_returned(load, matched, draw, back: float, matched_total: float):
     """The rows' load and matched energy with the period's returned electricity ``back`` taken off, so that they
-    add up to the period's figures. It leaves the hours that drew it, pro rata to their draw: it is counted once,
-    when it is used. The period takes all of it off the matched part too; each hour gives up at least what keeps
-    its matched within its load, and the rest pro rata to the matched energy left."""
+    add up to the period's figures. The load leaves the hours that drew it, pro rata to their draw: it is counted
+    once, when it is used. The period takes all of it off the matched part too, in this order: (a) each hour that
+    drew gives up as much matched energy as load, as far as it has any; (b) what is missing comes off the matched
+    energy left in the hours that drew; (c) only then off the other hours. A draw at solver noise
+    (`HOURLY_TIE_RTOL` of the largest) is no draw."""
     gone = back * draw / draw.sum()
-    least = np.maximum(gone - (load - matched), 0.0)
-    room = matched - least
-    if matched_total <= 0 or room.sum() <= 0:   # nothing matched is left
+    if matched_total <= 0:   # nothing matched is left
         return load - gone, np.zeros(len(load))
-    return load - gone, room - (back - least.sum()) * room / room.sum()
+    drew = draw > HOURLY_TIE_RTOL * draw.max()
+    own = np.where(drew, np.minimum(gone, np.maximum(matched, 0.0)), 0.0)   # (a)
+    left = matched - own
+    short = back - own.sum()
+    for hours in (drew, ~drew):   # (b), (c)
+        pool = np.where(hours, np.maximum(left, 0.0), 0.0)
+        have = pool.sum()
+        if have > 0:
+            off = min(short, have)
+            left = left - pool * (off / have)
+            short -= off
+    return load - gone, left
 
 
 def _hourly(hourly: pd.DataFrame, clean_h: pd.Series, tz, cap: int, missing: str | None,
