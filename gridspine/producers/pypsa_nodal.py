@@ -1,6 +1,7 @@
 """Detailed-grid -> PyPSA nodal converter + UC dispatch producer.
 Nodal = identity region map: every PyPSA element name equals the canonical
 detailed-grid name. The only module allowed to import pypsa."""
+import os
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,10 @@ from gridspine.netcdf_lock import netcdf_lock
 from gridspine.schema.contracts import ContractError
 from gridspine.static import lodf as LODF
 from gridspine.static import series_caps as SC
+
+# PyPSA asks GitHub for its newest version inside every read, with no time limit.
+if "PYPSA_GENERAL__ALLOW_NETWORK_REQUESTS" not in os.environ:
+    pypsa.options.general.allow_network_requests = False
 
 # Normalised daily load shape (24 h), peak = 1.0 at hour 19. Ledgered
 # assumption: synthetic shape for the vertical slice; real studies supply
