@@ -149,7 +149,29 @@ def _may_share_a_path(n) -> bool:
     gens = n.generators[~slack_generator_mask(n.generators)]
     gens = gens[~gens.index.isin(n.generators_t.p_max_pu.columns)]
     fuel = gens["carrier"].map(fuel_kind).dropna()
-    return bool(gens["bus"].duplicated().any() or fuel.duplicated().any())
+    return bool(
+        gens["bus"].duplicated().any()
+        or fuel.duplicated().any()
+        or _grid_link_may_bring_less(n)
+    )
+
+
+def _grid_link_may_bring_less(n) -> bool:
+    """Whether a grid import link now counts otherwise than with its size, the same for every hour: it has a limit of
+    its own in some hour, runs backwards or is out of service, or the bus it comes from has needs of its own."""
+    from services.adequacy.rbd import _needed_at, _worst
+
+    if "eh_role" not in n.links.columns:
+        return False
+    imports = n.links[n.links["eh_role"].astype(str).str.strip() == "grid_import"]
+    return any(
+        not row["active"]
+        or _worst(n, link, "p_max_pu", min, 1.0) < 1.0
+        or _worst(n, link, "p_min_pu", max, 0.0) < 0.0
+        or link in n.links_t.efficiency.columns
+        or sum(_needed_at(n, row["bus0"], [link])) > 0.0
+        for link, row in imports.iterrows()
+    )
 
 
 def pin(n, of: UnitSources) -> str:

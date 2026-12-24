@@ -739,3 +739,26 @@ def test_only_the_years_in_which_the_link_is_there_count():
     assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.99)
     n.links.loc["import", "build_year"] = 2030
     assert rbd.availability(_model(n).root) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("change", "old"),
+    [
+        (lambda n: None, False),
+        (lambda n: n.links.__setitem__("p_max_pu", 0.9), True),
+        (lambda n: n.links.__setitem__("p_min_pu", -1.0), True),
+        (lambda n: n.links.__setitem__("active", False), True),
+        (lambda n: n.add("Load", "village", bus="grid", p_set=1.0), True),
+        (lambda n: _second_link(n), True),
+        (lambda n: n.links.__setitem__("eh_role", ""), False),
+    ],
+)
+def test_a_result_from_before_reads_out_of_date_where_the_link_counts_otherwise(
+    change, old
+):
+    from services.adequacy.unit_sizes import SHARED_PATH_RULE, pin
+
+    n = _engines_only(5.0)
+    n.remove("Generator", "e2")
+    change(n)
+    assert pin(n, _units()) == (SHARED_PATH_RULE if old else "")
