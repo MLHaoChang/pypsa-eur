@@ -364,6 +364,44 @@ def test_the_other_load_of_a_pocket_is_cut_before_its_critical_load():
     assert got[of.CUT_FIRST] - got[of.CUT_LAST] >= 729
 
 
+def test_the_other_load_of_a_pocket_can_hide_the_peaks_of_the_critical_load():
+    """All load is flat. With the pocket's other load off, the critical load of the hub
+    and the pocket together peaks twice a day, as the pocket's own does."""
+    peaks = np.where((HOUR == 8) | (HOUR == 19), 5.0, 0.0)
+    x = replace(_inputs([], load=10.0, **YEAR), pockets=(_pocket(np.full(8760, 5.0)),))
+    critical = _critical(5.0, 0.0, hours=8760, it=(peaks, 5.0 - peaks))
+    got = most_by_one_outage(x, critical=critical)["ALL"]
+    assert got[of.CUT_LAST] == 2 * 730
+
+
+def test_a_cut_off_pocket_takes_its_units_along_in_maintenance_too():
+    """Two units in the pocket have a surplus for the hub, enough for the four
+    maintenance windows of the hub's own unit. Cut off, they carry none of them. There
+    are too many changing units to look at every set."""
+    units = [_unit("own1", 10.0), _unit("own2", 10.0), _unit("b", 5.0)]
+    units += [_unit(f"none{i}", 0.0, capacity_series=np.zeros(8760)) for i in range(3)]
+    x = replace(
+        _inputs(units, load=10.0, **YEAR),
+        planned_out=(
+            (0, _windows(10)),
+            (1, _windows(20)),
+            (2, _windows(50, 120, 200, 300)),
+        ),
+        pockets=(_pocket(np.full(8760, 5.0), units=("own1", "own2")),),
+    )
+    assert too_many_sets(x)
+    # The four windows at the hub, the pocket's own load at least once beside them.
+    assert _one(x) >= 4 + 1
+
+
+def test_a_pocket_counts_its_own_units_alone():
+    """The sun is in the hub: a cut-off pocket with a flat load is short once."""
+    sun = _unit("sun", 5.0, profile=np.where((HOUR >= 8) & (HOUR < 18), 1.0, 0.0))
+    x = _inputs([sun], load=5.0, **YEAR)
+    alone = _one(x)
+    assert _one(replace(x, pockets=(_pocket(np.full(8760, 5.0)),))) == alone + 1
+
+
 def test_a_grid_area_short_of_supply_brings_its_own_load():
     day = DAY[:168]
     hub, areas = _behind_a_grid([_unit("plant", 30.0)])
