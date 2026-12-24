@@ -179,6 +179,7 @@ def _build_pre_save_state() -> SolverConfig:
           sense="<=", constant=800_000.0, investment_period=2030)
 
     PyPSAService.set_network(n)
+    PyPSAService.get_active_context().adoptable = True  # the network the session under test saves
 
     cfg = SolverConfig(
         discount_rate=0.05,
