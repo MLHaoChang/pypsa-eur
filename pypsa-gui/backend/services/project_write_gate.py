@@ -259,7 +259,9 @@ def _handler_routes(app) -> dict:
             if callable(effective):
                 walk(effective())
                 continue
-            endpoint = getattr(getattr(route, "original_route", route), "endpoint", None)
+            endpoint = getattr(
+                getattr(route, "original_route", route), "endpoint", None
+            )
             methods = getattr(getattr(route, "original_route", route), "methods", None)
             for method in methods or ():
                 found.setdefault(endpoint, set()).add((method, route.path))
@@ -284,9 +286,7 @@ def require_handler_write(
             continue
         if rule.detail == "handler":
             continue  # it calls `require_writable` itself
-        named = [
-            v.uuid for v in arguments.values() if isinstance(v, AuthorizedProject)
-        ]
+        named = [v.uuid for v in arguments.values() if isinstance(v, AuthorizedProject)]
         value = arguments.get(rule.detail.partition(":")[2])
         if isinstance(value, str):
             named.append(value)
