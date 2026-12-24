@@ -40,8 +40,8 @@ def campus_spec(scenarios=("seamless",), island=True):
     return s
 
 
-def hour_rows(load=25.0):
-    return pd.concat([rows(load=load), pd.DataFrame({"unit_id": ["UPS1"], "p_mw": [0.0], "status": [1]})],
+def hour_rows(load=25.0, gen=5.0):
+    return pd.concat([rows(load=load, gen=gen), pd.DataFrame({"unit_id": ["UPS1"], "p_mw": [0.0], "status": [1]})],
                      ignore_index=True)
 
 
@@ -49,7 +49,7 @@ def write_run(run, s, dp_up=(2.0, 2.0, 40.0), selected=((0, "max_island_dp_up"),
               island_tables=True, load=25.0, genset_online=1.0):
     run.mkdir(parents=True, exist_ok=True)
     (run / D.CAMPUS_YAML).write_text(yaml.safe_dump(s, sort_keys=False))
-    hourly = pd.concat([hour_rows(load).assign(period=2030, hour=h) for h in HOURS], ignore_index=True)
+    hourly = pd.concat([hour_rows(load, 5.0 if genset_online else 0.0).assign(period=2030, hour=h) for h in HOURS], ignore_index=True)
     hourly[["unit_id", "period", "hour", "p_mw", "status"]].to_csv(run / "campus_hourly.csv", index=False)
     pd.DataFrame({"period": 2030, "hour": list(HOURS), "weight": 1.0, "import_mw": 10.0}).to_csv(
         run / "campus_pcc.csv", index=False)
@@ -60,6 +60,7 @@ def write_run(run, s, dp_up=(2.0, 2.0, 40.0), selected=((0, "max_island_dp_up"),
         unit = [{"period": 2030, "hour": h, "unit_id": u, "soc_start_mwh": soc, "online": on,
                  "headroom_up_mw": hr, "headroom_down_mw": hr, "p_ups_it_mw": it}
                 for h in HOURS for u, soc, on, hr, it in (("GEN1", math.nan, genset_online, 5.0, math.nan),
+                                                         ("BESS1", 10.0, 1.0, 5.0, math.nan),   # half full
                                                          ("UPS1", 1.0, math.nan, math.nan, 20.0))]
         pd.DataFrame(unit).to_csv(run / ISLAND_UNIT_HOURLY_CSV, index=False)
     pd.DataFrame([{"period": 2030, "hour": h, "reasons": r} for h, r in selected]).to_csv(
@@ -107,6 +108,25 @@ def test_the_bridge_and_the_planned_ramp_are_summarised(tmp_path):
     assert not summary["every_hour_e1"] and pd.read_csv(run / D.FREQ_E1_HOURLY_CSV).empty
 
 
+def test_a_last_block_that_never_settles_fails_its_hour_without_a_ups(tmp_path, monkeypatch):
+    """Every block it reached holds the limits and no UPS has a bridge row, so only ``pickup_complete`` says so."""
+    from gridspine.static import frequency as F
+
+    s = campus_spec(scenarios=("ups_bridged",))
+    del s["campus"]["units"]["UPS1"]
+    s["campus"]["island"]["pickup_blocks"] = t([2.0])
+    run = write_run(tmp_path / "run", s)
+    for name in ("campus_hourly.csv", ISLAND_UNIT_HOURLY_CSV):
+        table = pd.read_csv(run / name)
+        table[table["unit_id"] != "UPS1"].to_csv(run / name, index=False)
+    assert D.island_frequency_campus(run)["failing_hours"] == []
+    assert pd.read_csv(run / D.FREQ_EVENTS_CSV)["pickup_complete"].tolist() == [True]
+    monkeypatch.setattr(F, "_settle_time", lambda *a: math.inf)
+    assert D.island_frequency_campus(run)["failing_hours"] == [[2030, 0]]
+    events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
+    assert events["ok"].tolist() == [True] and events["pickup_complete"].tolist() == [False]
+
+
 def test_a_planned_islanding_the_units_cannot_cover_is_summarised(tmp_path):
     # 60 MW of load against 10 PV, 5 + 5 genset and 20 BESS: about 45 MW to take over, 25 MW of room
     run = write_run(tmp_path / "run", campus_spec(scenarios=("planned",)), load=60.0)
@@ -117,6 +137,8 @@ def test_a_planned_islanding_the_units_cannot_cover_is_summarised(tmp_path):
 def test_a_gfm_bridge_row_without_its_stored_energy_is_not_a_failure(tmp_path):
     # the genset is cold: the BESS bridges until it joins, but I3a gives no e(t-1) for the BESS
     run = write_run(tmp_path / "run", campus_spec(), genset_online=0.0)
+    unit = pd.read_csv(run / ISLAND_UNIT_HOURLY_CSV)
+    unit[unit["unit_id"] != "BESS1"].to_csv(run / ISLAND_UNIT_HOURLY_CSV, index=False)
     summary = D.island_frequency_campus(run, every_hour=False)
     bridge = pd.read_csv(run / D.FREQ_BRIDGE_CSV)
     assert bridge["unit"].tolist() == ["BESS1"] and bridge["kind"].tolist() == ["gfm"] and bridge["ok"].isna().all()

@@ -1,5 +1,5 @@
-"""Study-harness 40 (owner SH40-FREQ-1): the shipped microgrid templates pass
-the island frequency check at their own island hours, with the island
+"""Study-harness 40 (owner SH40-FREQ-1): the shipped microgrid templates at
+the island frequency check, at their own island hours, with the island
 sidecar's retuned grid-forming battery settings (2 % droop, τ_f 0.3 s; they
 were 4 % and 0.1 s). ``mg.island.frequency`` stays a ``warn`` rule meanwhile.
 
@@ -17,14 +17,23 @@ so the solve imports nothing and there is no islanding step. The check reads
 the run's own tie state (``campus_pcc.csv`` ``tie_open``): on every island
 hour of both templates E1 and the bridge read "not applicable: tie open",
 none failing, and the summary says they were not evaluated.
+
+OFFGRID-DIESEL-1 (2026-12-22): a diesel that stands still no longer counts.
+The passes above rested on such diesels: 4 results failed then. E3-02: the
+batteries now give only what they have stored, so 18 and 59 results fail,
+exactly those in ``FAILS`` (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
+templates pass again, is
+``.scratch/offgrid-running-diesels/issues/04-microgrid-templates-fail-their-own-frequency-check.md``.
 """
 
 from __future__ import annotations
 
 import json
 
+import pandas as pd
 import pytest
 
+from gridspine.static.frequency import failed
 from services import campus_electrical_service as ce
 from services import project_registry
 from tests.test_campus_island_cuts_e2e import user_and_db  # noqa: F401
@@ -32,6 +41,29 @@ from tests.test_eh_staged_hubs import H, T, _solve
 from tests.test_microgrid_gfm_demo import _frequency_check
 
 MICROGRIDS = ("eh_microgrid", "eh_microgrid_staged")
+#: ``{(event, period): hours}`` of every result that fails today; empty once issue 04 is done.
+FAILING_HOURS = {
+    "eh_microgrid": {
+        ("E2", 2030): [6, 7, 68, 74, 78, 103, 104, 141, 165],
+        ("E3", 2030): [6, 68, 74, 78, 165],
+        ("E5", 2030): [6, 7, 103, 104],
+    },
+    "eh_microgrid_staged": {
+        ("E2", 2027): [6, 70, 78, 79, 128, 150],
+        ("E2", 2030): [6, 7, 78, 81, 138, 150, 166],
+        ("E2", 2035): [6, 7, 78, 81, 138, 150, 155, 166],
+        ("E3", 2027): [6, 70, 78, 79, 150, 160],
+        ("E3", 2030): [6, 7, 78, 81, 138, 150, 166],
+        ("E3", 2035): [6, 7, 64, 78, 81, 138, 150, 166],
+        ("E5", 2027): [6, 14, 78, 79, 86, 128],
+        ("E5", 2030): [6, 7, 81, 138, 155],
+        ("E5", 2035): [6, 7, 81, 138, 150, 155],
+    },
+}
+FAILS = {
+    tid: sorted((e, p, h) for (e, p), hours in rows.items() for h in hours)
+    for tid, rows in FAILING_HOURS.items()
+}
 
 
 @pytest.mark.parametrize("tid", MICROGRIDS)
@@ -91,7 +123,7 @@ def test_the_shipped_metadata_file_is_the_built_one(tid):
 @pytest.mark.live_solve
 @pytest.mark.slow
 @pytest.mark.parametrize("tid", MICROGRIDS)
-def test_the_template_passes_the_island_frequency_check(
+def test_the_template_fails_the_island_frequency_check_only_where_issue_04_says(
     tid,
     user_and_db,  # noqa: F811
     reset_backend,
@@ -108,7 +140,14 @@ def test_the_template_passes_the_island_frequency_check(
     run = _frequency_check(row)
     summary = json.loads((run / "campus_freq_summary.json").read_text())
     assert summary["island_hours"]  # the check judged some hours
-    assert summary["failing_hours"] == []
+    events = pd.read_csv(run / "campus_freq_events.csv")
+    failing = events[events["ok"].map(failed) & events["i_max_pu"].isna()]
+    assert (
+        sorted(zip(failing["event"], failing["period"], failing["hour"])) == FAILS[tid]
+    )
+    assert summary["failing_hours"] == [
+        list(x) for x in sorted({(p, h) for _, p, h in FAILS[tid]})
+    ]
     assert summary["planned_infeasible_hours"] == []
     # SH40-BRIDGE-2: the subsea tie is open (p_max_pu 0), so there is no
     # islanding step: E1 and the bridge are not judged, never failing.

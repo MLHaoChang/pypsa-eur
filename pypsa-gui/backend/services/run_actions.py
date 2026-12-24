@@ -2137,6 +2137,12 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
+    if isinstance(summary, dict) and (changed := ce.rule_changed(summary)):
+        return {
+            "state": "old_rule",
+            "reason": f"the campus run judged the frequency under an earlier rule for {changed}. "
+            "Run the campus study again",
+        }
     try:
         hours = sorted(
             {(int(p), int(h)) for key in MG_FREQUENCY_LISTS for p, h in summary[key]}
@@ -2146,6 +2152,7 @@ def mg_frequency(project, task, revision) -> dict:
         tie_open = sorted(
             {(int(p), int(h)) for p, h in summary.get(MG_FREQUENCY_TIE_OPEN, [])}
         )
+        unchecked = {(int(p), int(h)) for p, h in summary["not_checked_hours"]}
         note = summary.get("e1_bridge_note")
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
@@ -2153,5 +2160,20 @@ def mg_frequency(project, task, revision) -> dict:
         return {
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
+        }
+    if unchecked - set(hours):
+        from gridspine.static.frequency import EVENT_T_MAX
+
+        n, bad = len(unchecked - set(hours)), len(hours)
+        known = (
+            f"{bad} island hour{' fails' if bad == 1 else 's fail'} the frequency check, and {n} more"
+            if bad
+            else f"no island hour is known to fail the frequency check, but {n}"
+        )
+        return {
+            "state": "not_checked",
+            "reason": f"{known} could not be judged to the end: an event had not settled after {EVENT_T_MAX:g} s, the stored "
+            "energy of a UPS or a battery is not known, or how long a battery has to last is not known or is more than "
+            f"{EVENT_T_MAX:g} s. The report's table of events names the reason",
         }
     return {"hours": hours, "tie_open_hours": tie_open, "note": note}

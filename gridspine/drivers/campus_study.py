@@ -41,7 +41,13 @@ solved PCC tie is open (``campus_pcc.csv`` ``tie_open``) there is no
 islanding step: E1 reads "not applicable: tie open" with an empty ``ok``
 and the GFM bridge is not judged; the summary names those island hours
 (``tie_open_hours``), and when they are every island hour, says E1 and the
-bridge were not evaluated (``e1_bridge_note``). ``psse_campus``
+bridge were not evaluated (``e1_bridge_note``). At such an hour, and at the
+moment the grid opens (E1), only the genset units that run count
+(``frequency.RUNNING_RULE``); the later events of an hour with the tie closed
+count every built unit. E3 trips the source that loses the most power, of a
+genset of known unit size one unit; the loss of a whole genset at once is a
+table of its own (``campus_freq_whole_genset.csv``) that decides nothing.
+``psse_campus``
 writes the PSS/E handoff (plan I8, ``gridspine.handoff.campus_bundle``), one
 bundle per island critical hour, under ``psse/``. ``cuts_campus`` then
 derives I7's frequency cuts for the hub (``campus_freq_cuts.csv``,
@@ -273,6 +279,8 @@ FREQ_LOSSES_CSV = "campus_freq_losses.csv"
 FREQ_BRIDGE_CSV = "campus_freq_bridge.csv"
 FREQ_PLANNED_CSV = "campus_freq_planned.csv"
 FREQ_UPS_CSV = "campus_freq_ups.csv"
+#: E3 with every unit of a genset lost at once: shown, never a failing hour (owner, UNIT-TRIP-1).
+FREQ_WHOLE_GENSET_CSV = "campus_freq_whole_genset.csv"
 FREQ_SUMMARY_JSON = "campus_freq_summary.json"
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
 GFM_SETTINGS_JSON = "campus_gfm_settings.json"
@@ -298,7 +306,8 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "every_hour_e1", "failing_hours",
                      "bridge_failing_hours", "planned_infeasible_hours", "e1_failing_hours",
-                     "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note")
+                     "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "running_rule", "event_rule",
+                     "not_checked_hours", "energy_assumed", "not_viable_hours", "keep_running")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
 METHODS = ("least_cost", "milp")
@@ -472,6 +481,49 @@ def island_hours(run_dir) -> list:
 
 
 
+def _tie_open_hours(pcc) -> set:
+    """The ``(period, hour)`` pairs whose solved tie is open (a run file
+    without the column reads closed)."""
+    return {(int(p), int(h)) for p, h, o in zip(pcc["period"], pcc["hour"], pcc["tie_open"]) if o}
+
+
+def _check_rules(run_dir):
+    """Refuse to build on a frequency check made under another rule
+    (``frequency.rule_changed``): its events are not the ones a rebuild would
+    run, or not judged as it would judge them."""
+    from gridspine.static import frequency as F
+
+    path = run_dir / FREQ_SUMMARY_JSON
+    changed = F.rule_changed(json.loads(path.read_text()) if path.is_file() else {})
+    if changed:
+        raise ContractError(f"the run's frequency check was made under an earlier rule for {changed}; "
+                            "run island_frequency_campus again")
+
+
+def responding_mw(run_dir, hours) -> dict:
+    """``{(period, hour): {unit: (MW that responds, rating in MW)}}`` of the
+    run's gensets and batteries at those ``hours`` whose tie is open: a genset
+    by its running units, as the frequency check counts it there
+    (``frequency.RUNNING_RULE``; 0 when stopped), a battery at its rating."""
+    from gridspine.static import frequency as F
+
+    run_dir = Path(run_dir)
+    campus = load_run_campus(run_dir)
+    hourly, pcc = campus_tables(run_dir)
+    tables = _island_tables(run_dir)
+    iu = tables[0] if tables is not None else None
+    kinds, rating = campus.units["kind"], campus.units["p_mw"].astype(float)
+    out = {}
+    for period, hour in _tie_open_hours(pcc) & {(int(p), int(h)) for p, h in hours}:
+        rows, urows, *_ = F._hour_units(campus, hourly, iu, period, hour)
+        running = F._running_shares(campus, rows, F.cold_gensets(campus, rows, urows))
+        there = F.built(rows)
+        out[(period, hour)] = {
+            u: (float((running.get(u, 0.0) if kinds[u] == "genset" else 1.0) * rating[u]), float(rating[u]))
+            for u in there if kinds[u] == "bess" or (kinds[u] == "genset" and u in campus.island["units"])}
+    return out
+
+
 def _record_workers(run_dir, stage, n, fresh=False):
     """Note in ``WORKERS_JSON`` how many processes ``stage`` ran on
     (``parallel.used``); ``fresh`` starts the file over (the frequency
@@ -504,8 +556,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     unit, hourly_island = tables
     hourly, pcc = campus_tables(run_dir)
     hours = island_hours(run_dir)
-    # The solved tie state per hour (a run file without it reads closed).
-    tie_open = {(int(p), int(h)) for p, h, o in zip(pcc["period"], pcc["hour"], pcc["tie_open"]) if o}
+    tie_open = _tie_open_hours(pcc)
     scenarios = campus.island["requirements"]["scenarios"]
     f0 = float(campus.net.f_hz)
     sweep = (F.e1_every_hour(campus, hourly, hourly_island, unit, f0=f0, tie_open=tie_open)
@@ -514,7 +565,8 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
                                      should_stop=should_stop, tie_open=tie_open)
     _record_workers(run_dir, "island_frequency", parallel.used(workers, len(hours)), fresh=True)
     for name, df in ((FREQ_E1_HOURLY_CSV, sweep), (FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, with_basis(study.losses, campus.net)),
-                     (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups)):
+                     (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups),
+                     (FREQ_WHOLE_GENSET_CSV, study.whole_genset)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
 
     def failing(df):
@@ -523,6 +575,11 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
 
     sweep_fail = failing(sweep)
     bridge_fail = failing(study.bridge)
+    e4 = study.events[study.events["event"] == "E4"]
+    incomplete = {(int(p), int(h)) for p, h, done in zip(e4["period"], e4["hour"], e4["pickup_complete"]) if F.failed(done)}
+    decides = study.events[study.events["i_max_pu"].isna()]              # a Q8 rerun is a sensitivity
+    unchecked = sorted({(int(r["period"]), int(r["hour"])) for df in (decides, sweep) for _, r in df.iterrows()
+                        if str(r["binding"]).startswith(F.NOT_CHECKED)})
     open_hours = [h for h in hours if h in tie_open]
     infeasible = (sorted({(int(r["period"]), int(r["hour"])) for _, r in study.planned.iterrows() if not r["feasible"]})
                   if not study.planned.empty else [])
@@ -532,7 +589,8 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         "scenarios": scenarios,
         "island_hours": [list(h) for h in hours],
         "every_hour_e1": bool(len(sweep)),
-        "failing_hours": [list(h) for h in failing(study.events)],
+        # a pickup that never settles fails its hour, also where every block it reached holds the limits
+        "failing_hours": [list(h) for h in sorted({*failing(study.events), *incomplete})],
         "bridge_failing_hours": [list(h) for h in bridge_fail],
         "planned_infeasible_hours": [list(h) for h in infeasible],
         "e1_failing_hours": [list(h) for h in sweep_fail],
@@ -541,6 +599,21 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         # E1 and the GFM bridge are not judged at these island hours (the tie open)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
+        "running_rule": F.RUNNING_RULE,
+        "event_rule": F.EVENT_RULE,
+        # an event that had not settled at the longest run, a UPS left open, or a battery whose energy is not known or
+        # ends before the last genset joins: neither passing nor failing
+        "not_checked_hours": [list(h) for h in unchecked],
+        # batteries whose efficiency and floor the solve did not record
+        "energy_assumed": F.energy_assumed(campus, unit),
+        # open-tie hours whose running units cannot form the island: failing, with the reason
+        "not_viable_hours": [[int(p), int(h), str(why)] for p, h, ok, why in zip(
+            study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
+            if not ok and (p, h) in tie_open and "seamless" in scenarios],
+        "keep_running": [[int(k["period"]), int(k["hour"]), k["unit"],
+                          None if pd.isna(k["units"]) else int(k["units"]),
+                          None if pd.isna(k["p_mw"]) else float(k["p_mw"]), k["note"]]
+                         for k in study.keep_running.astype(object).to_dict("records")],
     }
     _write_text_atomic(run_dir / FREQ_SUMMARY_JSON, json.dumps(summary, indent=2))
     return summary
@@ -589,14 +662,16 @@ def cuts_campus(run_dir, workers=1, should_stop=None) -> pd.DataFrame:
     events_path, sweep_path = run_dir / FREQ_EVENTS_CSV, run_dir / FREQ_E1_HOURLY_CSV
     if not events_path.is_file() or not sweep_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
+    _check_rules(run_dir)
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
-    hourly, _ = campus_tables(run_dir)
+    hourly, pcc = campus_tables(run_dir)
     events, sweep = pd.read_csv(events_path), pd.read_csv(sweep_path)
     cuts = F.propose_cuts(campus, hourly, events, sweep,
                           island_hourly=tables[1] if tables is not None else None,
                           island_unit_hourly=tables[0] if tables is not None else None,
-                          f0=float(campus.net.f_hz), workers=workers, should_stop=should_stop)
+                          f0=float(campus.net.f_hz), workers=workers, should_stop=should_stop,
+                          tie_open=_tie_open_hours(pcc))
     _record_workers(run_dir, "cuts", parallel.used(workers, len(F.cut_events(events, sweep))))
     _write_text_atomic(run_dir / FREQ_CUTS_CSV, cuts.to_csv(index=False))
     return cuts
@@ -625,9 +700,11 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     events_path = run_dir / FREQ_EVENTS_CSV
     if not events_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
+    _check_rules(run_dir)
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
-    hourly, _ = campus_tables(run_dir)
+    hourly, pcc = campus_tables(run_dir)
+    tie_open = _tie_open_hours(pcc)
     iu = tables[0] if tables is not None else None
     limits, req = F._limits(campus)
     values = req["values"]
@@ -640,19 +717,21 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     events = events[events["binding"] != F.TIE_OPEN_NA]          # not run (the tie open): no case
     if "i_max_pu" in events:
         events = events[events["i_max_pu"].isna()]              # Q8's reruns are sensitivities, not cases
-    ctx, cases, seen = {}, [], set()
+    ctx, cases, seen, not_viable = {}, [], set(), set()
     for _, r in events.iterrows():
         key = (int(r["period"]), int(r["hour"]), str(r["scenario"]), str(r["event"]),
                str(r.get("unit")), round(float(r["dp_mw"]), 9))
         if key in seen:
             continue
         seen.add(key)
-        built_ = F._event_run(campus, hourly, iu, r, ctx, (1e-3, 20.0), (5e-3, 10.0), f0=f0)
-        if built_ is None:
+        built_ = F._event_run(campus, hourly, iu, r, ctx, (1e-3, 20.0), (5e-3, 10.0), f0=f0, tie_open=tie_open)
+        if built_ is None:                                      # the running units cannot form the island
+            not_viable.add(f"{key[0]} h{key[1]}")
             continue
 
         def run(us, dt, t_end, r=r):
-            return F._event_run(campus, hourly, iu, r, ctx, (dt, t_end), (dt, t_end), f0=f0)[1](us, t_end)
+            return F._event_run(campus, hourly, iu, r, ctx, (dt, t_end), (dt, t_end), f0=f0,
+                                tie_open=tie_open)[1](us, t_end)
         cases.append(T.Case(f"{key[0]} h{key[1]} {key[2]} {key[3]}", built_[0], run))
     rec = T.recommend_gfm_settings(cases, limits, f0=f0, equipment_=eq, window_ms=window, margin=margin,
                                    allow_i_max=allow_i_max, max_sims=max_sims, should_stop=should_stop)
@@ -662,7 +741,9 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
            "simulations": rec.simulations, "max_simulations": max_sims, "margin": margin,
            "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
-                        "E6 (planned islanding is not rebuilt)", "the every-hour E1 sweep (see the cuts)"]}
+                        "E6 (planned islanding is not rebuilt)", "the every-hour E1 sweep (see the cuts)",
+                        *([f"{', '.join(sorted(not_viable))}: the running units cannot form the island, "
+                           "which no setting changes"] if not_viable else [])]}
     out = _json_ready(out)
     _write_text_atomic(run_dir / GFM_SETTINGS_JSON, json.dumps(out, indent=2, allow_nan=False))
     return out

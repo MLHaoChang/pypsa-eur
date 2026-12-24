@@ -600,6 +600,15 @@ def test_frequency_watt_is_capped_at_its_limit():
     assert IF.check_gate(res)["ok"]
 
 
+@pytest.mark.parametrize("damped", [False, True])
+def test_a_given_range_holds_the_frequency_response_in_both_passes(damped):
+    """An empty battery (E3-02) does not raise its power; without the range the law asks for the 1 MW cap."""
+    camp = build_campus(spec(pv_island=fw(db=0.0, k=50.0, limit=1.0)))
+    p0 = unit(IF.island_flow(camp, rows()), "PV1").p0_mw
+    res, settled, _ = IF._solve(camp, rows(), None, IF.IslandSettings(), damped=damped, p_limits={"PV1": (0.0, p0 + 0.25)})
+    assert settled and unit(res, "PV1").p_mw == pytest.approx(p0 + 0.25, abs=1e-6)
+
+
 def test_the_gate_catches_a_reference_off_the_common_frequency_and_fw_off_its_law():
     res = IF.island_flow(build_campus(spec(pv_island=fw(db=0.2, k=2.0))), rows())
     assert IF.check_gate(res)["ok"]

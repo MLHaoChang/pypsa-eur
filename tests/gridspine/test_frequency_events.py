@@ -517,10 +517,10 @@ def test_e6_opens_on_the_residual_with_the_shifted_dispatch():
     # shifted to 9 of 10 MW, the genset has 1 MW left for a 2 MW residual: the shift matters
     res = F.e6_planned([gen(p0=5.0, ramp_mw_per_s=1.0)], 4.0, residual_mw=2.0, t_end=2.0)
     assert res.ramp_s == pytest.approx(4.0, abs=1e-6) and res.p0["G"] == pytest.approx(9.0)
-    by_hand = F.simulate([gen(p0=9.0, ramp_mw_per_s=1.0)], F.step(2.0), t_end=2.0)
-    unshifted = F.simulate([gen(p0=5.0, ramp_mw_per_s=1.0)], F.step(2.0), t_end=2.0)
+    by_hand, unshifted = (F.settled_run(us, lambda t, h, us=us: F.simulate(us, F.step(2.0), t_end=t, dt=h), 2.0) for us in (  # noqa: B023
+        [gen(p0=9.0, ramp_mw_per_s=1.0)], [gen(p0=5.0, ramp_mw_per_s=1.0)]))
     assert np.allclose(res.trace.df, by_hand.df, atol=1e-12)
-    assert not np.allclose(by_hand.df, unshifted.df, atol=1e-3)
+    assert abs(by_hand.df[-1] - unshifted.df[-1]) > 1e-3
 
 
 def test_e6_counts_a_frequency_watt_unit_at_its_ramp():
@@ -581,7 +581,7 @@ def ups_campus(transfers=True, scenarios=("seamless", "ups_bridged", "planned"),
 
 def ups_campus_spec(transfers=True, scenarios=("seamless", "ups_bridged", "planned"), walk_in=15.0, f_trip=None):
     s = spec()
-    s["campus"]["units"]["UPS1"] = {"kind": "ups", "bus": "MV2", "p_mw": t(8.0), "e_mwh": t(2.0), "s_mva": t(9.0),
+    s["campus"]["units"]["UPS1"] = {"kind": "ups", "bus": "MV2", "p_mw": t(25.0), "e_mwh": t(2.0), "s_mva": t(27.0),
                                     "island": {**ups(), "walk_in_s": t(walk_in), "it_load": ["DC_LOAD"],
                                                "transfers_on_islanding": transfers}}
     if f_trip:
@@ -600,9 +600,9 @@ def ups_rows(**kw):
 def test_the_campus_ups_carries_its_it_loads_draw_and_its_stored_energy():
     camp = ups_campus()
     u = next(x for x in F.units_from_campus(camp, ups_rows(load=30.0)) if x.name == "UPS1")
-    assert u.ups == {"it_mw": 30.0, "walk_in_s": 15.0, "f_window_hz": 2.0, "transfers": True, "e_mwh": 2.0}
+    assert u.ups == {"it_mw": 30.0, "walk_in_s": 15.0, "f_window_hz": 2.0, "transfers": True, "e_mwh": 2.0 * F.BATTERY_ETA}
     u = next(x for x in F.units_from_campus(camp, ups_rows(), soc={"UPS1": 0.7}) if x.name == "UPS1")
-    assert u.ups["e_mwh"] == 0.7
+    assert u.ups["e_mwh"] == 0.7 * F.BATTERY_ETA                                   # what its load can draw
     g = next(x for x in F.units_from_campus(camp, ups_rows()) if x.name == "GEN1")
     assert (g.start_s, g.sync_s, g.ready_s) == (10.0, 5.0, 15.0) and math.isnan(g.unit_mw)
     s = ups_campus_spec()
@@ -660,26 +660,27 @@ def island_tables(dp_up=(10.0, 0.0), dp_down=(-10.0, 3.0), online=(1.0, 0.0)):
     ih = pd.DataFrame({"period": [2030, 2030], "hour": [0, 1], "scenario": ["seamless"] * 2,
                        "dp_up_mw": list(dp_up), "dp_down_mw": list(dp_down), "inertia_mws": [1.0, 1.0],
                        "k_mw_per_hz": [1.0, 1.0], "critical_load_mw": [1.0, 1.0]})
-    iu = pd.DataFrame({"period": [2030] * 4, "hour": [0, 0, 1, 1], "unit_id": ["GEN1", "UPS1"] * 2,
-                       "soc_start_mwh": [math.nan, 1.5, math.nan, 0.5], "online": [online[0], math.nan, online[1], math.nan],
-                       "headroom_up_mw": [5.0, math.nan, 5.0, math.nan],
-                       "headroom_down_mw": [5.0, math.nan, 5.0, math.nan], "p_ups_it_mw": [math.nan, 20.0, math.nan, 20.0]})
+    nan = math.nan                                                                    # the battery is half full
+    iu = pd.DataFrame({"period": [2030] * 6, "hour": [0, 0, 0, 1, 1, 1], "unit_id": ["GEN1", "UPS1", "BESS1"] * 2,
+                       "soc_start_mwh": [nan, 1.5, 10.0, nan, 0.5, 10.0], "online": [online[0], nan, 1.0, online[1], nan, 1.0],
+                       "headroom_up_mw": [5.0, nan, 5.0] * 2, "headroom_down_mw": [5.0, nan, 5.0] * 2,
+                       "p_ups_it_mw": [nan, 20.0, nan] * 2})
     return ih, iu
 
 
-def hourly():
-    return pd.concat([ups_rows().assign(period=2030, hour=h) for h in (0, 1)], ignore_index=True)
+def hourly(gen=(5.0, 5.0)):
+    return pd.concat([ups_rows(gen=g).assign(period=2030, hour=h) for h, g in enumerate(gen)], ignore_index=True)
 
 
 def test_e1_at_every_hour_runs_i3a_s_lossless_steps_each_way_on_the_hours_units():
     camp = ups_campus()
     ih, iu = island_tables()
-    out = F.e1_every_hour(camp, hourly(), ih, iu)
+    out = F.e1_every_hour(camp, hourly(gen=(5.0, 0.0)), ih, iu)
     assert list(zip(out["hour"], out["direction"])) == [(0, "import"), (1, "export")]
     assert set(out["dp_source"]) == {"I3a lossless"}
     # hour 0: the genset runs; hour 1: I3a says it is off, so it starts cold; no UPS in either
     for hour, dp, cold in ((0, 10.0, set()), (1, -3.0, {"GEN1"})):
-        units = [u for u in F.units_from_campus(camp, ups_rows(), cold=cold) if u.model != "ups"]
+        units = [u for u in F.units_from_campus(camp, ups_rows(gen=0.0 if cold else 5.0), cold=cold) if u.model != "ups"]
         m = F.metrics(F.simulate(units, F.step(dp), t_end=10.0, dt=5e-3))
         row = out[out["hour"] == hour].iloc[0]
         assert row["dp_mw"] == dp and row["nadir_hz"] == pytest.approx(m.nadir_hz, abs=1e-12)
@@ -749,31 +750,42 @@ def test_the_study_runs_each_scenario_s_events():
     e4 = ev[ev["event"] == "E4"]
     assert list(e4["block"]) == [1, 2, 3] and e4["t_block_s"].iloc[0] == 15.0
     b = st.bridge.iloc[0]
-    assert (b["unit"], b["kind"], b["it_mw"], b["e_mwh"]) == ("UPS1", "ups", 20.0, 1.5)                # I3a's, not the 25 MW draw
-    assert b["autonomy_s"] == pytest.approx(1.5 * 3600 / 20.0) and b["needed_s"] == 600.0 and not b["ok"]
+    assert (b["unit"], b["kind"], b["it_mw"], b["e_mwh"]) == ("UPS1", "ups", 20.0, 1.5 * F.BATTERY_ETA)  # I3a's, not the 25 MW draw
+    assert b["autonomy_s"] == pytest.approx(1.5 * F.BATTERY_ETA * 3600 / 20.0) and b["needed_s"] == 600.0 and not b["ok"]
     # planned: the BESS takes the import at once
     p = st.planned.iloc[0]
     assert p["feasible"] and p["ramp_s"] == 0.0
     # the UPS's walk-in after E1, from I3a's e(t-1)
     u = st.ups[st.ups["event"] == "E1"].iloc[0]
-    assert u["e_mwh"] == 1.5 and u["energy_mwh"] == pytest.approx(20.0 * 15.0 / 2 / 3600, rel=1e-9)
+    assert u["e_mwh"] == 1.5 * F.BATTERY_ETA and u["energy_mwh"] == pytest.approx(20.0 * 15.0 / 2 / 3600, rel=1e-9)
 
 
 def test_the_study_reports_the_gfm_energy_until_the_cold_genset_joins():
     camp = ups_campus(transfers=False, scenarios=("seamless",))
     _, iu = island_tables(online=(0.0, 0.0))
-    iu = pd.concat([iu, pd.DataFrame({"period": [2030], "hour": [0], "unit_id": ["BESS1"], "soc_start_mwh": [0.01],
-                                      "online": [1.0], "headroom_up_mw": [20.0], "headroom_down_mw": [20.0],
-                                      "p_ups_it_mw": [math.nan]})], ignore_index=True)
-    st = F.campus_frequency_study(camp, hourly(), [(2030, 0)], island_unit_hourly=iu, t_end=20.0)
+    st = F.campus_frequency_study(camp, hourly(gen=(0.0, 0.0)), [(2030, 0)], island_unit_hourly=iu, t_end=20.0)
     b = st.bridge.set_index("unit").loc["BESS1"]
-    units = F.units_from_campus(camp, ups_rows(), cold={"GEN1"})
-    tr = F.e1_islanding(units, st.losses["dp_ac_mw"].iloc[0], t_end=20.0)
+    units = F.units_from_campus(camp, ups_rows(gen=0.0), cold={"GEN1"})
+    dp = st.losses["dp_ac_mw"].iloc[0]
+    tr = F.settled_run(units, lambda t, h: F.e1_islanding(units, dp, t_end=t, dt=h), 20.0)
     sel = tr.t <= 15.0 + 1e-12
     p = 0.0 + tr.dp["BESS1"][sel]
     assert b["join_s"] == 15.0 and b["until_s"] == 15.0
     assert b["energy_mwh"] == pytest.approx(np.trapezoid(p, tr.t[sel]) / 3600.0, rel=1e-12)
-    assert b["energy_mwh"] > 10.0 * 15.0 / 3600 * 0.9 and b["e_mwh"] == 0.01 and not b["ok"]
+    # 10 MWh at the assumed 95 %
+    assert b["energy_mwh"] > 10.0 * 15.0 / 3600 * 0.9 and b["e_mwh"] == pytest.approx(9.5) and b["ok"]
+
+
+def test_a_gfm_that_runs_empty_before_the_genset_joins_fails_its_bridge_row():
+    """0.03 MWh at 95 % lasts 6.8 s at 15 MW (25 MW of load, 10 MW of PV); the genset joins at 15 s."""
+    camp = ups_campus(transfers=False, scenarios=("seamless",))
+    _, iu = island_tables(online=(0.0, 0.0))
+    camp.units.at["BESS1", "e_mwh"] = 10.0                       # so 0.03 MWh does not count as empty
+    iu.loc[iu["unit_id"] == "BESS1", "soc_start_mwh"] = 0.03
+    st = F.campus_frequency_study(camp, hourly(gen=(0.0, 0.0)), [(2030, 0)], island_unit_hourly=iu, t_end=20.0)
+    b, e1 = st.bridge.set_index("unit").loc["BESS1"], st.events[st.events["event"] == "E1"].iloc[0]
+    assert not b["ok"] and b["energy_mwh"] == pytest.approx(b["e_mwh"], rel=0.01) and b["e_mwh"] == pytest.approx(0.0285)
+    assert b["until_s"] == pytest.approx(6.8, abs=0.2) and F.failed(e1["ok"]) and "BESS1 runs empty" in e1["binding"]
 
 
 def test_the_study_needs_the_island_requirements():

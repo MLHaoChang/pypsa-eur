@@ -271,18 +271,23 @@ def _effective_path(network, cfg) -> dict:
 SHORTFALL_ADVICE = "Raise a grid-forming battery's p_nom_max, or commit or add a genset."
 
 
-def island_shortfalls(facts) -> list[dict]:
+def island_shortfalls(facts, idle=False) -> list[dict]:
     """The event rows the site cannot hold, from ``n._island_facts["events"]``: the largest load
-    step is more than the grid formers can pick up at the instant (the GFM storage at its rating
-    plus the online gensets' step credit). Pure: one definition for the infeasibility log line and
-    for the study's failure reason (UX review N8). Only rows that are actually short appear."""
+    step is more than the grid formers can pick up at the instant (the GFM storage from its full
+    charging to its full output, plus the online gensets' step credit). Pure: one definition for the
+    infeasibility log line and for the study's failure reason (UX review N8). Only rows that are
+    actually short appear. ``idle``, for a solve known to be infeasible: also the rows the storage
+    holds only while it charges, marked ``idle``, with what an idle one misses; a feasible plan may
+    well charge then, so these prove nothing on their own."""
     out = []
     for ev in ((facts or {}).get("events") or []):
-        reach = ev["gfm_mw"] + ev["genset_mw"]
-        if ev["step_mw"] > reach + 1e-6:
-            out.append({"row": ev["row"], "step_mw": ev["step_mw"], "reach_mw": reach,
-                        "missing_mw": ev["step_mw"] - reach,
-                        "gfm_mw": ev["gfm_mw"], "genset_mw": ev["genset_mw"]})
+        for gfm_mw, extra in ((ev["gfm_mw"], {}), *([(ev.get("gfm_idle_mw", ev["gfm_mw"]), {"idle": True})] if idle else [])):
+            reach = gfm_mw + ev["genset_mw"]
+            if ev["step_mw"] > reach + 1e-6:
+                out.append({"row": ev["row"], "step_mw": ev["step_mw"], "reach_mw": reach,
+                            "missing_mw": ev["step_mw"] - reach,
+                            "gfm_mw": gfm_mw, "genset_mw": ev["genset_mw"], **extra})
+                break
     return out
 
 
@@ -291,12 +296,22 @@ def shortfall_line(sh: dict) -> str:
     return f"{sh['row']}: {shortfall_sentence(sh)} {SHORTFALL_ADVICE}"
 
 
+def _mw_words(mw: float) -> str:
+    """Two decimals, or three significant digits below 0.1 MW, so a site of 100 kW does not read 0.00."""
+    return f"{mw:,.2f} MW" if mw >= 0.1 or mw <= 1e-9 else f"{mw:.3g} MW"
+
+
 def shortfall_sentence(sh: dict) -> str:
     """One short row in words, exactly as the infeasibility diagnostics print it after the row name."""
-    return (f"the largest load step is {sh['step_mw']:,.2f} MW, "
-            f"but the grid formers can pick up at most {sh['reach_mw']:,.2f} MW at the instant "
-            f"(GFM storage at its rating {sh['gfm_mw']:,.2f} MW, the online gensets' load "
-            f"step {sh['genset_mw']:,.2f} MW): {sh['missing_mw']:,.2f} MW is missing.")
+    step = f"the largest load step is {_mw_words(sh['step_mw'])}, but the units that can form the island "
+    batteries = f"grid-forming batteries {_mw_words(sh['gfm_mw'])}"
+    gensets = f"running gensets {_mw_words(sh['genset_mw'])}"
+    if sh.get("idle"):
+        return (f"{step}pick up only {_mw_words(sh['reach_mw'])} at once while the batteries are idle: {batteries}, "
+                f"{gensets}. The plan works only in hours when the batteries charge at {_mw_words(sh['missing_mw'])} "
+                "or more in total.")
+    return (f"{step}can pick up at most {_mw_words(sh['reach_mw'])} at once: {batteries} (from full charging to full "
+            f"output), {gensets}. {_mw_words(sh['missing_mw'])} is missing.")
 
 
 def _wrap_with_island(network, user_fn, cfg, island=_UNSET, log_queue=None,
@@ -1006,6 +1021,9 @@ def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None) -> bool:
 #: The I7 cut kinds (gridspine ``frequency.cuts``): the 0⁺ quantity each
 #: bounds, in the unit of the I2b row it tightens.
 CUT_KINDS = ("inertia", "headroom_up", "headroom_down", "droop_gain")
+#: Their names for the user, as the panel's (``CampusIslandCutsSection`` ``KIND_WORDS``).
+CUT_WORDS = {"inertia": "inertia", "headroom_up": "up headroom", "headroom_down": "down headroom",
+             "droop_gain": "droop gain"}
 
 
 def _cut_name(cut) -> str:
@@ -1099,8 +1117,12 @@ def _cut_coefficients(n, island) -> dict:
 def cut_estimates(n, island, cuts) -> list[dict]:
     """The primal estimate of each cut (I7, owner Q6): the shortfall
     ``required − current`` met by the cheapest extendable candidate,
-    ``added_mw`` of it at its capital cost. A cut already met costs 0; one
+    ``added_mw`` of it at its capital cost; a candidate that is not active
+    in the cut's period cannot meet it. A cut already met costs 0; one
     no candidate can meet has no estimate, and says why."""
+    from services.adequacy.activity import active_mask
+
+    periods = isinstance(n.snapshots, pd.MultiIndex)
     coefs = _cut_coefficients(n, island)
     rows = []
     for cut in cuts:
@@ -1111,14 +1133,19 @@ def cut_estimates(n, island, cuts) -> list[dict]:
             row.update(added_mw=0.0, estimate=0.0)
         else:
             best = None
-            for name, comp, coef in coefs.get(cut["kind"], ()):
+            candidates = coefs.get(cut["kind"], ())
+            label = int(cut["period"]) if periods else "ALL"
+            for name, comp, coef in candidates:
+                if not bool(active_mask(n, comp, label).get(name, True)):
+                    continue
                 frame = getattr(n, _LIST_NAMES[comp])
                 mw = short / coef
                 cost = mw * float(frame.at[name, "capital_cost"])
                 if best is None or cost < best[2]:
                     best = (name, mw, cost)
             if best is None:
-                row["label"] = f"no extendable unit adds {cut['kind']}; no estimate"
+                row["label"] = (f"no estimate: no unit that the solve can enlarge adds {CUT_WORDS[cut['kind']]}"
+                                + (f" in {cut['period']}" if candidates else ""))
             else:
                 row.update(candidate=best[0], added_mw=best[1], estimate=best[2])
         rows.append(row)
@@ -1662,9 +1689,10 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
       a constant ``p_set`` per hour, or a GFM battery's charging or an island
       process unit's draw ``p0`` (ticket 08), a variable (a row each); up
       headroom ≥ it. ``pickup_sequence`` reports the order by criticality tier;
-    * E3, a unit trips: I6 trips the largest |P| of its sources (every model
-      but ups/none, frequency.py:1284–1286); a row per source covers
-      whichever that is: the headroom without it ≥ p_u up, and for storage
+    * E3, a unit trips: I6 trips the source that loses the most power (every
+      model but ups/none, ``frequency.largest_trip``), of a genset of known
+      unit size one unit. Here a row per source loses the whole genset, the
+      harder case, so a plan that holds it holds the loss of one unit: the headroom without it ≥ p_u up, and for storage
       ≥ −p_u down (a charging battery's trip is surplus). A trip that leaves
       no grid-forming unit gets no row: no dispatch survives it (facts
       ``n1_no_former``);
@@ -1692,10 +1720,14 @@ def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period,
     if step is not None:
         _row(m, headroom_up(), _Lin(sns_p).plus(step), f"Island-e2-up{tag}", coord, facts=facts)
         # what the row can reach at most, for the infeasibility hint: the GFM
-        # storage at its rating (idle) and the gensets' step credit
+        # storage from full charging (its lowest p_min_pu in the period) to its
+        # rating, from 0 to it when idle, and the gensets' step credit
+        rating = {s: _rating_max(n, "StorageUnit", s) for s in gfm}
+        lowest = _dense(n, "StorageUnit", "p_min_pu", sns_p, gfm).min()
         facts.setdefault("events", []).append({
             "row": f"Island-e2-up{tag}", "step_mw": float(step.max()),
-            "gfm_mw": float(sum(_rating_max(n, "StorageUnit", s) for s in gfm)),
+            "gfm_mw": float(sum(mw * (1.0 - min(float(lowest[s]), 0.0)) for s, mw in rating.items())),
+            "gfm_idle_mw": float(sum(rating.values())),
             "genset_mw": float(genset_credit_max)})
     if not blocks:
         # I6's "largest load" is the most negative p_mw of any campus unit in
@@ -1842,14 +1874,18 @@ def _storage_p(n, name, sns) -> pd.Series:
 
 
 def _solved_soc_before(n, sns, sns_p, name) -> pd.Series:
-    """e(t−1) over one period, linked as ``_soc_before`` links it in the LP."""
+    """e(t−1) over one period, linked as ``_soc_before`` links it in the LP;
+    NaN where the results hold no stored energy (PyPSA's own default for it:
+    a battery the solve left empty keeps its zeros)."""
     su = n.storage_units
     cyclic = bool(su.at[name, "cyclic_state_of_charge"])
     multi = isinstance(sns, pd.MultiIndex)
     within = multi and bool(su.at[name, "cyclic_state_of_charge_per_period"] if cyclic
                             else su.at[name, "state_of_charge_initial_per_period"])
     init = float(su.at[name, "state_of_charge_initial"])
-    soc = _series(n.storage_units_t.state_of_charge, name, sns, 0.0)
+    soc = _series(n.storage_units_t.state_of_charge, name, sns, math.nan)
+    if soc.isna().all():
+        return soc.loc[sns_p]
     if within or not multi:
         s = soc.loc[sns_p]
         prev = s.shift(1)
@@ -1879,7 +1915,25 @@ UNIT_COLUMN_SPLIT = {
     "headroom_up_mw": "additive",
     "headroom_down_mw": "additive",
     "p_ups_it_mw": "additive",
+    "energy_out_mwh": "additive",
+    "energy_in_mwh": "additive",
 }
+
+
+def _battery_room(n, s, nom, soc, end) -> dict:
+    """What battery ``s`` can deliver to its bus above its floor and take from
+    it until full, MWh, at its own efficiencies (the terms of the
+    grid-forming bridge rows): the less of e(t−1) ``soc`` and e(t) ``end``
+    either way, as an outage can start at any moment of the hour. A floor those rows refuse leaves both
+    empty: gridspine then assumes them and says so."""
+    su, size = n.storage_units.loc[s], nom * float(n.storage_units.at[s, "max_hours"])
+    try:
+        floor = _e_min_pu(n, s)
+    except IslandRefusal:
+        return dict.fromkeys(("energy_out_mwh", "energy_in_mwh"), np.full(len(soc), np.nan))
+    store = float(su["efficiency_store"])
+    return {"energy_out_mwh": np.clip(np.minimum(soc, end) - floor * size, 0.0, None) * float(su["efficiency_dispatch"]),
+            "energy_in_mwh": np.clip(size - np.maximum(soc, end), 0.0, None) / store if store > 0.0 else np.zeros(len(soc))}
 
 
 def island_hourly(n, island, unit_ids=None):
@@ -1898,7 +1952,8 @@ def island_hourly(n, island, unit_ids=None):
     online at 0⁺), and under ``ups_bridged`` the started gensets at N+k;
     ΣK over the GFMs and droop gensets less the k largest genset unit's.
     Per unit: e(t−1), online (u under linearised UC, else the spinning flag),
-    headroom both ways, and a UPS's IT load."""
+    headroom both ways, a UPS's IT load, and what a battery can still give
+    and take (``_battery_room``)."""
     from services.adequacy.activity import active_mask
     # gridspine's contracts, through the guarded seam (a build without it says so).
     from services.adequacy.island_config import (
@@ -1971,8 +2026,9 @@ def island_hourly(n, island, unit_ids=None):
             comp, eta = _genset_out(n, g)
             ts = n.generators_t if comp == "Generator" else n.links_t
             p = _series(ts.p if comp == "Generator" else ts.p0, g, sns_p, 0.0) * eta
-            if g in committed:
-                u = _series(getattr(ts, "status", pd.DataFrame()), g, sns_p, 1.0)
+            status = getattr(ts, "status", pd.DataFrame())
+            if g in committed and g in status.columns:      # none stored: the solve committed nothing
+                u = _series(status, g, sns_p, 1.0)
             else:
                 u = pd.Series(1.0 if units[g]["spinning"] else 0.0, index=sns_p)
             avail = n.get_switchable_as_dense(comp, "p_max_pu", sns_p)[g]
@@ -2037,18 +2093,22 @@ def island_hourly(n, island, unit_ids=None):
             unit_rows += unit_frames(key, hours, g, {
                 "soc_start_mwh": nan, "online": d["u"].to_numpy(dtype=float),
                 "headroom_up_mw": up.to_numpy(dtype=float),
-                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan})
+                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan,
+                "energy_out_mwh": nan, "energy_in_mwh": nan})
         for s in [x for x in bess if on("StorageUnit", x)] + ups_p:
             soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
             if s in ups_p:
                 row = {"online": nan, "headroom_up_mw": nan, "headroom_down_mw": nan,
-                       "p_ups_it_mw": it_load(s).to_numpy(dtype=float)}
+                       "p_ups_it_mw": it_load(s).to_numpy(dtype=float),
+                       "energy_out_mwh": soc * float(n.storage_units.at[s, "efficiency_dispatch"]), "energy_in_mwh": nan}
             else:
                 nom = _solved_nom(n, "StorageUnit", s)
                 p_s = _storage_p(n, s, sns_p)
                 row = {"online": np.ones(len(sns_p)),
                        "headroom_up_mw": (nom - p_s).to_numpy(dtype=float),
-                       "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan}
+                       "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan,
+                       **_battery_room(n, s, nom, soc, _series(n.storage_units_t.state_of_charge, s, sns, math.nan)
+                                        .loc[sns_p].to_numpy(dtype=float))}
             unit_rows += unit_frames(key, hours, s, {"soc_start_mwh": soc, **row})
     unit_df = (pd.concat(unit_rows, ignore_index=True) if unit_rows
                else pd.DataFrame(columns=list(ISLAND_UNIT_HOURLY_COLUMNS)))

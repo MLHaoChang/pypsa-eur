@@ -76,7 +76,7 @@ const COLUMN_WORDS: Record<string, string> = {
   ik1_max_ka: '1-phase max (kA)', ik2_max_ka: '2-phase max (kA)', ik3_max_ka: '3-phase max (kA)',
   ik1_min_ka: '1-phase min (kA)', ik2_min_ka: '2-phase min (kA)', ik3_min_ka: '3-phase min (kA)',
   earth_path: 'Earth path', earth_assumed: 'Earth assumed', ic_e_ka: 'Earth current (kA)', note: 'Note',
-  method: 'Method', earthed_grid: 'Earthed, grid', earthed_island: 'Earthed, island',
+  method: 'Method', trips: 'What trips', earthed_grid: 'Earthed, grid', earthed_island: 'Earthed, island',
   lost_on_islanding: 'Lost on islanding', island_assumed: 'Island assumed', finding: 'Finding',
   i_pickup_e_ka: 'Earth pickup (kA)', relay_e_ka: 'Relay earth current (kA)', fault_e_ka: 'Fault earth current (kA)',
   grid_e_ka: 'Grid earth current (kA)', sensitivity: 'Sensitivity', direction: 'Direction', dp_source: 'Step source',
@@ -86,7 +86,7 @@ const COLUMN_WORDS: Record<string, string> = {
   collapse_s: 'Collapse time (s)', trip_s: 'Trip time (s)', binding: 'Limiting check', worst: 'Worst case', emt: 'EMT check',
   block: 'Block', t_block_s: 'Block time (s)', i4_viable: 'Island load flow viable', i4_reason: 'Reason',
   dp_ac_mw: 'AC power step (MW)', import_lossless_mw: 'Import, lossless (MW)', losses_mw: 'Losses (MW)',
-  e_mwh: 'Energy (MWh)', it_mw: 'IT load (MW)', autonomy_s: 'Autonomy (s)', needed_s: 'Needed (s)',
+  e_mwh: 'Energy (MWh)', it_mw: 'IT load (MW)', rating_mw: 'Rating (MW)', lasts_min: 'Battery empty or full after (min)', autonomy_s: 'Autonomy (s)', needed_s: 'Needed (s)',
   pickup_complete: 'Pickup complete', ready_s: 'Ready after (s)', dropped: 'Dropped', energy_mwh: 'Energy used (MWh)',
   join_s: 'Joins after (s)', until_s: 'Holds until (s)', import_mw: 'Import (MW)', feasible: 'Feasible',
   ramp_s: 'Ramp time (s)', shortfall_mw: 'Shortfall (MW)', ups: 'UPS', drops: 'Drops', first_drop_s: 'First drop (s)',
@@ -152,6 +152,9 @@ function cell(v: unknown): string {
 
 function ReportTable({ table }: { table: IslandTable }) {
   const assumed = new Set(table.assumed_rows)
+  // A summary's note speaks of its last sentences, so it stands below them.
+  const noteBelow = table.id.endsWith('_summary')
+  const note = table.note && <p className="text-[11px] text-muted my-1" data-testid="island-table-note">{table.note}</p>
   return (
     <div data-testid={`island-table-${table.id}`} className="mb-4">
       <h4 className="text-[12.5px] font-semibold">{table.title}</h4>
@@ -162,6 +165,7 @@ function ReportTable({ table }: { table: IslandTable }) {
           {table.cable_r_basis}
         </p>
       )}
+      {!noteBelow && note}
       {table.id === 'binding' && (
         <p className="text-[11px] text-muted mb-1" data-testid="island-binding-note">
           Each limit's cost is its marginal value, so the costs do not add up to the cost of island capability.
@@ -186,6 +190,9 @@ function ReportTable({ table }: { table: IslandTable }) {
                     : col === 'row' && typeof v === 'string' ? limitWords(v)
                     : (table.id === 'costs' || (table.id === 'binding' && col === 'sum of duals')) && typeof v === 'number' ? money(v, 'EUR')
                     : cell(v)
+                  // A run's summary holds whole sentences: they wrap, so they are read without a hover.
+                  if (text.length > LONG && table.id.endsWith('_summary'))
+                    return <td key={j} className="px-2 min-w-[320px] max-w-[640px] whitespace-normal">{text}</td>
                   return text.length > LONG
                     ? <td key={j} className="px-2 max-w-[320px] truncate" title={text}>{text}</td>
                     : <td key={j} className="px-2">{text}</td>
@@ -196,6 +203,7 @@ function ReportTable({ table }: { table: IslandTable }) {
           </tbody>
         </table>
       </div>
+      {noteBelow && note}
     </div>
   )
 }
