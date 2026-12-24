@@ -485,8 +485,10 @@ def test_the_last_step_may_stop_early_without_losing_more(monkeypatch):
     np.testing.assert_allclose(_in_a_calm().short["h2"], right, atol=1e-3)
 
 
-@pytest.mark.parametrize("better, most", [(1.0, False), (10.0, False), (1e6, True)])
-def test_what_a_unit_may_give_way_to_rounding(better, most):
+@pytest.mark.parametrize(
+    "better, power, most", [(1.0, 60.0, False), (10.0, 60.0, False), (1.0, 0.5, True)]
+)
+def test_what_a_unit_may_give_way_to_rounding(better, power, most):
     """A millionth for every store and one more, at the input that needs most power for it; at most a ten thousandth
     of its size. ``better``: how much more another machine makes of the power, which is worth more then."""
     n = _site(store=100.0)
@@ -495,6 +497,7 @@ def test_what_a_unit_may_give_way_to_rounding(better, most):
     n.add("Link", "other", bus0="hub", bus1="h2", p_nom=1.0, efficiency=0.68 * better)
     n.links["bus2"], n.links["efficiency2"] = "", np.nan
     n.links.loc["electrolyser", ["bus2", "efficiency2"]] = ["gas", -0.5]
+    n.links.loc["electrolyser", "p_nom"] = power
     d = P.Dispatch(read_system(n))
     (unit,) = d.units.of
     hub, gas = (d.value[d.system.buses.index(b)] for b in ("hub", "gas"))
