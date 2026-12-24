@@ -188,7 +188,9 @@ def test_the_run_sizes_the_line_with_its_own_impedance(install_network):
     n = install_network(_ring())
     status, _condition, log = _run(n)
     assert status == "ok", log[-3000:]
-    cheapest = min(_by_hand(_ring(), {"ab": s}) for s in (0.0, 100.0, 120.0, 125.0, 130.0, 200.0))
+    cheapest = min(
+        _by_hand(_ring(), {"ab": s}) for s in (0.0, 100.0, 120.0, 125.0, 130.0, 200.0)
+    )
     size = n.lines.at["ab", "s_nom_opt"]
     assert _by_hand(_ring(), {"ab": size}) <= cheapest * (1 + 1e-4)
     assert "line “ab” is sized in a ring" in log
