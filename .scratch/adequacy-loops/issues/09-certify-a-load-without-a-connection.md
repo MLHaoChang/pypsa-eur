@@ -12,7 +12,7 @@ Type: feature
 
 ## What
 
-A load that no branch joins to the site or to the grid used to drop out of the certification of an energy hub. Since E4-52 the study refuses such a network at its start and names the load. A part of the site that runs on its own supply on purpose can't be studied together with the rest that way.
+A load that no branch joins to the site or to the grid used to drop out of the certification of an energy hub. Since E4-52 the study refuses such a network at its start and names the load. It does the same for a load on a part with a grid connection of its own and none to the rest (`archetypes.loads_on_other_parts`). A part of the site that runs on its own supply on purpose can't be studied together with the rest that way.
 
 ## Acceptance
 
