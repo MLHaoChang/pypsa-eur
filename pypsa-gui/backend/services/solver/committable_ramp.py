@@ -226,7 +226,11 @@ def snapshot_hours(n) -> float:
 
 
 def limits(
-    rate_pu_per_min: float, start_h: float, p_min_pu: float, hours: float
+    rate_pu_per_min: float,
+    start_h: float,
+    p_min_pu: float,
+    hours: float,
+    say: bool = True,
 ) -> tuple[float, float]:
     """``(RU = RD, RSU)`` per snapshot of ``hours``: the ramp over the snapshot's minutes, capped at 1, and
     the share of the start snapshot at output once the start-up is done (1 − start time / snapshot). RSU
@@ -234,17 +238,48 @@ def limits(
     ramp = min(1.0, rate_pu_per_min * 60.0 * hours)
     start = 1.0 - start_h / hours
     if start < p_min_pu:
-        logger.warning(
-            "%s: start-up time %.4g h over a %.4g h snapshot gives %.4g < minimum load %.4g; "
-            "clamped to the minimum load",
-            START_CLAMPED,
-            start_h,
-            hours,
-            start,
-            p_min_pu,
-        )
+        if say:
+            logger.warning(
+                "%s: start-up time %.4g h over a %.4g h snapshot gives %.4g < minimum load %.4g; "
+                "clamped to the minimum load",
+                START_CLAMPED,
+                start_h,
+                hours,
+                start,
+                p_min_pu,
+            )
         start = p_min_pu
     return ramp, start
+
+
+def asked(
+    n, comp: str, names: pd.Index, sns, say: bool = True
+) -> tuple[DataArray, ...]:
+    """What the ramp rows of ``names`` read, per unit of size: the limits up, down, at a start and at a stop, an unset
+    one 1, and where no limit is asked for upwards and downwards (no row there). `ramp_limits` checks a plan by it, and does not ``say`` again what the rows warned about."""
+    c = n.c[comp]
+    g = c.static.loc[names]
+    sel = {"name": names}
+    up = c.da.ramp_limit_up.sel(snapshot=sns, **sel)
+    down = c.da.ramp_limit_down.sel(snapshot=sns, **sel)
+    start = c.da.ramp_limit_start_up.sel(**sel)
+    shut = c.da.ramp_limit_shut_down.sel(**sel)
+    no_up, no_down = up.isnull() & start.isnull(), down.isnull() & shut.isnull()
+    up, down, start, shut = (x.fillna(1.0) for x in (up, down, start, shut))
+    if RATE in g.columns and START_H in g.columns:
+        hours = snapshot_hours(n)
+        for u in names:
+            rate, t0 = g.at[u, RATE], g.at[u, START_H]
+            if pd.notna(rate) and pd.notna(t0):
+                ru, rsu = limits(
+                    float(rate), float(t0), float(g.at[u, "p_min_pu"]), hours, say
+                )
+                up.loc[{"name": u}] = ru
+                down.loc[{"name": u}] = ru
+                start.loc[{"name": u}] = rsu
+                no_up.loc[{"name": u}] = False
+                no_down.loc[{"name": u}] = False
+    return up, down, start, shut, no_up, no_down
 
 
 def _check_rows(m, names: pd.Index, c) -> None:
@@ -300,27 +335,9 @@ def _component_rows(n, sns, comp: str) -> int:
 
     g = c.static.loc[names]
     sel = {"name": names}
-    up = c.da.ramp_limit_up.sel(snapshot=sns, **sel)
-    down = c.da.ramp_limit_down.sel(snapshot=sns, **sel)
-    start = c.da.ramp_limit_start_up.sel(**sel)
-    shut = c.da.ramp_limit_shut_down.sel(**sel)
     active = c.da.active.sel(snapshot=sns, **sel)
-    no_up, no_down = up.isnull() & start.isnull(), down.isnull() & shut.isnull()
-    up, down, start, shut = (x.fillna(1.0) for x in (up, down, start, shut))
+    up, down, start, shut, no_up, no_down = asked(n, comp, names, sns)
     in_relaxed = DataArray(names.isin(relaxed), coords=[names])
-    if RATE in g.columns and START_H in g.columns:
-        hours = snapshot_hours(n)
-        for u in names:
-            rate, t0 = g.at[u, RATE], g.at[u, START_H]
-            if pd.notna(rate) and pd.notna(t0):
-                ru, rsu = limits(
-                    float(rate), float(t0), float(g.at[u, "p_min_pu"]), hours
-                )
-                up.loc[{"name": u}] = ru
-                down.loc[{"name": u}] = ru
-                start.loc[{"name": u}] = rsu
-                no_up.loc[{"name": u}] = False
-                no_down.loc[{"name": u}] = False
 
     module = _modules(g)
     size = DataArray(
