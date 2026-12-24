@@ -238,6 +238,8 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
             <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note}
               action={saveAction(i.field, i.label)} />
           ))}
+          <Row label="Control in the last solve" value={gen.control_solved}
+            tip="The solver takes one generator in each connected part of the grid as the slack. The AC control stays as you typed it." />
         </Section>
         {showChart && hasProfile && (
           <MiniProfileChart component="generators" attribute="p_max_pu" name={gen.name} unit="pu" />
@@ -1500,8 +1502,12 @@ function BusPanel({ name }: { name: string }) {
           ))}
           <Row label="Carrier"     value={bus.carrier}  tip={fieldHelp(schema, 'carrier')} />
           <Row label="Control"     value={bus.control}  tip={fieldHelp(schema, 'control')} />
+          <Row label="Control in the last solve" value={bus.control_solved}
+            tip="What the solver took for this bus, from the generators on it. The control above stays as you typed it." />
           <Row label="Country"     value={bus.country}  tip={fieldHelp(schema, 'country')} />
           <Row label="Sub-network" value={bus.sub_network || '—'} tip={fieldHelp(schema, 'sub_network')} />
+          <Row label="Connected part in the last solve" value={bus.sub_network_solved}
+            tip="Buses with the same number are connected by lines or transformers. The region clustering uses the sub-network above, as you typed it." />
           {/* isPlaced (utils/geo, D4-compliant single import) — not a bare
               `bus.x != null` check. PyPSA's Bus.x/y default to 0.0, so an
               unplaced bus always has non-null x/y and the old check rendered

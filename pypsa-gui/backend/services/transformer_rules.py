@@ -72,28 +72,44 @@ def _enrich_transformer_voltage(rows: list[dict], n) -> list[dict]:
     return rows
 
 
-def _sanitise_transformer_type(n, payload: dict) -> dict:
-    """
-    The GUI's transformer presets ("380/220 kV" etc.) are stored on
-    `transformer.type` for display purposes, but PyPSA treats `type` as a
-    foreign key into `n.transformer_types` and crashes at solve time with
-    "type does not exist in n.transformer_types" when it isn't registered.
+# ── Transformer presets ────────────────────────────────────────────────────────
+# Common voltage steps used across European/North-American transmission. Any
+# entry can be selected from the GUI dropdown to pre-fill v_nom_0/v_nom_1 (the
+# expected bus voltages) plus a typical s_nom and per-unit reactance. The
+# GUI's "Custom" option bypasses this list entirely.
+_TRANSFORMER_PRESETS = [
+    {"label": "380/220 kV",  "v_nom_0": 380.0, "v_nom_1": 220.0,  "s_nom": 600.0, "x": 0.08},
+    {"label": "380/110 kV",  "v_nom_0": 380.0, "v_nom_1": 110.0,  "s_nom": 600.0, "x": 0.10},
+    {"label": "380/132 kV",  "v_nom_0": 380.0, "v_nom_1": 132.0,  "s_nom": 600.0, "x": 0.10},
+    {"label": "220/110 kV",  "v_nom_0": 220.0, "v_nom_1": 110.0,  "s_nom": 300.0, "x": 0.10},
+    {"label": "220/132 kV",  "v_nom_0": 220.0, "v_nom_1": 132.0,  "s_nom": 300.0, "x": 0.10},
+    {"label": "132/33 kV",   "v_nom_0": 132.0, "v_nom_1": 33.0,   "s_nom": 100.0, "x": 0.12},
+    {"label": "132/20 kV",   "v_nom_0": 132.0, "v_nom_1": 20.0,   "s_nom": 60.0,  "x": 0.12},
+    {"label": "110/33 kV",   "v_nom_0": 110.0, "v_nom_1": 33.0,   "s_nom": 80.0,  "x": 0.12},
+    {"label": "110/20 kV",   "v_nom_0": 110.0, "v_nom_1": 20.0,   "s_nom": 60.0,  "x": 0.12},
+    {"label": "33/11 kV",    "v_nom_0": 33.0,  "v_nom_1": 11.0,   "s_nom": 25.0,  "x": 0.10},
+    {"label": "20/0.4 kV",   "v_nom_0": 20.0,  "v_nom_1": 0.4,    "s_nom": 1.0,   "x": 0.06},
+]
 
-    Our presets ARE NOT PyPSA transformer types — they're UI helpers that
-    already filled in the explicit r/x/s_nom values. So if the user-supplied
-    `type` isn't in n.transformer_types, drop it (PyPSA will then use the
-    explicit parameters) but keep its label out of harm's way.
+
+def _sanitise_transformer_type(n, payload: dict, stored=()) -> dict:
     """
-    raw_type = payload.get("type", "")
-    if not raw_type:
+    PyPSA treats `transformer.type` as a foreign key into `n.transformer_types` and crashes at solve time when it
+    isn't registered. The GUI's forms send a preset's label there ("380/220 kV", "Custom") after filling in the
+    explicit r/x/s_nom values: such a label is dropped. Any other unknown type is refused by name, as a line's is.
+    One of ``stored``, the types before the edit (an imported file can hold any), is no change and passes.
+    """
+    given = payload.get("type")
+    if not given:
         return payload
-    try:
-        known = set(n.transformer_types.index)
-    except Exception:
-        known = set()
-    if raw_type in known:
-        return payload  # legitimate PyPSA type — pass through unchanged
-    # Strip the type so n.add() falls back to the explicit s_nom / x we sent.
-    cleaned = dict(payload)
-    cleaned["type"] = ""
-    return cleaned
+    name = str(given).strip()
+    if name in stored:
+        return payload
+    if name in map(str, n.transformer_types.index):
+        return {**payload, "type": name}
+    if name == "Custom" or name in {p["label"] for p in _TRANSFORMER_PRESETS}:
+        return {**payload, "type": ""}
+    raise HTTPException(422, {
+        "error_kind": "invalid_edit_value",
+        "message": f"Transformer type must be empty or one of the standard transformer types; got “{name}”.",
+    })

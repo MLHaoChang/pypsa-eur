@@ -19,6 +19,7 @@ import pandas as pd
 
 from services.adequacy.slack import slack_generator_mask
 from services.pypsa_service import PyPSAService
+from services.solver.typed_topology import bus_controls
 from services.solver_service import (
     _DISPATCH_FIX_ACCESSORS,
     _normalise_dynamic_indexes,
@@ -214,7 +215,7 @@ def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:
         chosen = user_bus
     # (2) existing Slack
     if not chosen and "control" in n.buses.columns:
-        already = n.buses[n.buses["control"].astype(str).str.lower() == "slack"]
+        already = n.buses[bus_controls(n).str.lower() == "slack"]
         if not already.empty:
             chosen = str(already.index[0])
     # (3) largest aggregate p_nom

@@ -17,6 +17,7 @@ from services.asset_schema import ranges
 from services.network_read import ctx_read
 from sqlalchemy.orm import Session as DBSession
 from services.pypsa_service import PyPSAService
+from services.solver.typed_topology import bus_controls
 from services.upload_guard import read_capped, safe_extract
 from starlette.responses import StreamingResponse
 
@@ -272,7 +273,7 @@ def _matpower_text(n) -> str:
     bus_idx = {name: i + 1 for i, name in enumerate(n.buses.index)}
     control_map = {"Slack": 3, "PV": 2, "PQ": 1}
 
-    buses = []
+    buses, controls = [], bus_controls(n)
     for name, row in n.buses.iterrows():
         Pd, Qd = 0.0, 0.0
         if not n.loads.empty:
@@ -281,7 +282,7 @@ def _matpower_text(n) -> str:
             Qd = float(bus_loads["q_set"].sum()) if not bus_loads.empty else 0.0
         buses.append({
             "bus_i": bus_idx[name],
-            "type": control_map.get(getattr(row, "control", "PQ"), 1),
+            "type": control_map.get(controls[name], 1),
             "Pd": round(Pd, 4), "Qd": round(Qd, 4),
             "baseKV": float(row.get("v_nom", 1.0)),
         })

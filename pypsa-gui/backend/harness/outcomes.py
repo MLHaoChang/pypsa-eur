@@ -1965,6 +1965,8 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
     coordinates, line length...)."""
     import math
 
+    from services.solver.typed_topology import bus_controls
+
     def same(a, b) -> bool:
         return math.isclose(float(a), float(b), rel_tol=CSV_RTOL, abs_tol=1e-12)
 
@@ -1981,9 +1983,8 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
                 parsed.buses.at[name[bus], "v_nom"], live.buses.at[bus, "v_nom"]
             ):
                 return False
-        types = [
-            _MATPOWER_BUS_TYPE.get(live.buses.at[bus, "control"], 1) for bus in buses
-        ]
+        controls = bus_controls(live)
+        types = [_MATPOWER_BUS_TYPE.get(controls[bus], 1) for bus in buses]
         if _matpower_bus_types(text) != types:
             return False
         # Demand sits on the bus: one load per bus with any, its static sums.

@@ -29,6 +29,7 @@ import pandas as pd
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
 from services.solver.split_storage import size_conflicts, tied_unpriced_members
+from services.solver.typed_topology import bus_controls
 
 # Severity literal kept narrow on purpose — anything beyond error/warning
 # pushes UX complexity onto every callsite for marginal value.
@@ -375,7 +376,7 @@ def _check_pf(n) -> list[Issue]:
     # have multiple disconnected components it'll surface as a PyPSA error,
     # but the most common bug is "zero slacks anywhere" which we catch.
     if "control" in n.buses.columns:
-        slacks = n.buses[n.buses["control"].astype(str).str.lower() == "slack"]
+        slacks = n.buses[bus_controls(n).str.lower() == "slack"]
         if len(slacks) == 0 and len(n.buses) > 0:
             out.append(_err("pf_no_slack", "Bus", "",
                 "Non-linear PF needs at least one bus with control='Slack'."))
@@ -1258,7 +1259,7 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
         if not n.generators.empty and "control" in n.generators.columns:
             gen_slack_count = int((n.generators["control"].astype(str).str.lower() == "slack").sum())
         if "control" in n.buses.columns:
-            bus_slack_count = int((n.buses["control"].astype(str).str.lower() == "slack").sum())
+            bus_slack_count = int((bus_controls(n).str.lower() == "slack").sum())
         if gen_slack_count == 0 and bus_slack_count == 0:
             out.append(_warn("stage2_no_explicit_slack", "", "",
                 "No generator or bus has control='Slack' and ac_pf_slack_bus is "

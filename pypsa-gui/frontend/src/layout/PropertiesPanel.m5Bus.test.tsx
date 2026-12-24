@@ -78,6 +78,21 @@ describe('the Bus panel from the asset schema (M5)', () => {
     expect(await tipOf('Sub-network')).toContain("'region' clustering mode")
   })
 
+  it('shows what the last solve found beside what was typed, and nothing before a solve', async () => {
+    const { unmount } = renderPanel()
+    await screen.findByText('Nominal voltage')
+    expect(screen.queryByText(/in the last solve/)).toBeNull()
+    unmount()
+    vi.mocked(networkApi.getBuses).mockResolvedValue(
+      [{ ...BUS1, sub_network: 'North', control_solved: 'Slack', sub_network_solved: '0' } as Bus])
+    renderPanel()
+    const row = async (label: string) => (await screen.findByText(label, { selector: 'span' })).closest('div')?.parentElement?.textContent
+    expect(await row('Control in the last solve')).toContain('Slack')
+    expect(await row('Connected part in the last solve')).toContain('0')
+    expect(screen.getByText('North')).toBeTruthy()
+    expect(await tipOf('Control in the last solve')).toContain('stays as you typed it')
+  })
+
   it('edits through the descriptors: kV, the control options, coordinates in °E and °N', async () => {
     renderPanel()
     await userEvent.click(await screen.findByRole('button', { name: /edit bus/i }))

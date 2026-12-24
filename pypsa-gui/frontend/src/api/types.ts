@@ -3,6 +3,9 @@ import type { ReserveDirection, ReserveKind } from './reserves'
 export interface Bus {
   name: string; v_nom: number; carrier: string; x: number; y: number
   country: string; unit: string; control: string; sub_network: string
+  /** What the last solve found (absent before one); `control` and `sub_network` stay as typed. */
+  control_solved?: string | null
+  sub_network_solved?: string | null
   // Energy Hub tags (P14, custom columns — absent until first set).
   eh_poc?: boolean | null
   eh_critical?: boolean | null
@@ -83,6 +86,8 @@ export interface Generator {
   p_nom_opt?: number
   // PyPSA AC control mode. Consumed by n.pf() in Stage 2; defaults to 'PQ'.
   control: 'PQ' | 'PV' | 'Slack'
+  /** What the last solve found; `control` stays as typed. */
+  control_solved?: string | null
   marginal_cost: number; capital_cost: number; fom_cost: number
   overnight_cost: number | null
   discount_rate: number | null
