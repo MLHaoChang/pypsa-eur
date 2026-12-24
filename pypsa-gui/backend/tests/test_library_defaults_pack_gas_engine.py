@@ -150,17 +150,17 @@ def test_the_gas_price_is_shown_as_assumed(name):
         and "149 EUR/MWh of electricity" in r["value"]
     )
     for said in (
-        "not a published price",
-        "Enter your own contract price",
-        "48% efficiency of a new gas engine",
-        "already stand",
+        "Not a published price",
+        "To use your own contract price, divide it by the efficiency",
+        "48 % efficiency of a new gas engine",
+        "the existing gensets too",
         "8.01 EUR/MWh of variable upkeep",
-        "higher heating value",
+        "on the higher heating value, multiply the price by 1.11 first",
     ):
         assert said in r["note"]
     typed = row(_typed(2.5))
     assert "177.1" in typed["value"] and "the heat rate you entered" in typed["note"]
-    assert "already stand" not in typed["note"]
+    assert "existing gensets" not in typed["note"]
 
 
 def test_only_a_site_with_gas_gensets_shows_the_gas_price():
@@ -172,7 +172,7 @@ def test_only_a_site_with_gas_gensets_shows_the_gas_price():
     assert "gas price" in gas and "diesel running cost" not in gas
     # A site offers no turbine and no combined cycle, so nothing is said about them.
     assert "gas turbine or" not in gas["gas price"]["note"]
-    assert gas["gas price"]["note"].endswith("of variable upkeep")
+    assert gas["gas price"]["note"].endswith("of variable upkeep.")
     diesel = items({"site_type": "hospital"})
     assert "gas price" not in diesel
     assert (

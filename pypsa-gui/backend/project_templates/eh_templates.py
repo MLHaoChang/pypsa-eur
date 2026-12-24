@@ -373,26 +373,28 @@ def _genset_vom() -> float:
 
 def gas_price_row(load_spec=None, *, standing: bool = True, other_gas_units: bool = True) -> dict:
     """The ledger row that says where the gas price comes from and what the gensets run at. ``standing``: the site
-    has gensets that stand already, whose efficiency is a new engine's unless the load spec types a heat rate.
+    has existing gensets, whose efficiency is a new engine's unless the load spec types a heat rate.
     ``other_gas_units``: the template offers a gas turbine or a combined cycle too."""
     typed = bool(getattr(load_spec, "gensets", None))
     of = ("the heat rate you entered" if typed else
-          f"the {_genset_efficiency(load_spec):.0%} efficiency of a new gas engine (defaults pack "
+          f"the {100 * _genset_efficiency(load_spec):.0f} % efficiency of a new gas engine (defaults pack "
           f"{TEMPLATE_PACK_VERSION})")
     return {
         "item": "gas price",
         "value": f"{GAS_PRICE_EUR_PER_MWH:g} EUR/MWh of gas (lower heating value); the gensets run at "
                  f"{genset_marginal_cost(load_spec):.4g} EUR/MWh of electricity",
         "source": "assumed",
-        "note": "not a published price: it follows from the 165 EUR/MWh of electricity these templates gave their "
-                "gensets before, at a gas turbine's 41 %. Enter your own contract price: divide it by the efficiency, "
-                "add the upkeep and set that as each genset's marginal cost, which then counts instead of this one. "
-                "Gas bills are often per MWh on the higher heating value: convert the price first. The running "
-                f"cost is this price at {of}"
-                + (", assumed for the gensets that already stand too" if standing and not typed else "")
-                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep"
-                + (". An offered gas turbine or combined cycle does not carry its upkeep yet, so the gensets look "
-                   "5 to 6 EUR/MWh too expensive beside it" if other_gas_units else "")}
+        # 1.11 = 1 / 0.9: "1 NCV = 0.9 GCV" for natural gas (OECD/IEA/Eurostat, Energy Statistics Manual,
+        # Table A3.12, p. 183).
+        "note": "Not a published price: it follows from the 165 EUR/MWh of electricity that these templates assumed "
+                "before, at 41 % efficiency. To use your own contract price, divide it by the efficiency, add the "
+                "upkeep and enter the result as each genset's marginal cost. If your bill is per MWh on the higher "
+                "heating value, multiply the price by 1.11 first. The running cost here is this price at "
+                f"{of}"
+                + (", assumed for the existing gensets too" if standing and not typed else "")
+                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep."
+                + (" An offered gas turbine or combined cycle does not carry its upkeep yet, so the gensets look "
+                   "5 to 6 EUR/MWh too expensive beside it." if other_gas_units else "")}
 
 
 def _ccgt_row(param: str) -> float:
