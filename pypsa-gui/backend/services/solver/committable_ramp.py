@@ -288,6 +288,9 @@ def _component_rows(n, sns, comp: str) -> int:
         names = names.union(
             relaxed.difference(sized).intersection(_timed(c)), sort=False
         )
+    # A solve of one stage has no rows for a unit built in a later one.
+    here = c.da.active.sel(snapshot=sns, name=names).any("snapshot")
+    names = names[here.values]
     if names.empty:
         return 0
     _check_rows(m, names, c)
