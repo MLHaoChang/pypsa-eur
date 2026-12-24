@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The library of balance-of-plant failure rates also holds the bad end of a row, for breakers, boards, cables, cooling and protection, each with its source. Nothing uses it yet, and no result changes. Rows without a published figure now say "assumed, no source".
