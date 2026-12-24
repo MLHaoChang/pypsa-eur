@@ -247,7 +247,7 @@ def interruptions(
     ``hours_per_year_carried``: where the hours start with full stores and the
     count does not, the hours of the count's own run."""
     from services.adequacy.mc import mc_adequacy
-    from services.adequacy.run_up import before_alone
+    from services.adequacy.run_up import repeated
 
     count = Count(critical)
     # A target no run meets, and a cap at the first batch: exactly ``draws``.
@@ -260,7 +260,7 @@ def interruptions(
         stop_event=stop_event,
         count=count,
     )
-    _, carried = before_alone(inputs, stores=bool(inputs.storage))
+    carried = bool(inputs.storage) and not all(repeated(inputs))
     subjects = [s for s in count.subjects if not (cut_last and s == CUT_FIRST)]
     w = np.asarray(inputs.weights, dtype=float)
     out: dict = {}

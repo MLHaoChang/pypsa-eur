@@ -1971,21 +1971,22 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     # Issue 04: whether the first counted step begins an interruption takes the
     # step before it, also without a store and before a period on its own.
     again = _same_streams(seed)
-    alone, apart = run_up.before_alone(
+    alone = run_up.before_alone(
         inputs, stores=bool(_active_storage(inputs, storage_enabled, exclude_storage)))
-    # Without a store the copies of a week are told apart for the count alone.
-    apart = apart or bool(inputs.planned_states and plan is None)
     before = max(repeats, 1)
+    # With other hours before them the figures come from a run of their own: full
+    # stores at the start, a rare outage somewhere in every draw and the shares of
+    # the copies of a week all depend on those hours.
+    apart = (before, alone) != (repeats, 0.0)
     count.new_batch(inputs.periods, draws, run_up.behind(inputs, before, alone),
                     hours=not apart)
     try:
-        out = run(before, alone, seed=seed, pocket_drawn=pocket_drawn, count=count)
+        out = run(before, alone, seed=seed, count=count,
+                  pocket_drawn=None if apart else pocket_drawn)
         if not apart:
             return out
-        # A period on its own starts with full stores, its count does not: the
-        # hours come from a run of their own on the same outages.
         count.hours_only(run_up.behind(inputs, repeats))
-        return run(repeats, seed=again, count=count)
+        return run(repeats, seed=again, pocket_drawn=pocket_drawn, count=count)
     except BatchStopped:
         count.drop_batch()
         raise

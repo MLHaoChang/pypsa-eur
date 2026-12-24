@@ -187,13 +187,12 @@ def _quiet_areas(areas) -> tuple:
     )
 
 
-def before_alone(inputs, *, stores: bool) -> tuple[float, bool]:
-    """``alone`` of ``extend`` for a count of interruptions (issue 04), and
-    whether the hours need a run without it: with a store the year before,
-    which the hours do not have, else the last step."""
+def before_alone(inputs, *, stores: bool) -> float:
+    """``alone`` of ``extend`` for a count of interruptions (issue 04): with a
+    store the year before, else the last step."""
     if all(repeated(inputs)):
-        return 0.0, False
-    return (HOURS_PER_YEAR if stores else SPAN), stores
+        return 0.0
+    return HOURS_PER_YEAR if stores else SPAN
 
 
 def copies(inputs, repeats: int, alone: float = 0.0) -> list:
