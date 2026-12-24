@@ -94,6 +94,8 @@ export interface CostBreakdown {
   // Already weighting-aware (snapshot × period years). Zero unless the
   // user set curtailment_cost > 0 on a renewable generator.
   curtailment_cost: number
+  /** What the converter (PCS) and STATCOM sizes rest on; empty without them. */
+  pcs_statcom_notes?: string[]
   // CAPEX-expansion bucket for StorageUnit + Store only — quick "how much
   // of the new investment goes into storage" KPI for the cost overview.
   fuel?: Array<{
@@ -1830,11 +1832,15 @@ export function isPricesWithheld(x: unknown): x is PricesWithheld {
 /** The reactive demand the AC power flow gave each load, and where it came from (LOAD-PF-2). */
 export interface LoadPfRow {
   load: string
-  source: 'project' | 'campus file' | 'assumed'
+  source: 'project' | 'load' | 'campus file' | 'assumed'
   /** At the load's peak MW; negative = leading; null = the load never draws power. */
   pf: number | null
   /** What the campus file says where the project's own number won over it. */
   pf_campus_file: number | null
+  /** The number typed on the load where its own reactive demand counts first. */
+  pf_load?: number | null
+  /** The number typed on the load counts, not the grid file's 0 Mvar. */
+  file_zero?: boolean
   kind: string | null
 }
 export interface LoadPfStatus {

@@ -57,6 +57,7 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
+from services import load_reactive
 from services.adequacy import bess_four_stage as bfs
 from services.adequacy import sizing_loop as sl
 from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
@@ -951,7 +952,7 @@ def _pq_in(n, inp, flow, s_n, period) -> dict:
     pcs_s_mva, statcom_split = cr.pcs_s_mva, cr.statcom_split
     t = n.links.loc[inp.link]
     flow = flow.iloc[hours_in(flow.index, period)]
-    q_load = _bus1_load(n, inp.link, "q_set").reindex(flow.index).to_numpy()
+    q_load = load_reactive.behind(n, inp.link)[0].reindex(flow.index).to_numpy()   # as the pq row reads it
     p = flow.to_numpy()
     q_need = float((q_load + float(t["pq_x_pu"]) * (p / float(t["pq_pf"])) ** 2 / s_n
                     - math.tan(math.acos(float(t["pq_pf_req"]))) * p).max())   # signed, as AS-05's pq row
@@ -1237,6 +1238,9 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                           if r.get("basis") == "rounds"):
         lines.append("tsam not available: inner rounds solve the full year" if not _tsam_available()
                      else "the year reduction fell back to the full year for some inner rounds")
+    _, loads, unread = load_reactive.behind(base, inp.link)
+    if said := load_reactive.sizing_note(base, inp.link, loads, unread):
+        lines.append(said)
     _label_uc(out, inp, config)
     lines.extend(out.pop("uc_lines"))
     out["basis_note"] = _join_basis([BASIS_NOTE, *lines])
