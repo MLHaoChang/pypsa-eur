@@ -113,10 +113,11 @@ def test_the_study_counts_what_the_grid_has_left(case):
 
 
 def test_a_grid_that_almost_never_fails_reads_the_same():
-    never, hardly = (
-        _freeze(_site(rate=q)).copt_metrics["import_exact"] for q in (None, 1e-6)
-    )
+    firm, drawn = (_freeze(_site(rate=q)) for q in (None, 1e-6))
+    never, hardly = (f.copt_metrics["import_exact"] for f in (firm, drawn))
     assert never["lole_hours"] == pytest.approx(hardly["lole_hours"], rel=1e-4)
+    (area,) = drawn.scope["grid_areas"]
+    assert (area["sampled"], area["limited"]) == (True, False)
 
 
 def test_what_is_left_is_measured_behind_the_links_losses():
@@ -151,6 +152,19 @@ def test_a_grid_fed_by_a_converter_is_not_taken_for_its_generators_alone():
     n.add("Link", "plant", bus0="gas", bus1="grid", p_nom=200.0)
     n.links.loc["plant", "eh_role"] = ""
     assert _freeze(n).zonal_inputs is None
+    # Nor does the well, on a bus without electricity, prove an older study right.
+    assert R.outdated(_record(None, fleet_scope=_freeze(n).scope), n) is True
+
+
+def test_links_that_bring_the_grid_no_other_power_do_not_lift_the_limit():
+    n = _site(10.0)
+    n.add("Bus", "grid_2", carrier="AC")
+    n.add("Bus", ["gas", "hydrogen"], carrier=["gas", "H2"])
+    n.add("Link", "line", bus0="grid_2", bus1="grid", p_nom=200.0)
+    n.add("Link", "to_gas", bus0="grid", bus1="gas", p_nom=1.0)
+    n.add("Link", "reformer", bus0="gas", bus1="hydrogen", p_nom=1.0)
+    n.links.loc[["line", "to_gas", "reformer"], "eh_role"] = ""
+    assert _freeze(n).scope["import_firmness"] == "outage_and_grid_limited"
 
 
 def test_a_battery_beside_the_supply_does_not_lift_the_limit():
