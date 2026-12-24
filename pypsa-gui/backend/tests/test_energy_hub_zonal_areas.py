@@ -199,7 +199,8 @@ def test_each_area_samples_its_own_substream():
 
 def test_a_firm_link_lands_in_its_own_area():
     n = two_grid_hub()
-    n.links.at["poc_b", "mttr_hours"] = np.nan
+    # No outage data at all: a rate without a repair time is refused (E4-12).
+    n.links.loc["poc_b", ["outage_rate_value", "mttr_hours"]] = np.nan
     frozen = _freeze(n)
     z = frozen.zonal_inputs
     names = [u.name for u in z.hub.units]

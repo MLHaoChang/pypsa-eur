@@ -789,7 +789,8 @@ def test_a_data_centre_behind_a_rare_grid_outage_is_not_certified_unseen():
     assert cert["lole_ci"][1] >= 18.09 + 18.40 - 0.05
     lines = {x["name"]: x for x in cert["rare_outages"]}
     assert lines["grid_import"]["draws_needed"] == 3585
-    assert lines["grid_supply"]["upper_h_per_year"] < 0.1
+    # 0.135 interruptions a year (7.506e-6 / 0.487 h x 8,760), each one step long (E4-12).
+    assert lines["grid_supply"]["upper_h_per_year"] == pytest.approx(0.135, rel=0.01)
     assert "“grid_import”" in sec.note and "it would take 3,585" in sec.note
 
 
