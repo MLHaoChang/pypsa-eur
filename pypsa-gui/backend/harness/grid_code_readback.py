@@ -136,16 +136,12 @@ def _expectation(tool: str, args: dict, project, tree: dict, extra: dict) -> dic
         text = G._dump(G.check_draft_text(pid, args["yaml"]))
         return {"bytes": {draft: _sha(text.encode())}}
     if tool == "campus_confirm_grid_code_limit":
-        import yaml
-
-        profile = yaml.safe_load(tree[draft][1])
+        profile = G.ce.load_yaml(tree[draft][1])
         confirmed = G.ce.cs.confirm_limit(G._validate(pid, profile), args["limit"])
         text = G._dump(G._validate(pid, confirmed))
         return {"bytes": {draft: _sha(text.encode())}}
     if tool == "campus_publish_grid_code":
-        import yaml
-
-        text = G._dump(G._validate(pid, yaml.safe_load(tree[draft][1])))
+        text = G._dump(G._validate(pid, G.ce.load_yaml(tree[draft][1])))
         return {"bytes": {f"{pid}.yaml": _sha(text.encode())}}
     doc = G._doc_id(args.get("document_id"))  # extract
     return {"draft_of": (draft, f"drafts/{pid}.review.json", pid, doc)}
@@ -236,14 +232,12 @@ def _not_done(note_: dict, read_: dict) -> list[str]:
 
 
 def _extract_not_done(note_, read_, draft, review, pid, doc) -> list[str]:
-    import yaml
-
     from services import campus_grid_code_service as G
 
     after, tree, before = read_["after"], read_["tree"], note_["before"]
     bad = []
     try:
-        profile = yaml.safe_load(tree[draft][1]) if draft in tree else None
+        profile = G.ce.load_yaml(tree[draft][1]) if draft in tree else None
         G._validate(pid, profile)
         named = profile["document"]["sha256"] == doc
     except Exception:  # noqa: BLE001 - not a draft the service accepts

@@ -3,11 +3,14 @@ import { act, render, screen, cleanup, fireEvent, waitFor, within } from '@testi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi, simulationApi } from '../../api/simulation'
+import { financeApi } from '../../api/finance'
 import { networkApi } from '../../api/network'
 import type { Line, StorageUnit } from '../../api/types'
 import CapacityExpansion from './CapacityExpansion'
 import { getKpiValueWithin } from '../../test/kpi'
 import * as shared from './shared'
+import { ALL_NETWORK_KEYS } from '../../utils/projectActions'
+import { invalidateAssetQueries } from '../../utils/assetWrite'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -646,6 +649,23 @@ it('a solve with no expansion keeps its zero state, not "could not be read" (UX 
   expect(container.textContent).not.toMatch(/could not be read/)
 })
 
+it("asks for the open project's own unit costs after a project switch (same-named assets)", async () => {
+  vi.mocked(simulationApi.getAssetCosts).mockResolvedValue({})
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  render(<QueryClientProvider client={client}><CapacityExpansion /></QueryClientProvider>)
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(1))
+  act(() => { useUIStore.setState({ currentProject: 'Other' }) })
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(2))
+  // A load or restore, and every asset write (the card, the tables, the chat), drop it with the other reads.
+  expect(ALL_NETWORK_KEYS).toContain('asset_costs')
+  act(() => { invalidateAssetQueries(client, 'Other') })
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(3))
+  // Opened again (Solver Settings may have moved the discount rate): read again, inside any fresh window.
+  cleanup()
+  render(<QueryClientProvider client={client}><CapacityExpansion /></QueryClientProvider>)
+  await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(4))
+})
+
 // Expert audit 12: unit costs belong to their project.
 describe('CapacityExpansion asset costs', () => {
   it('reads the new project\'s unit costs after a project switch', async () => {
@@ -661,4 +681,15 @@ describe('CapacityExpansion asset costs', () => {
     act(() => useUIStore.setState({ currentProject: 'Other' }))
     await waitFor(() => expect(cell()).toContain('29.2'))
   })
+})
+
+it('says under a battery\'s size when its cells wear out before the life it was sized with', async () => {
+  vi.spyOn(financeApi, 'getInvestmentCase').mockResolvedValue({
+    status: 'done', report: { present: true, verdict: { state: 'fresh' } as never }, short_lived_cells: [{ asset: 'Battery', part: 'energy', sizing_years: 25, finance_years: 7 }],
+  })
+  vi.mocked(networkApi.getStorageUnits).mockResolvedValue([{ ...extendableBattery, p_nom_opt: 5, max_hours: 4 } as unknown as StorageUnit])
+  renderPage()
+  const note = await screen.findByTestId('cell-life-Battery')
+  expect(note.textContent).toContain('they last 7 years, so the battery may be too large')
+  expect(note.closest('tr')!.previousElementSibling!.textContent).toContain('Battery')
 })

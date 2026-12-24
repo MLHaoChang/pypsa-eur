@@ -1,0 +1,3 @@
+* Fix(pypsa-gui): The report of a project with several investment periods shows the capacity and the energy of each period; before, it said that nothing was read from the current solve. For prices, of which the app keeps no summary for such a run, it now gives that reason. In the reliability report, the interval of the loss-of-load hours is per year, like the mean beside it, and shed hours and unserved energy say whether they count one year or the whole horizon.
+
+* Fix(pypsa-gui): In the results workbook, the Overview names the tariff and contract terms that the solve charged, instead of leaving them in the reconciliation. The horizon figures of the energy flows and of the storage throughput count every year of the horizon, not one year of each period.

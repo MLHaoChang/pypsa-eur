@@ -39,6 +39,14 @@ describe('ContractsTable', () => {
     expect(screen.getByTestId('contracts-revenue').textContent).toContain('Amount (€)')
   })
 
+  it('says under the CFE score what it counts, and nothing when there is nothing to say', () => {
+    const words = ['Counts the electricity “electrolyser” drew, in the hour it was drawn.', '“h2” is not electricity, so not counted as load.']
+    const { rerender } = render(<ContractsTable currency="EUR" cfe={{ ...CFE, words }} payload={payload([])} />)
+    expect(screen.getByTestId('cfe-score-words').textContent).toBe(words.join(' '))
+    rerender(<ContractsTable currency="EUR" cfe={{ ...CFE, words: [] }} payload={payload([])} />)
+    expect(screen.queryByTestId('cfe-score-words')).toBeNull()
+  })
+
   it('omits the CFE score when the run has none, and says what is missing when no contract is set', () => {
     render(<ContractsTable currency="EUR" cfe={null} payload={payload([])} />)
     expect(screen.getByTestId('contracts-empty').textContent).toContain('Not yet available')

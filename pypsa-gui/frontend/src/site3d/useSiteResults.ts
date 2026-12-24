@@ -21,7 +21,7 @@ import { useChunkedSeriesMeta, type ChunkedSeriesMeta } from '../components/Canv
 import { horizonOf, localRow } from '../pages/results/chunking'
 import type { TSPayload } from '../pages/results/shared'
 import { nk } from '../utils/queryKeys'
-import { capOf, loadPeak, periodAt, periodEffectiveCap, type VintageResults } from './capacity'
+import { capOf, loadPeak, periodAt, periodEffectiveCap, withStudySizes, type VintageResults } from './capacity'
 import type { AssetState } from './resultStyle'
 
 export interface SiteResultObject { type: string; name: string; kind: string; bus: string }
@@ -107,9 +107,9 @@ export function useSiteResults(input: SiteResultsInput): SiteResults {
     queryKey: nk(project, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods,
     enabled: active && classes.has('Load') && !!solverConfig?.multi_investment_periods,
   })
-  // The vintage breakdown changes with every solve and nothing invalidates
-  // it: it counts only when fetched after the latest solve (like a chunk).
-  const vintageKey = nk(project, 'vintage_results')
+  // The vintage breakdown changes with every solve: it counts only when
+  // fetched after the latest one (like a chunk).
+  const vintageKey = nk(project, 'results', 'vintage_results')
   const { data: vintage, dataUpdatedAt: vintageAt } = useQuery({
     queryKey: vintageKey, queryFn: () => networkApi.listVintageResults(), enabled: active,
   })
@@ -172,14 +172,17 @@ export function useSiteResults(input: SiteResultsInput): SiteResults {
     for (const n of want) rows[n] ??= empty
     const any = payload[present[0]]
     const period = periodAt(any, localRow(any, at))
-    const vr = vintage?.results as VintageResults | undefined
+    const study = vintage?.study
+    const vr = (study?.results ?? vintage?.results) as VintageResults | undefined
     const eff = (cls: string, name: string, cap: number | null) => {
       const v = periodEffectiveCap(vr, cls, name, period, cap ?? 0)
       return v > 0 ? v : null
     }
     const by = <T extends { name: string }>(xs: T[]) => new Map(xs.map(x => [x.name, x]))
-    const gens = by(components.generators), sus = by(components.storageUnits), sts = by(components.stores), lds = by(components.loads)
-    const lks = by(components.links), lns = by(components.lines), trs = by(components.transformers)
+    const gens = by(withStudySizes(components.generators, study?.sizes.Generator, 'p_nom')), lds = by(components.loads)
+    const sus = by(withStudySizes(components.storageUnits, study?.sizes.StorageUnit, 'p_nom'))
+    const sts = by(withStudySizes(components.stores, study?.sizes.Store, 'e_nom')), lks = by(withStudySizes(components.links, study?.sizes.Link, 'p_nom'))
+    const lns = by(withStudySizes(components.lines, study?.sizes.Line, 's_nom')), trs = by(withStudySizes(components.transformers, study?.sizes.Transformer, 's_nom'))
 
     const states = new Map<string, AssetState>()
     for (const o of objects) {

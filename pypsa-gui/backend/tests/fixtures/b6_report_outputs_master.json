@@ -82,6 +82,7 @@
   "rows": [
    {
     "by_period": [],
+    "capex_eur": 7857.142857142858,
     "capex_eur_per_year": 7857.142857142858,
     "carrier": "H2",
     "efficiency": 0.7,
@@ -97,6 +98,7 @@
   ],
   "total": {
    "by_period": [],
+   "capex_eur": 7857.142857142858,
    "capex_eur_per_year": 7857.142857142858,
    "electricity_cost_eur": 0.0,
    "fom_eur_per_year": 714.2857142857143,
