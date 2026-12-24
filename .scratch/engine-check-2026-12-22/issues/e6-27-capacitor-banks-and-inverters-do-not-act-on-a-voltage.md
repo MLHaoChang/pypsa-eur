@@ -6,7 +6,7 @@
 Status: ready-for-agent
 Rank: A once #3291 is live (a "fails" where the equipment already bought would hold the limit)
 Review: GK GridSpine + second pass; GK A2 if sizes or costs change
-Blocked by: #3291 (GK GridSpine's word on the verdict)
+Blocked by: #3291. The plan goes to GK GridSpine first
 Builder: fresh session, with ujS1pzRw's notes
 Source: measured in #3291, 24 December 2026
 
@@ -34,6 +34,14 @@ Not checked: the other 47 hours below the limit (this one is the worst), and the
 2. The control strategy the study writes down contains the rule (which bank, at which voltage), so the operator's settings and the check agree.
 3. In normal operation and in each judged outage. After an outage, only what acts by itself within the time the check allows.
 4. No template is changed to hide the gap.
+
+## Conditions of GK GridSpine (12), 24 December
+
+- The verdict of #3291 is confirmed: 0.94897 pu is below 0.95, the old pass judged 26 of 504 hours. #3291 may land with the "fails".
+- Banks and inverters may be set for a voltage, in outage cases too.
+- In the normal case the setting still holds the reactive band at the connection.
+- Steps used in an outage can be switched in time, or are on before it.
+- A bank that no case uses leaves the purchase list and its cost.
 
 ## Acceptance
 
