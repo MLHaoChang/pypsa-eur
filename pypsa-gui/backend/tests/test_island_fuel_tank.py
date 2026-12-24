@@ -674,6 +674,49 @@ def test_the_batteries_carry_what_the_engines_do_not(
 
 
 @pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "hours, sustained, row", [(24.0, 24.0, False), (24.0, 23.0, True)]
+)
+def test_a_ride_through_as_long_as_the_fuel_needs_no_second_row(hours, sustained, row):
+    n, island = _short_of_power(9.0, hours, sustained)
+    n.generators.loc["g1", ["p_nom_extendable", "p_nom_max"]] = [True, 10.0]
+    island["units"]["g1"]["values"]["unit_mw"] = 10.0
+    n.optimize(
+        solver_name="highs", extra_functionality=I.island_extra_functionality(island)
+    )
+    assert any("Island-fuel-ride" in c for c in n.model.constraints) is row
+
+
+@pytest.mark.parametrize(
+    "hours, cyclic, want",
+    [
+        (4.0, True, [6, 12, 18, 12]),
+        # Cut off at the end of the period.
+        (4.0, False, [6, 12, 18, 10]),
+        # Two steps of 2 h and half a step.
+        (5.0, True, [10, 17, 19, 14]),
+        (5.0, False, [10, 17, 18, 10]),
+        # Longer than the 8 h the plan knows: all of them, then on from the start.
+        (12.0, False, [30, 36, 42, 36]),
+        (13.0, False, [34, 41, 43, 38]),
+    ],
+)
+def test_the_energy_of_an_outage_from_every_step_on(hours, cyclic, want):
+    import linopy
+    import pandas as pd
+
+    m = linopy.Model()
+    d = m.add_variables(coords=[pd.RangeIndex(4, name="snapshot")], name="d")
+    out = I._outage_sum(d, hours, 2.0, 4, cyclic)
+    mw = {int(v): x for v, x in zip(d.labels.values, (1.0, 2.0, 4.0, 5.0))}
+    got = [
+        sum(float(c) * mw.get(int(v), 0.0) for c, v in zip(cs, vs) if v >= 0)
+        for cs, vs in zip(out.coeffs.values, out.vars.values)
+    ]
+    assert got == want
+
+
+@pytest.mark.live_solve
 def test_the_check_of_a_plan_counts_the_batteries_too():
     n, island = _short_of_power(2.81)
     island["requirements"]["fuel_pipeline_holds"] = True

@@ -2750,7 +2750,6 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
             note(f"Not counted, because it is only assumed: {', '.join(sorted(map(fuel_name, doubtful)))}.")
         if "undecided" in found:                       # such a tank says nothing of the plan
             unlimited.add(SITE_TANK)
-            energy[SITE_TANK] = math.inf
         in_rows = [b for b in buses if b not in doubtful]
         if unlimited.issuperset(in_rows):
             if carried and in_rows and not free:
