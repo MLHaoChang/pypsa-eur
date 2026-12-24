@@ -45,9 +45,9 @@ spared where the network has no battery that serves hours, or shows no grid
 connection with a size, unless several of its Links are one physical connection:
 those fail together from this revision on.
 
-Revision 14 (E4-17): the ranking of link outages has a row for a Link that the
+Revision 26 (E4-17): the ranking of link outages has a row for a Link that the
 solve sized. An older study with a ranking is marked when its network has such a
-Link with outage data and no size typed in; its hours stand. (8 to 13 belong to
+Link with outage data and no size typed in; its hours stand. (8 to 25 belong to
 changes that land separately.)
 """
 
@@ -57,7 +57,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 14
+ENGINE_REVISION = 26
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -143,7 +143,7 @@ def _ranking_left_a_link_out(record: dict, n) -> bool:
     """Whether the study's ranking of link outages may lack a Link that its solve sized."""
     from services.adequacy.occurrence import basis_refusal, resolve_outage_params
 
-    if _made_with(record) >= 14 or n is None:
+    if _made_with(record) >= 26 or n is None:
         return False
     report = record.get("report")
     sections = report.get("sections") if isinstance(report, dict) else None

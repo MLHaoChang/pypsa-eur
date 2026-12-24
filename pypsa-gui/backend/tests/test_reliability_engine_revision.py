@@ -509,13 +509,13 @@ def _sized_link_net(**kw):
     ],
 )
 def test_an_older_ranking_that_lacks_a_link_the_solve_sized_is_marked(net, marked):
-    assert R.outdated(_record(report=RANKED, **{R.ENGINE_KEY: 13}), net()) is marked
-    assert R.outdated(_record(report=RANKED, **{R.ENGINE_KEY: 14}), net()) is False
+    assert R.outdated(_record(report=RANKED, **{R.ENGINE_KEY: 25}), net()) is marked
+    assert R.outdated(_record(report=RANKED, **{R.ENGINE_KEY: 26}), net()) is False
 
 
 @pytest.mark.parametrize("report", [None, {}, {"sections": None}, {"sections": {}}])
 def test_a_study_without_a_ranking_lacks_no_link(report):
-    rec = _record(report=report, **{R.ENGINE_KEY: 13})
+    rec = _record(report=report, **{R.ENGINE_KEY: 25})
     assert R.outdated(rec, _sized_link_net()) is False
 
 
@@ -539,10 +539,10 @@ def test_every_revision_has_its_rule(monkeypatch):
         5: (passed("ALL"), _net()),
         6: (passed("2030", "2035"), _net()),
         7: ({"mc_lole_h": 1.0}, _battery_net()),
-        14: (RANKED, _sized_link_net()),
+        26: (RANKED, _sized_link_net()),
     }
-    # 3 marked every "pass", as 5 does, so no study is marked by it alone any more; 8 to 13 come with other changes.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, *range(8, 14)}
+    # 3 marked every "pass", as 5 does, so no study is marked by it alone any more; 8 to 25 come with other changes.
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, *range(8, 26)}
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for revision, (report, net) in marked_by.items():
