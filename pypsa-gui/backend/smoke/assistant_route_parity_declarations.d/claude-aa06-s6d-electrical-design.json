@@ -1,0 +1,5 @@
+{"binding_overrides": [
+ {"file": "api/displayedResults.ts", "method": "GET", "url": "/api/results/displayed/electrical_design",
+  "routes": [["GET", "/api/campus-electrical/{name}"], ["GET", "/api/campus-electrical/{name}/equipment-schedule"]],
+  "reason": "the Electrical design tab's source-bound view (A5.2 S6d): the campus state and the equipment schedule of the open hub project, read under one guard from one campus run through the services those routes call, plus one binding with each part's hash and state"}
+]}

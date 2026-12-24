@@ -25,7 +25,7 @@ import { useChapterTiles } from '../ChaptersSection'
 import { TABS } from '../../Results'
 import { useHubDesignStore } from '../hubDesignStore'
 import { useResultsOutOfDate } from '../../../hooks/useResultsOutOfDate'
-import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
+import { useOutOfDateReasons } from '../../../components/ResultsOutOfDate'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { failedReadState } from '../../../components/ResultState'
@@ -72,7 +72,7 @@ const tabLabel = (tab: string): string | null => TABS.find(t => t.id === tab)?.l
 function openTile(open: ChapterOpen, setStep: ReturnType<typeof useHubDesignStore.getState>['setStep']) {
   if ('step' in open) { setStep(open.step, { user: true }); return }
   if (open.panel === 'results') {
-    showResultsTab(open.tab, { from: 'Results' })
+    showResultsTab(open.tab, { section: open.section, from: 'Results' })
     if (open.report) useUIStore.getState().requestEhReport()
   }
 }
@@ -118,7 +118,6 @@ export const LCOE_NOT_APPLICABLE = 'Not applicable for this project type.'
 const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
 /** The step in plain words, no second link (the NPV figure already opens the Investment case; UX 23, 3). */
 export const LCOE_NO_SOLVE = `To get it, solve the project in ${READINESS}, then run its investment case.`
-export const LCOE_OUT_OF_DATE = OUT_OF_DATE_REASON
 /** The strip's own words when the read fails. */
 export const LCOE_UNREAD = 'The headline figures could not be read.'
 
@@ -127,9 +126,10 @@ function LcoeFigure({ read }: { read: { kind: 'card'; card: HeadlineCard | null 
   const words = HEADLINE_WORDS.lcoe
   // A 204 after an edit that follows a run is "out of date", not "never solved" (UX ruling (ag)).
   const outOfDate = useResultsOutOfDate()
+  const why = useOutOfDateReasons()
   if (read.kind !== 'card' || !read.card) {
     const [state, reason]: [ResultStateKind, string] = read.kind === 'failed' ? [failedReadState(read.error), LCOE_UNREAD]
-      : read.kind === 'none' ? (outOfDate ? ['stale', LCOE_OUT_OF_DATE] : ['not_run', LCOE_NO_SOLVE]) : ['not_applicable', LCOE_NOT_APPLICABLE]
+      : read.kind === 'none' ? (outOfDate ? ['stale', why.reason] : ['not_run', LCOE_NO_SOLVE]) : ['not_applicable', LCOE_NOT_APPLICABLE]
     return <Kpi headline testId="hub-results-lcoe" label={words.label} value="" state={state} reason={reason} />
   }
   const card = read.card
@@ -141,7 +141,7 @@ function LcoeFigure({ read }: { read: { kind: 'card'; card: HeadlineCard | null 
   return (
     <Kpi headline testId="hub-results-lcoe" label={words.label} value={value} basis={basis}
       caveat={card.caveat} state={shownStale ? 'stale' : cardState(card)}
-      reason={shownStale ? OUT_OF_DATE_FIGURES_REASON : card.reason ?? undefined} />
+      reason={shownStale ? why.figures : card.reason ?? undefined} />
   )
 }
 

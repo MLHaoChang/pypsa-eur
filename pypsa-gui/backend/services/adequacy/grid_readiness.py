@@ -1360,10 +1360,11 @@ def _poc_sk_min(inp: _Inputs):
     try:
         import yaml
         from gridspine.drivers.campus_study import SK_CAMPUS, _pcc_sk_min, _sk_source
+        from gridspine.schema.refusal import load_yaml
     except ImportError:  # pragma: no cover - build-shape branch
         return None, None
     try:
-        campus = yaml.safe_load((inp.dir / "campus_electrical" / "campus_input.yaml").read_text())
+        campus = load_yaml((inp.dir / "campus_electrical" / "campus_input.yaml").read_bytes())
         pcc = campus["campus"]["pcc"]
         bus = pcc.get("pypsa_name")
         if bus not in inp.n.buses.index or not _truthy(inp.n.buses.at[bus, "eh_poc"]):
@@ -3436,8 +3437,9 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
                                               project_registry.project_dir(project) / ce.NETWORK_FILE)):
                 return None, False, True
             try:
+                ce.load_yaml((d / ce.CAMPUS_FILE).read_bytes())    # ``ce._stale`` calls an unreadable one stale
                 return rows, ce._stale(project, d), False
-            except Exception:  # noqa: BLE001 - a corrupt manifest is a named unreadable state, not a crash
+            except Exception:  # noqa: BLE001 - a corrupt manifest or campus file is a named unreadable state, not a crash
                 return None, False, True
     return None, False, False
 

@@ -418,13 +418,17 @@ def test_every_revision_has_its_rule():
             "payload": {"verdict": "fail", "critical_feeders": [{"name": "f"}]}
         }
     }
+    linked = _net()
+    linked.add("Bus", "grid side")
+    linked.add("Link", "tie", bus0="grid side", bus1=linked.buses.index[0])
     marked_by = {
         2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
+        5: ({"mc_lole_h": 1.0}, linked),
         7: (passed("ALL"), _net()),
     }
-    # 7 marks every "pass" and every study with must-stay-on feeders, so 3 to 6
-    # mark no study alone any more.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 5, 6}
+    # 7 marks every "pass" and every study with must-stay-on feeders, so 3, 4
+    # and 6 mark no study alone any more.
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 6}
     for made_with, old in ((6, True), (7, False)):
         rec = _record(report={"mc_lole_h": 1.0, "sections": fed})
         rec[R.ENGINE_KEY] = made_with

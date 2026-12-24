@@ -84,6 +84,16 @@ def fake_report(monkeypatch):
                         lambda profile: FakeProvider([ProviderError('rate_limited', 'no prose here')] * 60))
 
 
+class NoChange:
+    """The run's model: it proposes nothing, however often it is asked."""
+
+    name = 'no-change'
+
+    def stream(self, request):
+        from tests.test_harness_run_loops import Script, say
+        yield from Script(say('No case is worth a fork here.')).stream(request)
+
+
 def queue_rows():
     from db.models import SolveJobRow
     from db.session import SessionLocal
@@ -110,7 +120,7 @@ def test_a_run_advances_with_no_chat_session_through_every_stage(detached, site)
     task = detached()
     path = task_path(root, task)
     clicks = Clicks()
-    runner = harness_runner.Runner('a', decisions=clicks)
+    runner = harness_runner.Runner('a', decisions=clicks, agent_provider=NoChange())
     chat_tools.set_acting_user(None)  # the runner acts as the run's owner, not as this thread's user
     with foreground(two_buses()) as front:  # another project in the foreground
         record = settle(runner, path, task['task_id'],
@@ -210,7 +220,7 @@ def test_restart_settles_a_finished_queue_job_from_its_row_and_requeues_nothing(
     rows = queue_rows()
     job = record['steps'][-1]['job']['jobs'][0]
     assert wait_until(lambda: continuation._queue_job_status(job) == 'completed', 120)
-    b = harness_runner.Runner('b', clock=later(), decisions=Clicks())
+    b = harness_runner.Runner('b', clock=later(), decisions=Clicks(), agent_provider=NoChange())
     assert b.tick(path) != 'leased_elsewhere'
     record = json.loads(path.read_text())
     assert record['steps'][-1]['status'] == 'completed' and record['run']['runner']['restarts'] == 1
@@ -715,7 +725,7 @@ def test_needs_user_and_completed_each_write_one_record_and_one_email(detached, 
     record = until_waiting_on(harness_runner.Runner('a'), path, task['task_id'], 'solve')
     harness_runner.Runner('a').tick(path)  # the same state again: no second notice
     assert [r['native_status'] for r in run_records(record)] == ['needs_user'] and len(sent) == 1
-    runner = harness_runner.Runner('a', decisions=Clicks())
+    runner = harness_runner.Runner('a', decisions=Clicks(), agent_provider=NoChange())
     record = settle(runner, path, task['task_id'], lambda r: r['run']['status'] == 'completed')
     assert sorted(r['native_status'] for r in run_records(record)) == ['completed', 'needs_user']
     assert [m['metadata']['state'] for m in sent] == ['needs_user', 'completed']
