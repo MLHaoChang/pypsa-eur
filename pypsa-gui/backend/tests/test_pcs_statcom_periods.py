@@ -319,6 +319,17 @@ def test_the_cost_of_each_period_is_reported_and_the_objective_reconciles(
     assert ps.STANDING_KEY not in n.meta
 
 
+def test_periods_of_half_a_year_book_half_the_yearly_cost():
+    n = _site({EARLY: [100.0], LATE: [105.0]}, battery=(EARLY, 5.0))
+    n.snapshot_weightings *= 0.5
+    _solve(n)
+    ps.persist_solution(n)
+    booked = ps.cost_terms(n, WEIGHTS.get)
+    assert booked["PCS oversize"] == pytest.approx(0.5 * 5 * 2.0 * flat.C_PCS, rel=1e-6)
+    # The battery's own 2.5 MWh at 1 EUR add 12.5 EUR to the objective.
+    assert sum(booked.values()) == pytest.approx(_equipment_cost(n) - 12.5, rel=1e-9)
+
+
 def test_a_record_written_before_reads_as_it_did():
     n = _site({EARLY: [100.0], LATE: [105.0]}, battery=(EARLY, 5.0))
     ps._set(n.stores, "small", {"pcs_s_x_opt": 2.0}, ps.RESULT_STORE_COLUMNS)
