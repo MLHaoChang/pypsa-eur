@@ -50,15 +50,17 @@ class PlantLaw:
     @cached_property
     def transitions(self) -> np.ndarray:
         """``(m + 1, m + 1)``: from how many units down to how many."""
+        alone = [_binomial(n, self.p_alone) for n in range(self.m + 1)]
         return np.array(
             [
-                np.convolve(self.fresh(d), _binomial(d, 1.0 - self.p_repair))
+                np.convolve(self.fresh(d, alone), _binomial(d, 1.0 - self.p_repair))
                 for d in range(self.m + 1)
             ]
         )
 
-    def fresh(self, down: int) -> np.ndarray:
-        """``(m - down + 1,)``: the chance that so many of the running units fail in one step, ``down`` being out."""
+    def fresh(self, down: int, alone=None) -> np.ndarray:
+        """``(m - down + 1,)``: the chance that so many of the running units fail in one step, ``down`` being out.
+        ``alone[n]``: ``_binomial(n, p_alone)``, for a caller that asks for many ``down``."""
         m, up = self.m, self.m - down
         hit = np.zeros(up + 1)  # how many running units a joint event takes out
         hit[0] = 1.0 - sum(p for _k, p in self.events)
@@ -69,7 +71,10 @@ class PlantLaw:
                 )
         out = np.zeros(up + 1)
         for h in np.flatnonzero(hit):
-            out[h:] += hit[h] * _binomial(up - h, self.p_alone)
+            rest = up - h
+            out[h:] += hit[h] * (
+                _binomial(rest, self.p_alone) if alone is None else alone[rest]
+            )
         return out
 
 
@@ -91,7 +96,7 @@ def unit_law(u) -> PlantLaw:
     return _law_of(u.q, u.mttr_hours, u.joint, len(u.shares), None)
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=128)
 def _law_of(q, mttr_hours, joint: str, m: int, step_h: float | None) -> PlantLaw:
     from services.adequacy.joint_unit_failures import joint_shares
     from services.adequacy.mc import transition_probs
@@ -174,10 +179,17 @@ def stays_and_fails(law: PlantLaw, down: int, then: int) -> np.ndarray:
 
 
 def _binomial(n: int, p: float) -> np.ndarray:
-    n = int(n)
-    return np.array(
-        [math.comb(n, k) * p**k * (1.0 - p) ** (n - k) for k in range(n + 1)]
-    )
+    k = np.arange(int(n) + 1)
+    return _choices(int(n)) * float(p) ** k * (1.0 - float(p)) ** k[::-1]
+
+
+@lru_cache(maxsize=1024)
+def _choices(n: int) -> np.ndarray:
+    """``(n + 1,)``: in how many ways k of n units can be out."""
+    out = [1]
+    for k in range(n):
+        out.append(out[-1] * (n - k) // (k + 1))
+    return np.array(out, dtype=float)
 
 
 def plant_law(
@@ -200,6 +212,12 @@ def plant_law(
         raise ValueError("the joint failures of the plant are more than one a step")
     joint = sum(k * p for k, p in events) / m
     return PlantLaw(m, (p_fail - joint) / (1.0 - joint), p_repair, events)
+
+
+@lru_cache(maxsize=128)
+def levels_of(shares: tuple[float, ...], law: PlantLaw) -> tuple:
+    """``levels`` of the plant in the long run, kept: the outage table asks for them once per plant left out."""
+    return tuple(levels(shares, law.stationary))
 
 
 def levels(shares, down: np.ndarray) -> list[tuple[float, float]]:
