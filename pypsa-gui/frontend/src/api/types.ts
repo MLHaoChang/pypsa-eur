@@ -1044,6 +1044,8 @@ export interface CarrierEconomics {
   opex_meur: CarrierPeriodValue | null
   gen_cost_meur?: CarrierPeriodValue
   storage_charge_cost_meur?: CarrierPeriodValue | null
+  // Battery cells' wear the sizing charged by use: in the LCOE, in neither opex nor capex.
+  wear_cost_meur?: CarrierPeriodValue
   curtailment_cost_meur?: CarrierPeriodValue
   lost_load_cost_meur?: CarrierPeriodValue
   capex_meur: CarrierPeriodValue
@@ -1450,6 +1452,7 @@ export interface InvestmentCaseReport {
   created_at?: number | null
   packs?: Record<string, string>
   cost_at_target_eur?: number | null
+  battery_wear_eur?: number | null
   excludes_shed_cost?: true
   haircut_pct?: number | null
   project_irr_pre_tax?: number | null
@@ -1532,7 +1535,9 @@ export interface GraphVerdict {
  *  fraction / record (`progress`) or the runner's stages; the staleness is
  *  the stored report's block (`report`), whose `verdict` is the one source (PG-05). */
 /** A battery the sizing gave a longer cell life than the finance step (`finance_case.short_lived_cells`). */
-export interface ShortLivedCells { asset: string; part: string; sizing_years: number; finance_years: number }
+export interface ShortLivedCells { asset: string; part: string; sizing_years: number; finance_years: number
+  /** A new solve would count this battery's wear; false when it cannot (`battery_wear.not_charged`). */
+  sizing_can_count?: boolean }
 
 export interface InvestmentCaseStudy {
   /** Only with a report that is up to date. */

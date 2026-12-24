@@ -169,6 +169,7 @@ def export_csv():
 
 def _write_excel(n, tmp: pathlib.Path) -> None:
     """Write the escaped workbook for `n` to `tmp` (CPU-bound; see `_export_excel_bytes`)."""
+    n = assumed_rating.with_the_number(n)  # a sheet that a person may edit
     try:
         # PyPSA appends when the path already exists. An empty mktemp file
         # is not a workbook; let its writer create the file instead.
@@ -339,8 +340,12 @@ def _assumed(n, cls: str):
     return (table.get(assumed_rating.SOURCE_COLUMN["s_nom"], pd.Series("", table.index)) == assumed_rating.ASSUMED) & own
 
 
+def _assumed_names(n) -> list[str]:
+    return [name for cls in ("Line", "Transformer") for name in n.static(cls).index[_assumed(n, cls)]]
+
+
 def _assumed_ratings(n) -> int:
-    return int(_assumed(n, "Line").sum() + _assumed(n, "Transformer").sum())
+    return len(_assumed_names(n))
 
 
 def _unrated(n) -> list[str]:
@@ -804,9 +809,10 @@ async def import_matpower(
     flagged = ranges.import_flags(n)
     with PyPSAService.get_lock():
         _replace_with(n)
-    assumed = _assumed_ratings(n)
+    names = _assumed_names(n)
+    assumed = len(names)
     summary = MatpowerImportSummary(**_build_summary(n, flagged).model_dump(), assumed_ratings=assumed,
-                                    notes=_voltage_notes(n) + _rating_notes(assumed))
+                                    notes=_voltage_notes(n) + _rating_notes(names))
     change_log_service.log(
         "import", "Network", file.filename or "network.m",
         f"Imported MATPOWER '{file.filename}': {summary.buses} buses, {summary.generators} generators"
@@ -816,14 +822,14 @@ async def import_matpower(
     return summary
 
 
-def _rating_notes(assumed: int) -> list[str]:
+def _rating_notes(assumed: list[str]) -> list[str]:
     """What the user is told of branches that the case gives no limit."""
     if not assumed:
         return []
-    branches, them, theirs = (("1 branch", "it", "its") if assumed == 1 else
-                              (f"{assumed} branches", "them", "their"))
-    return [f"The file states no limit (rateA 0) for {branches}. The app assumes a rating too high to limit {them}, and "
-            f"shows no loading for {them}. If you know {theirs} real rating, enter it on the line or transformer."]
+    branches, them, theirs = (("1 branch", "it", "its") if len(assumed) == 1 else
+                              (f"{len(assumed)} branches", "them", "their"))
+    return [f"The file states no limit (rateA 0) for {branches}: {_names(assumed)}. The app assumes a rating too high "
+            f"to limit {them}, and shows no loading for {them}. If you know {theirs} real rating, enter it on the line or transformer."]
 
 
 def _voltage_notes(n) -> list[str]:
@@ -869,7 +875,7 @@ def _parse_matpower(n, text: str) -> None:
         # MATPOWER embeds demand at the bus rather than in a separate table.
         pd, qd = (float(row[2]) if len(row) > 2 else 0), (float(row[3]) if len(row) > 3 else 0)
         if pd or qd:
-            n.add("Load", f"load_{bus_i}", bus=bus_name, p_set=pd, q_set=qd)
+            n.add("Load", f"load_{bus_i}", bus=bus_name, p_set=pd, q_set=qd, q_set_source="file")
         # Gs and Bs are MW drawn and MVAr given at 1 pu.
         if len(row) > 9 and (row[4] or row[5]):
             kv = row[9] or 1.0

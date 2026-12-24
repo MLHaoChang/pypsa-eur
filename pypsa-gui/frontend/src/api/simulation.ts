@@ -1065,6 +1065,8 @@ export interface EhReferenceDesignReport {
   cost_at_target_eur?: number | null
   /** Why the cost at target is withheld: an older rule worked it out. */
   cost_note?: string | null
+  /** The part of it sizing charged for the wear of battery cells: no payment. */
+  battery_wear_eur?: number | null
   period_basis?: string | null
   /** The year a multi-period study's cost runs to, recorded when it was solved (issue 28). */
   valued_to_year?: number | null
@@ -1455,6 +1457,10 @@ export interface ReserveMarginAsset {
    *  net-load window. A SECOND PROXY, never a correction. null when the row
    *  has no varying profile or the period has no `ok` net window. */
   derate_net?: number | null
+  /** In how many of the period's peak hours it reaches the site (E1-31). Absent on an older result. */
+  peak_hours_reached?: number | null
+  /** Its way to the site crosses another carrier and then a grid import: not counted. */
+  over_other_carrier?: boolean
 }
 
 /** Phase 12b — the net-load window for one period. ALWAYS present on a
@@ -1660,6 +1666,30 @@ export type PricesWithheld = { status: 'unavailable'; reason: string }
 
 export function isPricesWithheld(x: unknown): x is PricesWithheld {
   return !!x && typeof x === 'object' && (x as { status?: unknown }).status === 'unavailable'
+}
+
+/** The reactive demand the AC power flow gave each load, and where it came from (LOAD-PF-2). */
+export interface LoadPfRow {
+  load: string
+  source: 'project' | 'campus file' | 'assumed'
+  /** At the load's peak MW; negative = leading; null = the load never draws power. */
+  pf: number | null
+  /** What the campus file says where the project's own number won over it. */
+  pf_campus_file: number | null
+  kind: string | null
+}
+export interface LoadPfStatus {
+  /** null = a run from before the loads' power factors were recorded. */
+  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean, links?: string[] } | null
+  /** Loads whose power factor in the campus file changed since the run. */
+  load_pf_changed?: string[]
+  /** Loads an older run counted at power factor 1, because nothing gave one. */
+  loads_at_pf_one?: string[]
+  /** "Assumes a power factor for 3 of 5 loads.", for the places that show a figure of the flow elsewhere. */
+  load_pf_assumed?: string | null
+  /** The run took power factors that no longer hold (an older run, or a changed campus file). */
+  load_pf_outdated?: boolean
+  load_pf_defaults?: { it?: number, other?: number }
 }
 
 export const resultsApi = {
@@ -2199,6 +2229,7 @@ export const resultsApi = {
     seeded_by?: string[]
     // What the flow did that the optimisation did not; null for a flow run before these notes existed.
     notes?: AcPfNotes | null
+  } & LoadPfStatus & {
     // Legacy `{iso: bool}` dict — ambiguous on multi-period (same iso under
     // different periods collapses). Kept for backward compatibility.
     // `null` = PyPSA did not report convergence for that snapshot (AA-12).
@@ -2277,9 +2308,10 @@ export interface StorageUnitEconomicsRow {
   discharge_revenue_eur: number | null
   charge_cost_eur: number | null
   vom_cost_eur: number
+  wear_cost_eur?: number              // cells' wear the sizing charged by use; absent from an older backend
   fixed_cost_eur: number | null
   fom_cost_eur: number | null
-  net_profit_eur: number | null       // discharge_revenue − charge_cost − vom − fixed
+  net_profit_eur: number | null       // discharge_revenue − charge_cost − vom − wear − fixed
   lcos_eur_per_mwh: number | null
   spread_eur_per_mwh: number | null
   avg_discharge_price_eur_per_mwh: number | null
@@ -2293,6 +2325,7 @@ export interface StorageUnitEconomicsRow {
     fixed_cost_eur: number | null
     fom_cost_eur: number | null
     vom_cost_eur: number
+    wear_cost_eur?: number
     net_profit_eur: number | null
     lcos_eur_per_mwh: number | null
     spread_eur_per_mwh: number | null
