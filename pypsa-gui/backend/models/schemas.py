@@ -229,7 +229,8 @@ LINK_LAZY_COLUMNS = frozenset({"eh_process", "criticality_tier", "throughput_uni
                                "rated_mva", "harmonic_source", "harmonic_spectrum", "spectrum_post_filter",
                                "flicker_step_mva", "flicker_changes_per_min",
                                "single_phase_share", "motor_kw", "start_method", "i_start_pu",
-                               "ride_through_curve", "restart_time_h", "max_supply_temp_c", "max_pressure_bar"})
+                               "ride_through_curve", "restart_time_h", "max_supply_temp_c", "max_pressure_bar",
+                               "physical_connection"})
 BUS_LAZY_COLUMNS = frozenset({"mwh_per_t", "product_value", "lost_production_value", "temperature_c",
                               "pressure_bar"})
 # The fuel curve (homer-parity 02a, `services.fuel_curve`) is written only when sent: a generator without one
@@ -332,6 +333,8 @@ class LinkCreate(BaseModel):
     # A heat or steam device's reach (issue 15), lazy the same way: °C and barg.
     max_supply_temp_c: float | None = None
     max_pressure_bar: float | None = None
+    # Links with the same text are one cable or transformer (integrated design issue 24), lazy the same way.
+    physical_connection: str | None = None
 
     @model_validator(mode="after")
     def _process_unit_ports_state_their_efficiency(self):
@@ -990,6 +993,16 @@ class SolverConfigSchema(BaseModel):
     # Business case 08: owned by `PUT /api/results/business_case/inputs`; an
     # unchanged echo is ignored, a change refused (422 `business_case_via_dedicated_route`).
     business_case: dict[str, Any] | None = None
+    # The goal of the integrated design; `services/integrated_design/goal.py` has its form. Explicit null clears it.
+    design_goal: dict[str, Any] | None = None
+
+    @field_validator("design_goal")
+    @classmethod
+    def _design_goal(cls, v: dict | None) -> dict | None:
+        from services.integrated_design import goal
+
+        return None if v is None else goal.validate(v)
+
     # AS-03: the site-wide envelope floors and backup reserve (services/solver/envelope_floors.py).
     # None = no rows. Changes LP input, so it is in every solve fingerprint.
     envelope_floors: EnvelopeFloors | None = None
@@ -1594,6 +1607,8 @@ class CarrierEconomics(BaseModel):
     # dispatch × VOLL × weights.
     lost_load_cost_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     capex_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    # Battery cells' wear the sizing charged by use: in the LCOE, in neither opex nor capex (not a payment).
+    wear_cost_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     dispatch_gwh: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     lcoe_eur_per_mwh: CarrierPeriodValue | None = Field(default_factory=CarrierPeriodValue)
     # Grid-to-process shortfall (ticket 04): Σ shortfall-generator dispatch × its lost-production value × w. Lost

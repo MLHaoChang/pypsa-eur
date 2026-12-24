@@ -251,6 +251,47 @@ def test_a_run_sizes_the_campus_and_its_results_read_back(hub):
     assert state["results"] == res and state["settings"]["pf"] == 0.95 and not state["stale"]
 
 
+def test_the_sizing_judges_every_hour_and_reports_each_one(hub):
+    ce.draft(hub)
+    done = []
+    res = ce.run(hub, {"k": 1, "invest": False}, hour_progress=lambda *of: done.append(of))["results"]
+    assert res["hours"]["hours_total"] == res["hours"]["hours_judged"] == H and done[-1][0] == done[-1][1] and 1 < len(done) <= H
+    row = next(r for r in res["compliance"] if r["check"] == "transformer_loading")
+    assert (row["hours_judged"], row["hours_failing"], row["hours_unsolved"]) == (H, 0, 0)
+    # the reactive table lists the studied hours, not all of them
+    studied = ce.cs.study_hours(ce.campus_dir(hub) / "run")
+    assert {(r["period"], r["hour"]) for r in res["reactive"]} == set(zip(studied["period"], studied["hour"]))
+    assert len(studied) < H
+
+
+@pytest.mark.parametrize("older", ["no record", "no rule"])
+def test_a_run_that_judged_the_chosen_hours_only_is_out_of_date(hub, older):
+    ce.draft(hub)
+    assert ce.run(hub, {"k": 1, "invest": False})["chosen_hours_only"] is False
+    record = ce.campus_dir(hub) / "run" / ce.cs.HOURS_JSON
+    if older == "no record":
+        record.unlink()
+    else:
+        record.write_text(json.dumps({k: v for k, v in json.loads(record.read_text()).items() if k != "hours_rule"}))
+    state = ce.get_state(hub)
+    assert state["stale"] is True and state["chosen_hours_only"] is True
+    assert state["results"]["compliance"]
+    (record.parent / ce.cs.COMPLIANCE_CSV).unlink()       # a run without checks judged nothing
+    assert not ce._judged_chosen_hours_only(ce.campus_dir(hub))
+
+
+def test_a_stop_between_two_hours_keeps_the_earlier_run(hub):
+    ce.draft(hub)
+    before = ce.run(hub, {"k": 1, "invest": False})
+    seen = []
+    with pytest.raises(ce.CampusRunAborted):
+        ce.run(hub, {"k": 1, "invest": False, "margin": 0.3}, hour_progress=lambda *of: seen.append(of),
+               should_stop=lambda: len(seen) >= 2)
+    assert 2 <= len(seen) < H
+    after = ce.get_state(hub)
+    assert after["results"] == before["results"] and after["stale"] is False
+
+
 def _curve_profile(hub, name="with_curve"):
     """A published profile with a per-unit reactive capability curve (DC 15; generic values, SAGC-1)."""
     from gridspine.templates.grid_codes import load_grid_code
@@ -288,6 +329,101 @@ def test_a_run_from_before_the_q_curve_table_says_it_was_not_computed(hub):
     settings = json.loads((ce.campus_dir(hub) / ce.SETTINGS_FILE).read_text())
     (ce.campus_dir(hub) / ce.SETTINGS_FILE).write_text(json.dumps({**settings, "profile": "generic_assumed"}))
     assert ce.get_state(hub)["results"]["ibr_q_curve_not_computed"] is False
+
+
+def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeypatch):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    run = ce.campus_dir(hub) / "run"
+    assert not ce.get_state(hub)["stale"] and not ce.unstated_not_recorded(run)
+    pair = {"C1": ["grid_export", "grid_import"]}
+    asked = []
+    monkeypatch.setattr(ce.cs, "run_unstated", lambda r: asked.append(r) or pair)
+    ce._unstated_in_run.cache_clear()
+    assert ce.get_state(hub)["stale"] and ce.get_state(hub)["stale"]
+    assert asked == [run]                                     # the project is read once per run
+    m = json.loads((run / ce.cs.CAMPUS_MANIFEST).read_text())
+    (run / ce.cs.CAMPUS_MANIFEST).write_text(json.dumps({**m, ce.cs.UNSTATED: pair}))
+    assert not ce.get_state(hub)["stale"]                     # it says so itself: its passes are already "not judged"
+    ce._unstated_in_run.cache_clear()
+
+
+def test_results_that_counted_a_unit_the_solve_did_not_build_are_stale_until_the_next_run(hub):
+    """A run from before the limit of 1 W: the file's battery in service, the project's at a solver's remainder."""
+    ce.draft(hub)
+    n = hub_network(priced=True)
+    n.storage_units.loc["bess", "p_nom"] = 1.4e-14
+    n.storage_units_t.p[:] = 0.0
+    n.export_to_netcdf(str(project_registry.ensure_project_dir(hub) / "network.nc"))
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.HOURLY_CSV
+    table = pd.read_csv(path)
+    assert (table["status"] == 0).any()
+    table.assign(status=1).to_csv(path, index=False)
+    assert ce.get_state(hub)["stale"]
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+
+
+def test_only_the_project_the_run_read_is_searched_for_open_links(tmp_path, monkeypatch):
+    """No file of the run, no project path, a project that is gone or changed since: each is reported on its own."""
+    monkeypatch.setattr(ce.cs, "run_unstated", lambda r: {"C1": ["a", "b"]})
+    nc = tmp_path / "network.nc"
+    nc.write_bytes(b"as the run read it")
+    read = {"network_path": str(nc), "network_sha256": ce._file_digest(nc)}
+
+    def asked(manifest):
+        if manifest is not None:
+            (tmp_path / ce.cs.CAMPUS_MANIFEST).write_text(json.dumps(manifest))
+        ce._unstated_in_run.cache_clear()
+        return ce.unstated_not_recorded(tmp_path)
+
+    assert asked(None) is False
+    assert asked({}) is False
+    assert asked(read) is False                               # without its campus file no stage reads the run
+    (tmp_path / ce.cs.CAMPUS_YAML).write_text("campus: {}")
+    assert asked(read) is True
+    assert asked({**read, "network_path": str(tmp_path / "gone.nc")}) is False
+    nc.write_bytes(b"edited")
+    assert asked(read) is False
+    ce._unstated_in_run.cache_clear()
+
+
+def test_the_app_prepares_a_run_before_it_sizes_it(hub, monkeypatch):
+    """So a run from before links that may be one connection were looked for is never sized as it is."""
+    order = []
+    for name in ("prepare_campus", "size_campus"):
+        real = getattr(ce.cs, name)
+        monkeypatch.setattr(ce.cs, name, lambda *a, _n=name, _f=real, **k: (order.append(_n), _f(*a, **k))[1])
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert order == ["prepare_campus", "size_campus"]
+
+
+@pytest.mark.parametrize(("as_is", "after", "says"), [
+    ("unknown", "unknown", "Not judged: two links may be one connection."),
+    ("fail", "fail", "The split of the flow over two links may be the only cause."),
+    ("fail", "unknown", "As is: the split of the flow over two links may be the only cause. With the assets: not judged."),
+    ("fail", "not_applicable", "As is: the split of the flow over two links may be the only cause."),
+])
+def test_a_compliance_row_says_what_open_links_mean_for_each_verdict(tmp_path, as_is, after, says):
+    pair = {"C1": ["a", "b"], "C2": ["a", "b"]}
+    why = ce.cs.unstated_reason(pair)
+    note = {"fail": ce.cs.SPLIT_FAIL_NOTE, "unknown": ce.cs.UNJUDGED_NOTE}
+    row = {"check": "pcc_reactive", "status_as_is": as_is, "status_with_measures": after,
+           "detail": f"{note[as_is]}{why}{ce.cs.AS_DRAWN}as is",
+           "detail_with_measures": f"{note.get(after, '')}{why}{ce.cs.AS_DRAWN}worst at POI"}
+    other = {"check": "pcc_voltage", "status_as_is": "pass", "status_with_measures": "pass", "detail": "x",
+             "detail_with_measures": "y"}
+    (tmp_path / ce.cs.CAMPUS_MANIFEST).write_text("{}")
+    plain = {"compliance": None, "compliance_invested": [dict(row), dict(other)]}
+    assert ce._links_reason(tmp_path, json.loads(json.dumps(plain))) == plain
+    (tmp_path / ce.cs.CAMPUS_MANIFEST).write_text(json.dumps({ce.cs.UNSTATED: pair}))
+    out = ce._links_reason(tmp_path, plain)
+    got, untouched = out["compliance_invested"]
+    assert out["links_reason"] == why and (got["links_note"], got["as_drawn"]) == (says, "worst at POI")
+    assert untouched == other
 
 
 def test_results_turn_stale_when_the_campus_changes(hub):

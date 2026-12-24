@@ -1338,6 +1338,24 @@ def test_a_stated_ratings_write_does_not_own_the_impedance(baseline, monkeypatch
     assert block["paths_extra"] == ["/Transformer/T/x"]
 
 
+def test_a_rating_write_does_not_own_another_field_of_the_transformer(
+    baseline, monkeypatch
+):
+    _assumed_transformer()
+
+    def move():
+        _net().transformers.at["T", "tap_ratio"] = 0.95
+
+    _wrap(monkeypatch, "bulk_update_components", after=move)
+    args = {
+        "component_class": "Transformer",
+        "names": ["T"],
+        "updates": {"s_nom": 50.0},
+    }
+    block = _result(_frames(monkeypatch, "bulk_update_components", args))["_outcome"]
+    assert block["paths_extra"] == ["/Transformer/T/tap_ratio"]
+
+
 def test_a_lines_rating_write_does_not_own_its_impedance(baseline, monkeypatch):
     _two_assumed_lines("assumed")
 

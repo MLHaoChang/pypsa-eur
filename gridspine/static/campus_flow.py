@@ -1,4 +1,4 @@
-"""AC load flow at the campus's critical hours and transformer sizing (plan
+"""AC load flow at the campus's hours and transformer sizing (plan
 C4a).
 
 ``apply_hour(campus, rows)`` puts one hour of ``campus_hourly.csv`` on the
@@ -30,7 +30,7 @@ each cable's loading (``line``: ``cable``, ``i_ka``, ``loading_pct``) and
 :func:`series_cap_flow`); a capacitor is never a cable row.
 
 ``size_transformers(flows, campus, criteria)`` gives, per transformer
-group, the unit rating that carries every selected hour:
+group, the unit rating that carries every hour:
 
     need(hour) = max(total intact S through the group / units,
                      the largest S on a survivor under N-1)
@@ -66,12 +66,14 @@ import math
 
 import pandapower as pp
 import pandas as pd
+from pandapower.pypower.idx_bus import VA, VM
 
 from gridspine.schema.campus import STANDARD_MVA
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
-from gridspine.static.switches import dead_buses, hours_without_result, joined, never_supplied, no_supply
+from gridspine.static.switches import (SWITCH_COLUMNS, dead_buses, hours_without_result, joined, never_supplied, no_supply,
+                                       rated_currents, switch_flow)
 
 #: Q of an idle load, and the tolerance for "a load does not inject".
 P_TOL_MW = 1e-6
@@ -79,7 +81,7 @@ P_TOL_MW = 1e-6
 
 @dataclasses.dataclass(frozen=True)
 class SizingCriteria:
-    """``margin`` is the design headroom on top of the worst selected hour.
+    """``margin`` is the design headroom on top of the worst hour.
     The default of 20 % is an engineering choice, ledgered as assumed.
 
     ``n_minus_1`` sizes every unit of a parallel group to carry the hour
@@ -116,6 +118,8 @@ class HourFlow:
     no_supply: str = ""
     #: The buses without supply that no unit draws from or feeds in this case: not in ``bus``, never judged.
     not_supplied: tuple = ()
+    #: Each switch contact's current (``static/switches.switch_flow``); empty when the campus has none.
+    switch: pd.DataFrame = dataclasses.field(default_factory=lambda: pd.DataFrame(columns=list(SWITCH_COLUMNS)))
 
 
 def trafo_groups(campus) -> dict:
@@ -186,12 +190,75 @@ def _not_converged(control=None, no_supply="") -> HourFlow:
     return HourFlow(False, math.nan, math.nan, math.nan, empty_t, empty_b, control=control, no_supply=no_supply)
 
 
-def _solve(net) -> HourFlow:
+class PreparedFlows:
+    """The load flows of one campus over many hours. pandapower spends most of a load flow on its tables; here the
+    ones that do not depend on the power are made once per state of the campus (what is in service, taps, steps).
+
+    Every solution starts from the voltages of its state without load and generation, so an hour's result does not
+    depend on the other hours. One that is not found from there is solved from nothing by ``pp.runpp``, as without
+    this class. The campus must otherwise stay the same."""
+
+    def __init__(self):
+        self._ready = {}
+
+    def _prepared(self, net):
+        """``(net, its start voltages)`` for the state of ``net``; None where it has no solution without power."""
+        key = str([net[t][c].tolist() for t, c in _STATE if c in net[t]])      # as text: a tap without a value is NaN
+        if key not in self._ready:
+            ready = copy.deepcopy(net)
+            for table in ("load", "sgen"):
+                ready[table][["p_mw", "q_mvar"]] = 0.0
+            try:
+                pp.runpp(ready)
+            except pp.LoadflowNotConverged:
+                self._ready[key] = None
+            else:
+                parts = ready._ppc, ready._ppc["internal"]
+                self._ready[key] = ready, [p["bus"][:, [VM, VA]].copy() for p in parts]
+        return self._ready[key]
+
+    def run(self, net):
+        """``net`` solved, as a net whose results hold until the next call; ``pp.LoadflowNotConverged`` as usual."""
+        prepared = self._prepared(net)
+        if prepared is not None:
+            ready, start = prepared
+            for table in ("load", "sgen"):
+                ready[table][["p_mw", "q_mvar"]] = net[table][["p_mw", "q_mvar"]]
+            for part, v in zip((ready._ppc, ready._ppc["internal"]), start):
+                part["bus"][:, [VM, VA]] = v
+            try:
+                pp.runpp(ready, recycle={"bus_pq": True, "trafo": False, "gen": False})
+                return ready
+            except pp.LoadflowNotConverged:
+                pass
+        pp.runpp(net)
+        return net
+
+
+#: What a study changes on a campus besides the power: a value of its own needs its own tables in ``PreparedFlows``.
+_STATE = (("load", "name"), ("load", "in_service"), ("sgen", "name"), ("sgen", "in_service"), ("trafo", "in_service"),
+          ("trafo", "tap_pos"), ("shunt", "name"), ("shunt", "step"), ("shunt", "q_mvar"),
+          ("switch", "closed"))
+
+
+def copy_net(net):
+    """``net`` for one hour: the tables an hour, a tap, a bank or the residual changes are its own, the others shared."""
+    out = copy.copy(net)
+    for table in {t for t, _c in _STATE}:
+        out[table] = net[table].copy()
+    return out
+
+
+def _solve(net, ratings=None, flows=None) -> HourFlow:
+    """The flow on ``net``; ``ratings`` as ``static/switches.switch_flow`` reads them, ``flows`` as ``solve_cases``."""
     missing = no_supply(net, P_TOL_MW)
     if missing:
         return _not_converged(no_supply=missing)
     try:
-        pp.runpp(net)
+        if flows is None:
+            pp.runpp(net)
+        else:
+            net = flows.run(net)
     except pp.LoadflowNotConverged:
         return _not_converged()
     on = net.trafo["in_service"].astype(bool)
@@ -215,7 +282,8 @@ def _solve(net) -> HourFlow:
     injected = float(net.res_sgen["p_mw"].sum()) - float(net.res_load["p_mw"].sum())
     return HourFlow(True, p_grid, float(net.res_ext_grid["q_mvar"].sum()), p_grid + injected, trafo, bus, line,
                     series_cap=series_cap_flow(net),
-                    not_supplied=tuple(sorted(str(net.bus.at[b, "name"]) for b in dead)))
+                    not_supplied=tuple(sorted(str(net.bus.at[b, "name"]) for b in dead)),
+                    switch=switch_flow(net, ratings or {}))
 
 
 def series_cap_flow(net) -> pd.DataFrame:
@@ -280,7 +348,8 @@ def _solve_controlled(net, campus, control, equivalent) -> HourFlow:
                                control=outcome)
 
 
-def solve_cases(campus, rows: pd.DataFrame, setpoints=None, inspect=None, retap=None, control=None) -> dict:
+def solve_cases(campus, rows: pd.DataFrame, setpoints=None, inspect=None, retap=None, control=None,
+                flows=None) -> dict:
     """``{"intact": HourFlow, "N-1:<trafo>": HourFlow, ...}`` for one hour,
     with an optional reactive dispatch in place (module docstring). Works on
     a copy; ``campus.net`` is not changed. ``inspect(case, net)``, if given,
@@ -299,13 +368,19 @@ def solve_cases(campus, rows: pd.DataFrame, setpoints=None, inspect=None, retap=
     ``HourFlow`` then carries its ``control`` outcome. A reactive dispatch
     on the units (``setpoints["sgen_q"]``) cannot also be given, since the
     PPC sets their Q, nor ``retap``, since the source no longer sits on the
-    PCC bus a tap hook reads."""
+    PCC bus a tap hook reads.
+
+    ``flows`` (``PreparedFlows``), if given, solves the cases; for many hours of one campus. Not with ``inspect``
+    or ``control``."""
+    if flows is not None and (inspect is not None or control is not None):
+        raise ContractError("prepared load flows take no inspection and no plant controller")
     if control is not None:                    # its outer loop moves the grid source off the PCC bus
         refuse_built(campus)
     work = copy.copy(campus)
-    work.net = copy.deepcopy(campus.net)
+    work.net = copy.deepcopy(campus.net) if flows is None else copy_net(campus.net)
     apply_hour(work, rows)
     net = work.net
+    ratings = rated_currents(campus) if getattr(campus, "switches", None) else None
     if control is not None and retap is not None:
         raise ContractError("a tap hook and a plant controller cannot run together: the controller moves the grid "
                             "source off the PCC bus, which a PCC tap hook reads")
@@ -322,7 +397,7 @@ def solve_cases(campus, rows: pd.DataFrame, setpoints=None, inspect=None, retap=
     def run(case):
         if retap is not None:
             retap(case, net)
-        out[case] = _solve(net) if control is None else _solve_controlled(net, work, control, equivalent)
+        out[case] = _solve(net, ratings, flows) if control is None else _solve_controlled(net, work, control, equivalent)
         if inspect is not None and out[case].converged:
             inspect(case, net)
 

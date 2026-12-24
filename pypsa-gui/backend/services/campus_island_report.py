@@ -28,6 +28,12 @@ import math
 
 import pandas as pd
 
+try:
+    from gridspine.schema.sources import is_assumed
+except ImportError:                              # a build without gridspine reads a stored study all the same
+    def is_assumed(source):
+        return source in ("assumed", "calculated")
+
 CAVEAT = ("Screening, not a certificate: a steady-state hub LP, converter-aware fault "
           "current and aggregate-frequency screening of the site's island capability.")
 
@@ -81,8 +87,6 @@ def _table(tid, title, model, columns, rows, assumed_rows=(), group="inputs"):
 
 
 def _requirements(island) -> dict:
-    from gridspine.schema.sources import is_assumed
-
     req = island["requirements"]
     rows, assumed = [], []
     for field in sorted(req["values"]):
@@ -104,8 +108,6 @@ def _requirements(island) -> dict:
 
 
 def _units(island) -> dict:
-    from gridspine.schema.sources import is_assumed
-
     rows, assumed = [], []
     for name in sorted(island["units"]):
         unit = island["units"][name]
@@ -222,6 +224,10 @@ def _hours_text(entries) -> str:
     return "; ".join(" ".join([f"p{e[0]}", f"h{e[1]}", *(str(x) for x in e[2:])]) for e in entries)
 
 
+#: Beside a frequency run's ``hours_note``: this one check is not limited to the chosen hours.
+E1_EVERY_HOUR = "E1 was judged at every hour of the seamless scenario."
+
+
 def _old_rule(rule) -> bool:
     from services.campus_electrical_service import RUNNING_RULE
 
@@ -283,11 +289,12 @@ _SUMMARY_TEXT = {
 
 def _summary_table(tid, title, summary, keys, group) -> dict:
     """A driver summary as ``(item, value)`` rows: its hour lists as text, its
-    other values as they are, then one row per governor note and per ledger line."""
+    other values as they are, then one row per governor note and per ledger line. A run
+    that judged chosen hours only says so in the table's ``hours_note``."""
     rows = []
     for key in keys:
         # a run from before the rule was recorded names none, which says that it used an earlier one
-        if key in ("label", "ledger", "models", "governor_notes") or key not in summary and key != "running_rule":
+        if key in ("label", "ledger", "models", "governor_notes", "hours_note") or key not in summary and key != "running_rule":
             continue
         value = summary.get(key)
         if key in _SUMMARY_TEXT.get(group, ()):
@@ -299,7 +306,10 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
         rows.append([key, value])
     rows += [["governor_notes", line] for line in summary.get("governor_notes", [])]
     rows += [["ledger", line] for line in summary.get("ledger", [])]
-    return _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    table = _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    if note := summary.get("hours_note"):
+        table["hours_note"] = f"{note} {E1_EVERY_HOUR}" if summary.get("every_hour_e1") else note
+    return table
 
 
 #: Columns a later contract added, and what a run written before them lacks.
