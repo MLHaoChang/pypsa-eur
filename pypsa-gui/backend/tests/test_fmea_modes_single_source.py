@@ -89,9 +89,11 @@ def _empty_network():
     return n
 
 
-def _store_into(store, payload, status="ok"):
+def _store_into(store, payload, status="ok", certification=None):
     sections = empty_section_map(default="skipped")
     sections["fmea_top"] = SectionState(status=status, payload=payload)
+    if certification is not None:
+        sections["certification"] = SectionState(status="ok", payload=certification)
     store_eh_report(
         store,
         ReferenceDesignReport(
@@ -146,15 +148,14 @@ def test_the_worksheet_serves_the_studys_rows_as_the_report_reads_them(study):
 
 def test_the_studys_rows_say_how_they_count_the_batteries(study, monkeypatch):
     """BATTERY-RELIEF-2: they come from solves in which every battery helps, whatever its control."""
-    from services.adequacy import copt_endpoint as ce
     from services.adequacy.grid_connection import SWEEP_NOTE
 
     assert "battery_note" not in R.get_fmea_modes()
     held = {"uses": [{"battery": "b", "use": "held"}]}
-    kept = ce.study_fmea_args
-    monkeypatch.setattr(
-        ce, "study_fmea_args", lambda state: {**kept(state), "study_batteries": held}
-    )
+    store: dict = {}
+    _store_into(store, PAYLOAD, certification={"batteries": held})
+    for key, value in store.items():
+        monkeypatch.setitem(R._state, key, value)
     out = R.get_fmea_modes()
     assert out["source"] == "eh_study" and out["battery_note"] == SWEEP_NOTE
 

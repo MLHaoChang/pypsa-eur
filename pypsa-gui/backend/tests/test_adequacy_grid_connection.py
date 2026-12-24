@@ -165,6 +165,9 @@ def test_a_link_known_by_its_carrier_only_is_not_trusted():
     inp = link_supply.assemble_fleet(n, hub_fleet_scope(n, ImportOverlaySpec()))
     assert inp.connection_unknown == (("carrier_only", ("a",), ""),)
     assert _words(inp)[1].endswith("If it is, set its role to “Grid import”.")
+    # The page folds the first ``rule_notes`` sentences: here they say what the user has to settle.
+    assert battery_field(inp)["batteries"]["rule_notes"] == 0
+    assert battery_field(_fleet(_site()))["batteries"]["rule_notes"] == 2
 
 
 def test_an_import_link_left_out_for_its_data_is_named_beside_a_usable_one():
@@ -445,6 +448,19 @@ def test_a_control_on_a_connection_out_of_use_is_read(links, watches, use):
             battery.code == "connection_not_watched"
             and "does not watch “a”" in battery.reason
         )
+
+
+def test_a_battery_names_the_class_that_holds_its_fields():
+    """The page opens the battery's form from it."""
+    from services.solver.split_storage import migrate_storage_unit
+
+    def component(n):
+        (use,) = battery_field(_fleet(n))["batteries"]["uses"]
+        return use["component"]
+
+    split = _site()
+    migrate_storage_unit(split, "bess")
+    assert component(_site()) == "StorageUnit" and component(split) == "Store"
 
 
 def test_a_connection_without_capacity_is_named():
