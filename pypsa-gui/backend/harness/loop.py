@@ -3700,7 +3700,7 @@ def _dispatch_real_tool_call(
     from harness import restrictions
 
     try:
-        restriction = restrictions.capture(session)
+        restriction = restrictions.capture(session, tool_name, args)
         restrictions.require_allowed(restriction, tier)
     except Exception as exc:
         detail = getattr(exc, "detail", None)

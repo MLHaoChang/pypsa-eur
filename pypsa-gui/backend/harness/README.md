@@ -61,7 +61,8 @@ harness/
   session.py      ChatSession, PendingConfirmation, the session registry with its TTL and cap
   confirm.py      the confirmation gate: tiers, the Guided write rule, auto-approve, parallel-destructive
   access.py       authenticated read-only current scope, confirmation policy, locks and configured limits
-  restrictions.py revisioned personal saved-project tool restrictions; fresh admission/pickup checks, no grants
+  restrictions.py revisioned personal saved-project tool restrictions; fresh admission/pickup checks, no grants; the open project and each one the call names count together, the strictest rule and lowest role first
+  named_projects.py which argument of a non-read tool names a project (changes, only reads, creates); `tests/test_named_projects.py` fails on a tool in no table
   approvals.py    every card's asked/decided record per owner and session; an approval that cannot be recorded does not run
   eventlog.py     the session event log: every model-visible input, append-only per owner and session; derive_messages, fork, torn-tail repair; the source of truth (the deque is its fold, a chat not in memory is rebuilt from it, interrupted turns are read off it, also read-only by the durable thread's restart reconcile, chat.jsonl is its projection)
   replay.py       fork a recorded session before one turn and run that turn again on another provider (smoke/replay_session.py)

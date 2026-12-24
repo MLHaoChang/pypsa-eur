@@ -381,6 +381,26 @@ def _require_job_writable(db: DBSession, user: User, job: dict) -> None:
         raise project_write_gate.refusal()
 
 
+def job_projects(db: DBSession, user: User, job_id: str | None) -> list:
+    """The project of job `job_id`; without an id, each project with a waiting
+    job that `cancel_queued` would cancel for this caller. By id, sorted."""
+    from db.models import Project
+
+    if job_id is None:
+        jobs = [
+            job for job in solve_queue.list_jobs()
+            if job.get("status") == "queued"
+            and _may_abort(db, user, job) and not _job_view_only(db, user, job)
+        ]
+    else:
+        parsed = _parse_job_id(job_id)
+        job = parsed and (solve_queue.get_job(parsed) or _persisted_public_or_none(parsed))
+        jobs = [job] if job else []
+    prefix = _org_prefix(db, user)
+    ids = {_project_uuid(job, prefix) for job in jobs} - {None}
+    return [p for i in sorted(ids) if (p := db.get(Project, i)) is not None]
+
+
 def _parse_job_id(job_id: str) -> uuid.UUID | None:
     """
     The path parameter as a UUID, or None if it is not one.

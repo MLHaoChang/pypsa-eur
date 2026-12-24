@@ -110,7 +110,7 @@ def _admitted(session, name: str, args: dict, tier: str) -> str | None:
     from services.chat_tools import PRE_DISPATCH_VALIDATORS
 
     try:
-        restrictions.require_allowed(restrictions.capture(session), tier)
+        restrictions.require_allowed(restrictions.capture(session, name, args), tier)
     except Exception:  # noqa: BLE001 — a rule that blocks or cannot be read: own path
         return "restricted"
     if guards.check(name, args, tier):
