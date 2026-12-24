@@ -1,11 +1,14 @@
 """Rows that keep to the names of the assets, whatever their order (E1-54).
 
 linopy 0.8.0 joins two expressions of the same size by position: it takes over the names of the first and does not
-look at those of the second (numbers it puts in the order of the names itself). PyPSA 1.1.2 builds the ramp rows from an output in the
-order of the asset list and a limit in the order of the alphabet, as soon as one asset of the kind has a size to
-choose. So a ramp limit could land on another generator or link. ``install`` puts the second in the order of the
-first, only where both hold the same names. Anything else is left as it was: PyPSA joins an hour to the hour before
-it by position on purpose.
+look at those of the second (numbers it puts in the order of the names itself). PyPSA 1.1.2 builds the ramp rows from
+an output in the order of the asset list and a limit in the order of the alphabet, as soon as one asset of the kind
+has a size to choose. So a ramp limit could land on another generator or link. ``install`` puts the second in the
+order of the first, only where both hold the same names. Anything else is left as it was: PyPSA joins an hour to the
+hour before it by position on purpose.
+
+The package ``services.solver`` installs it when it is imported; ``tests/test_whole_numbers.py`` fails for a module
+that solves without importing it.
 
 ``test_a_plan_that_breaks_a_ramp_limit_is_no_result`` fails once linopy or PyPSA does this itself.
 """
@@ -36,7 +39,7 @@ def _in_order_of(first, other, skip=()):
 
 
 def install() -> None:
-    """Correct linopy for every model in the process, once. Call it at import from every module that solves."""
+    """Correct linopy for every model in the process, once."""
     original = expressions.merge
     if getattr(original, "keeps_to_labels", False):
         return
