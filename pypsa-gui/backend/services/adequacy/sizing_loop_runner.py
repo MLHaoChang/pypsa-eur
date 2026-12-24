@@ -76,6 +76,7 @@ from services.solver.pcs_statcom import (
     stands,
     store_stands,
 )
+from services.solver.run_deadline import one_run
 from services.solver.runtime import _AbortWatcher
 from services.solver.torsional_bands import ASSUMED_INPUTS
 from services.solver.vintage_store import _frozen_vintage_store
