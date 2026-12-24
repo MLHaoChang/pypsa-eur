@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, lru_cache
 
 import numpy as np
 
@@ -38,7 +38,7 @@ class PlantLaw:
     @cached_property
     def stationary(self) -> np.ndarray:
         """``(m + 1,)``: the chance that exactly j units are down."""
-        step = self._transitions()
+        step = self.transitions
         # The balance equations with one of them replaced by "the chances sum to one".
         a = step.T - np.eye(self.m + 1)
         a[-1] = 1.0
@@ -47,23 +47,29 @@ class PlantLaw:
         pi = np.maximum(np.linalg.solve(a, b), 0.0)
         return pi / pi.sum()
 
-    def _transitions(self) -> np.ndarray:
-        m = self.m
-        out = np.zeros((m + 1, m + 1))
-        none = 1.0 - sum(p for _k, p in self.events)
-        for down in range(m + 1):
-            up = m - down
-            hit = np.zeros(up + 1)  # how many running units a joint event takes out
-            hit[0] = none
-            for k, p in self.events:
-                for h in range(max(0, k - down), min(k, up) + 1):
-                    hit[h] += (
-                        p * math.comb(up, h) * math.comb(down, k - h) / math.comb(m, k)
-                    )
-            still = _binomial(down, 1.0 - self.p_repair)
-            for h in np.flatnonzero(hit):
-                failed = np.convolve(_binomial(up - h, self.p_alone), still)
-                out[down, h : h + len(failed)] += hit[h] * failed
+    @cached_property
+    def transitions(self) -> np.ndarray:
+        """``(m + 1, m + 1)``: from how many units down to how many."""
+        return np.array(
+            [
+                np.convolve(self.fresh(d), _binomial(d, 1.0 - self.p_repair))
+                for d in range(self.m + 1)
+            ]
+        )
+
+    def fresh(self, down: int) -> np.ndarray:
+        """``(m - down + 1,)``: the chance that so many of the running units fail in one step, ``down`` being out."""
+        m, up = self.m, self.m - down
+        hit = np.zeros(up + 1)  # how many running units a joint event takes out
+        hit[0] = 1.0 - sum(p for _k, p in self.events)
+        for k, p in self.events:
+            for h in range(max(0, k - down), min(k, up) + 1):
+                hit[h] += (
+                    p * math.comb(up, h) * math.comb(down, k - h) / math.comb(m, k)
+                )
+        out = np.zeros(up + 1)
+        for h in np.flatnonzero(hit):
+            out[h:] += hit[h] * _binomial(up - h, self.p_alone)
         return out
 
 
@@ -80,25 +86,91 @@ def built_shares(shares, built: float) -> tuple[float, ...]:
     return tuple(x / whole for x in out) if len(out) > 1 else ()
 
 
-def unit_law(u, step_h: float | None = None, *, m: int | None = None) -> PlantLaw:
-    """The law of a plant ``u`` (``copt.CoptUnit`` with ``shares``), or of its first ``m`` units, for a step of
-    ``step_h`` hours, None for one."""
+def unit_law(u) -> PlantLaw:
+    """The law of a plant ``u`` (``copt.CoptUnit`` with ``shares``) for steps of one hour."""
+    return _law_of(u.q, u.mttr_hours, u.joint, len(u.shares), None)
+
+
+@lru_cache(maxsize=512)
+def _law_of(q, mttr_hours, joint: str, m: int, step_h: float | None) -> PlantLaw:
     from services.adequacy.joint_unit_failures import joint_shares
     from services.adequacy.mc import transition_probs
 
     t = transition_probs(
-        float(u.q),
-        u.mttr_hours,
-        name=u.name,
+        float(q),
+        mttr_hours,
         **({} if step_h is None else {"step_h": step_h}),
     )
-    m = len(u.shares) if m is None else m
     by_size = {1: float(m)}
-    if u.joint:
+    if joint:
         by_size = joint_shares(
-            m, "run", high=u.joint == "high", low=u.joint == "low"
+            m, "run", high=joint == "high", low=joint == "low"
         ).by_size
     return plant_law(m, by_size, t.p_fail, t.p_repair)
+
+
+def plant_key(u) -> bytes:
+    """What tells ``u``'s units apart for a key over what a simulation reads; empty for one unit."""
+    shares = getattr(u, "shares", ())
+    return (
+        f"\x1f{shares!r}\x1f{u.joint}\x1f{u.builds_up}".encode() if shares else b""
+    )  # repr-ok: key
+
+
+def units_built(u, step: int) -> int:
+    """How many units of ``u`` stand at ``step``."""
+    if not u.builds_up or u.capacity_series is None:
+        return len(u.shares)
+    built = float(u.capacity_series[step]) / float(u.capacity_mw)
+    return len(built_shares(u.shares, built)) or (1 if built > 0.0 else 0)
+
+
+def reach_chances(laws, level: int, m: int) -> np.ndarray:
+    """``(len(laws) + 1, m + 1)``: at each step, given how many units are down then, the chance that ``level`` or more
+    of the ``m`` are down at once by the end. ``laws``: the plant's law for each change of step."""
+    g = np.ones((len(laws) + 1, m + 1))
+    g[-1, :level] = 0.0
+    for t in range(len(laws) - 1, -1, -1):
+        g[t, :level] = laws[t].transitions[:level] @ g[t + 1]
+    return g
+
+
+def reach_probability(
+    u, level: int, start: int, end: int, step_h=None
+) -> tuple[float, float]:
+    """``(chance that ``level`` or more units of the plant ``u`` are down at once in the steps from ``start`` to
+    ``end``, share of the time they are)``."""
+    m = units_built(u, start)
+    if level > m:
+        return 0.0, 0.0
+    laws = laws_between(u, m, start, end, step_h)
+    first = law_at(u, m, start, step_h)
+    g = reach_chances(laws, level, m)
+    return float(first.stationary @ g[0]), max(
+        float(x.stationary[level:].sum())
+        for x in {id(y): y for y in (first, *laws)}.values()
+    )
+
+
+def law_at(u, m: int, step: int, step_h=None) -> PlantLaw:
+    return _law_of(
+        u.q, u.mttr_hours, u.joint, m, None if step_h is None else float(step_h[step])
+    )
+
+
+def laws_between(u, m: int, start: int, end: int, step_h=None) -> list[PlantLaw]:
+    """The law of each change from one step to the next: the length of the step before it decides."""
+    return [law_at(u, m, h, step_h) for h in range(start, end - 1)]
+
+
+def stays_and_fails(law: PlantLaw, down: int, then: int) -> np.ndarray:
+    """``(down + 1,)``: given ``down`` units out and ``then`` out one step later, the chance that a of the first are
+    still out (and ``then - a`` new)."""
+    fresh = law.fresh(down)
+    p = _binomial(down, 1.0 - law.p_repair)
+    for a in range(down + 1):
+        p[a] *= fresh[then - a] if 0 <= then - a < len(fresh) else 0.0
+    return p / p.sum()
 
 
 def _binomial(n: int, p: float) -> np.ndarray:

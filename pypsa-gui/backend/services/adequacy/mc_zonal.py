@@ -697,7 +697,7 @@ def exact_import_metrics(z: ZonalInputs, *,
     MW on integer data). With no hub or grid storage this equals the MC's
     expected LOLE / EUE (pinned against a 4000-draw MC).
     """
-    from services.adequacy.copt import _availability_mw
+    from services.adequacy.copt import _availability_mw, unit_levels
 
     hub = z.hub
     H = hub.residual.size
@@ -727,7 +727,8 @@ def exact_import_metrics(z: ZonalInputs, *,
         off_step(firm) or any(off_step(v) for _q, v in links)
         or (a.grid is not None and (
             off_step(a.grid.residual)
-            or any(off_step(_availability_mw(u, H)) for u in a.grid.units)
+            or any(off_step(_availability_mw(u, H) * part)
+                   for u in a.grid.units for part, _p in unit_levels(u))
             or not np.isin(a.delivery_ratio, (0.0, 1.0)).all()))
         for a, firm, links, _omax in specs)
 

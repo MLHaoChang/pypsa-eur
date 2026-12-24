@@ -890,55 +890,101 @@ def _plant_chain(stream, u, H, draws, blocks, step_h=None) -> np.ndarray:  # noq
     from services.adequacy import plant_chain
 
     out = np.empty((H, draws), dtype=np.float64)
-    laws: dict = {}
-
-    def law_of(m, h):
-        d = None if step_h is None else float(step_h[h])
-        if (m, d) not in laws:
-            laws[m, d] = plant_chain.unit_law(u, d, m=m)
-        return laws[m, d]
-
-    def some(m, count):
-        """``(m, len(count))`` True for ``count`` units chosen at random."""
-        rank = stream.random((m, len(count))).argsort(axis=0).argsort(axis=0)
-        return rank < count
-
-    for _label, start, end in blocks:
+    marks = getattr(u, "certain_outage", None) or (0,) * len(blocks)
+    for (_label, start, end), level in zip(blocks, marks):
         shares = tuple(u.shares)
         if u.builds_up and u.capacity_series is not None:
             built = float(u.capacity_series[start]) / float(u.capacity_mw)
             shares = plant_chain.built_shares(shares, built) or (1.0,)
-        m = len(shares)
         part = np.asarray(shares, dtype=np.float64) / math.fsum(shares)
-        law = law_of(m, start)
-        cum = np.cumsum(law.stationary)
-        down = some(m, np.searchsorted(cum, stream.random(draws) * cum[-1], side="right"))
-        for h in range(start, end):
-            if h > start:
-                law = law_of(m, h - 1)
-                u01 = stream.random((m, draws))
-                fails = u01 < law.p_alone
-                if law.events:
-                    # At most one joint failure a step; the units it takes are any.
-                    sizes, chances = zip(*law.events)
-                    which = np.searchsorted(np.cumsum(chances), stream.random(draws),
-                                            side="right")
-                    hit = np.flatnonzero(which < len(sizes))
-                    if len(hit):
-                        fails[:, hit] |= some(m, np.asarray(sizes)[which[hit]])
-                down = np.where(down, u01 >= law.p_repair, fails)
+        first = plant_chain.law_at(u, len(shares), start, step_h)
+        laws = plant_chain.laws_between(u, len(shares), start, end, step_h)
+        steps = (_plant_steps(stream, first, laws, draws) if not level
+                 else _plant_steps_given(stream, first, laws, draws, level))
+        for h, down in enumerate(steps, start):
             # Exactly the whole when all are up, whatever the parts' rounding.
             out[h] = np.where(down.any(axis=0), part @ ~down, 1.0)
     return out
 
 
-def with_certain_outage(chain):
+def _some(stream, m: int, count) -> np.ndarray:
+    """``(m, len(count))`` True for ``count`` of ``m`` units chosen at random."""
+    rank = stream.random((m, len(count))).argsort(axis=0).argsort(axis=0)
+    return rank < count
+
+
+def _pick(stream, chances, size: int) -> np.ndarray:
+    cum = np.cumsum(chances)
+    at = np.searchsorted(cum, stream.random(size) * cum[-1], side="right")
+    return np.minimum(at, np.flatnonzero(chances)[-1])
+
+
+def _plant_steps(stream, first, laws, draws):
+    """Each step's ``(units, draws)`` mask of the units that are down."""
+    m = first.m
+    down = _some(stream, m, _pick(stream, first.stationary, draws))
+    yield down
+    for law in laws:
+        u01 = stream.random((m, draws))
+        fails = u01 < law.p_alone
+        if law.events:
+            # At most one joint failure a step; the units it takes are any.
+            sizes, chances = zip(*law.events)
+            which = np.searchsorted(np.cumsum(chances), stream.random(draws),
+                                    side="right")
+            hit = np.flatnonzero(which < len(sizes))
+            if len(hit):
+                fails[:, hit] |= _some(stream, m, np.asarray(sizes)[which[hit]])
+        down = np.where(down, u01 >= law.p_repair, fails)
+        yield down
+
+
+def _plant_steps_given(stream, first, laws, draws, level):
+    """``_plant_steps`` given that ``level`` or more units are down at once in
+    every draw, at some step. How many are down is a chain of its own; until
+    the level is reached, each of its steps is weighted with the chance to
+    reach it from there (``plant_chain.reach_chances``). Which units they are
+    is any choice of that number."""
+    from services.adequacy import plant_chain
+
+    m = first.m
+    g = plant_chain.reach_chances(laws, level, m)
+    count = _pick(stream, first.stationary * g[0], draws)
+    down = _some(stream, m, count)
+    reached = count >= level
+    kept: dict = {}
+    yield down
+    for t, law in enumerate(laws):
+        then = np.empty(draws, dtype=np.int64)
+        for d in np.unique(count):
+            for sure in (False, True):
+                who = np.flatnonzero((count == d) & (reached == sure))
+                if len(who):
+                    row = law.transitions[d]
+                    then[who] = _pick(stream, row if sure else row * g[t + 1], len(who))
+        stays = np.empty(draws, dtype=np.int64)
+        for d, d2 in set(zip(count.tolist(), then.tolist())):
+            who = np.flatnonzero((count == d) & (then == d2))
+            key = (id(law), d, d2)
+            if key not in kept:
+                kept[key] = plant_chain.stays_and_fails(law, d, d2)
+            stays[who] = _pick(stream, kept[key], len(who))
+        # Ranked at random, the units that are down first: they take 0 .. count-1.
+        rank = (stream.random((m, draws)) + ~down).argsort(axis=0).argsort(axis=0)
+        down = np.where(down, rank < stays, rank - count < then - stays)
+        count = then
+        reached = reached | (count >= level)
+        yield down
+
+
+def with_certain_outage(chain, levels=True):
     """``chain`` (a unit, a common-cause or a common-mode event) marked so that
-    every draw holds an outage of it (``_certain_outage_chain``)."""
+    every draw holds an outage of it (``_certain_outage_chain``); for a plant,
+    ``levels`` or more of its units at once, per period (0: as it comes)."""
     import copy
 
     marked = copy.copy(chain)
-    object.__setattr__(marked, "certain_outage", True)
+    object.__setattr__(marked, "certain_outage", levels)
     return marked
 
 

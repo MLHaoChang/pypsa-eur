@@ -291,6 +291,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     set — the v2 review's MINOR 10, closed by construction rather than by
     trust. Content, never ``id()``.
     """
+    from services.adequacy.plant_chain import plant_key
+
     h = hashlib.sha256()
     for u in inputs.units:
         prof = getattr(u, "profile", None)
@@ -303,6 +305,7 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         # review, finding 4).
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
         h.update(b"\x1e")
+        h.update(plant_key(u))
     h.update(b"\x1d")
     for st in inputs.storage:
         cs = getattr(st, "capacity_series", None)
