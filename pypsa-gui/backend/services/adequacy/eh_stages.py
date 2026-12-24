@@ -91,7 +91,7 @@ class FixedPlanSnapshot:
     # fleet incl. the sampled Link units — the grid surplus is MC-only).
     zonal_inputs: Any = None
     # The fleet the COPT screening actually ranked (``_screening_fleet``) and
-    # the screening's fidelity note (profiled units beyond K_EXACT netted).
+    # the screening's fidelity note (which units carry a profile).
     screening_units: list = field(default_factory=list)
     copt_fidelity_note: str | None = None
     # What the screening counts (``scope_statements``), None without one.

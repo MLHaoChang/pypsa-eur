@@ -666,3 +666,16 @@ def test_the_battery_sentence_stands_beside_every_other_cause(monkeypatch, moved
         assert field["corrected_since_text"] == (
             f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}{said}"
         )
+
+
+def test_a_study_whose_table_took_plants_at_their_average_is_marked():
+    """More than eight plants with an hourly availability (E4-56)."""
+    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 7})
+    n = _net()
+    for i in range(9):
+        assert not R.outdated(old, n), i
+        n.add("Generator", f"farm{i}", bus=n.generators.bus.iloc[0], carrier="wind", p_nom=10.0,
+              outage_rate_value=0.05, outage_rate_basis="FOR", mttr_hours=50.0,
+              p_max_pu=[0.2 + 0.6 * (h % 2) for h in range(len(n.snapshots))])  # fmt: skip
+    assert R.outdated(old, n)
+    assert not R.outdated({**old, R.ENGINE_KEY: 8}, n)

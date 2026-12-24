@@ -48,7 +48,9 @@ those fail together from this revision on.
 Revision 8 (E4-56): a generator or Link counts as the units it stands for, not
 as one machine. The hours themselves change, so an older study is marked,
 whatever it says, when in its network and settings a plant that can fail has a
-unit size below its own.
+unit size below its own. Its outage table also takes no plant at its average
+output any more: a study with more than eight plants with an hourly
+availability is marked too.
 """
 
 from __future__ import annotations
@@ -122,7 +124,7 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
     if _made_with(record) >= ENGINE_REVISION:
         return False
     made = _made_with(record)
-    if made < 8 and n is not None and _plants_split(n, ctx):
+    if made < 8 and n is not None and (_plants_split(n, ctx) or _table_averaged(n)):
         return True
     if made < 5 and n is not None and _loads_read_differently(n):
         return True
@@ -181,6 +183,17 @@ def _plants_split(n, ctx) -> bool:
     except Exception:  # noqa: BLE001  unreadable: any doubt marks it
         return True
     return False
+
+
+def _table_averaged(n) -> bool:
+    """Whether the outage table took some plants at their average output before revision 8."""
+    from services.adequacy.copt import K_EXACT, fleet_and_residual, split_fleet
+
+    try:
+        units = fleet_and_residual(n, keep_zero_capacity=True)[0]
+        return len(split_fleet(units).mixed) > K_EXACT
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
 
 
 def battery_note_field(n, text: str) -> dict:

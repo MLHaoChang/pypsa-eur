@@ -657,10 +657,9 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
     """
     Per hour ``(P[C_h < x_h], E[max(x_h − C_h, 0)])`` for the fleet
     ``units``, once per threshold array in ``xs`` — the COPT surface's own
-    recipe (``copt._screen_block``): split the fleet, net the units beyond
-    ``K_EXACT`` at expectation and the rate-zero profiled ones at full
-    availability, convolve the two-state units, mix the profiled ones
-    exactly. Units with a per-period capacity series are evaluated block by
+    recipe (``copt._screen_block``): split the fleet, net the rate-zero
+    profiled units at full availability, convolve the two-state units, mix
+    the profiled ones per hour. Units with a per-period capacity series are evaluated block by
     block at their constant block capacity, as ``screening_analysis`` does.
     The split and the table depend on the fleet only, so they are built
     ONCE per block and every threshold is read off them.
@@ -669,8 +668,7 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
         block_fleet,
         build_copt,
         deterministic_output,
-        mixture_hourly,
-        netted_expectation,
+        mixture_surfaces,
         split_fleet,
     )
 
@@ -686,12 +684,12 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
     for _label, start, end in blocks:
         hb = end - start
         split = split_fleet(block_fleet(units, start, end))
-        shift = (netted_expectation(split.netted, hb)
-                 + deterministic_output(split.deterministic, hb))
+        shift = deterministic_output(split.deterministic, hb)
         dist = build_copt(list(split.table))
-        for x, (lolp, es) in zip(xs, out):
-            lolp[start:end], es[start:end] = mixture_hourly(
-                dist, x[start:end] - shift, split.mixed)
+        read = mixture_surfaces(
+            dist, [x[start:end] - shift for x in xs], split.mixed)
+        for (chance, short), (lolp, es) in zip(read, out):
+            lolp[start:end], es[start:end] = chance, short
     return out
 
 

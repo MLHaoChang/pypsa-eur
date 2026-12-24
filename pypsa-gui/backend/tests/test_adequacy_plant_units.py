@@ -15,12 +15,12 @@ HOURS = pd.RangeIndex(8760)
 ONES = pd.Series(1.0, index=HOURS)
 
 
-def _plant(parts=4, mw=40.0, *, joint="", name="plant", **kw):
+def _plant(parts=4, mw=40.0, *, joint="", name="plant", q=0.1, **kw):
     shares = (1.0 / parts,) * parts if parts > 1 else ()
     return CoptUnit(
         name=name,
         capacity_mw=mw,
-        q=0.1,
+        q=q,
         mttr_hours=50.0,
         shares=shares,
         joint=joint,
@@ -184,18 +184,81 @@ def test_two_rows_of_two_fail_independently_and_one_row_of_four_does_not():
     assert abs(short.mean() - two) < 3.5 * short.std(ddof=1) / np.sqrt(len(short))
 
 
-def test_many_plants_with_an_hourly_availability_stay_within_the_states_allowed():
-    """Eight plants of four units would need 5^8 passes: the largest are mixed exactly, the rest is named."""
-    profile = np.linspace(0.5, 1.0, 8760)
-    fleet = [_plant(mw=40.0 + i, name=f"p{i}", profile=profile) for i in range(8)]
-    split = copt.split_fleet(fleet)
-    assert [u.name for u in split.mixed] == ["p7", "p6", "p5", "p4", "p3", "p2"]
-    assert [u.name for u in split.netted] == ["p1", "p0"]
-    note = copt.fidelity_note(split)
-    assert "beyond the exact cap of 16,384 outage states (p1, p0)" in note
-    singles = [dataclasses.replace(u, shares=()) for u in (*fleet, fleet[0])]
-    split = copt.split_fleet(singles)
-    assert (len(split.mixed), len(split.netted)) == (8, 1)
+def _eight_plants():
+    """Eight plants of four 10 MW units at 0.9 and 1.0 in turn (GK A2's case), over a day."""
+    profile = np.where(np.arange(24) % 2, 0.9, 1.0)
+    return [
+        _plant(name=f"p{i}", q=0.08, joint="mean", profile=profile) for i in range(8)
+    ]
+
+
+def test_many_plants_with_an_hourly_availability_are_added_up_and_none_is_averaged():
+    """Eight plants would need 5^8 states. Their units give 9 or 10 MW, so whole megawatts hold the exact answer."""
+    fleet = _eight_plants()
+    hours = short = 0.0
+    for unit_mw in (9, 10):
+        plant = np.zeros(4 * unit_mw + 1)
+        for up, chance in copt.unit_levels(fleet[0]):
+            plant[round(4 * up) * unit_mw] += chance
+        exact = np.ones(1)
+        for _ in fleet:
+            exact = np.convolve(exact, plant)
+        hours += 4380 * exact[:200].sum()
+        short += 4380 * (exact[:200] * (200 - np.arange(200))).sum()
+    out = copt.screening_analysis(
+        fleet, pd.Series(np.full(24, 200.0)), weights=pd.Series(np.full(24, 365.0)), voll=0.0
+    )  # fmt: skip
+    assert out["metrics"]["lole_hours"] == pytest.approx(hours, rel=1e-6)
+    assert out["metrics"]["eue_mwh"] == pytest.approx(short, rel=1e-6)
+    # At their expected output the last plants hid most of it: 0.07 h where 0.89 h is right.
+    assert hours == pytest.approx(0.8875, abs=1e-4)
+    assert out["fidelity_note"].endswith(
+        "the COPT adds them up hour by hour, in fine steps of their output."
+    )
+
+
+def test_the_hourly_sum_agrees_with_going_through_every_state(monkeypatch):
+    """Totals and every row of the ranking, beside a table and with availabilities that fit no step."""
+    rng = np.random.default_rng(5)
+    fleet = [
+        _plant(p, mw, name=f"p{i}", joint=j, profile=rng.uniform(0.2, 1.0, 300))
+        for i, (p, mw, j) in enumerate(
+            [(4, 37.3, "mean"), (3, 21.9, ""), (1, 25.0, ""), (2, 18.4, "high")]
+        )
+    ]
+    table = [_plant(1, 30.0, name="t0"), _plant(1, 20.0, name="t1")]
+    load = pd.Series(rng.uniform(20.0, 95.0, 300))
+    weights = pd.Series(rng.uniform(0.0, 3.0, 300))
+
+    def run():
+        out = copt.screening_analysis(table + fleet, load, weights=weights, voll=0.0)
+        return out["metrics"], {r["name"]: r["delta_eue_mwh"] for r in out["rows"]}
+
+    exact, ranked = run()
+    monkeypatch.setattr(copt, "MAX_STATES", 1)
+    assert copt.too_many_states(fleet)
+    summed, rows = run()
+    for key in ("lole_hours", "eue_mwh"):
+        assert summed[key] == pytest.approx(exact[key], rel=2e-3)
+    assert summed != exact
+    assert rows.keys() == ranked.keys()
+    for name, mwh in ranked.items():
+        assert rows[name] == pytest.approx(mwh, rel=2e-3), name
+
+
+def test_the_grid_side_reads_every_threshold_off_one_sum(monkeypatch):
+    from services.adequacy import mc_zonal
+
+    fleet, loads = _eight_plants(), [np.full(24, x) for x in (200.0, 230.0)]
+    made = []
+    real = copt._HourlySum
+    monkeypatch.setattr(copt, "_HourlySum", lambda *a: made.append(1) or real(*a))
+    surfaces = mc_zonal._grid_surfaces(fleet, loads, (("ALL", 0, 24),))
+    assert made == [1]
+    for load, (chance, short) in zip(loads, surfaces):
+        alone = copt.mixture_hourly(copt.build_copt([]), load, fleet)
+        assert chance == pytest.approx(alone[0], rel=1e-9)
+        assert short == pytest.approx(alone[1], rel=1e-9)
 
 
 def test_the_units_that_stand_at_each_step():

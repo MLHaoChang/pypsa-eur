@@ -25,11 +25,11 @@ baked in:
   12c-pre) carries the series as ``CoptUnit.profile``: UP is the series'
   value that hour, DOWN is zero. The table is built over the units without
   a profile and the profiled units are MIXED exactly per hour over their
-  outage states (``hourly_adequacy``), up to ``K_EXACT`` of them;
-  any beyond are netted at expected output and disclosed. Netting at the
-  expectation was measured to understate LOLE 3× and a unit's criticality
-  14× (LOLP is convex in the shortfall), which is why the mixture is the
-  rule and netting the disclosed exception. The series is attached
+  outage states (``hourly_adequacy``); where those are too many
+  (``too_many_states``) they are added up hour by hour in fine steps of
+  output (``_HourlySum``). None is netted at its expected output: that was
+  measured to understate LOLE 3× and a unit's criticality 14× (LOLP is
+  convex in the shortfall). The series is attached
   whenever it is INFORMATIVE — not identically 1 — so a constant series
   at 0.8 is honoured at 0.8·cap, exactly as the reserve margin credits it.
   A static ``p_max_pu < 1`` IS applied since Phase 12h — folded into the
@@ -62,6 +62,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
+from scipy import fft
 
 from services.adequacy.occurrence import (
     OutageRateError,
@@ -131,8 +132,8 @@ class CoptUnit:
 
 
 #: Exact per-hour mixture for up to this many profiled units (``2^K`` states
-#: per hour, vectorised over H); beyond it the smallest-mean units are netted
-#: at expected output and the payload says which (plan 12c-pre v2 §1.2).
+#: per hour, vectorised over H); a fleet with more is added up hour by hour
+#: instead (``_HourlySum``), so none is taken at its average.
 K_EXACT = 8
 #: And up to this many states together: a plant of several units has one per number of units down, so eight of them
 #: could need minutes a pass. 16,384 take about 2.5 s over a year of hours; eight single machines take 256.
@@ -360,6 +361,113 @@ def build_copt(units: list[CoptUnit], delta_mw: float | None = None) -> Capacity
     return CapacityDistribution(probs[:size], delta_mw)
 
 
+def too_many_states(mixed) -> bool:
+    """Whether the outage states of these units are too many to go through one by one."""
+    states = math.prod(max(len(getattr(u, "shares", ())) + 1, 2) for u in mixed)
+    return len(mixed) > K_EXACT or states > MAX_STATES
+
+
+class _HourlySum:
+    """The output of many profiled units together, hour by hour (E4-56): for each hour the chance of every step of
+    output, as the convolution of the units' own levels in that hour. A level between two steps is spread over both
+    (``_on_grid``). The convolution is a product of Fourier transforms, so its cost hardly depends on how many units a
+    plant has. ``dist``: the table of the other units, which it adds in as one more."""
+
+    #: Steps for all units together, and for one unit's row of hours: 8 plants take about 3 s over a year.
+    MOST_STEPS, FEWEST_STEPS, WORK = 4096, 1024, 65_536
+
+    def __init__(self, dist: CapacityDistribution, mixed, H: int):  # noqa: N803
+        self.H = H
+        # Clipped upstream (``_occurrence_profile``); a transform would read a negative output as a very large one.
+        self.avail = [np.clip(_availability_mw(u, H), 0.0, None) for u in mixed]
+        self.levels = [unit_levels(u) for u in mixed]
+        table_mw = (len(dist.probs) - 1) * dist.delta_mw
+        total = table_mw + float(np.sum(self.avail, axis=0).max(initial=0.0))
+        steps = min(max(self.WORK // len(mixed), self.FEWEST_STEPS), self.MOST_STEPS)
+        # 1, 2 or 5 times a power of ten of the table's own step, so the table's steps lie on finer ones.
+        power = math.floor(math.log10(max(total / steps, 1e-9) / dist.delta_mw))
+        self.step = next(
+            x for e in (power, power + 1) for d in (1, 2, 5)
+            if total / (x := d * 10.0**e * dist.delta_mw) <= steps * (1 + 1e-9)
+        )
+        self.n = fft.next_fast_len(int(math.ceil(total / self.step)) + len(mixed) + 3, real=True)
+        row = np.zeros(self.n)
+        for k, p in enumerate(dist.probs):
+            for at, chance in _on_grid(k * dist.delta_mw, float(p), self.step):
+                row[at] += chance
+        self.table = fft.rfft(row)
+
+    def _spectrum(self, i: int, start: int, end: int, levels=None) -> np.ndarray:
+        row = np.zeros((end - start, self.n))
+        hours = np.arange(end - start)
+        for up, chance in levels or self.levels[i]:
+            k = up * self.avail[i][start:end] / self.step
+            low = np.floor(k + 1e-9).astype(np.int64)
+            part = np.maximum(k - low, 0.0)
+            np.add.at(row, (hours, low), chance * (1.0 - part))
+            np.add.at(row, (hours, low + 1), chance * part)
+        return fft.rfft(row, axis=1)
+
+    def _chances(self, wanted, *, with_table: bool):
+        """``(start, end, [(hours, steps) chances, ...])`` for each block of hours and each of ``wanted``: None for the
+        units as they are, i for unit i always up."""
+        count = len(self.levels)
+        block = max(2**22 // (self.n * count), 1)
+        for start in range(0, self.H, block):
+            end = min(start + block, self.H)
+            each = [self._spectrum(i, start, end) for i in range(count)]
+            before = [np.ones_like(each[0])]
+            for one in each:
+                before.append(before[-1] * one)
+            after = [np.ones_like(each[0])]
+            for one in reversed(each if any(i is not None for i in wanted) else ()):
+                after.append(after[-1] * one)
+            out = []
+            for i in wanted:
+                product = before[-1] if i is None else (
+                    before[i] * after[count - 1 - i] * self._spectrum(i, start, end, [(1.0, 1.0)]))
+                out.append(fft.irfft(product * self.table if with_table else product, self.n, axis=1))
+            yield start, end, out
+
+    def read(self, xs, wanted=(None,)) -> list:
+        """For each of ``wanted``, for each residual load of ``xs``: ``mixture_hourly``'s two answers."""
+        out = [[(np.zeros(self.H), np.zeros(self.H)) for _ in xs] for _ in wanted]
+        steps = np.arange(self.n)
+        for start, end, chances in self._chances(wanted, with_table=True):
+            hours = np.arange(end - start)
+            for p, answers in zip(chances, out):
+                below = np.pad(np.cumsum(p, axis=1), ((0, 0), (1, 0)))
+                output = np.pad(np.cumsum(p * steps, axis=1), ((0, 0), (1, 0))) * self.step
+                for x, (lolp, eue) in zip(xs, answers):
+                    load = np.asarray(x[start:end], dtype=np.float64)
+                    k = np.clip(np.ceil(load / self.step - 1e-9), 0, self.n).astype(np.int64)
+                    lolp[start:end] = below[hours, k]
+                    eue[start:end] = load * below[hours, k] - output[hours, k]
+        return out
+
+    def cells(self, residual, weights, delta_mw) -> tuple:
+        """``_eue_cells`` for these units."""
+        r, w = np.asarray(residual, dtype=np.float64), np.asarray(weights, dtype=np.float64)
+        size = int(np.ceil(max(float(r.max(initial=0.0)), 0.0) / delta_mw)) + 3
+        A, B = np.zeros(size), np.zeros(size)
+        for start, end, (p,) in self._chances((None,), with_table=False):
+            x = r[start:end, None] - np.arange(self.n) * self.step
+            use = x > 1e-9
+            weight = (p * w[start:end, None])[use]
+            j = np.ceil(x[use] / delta_mw - 1e-9).astype(np.int64)
+            A += np.bincount(j, weight * x[use], minlength=size)
+            B += np.bincount(j, weight, minlength=size)
+        return A, B
+
+
+def mixture_surfaces(dist: CapacityDistribution, residuals, mixed=()) -> list:
+    """``mixture_hourly`` for several residual loads of one fleet."""
+    mixed = tuple(mixed)
+    if too_many_states(mixed) and len(residuals):
+        return _HourlySum(dist, mixed, len(residuals[0])).read(residuals)[0]
+    return [mixture_hourly(dist, x, mixed) for x in residuals]
+
+
 def mixture_hourly(dist: CapacityDistribution, residual, mixed=(),
                    *, fixed_up=frozenset()) -> tuple[np.ndarray, np.ndarray]:
     """
@@ -379,6 +487,9 @@ def mixture_hourly(dist: CapacityDistribution, residual, mixed=(),
     attribution counterfactual (unit ``i`` perfectly available). With no
     ``mixed`` units this is one plain vectorised evaluation.
 
+    With ``too_many_states`` the units are added up hour by hour instead
+    (``_HourlySum``); then at most one of them can be ``fixed_up``.
+
     A unit whose availability is zero in every hour is enumerated over ONE
     state rather than two: see the comment at ``silent`` below for why that
     is exact.
@@ -390,6 +501,9 @@ def mixture_hourly(dist: CapacityDistribution, residual, mixed=(),
     eue = np.zeros(H, dtype=np.float64)
     if not mixed:
         return 1.0 - dist.survival_vec(r), dist.expected_shortfall_vec(r)
+    if too_many_states(mixed):
+        (one,) = fixed_up or (None,)
+        return _HourlySum(dist, mixed, H).read([r], (one,))[0][0]
     avail = np.stack([_availability_mw(u, H) for u in mixed])   # (k, H)
     levels = [unit_levels(u) for u in mixed]
     # A unit that can supply NOTHING in any hour needs no state of its own.
@@ -741,13 +855,12 @@ def occurrence_units(n) -> list[tuple[str, float, object]]:
 class FleetSplit:
     """How ``split_fleet`` partitions a fleet for the COPT surface."""
     table: tuple          # two-state units, convolved into the table
-    mixed: tuple          # profiled units mixed exactly per hour (≤ K_EXACT)
-    netted: tuple         # profiled units beyond the cap, netted at expectation
+    mixed: tuple          # profiled units, mixed or added up per hour
     # Phase 12h: profiled units whose outage rate is ZERO — their
     # availability series is declared to already include outages
     # (``p_max_pu_includes_outages``), so there is no random state to mix.
     # ``_screen_block`` nets them at their FULL ``a_{i,h}``, which is exact
-    # (one state), and they never count against ``k_exact``. Defaulted so
+    # (one state), and they never count against ``K_EXACT``. Defaulted so
     # every existing ``FleetSplit(...)`` construction stays valid.
     deterministic: tuple = ()
 
@@ -768,47 +881,24 @@ def rate_is_zero(u) -> bool:
     return math.isfinite(q) and q <= 0.0
 
 
-def split_fleet(units, *, k_exact: int = K_EXACT) -> FleetSplit:
+def split_fleet(units) -> FleetSplit:
     """
-    Partition: units without a profile go into the table; profiled units are
-    mixed exactly, largest ``mean(a_{i,h})`` first, up to ``k_exact`` of
-    them and ``MAX_STATES`` states together; the remainder are netted at expected output. The order among the
-    profiled units is stable (mean descending, then name) so which units
-    are netted is a property of the data, not of frame order.
+    Partition: units without a profile go into the table, profiled units are
+    mixed per hour (``mixture_hourly``), largest ``mean(a_{i,h})`` first and
+    then by name, so their order is a property of the data, not of the frame.
 
     Phase 12h: a profiled unit whose rate is zero carries no random state,
     so it goes to ``deterministic`` instead — netted at full availability by
-    ``_screen_block``, exactly, and never burning a ``k_exact`` slot that a
-    unit with real outages needs. (Measured on nine units at load 300:
-    leaving one in the mixture displaces a real unit into the netted
-    approximation, 96.828 h against the exact 98.379 h.)
+    ``_screen_block``, exactly.
     """
     table = tuple(u for u in units if u.profile is None)
     profiled = [u for u in units if u.profile is not None]
     deterministic = tuple(u for u in profiled if rate_is_zero(u))
-    profiled = [u for u in profiled if not rate_is_zero(u)]
-    profiled.sort(key=lambda u: (
+    mixed = [u for u in profiled if not rate_is_zero(u)]
+    mixed.sort(key=lambda u: (
         -float(np.nanmean(np.asarray(u.profile, dtype=np.float64))) * float(u.capacity_mw),
         u.name))
-    mixed, netted, states = [], [], 1
-    for u in profiled:
-        more = states * max(len(getattr(u, "shares", ())) + 1, 2)
-        if len(mixed) < k_exact and more <= MAX_STATES:
-            mixed.append(u)
-            states = more
-        else:
-            netted.append(u)
-    return FleetSplit(table=table, mixed=tuple(mixed), netted=tuple(netted),
-                      deterministic=deterministic)
-
-
-def netted_expectation(netted, H: int) -> np.ndarray:  # noqa: N803
-    """``Σ_j (1 − q_j)·a_{j,h}`` over the netted units — what is subtracted
-    from the residual for the units beyond the exact cap. Zero when none."""
-    out = np.zeros(int(H), dtype=np.float64)
-    for u in netted:
-        out += (1.0 - float(u.q)) * _availability_mw(u, H)
-    return out
+    return FleetSplit(table=table, mixed=tuple(mixed), deterministic=deterministic)
 
 
 def deterministic_output(deterministic, H: int) -> np.ndarray:  # noqa: N803
@@ -1080,12 +1170,6 @@ def is_flag_deterministic(u) -> bool:
     return bool(getattr(u, "outages_in_availability", False)) and rate_is_zero(u)
 
 
-NETTED_ROW_NOTE = (
-    "beyond the exact-mixture cap: netted at expected output, so this row "
-    "understates the unit's outages (netting was measured to understate a "
-    "profiled unit's criticality up to 14x)")
-
-
 #: Bin the counterfactual evaluations when at least this many units are mixed
 #: (Phase 12e §2). A CONSTANT-FREE rule: the crossover between the binned and
 #: the direct path is not a fixed ratio — the direct path costs ``α + β·H`` per
@@ -1186,7 +1270,7 @@ def _eue_binned(dist: CapacityDistribution, cells) -> float:
 
 def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
                           residual_load: pd.Series, *, weights: pd.Series,
-                          voll: float, mixed=(), netted=(),
+                          voll: float, mixed=(),
                           deterministic=(),
                           horizon_hours: float | None = None) -> list[dict]:
     """
@@ -1211,14 +1295,11 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     are 0 and ΔEUE remains the ranking.
 
     Phase 12c-pre: ``units`` are the TABLE units (``dist`` was built over
-    them); ``mixed`` are the profiled units mixed per hour and ``netted``
-    those beyond the cap, exactly as ``split_fleet`` returned them and as
-    ``hourly_adequacy`` saw them. A table unit's counterfactual is the
-    deconvolve-and-shift table under the SAME mixture; a mixed unit's is the
-    mixture with its state fixed UP (``ΔEUE_i = EUE(mixture) −
-    EUE(s_i ≡ 1)``); a netted unit's is the residual with its full
-    ``a_{j,h}`` netted instead of ``(1−q_j)·a_{j,h}`` — and its row carries
-    ``note`` saying the netting understates it.
+    them); ``mixed`` are the profiled units mixed per hour, as
+    ``split_fleet`` returned them and as ``hourly_adequacy`` saw them. A
+    table unit's counterfactual is the deconvolve-and-shift table under the
+    SAME mixture; a mixed unit's is the mixture with its state fixed UP
+    (``ΔEUE_i = EUE(mixture) − EUE(s_i ≡ 1)``).
 
     Phase 12h: ``deterministic`` are the rate-zero profiled units, already
     netted at full availability in the residual. Their counterfactual IS the
@@ -1227,7 +1308,6 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     its ``note``.
     """
     mixed = tuple(mixed)
-    netted = tuple(netted)
     deterministic = tuple(deterministic)
     r = residual_load.to_numpy(dtype=np.float64)
     w = weights.reindex(residual_load.index).fillna(0.0).to_numpy(dtype=np.float64)
@@ -1247,8 +1327,10 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     # byte-for-byte. The switch is evaluated HERE — once per call, and
     # `screening_analysis` calls this once per period block, so a block with
     # few mixed units is not charged for a histogram it does not need.
-    binned = len(mixed) >= BIN_MIN_MIXED
-    cells = _eue_cells(r, mixed, w, dist.delta_mw) if binned else None
+    added = _HourlySum(dist, mixed, r.shape[0]) if too_many_states(mixed) else None
+    binned = len(mixed) >= BIN_MIN_MIXED or added is not None
+    cells = (added.cells(r, w, dist.delta_mw) if added
+             else _eue_cells(r, mixed, w, dist.delta_mw) if binned else None)
 
     base_eue = _eue_binned(dist, cells) if binned else _eue(dist, r)
     rows: list[dict] = []
@@ -1275,7 +1357,12 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
         note = deterministic_row_note(u) if rate_is_zero(u) else None
         todo.append((u, _eue_binned(perfect, cells) if binned
                      else _eue(perfect, r), note))
-    for i, u in enumerate(mixed):
+    if added:
+        # Each less than the figure the same sum gives, not the table's reading of it.
+        (_, whole), *up = (x[0] for x in added.read([r], (None, *range(len(mixed)))))
+        todo += [(u, base_eue - float(((whole - eue_h) * w).sum()), None)
+                 for u, (_lolp, eue_h) in zip(mixed, up)]
+    for i, u in enumerate(() if added else mixed):
         # A mixed unit's counterfactual FIXES its state up, which changes the
         # cells — so it needs its own binning pass (k of them, not n).
         if binned:
@@ -1283,21 +1370,6 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
                 r, mixed, w, dist.delta_mw, fixed_up=frozenset({i}))), None))
         else:
             todo.append((u, _eue(dist, r, fixed_up=frozenset({i})), None))
-    for u in netted:
-        # Base residual already nets (1−q)·a; perfect availability nets a.
-        #
-        # These keep the DIRECT path even on a binned call: the counterfactual
-        # shifts the residual itself, so it changes every cell and would need
-        # its own `_eue_cells` pass — no cheaper than the mixture pass it would
-        # replace. That makes a netted row's ΔEUE asymmetric, `base_binned −
-        # perfect_direct`, which is sound only because the binning is exact
-        # rather than an approximation (F2; measured worst rel 6.2e-13). If
-        # binning ever became approximate, this subtraction would carry the
-        # approximation error with nothing to cancel it, and these rows would
-        # have to move to a binned counterfactual too (shipped-code review,
-        # finding 8; pinned by F2i).
-        todo.append((u, _eue(dist, r - float(u.q) * _availability_mw(u, r.shape[0])),
-                     NETTED_ROW_NOTE))
     for u in deterministic:
         # No outages to price: the residual already nets this unit at its
         # full ``a_{i,h}``, so "perfectly available" is the fleet as-is.
@@ -1354,32 +1426,24 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     return rows
 
 
-def fidelity_note(split: FleetSplit, *, k_exact: int = K_EXACT) -> str | None:
+def fidelity_note(split: FleetSplit) -> str | None:
     """The one sentence the ``/copt`` payload says about profiled units;
     None when the fleet has none."""
-    if not split.mixed and not split.netted:
+    if not split.mixed:
         return None
     names = ", ".join(u.name for u in split.mixed)
-    text = (f"{len(split.mixed)} unit(s) carry both an availability series "
+    how = ("adds them up hour by hour, in fine steps of their output."
+           if too_many_states(split.mixed)
+           else "mixes them exactly per hour over their outage states.")
+    return (f"{len(split.mixed)} unit(s) carry both an availability series "
             f"and outage data ({names}): outages are sampled on the series "
-            "and the COPT mixes them exactly per hour over their outage "
-            "states.")
-    if split.netted:
-        more = ", ".join(u.name for u in split.netted)
-        cap = (f"{k_exact}" if len(split.mixed) >= k_exact
-               else f"{MAX_STATES:,} outage states")
-        text += (f" {len(split.netted)} more beyond the exact cap of "
-                 f"{cap} ({more}) are netted at expected output; their "
-                 "criticality rows understate their outages.")
-    return text
+            f"and the COPT {how}")
 
 
 def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
-                       voll: float, delta_mw: float | None = None,
-                       k_exact: int = K_EXACT) -> dict:
+                       voll: float, delta_mw: float | None = None) -> dict:
     """
-    The whole COPT surface for one fleet, in one call: split, net the
-    remainder, build the table over the two-state units, mix the profiled
+    The whole COPT surface for one fleet, in one call: split, build the table over the two-state units, mix the profiled
     ones per hour, attribute. Returns ``metrics``, ``rows``, ``split``,
     ``dist``, ``residual`` (as evaluated) and ``fidelity_note``.
 
@@ -1390,19 +1454,18 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
     the single-block pipeline above runs unchanged on the block's residual
     and weights — EXACT for piecewise-constant capacity, where folding the
     series into ``profile`` would have pushed every asset with a build year
-    into the ``2^k`` mixture and the netted approximation beyond ``K_EXACT``.
+    into the ``2^k`` mixture.
     Merge: ``lole``/``eue`` summed, ``lolp_max`` the max, ``by_period`` the
     union, criticality rows merged BY NAME (``ΔEUE`` and the € summed,
     severity recomputed, a ``note`` kept if any block set one), the split
-    reported once per unit — ``netted`` if netted in any block, else
-    ``mixed`` — and ``dist`` / ``residual`` as dicts keyed by block label.
+    reported once per unit, and ``dist`` / ``residual`` as dicts keyed by block label.
     When no unit carries a series this is the single-block path, byte for
     byte (plan v1 review, finding 8).
     """
     units = list(units)
     if not any(getattr(u, "capacity_series", None) is not None for u in units):
         return _screen_block(units, residual_load, weights=weights, voll=voll,
-                             delta_mw=delta_mw, k_exact=k_exact)
+                             delta_mw=delta_mw)
 
     from services.adequacy.activity import period_blocks
 
@@ -1416,7 +1479,7 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
         per[label] = _screen_block(
             block_fleet(units, start, end), residual_load.iloc[start:end],
             weights=w_full.iloc[start:end], voll=voll, delta_mw=delta_mw,
-            k_exact=k_exact, horizon_hours=horizon_hours)
+            horizon_hours=horizon_hours)
 
     lole = sum(a["metrics"]["lole_hours"] for a in per.values())
     eue = sum(a["metrics"]["eue_mwh"] for a in per.values())
@@ -1455,50 +1518,43 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
     # unit with zero capacity in every block entered no table and gets no
     # criticality row, so reporting it in `split.table` would describe a
     # fleet the numbers do not come from (shipped-code review, finding 7).
-    # A unit netted in ANY block is reported netted — that is the disclosure
-    # the fidelity note exists to make.
     # Phase 12h: `deterministic` is rebuilt here as ONE FIELD alongside the
-    # other three — not as a merge-only extra — because a field the merge
+    # other two — not as a merge-only extra — because a field the merge
     # alone sets is empty on every single-block network, which is the
     # ordinary case (plan v6 §H2b; v4 review). The bucket is disjoint from
-    # the other three by construction: `q` and `profile is None` are unit
+    # the other two by construction: `q` and `profile is None` are unit
     # properties that `replace` carries into every block unchanged.
-    netted_names = {u.name for a in per.values() for u in a["split"].netted}
     det_names = {u.name for a in per.values() for u in a["split"].deterministic}
-    mixed_names = {u.name for a in per.values() for u in a["split"].mixed} - netted_names
-    table_names = {u.name for a in per.values() for u in a["split"].table} \
-        - mixed_names - netted_names
+    mixed_names = {u.name for a in per.values() for u in a["split"].mixed}
+    table_names = {u.name for a in per.values() for u in a["split"].table} - mixed_names
     split = FleetSplit(
         table=tuple(u for u in units if u.name in table_names),
         mixed=tuple(u for u in units if u.name in mixed_names),
-        netted=tuple(u for u in units if u.name in netted_names),
         deterministic=tuple(u for u in units if u.name in det_names))
     return {"metrics": metrics, "rows": rows, "split": split,
             "dist": {label: a["dist"] for label, a in per.items()},
             "residual": {label: a["residual"] for label, a in per.items()},
-            "fidelity_note": fidelity_note(split, k_exact=k_exact)}
+            "fidelity_note": fidelity_note(split)}
 
 
 def _screen_block(units, residual_load: pd.Series, *, weights: pd.Series,
-                  voll: float, delta_mw: float | None, k_exact: int,
+                  voll: float, delta_mw: float | None,
                   horizon_hours: float | None = None) -> dict:
     """One fleet at constant capacities over one residual series — the
     12c-pre pipeline, unchanged (``screening_analysis`` before Phase 12d)."""
-    split = split_fleet(units, k_exact=k_exact)
+    split = split_fleet(units)
     H = len(residual_load)
     res = residual_load
-    if split.netted or split.deterministic:
+    if split.deterministic:
         res = residual_load - pd.Series(
-            netted_expectation(split.netted, H)
-            + deterministic_output(split.deterministic, H),
+            deterministic_output(split.deterministic, H),
             index=residual_load.index)
     dist = build_copt(list(split.table), delta_mw=delta_mw)
     metrics = hourly_adequacy(dist, res, weights=weights, mixed=split.mixed)
     rows = attribute_criticality(list(split.table), dist, res, weights=weights,
                                  voll=voll, mixed=split.mixed,
-                                 netted=split.netted,
                                  deterministic=split.deterministic,
                                  horizon_hours=horizon_hours)
     return {"metrics": metrics, "rows": rows, "split": split, "dist": dist,
             "residual": res,
-            "fidelity_note": fidelity_note(split, k_exact=k_exact)}
+            "fidelity_note": fidelity_note(split)}

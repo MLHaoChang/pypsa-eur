@@ -76,7 +76,6 @@ def build_copt_payload(
     from services.adequacy.island_config import project_island
     from services.adequacy.activity import period_blocks as _period_blocks
     from services.adequacy.copt import (
-        K_EXACT,
         table_step,
         is_flag_deterministic as _is_flag_deterministic,
         must_take_generators,
@@ -185,12 +184,9 @@ def build_copt_payload(
             "must_take": n_must_take,
             "delta_mw": table_step(units),
             # Phase 12c-pre disclosure: which units carry a profile INTO the
-            # sampled fleet, which of those were netted beyond the exact
-            # cap, and the sentence that says so. `fidelity` above stays the
+            # sampled fleet, and the sentence that says so. `fidelity` above stays the
             # engine enum the comparison table keys on.
-            "profile_units": [u.name for u in split.mixed] + [u.name for u in split.netted],
-            "netted_beyond_cap": [u.name for u in split.netted],
-            "k_exact": K_EXACT,
+            "profile_units": [u.name for u in split.mixed],
             # Phase 12h, as M5 and F8 left it. Three kinds of unit the
             # profile lists above cannot describe:
             #  * a unit whose STATIC p_max_pu was folded into its capacity
