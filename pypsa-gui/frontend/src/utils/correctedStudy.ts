@@ -29,6 +29,8 @@ export const forStudy = (s: StudyMarks, text: string): string =>
   s?.corrected_since_text !== RANGE_CAUSE ? withAdded(text, s?.corrected_since_text)
     : text.replace(/corrected the reliability calculation after (the last|the|this) study ran/,
       (_, which: string) => `changed the assumed failure data that ${which === 'the last' ? which : 'this'} study used`)
+      // the off-grid stress and sizing use no failure data
+      .replace(', expected shortfall and off-grid results', ' and expected shortfall').replace(', off-grid results', '')
 
 /** On the Results card, which names the figures it covers. */
 export const CORRECTED_BANNER_TEXT =
