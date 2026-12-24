@@ -342,6 +342,11 @@ def test_the_joint_method_keeps_the_least_cost_result_when_it_does_not_converge(
     tmp_path,
 ):
     n, spec = site(None, pair_mva=10.0)
+    # one hour with a small import has a solution, else the study is refused before the choice
+    small = n.snapshots[0]
+    n.loads_t.p.loc[small] = 22.0
+    n.generators_t.p.loc[small, "market"] = n.links_t.p0.loc[small, "grid_import"] = 2.0
+    n.links_t.p1 = -n.links_t.p0
     out = run(tmp_path, n, spec=spec)
     result = invest_campus(out, method="milp")
     assert "does not converge" in result["fallback"]

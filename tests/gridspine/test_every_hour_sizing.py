@@ -541,6 +541,38 @@ def test_the_power_factor_row_leaves_hours_out_by_its_own_rule():
         assert count_hours(row, none, [(2030, 0), (2030, 1)])["status_as_is"] == status
 
 
+def test_an_hour_without_supply_is_not_counted_as_not_judged():
+    """``_not_supplied`` names it; any other hour without a reading takes the pass away."""
+    none = SimpleNamespace(of=lambda check: ([], None))
+    hours = [(2030, 0), (2030, 1)]
+    for cut, status in ((frozenset({(2030, 1)}), "pass"), (frozenset(), "unknown")):
+        row = {
+            "check": "campus_voltage",
+            "status_as_is": "pass",
+            "status_with_measures": "pass",
+            "detail": "",
+            "_hours": ({(2030, 0)}, set()),
+        }
+        assert count_hours(row, none, hours, cut)["status_as_is"] == status
+
+
+def test_the_check_at_other_power_factors_gets_the_worst_hours_too(
+    tmp_path, monkeypatch
+):
+    run = tmp_path / "run"
+    motors(run)
+    got = {}
+
+    def cases(spec, hourly, metrics, selection, *args, **more):
+        got["hours"] = set(selection["hour"])
+        raise ContractError("far enough")
+
+    monkeypatch.setattr(cs, "load_pf_cases", cases)
+    with pytest.raises(ContractError, match="far enough"):
+        cs.load_pf_campus(run)
+    assert got["hours"] == set(cs.study_hours(run)["hour"]) >= {7}
+
+
 @pytest.mark.parametrize(
     "n, hours_of_run, words",
     [(3, 12, "Judged at the chosen hours only, 3 of 12."), (12, 12, ""), (3, None, "")],
