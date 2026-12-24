@@ -104,7 +104,7 @@ def test_the_check_after_the_solve_reads_the_same_demand_and_the_basis_says_it(f
 
     assert limit(out) == pytest.approx(limit(stated), abs=1e-3)
     assert (
-        "the power factor of 1 of 1 load behind the connection is assumed (gpu 0.95)"
+        "the power factor of 1 of 1 load behind the connection is assumed (“gpu” 0.95)"
         in out["basis_note"]
     )
     assert "power factor of" not in stated["basis_note"]
@@ -113,7 +113,7 @@ def test_the_check_after_the_solve_reads_the_same_demand_and_the_basis_says_it(f
 def test_an_unreadable_campus_file_is_said(folder):
     _write(folder, "dc", 0.85).write_text("campus: [")
     line = _note(_net())
-    assert "is assumed (dc 0.95)" in line and line.endswith(
+    assert "is assumed (“dc” 0.95)" in line and line.endswith(
         "so its power factors were not used"
     )
 
@@ -174,7 +174,7 @@ def test_a_load_on_any_bus_behind_the_connection_counts(folder):
     q, rows, _ = load_reactive.behind(n, "trafo")
     assert [r["load"] for r in rows] == ["dc", "it_load"] and q.tolist() == [32.0, 20.0]
     assert load_reactive.solve_tags(n, "trafo", folder)[0][0] == "it_load"
-    assert "between the connection and “it_load” draw" in _note(n)
+    assert "between the connection and “it_load” is not counted" in _note(n)
 
 
 def test_a_link_that_draws_power_behind_the_connection_is_named(folder):
@@ -185,7 +185,7 @@ def test_a_link_that_draws_power_behind_the_connection_is_named(folder):
         "“electrolyser” counts at power factor 1, so the converters and the STATCOM can be too small"
     )
     n.links.at["elsewhere", "bus0"] = "campus"
-    assert _note(n).startswith("“electrolyser”, “elsewhere” count at")
+    assert _note(n).startswith("“electrolyser” and “elsewhere” count at")
 
 
 def test_a_plain_solve_keeps_the_note_with_the_sizes(tmp_path):
@@ -193,7 +193,7 @@ def test_a_plain_solve_keeps_the_note_with_the_sizes(tmp_path):
 
     n = _net()
     cfg = _run(n)
-    said = "PCS/STATCOM sizes: the power factor of 1 of 1 load behind the connection is assumed (dc 0.95)"
+    said = "PCS/STATCOM sizes: the power factor of 1 of 1 load behind the connection is assumed (“dc” 0.95)"
     assert compute_cost_breakdown(n, cfg)["pcs_statcom_notes"] == [said]
     n.loads_t.q_set["dc"] = [30.0, 18.0]
     cfg = _run(n)
@@ -315,12 +315,22 @@ def test_another_grid_connection_does_not_lead_into_the_grid(folder, role):
     assert _note(n) is None
 
 
-def test_the_note_names_what_lies_between_the_connection_and_a_load(folder):
+def test_the_note_names_what_is_not_counted_and_says_the_effect_once(folder):
     n = _it_hall()
-    assert _note(n) == (
-        "the reactive power that the transformers and cables between the connection and “it” draw is not counted, "
+    far = (
+        "the reactive power of the transformers and cables between the connection and “it” is not counted, "
         "so the converters and the STATCOM can be too small"
     )
+    assert _note(n) == far
+    n.loads_t.q_set["dc"] = 0.0
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "electrolyser", bus0="campus", bus1="h2", p_nom=5.0)
+    assert _note(n) == (
+        "the power factor of 1 of 2 loads behind the connection is assumed (“dc” 0.95). "
+        f"“electrolyser” counts at power factor 1, and {far}"
+    )
     for k in range(6):
-        n.add("Load", f"h{k}", bus="it", p_set=1.0, q_set=0.1)
-    assert "“it”, “h0”, “h1”, “h2”, “h3” and 2 more draw" in _note(n)
+        n.add("Load", f"h{k}", bus="it", p_set=1.0)
+    said = _note(n)
+    assert "“h3” 0.95 and 2 more). " in said
+    assert "“it”, “h0”, “h1”, “h2”, “h3” and 2 more is not counted" in said

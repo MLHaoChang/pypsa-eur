@@ -305,44 +305,49 @@ def _behind(
     )
 
 
+def _named(items: list[str]) -> str:
+    """The items as a sentence lists them, at most `NAMED` of them."""
+    if len(items) > NAMED:
+        items = [*items[:NAMED], f"{len(items) - NAMED} more"]
+    return " and ".join([", ".join(items[:-1]), items[-1]] if items[1:] else items)
+
+
 def sizing_note(n, link: str, rows: list[dict], error: str | None) -> str | None:
     """What a result of the converter sizing on ``link`` says of the reactive demand it was sized for: the assumed
-    power factors in ``rows`` (`behind`), what counts at none, and a campus file it could not read. None when all
-    of it is stated."""
+    power factors in ``rows`` (`behind`), then all that makes the sizes too small, and a campus file it could not
+    read. It follows a colon and has no full stop. None when all of it is stated and counted."""
     if gl is None:
         return NO_RULE
     said = []
     open_ = [r for r in rows if r["source"] == gl.DEFAULT]
     if open_:
-        each = ", ".join(f"{r['load']} {round(r['pf'], 3):g}" for r in open_)
+        each = _named([f"“{r['load']}” {round(r['pf'], 3):g}" for r in open_])
         said.append(
             f"the power factor of {len(open_)} of {len(rows)} load{'' if len(rows) == 1 else 's'} behind the "
             f"connection is assumed ({each})"
         )
     buses = _buses_behind(n, link)
-    far = [
-        r["load"]
-        for r in rows
-        if n.loads.at[r["load"], "bus"] != n.links.at[link, "bus1"]
-    ]
-    if far:
-        shown = ", ".join(f"“{x}”" for x in far[:NAMED]) + (
-            f" and {len(far) - NAMED} more" if len(far) > NAMED else ""
-        )
-        said.append(
-            f"the reactive power that the transformers and cables between the connection and {shown} draw is not "
-            "counted, so the converters and the STATCOM can be too small"
-        )
-    links = [x for x in gl.links_off_ac(n) if n.links.at[x, "bus0"] in buses]
+    links = [f"“{x}”" for x in gl.links_off_ac(n) if n.links.at[x, "bus0"] in buses]
+    at = n.loads["bus"]
+    far = [f"“{r['load']}”" for r in rows if at[r["load"]] != n.links.at[link, "bus1"]]
+    causes = []
     if links:
-        each = ", ".join(f"“{x}”" for x in links)
+        causes.append(
+            f"{_named(links)} {'counts' if len(links) == 1 else 'count'} at power factor 1"
+        )
+    if far:
+        causes.append(
+            "the reactive power of the transformers and cables between the connection and "
+            f"{_named(far)} is not counted"
+        )
+    if causes:
         said.append(
-            f"{each} {'counts' if len(links) == 1 else 'count'} at power factor 1, so the converters and the STATCOM "
-            "can be too small"
+            f"{', and '.join(causes)}, so the converters and the STATCOM can be too small"
         )
     if error:
         said.append(f"{error}, so its power factors were not used")
-    return "; ".join(said) or None
+    said[1:] = [f"{x[0].upper()}{x[1:]}" for x in said[1:]]
+    return ". ".join(said) or None
 
 
 def solve_tags(n, link: str, folder: Path | None) -> list[list]:

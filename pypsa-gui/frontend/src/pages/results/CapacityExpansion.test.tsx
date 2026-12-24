@@ -225,7 +225,7 @@ it('refuses to print a total system cost built on an unknown CAPEX', async () =>
 })
 
 it('says what the converter and STATCOM sizes rest on, and nothing without them', async () => {
-  const said = 'PCS/STATCOM sizes: the power factor of 1 of 2 loads behind the connection is assumed (dc 0.95)'
+  const said = 'PCS/STATCOM sizes: the power factor of 1 of 2 loads behind the connection is assumed (“dc” 0.95)'
   vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...unavailablePayload(), pcs_statcom_notes: [said] })
   renderPage()
   expect((await screen.findByTestId('pcs-statcom-note')).textContent).toBe(`${said}.`)
