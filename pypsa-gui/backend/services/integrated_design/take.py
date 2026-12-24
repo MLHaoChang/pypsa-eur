@@ -58,12 +58,13 @@ class Refused(Exception):
 @dataclasses.dataclass(frozen=True)
 class Plan:
     """What taking the design changes. ``rows``: per component the new rows with their series; ``held``: per table each
-    size that is no longer open; ``gone``: the units that leave; ``config``: the solver settings that change; ``island``: the settings for running
+    size that is no longer open; ``paid``: those of ``held`` that the site has already; ``gone``: the units that leave; ``config``: the solver settings that change; ``island``: the settings for running
     without the grid, None when they stay; ``told``: the list for the user."""
 
     rows: Mapping[str, Mapping[str, dict]]
     series: Mapping[str, Mapping[str, Mapping[str, Any]]]
     held: Mapping[str, Mapping[str, float]]
+    paid: Mapping[str, tuple[str, ...]]
     gone: tuple[str, ...]
     params: Mapping[str, Mapping[str, dict]]
     config: Mapping[str, Any]
@@ -280,6 +281,7 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
             df: {x: size for x, (_, size) in sizes.items()}
             for df, sizes in held.items()
         },
+        paid=_paid(n, held),
         gone=tuple(sorted(gone)),
         params=params,
         config={k: v for k, v in after.items() if v != settings[k]},
@@ -299,6 +301,7 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
             for df, found in series.items()
         },
         "held": plan.held,
+        "paid": plan.paid,
         "gone": plan.gone,
         "config": _json(plan.config),
         "island": plan.island,
@@ -368,6 +371,26 @@ def _gone(held: Mapping[str, Mapping[str, tuple[float, float]]]) -> frozenset[st
         for x, (_, least) in held.get(df, {}).items()
         if least <= 0
     )
+
+
+def _paid(n, held) -> dict[str, tuple[str, ...]]:
+    """The held rows that stand there today. The investment case tells what is bought by its price, and by the size an
+    open row starts from, which a fixed one no longer says (``baseline.plan_baseline``). So these cost nothing more."""
+    from services.results.baseline import _first_period
+
+    first, out = _first_period(n), {}
+    for df, sizes in held.items():
+        for x, (now, least) in sizes.items():
+            year = float(getattr(n, df).at[x, "build_year"])
+            if least <= 0 or now <= 0 or (first is not None and year > first):
+                continue
+            if least > now * (1 + 1e-9):
+                raise Refused(
+                    f"{W._clean(x)} has {W._plain(now)} already and has to grow to {W._plain(least)}. The app cannot write "
+                    "that as one unit yet. Enter the two parts as two units, and run the integrated design again."
+                )
+            out[df] = (*out.get(df, ()), x)
+    return out
 
 
 def _can_be_solved(n, config, plan: Plan) -> None:
@@ -484,6 +507,12 @@ def built(network, plan: Plan):
             frame.loc[
                 name, [size, f"{size}_opt", f"{size}_extendable"]
             ] = [least, least, False]  # fmt: skip
+        for name in plan.paid.get(df, ()):
+            for col in frame.columns:
+                if col in ("overnight_cost", "capital_cost"):
+                    frame.at[name, col] = 0.0
+                elif col.startswith("inv_"):  # a battery's price in parts
+                    frame.at[name, col] = math.nan
         frame[f"{size}_extendable"] = frame[f"{size}_extendable"].astype(bool)
     for component, rows in plan.rows.items():
         df = _TABLES[component]

@@ -42,12 +42,15 @@ def project(name):
 
 @pytest.fixture
 def opened(client, monkeypatch):
-    """A project from a template, open and saved, with a design in it that adds ``counts``."""
+    """A project from a template, open and saved, with a design in it that adds ``counts``. ``engines``: what one of
+    them has today, and what it has at least."""
 
-    def made(tid, counts):
+    def made(tid, counts, **engines):
         r = client.post(f"/api/projects/from_template/{tid}", params={"name": tid})
         assert r.status_code == 200, r.text
         ctx = project(tid)
+        for engine, (now, least) in engines.items():
+            ctx.network.generators.loc[engine, ["p_nom", "p_nom_min"]] = [now, least]
         found = offers.offer(
             ctx.network,
             ctx.solver_state["solver_config"],
@@ -385,6 +388,63 @@ def test_a_waiting_run_or_another_project_refuses(client, opened, monkeypatch):
     jobs = [{"project_key": ctx.registry_key, "status": "queued"}]
     monkeypatch.setattr(solve_queue.solve_queue, "list_jobs", lambda: jobs)
     assert "waiting" in refused(use(client, name, seen))
+
+
+# ── the investment case ──────────────────────────────────────────────────────
+
+
+def invested(ctx) -> dict:
+    """What the investment case has as bought: euro and year of each unit it charges."""
+    import routers.results as R
+    from models.finance import FinanceInputs
+    from services.integrated_design import normal_operation
+    from services.results.finance_case import build_finance_case
+
+    cfg = ctx.solver_state["solver_config"]
+    ran = normal_operation.dispatch(ctx.network.copy(), cfg, ctx.storage_dir)
+    assert ran.state == C.SERVED, ran.reason
+    fin = FinanceInputs.model_validate(cfg.finance)
+    case = build_finance_case(ran.solved, cfg, fin, result_df=R._result_df)
+    return {
+        x.name: (x.overnight_cost, case.asset_cod.get(x.name, case.cod).year)
+        for x in case.assets
+        if x.overnight_cost
+    }
+
+
+def test_the_investment_case_buys_what_the_list_says(client, opened):
+    name, _, found = opened("eh_datacenter_staged", TEMPLATES["eh_datacenter_staged"])
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    price = {c.id: c.capex_eur for c in found.candidates}
+    want = {
+        "genset_new_2030 (unit 1)": (price["genset_new_2030"], 2030),
+        "genset_new_2030 (unit 2)": (price["genset_new_2030"], 2030),
+        "bess_new_2027 (unit 1)": (price["bess_new_2027"], 2027),
+    }
+    got = invested(project(name))
+    assert {k: y for k, (_, y) in got.items()} == {k: y for k, (_, y) in want.items()}
+    for k, (euro, _) in want.items():
+        assert got[k][0] == pytest.approx(euro, abs=0.01)
+
+
+@pytest.mark.parametrize("today, grows", [(10.0, 10.0), (0.0, 10.0)])
+def test_what_the_site_has_is_not_bought_again(client, opened, today, grows):  # fmt: skip
+    """10 MW that stand there and 20 MW more are an investment for 20; 10 MW that must be built are one too."""
+    name, ctx, _ = opened(
+        "eh_datacenter_staged", {"genset_new_2027": 2}, genset_new_2027=(today, grows)
+    )
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    row = project(name).network.generators.loc["genset_new_2027"]
+    assert (row.p_nom, bool(row.p_nom_extendable)) == (grows, False)
+    bought = invested(project(name))
+    new = {"genset_new_2027 (unit 1)", "genset_new_2027 (unit 2)"}
+    assert set(bought) == new | (set() if today else {"genset_new_2027"})
+
+
+def test_one_that_has_to_grow_is_refused(client, opened):
+    name, *_ = opened("eh_datacenter", {"genset_new": 1}, genset_new=(5.0, 10.0))
+    told = listed(client, name)
+    assert not told["ready"] and "as two units" in told["reason"]
 
 
 # ── settings that name a unit ────────────────────────────────────────────────
