@@ -165,6 +165,9 @@ git fetch -q --no-tags --depth=1 "$remote" e4195e828ed50c4c1bd1b814f2eddbf6a2e43
 
 head=$(git rev-parse "$pr_ref")
 master=$(git rev-parse "$base_ref")
+# Merge rules from $base_branch's .gitattributes, not from this checkout's. The clone's own
+# .git/info/attributes and merge settings still count: they are the caller's.
+export GIT_ATTR_SOURCE=$master
 mbase=$(git merge-base "$master" "$head")
 behind=$(git rev-list --count --first-parent "$mbase..$master")
 
@@ -189,7 +192,7 @@ if [[ -n ${PREMERGE_EXPECT_HEAD:-} && $PREMERGE_EXPECT_HEAD != "$head" ]]; then
   reasons+=("the head is not the expected one")
 fi
 # --no-renames: a file moved out of a reviewed folder must count as changed there.
-changed=$(git -c core.quotePath=false diff --name-only --no-renames "$mbase" "$head")
+changed=$(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$head")
 
 kind=member
 if ((!only_verdicts)); then # everything up to the reviewer verdicts
@@ -224,8 +227,8 @@ code_files=()  # code overlap, waived if its tests pass on the trial merge (belo
 inv_overlap=()  # overlap files that pass if the trial merge, tests and inventory do
 reg_overlap=()  # register files that pass if the trial merge and register check do
 overlap=$(comm -12 \
-  <(git -c core.quotePath=false diff --name-only --no-renames "$mbase" "$master" | sort) \
-  <(git -c core.quotePath=false diff --name-only --no-renames "$mbase" "$head" | sort))
+  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$master" | sort) \
+  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$head" | sort))
 if [[ -z $overlap ]]; then
   echo "none"
 else
@@ -578,7 +581,7 @@ else
   git init -q "$wt"
   echo "$common_dir/objects" >"$wt/.git/objects/info/alternates"
   [[ ! -f $common_dir/shallow ]] || cp "$common_dir/shallow" "$wt/.git/shallow"
-  git -C "$wt" checkout -q --detach "$trial"
+  env -u GIT_ATTR_SOURCE git -C "$wt" checkout -q --detach "$trial"
 
   # Nothing of the caller's environment reaches the tests: no GitHub token, no proxy, and a
   # home folder of their own. This protects against mistakes, not against code that wants

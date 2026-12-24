@@ -35,6 +35,8 @@ from pathlib import Path
 GATE_FILES = Path(__file__).resolve().parent / "gate_files.py"
 NOTE = re.compile(r"\.scratch/.+\.(md|png|jpg|jpeg|webp)", re.DOTALL)
 BATCH_NAME = re.compile(r"claude/batch-[\w./-]*\w")
+# Every entry, whatever .gitmodules says, and a rename under both names.
+DIFF = ("diff-tree", "-r", "-z", "--no-renames", "--ignore-submodules=none")
 PLAIN_FILE = {"100644", "000000"}  # no symlink, submodule or executable
 
 
@@ -49,12 +51,12 @@ def git(cwd, *args):
 
 def changed(cwd, a, b):
     """Paths that differ; a rename counts under both its names."""
-    out = git(cwd, "diff-tree", "-r", "-z", "--no-renames", "--name-only", a, b)
+    out = git(cwd, *DIFF, "--name-only", a, b)
     return [p for p in out.split("\0") if p]
 
 
 def only_notes(cwd, parent, commit):
-    fields = git(cwd, "diff-tree", "-r", "-z", "--no-renames", parent, commit)
+    fields = git(cwd, *DIFF, parent, commit)
     fields = fields.split("\0")[:-1]
     for meta, path in zip(fields[::2], fields[1::2]):
         modes = {meta.split()[0].lstrip(":"), meta.split()[1]}
@@ -164,6 +166,7 @@ def carries(ok, head, base, base_name="master", batches=None, cwd=None):
     if not is_ancestor(cwd, ok, head):
         gone = "the approved commit is not in the head's history: read it all"
         return False, gone
+    # From the merge base on purpose, not as premerge.sh compares: it is stricter.
     since = git(cwd, "merge-base", base, head).strip()
     gate = changes_a_gate_file(cwd, since, head)
     kinds, broke, previous = [], [], ok

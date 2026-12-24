@@ -1433,6 +1433,59 @@ def test_a_head_that_lacks_a_commit_of_master_is_compared_with_the_merge_base(re
     assert "code       a.py" in out
 
 
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_merge_rules_come_from_master_not_from_the_checkout(
+    repos, template_script, template
+):
+    remote, clone = repos
+    commit(remote, {"a.py": "master\n"}, "master moves on")
+    publish_pr(remote, {"a.py": "pr\n"})
+    (clone / ".gitattributes").write_text("*.py merge=union\n")
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    res = run(clone, **(kw if template else {}))
+    assert "CONFLICT:\n  a.py" in res.stdout, res.stdout + res.stderr
+    assert res.returncode == 1
+
+
+def with_a_submodule(remote, clone):
+    """Master holds a submodule that .gitmodules asks git to leave out of a diff."""
+    text = '[submodule "sub"]\n\tpath = sub\n\turl = ./x\n\tignore = all\n'
+    (remote / ".gitmodules").write_text(text)
+    move_the_submodule(remote, "1" * 40)
+    git(remote, "branch", "-f", "pr", "master")
+    git(clone, "pull", "-q")
+
+
+def move_the_submodule(remote, sha):
+    git(remote, "add", ".gitmodules")
+    git(remote, "update-index", "--add", "--cacheinfo", f"160000,{sha},sub")
+    git(remote, "commit", "-q", "-m", "submodule")
+    return git(remote, "rev-parse", "HEAD")
+
+
+def test_a_submodule_counts_whatever_gitmodules_says(repos):
+    remote, clone = repos
+    with_a_submodule(remote, clone)
+    git(remote, "checkout", "-q", "pr")
+    head = move_the_submodule(remote, "2" * 40)
+    git(remote, "update-ref", "refs/pull/7/head", head)
+    git(remote, "checkout", "-q", "master")
+    move_the_submodule(remote, "3" * 40)
+    out = run(clone, comments=[], PREMERGE_WAIVE="").stdout
+    assert "code       sub" in out, out
+    assert "SECOND PASS required (e.g. sub)" in out
+
+
+def test_an_ok_does_not_carry_over_a_moved_submodule(repos):
+    remote, clone = repos
+    with_a_submodule(remote, clone)
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    git(remote, "checkout", "-q", "pr")
+    git(remote, "update-ref", "refs/pull/7/head", move_the_submodule(remote, "2" * 40))
+    git(remote, "checkout", "-q", "master")
+    assert "submodule" in refused(clone, old)
+
+
 def test_what_the_head_itself_changes_still_asks_for_its_reviews(repos):
     remote, clone = repos
     with_two_merge_bases(remote)
@@ -1875,6 +1928,12 @@ PYPI = "- pypi: https://files.pythonhosted.org/packages/a-{}.whl\n"
         (CONDA.format(1) + PYPI.format(1) + "- git+https://x.org/a\n", True),
         (CONDA.format(1) + PYPI.format(1) + '- pypi: "https:\\x2f/x.org/a"\n', True),
         (CONDA.format(1) + PYPI.format(1) + "- pypi: http://pypi.org/a/b\n", True),
+        (CONDA.format("/../../../other/a") + PYPI.format(1), True),
+        (CONDA.format("%2e") + PYPI.format(1), True),
+        (CONDA.format(1) + "- pypi: https:/x.org/a\n", True),
+        (CONDA.format(1) + "- pypi:\n    https:x.org/a\n", True),
+        (CONDA.format(1) + PYPI.format(1) + "- pypi: ./a\n", True),
+        (CONDA.format(2) + PYPI.format(1) + "  purls:\n  - pkg:pypi/a\n", False),
     ],
 )
 def test_a_new_source_in_pixi_lock_is_gate_content(repos, new, gated):
@@ -1889,6 +1948,10 @@ def test_a_new_source_in_pixi_lock_is_gate_content(repos, new, gated):
 
 
 REGISTRY = "https://registry.npmjs.org"
+
+
+def lock_v1(version):
+    return {"lockfileVersion": 1, "dependencies": {"a": {"version": version}}}
 
 
 @pytest.mark.parametrize(
@@ -1906,6 +1969,8 @@ REGISTRY = "https://registry.npmjs.org"
         ("package-lock.json", f"{REGISTRY}/a/1", "https://x.org/a/1", True),
         ("package-lock.json", f"{REGISTRY}/a/1", "git+ssh://git@x.org/a", True),
         ("package-lock.json", f"{REGISTRY}/a/1", "file:a", True),
+        ("package-lock.json", lock_v1("1.0.0"), lock_v1("1.0.1"), False),
+        ("package-lock.json", lock_v1("1.0.0"), lock_v1("http://x.org/a.tgz"), True),
     ],
 )
 def test_a_new_source_of_npm_packages_is_gate_content(repos, name, old, new, gated):

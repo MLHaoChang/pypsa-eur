@@ -154,6 +154,7 @@ def unreviewed_gate_files(members, head, master):
     problems, changed = [], set()
     for pr in members:
         sha = pr["head"]["sha"]
+        # From the merge base on purpose, not as premerge.sh compares: it is stricter.
         own = gate_files(git("merge-base", master, sha).stdout.strip(), sha)
         changed.update(own)
         problems += [

@@ -170,9 +170,16 @@ def npm_gate_parts(config):
 def lock_sources(path, text):
     """Where a lock file has its packages from: the hosts, for pixi.lock the channels too."""
     if path == LOCK:
-        # A backslash could hide an address; the file as pixi writes it has none.
-        found = re.findall(r"[\w+.-]+://[^/\s]+(?:/[^/\s]+)?|.*\\.*", text)
-        return sorted(set(found))
+        # The file as pixi writes it has no backslash, and its addresses start with
+        # https:// and hold no ".." or "%". Anything else counts in full.
+        kept = set(re.findall(r".*\\.*", text))
+        for address in re.findall(r"[\w+.-]+:(?=\S)\S*", text):
+            short = re.match(r"[\w+.-]+://[^/\s]+(?:/[^/\s]+)?", address)
+            plain = short and ".." not in address and "%" not in address
+            if not address.startswith("pkg:"):  # a package's name, not where it is from
+                kept.add(short[0] if plain else address)
+        places = re.findall(r"\b(?:conda|pypi|url)[\"']?:\s*(\S+)", text)
+        return sorted(kept | {p for p in places if not p.startswith("https://")})
     found, todo = set(), [json.loads(text)] if text else []
     while todo:
         value = todo.pop()
@@ -181,6 +188,10 @@ def lock_sources(path, text):
             if isinstance(source, str):
                 host = re.match(r"https?://[^/]+", source)
                 found.add(host[0] if host else source)
+            # An older form of the file names the source as the version.
+            version = value.get("version")
+            if isinstance(version, str) and re.search("[:/]", version):
+                found.add(version)
         todo += value.values() if isinstance(value, dict) else ()
         todo += value if isinstance(value, list) else ()
     return sorted(found)
@@ -210,7 +221,8 @@ def gate_part(commit, path):
 
 def changes(old, new):
     """``{changed path: whether it is or was an executable or a link}``"""
-    fields = git("diff", "-z", "--raw", "--no-renames", old, new).split("\0")
+    options = ("-z", "--raw", "--no-renames", "--ignore-submodules=none")
+    fields = git("diff", *options, old, new).split("\0")
     modes = [entry[1:].split()[:2] for entry in fields[:-1:2]]
     return {
         name: any(mode not in PLAIN for mode in pair)
