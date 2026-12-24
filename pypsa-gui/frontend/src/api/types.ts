@@ -784,6 +784,8 @@ export interface PreflightResult {
 export interface ImportSummary {
   buses: number; generators: number; lines: number; links: number
   storage_units: number; stores: number; loads: number; transformers: number; snapshots: number
+  /** A MATPOWER case: what the reader had to assume, in sentences. */
+  notes?: string[]
 }
 export interface ProjectInfo {
   id?: string | null

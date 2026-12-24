@@ -804,6 +804,8 @@ export interface EhTeaBlock {
   lcoa_eur_per_t?: number | null
   lcoa_status?: EhSectionStatus | null
   lcoa_note?: string | null
+  /** The two costs above are withheld: they counted plants for years they are not in service. */
+  unit_costs_out_of_date?: boolean
   /** Currency of the cost figures, as the engine reports it (absent in older reports). */
   currency?: string | null
 }
@@ -1524,15 +1526,16 @@ export interface ReserveMarginPayload {
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */
 export interface CurtailmentCauses {
-  export_limit: number
-  negative_price: number
-  both: number
-  other: number
+  export_limit: number | null
+  negative_price: number | null
+  both: number | null
+  other: number | null
 }
 
 export interface CurtailmentByCausePlant {
-  total_mwh: number
-  available_mwh: number
+  /** Null for a plant of unlimited size, which has no figure. */
+  total_mwh: number | null
+  available_mwh: number | null
   /** Absent when the split is not established. */
   by_cause_mwh?: CurtailmentCauses
   by_period?: Record<string, CurtailmentCauses>
@@ -1680,6 +1683,8 @@ export const resultsApi = {
       // The name predates FOM and is API; `fom_eur_per_year` is the O&M share.
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       h2_produced_mwh: number
@@ -1691,6 +1696,8 @@ export const resultsApi = {
       h2_produced_mwh: number
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       lcoh_eur_per_mwh_h2: number
@@ -1763,8 +1770,9 @@ export const resultsApi = {
         capacity_mw: number
         energy_mwh: number
         capacity_factor_pct: number
-        curtailment_mwh: number
-        curtailment_pct: number
+        // null where the row has no curtailment (storage, thermal plant, unlimited size).
+        curtailment_mwh: number | null
+        curtailment_pct: number | null
         // null (never 0) on an integer (MIP) solve: priced at bus prices
         // that are not prices — see price_limit.
         market_value_eur_per_mwh: number | null
