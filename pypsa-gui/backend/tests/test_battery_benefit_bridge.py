@@ -99,6 +99,9 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
     )
     at_full_depth = cells * annuity(REAL, wear["life_years"])
     price = power + cells
+    # What the whole price is worth when paid in 2028 or 2029, each in that year's money (E5-24).
+    paid_2028 = price / (1 + PRICES) ** 2
+    paid_2029 = price / (1 + PRICES) / (1 + NOMINAL)
     ends = {t.part: t for t in free.op.terminal_terms if t.asset == "bess"}
 
     def left(rate, cost):
@@ -129,12 +132,9 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
         "whole years of cell life": cells
         * (annuity(REAL, counted) - annuity(REAL, record.life_years))
         * all_years,
-        # Open: the money year of the first purchase.
-        "first purchase in 2030 money, paid in 2029": -(price - price / (1 + PRICES))
-        / (1 + NOMINAL),
         # Open (issue 08): construction timing and contingency are not in the sizing.
-        "40 % paid a year earlier": -0.4 * price * (1 - 1 / (1 + NOMINAL)),
-        "contingency": -0.05 * price * (0.4 + 0.6 / (1 + NOMINAL)),
+        "40 % paid a year earlier": -0.4 * (paid_2028 - paid_2029),
+        "contingency": -0.05 * (0.4 * paid_2028 + 0.6 * paid_2029),
         # Open: the battery's sales fade as wind and PV do.
         "sales fade": pv(
             sum(free.op.lines[k] - none.op.lines.get(k, 0.0) for k in trade)
