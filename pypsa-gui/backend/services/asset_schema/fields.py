@@ -314,10 +314,10 @@ GENERATOR: tuple[FieldSpec, ...] = (
               "PV holds the voltage, Slack absorbs the imbalance. Slack also shows the external grid's short-circuit "
               "power and resistance-to-reactance ratio.", kind="enum", options=("PQ", "PV", "Slack")),
     FieldSpec("q_max_mvar", "performance", "Maximum reactive power", "Most reactive power the generator can give to "
-              "hold the voltage. The AC power flow names the hours above it but doesn't keep to it. Leave empty when "
+              "hold the voltage. The AC power flow names the snapshots above it but doesn't keep to it. Leave empty when "
               "unknown.", "Mvar", "Mvar"),
     FieldSpec("q_min_mvar", "performance", "Minimum reactive power", "Least reactive power the generator can give, "
-              "negative for what it can take in. The AC power flow names the hours below it but doesn't keep to it. "
+              "negative for what it can take in. The AC power flow names the snapshots below it but doesn't keep to it. "
               "Leave empty when unknown.", "Mvar", "Mvar"),
     FieldSpec("sk_max_mva", "performance", "Maximum short-circuit power", "Short-circuit power of the external "
               "grid at its strongest, for fault and harmonic studies. Leave empty when unknown.", "MVA", "MVA",
