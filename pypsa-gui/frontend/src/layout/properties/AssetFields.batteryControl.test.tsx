@@ -14,7 +14,7 @@ import type { FS } from './cardKit'
 
 vi.mock('../../hooks/useProjectFlow', async orig => ({ ...await orig<object>(), useProjectFlow: vi.fn() }))
 
-const NEEDED = 'Needed before the battery counts at the grid connection.'
+const NEEDED = 'Needed before the battery counts at the grid connection:'
 let form: FS = {}
 
 function flow(links: string[] | undefined, isPending = false) {
@@ -47,9 +47,20 @@ describe("a battery's automatic control", () => {
     expect(screen.queryByText(NEEDED)).toBeNull()
     await userEvent.selectOptions(control, 'automatic')
     expect(screen.getByTestId('asset-connections-relief_protects')).toBeTruthy()
-    expect(screen.getAllByText(NEEDED)).toHaveLength(3)
+    expect(screen.getAllByText(NEEDED)).toHaveLength(1)
+    expect(screen.getAllByText('Needed')).toHaveLength(3)
     await userEvent.selectOptions(control, 'none')
     expect(screen.queryByText(NEEDED)).toBeNull()
+  })
+
+  it('stops asking for what is entered', () => {
+    card({ relief_control: 'automatic', relief_protects: '["tie"]', relief_response_s: '1' })
+    expect(screen.getByText(NEEDED)).toBeTruthy()
+    expect(screen.getAllByText('Needed')).toHaveLength(1)
+    cleanup()
+    card({ relief_control: 'automatic', relief_protects: '["tie"]', relief_response_s: '1', relief_failure_on_demand: '0' })
+    expect(screen.queryByText(NEEDED)).toBeNull()
+    expect(screen.queryByText('Needed')).toBeNull()
   })
 
   it('stores the ticked connections as a sorted list, and none as empty', async () => {
@@ -72,7 +83,7 @@ describe("a battery's automatic control", () => {
   it('keeps a connection that has gone, and says so, until it is taken out', async () => {
     card({ relief_control: 'automatic', relief_protects: '["old","tie"]' })
     const gone = screen.getByRole('checkbox', { name: /^old/ })
-    expect(screen.getByText('no grid connection of this site')).toBeTruthy()
+    expect(screen.getByText('no grid connection of this site: untick it')).toBeTruthy()
     await userEvent.click(gone)
     expect(form.relief_protects).toBe('["tie"]')
   })
@@ -81,7 +92,7 @@ describe("a battery's automatic control", () => {
     flow(undefined, true)
     card({ relief_control: 'automatic', relief_protects: '["tie"]' })
     expect((screen.getByRole('checkbox', { name: 'tie' }) as HTMLInputElement).checked).toBe(true)
-    expect(screen.queryByText('no grid connection of this site')).toBeNull()
+    expect(screen.queryByText(/no grid connection of this site/)).toBeNull()
   })
 
   it.each([[undefined, []], ['', []], ['nonsense', []], ['{"a":1}', []], ['["a",3]', ['a']]])('reads %j as %j', (text, names) => {
