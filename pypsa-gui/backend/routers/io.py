@@ -869,7 +869,7 @@ def _parse_matpower(n, text: str) -> None:
         # MATPOWER embeds demand at the bus rather than in a separate table.
         pd, qd = (float(row[2]) if len(row) > 2 else 0), (float(row[3]) if len(row) > 3 else 0)
         if pd or qd:
-            n.add("Load", f"load_{bus_i}", bus=bus_name, p_set=pd, q_set=qd)
+            n.add("Load", f"load_{bus_i}", bus=bus_name, p_set=pd, q_set=qd, q_set_source="file")
         # Gs and Bs are MW drawn and MVAr given at 1 pu.
         if len(row) > 9 and (row[4] or row[5]):
             kv = row[9] or 1.0
