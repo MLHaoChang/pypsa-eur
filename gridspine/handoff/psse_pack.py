@@ -97,6 +97,7 @@ from gridspine.handoff.test_battery import (
     ratings_json,
 )
 from gridspine.ingest.pandapower_source import registry_from_net
+from gridspine.schema.chain import chain_record
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.model_set import manifest as model_set_manifest
 from gridspine.schema.switches import refuse_built
@@ -190,7 +191,6 @@ _REPCA1_NEEDS_PLANT = (
 )
 #: The head line of a .dyr record: bus number, 'MODEL', 'ID'.
 _DYR_HEAD = re.compile(r"^\s*(\d+)\s+'[^']*'\s+'([^']*)'")
-_FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 #: how a load case changes its load, per kind (D3, D4)
 _LOAD_NOTES = {
     "load_step": "one step of constant-MVA PL at t_event_s",
@@ -393,6 +393,7 @@ def check_system_request(
     system_cases=None,
     dispatch_points=None,
     chain_fingerprint=None,
+    chain_stage=None,
 ) -> tuple:
     """
     ``(system cases, {raw: RawIds})`` of a pack for these ``write_psse_pack``
@@ -405,13 +406,7 @@ def check_system_request(
     in that .dyr; and no id is a battery case's, no file name already the pack's.
     """
     refuse_built(campus)
-    if chain_fingerprint is not None and not (
-        isinstance(chain_fingerprint, str) and _FINGERPRINT.fullmatch(chain_fingerprint)
-    ):
-        raise ContractError(
-            f"psse pack: chain_fingerprint {chain_fingerprint!r} is not 64 lower-case "
-            "hex digits"
-        )
+    chain_record("psse pack", chain_fingerprint, chain_stage)
     if (system_cases is None) != (dispatch_points is None):
         raise ContractError(
             "psse pack: give system_cases and their dispatch_points together, or neither"
@@ -615,6 +610,7 @@ def write_psse_pack(
     system_cases=None,
     dispatch_points=None,
     chain_fingerprint=None,
+    chain_stage=None,
 ) -> dict:
     """
     Write the pack into ``out`` and return its manifest (also written as
@@ -676,6 +672,7 @@ def write_psse_pack(
         system_cases=system_cases,
         dispatch_points=dispatch_points,
         chain_fingerprint=chain_fingerprint,
+        chain_stage=chain_stage,
     )
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -818,9 +815,7 @@ def write_psse_pack(
         )
         files.append(RATINGS_JSON)
     system = {}
-    fingerprint = (
-        {} if chain_fingerprint is None else {"chain_fingerprint": chain_fingerprint}
-    )
+    cited = chain_record("psse pack", chain_fingerprint, chain_stage)
     if sys_cases:
         new, system = _write_system(
             out, sys_cases, dispatch_points, raw_ids, names["dyr"], case
@@ -831,7 +826,7 @@ def write_psse_pack(
             if notes:
                 system["dispatch_points"][label]["plant_assumed"] = notes
         (out / SYSTEM_JSON).write_text(
-            json.dumps(system | fingerprint, indent=2) + "\n",
+            json.dumps(system | cited, indent=2) + "\n",
             encoding="utf-8",
             newline="\n",
         )
@@ -887,8 +882,7 @@ def write_psse_pack(
     manifest.update(system)
     if incomplete := _incomplete(campus, sync_lines):  # only then, so bytes stay
         manifest["incomplete"] = incomplete
-    if chain_fingerprint is not None:
-        manifest["chain_fingerprint"] = chain_fingerprint
+    manifest.update(cited)
     (out / "README.md").write_text(_readme(manifest), encoding="utf-8")
     # every file but the manifest, hashed from its bytes on disk (GC-27)
     manifest["files"] = {f: file_sha256((out / f).read_bytes()) for f in files}
@@ -1037,6 +1031,7 @@ def _readme(m) -> str:
         lines += [
             "## Study chain",
             "",
+            f"- record: the {m['chain_stage']} stage's",
             f"- fingerprint: `{m['chain_fingerprint']}`",
             "",
         ]

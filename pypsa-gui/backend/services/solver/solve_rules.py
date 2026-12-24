@@ -53,6 +53,21 @@ def _co2_hourly_efficiency(n, cfg) -> bool:
     return bool(priced_by_hourly_efficiency(n, cfg))
 
 
+def _cells_wear(n, cfg) -> bool:
+    """The solve charges a battery's cells for the wear of their use (`battery_wear`)."""
+    from services.solver.battery_wear import reaches
+
+    return reaches(n, cfg)
+
+
+def _electric_by_bus(n, cfg) -> bool:
+    """E1-46: a solve left out the load on a bus named DC, LV or low voltage. Whatever the limits: a study
+    adds its own, and the hours of unserved energy are counted at the solve."""
+    from services.carrier_kind import reads_differently
+
+    return reads_differently(n)
+
+
 def _constant_load_growth(n, cfg) -> bool:
     """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
     from services.adequacy.demand import scaled_constant_loads
@@ -92,9 +107,51 @@ def _schedule_on_sized_link(n, cfg) -> bool:
     )
 
 
-#: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
-#: budget, limits per period, connection schedule or whole-number decision, which no rule reaches today. The first rule that reaches such a
-#: year brings that check with it (E1-23).
+def _converter_period_weights(n, cfg) -> bool:
+    """Issue 39: a period-by-period solve charged converter and STATCOM sizes for one year of each period."""
+    from services.solver.pcs_statcom import pcs_statcom_tags
+
+    return (
+        getattr(cfg, "solve_strategy", "full") == "myopic"
+        and bool(getattr(cfg, "multi_investment_periods", False))
+        and any(tagged is not None for tagged in pcs_statcom_tags(n))
+    )
+
+
+def _shut_branch_opens_its_ring(n, cfg) -> bool:
+    """E1-41: a line or transformer that can carry nothing in an hour kept its ring closed, and the others with
+    it. The load flow after the solve let power through one that is not in a ring too."""
+    from services.solver.open_branches import by_opening, in_a_ring
+
+    if getattr(cfg, "run_ac_pf_after_lopf", False):
+        return any(gone for _hours, gone in by_opening(n, n.snapshots))
+    return bool(in_a_ring(n, n.snapshots))
+
+
+def _margin_counts_reach(n, cfg) -> bool:
+    """E1-31: the reserve margin or the firm-power rule counted a supply that cannot reach a load."""
+    from services.solver.adequacy import reach_changes_the_margin
+
+    return reach_changes_the_margin(n, cfg)
+
+
+def _margin_branch_limits(n, cfg) -> bool:
+    """Issue 07: the reserve margin counted more than the branches let through to the loads."""
+    from services.solver.adequacy import branch_limits_change_the_margin
+
+    return branch_limits_change_the_margin(n, cfg)
+
+
+def _margin_rings(n, cfg) -> bool:
+    """Issue 09: the reserve margin let power choose its way in a ring of lines."""
+    from services.solver.adequacy import ring_changes_the_margin
+
+    return ring_changes_the_margin(n, cfg)
+
+
+#: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
+#: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
+#: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
@@ -109,6 +166,13 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
     "schedule_on_sized_link": (1, _schedule_on_sized_link),
+    "electric_by_bus": (1, _electric_by_bus),
+    "converter_period_weights": (1, _converter_period_weights),
+    "battery_wear": (1, _cells_wear),
+    "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
+    "margin_counts_reach": (1, _margin_counts_reach),
+    "margin_branch_limits": (1, _margin_branch_limits),
+    "margin_rings": (1, _margin_rings),
 }
 
 

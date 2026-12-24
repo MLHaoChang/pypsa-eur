@@ -266,7 +266,9 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes",
                # E4-14: the import Links whose site side was assumed.
-               "site_assumed")
+               "site_assumed",
+               # E4-11: the loop judged a staged plan's goal on the average over its years.
+               "judges_the_average")
 
 FIRM_IMPORT_NOTE = "grid import taken as never failing"
 
@@ -284,6 +286,14 @@ def _assumption_words(loop):
     firm = [n for n in (notes or ()) if isinstance(n, str) and n.startswith(FIRM_IMPORT_NOTE)]
     taken = ("the verdict rests on an import taken as firm: " + "; ".join(firm)) if firm else ""
     return "; ".join(filter(None, (site, taken)))
+
+
+def _loop_note(loop):
+    """What the loop's verdict rests on (``_assumption_words``) and the average of a staged plan; "" for neither."""
+    from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE
+    average = LOOP_JUDGES_THE_AVERAGE if loop.get("judges_the_average") is True else ""
+    return " ".join(w for w in (average, _assumption_words(loop)) if w)
+
 
 # Adequacy loops 04 (D3, GK A (25)): a loop whose nearest plan sits at or
 # below the goal without confidence, within one more sampled draw of it.
@@ -1814,8 +1824,8 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
             result["facts"][0]["rows"] = scored.rows
         if looped is not None:
             result["facts"][0]["loop"] = looped.record
-            if _assumption_words(looped.record):
-                result["note"] = _assumption_words(looped.record)
+            if said := _loop_note(looped.record):
+                result["note"] = said
         if detailed is not None:
             result["facts"][0]["detail"] = list(detailed.detail)
             if detailed.basis:

@@ -701,6 +701,15 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             except Exception:
                 pass
 
+    # The cells' wear the sizing charged by use: in the LCOE as in the per-asset LCOS, never in the opex paid.
+    from services.solver.battery_wear import by_asset
+
+    for unit, by_p in by_asset(n).items():
+        if unit in n.storage_units.index:
+            b = _bucket(str(n.storage_units.at[unit, "carrier"] or "unknown").lower())
+            _accum(b.setdefault("wear_eur", {"total": 0.0, "by_period": {}}), sum(by_p.values()),
+                   {str(p): v for p, v in by_p.items() if p is not None})
+
     # Convert €→M€ and MWh→GWh, then derive LCOE.
     def _to_meur(d):  return {"total": d["total"] / 1e6, "by_period": {k: v / 1e6 for k, v in d["by_period"].items()}}
     def _to_gwh(d):   return {"total": d["total"] / 1000.0, "by_period": {k: v / 1000.0 for k, v in d["by_period"].items()}}
@@ -734,14 +743,15 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         _curt_b = agg.get("curtailment_cost_eur") or {"total": 0.0, "by_period": {}}
         _ll_b = agg.get("lost_load_cost_eur") or {"total": 0.0, "by_period": {}}
         cash_opex_total = agg["opex_eur"]["total"] - _curt_b["total"] - _ll_b["total"]
-        lcoe_total = _lcoe(agg["capex_eur"]["total"], cash_opex_total, agg["dispatch_mwh"]["total"])
+        wear_b = agg.get("wear_eur") or {"total": 0.0, "by_period": {}}
+        lcoe_total = _lcoe(agg["capex_eur"]["total"] + wear_b["total"], cash_opex_total, agg["dispatch_mwh"]["total"])
         lcoe_pp: dict[str, float] = {}
         for p, mwh in agg["dispatch_mwh"]["by_period"].items():
             capex_pp = agg["capex_eur"]["by_period"].get(p, 0.0)
             cash_opex_pp = (agg["opex_eur"]["by_period"].get(p, 0.0)
                             - _curt_b["by_period"].get(p, 0.0)
                             - _ll_b["by_period"].get(p, 0.0))
-            lcoe_p = _lcoe(capex_pp, cash_opex_pp, mwh)
+            lcoe_p = _lcoe(capex_pp + wear_b["by_period"].get(p, 0.0), cash_opex_pp, mwh)
             if lcoe_p is not None:
                 lcoe_pp[p] = lcoe_p
 
@@ -760,6 +770,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             curtailment_cost_meur=CarrierPeriodValue(**curtailment_m),
             lost_load_cost_meur=CarrierPeriodValue(**lost_load_m),
             capex_meur=CarrierPeriodValue(**capex_m),
+            wear_cost_meur=CarrierPeriodValue(**_to_meur(wear_b)),
             dispatch_gwh=CarrierPeriodValue(**disp_g),
             lcoe_eur_per_mwh=None if priced_opex or lcoe_total is None else CarrierPeriodValue(total=lcoe_total, by_period=lcoe_pp),
         )

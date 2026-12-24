@@ -489,6 +489,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
     # p = charge (acts like load). Revenue comes from discharging into the
     # market; cost comes from charging from it.
     su_rows: list[dict] = []
+    wear_lost = False
     try:
         su_p = result_df(n, "storage_units_t", "p", "lopf")
     except Exception:
@@ -503,6 +504,9 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
         fom_static_su = fom_per_horizon(n, su_df["fom_cost"]) if "fom_cost" in su_df.columns else _pd.Series(0.0, index=su_df.index)
         max_hours_su = su_df["max_hours"].fillna(0.0) if "max_hours" in su_df.columns else _pd.Series(0.0, index=su_df.index)
 
+        from services.solver.battery_wear import by_asset, unreadable
+
+        wear_by_asset, wear_lost = by_asset(n), unreadable(n)
         for s in su_p.columns:
             if s not in su_df.index:
                 continue
@@ -547,8 +551,11 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
             asset_years, asset_years_p = _asset_years("StorageUnit", s)
             fixed_cost = fixed_rate * p_nom_s * asset_years
             fom_cost = fom_rate * p_nom_s * asset_years
+            # The cells' wear the sizing charged by use (`solver.battery_wear`): in the LP's cost, never paid.
+            wear_pp = wear_by_asset.get(str(s), {})
+            wear = float(sum(wear_pp.values()))
 
-            net_profit = discharge_revenue_total - charge_cost_total - vom_total_su - fixed_cost
+            net_profit = discharge_revenue_total - charge_cost_total - vom_total_su - fixed_cost - wear
 
             # LCOS — total cost to deliver one MWh of discharge energy.
             # Numerator includes the cost to charge (electricity bought
@@ -556,7 +563,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
             # the horizon-scaled fixed cost. Denominator = discharge MWh
             # (what the storage actually delivered, horizon-summed).
             if discharge_mwh > 1e-6:
-                lcos = (fixed_cost + vom_total_su + charge_cost_total) / discharge_mwh
+                lcos = (fixed_cost + wear + vom_total_su + charge_cost_total) / discharge_mwh
             else:
                 lcos = None
             # Spread = average discharge price − average charge price.
@@ -592,8 +599,9 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
                     dr = discharge_revenue_pp.get(p_key, 0.0)
                     cc = charge_cost_pp.get(p_key, 0.0)
                     vp = vom_pp_su.get(p_key, 0.0)
-                    np_period = dr - cc - vp - fixed_p
-                    lcos_p = ((fixed_p + vp + cc) / dm) if dm > 1e-6 else None
+                    wp = wear_pp.get(p_key, 0.0)
+                    np_period = dr - cc - vp - fixed_p - wp
+                    lcos_p = ((fixed_p + wp + vp + cc) / dm) if dm > 1e-6 else None
                     spread_p = None
                     ap_d = (dr / dm) if dm > 1e-6 else None
                     ap_c = (cc / cm) if cm > 1e-6 else None
@@ -608,6 +616,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
                         "fixed_cost_eur": _capital_derived(fixed_p),
                         "fom_cost_eur": _capital_derived(fom_p),
                         "vom_cost_eur": _safe_finite(vp),
+                        "wear_cost_eur": _safe_finite(wp),
                         "net_profit_eur": _capital_derived(np_period),
                         "lcos_eur_per_mwh": _capital_derived(lcos_p) if lcos_p is not None else None,
                         "spread_eur_per_mwh": _safe_finite(spread_p) if spread_p is not None else None,
@@ -626,6 +635,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
                 "discharge_revenue_eur": _safe_finite(discharge_revenue_total),
                 "charge_cost_eur": _safe_finite(charge_cost_total),
                 "vom_cost_eur": _safe_finite(vom_total_su),
+                "wear_cost_eur": _safe_finite(wear),
                 "fixed_cost_eur": _capital_derived(fixed_cost),
                 "fom_cost_eur": _capital_derived(fom_cost),
                 "net_profit_eur": _capital_derived(net_profit),
@@ -1000,6 +1010,7 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
         "periods": periods_list,
         "generators": gen_rows,
         "storage_units": su_rows,
+        **({"battery_wear_unreadable": True} if wear_lost else {}),
         "stores": store_rows,
         "links": link_rows,
     }

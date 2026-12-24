@@ -1387,7 +1387,7 @@ def recalculate_line_lengths() -> dict:
 # `routers/projects.py` site routes, in process through `_route`: the routes'
 # validation, lock checks, upstream timeouts and refusals apply unchanged.
 
-_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog")
+_ASSET_REFERENCE_VIEWS = ("asset_costs", "asset_schema", "attribute_catalog", "assumed_ranges")
 
 
 def get_asset_reference(view: str, component: str | None = None) -> dict:
@@ -1400,6 +1400,8 @@ def get_asset_reference(view: str, component: str | None = None) -> dict:
             "message": f"view must be one of {list(_ASSET_REFERENCE_VIEWS)}, got {_cut(view, 40)!r}"})
     if view == "asset_costs":
         return R.get_asset_costs()
+    if view == "assumed_ranges":
+        return R.get_assumed_ranges()
     if not component:
         raise HTTPException(status_code=422, detail={
             "error_kind": "invalid_tool_args", "message": f"view {view!r} needs component"})
@@ -4620,8 +4622,9 @@ def get_adequacy_results(kind: str) -> Any:
     a lookup dict, a 400 on an unknown kind, and one path outlier.
     """
     handler = _resolve_adequacy_handler(kind)
-    result = handler()
-    return _adequacy_payload(kind, result)
+    from services.adequacy.grid_connection import shortened
+
+    return shortened(_adequacy_payload(kind, handler()))
 
 
 def adequacy_path_for(kind: str) -> str:

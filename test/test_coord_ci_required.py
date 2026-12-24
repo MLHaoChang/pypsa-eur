@@ -49,6 +49,31 @@ def test_all_present():
     assert ci.missing(run("Changes", "GUI backend", "GUI frontend")) == []
 
 
+def test_a_skipped_run_does_not_stand_in_for_the_real_one():
+    skipped = [
+        ("completed", "skipped", n) for n in ("Changes", "GUI backend", "GUI frontend")
+    ]
+    real = run("Changes", "GUI frontend")
+    assert ci.missing(skipped + real) == ["GUI backend"]
+    assert ci.missing(skipped + real + run("GUI backend")) == []
+    assert ci.missing(skipped) == []
+
+
+def test_label_skip_drops_only_cancelled_runs():
+    rows = [
+        ("completed", "cancelled", "Unit", "1"),
+        ("completed", "failure", "Gridspine", "2"),
+        ("completed", "skipped", "Changes", "3"),
+    ]
+    assert ci.label_skip(rows) == ({1}, True)
+    assert ci.label_skip(rows[:2]) == (set(), False)
+    # A later pass of the same check supersedes the cancelled one, never a failure.
+    assert ci.label_skip([*rows[:2], ("completed", "success", "Gridspine", "9")]) == (
+        set(),
+        False,
+    )
+
+
 def test_cli_reads_tsv():
     out = subprocess.run(
         ["python3", str(COORD / "ci_required.py")],

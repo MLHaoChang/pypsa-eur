@@ -102,6 +102,43 @@ def _outage_basis_counts(n) -> dict[str, int]:
     return counts
 
 
+def _peak_decides(per: dict, firm: float) -> dict | None:
+    """Where no connection can bind, all supply counts in every peak hour, so the one with the peak decides."""
+    from services.adequacy.window import snapshot_label
+
+    demand, peak = per.get("demand_mw"), float(per.get("peak_mw") or 0.0)
+    if demand is None or not peak > 0:
+        return None
+    needs = float(per.get("required_mw") or 0.0)
+    at_peak = [demand[x] for x in demand.index if snapshot_label(x) in set(per.get("peak_snapshots") or [])]
+    return {
+        "hour": snapshot_label(demand.idxmax()), "load_mw": peak, "arrives_mw": firm, "buses": [],
+        "reaches_mw": firm, "needs_mw": needs,
+        "hours_short": sum(bool(firm < needs / peak * mw * (1 - 1e-9)) for mw in at_peak),
+        "shut": [], "at_limit": [], "uncounted": [], "next": None,
+    }
+
+
+def _margin_price(n, P: str, peak: float) -> float | None:
+    """What the last MW of the margin costs in the plan (the shadow price in EUR per MW): a year, or with investment
+    periods the whole horizon as the objective weighs it. None when the solve chose no size under it, or gave no
+    prices (whole units)."""
+    from services.solver.periodized_costs import fom_horizon_factor
+
+    constraints = getattr(getattr(n, "model", None), "constraints", None)
+    if constraints is None or not peak > 0:
+        return None
+    # With the equations of ``margin_flow`` the row is on the factor: 1 more of it is the peak in MW.
+    for name, mw in ((f"reserve_margin_{P}_margin", peak), (f"reserve_margin_{P}", 1.0)):
+        try:
+            price = abs(float(np.asarray(constraints[name].dual).sum())) / mw
+        except Exception:  # noqa: BLE001  (no such constraint, or a solve without prices)
+            continue
+        price /= fom_horizon_factor(n)  # the solve's costs are those of the modelled hours
+        return price if math.isfinite(price) else None
+    return None
+
+
 def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
     """
     The firm-capacity result: the solve-time stash (§2.6) joined to what the
@@ -125,6 +162,9 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
     say so beside the number rather than relying on a preflight warning the
     user saw before the solve (Phase 12b shipped-code review, finding 1).
     """
+    from services.adequacy.engine_revision import battery_note_field
+    from services.adequacy.grid_connection import MARGIN_NOTE
+
     stash = targets or {}
     opt: dict[str, dict[str, float]] = {}
     for comp, kind in (("generators", "generator"), ("storage_units", "storage")):
@@ -191,12 +231,11 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         return f if math.isfinite(f) else default
 
     def _firm(row, cap, derate) -> float:
-        """The row's firm credit: its share of the import cap when it sits
-        behind a grid_import Link (``cap``, GK A on #1998 (6)), so the rows
-        sum to the period's ``firm_fixed_mw``; else derate x capacity."""
-        capped = row.get("cap")
-        if isinstance(capped, dict):
-            return _fin(capped.get("member_credit_mw"), 0.0)
+        """The row's firm credit: what the branches let through of it where
+        one can bind (``credit_mw``, issue 07), so that the rows add up to the
+        period's figure; else derate x capacity."""
+        if row.get("credit_mw") is not None:
+            return _fin(row["credit_mw"], 0.0)
         return derate * cap if cap is not None else 0.0
 
     # ── first pass: built capacity and the gross credit, per row ──────────
@@ -213,6 +252,39 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         bases.setdefault(str(row.get("basis") or ""), set()).add(str(row.get("name")))
         rows_by_period.setdefault(period, []).append((row, cap))
 
+    # Issue 07: where a branch can bind, what the built sizes deliver together
+    # in the peak hour that decides. The rows are that hour's.
+    from services.adequacy.window import snapshot_label
+    from services.solver.margin_flow import deciding_hour
+    delivered: dict[str, float] = {}
+    in_solve: dict[str, float] = {}
+    deciding: dict[str, dict] = {}
+    for P, per in (stash.get("periods") or {}).items():
+        flow, peak = per.get("flow"), per.get("peak_mw")
+        if flow is None:
+            continue
+        sizes = {f'{r["kind"]}:{r["name"]}': cap for r, cap in rows_by_period.get(str(P), [])}
+        for comp, nom in (("lines", "s_nom"), ("transformers", "s_nom"), ("links", "p_nom")):
+            df = getattr(n, comp)
+            for name, mw in df.get(f"{nom}_opt", df[nom]).items():
+                sizes[comp, str(name)] = _fin(mw, 0.0)
+        built = flow.built(sizes).firm(sizes)
+        delivered[str(P)] = built["firm_mw"]
+        # The solve splits power by the impedances of the old sizes, so a margin it met can be missed as built.
+        resized = flow.resized(sizes)
+        in_solve[str(P)] = flow.firm(sizes)["firm_mw"] if resized else built["firm_mw"]
+        for row, _cap in rows_by_period.get(str(P), []):
+            row["credit_mw"] = built["by_supply"].get(f'{row["kind"]}:{row["name"]}', 0.0)
+        if not peak:
+            continue
+        found = deciding_hour(flow, built, per["required_mw"] / peak)
+        needed = per["required_mw"] * (1.0 - BINDING_TOLERANCE)
+        found["resized"] = resized if built["firm_mw"] < needed <= in_solve[str(P)] else []
+        found["uncounted"] = (per.get("deciding") or {}).get("uncounted") or []
+        for one in filter(None, (found, found["next"])):
+            one["hour"] = snapshot_label(n.snapshots[one.pop("at")])
+        deciding[str(P)] = found
+
     # ── the net-load window, per period (Phase 12b) ───────────────────────
     #
     # The margin credits every profile-bearing member on the hours when
@@ -223,7 +295,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
     # reports what each member's derate would have been on it. A second
     # proxy, never a correction — and "netted capacity" is not "VRE": it is
     # every unit whose availability varies, thermal maintenance included.
-    from services.adequacy.window import peak_window, snapshot_label
+    from services.adequacy.window import peak_window
 
     net_by_period: dict[str, dict] = {}
     derate_net_by_row: dict[int, float | None] = {}
@@ -268,6 +340,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 # the rule by accident and hide a regression of this line —
                 # the first bite of B10 did not bite for exactly that reason.
                 contrib = row["profile"].reindex(demand.index).fillna(0.0) * float(cap)
+                if row.get("reaches") is not None:      # E1-31: only while it reaches a load
+                    contrib = contrib.where(row["reaches"].reindex(demand.index), 0.0)
                 netted_series = netted_series + contrib
             net = net - netted_series
             net_idx = peak_window(net, n_override=per.get("peak_hours_override"))
@@ -285,7 +359,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 firm_net = 0.0
                 for row, cap in rows:
                     kind = str(row.get("profile_kind") or "none")
-                    if kind == "none":
+                    reaches = row.get("reaches")
+                    if kind == "none" and reaches is None:
                         continue
                     derate = float(row.get("derate", 0.0) or 0.0)
                     if kind == "varying":
@@ -293,15 +368,24 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                         # the other window — a `_finite`-guarded skipna mean,
                         # so an all-NaN window reads 0.0, not NaN.
                         q = _fin(row.get("q"), 0.0)
-                        avail = _fin(row["profile"].reindex(net_idx).mean(), 0.0)
+                        prof = row["profile"].reindex(net_idx)
+                        avail = _fin(prof.mean(), 0.0)
+                        if reaches is not None and not reaches.reindex(net_idx).any():
+                            avail = 0.0
                         dn = (1.0 - q) * avail
                         dn = max(0.0, min(1.0, dn if math.isfinite(dn) else 0.0))
                         derate_net_by_row[id(row)] = dn
+                    elif reaches is not None:
+                        # Constant, but cut off in some hours.
+                        dn = max(0.0, min(1.0, (1.0 - _fin(row.get("q"), 0.0))
+                                          * _fin(row.get("avail"), 0.0)))
+                        dn *= float(reaches.reindex(net_idx).any())
+                        derate_net_by_row[id(row)] = dn
                     else:
                         dn = derate            # constant: window-independent
-                    if cap is not None and isinstance(row.get("cap"), dict):
-                        # Behind a grid import: its share of the cap, scaled
-                        # to the other window by its own derate's ratio.
+                    if cap is not None and row.get("credit_mw") is not None:
+                        # What arrives of it, scaled to the other window by
+                        # its own derate's ratio.
                         firm = _firm(row, cap, derate)
                         firm_gross += firm
                         firm_net += firm * dn / derate if derate > 0 else 0.0
@@ -341,6 +425,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 "nettable": bool(row.get("nettable")),
                 "netted": netted_by_row.get(id(row), False),
                 "derate_net": derate_net_by_row.get(id(row)),
+                "peak_hours_reached": row.get("peak_hours_reached"),
             })
 
     # Phase 12c: the network fingerprint the portfolio comparison checks
@@ -360,6 +445,8 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         peak = float(per.get("peak_mw", 0.0) or 0.0)
         required = float(per.get("required_mw", 0.0) or 0.0)
         firm = float(per.get("firm_fixed_mw", 0.0) or 0.0) + firm_built.get(str(P), 0.0)
+        firm = delivered.get(str(P), firm)
+        solved = in_solve.get(str(P), firm)
         met = required > 0 and firm >= required * (1.0 - BINDING_TOLERANCE)
         by_period.append({
             "period": str(P),
@@ -371,12 +458,16 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
             # Binding = the standard SHAPED the plan: firm capacity sitting on
             # the constraint's bound. A margin the fixed fleet already meets is
             # met and NOT binding, and saying otherwise would credit the margin
-            # for capacity that was always there.
-            "binding": bool(met and firm <= required * (1.0 + BINDING_TOLERANCE)),
+            # for capacity that was always there. Asked of the figure the solve
+            # had: as built, a new size in a ring can move it either way.
+            "binding": bool(required > 0 and abs(solved - required) <= required * BINDING_TOLERANCE),
             "n_peak_hours": int(per.get("n_peak_hours", 0) or 0),
             "peak_snapshots": [snapshot_label(x) for x in (per.get("peak_snapshots") or [])],
             "max_achievable_mw": float(per.get("max_achievable_mw", 0.0) or 0.0),
             "net_window": net_by_period.get(str(P)),
+            "deciding": deciding.get(str(P)) or _peak_decides(per, firm),
+            "price_eur_per_mw": _margin_price(n, str(P), peak),
+            "price_covers": "horizon" if len(n.investment_periods) else "year",
         })
 
     return {
@@ -386,7 +477,10 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         "partial_periods": bool(partial),
         "by_period": by_period,
         "assets": assets,
+        "imports_without_data": list(stash.get("imports_without_data") or []),
+        "warning": stash.get("warning"),
         "derating_bases": {b: len(names) for b, names in sorted(bases.items())},
+        **battery_note_field(n, MARGIN_NOTE),
     }
 
 
@@ -426,6 +520,8 @@ def sanitize_reserve_margin_payload(payload: dict) -> dict:
         # Phase 12b: descend into the net-window block. Its numerics are
         # `_finite`-guarded upstream; this is belt and braces, because a NaN
         # in a nested dict is exactly as much of a 500 as one at the top.
+        if isinstance(d := r.get("deciding"), dict):
+            r["deciding"] = {k: None if isinstance(v, float) and not math.isfinite(v) else v for k, v in d.items()}
         nw = r.get("net_window")
         if isinstance(nw, dict):
             nw = dict(nw)
@@ -440,6 +536,10 @@ def sanitize_reserve_margin_payload(payload: dict) -> dict:
             r["net_window"] = nw
         rows.append(r)
     out["by_period"] = rows
+    # A result from before MARGIN-HOUR-1 that already counted which supply reaches the site averaged that over the
+    # peak hours. One from before E1-31 has no such count and was judged by neither rule.
+    out["judged_by_average"] = bool(rows) and all("deciding" not in r for r in rows) and any(
+        "peak_hours_reached" in a for a in (out.get("assets") or []))
     # Asset rows: ONLY `derate_net` is nulled — it is the one asset field the
     # model declares Optional. `derate` and `firm_mw` are `float` on the
     # model and clamped finite upstream; nulling them here would make the
@@ -483,6 +583,13 @@ def cost_before_shortfall(n, captured: dict | None) -> float | None:
     except (TypeError, ValueError, AttributeError):
         return None
     return objective - shed_cost if math.isfinite(objective) else None
+
+
+def battery_wear_eur(n) -> float | None:
+    """The part of `cost_before_shortfall` that is the wear of battery cells, which nobody pays; None without any."""
+    from services.solver.battery_wear import charged
+
+    return sum(w["objective_eur"] for w in charged(n)) or None
 
 
 def build_adequacy_report(n, cfg, targets: dict, captured: dict,
@@ -621,6 +728,7 @@ def build_adequacy_report(n, cfg, targets: dict, captured: dict,
         cost=CostBlock(
             total_system_cost_eur=total_system_cost,
             total_system_cost_reason=total_system_cost_reason,
+            battery_wear_eur=None if total_system_cost is None else battery_wear_eur(n),
             period_basis="npv_multi_period" if multi else "single_period",
             valued_to_year=_valued_to_year(n) if multi else None,
         ),

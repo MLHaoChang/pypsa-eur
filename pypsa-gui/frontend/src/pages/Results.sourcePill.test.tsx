@@ -69,6 +69,13 @@ describe('the Results header names the solve (template-e2e 58)', () => {
     expect(screen.getByTestId('results-solve-pill').textContent).toBe('not run yet')
   })
 
+  it('says on every tab that a damaged record of battery wear is left out', async () => {
+    status.current = { running: false, status: 'idle', condition: null, objective: 7.7e6, solve_time: null }
+    decomposition.current = { n_objective: 7.7e6, served_from: 'live', battery_wear_unreadable: true }
+    await renderResults()
+    expect((await screen.findByTestId('results-wear-unreadable')).textContent).toContain('leave the wear out. Solve again')
+  })
+
   // template-e2e 51 (UX ask): a solve running, started here or elsewhere, reads as running, not "not run yet".
   it('reads "running" while a solve runs', async () => {
     status.current = { running: true, status: 'running', condition: null, objective: null, solve_time: null }

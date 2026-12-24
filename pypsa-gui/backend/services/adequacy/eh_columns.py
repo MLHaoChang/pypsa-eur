@@ -19,7 +19,7 @@ import pandas as pd
 
 from models.energy_hub import EH_BESS_ROLES, EH_CUSTOM_COLUMNS, EH_INTERNAL_ROLES, EH_LINK_ROLES
 from models.process_unit import (CRITICALITY_TIERS, DC_AC_RATIO_MAX, HARMONIC_SOURCES, PROCESS_CUSTOM_COLUMNS,
-                                 PROCESS_GENERATOR_ROLES, START_METHODS)
+                                 PROCESS_GENERATOR_ROLES, RELIEF_CONTROLS, RELIEF_RESPONSE_MAX_S, RELIEF_SOURCE_MAX_CHARS, START_METHODS)
 
 _ATTR_OF = {"Bus": "buses", "Link": "links", "Generator": "generators", "Store": "stores", "Load": "loads",
            "StorageUnit": "storage_units"}
@@ -50,6 +50,10 @@ def _as_bool(value) -> bool:
     raise ValueError(f"expected true/false, got {value!r}")
 
 
+#: The largest rated apparent power that is stored (``gridspine.static.harmonics.RATED_MVA_MAX``).
+RATED_MVA_MAX = 1e6
+
+
 def coerce_eh_value(component_class: str, col: str, value):
     """The stored value for one API-written cell; ValueError names the rule.
 
@@ -70,17 +74,19 @@ def coerce_eh_value(component_class: str, col: str, value):
             raise ValueError(f"{col}: expected a number, got {value}")
         try:
             v = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{col}: expected a number, got {value!r}") from None
         if not math.isfinite(v) or v < 0:
             raise ValueError(f"{col}: must be a finite number >= 0, got {v!r}")
+        if col == "rated_mva" and v > RATED_MVA_MAX:
+            raise ValueError(f"Rated apparent power: it is above {RATED_MVA_MAX:,.0f} MVA; check the unit.")
         return v
     if kind == "float_signed":
         if value is None or value == "":
             return float("nan")
         try:
             v = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{col}: expected a number, got {value}") from None
         if not math.isfinite(v):
             raise ValueError(f"{col}: must be a finite number, got {v}") from None
@@ -92,7 +98,7 @@ def coerce_eh_value(component_class: str, col: str, value):
             return float("nan")
         try:
             v = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{col}: expected a number, got {value!r}") from None
         if not math.isfinite(v) or not 0 <= v <= 1:
             raise ValueError(f"{col}: must be within 0..1, got {v!r}")
@@ -138,9 +144,41 @@ def coerce_eh_value(component_class: str, col: str, value):
         return v
     if kind in ("harmonic_spectrum", "ride_through_curve"):
         return _checked_text(kind, value)
+    if kind == "relief_control":
+        v = "" if value is None else str(value).strip()
+        if v and v not in RELIEF_CONTROLS:
+            raise ValueError(f"Automatic overload control: “{v}” is not one of {', '.join(RELIEF_CONTROLS)}.")
+        return v
+    if kind == "relief_protects":
+        from services.adequacy.grid_connection import protected_names, protected_text
+        if value is not None and value != "" and value != [] and not protected_names(value):
+            raise ValueError("Connections it watches: give a list of names.")
+        return protected_text(protected_names(value))
+    if kind == "relief_source":
+        v = "" if value is None else str(value).strip()
+        if len(v) > RELIEF_SOURCE_MAX_CHARS:
+            raise ValueError(f"Source: it is {len(v)} characters long; the most is {RELIEF_SOURCE_MAX_CHARS}.")
+        return v
+    if kind in ("relief_response", "relief_failure"):
+        return _relief_number(kind, value)
     if kind == "text":
         return "" if value is None else str(value).strip()
     raise ValueError(f"{col}: unknown kind {kind!r}")  # pragma: no cover
+
+
+def _relief_number(kind: str, value) -> float:
+    """A battery control's start time (s) or its chance to fail (share of its starts); NaN when empty."""
+    if value is None or value == "":
+        return float("nan")
+    try:
+        v = float("nan") if isinstance(value, bool) else float(value)
+    except (TypeError, ValueError):
+        v = float("nan")
+    if kind == "relief_response" and not 0 < v <= RELIEF_RESPONSE_MAX_S:
+        raise ValueError(f"Starts within: enter more than 0 and at most {RELIEF_RESPONSE_MAX_S:g} s.")
+    if kind == "relief_failure" and not 0 <= v <= 1:
+        raise ValueError("Fails to start: enter 0 to 100 % of its starts.")
+    return v
 
 
 def sk_number(value) -> float | None:
@@ -150,7 +188,7 @@ def sk_number(value) -> float | None:
         return None
     try:
         v = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return None if math.isnan(v) else v
 
@@ -188,7 +226,7 @@ def dc_ac_ratio(value, label: str | None = "DC/AC ratio") -> float:
         return float("nan")
     try:
         v = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f"{pre}expected a number such as 1.25, got “{value}”") from None
     if math.isnan(v):
         return v
@@ -238,7 +276,8 @@ def _checked_text(kind: str, value) -> str:
 def _default(kind: str):
     return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "role": "", "bess_role": "", "tier": "",
             "process_role": "", "text": "", "harmonic_source": "", "harmonic_spectrum": "",
-            "start_method": "", "ride_through_curve": ""}[kind]
+            "start_method": "", "ride_through_curve": "", "relief_control": "", "relief_protects": "", "relief_source": "",
+            "relief_response": float("nan"), "relief_failure": float("nan")}[kind]
 
 
 def ensure_eh_column(n, component_class: str, col: str) -> None:
@@ -250,7 +289,7 @@ def ensure_eh_column(n, component_class: str, col: str) -> None:
     kind = eh_columns_for(component_class)[col]
     df[col] = pd.Series(_default(kind), index=df.index,
                         dtype=bool if kind == "bool" else
-                        float if kind in ("float_nonneg", "float_signed", "fraction", "dc_ac_ratio") else object)
+                        float if isinstance(_default(kind), float) else object)
 
 
 def normalise_eh_columns(n) -> None:
@@ -283,7 +322,7 @@ def normalise_eh_columns(n) -> None:
                         except ValueError:
                             return float("nan")
                     df[col] = df[col].map(_r).astype(float)
-                elif kind in ("float_nonneg", "float_signed", "fraction"):
+                elif isinstance(_default(kind), float):
                     df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
                 else:
                     df[col] = df[col].map(

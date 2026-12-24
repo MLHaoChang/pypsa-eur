@@ -698,6 +698,11 @@ def test_the_cable_rating_csv_names_the_basis_only_when_a_chosen_cable_has_one(
             ]
             assert "cable_r_basis" in names
         else:
+            # E9-01 changed one sentence: the design current is now the largest of every hour
+            assert data.count(b"Every hour of the study") == 1
+            data = data.replace(
+                b"Every hour of the study", b"The study's selected hours"
+            )
             assert hashlib.sha256(data).hexdigest() == MASTER_CABLE_RATING_SHA
             assert "vd_r_basis" not in out["cables"] and "cable_r_basis" not in names
 
