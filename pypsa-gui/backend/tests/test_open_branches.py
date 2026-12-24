@@ -87,6 +87,16 @@ def test_a_branch_shut_by_the_hour_opens_its_ring_in_those_hours(transformer):
     assert _unit(n) == [100.0, 15.0, 100.0, 15.0]
 
 
+def test_a_dc_ring_splits_by_resistance_in_the_hours_it_is_closed():
+    """a-b has the resistance of a-c-b and carries at most 10 MW, so 20 MW arrive. By reactance it would be 110 MW."""
+    n = _ring()
+    n.buses["carrier"] = "DC"
+    n.lines["r"] = [0.2, 0.1, 0.1]
+    n.lines["x"] = [2.0, 0.1, 0.1]
+    n.lines_t.s_max_pu["ab"] = [0, 1, 0, 1]
+    assert _unit(n) == [100.0, 20.0, 100.0, 20.0]
+
+
 def test_a_line_that_may_not_be_sized_above_0_opens_its_ring():
     n = _ring(s_nom_extendable=True, s_nom=5.0, s_nom_max=0.0, capital_cost=1.0)
     assert _unit(n) == [100.0] * 4
