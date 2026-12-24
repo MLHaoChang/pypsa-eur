@@ -86,6 +86,16 @@ def _known(
     return out
 
 
+def known_sizes(
+    n, component: str, name: str, cfg, island: Mapping | None
+) -> list[float]:
+    """The MW of every place that names a unit size for the asset; empty without one."""
+    overrides = getattr(cfg, "firm_power_unit_mw", None) or {}
+    return [
+        size for _place, size, _assumed in _known(n, component, name, overrides, island)
+    ]
+
+
 def _split(name: str, mw: float, unit: float) -> tuple[float, ...]:
     if mw <= ROUNDING * unit:
         return ()

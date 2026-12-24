@@ -430,15 +430,34 @@ def test_every_revision_has_its_rule(monkeypatch):
         4: ({**passed("ALL"), "sections": fed}, _net()),
         5: (passed("ALL"), _net()),
         6: (passed("2030", "2035"), _net()),
+        9: ({"mc_lole_h": 1.0}, _net(p_nom_mod=25.0)),
     }
     # 3 marked every "pass", as 5 does, so no study is marked by it alone any more.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3}
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 7, 8}
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for revision, (report, net) in marked_by.items():
         for made_with, old in ((revision - 1, True), (revision, False)):
             rec = _record(report=report, **{R.ENGINE_KEY: made_with})
             assert R.outdated(rec, net) is old, (revision, made_with)
+
+
+def test_only_a_plant_that_splits_marks_a_study(tmp_path):
+    """The size can come from the build step, the solver settings or the island settings (E4-56)."""
+    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 6})
+    assert not R.outdated(old, _net(p_nom_mod=100.0))
+    assert R.outdated(old, _net(p_nom_mod=50.0))
+    assert not R.outdated(old, _net(p_nom_mod=50.0, rate=0.0))
+    assert R.outdated(old, _net(p_nom_mod=500.0, p_nom_extendable=True))
+
+    def project(**sizes):
+        state = {"solver_config": types.SimpleNamespace(firm_power_unit_mw=sizes)}
+        return types.SimpleNamespace(solver_state=state, storage_dir=None)
+
+    assert R.outdated(old, _net(), project(g=25.0))
+    assert not R.outdated(old, _net(), project(g=100.0))
+    (tmp_path / "island_config.json").write_text("{")
+    assert R.outdated(old, _net(), types.SimpleNamespace(solver_state={}, storage_dir=tmp_path))
 
 
 def test_a_staged_pass_names_the_rule_as_the_cause():

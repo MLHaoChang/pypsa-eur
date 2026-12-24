@@ -38,6 +38,11 @@ is marked when an update changed one of the ends it used, and only then.
 Revision 6 (E4-11): a staged plan reaches its goal in every stage, not on the
 average year. An older "pass" is marked when its study has more than one stage,
 or does not say how many.
+
+Revision 9 (E4-56): a generator or Link counts as the units it stands for, not
+as one machine. The hours themselves change, so an older study is marked,
+whatever it says, when in its network and settings a plant that can fail has a
+unit size below its own.
 """
 
 from __future__ import annotations
@@ -46,7 +51,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 6
+ENGINE_REVISION = 9
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -67,22 +72,23 @@ STAGES_TEXT = "The goal now has to be met in every period."
 _MC_STAGES = ("mc_certify", "front")
 
 
-def outdated(record, n=None) -> bool:
+def outdated(record, n=None, ctx=None) -> bool:
     """Whether the energy-hub study ``record`` holds Monte Carlo figures that a
     later correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
-    not at hand, which proves nothing."""
+    not at hand, which proves nothing. ``ctx``: its project, whose settings can
+    name a unit size too."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    return ends_changed(record) or _calculation_corrected(record, n)
+    return ends_changed(record) or _calculation_corrected(record, n, ctx)
 
 
-def cause_text(record, n=None) -> str:
+def cause_text(record, n=None, ctx=None) -> str:
     """Why a study that ``outdated`` marks may be wrong; the calculation goes first where both changed.
-    ``n`` as in ``outdated``."""
-    if ends_changed(record) and not _calculation_corrected(record, n):
+    ``n`` and ``ctx`` as in ``outdated``."""
+    if ends_changed(record) and not _calculation_corrected(record, n, ctx):
         return RANGE_TEXT
     report = record.get("report") if isinstance(record, dict) else None
     if (
@@ -101,10 +107,12 @@ def _made_with(record: dict) -> int:
     return made_with if isinstance(made_with, int) else 0
 
 
-def _calculation_corrected(record: dict, n) -> bool:
+def _calculation_corrected(record: dict, n, ctx=None) -> bool:
     if _made_with(record) >= ENGINE_REVISION:
         return False
     made = _made_with(record)
+    if made < 9 and n is not None and _plants_split(n, ctx):
+        return True
     if made < 5 and n is not None and _loads_read_differently(n):
         return True
     # A single period's "pass" stands since revision 5, that of several since 6.
@@ -126,6 +134,32 @@ def _loads_read_differently(n) -> bool:
         return reads_differently(n)
     except Exception:  # noqa: BLE001  unreadable: any doubt marks it
         return True
+
+
+def _plants_split(n, ctx) -> bool:
+    """Whether a plant that can fail may stand for several units."""
+    from services.adequacy.island_config import project_island
+    from services.adequacy.occurrence import resolve_outage_params
+    from services.adequacy.unit_sizes import known_sizes
+
+    try:
+        cfg = (getattr(ctx, "solver_state", None) or {}).get("solver_config")
+        island = project_island(getattr(ctx, "storage_dir", None))
+        for component, frame in (("Generator", "generators"), ("Link", "links")):
+            rows = getattr(n, frame)
+            params = resolve_outage_params(n, frame)
+            for name in rows.index[
+                (params["source"] != "missing") & (params["rate"] > 0.0)
+            ]:
+                known = known_sizes(n, component, name, cfg, island)
+                if known and (
+                    bool(rows.at[name, "p_nom_extendable"])
+                    or min(known) < float(rows.at[name, "p_nom"])
+                ):
+                    return True
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
+    return False
 
 
 def corrected_fields(payload) -> dict:

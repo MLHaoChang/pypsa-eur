@@ -977,7 +977,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
         return {"state": "stale", "reason": "sidecars_changed"}
     from services.adequacy.engine_revision import REASON, outdated
 
-    if outdated(rec, getattr(ctx, "network", None)):
+    if outdated(rec, getattr(ctx, "network", None), ctx):
         return {"state": "stale", "reason": REASON}
     if moved is None:
         return {"state": "unknown", "reason": "no_sidecar_basis"}
