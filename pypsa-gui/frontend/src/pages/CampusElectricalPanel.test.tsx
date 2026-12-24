@@ -99,6 +99,12 @@ vi.mock('../api/flow', async (importOriginal) => ({
   getReliabilityGoal: (...a: unknown[]) => goalApi.getReliabilityGoal(...a),
 }))
 
+const buy = (need: string, library_id: string, units: number): InvestmentRow => ({
+  need, library_id, kind: 'transformer', units, length_km: null, invest_period: 2030, capex_eur: 1,
+  opex_eur_per_a: 0, annualised_eur_per_a: 0, existing: false, status: 'chosen', reason: null,
+  action: 'buy', purchase: 1, build_year: 2030,
+})
+
 function renderPanel(Panel: typeof CampusElectricalPanel = CampusElectricalPanel) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={client}><Panel /></QueryClientProvider>)
@@ -474,11 +480,6 @@ describe('CampusElectricalPanel', () => {
     const s = sized()
     const site = { ...s.results!.transformers[0], group: 'SITE_TRANSFO', unit_rating_mva: 100, adequate: true,
                    n_minus_1: true, recommended_unit_mva: 50 }
-    const buy = (need: string, library_id: string, units: number): InvestmentRow => ({
-      need, library_id, kind: 'transformer', units, length_km: null, invest_period: 2030, capex_eur: 1,
-      opex_eur_per_a: 0, annualised_eur_per_a: 0, existing: false, status: 'chosen', reason: null,
-      action: 'buy', purchase: 1, build_year: 2030,
-    })
     api.state.mockResolvedValue({ ...s, results: { ...s.results!,
       transformers: [s.results!.transformers[0], site],
       investment: [buy('transformer SITE_TRANSFO', 'TR_33_11_25', 3), buy('transformer GRID_IMPORT', 'TR_132_33_63', 1)],
@@ -533,6 +534,62 @@ describe('CampusElectricalPanel', () => {
     expect(v.textContent).toBe('undersized')
   })
 
+  it('does not call a size undersized when only the load flow did not converge', async () => {
+    const s = sized()
+    const t = { ...s.results!.transformers[0], units: 2, adequate: false, utilisation: 0.8, unconverged_hours: 2 }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t, { ...t, group: 'OVER', utilisation: 1.2 }] } })
+    renderPanel()
+    const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
+    expect(v.textContent).toBe('not confirmed')
+    expect(screen.getByTestId('trafo-verdict-OVER').textContent).toBe('undersized')
+    cleanup()
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t], cost: [], history: [], unresolved: [],
+      investment: [buy('transformer GRID_IMPORT', 'TR_132_33_63', 1)] } })
+    renderPanel()
+    const bought = (await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent
+    expect(bought).toContain('drafted rating not confirmed')
+  })
+
+  it('says when the compensation is sized without some of the hours', async () => {
+    const s = sized()
+    const why = 'The load flow found no solution in 1 of 4 hours, so the size is for the other hours only. First one: period 2030, hour 1.'
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!,
+      compensation: s.results!.compensation.map(c => ({ ...c, not_judged: why })) } })
+    const { unmount } = renderPanel()
+    expect((await screen.findByTestId('comp-not-judged')).textContent).toBe(why)
+    unmount()
+    api.state.mockResolvedValue(s)
+    renderPanel()
+    await screen.findByTestId('comp-capacitive')
+    expect(screen.queryByTestId('comp-not-judged')).toBeNull()
+  })
+
+  it('names the units of a group that differ in size', async () => {
+    const s = sized()
+    const t = { ...s.results!.transformers[0], units: 2, unit_rating_mva: 5 }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [
+      { ...t, group: 'UNEQUAL', unit_ratings_mva: '63 + 5' }, { ...t, group: 'EQUAL', unit_ratings_mva: null }] } })
+    renderPanel()
+    expect((await screen.findByTestId('trafo-UNEQUAL')).textContent).toContain('63 + 5 MVA')
+    expect(screen.getByTestId('trafo-EQUAL').textContent).toContain('2 × 5 MVA')
+  })
+
+  it('says once what no solution can mean, and that an older run passed beside one', async () => {
+    const s = sized()
+    const shown = async (unsolved: { out: boolean, older: boolean } | null) => {
+      cleanup()
+      api.state.mockResolvedValue({ ...s, results: { ...s.results!, unsolved } })
+      renderPanel()
+      await screen.findByTestId('compliance-pcc_reactive')
+      return [screen.queryByTestId('compliance-no-solution'), screen.queryByTestId('compliance-older-run')].map(e => e?.textContent ?? null)
+    }
+    expect(await shown(null)).toEqual([null, null])
+    expect(await shown({ out: false, older: false })).toEqual([null, null])
+    expect(await shown({ out: true, older: true })).toEqual([
+      'No solution can mean that the remaining equipment cannot carry the load. It is not proof of it.',
+      'This run is from before the app checked for hours without a solution. Run the campus study again.'])
+  })
+
   it('shows the transformer and compensation recommendations', async () => {
     api.state.mockResolvedValue(sized())
     renderPanel()
@@ -580,6 +637,34 @@ describe('CampusElectricalPanel', () => {
     api.state.mockResolvedValue({ ...sized(), stale: true })
     renderPanel()
     expect(await screen.findByText(/^The campus file, the project or the app's own checks have changed since this run\. Run the study again/)).toBeTruthy()
+  })
+
+  it('names what the island settings and the campus file hold differently, and why a run is out of date', async () => {
+    const why = 'The island settings have changed since this run. Run the study again before using these numbers.'
+    api.state.mockResolvedValue({ ...sized(), stale: true, island_out_of_date: why, island_notes: [
+      { unit: 'bess', field: 'droop_pct', settings: 5, campus: 4 },
+      { unit: 'requirements', field: 'frequency_limits.transition.rocof_hz_per_s', settings: 0.5, campus: 1 },
+      { unit: 'requirements', field: 'pickup_blocks', settings: [2, 2], campus: null },
+      { unit: 'g', field: null, settings: null, campus: null },
+      { unit: 'chp', field: 'droop_pct', settings: 5, campus: 3 },
+      { unit: 'pv', field: 'i_max_pu', settings: 1.2, campus: 1.1 },
+      { unit: null, reason: 'The last change of the island settings did not reach the campus file.' },
+    ] })
+    renderPanel()
+    const box = await screen.findByTestId('campus-island-notes')
+    expect([...box.querySelectorAll('li')].map(li => li.textContent)).toEqual([
+      'BESS, frequency droop (%): 5 in the island settings, 4 in the campus file.',
+      'Island requirements, transition: rate of change (Hz/s): 0.5 in the island settings, 1 in the campus file.',
+      'Island requirements, pickup blocks: 2 / 2 in the island settings, nothing in the campus file.',
+      'G: the campus file keeps its own control block, which was edited by hand.',
+      expect.stringMatching(/: 5 in the island settings, 3 in the campus file\.$/),
+      'and 1 more',
+    ])
+    expect(box.textContent).toContain('Set each to the same value in both and run the study again.')
+    expect([...box.querySelectorAll('p')].map(p => p.textContent)).toEqual([
+      'The last change of the island settings did not reach the campus file.',
+    ])
+    expect(screen.getByTestId('campus-results-stale').textContent).toBe(why)
   })
 
   it('says the grid code changed since the run in the results banner, once', async () => {

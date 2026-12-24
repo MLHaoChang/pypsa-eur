@@ -135,6 +135,76 @@ def test_drafting_again_does_not_overwrite_edits_unless_asked(hub):
     assert ce.draft(hub, overwrite=True)["campus_yaml"]
 
 
+def _with_blocks(hub, **blocks):
+    """The hub's campus file with ``blocks`` added by hand; returns the file and its text."""
+    spec = yaml.safe_load(ce.draft(hub, overwrite=True)["campus_yaml"])
+    spec["campus"].update(blocks)
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    return path, path.read_text()
+
+
+SWITCHES = {"BC-20": {"kind": "bus_coupler", "from_bus": "A", "to_bus": "B", "normal_position": "open"}}
+INTERLOCKS = {"IL": {"members": ["T1", "T2"], "max_closed": 1}}
+
+
+@pytest.mark.parametrize("blocks, named", [
+    ({"switches": SWITCHES}, "switches"), ({"interlocks": INTERLOCKS}, "interlocks"),
+    ({"switches": SWITCHES, "interlocks": INTERLOCKS}, "switches and interlocks")])
+@pytest.mark.parametrize("draft", [ce.draft, ce.planned_draft])
+def test_drafting_again_never_drops_switches_or_interlocks(hub, blocks, named, draft):
+    path, text = _with_blocks(hub, **blocks)
+    with pytest.raises(HTTPException) as exc:
+        draft(hub, overwrite=True)
+    assert exc.value.status_code == 422
+    assert f"The campus file has {named}, which a new draft would delete" in exc.value.detail
+    assert path.read_text() == text
+
+
+@pytest.mark.parametrize("text", ["campus: {switches: null, interlocks: {}}", "campus: [", "- a", "", "campus: null"])
+def test_a_file_without_switches_or_that_cannot_be_read_is_still_replaced(hub, text):
+    path, _ = _with_blocks(hub)
+    path.write_text(text)
+    assert ce.draft(hub, overwrite=True)["campus_yaml"] == path.read_text()
+
+
+@pytest.mark.parametrize("raw", [b"campus:\n  switches: {BC: {kind: tie}\n", b"switches: {BC: 1}\n", b"\xff\nswitches:\n"],
+                         ids=["yaml error", "beside the campus", "not text"])
+def test_a_file_that_is_no_campus_but_names_switches_is_not_replaced(hub, raw):
+    path, _ = _with_blocks(hub)
+    path.write_bytes(raw)
+    with pytest.raises(HTTPException) as exc:
+        ce.draft(hub, overwrite=True)
+    assert exc.value.status_code == 422 and "The campus file has switches" in exc.value.detail
+    assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("blocks, named", [({"switches": SWITCHES}, "switches"), ({"interlocks": INTERLOCKS}, "interlocks")])
+@pytest.mark.parametrize("draft", [ce.draft, ce.planned_draft])
+def test_drafting_again_never_drops_a_block_beside_the_campus(hub, blocks, named, draft):
+    path, text = _with_blocks(hub)
+    path.write_text(text := text + yaml.safe_dump(blocks))
+    with pytest.raises(HTTPException) as exc:
+        draft(hub, overwrite=True)
+    assert exc.value.status_code == 422
+    assert f"The campus file has {named}, which a new draft would delete" in exc.value.detail
+    assert path.read_text() == text
+
+
+@pytest.mark.parametrize("beside", [False, True])
+def test_a_campus_with_switches_is_not_saved_and_not_run(hub, beside):
+    path, text = _with_blocks(hub, **({} if beside else {"switches": SWITCHES}))
+    if beside:
+        path.write_text(text := text + yaml.safe_dump({"switches": SWITCHES}))
+    for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
+        with pytest.raises(HTTPException) as exc:
+            action()
+        assert exc.value.status_code == 422 and "switches are not supported yet" in str(exc.value.detail)
+    assert path.read_text() == text
+    assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).exists()
+    assert ce.get_state(hub)["campus_yaml"] == text
+
+
 def test_a_saved_campus_is_validated_and_a_bad_one_is_refused_with_the_field(hub):
     spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
     spec["campus"]["pcc"]["sk_min_mva"]["value"] = 1e9
@@ -317,6 +387,20 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     spec["campus"]["pcc"]["sk_max_mva"]["value"] = 2500.0
     ce.save_campus(hub, yaml.safe_dump(spec))
     assert ce.get_state(hub)["stale"]
+
+
+@pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
+@pytest.mark.parametrize("text, stale", [
+    ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
+    from gridspine.static.frequency import RUNNING_RULE
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / name
+    path.write_text(text.replace("%s", RUNNING_RULE))
+    assert bool(ce.get_state(hub)["stale"]) is stale
 
 
 @pytest.mark.parametrize("settings, match", [
@@ -804,10 +888,68 @@ def test_a_publish_that_dies_mid_rename_is_put_back(tmp_path):
     work = tmp_path / ce._RUN_PARTIAL
     work.mkdir()
     (work / "new.txt").write_text("next")
-    ce._publish_run(work, published)
+    ce._publish_run(work, published, {"margin": 0.4})
+    assert json.loads((tmp_path / ce.SETTINGS_FILE).read_text()) == {"margin": 0.4}
     assert (published / "new.txt").read_text() == "next"
     assert not (published / "kept.txt").exists()
     assert not work.exists() and not backup.exists()
+
+
+@pytest.mark.parametrize("end", ["stopped before the purchases", "purchase refused"])
+def test_the_settings_shown_are_those_of_the_sizing_shown(hub, monkeypatch, end):
+    """E8-40: the sizing was published before the purchases and its settings
+    after them, so a run that ended between the two showed the new sizing
+    beside the previous margin, and called it up to date."""
+    from gridspine.schema.contracts import ContractError
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1, "margin": 0.2})
+    seen, sized, size = [], [], ce.cs.size_campus
+
+    def spy(run_dir, criteria, **kw):
+        sized.append(criteria.margin)
+        return size(run_dir, criteria, **kw)
+
+    monkeypatch.setattr(ce.cs, "size_campus", spy)
+    kwargs = {}
+    if end == "purchase refused":
+        def refuse(*_a, **_k):
+            raise ContractError("the library has no 20/0.4 kV transformer")
+        monkeypatch.setattr(ce.cs, "invest_campus", refuse)
+    else:
+        kwargs = {
+            "progress": lambda name, *_: seen.append(name),
+            "should_stop": lambda: seen[-1:] == ["strength"],
+        }
+    with pytest.raises((ce.CampusRunAborted, HTTPException)):
+        ce.run(hub, {"k": 1, "margin": 0.6}, **kwargs)
+    state = ce.get_state(hub)
+    assert sized == [0.6]
+    assert state["settings"]["margin"] == 0.6 and state["stale"] is False
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_settings_that_cannot_be_saved_leave_the_study_as_it_was(tmp_path, monkeypatch, first):
+    published, work = tmp_path / "run", tmp_path / ce._RUN_PARTIAL
+    saved = tmp_path / ce.SETTINGS_FILE
+    if not first:
+        published.mkdir()
+        (published / "kept.txt").write_text("previous")
+        saved.write_text('{"margin": 0.2}')
+    work.mkdir()
+
+    def full(*_a, **_k):
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr("services.atomic_io.atomic_write_text", full)
+    with pytest.raises(OSError, match="no space"):
+        ce._publish_run(work, published, {"margin": 0.6})
+    if first:
+        assert not published.exists() and not saved.exists()
+    else:
+        assert (published / "kept.txt").read_text() == "previous"
+        assert saved.read_text() == '{"margin": 0.2}'
+    assert not (tmp_path / ce._RUN_BACKUP).exists()
 
 
 def test_an_abort_before_sizing_keeps_the_previous_study(hub, monkeypatch):
@@ -1708,3 +1850,38 @@ def test_a_campus_file_that_states_no_frequency_keeps_the_assumed_note(user_and_
     ce.save_campus(row, yaml.safe_dump(spec))
     out = ce.draft(row, overwrite=True)
     assert any("assumed" in s for s in out["skipped"])
+
+
+def test_a_run_says_which_cases_had_no_solution_and_whether_its_table_does(tmp_path):
+    first = "worst at MV. No load-flow solution in 1 case: period 2030 hour 0 N-1:TR1."
+    hour = "worst N-1:TR2. No load-flow solution in 1 case: period 2030 hour 0 intact."
+
+    def got(case, solved, as_is, invested=None):
+        pd.DataFrame({"case": ["intact", case], "converged": [True, solved]}).to_csv(tmp_path / ce.cs.LF_PCC_CSV, index=False)
+        for name, column, detail in ((ce.cs.COMPLIANCE_CSV, "detail", as_is),
+                                     (ce.cs.COMPLIANCE_INVESTED_CSV, "detail_with_measures", invested)):
+            (tmp_path / name).unlink(missing_ok=True)
+            if detail is not None:
+                pd.DataFrame({"check": ["campus_voltage", "switchgear"], column: [detail, None]}).to_csv(
+                    tmp_path / name, index=False)
+        return ce._unsolved(tmp_path)
+
+    assert got("N-1:TR1", True, "worst at MV") is None
+    assert got("N-1:TR1", False, first) == {"out": True, "older": False}
+    assert got("N-1:TR1", False, hour) == {"out": True, "older": False}
+    assert got("intact", False, hour) is None                                     # said, and nothing was out
+    assert got("N-1:TR1", False, "worst at MV") == {"out": False, "older": True}  # whatever its status was
+    # the page shows the table after the measures
+    assert got("N-1:TR1", False, first, "worst at MV") is None
+    assert got("N-1:TR1", True, "worst at MV", first) == {"out": True, "older": False}
+    (tmp_path / ce.cs.LF_PCC_CSV).unlink()
+    assert ce._unsolved(tmp_path) == {"out": True, "older": False}
+
+
+def test_a_pass_after_the_measures_says_that_the_missing_solution_was_before_them():
+    from services.run_actions import _before_measures
+
+    assert _before_measures("worst at MV. No load-flow solution in 1 case: period 2030 hour 0 intact.") == (
+        "worst at MV. No load-flow solution before the measures in 1 case: period 2030 hour 0 intact.")
+    for other in ("recommended 2 x 40 MVA", "Not judged: no transformer", ""):
+        assert _before_measures(other) == other
