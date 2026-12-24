@@ -88,7 +88,7 @@ _LOAD_OPTIONAL = ("f_trip_hz",)
 _REQ_REQUIRED = ("bridge_s", "sustained_h", "rocof_window_ms", "gfm_margin")
 _REQ_OPTIONAL = ("fuel_autonomy_h", "genset_redundancy_n", "pickup_blocks", "i_max_sensitivity_pu",
                  "relay_sensitivity", "gfm_tuning_margin", "island_loss_mw", "battery_reserve_s",
-                 "fuel_delivery_h")
+                 "fuel_delivery_h", "fuel_tank_mwh")
 _REQ_STRUCTURAL = ("scenarios", "frequency_limits", "ride_through_storage", "linearised_uc", "gfl_min_case",
                    "fuel_pipeline_holds")
 _LIMIT_FIELDS = ("rocof_hz_per_s", "f_min_hz", "f_max_hz", "qss_band_hz")
@@ -151,6 +151,7 @@ _SCALAR = {
     "sustained_h": (_pos, "positive"),
     "fuel_autonomy_h": (_pos, "positive"),
     "fuel_delivery_h": (_pos, "positive"),
+    "fuel_tank_mwh": (_pos, "positive"),
     "rocof_window_ms": (_pos, "positive"),
     "gfm_margin": (_nonneg, "non-negative"),
     "island_loss_mw": (_nonneg, "non-negative"),
@@ -222,6 +223,7 @@ FIELD_USERS = {
     "sustained_h": ("I2a",),
     "fuel_autonomy_h": ("I2a",),
     "fuel_delivery_h": ("I2a",),                # shown beside the hours the fuel lasts, never counted
+    "fuel_tank_mwh": ("I2a",),                  # usable fuel on site, for gensets drawn as Generators on oil
     "fuel_pipeline_holds": ("I2a",),            # the user's statement: a pipeline runs on during a grid outage
     "genset_redundancy_n": ("I2a", "I2b"),
     "ride_through_storage": ("I2a",),

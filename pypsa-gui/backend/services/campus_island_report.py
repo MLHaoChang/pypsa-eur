@@ -121,7 +121,7 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
     """(status, reason) of a variant in the report's words: the reason as full sentences, None when the
     status says it all. ``limits``: False for the baseline, which has none. ``services.solver.island`` owns the rules and the words."""
     from services.solver.island import (
-        INFEASIBLE, NOT_CHECKED, PIPELINE_WORDS, capital, fuel_shortfall, refusal_words)
+        INFEASIBLE, NOT_CHECKED, PIPELINE_WORDS, capital, fuel_if_assumed, fuel_shortfall, refusal_words)
 
     status, reason = v.get("status"), v.get("reason")
     if status == NOT_CHECKED:
@@ -138,6 +138,9 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
         status = "Fuel too small" if status == "ok" else status
     elif status == "ok" and ((v.get("facts") or {}).get("fuel") or {}).get("status") == "pipeline":
         reason = reason or PIPELINE_WORDS
+    elif status == "ok" and not reason:
+        why = ((v.get("facts") or {}).get("fuel") or {}).get("why")
+        reason = fuel_if_assumed(v.get("facts")) or (f"The fuel is not checked: {why}" if why else None)
     if reason:
         reason = capital(reason)
         reason += "" if reason.endswith(".") else "."

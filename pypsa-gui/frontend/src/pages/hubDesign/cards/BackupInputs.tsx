@@ -13,7 +13,7 @@ import {
 import { useUIStore } from '../../../store/uiStore'
 import { ISLAND_KEY } from '../../CampusIslandSection'
 import {
-  ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, notSetWords, PIPELINE_HOLDS_LABEL,
+  dieselMwh, dieselWords, ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, notSetWords, PIPELINE_HOLDS_LABEL,
   pipelineHoldsWords, type IslandRequirementNumber,
 } from '../../islandWords'
 import { Btn } from '../../../components/PageKit'
@@ -63,6 +63,7 @@ export const BACKUP_WORDS: [IslandRequirementNumber, (v: number) => string][] = 
   ['sustained_h', v => `ride-through ${v} h`],
   ['bridge_s', v => `UPS ${v} s`],
   ['fuel_autonomy_h', v => `fuel ${v} h`],
+  ['fuel_tank_mwh', v => `fuel tank ${v} MWh`],
   ['fuel_delivery_h', v => `fuel delivery after ${v} h`],
   ['genset_redundancy_n', v => `generators N+${v}`],
   ['island_loss_mw', v => `losses ${v} MW`],
@@ -77,14 +78,14 @@ export function backupFromText(label: string, text: string, field?: string): { v
   const t = text.trim()
   const v = Number(t)
   if (t === '' && field && ISLAND_REQUIREMENT_DEFAULTS[field]) return { value: null }
-  if ((field === 'battery_reserve_s' || field === 'fuel_delivery_h') && !(v > 0)) return { error: `${name}: enter a number above 0, or leave it empty.` }
+  if ((field === 'battery_reserve_s' || field === 'fuel_delivery_h' || field === 'fuel_tank_mwh') && !(v > 0)) return { error: `${name}: enter a number above 0, or leave it empty.` }
   if (t === '' || !Number.isFinite(v)) return { error: `${name}: enter a number.` }
   if (v < 0) return { error: `${name}: ${t} is below 0.` }
   return { value: v }
 }
 
-function BackupEditor({ name, config, revision, reload, embedded }: {
-  embedded: boolean; name: string; config: IslandConfig; revision: string | null | undefined; reload: () => void
+function BackupEditor({ name, config, revision, reload, embedded, tankUse }: {
+  tankUse?: string | null; embedded: boolean; name: string; config: IslandConfig; revision: string | null | undefined; reload: () => void
 }) {
   const viewerReadOnly = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const req = config.requirements
@@ -92,12 +93,16 @@ function BackupEditor({ name, config, revision, reload, embedded }: {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState<Partial<Record<IslandRequirementNumber, string>>>({})
   const [pipeline, setPipeline] = useState<boolean>()
-  const close = () => { setOpen(false); setText({}); setPipeline(undefined) }
+  const [inM3, setInM3] = useState(false)
+  const close = () => { setOpen(false); setText({}); setPipeline(undefined); setInM3(false) }
   const save = useIslandPatch(name, revision, close)
   const set = BACKUP_WORDS.filter(([f]) => tagged(f) != null)
   const assumed = set.some(([f]) => tagged(f)?.source === 'assumed')
-  const parsed = Object.entries(text).map(([f, t]) =>
-    [f, backupFromText(ISLAND_REQUIREMENT_LABELS[f as IslandRequirementNumber], t ?? '', f)] as const)
+  const parsed = Object.entries(text).map(([f, t]) => {
+    const r = backupFromText(ISLAND_REQUIREMENT_LABELS[f as IslandRequirementNumber], t ?? '', f)
+    return [f, f === 'fuel_tank_mwh' && inM3 && 'value' in r && r.value !== null ? { value: dieselMwh(r.value) } : r] as const
+  })
+  const tankText = text.fuel_tank_mwh?.trim() ?? ''
   const errors = parsed.flatMap(([, r]) => ('error' in r ? [r.error] : []))
   const changes: Record<string, unknown> = Object.fromEntries(parsed.flatMap(([f, r]) =>
     'value' in r && r.value !== (tagged(f as IslandRequirementNumber)?.value ?? null) ? [[f, r.value]] : []))
@@ -116,7 +121,8 @@ function BackupEditor({ name, config, revision, reload, embedded }: {
               {label}: {tagged(f) == null ? `— ${notSetWords(f, req.scenarios)}` : <>{tagged(f)!.value}{' · '}
                 {tagged(f)!.source === 'assumed'
                   ? <AssumedChip bare testId={`island-backup-assumed-${f}`} />
-                  : ISLAND_SOURCE_WORDS[tagged(f)!.source]}</>}
+                  : ISLAND_SOURCE_WORDS[tagged(f)!.source]}
+                {f === 'fuel_tank_mwh' && tankUse && <span data-testid="island-backup-tank-use"> · {tankUse}</span>}</>}
             </li>
           ))}
           <li data-testid="island-backup-source-fuel_pipeline_holds">
@@ -129,14 +135,27 @@ function BackupEditor({ name, config, revision, reload, embedded }: {
           <div className="flex flex-wrap gap-3">
             {NUMBER_FIELDS.map(([f, label]) => (
               <label key={f} className="flex flex-col gap-1">
-                <span className="text-[10px] text-muted">{label}</span>
+                <span className="text-[10px] text-muted">
+                  {f === 'fuel_tank_mwh' && inM3 ? 'Fuel tank on site (m³ of diesel)' : label}
+                </span>
                 <input type="text" inputMode="decimal"
-                  value={text[f] ?? (tagged(f)?.value != null ? String(tagged(f)!.value) : '')}
+                  value={text[f] ?? (f === 'fuel_tank_mwh' && inM3 ? '' : tagged(f)?.value != null ? String(tagged(f)!.value) : '')}
                   onChange={e => setText(prev => ({ ...prev, [f]: e.target.value }))}
                   className="w-28 px-2 py-1 border border-border rounded text-xs font-mono bg-bg focus:outline-none focus:border-accent" />
               </label>
             ))}
           </div>
+          <label className="flex gap-2 items-center text-[12px] text-text">
+            <input type="checkbox" checked={inM3} data-testid="island-backup-tank-m3"
+              onChange={e => { setInM3(e.target.checked); setText(({ fuel_tank_mwh: _, ...rest }) => rest) }} />
+            Enter the fuel tank in m³ of diesel
+          </label>
+          {inM3 && tankText !== '' && Number(tankText) > 0 && (
+            <p data-testid="island-backup-tank-converted" className="text-[11px] text-muted">{dieselWords(Number(tankText))}</p>
+          )}
+          {tankUse && (tankText !== '' || tagged('fuel_tank_mwh') != null) && (
+            <p data-testid="island-backup-tank-use-note" className="text-[11px] text-muted">Fuel tank on site: {tankUse}</p>
+          )}
           <label className="flex gap-2 items-center text-[12px] text-text">
             <input type="checkbox" checked={pipeline ?? !!req.fuel_pipeline_holds}
               onChange={e => setPipeline(e.target.checked)} />
@@ -186,6 +205,7 @@ export function BackupInputs({ embedded = false }: { embedded?: boolean } = {}) 
     <div data-panel-section="island-backup" data-testid="backup-inputs"
       className={embedded ? 'flex flex-col gap-1' : 'flex flex-col gap-1 rounded border border-border bg-panel p-4'}>
       <BackupEditor embedded={embedded} name={project} config={config} revision={island.data?.revision}
+        tankUse={island.data?.fuel_tank_use}
         reload={() => { void island.refetch() }} />
     </div>
   )

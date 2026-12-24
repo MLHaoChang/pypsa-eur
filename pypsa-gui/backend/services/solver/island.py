@@ -802,6 +802,15 @@ def refusal_words(reason: str) -> str:
     return f"the limit \u201c{words}\u201d is short by {m[2]}{unit}, and this study can size nothing that would close it."
 
 
+#: The fuel buses that no project draws (``_fuel``): what a Generator genset burns comes from one of them.
+SITE_PIPELINE, SITE_TANK = "gas pipeline (not drawn)", "fuel tank on site (not drawn)"
+TANK_FIELD = "Fuel tank on site (MWh)"
+
+
+def fuel_name(bus) -> str:
+    return {SITE_PIPELINE: "the gas pipeline", SITE_TANK: "the site's fuel tank"}.get(bus) or f"the fuel bus {_named([bus])}"
+
+
 def fuel_shortfall(facts) -> str | None:
     """Each fuel bus whose tank is too small, or that has none, in words (``facts["fuel"]``); None when the
     study found no shortfall."""
@@ -815,12 +824,16 @@ def fuel_shortfall(facts) -> str | None:
         elif b.get("status") == "fail":
             need, have = _mwh(b["need_mwh"], b["have_mwh"])
             size = f"; a tank of {_mwh(b['size_mwh'])[0]} MWh is large enough" if b.get("size_mwh") else ""
-            out.append(f"the fuel bus {_named([bus])} needs {need} MWh and holds {have} MWh it can use{size}")
+            what = f"{fuel_name(bus)} holds {have} MWh and {need} MWh are needed" if bus == SITE_TANK else (
+                f"{fuel_name(bus)} needs {need} MWh and holds {have} MWh it can use")
+            out.append(what + ("" if bus == SITE_TANK else size))
     if fuel.get("gensets_short"):
         out.append("the gensets on the fuel buses, less the spare ones, are too small to carry the critical load "
                    "from their tanks")
     if out and _number(fuel.get("lasts_h")) and _number(fuel.get("hours")):
         out[0] = "the fuel on site lasts {} h of the {} h asked for: ".format(*_mwh(fuel["lasts_h"], fuel["hours"])) + out[0]
+    if out and fuel.get("eta_assumed"):
+        out.append(f"this rests on an assumed efficiency for {_named(fuel['eta_assumed'])}")
     return ". ".join([out[0], *map(capital, out[1:])]) if out else "the fuel on site is too small"
 
 
@@ -828,6 +841,33 @@ def fuel_shortfall(facts) -> str | None:
 PIPELINE_WORDS = ("power and frequency hold; the fuel for the hours asked for is not checked, because it comes by "
                   "pipeline. If the pipeline holds during a grid outage, tick “The fuel pipeline holds during a grid "
                   "outage” in the backup requirements")
+
+
+#: The same for Generators on gas: the pipeline is assumed from their carrier (owner, DC-GAS-SOURCE-1).
+PIPELINE_GENSETS_WORDS = ("the gensets run on gas, which is assumed to come by pipeline. If the pipeline holds during a "
+                          "grid outage, tick “The fuel pipeline holds during a grid outage” in the backup requirements.")
+
+
+def fuel_if_assumed(facts) -> str | None:
+    """What an assumed tank size gives, in sentences, or None where the answer rests on none (GK A2): never a plain
+    pass, and too small is not decided, never missed."""
+    fuel = (facts or {}).get("fuel") or {}
+    tank = fuel.get("tank")
+    if not tank:
+        return None
+    also = f" It also rests on an assumed efficiency for {_named(fuel['eta_assumed'])}." if fuel.get("eta_assumed") else ""
+    more = f" {capital(fuel['why'])}" if fuel.get("why") else ""
+    size = _mwh(tank["mwh"])[0]
+    if tank["holds"]:
+        return (f"Reached, if the tank holds {size} MWh (assumed). The tank size is this template's assumption: enough for "
+                "the site's highest 72 hours of need while all its other supply works. That it passes this check follows "
+                "from that choice and says nothing about your own tank. Enter your tank's size to check it." + also + more)
+    need = (fuel.get("buses") or {}).get(SITE_TANK, {}).get("need_mwh")
+    lasts = (" lasts {} h of the {} h asked for".format(*_mwh(fuel["lasts_h"], fuel["hours"]))
+             if _number(fuel.get("lasts_h")) and _number(fuel.get("hours")) else " is too small")
+    return (f"Not decided: a tank of {size} MWh (assumed){lasts}"
+            + (f"; {_mwh(need)[0]} MWh are needed" if _number(need) else "")
+            + ". Enter your tank's size to check it." + also + more)
 
 
 def fuel_level_words(facts) -> str | None:
@@ -846,7 +886,7 @@ def fuel_notes(facts) -> str:
     fuel = (facts or {}).get("fuel") or {}
     if fuel.get("rule") is None:
         return ""
-    held = [bus for bus, b in (fuel.get("buses") or {}).items() if b.get("status") == "pipeline held"]
+    held = [fuel_name(bus) for bus, b in (fuel.get("buses") or {}).items() if b.get("status") == "pipeline held"]
     hours = f"{fuel['hours']:g} hours" if _number(fuel.get("hours")) else "hours"
     basis = (f"the {hours} of the year that are hardest on the tanks and gensets" if fuel.get("basis") == "window"
              else f"the peak of the critical load for all {hours}")
@@ -854,7 +894,8 @@ def fuel_notes(facts) -> str:
             "Gensets burn more at part load, which is not counted, so the fuel can last less long. Sun, wind and "
             "batteries are left out, which can make it last longer."]
     if held:
-        said.append(f"The pipeline to {_named(held)} is taken to hold during the outage, as stated in the island "
+        drawn = [f"to {name}" for name in held if name != fuel_name(SITE_PIPELINE)]
+        said.append(f"The pipeline{' ' if drawn else ''}{' and '.join(drawn)} is taken to hold during the outage, as stated in the island "
                     "requirements.")
     return " ".join([*said, *(fuel.get("notes") or [])])
 
@@ -886,12 +927,16 @@ def fuel_not_held(facts) -> str | None:
     fuel = (facts or {}).get("fuel") or {}
     if fuel.get("status") == "pipeline":
         return PIPELINE_WORDS
+    if fuel.get("status") == "not checked":
+        return fuel.get("why")
     if fuel.get("status") != "row":
         return None
     unfed = fuel.get("unchecked")
     if unfed is None:
         return ("this study was stored before it recorded which generators have a fuel tank. "
                 "Run the study again")
+    if unfed and fuel.get("unfed_why"):
+        return fuel["unfed_why"]
     if unfed:
         return (f"{_named(unfed)} {'has' if len(unfed) == 1 else 'have'} no fuel tank in the model, so the study "
                 "checked the other generators' fuel only")
@@ -976,7 +1021,10 @@ def _is_text(value) -> bool:
 def _fuel_readable(fuel) -> bool:
     if not (isinstance(fuel, dict) and _optional(fuel, "status", _is_text) and _optional(fuel, "reason", _is_text)
             and _optional(fuel, "unchecked", _texts) and _optional(fuel, "notes", _texts)
-            and _optional(fuel, "kept_every_hour", _texts)
+            and _optional(fuel, "kept_every_hour", _texts) and _optional(fuel, "eta_assumed", _texts)
+            and _optional(fuel, "why", _is_text) and _optional(fuel, "unfed_why", _is_text)
+            and _optional(fuel, "tank", lambda t: isinstance(t, dict) and _number(t.get("mwh"))
+                          and isinstance(t.get("holds"), bool))
             and _optional(fuel, "lasts_h", _number) and _optional(fuel, "hours", _number)):
         return False
     buses = fuel.get("buses") or {}
@@ -1364,7 +1412,9 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     facts["fuel"] = _fuel(n, m, sns, units, gensets, vals, critical, unit_rating=unit_rating, k=k,
                           pipeline_holds=bool(req.get("fuel_pipeline_holds")),
                           delivery=(vals["fuel_delivery_h"], req["sources"].get("fuel_delivery_h", "assumed"))
-                          if vals.get("fuel_delivery_h") else None)
+                          if vals.get("fuel_delivery_h") else None,
+                          tank=(vals["fuel_tank_mwh"], req["sources"].get("fuel_tank_mwh", "assumed") == "assumed")
+                          if vals.get("fuel_tank_mwh") else None)
     n._island_facts = facts
     # saved with the network: the campus run compares it with what its check finds
     n.meta.pop(RESERVE_META, None)
@@ -2428,7 +2478,7 @@ def _holds_a_solve(n) -> bool:
 
 
 def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
-          pipeline_holds=False, delivery=None) -> dict:
+          pipeline_holds=False, delivery=None, tank=None) -> dict:
     """(c): the fuel on site carries the critical load, and the site's losses, for ``fuel_autonomy_h`` with
     ``k`` gensets out (``island_fuel``), in each period by the gensets and the Stores in service there
     (``active_mask``). A tank counts from its highest allowed level to its lowest; where its stored energy is
@@ -2437,8 +2487,14 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
     unless the user states that it holds. ``delivery`` (hours, source) is recorded for the reader and changes
     nothing: a delivery that has not come yet is no fuel on site.
 
+    A genset drawn as a Generator has no fuel bus: its carrier says where its fuel comes from
+    (``fuel_source``), and ``tank`` (MWh of usable fuel, assumed) is the site's one tank for those on oil. An
+    answer that rests on a pipeline nobody drew, or on an assumed tank, is no answer: ``not checked``, with
+    ``why`` in words.
+
     ``have_mwh`` is what the project's own tank gives, also beside a Store this solve sizes (``status: row``);
     ``solved`` there says whether the project's solve chose it, and without one only the fixed Stores count."""
+    from services.adequacy import fuel_source as FS
     from services.adequacy.activity import active_mask
 
     hours = vals.get("fuel_autonomy_h")
@@ -2452,16 +2508,30 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
                   + on("Link", [g for g in gensets if g in n.links.index], period)
                   for period, _ in _periods(sns)}
     running = [g for g in gensets if any(g in names for names in in_service.values())]
-    fed = [g for g in running if g in n.links.index]
+    source = {g: FS.source_of(n.generators.at[g, "carrier"]) for g in running if g in n.generators.index}
+    # The fuel buses nobody drew: the pipeline of the Generators on gas, and the site's tank.
+    of_site = {g: SITE_PIPELINE if kind == FS.PIPELINE else SITE_TANK for g, kind in source.items()
+               if kind == FS.PIPELINE or kind == FS.TANK and tank}
+    fed = [g for g in running if g in n.links.index or g in of_site]
+    unfed_why = _unfed_words(n, [g for g in running if g not in fed], source)
+    tank_words = FS.tank_words(n, running) if tank and running else None
+    unused = tank_words if FS.TANK not in source.values() else None
     if not fed:
         return {"status": "not checked", "unchecked": running,
-                "reason": "the gensets have no fuel bus" if running else NO_GENSETS}
+                "reason": "the gensets have no fuel bus" if running else NO_GENSETS,
+                **({"why": why} if (why := " ".join(filter(None, (unfed_why, unused)))) else {})}
+
+    comp = lambda g: "Link" if g in n.links.index else "Generator"  # noqa: E731
+    bus_of = lambda g: of_site.get(g) or str(n.links.at[g, "bus0"])  # noqa: E731
+    efficiency = {g: (float(n.links.at[g, "efficiency"]), False) if g in n.links.index else FS.efficiency_of(n, g)
+                  for g in fed}
     if hours is None:
         return {"status": "not requested", "unchecked": []}
     # ``unchecked``: the gensets whose fuel is in no tank of the model. Always written: a stored study
     # without it does not say.
     out = {"status": "row", "rule": IF.FUEL_RULE, "hours": float(hours), "buses": {},
-           "unchecked": [g for g in running if g not in fed], "notes": []}
+           "unchecked": [g for g in running if g not in fed], "notes": [],
+           **({"unfed_why": unfed_why} if unfed_why else {})}
     if delivery:
         source = "assumed" if delivery[1] == "assumed" else "stated"
         out["notes"].append(f"A fuel delivery takes {delivery[0]:g} h ({source}); "
@@ -2469,7 +2539,7 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
     states, lasts, kept = set(), [], set()
     try:
         steps_of = [sns_p for _, sns_p in _periods(sns)]
-        IF.check_work(len({n.links.at[g, "bus0"] for g in fed}), k, max(map(len, steps_of)), _step_hours(steps_of[0]),
+        IF.check_work(len({bus_of(g) for g in fed}), k, max(map(len, steps_of)), _step_hours(steps_of[0]),
                       float(hours), len(steps_of))
     except ValueError as exc:
         raise IslandRefusal(str(exc)) from None
@@ -2491,7 +2561,7 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
             continue
         gens_of: dict[str, list[str]] = {}
         for g in fed_p:
-            gens_of.setdefault(str(n.links.at[g, "bus0"]), []).append(g)
+            gens_of.setdefault(bus_of(g), []).append(g)
         buses = sorted(gens_of)
         # The period's own load: a tank that is there in 2030 need not hold the load of 2035.
         on_fuel = {c: b for c in critical if (b := str(n.loads.at[c, "bus"])) in gens_of}
@@ -2504,10 +2574,10 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
             mw, hh, _ = IF.outage_window(_dense(n, "Load", "p_set", sns_p, [c])[c], step_h, float(hours))
             burnt[b] += float(mw @ hh)
         out["basis"] = basis
-        eta = {b: min(float(n.links.at[g, "efficiency"]) for g in gens_of[b]) for b in buses}
+        eta = {b: min(efficiency[g][0] for g in gens_of[b]) for b in buses}
         for b in buses:
-            if len({round(float(n.links.at[g, "efficiency"]), 9) for g in gens_of[b]}) > 1:
-                note(f"The gensets on {_named([b])} differ in efficiency: the lowest counts.")
+            if len({round(efficiency[g][0], 9) for g in gens_of[b]}) > 1:
+                note(f"The gensets on {fuel_name(b)} differ in efficiency: the lowest counts.")
             others = _other_users(n, b, fed_p, on_fuel)
             if others:
                 note(f"{_named(others)} also draw fuel from {_named([b])}, which is not counted.")
@@ -2515,15 +2585,15 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         # What the gensets of a bus give at once. Beside gensets whose fuel is in no tank of the model the
         # tanks are asked for the whole load, as before those are counted.
         free = [g for g in in_service[period] if g not in fed]
-        out_mw = {g: _dense(n, "Link", "p_max_pu", sns_p, [g])[g].min() * float(n.links.at[g, "efficiency"])
-                  for g in fed_p}
-        sizable_mw = {g: _nominal(n, "Link", g)[0] for g in fed_p}
+        out_mw = {g: _dense(n, comp(g), "p_max_pu", sns_p, [g])[g].min()
+                  * (efficiency[g][0] if comp(g) == "Link" else 1.0) for g in fed_p}
+        sizable_mw = {g: _nominal(n, comp(g), g)[0] for g in fed_p}
         power, unit_mw = {}, {}
         for b in buses:
             unit_mw[b] = [] if free else [
                 u for g in gens_of[b] for u in _unit_sizes(n, g, out_mw[g], (unit_rating or {}).get(g), k)]
             power[b] = math.inf if free or any(sizable_mw[g] is not None for g in gens_of[b]) else sum(
-                out_mw[g] * float(n.links.at[g, "p_nom"]) for g in gens_of[b])
+                out_mw[g] * _nominal(n, comp(g), g)[1] for g in gens_of[b])
         losses = IF.lost_units(unit_mw, k)
         cases = [{b: max(0.0, power[b] - lost.get(b, 0.0)) for b in buses} for lost in losses]
 
@@ -2548,11 +2618,15 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
                       fixed, share)
             energy[b] = (math.inf if any(v is not None for v in var_of[b].values())
                          else max(0.0, fixed - burnt[b]) * eta[b])
+        if SITE_TANK in buses:
+            own[SITE_TANK] = (float(tank[0]), float(tank[0]), {})
+            energy[SITE_TANK] = float(tank[0]) * eta[SITE_TANK]
         if full:
             note(f"{_named(full)} {'is' if len(full) == 1 else 'are'} counted as full (assumed): the model states no "
                  f"level for {'this tank' if len(full) == 1 else 'these tanks'}.")
-        piped = [b for b in buses if not tanks[b] and _has_supply(n, b, period)]
-        held = [b for b in buses if _has_supply(n, b, period)] if pipeline_holds else []
+        supplied = [b for b in buses if b == SITE_PIPELINE or _has_supply(n, b, period)]
+        piped = [b for b in supplied if not tanks[b]]
+        held = supplied if pipeline_holds else []
         for b in {*piped, *held}:
             energy[b] = math.inf
 
@@ -2568,6 +2642,11 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
                 keep(b, {"need_mwh": need_b, "status": "pipeline held"})
             elif b in piped:
                 keep(b, {"need_mwh": need_b, "status": "pipeline"})
+            elif b == SITE_TANK:
+                ok = have >= need_b * (1 - IF.TOL) - 1e-9
+                fails |= not ok
+                keep(b, {"need_mwh": need_b, "have_mwh": have, "status": "pass" if ok else "fail",
+                         **({} if ok else {"size_mwh": need_b})})
             elif not tanks[b]:
                 short = need_b > IF.TOL
                 fails |= short
@@ -2583,24 +2662,64 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
                 keep(b, entry)
         if not fails and not all(IF.holds(load, h, c, energy) for c in cases):
             fails, out["gensets_short"] = True, True   # full tanks, and too little power to burn them
+        assumed_tank = SITE_TANK in buses and tank[1]
         if fails:
-            states.add("fail")
+            # An assumed tank that is too small decides nothing, unless the site fails with any tank there.
+            any_tank = {**energy, SITE_TANK: math.inf}
+            states.add("undecided" if assumed_tank and all(own[b][1] >= burnt[b] - 1e-9 for b in buses if tanks[b])
+                       and all(IF.holds(load, h, c, any_tank) for c in cases) else "fail")
             lasts.append(IF.lasts_h(on_site, step_h, float(hours), cases, energy))
             continue                                   # a row on it would only make the solve infeasible
         if piped and not pipeline_holds and not all(
                 IF.holds(load, h, c, {**energy, **dict.fromkeys(piped, 0.0)}) for c in cases):
             states.add("pipeline")
+        if assumed_tank and not all(IF.holds(load, h, c, {**energy, SITE_TANK: 0.0}) for c in cases):
+            states.add("assumed")
+        if not any(tanks.values()) and (SITE_TANK not in buses or assumed_tank):
+            continue                                   # nothing the solve could size or keep
         _fuel_rows(n, m, sns_p, tag, load, h, losses if not free else [{}], buses=buses, gens_of=gens_of,
                    out_mw=out_mw, eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited={*piped, *held}, capped=not free,
-                   needs=needs)
+                   needs=needs, comp=comp, site_mwh=float(tank[0]) if tank else 0.0)
         kept.update(b for b in buses if b not in {*piped, *held} and not _levels_modelled(n).isdisjoint(tanks[b]))
     if kept:
         out["kept_every_hour"] = sorted(kept)
-    if states:
-        out["status"] = "fail" if "fail" in states else "pipeline"
     if lasts:
         out["lasts_h"] = min(lasts)
+    guessed = sorted(g for g in fed if efficiency[g][1])
+    if guessed:
+        out["eta_assumed"] = guessed
+        note(f"No efficiency is entered for {_named(guessed)}: {100 * FS.default_efficiency():.0f} % is assumed "
+             "(a usual diesel engine, on the lower heating value).")
+    if tank_words:
+        note(f"The tank size entered: {tank_words[0].lower()}{tank_words[1:]}")
+    if "fail" in states:
+        out["status"] = "fail"
+    elif "pipeline" in states and any(b["status"] == "pipeline" for name, b in out["buses"].items()
+                                      if name != SITE_PIPELINE):
+        out["status"] = "pipeline"
+    elif states:
+        out["status"] = "not checked"
+        if "undecided" in states or "assumed" in states:
+            out["tank"] = {"mwh": float(tank[0]), "holds": "undecided" not in states}
+        out["why"] = " ".join(filter(None, (PIPELINE_GENSETS_WORDS if "pipeline" in states else None,
+                                            unfed_why and capital(unfed_why), unused)))
     return out
+
+
+def _unfed_words(n, gensets, source) -> str | None:
+    """Why the fuel of ``gensets`` is in no tank and no pipeline, in words; None where the carrier gives no reason to
+    name (a site without any)."""
+    from services.adequacy import fuel_source as FS
+
+    on_tank = [g for g in gensets if source.get(g) == FS.TANK]
+    unknown = [g for g in gensets if g in source and source[g] is None]
+    said = []
+    if on_tank:
+        said.append(f"the size of the fuel tank for {_named(on_tank)} is not entered. Enter it as “{TANK_FIELD}” in the "
+                    "backup requirements.")
+    if unknown:
+        said.append(f"where the fuel of {_named(unknown)} comes from is not known from the carrier.")
+    return " ".join([said[0], *map(capital, said[1:])]) if said else None
 
 
 def _levels_modelled(n) -> set[str]:
@@ -2624,9 +2743,10 @@ def _unit_sizes(n, g, per_mw, rating, k) -> list[float]:
     """The units of a genset the N+k case can take out, MW: ``rating`` each, at most the genset itself."""
     if rating is None or not k:
         return []
-    if bool(n.links.at[g, "p_nom_extendable"]):
+    frame = n.links if g in n.links.index else n.generators
+    if bool(frame.at[g, "p_nom_extendable"]):
         return [rating] * k
-    mw = per_mw * float(n.links.at[g, "p_nom"])
+    mw = per_mw * float(frame.at[g, "p_nom"])
     return [rating] * min(k, int(mw // rating)) + ([mw % rating] if mw % rating > 1e-9 else [])
 
 
@@ -2652,10 +2772,10 @@ def _other_users(n, bus, gensets, critical_here) -> list[str]:
 
 def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta, burnt, tanks, usable, unlimited,
                capped,
-               needs) -> None:
+               needs, comp, site_mwh) -> None:
     """The fuel in the solve. Each bus holds a reserve: the need itself where one bus of known gensets carries
     the load, else what a dispatch of the outage draws from it, one per way to lose the spare gensets."""
-    sized_g = {g: _nominal(n, "Link", g) for b in buses for g in gens_of[b]}
+    sized_g = {g: _nominal(n, comp(g), g) for b in buses for g in gens_of[b]}
     alone = len(buses) == 1 and all(var is None for var, _ in sized_g.values())
     reserve = {}
     for b in buses:
@@ -2689,7 +2809,7 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
         if known and not sizes and not modelled:
             continue                                   # a fixed tank, taken as full: ``_fuel`` compared it
         size, level = None, None
-        fixed_size, fixed_level = 0.0, pd.Series(0.0, index=sns_p)
+        fixed_size, fixed_level = site_mwh if b == SITE_TANK else 0.0, pd.Series(0.0, index=sns_p)
         coord = _snapshot_coord(m, sns_p)
         for s, (low, high) in tanks[b].items():
             var, val = _nominal(n, "Store", s, attr="e_nom")

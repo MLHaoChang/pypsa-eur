@@ -10,6 +10,7 @@ export const ISLAND_REQUIREMENT_LABELS = {
   sustained_h: 'Sustained ride-through (h)',
   bridge_s: 'UPS bridge (s)',
   fuel_autonomy_h: 'Fuel autonomy (h)',
+  fuel_tank_mwh: 'Fuel tank on site (MWh)',
   fuel_delivery_h: 'Time until a fuel delivery (h)',
   genset_redundancy_n: 'Genset redundancy (N+k)',
   island_loss_mw: 'Losses of the island (MW)',
@@ -20,10 +21,22 @@ export const ISLAND_REQUIREMENT_LABELS = {
  *  then uses. The battery's time matters only to a "Seamless" site; the losses also count in the fuel needed. */
 export const ISLAND_REQUIREMENT_DEFAULTS: Partial<Record<string, string>> = {
   island_loss_mw: '1 % of the largest load is assumed',
+  fuel_tank_mwh: 'the fuel of generators on oil or diesel is not checked',
   fuel_delivery_h: 'a delivery is shown for comparison only, never counted',
   battery_reserve_s: 'the longer of two times is used: until the event settles, or until the slowest genset has '
     + 'started and synchronised',
 }
+
+/** MWh of diesel in a m³ at the lower heating value: 36 MJ/l, Directive (EU) 2018/2001, Annex III. The backend's
+ *  `fuel_source.DIESEL_MWH_PER_M3`; a parity test compares them. */
+export const DIESEL_MWH_PER_M3 = 10
+
+/** A tank typed in m³ of diesel as the MWh the server stores. */
+export const dieselMwh = (m3: number) => Number((m3 * DIESEL_MWH_PER_M3).toPrecision(12))
+
+/** What the conversion says beside the field. */
+export const dieselWords = (m3: number) => `${m3} m³ of diesel = ${dieselMwh(m3)} MWh (${DIESEL_MWH_PER_M3} MWh per m³, `
+  + 'the lower heating value; the generators’ efficiency has to be on the same basis). Enter only what can be used.'
 
 /** The user's statement about a fuel pipeline, set beside the delivery time (section 5). */
 export const PIPELINE_HOLDS_LABEL = 'The fuel pipeline holds during a grid outage'

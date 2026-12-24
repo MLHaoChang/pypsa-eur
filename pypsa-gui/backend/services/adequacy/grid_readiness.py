@@ -2505,13 +2505,15 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         return None
     found = [v["facts"] for v in variants if v.get("status") == "ok"]
     fuels = {(f.get("fuel") or {}).get("status"): f for f in found}
-    verdict, value = "unknown", None
+    verdict, value, assumed_tank = "unknown", None, False
     if unrun:
         note = unrun
     elif short := next(filter(None, (study_rules.fuel_shortfall(v.get("facts")) for v in variants)), None):
         verdict, value, note = "fail", "too small", study_rules.capital(short)
     elif short := next(filter(None, (study_rules.fuel_enlarged(v.get("facts")) for v in variants)), None):
         verdict, value, note = "fail", "too small", study_rules.capital(short)
+    elif said := next(filter(None, map(study_rules.fuel_if_assumed, found)), None):
+        note, assumed_tank = said, True
     elif why := next(filter(None, map(study_rules.fuel_not_held, found)), None):
         note = f"Not checked: {why}"
     elif "row" in fuels:
@@ -2537,7 +2539,7 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
         note = "Not checked: the generators have no fuel tank in the model, so the study could not check it"
     return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h of the critical load", unit=None,
                 source="The island requirements' fuel autonomy", project_value=value, verdict=verdict,
-                assumed=req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
+                assumed=assumed_tank or req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
                 section="assets", target=target)
 
 

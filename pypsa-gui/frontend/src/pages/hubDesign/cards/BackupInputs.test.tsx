@@ -123,6 +123,40 @@ describe('BackupInputs (section 5)', () => {
     expect((screen.getByTestId('island-backup-save') as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('takes the fuel tank in MWh, or in m³ of diesel with the conversion shown', async () => {
+    const user = userEvent.setup()
+    mount()
+    await user.click(await screen.findByTestId('island-backup-edit'))
+    await user.type(screen.getByLabelText('Fuel tank on site (MWh)'), '600')
+    await user.click(screen.getByLabelText('Enter the fuel tank in m³ of diesel'))
+    // 600 MWh never turns into 600 m³ by a click.
+    expect((screen.getByLabelText('Fuel tank on site (m³ of diesel)') as HTMLInputElement).value).toBe('')
+    await user.type(screen.getByLabelText('Fuel tank on site (m³ of diesel)'), '57.3')
+    expect(screen.getByTestId('island-backup-tank-converted').textContent).toBe('57.3 m³ of diesel = 573 MWh '
+      + '(10 MWh per m³, the lower heating value; the generators’ efficiency has to be on the same basis). '
+      + 'Enter only what can be used.')
+    await user.click(screen.getByTestId('island-backup-save'))
+    await waitFor(() => expect(campusApi.patchIsland).toHaveBeenCalledWith(
+      'Demo', { requirements: { fuel_tank_mwh: 573 } }, 'rev1'))
+  })
+
+  it('says which generators the tank serves, once a size is there', async () => {
+    const user = userEvent.setup()
+    const USE = 'Not used: your gensets run on gas, which counts as a supply line.'
+    const withUse = (requirements: object) => ({ ...(state({ ...CONFIG,
+      requirements: { ...CONFIG.requirements, ...requirements } }) as object), fuel_tank_use: USE }) as never
+    vi.mocked(campusApi.island).mockResolvedValue(withUse({}))
+    mount()
+    await user.click(await screen.findByTestId('island-backup-edit'))
+    expect(screen.queryByTestId('island-backup-tank-use-note')).toBeNull()
+    await user.type(screen.getByLabelText('Fuel tank on site (MWh)'), '6')
+    expect(screen.getByTestId('island-backup-tank-use-note').textContent).toBe(`Fuel tank on site: ${USE}`)
+    cleanup()
+    vi.mocked(campusApi.island).mockResolvedValue(withUse({ fuel_tank_mwh: { value: 600, source: 'datasheet' } }))
+    mount()
+    expect((await screen.findByTestId('island-backup-tank-use')).textContent).toContain(USE)
+  })
+
   it('is absent when the project has no island config', async () => {
     vi.mocked(campusApi.island).mockResolvedValue(state(null))
     mount()
