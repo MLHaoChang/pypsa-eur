@@ -682,6 +682,34 @@ def test_critical_load_that_draws_from_the_hub_is_short_with_it(own, short):
     assert got[of.CUT_LAST]["per_year"] == pytest.approx(short * 8760.0 / 160)
 
 
+def test_two_pockets_without_a_store_both_help_the_hub():
+    """5 MW critical in the hub; 2.5 MW of other load in each pocket."""
+    x = _joined(20.0, 20.0, own=2.5, load=2.5)
+    feeder = (("feeder b", 0.0, 1.0),)
+    twin = replace(x.pockets[0], name="b", feeders=feeder, units=("own b",))
+    x = replace(
+        x,
+        units=(*x.units, _unit("own b", 2.5)),
+        residual=x.residual + 2.5,
+        pockets=(*x.pockets, twin),
+    )
+    critical = _critical(5.0, 0.0, hours=160, it=(0.0, 2.5), b=(0.0, 2.5))
+    got = _count(x, critical=critical)
+    assert got[of.CUT_LAST]["per_year"] == 0
+    got = _count(replace(x, residual=x.residual + 0.1), critical=critical)
+    assert got[of.CUT_LAST]["per_year"] == pytest.approx(8760.0 / 160)
+
+
+@pytest.mark.parametrize("step", [1.0, 2.0])
+def test_the_critical_load_changes_no_figure_beside_a_way_back_with_losses(step):
+    x = _joined(20.0, 5.0, eff=(0.9,), stores=(_battery(40, 2.0),), step=step)
+    critical = _critical(5.0, 0.0, hours=int(160 / step), it=(0.0, 5.0))
+    kw = dict(draws=1, max_draws=1, seed=1)
+    plain = mc_adequacy(x, **kw)
+    assert plain["eue_mwh"] == pytest.approx((5.0 - 0.9 * 2.0) * 10 * 8760.0 / 160)
+    assert mc_adequacy(x, count=of.Count(critical), **kw) == plain
+
+
 def test_a_pocket_is_followed_inside_a_step_too():
     """3 h steps, 4 h of battery in the pocket, 6 h cut off."""
     mw = np.full(56, 20.0)
