@@ -8,6 +8,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.results.cost_breakdown import compute_cost_breakdown
 from services.solver import inactive_parts, process_uc, solve_rules
 from services.solver_service import SolverConfig, run_simulation
 from tests.test_process_uc_solve_path import _process_net
@@ -275,6 +276,53 @@ def test_a_solve_leaves_the_unit_as_it_was(load):
     assert list(n.c.generators.inactive_assets) == ["off"]
 
 
+@pytest.mark.parametrize("beside", [False, True])
+@pytest.mark.parametrize("comp", ["Generator", "Link"])
+def test_the_operating_cost_is_shown_beside_a_switched_off_unit(comp, beside):
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Carrier", ["AC", "gas"])
+    n.add("Bus", ["a", "b"], carrier="AC")
+    n.add("Load", "l", bus="b", p_set=10.0)
+    n.add("Generator", "g", bus="a", carrier="gas", p_nom=20.0, marginal_cost=5.0)
+    n.add(
+        "Link", "tie", bus0="a", bus1="b", carrier="AC", p_nom=20.0, marginal_cost=1.0
+    )
+    at = {"bus": "b"} if comp == "Generator" else {"bus0": "a", "bus1": "b"}
+    if beside:
+        n.add(
+            comp,
+            "on",
+            **at,
+            carrier="AC",
+            p_nom=5.0,
+            committable=True,
+            marginal_cost=0.5,
+            start_up_cost=3.0,
+        )
+    n.add(
+        comp,
+        "idle",
+        **at,
+        carrier="AC",
+        p_nom=5.0,
+        committable=True,
+        start_up_cost=3.0,
+        active=False,
+    )
+    cfg = SolverConfig()
+    status = run_simulation(
+        cfg,
+        n,
+        threading.Lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **_: None,
+    )
+    assert status == ("ok", "optimal")
+    assert compute_cost_breakdown(n, cfg)["opex"] == pytest.approx(n.objective)
+
+
 def test_a_switched_off_unit_makes_no_stored_plan_out_of_date():
     unit = {
         "p_nom": 5.0,
@@ -289,22 +337,21 @@ def test_a_switched_off_unit_makes_no_stored_plan_out_of_date():
         assert R.touches(n) is active
 
 
-def test_pypsa_alone_still_needs_this():
-    """Fails once PyPSA leaves such units out itself: then take `_in_service_only` out."""
+def test_pypsa_alone_still_needs_this(monkeypatch):
+    """Fails once PyPSA leaves such units out itself: then take the two wrappers out."""
+    from pypsa.components.components import Components
     from pypsa.optimization import optimize
 
-    wrapped = {step: getattr(optimize, step) for step in inactive_parts._UNIT_STEPS}
-    try:
-        for step, f in wrapped.items():
-            setattr(optimize, step, f.__wrapped__)
-        with pytest.raises(KeyError):
-            _sized(None, {"committable": True}).optimize(
-                solver_name="highs", log_to_console=False
-            )
-        with pytest.raises(ValueError):
-            _fixed(0.2, {"p_min_pu": 0.0}).optimize(
-                solver_name="highs", log_to_console=False
-            )
-    finally:
-        for step, f in wrapped.items():
-            setattr(optimize, step, f)
+    monkeypatch.setattr(
+        Components, "committables", property(Components.committables.fget.__wrapped__)
+    )
+    step = optimize.define_ramp_limit_constraints
+    monkeypatch.setattr(optimize, "define_ramp_limit_constraints", step.__wrapped__)
+    with pytest.raises(KeyError):
+        _sized(None, {"committable": True}).optimize(
+            solver_name="highs", log_to_console=False
+        )
+    with pytest.raises(ValueError):
+        _fixed(0.2, {"p_min_pu": 0.0}).optimize(
+            solver_name="highs", log_to_console=False
+        )
