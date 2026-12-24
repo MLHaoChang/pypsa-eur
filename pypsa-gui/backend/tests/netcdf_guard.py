@@ -31,7 +31,6 @@ APP = tuple(
     f"{d}/"
     for d in (*(BACKEND / p for p in ("services", "routers", "harness")), GRIDSPINE)
 )
-NOT_APP = (f"{GRIDSPINE}/tests/",)
 # They leave the lock to their caller, so the caller is judged.
 HELPERS = {
     "export_network_to_netcdf",
@@ -50,13 +49,9 @@ CHILDREN = {
     ("services/solver/process_uc.py", "_init_worker"),
 }
 # Python itself: in CI it is installed inside the repository, under ``.pixi``.
-PYTHON = tuple(f"{pathlib.Path(p).resolve()}/" for p in {sys.prefix, sys.base_prefix})
+PYTHON = tuple(f"{prefix}/" for prefix in {sys.prefix, sys.base_prefix})
 
 found: list[str] = []
-
-
-def _is_library(file: str) -> bool:
-    return "site-packages" in file or file.startswith(PYTHON)
 
 
 def _app_caller() -> str | None:
@@ -64,8 +59,8 @@ def _app_caller() -> str | None:
     frame = sys._getframe(2)
     while frame is not None:
         file, name = frame.f_code.co_filename, frame.f_code.co_name
-        if file.startswith(str(BACKEND.parents[1])) and not _is_library(file):
-            if not file.startswith(APP) or file.startswith(NOT_APP):
+        if file.startswith(str(BACKEND.parents[1])) and not file.startswith(PYTHON):
+            if not file.startswith(APP):
                 return None
             if (file.removeprefix(f"{BACKEND}/"), name) in CHILDREN:
                 return None

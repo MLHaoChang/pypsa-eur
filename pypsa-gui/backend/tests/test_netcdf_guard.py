@@ -95,7 +95,7 @@ def test_a_frame_of_python_itself_does_not_hide_the_app(saved, monkeypatch):
 
 
 def test_python_itself_is_known_where_it_is_installed():
-    assert netcdf_guard._is_library(contextlib.__file__)
+    assert contextlib.__file__.startswith(netcdf_guard.PYTHON)
 
 
 def test_another_thread_is_named(saved):
