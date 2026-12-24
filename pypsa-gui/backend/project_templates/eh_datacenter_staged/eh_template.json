@@ -197,7 +197,7 @@
     },
     {
       "item": "methane of the gas gensets",
-      "note": "The CO2 figures count CO2 only: about 417 kg per MWh of electricity for the gensets. A gas engine also lets some methane through unburnt, 315 g per GJ of fuel (Danish Energy Agency), counted here as 28 times its weight in CO2. Together that is about 483 kg, close to a gas turbine at 41 % efficiency (about 488 kg).",
+      "note": "The CO2 figures count CO2 only: about 417 kg per MWh of electricity for the gensets. A gas engine also lets some methane through unburnt, 315 g per GJ of fuel (Danish Energy Agency), counted here as 28 times its weight in CO2. Together that is about 483 kg; a gas turbine at 41 % efficiency has about 488 kg.",
       "source": "assumed",
       "value": "not counted: about 66 kg of CO2-equivalent per MWh of electricity"
     },

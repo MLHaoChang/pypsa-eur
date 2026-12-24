@@ -433,8 +433,8 @@ def genset_methane_row(load_spec=None) -> dict:
         "source": "assumed",
         "note": f"The CO2 figures count CO2 only: about {co2:.0f} kg per MWh of electricity for the gensets. A gas "
                 "engine also lets some methane through unburnt, 315 g per GJ of fuel (Danish Energy Agency), counted "
-                f"here as 28 times its weight in CO2. Together that is about {co2 + methane:.0f} kg, close to a gas "
-                "turbine at 41 % efficiency (about 488 kg)."}
+                f"here as 28 times its weight in CO2. Together that is about {co2 + methane:.0f} kg; a gas turbine at "
+                "41 % efficiency has about 488 kg."}
 
 
 def _ccgt_row(param: str) -> float:
