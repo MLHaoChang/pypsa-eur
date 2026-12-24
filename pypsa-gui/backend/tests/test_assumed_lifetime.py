@@ -3,6 +3,9 @@ that reads its results (E1-49). The plan has the periods 2030 and 2060."""
 
 from __future__ import annotations
 
+import queue
+import threading
+
 import pandas as pd
 import pytest
 
@@ -21,7 +24,7 @@ from services.results_workbook.views_network import _capacity_by_period
 from services.solver import solve_rules
 from services.solver.capex_budget import outside_the_periods
 from services.solver.periodized_costs import periodized_cost_view
-from services.solver_service import SolverConfig
+from services.solver_service import SolverConfig, run_simulation
 from tests import test_build_years_of_a_plan as years
 
 FIRST, LAST = 2030, 2060
@@ -162,18 +165,72 @@ def test_the_project_s_own_default_counts_and_the_results_keep_it():
     )
 
 
+def _run(n, stop=False, **settings) -> str:
+    """The run's status; ``stop``: the user stops it as soon as the plan is built."""
+    cfg = SolverConfig(multi_investment_periods=True, **settings)
+    stopped = threading.Event()
+    if stop:
+        stopped.set()
+    status, _ = run_simulation(
+        cfg,
+        n,
+        threading.Lock(),
+        stopped,
+        queue.SimpleQueue(),
+        state_update=lambda **_: None,
+    )
+    return status
+
+
+@pytest.mark.parametrize("strategy", ["full", "myopic"])
+@pytest.mark.parametrize("ends", ["infeasible", "error", "stopped"])
+def test_a_run_without_a_plan_leaves_the_years_of_the_earlier_results(
+    ends, strategy, monkeypatch
+):
+    n = years._plan(0, INF, **PRICED)
+    years._solved(n, default_lifetime=31.0)
+    if ends == "infeasible":
+        n.loads["p_set"] *= 1000
+    if ends == "error":
+        monkeypatch.setattr(
+            type(n.optimize), "__call__", lambda *a, **k: 1 / 0, raising=True
+        )
+    status = _run(n, ends == "stopped", default_lifetime=12.0, solve_strategy=strategy)
+    assert status not in ("ok", "optimal")
+    assert n.meta["assumed_lifetime"] == 31.0
+    assert years._power(n) == (MW, MW)
+    assert _each(lambda p: active_mask(n, "generators", p)["x"]) == (True, True)
+
+
+def test_a_first_run_without_a_plan_leaves_no_years():
+    n = years._plan(0, INF, **PRICED)
+    n.loads["p_set"] *= 1000
+    assert _run(n) not in ("ok", "optimal")
+    assert "assumed_lifetime" not in n.meta
+
+
 @pytest.mark.parametrize("held", [None, "x", 0, -5.0, INF, float("nan"), 10**400])
 def test_a_default_that_cannot_be_read_is_25_years(held):
     n = years._plan(0, INF)
     n.meta["assumed_lifetime"] = held
     assert period_utils.assumed_life(n) == 25.0
+    assert campus._assumed_life(n) == 25.0
+
+
+@pytest.mark.parametrize("held", [31.0, 8, "12", True, 0.5, [], {}, ["8"], "", "nan"])
+def test_gridspine_reads_the_kept_years_as_the_app_does(held):
+    n = years._plan(2030, INF, **PRICED)
+    n.meta["assumed_lifetime"] = held
+    assert campus._assumed_life(n) == period_utils.assumed_life(n)
+    assert _each(lambda p: campus._active(n, "generators", "x", p, True)) == _each(
+        lambda p: period_utils.active_assets(n, "Generator", p)["x"]
+    )
 
 
 def test_the_run_check_and_the_log_name_the_asset_its_years_and_what_to_do():
     ends = (
-        "No lifetime is entered for these assets, so 25 years are assumed (the project's default lifetime), and "
-        "they end before the plan does: “x” in 2055 (in service from 2030). Enter the real lifetime where that is "
-        "wrong."
+        "No lifetime is entered for “x”, so 25 years are assumed (the project's default lifetime), and it ends in "
+        "2055, before the plan does. Enter the real lifetime if that is wrong."
     )
     for build_year in (0, 2030):
         n = years._plan(build_year, INF, **PRICED)
@@ -185,11 +242,11 @@ def test_the_run_check_and_the_log_name_the_asset_its_years_and_what_to_do():
         "part in the plan. If it still runs, enter its real lifetime."
     }
     assert (
-        "ends in 2056, in service in none of the investment periods"
+        "ends in 2056. No investment period lies in between, so it takes no part in the plan."
         in years._issues(years._plan(2031, INF, **PRICED))["asset_between_periods"]
     )
     assert (
-        "“x” in 2020 (in service from 1995), before the first investment period (2030)"
+        "it ends in 2020, before the first investment period (2030), so it is never in the plan."
         in (period_utils.assumed_life_notes(years._plan(1995, INF, **PRICED))[0])
     )
 
@@ -206,6 +263,8 @@ def test_many_assets_are_counted_not_listed():
         for i in range(7)
     ]
     (note,) = period_utils.assumed_life_notes(years._plan(0, INF), ended)
+    assert note.startswith("No lifetime is entered for these assets, so 25 years")
+    assert "“g0” in 2055 (in service from 2030);" in note
     assert "“g4”" in note and "“g5”" not in note and " and 2 more. " in note
 
 
