@@ -135,3 +135,11 @@ def test_a_generator_built_later_has_no_units_before_it():
     n.generators.loc["new", "p_nom_mod"] = 10.0
     units = {u.name: u for u in fleet_and_residual(n)[0]}
     assert [units_built(units["new"], step) for step in (0, H - 1, H)] == [0, 0, 4]
+
+
+def test_a_generator_called_like_a_link_is_drawn():
+    """The studies mark a Link with "link:" in front of its name; a generator can be called that too."""
+    n = _net(p_nom_mod=10.0)
+    n.generators.rename({"plant": "link:x"}, inplace=True)
+    (unit,) = sampled_fleet(n).units
+    assert unit.name == "link:x" and unit.shares == (0.25,) * 4

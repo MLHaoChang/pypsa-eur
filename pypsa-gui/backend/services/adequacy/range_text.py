@@ -212,12 +212,10 @@ def met_condition(status: str, no_data: dict | None) -> str:
 
 def sizing_note(n, inputs) -> str:
     """The loops sample the bad ends of assumed failure data, and say so; "" without any."""
-    from services.adequacy.joint_ends import PLANTS
     from services.adequacy.range_certificate import fleet_ranges
 
-    found, _alike = fleet_ranges(n, inputs)
-    units = {k: v for k, v in found.items() if k[0] != PLANTS}
-    plants = [name.removeprefix("link:") for c, name in found if c == PLANTS]
+    units, _alike = fleet_ranges(n, inputs)
+    plants = [str(u.name).removeprefix("link:") for u in inputs.units if u.joint]
     joint = (
         f" For {together(plants)}, the bad case is used throughout." if plants else ""
     )

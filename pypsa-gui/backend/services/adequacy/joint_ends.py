@@ -101,7 +101,8 @@ def frozen_with(frozen, ends: dict[tuple[str, str], str]):
 
 
 def at_bad_ends(inputs):
-    """The fleet a loop sizes a plan on."""
+    """The fleet a loop sizes a plan on. It needs no network and can take a while for large plants, so call it without
+    the network's lock."""
     return fleet_with(
         inputs, {key: ends.bad for key, (ends, _k) in ranged_plants([inputs]).items()}
     )

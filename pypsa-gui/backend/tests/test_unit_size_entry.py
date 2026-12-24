@@ -180,3 +180,32 @@ def test_only_what_the_studies_draw_outages_for_is_counted(site, ctx):
     for name in ("well", "__voll_load", "shed"):
         assert not counted("Generator", name)
     assert not counted("Link", "heater")
+
+
+def _sizes_after_undo(site, session_ctx):
+    assert site.post("/api/network/undo").status_code == 200
+    return _config(session_ctx(site)).firm_power_unit_mw  # an undo makes a new context
+
+
+def test_undoing_a_delete_brings_the_size_back(site, session_ctx):
+    _put(site, 10.0)
+    _put(site, 25.0, url="/api/simulation/unit_size/Link/turbine")
+    assert site.delete("/api/network/generators/plant").status_code == 204
+    # What is entered after the step stays: entering a size is no undo step.
+    _put(site, 5.0, was=25.0, url="/api/simulation/unit_size/Link/turbine")
+    assert _sizes_after_undo(site, session_ctx) == {"turbine": 5.0, "plant": 10.0}
+    assert site.get(URL + "plant").json()["units"] == 4
+
+
+def test_undoing_a_rename_puts_the_size_under_the_old_name(site, session_ctx):
+    _put(site, 10.0)
+    row = {"name": "plant 2", "bus": "site"}
+    assert site.put("/api/network/generators/plant", json=row).status_code == 200
+    assert _sizes_after_undo(site, session_ctx) == {"plant": 10.0}
+
+
+def test_undoing_an_added_plant_takes_its_size_along(site, session_ctx):
+    row = {"name": "new", "bus": "site", "carrier": "gas", "p_nom": 20.0}
+    assert site.post("/api/network/generators", json=row).status_code == 201
+    _put(site, 10.0, url=URL + "new")
+    assert not _sizes_after_undo(site, session_ctx)

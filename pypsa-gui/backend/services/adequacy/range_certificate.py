@@ -157,14 +157,20 @@ def _alike(n, units, sides):
 
 
 def fleet_ranges(n, inputs) -> tuple[dict, dict]:
-    """``(units, alike)`` of the units and stores of ``inputs`` that are on a range, and of its plants of several units;
-    read under the network's lock."""
+    """``(units, alike)`` of the units and stores of ``inputs`` that are on a range; read under the network's lock.
+    ``with_plants`` adds the plants of several units."""
     names = {str(u.name).removeprefix("link:") for u in inputs.units}
     names |= {str(s.name) for s in inputs.storage}
     units = {k: v for k, v in ranged_units(n).items() if k[1] in names}
-    units |= joint_ends.ranged_plants([inputs])
     key = _alike(n, units, [inputs])
     return units, {u: key(u) for u in units}
+
+
+def with_plants(units: dict, alike: dict, inputs) -> tuple[dict, dict]:
+    """``fleet_ranges`` with the plants of several units of ``inputs``, each alike to nothing. It needs no network and
+    can take a while for large plants, so call it without the lock."""
+    plants = joint_ends.ranged_plants([inputs])
+    return units | plants, alike | {p: p for p in plants}
 
 
 def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):

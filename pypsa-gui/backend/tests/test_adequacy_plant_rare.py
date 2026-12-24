@@ -77,6 +77,18 @@ def test_forced_draws_are_the_plain_draws_that_hold_it():
     assert abs(first.mean() - late.mean()) < 4 * error
 
 
+def test_forced_draws_start_down_as_often_as_they_should():
+    """Given that three or more units are out at some step, how often they are at the first one."""
+    u = _plant(shares=(0.25,) * 4)
+    chance, _share = plant_chain.reach_probability(u, 3, 0, H, None)
+    # The share of time in each state is also the chance to start in it.
+    at_start, _share = plant_chain.reach_probability(u, 3, 0, 1, None)
+    forced = _paths(mc.with_certain_outage(u, (3,)), 20_000, seed=3)
+    want = at_start / chance
+    got = (forced[:, 0] <= 0.25 + 1e-9).mean()
+    assert abs(got - want) < 3.5 * np.sqrt(want * (1 - want) / 20_000)
+
+
 def test_the_chance_times_the_forced_draws_gives_the_exact_hours():
     u = _plant(shares=(0.25,) * 4, q=0.002)
     chance, share = plant_chain.reach_probability(u, 4, 0, H)

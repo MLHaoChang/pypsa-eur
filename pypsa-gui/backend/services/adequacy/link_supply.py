@@ -159,19 +159,16 @@ def sampled_fleet(
 ):
     """``MCInputs`` for the loops and the MC study: ``snapshot_inputs`` plus
     the supplying Links (module docstring). Call under the PyPSAService lock.
-    Assumed data are at their bad case, joint failures of a plant's units too."""
-    from services.adequacy.joint_ends import at_bad_ends
-
-    return at_bad_ends(
-        assemble_fleet(
-            n,
-            loop_scope(n, keep_zero_capacity=keep_zero_capacity),
-            keep_zero_capacity=keep_zero_capacity,
-            cfg=cfg,
-            demand_scaled_in_place=demand_scaled_in_place,
-            vre_assets=vre_assets,
-            island=island,
-        )
+    Joint failures of a plant's units are at their average: a loop puts them
+    at the bad case itself, once the lock is free (``joint_ends.at_bad_ends``)."""
+    return assemble_fleet(
+        n,
+        loop_scope(n, keep_zero_capacity=keep_zero_capacity),
+        keep_zero_capacity=keep_zero_capacity,
+        cfg=cfg,
+        demand_scaled_in_place=demand_scaled_in_place,
+        vre_assets=vre_assets,
+        island=island,
     )
 
 

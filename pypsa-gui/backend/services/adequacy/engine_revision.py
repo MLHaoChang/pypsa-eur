@@ -190,7 +190,8 @@ def _table_averaged(n) -> bool:
     from services.adequacy.copt import K_EXACT, fleet_and_residual, split_fleet
 
     try:
-        units = fleet_and_residual(n, keep_zero_capacity=True)[0]
+        # How many plants there are does not depend on their unit sizes.
+        units = fleet_and_residual(n, keep_zero_capacity=True, island=None)[0]
         return len(split_fleet(units).mixed) > K_EXACT
     except Exception:  # noqa: BLE001  unreadable: any doubt marks it
         return True

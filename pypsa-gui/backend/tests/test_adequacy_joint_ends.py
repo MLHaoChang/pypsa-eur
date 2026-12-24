@@ -213,7 +213,7 @@ def _net(load):
 def test_a_loop_sizes_on_the_bad_end_and_says_so():
     n = _net(30.0)
     assert [u.joint for u in assemble_fleet(n, loop_scope(n)).units] == ["mean"]
-    fleet = sampled_fleet(n)
+    fleet = joint_ends.at_bad_ends(sampled_fleet(n))
     assert [u.joint for u in fleet.units] == ["high"]
     assert range_text.sizing_note(n, fleet) == (
         " For how often several units of “plant” fail at the same time, the bad case is used throughout."
@@ -287,3 +287,46 @@ def test_without_a_plant_of_several_units_one_run_is_enough():
         lambda x: ran.append(x) or {"lole_hours": 1.0},
     )
     assert len(ran) == 1
+
+
+@pytest.mark.parametrize("study", ["cap loop", "margin loop", "check"])
+def test_the_network_is_free_while_the_ends_are_tried(
+    client, install_network, monkeypatch, study
+):
+    """Trying them out can take a while for large plants, and it needs only the drawn fleet."""
+    from services.pypsa_service import PyPSAService
+    from tests import test_adequacy_coupling_endpoint as cap
+    from tests import test_adequacy_margin_loop as margin
+    from tests import test_adequacy_mc_endpoint as check
+
+    free = []
+
+    def held(inputs, real=joint_ends.plant_ends):
+        lock = PyPSAService.get_lock()
+
+        def other():
+            if got := lock.acquire(timeout=5):
+                lock.release()
+            free.append(got)
+
+        t = threading.Thread(target=other)
+        t.start()
+        t.join()
+        return real(inputs)
+
+    monkeypatch.setattr(joint_ends, "plant_ends", held)
+    if study == "check":
+        n = check._ranged()
+        n.generators.loc["g1", ["outage_rate_value", "mttr_hours"]] = [0.2, 4.0]
+        n.generators["p_nom_mod"] = [30.0, 0.0]
+        check._check(client, install_network, n)
+    else:
+        loop = cap if study == "cap loop" else margin
+        n = loop._network()
+        n.generators["p_nom_mod"] = [10.0, 0.0]
+        loop._setup(client, install_network, n)
+        body = {"target_lole_h": 2.0, "draws": 200, "max_solves": 2}
+        r = client.post(loop.LOOP_URL, json=body)
+        assert r.status_code == 200, r.text
+        loop._poll(client, 300.0)
+    assert free and all(free)

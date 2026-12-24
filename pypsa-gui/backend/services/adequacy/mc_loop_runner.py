@@ -240,7 +240,8 @@ def start_mc(
 
         ranged, alike = range_certificate.fleet_ranges(n, inputs)
         no_data = without_data(side, storage=inputs.storage)
-        fleet_with = _ram_steps(n, project_dir) if ranged else None
+        several = any(u.joint for u in inputs.units)
+        fleet_with = _ram_steps(n, project_dir) if ranged or several else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -379,7 +380,9 @@ def start_mc(
 
             metrics = judged(metrics, inputs)
             goal, assumed = goal_of(metrics), None
-            if ranged:
+            if ranged or several:
+                cases, same = range_certificate.with_plants(ranged, alike, inputs)
+
                 def at(ends):
                     case = fleet_with(range_certificate.fleet_at(fleet, ends))
                     return judged(
@@ -393,12 +396,11 @@ def start_mc(
                 # The run above has the average joint failures of a plant's
                 # units, which the capacity credits start from; its hours are
                 # shown, the bad end decides.
-                plants = any(c == range_certificate.PLANTS for c, _name in ranged)
-                shown = metrics if plants else None
-                if plants:
-                    metrics = at({k: r.bad or r.good for k, (r, _key) in ranged.items()})
+                shown = metrics if several else None
+                if several:
+                    metrics = at({k: r.bad or r.good for k, (r, _key) in cases.items()})
                 metrics, goal, assumed = range_certificate.check(
-                    metrics, at, ranged, alike=alike, goal_of=goal_of,
+                    metrics, at, cases, alike=same, goal_of=goal_of,
                     inputs=inputs, stop_event=stop_event, shown=shown)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             write_if_current(

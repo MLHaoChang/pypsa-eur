@@ -20,7 +20,7 @@ from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.demand import with_loads_off
 from services.adequacy.island_config import project_island
-from services.adequacy.joint_ends import worse_end
+from services.adequacy.joint_ends import at_bad_ends, worse_end
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import (
@@ -375,7 +375,7 @@ def start_margin_loop(
 
     # ── the bindings (§2.1) ───────────────────────────────────────────────
 
-    def _snapshot():
+    def _fleet():
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
@@ -456,7 +456,7 @@ def start_margin_loop(
     plan_no_data: dict[float, dict | None] = {}
 
     def _note_missing(x: float) -> None:
-        storage = _snapshot().storage
+        storage = _fleet().storage
         with lock:
             plan_no_data[float(x)] = without_data(n, storage=storage)
 
@@ -636,7 +636,9 @@ def start_margin_loop(
         ignoring `cov_target` would leave the adaptive cap in play and
         `n_samples` would drift between iterates, breaking the common random
         numbers the plateau reuse rests on — and the same plan hash."""
-        mc_inputs = _snapshot()
+        fleet = _fleet()
+        # The ends follow from the fleet, so its hash stands for both.
+        mc_inputs = at_bad_ends(fleet)
         # `stop_event` is NEVER passed here: this is a REPLAY of one batch
         # sequence (see `mc_adequacy`'s note), and the loop's own abort is
         # checked between iterates, never inside an evaluation.
@@ -649,11 +651,11 @@ def start_margin_loop(
         except AttributeError:                                # noqa: BLE001
             pass
         # The rare outages' own runs do read the flag: one that is cut short is thrown away, and the range stays wide.
-        return _hash(mc_inputs), against_goal(metrics, judged, target,
+        return _hash(fleet), against_goal(metrics, judged, target,
                                               seed=seed, stop_event=stop_event)
 
     def _plan_hash():
-        return _hash(_snapshot())
+        return _hash(_fleet())
 
     evaluate.plan_hash = _plan_hash
 

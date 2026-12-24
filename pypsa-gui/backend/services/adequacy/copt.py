@@ -935,7 +935,8 @@ def split_plants(units, n, component: str, mw: dict, cfg, island) -> list[CoptUn
         raise OutageRateError(str(exc)) from exc
     out = []
     for u in units:
-        split = sizes[u.name.removeprefix("link:")]
+        name = u.name.removeprefix("link:") if component == "Link" else u.name
+        split = sizes[name]
         several = len(split.sizes_mw) > 1 and not rate_is_zero(u)
         whole = math.fsum(split.sizes_mw)
         out.append(replace(

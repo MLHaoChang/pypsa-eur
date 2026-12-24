@@ -12,9 +12,12 @@ from collections.abc import Mapping
 FIELD = "firm_power_unit_mw"
 #: The classes the reliability studies draw outages for unit by unit.
 CLASSES = {"Generator": "generators", "Link": "links"}
+#: The tables whose asset names the settings' sizes are kept by.
+_NAMED = (*CLASSES.values(), "storage_units")
 
 
-def _stored(cfg) -> dict:
+def stored(cfg) -> dict:
+    """The sizes entered so far, by asset name."""
     return dict(getattr(cfg, FIELD, None) or {})
 
 
@@ -48,7 +51,7 @@ def entry(n, component: str, name: str, cfg, island: Mapping | None) -> dict:
     mw = solved_capacity(getattr(n, CLASSES[component]).loc[name])
     out = {
         "counted": counted(n, component, name),
-        "unit_mw": _stored(cfg).get(name),
+        "unit_mw": stored(cfg).get(name),
         "capacity_mw": mw,
         "units": None,
         "source": None,
@@ -80,7 +83,7 @@ def entry(n, component: str, name: str, cfg, island: Mapping | None) -> dict:
 
 def with_size(cfg, name: str, unit_mw: float | None) -> dict:
     """The settings' sizes with this asset's set, or taken out with None."""
-    sizes = _stored(cfg)
+    sizes = stored(cfg)
     sizes.pop(name, None)
     return sizes if unit_mw is None else sizes | {name: unit_mw}
 
@@ -88,10 +91,23 @@ def with_size(cfg, name: str, unit_mw: float | None) -> dict:
 def renamed(n, cfg, old: str, new: str | None) -> dict | None:
     """The settings' sizes after ``old`` became ``new`` (None: was deleted); None when nothing moves. The settings know an asset by its
     name alone, so a size stays when another class still has an asset called ``old``."""
-    sizes = _stored(cfg)
-    if old not in sizes or any(
-        old in getattr(n, attr).index for attr in (*CLASSES.values(), "storage_units")
-    ):
+    sizes = stored(cfg)
+    if old not in sizes or old in names(n):
         return None
     size = sizes.pop(old)
     return sizes if new is None else {**sizes, new: size}
+
+
+def names(n) -> set[str]:
+    """Every asset name a size can be kept under."""
+    return {str(name) for attr in _NAMED for name in getattr(n, attr).index}
+
+
+def undone(n, had: set[str], cfg, then: Mapping | None) -> dict | None:
+    """The settings' sizes after an undo that turned a network with the names ``had`` into ``n``; None when nothing
+    moves. An asset it brings back takes its size ``then``, one it takes away loses its own, and any other keeps the
+    size it has now: entering one is no undo step."""
+    now, sizes = names(n), stored(cfg)
+    kept = {k: v for k, v in sizes.items() if k in now or k not in had}
+    back = {k: v for k, v in (then or {}).items() if k in now - had}
+    return None if (after := kept | back) == sizes else after

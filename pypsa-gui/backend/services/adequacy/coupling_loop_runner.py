@@ -20,7 +20,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
 from services.adequacy.island_config import project_island
-from services.adequacy.joint_ends import worse_end
+from services.adequacy.joint_ends import at_bad_ends, worse_end
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import _is_infeasible, snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -379,7 +379,7 @@ def start_coupling_loop(
 
     # ── the bindings (spec §3) ────────────────────────────────────────────
 
-    def _snapshot():
+    def _fleet():
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
@@ -409,7 +409,7 @@ def start_coupling_loop(
     plan_no_data: dict[float, dict | None] = {}
 
     def _note_missing(x: float) -> None:
-        storage = _snapshot().storage
+        storage = _fleet().storage
         with lock:
             plan_no_data[float(x)] = without_data(n, storage=storage)
 
@@ -481,7 +481,9 @@ def start_coupling_loop(
     eval_state: dict = {"floor": floor_h}
 
     def evaluate():
-        mc_inputs = _snapshot()
+        fleet = _fleet()
+        # The ends follow from the fleet, so its hash stands for both.
+        mc_inputs = at_bad_ends(fleet)
         # §3's normative call. `max_draws=N` is what PINS the sample count:
         # merely ignoring cov_target leaves the adaptive 2000-draw cap in play
         # and n_samples drifts between iterates, which breaks the common
@@ -500,7 +502,7 @@ def start_coupling_loop(
         except AttributeError:  # noqa: BLE001
             pass
         # The rare outages' own runs do read the flag: one that is cut short is thrown away, and the range stays wide.
-        return _hash(mc_inputs), against_goal(
+        return _hash(fleet), against_goal(
             metrics, judged, target, seed=seed, stop_event=stop_event
         )
 
@@ -508,7 +510,7 @@ def start_coupling_loop(
         """The duck-typed probe of spec v1.2 §1. The hash comes from the
         snapshot alone, so the controller can skip an MC on a plateau instead
         of running one and throwing the result away."""
-        return _hash(_snapshot())
+        return _hash(_fleet())
 
     evaluate.plan_hash = _plan_hash
 
