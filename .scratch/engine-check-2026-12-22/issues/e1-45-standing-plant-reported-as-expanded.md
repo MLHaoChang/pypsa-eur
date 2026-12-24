@@ -3,7 +3,7 @@
 
 # E1-45 A standing plant that the solve does not enlarge is reported with an expansion
 
-Status: ready-for-agent
+Status: duplicate of E1-22; already fixed in #3201 (commit b6b71a3976), waiting in batch 18
 Rank: A proposed (wrong size shown without a warning); GK A confirms
 Found by: second pass (18) (session_01G7qCuo2Nt1LAKgWndJ6jns), master, 2026-12-24
 
