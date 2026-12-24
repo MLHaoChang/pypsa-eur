@@ -116,10 +116,13 @@ class PlanDraws:
     simulates (``rare_outages.with_rare_outages``); ``progress(dict)`` hears of each batch.
 
     ``short``: the draws with a shortfall that "reached" needs before the last look. ``cut_off``: per period the
-    hours in which feeders counted in closed form are out. ``target_h`` None: no goal, ``cov_target`` stops it."""
+    hours in which feeders counted in closed form are out. ``target_h`` None: no goal, ``cov_target`` stops it.
+    ``also(n, looks)``: a second check at each look, as ``interruption_draws``; the drawing ends when both are clear,
+    and the first clear answer of either stands."""
 
     def __init__(self, inputs, target_h, *, areas=(), first=500, run=None, progress=None,
-                 limit=MAX_LOOP_DRAWS, stop_event=None, short=ro.FADED, cut_off=None, cov_target=0.05):  # fmt: skip
+                 limit=MAX_LOOP_DRAWS, stop_event=None, short=ro.FADED, cut_off=None, cov_target=0.05, also=None):  # fmt: skip
+        self.also = also
         self.inputs, self.areas = inputs, areas
         self.target = None if target_h is None else float(target_h)
         self.short, self.cov_target = int(short), float(cov_target)
@@ -158,6 +161,7 @@ class PlanDraws:
         self._short_seen = 0
         self._sharp = False
         self._at = (0, 0.0, 0.0, None)
+        self._looked = 0
         self._started = self._told = time.monotonic()
 
     def room(self, n: int) -> int:
@@ -167,7 +171,7 @@ class PlanDraws:
     @property
     def looked(self) -> int:
         """The draws of the last look, 0 before the first."""
-        return self._at[0]
+        return self._looked
 
     @property
     def line_h(self) -> float:
@@ -185,6 +189,14 @@ class PlanDraws:
 
     def __call__(self, hours) -> bool:
         """At a look: ``hours``, every draw's hours short per period. True when this look is the last."""
+        self._looked = len(hours[0])
+        if self.also is None:
+            return self._clear(hours)
+        clear = self.verdict is not None or self.settled or self._clear(hours)
+        return self.also(self._looked, len(self.counts)) and clear
+
+    def _clear(self, hours) -> bool:
+        """Whether the hours are clear at this look."""
         # What was drawn alone: also for the heaviest draw and the draws with a shortfall.
         drawn = sum(x * left for x, left in zip(hours, self._left, strict=True))
         n = len(drawn)
@@ -351,7 +363,7 @@ def study_seed(seed: int) -> np.random.SeedSequence:
 
 def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_event=None, progress=None,
               seeded=loop_seed, closed=(), bound=None, keep_stopped=False, cov_target=0.05,
-              limit=None) -> dict:  # fmt: skip
+              limit=None, also=None) -> dict:  # fmt: skip
     """One plan's Monte Carlo result with its ``goal`` block. ``simulate(inputs, areas, **sampling)`` is
     ``mc.mc_adequacy`` or its two-area form. ``lole_ci`` is the range that decided the plan
     (``lole_verdict.deciding_range``). ``limit``: the most draws, ``MAX_LOOP_DRAWS`` if None. ``seeded``: whose random numbers (``loop_seed``, ``study_seed``).
@@ -364,7 +376,10 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     stop still raises.
 
     Without a goal (``target_h`` None) there is no ``goal`` block, and the range is the usual 95 % one with what the
-    draws missed on its upper end; ``precise`` says whether the mean's error is within ``cov_target``."""
+    draws missed on its upper end; ``precise`` says whether the mean's error is within ``cov_target``.
+
+    ``also``: an ``interruption_draws.InterruptionDraws``, counted and decided on the same draws; the result holds
+    its own under ``interruptions``."""
     from services.adequacy import critical_feeders as cf
     from services.adequacy.mc import BatchStopped
 
@@ -378,12 +393,22 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     cut_off = [cf.pocket_terms(list(closed), np.asarray(inputs.weights, dtype=float), slice(s, e))[0]
                for _lab, s, e in inputs.periods] if closed else None  # fmt: skip
     plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress, stop_event=stop_event,
-                     cut_off=cut_off, cov_target=cov_target, limit=limit or MAX_LOOP_DRAWS)  # fmt: skip
+                     cut_off=cut_off, cov_target=cov_target, limit=limit or MAX_LOOP_DRAWS, also=also)  # fmt: skip
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=seeded(seed),
-                   until=plan, batch=_batch(inputs), stop_event=stop_event)  # fmt: skip
-    stopped = plan.verdict is None and not plan.settled and stop_event is not None and stop_event.is_set()
+                   until=plan, batch=_batch(inputs), stop_event=stop_event,
+                   **({} if also is None else {"count": also.count}))  # fmt: skip
+    asked = stop_event is not None and stop_event.is_set()
+    stopped = plan.verdict is None and not plan.settled and asked
+    if also is not None:
+        beside = also.result(res)
+        if asked and not also.done:
+            if not (keep_stopped and plan.looked):
+                raise BatchStopped
+            beside["goal"]["stopped"] = True
     if stopped and not (keep_stopped and plan.looked):
         raise BatchStopped
+    if also is not None:
+        res["interruptions"] = beside
     if closed:
         res = cf.compose(res, list(closed), weights=inputs.weights, periods=inputs.periods)
     if target_h is None:

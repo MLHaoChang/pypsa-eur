@@ -24,6 +24,9 @@ from services.adequacy.outage_frequency import (
 #: Draws with an interruption below which the count is no estimate on its own.
 MIN_DRAWS_WITH_ONE = 10
 
+#: More draws than this are none anybody makes (``draws_needed``).
+MOST_NEEDED = 10**9
+
 FEW_DRAWS = (
     "Fewer than 10 simulated years have an interruption, so only the upper end of the "
     "range stands."
@@ -32,31 +35,54 @@ UNSEEN = (
     "An outage too rare for the simulated years could interrupt up to {n} times a year; "
     "this is in the upper end."
 )
-RANGE_HOLDS_GOAL = "The range holds the goal. More simulated years narrow it."
+RANGE_HOLDS_GOAL = "The goal lies within the range. More simulated years narrow it."
 
 
-def weighted_range(yearly, one: float) -> tuple[float, float]:
-    """The range of the mean of ``yearly``, the weighted interruptions of each draw.
-    ``one``: the most interruptions one outage can give, in the same weights."""
+#: What may lie below and above the range: 95 % between them.
+TAILS = (0.025, 0.025)
+
+
+def _ends(mean, spread, heaviest, draws, tails) -> tuple[float, float]:
+    """The range of a mean over ``draws``; ``spread``: the variance of one draw."""
     from scipy.stats import chi2
 
-    x = np.asarray(yearly, dtype=float)
-    mean = float(x.mean())
-    if np.count_nonzero(x) < MIN_DRAWS_WITH_ONE:
-        # The sum of squares itself, as for events of a known rate: a handful of
-        # draws can be alike by chance and then seem to have no spread.
-        var = float((x**2).mean()) / x.size
-    else:
-        var = float(x.var()) / x.size
-    low = mean
+    var, low = spread / draws, mean
     if var > 0.0:
-        low = var / (2.0 * mean) * float(chi2.ppf(0.025, 2.0 * mean**2 / var))
+        low = var / (2.0 * mean) * float(chi2.ppf(tails[0], 2.0 * mean**2 / var))
     # What no draw holds, one outage or several together, may weigh more than what
     # was seen.
-    unseen = max(float(x.max()), one) / x.size
-    top, spread = mean + unseen, var + unseen**2
-    high = spread / (2.0 * top) * float(chi2.ppf(0.975, 2.0 * top**2 / spread))
+    unseen = heaviest / draws
+    top, both = mean + unseen, var + unseen**2
+    high = both / (2.0 * top) * float(chi2.isf(tails[1], 2.0 * top**2 / both))
     return low, high
+
+
+def _seen(yearly, one: float) -> tuple[float, float, float]:
+    """Mean, variance of one draw and the heaviest one there can be, for ``_ends``."""
+    x = np.asarray(yearly, dtype=float)
+    # Under ten the sum of squares itself, as for events of a known rate: a handful of
+    # draws can be alike by chance and then seem to have no spread.
+    few = np.count_nonzero(x) < MIN_DRAWS_WITH_ONE
+    spread = float((x**2).mean()) if few else float(x.var())
+    return float(x.mean()), spread, max(float(x.max()), one)
+
+
+def weighted_range(yearly, one: float, tails=TAILS) -> tuple[float, float]:
+    """The range of the mean of ``yearly``, the weighted interruptions of each draw.
+    ``one``: the most interruptions one outage can give, in the same weights."""
+    return _ends(*_seen(yearly, one), np.size(yearly), tails)
+
+
+def draws_needed(yearly, one: float, goal: float, tails=TAILS) -> int | None:
+    """About how many draws would tell the mean of ``yearly`` from ``goal`` if it and
+    its spread stay: a doubling of those there are. None beyond ``MOST_NEEDED``."""
+    seen, n = _seen(yearly, one), int(np.size(yearly))
+    while n <= MOST_NEEDED:
+        low, high = _ends(*seen, n, tails)
+        if high <= goal or low > goal:
+            return n
+        n *= 2
+    return None
 
 
 def against_goal(period: dict, goal: float) -> dict:
@@ -77,12 +103,11 @@ def against_goal(period: dict, goal: float) -> dict:
     lacks = list(period["upper_end_lacks"])
     if all(reached) and not lacks:
         return {"state": REACHED}
-    reasons = []
-    if any(reached) and any(missed):
-        reasons.append(ORDER_DECIDES)
-    if not all(r or m for r, m in zip(reached, missed)):
-        reasons.append(RANGE_HOLDS_GOAL)
-    return {"state": NOT_DECIDED, "reasons": reasons + lacks}
+    order = [ORDER_DECIDES] if any(reached) and any(missed) else []
+    clear = all(r or m for r, m in zip(reached, missed))
+    # Last, as more simulated years settle none of the others.
+    more = [] if clear else [RANGE_HOLDS_GOAL]
+    return {"state": NOT_DECIDED, "reasons": order + lacks + more}
 
 
 def plan_against_goal(by_period: dict, goal: float) -> dict:

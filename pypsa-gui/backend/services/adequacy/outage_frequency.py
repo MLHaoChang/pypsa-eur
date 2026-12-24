@@ -60,7 +60,7 @@ FEEDERS_NOT_GIVEN = (
     "count."
 )
 FEEDERS_LEFT_OUT = "The interruptions of {names} by its feeders are not in the count."
-NO_CRITICAL = "No load is named critical."
+NO_CRITICAL = "No load is marked as critical."
 ORDER_DECIDES = "It depends on whether the critical load is cut last."
 OTHER_ORDERS = (
     "The critical load is counted as cut last and as reached by every shortfall. An "
@@ -68,9 +68,9 @@ OTHER_ORDERS = (
     "often than either."
 )
 AS_THE_YEAR_BEFORE = (
-    "The count includes the battery as the year before left it, the hours a full "
-    "battery at the start of the year. So a year can have an interruption and no "
-    "hours short."
+    "The count starts the year with the battery as the year before left it. The hours "
+    "start it with a full battery. So a year can show an interruption but no hours "
+    "short."
 )
 REACHED, MISSED, NOT_DECIDED = "reached", "missed", "not_decided"
 LESS_THAN_A_YEAR = (
@@ -251,6 +251,127 @@ def critical_names(n, dtc=None) -> set[str]:
     return _critical_loads(n, dtc or nothing)
 
 
+class Tally:
+    """The interruptions of one site: the ``count`` a simulation of ``inputs`` and its
+    ``areas`` fills, and what is worked out beside it. The arguments are those of
+    ``interruptions``."""
+
+    def __init__(
+        self,
+        inputs,
+        *,
+        areas=(),
+        feeders=None,
+        left_out=(),
+        critical: CriticalLoad | None = None,
+        cut_last: bool = False,
+    ):
+        from services.adequacy.feeder_interruptions import per_period
+        from services.adequacy.run_up import repeated
+        from services.adequacy.unseen_outage import most_by_one_outage
+
+        self.inputs, self.feeders = inputs, feeders
+        self.count = Count(critical)
+        self.subjects = [
+            s for s in self.count.subjects if not (cut_last and s == CUT_FIRST)
+        ]
+        #: Those a goal is held against.
+        self.counts = [s for s in self.subjects if s != ALL_LOAD]
+        stores = bool(inputs.storage) or any(
+            a.grid is not None and a.grid.storage for a in areas
+        )
+        self.carried = stores and not all(repeated(inputs))
+        self.most = most_by_one_outage(inputs, areas, critical)
+        self.exact = per_period(inputs, feeders) if feeders else {}
+        self.lacks = [
+            NOT_IN_IT,
+            *([FEEDERS_NOT_GIVEN] if feeders is None else []),
+            *(FEEDERS_LEFT_OUT.format(names=x) for x in left_out),
+        ]
+        w = np.asarray(inputs.weights, dtype=float)
+        #: Hours each period stands for.
+        self.hours = {label: float(w[a:b].sum()) for label, a, b in inputs.periods}
+
+    def judged(self, label) -> bool:
+        return self.hours[label] / HOURS_PER_YEAR >= 1.0 - NYEARS_TOLERANCE
+
+    def by_period(self, hours=None, *, draws=None, tails=None) -> dict:
+        """The figures of the first ``draws`` (None: all). ``hours``: per period those
+        of the run, for all load; ``tails``: ``outage_range.weighted_range``'s."""
+        from services.adequacy.critical_feeders import _union
+        from services.adequacy.outage_range import (
+            FEW_DRAWS,
+            MIN_DRAWS_WITH_ONE,
+            TAILS,
+            UNSEEN,
+            weighted_range,
+        )
+
+        out: dict = {}
+        for label, total in self.hours.items():
+            if not self.judged(label):
+                out[label] = {"not_judged": LESS_THAN_A_YEAR}
+                continue
+            years = total / HOURS_PER_YEAR
+            events, short_h, own = (
+                {s: x[:draws] for s, x in self.count.draws(label, what).items()}
+                for what in ("events", "hours", "carried")
+            )
+            rows = {}
+            for s in self.subjects:
+                more, short = self.exact.get(label, {}).get(s, (0.0, 0.0))
+                # Of all load the hours of the run itself, to the last digit.
+                mine = (
+                    hours[label]
+                    if hours is not None and s == ALL_LOAD
+                    else float(short_h[s].mean())
+                )
+                one = self.most[label][s]
+                low, high = weighted_range(events[s], one, tails or TAILS)
+                # An interruption by the feeders while the hub is short as well, or
+                # the other way round, is no new one: the lower end leaves those out.
+                low = low * (1.0 - short / total) + more * (1.0 - mine / total)
+                with_one = int(np.count_nonzero(events[s]))
+                rows[s] = {
+                    "per_year": (float(events[s].mean()) + more) / years,
+                    "hours_per_year": _union(mine, short, total) / years,
+                    "range": [low / years, (high + more) / years],
+                    "draws_with_one": with_one,
+                    "most_by_one_outage": one / years,
+                    "unseen": UNSEEN.format(n=math.ceil(one / years - 1e-9)),
+                }
+                if with_one < MIN_DRAWS_WITH_ONE:
+                    rows[s]["few_draws"] = FEW_DRAWS
+                if self.feeders:
+                    rows[s]["per_year_feeders"] = more / years
+                if self.carried:
+                    rows[s]["hours_per_year_carried"] = (
+                        _union(float(own[s].mean()), short, total) / years
+                    )
+            out[label] = {
+                **rows,
+                "upper_end_lacks": self.lacks,
+                "critical": {"counts": self.counts}
+                if self.counts
+                else {"does_not_apply": NO_CRITICAL},
+            }
+        return out
+
+    def result(self, run: dict, *, tails=None) -> dict:
+        """The figures beside those of the finished ``run``."""
+        hours = {label: p["lole_hours"] for label, p in run["by_period"].items()}
+        return {
+            "by_period": self.by_period(hours, draws=run["n_samples"], tails=tails),
+            "n_samples": run["n_samples"],
+            "short_interruptions": {"not_judged": SHORT_NOT_JUDGED},
+            "notes": [
+                *self.lacks,
+                *([OTHER_ORDERS] if CUT_FIRST in self.subjects else []),
+                *([AS_THE_YEAR_BEFORE] if self.carried else []),
+            ],
+        }
+
+
 def interruptions(
     inputs,
     *,
@@ -285,20 +406,17 @@ def interruptions(
 
     ``hours_per_year_carried``: where the hours start with full stores and the
     count does not, the hours of the count's own run."""
-    from services.adequacy.critical_feeders import _union
-    from services.adequacy.feeder_interruptions import per_period
     from services.adequacy.mc import mc_adequacy
     from services.adequacy.mc_zonal import ZonalInputs, zonal_mc_adequacy
-    from services.adequacy.outage_range import (
-        FEW_DRAWS,
-        MIN_DRAWS_WITH_ONE,
-        UNSEEN,
-        weighted_range,
-    )
-    from services.adequacy.run_up import repeated
-    from services.adequacy.unseen_outage import most_by_one_outage
 
-    count = Count(critical)
+    tally = Tally(
+        inputs,
+        areas=areas,
+        feeders=feeders,
+        left_out=left_out,
+        critical=critical,
+        cut_last=cut_last,
+    )
     # A target no run meets: exactly ``draws``.
     kw = {
         "draws": min(int(first or draws), int(draws)),
@@ -306,81 +424,10 @@ def interruptions(
         "seed": seed,
         "cov_target": -1.0,
         "stop_event": stop_event,
-        "count": count,
+        "count": tally.count,
     }
     if areas:
         run = zonal_mc_adequacy(ZonalInputs(hub=inputs, areas=tuple(areas)), **kw)
     else:
         run = mc_adequacy(inputs, **kw)
-    stores = bool(inputs.storage) or any(
-        a.grid is not None and a.grid.storage for a in areas
-    )
-    carried = stores and not all(repeated(inputs))
-    most = most_by_one_outage(inputs, areas, critical)
-    exact = per_period(inputs, feeders) if feeders else {}
-    subjects = [s for s in count.subjects if not (cut_last and s == CUT_FIRST)]
-    w = np.asarray(inputs.weights, dtype=float)
-    lacks = [
-        NOT_IN_IT,
-        *([FEEDERS_NOT_GIVEN] if feeders is None else []),
-        *(FEEDERS_LEFT_OUT.format(names=x) for x in left_out),
-    ]
-    out: dict = {}
-    for label, a, b in inputs.periods:
-        total = float(w[a:b].sum())
-        years = total / HOURS_PER_YEAR
-        if years < 1.0 - NYEARS_TOLERANCE:
-            out[label] = {"not_judged": LESS_THAN_A_YEAR}
-            continue
-        events, hours, own = (
-            count.draws(label, x) for x in ("events", "hours", "carried")
-        )
-        rows = {}
-        for s in subjects:
-            more, short = exact.get(label, {}).get(s, (0.0, 0.0))
-            # Of all load the hours of the run itself, to the last digit.
-            mine = (
-                run["by_period"][label]["lole_hours"]
-                if s == ALL_LOAD
-                else float(hours[s].mean())
-            )
-            low, high = weighted_range(events[s], most[label][s])
-            # An interruption by the feeders while the hub is short as well, or the
-            # other way round, is no new one: the lower end leaves those out.
-            low = low * (1.0 - short / total) + more * (1.0 - mine / total)
-            with_one = int(np.count_nonzero(events[s]))
-            rows[s] = {
-                "per_year": (float(events[s].mean()) + more) / years,
-                "hours_per_year": _union(mine, short, total) / years,
-                "range": [low / years, (high + more) / years],
-                "draws_with_one": with_one,
-                "most_by_one_outage": most[label][s] / years,
-                "unseen": UNSEEN.format(n=math.ceil(most[label][s] / years - 1e-9)),
-            }
-            if with_one < MIN_DRAWS_WITH_ONE:
-                rows[s]["few_draws"] = FEW_DRAWS
-            if feeders:
-                rows[s]["per_year_feeders"] = more / years
-            if carried:
-                rows[s]["hours_per_year_carried"] = (
-                    _union(float(own[s].mean()), short, total) / years
-                )
-        counts = [s for s in subjects if s != ALL_LOAD]
-        out[label] = {
-            **rows,
-            "upper_end_lacks": lacks,
-            "critical": {"counts": counts}
-            if counts
-            else {"does_not_apply": NO_CRITICAL},
-        }
-    return {
-        "by_period": out,
-        "n_samples": run["n_samples"],
-        "short_interruptions": {"not_judged": SHORT_NOT_JUDGED},
-        "notes": [
-            *lacks,
-            *([OTHER_ORDERS] if CUT_FIRST in subjects else []),
-            *([AS_THE_YEAR_BEFORE] if carried else []),
-        ],
-        "run": run,
-    }
+    return {**tally.result(run), "run": run}

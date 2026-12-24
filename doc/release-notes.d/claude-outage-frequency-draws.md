@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The reliability simulation can now draw outages until a goal for the interruptions a year is decided, on the same draws and at the same looks as the hours short. Where it stays undecided, the result says how many draws would settle it. No page sets such a goal yet.
