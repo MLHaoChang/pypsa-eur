@@ -259,3 +259,26 @@ def test_a_plan_with_periods_is_staged():
     n.set_snapshots(n.snapshots[n.snapshots.get_level_values(0) == 2035])
     n.investment_periods = [2035]
     assert not study_chain.staged(SimpleNamespace(network=n))
+
+
+def test_the_open_project_and_a_saved_scenario_are_both_read_as_staged(
+    monkeypatch, tmp_path
+):
+    from services import ic_sensitivity, study_chain
+    from services.provenance_graph import runs
+    from services.study_chain import bundle_chain
+
+    ctx = SimpleNamespace(network=_site({2030: 20.0, 2035: 20.0}), solver_state={})
+    monkeypatch.setattr(
+        runs, "settled_digest_set", lambda *a: (True, ("fp", frozenset({"fp"})))
+    )
+    assert study_chain.context_probe(ctx).staged
+
+    seen = []
+    monkeypatch.setattr(ic_sensitivity, "_load_saved", lambda *a: ctx)
+    monkeypatch.setattr(
+        runs, "input_digest_set", lambda *a, **kw: ("fp", frozenset({"fp"}))
+    )
+    monkeypatch.setattr(study_chain, "chain_state", lambda d, probe: seen.append(probe))
+    bundle_chain.comparison_state(tmp_path, "fork", None)
+    assert seen[0].staged
