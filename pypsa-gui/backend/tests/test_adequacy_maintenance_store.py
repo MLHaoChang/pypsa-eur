@@ -1367,7 +1367,8 @@ def test_copt_names_stored_windows_in_its_assumptions(
     assert before.status_code == 200, before.text
     # E4-38: the 500 MW grid supply behind the 40 MW import Link is named.
     others = before.json()["assumptions"]
-    assert [r["key"] for r in others] == ["supply_reach"]
+    # E4-41: and so are the losses inside the hub.
+    assert [r["key"] for r in others] == ["supply_reach", "site_losses"]
     assert _put(client, [_w()]).status_code == 200
     after = client.get("/api/results/copt")
     assert after.status_code == 200, after.text
