@@ -2228,18 +2228,29 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     whose figures it can move. Raise the version when the rule changes.
 
     `switched_off_beside` 1: a switched-off part that is not the owner's no longer changes the case; the owner's own
-    are in `owner_assets_digest`. Never raises (a network it cannot read is version 0); the caller holds the
-    network lock."""
-    try:
+    are in `owner_assets_digest`. `running_costs` 1: the case counts start-up costs weighted like the objective
+    (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05). Never
+    raises (what it cannot read is version 0); the caller holds the network lock."""
+    from services.fuel_curve import running_costs
+    from services.solver.process_uc import counts_starts
+
+    def off() -> bool:
         vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
         entries = vf.get("asset_owners") if isinstance(vf, dict) else None
         owned = {(o.get("component"), o.get("asset_id")) for o in entries or () if isinstance(o, dict)}
-        off = any((comp, str(name)) not in owned
-                  for comp, frame in _BESIDE.items() for df in [getattr(n, frame)]
-                  for name in df.index.difference(in_the_run(df).index))
-        return {"switched_off_beside": 1} if off else {}
-    except Exception:                               # noqa: BLE001 — a key part never raises
-        return {"switched_off_beside": 0}
+        return any((comp, str(name)) not in owned
+                   for comp, frame in _BESIDE.items() for df in [getattr(n, frame)]
+                   for name in df.index.difference(in_the_run(df).index))
+
+    out: dict[str, int] = {}
+    for rule, touches in (("switched_off_beside", off),
+                          ("running_costs", lambda: counts_starts(n) or running_costs(n))):
+        try:
+            if touches():
+                out[rule] = 1
+        except Exception:                           # noqa: BLE001 — a key part never raises
+            out[rule] = 0
+    return out
 
 
 def _build_year(n, comp: str, name: str) -> int | None:

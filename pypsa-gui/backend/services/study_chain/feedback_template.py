@@ -97,16 +97,53 @@ def firm_row(firm: Mapping | None, run: str) -> tuple:
     return (row,)
 
 
-def _assumed(model) -> str:
-    """The ``(assumed <param>)`` note for a RAM result that rests on assumed values (GK A F10), or ""."""
-    a = getattr(model, "assumptions", None) or {}
+def _assumed(models: Mapping) -> str:
+    """The ``(assumed <param>)`` note for a RAM result that rests on assumed values (GK A F10), or "".
+
+    ``models`` is an ``rbd.period_rbds``. Every period counts, not only the
+    worst: the floor and the derates can come from another one, so a unit
+    assumed failed is named with its periods."""
+    from services.reports.evidence import _and
+
+    failed: dict[str, list[str]] = {}
+    library = False
+    for period, model in models.items():
+        a = getattr(model, "assumptions", None) or {}
+        for name in a.get("assumed_failed") or []:
+            failed.setdefault(name, []).append(str(period))
+        library = library or bool(a.get("balance_of_plant"))
     params = [
-        f"{name} failed for want of outage data"
-        for name in a.get("assumed_failed") or []
+        f"{name} failed{'' if periods == ['ALL'] else f' in {_and(periods)}'}"
+        " for want of outage data"
+        for name, periods in failed.items()
     ]
-    if a.get("balance_of_plant"):
+    if library:
         params.append("balance-of-plant and protection library values")
     return f" (assumed {'; '.join(params)})" if params else ""
+
+
+def _periods(ex: Mapping) -> str:
+    """A staged network's worst period, every period's availability and the
+    period each handed-on value came from, or ""."""
+    from services.adequacy.ram_exchange import by_period
+
+    check, got = ex["check"], by_period(ex)
+    if got is None:
+        return ""
+    each = ", ".join(
+        f"{p['period']} {p.get('reason') or format(p['availability'], '.4%')}"
+        for p in check["periods"]
+    )
+    said = [f"worst period {check['period']}", f"availability {each}"]
+    if got["cover_period"] is not None:
+        said.append(f"firm cover from {got['cover_period']}")
+        said.append(f"units assumed out from {got['k_period']}")
+    if got["derate_periods"]:
+        rows = ", ".join(f"{g} {p}" for g, p in got["derate_periods"].items())
+        said.append(f"derates from {rows}")
+    if got["not_derated"]:
+        said.append(f"no derate for {', '.join(got['not_derated'])}")
+    return " · " + " · ".join(said)
 
 
 def _skip_reason(check: Mapping) -> str:
@@ -214,13 +251,12 @@ class Template:
     # ── checks ──────────────────────────────────────────────────────────────
 
     def ram(self, plan: Mapping, state: Mapping) -> dict:
-        from services.adequacy.rbd import template_rbd
-        from services.adequacy.rbd_stages import judged
+        from services.adequacy.rbd import period_rbds
 
         n_fixed = fixed(self.network, self.caps)
         run = f"{self.run_id}/r{state['round']}/ram"
         try:
-            model = template_rbd(n_fixed)
+            models = period_rbds(n_fixed)
         except ValueError as exc:
             return {
                 "ok": False,
@@ -228,15 +264,12 @@ class Template:
                 "skipped": f"no reliability diagram ({exc})",
                 "source": run,
             }
-        of = judged(n_fixed, model)
-        ex = X.constraints_out(model, n_fixed.generators.index, self.target, run, of)
+        ex = X.constraints_out_by_period(n_fixed, models, self.target, run)
         check = ex["check"]
-        why = check.get("undecided")
         out = {
-            # Not decided is not a failure; ``not_evaluated`` keeps it from converging.
-            "ok": bool(why or check.get("meets_target")),
+            "ok": bool(check.get("meets_target")),
             "evaluated": 1,
-            "source": f"RAM run {run}{_assumed(model)}",
+            "source": f"RAM run {run}{_periods(ex)}{_assumed(models)}",
             "derates": {
                 r["target"]: r["value"] for r in ex["rows"] if r["key"] == R.DERATE
             },
@@ -249,13 +282,7 @@ class Template:
                 x: floor[x] for x in ("value", "k", "by_period") if x in floor
             }
         elif ex["floor"].get("refused"):
-            periods = X.refused_periods(ex["floor"])
-            why_not = ex["floor"]["refused"]
-            if periods:
-                why_not = f"in {periods}, {why_not}; no period gets a floor"
-            out["not_evaluated"] = [f"firm floor ({why_not})"]
-        if why:
-            out.setdefault("not_evaluated", []).append(f"the availability goal ({why})")
+            out["not_evaluated"] = [f"firm floor ({ex['floor']['refused']})"]
         return out
 
     def dispatch(self, plan: Mapping, state: Mapping) -> dict:

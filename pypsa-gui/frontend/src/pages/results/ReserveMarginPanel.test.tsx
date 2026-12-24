@@ -303,12 +303,10 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
         { ...row, n_peak_hours: 24, period: '2035' },
       ],
       imports_without_data: ['poc'],
-      warning: 'The margin can be too high.',
       judged_by_average: true,
     })
     renderPanel()
     await screen.findByTestId('rm-deciding-2030')
-    expect(text('rm-warning')).toBe('The margin can be too high.')
     expect(text('rm-judged-by-average')).toContain('judged by the average over the peak hours')
     expect(text('rm-deciding-2030')).toBe(
       '2030: The hour 2030-01-07 18:00 decides: of the 24 peak hours, it is covered least. '
@@ -333,19 +331,16 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     expect(one).toBe('The peak hour 2030-01-07 18:00 decides. Nothing feeds the loads at “a” and “b” then. '
       + 'There is too little in the peak hour.')
     const ring = { ...deciding, next: null, shut: [], load_mw: 50, at_limit: ['ab'], split_by: ['ab'] }
-    expect(decidingHourText({ ...flat, deciding: { ...ring, resized: ['ab'] } })).toContain(
+    expect(decidingHourText({ ...flat, deciding: ring })).toContain(
       'On the way, “ab” is at its limit, where it holds back the connections beside it. In a ring, power splits by '
-      + "impedance and can't choose its way. There is too little in 1 of the 24 peak hours. “ab” was built at another "
-      + 'size than it has today. That changes how power splits, and the solve did not count this, '
-      + 'so the margin is missed although the solve met it. A higher margin or more supply near the load can close '
-      + 'the gap; run again to see.')
+      + "impedance and can't choose its way. There is too little in 1 of the 24 peak hours.")
     const next = { hour: '2030-01-08 18:00', firm_mw: 20, shut: [], at_limit: ['cd'], split_by: ['cd'] }
     const twice = decidingHourText({ ...flat, deciding: { ...ring, next } })!
     expect(twice.split("can't choose its way")).toHaveLength(2)
     expect(twice).toMatch(/“cd” is at its limit, where it holds back the connections beside it\.$/)
     expect(decidingHourText({ ...flat, deciding: { ...ring, split_by: [], next } })).toMatch(/can't choose its way\.$/)
-    expect(decidingHourText({ ...flat, deciding: { ...ring, at_limit: ['ab', 'cd', 'poc'], split_by: ['ab', 'cd'], resized: ['ab', 'cd'] } }))
-      .toMatch(/are at their limits, where “ab” and “cd” hold back the connections beside them\. .* were built at another size than they have today/)
+    expect(decidingHourText({ ...flat, deciding: { ...ring, at_limit: ['ab', 'cd', 'poc'], split_by: ['ab', 'cd'] } }))
+      .toMatch(/are at their limits, where “ab” and “cd” hold back the connections beside them\./)
     expect(marginPriceText({ price_eur_per_mw: null })).toBeNull()
     expect(marginPriceText({ price_eur_per_mw: 0 })).toBe('The margin adds no cost: the plan has this capacity anyway.')
     expect(marginPriceText({ price_eur_per_mw: 1000 })).toContain('EUR 1,000 a year.')

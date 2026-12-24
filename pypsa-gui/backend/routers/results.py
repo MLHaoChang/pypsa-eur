@@ -287,7 +287,8 @@ def get_plausibility(source: Literal['lopf'] = 'lopf'):
             model = getattr(n, '_model', None)
             if model is not None and 'Bus-nodal_balance' in model.constraints:
                 raw = model.constraints['Bus-nodal_balance'].dual.to_pandas()
-        out = evaluate(n, capture=state.get('last_lost_load'), ens_targets=caps, raw_prices=raw, source=result_source)
+        out = evaluate(n, capture=state.get('last_lost_load'), ens_targets=caps, raw_prices=raw, source=result_source,
+                       schedule_known=freshness['inputs_changed_since_solve'] is False)
         return {'status': 'ok', 'scope': 'native_screening', 'source': result_source, **out, **freshness,
                 'scope_note': 'Screening only; loaded/unverified results are not a current verified optimum. See coverage/freshness.'}
     finally:
@@ -895,6 +896,14 @@ def get_lcoh():
     return _not_solved() if payload is None else payload
 
 
+def _load_table(value) -> dict | None:
+    """The stored table of the loads' reactive demand as the status holds it, long names cut."""
+    if (table := stored_flow.load_table(value)) is None:
+        return None
+    rows = [{**r, "load": stored_flow.names([r["load"]])[0]} for r in table["rows"]]
+    return {**table, "rows": rows, "links": stored_flow.names(table["links"])}
+
+
 @results_router.get("/ac_pf/status")
 def get_ac_pf_status():
     """
@@ -938,10 +947,10 @@ def get_ac_pf_status():
         # DGS-SEED-1: non-empty when the flow was seeded by lpf() because
         # these transformers shift phase.
         "seeded_by": s.get("ac_pf_seeded_by") or [],
-        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file, links}; null for a flow from before it.
-        "load_mvar": s.get("ac_pf_load_mvar"),
+        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file, links}; null for a flow from before it, and for a stored one that can't be read.
+        "load_mvar": _load_table(s.get("ac_pf_load_mvar")),
         # Loads whose campus file power factor changed since the run, and those an older run took at power factor 1.
-        "load_pf_changed": load_reactive.campus_changed(ctx, s),
+        "load_pf_changed": stored_flow.names(load_reactive.campus_changed(ctx, s)),
         "load_pf_assumed": load_reactive.assumed_line(s),
         "load_pf_outdated": load_reactive.outdated(ctx, s) is not None,
         "load_pf_defaults": load_reactive.defaults(),
@@ -2066,11 +2075,14 @@ def get_mc_elcc_candidates():
     client's "never fetched" case and leave an empty box on screen.
     """
     from services.adequacy.elcc import MAX_ELCC_ASSETS, elcc_candidates
+    from services.adequacy.island_config import project_island
+    from services.network_lengths import active_project_dir
 
     n = PyPSAService.get_network()
     with PyPSAService.get_lock():
         try:
-            assets = elcc_candidates(n, cfg=_state.get("solver_config"))
+            assets = elcc_candidates(
+                n, cfg=_state.get("solver_config"), island=project_island(active_project_dir()))
         except ValueError as exc:
             # The same walk `/copt` and `/mc` refuse through (S1's
             # `OutageRateError`); the fix review found this route letting it

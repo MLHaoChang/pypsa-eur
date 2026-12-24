@@ -1132,7 +1132,11 @@ def test_a_denied_set_whose_row_also_moved_is_recorded_as_the_users_deny(
     monkeypatch.setattr(
         restrictions,
         "capture",
-        lambda s: {"mode": "standard", "project_role": "edit", "rev": next(looks)},
+        lambda *a, **k: {
+            "mode": "standard",
+            "project_role": "edit",
+            "rev": next(looks),
+        },
     )
     decided = []
     real = approvals.decided
@@ -1362,7 +1366,11 @@ def test_a_restriction_changed_after_the_card_revokes_at_the_member_gate(
     monkeypatch.setattr(
         restrictions,
         "capture",
-        lambda s: {"mode": "standard", "project_role": "edit", "rev": next(looks)},
+        lambda *a, **k: {
+            "mode": "standard",
+            "project_role": "edit",
+            "rev": next(looks),
+        },
     )
     decided = []
     real = approvals.decided

@@ -242,6 +242,17 @@ describe('Normal and emergency events card', () => {
     expect(text(await screen.findByTestId('contingency-disclosure-network'))).toBe('a newer engine text')
   })
 
+  it('says that a unit trip takes out a whole plant, only where there is one', async () => {
+    api.get.mockResolvedValue(payload())
+    renderIt()
+    await screen.findByTestId('contingency-scope')
+    expect(screen.queryByTestId('contingency-whole-plant')).toBeNull()
+    cleanup()
+    api.get.mockResolvedValue(payload(p => { p.events[0].kind = 'unit_trip' }))
+    renderIt()
+    expect(text(await screen.findByTestId('contingency-whole-plant'))).toContain('also one made of several units')
+  })
+
   it('prints small served figures in significant digits, never as 0', async () => {
     api.get.mockResolvedValue(payload(p => {
       p.events[0].frequency_per_year = 0.04; p.events[0].expected_shortfall_mwh_per_yr = 0.03

@@ -293,13 +293,13 @@ def build_fmeca_payload(
         _refuse_unknown_windows(model, windows)
     sweep_state, swept = _sweep_reference(sweep_record)
 
-    def figures(net, model) -> dict:
+    def figures(model) -> dict:
         peak = float(model.assumptions["critical_peak_mw"])
         there = {c.name for c in rbd.components(model.root)}
         mine = _groups_there(groups, there)
         table = fmeca.fmeca_table(
             model, critical_peak_mw=peak, voll_eur_per_mwh=voll,
-            roles=fmeca_roles(net, model), groups=mine,
+            roles=fmeca_roles(n, model), groups=mine,
         )
         rows = table["rows"]
         for r in rows:
@@ -330,7 +330,7 @@ def build_fmeca_payload(
         }
 
     staged = _by_stage(n, figures)
-    lead = staged.pop("lead", None) or figures(n, model)
+    lead = staged.pop("lead", None) or figures(model)
     return {
         **lead,
         "critical_bus": model.assumptions.get("critical_bus"),
@@ -409,23 +409,30 @@ def _groups_there(groups, there: set[str]) -> tuple:
 
 def _by_stage(n, figures) -> dict:
     """A plan built in stages (E4-55): every stage's figures, and the worst stage's (most
-    hours a year without supply) as ``lead``; nothing for a plan with one stage. A stage
-    without a diagram gives its reason; with none, the plan's own diagram stands."""
-    from services.adequacy import rbd, rbd_stages
+    hours a year without supply) as ``lead``; nothing for a plan without stages. A stage
+    without a diagram gives its reason; a plan with none is refused."""
+    from services.adequacy import rbd
+    from services.adequacy.activity import period_blocks
 
+    labels = [b[0] for b in period_blocks(n.snapshots)]
+    if labels == ["ALL"]:
+        return {}
+    weights = n.investment_period_weightings
     stages = []
-    for stage, years, net in rbd_stages.stage_networks(n):
+    for stage in labels:
+        years = float(weights["years"].get(stage, 1.0)) if "years" in weights else 1.0
         try:
-            model = rbd.template_rbd(net)
+            model = rbd.template_rbd(n, period=stage)
         except ValueError as exc:
             stages.append({"stage": stage, "years": years, "refused": rbd.plain_refusal(exc)})
             continue
-        got = figures(net, model)
+        got = figures(model)
         down = (1.0 - got["system_availability"]) * rbd.HOURS_PER_YEAR
         stages.append({"stage": stage, "years": years, "downtime_h_per_year": down, **got})
     shown = [s for s in stages if "refused" not in s]
     if not shown:
-        return {}
+        why = " ".join(f"In {s['stage']}: {s['refused']}" for s in stages)
+        raise FmecaRefusal(why)
     worst = max(shown, key=lambda s: s["downtime_h_per_year"])
     own = ("stage", "years", "downtime_h_per_year")
     return {

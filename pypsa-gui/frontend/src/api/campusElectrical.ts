@@ -27,11 +27,15 @@ export interface CampusSettings {
   /** Who moves the PCC transformer's on-load taps (plan C15); absent in a run
    *  saved before it existed, which means the campus. */
   pcc_tap_control: PccTapControl
+  /** Share of its rated current a library cable may carry as laid; absent in a run saved before it existed. */
+  cable_derating?: number
 }
 
 export type PccTapControl = 'campus' | 'grid_operator'
 
 export interface ComplianceRow {
+  /** Why the check is not judged although it ran: two links may be one connection. */
+  not_judged?: string
   /** On a check that rests on two links that may be one connection: what that means for its two verdicts, and
    *  the row's own figures. The whole reason is `CampusResults.links_reason`. */
   links_note?: string
@@ -73,7 +77,10 @@ export interface TransformerSizing {
   max_s_n1_mva: number
   required_unit_mva: number
   recommended_unit_mva: number | null
-  adequate: boolean
+  /** Empty while the group's transformers may be parts of one connection; `not_judged` says why. */
+  adequate: boolean | null
+  not_judged?: string
+  note?: string
   /** The largest load over the rating with the margin, 1 = just adequate; absent in an older run. */
   utilisation?: number
   worst_period: number | null
@@ -101,6 +108,8 @@ export interface FaultLevel {
   ikss_max_ka: number
   ip_max_ka: number
   ikss_min_ka: number
+  /** With the cables as hot as the fault leaves them (E2-07); absent on an older run, null for a campus with switches. */
+  ikss_min_end_ka?: number | null
   rated_ka: number | null
   rating_source: string | null
   adequate: boolean | null
@@ -144,6 +153,10 @@ export interface InvestmentRow {
   existing: boolean
   status: InvestStatus
   reason: string | null
+  /** Why nothing is bought for the need: two links may be one connection. */
+  not_judged?: string
+  /** Switchgear with a bay for each link as drawn: the short note, shown in place of `reason`. */
+  bays_as_drawn?: string
   action?: InvestAction | '' | null
   // Plan C14, one row per purchase; absent in a run from before it.
   /** 0 for a kept existing asset, 1 for the first buy, k for later ones. */
@@ -271,7 +284,7 @@ export interface ControlSettingsSheet {
   state: 'fresh' | 'stale' | 'unknown'
   /** Why it is stale or unknown: the run's network or grid code differs, or the compared costs left out the
    *  transformer (`unknown`: cannot be told). */
-  state_reason?: 'inputs' | 'transformer_cost' | null
+  state_reason?: 'inputs' | 'transformer_cost' | 'load_power_factor' | null
   intent: string | null
   outcome: string | null
   sheet_ok: boolean | null
@@ -329,7 +342,8 @@ export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles' | 'cont
 }
 
 export interface HistoryRow { iteration: number; need: string; from: string; to: string; check: string; detail: string }
-export interface UnresolvedNeed { need: string; reason: string }
+/** `not_judged`: open because two links may be one connection, not because the library has no answer. */
+export interface UnresolvedNeed { need: string; reason: string; not_judged?: string }
 
 /** A tolerance of the parallel rules, tagged as every engine figure is. */
 export interface TaggedRule { value: number; source: string; note?: string }
@@ -606,8 +620,9 @@ export interface HarmonicResonance {
   order_set: string
   margin_h: number
   limit_h: number
-  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts. */
-  verdict: 'clear' | 'flag'
+  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts;
+   *  `not evaluated` in place of `clear` while two links may be one connection (`note` says so). */
+  verdict: 'clear' | 'flag' | 'not evaluated'
   assumed: boolean
   note: string | null
 }
@@ -699,6 +714,8 @@ export type HarmonicFilterFreshness = 'fresh' | 'stale' | 'unknown'
 
 /** `results.harmonic_filter`: the design, its freshness against today's inputs, and the record it was read with. */
 export interface HarmonicFilterResults {
+  /** The pairs of links that may be one connection, when no filter is designed because of them. */
+  open_links?: [string, string][]
   state: HarmonicFilterState
   label?: string | null
   /** The stored reason of a design that could not run (`state: error`). */
@@ -864,6 +881,8 @@ export interface CampusState {
   site_load_kinds?: Record<string, string>
   /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
   site_load_demands?: Record<string, SiteLoadDemand>
+  /** The loads of which the project gives no reactive demand and no power factor now. */
+  site_loads_open?: string[]
   /** What a draft made now would take from the project and its solve, by section, element name and field. */
   site_values?: SiteValues
   /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
@@ -892,6 +911,8 @@ export interface CampusState {
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
+  /** Those of them that are not judged, because two links may be one connection. */
+  owner_assets_not_judged?: number
   /** The joint optimisation's job and results (plan C12). */
   milp?: CampusMilp
   /** A study run is going on in the backend now (its own request, another
@@ -905,7 +926,7 @@ export interface CampusState {
 
 export type SiteMissing = Record<string, 'removed' | 'unbuilt'>
 export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' | 'calculated' }>>>
-export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
+export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number; /** Typed as a power factor on the load. */ typed?: boolean }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
 export type CampusRunStage = 'prepare' | 'rank' | 'island_checks' | 'cuts' | 'size' | 'harmonic_scan' | 'voltage_stability' | 'dips_restart' | 'ssti_screens' | 'planning' | 'strength' | 'invest'
@@ -1565,7 +1586,7 @@ export interface DcArchitectureCompare {
 
 /** One row of the equipment schedule (GET /campus-electrical/{name}/equipment-schedule). */
 export type EquipmentFlag = 'declared_below_chosen' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
-  | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated'
+  | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated' | 'not_judged'
 export interface EquipmentScheduleRow {
   kind: string; kind_label: string; asset: string; location: string | null
   rating: number | null; unit: string | null; quantity: number | null
@@ -1579,6 +1600,11 @@ export interface EquipmentScheduleRow {
   capex_eur: number | null
   /** Switchgear only: the rated peak (ip) of the chosen rating, kA. */
   rated_peak_ka?: number | null
+  /** Switchgear only: the quantity counts two links that may be one connection. */
+  bays_as_drawn?: boolean
+  /** Two links may be one connection: the row's short text in place of `governing`, and the reason, shown once. */
+  links_note?: string
+  links_reason?: string
 }
 export interface EquipmentScheduleAssumption {
   applies_to: string; name: string; label: string; value: unknown; unit: string; source: string

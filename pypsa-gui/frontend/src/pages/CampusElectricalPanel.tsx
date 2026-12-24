@@ -52,7 +52,7 @@ import { openPanel } from './results/openPanel'
 import { ALL_TABS } from './results/resultTabs'
 import { withReturnFrom } from '../layout/flowNavigation'
 import { GridCodeSelect } from '../components/GridCodeSelect'
-import { settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } from '../store/campusSettingsDraft'
+import { cableShareError, settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } from '../store/campusSettingsDraft'
 import { isNotSolvedRefusal, NotSolvedRefusal } from './results/NotSolved'
 import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageKit'
 import EmptyState from '../components/EmptyState'
@@ -409,7 +409,7 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteValues={state.site_values} siteMissing={state.site_missing}
+        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteLoadsOpen={state.site_loads_open} siteValues={state.site_values} siteMissing={state.site_missing}
           onSet={(path, value) => editDoc(d => setInDocument(d, path, value))}
           onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (
@@ -477,7 +477,8 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
   onRunLost: (settings: CampusSettings, why: string) => void
 }) {
   const { draft, patch } = useCampusDraft(name, state.settings ?? DEFAULT_SETTINGS)
-  const { k, margin, n1, invest } = draft
+  const { k, margin, n1, invest, cableShare } = draft
+  const shareError = cableShareError(draft)
   const [refusal, setRefusal] = useState<string | null>(null)
   // The grid connection (profile, power factor, PCC ownership) is edited in section 3.
   const settings = (): CampusSettings => settingsFromDraft(draft)
@@ -517,6 +518,10 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
         <Field label="Design margin (%)">
           <input aria-label="Design margin (%)" className={`${INPUT} w-[70px]`} inputMode="numeric" value={margin} onChange={e => patch({ margin: e.target.value })} />
         </Field>
+        <Field label="Usable cable current (% of rated)">
+          <input aria-label="Usable cable current (% of rated)" className={`${INPUT} w-[70px]`} inputMode="numeric" value={cableShare} onChange={e => patch({ cableShare: e.target.value })}
+                 aria-invalid={shareError != null || undefined} aria-describedby={shareError ? 'cable-share-error' : undefined} />
+        </Field>
         <Field label="Transformer N-1" row>
           <input type="checkbox" aria-label="Transformer N-1" checked={n1} onChange={e => patch({ n1: e.target.checked })} />
         </Field>
@@ -524,18 +529,23 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
           <input type="checkbox" aria-label="Buy assets from the library (least cost, AC-checked)" checked={invest}
                  onChange={e => patch({ invest: e.target.checked })} />
         </Field>
-        <Btn variant="primary" onClick={() => run.mutate(settings())} disabled={busy}>
+        <Btn variant="primary" onClick={() => run.mutate(settings())} disabled={busy || shareError != null}>
           <Play size={13} /> {run.isPending ? 'Queueing…' : isActiveRun(job) ? 'Running…' : 'Run study'}
         </Btn>
         <Btn
           onClick={startMilp}
-          disabled={!hasLeastCost || busy}
+          disabled={!hasLeastCost || busy || shareError != null}
           title={hasLeastCost ? undefined : 'Run the study with assets bought from the library first'}
         >
           <Workflow size={13} /> {milp.isStarting ? 'Starting…' : 'Joint optimisation (MILP, slow — minutes)'}
         </Btn>
       </div>
+      {shareError && <p id="cable-share-error" role="alert" className="text-[12px] text-warn mt-2">{shareError}</p>}
       {job != null && <RunJobStatus job={job} onAbort={() => abortRun.mutate(job.id)} aborting={abortRun.isPending} />}
+      <p className="text-[11.5px] text-muted mt-2">
+        Usable cable current: a library cable carries less than its rated current once laid, because of grouping, soil
+        and temperature. 80 % is an assumed planning value. A cable with its own current in the campus file keeps it.
+      </p>
       <p className="text-[11.5px] text-muted mt-2">
         The joint optimisation chooses every asset together instead of one need at a time, starting from the
         least-cost choice and re-checking each step by AC load flow. It takes minutes on a real site and runs in the
@@ -682,6 +692,14 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
  *  A rating is never adequate while an hour has no load-flow solution; the
  *  solved hours are enough to show that it is undersized. */
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
+  // Its transformers may be parts of one connection: the reason below the table says which links to settle.
+  if (t.note) return (
+    <>
+      {t.adequate === false ? <Tag tone="err">undersized</Tag> : <Tag tone="neutral">not judged</Tag>}{' '}
+      <span className="text-muted">{t.adequate === false
+        ? 'The split of the flow over two links may be the only cause.' : 'Two links may be one connection.'}</span>
+    </>
+  )
   const open = t.unconverged_hours > 0 && (t.adequate || (t.utilisation != null && t.utilisation <= 1))
   const verdict = open ? 'not confirmed' : t.adequate ? 'adequate' : 'undersized'
   if (!bought) return <Tag tone={open ? 'warn' : t.adequate ? 'ok' : 'err'}>{verdict}</Tag>
@@ -1135,8 +1153,8 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   <td className="pr-3 tabular-nums">{num(t.max_s_intact_mva)} MVA</td>
                   <td className="pr-3 tabular-nums">{t.n_minus_1 ? `${num(t.max_s_n1_mva)} MVA` : '—'}</td>
                   <td className="pr-3 tabular-nums">{num(t.required_unit_mva)} MVA</td>
-                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.units} × {num(t.recommended_unit_mva)} MVA
-                    {t.unconverged_hours > 0 && <span className="block max-w-[11rem] whitespace-normal text-muted">
+                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.recommended_unit_mva == null ? '—' : `${t.units} × ${num(t.recommended_unit_mva)} MVA`}
+                    {t.recommended_unit_mva != null && t.unconverged_hours > 0 && <span className="block max-w-[11rem] whitespace-normal text-muted">
                       Not confirmed: {t.unconverged_hours === 1 ? '1 hour without a load-flow solution is'
                         : `${t.unconverged_hours} hours without a load-flow solution are`} left out.</span>}</td>
                   <td data-testid={`trafo-verdict-${t.group}`}><TrafoVerdict t={t} bought={boughtFor(r.investment, t.group)} /></td>
@@ -1145,6 +1163,9 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
             </tbody>
           </table>
         </TableScroll>
+        {r.links_reason && r.transformers.some(t => t.note) && (
+          <p data-testid="trafo-links-reason" className="text-[12px] mt-2">{sentence(r.links_reason)}</p>
+        )}
       </PageSection>
 
       <PageSection title="Reactive compensation" hint="after the inverters' own headroom, sized to the worst hour">
@@ -1175,6 +1196,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                 <th className="font-normal pr-3">Period</th><th className="font-normal pr-3">Bus</th>
                 <th className="font-normal pr-3">kV</th><th className="font-normal pr-3">Ik'' max</th>
                 <th className="font-normal pr-3">ip</th><th className="font-normal pr-3">Ik'' min</th>
+                <th className="font-normal pr-3" title="Voltage factors of IEC 60909-0:2016. Voltage tolerance at low voltage: 10 % (assumed). Taken from published descriptions of the standard, not from its text.">Ik'' min, hot cables</th>
                 <th className="font-normal pr-3">Rating</th><th className="font-normal">Verdict</th>
               </tr>
             </thead>
@@ -1186,6 +1208,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   <td className="pr-3 tabular-nums">{num(f.ikss_max_ka)} kA</td>
                   <td className="pr-3 tabular-nums">{num(f.ip_max_ka)} kA</td>
                   <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
+                  <td className={`pr-3 ${f.ikss_min_end_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.ikss_min_end_ka == null ? 'Not calculated' : `${num(f.ikss_min_end_ka)} kA`}</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
                   <td>{f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
                     : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
@@ -1194,6 +1217,15 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
             </tbody>
           </table>
         </TableScroll>
+        {r.short_circuit.length > 0 && (
+          <p className="text-[11px] text-muted mt-1" data-testid="fault-minima-note">
+            {r.short_circuit.every(f => f.ikss_min_end_ka === null)
+              ? "Ik'' min has the cables at 90 °C. The minimum with hot cables is not calculated for a campus with switches."
+              : r.short_circuit.every(f => f.ikss_min_end_ka == null)
+              ? "This run is from before the change: its Ik'' min has the cables at 80 °C. Run the campus study again to get both minima."
+              : "Ik'' min has the cables at 90 °C, for figures of normal operation. The minimum with hot cables has them as hot as a fault of 1 s leaves them, copper assumed. Relays are judged with hot cables, each with its own clearing time."}
+          </p>
+        )}
         <SwitchgearRatingTable shown={schedule} />
       </PageSection>
 

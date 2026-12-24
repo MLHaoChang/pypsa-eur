@@ -75,7 +75,8 @@ def load_mw(n, names: Iterable[str]) -> np.ndarray:
     series = n.loads_t.p_set
     for x in n.loads.index.intersection(list(names)).intersection(loads_in_service(n)):
         if x in series.columns:
-            total += series[x].to_numpy(float)
+            # ``n`` can be one period's view, whose series are the whole plan's.
+            total += series[x].loc[n.snapshots].to_numpy(float)
         else:
             total += float(n.loads.at[x, "p_set"] or 0.0)
     return total

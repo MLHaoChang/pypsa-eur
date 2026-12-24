@@ -198,6 +198,7 @@ NAN_IS_UNSET = {
     ("Link", "restart_time_h"),
     ("Link", "single_phase_share"),
     ("Link", "specific_energy_kwh_per_t"),
+    ("Load", "load_pf"),
     ("Load", "rated_mva"),
     ("StorageUnit", "rated_mva"),
     ("StorageUnit", "discount_rate"),

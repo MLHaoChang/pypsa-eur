@@ -75,6 +75,8 @@ def _assumed(cert: dict) -> dict | None:
 
     return {"good_h_per_year": hours("good_case"),
             "bad_h_per_year": None if said.get("cause") == "no_bad_end" else hours("bad_case"),
+            **({"average_h_per_year": average, "failure_data": bool(said.get("units"))}
+               if (average := hours("average_case")) is not None else {}),
             "text": _stored_text(said.get("text"), 2000) or None, "figure": _stored_text(said.get("figure"), 200),
             **({"period": hours_period, "good_period": good_period}
                if (hours_period := _stored_text(said.get("period"), 40))
@@ -86,6 +88,12 @@ def _no_data(cert: dict) -> str:
     """The certification's sentence on units without failure data; "" without one."""
     said = cert.get("no_failure_data")
     return _stored_text(said.get("text"), 2000) if isinstance(said, dict) else ""
+
+
+def _one_unit(cert: dict) -> str:
+    """What the verdict says of plants whose unit size nobody entered; "" without one."""
+    said = cert.get("one_unit")
+    return _stored_text(said.get("text"), 500) if isinstance(said, dict) else ""
 
 
 def _rare_lines(cert: dict) -> list[dict]:
@@ -211,6 +219,7 @@ def review_report(report: dict, record: dict | None = None,
     verdict = cert.get("verdict")
     rare_held = _rare_held(cert)
     assumed, no_data = _assumed(cert), _no_data(cert)
+    one_unit = _one_unit(cert)
     data_holds = bool(no_data) and verdict == "inconclusive" and cert["no_failure_data"].get("holds") is True
     lole = _num(report.get("mc_lole_h") if report.get("mc_lole_h") is not None
                 else cert.get("lole_h_per_year"))
@@ -715,6 +724,7 @@ def review_report(report: dict, record: dict | None = None,
         **({"worst_stage": worst, "stages": stages} if worst else {}),
         **({"assumed_ranges": assumed} if assumed else {}),
         **({"no_failure_data": no_data} if no_data else {}),
+        **({"one_unit": one_unit} if one_unit else {}),
         **({"no_failure_data_holds": True} if data_holds else {}),
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,

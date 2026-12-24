@@ -67,6 +67,9 @@ def fix_design(n) -> list[str]:
     LP build a micro-MW) nor ``process_uc._fix_capacities`` (it fixes a
     missing size at 0): the check needs every size off the LP and no guess."""
     fixed = []
+    from services.solver import built_rings
+
+    built_rings.fix(n, built_rings.solved_sizes(n))
     for table, nom in _CAPACITY_ATTRS:
         df = getattr(n, table)
         ext = f"{nom}_extendable"
@@ -146,7 +149,7 @@ def survival(n, island, *, solve=None) -> dict:
     condition}``, for the caller that charges a solve budget; the function
     opens no solver context and writes neither ``n`` nor ``n.meta``. ``solve(n, extra_functionality, **kw)`` returns
     ``(status, condition)``; HiGHS by default."""
-    from services.adequacy.energization import apply_energization
+    from services.adequacy.energization import apply_energization, wrap_lp
     from services.solver import island as rows
     from services.solver.candidate_start import not_running
 
@@ -191,7 +194,9 @@ def survival(n, island, *, solve=None) -> dict:
     try:
         with rows.linearised_uc(c, island) as kw:
             status, condition = (solve or _solve)(
-                c, rows.island_extra_functionality(island, check=True), **kw
+                c,
+                wrap_lp(c, rows.island_extra_functionality(island, check=True)),
+                **kw,
             )
     except rows.IslandRefusal as exc:
         short = getattr(exc, "short", None)

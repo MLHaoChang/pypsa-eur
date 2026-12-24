@@ -13,9 +13,10 @@ import pypsa
 import pytest
 
 from project_templates import eh_templates as T
-from services.adequacy import rbd, rbd_stages
+from services.adequacy import rbd
 from services.adequacy.common_cause import CommonCauseGroup
 from services.adequacy.fmea_sweep_runner import (
+    FmecaRefusal,
     build_fmeca_payload,
     fmeca_workbook,
     stage_lines,
@@ -67,8 +68,9 @@ def _site(peaks, old_until=None):
 
 
 def _down(n):
-    root = rbd.template_rbd(n, balance_of_plant=False).root
-    return 1.0 - rbd.availability(root)
+    """``{period: share of the time without supply}``, without balance of plant."""
+    models = rbd.period_rbds(n, balance_of_plant=False)
+    return {p: 1.0 - rbd.availability(m.root) for p, m in models.items()}
 
 
 def test_the_staged_data_centre_by_hand():
@@ -84,7 +86,7 @@ def test_the_staged_data_centre_by_hand():
         for s in p["stages"]
     }
     assert got == {
-        2027: (17.0, 20.6, 3.0),
+        2027: (17.0, 21.6, 3.0),  # 15 MW of the grid connection is energized
         2030: (34.1, 22.6, 5.0),
         2035: (51.1, 38.1, 10.0),
     }
@@ -97,12 +99,9 @@ def test_the_staged_data_centre_by_hand():
 def test_each_stage_has_its_own_load_and_its_own_units():
     """15 MW: grid or both units. 25 MW: the grid alone can. By hand, in every stage."""
     n = _site({2027: 25.0, 2030: 15.0, 2035: 8.0}, old_until=2035)
-    nets = {s: net for s, _y, net in rbd_stages.stage_networks(n)}
-    assert "old" in nets[2030].generators.index
-    assert "old" not in nets[2035].generators.index and "old" in n.generators.index
-    assert _down(nets[2027]) == pytest.approx(0.01)
-    assert _down(nets[2030]) == pytest.approx(0.01 * (1 - 0.9**2))
-    assert _down(nets[2035]) == pytest.approx(0.01 * 0.1)
+    assert _down(n) == pytest.approx(
+        {2027: 0.01, 2030: 0.01 * (1 - 0.9**2), 2035: 0.01 * 0.1}
+    )
 
 
 def test_the_worst_stage_leads_when_it_is_not_the_last():
@@ -171,7 +170,6 @@ def test_a_stage_without_a_diagram_says_why():
 
 def test_a_plan_with_one_stage_reads_as_before():
     n = T.BUILDERS["eh_datacenter"]()
-    assert rbd_stages.stage_networks(n) == []
     p = _payload(n)
     assert not {"stage", "stages", "damage_by_stage", "damage_text"} & set(p)
     assert openpyxl.load_workbook(io.BytesIO(fmeca_workbook(p))).sheetnames == [
@@ -214,15 +212,10 @@ def _judge(n, target):
     from services.adequacy import ram_exchange as X
     from services.study_chain import mix
 
-    plan = rbd.template_rbd(n)
     got = mix._availability(n, target)
-    check = X.constraints_out(
-        plan, n.generators.index, target, "run", rbd_stages.judged(n, plan)
-    )["check"]
-    keys = ("meets_target", "undecided", "period", "availability")
-    assert [check[k] for k in keys] == [
+    check = X.constraints_out_by_period(n, rbd.period_rbds(n), target, "run")["check"]
+    assert [check[k] for k in ("meets_target", "period", "availability")] == [
         got["meets_target"],
-        got["undecided"],
         got["period"],
         got["value"],
     ]
@@ -236,9 +229,9 @@ def test_a_goal_met_only_after_the_engines_arrive_is_missed():
     n.generators.loc["genset_new_2035", ["p_nom", "p_nom_opt"]] = 60.0
     n.generators.loc["genset_new_2035", "p_nom_extendable"] = False
     n.generators.loc[[f"genset_{i}" for i in range(1, 5)], "build_year"] = 2035
+    n.links_t["eh_energization_mw"]["grid_import"] = 55.0  # from the start
     down = [
-        (1 - rbd.availability(rbd.template_rbd(net).root)) * 8760
-        for _, _, net in rbd_stages.stage_networks(n)
+        (1 - rbd.availability(m.root)) * 8760 for m in rbd.period_rbds(n).values()
     ]
     assert down == pytest.approx([36.3, 36.3, 21.5], abs=0.05)
     goal = 0.997
@@ -264,31 +257,52 @@ def test_a_unit_gone_at_the_highest_load_does_not_help_the_goal():
     assert got["meets_target"] is False
 
 
-def test_a_period_without_a_diagram_leaves_a_goal_open_but_not_a_miss():
-    n = _site({2027: 25.0, 2030: 35.0})
-    n.loads_t.p_set.loc[2027, "servers"] = 0.0
-    got = _judge(n, 0.5)
-    assert got["meets_target"] is None and "2027 has no" in got["undecided"]
-    got = _judge(n, 0.999999)
-    assert got["meets_target"] is False and got["undecided"] is None
-
-
-def test_the_replanning_loop_does_not_converge_on_an_open_goal(monkeypatch):
-    from services.study_chain import feedback, feedback_template as FT
+def test_a_period_without_a_diagram_leaves_no_figure_at_all():
+    """Its load could be down for longer than the worst of the others, so no period's
+    figure stands for the plan, and the loop has nothing to converge on."""
+    from services.study_chain import feedback_template as FT, mix
 
     n = _site({2027: 25.0, 2030: 35.0})
-    n.loads_t.p_set.loc[2027, "servers"] = 0.0
-    monkeypatch.setattr(FT, "fixed", lambda network, caps: network)
+    n.generators.loc[["old", "g2"], "active"] = False
+    n.links.loc["import", ["build_year", "lifetime"]] = [2030, 20]
+    n.links.loc["import", "p_nom"] = 40.0
+    for goal in (0.5, 0.999999):
+        got = mix._availability(n, goal)
+        assert got["value"] is None and "in 2027, " in got["reason"]
+        assert "2030" not in got["reason"]
     me = SimpleNamespace(network=n, caps={}, run_id="r", target=0.5)
-    row = feedback._check_row(FT.Template.ram(me, {}, {"round": 1}))
-    assert row["ok"] is True
-    assert "2027 has no" in feedback._unjudged("ram", row)
+    row = FT.Template.ram(me, {}, {"round": 1})
+    assert row["ok"] is False and row["evaluated"] == 0 and "2027" in row["skipped"]
 
 
-def _down_without_grid(net):
-    net = net.copy()
-    net.links.loc["import", "p_nom"] = 0.0
-    return _down(net)
+def test_cooling_that_runs_without_servers_is_not_a_period_without_load():
+    n = _site({2027: 25.0, 2030: 35.0})
+    n.loads_t.p_set.loc[2027, "servers"] = 0.0
+    assert rbd.period_rbds(n)[2027] is None
+    n.add("Load", "cooling", bus="mv", p_set=2.0)
+    n.loads["eh_critical"] = n.loads.index == "cooling"
+    with pytest.raises(rbd.PeriodDiagramError) as exc:
+        rbd.period_rbds(n)
+    assert list(exc.value.causes) == [2027]
+
+
+def test_a_marked_load_that_is_switched_off_is_still_named():
+    n = _site({2027: 25.0, 2030: 25.0})
+    n.add("Load", "cooling", bus="mv", p_set=2.0)
+    n.loads["eh_critical"] = n.loads.index == "cooling"
+    n.loads.loc["cooling", "active"] = False
+    for m in rbd.period_rbds(n).values():
+        assert m.assumptions["loads_off"] == ["cooling"]
+        assert m.assumptions["critical_peak_mw"] == 25.0
+
+
+def test_a_plan_without_a_diagram_in_any_period_is_refused_with_each_reason():
+    n = _site({2027: 25.0, 2030: 35.0})
+    n.generators.loc[["old", "g2"], "active"] = False
+    n.links.loc["import", ["build_year", "lifetime"]] = [2040, 20]
+    with pytest.raises(FmecaRefusal) as exc:
+        _payload(n)
+    assert "In 2027: " in exc.value.plain and "In 2030: " in exc.value.plain
 
 
 def test_a_unit_that_grows_counts_at_its_size_in_each_period():
@@ -311,13 +325,18 @@ def test_a_unit_that_grows_counts_at_its_size_in_each_period():
         }
     }
     sizes = {
-        s: net.generators["p_nom_opt"].to_dict()
-        for s, _, net in rbd_stages.stage_networks(n)
+        s: {
+            c.name: c.capacity_mw
+            for c in rbd.components(m.root)
+            if c.name in ("old", "g2")
+        }
+        for s, m in rbd.period_rbds(n).items()
     }
     assert (sizes[2027]["g2"], sizes[2027]["old"]) == (10.0, 10.0)
     assert (sizes[2030]["g2"], sizes[2030]["old"]) == (35.0, 8.0)
     # Without the grid only the units of 2030 (43 MW) carry the 38 MW.
-    down = {s: _down_without_grid(net) for s, _, net in rbd_stages.stage_networks(n)}
+    n.links.loc["import", "p_nom"] = 0.0
+    down = _down(n)
     assert down[2027] == 1.0 and down[2030] == pytest.approx(1 - 0.9**2, abs=1e-9)
 
 

@@ -183,6 +183,7 @@ def start_mc(
         # (`link_supply`): split at a trusted import Link, the hub side is
         # the fleet and the demand, the Link a sampled unit; the grid side
         # drops out instead of being netted as must-take on a copper plate.
+        from services.adequacy.island_config import project_island
         from services.adequacy.link_supply import (
             assemble_fleet,
             fleet_side,
@@ -217,7 +218,8 @@ def start_mc(
         try:
             inputs = assemble_fleet(
                 n, scope, side=side, vre_assets=vre_names,
-                cfg=solver_state.get("solver_config"))
+                cfg=solver_state.get("solver_config"),
+                island=project_island(project_dir))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         # DC chain 72: the project's common-cause groups, applied to the
@@ -239,7 +241,8 @@ def start_mc(
 
         ranged, alike = range_certificate.fleet_ranges(n, inputs)
         no_data = without_data(side, storage=inputs.storage)
-        fleet_with = _ram_steps(n, project_dir) if ranged else None
+        several = any(u.joint for u in inputs.units)
+        fleet_with = _ram_steps(n, project_dir) if ranged or several else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -379,7 +382,9 @@ def start_mc(
 
             metrics = judged(metrics, inputs)
             goal, assumed = goal_of(metrics), None
-            if ranged:
+            if ranged or several:
+                cases, same = range_certificate.with_plants(ranged, alike, inputs)
+
                 def at(ends):
                     case = fleet_with(range_certificate.fleet_at(fleet, ends))
                     return judged(
@@ -390,9 +395,15 @@ def start_mc(
                                     beside=bool(case.connection_unknown)),
                         case)
 
+                # The run above has the average joint failures of a plant's
+                # units, which the capacity credits start from; its hours are
+                # shown, the bad end decides.
+                shown = metrics if several else None
+                if several:
+                    metrics = at({k: r.bad or r.good for k, (r, _key) in cases.items()})
                 metrics, goal, assumed = range_certificate.check(
-                    metrics, at, ranged, alike=alike, goal_of=goal_of,
-                    inputs=inputs, stop_event=stop_event)
+                    metrics, at, cases, alike=same, goal_of=goal_of,
+                    inputs=inputs, stop_event=stop_event, shown=shown)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             write_if_current(
                 study_ctx, KEY, record,
