@@ -63,7 +63,10 @@ def _n1_with_stages(n, cfg) -> bool:
         return False
     if _setting(cfg, "solve_strategy") != "myopic":
         return branches_change(n)
-    ahead = _setting(cfg, "lf_aggregate_future") and _setting(cfg, "sclopf_scope") != "current_period"
+    ahead = (
+        _setting(cfg, "lf_aggregate_future")
+        and _setting(cfg, "sclopf_scope") != "current_period"
+    )
     return (ahead and branches_change(n)) or _a_period_sizes_nothing(n)
 
 
@@ -74,7 +77,9 @@ def _a_period_sizes_nothing(n) -> bool:
         c = n.c[name]
         if not len(c.extendables):
             continue
-        in_service = pd.DataFrame({p: c.get_active_assets(p) for p in n.investment_periods}).loc[c.extendables]
+        in_service = pd.DataFrame(
+            {p: c.get_active_assets(p) for p in n.investment_periods}
+        ).loc[c.extendables]
         sizing |= set(in_service[in_service.any(axis=1)].idxmax(axis=1))
     return bool(set(n.investment_periods) - sizing)
 
