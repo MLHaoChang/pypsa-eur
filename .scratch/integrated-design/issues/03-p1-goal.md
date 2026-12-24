@@ -20,6 +20,10 @@ Blocked by: 01, 02 (G1)
 4. A project with today's single goal reads the same as before.
 5. Only reliability, investment and CO₂ targets that an engine can judge are offered; the others stand under "Not yet available". A target for the number of outages is offered only once issue 04 counts them by its condition 5.
 
+6. **The proposed goals come from `site_facts.proposed_targets`** (#3322), never from a second list. The PR that connects the page (after #3144, #3322, #3313) also does this:
+   - A proposed goal stricter than the user's own looser one for all load is shown but not ticked.
+   - Where a product or goal of the site is left out (amount is still a placeholder, grid not known), the page says so and why. A goal that just disappears reads as "nothing to reach".
+
 ## Tests, each with a mutant that fails it
 
 - A project saved by master opens with its goal unchanged.

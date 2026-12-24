@@ -17,7 +17,7 @@
 | #3155, then #3200, then #3217 | repeated weeks; sources, switchgear line; assumed machines | #3111, #3119 |
 | #3059 | the feedback loop as a job | its own merge |
 | #3228, then #3245 | pages: words, answer | #3119, #3200 |
-| #3101, #3144 | sourced failure data; site facts (pages (5), then G1 1b) | #3144: #3121. #3127 (110/33 kV) is on master |
+| #3101, #3144 | sourced failure data; site facts (pages (5)), then #3322 (G1 1b: products, proposed goals), then the small PR that connects the goal page #3313 | #3144: #3121. #3127 (110/33 kV) is on master |
 
 ## 2. Packages
 

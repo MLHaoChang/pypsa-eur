@@ -23,7 +23,8 @@ The search may add engines of a second type, with their own fuel store, on every
 1. **The search starts from the solved plan with the project's settings,** rounded up to whole units, never from the units that stand today.
 2. **Every design keeps the project's own rules.** With the off-grid rules on, a set of engines that breaks one is not offered, and the result says which rule. On the one-year data centre that is every set under 8 engines.
 3. **Batteries bought by the plan can fail,** as the standing ones.
-4. The figures of the designs and what they cost are at the top of issue 38. The hours of the tables here stay right for the designs named.
+4. **An engine's own switchgear bay is not added to its price** (finance, 24 December): the catalogue's price holds it. The bays of transformers, boards and second feeders are added.
+5. The figures of the designs and what they cost are at the top of issue 38. The hours of the tables here stay right for the designs named.
 
 ## Steps
 
