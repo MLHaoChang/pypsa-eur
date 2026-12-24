@@ -863,10 +863,11 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid, monkeypatch
 # `routers.results._ic_assumptions` hash (the IC digest half of
 # `ic_sensitivity._saved_key`) of each data-centre template, as master
 # (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit, and the second
-# version of the LCOE (`case_rules`, E5-02), which alone moved them from 48271a4a and 22aeaab8.
+# version of the LCOE (`case_rules`, E5-02), which alone moved them from 48271a4a and 22aeaab8. The
+# rule `first_investment_money` (E5-24) alone moved them on, from 750fc3ee and aede56f4.
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "750fc3ee081658eb8030fb05532fb038",
-    "eh_datacenter_staged": "aede56f41e81e188788e9160be3ee5fe",
+    "eh_datacenter": "f62e7423d194cffab472346777e482b7",
+    "eh_datacenter_staged": "118c8c49345c7c4deb2bf131ff1e2ce4",
 }
 
 
