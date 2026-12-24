@@ -100,13 +100,16 @@ def _opened(ways) -> dict[tuple[str, str], np.ndarray]:
     return edges
 
 
-def charge_hours(n, ways, supplies: Iterable[Supply]) -> dict[str, np.ndarray]:
-    """``{store: hours in which some supply has an open path to it}``. A store
-    that can be charged is itself a supply to the next one."""
+def charge_hours(n, ways, supplies: Iterable[Supply], counts) -> dict[str, np.ndarray]:
+    """``{store: hours in which some supply has an open path to it}``, of the
+    hours ``counts(bus)`` in which it counts (None: all); in the others it is
+    an ``aside.Aside``. A store that can be charged is itself a supply to the
+    next one."""
     supplies = list(supplies)
     stores = [s for s in supplies if s.store]
     paths = {bus: reach_through(n, ways, [bus]) for bus in {s.bus for s in stores}}
-    gives = [s.bus for s in supplies if not s.store and (s.mw > 0).any()]
+    gives = {s.bus for s in supplies if not s.store and (s.mw > 0).any()}
+    when_on = {bus: True if (on := counts(bus)) is None else on for bus in gives}
     out = {s.name: np.zeros(len(n.snapshots), dtype=bool) for s in stores}
     changed = True
     while changed:
@@ -114,7 +117,11 @@ def charge_hours(n, ways, supplies: Iterable[Supply]) -> dict[str, np.ndarray]:
         for s in stores:
             full = [t.bus for t in stores if t is not s and out[t.name].any()]
             when = np.logical_or.reduce(
-                [out[s.name], *(paths[s.bus][bus] for bus in [*gives, *full])]
+                [
+                    out[s.name],
+                    *(paths[s.bus][bus] & on for bus, on in when_on.items()),
+                    *(paths[s.bus][bus] for bus in full),
+                ]
             )
             if (when != out[s.name]).any():
                 out[s.name], changed = when, True

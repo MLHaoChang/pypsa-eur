@@ -461,9 +461,9 @@ def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
     assert R.outdated(rec, n) is old
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (11, True), (12, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (17, True), (18, False)])
 def test_an_older_study_with_a_set_that_has_to_start_is_old(made_with, old):
-    # Revision 12 (E4-40): a generator with a fuel may fail to start.
+    # Revision 18 (E4-40): a generator with a fuel may fail to start.
     n = _net()
     rec = _record(**{R.ENGINE_KEY: made_with})
     n.generators.loc["g", "carrier"] = "diesel"

@@ -303,7 +303,11 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         # Phase 12d: the sampler reads the capacity series too (plan v1
         # review, finding 4).
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
+        if getattr(u, "aside", None) is not None and getattr(inputs, "aside", ()):
+            h.update(b"\x13" + np.asarray(u.aside, dtype=np.float64).tobytes())
         h.update(b"\x1e")
+    for a in getattr(inputs, "aside", ()):
+        h.update(b"\x12" + a.key())
     h.update(b"\x1d")
     for st in inputs.storage:
         cs = getattr(st, "capacity_series", None)
@@ -661,7 +665,8 @@ def _resolve(inputs, kind: str, name: str):
         # when the profile attains 1.0 somewhere in the horizon (it does for
         # any real wind/solar trace) and is otherwise conservative — a
         # narrower bracket, never a wider one.
-        return (replace(inputs, residual=inputs.residual + profile),
+        aside = tuple(a.without(name) for a in inputs.aside)
+        return (replace(inputs, residual=inputs.residual + profile, aside=aside),
                 frozenset(), frozenset(), float(profile.max(initial=0.0)))
 
     raise ValueError(f"unknown ELCC asset kind {kind!r} (expected one of "

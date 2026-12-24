@@ -120,7 +120,8 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   const target = num(s.target_lole_h)
 
   if (verdict === 'fail' && lole != null && target != null) {
-    return `${verdictWord('fail')}: about ${lole.toFixed(1)} h/yr of shortfall vs a ${g(target)} h/yr goal, driven by ${topRisk(report)}`
+    const order = report ? certificationPayload(report)?.store_order : null
+    return `${verdictWord('fail')}: about ${lole.toFixed(1)} h/yr of shortfall vs a ${g(target)} h/yr goal, driven by ${topRisk(report)}${typeof order === 'string' ? `. This is ${order}.` : ''}`
   }
   // GK A F6': a pass held back by a must-stay-on bus behind one feeder is
   // not a sampling question; more runs would not settle it.

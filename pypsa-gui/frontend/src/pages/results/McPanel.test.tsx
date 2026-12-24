@@ -557,6 +557,8 @@ describe('mcGoalText', () => {
   it('names the verdict against the goal in the loops\' words', () => {
     expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Goal missed: above the 3 h/yr goal')
+    expect(mcGoalText({ ...g, verdict: 'miss', store_order: 'with the fullest battery used first; another order can give fewer hours short' }))
+      .toBe('Goal missed: above the 3 h/yr goal, with the fullest battery used first; another order can give fewer hours short')
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_draws: 4200 }))
       .toBe('Not decided: at or under the 3 h/yr goal, but not by enough to call it a pass; '
         + 'about 4,200 draws would settle it')

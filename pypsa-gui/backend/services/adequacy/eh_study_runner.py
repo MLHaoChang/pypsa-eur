@@ -503,6 +503,12 @@ def check_eh_study_start(body: EhStudyRequest | None, *, solver_state: dict,
             _arch.import_energy_patch(n, pack)
         except _arch.ArchetypePackError as exc:
             raise HTTPException(422, str(exc)) from exc
+        # E4-52: the certification would drop such a load without a word.
+        from services.adequacy.eh_study import default_stages_for
+        asked = default_stages_for(pack) if stages is None else stages
+        if {"mc_certify", "fmea_top", "front"} & set(asked) and (
+                refusal := _arch.unconnected_refusal(n)):
+            raise HTTPException(422, refusal)
         # template-e2e 21: the MC's weights, for the runs check below.
         from services.adequacy.eh_study import draws_short_for, resolution_weight
         weight = resolution_weight(n)

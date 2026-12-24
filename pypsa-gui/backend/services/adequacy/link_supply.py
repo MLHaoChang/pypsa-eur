@@ -315,6 +315,12 @@ def assemble_fleet(
         cfg=cfg,
         demand_scaled_in_place=demand_scaled_in_place,
         beside=_beside(n, scope, side, firm_units),
+        firm_aside={
+            m.name: mw
+            for m in scope.link_models
+            if m.model == "firm_block"
+            and (mw := scope.link_grid.get(m.name, {}).get("aside")) is not None
+        },
     )
     inputs = dataclasses.replace(inputs, starts=starts_of(side, inputs.units))
     if firm is None and not candidates and not firm_cands and not notes:
@@ -496,6 +502,15 @@ def _fuel_exclusions(
     return why, fuel
 
 
+def _fills_a_store(n, seen, bus, mw) -> bool:
+    from services.adequacy.supply_reach import reach_through
+    from services.solver.storage_inventory import list_storages
+
+    ways = [{way: m > 0 for way, m in b.items()} for _name, b in seen.ways]
+    paths = reach_through(n, ways, {str(e.bus) for e in list_storages(n)})
+    return bool((paths[str(bus)] & (mw > 0)).any())
+
+
 def firm_backup_units(n, *, keep_zero_capacity: bool = False, seen=None):
     """``(units, notes, candidates)`` for the firm-backup role (AL-1, AL-3).
     ``seen``: ``connected``'s answer; a Link counts in the hours in which the
@@ -602,6 +617,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, seen=None):
         # then, not a load the unit adds while it is up.
         delivered = np.clip(sending * eff, 0.0, None)
         when = None if seen is None else seen.at(ldf.at[lk, "bus1"])
+        aside = None if when is None else np.where(when, 0.0, delivered)
         if when is not None:
             notes += supply_notes(
                 n,
@@ -610,7 +626,9 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, seen=None):
             )
             delivered = delivered * when
         c_max = float(delivered.max()) if H else 0.0
-        if c_max <= 0.0 and not keep_zero_capacity:
+        # One that only fills a store behind a shut connection stays (``aside``).
+        fills = aside is not None and _fills_a_store(n, seen, ldf.at[lk, "bus1"], aside)
+        if c_max <= 0.0 and not keep_zero_capacity and not fills:
             continue
         constant = c_max <= 0.0 or bool(np.all(delivered == delivered[0]))
         units.append(
@@ -622,6 +640,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False, seen=None):
                 mttr_hours=mttr,
                 source=src,
                 capacity_series=None if constant else delivered.copy(),
+                aside=aside,
             )
         )
     refuse_bases(bad_basis, "firm Link(s)")

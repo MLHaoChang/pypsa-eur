@@ -550,10 +550,11 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             sending = delivered * eff
         # E4-38: it brings power only while something can feed it and an open
         # path leads on to a load.
-        counts, why_not = imports[lk]
+        counts, why_not, aside_h = imports[lk]
+        aside = delivered * aside_h if aside_h.any() else None
         if why_not and float(delivered.max(initial=0.0)) > 0.0:
             delivered, sending = delivered * counts, sending * counts
-            if counts.any():
+            if counts.any() or aside is not None:
                 reach_notes.append(f"Import link “{lk}” is not counted in {int((~counts).sum())} of {H} time steps: {why_not}.")
         else:
             why_not = None
@@ -587,7 +588,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 q=float(occ["rate"]), mttr_hours=mttr0,
                 basis=str(occ["basis"] or "FOR"), source=src))
             continue
-        if cap_max <= 0.0:
+        if cap_max <= 0.0 and aside is None:
             models.append(ImportLinkModel(name=str(lk), model="islanded",
                                           cap_mw_max=0.0, source=src, reason=why_not))
             continue
@@ -602,7 +603,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             continue
         cap_total += delivered
         link_grid[str(lk)] = {"comp": comp[g], "bus": g, "delivered": delivered,
-                              "sending": sending}
+                              "sending": sending, "aside": aside}
         mttr = float(occ["mttr_hours"]) if src != "missing" else float("nan")
         if sample_links and src != "missing":
             if (why := basis_refusal(occ)) is not None:
@@ -617,7 +618,8 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                     name=f"link:{lk}", capacity_mw=cap_max, q=float(occ["rate"]),
                     basis=str(occ["basis"] or "FOR"), mttr_hours=mttr,
                     source=src,
-                    capacity_series=None if constant else delivered.copy())
+                    capacity_series=None if constant else delivered.copy(),
+                    aside=aside)
                 import_units.append(unit)
                 models.append(ImportLinkModel(
                     name=str(lk), model="sampled_unit", cap_mw_max=cap_max,

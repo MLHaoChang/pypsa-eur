@@ -6,7 +6,8 @@ right only where the supply can reach the demand. ``connected`` reads that off
 the branches (``supply_reach``) for one study's electrical loads:
 
 * a supply counts in the hours in which an open path leads from it to a load
-  with demand in that hour, and is named with the shut branches otherwise;
+  with demand in that hour, and is named with the shut branches otherwise. It
+  still charges the stores it reaches in the other hours (``aside``);
 * loads in **separated parts**, with no open branch between them, are added up
   all the same, so one part's surplus covers another's shortfall. The shortage
   is then at least the one computed: above a goal it is a miss, below it nothing
@@ -182,8 +183,9 @@ def _targets(wants) -> dict[str, np.ndarray]:
     return out
 
 
-def import_hours(n, links) -> dict[str, tuple[np.ndarray, str | None]]:
-    """``{Link: (hours it brings power in, why not in the others)}`` for the
+def import_hours(n, links) -> dict[str, tuple[np.ndarray, str | None, np.ndarray]]:
+    """``{Link: (hours it brings power in, why not in the others, those of them
+    in which it is fed and leads to a store, but to no load)}`` for the
     import Links ``{name: (grid bus, site bus)}``: a supply must be able to
     feed it, and an open path must lead from it to a load, both without the
     import Links themselves."""
@@ -196,6 +198,10 @@ def import_hours(n, links) -> dict[str, tuple[np.ndarray, str | None]]:
         if (mw > 0).any()
     ]
     reached = reach(n, _targets(wants), without=without) if wants else {}
+    from services.solver.storage_inventory import list_storages
+
+    stores = {str(e.bus) for e in list_storages(n)}
+    charges = reach(n, stores, without=without)
     out = {}
     for name, (grid, site) in links.items():
         fed, on = (
@@ -214,7 +220,7 @@ def import_hours(n, links) -> dict[str, tuple[np.ndarray, str | None]]:
                 else [f"no open connection leads from “{site}” to a load"]
             ),
         ]
-        out[name] = (fed & on, " and ".join(why) or None)
+        out[name] = (fed & on, " and ".join(why) or None, fed & ~on & charges[str(site)])
     return out
 
 
@@ -328,6 +334,24 @@ def store_limits(n, seen: Connected, stores) -> dict[str, tuple]:
     return {name: tuple(limits) for name, limits in out.items() if limits}
 
 
+#: What a "missed" says where the stores differ (GK A2 (14)): the simulation
+#: empties the fullest first, which isn't always the order that covers most.
+STORE_ORDER = (
+    "with the fullest battery used first; another order can give fewer hours short"
+)
+
+
+def stores_differ(n, seen: Connected | None, stores) -> bool:
+    """Whether two of ``(name, bus)`` reach other loads, or the same ones in
+    other hours."""
+    buses = {str(bus) for _name, bus in stores}
+    if seen is None or len(buses) < 2:
+        return False
+    opened = [_open(w) for _name, w in seen.ways]
+    to = [reach_through(n, opened, [at]) for at in {at for _l, at, _mw in seen.wants}]
+    return len({b"".join(when[bus].tobytes() for when in to) for bus in buses}) > 1
+
+
 def _open(branch: dict) -> dict:
     return {way: mw > 0 for way, mw in branch.items()}
 
@@ -429,7 +453,7 @@ def spare_supply(n, seen: Connected | None, units, netted_mw, stores=(), beside=
         for name, bus, mw, st in flat
     ]
     ways = [_open(w) for _name, w in seen.ways]
-    charged = charge_hours(n, ways, supplies)
+    charged = charge_hours(n, ways, supplies, seen.at)
     limits = store_limits(n, seen, [(s.name, s.bus, s.mw) for s in supplies if s.store])
     spare = Spare(
         H,

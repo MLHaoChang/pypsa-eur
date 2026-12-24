@@ -69,6 +69,7 @@ RULE_MODULES = (
             "connected",
             "supply_reach",
             "surplus",
+            "aside",
             "lole_verdict",
             "occurrence",
             "rare_outages",

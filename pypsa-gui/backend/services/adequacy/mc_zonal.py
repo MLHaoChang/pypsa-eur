@@ -54,6 +54,8 @@ from services.adequacy.mc import (
     SHORTFALL_TOL,
     MCInputs,
     _active_storage,
+    _behind,
+    _block_store_names,
     _check_stop,
     _dispatch,
     _follow_step,
@@ -207,6 +209,11 @@ def _step_kw(inputs) -> dict:
     }
 
 
+def _sinks(behind) -> dict:
+    """``aside`` for a sampler call, only where there is one."""
+    return {} if behind is None else {"aside": behind.sinks}
+
+
 def _same_steps(a, b) -> bool:
     if a is None or b is None:
         return a is b
@@ -217,7 +224,7 @@ class _AreaState:
     """Per-area arrays for one simulation call."""
 
     def __init__(self, area: GridArea, hub, units, ss, H, draws,
-                 grid_storage_enabled, initial_soc_frac, track=False):
+                 grid_storage_enabled, initial_soc_frac, track=False, behind=None):
         self.area = area
         # The trace sums cost a pass over (S, draws) per hour — only when
         # a caller asked for them.
@@ -228,11 +235,12 @@ class _AreaState:
         self.link_t = np.ascontiguousarray(sample_capacity(
             link_only, H, draws, _fresh(ss),
             exclude=frozenset(range(len(units))) - imp,
-            periods=hub.periods, **_step_kw(hub)).T)
+            periods=hub.periods, **_step_kw(hub), **_sinks(behind)).T)
         self.firm = np.asarray(area.firm_import_mw, dtype=np.float64)
         self.ratio = np.asarray(area.delivery_ratio, dtype=np.float64)
         g = area.grid
         self.own_mwh = self.support_mwh = self.charge_mwh = 0.0
+        self.behind = None
         if g is None:
             self.grid_t = None
             self.stores = ()
@@ -248,9 +256,10 @@ class _AreaState:
                     "grid area and hub disagree on the length of the time "
                     "steps — both must come from the same network snapshot")
             key = GRID_STREAM_KEY - int(area.stream)
+            self.behind = _behind(g, H, draws)
             self.grid_t = np.ascontiguousarray(sample_capacity(
                 g.units, H, draws, _fresh(ss, (key,)), periods=g.periods,
-                **_step_kw(g)).T)
+                **_step_kw(g), **_sinks(self.behind)).T)
             self.stores = (_active_storage(g, True, ())
                            if grid_storage_enabled else ())
         self.any_series = any(getattr(s, "capacity_series", None) is not None
@@ -282,6 +291,10 @@ class _AreaState:
                                           any_series=self.any_series)
         self.gate = store_gate(self.stores, start, end, any_series=self.any_series,
                                by_time=self.step_h is not None)
+        if self.behind is not None:
+            self.behind.start_block(
+                _block_store_names(self.stores, start, end, any_series=self.any_series),
+                self.p_nom, self.e_nom, self.eff_s, self.eff_d)
         level = self.e_nom * self.soc_frac if level is None else level
         self.soc = (np.repeat(level[:, None], self.draws, axis=1)
                     if self.n_s else np.zeros((0, self.draws)))
@@ -514,10 +527,11 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     states = None if sets is None else {i: None for i, _p in sets.sets}
     seen = {"states": states} if states else {}
     pockets = tuple(getattr(hub, "pockets", ()) or ())
+    behind = _behind(hub, H, draws)
     if not pockets:
         hub_t = np.ascontiguousarray(sample_capacity(
             hub_units, H, draws, _fresh(ss), exclude=all_imp,
-            periods=hub.periods, **_step_kw(hub), **seen).T)
+            periods=hub.periods, **_step_kw(hub), **seen, **_sinks(behind)).T)
         run = None
     else:
         # DC COH 28: the same hub paths, plus each must-stay-on pocket's own
@@ -525,10 +539,10 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
         hub_t, run = _PocketRun.sample(pockets, hub_units, H, draws,
                                        _fresh(ss), exclude=all_imp,
                                        periods=hub.periods,
-                                       **_step_kw(hub), **seen)
+                                       **_step_kw(hub), **seen, **_sinks(behind))
         run.count_drawn(pocket_drawn, is_counted)  # DC COH 29b, as ``_simulate_blocks``
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
-                        initial_soc_frac, track=trace is not None)
+                        initial_soc_frac, track=trace is not None, behind=behind)
              for a in z.areas]
     add_order = sorted(range(len(z.areas)), key=lambda k: (
         min(z.areas[k].import_idx) if z.areas[k].import_idx else len(units), k))
@@ -541,6 +555,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
     residual_raw = residual + firm_total
 
     calls = _starts.Run(hub, states, draws, seed, pockets=run) if states else None
+    if calls is not None and behind is not None:
+        behind.without_failed_starts(hub, calls)
 
     all_stores = _active_storage(hub, storage_enabled, ())
     any_series = any(getattr(s, "capacity_series", None) is not None
@@ -553,6 +569,10 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
             all_stores, first, last, any_series=any_series)
         gate = store_gate(all_stores, first, last, any_series=any_series,
                           by_time=by_time)
+        if behind is not None:
+            behind.start_block(
+                _block_store_names(all_stores, first, last, any_series=any_series),
+                p_nom, e_nom, eff_s, eff_d)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         lole = np.zeros(draws, dtype=np.float64)
         eue = np.zeros(draws, dtype=np.float64)
@@ -598,6 +618,9 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
             if run is not None:
                 deficit = run.split(h, deficit)
             w_h = weights[h]
+            charging = [(x, s, x.before(h, s))
+                        for x, s in ((behind, soc), *((a.behind, a.soc) for a in areas))
+                        if x is not None]
             if by_time:
                 def flows(busy):
                     if run is None:
@@ -623,6 +646,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 hours, mwh = _follow_step(
                     dt, draws, [(soc, e_nom), *((a.soc, a.e_nom) for a in areas)],
                     flows, tally)
+                for x, s, was in charging:
+                    x.charge(h, dt, was, s)
                 lole += w_h / dt * hours
                 eue += w_h / dt * mwh
                 continue
@@ -639,6 +664,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 deficit = a.support(h, deficit, o, i)
             for a, (_o, i) in zip(areas, offers):
                 a.charge(h, i)
+            for x, s, was in charging:
+                x.charge(h, 1.0, was, s)
             short = deficit > SHORTFALL_TOL
             if run is not None:
                 short = run.account(short, eue, w_h)

@@ -301,6 +301,8 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** On a miss whose stores reach different loads: the order they were used in. */
+  store_order?: string
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
@@ -949,6 +951,8 @@ export interface EhFleetScope {
 
 /** `sections.certification.payload` from the mc_certify stage. */
 export interface EhCertificationPayload {
+  /** On a fail whose stores reach different loads: the order they were used in. */
+  store_order?: string
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */

@@ -119,7 +119,7 @@ export function loleStatement(m: McMetrics): string {
 export function mcGoalText(g: McGoalVerdict): string {
   const goal = `${trim(g.target_lole_h)} h/yr goal`
   if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
-  if (g.verdict === 'miss') return `Goal missed: above the ${goal}`
+  if (g.verdict === 'miss') return `Goal missed: above the ${goal}${g.store_order ? `, ${g.store_order}` : ''}`
   const settle = g.settle_draws != null
     ? `; about ${g.settle_draws.toLocaleString('en-GB')} draws would settle it` : ''
   return `${NATIVE_OUTCOME_WORDS.not_confident}: at or under the ${goal}, but not by enough to call it a pass${settle}`

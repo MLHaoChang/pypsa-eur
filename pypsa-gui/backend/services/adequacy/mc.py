@@ -197,6 +197,12 @@ class MCInputs:
     # What ``hidden`` was worked out from (``surplus.Spare``), for
     # ``with_pockets``.
     spare: object | None = field(default=None, compare=False)
+    # E4-38: the supplies that charge stores behind a shut connection
+    # (``aside.Aside``). Empty: none does.
+    aside: tuple = field(default=(), compare=False)
+    # E4-38: whether the stores differ in the loads they reach, or in when
+    # (``connected.stores_differ``): the order they give in then matters.
+    stores_differ: bool = field(default=False, compare=False)
     # E4-38: MW per hour of all loads, before wind and PV are netted off. A
     # part without them can be short of all of it.
     demand: np.ndarray | None = field(default=None, compare=False)
@@ -599,7 +605,7 @@ def _hours_text(values) -> str:
 
 def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                     demand_scaled_in_place: bool = False,
-                    ports=None, beside=()) -> MCInputs:
+                    ports=None, beside=(), firm_aside=None) -> MCInputs:
     """
     Freeze a network into MCInputs. Call this ONCE under the PyPSAService lock;
     everything downstream is lock-free (spec §1).
@@ -631,8 +637,12 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     # Phase 12c-0: the LP's demand basis, threaded to the one place demand
     # is built (the fifteenth finding).
     # E4-38: which supply reaches a load, and when. ``ports`` is ``connected``'s;
-    # ``beside`` names the supplies the caller adds, ``(name, bus, MW)``.
-    from services.adequacy.connected import connected, reach_lines, spare_supply
+    # ``beside`` names the supplies the caller adds, ``(name, bus, MW)``, and
+    # ``firm_aside`` the MW of those of them that never fail and are no unit,
+    # in the hours in which they reach no load.
+    from services.adequacy.aside import asides
+    from services.adequacy.connected import (
+        connected, reach_lines, spare_supply, stores_differ)
 
     seen = connected(n, cfg, demand_scaled_in_place=demand_scaled_in_place, ports=ports)
     netted_mw: dict = {}
@@ -829,6 +839,14 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                else replace(s, chargeable=charged.get(s.name),
                             limits=limits.get(s.name, ())) for s in storage]
     hidden = spare and spare.hidden()
+    gen_bus, firm_aside = n.generators["bus"], firm_aside or {}
+    aside = asides(
+        n, seen,
+        [*((u.name, gen_bus[u.name]) for u in units),
+         *((f"link:{name}", bus) for name, bus, _mw in beside if name not in firm_aside)],
+        [*((g, gen_bus[g], mw) for g, mw in netted_mw.items()),
+         *((name, bus, firm_aside[name]) for name, bus, _mw in beside if name in firm_aside)],
+        [(s.name, bus) for s, bus in zip(storage, store_buses)])
     reach = tuple(reach_lines(n, seen, units, hidden, zip(storage, store_buses)))
     return MCInputs(
         step_h=step_h,
@@ -846,6 +864,8 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         reach=reach,
         hidden=hidden,
         spare=spare,
+        aside=aside,
+        stores_differ=stores_differ(n, seen, zip(storage, store_buses)),
         demand=None if seen is None or ports else sum(mw for _l, _b, mw in seen.wants),
     )
 
@@ -1157,7 +1177,7 @@ def _shock_paths(rng, units, common_cause, H, draws, blocks,  # noqa: N803
 
 def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
                     periods=None, common_cause=(), planned_out=(),
-                    step_h=None, run_up=(), states=None) -> np.ndarray:
+                    step_h=None, run_up=(), states=None, aside=()) -> np.ndarray:
     """
     Available capacity, ``(draws, H)`` float64, summed over the fleet.
     ``_sample_capacity`` does the work; see it for the stream contract.
@@ -1165,13 +1185,13 @@ def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
     acc, _ = _sample_capacity(units, H, draws, seed, exclude=exclude,
                               periods=periods, common_cause=common_cause,
                               planned_out=planned_out, step_h=step_h,
-                              run_up=run_up, states=states)
+                              run_up=run_up, states=states, aside=aside)
     return np.ascontiguousarray(acc.T)
 
 
 def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
                      periods=None, common_cause=(), groups=(),
-                     planned_out=(), step_h=None, run_up=(), states=None) -> tuple:
+                     planned_out=(), step_h=None, run_up=(), states=None, aside=()) -> tuple:
     """
     ``(acc, parts)``, both hour-major ``(H, draws)`` float64: the fleet's
     available capacity, and per entry of ``groups`` (a set of unit
@@ -1198,6 +1218,9 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
     hours, after any common-cause shock and before both the total and every
     pocket part; its chain still advances underneath, so no stream changes
     and the hours outside the masks are bit-identical (GK A (55) M2).
+
+    ``aside``: ``(unit positions, (H, draws) array)`` of ``aside.Run``; each
+    of those units adds its ``CoptUnit.aside`` to the array while it is up.
 
     ``periods`` (default: one block over the whole horizon) restarts the chain
     from the stationary distribution at each block boundary — required by
@@ -1273,6 +1296,8 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
         event = member_of.get(i)
         # Read only under ``included`` below: an excluded unit adds nothing.
         mine = [k for k, g in enumerate(groups) if i in g]
+        behind = [into for at, into in aside
+                  if i in at and getattr(u, "aside", None) is not None]
         out_mask = planned.get(i)
         if q <= 0.0 and event is None and out_mask is None:
             # Deterministically up; children[i] is never advanced (see above).
@@ -1282,6 +1307,8 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
                 acc += cap
                 for k in mine:
                     parts[k] += cap
+                for into in behind:
+                    into += u.aside[:, None]
             continue
 
         # One block of uniforms per unit, consumed identically whether or not
@@ -1303,6 +1330,8 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
             np.add(acc, cap, out=acc, where=state_path)
             for k in mine:
                 np.add(parts[k], cap, out=parts[k], where=state_path)
+            for into in behind:
+                np.add(into, u.aside[:, None], out=into, where=state_path)
 
     return acc, parts
 
@@ -2119,6 +2148,16 @@ def _check_stop(stop_event) -> None:
         raise BatchStopped
 
 
+def _behind(inputs, H, draws):  # noqa: N803
+    """``aside.Run`` for this batch, or None where no supply charges a store
+    behind a shut connection."""
+    if not getattr(inputs, "aside", ()):
+        return None
+    from services.adequacy.aside import Run
+
+    return Run(inputs, H, draws)
+
+
 def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                      exclude=frozenset(), extra_firm_mw: float = 0.0,
                      storage_enabled: bool = True,
@@ -2207,6 +2246,9 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
     states = None if sets is None else {i: None for i, _p in sets.sets}
     if states:
         shared["states"] = states
+    behind = _behind(inputs, H, draws)
+    if behind is not None:
+        shared["aside"] = behind.sinks
     pockets = tuple(getattr(inputs, "pockets", ()) or ())
     if not pockets:
         capacity = sample_capacity(inputs.units, H, draws, seed,
@@ -2223,6 +2265,8 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
 
     calls = _starts.Run(inputs, states, draws, seed, exclude=exclude,
                         pockets=run) if states else None
+    if calls is not None and behind is not None:
+        behind.without_failed_starts(inputs, calls)
     is_counted = counted(inputs)
 
     all_stores = _active_storage(inputs, storage_enabled, exclude_storage)
@@ -2242,6 +2286,9 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
         n_store, p_nom, e_nom, eff_s, eff_d = _store_arrays(first, last)
         gate = store_gate(all_stores, first, last, any_series=any_series,
                           by_time=by_time)
+        if behind is not None:
+            behind.start_block(_block_store_names(all_stores, first, last, any_series=any_series),
+                               p_nom, e_nom, eff_s, eff_d)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         # float64 accumulators: EUE sums 8760 terms of very different
         # magnitudes and float32 would lose the small ones (global constraint).
@@ -2279,6 +2326,7 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
             if run is not None:
                 deficit = run.split(h, deficit)
             w_h = weights[h]
+            was = None if behind is None else behind.before(h, soc)
             if by_time:
                 def flows(busy):
                     if run is None:
@@ -2294,6 +2342,8 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
 
                 dt = float(inputs.step_h[h])
                 hours, mwh = _follow_step(dt, draws, ((soc, e_nom),), flows)
+                if behind is not None:
+                    behind.charge(h, dt, was, soc)
                 lole += w_h / dt * hours
                 eue += w_h / dt * mwh
                 continue
@@ -2310,6 +2360,8 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
                                            eff_s, eff_d, order)
+            if behind is not None:
+                behind.charge(h, 1.0, was, soc)
             # Weights scale ACCOUNTING only (module docstring): the chronology
             # above ran in modelled hours.
             short = deficit > SHORTFALL_TOL

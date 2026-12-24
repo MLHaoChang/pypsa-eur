@@ -35,6 +35,14 @@ describe('headline (§5.5)', () => {
       .toBe('Not certified: about 12.4 h/yr of shortfall vs a 3 h/yr goal, driven by Grid import')
   })
 
+  it('fail with unlike batteries: says in which order they were used', () => {
+    const r = report({ sections: { certification: { status: 'ok', payload: {
+      verdict: 'fail', store_order: 'with the fullest battery used first; another order can give fewer hours short' } } } } as never)
+    expect(headline(review({ verdict: 'fail', mc_lole_h_per_year: 7.6, target_lole_h: 2.5 }), r)).toBe(
+      'Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal, driven by the plan\'s energy limit. '
+      + 'This is with the fullest battery used first; another order can give fewer hours short.')
+  })
+
   it('fail without ranked risks: driven by the plan\'s energy limit', () => {
     expect(headline(review({ verdict: 'fail', mc_lole_h_per_year: 7.6, target_lole_h: 2.5 }), report()))
       .toBe('Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal, driven by the plan\'s energy limit')
