@@ -400,34 +400,39 @@ def _planned(n, island):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize(
-    "carrier, said, mw, reads",
+    "carrier, said, status, reads",
     [
-        ("diesel", {"fuel_tank_mwh": 600.0}, 10.0, None),
+        ("diesel", {"fuel_tank_mwh": 600.0}, "row", None),
         # The gensets are sized whatever the assumed tank holds (GK A2), so only its size stays open.
         (
             "diesel",
             {"fuel_tank_mwh": 700.0, "tank_source": "assumed"},
-            10.0,
+            "not checked",
             "Reached, if",
         ),
         (
             "diesel",
             {"fuel_tank_mwh": 60.0, "tank_source": "assumed"},
-            10.0,
+            "not checked",
             "Not decided: a tank of 60 MWh (assumed) lasts 2.4 h",
         ),
-        ("gas", {"holds": True}, 10.0, None),
-        ("gas", {}, 0.0, None),  # nobody said that the pipeline holds: not checked
+        ("gas", {"holds": True}, "row", None),
+        (
+            "gas",
+            {},
+            "pipeline",
+            None,
+        ),  # nobody said that the pipeline holds: not checked, and sized all the same
     ],
 )
 def test_the_gensets_are_sized_for_the_load_whatever_their_fuel(
-    carrier, said, mw, reads
+    carrier, said, status, reads
 ):
     n = _sized_genset(carrier)
     n, fuel = _planned(n, _island(n, **said))
-    assert n.generators.at["g0", "p_nom_opt"] == pytest.approx(mw, abs=1e-6)
+    assert n.generators.at["g0", "p_nom_opt"] == pytest.approx(10.0, abs=1e-6)
     assert (I.fuel_if_assumed({"fuel": fuel}) or "").startswith(reads or "")
-    assert (fuel["status"] == "row") is (reads is None and mw > 0)
+    assert fuel["status"] == status
 
 
 @pytest.mark.live_solve

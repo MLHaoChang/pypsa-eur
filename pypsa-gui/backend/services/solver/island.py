@@ -2715,7 +2715,7 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         _fuel_rows(n, m, sns_p, tag, load, h, losses if not free else [{}],
                    buses=[b for b in buses if b not in doubtful], gens_of=gens_of, out_mw=out_mw,
                    eta=eta, burnt=burnt, tanks=tanks, usable=usable, unlimited={*piped, *held, *open_tank},
-                   sure={*held, *open_tank}, capped=not free, needs=needs, comp=comp,
+                   capped=not free, needs=needs, comp=comp,
                    site_mwh=float(tank[0]) if tank else 0.0)
         kept.update(b for b in buses if b not in {*piped, *held} and not _levels_modelled(n).isdisjoint(tanks[b]))
     if kept:
@@ -2809,7 +2809,7 @@ def _other_users(n, bus, gensets, critical_here) -> list[str]:
 
 def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta, burnt, tanks, usable, unlimited,
                capped,
-               needs, comp, site_mwh, sure) -> None:
+               needs, comp, site_mwh) -> None:
     """The fuel in the solve. Each bus holds a reserve: the need itself where one bus of known gensets carries
     the load, else what a dispatch of the outage draws from it, one per way to lose the spare gensets."""
     sized_g = {g: _nominal(n, comp(g), g) for b in buses for g in gens_of[b]}
@@ -2820,9 +2820,9 @@ def _fuel_rows(n, m, sns_p, tag, load, h, losses, *, buses, gens_of, out_mw, eta
             continue
         reserve[b] = needs(b) if alone or not capped and len(buses) == 1 else m.add_variables(
             lower=0.0, name=f"Island-fuel-reserve-{b}{tag}")
-    # Fuel without end still needs the gensets that burn it (GK A2): ``sure`` is what the site may count on.
-    asked = capped and any(sized_g[g][0] is not None for b in buses if b in sure for g in gens_of[b])
-    if asked or any(not isinstance(r, float) for r in reserve.values()):
+    # Also with no tank to hold a reserve in: the gensets of a pipeline still need the power.
+    if any(not isinstance(r, float) for r in reserve.values()) or (
+            capped and any(var is not None for var, _ in sized_g.values())):
         # One dispatch per way, all in the same rows: a loop over the ways takes minutes (Security).
         steps = pd.RangeIndex(len(load), name="outage_step")
         ways = pd.RangeIndex(len(losses), name="outage_way")
