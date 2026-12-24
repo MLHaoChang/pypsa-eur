@@ -238,8 +238,12 @@ export interface DesignRun {
   /** How many sets of units were simulated once; both null outside the second step. */
   sets_done: number | null
   sets: number | null
-  /** After `stopped` or `failed`: why, as a sentence. */
+  /** After `stopped` or `failed`: why, as a sentence, in which step, and when. */
   reason: string | null
+  ended_in: RunStepId | null
+  ended_at: string | null
+  /** When the run that goes on left the queue; null while it waits. */
+  started_at: string | null
 }
 
 const runUrl = (project: string) => `/projects/${encodeURIComponent(project)}/integrated-design/run`

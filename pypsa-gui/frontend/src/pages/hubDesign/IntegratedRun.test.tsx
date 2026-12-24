@@ -14,7 +14,7 @@ import { ASK_EVERY_MS } from '../../hooks/useIntegratedDesign'
 import { IntegratedRun, RUN_NOT_SAVED, RUN_NOT_VALIDATED, RUN_READ_FAILED, RUN_START_FAILED, RUN_STOP_FAILED, RUN_UNDER_WAY, RUN_WAITS } from './IntegratedRun'
 
 const URL = '/projects/My%20site/integrated-design'
-const IDLE: DesignRun = { state: 'idle', steps: ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' })) as DesignRun['steps'], sets_done: null, sets: null, reason: null }
+const IDLE: DesignRun = { state: 'idle', steps: ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' })) as DesignRun['steps'], sets_done: null, sets: null, reason: null, ended_in: null, ended_at: null, started_at: null }
 const at = (n: number, more: Partial<DesignRun> = {}): DesignRun => ({
   ...IDLE, state: 'running', ...more,
   steps: IDLE.steps.map((s, i) => ({ ...s, state: i < n ? 'done' : i === n ? 'running' : 'waiting' })),
@@ -115,6 +115,24 @@ describe('IntegratedRun', () => {
     // It fails: that reason is shown, not the old refusal.
     run = { ...IDLE, state: 'failed', reason: 'The project has no saved network.' }
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(run.reason), { timeout: 4000 })
+  })
+
+  it('says how long the run goes on, and where the last one ended', async () => {
+    run = at(1, { started_at: new Date(Date.now() - 12.5 * 60_000).toISOString() })
+    show()
+    await screen.findByText('12 min so far')
+    cleanup()
+    run = at(0, { started_at: new Date().toISOString() })
+    show()
+    await screen.findByText('Less than a minute so far')
+    cleanup()
+    run = { ...IDLE, state: 'failed', reason: 'It broke.', ended_in: 'upgrade', ended_at: '2026-12-24T08:50:00+00:00' }
+    show()
+    expect((await screen.findByTestId('integrated-run-ended')).textContent).toMatch(/^It broke\. It ended in the step “Upgrades”, 24 Dec, \d\d:50\.$/)
+    cleanup()
+    run = { ...run, state: 'stopped' }
+    show()
+    expect((await screen.findByTestId('integrated-run-ended')).textContent).toBe('It broke.')
   })
 
   it('a run between two steps is not one that waits', async () => {

@@ -63,10 +63,10 @@ const SHOTS = [
 ]
 const STEPS = ['baseline', 'upgrade', 'compliance']
 /** A run in its step number `n`. */
-const run = (state, n = -1, more = {}) => ({ state, sets_done: null, sets: null, reason: null, steps: STEPS.map((id, i) => ({ id, state: i < n ? 'done' : i === n ? 'running' : 'waiting' })), ...more })
+const run = (state, n = -1, more = {}) => ({ state, sets_done: null, sets: null, reason: null, ended_in: null, ended_at: null, started_at: n < 0 ? null : new Date(Date.now() - 372_000).toISOString(), steps: STEPS.map((id, i) => ({ id, state: i < n ? 'done' : i === n ? 'running' : 'waiting' })), ...more })
 const RUNS = {
   run_first: run('idle'), run_waits: run('queued'), run_upgrades: run('running', 1, { sets_done: 23, sets: 70 }), run_unsaved: run('idle'), run_stop: run('running', 2),
-  run_failed: run('failed', -1, { reason: 'The run ended early, for example because the app was restarted. A new run starts from the beginning.' }),
+  run_failed: run('failed', -1, { reason: 'The run ended early, for example because the app was restarted. A new run starts from the beginning.', ended_in: 'upgrade', ended_at: '2026-12-24T08:50:00+00:00' }),
 }
 const UNSAVED = { detail: { error_kind: 'integrated_design_unsaved', message: 'The project has changes that are not saved. Save it first.' } }
 const OLD = { state: 'out_of_date', text: 'This result is out of date: the project has changed since the run. Run the integrated design again.', answer: {} }

@@ -9,6 +9,7 @@ import { formatApiDetail } from '../../api/client'
 import { Btn } from '../../components/PageKit'
 import { useDesignRun, useIntegratedDesign } from '../../hooks/useIntegratedDesign'
 import { useUIStore } from '../../store/uiStore'
+import { runWhen } from '../results/runWhen'
 import { saveProjectQuietly } from '../../utils/projectActions'
 
 export const RUN_READ_FAILED = 'It is not known whether a design is running.'
@@ -41,6 +42,12 @@ const said = (error: unknown, own: string) => {
   return r?.status === 409 || r?.status === 422 ? formatApiDetail(r.data?.detail, own) : own
 }
 
+/** Whole minutes: the page asks every two seconds, and nobody needs the seconds of a long run. */
+const soFar = (since: string): string => {
+  const minutes = Math.floor((Date.now() - Date.parse(since)) / 60_000)
+  return minutes >= 1 ? `${minutes.toLocaleString('en-US')} min so far` : 'Less than a minute so far'
+}
+
 const HEADING = 'integrated-run-now'
 /** A button that goes away hands the focus on, so that the keyboard stays on the page. */
 const focusHeading = () => document.getElementById(HEADING)?.focus()
@@ -63,10 +70,13 @@ export function IntegratedRunSteps({ project, run }: { project: string; run: Des
   return (
     <section aria-label="Run of the integrated design" data-testid="integrated-run-steps" className="flex flex-col gap-2 rounded-card border border-border bg-panel p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="status">
-          <h3 id={HEADING} tabIndex={-1} className="text-[14px] font-semibold text-text focus:outline-none">
-            {run.state === 'queued' ? RUN_WAITS : now < 0 ? RUN_UNDER_WAY : `Step ${now + 1} of ${run.steps.length}: ${STEPS[run.steps[now].id].name.toLowerCase()}`}
-          </h3>
+        <div>
+          <div role="status">
+            <h3 id={HEADING} tabIndex={-1} className="text-[14px] font-semibold text-text focus:outline-none">
+              {run.state === 'queued' ? RUN_WAITS : now < 0 ? RUN_UNDER_WAY : `Step ${now + 1} of ${run.steps.length}: ${STEPS[run.steps[now].id].name.toLowerCase()}`}
+            </h3>
+          </div>
+          {run.started_at && <p className={note}>{soFar(run.started_at)}</p>}
         </div>
         {!readOnly && !asked && (
           <Btn autoFocus={asked === false} disabled={stopping} onClick={() => setAsked(true)}><Square size={11} aria-hidden /> {stopping ? 'Stopping…' : 'Stop the run'}</Btn>
@@ -103,7 +113,10 @@ export function IntegratedRunSteps({ project, run }: { project: string; run: Des
 /** Why the last run gave no result, as long as no other one goes on. */
 export function RunEnded({ run }: { run: DesignRun }) {
   if (run.state !== 'stopped' && run.state !== 'failed') return null
-  return <p role={run.state === 'failed' ? 'alert' : 'status'} data-testid="integrated-run-ended" className={`text-[12px] ${run.state === 'failed' ? 'text-danger' : 'text-warn'}`}>{run.reason}</p>
+  const when = runWhen(run.ended_at)
+  return <p role={run.state === 'failed' ? 'alert' : 'status'} data-testid="integrated-run-ended" className={`text-[12px] ${run.state === 'failed' ? 'text-danger' : 'text-warn'}`}>
+    {run.reason}{run.state === 'failed' && run.ended_in && ` It ended in the step “${STEPS[run.ended_in].name}”${when ? `, ${when}` : ''}.`}
+  </p>
 }
 
 /** `changeGoal` and `seeResult` open those pages. */
@@ -166,7 +179,7 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
             <Btn variant="primary" disabled={readOnly || !run || start.isPending} onClick={() => start.mutate()}>
               <Play size={12} aria-hidden /> {start.isPending ? 'Starting…' : 'Run integrated design'}
             </Btn>
-            <span className={note}>{readOnly ? 'This project is read-only.' : 'The project is saved first. You can go on working while it runs.'}</span>
+            <span className={note}>{readOnly ? 'This project is read-only.' : 'The project is saved first. A run can take half an hour or more; you can go on working.'}</span>
           </div>
           {start.isError && <p role="alert" className="text-[12px] text-warn">{said(start.error, RUN_START_FAILED)}{unsaved.current && kind(start.error) === 'integrated_design_unsaved' && ` ${RUN_NOT_SAVED}`}</p>}
         </>
