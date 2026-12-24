@@ -357,8 +357,7 @@ export interface SolverConfig {
   // Stage 2 — post-solve AC Power Flow. When run_ac_pf_after_lopf is true,
   // the solver auto-chains an AC PF run with dispatch fixed from the LP
   // solution. Standalone trigger lives at POST /api/simulation/run_ac_pf.
-  // ac_pf_slack_bus="" ⇒ backend auto-picks the bus with the largest
-  // aggregate generation.
+  // ac_pf_slack_bus="" ⇒ the generator marked Slack, or else the first in service.
   run_ac_pf_after_lopf: boolean
   ac_pf_slack_bus: string
   ac_pf_x_tol: number
