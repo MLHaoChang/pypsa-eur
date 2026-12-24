@@ -372,6 +372,19 @@ def test_the_study_from_before_the_apply_does_not_judge_the_applied_values(
     assert csl.old_values(gfl_hub, run, units, found, cst._value)["changes"]
 
 
+def test_a_unit_that_is_gone_or_has_no_island_data_now_is_not_offered(
+    gfl_hub, monkeypatch
+):
+    _cut(gfl_hub)
+    _verdict(monkeypatch, "fails")
+    cst.apply(gfl_hub)
+    _new_run(gfl_hub)
+    run, found = ce.campus_dir(gfl_hub) / "run", {"current": csl.answer("fails")}
+    names = {c["unit"] for c in _kept(gfl_hub)["changes"]}
+    for units in ({}, {n: {"kind": "bess"} for n in names}):
+        assert csl.old_values(gfl_hub, run, units, found, cst._value) is None
+
+
 def test_a_second_apply_keeps_the_values_from_before_the_first(gfl_hub, monkeypatch):
     """The first apply's own values are proposed ones: they are never recorded as the old ones."""
     _cut(gfl_hub)
