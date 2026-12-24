@@ -66,6 +66,10 @@ OLDER_THAN = {
 }
 
 
+#: Said once, after the last cause.
+RUN_AGAIN = "Run the campus study again."
+
+
 def judged_against_run(project, tables: list[Table]) -> list[Table] | OutOfDate:
     """``tables`` of the latest campus run, or ``OutOfDate`` with every cause. Raises when it cannot be told."""
     from services import campus_electrical_service as ce
@@ -86,7 +90,7 @@ def judged_against_run(project, tables: list[Table]) -> list[Table] | OutOfDate:
     reasons += [text for name, text in OLDER_THAN.items() if name in changes]
     if ce.RUN_GRID_CODE_UNKNOWN in changes:
         reasons.append(GRID_CODE_UNKNOWN)
-    return OutOfDate(" ".join(reasons), tables)
+    return OutOfDate(" ".join([*reasons, RUN_AGAIN]), tables)
 
 
 def _gc08(project) -> list[Table] | OutOfDate | None:

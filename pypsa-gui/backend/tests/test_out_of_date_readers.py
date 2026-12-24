@@ -559,6 +559,7 @@ def _change(project, what):
 
 
 def _assert_marked(project, package, fresh, reason):
+    reason = f"{reason} {sources.RUN_AGAIN}"
     state, got = sources.read(project, package)
     assert state == "out_of_date"
     assert [t.rows for t in got] == [t.rows for t in fresh]  # marked, not altered
