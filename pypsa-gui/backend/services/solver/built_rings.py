@@ -721,10 +721,11 @@ def _texts(start: str, facts: dict) -> list[str]:
         names = _names([name for _cls, name in facts["sized"]])
         gap, more = _share(facts["gap"]), _share(facts["more_as_entered"])
         one = len(names) == 1
-        text = (
-            f"{start}{quoted(names)} {'is' if one else 'are'} in a ring, where power splits by impedance. The plan "
-            f"counts the impedance of the {'size' if one else 'sizes'} it builds."
-        )
+        text = f"{start}{quoted(names)} {'is' if one else 'are'} in a ring, where power splits by impedance."
+        held = _names(facts["keeps_impedance"])
+        if set(names) - set(held):
+            text += f" The plan counts the impedance of the {'size' if one else 'sizes'} it builds"
+            text += f", except for {quoted(held)}." if held else "."
         if gap is None:
             text += (
                 " A solve stopped at the solver's limit, so there may be a cheaper plan. A higher limit in the solver "
@@ -741,7 +742,7 @@ def _texts(start: str, facts: dict) -> list[str]:
         if facts["prices_held"]:
             text += " The prices take the sizes as fixed, so where a line is full they can be as high as lost load."
         out.append(text)
-        if held := _names(facts["keeps_impedance"]):
+        if held:
             one = len(held) == 1
             out.append(
                 f"{start}{quoted(held)} {'has' if one else 'have'} no size today, so {'it keeps its' if one else 'they keep their'} "

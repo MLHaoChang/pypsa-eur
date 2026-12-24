@@ -707,3 +707,20 @@ def test_a_run_without_a_plan_keeps_the_notes_of_the_results_it_leaves(install_n
     status, _condition, log = _run(n)
     assert status != "ok" and n.objective == cost
     assert was and built_rings.notes(n) == was
+
+
+def test_a_line_that_keeps_its_impedance_is_not_said_to_get_another():
+    n, report = _ring(), Report([("Line", "ab")], cost=100.0, bound=100.0)
+    report.plain_costs = 100.0
+    says = "The plan counts the impedance of the size"
+    for sized, keeps, text in [
+        (["ab"], [], f"{says} it builds."),
+        (["ab"], ["ab"], None),
+        (["ab", "cd"], ["cd"], f"{says}s it builds, except for “cd”."),
+        (["ab", "cd"], ["ab", "cd"], None),
+    ]:
+        report.candidates = [("Line", name) for name in sized]
+        report.keeps_ohms = [("Line", name) for name in keeps]
+        n.meta[built_rings.META_KEY] = {"ALL": report.facts()}
+        note = built_rings.notes(n)[0]
+        assert (says in note) == (text is not None) and (text or "") in note

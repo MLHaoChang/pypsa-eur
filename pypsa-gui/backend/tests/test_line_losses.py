@@ -307,7 +307,7 @@ def test_a_sized_line_without_a_largest_size():
     assert _cost(n) == pytest.approx(limited)
     # A line of size 0 keeps its resistance at every size, so its loss has no largest one.
     n = _sized(s_nom=0.0, s_nom_max=float("inf"))
-    with pytest.raises(ValueError, match="largest size .* ab"):
+    with pytest.raises(ValueError, match="“ab” needs a “Maximum capacity”"):
         _solve(n)
 
 
@@ -381,3 +381,54 @@ def test_the_check_of_the_units_after_the_plan_has_losses():
     assert status == "ok"
     assert _loss(n).tolist() == pytest.approx([3 / 220**2 * 50.0**2] * 2, rel=0.05)
     assert cost == pytest.approx(10.0 * 2 * (50.0 + _loss(n)[0]))
+
+
+@pytest.mark.parametrize("largest", [300.0, float("inf")])
+@pytest.mark.parametrize("kind", ["transformer", "typed line"])
+def test_a_branch_without_a_size_today_has_the_losses_of_its_size(kind, largest):
+    """Its impedance has no size to belong to yet, so it reads as infinite before the solve."""
+
+    def net(s_nom, **more):
+        n = _net(load=100.0)
+        n.remove("Line", "ab")
+        at = {"bus0": "a", "bus1": "b", "s_nom": s_nom, "s_nom_max": largest}
+        at |= {"s_nom_extendable": True, "capital_cost": 1.0}
+        if kind == "transformer":
+            n.add("Transformer", "ab", x=0.1, r=0.01, tap_ratio=1.1, **at)
+        else:
+            of = {"type": "Al/St 240/40 2-bundle 220.0", "length": 50.0}
+            n.add("Line", "ab", **of, **at, **more)
+        _solve(n)
+        c = n.c.transformers if kind == "transformer" else n.c.lines
+        return c.dynamic.loss["ab"][0], c.static.at["ab", "s_nom_opt"]
+
+    circuit = 3**0.5 * pypsa.Network().line_types.i_nom["Al/St 240/40 2-bundle 220.0"]
+    today = 50.0 if kind == "transformer" else 220.0 * circuit
+    loss, size = net(0.0, num_parallel=0.0)
+    assert loss > 0.1
+    assert (loss, size) == pytest.approx(net(today, num_parallel=1.0), rel=1e-5)
+
+
+def test_the_readiness_check_asks_for_the_largest_size():
+    from services.validation_service import validate_for_run
+
+    def found(n, **cfg):
+        issues = validate_for_run(
+            n, SolverConfig(**{"transmission_losses": True} | cfg)
+        )
+        return [i for i in issues if i.code == "line_losses_need_a_largest_size"]
+
+    n = _sized(s_nom=0.0, s_nom_max=float("inf"))
+    (issue,) = found(n)
+    assert issue.severity == "error"
+    assert issue.message == (
+        "With line losses on, “ab” needs a “Maximum capacity”, because it has no size today and no line type. Enter "
+        "one, choose a line type or switch line losses off."
+    )
+    assert (
+        found(n, transmission_losses=False) == found(n, fixed_sizes="nameplate") == []
+    )
+    for more in ({"s_nom": 50.0}, {"s_nom_max": 500.0}, {"r": 0.0}):
+        n = _sized(**{"s_nom": 0.0, "s_nom_max": float("inf")} | more)
+        assert found(n) == []
+        _solve(n)
