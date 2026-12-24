@@ -76,11 +76,15 @@ def install() -> None:
 
 
 def _store_constraints(original):
+    if getattr(original, "leaves_out_stores_that_are_off", False):
+        return original
+
     @functools.wraps(original)
     def define_store_constraints(n, sns):
         if not n.c.stores.active_assets.empty:
             original(n, sns)
 
+    define_store_constraints.leaves_out_stores_that_are_off = True
     return define_store_constraints
 
 
