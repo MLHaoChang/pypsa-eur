@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import gc
 import itertools
+import logging
 import math
 import time
 from collections.abc import Callable, Iterator
@@ -31,6 +32,8 @@ import pandas as pd
 
 from services.solver import open_branches, whole_numbers
 from services.solver.open_branches import LINES, Branch
+
+logger = logging.getLogger(__name__)
 
 open_branches.install()
 
@@ -293,7 +296,7 @@ class Search:
         solve: Callable[[], tuple[str, str]],
         say: Callable[[str], None] = lambda _text: None,
         seconds: float = np.inf,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = lambda: _now(),
         rounding: float = 0.0,
     ):
         # A plan of whole numbers is only exact up to the solver's gap: what is cheaper by less is no gain.
@@ -417,7 +420,9 @@ class Search:
             start = {b: self._fit(b, s * times) for b, s in sizes.items()}
             here = Plan(np.inf, start, self.relaxed.flows, self.relaxed.margin)
             for _ in range(STEPS_TO_WORK):
-                if self.late or (ahead := self.step(here, np.inf)) is None:
+                # Without a plan yet the run would fail, so this goes on after the limit too.
+                out_of_time = self.late and self.best is not None
+                if out_of_time or (ahead := self.step(here, np.inf)) is None:
                     break
                 ahead.sizes = {b: self._fit(b, ahead.sizes[b]) for b in sizes}
                 if (plan := self.built(ahead.sizes)) is not None:
@@ -611,12 +616,18 @@ class Search:
 
 #: Where the last solve keeps its ``Report`` for the results: per period, or under "ALL".
 META_KEY = "built_rings"
-#: The search stops here and keeps the best plan it has.
+#: The searches of one run stop here together and keep the best plans they have.
 LONGEST_S = 20 * 3600.0
 
 
+def _now() -> float:
+    return time.monotonic()
+
+
 def forget(n) -> None:
+    """At the start of a run, whose time counts from here."""
     n._built_rings = {}
+    n._built_rings_until = _now() + LONGEST_S
     n._built_rings_before = n.meta.pop(META_KEY, None)
 
 
@@ -660,25 +671,57 @@ def _results_stay(n) -> Iterator[None]:
         raise
 
 
+def deadline(n) -> float:
+    until = getattr(n, "_built_rings_until", None)
+    return _now() + LONGEST_S if until is None else until
+
+
+def _names(value) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise TypeError("not a list of names")
+    return [v if len(v) <= 80 else f"{v[:79]}…" for v in value]
+
+
+def _share(value) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not np.isfinite(share := float(value)) or share > 1e6:
+        raise ValueError("not a share")
+    return share
+
+
 def notes(n) -> list[str]:
-    """What the results say about the sizes in rings, one text each; none for a plan without them."""
+    """What the results say about the sizes in rings and the losses of sized lines, one text each; none for a plan
+    without them. A project file can hold anything here: an entry that doesn't read as ours says nothing."""
+    kept = (getattr(n, "meta", None) or {}).get(META_KEY)
+    if not isinstance(kept, dict):
+        return []
+    out = []
+    for period, facts in itertools.islice(kept.items(), 100):
+        start = "" if period == "ALL" else f"{str(period)[:40]}: "
+        try:
+            out += _texts(start, facts)
+        except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
+            logger.warning("the notes on sizes in rings could not be read")
+    return out
+
+
+def _texts(start: str, facts: dict) -> list[str]:
     from services.solver.margin_flow import quoted
 
-    kept = (getattr(n, "meta", None) or {}).get(META_KEY) or {}
     out = []
-    for period, facts in kept.items():
-        names = [name for _cls, name in facts["sized"]]
+    if "sized" in facts:
+        names = _names([name for _cls, name in facts["sized"]])
+        gap, more = _share(facts["gap"]), _share(facts["more_as_entered"])
         one = len(names) == 1
-        start = "" if len(kept) == 1 else f"{period}: "
         text = (
             f"{start}{quoted(names)} {'is' if one else 'are'} in a ring, where power splits by impedance. The plan "
             f"counts the impedance of the {'size' if one else 'sizes'} it builds."
         )
-        if facts["gap"] is None:
+        if gap is None:
             text += " A solve stopped at the solver's limit, so there may be a cheaper plan."
-        elif facts["gap"] >= 1e-3:
-            text += f" No other sizes can make it more than {facts['gap']:.1%} cheaper."
-        more = facts["more_as_entered"]
+        elif gap >= 1e-3:
+            text += f" No other sizes can make it more than {gap:.1%} cheaper."
         if more is None:
             text += " A plan that uses the entered impedances, as before, could not serve all loads once it is built."
         elif more >= 1e-3:
@@ -688,13 +731,34 @@ def notes(n) -> list[str]:
         if facts["prices_held"]:
             text += " The prices take the sizes as fixed, so where a line is full they can be as high as lost load."
         out.append(text)
-        if held := facts["keeps_impedance"]:
+        if held := _names(facts["keeps_impedance"]):
             one = len(held) == 1
             out.append(
                 f"{start}{quoted(held)} {'has' if one else 'have'} no size today, so {'it keeps its' if one else 'they keep their'} "
                 f"entered impedance at every size. Enter the size that the impedance belongs to, or choose a line type, "
                 "and the plan counts the impedance of the size it builds."
             )
+    if old := _names(facts.get("old_losses", [])):
+        one = len(old) == 1
+        out.append(
+            f"{start}The losses of {quoted(old)} are those of the {'size it has' if one else 'sizes they have'} "
+            f"today, not of the {'size' if one else 'sizes'} in this plan. Enter the planned {'size' if one else 'sizes'} "
+            "and run again to correct them."
+        )
+    return out
+
+
+def _old_losses(n, before: dict[Branch, float], searched) -> list[str]:
+    """The sized branches whose losses the plan counts at another size than it builds."""
+    out = []
+    for (cls, name), size in solved_sizes(n).items():
+        row, was = n.c[cls].static.loc[name], before.get((cls, name), np.nan)
+        if (cls, name) in searched or not (row.r > 0 or row.type) or size <= HELD:
+            continue
+        if not _open(row):  # `held_sizes`: the solve has the impedances of that size
+            continue
+        if not keeps_its_ohms(n, (cls, name)) and abs(size - was) > 0.01 * size:
+            out.append(name)
     return out
 
 
@@ -716,11 +780,27 @@ def size(
     say: Callable[[str], None],
     rounding: float = 0.0,
     label: str = "ALL",
+    losses: bool = False,
+    until: float | None = None,
 ) -> tuple[str, str]:
-    """``solve()``, repeated until the lines of rings that it sizes have the impedances of their sizes."""
-    search = Search(n, sns, solve, say, LONGEST_S, rounding=rounding)
+    """``solve()``, repeated until the lines of rings that it sizes have the impedances of their sizes. ``losses``:
+    the solve counts line losses. ``until``: when the run's searches end (`deadline`)."""
+    left = (deadline(n) if until is None else until) - _now()
+    search = Search(n, sns, solve, say, left, rounding=rounding)
+    today = {b: float(n.c[b[0]].static.at[b[1], "s_nom"]) for b in solved_sizes(n)}
+
+    def keep(facts: dict, status: str) -> None:
+        if losses and status in ("ok", "optimal"):
+            if old := _old_losses(n, today, search.names):
+                facts = {**facts, "old_losses": old}
+        if facts:
+            n._built_rings = {**getattr(n, "_built_rings", {}), label: facts}
+            n.meta[META_KEY] = n._built_rings  # a solve can empty ``n.meta``
+
     if not search.names:
-        return solve()
+        got = solve()
+        keep({}, got[0])
+        return got
     say(
         f"{open_branches.named(search.names)} {'is' if len(search.names) == 1 else 'are'} sized in a ring. The "
         "impedance depends on the size, so the plan is solved several times."
@@ -729,8 +809,7 @@ def size(
         report = search.run()
     if report is None:
         return search.last
-    n._built_rings = {**getattr(n, "_built_rings", {}), label: report.facts()}
-    n.meta[META_KEY] = n._built_rings  # a solve can empty ``n.meta``
+    keep(report.facts(), search.last[0])
     say(
         f"Impedance of built lines: plan of {report.cost:.6g} after {report.solves} solves"
         + (

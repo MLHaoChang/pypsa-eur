@@ -153,6 +153,18 @@ def test_a_line_of_a_ring_has_the_impedance_of_its_size(held):
     assert n.lines.x.equals(x) and got["network"].lines.x.equals(x)
 
 
+def test_all_rounds_share_one_time_limit_for_sizes_in_rings(monkeypatch):
+    real, until = slr.built_rings.size, []
+
+    def size(*args, **kw):
+        until.append(kw["until"])
+        return real(*args, **kw)
+
+    monkeypatch.setattr(slr.built_rings, "size", size)
+    run_sizing(_tiny(), _config(), _inputs(reduce=False))
+    assert len(until) > 1 and len(set(until)) == 1
+
+
 def test_the_runner_leaves_the_network_and_config_untouched():
     n, cfg = _tiny(), _config()
     before = _fingerprints(n, cfg)

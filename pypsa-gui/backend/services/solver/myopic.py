@@ -994,7 +994,8 @@ def _run_myopic_foresight(
 
                 status, condition = built_rings.size(
                     network, sns, _solve_once, phase, label=str(current_period),
-                    rounding=built_rings.rounding(network, cfg, merged_solver_options))
+                    rounding=built_rings.rounding(network, cfg, merged_solver_options),
+                    losses=bool(cfg.transmission_losses))
             # Accumulate the per-period LP objective so the OUTER worker can
             # surface the FULL HORIZON total. Without this, `n.objective` at
             # the end of the myopic loop reflects only the FINAL period's
