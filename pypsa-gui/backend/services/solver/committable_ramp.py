@@ -9,6 +9,7 @@ Ramp rows of committable generators and links (DC study chain 42, E1-32; the rep
    another unit's ``p_nom`` (the right-hand side is built over the whole index, then the extendable units' ``p_nom``
    variable is added on a subset and linopy aligns it by position). A 20 MW committable gas turbine next to 4 MW of
    PV and an extendable backup gets ``p_t − p_{t−1} ≤ 4.0``; a fixed unit beside a growing PV plant has no limit.
+   Since E1-54 the app aligns by name in every row (`label_order`), so this gap is closed for PyPSA's own rows too.
 2. The start-up term ``RSU · P · (s_t − s_{t−1})`` turns negative at a stop, and the shut-down term at a start:
    ``p_t ≥ (RSD − RD) · P`` there. With RD = 0.2 and no shut-down limit a unit starts at 80 % load or not at all.
 
