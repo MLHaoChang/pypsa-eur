@@ -253,7 +253,7 @@ def test_a_study_with_such_a_grid_is_out_of_date_and_one_without_stays(
 
 
 def test_what_the_report_itself_proves_needs_no_network():
-    # The network at hand, whose own grid is too small, only shows that no storage is there (revision 8, E4-35).
+    # The network at hand, whose own grid is too small, only shows that no storage is there (revision 10, E4-35).
     small = _site(10.0)
     whole = {"mode": "whole_network"}
     assert R.outdated(_record(None, fleet_scope=whole), small) is False

@@ -35,11 +35,11 @@ Revision 6 (E4-11): a staged plan reaches its goal in every stage, not on the
 average year. An older "pass" is marked when its study has more than one stage,
 or does not say how many.
 
-Revision 7 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
+Revision 9 (E4-28, E4-29, E4-37): what such a bus and its Links give the hub is
 limited too, and Links inside the hub that carry too little take a "pass" away.
 The same studies are marked as for revisions 3 and 4.
 
-Revision 8 (E4-35): where a week stands for the year, storage enters it as the
+Revision 10 (E4-35): where a week stands for the year, storage enters it as the
 outages before left it (``run_up``), not full. An older study is spared only
 when its network has no storage, or none of its hours stand for others.
 """
@@ -50,7 +50,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 8
+ENGINE_REVISION = 10
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -110,12 +110,12 @@ def _calculation_corrected(record: dict, n) -> bool:
     return (
         (made_with < 2 and not _proved(_unaffected, n))
         or (
-            made_with < 7
+            made_with < 9
             and (_may_have_passed(report) or _has_critical_feeders(report))
         )
         # After ``_may_have_passed``: the report is readable from here on.
         or (made_with < 5 and _firm_grid_may_bind(report, n))
-        or not _proved(_no_run_up, n)
+        or (made_with < 10 and not _proved(_no_run_up, n))
     )
 
 
