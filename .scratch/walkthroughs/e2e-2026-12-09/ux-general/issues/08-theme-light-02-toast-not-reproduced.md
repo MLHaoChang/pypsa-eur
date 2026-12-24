@@ -1,6 +1,6 @@
 # theme-light 02 item 1 (toasts stay light in dark mode) did not reproduce for the error banner and toasts
 
-Status: needs-triage
+Status: needs-triage (2026-12-22: not rechecked)
 Severity: polish
 Area: ux-general (walkthrough e2e-2026-12-09)
 

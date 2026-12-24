@@ -165,7 +165,11 @@ def get_compare_state(
                 loads_t_p = temp_n.loads_t.p_set
         except Exception:
             loads_t_p = temp_n.loads_t.p_set
+        # A load on a bus that counts tonnes is not energy (as in Compare's dispatch).
+        from services.process_products import tonne_buses
+        in_tonnes = temp_n.loads.index[temp_n.loads["bus"].astype(str).isin(tonne_buses(temp_n))]
         if not loads_t_p.empty:
+            loads_t_p = loads_t_p.drop(columns=in_tonnes, errors="ignore")
             per_snap_total = loads_t_p.abs().sum(axis=1)
             if not per_snap_total.empty:
                 peak_demand_mw = float(per_snap_total.max())
@@ -181,7 +185,7 @@ def get_compare_state(
         elif "p_set" in temp_n.loads.columns:
             # Fallback: static-only loads. Treat the static p_set as a flat
             # per-snapshot demand; not great, but better than reporting 0.
-            static_total = float(temp_n.loads["p_set"].abs().sum())
+            static_total = float(temp_n.loads["p_set"].drop(in_tonnes).abs().sum())
             peak_demand_mw = static_total
             total_energy_mwh = static_total * max(len(temp_n.snapshots), 1)
 
@@ -348,7 +352,9 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     when it has no finished (``done``) one. A study the network was edited
     after, or whose revision is unknown, reads ``out_of_date``
     (``study_state.edited_since``); so does one whose inherited template
-    marker changed after it finished."""
+    marker changed after it finished, or one an app update corrected the
+    calculation of since."""
+    from services.adequacy.engine_revision import outdated
     from services.study_state import edited_since
 
     rec = _saved_results_state(project_dir).get("eh_study_record")
@@ -357,6 +363,9 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     report = rec.get("report") if isinstance(rec.get("report"), dict) else {}
     edited = edited_since(rec, revision=int(meta.get("network_revision") or 0))
     if edited is False and _inherited_marker_changed(project_dir, rec):
+        edited = True
+    # The project is not open, so its network cannot prove the study unaffected.
+    if edited is False and outdated(rec):
         edited = True
     certified = report.get("certified")
     period = report.get("period_basis")
@@ -483,7 +492,7 @@ from services.compare.support import (  # noqa: F401
     _to_pv_dict,
 )
 from services.solver_service import SolverConfig
-from services.solver.load_smoothing_store import project_floors, project_torsional
+from services.solver.load_smoothing_store import project_smoothing
 from services.profile_gen.apply import config_commercial
 from routers.results import _result_df
 
@@ -686,10 +695,11 @@ def _intent_inputs(row, project, network, config, req: dict | None = None, link:
     `grid_code` when the request names one (GRID-04), else under the project's grid code."""
     from services.adequacy.grid_readiness import grid_readiness_for
     from services.dc_load_profile import read_envelope
+    from services.solver.periodized_costs import rates_in_force
 
     card = grid_readiness_for(row, grid_code)
     ramp = next((r for r in card.get("rows", []) if r.get("id") == "ramp_rate"), None)
-    kw = dict(ramp_row=ramp, envelope=read_envelope(project.directory), rate=float(config.discount_rate))
+    kw = dict(ramp_row=ramp, envelope=read_envelope(project.directory), rate=rates_in_force(config).real())
     if req is None:
         return intent_inputs.defaults(network, link=link, **kw), card.get("profile") or {}
     return intent_inputs.resolve(network, req, **kw)
@@ -765,8 +775,8 @@ def post_intent_comparison(
 ) -> dict:
     """Start the comparison as a background job on the project's own saved network (AS-10)."""
     from services.adequacy.bess_stage4_inputs import sources_sha256, stage4_inputs
-    from services.adequacy.sizing_loop_runner import (SizingInputs, SizingLoopRefusal, _check_inputs, project_inputs,
-                                                      refusals, run_sizing)
+    from services.adequacy.sizing_loop_runner import (SizingInputs, SizingLoopRefusal, TransformerSizesRefusal, _check_inputs,
+                                                      project_inputs, refusals, run_sizing)
     from services.compare import intent_jobs
     from services.compare.intent_table import compare_intents
     from services.design_intent import grid_code_warnings
@@ -794,13 +804,12 @@ def post_intent_comparison(
         # intent's run take the same inputs.
         inputs = project_inputs(sizing, project.directory)
         sources["xr"] = inputs["xr_source"]
+        # Whether the transformer's rating was typed, saved or assumed: an existing transformer's check says so.
+        inputs["rating_assumed"] = str((sources.get("pq") or {}).get("s_n_mva")).startswith("assumed")
         # DC chain 07: a current smoothing run raises the closed-form smoothing floors (`sizing_floor`).
         # DC 07c: currency from the project's stored settings and the saved config's timezone, as the card reads it.
-        inputs["simulated_floors"] = project_floors(
-            project.directory, network, inputs.get("ramp_mw_per_min"),
-            timezone=config_commercial(config).get("timezone") or None)
-        # DC study-chain 08: the torsional bands against the current smoothing run; absent without bands.
-        torsional = project_torsional(
+        # DC study-chain 08: the torsional bands against the same run (one read gives both); absent without bands.
+        inputs["simulated_floors"], torsional = project_smoothing(
             project.directory, network, inputs.get("ramp_mw_per_min"),
             timezone=config_commercial(config).get("timezone") or None)
         if torsional is not None:
@@ -816,7 +825,7 @@ def post_intent_comparison(
             raise HTTPException(422, " ".join(refusals(config)))
         for spec in body.intents:
             grid_code_warnings(spec, profile)
-    except intent_inputs.IntentInputsRefusal as exc:
+    except (intent_inputs.IntentInputsRefusal, TransformerSizesRefusal) as exc:
         raise HTTPException(422, str(exc))           # opens with the field's label (review-ux.md)
     except (SizingLoopRefusal, TypeError, ValueError, KeyError, AttributeError) as exc:
         raise HTTPException(422, f"The comparison cannot run: {exc}")

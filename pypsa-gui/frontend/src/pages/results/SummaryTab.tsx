@@ -6,6 +6,8 @@
 // that was not set is not shown as met.
 import ResultsOutOfDate, { OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
 import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
+import { SETTINGS_NOT_KEPT_TEXT, useSettingsNotKept } from '../../hooks/useSettingsNotKept'
+import ResultState from '../../components/ResultState'
 import { showGridReadiness } from '../../layout/flowNavigation'
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -59,6 +61,7 @@ import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../h
 import { verdictWord } from '../hubDesign/verdictWords'
 import { figureName } from '../../utils/figureWords'
 import { headline as studyHeadline } from '../hubDesign/headline'
+import { CORRECTED_REASON, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
 /** The Results tabs a card links to. */
@@ -176,6 +179,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // A figure the headline strip shows is not repeated as a card headline below
   // (one figure, one place). A card narrowed to one period keeps its own.
   const { data: headline } = useHeadlineKpis()
+  // The strip's unserved-energy card says it already: a view states it once.
+  const notKeptInStrip = selectedPeriod == null
+    && !!headline?.cards.some(k => k.id === 'unserved_energy' && k.reason === SETTINGS_NOT_KEPT_TEXT)
   const inStrip = (id: string) => selectedPeriod == null && !!headline?.cards.some(k => k.id === id && k.value != null)
   // The same holds for a figure the strip already says could not be computed
   // (ui-modern 06): the card would only repeat the strip's reason. A card
@@ -236,6 +242,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const resultsOutOfDate = useResultsOutOfDate()
   const caps = capacityRows(stats as Record<string, unknown>[] | null | undefined, selectedPeriod)
   const ll = (lostLoad ?? null) as LostLoadPayload | null
+  const settingsNotKept = useSettingsNotKept()
   const rm = reserveMarginVerdict(margin as ReserveMarginSummary | null | undefined)
   const target = (adequacy ?? null) as AdequacyReportPayload | null
   // DC-02 (owner): a dispatch solve clears the adequacy payload but not the study; its figure stays, labelled.
@@ -244,7 +251,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const studyFigure = studyLole == null ? null
     : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
   const studyOrigin = earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
-    + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : '')
+    + (review?.stale === true || studyOutOfDate(study) ? ' (out of date)' : '')
   // A study that certified (or refused to) leads the reliability row: the solve's unserved energy never hides it.
   const studyVerdict = review?.status === 'ok' ? review.summary?.verdict : null
   const studyGoal = review?.status === 'ok' ? review.summary?.target_lole_h : null
@@ -254,8 +261,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // The solve is named only once the read says which one answered: with no dispatch solve it is the study's.
   const solveName = decompositionRead?.served_from === 'study' ? "In the study's solve: "
     : decompositionRead?.served_from === 'live' ? 'In the dispatch solve: ' : ''
-  const reliabilityLine = studyFigure != null
+  const studyLeads = studyFigure != null
     && (studyVerdict === 'pass' || studyVerdict === 'fail' || studyVerdict === 'inconclusive')
+  const reliabilityLine = studyLeads
     ? [`${verdictWord(studyVerdict)}: ${studyFigure.charAt(0).toLowerCase()}${studyFigure.slice(1)}`
         + `${studyGoal != null ? `, goal ${studyGoal} h/yr` : ''}, ${studyOrigin}`,
       solveReliability && `${solveName}${solveReliability}`].filter(Boolean).join(' · ')
@@ -276,8 +284,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
         <div className="p-4 flex flex-col gap-2" data-testid="summary-study-only">
           <p className="text-[13px] font-semibold text-text" data-testid="summary-study-verdict">{studyHeadline(review, report)}</p>
           <SourceRunLine testId="summary-source" source="study" at={study?.finished_at ?? null}
-            outOfDate={(review.stale === true && !earlierSolve) || study?.edited_since_study === true}
+            outOfDate={(review.stale === true && !earlierSolve) || studyOutOfDate(study)}
             missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy || noLocation.missing }, busy: solveBusy }} />
+          {studyCorrected(study) && (
+            <p className="text-[11px] text-warn" data-testid="summary-study-corrected">{CORRECTED_REASON}</p>
+          )}
           {noLocation.message && solveBusy == null && <SiteLocationReason message={noLocation.message} testId="summary-site-location" />}
         </div>
       )
@@ -347,6 +358,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       <CardRows
         status={status} onOpenTab={onOpenTab} onOpenGroup={onOpenGroup}
         isIn={card => !scopeRead || inScope(flowScope, card)}
+        studyCorrected={studyCorrected(study) && (studyLeads || (studyFigure != null && solveReliability == null))}
         headline={{
           // The strip above already carries the total cost and the unserved energy.
           capacity: !c ? null
@@ -418,6 +430,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
             </>
           ) : unreadable('lost_load') ? (
             <Absent>{unreadableText('The unserved energy')}</Absent>
+          ) : settingsNotKept ? (
+            !notKeptInStrip && <ResultState state="unavailable" reason={SETTINGS_NOT_KEPT_TEXT} />
           ) : lostLoadRead ? (
             <Absent>Unserved energy not modelled: no value of lost load was set, so the solve could not shed load.</Absent>
           ) : null}
@@ -503,12 +517,14 @@ const ROW_HINT: Partial<Record<CardGroupId, string>> = {
   handoff: 'Reports and exports.',
 }
 
-function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, openReports, openScorecard }: {
+function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, studyCorrected, openReports, openScorecard }: {
   status: SimulationStatus | undefined
   onOpenTab: (t: SummaryLink) => void
   onOpenGroup?: (g: CardGroupId) => void
   isIn: (card: ScopeCardId) => boolean
   headline: Partial<Record<CardGroupId, string | null>>
+  /** The reliability row shows a figure of a study that an app update corrected since. */
+  studyCorrected: boolean
   openReports: () => void
   openScorecard: () => void
 }) {
@@ -532,6 +548,9 @@ function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, openReports,
                 {g.id === 'grid' && headline.grid && (
                   <>{' '}<button type="button" data-testid="summary-grid-scorecard" onClick={openScorecard}
                     className="text-link underline underline-offset-2 hover:text-accent">{CONNECTION_WORDS.openScorecard}</button></>
+                )}
+                {g.id === 'reliability' && studyCorrected && (
+                  <span className="block text-warn" data-testid="summary-row-corrected">{CORRECTED_REASON}</span>
                 )}
               </span>
               {hasResults && fresh !== 'fresh' && <StatePill state={fresh} />}

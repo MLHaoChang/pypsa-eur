@@ -407,6 +407,30 @@ const siteToday = { sections: { project: { status: 'ok', payload: {
   flags: DC_FLAGS, counterfactual: { basis: 'compared with the site as it stands today', counterfactual_basis: 'site_today',
     notes: ['The site as it stands cannot meet the island requirements without the new builds, so it is compared without them.'] } } } } } as never
 
+it('says which write-off a later purchase takes when its own is closed (E5-07)', () => {
+  expect(projectFlagWords([
+    'depreciation_class_closed:campus:tr#1:2039:afa_20', 'depreciation_class_closed:bess:2039,2051:cca_43.1',
+    'depreciation_class_closed:bess:2025-03-01:afa_20',
+    'first_year_allowance_closed:bess:2031,2032,2033,2034,2035,2036,2037',
+  ])).toEqual([
+    expect.stringMatching(/^The tax write-off set for “.+” is not available for purchases in 2039: straight-line over 20 years is used instead\.$/),
+    'The tax write-off set for “bess” is not available for purchases in 2039 and 2051: Class 43.1 is used instead.',
+    'The tax write-off set for “bess” is not available for a purchase on 1 March 2025: straight-line over 20 years is used instead.',
+    'The first-year tax allowance is not available for “bess” in 2031, 2032, 2033, 2034, 2035 and 2 more: the ordinary half-year rule is used instead.',
+  ])
+})
+
+it('says that the German declining balance was taken as a default, and how to change it', () => {
+  const said = (names: string[]) => projectFlagWords(names.map(n => `degressive_afa_elected:${n}`))
+  expect(said(['rooftop_pv'])).toEqual(['“rooftop pv” has no depreciation class of its own, so it is written off on the German '
+    + 'declining balance, because its acquisition date falls in a period that allows it. '
+    + 'To use straight-line instead, set its depreciation class in the finance inputs.'])
+  const [many, ...rest] = said(['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+  expect(rest).toEqual([])
+  expect(many).toMatch(/^“a”, “b”, “c”, “d”, “e” and 2 more have no .+ set their depreciation classes in the finance inputs\.$/i)
+  expect(projectFlagWords(['degressive_afa_elected'])[0]).toMatch(/^An asset has no depreciation class of its own/)
+})
+
 describe('the data-centre case flags in plain words (IBA-02)', () => {
   it('words every flag the data-centre case emits, with no raw code left', () => {
     const out = projectFlagWords(DC_FLAGS, statedFlags(siteToday))

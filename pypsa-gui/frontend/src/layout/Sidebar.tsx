@@ -19,6 +19,7 @@ import {
 import { projectsApi } from '../api/projects'
 import type { ImportSummary, ProjectInfo } from '../api/types'
 import { ImportZone } from '../pages/ImportExport'
+import { showImportNotes } from '../utils/importNotes'
 import { appLog, useSimulationStore } from '../store/simulationStore'
 import { formatApiDetail } from '../api/client'
 import toast from 'react-hot-toast'
@@ -81,6 +82,7 @@ function IoModal({ onClose }: { onClose: () => void }) {
     const msg = `Network imported${fileName ? ` (${fileName})` : ''}: ${summary.buses} buses, ${summary.generators} generators, ${summary.lines} lines, ${summary.snapshots} snapshots`
     toast.success(`Imported: ${summary.buses} buses · ${summary.generators} generators · ${summary.snapshots} snapshots`)
     appLog('INFO', msg)
+    showImportNotes(summary)
   }
 
   // Marked so a click in the dialog, or on its backdrop, leaves the slide
@@ -1303,14 +1305,14 @@ export default function Sidebar() {
   })
 
   const newProjectMut = useMutation({
-    mutationFn: async (name: string) => {
+    mutationFn: async ({ name, overwrite }: { name: string; overwrite: boolean }) => {
       // Auto-save the active project so it isn't lost when the new tab
       // takes over the single backend network slot.
       if (currentProject && currentProject !== name) {
         await saveProjectQuietly(currentProject)
       }
       await resetBackendNetwork()
-      await projectsApi.save(name, true) // force=true: user explicitly chose to create/overwrite
+      await projectsApi.save(name, overwrite) // force only after the wizard's overwrite warning
       return name
     },
     onSuccess: (name: string) => {
@@ -1451,7 +1453,7 @@ export default function Sidebar() {
         {newProjectOpen && (
           <NewProjectWizard
             existingProjects={allProjects as ProjectInfo[]}
-            onConfirm={name => newProjectMut.mutate(name)}
+            onConfirm={(name, overwrite) => newProjectMut.mutate({ name, overwrite })}
             onClose={() => setNewProjectOpen(false)}
             isPending={newProjectMut.isPending}
           />
@@ -1531,7 +1533,7 @@ export default function Sidebar() {
       {newProjectOpen && (
         <NewProjectWizard
           existingProjects={allProjects as ProjectInfo[]}
-          onConfirm={name => newProjectMut.mutate(name)}
+          onConfirm={(name, overwrite) => newProjectMut.mutate({ name, overwrite })}
           onClose={() => setNewProjectOpen(false)}
           isPending={newProjectMut.isPending}
         />

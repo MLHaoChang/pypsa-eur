@@ -397,9 +397,9 @@ def _project_payload(result, case) -> dict[str, Any]:
     }
 
 
-TERMINAL_RATE_BASIS = ("each part's remaining life is valued on the annuity the LP charged for it: "
-                       "annuitised at the asset's own discount rate (else the LP's) and discounted "
-                       "at the LP's discount rate — the LP basis, not the WACC")
+TERMINAL_RATE_BASIS = ("each part's remaining life is valued on an annuity at the asset's own discount "
+                       "rate (else the LP's), discounted at the LP's discount rate, both as stated, with "
+                       "no inflation taken off: the LP's rates, not the WACC")
 TERMINAL_BASE_BASIS = ("a part's base is what its last purchase cost: the part's overnight cost "
                        "for the initial purchase (no contingency), a replacement's escalated "
                        "(nominal) cost, annuitised at the asset's own discount rate, else the "
@@ -915,6 +915,10 @@ def tax_note(reasons) -> str:
     for code in reasons or ():
         if code in _TAX_WORDS:
             words.append(_TAX_WORDS[code])
+        elif code.startswith("tax_input_missing:depreciation_class:"):
+            asset, _, why = code.split(":", 2)[2].partition(":")
+            words.append(f"the tax pack needs a depreciation class for “{asset}”{f' ({why})' if why else ''}: "
+                         "set it in Finance inputs")
         elif code.startswith("tax_input_missing:"):
             name = code.split(":", 1)[1].replace("_", " ")
             words.append(f"the tax pack needs {name}: set it in Finance inputs")

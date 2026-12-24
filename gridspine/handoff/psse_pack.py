@@ -20,6 +20,9 @@ Written next to the campus bundle, in its own folder:
   ``<case_id>.status.txt`` (failed status polls, text only); with them
   ``battery.json``, the battery the scripts run;
 * ``ratings.json`` when ratings are given (GC-13);
+* with system-event cases (DC 47, ``psse_system_cases``): ``dp_<label>.raw``,
+  one RAW per dispatch point, each case's ``run_<case_id>.py`` and playback
+  CSV, and ``system_cases.json``;
 * ``README.md`` and ``manifest.json``.
 
 The pack read-back (``readback.pack.judge_pack``) judges it as it does the
@@ -39,7 +42,9 @@ is checked against the manifest's file list (GK S1).
 
 import dataclasses
 import json
+import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 import pandas as pd
@@ -52,6 +57,18 @@ from gridspine.handoff.dyr_writer import (
     machine_records,
     unequal_dispatch,
 )
+from gridspine.handoff.psse_system_cases import (
+    ASSUMED,
+    CONL_SPLIT,
+    QUANTITIES,
+    SYSTEM_EVENT_CALLS,
+    SystemCase,
+    case_outputs,
+    check_cases,
+    dispatch_ids,
+    not_held,
+    write_system_scripts,
+)
 from gridspine.handoff.psspy_scripts import PENDING as PSSPY_NOTE
 from gridspine.handoff.psspy_scripts import (
     RESULTS_DIR,
@@ -59,7 +76,13 @@ from gridspine.handoff.psspy_scripts import (
     check_script,
     write_scripts,
 )
-from gridspine.handoff.raw_writer import fault_bypasses, write_raw
+from gridspine.handoff.raw_writer import (
+    ZX_PU,
+    _bus_numbers,
+    fault_bypasses,
+    raw_elements,
+    write_raw,
+)
 from gridspine.handoff.seq_writer import NOT_WRITTEN, write_seq
 from gridspine.handoff.test_battery import (
     C_BRACKET_NOTE,
@@ -102,6 +125,8 @@ SUBDIR = "psse_v35"
 PACK = "psse"
 PACK_VERSION = "1"
 BATTERY_JSON = "battery.json"
+#: the manifest's ``system_cases`` and ``dispatch_points``, repeated as a hashed file
+SYSTEM_JSON = "system_cases.json"
 MANIFEST = "manifest.json"
 RESULTS_NOTE = (
     f"Each run_<case>.py writes <case>.out, <case>.csv and <case>.status.txt under "
@@ -153,6 +178,16 @@ _REPCA1_NEEDS_PLANT = (
 )
 #: The head line of a .dyr record: bus number, 'MODEL', 'ID'.
 _DYR_HEAD = re.compile(r"^\s*(\d+)\s+'[^']*'\s+'([^']*)'")
+_FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+#: how a load case changes its load, per kind (D3, D4)
+_LOAD_NOTES = {
+    "load_step": "one step of constant-MVA PL at t_event_s",
+    "load_playback": "zero-order hold: constant-MVA PL is set to each sample and held "
+    "to the next; the last holds to t_end_s",
+}
+#: the conl split by part, in percent
+_SPLIT = tuple(zip(("PI", "PY", "QI", "QY"), CONL_SPLIT))
+_BASE_UNVERIFIED = "base unverified: no public PSS/E document was cited for it"
 #: Campus unit kinds behind a converter (a load, a genset and a UPS are not).
 CONVERTER_KINDS = ("bess", "pv", "wind", "fuel_cell")
 _COLUMNS = ["mbase_mva", *IBR_PARAMS, *REECC1_ONLY, *WECC_GROUP_PARAMS]
@@ -193,17 +228,22 @@ def grid_following(campus, unit_id) -> bool:
     return block is None or block.get("control") not in ("gfm_droop", "gfm_vsm")
 
 
+def _dyr_heads(dyr_lines) -> set:
+    """The ``(bus, id)`` of every machine with a record in ``dyr_lines``."""
+    return {
+        (int(h[1]), h[2].strip())
+        for h in (_DYR_HEAD.match(ln) for ln in dyr_lines)
+        if h is not None
+    }
+
+
 def _no_record(campus, dyr_lines):
     """
     Every RAW machine with no record in the pack's .dyr, with the reason read
     from the campus data: not a campus unit (a compensator such as a STATCOM),
     a grid-forming converter, or a unit of a kind that got none.
     """
-    heads = {
-        (int(h[1]), h[2].strip())
-        for h in (_DYR_HEAD.match(ln) for ln in dyr_lines)
-        if h is not None
-    }
+    heads = _dyr_heads(dyr_lines)
     out = []
     for uid, num, mid, _mbase, _sync in machine_records(campus.net):
         if (num, mid.strip()) in heads:
@@ -220,6 +260,15 @@ def _no_record(campus, dyr_lines):
             why = f"{campus.units.at[uid, 'kind']}: no dynamic record supplied"
         out.append({"unit": uid, "bus": num, "id": mid.strip(), "reason": why})
     return out
+
+
+def _following(campus, records) -> list:
+    """The units of ``records`` that get WECC converter records in the .dyr."""
+    return [
+        uid
+        for uid, *_, synchronous in records
+        if not synchronous and grid_following(campus, uid)
+    ]
 
 
 def _battery_cases(net):
@@ -254,6 +303,254 @@ def _contingency_set(campus):
     )
 
 
+def _dispatch_raw(label) -> str:
+    return f"dp_{label}.raw"
+
+
+def _write_dispatch_raw(point, label, path, title) -> None:
+    try:
+        write_raw(
+            point.net,
+            path,
+            title=f"{title} dispatch point {label}",
+            f_hz=float(point.net.f_hz),
+            version=VERSION,
+        )
+    except ContractError as exc:
+        raise ContractError(f"dispatch point {label}: {exc}") from exc
+
+
+def _shared_records(net) -> dict:
+    """
+    What the pack's one .dyr shares with a RAW, whatever the hour: buses,
+    machines with their MBASE, and branches. A status is the RAW's own.
+    """
+    raw = raw_elements(net)
+    return {
+        "frequency": {float(net.f_hz)},
+        "bus": set(_bus_numbers(net).items()),
+        "machine": {
+            (uid, num, mid.strip(), mbase)
+            for uid, num, mid, mbase, _sync in machine_records(net)
+        },
+        "branch": set(raw.branches),
+    }
+
+
+def check_system_request(
+    campus,
+    case,
+    sync_lines,
+    *,
+    plant=None,
+    battery=None,
+    system_cases=None,
+    dispatch_points=None,
+    chain_fingerprint=None,
+) -> tuple:
+    """
+    ``(system cases, {raw: RawIds})`` of a pack for these ``write_psse_pack``
+    inputs (``battery`` its ``cases``), or a ContractError. Every refusal of the
+    system cases is here, so a writer calls it before its first file.
+
+    Each dispatch point given is used and each one used is given; a case's RAW
+    is its point's ``dp_<label>.raw``; the point's buses, machines and branches
+    are the pack's, whose .dyr the cases share; a machine channel has a record
+    in that .dyr; and no id is a battery case's, no file name already the pack's.
+    """
+    if chain_fingerprint is not None and not (
+        isinstance(chain_fingerprint, str) and _FINGERPRINT.fullmatch(chain_fingerprint)
+    ):
+        raise ContractError(
+            f"psse pack: chain_fingerprint {chain_fingerprint!r} is not 64 lower-case "
+            "hex digits"
+        )
+    if (system_cases is None) != (dispatch_points is None):
+        raise ContractError(
+            "psse pack: give system_cases and their dispatch_points together, or neither"
+        )
+    if system_cases is None:
+        return (), {}
+    if not isinstance(dispatch_points, Mapping):
+        raise ContractError(
+            "psse pack: dispatch_points must map each dispatch point to its hour "
+            f"campus, got {type(dispatch_points).__name__}"
+        )
+    cases = tuple(system_cases)
+    for c in cases:
+        if not isinstance(c, SystemCase):
+            raise ContractError(f"{c!r} is not a SystemCase")
+        if c.dispatch_point not in dispatch_points:
+            raise ContractError(
+                f"system case {c.case_id}: dispatch_point: {c.dispatch_point!r} is not "
+                "one of the pack's dispatch points"
+            )
+        if c.raw != _dispatch_raw(c.dispatch_point):
+            raise ContractError(
+                f"system case {c.case_id}: raw: {c.raw!r} is not "
+                f"{_dispatch_raw(c.dispatch_point)!r}, its dispatch point's RAW"
+            )
+    unused = sorted(set(dispatch_points) - {c.dispatch_point for c in cases}, key=str)
+    if unused:
+        raise ContractError(
+            f"psse pack: no system case uses dispatch point(s) {unused}"
+        )
+    own, ids = _shared_records(campus.net), {}
+    for label, point in dispatch_points.items():
+        ids[_dispatch_raw(label)] = dispatch_ids(point, label)
+        for what, records in _shared_records(point.net).items():
+            differ = sorted(records ^ own[what], key=str)
+            if differ:
+                raise ContractError(
+                    f"dispatch point {label}: its {what} records differ from the pack's "
+                    f"at {differ}; the cases share the pack's .dyr"
+                )
+        _write_dispatch_raw(point, label, os.devnull, case)  # its own refusals, now
+    cases = check_cases(cases, dyr=f"{case}.dyr", ids=ids)
+    records = machine_records(campus.net)
+    following = set(_following(campus, records))
+    recorded = _dyr_heads(sync_lines) | {
+        (num, mid.strip()) for uid, num, mid, *_ in records if uid in following
+    }
+    if plant is None:
+        battery = ()
+    elif battery is None:
+        battery, _notes = _battery_cases(campus.net)
+    battery_ids = {b.case_id for b in battery}
+    for c in cases:
+        for ch in c.channels:
+            if QUANTITIES[ch.quantity].element != "bus" and ch.element not in recorded:
+                raise ContractError(
+                    f"system case {c.case_id}: channel {ch.name}: machine "
+                    f"{ch.element!r} has no record in the pack's .dyr; there is no "
+                    "dynamic model to record"
+                )
+        if c.case_id in battery_ids:
+            raise ContractError(
+                f"system case {c.case_id}: case_id: is also a battery case of this pack"
+            )
+        if c.raw.casefold() == f"{case}.raw".casefold():
+            raise ContractError(
+                f"system case {c.case_id}: raw: {c.raw!r} is the pack's own RAW"
+            )
+    return cases, ids
+
+
+def _write_system(out, cases, dispatch_points, ids, dyr, title) -> tuple:
+    """
+    Write the dispatch points' RAWs and the cases' scripts and playback CSVs
+    into ``out``; return ``(files written, manifest keys)``.
+    """
+    points = {}
+    for label, point in dispatch_points.items():
+        raw = _dispatch_raw(label)
+        _write_dispatch_raw(point, label, out / raw, title)
+        points[label] = {
+            "raw": raw,
+            "sha256": file_sha256((out / raw).read_bytes()),
+            "not_held": not_held(point),
+        }
+    written = write_system_scripts(cases, out, dyr=dyr, ids=ids)
+    rows = {
+        c.case_id: _case_row(
+            c, out, points[c.dispatch_point], dispatch_points[c.dispatch_point], ids
+        )
+        for c in cases
+    }
+    new = [*ids, *(f for names in written.values() for f in names), SYSTEM_JSON]
+    return new, {"dispatch_points": points, "system_cases": rows}
+
+
+def _still_supplied(net, opened) -> bool:
+    """
+    Whether the grid still reaches every in-service bus with the RAW branch
+    ``opened`` open, so that opening it forms no island.
+    """
+    raw = raw_elements(net)
+    live = {b for b, (on, _kv) in raw.buses.items() if on}
+    links = [
+        {i, j}
+        for (i, j, ckt), on in raw.branches.items()
+        if on and (i, j, ckt) != opened and (j, i, ckt) != opened
+    ]
+    reached = {b for (b, _), m in raw.machines.items() if m.kind == "swing" and m.on}
+    grown = True
+    while grown:
+        more = {b for link in links if link & reached for b in link & live} - reached
+        reached |= more
+        grown = bool(more)
+    return live <= reached
+
+
+def _case_notes(c, campus, ids) -> list:
+    """What the reader of the case's results must know about its event."""
+    from gridspine.handoff.campus_bundle import steam_partner  # noqa: PLC0415 (cycle)
+
+    notes = []
+    if c.kind == "islanding" and _still_supplied(campus.net, c.target):
+        notes.append(
+            f"opening branch {c.target} forms no island: another path still connects "
+            "every bus to the grid"
+        )
+    if c.kind == "unit_trip":
+        machines = raw_elements(campus.net).machines
+        name = machines[c.target].name
+        other = steam_partner(campus, name)
+        at = next((k for k, m in machines.items() if m.name == other and m.on), None)
+        if at is not None:
+            notes.append(
+                f"{name} is one machine of a combined-cycle unit; its other machine "
+                f"{other} (bus {at[0]}, id '{at[1]}') stays connected"
+            )
+    if c.kind == "bus_fault" and ids[c.raw].fault_bypasses:
+        notes.append(
+            "series-capacitor bypass branch(es) "
+            f"{', '.join(map(str, ids[c.raw].fault_bypasses))} are closed for the fault "
+            "and reopened after it"
+        )
+    return notes
+
+
+def _case_row(c, out, point, campus, ids) -> dict:
+    row = {
+        "kind": c.kind,
+        "event": SYSTEM_EVENT_CALLS[c.kind][1],
+        "notes": _case_notes(c, campus, ids),
+        "dispatch_point": c.dispatch_point,
+        "raw": c.raw,
+        "target": list(c.target),
+        "params": dict(c.params),
+        "t_event_s": c.t_event_s,
+        "t_end_s": c.t_end_s,
+        "clear_branch": None if c.clear_branch is None else list(c.clear_branch),
+        "channels": [
+            {"name": ch.name, "unit": ch.unit}
+            | ({"base": None, "base_note": _BASE_UNVERIFIED} if ch.unit == "pu" else {})
+            for ch in c.channels
+        ],
+        "outputs": case_outputs(c),
+        "grid": [
+            dataclasses.asdict(g) | {"z1_pu": list(g.z1_pu)} for g in ids[c.raw].grids
+        ],
+        "playback": None,
+        "assumed": [
+            f"{n['element']} {n['field']}: {n['reason']}"
+            for n in point["not_held"]
+            if n["handling"] == ASSUMED
+        ],
+    }
+    if c.playback_file:
+        row["playback"] = {
+            "file": c.playback_file,
+            "sha256": file_sha256((out / c.playback_file).read_bytes()),
+            "samples": len(c.playback),
+        }
+    if c.kind in _LOAD_NOTES:
+        row["load_change"] = _LOAD_NOTES[c.kind]
+        row["conl_split_pct"] = dict(_SPLIT)
+    return row
+
+
 def write_psse_pack(
     out,
     campus,
@@ -268,6 +565,9 @@ def write_psse_pack(
     variant=None,
     generic=None,
     ratings=None,
+    system_cases=None,
+    dispatch_points=None,
+    chain_fingerprint=None,
 ) -> dict:
     """
     Write the pack into ``out`` and return its manifest (also written as
@@ -286,6 +586,15 @@ def write_psse_pack(
     declared plant ratings are refused before anything is written
     (``test_battery.check_plant_ratings``, GC-28), and so is a ``plant``
     other than the campus's declared one.
+
+    ``system_cases`` (``psse_system_cases.SystemCase``, DC 47) come with
+    ``dispatch_points``, ``{label: hour campus}``: each label's network is
+    written to ``dp_<label>.raw``, the RAW its cases run on, with the pack's
+    ``.dyr``. The manifest's ``system_cases`` and ``dispatch_points`` are
+    present only then, and ``system_cases.json`` repeats them. The dispatch
+    points share ``sync_lines``: the caller drafts records that hold for all of
+    them (``campus_bundle`` refuses others). ``chain_fingerprint`` (64 lower-case hex digits) is
+    repeated in the manifest when given.
 
     The manifest names the pack (``pack``, ``pack_version``), lists every file
     but itself with its SHA-256 and carries their ``data_hash``
@@ -309,11 +618,21 @@ def write_psse_pack(
                 f"plant, unit {declared.unit_id}. Model the campus's declared plant, or "
                 "correct the campus."
             )
+    names = {ext: f"{case}.{ext}" for ext in ("raw", "seq", "dyr", "con", "sub", "mon")}
+    sys_cases, raw_ids = check_system_request(
+        campus,
+        case,
+        sync_lines,
+        plant=plant,
+        battery=cases,
+        system_cases=system_cases,
+        dispatch_points=dispatch_points,
+        chain_fingerprint=chain_fingerprint,
+    )
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     net = campus.net
     f_hz = float(net.f_hz)
-    names = {ext: f"{case}.{ext}" for ext in ("raw", "seq", "dyr", "con", "sub", "mon")}
 
     write_raw(
         net,
@@ -331,11 +650,8 @@ def write_psse_pack(
     generic = load_generic() if generic is None else generic
     records = machine_records(net)
     machines = {uid: (num, mid, mbase) for uid, num, mid, mbase, _ in records}
-    sync = {uid for uid, *_, synchronous in records if synchronous}
     rows, assumed = {}, []
-    for uid in machines:
-        if uid in sync or not grid_following(campus, uid):
-            continue
+    for uid in _following(campus, records):
         battery = campus.units.at[uid, "kind"] == "bess"
         is_plant = plant is not None and uid in plant.machine_ids
         rows[uid] = {"mbase_mva": machines[uid][2]} | converter_set(
@@ -453,6 +769,24 @@ def write_psse_pack(
             ratings_json(ratings), encoding="utf-8", newline="\n"
         )
         files.append(RATINGS_JSON)
+    system = {}
+    fingerprint = (
+        {} if chain_fingerprint is None else {"chain_fingerprint": chain_fingerprint}
+    )
+    if sys_cases:
+        new, system = _write_system(
+            out, sys_cases, dispatch_points, raw_ids, names["dyr"], case
+        )
+        files += new
+        for label, point in dispatch_points.items():
+            notes = unequal_dispatch(point.net, plants)
+            if notes:
+                system["dispatch_points"][label]["plant_assumed"] = notes
+        (out / SYSTEM_JSON).write_text(
+            json.dumps(system | fingerprint, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
     manifest = {
         "pack": PACK,
         "pack_version": PACK_VERSION,
@@ -501,12 +835,124 @@ def write_psse_pack(
         manifest["model_set"] = model_set_manifest(model_set, variant)
     if ratings is not None:
         manifest.update(ratings.as_dict())
+    manifest.update(system)
+    if chain_fingerprint is not None:
+        manifest["chain_fingerprint"] = chain_fingerprint
     (out / "README.md").write_text(_readme(manifest), encoding="utf-8")
     # every file but the manifest, hashed from its bytes on disk (GC-27)
     manifest["files"] = {f: file_sha256((out / f).read_bytes()) for f in files}
     manifest["data_hash"] = files_hash(manifest["files"])
     (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
+
+
+def _cell(v) -> str:
+    """One Markdown table cell: a ``|`` in a unit name is escaped."""
+    return str(v).replace("|", "\\|")
+
+
+def _system_readme(m) -> list:
+    """The README's system-case sections; nothing without system cases."""
+    if "system_cases" not in m:
+        return []
+    cases, points = m["system_cases"], m["dispatch_points"]
+    split = ", ".join(f"{k} {v:g} %" for k, v in _SPLIT)
+    lines = [
+        "## System-event cases",
+        "",
+        f"Each case runs on its own dispatch point's RAW with the pack's .dyr. Its script "
+        f"writes under `{RESULTS_DIR}/`; no check of the test battery judges these results.",
+        "",
+        "| Case | Kind | RAW | Target | Parameters | Channels | Assumed inputs |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for cid, c in cases.items():
+        params = [f"{k} = {v:g}" for k, v in c["params"].items()]
+        if c["clear_branch"]:
+            params.append(f"clears by tripping {tuple(c['clear_branch'])}")
+        if c["playback"]:
+            p = c["playback"]
+            params.append(
+                f"{p['samples']} samples from `{p['file']}` (SHA-256 {p['sha256']})"
+            )
+        cells = [
+            f"`run_{cid}.py`",
+            c["kind"],
+            f"`{c['raw']}`",
+            tuple(c["target"]) if len(c["target"]) > 1 else c["target"][0],
+            "; ".join(params) or "none",
+            ", ".join(f"{ch['name']} [{ch['unit']}]" for ch in c["channels"]),
+            f"{len(c['assumed'])}, listed below" if c["assumed"] else "none",
+        ]
+        lines.append("| " + " | ".join(_cell(v) for v in cells) + " |")
+    lines += [
+        "",
+        f"Every pu channel: {_BASE_UNVERIFIED}.",
+        "",
+        "### Events",
+        "",
+        *(
+            f"- {kind}: {note}"
+            for kind, note in {c["kind"]: c["event"] for c in cases.values()}.items()
+        ),
+        *(f"- **{cid}**: {n}" for cid, c in cases.items() for n in c["notes"]),
+        "",
+        "### Grid",
+        "",
+        "The system cases run at the dispatch point's minimum short-circuit power Sk'' only: "
+        f"each script replaces the RAW's own grid impedance ({ZX_PU:g} pu) with the one below, "
+        "so behaviour that is worse on a strong grid (the stability of grid-forming "
+        "converters, fault current) is not covered.",
+        "",
+        *(
+            f"- `{raw}`, bus {g['bus']}, id '{g['mid']}': Sk'' {g['sk_mva']:g} MVA, R/X "
+            f"{g['r_over_x']:g}, c {g['c']:g}: Z1 = {g['z1_pu'][0]:.6g} + "
+            f"j{g['z1_pu'][1]:.6g} pu on {g['mbase_mva']:g} MVA"
+            for raw, grid in {c["raw"]: c["grid"] for c in cases.values()}.items()
+            for g in grid
+        ),
+        "",
+        "### Loads",
+        "",
+        f"Every script converts the loads with conl: {split}. The constant-MVA part PL is "
+        "then 0, and the reactive part is constant admittance. A load step or playback "
+        "sample sets PL, so it is that many MW of constant MVA on top of the converted load.",
+        "",
+    ]
+    if any(c["playback"] for c in cases.values()):
+        lines += [
+            "A playback is a zero-order hold: PL is set to each sample and held to the next; "
+            "the last sample holds to the end of the run. Samples are MW relative to the "
+            "dispatch point's load.",
+            "",
+        ]
+    lines += [
+        "### Values the dispatch points do not hold",
+        "",
+        "PSS/E reads a blank RAW field as its own default, so each RAW states a value here. "
+        "A starting value is solved by the power flow. An assumed value is an input: a "
+        "machine with an assumed 0 Mvar gives no reactive support before the event, so the "
+        "voltages the case starts from can differ from the real plant's. A machine's "
+        "source impedance ZR, ZX is assumed too; PSS/E expects a synchronous machine's ZX "
+        "to equal the X''d of its .dyr record, so where the two differ below its case can "
+        "start from a wrong state.",
+        "",
+    ]
+    for label, p in points.items():
+        lines += [f"`{p['raw']}` (dispatch point {label}):", ""]
+        lines += [
+            f"- {n['element']} {n['field']}: {n['reason']} ({n['handling']})"
+            if n["handling"] != ASSUMED
+            else f"- {n['element']} {n['field']}: {n['reason']}"
+            for n in p["not_held"]
+        ]
+        lines += [f"- {n}" for n in p.get("plant_assumed", [])]
+        lines.append("")
+    lines += [
+        "The dispatch-point RAWs carry no harmonic-filter shunts, as the pack's own RAW.",
+        "",
+    ]
+    return lines
 
 
 def _readme(m) -> str:
@@ -534,6 +980,14 @@ def _readme(m) -> str:
             f"- model_hash: `{ms['model_hash']}`",
             "",
         ]
+    if "chain_fingerprint" in m:
+        lines += [
+            "## Study chain",
+            "",
+            f"- fingerprint: `{m['chain_fingerprint']}`",
+            "",
+        ]
+    lines += _system_readme(m)
     lines += ["## Assumed values", ""]
     lines += [
         f"- {a['unit']}: {', '.join(a['models'])}, every value {a['source']} "

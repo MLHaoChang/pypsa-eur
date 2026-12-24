@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 
 import pytest
 
@@ -211,7 +212,7 @@ def test_a_ramp_that_still_matches_reads_current_and_echoes_the_ramp_as_run(stor
     path, n = stored
     out = V.state_view(path, n, RAMP, timezone=None)
     assert out["state"] == "current" and out["ramp_as_run"] == RAMP
-    assert V.stored_ramp(path) == RAMP
+    assert V.stored_ramp(S.read_manifests(path)[0]) == RAMP
 
 
 def test_a_changed_ramp_row_reads_stale_with_the_run_ramp_echoed(stored):
@@ -334,11 +335,9 @@ def test_a_06_run_that_lost_its_windows_is_run_changed(stored, monkeypatch):
 
 def test_06_and_07_disagreeing_on_their_windows_is_run_changed(stored, monkeypatch):
     path, n = stored
-    monkeypatch.setattr(
-        V,
-        "_hires",
-        lambda p: {"windows": [{"snapshot": "x", "event": "e", "resolution_s": 1}]},
-    )
+    seven, _ = S.read_manifests(path)
+    six = {"windows": [{"snapshot": "x", "event": "e", "resolution_s": 1}]}
+    monkeypatch.setattr(V, "_snapshot", lambda *a, **k: ("current", seven, six, None))
     with pytest.raises(V.RunChanged):
         V.state_view(path, n, RAMP, timezone=None)
 
@@ -478,3 +477,39 @@ def test_an_unreadable_cooling_plant_is_refused_by_name(stored, monkeypatch):
     monkeypatch.setattr(V, "inputs_digest", unreadable)
     with pytest.raises(CoolingPlantUnreadable):
         V.state_view(path, n, RAMP, timezone=None)
+
+
+def _answers_of_one_run(monkeypatch, path, at):
+    """After the ``at``-th read of the 07 manifest another run is stored whole; every later read sees that one."""
+    man = path / "dc_hires" / "smoothing" / "manifest.json"
+    real, reads = S._read, []
+
+    def read(p):
+        out = real(p)
+        if p == man:
+            reads.append(p)
+            if len(reads) == at:
+                other = json.loads(man.read_text())
+                other.update(digest="another run", ramp_mw_per_min=RAMP * 7)
+                man.write_text(json.dumps(other))
+        return out
+
+    monkeypatch.setattr(S, "_read", read)
+    monkeypatch.setattr(V, "_read", read)
+    return reads
+
+
+def test_a_stale_view_echoes_the_ramp_of_the_run_it_judged(stored, monkeypatch):
+    path, n = stored
+    reads = _answers_of_one_run(monkeypatch, path, at=1)
+    out = V.state_view(path, n, RAMP * 2, timezone=None)
+    assert out["state"] == "stale" and out["ramp_as_run"] == RAMP
+    assert len(reads) == 1
+
+
+def test_a_current_view_is_read_once_so_a_new_run_cannot_split_it(stored, monkeypatch):
+    path, n = stored
+    before = V.state_view(path, n, RAMP, timezone=None)
+    reads = _answers_of_one_run(monkeypatch, path, at=1)
+    assert V.state_view(path, n, RAMP, timezone=None) == before
+    assert len(reads) == 1
