@@ -93,3 +93,33 @@ def test_a_changed_project_is_refused(tmp_path):
     path.write_bytes(path.read_bytes() + b"\0")
     with pytest.raises(ContractError, match="prepare the run again"):
         harmonic_scan_campus(run)
+
+
+def test_the_scan_names_the_sources_without_a_spectrum_and_no_others(tmp_path):
+    from tests.gridspine.test_harmonics_campus import _hub
+    from tests.gridspine.test_harmonics_campus import _run as drafted_run
+
+    n = _hub()
+    run, _ = drafted_run(tmp_path / "all", n)
+    assert not [
+        x for x in harmonic_scan_campus(run).notes if "no harmonic spectrum" in x
+    ]
+    n.links.at["pump", "harmonic_source"] = ""
+    run, _ = drafted_run(tmp_path / "one", n)
+    (note,) = [
+        x for x in harmonic_scan_campus(run).notes if "no harmonic spectrum" in x
+    ]
+    assert "Link pump" in note and "compressor" not in note
+
+
+def test_only_a_unit_drafted_as_a_ups_is_a_ups():
+    from gridspine.drivers.campus_study import _ups_names
+
+    units = {
+        "u1": {"kind": "ups", "pypsa_name": "a"},
+        "u2": {"kind": "bess", "pypsa_name": "b"},
+    }
+    assert _ups_names({"campus": {"units": units}}) == {"a"}
+    assert (
+        _ups_names({"campus": {}}) == _ups_names({"campus": {"units": None}}) == set()
+    )

@@ -3,12 +3,12 @@
 """Run PyPSA's power flow on a network whose parts it cannot solve as they are (engine check E2-03).
 
 PyPSA 1.1.2 books the power that balances a part of the network on that part's slack generator, and stops with
-``KeyError: None`` on a part without one: a hydrogen or heat bus, or a site fed only by a link. It also stops with
-``KeyError: 'Transformer'`` (or ``'Line'``) when one part has only the one branch type and another has the other.
+``KeyError: None`` on a part without one: a hydrogen or heat bus, or a site fed only by a link.
 
-``solve`` then runs the flow on a copy that has a neutral stand-in for what is missing, and copies the results back.
-The stand-in generator has no power of its own, so what it delivers is what the part needs and nothing in it supplies.
-The stand-in branch ends at an empty bus and carries nothing.
+``solve`` then runs the flow on a copy that has a neutral stand-in generator there, and copies the results back.
+The stand-in has no power of its own, so what it delivers is what the part needs and nothing in it supplies.
+
+The reactive power that Links draw stands on the copy too, as a load without MW at each bus: PyPSA gives a Link none.
 
 A switched-off generator counts as none where a link or a storage delivers power to its part. Where nothing does,
 the part keeps it: ``pf_seed.run_pf`` then refuses the flow by name when something there needs power.
@@ -71,22 +71,28 @@ def _lacks_a_generator(network, part, delivered: pd.Series) -> bool:
     )
 
 
-def solve(network, pf) -> tuple[object, list[dict]]:
+def _add_drawn(copy, drawn: pd.DataFrame) -> None:
+    for i, bus in enumerate(drawn.columns):
+        name = f"{_NAME}load {i}"
+        while name in copy.loads.index:
+            name += "_"
+        copy.add("Load", name, bus=bus, p_set=0.0, q_set=drawn[bus])
+
+
+def solve(network, pf, drawn: pd.DataFrame | None = None) -> tuple[object, list[dict]]:
     """``pf(network)``, on a repaired copy where PyPSA needs one; and the parts that no generator balances: the
-    balancing bus, the number of buses, and the power (MW) that it had to make up in each snapshot."""
+    balancing bus, the number of buses, and the power (MW) that it had to make up in each snapshot. ``drawn``: the
+    Mvar to draw at a bus besides the loads', a column per bus (`load_reactive.applied`)."""
+    extra = drawn is not None and bool(drawn.to_numpy().any())
     parts = _parts(network)
-    # A part's own class lists a branch type once the network has a row of it.
-    types = [c for c in ("Line", "Transformer") if not network.c[c].static.empty]
-    missing = []
-    for part in parts:
-        own = set(part.branches_i(active_only=True).get_level_values(0))
-        missing.append([c for c in types if own and c not in own])
     delivered = _delivered(network)
     unbalanced = [_lacks_a_generator(network, part, delivered) for part in parts]
-    if not any(unbalanced) and not any(missing):
+    if not any(unbalanced) and not extra:
         return pf(network), []
 
     copy = copy_solved(network)
+    if extra:
+        _add_drawn(copy, drawn)
     names: dict[str, str] = {}
     for i, part in enumerate(parts):
         buses = list(part.buses_i())
@@ -100,12 +106,6 @@ def solve(network, pf) -> tuple[object, list[dict]]:
                 p_set=0.0,
                 control="Slack",
             )
-        for c in missing[i]:
-            end, v_nom = f"{_NAME}{c} {i}", float(network.buses.at[buses[0], "v_nom"])
-            copy.add(
-                "Bus", end, v_nom=v_nom, carrier=network.buses.at[buses[0], "carrier"]
-            )
-            copy.add(c, end, bus0=buses[0], bus1=end, x=0.1, r=0.0, s_nom=1.0)
     result = pf(copy)
     _copy_outputs(copy, network)
     _copy_slack_buses(copy, network, parts)

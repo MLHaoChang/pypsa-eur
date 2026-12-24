@@ -12,10 +12,14 @@ import contextlib
 import functools
 import json
 import logging
+import math
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+
+from services.results import stored_flow
 
 try:
     from gridspine.ingest import load_pf as gl
@@ -29,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 #: The result state's keys: the table with its notes, and the campus file's power factors the flow ran with.
 RESULT_KEY, CAMPUS_KEY = "ac_pf_load_mvar", "ac_pf_campus_pf"
+#: ``component`` of a row that is a Link which draws power; a load's row has none.
+LINK = "Link"
 #: `campus_electrical_service`'s SUBDIR and CAMPUS_FILE; that module is too heavy to import for a solve's input hash.
 CAMPUS_PATH = ("campus_electrical", "campus_input.yaml")
 #: So many loads a sentence names.
@@ -64,8 +70,9 @@ def _campus(folder: Path | None) -> pd.DataFrame | None:
 def campus_changed(ctx, state: dict) -> list[str]:
     """The loads for which a run now would take another power factor from the campus file than the load flow in
     ``state`` did. A load that takes the project's own number is not among them: the file does not move its result."""
-    recorded, table = state.get(CAMPUS_KEY), state.get(RESULT_KEY)
-    if gl is None or not recorded or not table:
+    recorded = stored_flow.campus_pf(state.get(CAMPUS_KEY))
+    table = stored_flow.load_table(state.get(RESULT_KEY))
+    if gl is None or recorded is None or table is None:
         return []
     rows = [r for r in table["rows"] if r["source"] in (gl.CAMPUS_FILE, gl.DEFAULT)]
     try:
@@ -73,41 +80,82 @@ def campus_changed(ctx, state: dict) -> list[str]:
         now = {} if campus is None else campus["pf"].to_dict()
     except Exception:  # noqa: BLE001 - any unreadable file is one state: it may hold a number for any of them
         return [r["load"] for r in rows] if recorded["readable"] else []
+    # a load that ``without`` does not name reads as changed
     without = recorded["without"]
+
+    def pf(r):
+        given_none = gl.LOAD_PF if _is_link(r) else without.get(r["load"])
+        return now.get(r["load"], given_none)
+
     return [
         r["load"]
         for r in rows
-        if abs(now.get(r["load"], without[r["load"]]) - r["pf"]) > gl.PF_SAME
+        if (at := pf(r)) is None or abs(at - r["pf"]) > gl.PF_SAME
     ]
 
 
+def _is_link(row: dict) -> bool:
+    return row.get("component") == LINK
+
+
+def _link_rows(table: pd.DataFrame) -> list[dict]:
+    """The rows of `gl.link_mvar` as a result keeps them."""
+    return [
+        {**r, "component": LINK} for r in json.loads(table.to_json(orient="records"))
+    ]
+
+
+#: id of a network -> (the network, its edit counter, `counted_at_one`'s answer then). A Network has no hash.
+_AT_ONE: dict[int, tuple] = {}
+
+
 def counted_at_one(ctx, state: dict) -> list[str]:
-    """The loads a flow from before LOAD-PF-2 (no table in ``state``) took at power factor 1 for want of a number."""
+    """The loads and Links an older flow took at power factor 1 for want of a number: the loads before LOAD-PF-2 (no
+    table in ``state``, or none that can be read), the Links before a table held them."""
+    table = stored_flow.load_table(state.get(RESULT_KEY))
     n = getattr(ctx, "network", None)
-    if (
-        gl is None
-        or n is None
-        or state.get("ac_pf_results") is None
-        or state.get(RESULT_KEY) is not None
-    ):
+    if gl is None or n is None or state.get("ac_pf_results") is None:
         return []
+    if table is not None and table["links_counted"]:
+        return []
+    loads, links = _without_a_number(ctx, n)
+    return links if table is not None else [*loads, *links]
+
+
+def _without_a_number(ctx, n) -> tuple[list[str], list[str]]:
+    """The loads and the Links that draw power and get none of it from the project. Polled, so worked out once per
+    edit of the network."""
+    edit = getattr(ctx, "network_revision", None)
+    known = _AT_ONE.get(id(n))
+    if edit is not None and known and known[0]() is n and known[1] == edit:
+        return known[2]
     q, table = gl.load_mvar(n, imported=_imported(_folder(ctx)))
     open_ = table.loc[table["source"].isin((gl.CAMPUS_FILE, gl.DEFAULT)), "load"]
-    return [
-        name for name in open_ if q[name].any()
-    ]  # a load that never draws took nothing
+    # a load that never draws took nothing
+    found = (
+        [name for name in open_ if q[name].any()],
+        list(gl.link_mvar(n)[1]["load"]),
+    )
+    if edit is not None:
+        _AT_ONE[id(n)] = (
+            weakref.ref(n, lambda _, key=id(n): _AT_ONE.pop(key, None)),
+            edit,
+            found,
+        )
+    return found
 
 
 def assumed_line(state: dict) -> str | None:
-    """The line that goes with any figure of the load flow in ``state``: how many loads rest on an assumed power
-    factor, and how many Links count at 1. None when neither."""
-    rows = (state.get(RESULT_KEY) or {}).get("rows") or []
+    """The line that goes with any figure of the load flow in ``state``: how many loads and Links rest on an assumed
+    power factor, and how many Links an older one counted at 1. None when neither."""
+    table = stored_flow.load_table(state.get(RESULT_KEY))
+    if table is None:
+        return None
+    rows, links = table["rows"], len(table["links"])
     assumed = sum(1 for r in rows if gl is not None and r["source"] == gl.DEFAULT)
-    links = len((state.get(RESULT_KEY) or {}).get("links") or [])
     said = []
     if assumed:
-        loads = f"{len(rows)} load{'' if len(rows) == 1 else 's'}"
-        said.append(f"Assumes a power factor for {assumed} of {loads}.")
+        said.append(f"Assumes a power factor for {assumed} of {_counted(rows)}.")
     if links:
         draw = "link that draws" if links == 1 else "links that draw"
         said.append(f"Counts {links} {draw} power at power factor 1.")
@@ -119,8 +167,17 @@ def outdated(ctx, state: dict) -> str | None:
     if campus_changed(ctx, state):
         return "a load's power factor in the campus file changed after the AC power flow: re-run it"
     if counted_at_one(ctx, state):
-        return "the AC power flow counted loads without reactive demand at power factor 1: re-run it"
+        older = stored_flow.load_table(state.get(RESULT_KEY)) is None
+        what = "loads without reactive demand" if older else "links that draw power"
+        return f"the AC power flow counted {what} at power factor 1: re-run it"
     return None
+
+
+def _counted(rows: list[dict]) -> str:
+    """"5 loads", or "6 loads and links that draw power"."""
+    if any(_is_link(r) for r in rows):
+        return f"{len(rows)} load{'' if len(rows) == 1 else 's'} and links that draw power"
+    return f"{len(rows)} load{'' if len(rows) == 1 else 's'}"
 
 
 def _one_load(n, name: str):
@@ -199,7 +256,8 @@ def _kinds(folder: Path | None, n) -> dict:
 @contextlib.contextmanager
 def applied(n, ctx, phase):
     """``n`` with every AC load's Mvar on it, for one flow under the caller's lock; ``n`` as it was afterwards. Yields
-    the two result keys."""
+    the two result keys, and the Mvar that Links draw in the optimised dispatch, a column per bus: PyPSA has no place
+    for them on a Link, so `pf_parts.solve` puts them on the copy it solves."""
     if gl is None:
         phase(f"Stage 2: {NO_RULE}.")
         yield {
@@ -210,7 +268,7 @@ def applied(n, ctx, phase):
                 "links": [],
             },
             CAMPUS_KEY: None,
-        }
+        }, None
         return
     folder, error = _folder(ctx), None
     try:
@@ -229,26 +287,29 @@ def applied(n, ctx, phase):
     q, table = gl.load_mvar(n, kinds, campus, _imported(folder))
     # each load's power factor were the campus file to say nothing of it: what `campus_changed` compares with
     without = {name: gl.default_load_pf(kinds.get(name)) for name in table["load"]}
-    assumed = int((table["source"] == gl.DEFAULT).sum())
+    drawn, link_table = gl.link_mvar(n, campus)
+    rows = [*json.loads(table.to_json(orient="records")), *_link_rows(link_table)]
+    assumed = sum(1 for r in rows if r["source"] == gl.DEFAULT)
     if assumed:
         phase(
-            f"Stage 2: {assumed} of {len(table)} loads have no reactive power in the project; their power factor is assumed."
+            f"Stage 2: {assumed} of {_counted(rows)} {'has' if assumed == 1 else 'have'} no reactive power in the project; "
+            f"{'its' if assumed == 1 else 'their'} power factor is assumed."
         )
     before = n.loads_t["q_set"]
     try:
         n.loads_t["q_set"] = pd.concat(
             [before.drop(columns=q.columns, errors="ignore"), q], axis=1
         )
-        rows = json.loads(table.to_json(orient="records"))
         yield {
             RESULT_KEY: {
                 "rows": rows,
                 "error": error,
                 "campus_file": campus is not None,
-                "links": gl.links_at_pf_one(n),
+                "links": [],
+                "links_counted": True,
             },
             CAMPUS_KEY: {"readable": error is None, "without": without},
-        }
+        }, drawn
     finally:
         n.loads_t["q_set"] = before
 
@@ -321,7 +382,8 @@ def _buses_behind(n, link: str) -> set[str]:
 
 def behind(n, link: str) -> tuple[pd.Series, list[dict], str | None]:
     """The Mvar per snapshot of the loads that ``link`` (bus0 grid, bus1 campus) feeds, on whichever AC bus behind it,
-    their rows (``gl.MVAR_TABLE``) and what could not be read, by the load flow's rule, for the project being solved."""
+    their rows (``gl.MVAR_TABLE``) with those of the Links that can draw power there (`link_terms`), and what could not
+    be read, by the load flow's rule, for the project being solved."""
     if gl is not None:
         gl.refuse_unusable_demand(n)
     return _behind(n, link, _solve_folder())
@@ -348,12 +410,54 @@ def _behind(
             f"the campus file could not be read ({type(exc).__name__})",
         )
     q, table = gl.load_mvar(n, _kinds(folder, n), campus, _imported(folder))
-    rows = table[table["load"].isin(names)]
+    loads = table[table["load"].isin(names)]
+    links = []
+    for name in _drawing(n, buses):
+        pf, source = gl.link_pf(name, campus)
+        links.append({"load": name, "component": LINK, "source": source, "pf": pf})
     return (
-        q[list(rows["load"])].sum(axis=1),
-        json.loads(rows.to_json(orient="records")),
+        q[list(loads["load"])].sum(axis=1),
+        [*json.loads(loads.to_json(orient="records")), *links],
         error,
     )
+
+
+def _drawing(n, buses: set[str]) -> dict[str, list[tuple[str, pd.Series]]]:
+    """`gl.link_draws` at ``buses``, of the ports where the Link's limits let it draw: not a fuel cell's."""
+    low, high = (n.get_switchable_as_dense("Link", c) for c in ("p_min_pu", "p_max_pu"))
+    out = {}
+    for name, ports in gl.link_draws(n).items():
+        here = [
+            (bus, share)
+            for bus, share in ports
+            if bus in buses and max((share * x[name]).max() for x in (low, high)) > 0
+        ]
+        if here:
+            out[name] = here
+    return out
+
+
+def link_terms(n, link: str, rows: list[dict]) -> list[tuple[str, pd.Series]]:
+    """What the Links in ``rows`` (`behind`) draw behind ``link``: the Link, and the Mvar per MW of its power by
+    snapshot, once per port. Where that times its power is below 0 the Link delivers, and draws nothing."""
+    pf = {r["load"]: r["pf"] for r in rows if _is_link(r)}
+    if not pf:
+        return []
+    draws = _drawing(n, _buses_behind(n, link))
+    return [
+        (name, share * math.tan(math.acos(pf[name])))
+        for name in pf
+        for _, share in draws[name]
+    ]
+
+
+def links_drew(n, link: str, rows: list[dict]) -> pd.Series:
+    """The Mvar per snapshot that the Links in ``rows`` drew behind ``link`` in the solved dispatch."""
+    p0, total = n.links_t["p0"], pd.Series(0.0, n.snapshots)
+    for name, per_mw in link_terms(n, link, rows):
+        if name in p0:
+            total += (per_mw * p0[name].fillna(0.0)).clip(lower=0.0)
+    return total
 
 
 def _named(items: list[str]) -> str:
@@ -374,26 +478,19 @@ def sizing_note(n, link: str, rows: list[dict], error: str | None) -> str | None
     if open_:
         each = _named([f"“{r['load']}” {round(r['pf'], 3):g}" for r in open_])
         said.append(
-            f"the power factor of {len(open_)} of {len(rows)} load{'' if len(rows) == 1 else 's'} behind the "
-            f"connection is assumed ({each})"
+            f"the power factor of {len(open_)} of {_counted(rows)} behind the connection is assumed ({each})"
         )
-    buses = _buses_behind(n, link)
-    links = [f"“{x}”" for x in gl.links_off_ac(n) if n.links.at[x, "bus0"] in buses]
-    at = n.loads["bus"]
-    far = [f"“{r['load']}”" for r in rows if at[r["load"]] != n.links.at[link, "bus1"]]
-    causes = []
-    if links:
-        causes.append(
-            f"{_named(links)} {'counts' if len(links) == 1 else 'count'} at power factor 1"
-        )
-    if far:
-        causes.append(
-            "the reactive power of the transformers and cables between the connection and "
-            f"{_named(far)} is not counted"
-        )
-    if causes:
+    own, draws = n.links.at[link, "bus1"], _drawing(n, _buses_behind(n, link))
+
+    def is_far(r):
+        if _is_link(r):
+            return any(bus != own for bus, _ in draws[r["load"]])
+        return n.loads.at[r["load"], "bus"] != own
+
+    if far := [f"“{r['load']}”" for r in rows if is_far(r)]:
         said.append(
-            f"{', and '.join(causes)}, so the converters and the STATCOM can be too small"
+            f"the reactive power of the transformers and cables between the connection and {_named(far)} is not "
+            "counted, so the converters and the STATCOM can be too small"
         )
     if error:
         said.append(f"{error}, so its power factors were not used")
@@ -403,7 +500,8 @@ def sizing_note(n, link: str, rows: list[dict], error: str | None) -> str | None
 
 def solve_tags(n, link: str, folder: Path | None) -> list[list]:
     """What the solve's input fingerprint must hold besides the network: the power factors that do not come from it,
-    and the loads the sizing did not count before LOAD-PF-2 because they stand on another bus than ``link``'s own."""
+    the loads the sizing did not count before LOAD-PF-2 because they stand on another bus than ``link``'s own, and the
+    Links that draw power, which it counted at power factor 1."""
     if gl is None:
         return []
     own = n.links.at[link, "bus1"]
@@ -413,7 +511,7 @@ def solve_tags(n, link: str, folder: Path | None) -> list[list]:
         logger.warning("loads not read for the solve's fingerprint", exc_info=True)
         return [["unreadable"]]
     return [
-        [r["load"], r["pf"]]
+        [r["load"], r["pf"], LINK] if _is_link(r) else [r["load"], r["pf"]]
         for r in rows
         if r["source"] != gl.STATED or n.loads.at[r["load"], "bus"] != own
     ]

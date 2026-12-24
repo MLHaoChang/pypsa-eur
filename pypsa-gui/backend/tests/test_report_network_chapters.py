@@ -502,7 +502,10 @@ def test_an_unreadable_reader_leaves_its_chapter_not_established_with_a_hint(
 
 
 # What every load flow records (LOAD-PF-2: the power factor of its loads).
-_FLOW = {"ac_pf_results": {}, "ac_pf_load_mvar": {"rows": [], "error": None}}
+_FLOW = {
+    "ac_pf_results": {},
+    "ac_pf_load_mvar": {"rows": [], "error": None, "campus_file": False, "links": []},
+}
 
 
 @pytest.mark.parametrize(

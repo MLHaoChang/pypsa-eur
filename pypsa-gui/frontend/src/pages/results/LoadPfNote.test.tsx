@@ -73,12 +73,30 @@ it('gives the reason when this build has no rule for such loads', () => {
   expect(text()).toBe('This build has no rule for loads without reactive power, so they count as power factor 1.')
 })
 
-it('names the links that count at power factor 1, also when no load is assumed or there is none', () => {
-  show([row('Mill', 'project', 0.82)], {}, { links: ['Electrolyser'] })
-  expect(text()).toContain('“Electrolyser” counts at power factor 1 here, so the real voltage can be lower and the line loading higher; the campus study assumes 0.95.')
+it('names the links that an older run counted at power factor 1', () => {
+  show([row('Mill', 'project', 0.82)], { loads_at_pf_one: ['Electrolyser'] }, { links: ['Electrolyser'] })
+  expect(text()).toContain('This run counted “Electrolyser” at power factor 1, so the real voltage can be lower and the line loading higher. Run again: the app then assumes 0.95.')
   cleanup()
   show([], {}, { links: ['A', 'B'] })
-  expect(text()).toContain('“A” and “B” count at power factor 1 here')
+  expect(text()).toContain('This run counted “A” and “B” at power factor 1')
+})
+
+it('lists a link that draws power with the loads, says where its number is entered, and opens the link', () => {
+  const electrolyser = row('Electrolyser', 'assumed', 0.95, { component: 'Link' })
+  show([row('Mill', 'project', 0.82), electrolyser])
+  expect(text()).toContain('The power factor of 1 of 2 loads and links is assumed, because neither the project nor the campus file gives one: 0.95. To use your own, enter the power factor of the link in the campus file (Grid study), then run again.')
+  expect(text()).toContain('Electrolyser0.95Assumed (link that draws power)')
+  expect(text()).toContain('An electrolyser with a thyristor rectifier draws more reactive power at part load than this.')
+  expect(text()).not.toContain('For a load at power factor 1')
+  fireEvent.click(screen.getByRole('button', { name: 'Electrolyser' }))
+  expect(openComponentField).toHaveBeenLastCalledWith(expect.objectContaining({ component: 'Link', entity: 'Electrolyser', field: null }))
+  cleanup()
+  show([electrolyser])
+  expect(text()).toContain('The power factor of the link that draws power is assumed')
+  cleanup()
+  show([row('A', 'assumed', 0.95), electrolyser])
+  expect(text()).toContain('of all 2 loads and links is assumed, because neither the project nor the campus file gives one: 0.95.')
+  expect(text()).toContain('enter the power factor on the load, or for a link in the campus file (Grid study), then run again.')
 })
 
 it('tells the way to power factor 1', () => {

@@ -4,7 +4,6 @@ import contextlib
 import io
 import json
 import logging
-import math
 import os
 import pathlib
 import pickle
@@ -592,10 +591,13 @@ def _unwrap_results_state(raw: object) -> dict | None:
     """
     Return the side-results dict from a loaded results_state.pkl payload,
     accepting BOTH the versioned envelope (`{"__schema__": N, "data": {...}}`)
-    and the legacy bare dict (pre-versioning saves). Returns None when the
+    and the legacy bare dict (pre-versioning saves), with the IRR notes an older
+    investment or business case lacks (`add_irr_notes`). Returns None when the
     payload isn't a dict, or carries a schema version this build doesn't
     understand (forward-incompat) — callers skip rather than misread.
     """
+    from services.finance import business_case, report
+
     if not isinstance(raw, dict):
         return None
     if "__schema__" in raw:
@@ -605,9 +607,12 @@ def _unwrap_results_state(raw: object) -> dict | None:
             return None
         if ver != _RESULTS_STATE_SCHEMA:
             return None  # unknown / newer version — skip, don't guess
-        data = raw.get("data")
-        return data if isinstance(data, dict) else None
+        raw = raw.get("data")
+        if not isinstance(raw, dict):
+            return None
     # Legacy bare dict (pre-versioning): the result keys ARE the top level.
+    report.add_irr_notes(raw.get("investment_case_report"))
+    business_case.add_irr_notes(raw.get("business_case_report"))
     return raw
 
 
@@ -2193,13 +2198,16 @@ def _stored_rates_problem(data: dict) -> str | None:
 
     basis = data.get("annuity_rate_basis")
     if basis is not None and basis not in ANNUITY_RATE_BASES:
-        return f"annuity_rate_basis must be one of {', '.join(ANNUITY_RATE_BASES)} (got {basis})"
+        shown = str(basis).encode("ascii", "backslashreplace").decode()
+        return f"annuity_rate_basis must be one of {', '.join(ANNUITY_RATE_BASES)} (got {shown[:40]})"
     try:
         if "discount_rate" in data:
             rate_in_force(data["discount_rate"])
         rates_in_force(data).real()
-    except (TypeError, ValueError) as exc:
-        return str(exc)
+    except (TypeError, ValueError, OverflowError) as exc:
+        # The text may repeat the stored value: keep it short and writable as UTF-8.
+        text = str(exc).encode("utf-8", "backslashreplace").decode()
+        return text if len(text) <= 300 else f"{text[:300]}…"
     return None
 
 
@@ -2261,13 +2269,17 @@ def _solver_config_from_dict(data: dict):
 def _dropped_goal(cfg_data: dict) -> list[dict]:
     """The stored goal values a load ignores, as ``[{field, value}]``."""
     from services.reliability_goal import invalid_goal_fields
-    return [{"field": k, "value": v if _json_finite(v) else str(v)}
+    return [{"field": k, "value": v if _json_finite(v) else ascii(v)}
             for k, v in invalid_goal_fields(cfg_data).items()]
 
 
 def _json_finite(v) -> bool:
-    """A value a JSON response can carry as-is (no NaN / inf)."""
-    return not (isinstance(v, float) and not math.isfinite(v))
+    """A value a JSON response can carry as-is (no NaN / inf and no half a character, at any depth)."""
+    try:
+        json.dumps(v, allow_nan=False, ensure_ascii=False).encode()
+    except ValueError:
+        return False
+    return True
 
 
 def _unique_project_name(base: str) -> str:

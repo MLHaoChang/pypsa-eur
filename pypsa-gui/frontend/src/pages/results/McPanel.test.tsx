@@ -589,6 +589,42 @@ describe('McPanel goal verdict', () => {
     expect(screen.getByTestId('elcc-size-Wind-North').textContent).toMatch(/6 MW installed · .* MW peak/)
   })
 
+  it('assumed failure data: the server\'s sentence with the goal, the figure and what is left out', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE,
+      result: {
+        ...DONE.result!,
+        goal: { target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false,
+          settle_draws: null, settle_reason: 'it depends on assumed failure data' },
+        assumed_ranges: { text: 'Not decided. It depends on “Mill 1”.', figure: '1 h a year in the good case, 9 in the bad case',
+          notes: ['A note.'] },
+        no_failure_data: { names: ['Solar'], text: '“Solar” has no failure data.' },
+      },
+    })
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent)
+      .toBe('Not decided. It depends on “Mill 1”. Goal: 3 h a year.')
+    expect(screen.getByTestId('mc-assumed-figure').textContent)
+      .toBe('Shortfall: 1 h a year in the good case, 9 in the bad case.')
+    expect(screen.getByTestId('mc-assumed-data').textContent).toBe('“Solar” has no failure data.A note.')
+  })
+
+  it('supply without failure data holds the goal back: said once, as the verdict', async () => {
+    const text = 'Not decided. The goal is reached if “Solar” never fails, but it has no failure data.'
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE,
+      result: {
+        ...DONE.result!,
+        goal: { target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false,
+          settle_draws: null, settle_reason: 'some supply has no failure data' },
+        no_failure_data: { names: ['Solar'], text, holds: true },
+      },
+    })
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent).toBe(`${text} Goal: 3 h a year.`)
+    expect(screen.queryByTestId('mc-assumed-data')).toBeNull()
+  })
+
   it('a finished run states its own draws, not the defaults (GK B3 (3) 3)', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue({
       ...DONE,
@@ -960,5 +996,22 @@ describe('McPanel — edited since the study (LC-41)', () => {
     } else {
       expect(screen.queryByTestId('mc-edited')).toBeNull()
     }
+  })
+})
+
+
+describe('McPanel: a site side that was assumed (E4-14)', () => {
+  it('stands beside the goal verdict and under the figure', async () => {
+    const row = {
+      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', site_critical: [], grid_critical: [], hub_study_differs: false,
+      text: 'This figure takes “hub” as the site.',
+    }
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE, result: { ...DONE.result, metrics: { ...METRICS, site_assumed: [row] },
+        goal: { target_lole_h: 3, verdict: 'miss', settle_draws: null, target_source: 'stored' } } } as never)
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent)
+      .toBe('Goal missed: above the 3 h/yr goal, with “hub” taken as the site')
+    expect(screen.getByTestId('site-assumed').textContent).toContain(row.text)
   })
 })

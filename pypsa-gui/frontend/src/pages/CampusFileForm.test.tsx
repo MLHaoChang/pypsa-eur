@@ -146,6 +146,15 @@ it('a number can be cleared and retyped; text that is not a number is not passed
   expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'sk_max_mva'], { value: 2500, source: 'user' })
 })
 
+it('a cable that stands for several links names them on one line that is not edited, never by its file key', () => {
+  const tree = { campus: { cables: { GRID: { from_bus: 'GRID', pypsa_names: ['grid_import', 'grid_export'] } } } }
+  const { container } = render(<CampusFileForm tree={tree} onSet={() => {}} onRemove={() => {}} />)
+  expect(screen.getByText('grid_import, grid_export').closest('p')!.textContent).toBe('Links of this connection: grid_import, grid_export')
+  expect(container.querySelectorAll('input')).toHaveLength(1)
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(document.body.textContent).not.toMatch(/pypsa_names/)
+})
+
 // Package G, G2: what each load is.
 const units = (load_kind?: unknown) => ({ campus: { units: {
   HALL: { kind: 'load', bus: 'MV', pypsa_name: 'hall', ...(load_kind === undefined ? {} : { load_kind }) },

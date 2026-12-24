@@ -17,14 +17,21 @@ const defaultsText = (d: LoadPfStatus['load_pf_defaults'], it: boolean, other: b
 function assumedText(rows: LoadPfRow[], campusFile: boolean, defaults: LoadPfStatus['load_pf_defaults']): string | null {
   const open = rows.filter(r => r.source === 'assumed')
   if (!open.length) return null
-  const which = rows.length === 1 ? 'the load' : open.length === rows.length ? `all ${rows.length} loads`
-    : `${open.length} of ${rows.length} loads`
+  const links = open.filter(isLink).length, noun = rows.some(isLink) ? 'loads and links' : 'loads'
+  const which = rows.length === 1 ? (links ? 'the link that draws power' : 'the load')
+    : open.length === rows.length ? `all ${rows.length} ${noun}` : `${open.length} of ${rows.length} ${noun}`
   const why = campusFile ? 'neither the project nor the campus file gives one' : 'the project gives none'
   const used = defaultsText(defaults, open.some(r => r.kind === 'it'), open.some(r => r.kind !== 'it'))
-  return `The power factor of ${which} is assumed, because ${why}${used && `: ${used}`}. To use your own, enter the power factor or the reactive demand of the load, then run again.`
+  const how = !links ? 'the power factor or the reactive demand of the load'
+    : links === open.length ? 'the power factor of the link in the campus file (Grid study)'
+    : 'the power factor on the load, or for a link in the campus file (Grid study)'
+  return `The power factor of ${which} is assumed, because ${why}${used && `: ${used}`}. To use your own, enter ${how}, then run again.`
 }
 
+const isLink = (r: LoadPfRow) => r.component === 'Link'
+
 function sourceText(r: LoadPfRow): string {
+  if (r.source === 'assumed' && isLink(r)) return 'Assumed (link that draws power)'
   if (r.source === 'assumed') return r.kind === 'it' ? 'Assumed (IT load)' : 'Assumed (other load)'
   if (r.source === 'campus file') return 'Entered in the campus file'
   const file = differs(r) ? `. Campus file: ${pfText(r.pf_campus_file)}` : ''
@@ -39,7 +46,8 @@ const differs = (r: LoadPfRow) => r.pf != null && r.pf_campus_file != null && pf
 export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
   const { load_mvar: run, load_pf_defaults: defaults } = status
   const changed = status.load_pf_changed ?? [], atOne = status.loads_at_pf_one ?? []
-  const rows = run?.rows ?? [], links = run?.links ?? []
+  const rows = run?.rows ?? [], links = run && atOne.length ? atOne : run?.links ?? []
+  const withLinks = rows.some(isLink)
   const apart = rows.filter(differs)
   const assumed = run ? assumedText(rows, run.campus_file, defaults) : null
 
@@ -52,7 +60,7 @@ export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
       ? 'The campus file could not be read, so this run did not use the power factors in it. Correct the file in Grid study, then run again.'
       : `${run.error[0].toUpperCase()}${run.error.slice(1)}.`),
     links.length > 0
-      && `${quoted(links)} ${links.length === 1 ? 'counts' : 'count'} at power factor 1 here, so the real voltage can be lower and the line loading higher; the campus study assumes ${defaults?.other}.`,
+      && `This run counted ${quoted(links)} at power factor 1, so the real voltage can be lower and the line loading higher. Run again: the app then assumes ${defaults?.other}.`,
     apart.length === 1
       && `The project and the campus file give different power factors for ${quoted([apart[0].load])}: ${pfText(apart[0].pf)} and ${pfText(apart[0].pf_campus_file)}. This run used the project's. Correct the one that is wrong, then run again.`,
     apart.length > 1
@@ -66,21 +74,21 @@ export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
       {assumed && <p className="text-muted">{assumed}</p>}
       {rows.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-text">Power factor of each load</summary>
+          <summary className="cursor-pointer text-text">Power factor of each load{withLinks && ' and link'}</summary>
           <table className="mt-1">
             <thead>
               <tr className="text-left text-muted">
-                <th scope="col" className="pr-4 font-medium">Load</th>
+                <th scope="col" className="pr-4 font-medium">{withLinks ? 'Load or link' : 'Load'}</th>
                 <th scope="col" className="pr-4 font-medium">Power factor (at peak MW)</th>
                 <th scope="col" className="font-medium">Source</th>
               </tr>
             </thead>
             <tbody>
               {rows.map(r => (
-                <tr key={r.load}>
+                <tr key={`${r.component ?? 'Load'} ${r.load}`}>
                   <td className="pr-4">
                     <button type="button" className="text-link underline underline-offset-2"
-                      onClick={() => openComponentField({ section: 'assets', panel: null, component: 'Load', entity: r.load, field: r.source === 'project' ? 'q_set' : 'load_pf' })}>
+                      onClick={() => openComponentField({ section: 'assets', panel: null, component: r.component ?? 'Load', entity: r.load, field: isLink(r) ? null : r.source === 'project' ? 'q_set' : 'load_pf' })}>
                       {r.load}
                     </button>
                   </td>
@@ -90,7 +98,10 @@ export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
               ))}
             </tbody>
           </table>
-          {rows.some(r => r.source === 'assumed') && (
+          {rows.some(r => r.source === 'assumed' && isLink(r)) && (
+            <p className="mt-1 text-muted">An electrolyser with a thyristor rectifier draws more reactive power at part load than this.</p>
+          )}
+          {rows.some(r => r.source === 'assumed' && !isLink(r)) && (
             <p className="mt-1 text-muted">
               A reactive demand of 0 counts as not entered, except in an imported grid.
               {' For a load at power factor 1, enter 1 as the power factor of the load.'}

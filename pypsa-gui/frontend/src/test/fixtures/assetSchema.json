@@ -1356,6 +1356,113 @@
       "technical_name": "mttr_hours"
      },
      {
+      "key": "outage_range",
+      "group": "performance",
+      "label": "Without failure data, assume",
+      "help": "Used only while no forced-outage rate is set. The reliability studies then run with the good and with the bad case, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, it is counted as never failing.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "enum",
+      "options": [
+       "primary_crusher",
+       "grinding_mill",
+       "flotation_line",
+       "stockpile_with_feeders_and_belts",
+       "fuel_cell",
+       "battery",
+       "ammonia_synthesis",
+       "own"
+      ],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "clear",
+      "technical_name": "outage_range"
+     },
+     {
+      "key": "failures_per_year_good",
+      "group": "performance",
+      "label": "Good case: failures a year",
+      "help": "How often it fails in a year in the good case.",
+      "unit_display": "per year",
+      "unit_storage": "per year",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "failures_per_year_good"
+     },
+     {
+      "key": "repair_hours_good",
+      "group": "performance",
+      "label": "Good case: hours to repair",
+      "help": "How long one failure lasts on average in the good case.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "repair_hours_good"
+     },
+     {
+      "key": "failures_per_year_bad",
+      "group": "performance",
+      "label": "Bad case: failures a year",
+      "help": "How often it fails in a year in the bad case. It has to be at least as bad as the good case. Empty: no bad case is known, and the goal stays undecided.",
+      "unit_display": "per year",
+      "unit_storage": "per year",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "failures_per_year_bad"
+     },
+     {
+      "key": "repair_hours_bad",
+      "group": "performance",
+      "label": "Bad case: hours to repair",
+      "help": "How long one failure lasts on average in the bad case.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "repair_hours_bad"
+     },
+     {
       "key": "p_max_pu_includes_outages",
       "group": "performance",
       "label": "Availability includes outages",
@@ -2216,6 +2323,24 @@
       "part": null,
       "blank": "empty",
       "technical_name": "criticality_tier"
+     },
+     {
+      "key": "physical_connection",
+      "group": "identity",
+      "label": "Physical connection",
+      "help": "The cable or transformer that this link is part of. Links with the same text are one connection, for example the import and the export link of one grid connection. The campus is drafted with one cable for them, and an outage takes them all. Give links that are separate connections a different text each. This does not change the solve.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "text",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "empty",
+      "technical_name": "physical_connection"
      }
     ]
    },
@@ -3080,6 +3205,113 @@
       "part": null,
       "blank": "clear",
       "technical_name": "mttr_hours"
+     },
+     {
+      "key": "outage_range",
+      "group": "performance",
+      "label": "Without failure data, assume",
+      "help": "Used only while no forced-outage rate is set. The reliability studies then run with the good and with the bad case, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, it is counted as never failing.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "enum",
+      "options": [
+       "primary_crusher",
+       "grinding_mill",
+       "flotation_line",
+       "stockpile_with_feeders_and_belts",
+       "fuel_cell",
+       "battery",
+       "ammonia_synthesis",
+       "own"
+      ],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "clear",
+      "technical_name": "outage_range"
+     },
+     {
+      "key": "failures_per_year_good",
+      "group": "performance",
+      "label": "Good case: failures a year",
+      "help": "How often it fails in a year in the good case.",
+      "unit_display": "per year",
+      "unit_storage": "per year",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "failures_per_year_good"
+     },
+     {
+      "key": "repair_hours_good",
+      "group": "performance",
+      "label": "Good case: hours to repair",
+      "help": "How long one failure lasts on average in the good case.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "repair_hours_good"
+     },
+     {
+      "key": "failures_per_year_bad",
+      "group": "performance",
+      "label": "Bad case: failures a year",
+      "help": "How often it fails in a year in the bad case. It has to be at least as bad as the good case. Empty: no bad case is known, and the goal stays undecided.",
+      "unit_display": "per year",
+      "unit_storage": "per year",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "failures_per_year_bad"
+     },
+     {
+      "key": "repair_hours_bad",
+      "group": "performance",
+      "label": "Bad case: hours to repair",
+      "help": "How long one failure lasts on average in the bad case.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "repair_hours_bad"
      }
     ]
    }
@@ -3898,6 +4130,69 @@
       "technical_name": "inflow"
      },
      {
+      "key": "rated_mva",
+      "group": "performance",
+      "label": "Rated apparent power",
+      "help": "Rated apparent power of the storage unit, for the harmonic screen. Leave empty when unknown: the check then reads unknown. It is never taken from the capacity.",
+      "unit_display": "MVA",
+      "unit_storage": "MVA",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "clear",
+      "technical_name": "rated_mva"
+     },
+     {
+      "key": "harmonic_source",
+      "group": "performance",
+      "label": "Harmonic source",
+      "help": "The drive topology or converter that sets the storage unit's harmonic currents. linear declares no harmonic emission. Leave empty when unknown: the check then reads unknown.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "enum",
+      "options": [
+       "linear",
+       "6-pulse",
+       "12-pulse",
+       "18-pulse",
+       "active-front-end",
+       "phase-angle",
+       "burst",
+       "thyristor-stack"
+      ],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "empty",
+      "technical_name": "harmonic_source"
+     },
+     {
+      "key": "harmonic_spectrum",
+      "group": "performance",
+      "label": "Harmonic spectrum",
+      "help": "Harmonic current per order, as order:% of rated current, e.g. 5:20, 7:14. Leave empty to use the default for the harmonic source.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "text",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "empty",
+      "technical_name": "harmonic_spectrum"
+     },
+     {
       "key": "outage_rate_value",
       "group": "performance",
       "label": "Forced-outage rate",
@@ -3953,6 +4248,113 @@
       "part": null,
       "blank": "clear",
       "technical_name": "mttr_hours"
+     },
+     {
+      "key": "outage_range",
+      "group": "performance",
+      "label": "Without failure data, assume",
+      "help": "Used only while no forced-outage rate is set. The reliability studies then run with the good and with the bad case, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, it is counted as never failing.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "enum",
+      "options": [
+       "primary_crusher",
+       "grinding_mill",
+       "flotation_line",
+       "stockpile_with_feeders_and_belts",
+       "fuel_cell",
+       "battery",
+       "ammonia_synthesis",
+       "own"
+      ],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "clear",
+      "technical_name": "outage_range"
+     },
+     {
+      "key": "failures_per_year_good",
+      "group": "performance",
+      "label": "Good case: failures a year",
+      "help": "How often it fails in a year in the good case.",
+      "unit_display": "per year",
+      "unit_storage": "per year",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "failures_per_year_good"
+     },
+     {
+      "key": "repair_hours_good",
+      "group": "performance",
+      "label": "Good case: hours to repair",
+      "help": "How long one failure lasts on average in the good case.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "repair_hours_good"
+     },
+     {
+      "key": "failures_per_year_bad",
+      "group": "performance",
+      "label": "Bad case: failures a year",
+      "help": "How often it fails in a year in the bad case. It has to be at least as bad as the good case. Empty: no bad case is known, and the goal stays undecided.",
+      "unit_display": "per year",
+      "unit_storage": "per year",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "failures_per_year_bad"
+     },
+     {
+      "key": "repair_hours_bad",
+      "group": "performance",
+      "label": "Bad case: hours to repair",
+      "help": "How long one failure lasts on average in the bad case.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "repair_hours_bad"
      }
     ]
    }
@@ -4399,6 +4801,113 @@
       "part": null,
       "blank": "clear",
       "technical_name": "mttr_hours"
+     },
+     {
+      "key": "outage_range",
+      "group": "performance",
+      "label": "Without failure data, assume",
+      "help": "Used only while no forced-outage rate is set. The reliability studies then run with the good and with the bad case, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, it is counted as never failing.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "enum",
+      "options": [
+       "primary_crusher",
+       "grinding_mill",
+       "flotation_line",
+       "stockpile_with_feeders_and_belts",
+       "fuel_cell",
+       "battery",
+       "ammonia_synthesis",
+       "own"
+      ],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "clear",
+      "technical_name": "outage_range"
+     },
+     {
+      "key": "failures_per_year_good",
+      "group": "performance",
+      "label": "Good case: failures a year",
+      "help": "How often it fails in a year in the good case.",
+      "unit_display": "per year",
+      "unit_storage": "per year",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "failures_per_year_good"
+     },
+     {
+      "key": "repair_hours_good",
+      "group": "performance",
+      "label": "Good case: hours to repair",
+      "help": "How long one failure lasts on average in the good case.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "repair_hours_good"
+     },
+     {
+      "key": "failures_per_year_bad",
+      "group": "performance",
+      "label": "Bad case: failures a year",
+      "help": "How often it fails in a year in the bad case. It has to be at least as bad as the good case. Empty: no bad case is known, and the goal stays undecided.",
+      "unit_display": "per year",
+      "unit_storage": "per year",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "failures_per_year_bad"
+     },
+     {
+      "key": "repair_hours_bad",
+      "group": "performance",
+      "label": "Bad case: hours to repair",
+      "help": "How long one failure lasts on average in the bad case.",
+      "unit_display": "h",
+      "unit_storage": "h",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": "own"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "repair_hours_bad"
      }
     ]
    }

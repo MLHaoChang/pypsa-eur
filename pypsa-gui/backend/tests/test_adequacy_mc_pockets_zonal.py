@@ -527,4 +527,7 @@ def test_b5_the_zonal_result_without_pockets_is_masters_whole_dict():
             default=str,
         )
     )
+    # E4-11 only adds what a verdict on one period needs, beside the pinned figures.
+    for period in got["mc"]["by_period"].values():
+        assert {k: period.pop(k) for k in ("years", "event_h", "resolution_floor_h")}
     assert got == golden
