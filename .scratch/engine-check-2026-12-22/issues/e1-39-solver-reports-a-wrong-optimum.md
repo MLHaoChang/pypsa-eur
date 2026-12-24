@@ -22,3 +22,7 @@ It touches every result that says how close it is to the best plan.
 **Done when:** the case returns 970, the random comparison finds no difference, and the result page never claims a gap the solver got wrong.
 
 A report to the HiGHS project is something sent outside: the owner decides that.
+
+## Another reason for the new pin (24 December)
+
+HiGHS 1.14.0 and 1.15.1 end the whole process (segmentation fault in the presolve rule "Aggregator") on 1 of 300 random ammonia sites with on/off units, every time; 1.16.1 solves it. Seen by the builder of the ammonia site's real starts. Since #3311 the app leaves presolve out for such plans, so it should not reach this rule. The second PR (pin 1.16.1) takes that plan as a test case.
