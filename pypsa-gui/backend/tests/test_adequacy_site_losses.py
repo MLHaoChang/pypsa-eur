@@ -564,3 +564,29 @@ def test_an_import_from_a_grid_that_is_short_itself_is_never_counted_too_high():
         assert lole[0] >= 2 * (least > SHORTFALL_TOL)
         kinds.add((bool(lole[0]), bool(least > SHORTFALL_TOL), bool(grid < a + b)))
     assert {(True, True, True), (False, False, True)} <= kinds
+
+
+def test_what_the_result_says_of_the_most_that_can_be_lost():
+    """UX (68): names in a list, the reason for what applies, and the line of a run that did not finish."""
+    from types import SimpleNamespace
+
+    from services.adequacy import lossy_run as L
+    from services.adequacy.start_range import undecided_text
+
+    ways = SimpleNamespace(parts=[SimpleNamespace(worst=(1, 1))], pockets=())
+    none = SimpleNamespace(parts=[], pockets=())
+    one = L.worst_ways_said(none, 5.0, ["a"])
+    assert "inside “a” lose while its feeders are out" in one["text"]
+    assert (one["held"], one["line"]) == (L.HELD_INSIDE, L.INSIDE)
+    many = L.worst_ways_said(none, 5.0, list("abc"))
+    assert "inside “a”, “b” and “c” lose while their feeders are out" in many["text"]
+    assert (
+        "“e” and 2 more lose" in L.worst_ways_said(none, 5.0, list("abcdefg"))["text"]
+    )
+    both = L.worst_ways_said(ways, 5.0, ["a"])
+    assert (both["held"], both["line"]) == (L.HELD_BOTH, L.WAYS)
+    assert L.worst_ways_said(ways, 5.0)["held"] == L.HELD
+    text = undecided_text(2.0, 1.0, 5.0, 3.0, draws=10, most=10, covers=["x", "y", "z"])
+    assert "also covers x, y, and z." in text
+    text = undecided_text(2.0, 1.0, 5.0, 3.0, draws=10, most=10, covers=["x", "y"])
+    assert "also covers x and y." in text

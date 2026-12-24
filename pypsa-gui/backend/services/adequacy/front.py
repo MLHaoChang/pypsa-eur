@@ -1316,8 +1316,8 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
             x
             for x in (
                 result.get("range_note"),
-                f"The simulated ranges of {', '.join(ways)} count the losses of the way that loses least, where power "
-                "has several, so their upper ends can be too low.",
+                f"The simulated ranges of {', '.join(ways)} leave out the most that can be lost, on the way that loses "
+                "most or inside a section while it is cut off, so their upper ends can be too low.",
             )
             if x
         )

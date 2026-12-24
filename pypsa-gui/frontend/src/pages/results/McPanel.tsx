@@ -814,7 +814,7 @@ export function McPanel() {
               )}
               {m?.worst_ways && (
                 <p className="text-[10px] text-muted" data-testid="elcc-worst-ways">
-                  These credits count the losses of the cable or transformer that loses least, where power has several ways.
+                  These credits leave out the most that can be lost: on the way that loses most, or inside a section while it is cut off.
                 </p>
               )}
               {m?.worst_starts && (

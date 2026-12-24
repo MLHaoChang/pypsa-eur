@@ -162,8 +162,11 @@ def site_parts(n, inputs, seen, netted_mw, beside, firm=(), cfg=None) -> tuple:
     return tuple(out), loss_notes(found, cfg)
 
 
-#: The ``kind`` and name of the line for ways not looked at (``rare_outages``).
-WAYS = "losses on the longer ways"
+#: The ``kind`` of the line for a run not finished (``rare_outages``), and its
+#: name where power has several ways.
+WAYS = "losses on the way that loses most"
+#: Its name where only the losses inside a cut-off section are left out.
+INSIDE = "losses inside a section while it is cut off"
 #: Why a pass is withheld when only the way that loses most breaks the goal.
 HELD = (
     "The goal holds if power takes the cable or transformer that loses least, but not if it takes the one that loses "
@@ -173,6 +176,12 @@ HELD = (
 HELD_INSIDE = (
     "The goal holds without what is lost inside a section that must stay on while its feeders are out, but not with the "
     "most that can be. Give that section more supply of its own, or reduce its losses."
+)
+#: The same where one run counts both.
+HELD_BOTH = (
+    "The goal holds for the expected losses, but not with the most that can be lost: on the way that loses most, and "
+    "inside a section that must stay on while its feeders are out. Plan more supply, give that section more of its own, "
+    "or reduce these losses."
 )
 
 
@@ -201,11 +210,15 @@ def worst_ways(inputs):
 
 def worst_ways_said(inputs, per_year: float, inside=()) -> dict:
     """What a result says about the run of ``worst_ways(inputs)``: ``text``,
-    what the upper end ``covers`` and why a pass is ``held``. ``inside``: the
-    sections without supply of their own that lose power inside."""
+    what the upper end ``covers``, why a pass is ``held`` and the name of the
+    ``line`` when it did not finish. ``inside``: the sections without supply of
+    their own that lose power inside."""
+    from services.adequacy.critical_feeders import _quoted
+
     ways = any(p.worst for p in inputs.parts)
     names = [p.name for p in inputs.pockets if p.lossy_load is not None]
-    names = [f"“{x}”" for x in (*names, *inside)]
+    names = [*names, *inside]
+    sections = _quoted(names)
     text, covers = [], []
     if ways:
         covers.append(
@@ -217,18 +230,17 @@ def worst_ways_said(inputs, per_year: float, inside=()) -> dict:
             "loses most."
         )
     if names:
-        covers.append(
-            f"the most that is lost inside {' and '.join(names)} while cut off"
-        )
+        covers.append(f"the most that is lost inside {sections} while cut off")
         text.append(
-            f"What cables and transformers inside {' and '.join(names)} lose while its feeders are out is only in the "
-            "upper end of the range, at the most it can be."
+            f"What cables and transformers inside {sections} lose while {'their' if len(names) > 1 else 'its'} feeders "
+            "are out is only in the upper end of the range, at the most it can be."
         )
     text.append(f"At that end {per_year:.3g} h/yr would be expected.")
     return {
         "text": " ".join(text),
         "covers": covers,
-        "held": HELD if ways else HELD_INSIDE,
+        "held": HELD_INSIDE if not ways else HELD_BOTH if names else HELD,
+        "line": WAYS if ways else INSIDE,
     }
 
 
@@ -313,7 +325,7 @@ def loss_notes(found, cfg) -> list[str]:
     if found.resistive and not getattr(cfg, "transmission_losses", 0):
         out.append(
             "The study counts what cables and transformers lose, but the plan was sized without these losses. Switch on "
-            "“transmission losses” to size for them."
+            "“Enable transmission losses” in the solver settings and solve again to size for them."
         )
     return out
 

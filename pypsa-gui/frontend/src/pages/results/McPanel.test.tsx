@@ -547,7 +547,7 @@ describe('McPanel ELCC table', () => {
       metrics: { ...METRICS, worst_ways: { lole_h_per_year: 19, text } } } })
     await openPanel()
     expect((await screen.findByTestId('mc-worst-ways')).textContent).toBe(text)
-    expect(screen.getByTestId('elcc-worst-ways').textContent).toContain('loses least')
+    expect(screen.getByTestId('elcc-worst-ways').textContent).toContain('leave out the most that can be lost')
   })
 
   it('states that credits do not add up', async () => {

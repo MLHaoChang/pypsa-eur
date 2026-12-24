@@ -460,8 +460,10 @@ def undecided_text(
     """Why a study with such generators is not decided, and what helps; all hours per year. ``covers``: what the upper
     end covers besides chance, else the worst starts."""
     covers = covers or ("the worst chance measured that a generator fails to start",)
+    *first, last = covers
+    also = f"{', '.join(first)}{',' * (len(first) > 1)} and {last}" if first else last
     return (
         f"Not decided: about {hours:.3g} h/yr are expected, and {undecided_note(goal)}, {low:.3g} to {high:.3g} h/yr. "
-        f"The upper end also covers {' and '.join(covers)}. "
+        f"The upper end also covers {also}. "
         f"{_way_on(draws, most, chance=False)}"
     )

@@ -661,16 +661,18 @@ def _at_worst_ways(
     except BatchStopped:
         stopped = True
     if stopped:
-        return res, worst, [unknown(inputs, WAYS, WAYS)]
+        name = worst_ways_said(inputs, 0.0, inside)["line"]
+        return res, worst, [unknown(inputs, name, WAYS)]
     there = whole(there) if whole else there
     hours = float(there["lole_hours"]) / (float(inputs.nyears) or 1.0)
+    said = worst_ways_said(inputs, hours, inside)
     out = ends_of(res, there)
     out["worst_ways"] = {
         "lole_hours": float(there["lole_hours"]),
         "lole_h_per_year": hours,
         "event_h": there.get("event_h"),
         "range_h": out["lole_ci"],
-        **worst_ways_said(inputs, hours, inside),
+        **{x: said[x] for x in ("text", "covers", "held")},
     }
     return out, worst, []
 
