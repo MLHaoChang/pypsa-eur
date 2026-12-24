@@ -592,7 +592,7 @@ def test_a_solved_load_that_is_text_is_rated_at_its_set_point_and_named():
     _set(n, "loads_t", "p", it="many")
     draft = draft_campus(n)
     assert (
-        f"load it: its solved power cannot be read; rated at its set point, {peak:.1f} MW"
+        f"load it: in the draft at its set point, {peak:.1f} MW, because its solved power cannot be read"
         in lines_about(draft, "load it")
     )
     (unit,) = [

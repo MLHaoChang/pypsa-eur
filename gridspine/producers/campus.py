@@ -592,7 +592,7 @@ def _peak_load(n, lname, skipped) -> float:
     except (TypeError, ValueError):
         p_set = n.loads_t.p_set
         peak = float(p_set[lname].max() if lname in p_set.columns else n.loads.at[lname, "p_set"])
-        skipped.append(f"load {lname}: its solved power cannot be read; rated at its set point, {peak:.1f} MW")
+        skipped.append(f"load {lname}: in the draft at its set point, {peak:.1f} MW, because its solved power cannot be read")
         return peak
 
 
