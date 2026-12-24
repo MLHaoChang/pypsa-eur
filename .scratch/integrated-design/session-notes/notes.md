@@ -1,0 +1,56 @@
+- 21:10 resumed in a new container. #3283: UX, GK app, 2nd pass OK @fc28a704; Security renewal open; batch 19. 5a: worktree goal (branch claude/integrated-design-goal from ccf3f277), 2nd pass's two test suggestions go in, then check.sh, PR, ask GK A2 + GK app, tell P0 the number
+- goal head 89ef990b in check.sh (bg). then: body HEADSHA/CHECKS, open PR, ask GK A2 (session_01G7qCukHXsgV2UEkGxhWdJd) + GK app, tell P0
+- SECURITY OK #3283 -> all four OK @fc28a704
+- 5a = PR #3300 @89ef990b open; next: reviews GK A2+GK app, P0 told, CI
+- 5b started: worktree gpage, branch claude/integrated-design-goal-page (from 89ef990b). design: backend services/integrated_design/goal_page.py makes rows+sentence+patch; route GET+POST integrated-design/goal; frontend pages/hubDesign/IntegratedGoal.tsx not mounted
+- 5b: backend+tests+frontend+shots script written (uncommitted) in gpage; reviewing shots in $S/gshots
+- 5b committed locally (gpage); mutation in wt1/wt2 -> mut1.log mut2.log; reviews by 2 agents next; then check.sh, PR
+- 5b reviews in (spec+standards): fixing: held proposals in goal.py settings, make-up per product+confirm, 3.0==3, >8760, precision, · separator, problem sentences, Checking state, focus, describedby. then mutation again, check.sh
+- 5b review fixes committed 1838d5b56421b23c06de0513155b17511aba8dfd; mutation again (mut1/2.log), then check.sh gpage
+- mutation: 274/300 caught; survivors fixed/tested, second run mut2.log; check.sh gpage running -> then PR body, open PR 5b
+- PR body draft: $S/pr-page.md (fill @HEAD@ @RAW@ @CHECKS@)
+- 5b head 426dfa1f incl. approval card (GK app condition of #3300) ; check running, pushes itself; then warm.py on goal_card, PR body, open, ask UX/GK app/second pass/Security
+- #3283/#3300 owner journeys red = ctx.open (#3263), fixed by 2d13f8c9 in batch 11/12, commented on #3283; comes with master
+- mutation final: goal_page 277/284, goal_card 23/23; wt2 has 1 uncommitted test (stored share_of/off) for the next push
+- head 8f86a3ec411d005c6525f68ec10d2e77f7861730; check restarted
+- GK A2 OK #3300; 3 asks (no_failures>2 refused, unit stored for not_delivered, 8760) going into 5b via wt2; eens_share ruling in #3300 comment (share of yearly demand of the loads the target counts, before shifting; shifted=0; price/contract cuts own line; worst stage beside total)
+- head 16ef629fe32e1d9e62b9ff42f2fbcd6b7c476178 = everything incl GK A2 asks; check restarted (3rd)
+- #3313 = 5b OPEN @16ef629f, subscribed; reviews asked UX/GK app/2nd pass/Security; coordinator told. Next: reviews; PR 6 waits for P0 PR 2
+- NEW from coordinator 00:29: take #3144 (merge claude/batch-1222-45 into its branch, renewals), then build G1 1b site_facts on it; asked builder (generic engine) for notes, told planning lead
+- 1b exists: claude/g1-products-goals @0b7c044a (builder gave both over). #3144 merged locally 4b80e7d7, check.sh facts running (pushes). Next: merge 4b80e7d7 into 1b (wt prod), review, contracts.py overlap w/ #3300/#3313, PR 1b, then hook _offer in goal page. Builder's traps in notifications 00:30
+- 1b merge committed locally in prod; schema 5; mutation wt1 (warm.py site_facts) -> mut1.log; reviews; PR
+- 1b spec review findings to fix (after standards review + mutation): critical goal only microgrids (asked planning lead), placeholder deliveries (growth_inputs set:false, unset_periods) are no contract, export proposed only when exports connected/undecided, docstring about source; for hookup PR: subjects fact, reasons for left-out products, page shows contract per period
+- 00:55 UTC: #3313 security asks fixed @7ba98b14ab9bb190879f8a9a430ff00dad1cfb47 (local), check bo8dxafx5 queued after bujs568he, pushes itself; then comment on PR + tell Security (diff from 16ef629f)
+- 1b fixes @46442a784dded51f28c5fddf98e34126eb78bade in $S/prod (subjects(), placeholders, critical goal microgrids only); mutation bzxsfsgvi on 44a45ec7 in wt1 -> mut1.log; planning lead asked which goals per template; then full check, push, PR stacked on #3144; message P0 about SCHEMA_VERSION 5
+- Planning lead (6) agreed: critical 3 h only microgrids; H2/ammonia only 99 %; placeholder no contract. RULE for the hook-up PR (also microgrids): when the user set the all-load hours, a stricter proposed critical-load goal must not be ticked beside it.
+- #3144 pushed @4b80e7d7b05906df31f9d77dc9fe0048abb8a3f2, renewals asked (A2, app, second pass, UX)
+- 01:28 UTC: #3313 GK app asks fixed too (commit after 7ba98b14), full check re-started, pushes itself; then comment on PR, tell Security + GK app. #3144 renewed by GK app, GK A2; waiting second pass, UX, CI (test_queued_solve_keeps_project_state red on the batch, merge lead has the fix: take the batch's next head)
+- 01:35: #3313 second pass ask fixed too; check restarted (pushes itself), then ONE comment on the PR answering Security, GK app, second pass + messages; mutation of the new goal_page lines still owed
+- new routes need rows in services/_project_write_rules.py, test_viewer_role_gate ALLOWED, test_write_surface_lock_policy; run these tests
+- 01:52: #3313 UX's 8 changes built; check running, pushes; then ONE PR comment (Security, GK app 3 asks, second pass, UX), update PR body (16 shots, sha), messages to 4. UX told: CO2 'empty its field' needs tick first; 'first dimensioned' stays on the result page/report
+- 1b @see git log in prod; survivors: grids < set(C.GRIDS) equivalent; has_scenarios guard equivalent. check queued after gpage's, nopush->push
+- #3300 red owner journeys commented (same as #3283)
+- 02:35: #3313 pushed @03102c6440f3eea24d5ff04aae1820f2d33a9076, comment + 4 messages sent; mutation mut3/mut4 (wt1) result goes into the PR body; asked UX about 'as first sized' elsewhere
+- GK app's new ask on #3313 (readback validate) committed in gpage; check queued after prod; then short PR comment + message GK app, others: small diff
+- 03:00: 1b open as #3322 @fb3fa1ddb952ad0844f6e997d9461ae80708029e, subscribed, reviews asked (A2, app, P0, planning lead, second pass). CI runs mass-cancelled 02:50 (25 branches), asked coordinator who restarts #3144; do not re-run myself. gpage check bevecr8xz running @665168c6
+- OWN-RUNS-1: no own full CI run for PRs landing through a batch; run affected tests locally in full, state them with the head in the PR text (#3144, #3322, #3313). Next PR 6 when P0's PR 2 is up
+- mutation @03102c64: goal_card 33/33, goal_page 350/358; add tests with the next gpage commit: CO2 limit 0 is kept, a year outside 1..9999 is unread; others equivalent (empty prices, field typed again, dead config key)
+- 03:35 #3313 pushed @665168c6b537e2d391f94118b5b37929d42152c8, asked Security+GK app; waiting UX, second pass; affected tests chain after prod's
+- 1b: 106/106 affected files pass, in PR text. NEXT: hook-up PR in $S/hook, branch claude/integrated-design-goal-facts = gpage + prod
+- 04:05 HOOK-UP: $S/hook claude/integrated-design-goal-facts @7bf84ada77 (not pushed). Reviews (2 agents) + mutation bxn59x9bs (mut5-7.log) running; then pictures (.small, all changed) into shots-goal, prepush+affected, PR (stacked on #3313, #3322). Tell #3313 body: 2 mutation tests are in the hook-up PR. Second pass OK #3313 @665168c6
+- 04:15 hook @ff2142b42e (review findings fixed; new stored key `chosen`). Check+push+affected running after gpage's affected; mutation mut6-9. Then open PR (base master, stacked #3313 @665168c6 + #3322 @fb3fa1dd; own part: git diff 6cf73a5ff4..HEAD); reviewers UX, GK app, second pass, planning lead (rule), Security (409). GK app OK #3313 @665168c6 on condition of green tests incl. test_harness_engine_loops, test_run_profile_microgrid
+- A2 OK #3322; conditions (growth factors, reasons) in hook-up commit after ff2142b42e; mutation must also cover site_facts lines
+- second pass OK #3322 (its 2 tests are in hook-up). #3322 waiting: GK app verdict, P0, planning lead. #3313 waiting: UX, Security
+- mutation hook-up: goal_page 18/18 (2nd), goal 22/23 (311 equivalent: one row per scope), site_facts label survivors tested; mut10 (growth lines) running
+- mut10: 8/8 killed. PR body draft pr-hook.md (SHA placeholder @@)
+- UX OK #3313 @665168c6 (only Security open). UX: change 'as first dimensioned' to 'as first sized' on result page+report in the listing PR
+- #3313 owner journeys red commented
+- #3313: 317/317 pass, in PR text; hook check running
+- GK app OK #3313 stands; condition = batch full run green incl. test_run_profile_microgrid (result now in PR text)
+- 05:35 #3313 CI red GUI frontend = my label (uiCopyGuard). Fixed gpage 99ab0233 (label + pictures); check+push running, then hook c2762c65 (gpage merged in). AFTER push: comment #3313 (fix + diff from 665168c6), update pr-page.md shas, tell reviewers (label only), open hook PR (pr-hook.md, replace @@, base diff 6cf73a5ff4), 13 affected files (from old head) rerun via extras. check.sh now runs uiCopyGuard
+- planning lead OK #3322; its condition 6 (left-out goals named) in hook commit
+- 06:05 #3313 pushed @99ab02338e898c3ab5c1f6bbe9e7d3aa9625f146, commented; asked UX, GK app, second pass, Security to renew
+- GK app OK #3322 (cond. full run incl. test_energy_hub_templates_e2e) and #3313 @99ab0233; only P0 open on #3322
+- 06:09 batch 12 merged (#3228 #3245 #3262)
+- merge lead: #3283 in batch 23, #3144 in batch 27, nothing to push. told: then #3300, #3313; #3322 after #3144
+- 06:55 hook-up PR #3345 @d6dc2c1ecce3e198388c8ae7c3ad96d20a001e56 open; reviews asked UX, GK app, A2, planning lead, second pass, Security
