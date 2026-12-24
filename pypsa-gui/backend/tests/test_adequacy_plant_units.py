@@ -145,3 +145,40 @@ def test_a_plant_built_over_the_years_has_whole_units():
         assert abs(short[:, k].mean() - want[p]) < 3.5 * short[:, k].std(
             ddof=1
         ) / np.sqrt(600)
+
+
+def test_a_row_of_twelve_units_takes_the_largest_surveyed_group():
+    """The survey ends at eight: what takes all of the eight takes the whole row of twelve."""
+    from services.adequacy.joint_unit_failures import joint_shares
+
+    twelve, eight = joint_shares(12, "run"), joint_shares(8, "run")
+    assert twelve.group == 8
+    assert set(twelve.by_size) == {1, 2, 3, 4, 5, 6, 7, 12}
+    assert dict(twelve.of_one())[12] == pytest.approx(dict(eight.of_one())[8])
+    assert sum(k * x for k, x in twelve.by_size.items()) == pytest.approx(12)
+    plant = _plant(12, 120.0, joint="mean")
+    out = [_screen([plant], load)["metrics"] for load in (120.0, 1.0)]
+    # Each unit is out 10 % of the time, whatever fails together.
+    short = [out[0]["eue_mwh"] / 8760, out[1]["lole_hours"]]
+    assert short[0] == pytest.approx(12.0, rel=1e-6)
+    # All twelve at once: 1e-12 of the year were they independent.
+    assert out[1]["lole_hours"] > 1e6 * 8760 * 1e-12
+    drawn = (_drawn([plant]) < 90.0 - 1e-9).sum(axis=1)
+    error = drawn.std(ddof=1) / np.sqrt(len(drawn))
+    want = _screen([plant], 90.0)["metrics"]["lole_hours"]
+    assert abs(drawn.mean() - want) < 3.5 * error
+
+
+def test_two_rows_of_two_fail_independently_and_one_row_of_four_does_not():
+    """One spare unit. The two rows' hours are those of two separate laws; the one row's joint failures cost more."""
+    from services.adequacy import plant_chain
+
+    rows = [_plant(2, 20.0, joint="high", name=x) for x in ("a", "b")]
+    one = _plant(4, 40.0, joint="high")
+    two = _screen(rows, 30.0)["metrics"]["lole_hours"]
+    down = plant_chain.unit_law(rows[0]).stationary  # of one row: 0, 1 or 2 out
+    both = np.convolve(down, down)
+    assert two == pytest.approx(8760 * both[2:].sum(), rel=1e-9)
+    assert _screen([one], 30.0)["metrics"]["lole_hours"] > two
+    short = (_drawn(rows) < 30.0 - 1e-9).sum(axis=1)
+    assert abs(short.mean() - two) < 3.5 * short.std(ddof=1) / np.sqrt(len(short))
