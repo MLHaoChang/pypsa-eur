@@ -32,3 +32,9 @@ Tests: case after the click = the design's list by unit and year, to the euro; t
 - "Not every grid check is decided" (verdict reason) repeats "The grid checks are not decided: …" in `missing`: drop one.
 - `Check.assumed` can hold 15 names: show a count first.
 - UX's two optional words of #3345: where to tick "Critical bus"; no quotes around "3 more products".
+
+## State 24 Dec, backend done (98803a44 on claude/integrated-design-take, local)
+- Undo steps end with a save, so the text says "until you save or close the project".
+- The button PR must save the project right after the click (autosave, `clear_undo=false`): the island file is written at once, the network only with a save. Closed without a save, the two would not fit.
+- Body of the POST is `{project, seen}`; `seen` also covers the project's folder.
+- Notes the page must show: UNDO, CAMPUS, NO_BRIDGE, lost places in the 3D view.
