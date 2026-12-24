@@ -151,11 +151,17 @@ def _firm_grid_may_bind(report, n) -> bool:
             return n is None or len(n.links) > 0
         if part["mode"] != "hub_side":
             return False
-        own = {lk for a in part.get("grid_areas") or () if a["sampled"] for lk in a["links"]}
+        own = {
+            lk
+            for a in part.get("grid_areas") or ()
+            if a["sampled"]
+            for lk in a["links"]
+        }
         caps = {m["name"]: float(m["cap_mw_max"]) for m in part["import_link_models"]
                 if m["model"] not in ("islanded", "excluded") and m["name"] not in own}  # fmt: skip
         return bool(caps) and not (
-            n is not None and _grid_has_enough(n, caps, {str(b) for b in part["excluded_buses"]})
+            n is not None
+            and _grid_has_enough(n, caps, {str(b) for b in part["excluded_buses"]})
         )
     except Exception:  # noqa: BLE001  unreadable proves nothing
         return True
@@ -176,7 +182,9 @@ def _grid_has_enough(n, caps: dict, grid_buses: set) -> bool:
     eff = n.get_switchable_as_dense("Link", "efficiency")
     for lk, cap in caps.items():
         (end,) = {str(n.links.at[lk, c]) for c in ("bus0", "bus1")} & grid_buses
-        need[side[end]] = need.get(side[end], 0.0) + cap / min(float(eff[lk].min()), 1.0)
+        need[side[end]] = need.get(side[end], 0.0) + cap / min(
+            float(eff[lk].min()), 1.0
+        )
     gens = n.generators
     gens = gens[~slack_generator_mask(gens) & ~gens["p_nom_extendable"].astype(bool)]
     electric = set(electrical_columns(n, list(n.buses.index)))
