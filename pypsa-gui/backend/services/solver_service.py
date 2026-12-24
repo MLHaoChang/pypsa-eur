@@ -845,7 +845,6 @@ def _seal_applied(network, record) -> None:
         network.meta[APPLIED_KEY] = record
 
 
-@_run_deadline.one_run()
 def run_simulation(
     config: SolverConfig,
     network: pypsa.Network,
@@ -914,6 +913,8 @@ def run_simulation(
     # once-guarded wrapper after the apply; stays None on the PF path / pre-apply.
     restore_modelling = None
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
+    # One time limit for all solves of this run. Not as a decorator: `run_simulation` stays its own code object.
+    _one_time_limit = _run_deadline.begin()
     try:
         # Compile user code + curtailment wrapper INSIDE the try so a
         # ValueError (e.g. user-code disabled gate) or SyntaxError gets
@@ -1591,6 +1592,7 @@ def run_simulation(
 
                             def _solve_once() -> tuple[str, str]:
                                 _check_stop(stop_event, phase, "before the next solve")
+                                ensure_link_port_frames(network)
                                 got = network.optimize(
                                     solver_name=config.solver_name,
                                     transmission_losses=bool(config.transmission_losses),
@@ -2204,6 +2206,7 @@ def run_simulation(
              "refusal": {"code": exc.code, "message": str(exc)}}
             if isinstance(exc, _co2_cap.Co2CapRefusal) else None))
     finally:
+        _run_deadline.finish(_one_time_limit)
         # Tear down the abort watcher FIRST so no stray KeyboardInterrupt can be
         # injected during cleanup (disarm already stopped injection at the solve
         # boundary; shutdown joins the watcher thread).
