@@ -531,7 +531,7 @@ def same_party(a: str | None, b: str | None) -> bool:
 def _meter_sides(n, cfg: CommercialConfig) -> tuple[set[str], set[str]]:
     """(site-side buses, grid-side buses reached from them). The search runs
     from the import members' site side (bus1) over lines, transformers and
-    Links other than the meter's, those switched off left out; the meter's grid side (import members' bus0,
+    Links other than the meter's; the meter's grid side (import members' bus0,
     the export Link's bus1) is never entered (review 2.2c round 2 #2). A
     grid-side bus the search reaches is a connection that bypasses the meter."""
     meter = set(import_links(cfg)) | ({cfg.export_link} if cfg.export_link else set())
@@ -549,7 +549,7 @@ def _meter_sides(n, cfg: CommercialConfig) -> tuple[set[str], set[str]]:
 
     for comp, ends in (("lines", ("bus0", "bus1")), ("transformers", ("bus0", "bus1")),
                        ("links", ("bus0", "bus1", "bus2", "bus3", "bus4"))):
-        df = in_the_run(getattr(n, comp))
+        df = getattr(n, comp)
         cols = [c for c in ends if c in df.columns]
         for name, row in df[cols].iterrows():
             if comp == "links" and name in meter:
