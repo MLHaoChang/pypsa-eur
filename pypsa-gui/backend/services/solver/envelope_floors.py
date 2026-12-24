@@ -200,11 +200,16 @@ def _share(p: float, *available: float) -> float:
 
 
 def _start_level(n: pypsa.Network, unit: str) -> float | None:
-    """The level a load-side unit holds all year when it does not start and end the year alike, else None."""
+    """The level a load-side unit holds all year when its start level is set, else None: free where the year, or each
+    investment period, starts and ends alike. With periods the per-period switches come first, as in the solve."""
     from services.solver import bess_roles
 
     su = n.storage_units.loc[unit]
-    if bool(su["cyclic_state_of_charge"]) or unit not in bess_roles.scheduled(n):
+    alike = bool(su["cyclic_state_of_charge"])
+    if len(n.investment_periods):
+        alike = bool(su["cyclic_state_of_charge_per_period"]) or (
+            alike and not bool(su["state_of_charge_initial_per_period"]))
+    if alike or unit not in bess_roles.scheduled(n):
         return None
     return float(su["state_of_charge_initial"])
 
@@ -292,9 +297,9 @@ def refusals(n: pypsa.Network, floors: dict[str, float]) -> list[str]:
         out += _unit_refusals(n)
     if (floors.get("power_floor_mw", 0) > 0 or floors.get("energy_floor_mwh", 0) > 0) and not has_smoothing_battery(n):
         off = marked_out_of_service(n)
-        out.append("envelope_floors sets a power or energy floor, but "
-                   + (f"the smoothing batteries are out of service ({', '.join(f'“{b}”' for b in off)})" if off
-                      else "no battery is marked as a smoothing battery"))
+        out.append("The sizing asks for a smallest power or energy of the smoothing batteries, but "
+                   + (f"all of them are out of service: {', '.join(f'“{b}”' for b in off)}." if off
+                      else "no battery is marked as one."))
     if floors.get("backup_mwh", 0) > 0 and not backup:
         out.append("envelope_floors sets backup_mwh, but no Store is flagged backup_reserve")
     return out

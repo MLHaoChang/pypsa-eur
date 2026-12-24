@@ -552,11 +552,11 @@ def test_a_shaped_band_no_battery_can_reach_is_not_cut():
     c = slr._torsional(n, t, {"p_sm": 5.0})
     assert (c["ok"], c["lever"], c["cut"]) == (False, "none", {})
     assert c["note"] == (
-        "8 MW are needed, but the smoothing batteries reach 6 MW at most"
+        "8 MW is needed, but the smoothing batteries reach 6 MW at most. "
+        "Raise their largest size, or lower the load swing."
     )
-    assert (
-        _check(_cur(_row("pass_shaped")), flagged=False)["note"]
-        == "no battery is marked as a smoothing battery"
+    assert _check(_cur(_row("pass_shaped")), flagged=False)["note"].startswith(
+        "No battery is marked as a smoothing battery. The app has no setting"
     )
 
 

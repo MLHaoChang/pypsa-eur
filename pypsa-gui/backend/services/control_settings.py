@@ -254,6 +254,8 @@ def tiers_from_solved(n) -> list[dict]:
             return 0.0                       # a backup-only store has no smoothing slice
         if model is None:
             raise ControlSettingsError(f"{'StorageUnit' if name in units else 'Store'} '{name}' is a smoothing tier but the network has no solved model")
+        if name in units and var not in model.variables:
+            return 0.0                       # nothing in this solve asked a storage unit to smooth
         if var not in model.variables or name not in model.variables[var].indexes["name"]:
             raise ControlSettingsError(f"{'StorageUnit' if name in units else 'Store'} '{name}' is a smoothing tier but the model has no {var} for it")
         return float(model.variables[var].solution.sel(name=name).sum())

@@ -208,10 +208,10 @@ def test_either_floor_alone_needs_a_marked_battery_that_is_in_service(floor):
     n = _flat()
     _unit(n, mark=False)
     (said,) = EF.refusals(n, {floor: 5.0})
-    assert "no battery is marked" in said
+    assert "no battery is marked" in said and "envelope" not in said
     n = _flat()
     _unit(n, active=False)
-    with pytest.raises(EF.EnvelopeFloorsError, match="out of service .“fast”"):
+    with pytest.raises(EF.EnvelopeFloorsError, match="out of service: “fast”"):
         _solve(n, **{floor: 5.0})
 
 
@@ -327,6 +327,44 @@ def test_the_batterys_hours_count_in_its_size_its_band_and_its_reach():
     add_split_storage(n, "split", "ac", "high_c_bess", p_nom_max=10.0, hours=(0.5, 0.5))
     EF.tag_store(n, "split", smoothing_tier=True)
     assert EF.smoothing_reach(n) == pytest.approx((10.0, 5.0))
+
+
+@pytest.mark.parametrize(
+    "year, each, reset, fixed",
+    [
+        (False, True, False, False),  # each period ends as it starts
+        (False, True, True, False),  # the cycle comes before the reset
+        (True, False, False, False),
+        (True, False, True, True),  # every period starts at the given level
+        (False, False, False, True),
+    ],
+)
+def test_with_periods_the_per_period_switches_decide_the_start_level(
+    year, each, reset, fixed
+):
+    n = _flat()
+    _unit(
+        n,
+        role="load_side",
+        p_nom_max=20.0,
+        cyclic_state_of_charge=year,
+        cyclic_state_of_charge_per_period=each,
+        state_of_charge_initial_per_period=reset,
+    )
+    # Without periods only the switch of the year counts.
+    assert bool(EF.refusals(n, {"power_floor_mw": 5.0})) is not year
+    n.set_investment_periods([2030, 2040])
+    assert bool(EF.refusals(n, {"power_floor_mw": 5.0})) is fixed
+    fn = EF._wrap_with_envelope_floors
+    if not fixed:
+        n.investment_period_weightings["objective"] = 1.0
+        from types import SimpleNamespace
+
+        user = fn(n, None, SimpleNamespace(envelope_floors={"power_floor_mw": 5.0}))
+        status, _ = n.optimize(
+            solver_name="highs", multi_investment_periods=True, extra_functionality=user
+        )
+        assert status == "ok"
 
 
 def test_a_battery_that_may_recharge_starts_where_it_likes():
@@ -465,7 +503,7 @@ def test_an_unmarked_battery_is_named_and_no_cut_is_handed_on():
     # Not met, never "not judged": it fails with its figure and the limit.
     assert not pst["ok"] and "pst" in out["failing"] and "pst" not in out["not_run"]
     assert pst["value"] == pytest.approx(5.23, abs=0.01) and pst["limit"] == 1.0
-    assert "swings against the load" in pst["note"] and "is not counted" in pst["note"]
+    assert "Not counted: reactive power that swings against the load" in pst["note"]
     assert f"{27 * COS_PSI:.4g} MVA" in pst["note"] and "1.752 MVA" in pst["note"]
     for text in (pst["note"], _check(out, "smoothing")["note"], out["verdict"]):
         assert "“bess_smoothing_new”" in text and "not marked" in text
@@ -483,7 +521,7 @@ def test_flicker_hands_on_a_cut_only_when_the_batteries_can_reach_it(largest, re
     smoothing = _check(out, "smoothing", 0)
     assert smoothing["lever"] == "none"
     assert (
-        f"27 MW are needed, but the smoothing batteries reach {largest:g} MW"
+        f"27 MW is needed, but the smoothing batteries reach {largest:g} MW at most. Raise their largest size"
         in smoothing["note"]
     )
     assert out["status"] == "unresolved"
@@ -531,10 +569,27 @@ def test_the_sizing_reads_the_availability_of_the_battery(largest, converges):
         assert out["status"] == "unresolved" and len(out["rounds"]) == 1
 
 
+def test_a_flicker_cut_never_asks_for_less_than_the_batteries_can_leave():
+    """The limit tightened by an earlier round would fall below the least step of 20.5 MW of batteries."""
+    from services.adequacy import sizing_loop_runner as SLR
+
+    n, _, inp = _template(p_nom_max=20.5)
+    sizes = {"p_sm": 0.0, "q_dyn": 0.0}
+    out = SLR._pst(n, inp, {"cuts": {"pst_rhs_mva": 0.5}}, sizes, 0.0)
+    assert out["cut"]["pst_rhs_mva"] == pytest.approx(6.5 * COS_PSI)
+
+
+def test_two_figures_that_round_alike_get_more_digits():
+    from services.adequacy.sizing_loop_runner import _apart
+
+    assert _apart(27.0, 20.0) == ("27", "20")
+    assert _apart(27.0012, 27.0009) == ("27.0012", "27.0009")
+
+
 def test_an_energy_floor_out_of_reach_is_named_too():
     out = _size(max_hours=0.01)
     assert out["status"] == "unresolved"
-    assert "MWh are needed" in _check(out, "smoothing", 0)["note"]
+    assert "MWh is needed" in _check(out, "smoothing", 0)["note"]
 
 
 def test_the_control_sheet_lists_the_battery():
@@ -580,6 +635,15 @@ def test_the_control_sheet_names_a_battery_the_solve_did_not_size():
         ControlSettingsError, match="^StorageUnit 'later' .* the model has no"
     ):
         tiers_from_solved(n)
+
+
+def test_the_control_sheet_stays_when_nothing_asks_for_smoothing():
+    from services.control_settings import tiers_from_solved
+
+    n = _flat()
+    _unit(n, p_nom_extendable=False, p_nom=10.0)
+    (row,) = tiers_from_solved(_solve(n))
+    assert (row["p_sm_mw"], row["e_sm_mwh"], row["p_mw"]) == (0.0, 0.0, 10.0)
 
 
 def test_a_storage_units_power_flow_type_is_not_read_as_a_converter_control():

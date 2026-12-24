@@ -976,15 +976,22 @@ def _no_smoothing_battery(n) -> str:
 
     off = [f"“{b}”" for b in marked_out_of_service(n)]
     if off:
-        return (f"the smoothing battery {off[0]} is out of service" if len(off) == 1
-                else f"the smoothing batteries {', '.join(off)} are out of service")
+        return (f"The smoothing battery {off[0]} is out of service. Put it back in service." if len(off) == 1
+                else f"The smoothing batteries {', '.join(off)} are out of service. Put them back in service.")
     unmarked = [f"“{u}”" for u in n.storage_units.index[n.components["StorageUnit"].get_active_assets()]
                 if bess_roles.role_of(n.storage_units, u) == "load_side"]
-    if not unmarked:
-        return "no battery is marked as a smoothing battery"
-    return ("no battery is marked as a smoothing battery; "
-            + (f"{unmarked[0]} is on the load side but not marked" if len(unmarked) == 1
-               else f"{', '.join(unmarked)} are on the load side but not marked"))
+    beside = "" if not unmarked else (f" {unmarked[0]} is on the load side but not marked." if len(unmarked) == 1
+                                      else f" {', '.join(unmarked)} are on the load side but not marked.")
+    return (f"No battery is marked as a smoothing battery.{beside} The app has no setting for this mark yet; the data "
+            "centre templates come with a marked battery.")
+
+
+def _apart(a: float, b: float) -> tuple[str, str]:
+    """Two different figures, with as many digits as it takes to tell them apart."""
+    for digits in range(4, 12):
+        if f"{a:.{digits}g}" != f"{b:.{digits}g}":
+            break
+    return f"{a:.{digits}g}", f"{b:.{digits}g}"
 
 
 def _out_of_reach(n, need_mw: float, need_mwh: float = 0.0) -> str | None:
@@ -993,9 +1000,12 @@ def _out_of_reach(n, need_mw: float, need_mwh: float = 0.0) -> str | None:
     if not has_smoothing_battery(n):
         return _no_smoothing_battery(n)
     mw, mwh = smoothing_reach(n)
-    short = [f"{need:.4g} {unit} are needed, but the smoothing batteries reach {have:.4g} {unit} at most"
-             for need, have, unit in ((need_mw, mw, "MW"), (need_mwh, mwh, "MWh")) if need > have * (1 + 1e-9) + 1e-6]
-    return "; ".join(short) or None
+    short = []
+    for need, have, unit in ((need_mw, mw, "MW"), (need_mwh, mwh, "MWh")):
+        if need > have * (1 + 1e-9) + 1e-6:
+            asked, most = _apart(need, have)
+            short.append(f"{asked} {unit} is needed, but the smoothing batteries reach {most} {unit} at most.")
+    return " ".join([*short, "Raise their largest size, or lower the load swing."]) if short else None
 
 
 def _smoothing(n, inp, sizes) -> dict:
@@ -1035,12 +1045,13 @@ def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
     reach = smoothing_reach(n)[0] if has_smoothing_battery(n) else 0.0
     least = sc.pst_step_mva(swing, reach, math.inf, tan_phi, inp.xr)
     if least > rhs0 * (1 + 1e-6):
-        batteries = (f"the smoothing batteries reach {reach:.4g} MW at most" if has_smoothing_battery(n)
-                     else _no_smoothing_battery(n))
+        left, allowed = _apart(least, rhs0)
+        batteries = (f"The smoothing batteries reach {reach:.4g} MW at most. Raise their largest size, lower the load "
+                     "swing, or plan a stronger grid connection." if has_smoothing_battery(n) else _no_smoothing_battery(n))
         return _check("pst", False, lever="none", value=pst, limit=inp.pst_limit,
-                      note=f"the load's swing of {swing:.4g} MW leaves a step of {least:.4g} MVA or more, the limit allows "
-                           f"{rhs0:.4g} MVA; {batteries}; reactive power that swings against the load to "
-                           "cancel the voltage step is not counted here")
+                      note=f"The load's swing of {swing:.4g} MW leaves a step of at least {left} MVA, and the limit "
+                           f"allows {allowed} MVA. {batteries} Not counted: reactive power that swings against the "
+                           "load and cancels the voltage step.")
     step_lp = sc.pst_step_mva(swing, sizes["p_sm"], sizes["q_dyn"], tan_phi, inp.xr)
     rhs = sc.tightened_pst_rhs(state["cuts"].get("pst_rhs_mva", rhs0), step_lp_mva=step_lp, d_pct=d_pct,
                                d_lim_pct=d_lim_pct, sk_min_mva=sk_min)
