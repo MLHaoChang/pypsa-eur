@@ -46,6 +46,8 @@ class MoneyConversion:
     price: tuple[float, str] | None = None
     #: The operating template (period) a yearly amount belongs to; None when it holds in every one.
     period: str | None = None
+
+
 def typed_close_kept(fin, tl) -> bool:
     """Whether the first investment keeps the money of the year typed as financial close although the
     axis pays it a year earlier (engine check E5-12): the costs are stated in that year's money and no
