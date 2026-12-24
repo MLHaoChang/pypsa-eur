@@ -2034,14 +2034,22 @@ def state_load_kinds(project, units: dict) -> None:
     state_default_load_pf(units)
 
 
+@functools.lru_cache(maxsize=32)
+def _read_stated_f_hz(_campus_key: tuple, project_dir: Path) -> float | None:
+    """``get_state`` is polled, so one version of a campus file (``_file_key``) is read once."""
+    from services.solver.island import campus_f_hz
+
+    stated = load_yaml((project_dir / SUBDIR / CAMPUS_FILE).read_bytes())["campus"]["f_hz"]
+    return campus_f_hz(project_dir) if stated is not None else None
+
+
 def _stated_f_hz(project) -> float | None:
     """The frequency the campus file states; None without one, and a draft then finds it as a first draft does."""
-    from services.solver.island import IslandRefusal, campus_f_hz
+    from services.solver.island import IslandRefusal
 
     d = project_registry.project_dir(project)
     try:
-        stated = load_yaml((d / SUBDIR / CAMPUS_FILE).read_bytes())["campus"]["f_hz"]
-        return campus_f_hz(d) if stated is not None else None
+        return _read_stated_f_hz(_file_key(d / SUBDIR / CAMPUS_FILE), d)
     except (OSError, yaml.YAMLError, KeyError, TypeError, IslandRefusal):
         return None
 
@@ -2858,7 +2866,8 @@ def _read_site_values(nc_key: tuple, f_hz: float | None) -> dict:
         for item in items.values():
             # the power factor has its own note (``site_load_demands``), which knows the Mvar behind it
             values = {f: v for f, v in item.items()
-                      if f != "pf" and isinstance(v, dict) and v.get("source") in (RESULT, PROJECT, CALCULATED)}
+                      if f != "pf" and isinstance(v, dict) and v.get("source") in (RESULT, PROJECT, CALCULATED)
+                      and _as_json(v.get("value"))}
             if values and item.get("pypsa_name"):
                 out.setdefault(section, {})[item["pypsa_name"]] = values
     return out
@@ -2898,13 +2907,19 @@ def _changed_since_solve(project) -> bool:
     return ctx is not None and solve_freshness(ctx)["inputs_changed_since_solve"] is True
 
 
+@functools.lru_cache(maxsize=32)
+def _read_campus_names(campus_key: tuple) -> frozenset:
+    """The project names of the campus file's units."""
+    units = load_yaml(Path(campus_key[0]).read_bytes())["campus"]["units"]
+    return frozenset(str(u["pypsa_name"]) for u in units.values() if isinstance(u, dict) and u.get("pypsa_name"))
+
+
 def _site_missing_or_none(project, campus_path: Path) -> dict:
     """The units of the campus file the project no longer has (``removed``) or its last solve no longer builds
     (``unbuilt``), by project name. Never fails the state."""
     try:
         names, unbuilt = _read_site_names(_file_key(_network(project)))
-        units = load_yaml(campus_path.read_bytes())["campus"]["units"]
-        mine = {str(u["pypsa_name"]) for u in units.values() if isinstance(u, dict) and u.get("pypsa_name")}
+        mine = _read_campus_names(_file_key(campus_path))
         if mine & unbuilt and _changed_since_solve(project):
             unbuilt = frozenset()
         return {x: "unbuilt" if x in names else "removed" for x in sorted(mine) if x not in names or x in unbuilt}

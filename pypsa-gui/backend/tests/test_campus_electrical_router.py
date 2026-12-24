@@ -288,3 +288,20 @@ def test_an_infinite_reactive_demand_does_not_stop_the_page(client, hub_folder):
     assert resp.status_code == 200, resp.text
     demands = resp.json()["site_load_demands"]
     assert demands["plain"]["pf"] == pytest.approx(0.8) and "odd" not in demands
+
+
+@pytest.mark.parametrize("table, name, column, section, field", [
+    ("storage_units", "bess", "max_hours", "units", "e_mwh"),
+    ("links", "grid_import", "p_nom", "transformers", "sn_mva"),
+    ("buses", "grid", "eh_sk_mva", "pcc", "sk_max_mva"),
+])
+def test_an_infinite_value_of_the_project_does_not_stop_the_page(client, hub_folder, table, name, column, section, field):
+    """What a draft made now would take over leaves out what JSON cannot hold."""
+    edit_network(hub_folder, lambda n: getattr(n, table).__setitem__(
+        column, getattr(n, table)[column].where(getattr(n, table).index != name, float("inf"))))
+    resp = client.get("/api/campus-electrical/Router Hub")
+    assert resp.status_code == 200, resp.text
+    values = resp.json()["site_values"]
+    assert all(field not in item for item in values.get(section, {}).values())
+    # a transformer of infinite size is refused by the draft itself: then the form compares nothing
+    assert table == "links" or values["units"]["pv"]["p_mw"]["value"] == 20.0
