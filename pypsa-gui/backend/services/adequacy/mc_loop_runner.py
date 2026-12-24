@@ -17,7 +17,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy.demand import with_loads_off
-from services.adequacy.fuel_tank import with_endless
+from services.adequacy.fuel_tank import IF_LASTS, endless, with_endless
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
@@ -378,7 +378,7 @@ def start_mc(
                     # Walkthrough 01/08: the goal this run is judged against
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
                     "goal": _with_maintenance(_with_common_cause(
-                        _goal_block(metrics, mc_goal["target_lole_h"], target_horizon),
+                        _goal_block(metrics, mc_goal["target_lole_h"], target_horizon, inputs),
                         common_cause_block), maintenance_block),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
@@ -575,7 +575,7 @@ def _sidecar_basis(project_dir) -> dict | None:
         shutil.rmtree(snap, ignore_errors=True)
 
 
-def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
+def _goal_block(metrics: dict, target: dict, target_horizon, inputs) -> dict | None:
     """``lole_verdict`` of this run against the project's goal, with the goal
     in h/yr and where it came from (``default`` = the site type's assumed
     goal); None when no goal applies. Stored with the result, so a later
@@ -585,12 +585,14 @@ def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
     from services.adequacy.lole_verdict import lole_verdict
     from services.adequacy.mc import MAX_DRAWS
 
+    goal = lole_verdict(metrics["lole_hours"], metrics.get("lole_ci"),
+                        target_horizon, metrics.get("event_h"),
+                        metrics["n_samples"], MAX_DRAWS,
+                        metrics.get("rare_outages"))
     return {"target_lole_h": float(target["value"]),
-            "target_source": target["source"],
-            **lole_verdict(metrics["lole_hours"], metrics.get("lole_ci"),
-                           target_horizon, metrics.get("event_h"),
-                           metrics["n_samples"], MAX_DRAWS,
-                           metrics.get("rare_outages"))}
+            "target_source": target["source"], **goal,
+            # E4-43: what a pass rests on, in words.
+            **({"holds": IF_LASTS} if goal["verdict"] == "pass" and endless(inputs) else {})}
 
 
 def _installed(n, name: str) -> dict | None:

@@ -19,7 +19,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.demand import with_loads_off
-from services.adequacy.fuel_tank import with_endless
+from services.adequacy.fuel_tank import met_only_if, with_endless
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
@@ -1059,7 +1059,8 @@ def start_margin_loop(
                 base_restored=bool(base_restored),
                 base_restore_status=_restore_word[0],
                 verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
-                                      base_restored=bool(base_restored)),
+                                      base_restored=bool(base_restored))
+                + met_only_if(status, inputs),
                 warning=warning,
                 error=err,
                 finished_at=time.time(),

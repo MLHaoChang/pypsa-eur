@@ -20,6 +20,8 @@ import copy
 import math
 from typing import Any
 
+from services.adequacy.fuel_tank import IF_LASTS
+
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
@@ -368,9 +370,10 @@ def review_report(report: dict, record: dict | None = None,
             "draws narrow the interval; a slightly tighter plan moves it clear.",
             acts)
     elif verdict == "pass":
+        fuel = f", {IF_LASTS}" if cert.get("fuel_assumed") else ""
         add("certification_pass", "info",
             f"Certified: LOLE {_fmt(lole, 'h/yr')} is below the "
-            f"{_fmt(target, 'h/yr')} target with 95 % confidence", ev,
+            f"{_fmt(target, 'h/yr')} target with 95 % confidence{fuel}", ev,
             "The plan meets the LOLE standard. Check the frontier for whether "
             "a looser (cheaper) ENS target would still pass.")
     elif lole is not None and target is None:

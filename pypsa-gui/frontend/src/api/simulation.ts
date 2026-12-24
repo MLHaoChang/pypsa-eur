@@ -296,6 +296,8 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** What a pass rests on, in words (E4-43: the fuel is taken as endless). */
+  holds?: string
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
@@ -934,6 +936,8 @@ export interface EhCertificationPayload {
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
   rare_outages_held?: EhRareOutagesHeld | null
+  /** The units whose fuel the study takes as endless (E4-43). */
+  fuel_assumed?: string[]
   metric?: string
   target_lole_h?: number | null
   /** LOLE per YEAR (the report headline). */

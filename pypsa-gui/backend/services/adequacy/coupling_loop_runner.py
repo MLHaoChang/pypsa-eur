@@ -19,7 +19,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
-from services.adequacy.fuel_tank import with_endless
+from services.adequacy.fuel_tank import met_only_if, with_endless
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -796,6 +796,7 @@ def start_coupling_loop(
                     (res or {}).get("nearest"),
                     base_restored=bool(base_restored),
                 )
+                + met_only_if(status, inputs)
                 + ram_floor_copy(status, record.get("ram")),
                 warning=warning,
                 error=err,

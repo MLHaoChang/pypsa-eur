@@ -13,6 +13,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from services.adequacy.fuel_tank import IF_LASTS
+
 # `frontend/src/pages/hubDesign/verdictWords.ts`
 _WORD = {"pass": "Certified", "inconclusive": "Not decided"}
 
@@ -47,11 +49,7 @@ def verdict_line(summary: dict | None) -> str | None:
     if verdict == "inconclusive" and target is not None:
         return _word("inconclusive")
     if verdict == "pass" and lole is not None and target is not None:
-        fuel = (
-            ", if the fuel lasts through every outage"
-            if summary.get("fuel_assumed")
-            else ""
-        )
+        fuel = f", {IF_LASTS}" if summary.get("fuel_assumed") else ""
         if lole < 0.05:
             return f"{_word('pass')}: no shortfall expected, under the {_g(target)} h/yr goal{fuel}."
         return f"{_word('pass')}: about {lole:.1f} h/yr of shortfall, under the {_g(target)} h/yr goal{fuel}."

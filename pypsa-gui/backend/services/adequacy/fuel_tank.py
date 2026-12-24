@@ -60,6 +60,8 @@ class Tank:
 ENDLESS = (
     "It assumes the fuel lasts through every outage, so the shortfall can be too low."
 )
+#: What a met goal rests on then, on every surface that shows the verdict.
+IF_LASTS = "if the fuel lasts through every outage"
 
 
 def fuel_units(n, units) -> tuple:
@@ -85,6 +87,13 @@ def endless(inputs) -> list:
 def with_endless(warning: str, inputs) -> str:
     """A study's standing warning, with ``ENDLESS`` where it holds."""
     return f"{warning} {ENDLESS}" if endless(inputs) else warning
+
+
+def met_only_if(status: str, inputs) -> str:
+    """The sentence a loop adds to the plan that met its goal."""
+    if status != "met" or not endless(inputs):
+        return ""
+    return f" It meets the goal only {IF_LASTS}."
 
 
 def check(tank: Tank | None, units) -> None:

@@ -118,7 +118,7 @@ export function loleStatement(m: McMetrics): string {
  *  A goal nobody set is marked beside it with the shared AssumedChip. */
 export function mcGoalText(g: McGoalVerdict): string {
   const goal = `${trim(g.target_lole_h)} h/yr goal`
-  if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
+  if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}${g.holds ? `, ${g.holds}` : ''}`
   if (g.verdict === 'miss') return `Goal missed: above the ${goal}`
   const settle = g.settle_draws != null
     ? `; about ${g.settle_draws.toLocaleString('en-GB')} draws would settle it` : ''

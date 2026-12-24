@@ -602,6 +602,34 @@ def test_how_much_the_site_can_lack_before_the_tank_is_empty(charges, arrives, m
     assert site.holds == pytest.approx(mwh)
 
 
+def test_the_least_efficient_unit_empties_the_tank_first():
+    units = (_unit(GRID, 10.0), _unit("a", 5.0), _unit("b", 5.0))
+    tank = _tank(units=(("a", 0.5), ("b", 0.4)))
+    site = J._WithTank(_site(H=24, units=units, tank=tank), (), slice(0, 24), ())
+    assert site.holds == pytest.approx(600 * 0.4)
+
+
+def test_the_weeks_before_may_have_had_the_grid_out_for_maintenance():
+    # Two kinds of weeks, one of them with the grid out for 60 h at its end. An
+    # hour at the start of the other finds the tank as that one left it.
+    out = np.zeros(168, dtype=bool)
+    out[108:] = True
+    inputs = _site(
+        H=168,
+        units=(_unit(GRID, 10.0, q=0.001), _unit(GENSET, 10.0)),
+        tank=_tank(5000.0),
+        weights=52.0,
+    )
+    mixed = dataclasses.replace(
+        inputs, planned_states=((0.5, ()), (0.5, ((0, out),))), planned_year=(0, 1)
+    )
+    # 60 h x 25 MW of 5000 MWh: 30 % in every hour that the grid fails by itself.
+    first = dataclasses.replace(mixed, weights=8736 * np.eye(168)[0])
+    quiet = dataclasses.replace(inputs, weights=8736 * np.eye(168)[0])
+    assert J.figures(first)[0][0] == pytest.approx(8736 * 0.001)
+    assert J.figures(quiet)[0][0] < 0.5 * 8736 * 0.001
+
+
 def test_a_large_tank_costs_next_to_nothing_and_none_costs_nothing():
     units = (_unit(GRID, 10.0, q=0.001), _unit(GENSET, 10.0, q=0.02))
     inputs = _site(H=8760, units=units)
@@ -614,15 +642,16 @@ def test_a_large_tank_costs_next_to_nothing_and_none_costs_nothing():
     assert endless[0] < small[0] <= 8760 * 0.001 * (1 + 1e-9)
 
 
-def test_what_a_run_may_gather_from_an_hour_on_knows_the_tank(monkeypatch):
+@pytest.mark.parametrize(("q", "mttr", "fuel"), [(0.2, 4.0, 75.0), (0.4, 1.0, 40.0)])
+def test_what_a_run_may_gather_from_an_hour_on_knows_the_tank(q, mttr, fuel):
     # From any state in hour 0 on, both out in it: every path, tank empty then.
     inputs = _site(
         H=12,
-        units=(_unit(GRID, 10.0, q=0.2, mttr=4.0), _unit(GENSET, 10.0)),
-        tank=_tank(75.0, delivery=4.0),
+        units=(_unit(GRID, 10.0, q=q, mttr=mttr), _unit(GENSET, 10.0)),
+        tank=_tank(fuel, delivery=4.0),
     )
     period = J._WithTank(inputs, (), slice(0, 12), ())
-    states, chance = _every_path(12, [(GRID, 0.2, 4.0)])
+    states, chance = _every_path(12, [(GRID, q, mttr)])
     first_out = ~states[GRID][0]
     given = np.where(first_out, chance, 0.0) / chance[first_out].sum()
     short = np.zeros(12)
@@ -637,8 +666,8 @@ def test_what_a_run_may_gather_from_an_hour_on_knows_the_tank(monkeypatch):
                         level -= 25.0
                         due = due or 4
                 due = max(due - 1, 0) if due else 0
-                if due == 0 and level < 75.0:
-                    level = 75.0
+                if due == 0 and level < fuel:
+                    level = fuel
     bound = [period.short(lag)[0][lag] for lag in range(12)]
     assert np.all(np.array(bound) >= short - 1e-9)
     assert short[-1] > 0
@@ -696,15 +725,13 @@ def test_gas_and_oil_are_fuel_and_the_table_names_it():
     assert fuel_rows(n, ()) == []
 
 
-def test_a_certified_study_says_what_its_pass_rests_on():
+def _certified():
+    """A certified study of a site with gas units: its report's certification."""
+    from models.energy_hub import default_strong_grid_pack
+    from services.adequacy import eh_study as S  # noqa: N812
+    from services.solver_service import SolverConfig
     from tests.eh_stage_fixtures import certifiable_weak_network
     from tests.test_energy_hub_zonal_areas import _freeze
-
-    from services.adequacy import eh_study as S  # noqa: N812
-    from models.energy_hub import default_strong_grid_pack
-    from services.solver_service import SolverConfig
-    from services.adequacy.eh_review import review_report
-    from services.adequacy.verdict_line import verdict_line
 
     frozen = _freeze(certifiable_weak_network())
     pack = default_strong_grid_pack()
@@ -715,14 +742,71 @@ def test_a_certified_study_says_what_its_pass_rests_on():
     S._stage_mc_certify(st)
     status, cert, reason = st.sections["certification"]
     assert status == "ok", reason
+    return cert, frozen.mc_inputs
+
+
+def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
+    from services.adequacy import grid_readiness as G  # noqa: N812
+    from services.adequacy.eh_review import review_report
+    from services.adequacy.fuel_tank import IF_LASTS, met_only_if
+    from services.adequacy.mc_loop_runner import _goal_block
+    from services.adequacy.verdict_line import verdict_line
+    from services.reports.evidence import _t_certification
+
+    cert, inputs = _certified()
+    assert cert["verdict"] == "pass"
     assert {"base", "peaker"} <= set(cert["fuel_assumed"])
-    report = {
-        "mc_lole_h": cert["mc_lole_h"],
-        "sections": {"certification": {"status": "ok", "payload": cert}},
-    }
-    summary = review_report(report)["summary"]
-    assert summary["fuel_assumed"] is True
-    said = verdict_line({**summary, "verdict": "pass", "target_lole_h": 8000.0})
-    assert said.endswith("goal, if the fuel lasts through every outage.")
-    del cert["fuel_assumed"]
-    assert "fuel_assumed" not in review_report(report)["summary"]
+
+    def surfaces(cert, inputs):
+        report = {
+            "mc_lole_h": cert["mc_lole_h"],
+            "sections": {"certification": {"status": "ok", "payload": cert}},
+        }
+        review = review_report(report)
+        summary = {
+            **review["summary"],
+            "verdict": "pass",
+            "mc_lole_h_per_year": cert["mc_lole_h"],
+            "target_lole_h": 8000.0,
+        }
+        [found] = [f for f in review["findings"] if f["id"] == "certification_pass"]
+        inp = G._Inputs.__new__(G._Inputs)
+        inp.__dict__.update(
+            eh_study={"report": report},
+            study_corrected=False,
+            study_edited=False,
+            marking=lambda _key: None,
+        )
+        rows = dict(_t_certification(cert).rows)
+        metrics = {
+            "lole_hours": 1.0,
+            "lole_ci": [0.5, 1.5],
+            "event_h": 1.0,
+            "n_samples": 500,
+        }
+        target = {"value": 3.0, "source": "stored"}
+        return {
+            "the study's sentence and the workbook": verdict_line(summary),
+            "the study's finding, which the chat reads": found["title"],
+            "the grid checklist": G._lole_row(inp)["note"],
+            "the report": rows["Verdict"],
+            "the Reliability tab": str(_goal_block(metrics, target, 3.0, inputs)),
+            "the loops": met_only_if("met", inputs),
+        }
+
+    for where, said in surfaces(cert, inputs).items():
+        assert IF_LASTS in said, where
+    # Nothing burns a fuel, or all of it is on a tank that is followed.
+    plain = {k: v for k, v in cert.items() if k != "fuel_assumed"}
+    for where, said in surfaces(
+        plain, dataclasses.replace(inputs, fuel_units=())
+    ).items():
+        assert IF_LASTS not in said, where
+    assert met_only_if("not_confident", inputs) == ""
+    missed = _goal_block(
+        {"lole_hours": 9.0, "lole_ci": [8.0, 10.0], "n_samples": 500},
+        {"value": 3.0, "source": "stored"},
+        3.0,
+        inputs,
+    )
+    assert "holds" not in missed
