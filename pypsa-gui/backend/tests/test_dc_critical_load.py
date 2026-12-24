@@ -206,6 +206,14 @@ def project(client, tmp_path, monkeypatch, tmp_projects_dir, project_row, sessio
     return make
 
 
+@pytest.fixture
+def decided_by_the_draws(monkeypatch):
+    """Supply without failure data holds a pass back by itself; not here."""
+    from services.adequacy import range_text
+
+    monkeypatch.setattr(range_text, "without_data", lambda *_a, **_k: None)
+
+
 def _put(client, name, **patch):
     return client.put(f"/api/campus-electrical/{name}/dc-load", json=patch)
 
@@ -677,7 +685,9 @@ def test_the_monte_carlo_goal_names_the_next_step(tmp_path):
     assert "withheld_goal(goal, assumed, load_note)" in src
 
 
-def test_the_study_withholds_the_pass_at_a_pue_of_1_3_with_75_and_25_percent(project):
+def test_the_study_withholds_the_pass_at_a_pue_of_1_3_with_75_and_25_percent(
+    project, decided_by_the_draws
+):
     """The whole hub study on the project, with a goal it would meet."""
     import queue
     import threading
@@ -824,15 +834,12 @@ def test_every_reader_of_a_stored_study_withholds_its_pass(client, project):
 
 
 def test_a_monte_carlo_run_of_the_project_withholds_its_pass(
-    client, project, monkeypatch
+    client, project, decided_by_the_draws
 ):
     """The run itself: a goal it meets by far, on a share that falls short and on
     one that carries the IT load."""
-    from services.adequacy import range_text
     from tests.test_reliability_goal import _put as put_config
 
-    # Supply without failure data holds a pass back by itself; not here.
-    monkeypatch.setattr(range_text, "without_data", lambda *_a, **_k: None)
     _name, ctx = project(share=0.75, curtailable=0.25)
     put_config(client, target_lole_h=8760.0)
 
