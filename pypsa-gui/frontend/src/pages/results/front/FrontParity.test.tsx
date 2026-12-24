@@ -164,6 +164,17 @@ describe('front parity', () => {
       }
     })
 
+  it.each([['expert', renderExpert, 'front-view'], ['guided', renderGuided, 'hub-front-view']] as const)(
+    '%s: names the battery wear inside the opex, only on a point that has it', async (_m, renderIt, id) => {
+      const rec = record()
+      rec.result!.points[0].point!.battery_wear_eur_per_yr = 100_000
+      serve(rec)
+      await renderIt()
+      expect(screen.getByTestId(`${id}-built-0`).textContent)
+        .toMatch(/opex 0\.30 million €\/yr \(0\.10 of it battery wear, not a payment\) · built/)
+      expect(screen.getByTestId(`${id}-built-1`).textContent).not.toContain('wear')
+    })
+
   it('Expert: one "Use this design" per solved point, applied with the revision last seen', async () => {
     vi.mocked(frontApi.apply).mockResolvedValue({ applied: 2, fixed: 3, network_revision: 8 })
     await renderExpert()
@@ -194,6 +205,14 @@ describe('front parity', () => {
       if (id === 'front-view') expect(screen.getByTestId(`${id}-use-0`).hasAttribute('disabled')).toBe(true)
       else expect(screen.queryByTestId(`${id}-use-0`)).toBeNull()
     })
+
+  it('names an app update that corrected the study', async () => {
+    serve(record({ edited_since_study: false, corrected_since_study: true }))
+    await renderExpert()
+    const notice = screen.getByTestId('front-view-out-of-date').textContent
+    expect(notice).toContain('Out of date: an app update corrected the reliability calculation after the study ran.')
+    expect(notice).not.toContain(OUT_OF_DATE_TEXT)
+  })
 
   it.each([['expert', renderExpert, 'front-view']] as const)(
     '%s: a revision refusal is one plain line with a retry that reads the revision again', async (_m, renderIt, id) => {

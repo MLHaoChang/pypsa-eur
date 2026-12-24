@@ -37,15 +37,37 @@ def _sha(spec):
     return hashlib.sha256(yaml.safe_dump(spec, sort_keys=False).encode()).hexdigest()
 
 
+def _all_assumed(x):
+    if isinstance(x, dict):
+        return (
+            {**x, "source": "assumed"}
+            if set(x) == {"value", "source"}
+            else {k: _all_assumed(v) for k, v in x.items()}
+        )
+    return x
+
+
+def _at_the_old_pf(spec):
+    """The two changes since the hashes were taken: every load had 0.98 then (LOAD-PF-1), and every value was marked
+    "assumed" (E7-07)."""
+    spec = _all_assumed(spec)
+    for unit in spec["campus"]["units"].values():
+        if unit["kind"] == "load":
+            assert unit["pf"] == {"value": 0.95, "source": "assumed"}
+            unit["pf"]["value"] = 0.98
+    return spec
+
+
 @pytest.mark.parametrize("tid", sorted(MASTER_SHA))
 def test_a_no_layout_campus_is_byte_identical_to_master(tid):
     n = T.BUILDERS[tid]()
-    assert _sha(draft_campus(n).spec) == MASTER_SHA[tid]
+    assert _sha(_at_the_old_pf(draft_campus(n).spec)) == MASTER_SHA[tid]
     block = T.dc_load_meta(tid, T.dc_load_spec(tid, {}))
     assert L.draft_layout(block) is None
     null = T.dc_load_meta(tid, T.dc_load_spec(tid, {"layout": None}))
     assert L.draft_layout(null) is None
-    assert _sha(draft_campus(n, layout=L.draft_layout(null)).spec) == MASTER_SHA[tid]
+    again = draft_campus(n, layout=L.draft_layout(null)).spec
+    assert _sha(_at_the_old_pf(again)) == MASTER_SHA[tid]
 
 
 def test_draft_layout_carries_the_resolved_counts_and_the_split_fractions():
@@ -223,7 +245,9 @@ def test_the_island_tables_give_each_split_unit_its_share_of_the_element(
 
     spec = _with_island(du_project)
     nc = project_registry.project_dir(du_project) / "network.nc"
-    ce._write_island_tables(du_project, tmp_path, spec, nc)
+    ce._write_island_tables(
+        du_project, tmp_path, spec, nc, ce._island_settings(du_project)
+    )
     table = pd.read_csv(tmp_path / ISLAND_UNIT_HOURLY_CSV)
     assert not (tmp_path / "island_reserve.json").exists()  # this plan held none
     island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
@@ -489,3 +513,23 @@ def test_a_share_that_is_not_a_number_in_0_1_is_refused(bad):
     units["U1"]["pypsa_share"] = bad
     with pytest.raises(ContractError, match="U1.pypsa_share must be a number"):
         ce.cs.units_by_pypsa_name(units)
+
+
+def test_an_island_edit_reaches_every_part_of_a_split_ups(du_project):
+    """Each deployment unit's UPS carries the one island entry of the element it was split from."""
+    _with_island(du_project)
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+
+    def walk_in():
+        units = yaml.safe_load(path.read_text())["campus"]["units"].values()
+        return [u["island"]["walk_in_s"]["value"] for u in units if u["kind"] == "ups"]
+
+    old = walk_in()
+    assert len(old) > 1 and len(set(old)) == 1
+    config = ce.get_island(du_project)["config"]
+    (ups,) = [k for k, u in config["units"].items() if u["kind"] == "ups"]
+    ce.patch_island(du_project, {"units": {ups: {"walk_in_s": old[0] + 5.0}}})
+    assert walk_in() == [old[0] + 5.0] * len(old)
+    assert ce.get_state(du_project)["island_notes"] == []
+    ce.patch_island(du_project, {"units": {ups: {"walk_in_s": old[0]}}})
+    assert walk_in() == old

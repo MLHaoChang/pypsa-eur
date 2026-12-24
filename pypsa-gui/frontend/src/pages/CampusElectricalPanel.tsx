@@ -28,17 +28,20 @@
 // run asked for.
 import { CaseDownloadButton } from '../components/downloads/CampusCaseDownloads'
 import { EmtResults } from './CampusEmtResults'
-import { ModelAssignment } from './CampusModelAssignment'
+import { incompleteWords, ModelAssignment } from './CampusModelAssignment'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { parseDocument } from 'yaml'
 import CampusFileForm from './CampusFileForm'
+import { setInDocument } from './campusFileForm'
+import { num } from './campusNumbers'
+import { LoadPfLines, LoadPfSummary } from './LoadPfChecks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
-  campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, NO_LIMIT_DETAIL,
-  type CampusRunJob, type CampusSettings, type CampusState, type CheckStatus, type ComplianceRow,
+  campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, isWrongProjectKind, NO_LIMIT_DETAIL,
+  type CampusRunJob, type CampusSettings, type CampusState, type EquipmentSchedule, type CheckStatus, type ComplianceRow,
   type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type TransformerSizing,
 } from '../api/campusElectrical'
 import { solveQueueApi } from '../api/solveQueue'
@@ -52,6 +55,7 @@ import { settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } f
 import { isNotSolvedRefusal, NotSolvedRefusal } from './results/NotSolved'
 import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageKit'
 import EmptyState from '../components/EmptyState'
+import { displayedResultsApi, type ShownPart } from '../api/displayedResults'
 import ResultState from '../components/ResultState'
 import { CHECK_LABEL, STATUS_TEXT } from '../components/gridReadiness/gridConnectionWords'
 import { GridConnectionCard } from '../components/gridReadiness/GridConnectionCard'
@@ -66,7 +70,8 @@ import CampusHarmonicScanSection from './CampusHarmonicScanSection'
 import CampusHarmonicEmissionSection from './CampusHarmonicEmissionSection'
 import CampusUnitQCurveSection from './CampusUnitQCurveSection'
 import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScorecard'
-import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './CampusIslandSection'
+import { sentence } from '../components/series/SeriesKit'
+import CampusIslandSection, { ISLAND_REPORT_KEY, islandNoteText, openCampusFile } from './CampusIslandSection'
 import DcArchitectureSection from './DcArchitectureSection'
 import { useIsDcProject } from './useIsDcProject'
 import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
@@ -82,6 +87,8 @@ import { elapsed, failureLine, itemText, stageLabel, stepText, useTick } from '.
 export const CAMPUS_KEY = (name: string) => ['campusElectrical', 'state', name] as const
 /** How often the state is re-read while a run goes on without an answer. */
 export const CAMPUS_RUN_POLL_MS = 1500
+/** Electrical design's poll while its bound view answers 204 (nothing run yet; A5.2 S6d). */
+export const CAMPUS_NOT_RUN_POLL_MS = 5000
 
 function sameSettings(a: CampusSettings | null, b: CampusSettings): boolean {
   if (a == null) return false
@@ -96,10 +103,6 @@ export const DEFAULT_SETTINGS: CampusSettings = {
 
 const STATUS_TONE: Record<CheckStatus, 'ok' | 'err' | 'neutral' | 'warn'> = {
   pass: 'ok', fail: 'err', not_rated: 'neutral', not_rechecked: 'warn', unknown: 'neutral',
-}
-
-function num(v: number | null | undefined, digits = 2): string {
-  return v == null || !isFinite(v) ? '—' : v.toFixed(digits).replace(/\.?0+$/, m => (m.startsWith('.') ? '' : m))
 }
 
 /** A figure and its unit; a missing figure is "—" alone, with no unit after it. */
@@ -356,6 +359,8 @@ function CampusFileSection({ name, state, onChange }: {
   const has = state.campus_yaml != null
   const dirty = has && text !== state.campus_yaml
 
+  const islandNotes = state.island_notes ?? []
+  const islandDiffer = islandNotes.filter(n => n.reason === undefined).map(islandNoteText)
   return (
     <PageSection
       panelSection="campus_file"
@@ -380,6 +385,19 @@ function CampusFileSection({ name, state, onChange }: {
           Left out of the draft: <ul className="list-disc ml-5">{state.skipped.map(s => <li key={s}>{s}</li>)}</ul>
         </div>
       )}
+      {islandNotes.length > 0 && (
+        <div data-testid="campus-island-notes" className="text-[11.5px] text-warn mb-2">
+          {islandDiffer.length > 0 && <>
+            The island settings and the campus file hold different values. Set each to the same value in both and run the
+            study again. Until then, a frequency or relay check is not judged where its limit differs:
+            <ul className="list-disc ml-5">
+              {islandDiffer.slice(0, NOTES_SHOWN).map(t => <li key={t}>{t}</li>)}
+              {islandDiffer.length > NOTES_SHOWN && <li>and {islandDiffer.length - NOTES_SHOWN} more</li>}
+            </ul>
+          </>}
+          {islandNotes.filter(n => n.reason !== undefined).map(n => <p key={n.reason}>{n.reason}</p>)}
+        </div>
+      )}
       {text.trim() !== '' && (
         <div className="mb-2">
           <Seg<'form' | 'text'> value={showForm ? 'form' : 'text'} onChange={setView}
@@ -390,8 +408,8 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree}
-          onSet={(path, value) => editDoc(d => d.setIn(path, value))}
+        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteValues={state.site_values} siteMissing={state.site_missing}
+          onSet={(path, value) => editDoc(d => setInDocument(d, path, value))}
           onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (
         <textarea
@@ -663,8 +681,9 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
  *  A rating is never adequate while an hour has no load-flow solution; the
  *  solved hours are enough to show that it is undersized. */
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
-  const verdict = !t.adequate ? 'undersized' : t.unconverged_hours > 0 ? 'not confirmed' : 'adequate'
-  if (!bought) return <Tag tone={({ undersized: 'err', 'not confirmed': 'warn', adequate: 'ok' } as const)[verdict]}>{verdict}</Tag>
+  const open = t.unconverged_hours > 0 && (t.adequate || (t.utilisation != null && t.utilisation <= 1))
+  const verdict = open ? 'not confirmed' : t.adequate ? 'adequate' : 'undersized'
+  if (!bought) return <Tag tone={open ? 'warn' : t.adequate ? 'ok' : 'err'}>{verdict}</Tag>
   return (
     <span className="whitespace-nowrap">
       <Tag tone="accent">planned</Tag>{' '}
@@ -686,6 +705,21 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
 export function caseWhen(b: { name: string, period: number | null, hour: number | null }): string {
   return b.period != null && b.hour != null ? `Period ${b.period} · hour ${b.hour}` : b.name
 }
+/** What cases from before an app update get wrong, or null: every load with data-centre parameters, and the capacitor
+ *  banks and shunt reactors left out. One notice for both. */
+function oldCaseNotice(bundles: { load_kinds_known?: boolean | null; shunts?: string }[]): string | null {
+  const loads = bundles.some(b => b.load_kinds_known === false)
+  const shunts = bundles.some(b => b.shunts === 'left_out')
+  if (!loads && !shunts) return null
+  const one = bundles.length === 1
+  return [
+    one ? 'This case was written before an app update.' : 'These cases were written before an app update.',
+    loads && `${one ? 'It gives' : 'They give'} every load data-centre load parameters, also a load that is not IT.`,
+    shunts && `${one ? 'It' : 'They'} ${loads ? 'also ' : ''}${one ? 'leaves' : 'leave'} out the campus’s capacitor banks and shunt reactors.`,
+    `Run the study again in the Grid study panel to correct ${one ? 'it' : 'them'}.`,
+  ].filter(Boolean).join(' ')
+}
+
 /** The same words as a button's accessible name tail ("period 3, hour 7"). */
 export const caseWhenAria = (b: { name: string, period: number | null, hour: number | null }): string =>
   caseWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')
@@ -695,6 +729,10 @@ export function CampusPsseSection({ name }: { name: string }) {
   const guided = useUIStore(st => st.uiMode) === 'guided'
   const [failure, setFailure] = useState<string | null>(null)
   const d = psse.data
+  const oldCases = oldCaseNotice(d?.bundles ?? [])
+  // Said once above the list when every case lacks the same, else beside each case that lacks something.
+  const gaps = (d?.bundles ?? []).map(b => incompleteWords(b.incomplete))
+  const sharedGap = gaps.length > 1 && gaps[0] != null && gaps.every(g => g === gaps[0])
   let body: ReactNode
   if (psse.isError) body = <p data-testid="psse-error" className="text-[12px] text-warn">The PSS/E cases could not be loaded. Reload the page to try again.</p>
   else if (!d) body = <p className="text-[12px] text-muted">Loading the PSS/E cases</p>
@@ -709,6 +747,22 @@ export function CampusPsseSection({ name }: { name: string }) {
         </p>
       )}
       {d.hours_note && <p data-testid="psse-hours-note" className="text-[12px] text-warn mb-2">{d.hours_note}</p>}
+      {oldCases && (
+        <p data-testid="psse-old-loads" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">{oldCases}</p>
+      )}
+      {d.bundles.some(b => b.shunts === 'unknown') && (
+        <p data-testid="psse-shunts-unknown" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
+          A file of this run cannot be read, so a case may leave out capacitor banks and shunt reactors. Run the study again in the Grid study panel.
+        </p>
+      )}
+      {d.bundles.some(b => b.shunts === 'written' || b.shunts === 'none') && (
+        <p data-testid="psse-uncorrected" className="text-[12px] text-muted mb-2">
+          Each case holds its hour before reactive correction: {d.bundles.some(b => b.shunts === 'written') && 'the capacitor banks and shunt reactors are switched off, and '}the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study's results with the correction.
+        </p>
+      )}
+      {sharedGap && (
+        <p data-testid="psse-incomplete" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">{incompleteWords(d.bundles[0].incomplete, true)}</p>
+      )}
       <ul className="space-y-1">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">
@@ -718,6 +772,9 @@ export function CampusPsseSection({ name }: { name: string }) {
             <CaseDownloadButton tool="psse" project={name} bundle={b.name} onStart={() => setFailure(null)} onFailure={setFailure}
               when={caseWhenAria(b)} />
            </div>
+           {!sharedGap && incompleteWords(b.incomplete) && (
+             <p data-testid={`psse-incomplete-${b.name}`} className="text-[12px] text-warn mt-0.5">{incompleteWords(b.incomplete)}</p>
+           )}
            <ModelAssignment rows={b.assignment} guided={guided} />
            <EmtResults name={name} bundle={b.name} />
           </li>
@@ -794,6 +851,8 @@ function PowerFactoryNotWritten({ b }: { b: PowerFactoryBundle }) {
 
 /** How long the download-failed notice stays before it clears. */
 const PF_NOTICE_MS = 8000
+/** Differing island values the campus file's note lists before "and N more". */
+const NOTES_SHOWN = 5
 
 /** Opens the Grid study panel with a Back pill to the results tab the link sits in. */
 function openGridStudyFrom(tab: Exclude<CampusResultsPart, 'all'>) {
@@ -898,7 +957,11 @@ function StatusTag({ s, detail }: { s: CheckStatus; detail?: string | null }) {
  *  compensation, short circuit, critical hours); the Grid study results panel shows both. */
 export type CampusResultsPart = 'all' | 'grid_code' | 'electrical_design'
 
-function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusState; pending: boolean; name: string; show?: CampusResultsPart }) {
+function ResultsSection({ state, pending, name, show = 'all', schedule }: {
+  state: CampusState; pending: boolean; name: string; show?: CampusResultsPart
+  /** The Electrical design tab's bound equipment schedule (A5.2 S6d), for the switchgear table. */
+  schedule?: ShownPart<EquipmentSchedule>
+}) {
   const grid = show !== 'electrical_design'
   const design = show !== 'grid_code'
   const r = state.results!
@@ -925,7 +988,8 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
         <p data-testid="campus-results-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
           {state.stale && (state.chosen_hours_only
             ? 'This run judged the chosen hours only, not every hour, so it can miss the worst one. Run the study again before using these numbers.'
-            : "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers.")}
+            : state.island_out_of_date
+              ?? "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers.")}
           {state.stale && state.grid_code_changed && ' '}
           {state.grid_code_changed && GRID_CODE_CHANGED}
         </p>
@@ -989,7 +1053,10 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                       : limit == null ? 'no limit set' : `${num(limit, 3)} ${c.unit ?? ''}`.trim()}
                   </td>
                     <td className="align-top min-w-[16rem]">
-                      <div>{detail}</div>
+                      <div>{c.links_note ? [c.links_note, c.as_drawn && `As drawn: ${c.as_drawn}`].filter(Boolean).join(' ') : detail}</div>
+                      {/* the cases are solved with the bought equipment when there is any, else with the campus as it is */}
+                      <LoadPfLines check={c.check} results={r.load_pf}
+                                   base={invested ? c.status_with_measures : c.status_as_is} withMeasures={c.status_with_measures} />
                       {/* a row without a limit has no clause, and so no source to tag */}
                       {c.clause && (
                         <div className="text-[11px] text-muted flex items-start gap-1.5 mt-0.5">
@@ -1003,6 +1070,19 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
             </tbody>
           </table>
         </TableScroll>
+        {r.links_reason && rows.some(c => c.links_note) && (
+          <p data-testid="compliance-links-reason" className="text-[12px] mt-2">{sentence(r.links_reason)}</p>
+        )}
+        {r.unsolved?.out && (
+          <p data-testid="compliance-no-solution" className="text-[11px] text-muted mt-2">
+            No solution can mean that the remaining equipment cannot carry the load. It is not proof of it.
+          </p>
+        )}
+        {r.unsolved?.older && (
+          <p data-testid="compliance-older-run" className="text-[11px] text-warn mt-2">
+            This run is from before the app checked for hours without a solution. Run the campus study again.
+          </p>
+        )}
         <p className="text-[11px] text-muted mt-2">
           PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause}); P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
         </p>
@@ -1013,8 +1093,11 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
               : `The checks as is cover all ${r.hours.hours_total} hours of the run.`}
             {invested && r.hours.studied_further < r.hours.hours_total
               && ` The re-check with the assets judged ${r.hours.studied_further} chosen hours, the worst ones of the sizing among them.`}
+            {!!r.load_pf?.rows?.length && r.hours.studied_further < r.hours.hours_total
+              && ' The checks at other load power factors judged chosen hours only.'}
           </p>
         )}
+        <LoadPfSummary results={r.load_pf} joint={!!state.milp?.results} />
         {rms.length > 0 && (
           <p data-testid="compliance-rms" className="text-[11px] text-muted mt-1">
             Needs an RMS study (not checked here): {rms.join(' · ')}
@@ -1049,7 +1132,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
               {r.transformers.map(t => (
                 <tr key={t.group} data-testid={`trafo-${t.group}`} className="border-t border-border">
                   <td className="py-1 pr-3 whitespace-nowrap">{t.group}</td>
-                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.units} × {num(t.unit_rating_mva)} MVA</td>
+                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.unit_ratings_mva || `${t.units} × ${num(t.unit_rating_mva)}`} MVA</td>
                   <td className="pr-3 tabular-nums">{num(t.max_s_intact_mva)} MVA</td>
                   <td className="pr-3 tabular-nums">{t.n_minus_1 ? `${num(t.max_s_n1_mva)} MVA` : '—'}</td>
                   <td className="pr-3 tabular-nums">{num(t.required_unit_mva)} MVA</td>
@@ -1080,6 +1163,9 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
             </tbody>
           </table>
         </TableScroll>
+        {r.compensation[0]?.not_judged && (
+          <p data-testid="comp-not-judged" className="mt-1 text-[11px] text-muted">{r.compensation[0].not_judged}</p>
+        )}
       </PageSection>
 
       <PageSection title="Short circuit" hint="IEC 60909, every installed unit energised, per period">
@@ -1109,7 +1195,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
             </tbody>
           </table>
         </TableScroll>
-        <SwitchgearRatingTable />
+        <SwitchgearRatingTable shown={schedule} />
       </PageSection>
 
       <PageSection title="Critical hours" count={r.selection.length} hint="selected per investment period">
@@ -1130,28 +1216,90 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
  *  results panel reads, one part of it. A project the campus study is not for, or one
  *  without a run, says so; it never shows an empty table. */
 export function CampusResultsTab({ name, part }: { name: string; part: Exclude<CampusResultsPart, 'all'> }) {
+  return part === 'electrical_design' ? <ElectricalDesignBound name={name} /> : <CampusResultsRead name={name} part={part} />
+}
+
+function NotHub() {
+  return (
+    <EmptyState testId="campus-tab-state" title="Not available for this project">
+      The campus electrical study is for capacity-expansion (hub) projects.
+    </EmptyState>
+  )
+}
+
+function NotRunYet({ part }: { part: Exclude<CampusResultsPart, 'all'> }) {
+  return (
+    <EmptyState testId="campus-tab-state" title="Not run yet"
+      action={{ label: 'Run the grid checks in Grid study ›', onClick: () => openGridStudyFrom(part) }}>
+      The grid study has not produced results for this project.
+    </EmptyState>
+  )
+}
+
+const runGoing = (s: CampusState | null | undefined) => s?.run_in_progress === true || isActiveRun(s?.run_job)
+
+/** Electrical design reads the campus state and the equipment schedule as one bound view (A5.2 S6d): the root
+ *  wears its binding, a part that could not be read says so in its own place, never as "Not run yet". */
+function ElectricalDesignBound({ name }: { name: string }) {
+  // Under the campus key, so whatever refreshes the campus state (a run, an apply) refreshes this view.
+  const view = useQuery({
+    queryKey: [...CAMPUS_KEY(name), 'displayed', 'electrical_design'], queryFn: displayedResultsApi.electricalDesign,
+    retry: false,
+    // While a run goes, and while the view answers 204 (not run): a first run that ends then shows its results
+    // without a remount (GK B (112) #3037 ask 3); the 204 carries no run state, so it polls at the idle pace. An
+    // unreadable state keeps the wait, and so does a refused read (a 409 while a run's files moved), first or
+    // later; a project that is not a hub is read once.
+    refetchInterval: q => (runGoing(q.state.data?.data.state) ? CAMPUS_RUN_POLL_MS
+      : (q.state.data !== undefined && q.state.data?.data.state == null)
+        || (isOtherKind(q.state.error) && !isWrongProjectKind(q.state.error)) ? CAMPUS_NOT_RUN_POLL_MS : false),
+  })
+  // A re-read with no data yet goes back to pending and drops its error: the refusal line stays until an answer,
+  // so it does not flicker to "Loading…" on every poll (UX (59) #3037).
+  const refused = useRef<{ name: string; error: unknown } | null>(null)
+  if (view.isError) refused.current = { name, error: view.error }
+  else if (view.isSuccess) refused.current = null
+  const refusal = refused.current?.name === name ? refused.current : null
+  if (refusal && (view.isError || view.isPending)) {
+    return isWrongProjectKind(refusal.error) ? <NotHub />
+      : <p className="text-[12px] text-muted" data-testid="campus-tab-state">{errorText(refusal.error)}</p>
+  }
+  if (view.isPending) return <p className="text-[12px] text-muted" data-testid="campus-tab-state">Loading…</p>
+  // 204: the campus state has no results (the schedule is not rendered under the gate). A state that could not
+  // be read is served, never this gate.
+  const displayed = view.data
+  if (!displayed) return <NotRunYet part="electrical_design" />
+  const b = displayed.binding
+  const state = displayed.data.state
+  const schedule = { data: displayed.data.equipment_schedule, state: b.equipment_schedule_state ?? 'unreadable' }
+  return (
+    <div className="space-y-3" data-result-tab="electrical_design" data-result-binding={JSON.stringify(b)}>
+      {b.state_state === 'shown' && state ? (<>
+        <p className="text-[11px] text-muted" data-testid="campus-tab-from">From the Grid study (latest run).</p>
+        <ResultsSection state={state} pending={runGoing(state)} name={name} show="electrical_design"
+          schedule={schedule} />
+      </>) : (<>
+        <div data-testid="campus-tab-unreadable">
+          <ResultState state="read_failed" reason="The electrical design could not be read. Try again in a moment." />
+        </div>
+        {schedule.state !== 'not_run' && <SwitchgearRatingTable shown={schedule} />}
+      </>)}
+    </div>
+  )
+}
+
+function CampusResultsRead({ name, part }: { name: string; part: Exclude<CampusResultsPart, 'all'> }) {
   const state = useQuery({
     queryKey: CAMPUS_KEY(name), queryFn: () => campusApi.state(name), retry: false,
     refetchInterval: q => (q.state.data?.run_in_progress || isActiveRun(q.state.data?.run_job)
       ? CAMPUS_RUN_POLL_MS : false),
   })
   if (state.isError) {
-    return isOtherKind(state.error)
-      ? <EmptyState testId="campus-tab-state" title="Not available for this project">
-          The campus electrical study is for capacity-expansion (hub) projects.
-        </EmptyState>
+    return isOtherKind(state.error) ? <NotHub />
       : <p className="text-[12px] text-muted" data-testid="campus-tab-state">{errorText(state.error)}</p>
   }
   if (!state.data) return <p className="text-[12px] text-muted" data-testid="campus-tab-state">Loading…</p>
-  if (!state.data.results) {
-    return (
-      <EmptyState testId="campus-tab-state" title="Not run yet"
-        action={{ label: 'Run the grid checks in Grid study ›', onClick: () => openGridStudyFrom(part) }}>
-        The grid study has not produced results for this project.
-      </EmptyState>
-    )
-  }
-  const pending = state.data.run_in_progress === true || isActiveRun(state.data.run_job)
+  if (!state.data.results) return <NotRunYet part={part} />
+  const pending = runGoing(state.data)
   return (
     <div className="space-y-3">
       <p className="text-[11px] text-muted" data-testid="campus-tab-from">From the Grid study (latest run).</p>

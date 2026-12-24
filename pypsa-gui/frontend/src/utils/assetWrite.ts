@@ -55,6 +55,8 @@ export const COMPONENT_QUERY_ROOTS = [
   // The project flow's section states (`api/flow.ts`, B1) are read from the
   // network, so every asset write refreshes them.
   'flow',
+  // Capacity expansion's unit costs (`GET /simulation/asset_costs`), read from the assets' own columns.
+  'asset_costs',
 ] as const
 
 export type ComponentRoot = (typeof COMPONENT_QUERY_ROOTS)[number]

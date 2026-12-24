@@ -28,6 +28,12 @@ import math
 
 import pandas as pd
 
+try:
+    from gridspine.schema.sources import is_assumed
+except ImportError:                              # a build without gridspine reads a stored study all the same
+    def is_assumed(source):
+        return source in ("assumed", "calculated")
+
 CAVEAT = ("Screening, not a certificate: a steady-state hub LP, converter-aware fault "
           "current and aggregate-frequency screening of the site's island capability.")
 
@@ -64,7 +70,7 @@ _FREQ_TITLES = {
 #: importing this module. The chat tool's `table` argument reads this list, and
 #: a test pins it to the builders' title maps.
 TABLE_IDS = (
-    "requirements", "units", "costs", "binding", "facts", "island_hours",
+    "requirements", "units", "differences", "costs", "binding", "facts", "island_hours",
     "static_summary", "static_flow", "static_flow_units", "static_flow_bus",
     "static_flow_branch", "static_sc", "static_relays", "static_relays_imax",
     "static_unbalanced", "static_earth", "static_earth_relays",
@@ -84,14 +90,14 @@ def _requirements(island) -> dict:
     rows, assumed = [], []
     for field in sorted(req["values"]):
         source = req["sources"].get(field, "assumed")
-        if source == "assumed":
+        if is_assumed(source):
             assumed.append(len(rows))
         rows.append([field, req["values"][field], source])
     for name in sorted(req["frequency_limits"]):
         lim = req["frequency_limits"][name]
         for field in sorted(lim["values"]):
             source = lim["sources"][field]
-            if source == "assumed":
+            if is_assumed(source):
                 assumed.append(len(rows))
             rows.append([f"{name}.{field}", lim["values"][field], source])
     for field in ("scenarios", "linearised_uc", "ride_through_storage", "fuel_pipeline_holds"):
@@ -105,7 +111,7 @@ def _units(island) -> dict:
     for name in sorted(island["units"]):
         unit = island["units"][name]
         mode = unit.get("control") or unit.get("governor") or ""
-        guessed = sorted(f for f, s in unit.get("sources", {}).items() if s == "assumed")
+        guessed = sorted(f for f, s in unit.get("sources", {}).items() if is_assumed(s))
         if guessed:
             assumed.append(len(rows))
         rows.append([name, unit["kind"], mode, ", ".join(guessed)])
@@ -364,12 +370,12 @@ _SUMMARY_TEXT = {
 
 def _summary_table(tid, title, summary, keys, group) -> dict:
     """A driver summary as ``(item, value)`` rows: its hour lists as text, its
-    other values as they are, then one ``ledger`` row per ledger line. A run
+    other values as they are, then one row per governor note and per ledger line. A run
     that judged chosen hours only says so in the table's ``hours_note``."""
     rows = []
     for key in keys:
         # a run from before the rule was recorded names none, which says that it used an earlier one
-        if key in ("label", "ledger", "models", "hours_note") or (
+        if key in ("label", "ledger", "models", "governor_notes", "hours_note") or (
                 key not in summary and key not in ("running_rule", "event_rule", "hours_rule")):
             continue
         value = summary.get(key)
@@ -383,8 +389,9 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
         except (AttributeError, LookupError, OverflowError, TypeError, ValueError):    # an imported project can hold any value
             value = UNREADABLE_TEXT
         rows.append([key, value])
-    ledger = summary.get("ledger", [])
-    rows += [["ledger", line] for line in (ledger if isinstance(ledger, list) else [UNREADABLE_TEXT])]
+    for key in ("governor_notes", "ledger"):
+        lines = summary.get(key, [])
+        rows += [[key, line] for line in (lines if isinstance(lines, list) else [UNREADABLE_TEXT])]
     table = _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
     if note := summary.get("hours_note"):
         table["hours_note"] = note
@@ -458,7 +465,7 @@ def _static_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers.campus_study import ISLAND_STATIC_CSV, ISLAND_STATIC_SUMMARY_JSON
         from gridspine.static.cable_r import BASIS_COLUMN, display_note
-        from gridspine.static.island_hours import MODELS, SUMMARY_KEYS, TABLES
+        from gridspine.static.island_hours import MODELS, SUMMARY_KEYS, TABLES, TWO_VALUES_KEYS
     except ImportError:                          # a build without gridspine has no island hours
         missing.append(STATIC_MISSING)
         return []
@@ -469,7 +476,7 @@ def _static_tables(run_dir, missing) -> list:
     summary = json.loads(summary_path.read_text())
     models = summary.get("models") or {}
     tables = [_summary_table("static_summary", "Island steady state and short circuit: what fails",
-                             summary, SUMMARY_KEYS, "static")]
+                             summary, (*SUMMARY_KEYS, *TWO_VALUES_KEYS), "static")]
     from services.campus_electrical_service import FLOW_LEFT_OUT, hours_left_out
 
     if note := hours_left_out(run_dir, FLOW_LEFT_OUT):
@@ -522,8 +529,8 @@ def _freq_tables(run_dir, missing) -> list:
         missing.append(f"{cs.FREQ_SUMMARY_JSON} (cannot be read)")
         summary = {}
     model = summary.get("label") or F.LABEL
-    tables = [_summary_table("freq_summary", "Island frequency: what fails", summary, cs.FREQ_SUMMARY_KEYS,
-                             "frequency")]
+    tables = [_summary_table("freq_summary", "Island frequency: what fails", summary,
+                             (*cs.FREQ_SUMMARY_KEYS, *cs.FREQ_TWO_VALUES_KEYS), "frequency")]
     keep = summary.get("keep_running")
     if any(isinstance(e, list) and len(e) > 2 and e[2] is not None for e in (keep if isinstance(keep, list) else ())):
         tables[0]["note"] = KEEP_NOTE
@@ -546,6 +553,7 @@ def _freq_tables(run_dir, missing) -> list:
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
             df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
+            df.loc[_two_value_rows(df, F), "ok"] = F.NOT_JUDGED
         table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
         if fname == cs.FREQ_WHOLE_GENSET_CSV:
             table["note"] = WHOLE_GENSET_NOTE
@@ -578,8 +586,11 @@ def _worst_first(df, fname, F) -> tuple:
         order["worst"] = -pd.to_numeric(df["worst"], errors="coerce").fillna(0.0).where(fails, 0.0)
     left, n_na = len(df) - FREQ_ROWS_SHOWN, int(not_run.sum())
     said = [f"{int(fails.sum())} of {len(df)} rows fail"] if fails.any() or left > 0 else []
-    if unjudged.any():
-        said.append(f"{int(unjudged.sum())} not judged")
+    two = unjudged & _two_value_rows(df, F)
+    if two.any():
+        said.append(f"{int(two.sum())} not judged, a limit has two values")
+    if (rest := unjudged & ~two).any():
+        said.append(f"{int(rest.sum())} not judged")
     if n_na:
         said.append(f"{n_na} {F.TIE_OPEN_NA}, not judged")
     if left > 0:
@@ -594,6 +605,32 @@ def _tie_open_rows(df, F):
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
     return (df["binding"] == F.TIE_OPEN_NA) & ~df["ok"].map(F.failed) & ~df["ok"].map(F.passed)
+
+
+def _two_value_rows(df, F):
+    """The rows not judged because the limit has two values (``binding`` says which)."""
+    if "binding" not in df.columns:
+        return pd.Series(False, index=df.index)
+    return df["binding"].astype(str).str.startswith(F.NOT_JUDGED)
+
+
+def _differences(run_dir) -> list:
+    """What the island settings and the campus file held differently at the run, as one table; none when
+    they agreed."""
+    from services import campus_island_sync as sync
+
+    try:
+        rows = json.loads((run_dir / sync.DIFFERENCES_FILE).read_text())
+    except (OSError, ValueError):
+        return []
+    cells = [["Island requirements" if x["unit"] == sync.REQUIREMENTS else x["unit"] or "", x["field"] or "all of it" if "field" in x else x["reason"],
+              _cell(x.get("settings")), _cell(x.get("campus"))] for x in rows]
+    return [_table("differences", "Where the island settings and the campus file differ", sync.WHO_USES_WHICH,
+                   ("unit", "field", "island_settings", "campus_file"), cells)]
+
+
+def _cell(value):
+    return " / ".join(str(v) for v in value) if isinstance(value, list) else value
 
 
 def _finite(value):
@@ -633,6 +670,7 @@ def island_report(project) -> dict:
     else:
         tables.append(hours)
     run_dir = ce.campus_dir(project) / "run"
+    tables += _differences(run_dir)
     tables += _static_tables(run_dir, missing)
     tables += _freq_tables(run_dir, missing)
     return _finite(json.loads(json.dumps({"caveat": CAVEAT, "tables": tables, "missing": missing},

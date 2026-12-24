@@ -31,11 +31,15 @@ CAMPUS_FILES = {
     "campus_electrical/contingency_list/tso.csv": "contingency_id,element\n",
     "campus_electrical/contingency_list/tso.conmap.csv": "label,contingency_id\n",
     "campus_electrical/contingency_list/meta.json": '{"format": "con"}',
+    "campus_electrical/island_sync.json": '{"notes": []}',
     # DC 14 S3: the layout pin records, beside the campus file and in the run.
     "campus_electrical/dc_layout_drafted.json": '{"sha256": "ab"}',
     "campus_electrical/run/dc_layout_used.json": '{"sha256": "ab"}',
 }
 NOT_CARRIED = {
+    # What a run read of the island settings: kept with the run.
+    "campus_electrical/run/island_config.json": "{}",
+    "campus_electrical/run/island_differences.json": "[]",
     "campus_electrical/settings.json": "{}",
     "campus_electrical/run/campus_hourly.csv": "a,b\n1,2\n",
     # The I3a island tables are per-hour run data, like campus_hourly.csv.

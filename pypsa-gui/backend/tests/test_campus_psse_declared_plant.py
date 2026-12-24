@@ -102,38 +102,39 @@ REPCA1 = ["     2 'REPCA1' '1 '     1     2     1  '1 '     0     1     1"]
 #: dc_load_models.csv.
 #: DC 50 PR-1 (e8d47f36) re-recorded each hour's emt/README.md, emt/to_be_supplied.csv and both manifests, and
 #: added emt/network/ and emt/build_network.py.
+#: G2 (load model by load kind) re-recorded each hour's README.md, manifest.json and model_assignment.csv and
+#: dropped dc_load_models.csv: this campus states no load kind.
 #: The running-genset rule (#3124) added six assumption lines to each hour's README.md.
 #: The island UPS and settling rules (#3199) added two.
 #: The island battery rules (#3212) added two, put the discharge loss in the UPS line and what E3 leaves out in its line.
+#: The source words of the campus file (E7-07) re-recorded converters, plant_units, transformers and thevenin_set in
+#: each hour's emt/ and both manifests: what the draft takes from the project or calculates no longer reads "assumed".
 MASTER_SHA256 = {
-    "UNNAMED_NETW_p2030_h0/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
-    "UNNAMED_NETW_p2030_h1/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
-    "UNNAMED_NETW_p2030_h5/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
-    "UNNAMED_NETW_p2030_h5/model_assignment.csv": "e69ae04e829044b786dc78a964cbeb5941eb664dbb089342041951d18ac15573",
-    "UNNAMED_NETW_p2030_h1/model_assignment.csv": "e69ae04e829044b786dc78a964cbeb5941eb664dbb089342041951d18ac15573",
-    "UNNAMED_NETW_p2030_h0/model_assignment.csv": "e69ae04e829044b786dc78a964cbeb5941eb664dbb089342041951d18ac15573",
-    "UNNAMED_NETW_p2030_h0/README.md": "535adfa66bf070371600948bd8877adb88980cdf91075cf1e3d4cecec10a1d99",
+    "UNNAMED_NETW_p2030_h5/model_assignment.csv": "2708299b93c6cb914c2a1af66151457935e1c6f41f3dfdd10b9e36274891f5a3",
+    "UNNAMED_NETW_p2030_h1/model_assignment.csv": "2708299b93c6cb914c2a1af66151457935e1c6f41f3dfdd10b9e36274891f5a3",
+    "UNNAMED_NETW_p2030_h0/model_assignment.csv": "2708299b93c6cb914c2a1af66151457935e1c6f41f3dfdd10b9e36274891f5a3",
+    "UNNAMED_NETW_p2030_h0/README.md": "bb7be5cf0e4007e8f716584e9783f62d12a2e76abef68f7e8562cab6a4b89eb3",
     "UNNAMED_NETW_p2030_h0/UNNAMED_NETW_p2030_h0.dyr": "11551cb9deed2dca9b8800341399ba52cab501a23343a61c4e975f4c7daed879",
     "UNNAMED_NETW_p2030_h0/UNNAMED_NETW_p2030_h0.raw": "9148dfd4bcf1562d419fba89141d329328f59047c69c946e7c79c6410d533d62",
     "UNNAMED_NETW_p2030_h0/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",
     "UNNAMED_NETW_p2030_h0/emt/RSCAD_NOTES.md": "be12376e26799425ed992cfa063df31874849a655a581168f6fe4b1aabf3c46f",
     "UNNAMED_NETW_p2030_h0/emt/cables.csv": "d2c20d83b0228d054da8741268bf5297957c7b3543ef543b0de598672a4769f3",
     "UNNAMED_NETW_p2030_h0/emt/converter_controls.csv": "4171cfe407d9563b15753f2c711c1b65c02c5ec9827278734e014a6a8ba14488",
-    "UNNAMED_NETW_p2030_h0/emt/converters.csv": "724b2e01ff0ba1bf9bcae6e5492b663c7f0989ff73f9a77b8f42f26aceb3455e",
+    "UNNAMED_NETW_p2030_h0/emt/converters.csv": "8f275eb595fa1755cbe4e386d4d29fd0e15ca07d8515426986d91b74eb200fa2",
     "UNNAMED_NETW_p2030_h0/emt/earthing_transformers.csv": "c37f283c8998522b5f445ef65a77a0820cb8db13c1b7c9a8569053748f2cb051",
     "UNNAMED_NETW_p2030_h0/emt/filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
     "UNNAMED_NETW_p2030_h0/emt/gensets.csv": "d56df2fa9b2650b10043b9361fa3a96ae5bc1790105570463daa6096c00dae2e",
     "UNNAMED_NETW_p2030_h0/emt/insulation.csv": "edcafc0ac35fd83ba7ab685ad96536b36fa9f9533a4a35776a84c9c23a271d89",
-    "UNNAMED_NETW_p2030_h0/emt/manifest.json": "846035233fc5ec852b032704a6669f3f64aa55f64e6b5ee1d83f6c6d04707118",
-    "UNNAMED_NETW_p2030_h0/emt/plant_units.csv": "9043a13bfdc559133a512f7681159da6beb94cfbbbaa4b69e721cd4d794bf2f1",
+    "UNNAMED_NETW_p2030_h0/emt/manifest.json": "bf64fb712a71f31138683285459f1cfc239456e7c185deb224c1bea894bf77b7",
+    "UNNAMED_NETW_p2030_h0/emt/plant_units.csv": "d3e5f1d86867779d6e645887c6b97c86b194240249cd99c64cd0ac8ef038573b",
     "UNNAMED_NETW_p2030_h0/emt/protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
-    "UNNAMED_NETW_p2030_h0/emt/thevenin_set.csv": "60e1592ec6bd2b16a652c048752228e4815fa7d6d72007a4617cae30debce2fa",
-    "UNNAMED_NETW_p2030_h0/emt/thevenin_set.json": "efa58e7d8804e60d34421c64d1d5d0ce87b327e163cd41b50588bfcdbaebfa8a",
+    "UNNAMED_NETW_p2030_h0/emt/thevenin_set.csv": "d8016ab4ee1276a214573710d2a99af350214d6a5c3eea85c51b21888e391346",
+    "UNNAMED_NETW_p2030_h0/emt/thevenin_set.json": "ce9efaa2a263516018e0491e1369c24c2e33b30f8bfebf4cef96febf0eeaf1fb",
     "UNNAMED_NETW_p2030_h0/emt/thevenin_stages.csv": "1e9832e79f241af39ed5aef29ca60e4742ac046e4a7b2cb74939adc322b7008a",
     "UNNAMED_NETW_p2030_h0/emt/to_be_supplied.csv": "e66e62b943e1985b4e54ca4e69e35b5566ce978408fc78d35452e88d523b38e9",
-    "UNNAMED_NETW_p2030_h0/emt/transformers.csv": "0d4e5d0bafb550504c1d96cdaf0e528ebeae377088e39b75a334964e43c4d303",
+    "UNNAMED_NETW_p2030_h0/emt/transformers.csv": "616565e901c154a519af417e396ebd57b6a86b2a4f24e9abb79dbe47e8020031",
     "UNNAMED_NETW_p2030_h0/gfm_models.csv": "2991199a9f96927b8a5014210c4f2b98b2341c7a9eb981ade9d7d29cd75e2624",
-    "UNNAMED_NETW_p2030_h0/manifest.json": "1ae9c0403a502b835826a939ddde699c5f0eb43f2a05e57be2a67ef7ab7a96d6",
+    "UNNAMED_NETW_p2030_h0/manifest.json": "6397b6b8750cb0cfbd263261ef5c4740a53abbb0000f3ba51d43c830cbea950f",
     "UNNAMED_NETW_p2030_h0/psse_v35/README.md": "b89e9d223af6fd4a4ab0405b22b525cf52d68b630ffa49b76cb679b0aa8d073c",
     "UNNAMED_NETW_p2030_h0/psse_v35/UNNAMED_NETW_p2030_h0.con": "673d594c6080082bdb96f1760efb85d0f890d0adcfe6c86369e198d7239220f1",
     "UNNAMED_NETW_p2030_h0/psse_v35/UNNAMED_NETW_p2030_h0.conmap.csv": "50a458ea1fce870c49910d8f06a6bed9e83f561586222049bb95c8dc6cd89a39",
@@ -143,28 +144,28 @@ MASTER_SHA256 = {
     "UNNAMED_NETW_p2030_h0/psse_v35/UNNAMED_NETW_p2030_h0.seq": "e00786a9775f15f1b97a5aaf584c9e877be0e291985c37301cb148c016256184",
     "UNNAMED_NETW_p2030_h0/psse_v35/UNNAMED_NETW_p2030_h0.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
     "UNNAMED_NETW_p2030_h0/psse_v35/manifest.json": "39af3db7cb2be54df3b2c3173c1af951aaba2dea84a5e5d4e9baf4a53f633431",
-    "UNNAMED_NETW_p2030_h1/README.md": "aff7f876960cce7d3e692c3b78109fcb181b8e9b624fd421cd6733439846274b",
+    "UNNAMED_NETW_p2030_h1/README.md": "5fbfb609afc1a6091bbb83ed2ca5226691d1b83c2f3efa3b4d3f2d68aa2c4603",
     "UNNAMED_NETW_p2030_h1/UNNAMED_NETW_p2030_h1.dyr": "11551cb9deed2dca9b8800341399ba52cab501a23343a61c4e975f4c7daed879",
     "UNNAMED_NETW_p2030_h1/UNNAMED_NETW_p2030_h1.raw": "dc7d1160a72fd4f5760d097de0590e23c6d44fbfa944fb22aecfd1812c9adf0d",
     "UNNAMED_NETW_p2030_h1/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",
     "UNNAMED_NETW_p2030_h1/emt/RSCAD_NOTES.md": "be12376e26799425ed992cfa063df31874849a655a581168f6fe4b1aabf3c46f",
     "UNNAMED_NETW_p2030_h1/emt/cables.csv": "d2c20d83b0228d054da8741268bf5297957c7b3543ef543b0de598672a4769f3",
     "UNNAMED_NETW_p2030_h1/emt/converter_controls.csv": "4171cfe407d9563b15753f2c711c1b65c02c5ec9827278734e014a6a8ba14488",
-    "UNNAMED_NETW_p2030_h1/emt/converters.csv": "724b2e01ff0ba1bf9bcae6e5492b663c7f0989ff73f9a77b8f42f26aceb3455e",
+    "UNNAMED_NETW_p2030_h1/emt/converters.csv": "8f275eb595fa1755cbe4e386d4d29fd0e15ca07d8515426986d91b74eb200fa2",
     "UNNAMED_NETW_p2030_h1/emt/earthing_transformers.csv": "c37f283c8998522b5f445ef65a77a0820cb8db13c1b7c9a8569053748f2cb051",
     "UNNAMED_NETW_p2030_h1/emt/filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
     "UNNAMED_NETW_p2030_h1/emt/gensets.csv": "d56df2fa9b2650b10043b9361fa3a96ae5bc1790105570463daa6096c00dae2e",
     "UNNAMED_NETW_p2030_h1/emt/insulation.csv": "edcafc0ac35fd83ba7ab685ad96536b36fa9f9533a4a35776a84c9c23a271d89",
-    "UNNAMED_NETW_p2030_h1/emt/manifest.json": "74b63ea61188c43baec2eb947a95b9c06f44bc8cf59adea4cbdaca4c537052da",
-    "UNNAMED_NETW_p2030_h1/emt/plant_units.csv": "9043a13bfdc559133a512f7681159da6beb94cfbbbaa4b69e721cd4d794bf2f1",
+    "UNNAMED_NETW_p2030_h1/emt/manifest.json": "a3b02b5994f8970529693e9e36e53b3a2780c3245d73153ec16c2e7310e0e0c0",
+    "UNNAMED_NETW_p2030_h1/emt/plant_units.csv": "d3e5f1d86867779d6e645887c6b97c86b194240249cd99c64cd0ac8ef038573b",
     "UNNAMED_NETW_p2030_h1/emt/protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
-    "UNNAMED_NETW_p2030_h1/emt/thevenin_set.csv": "60e1592ec6bd2b16a652c048752228e4815fa7d6d72007a4617cae30debce2fa",
-    "UNNAMED_NETW_p2030_h1/emt/thevenin_set.json": "efa58e7d8804e60d34421c64d1d5d0ce87b327e163cd41b50588bfcdbaebfa8a",
+    "UNNAMED_NETW_p2030_h1/emt/thevenin_set.csv": "d8016ab4ee1276a214573710d2a99af350214d6a5c3eea85c51b21888e391346",
+    "UNNAMED_NETW_p2030_h1/emt/thevenin_set.json": "ce9efaa2a263516018e0491e1369c24c2e33b30f8bfebf4cef96febf0eeaf1fb",
     "UNNAMED_NETW_p2030_h1/emt/thevenin_stages.csv": "1e9832e79f241af39ed5aef29ca60e4742ac046e4a7b2cb74939adc322b7008a",
     "UNNAMED_NETW_p2030_h1/emt/to_be_supplied.csv": "e66e62b943e1985b4e54ca4e69e35b5566ce978408fc78d35452e88d523b38e9",
-    "UNNAMED_NETW_p2030_h1/emt/transformers.csv": "0d4e5d0bafb550504c1d96cdaf0e528ebeae377088e39b75a334964e43c4d303",
+    "UNNAMED_NETW_p2030_h1/emt/transformers.csv": "616565e901c154a519af417e396ebd57b6a86b2a4f24e9abb79dbe47e8020031",
     "UNNAMED_NETW_p2030_h1/gfm_models.csv": "2991199a9f96927b8a5014210c4f2b98b2341c7a9eb981ade9d7d29cd75e2624",
-    "UNNAMED_NETW_p2030_h1/manifest.json": "661348a5b14d9c23c8ea8158b739e8bd580f830d41ff75a2bbc5b1d5e22c4872",
+    "UNNAMED_NETW_p2030_h1/manifest.json": "5183f75debb1874abe2b550f5d485b6d5da914561931403f5b400ba761fc831d",
     "UNNAMED_NETW_p2030_h1/psse_v35/README.md": "ea43ea873264ee86db736d2b36587c1a0d27909030778c7bc1ffa518156e365b",
     "UNNAMED_NETW_p2030_h1/psse_v35/UNNAMED_NETW_p2030_h1.con": "d6e879abc07f187306e922aa2f02c36cbdf7a044bbea2101a1672ed25e507157",
     "UNNAMED_NETW_p2030_h1/psse_v35/UNNAMED_NETW_p2030_h1.conmap.csv": "50a458ea1fce870c49910d8f06a6bed9e83f561586222049bb95c8dc6cd89a39",
@@ -174,28 +175,28 @@ MASTER_SHA256 = {
     "UNNAMED_NETW_p2030_h1/psse_v35/UNNAMED_NETW_p2030_h1.seq": "e00786a9775f15f1b97a5aaf584c9e877be0e291985c37301cb148c016256184",
     "UNNAMED_NETW_p2030_h1/psse_v35/UNNAMED_NETW_p2030_h1.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
     "UNNAMED_NETW_p2030_h1/psse_v35/manifest.json": "7778d7f43c2d764c5b6f7a4f771c597b55b7e9523d947c44ac62c5580ed05f7f",
-    "UNNAMED_NETW_p2030_h5/README.md": "256fe44fb78b603c67bdfac9da70f6775278dec4ee9dffd7d98736dcacb6e920",
+    "UNNAMED_NETW_p2030_h5/README.md": "3c1506be6cbafbc5e04f1887ecd5aaa5338569c89b464f94d144e18294bbeac2",
     "UNNAMED_NETW_p2030_h5/UNNAMED_NETW_p2030_h5.dyr": "11551cb9deed2dca9b8800341399ba52cab501a23343a61c4e975f4c7daed879",
     "UNNAMED_NETW_p2030_h5/UNNAMED_NETW_p2030_h5.raw": "a7d41253a2b346137d380a37b92bc1c5c5220ec3805513b77e9ee4b1a42686f4",
     "UNNAMED_NETW_p2030_h5/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",
     "UNNAMED_NETW_p2030_h5/emt/RSCAD_NOTES.md": "be12376e26799425ed992cfa063df31874849a655a581168f6fe4b1aabf3c46f",
     "UNNAMED_NETW_p2030_h5/emt/cables.csv": "d2c20d83b0228d054da8741268bf5297957c7b3543ef543b0de598672a4769f3",
     "UNNAMED_NETW_p2030_h5/emt/converter_controls.csv": "4171cfe407d9563b15753f2c711c1b65c02c5ec9827278734e014a6a8ba14488",
-    "UNNAMED_NETW_p2030_h5/emt/converters.csv": "724b2e01ff0ba1bf9bcae6e5492b663c7f0989ff73f9a77b8f42f26aceb3455e",
+    "UNNAMED_NETW_p2030_h5/emt/converters.csv": "8f275eb595fa1755cbe4e386d4d29fd0e15ca07d8515426986d91b74eb200fa2",
     "UNNAMED_NETW_p2030_h5/emt/earthing_transformers.csv": "c37f283c8998522b5f445ef65a77a0820cb8db13c1b7c9a8569053748f2cb051",
     "UNNAMED_NETW_p2030_h5/emt/filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
     "UNNAMED_NETW_p2030_h5/emt/gensets.csv": "d56df2fa9b2650b10043b9361fa3a96ae5bc1790105570463daa6096c00dae2e",
     "UNNAMED_NETW_p2030_h5/emt/insulation.csv": "edcafc0ac35fd83ba7ab685ad96536b36fa9f9533a4a35776a84c9c23a271d89",
-    "UNNAMED_NETW_p2030_h5/emt/manifest.json": "5fa7c9d98ca85df87555950d8d107857077b03054fe2218e18c3d77362604ae4",
-    "UNNAMED_NETW_p2030_h5/emt/plant_units.csv": "9043a13bfdc559133a512f7681159da6beb94cfbbbaa4b69e721cd4d794bf2f1",
+    "UNNAMED_NETW_p2030_h5/emt/manifest.json": "933edfd0887b6be82b3d497b6d1962263162290ef281bc6962f9b8cdb2044824",
+    "UNNAMED_NETW_p2030_h5/emt/plant_units.csv": "d3e5f1d86867779d6e645887c6b97c86b194240249cd99c64cd0ac8ef038573b",
     "UNNAMED_NETW_p2030_h5/emt/protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
-    "UNNAMED_NETW_p2030_h5/emt/thevenin_set.csv": "60e1592ec6bd2b16a652c048752228e4815fa7d6d72007a4617cae30debce2fa",
-    "UNNAMED_NETW_p2030_h5/emt/thevenin_set.json": "efa58e7d8804e60d34421c64d1d5d0ce87b327e163cd41b50588bfcdbaebfa8a",
+    "UNNAMED_NETW_p2030_h5/emt/thevenin_set.csv": "d8016ab4ee1276a214573710d2a99af350214d6a5c3eea85c51b21888e391346",
+    "UNNAMED_NETW_p2030_h5/emt/thevenin_set.json": "ce9efaa2a263516018e0491e1369c24c2e33b30f8bfebf4cef96febf0eeaf1fb",
     "UNNAMED_NETW_p2030_h5/emt/thevenin_stages.csv": "1e9832e79f241af39ed5aef29ca60e4742ac046e4a7b2cb74939adc322b7008a",
     "UNNAMED_NETW_p2030_h5/emt/to_be_supplied.csv": "e66e62b943e1985b4e54ca4e69e35b5566ce978408fc78d35452e88d523b38e9",
-    "UNNAMED_NETW_p2030_h5/emt/transformers.csv": "0d4e5d0bafb550504c1d96cdaf0e528ebeae377088e39b75a334964e43c4d303",
+    "UNNAMED_NETW_p2030_h5/emt/transformers.csv": "616565e901c154a519af417e396ebd57b6a86b2a4f24e9abb79dbe47e8020031",
     "UNNAMED_NETW_p2030_h5/gfm_models.csv": "2991199a9f96927b8a5014210c4f2b98b2341c7a9eb981ade9d7d29cd75e2624",
-    "UNNAMED_NETW_p2030_h5/manifest.json": "97f57c9cdb10a3a90d6ca3cc841a901f03f5bded3b311501ec66ac4ad9416a48",
+    "UNNAMED_NETW_p2030_h5/manifest.json": "f9175ab39a4633d8b0f75017fc4d6e36c39a9884f6d60a2500a3cb8e32b8afaf",
     "UNNAMED_NETW_p2030_h5/psse_v35/README.md": "06c5cc92208c8228c363ecab3f9f6124fb049f4e18063d717bf3cc850e26f568",
     "UNNAMED_NETW_p2030_h5/psse_v35/UNNAMED_NETW_p2030_h5.con": "678494c6845f76e12333b428033e54cb054175ecd7bd323b215f323541135be2",
     "UNNAMED_NETW_p2030_h5/psse_v35/UNNAMED_NETW_p2030_h5.conmap.csv": "50a458ea1fce870c49910d8f06a6bed9e83f561586222049bb95c8dc6cd89a39",
@@ -358,6 +359,14 @@ def test_a_campus_without_the_key_is_passed_as_before_whatever_the_store_holds(h
 
     _sidecar(hub)
     _island_campus(hub)
+    campus = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(campus.read_text())
+    for unit in spec["campus"]["units"].values():
+        if (
+            unit["kind"] == "load"
+        ):  # the hashes are of 0.98, the default then (LOAD-PF-1)
+            unit["pf"] = {"value": 0.98, "source": "assumed"}
+    campus.write_text(yaml.safe_dump(spec, sort_keys=False))
     _frozen(hub)  # a fresh freeze of this very campus is in the store
     run = _run(hub)
     status = json.loads((run / ce.PSSE_STATUS_FILE).read_text())

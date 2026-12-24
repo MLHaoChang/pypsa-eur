@@ -22,6 +22,7 @@ from typing import Any
 
 from services import figure_words as FW
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
+from services.finance.irr_note import note_of, stored_notes
 from services.reports import formatting as F
 
 INVESTMENT = "investment_case"
@@ -125,6 +126,9 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "project_irr_post_tax_pct": _pct(irr_post),
         "payback_years": _num(p.get("payback_years")),
         "lcoe_eur_per_mwh": _num(report.get("lcoe_finance_consistent_eur_per_mwh")),
+        # Only when there is a reason, so a report stored without one keeps its evidence hash.
+        **({"lcoe_not_established": why} if (why := p.get("lcoe_not_established")) else {}),
+        **({"irr_notes": marked} if (marked := stored_notes(p)) else {}),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
         "compared_with": cf.get("basis") if cf.get("present", True) else None,
@@ -137,6 +141,16 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
     }
 
 
+_PAYBACK_COLLECTED = "Payback (years)"
+
+
+def investment_table_for_display(table):
+    """The investment table with the payback named as on the pages: from the financial close."""
+    name = f"{FW.name('payback_years')} (years)"
+    return table.model_copy(update={"rows": [[name, *r[1:]] if r[0] == _PAYBACK_COLLECTED else r
+                                             for r in table.rows]})
+
+
 def investment_table(payload: dict, source_path: str):
     from services.reports.evidence import EvidenceTable
 
@@ -147,7 +161,9 @@ def investment_table(payload: dict, source_path: str):
         (FW.name("project_npv_pre_tax"), F.fmt_number(payload.get("project_pre_tax_npv_eur"), unit=cur)),
         ("Project IRR before tax", F.fmt_number(payload.get("project_irr_pre_tax_pct"), unit="%", digits=1)),
         ("Project IRR after tax", F.fmt_number(payload.get("project_irr_post_tax_pct"), unit="%", digits=1)),
-        ("Payback (years)", F.fmt_number(payload.get("payback_years"), digits=1)),
+        # As collected: the evidence hash of every stored report holds this label. The reader's words
+        # (`FW.name("payback_years")`) are put in at assembly (`investment_table_for_display`).
+        (_PAYBACK_COLLECTED, F.fmt_number(payload.get("payback_years"), digits=1)),
         # `lcoe_eur_per_mwh` is the finance-consistent NOMINAL figure (`_investment_payload`).
         (FW.name("lcoe_nominal"),
          F.fmt_number(payload.get("lcoe_eur_per_mwh"),
@@ -172,12 +188,17 @@ def investment_table(payload: dict, source_path: str):
 def investment_disclosures(payload: dict) -> list[str]:
     out = []
     if payload.get("stale"):
-        out.append("Investment case — the inputs changed since the case ran; its figures are the "
-                   "last run's.")
+        out.append("Investment case — out of date: its inputs or the app's calculation changed since "
+                   "the case ran. Its figures are the last run's. Run the investment case again.")
     if payload.get("compared_with"):
         out.append(f"Investment case — the incremental figures are {payload['compared_with']}.")
     elif payload.get("no_counterfactual"):
         out.append(f"Investment case — {payload['no_counterfactual']}.")
+    if payload.get("lcoe_not_established"):
+        out.append(f"Investment case: no LCOE, because {payload['lcoe_not_established']}.")
+    for series, when in (("project_pre_tax", "before"), ("project_post_tax", "after")):
+        if text := note_of(payload, series):
+            out.append(f"Investment case, project IRR {when} tax: {text}")
     out += [f"Investment case — {n}" for n in payload.get("counterfactual_notes") or []]
     if payload.get("island_breakeven_text"):
         out.append(f"Investment case: the {ISLAND_BREAKEVEN_LABEL.lower()} is a threshold the island "
@@ -871,6 +892,8 @@ def _because_words(code: str, label: dict[str, str]) -> str:
 
     if code == "network":
         return "the network changed since it ran"
+    if code == "solve_rules":
+        return "the app now solves this project more accurately"
     if code.startswith("ledger:"):
         return "an assumption it read has changed"
     if code.startswith("basis:"):

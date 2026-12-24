@@ -323,7 +323,8 @@ def build_eh_microgrid_staged(T, planning=None) -> "pypsa.Network":  # noqa: F82
     def candidates(net, y):
         g = f"diesel_new_{y}"
         net.add("Generator", g, bus="island", carrier="diesel", p_nom=0.0, p_nom_extendable=True,
-                p_nom_max=8.0, marginal_cost=260.0, build_year=y)
+                p_nom_max=8.0, marginal_cost=260.0, build_year=y,
+                efficiency=T._pack_efficiency("diesel-genset"))
         T._price(net, "generators", g, "diesel-genset")
         T._outage(net, "generators", g, 0.05, 48.0)
         b = f"bess_new_{y}"
@@ -778,6 +779,7 @@ def _mg_meta(T, planning=None) -> dict:
              "source": "assumed",
              "note": "it seeds the site/grid split and carries nothing; its 0.97 efficiency is "
                      "kept (no flow, so the solve is unchanged)"},
+            T.genset_efficiency_row("diesel-genset"),
             {"item": "diesel running cost", "value": "260 EUR/MWh (fuel and variable O&M)",
              "source": "synthetic",
              "note": f"the single-year template's marginal cost, in base-year ({y0}) money, "
@@ -792,12 +794,12 @@ def _mg_meta(T, planning=None) -> dict:
              "value": "on, seamless: the islanding step and the island's own events (the largest "
                       "load step, any one unit's trip, the PV lost)",
              "source": "assumed",
-             "note": _measured("measured 2026-12-23 on this plan, sized at the real rate: battery 6 (existing) + "
-                     "6.42 / 6.42 / 2.66 MW built in 2027 / 2030 / 2035, demo pre-tax NPV "
-                     "+38.3 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / "
+             "note": _measured("measured 2026-12-24 on this plan, sized at the real rate and with battery wear: battery 6 (existing) + "
+                     "6.00 / 4.96 / 2.17 MW built in 2027 / 2030 / 2035, demo pre-tax NPV "
+                     "+40.2 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / "
                      "3.27 MW) with the retuned grid-forming settings: no "
                      "island-hour event (E1, E2, E3, E5) failed the frequency check then (since "
-                     "2026-12-23, with every hour judged, 33 hours fail); its bridge "
+                     "2026-12-23, with every hour judged, 36 hours fail); its bridge "
                      "check still fails at 24 hours, where an empty battery is asked for its "
                      "share of the islanding step", plan)},
             {"item": "existing island", "value": ", ".join(a for a in MG_EXISTING)
@@ -810,10 +812,10 @@ def _mg_meta(T, planning=None) -> dict:
             "The island rows hold the steady island: grid-forming battery and diesel droop. They "
             "also keep the headroom the frequency check asks for: the largest load step, any one "
             "unit's trip and the PV lost.",
-            "As shipped, this example currently fails its island frequency check in 33 of its 504 "
-            "hours: the loss of the PV in 28 of them, the largest load step in 5 and the loss of a unit in 1 "
-            "(one hour fails two). In most of them the frequency settles more than 1 Hz off, which the plan "
-            "does not limit for these events; in 9 a battery is empty or full.",
+            "As shipped, this example currently fails its island frequency check in 36 of its 504 "
+            "hours: the loss of the PV in 28 of them, the largest load step in 6 and the loss of a unit in 4 "
+            "(2 hours fail two). In most of them the frequency settles more than 1 Hz off, which the plan "
+            "does not limit for these events; in 15 a battery runs empty or full.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "
             "relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings "
             f"that meet it ({MG_GFM_DROOP_PCT:g} % droop, tau_f {MG_GFM_TAU_F_S:g} s, retuned "

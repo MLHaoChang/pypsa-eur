@@ -67,6 +67,8 @@ export interface Link {
   overnight_cost: number | null
   discount_rate: number | null
   build_year: number; lifetime: number | null
+  /** Links with the same text are one cable or transformer. */
+  physical_connection?: string | null
 }
 export interface Generator {
   // Adequacy occurrence attributes (custom GUI columns, spec §5.4).
@@ -782,6 +784,8 @@ export interface PreflightResult {
 export interface ImportSummary {
   buses: number; generators: number; lines: number; links: number
   storage_units: number; stores: number; loads: number; transformers: number; snapshots: number
+  /** A MATPOWER case: what the reader had to assume, in sentences. */
+  notes?: string[]
 }
 export interface ProjectInfo {
   id?: string | null
@@ -898,6 +902,8 @@ export interface CompareStudy {
   state: 'current' | 'out_of_date'
   // EUR, excluding shed load; per year when period_basis is single_period.
   cost_at_target_eur: number | null
+  // The cost is withheld: an older rule worked it out.
+  cost_out_of_date?: boolean
   period_basis: string | null
   // Unserved energy reached and allowed, ‱ of demand.
   achieved_ens_permyriad: number | null
@@ -1021,6 +1027,8 @@ export interface EmissionsComparison {
   total_kt: CarrierPeriodValue
   by_carrier_kt: Record<string, CarrierPeriodValue>
   intensity_kg_per_mwh: CarrierPeriodValue
+  /** Set while a fuel unit states no efficiency, so the figures are too low (E5-34). */
+  efficiency_note?: string | null
 }
 
 export interface CarrierEconomics {
@@ -1036,6 +1044,8 @@ export interface CarrierEconomics {
   opex_meur: CarrierPeriodValue | null
   gen_cost_meur?: CarrierPeriodValue
   storage_charge_cost_meur?: CarrierPeriodValue | null
+  // Battery cells' wear the sizing charged by use: in the LCOE, in neither opex nor capex.
+  wear_cost_meur?: CarrierPeriodValue
   curtailment_cost_meur?: CarrierPeriodValue
   lost_load_cost_meur?: CarrierPeriodValue
   capex_meur: CarrierPeriodValue
@@ -1151,6 +1161,8 @@ export interface ResultsSummary {
   is_multi_period: boolean
   periods: number[]
   has_solve: boolean
+  /** The stored solve is from before a corrected solve rule that reaches this project. */
+  solve_outdated?: boolean
   capacity: CapacityComparison | null
   dispatch: DispatchComparison | null
   loading: LoadingComparison | null
@@ -1164,6 +1176,10 @@ export interface ResultsSummary {
 export interface SaveResult {
   saved: string; path: string
   ts_columns_saved: number; bus_count: number; snapshot_count: number
+  /** Set when the save could not copy the source project's side files. */
+  side_files_warning?: string
+  /** Save As / Save a Copy only: why the copy has no grid study, a sentence for the user. */
+  grid_study_warning?: string
 }
 export interface BundleImportResult {
   imported: string; summary: ImportSummary
@@ -1432,8 +1448,11 @@ export interface InvestmentCaseReport {
   case_id: string
   reference_design_id?: string | null
   assumptions_hash: string
+  /** When the run stored this report (epoch seconds); absent on one stored before the field. */
+  created_at?: number | null
   packs?: Record<string, string>
   cost_at_target_eur?: number | null
+  battery_wear_eur?: number | null
   excludes_shed_cost?: true
   haircut_pct?: number | null
   project_irr_pre_tax?: number | null
@@ -1516,7 +1535,9 @@ export interface GraphVerdict {
  *  fraction / record (`progress`) or the runner's stages; the staleness is
  *  the stored report's block (`report`), whose `verdict` is the one source (PG-05). */
 /** A battery the sizing gave a longer cell life than the finance step (`finance_case.short_lived_cells`). */
-export interface ShortLivedCells { asset: string; part: string; sizing_years: number; finance_years: number }
+export interface ShortLivedCells { asset: string; part: string; sizing_years: number; finance_years: number
+  /** A new solve would count this battery's wear; false when it cannot (`battery_wear.not_charged`). */
+  sizing_can_count?: boolean }
 
 export interface InvestmentCaseStudy {
   /** Only with a report that is up to date. */

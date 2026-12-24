@@ -219,6 +219,23 @@ def test_an_asset_added_since_the_solve_is_not_fixed_at_zero(solved):
         S.fix_design(n)
 
 
+def test_the_check_starts_what_the_plan_built_from_standstill(solved):
+    """E1-38: a genset the plan built was not running before the study, also once its size is fixed."""
+    from services.study.findings import copy_network
+
+    n = copy_network(solved["eh_microgrid"])
+    n.generators.loc["diesel_new", ["committable", "up_time_before"]] = [True, 1]
+    seen = {}
+
+    def solve(c, extra_functionality, **kw):
+        seen["before"] = c.generators.at["diesel_new", "up_time_before"]
+        return "warning", "infeasible"
+
+    S.survival(n, _island("eh_microgrid"), solve=solve)
+    assert seen["before"] == 0
+    assert n.generators.at["diesel_new", "up_time_before"] == 1
+
+
 def test_the_check_commits_only_the_gensets_the_own_solve_committed(solved):
     """I2: with linearised unit commitment on, a genset the own solve sized is not committed by the check."""
     raw = {**T.ISLAND_CONFIG["eh_microgrid"]}

@@ -107,6 +107,12 @@ def test_an_hour_with_a_check_that_says_nothing_is_not_judged(tables, why):
     assert verdicts(**tables) == (set(), why)
 
 
+@pytest.mark.parametrize("it_mw, fails", [(1.0, set()), (1.2, {"events"})])
+def test_a_ups_above_its_rating_fails_the_hour_whatever_its_energy(it_mw, fails):
+    ups = {**BATTERY, "unit": "U1", "kind": "ups", "it_mw": it_mw, "rating_mw": 1.0}
+    assert verdicts(bridge=[ups]) == (fails, None)
+
+
 def test_an_event_that_does_not_apply_leaves_nothing_open():
     assert verdicts(
         events=[{**EVENT, "ok": None, "binding": F.TIE_OPEN_NA}], tie_open=(HOUR,)

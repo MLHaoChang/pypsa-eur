@@ -107,13 +107,14 @@ def _solved(n) -> bool:
 
 
 def _solve(n, extra_functionality, **kw):
+    from services.solver.committable_ramp import wrap_lp
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the private copy; study harness #42
     if isinstance(n.snapshots, pd.MultiIndex):
         kw["multi_investment_periods"] = True
     return n.optimize(
-        solver_name="highs", extra_functionality=extra_functionality, **kw
+        solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw
     )
 
 
@@ -147,6 +148,7 @@ def survival(n, island, *, solve=None) -> dict:
     ``(status, condition)``; HiGHS by default."""
     from services.adequacy.energization import apply_energization
     from services.solver import island as rows
+    from services.solver.candidate_start import not_running
 
     req = island["requirements"]
     out = {
@@ -172,6 +174,8 @@ def survival(n, island, *, solve=None) -> dict:
         c._island_facts = (
             None  # the plan's own solve left its own: only this check's count
         )
+        # E1-38: what the plan built started from standstill, also with its size fixed here.
+        not_running(c)
         out["fixed"] = fix_design(c)
         # A fixed-size run: the linearised unit commitment still commits (#448 §3.1),
         # but only the gensets the own solve committed (it never commits one it sizes).

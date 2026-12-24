@@ -28,7 +28,10 @@ import pandas as pd
 
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
+from services.solver import inactive_parts
 from services.solver.split_storage import size_conflicts, tied_unpriced_members
+
+inactive_parts.install()
 
 # Severity literal kept narrow on purpose — anything beyond error/warning
 # pushes UX complexity onto every callsite for marginal value.
@@ -237,6 +240,14 @@ def _check_carrier_emissions(n) -> list[Issue]:
             f"Carrier '{carrier}' looks like a fossil fuel but has co2_emissions = 0, "
             f"so every emissions figure for it is zero.{hint}"))
     return out
+
+
+def _check_fuel_efficiency(n) -> list[Issue]:
+    """A fuel unit without an efficiency reports too little CO2 (E5-34)."""
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
+
+    return [_warn("generator_fuel_no_efficiency", "Generator", name, efficiency_note([name]))
+            for name in fuel_units_without_efficiency(n)]
 
 
 def _check_bus_v_nom(n) -> list[Issue]:
@@ -1427,6 +1438,25 @@ def _check_storage_cyclic_initial(n) -> list[Issue]:
     return out
 
 
+def _check_battery_own_running_cost(n, solver_config) -> list[Issue]:
+    """A battery whose cell wear the sizing charges, with a running cost of its own that may stand for the same wear
+    (projects made from older examples, owner decision WEAR-OLD-1). Named with a button, never changed unasked."""
+    from services.solver.battery_wear import batteries, out_of_range, unreadable
+
+    out = [_warn("battery_wear_not_counted", "StorageUnit", name,
+                 f"Sizing can't count the wear of the cells of “{name}”: {found['rule']}.")
+           for name, found in out_of_range(n, solver_config).items()]
+    if unreadable(n):
+        out.append(_warn("battery_wear_unreadable", "", "",
+                         "The saved record of battery wear can't be read, so the results leave the wear out. "
+                         "Solve again to count it."))
+    return out + [_warn("battery_wear_counted_twice", "StorageUnit", name,
+                  f"“{name}” has a running cost of {b['own_cost']:g} EUR/MWh. Sizing already counts the wear of its "
+                  "cells. If this cost stands for wear, wear is counted twice: set it to 0. If it stands for "
+                  "something else, keep it.")
+            for name, b in batteries(n, solver_config).items() if b["own_cost"] > 0]
+
+
 def _check_p_max_pu_bounds(n) -> list[Issue]:
     """
     p_max_pu values should lie in [0, 1] — values above 1 mean "dispatch
@@ -1982,6 +2012,7 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += _check_snapshot_weights_nyears(n)
     out += _check_loss_magnitude(n, solver_config)
     out += _check_storage_cyclic_initial(n)
+    out += _check_battery_own_running_cost(n, solver_config)
     out += _check_inventory_cadence(n)
     out += _check_heat_levels(n)
     out += _check_p_max_pu_bounds(n)
@@ -2395,6 +2426,26 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
     return out
 
 
+def _check_capex_budget(n, solver_config) -> list[Issue]:
+    """The investment budget covers what the solve can build, or says what it leaves out (E1-10)."""
+    from services.solver import capex_budget
+
+    issues: list[Issue] = []
+    if capex_budget.not_applied(solver_config):
+        issues.append(_warn("capex_budget_not_applied", "", "",
+                            f"{capex_budget.NOT_APPLIED} Nothing is built in this run. The budget applies again "
+                            "when the run sizes the assets."))
+    if names := capex_budget.unclear(n, solver_config):
+        issues.append(_err("capex_budget_unclear", "", "", capex_budget.unclear_message(names, solver_config)))
+    if names := capex_budget.outside_the_periods(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.outside_the_periods_message(names)))
+    if names := capex_budget.without_an_upfront_cost(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.without_an_upfront_cost_message(names)))
+    return issues
+
+
 def _check_reserve_margin(n, solver_config) -> list[Issue]:
     """
     Firm-capacity (reserve-margin) coherence — Phase 8 spec §3.
@@ -2500,6 +2551,10 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "than the one you built. Enter an outage rate and basis, or an "
             "availability profile, or unset the margin.",
         ))
+
+    from services.solver.adequacy import left_out_messages
+    issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
+                  for text in left_out_messages(facts))
 
     # Option (y): extendable capacity behind a grid_import Link. The margin
     # cannot credit it, so the run is refused by name rather than enforced
@@ -2829,6 +2884,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     # conditioned on co2_price or a global constraint, unlike the
     # carrier_co2_nan check further down in _check_lopf.
     issues += _check_carrier_emissions(n)
+    issues += _check_fuel_efficiency(n)
     # Adequacy occurrence data — warnings only, any mode.
     issues += _check_outage_params(n)
     issues += _check_fuel_curves(n)
@@ -2904,6 +2960,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
         # margin left in the config cannot make an AC power flow wrong, and
         # blocking one on it would be a refusal with no standard behind it.
         issues += _check_reserve_margin(n, solver_config)
+        issues += _check_capex_budget(n, solver_config)
         # Edge Investment Case commercial layer (P1 WP1.8): the solve's own
         # binding refusals, stated at preflight, plus the warnings that bind
         # but mislead (arbitrage loop, demand resolution / partial months,

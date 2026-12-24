@@ -76,6 +76,12 @@
       "value": "not applicable"
     },
     {
+      "item": "genset efficiency",
+      "note": "defaults pack 2026-12-07, diesel-genset: a new unit's figure, used for the units that already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh of electricity",
+      "source": "assumed",
+      "value": "35% of the fuel's energy"
+    },
+    {
       "item": "diesel running cost",
       "note": "the template's marginal cost, in 2030 money, escalating 2 %/yr (the case books it as opex); replace with the island's fuel contract",
       "source": "synthetic",
@@ -134,6 +140,32 @@
       "value": 3.0
     },
     {
+      "component": "Link",
+      "entity": "hospital_feeder",
+      "field": "outage_rate_value",
+      "item": "hospital_feeder_outage_rate",
+      "label": "Hospital feeder outage rate (1 km of buried cable assumed)",
+      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "p.u. (FOR)",
+      "value": 0.000222365
+    },
+    {
+      "component": "Link",
+      "entity": "hospital_feeder",
+      "field": "mttr_hours",
+      "item": "hospital_feeder_mttr",
+      "label": "Hospital feeder mean time to repair (1 km of buried cable assumed)",
+      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. The feeder's breakers are not counted; each would add about 0.30 h/yr (MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "h",
+      "value": 93.4506
+    },
+    {
       "item": "tax",
       "note": "a stand-in: the template is priced in EUR on German data; pick your country's tax rule. Depreciation straight line by the BMF AfA-Tabelle AV (2000): 3.1.2 Stromerzeugung 19 years, 3.1.3 Akkumulatoren 10, 3.1.5 Windkraftanlagen 16, 3.1.6 Photovoltaikanlagen 20; assets it does not list assumed, network lifetime, else 20 years. Hebesatz: Destatis 2023 average 407 %, rounded to 400 %",
       "source": "assumed",
@@ -144,12 +176,35 @@
   "pack_overrides": {},
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "off_grid",
+  "site": {
+    "goals": [
+      {
+        "index": "lole",
+        "limit": 3.0,
+        "subject": "critical_load",
+        "why": "3 hours a year for the critical load, the app's default"
+      }
+    ],
+    "loads": [
+      {
+        "component": "Load",
+        "kind": "residential",
+        "name": "residential"
+      },
+      {
+        "component": "Load",
+        "kind": "hospital",
+        "name": "hospital_load"
+      }
+    ],
+    "products": []
+  },
   "stages": null,
   "study_notes": [
     "The off_grid pack islands the subsea tie; the island must be adequate on its own resources.",
     "The subsea tie is normally open (p_max_pu = 0), so the FMEA worksheet sweeps the same islanded system; set it to 1 to study tie-connected operation.",
     "Class-C stress scenarios (dunkelflaute, heatwave) are preloaded for the FMEA sweep.",
-    "As shipped, this example currently fails its island frequency check in 56 of its 168 hours: the loss of a battery in 46 of them, the largest load step in 24 and the loss of the PV in 18 (23 hours fail more than one). The island rows are off, so the plan is not sized for these events. A battery counts only with the energy it has stored, and in 34 of these hours a battery is empty or full.",
+    "As shipped, this example currently fails its island frequency check in 70 of its 168 hours: the loss of a battery in 53 of them, the largest load step in 33 and the loss of the PV in 31 (34 hours fail more than one). The island rows are off, so the plan is not sized for these events. A battery counts only with the energy it has stored, and in 55 of these hours a battery is empty or full.",
     "After a solve the investment case compares the plan with the island as it stands today (the existing diesels, PV, wind and battery, no grid), re-solved without the candidates. The representative week stands for each of the 15 operating years (2030-2044)."
   ]
 }

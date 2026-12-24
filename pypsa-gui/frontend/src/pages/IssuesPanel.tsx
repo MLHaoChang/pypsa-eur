@@ -239,7 +239,10 @@ export default function IssuesPanel() {
                 </div>
                 {lastFailure.detail && (
                   <div className="mt-2 text-[10px] font-mono text-muted break-all">
-                    solver: {lastFailure.detail}
+                    {/* The app's own check stopped this one, not the solver (E1-22). */}
+                    {lastFailure.category === 'limits_per_period_broken'
+                      ? lastFailure.detail.replace(/^limits_per_period_broken: /, '')
+                      : `solver: ${lastFailure.detail}`}
                   </div>
                 )}
               </div>
@@ -632,6 +635,7 @@ function IssueRow({ issue, onJumpTo, carriers }: {
       {suggestedCo2 != null && (
         <FixCarrierZeroCo2Button carrierName={issue.name} suggested={suggestedCo2} carriers={carriers} />
       )}
+      {issue.code === 'battery_wear_counted_twice' && <ClearBatteryRunningCostButton name={issue.name} />}
     </div>
   )
 }
@@ -682,6 +686,32 @@ function FixCarrierZeroCo2Button({ carrierName, suggested, carriers }: {
     >
       <Wrench size={11} />
       Set {carrierName} to {suggested} tCO₂/MWh
+    </button>
+  )
+}
+
+// The wear of a battery's cells is charged by the sizing, so an older running cost for it counts twice
+// (owner decision WEAR-OLD-1). Offered, never done unasked; the edit is one undo step.
+function ClearBatteryRunningCostButton({ name }: { name: string }) {
+  const qc = useQueryClient()
+  const fix = useMutation({
+    mutationFn: () => networkApi.bulkUpdate({ component_class: 'StorageUnit', names: [name], updates: { marginal_cost: 0 } }),
+    onSuccess: () => {
+      const project = useUIStore.getState().currentProject
+      for (const key of ['storage_units', 'undoInfo', 'results', 'preflight']) qc.invalidateQueries({ queryKey: nk(project, key) })
+      toast.success(`Running cost of “${name}” set to 0. Undo (Ctrl+Z) brings it back. Solve again to see the effect.`)
+    },
+    onError: (e: Error) => toast.error(e.message || `Could not change “${name}”.`),
+  })
+  return (
+    <button
+      type="button"
+      onClick={() => fix.mutate()}
+      disabled={fix.isPending}
+      className="shrink-0 flex items-center gap-1 self-center rounded-md border border-accent/30 bg-accent/5 px-2 py-1 text-[10.5px] font-medium text-accent hover:bg-accent/10 hover:border-accent/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      <Wrench size={11} />
+      Set running cost to 0
     </button>
   )
 }

@@ -56,6 +56,7 @@ import math
 
 import numpy as np
 
+from gridspine.schema.switches import refuse_built
 from gridspine.static import parallel
 from gridspine.static import every_hour
 from gridspine.static.every_hour import alike_hours, judge_hours
@@ -276,29 +277,106 @@ class _Island:
             sat = new
         raise RuntimeError("the GFM saturation set did not settle")
 
-    def targets(self, x, t):
-        """The time derivatives of the governor states."""
-        dx = {}
-        for u, name, ikey, k, t_g, join, (step_mw, ramp, z_lo, z_hi) in self.gensets:
-            if t < join:
-                dx[name] = 0.0
-                continue
-            p = x[name]
-            ref = -k * (x["df"] + (x[ikey] / ISO_TI_S if ikey else 0.0))
-            dp_dt = (ref - p) / t_g
-            # anti-windup (``_genset_bounds``): a genset at a bound moves no
-            # faster outward than the bound does, so the RK4 stages inside a
-            # step never count power beyond it (``clamp`` holds it only after)
-            elapsed = t - join
-            room = step_mw + (ramp * elapsed if elapsed > 0.0 else 0.0)
-            if p >= min(room, z_hi) - 1e-12:
-                dp_dt = min(dp_dt, ramp if room < z_hi else 0.0)
-            if p <= max(-room, z_lo) + 1e-12:
-                dp_dt = max(dp_dt, -ramp if -room > z_lo else 0.0)
-            dx[name] = dp_dt
-            if ikey:
-                dx[ikey] = _hold_integral(u, p, x["df"], t)
-        return dx
+    def stepper(self, dp_event, damping):
+        """``step(x, t, dt, rocof)``: one RK4 step of ``x``, in place, and
+        False where the island is lost inside it; ``rocof`` is the balance at
+        ``(x, t)``, or None where it has to be taken again. Most of a study's
+        time is spent here, so the states are a list and ``balance`` is
+        written out (its sums in the same order, so the same numbers)."""
+        f0, gfm, held = self.f0, self.gfm, {}
+        names, at, gensets = ["df"], {}, []
+        for u, name, ikey, k, t_g, join, bounds in self.gensets:
+            at[name] = i = len(names)
+            names += [name, ikey] if ikey else [name]
+            gensets.append((i, u if ikey else None, -k, t_g, join, *bounds))
+        plain = [(at.get(name), name if model == "p" else None, mt, join) for model, name, mt, join in self.plain]
+        powers = [name for model, name, _, _ in self.plain if model == "p"]
+
+        def balance(v, t):
+            df = v[0]
+            m0, p0 = 0.0, -dp_event(t) - damping * df / f0
+            for i, name, mt, join in plain:
+                if i is not None:
+                    if t >= join:
+                        m0 += mt
+                        p0 += v[i]
+                elif name is None:
+                    m0 += mt
+                else:
+                    p0 += held[name]
+            sat, lim = set(), {}
+            for _ in range(len(gfm) + 1):
+                m, p = m0, p0
+                for name, gm, k, _, _, _, _ in gfm:
+                    if name in sat:
+                        p += lim[name]
+                    else:
+                        m += gm
+                        p -= k * df
+                if m <= 0.0:
+                    return None
+                rocof = p / m
+                new = set()
+                for name, gm, _, nk, base, hi, lo in gfm:
+                    if name in sat:
+                        new.add(name)
+                        continue
+                    dpu = nk * df - gm * rocof
+                    if base + dpu > hi + 1e-9 or base + dpu < lo - 1e-9:
+                        lim[name] = (hi if base + dpu > hi else lo) - base
+                        new.add(name)
+                if new == sat:
+                    return rocof
+                sat = new
+            raise RuntimeError("the GFM saturation set did not settle")
+
+        def deriv(v, t, rocof=None):
+            """The time derivatives of the states."""
+            if rocof is None:
+                rocof = balance(v, t)
+                if rocof is None:
+                    return None
+            out, df = [rocof], v[0]
+            for i, iso, nk, t_g, join, step_mw, ramp, z_lo, z_hi in gensets:
+                if t < join:
+                    out += [0.0, 0.0] if iso else [0.0]
+                    continue
+                p = v[i]
+                dp_dt = (nk * (df + (v[i + 1] / ISO_TI_S if iso else 0.0)) - p) / t_g
+                # anti-windup (``_genset_bounds``): a genset at a bound moves no
+                # faster outward than the bound does, so the RK4 stages inside a
+                # step never count power beyond it (``clamp`` holds it only after)
+                elapsed = t - join
+                room = step_mw + (ramp * elapsed if elapsed > 0.0 else 0.0)
+                if p >= (room if room < z_hi else z_hi) - 1e-12:
+                    dp_dt = min(dp_dt, ramp if room < z_hi else 0.0)
+                if p <= (-room if -room > z_lo else z_lo) + 1e-12:
+                    dp_dt = max(dp_dt, -ramp if -room > z_lo else 0.0)
+                out.append(dp_dt)
+                if iso:
+                    out.append(_hold_integral(iso, p, df, t))
+            return out
+
+        def rk4(x, t, dt, rocof):
+            for name in powers:
+                held[name] = x[name]
+            v, half = [x[name] for name in names], dt / 2
+            k1 = deriv(v, t, rocof)
+            k2 = deriv([a + half * b for a, b in zip(v, k1)], t + half) if k1 else None
+            k3 = deriv([a + half * b for a, b in zip(v, k2)], t + half) if k2 else None
+            k4 = deriv([a + dt * b for a, b in zip(v, k3)], t + dt) if k3 else None
+            if k4 is None:
+                return False
+            sixth = dt / 6.0
+            for name, a, b, c, d, e in zip(names, v, k1, k2, k3, k4):
+                x[name] = a + sixth * (b + 2 * c + 2 * d + e)
+            for i, join in late:                       # an integral starts with the first whole step
+                if t < join:
+                    x[names[i]] = v[i]
+            return True
+
+        late = [(i + 1, join) for i, iso, _, _, join, *_ in gensets if iso and join > 0.0]
+        return rk4
 
     def clamp(self, x, t):
         """Hold the genset states to their limits after a step."""
@@ -437,23 +515,8 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
         return Trace(t[:1], df[:1], {k: v[:1] for k, v in dp.items()}, {}, 0.0, math.nan,
                      _ups_logs(units, ups_log), batteries=batteries)
 
-    def deriv(state, tt, rocof=None):
-        if rocof is None:
-            rocof, _, _ = island.balance(state, tt, dp_event, damping)
-            if rocof is None:
-                return None
-        d = {"df": rocof}
-        d.update(island.targets(state, tt))
-        return d
-
-    def add(state, d, h):
-        out = dict(state)
-        for k, v in d.items():
-            out[k] = out[k] + h * v
-        return out
-
-    for i in range(n):
-        tt = t[i]
+    rk4 = island.stepper(dp_event, damping)
+    for i, tt in enumerate(t.tolist()):                # floats: numpy's scalars are slow to add
         rocof, dps, sat = island.balance(x, tt, dp_event, damping)
         if rocof is not None and advance and advance(float(tt), x["df"], rocof):
             rocof, dps, sat = island.balance(x, tt, dp_event, damping)
@@ -476,6 +539,7 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
                 batteries.setdefault(u.name, (float(tt), state))
         if left and _use_energy(units, left, {u: dp[u][i] for u in left}, dt):
             island = _Island(units, f0)
+            rk4 = island.stepper(dp_event, damping)
         crossed = _tripped(floor, x["df"], f0)
         if crossed is not None:
             trip = (float(tt), crossed)
@@ -484,21 +548,15 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
             break
         if i == n - 1:
             break
-        # k1 is the balance just taken at (x, tt); an event with
-        # ``advance`` may have changed itself since, so its k1 is taken again
-        k1 = deriv(x, tt, None if advance else rocof)
-        k2 = deriv(add(x, k1, dt / 2), tt + dt / 2) if k1 else None
-        k3 = deriv(add(x, k2, dt / 2), tt + dt / 2) if k2 else None
-        k4 = deriv(add(x, k3, dt), tt + dt) if k3 else None
-        if k4 is None:
+        # the step's first slope is the balance just taken at (x, tt); an event
+        # with ``advance`` may have changed itself since, so it is taken again
+        if not rk4(x, tt, dt, None if advance else rocof):
             collapse = float(tt + dt)
             _, _, sat = island.balance(x, tt, dp_event, damping)
             at_a_limit({u.name for u in units if u.name in sat and _energy_state(u, None)}, {}, collapse)
             t, df = t[:i + 1], df[:i + 1]
             dp = {k: v[:i + 1] for k, v in dp.items()}
             break
-        for k in k1:
-            x[k] = x[k] + dt / 6.0 * (k1[k] + 2 * k2[k] + 2 * k3[k] + k4[k])
         island.clamp(x, tt + dt)
         _fw_step(units, x, tt + dt, dt)
         _ups_step(units, x, dt, ups_log, tt + dt)
@@ -790,6 +848,13 @@ def trip_floor(limits, equipment_=(), f0=F0) -> TripFloor:
     tr, st = limits["transition"], limits["steady_island"]
     lows = [(tr["f_min_hz"], "transition f_min"), (st["f_min_hz"], "steady-island f_min")]
     highs = [(tr["f_max_hz"], "transition f_max"), (st["f_max_hz"], "steady-island f_max")]
+    # A limit with two values is never judged, so a trip must lie beyond both.
+    for (set_, field), t in (limits.get(TWO_VALUES) or {}).items():
+        label = f"{LIMIT_SET_WORDS[set_]} {field.removesuffix('_hz')}"
+        if field == "f_min_hz":
+            lows.append((t.settings, label))
+        elif field == "f_max_hz":
+            highs.append((t.settings, label))
     for label, lo, hi in equipment_:
         if lo == lo:
             lows.append((lo, label))
@@ -833,9 +898,81 @@ def metrics(trace, window_ms=500.0, band_hz=0.1) -> Metrics:
                    t_ret, dict(trace.saturated), None, None, float(trace.df.min()), float(trace.df.max()))
 
 
+#: The key beside ``limits``' sets with the limits that have two values: ``{(set, field): TwoValues}``.
+TWO_VALUES = "two_values"
+LIMIT_SET_WORDS = {"transition": "transition", "steady_island": "steady island"}
+#: What each requirement that may have two values is called (the island settings page's names), and its unit.
+_REQUIREMENT_WORDS = {
+    "rocof_hz_per_s": ("rate of change", "Hz/s"), "f_min_hz": ("lowest frequency", "Hz"),
+    "f_max_hz": ("highest frequency", "Hz"), "qss_band_hz": ("settled band", "Hz"),
+    "rocof_window_ms": ("rate-of-change window", "ms"), "pickup_blocks": ("pickup blocks", "MW"),
+    "bridge_s": ("UPS bridge", "s"), "genset_redundancy_n": ("genset redundancy", ""),
+}
+#: The same for the relay checks (``island_hours``).
+RELAY_REQUIREMENT_WORDS = {
+    "relay_sensitivity": ("relay sensitivity", ""),
+    "gfl_min_case": ("grid-following units in the minimum fault case", ""),
+}
+_SCENARIO_WORDS = {"seamless": "Seamless", "ups_bridged": "UPS-bridged", "planned": "Planned"}
+#: Requirements that shape E4's pickup and its UPS bridge: with two values, neither is judged.
+_PICKUP_REQUIREMENTS = ("pickup_blocks", "bridge_s", "genset_redundancy_n")
+#: The limits ``judge`` reads; the sets hold two more that nothing is held to.
+_JUDGED_LIMITS = {("transition", "rocof_hz_per_s"), ("transition", "f_min_hz"), ("transition", "f_max_hz"),
+                  ("steady_island", "f_min_hz"), ("steady_island", "f_max_hz"), ("steady_island", "qss_band_hz")}
+NOT_JUDGED = "not judged"
+#: How the reason starts for a scenario only one of the two files holds.
+ONE_SIDED = "the scenario"
+
+
+@dataclasses.dataclass(frozen=True)
+class TwoValues:
+    """A requirement the island settings and the campus file hold differently: the check held to it is
+    not judged, since nobody knows which of the two is meant."""
+    name: str
+    unit: str
+    settings: object
+    campus: object
+
+    def __str__(self) -> str:
+        def words(v):
+            if v is None:
+                return "no value"
+            if isinstance(v, str):
+                return v
+            v = " / ".join(f"{x:g}" for x in v) if isinstance(v, (list, tuple)) else f"{v:g}"
+            return f"{v} {self.unit}".rstrip()
+        return (f"{NOT_JUDGED}: the island settings and the campus file hold different values for the {self.name}: "
+                f"{words(self.settings)} and {words(self.campus)}")
+
+
+def scenarios_on_one_side(differences) -> list[str]:
+    """In words, each scenario only one of the two files holds: its checks do not stand for both."""
+    settings, campus = (set(v or ()) for v in differences.get("scenarios", ((), ())))
+    here, there = "the island settings", "the campus file"
+    return [f"{NOT_JUDGED}: {ONE_SIDED} “{words}” is in {a} and not in {b}" for name, words in _SCENARIO_WORDS.items()
+            for a, b, only in ((here, there, settings - campus), (there, here, campus - settings)) if name in only]
+
+
+def two_values(differences, words=None) -> dict:
+    """``{requirement path: TwoValues}`` of the requirements in ``differences``, ``{path: (settings' value,
+    campus file's value)}``, that a check here is held to; a path is dotted, as the campus file nests it
+    (``frequency_limits.transition.rocof_hz_per_s``). The others are left out. ``words``: the requirements a
+    check is held to, by default the frequency check's."""
+    words, out = words or _REQUIREMENT_WORDS, {}
+    for path, (settings, campus) in differences.items():
+        *parents, field = path.split(".")
+        if field not in words or parents and (parents[-1], field) not in _JUDGED_LIMITS:
+            continue
+        name, unit = words[field]
+        if parents:
+            name = f"{name} ({LIMIT_SET_WORDS[parents[-1]]})"
+        out[path] = TwoValues(name, unit, settings, campus)
+    return out
+
+
 @dataclasses.dataclass
 class Verdict:
-    ok: bool
+    ok: bool | None              # None: nothing broken, but a limit has two values and is not judged
     binding: str | None          # the most sensitive limit broken, named
     failures: list               # every limit broken, as text
     worst: float = 0.0           # the binding limit's relative exceedance (inf on collapse)
@@ -856,7 +993,10 @@ def judge(m, limits, f0=F0, equipment=()) -> Verdict:
     allows** (f0 − f_min, f_max − f0, the RoCoF limit, the band), so limits
     of different kinds compare. The low limits are read on the lowest Δf
     and the high ones on the highest, so a dip that recovers into an
-    overshoot is judged on both."""
+    overshoot is judged on both. A limit with two values (``limits``'
+    ``TWO_VALUES``) is not judged: the event still fails on another limit;
+    with none broken its ``ok`` is None and ``binding`` says why."""
+    unclear = limits.get(TWO_VALUES) or {}
     if m.collapse is not None:
         return Verdict(False, COLLAPSE, [COLLAPSE], math.inf)
     if m.trip is not None:
@@ -873,21 +1013,28 @@ def judge(m, limits, f0=F0, equipment=()) -> Verdict:
     def high(label, limit, f):
         return label, (f - limit) / (limit - f0)
 
-    checks = [
+    checks = [] if ("transition", "rocof_hz_per_s") in unclear else [
         (f"transition RoCoF {abs(m.rocof_window_hz_per_s):.2f} Hz/s over {m.window_ms:g} ms against "
-         f"{tr['rocof_hz_per_s']:g} Hz/s", (abs(m.rocof_window_hz_per_s) - tr["rocof_hz_per_s"]) / tr["rocof_hz_per_s"]),
-        low(f"transition nadir {f_lo:.2f} Hz against {tr['f_min_hz']:g} Hz", tr["f_min_hz"], f_lo),
-        high(f"transition peak {f_hi:.2f} Hz against {tr['f_max_hz']:g} Hz", tr["f_max_hz"], f_hi),
-    ]
+         f"{tr['rocof_hz_per_s']:g} Hz/s", (abs(m.rocof_window_hz_per_s) - tr["rocof_hz_per_s"]) / tr["rocof_hz_per_s"])]
+    if ("transition", "f_min_hz") not in unclear:
+        checks.append(low(f"transition nadir {f_lo:.2f} Hz against {tr['f_min_hz']:g} Hz", tr["f_min_hz"], f_lo))
+    if ("transition", "f_max_hz") not in unclear:
+        checks.append(high(f"transition peak {f_hi:.2f} Hz against {tr['f_max_hz']:g} Hz", tr["f_max_hz"], f_hi))
     band = f"steady island {f_qss:.2f} Hz against {st['f_min_hz']:g}-{st['f_max_hz']:g} Hz"
-    checks.append(max(low(band, st["f_min_hz"], f_qss), high(band, st["f_max_hz"], f_qss), key=lambda c: c[1]))
-    checks.append((f"steady island deviation {abs(m.df_qss_hz):.2f} Hz against {st['qss_band_hz']:g} Hz",
-                   (abs(m.df_qss_hz) - st["qss_band_hz"]) / st["qss_band_hz"]))
+    sides = [side(band, st[field], f_qss) for field, side in (("f_min_hz", low), ("f_max_hz", high))
+             if ("steady_island", field) not in unclear]
+    if sides:
+        checks.append(max(sides, key=lambda c: c[1]))
+    if ("steady_island", "qss_band_hz") not in unclear:
+        checks.append((f"steady island deviation {abs(m.df_qss_hz):.2f} Hz against {st['qss_band_hz']:g} Hz",
+                       (abs(m.df_qss_hz) - st["qss_band_hz"]) / st["qss_band_hz"]))
     for label, lo, hi in equipment:
         checks.append(low(f"{label}, nadir {f_lo:.2f} Hz against {lo:g} Hz", lo, f_lo))
         if hi == hi:
             checks.append(high(f"{label}, peak {f_hi:.2f} Hz against {hi:g} Hz", hi, f_hi))
     broken = sorted(((over, label) for label, over in checks if over > 1e-12), reverse=True)
+    if unclear and not broken:
+        return Verdict(None, "; ".join(dict.fromkeys(str(t) for t in unclear.values())), [])
     return Verdict(not broken, broken[0][1] if broken else None, [label for _, label in broken],
                    broken[0][0] if broken else 0.0)
 
@@ -949,7 +1096,8 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
     carries the hour's draw of its ``it_load``; the energy it can give is
     ``soc[uid]`` (e(t−1), I3a) when given, else the campus ``e_mwh``, less
     its discharge loss (``BATTERY_ETA``)."""
-    from gridspine.static.island_flow import IslandSettings, _build
+    refuse_built(campus)
+    from gridspine.static.island_flow import IslandSettings, _build, p_range
 
     _, plan, _ = _build(campus, rows, online, IslandSettings())
     soc = soc or {}
@@ -968,7 +1116,7 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
             continue
         if r["kind"] == "genset":
             join = (v["start_s"] + v["sync_s"]) if uid in cold else 0.0
-            out.append(Unit(uid, "genset", 0.0 if uid in cold else p0, p_n, s_n, 0.0, p_n,
+            out.append(Unit(uid, "genset", 0.0 if uid in cold else p0, p_n, s_n, *p_range("genset", p_n, p0),
                             r=v["droop_pct"] / 100.0 if "droop_pct" in v else math.nan, h=v["H_s"], t_g=v["T_g_s"],
                             isochronous=r["block"]["governor"] == "isochronous",
                             step_mw=v["load_step_max_pct"] / 100.0 * p_n, ramp_mw_per_s=v["ramp_pu_per_s"] * p_n,
@@ -976,8 +1124,7 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
                             unit_mw=v.get("unit_mw", math.nan)))
             continue
         control = r["block"].get("control")
-        lo = -p_n if r["kind"] == "bess" else 0.0
-        hi = p_n if r["kind"] == "bess" else p0
+        lo, hi = p_range(r["kind"], p_n, p0)
         if control in ("gfm_droop", "gfm_vsm"):
             out.append(Unit(uid, control, p0, p_n, s_n, lo, hi,
                             r=v["droop_pct"] / 100.0, h=v.get("H_v_s", 0.0), tau_f=v.get("tau_f_s", 0.0),
@@ -1439,6 +1586,7 @@ def emt_inputs(campus, rows):
     weakest converter bus over the converter MVA). The online sources are
     those built in the hour's period (``status`` 1), running or not: a
     genset with island data starts on islanding."""
+    refuse_built(campus)
     from gridspine.schema.island import CONVERTER_KINDS, GFM_CONTROLS
     from gridspine.static.island_sc import island_fault_levels
 
@@ -1471,12 +1619,18 @@ def emt_inputs(campus, rows):
             "gfm_share": s["gfm"] / total if total else 0.0}
 
 
-def _limits(campus):
+def _limits(campus, unclear=None):
+    """The frequency limits and the requirements. ``unclear`` (``two_values``) marks the limits that have
+    two values; a RoCoF window with two leaves the RoCoF limit without a figure to judge."""
     req = campus.island["requirements"]
     if req is None:
         from gridspine.schema.contracts import ContractError
         raise ContractError("the frequency check needs the campus island requirements (campus.island)")
-    return {k: v["values"] for k, v in req["frequency_limits"].items()}, req
+    limits = {k: v["values"] for k, v in req["frequency_limits"].items()}
+    marked = {tuple(path.split(".")[1:]): t for path, t in (unclear or {}).items() if "." in path}
+    if "rocof_window_ms" in (unclear or {}):
+        marked.setdefault(("transition", "rocof_hz_per_s"), unclear["rocof_window_ms"])
+    return ({**limits, TWO_VALUES: marked} if marked else limits), req
 
 
 def _hour_rows(hourly, period, hour):
@@ -1607,6 +1761,8 @@ KEEP_HELPS = "kept running, this check passes in this hour"
 KEEP_RUNNING_ALREADY = "; {} of them run already"
 KEEP_NO_MINIMUM = "; no minimum load is stated, so it was tried at 0 MW"
 KEEP_NONE = "no single genset kept running is enough, whatever the number of its units"
+KEEP_NOT_JUDGED = ("not judged whether a genset kept running would help: the island settings and the campus file hold "
+                   "different values for a requirement")
 KEEP_NO_IDLE = "every unit of every genset already runs in this hour"
 KEEP_NO_GENSET = "there is no genset to keep running"
 PLANNED_COLUMNS = ("period", "hour", "scenario", "import_mw", "feasible", "ramp_s", "shortfall_mw")
@@ -1662,8 +1818,9 @@ def hour_verdicts(study, plan, scenarios, tie_open):
             fails["events"].add(hour)
             failed_events.add((hour, r["scenario"], r["event"]))
         elif not passed(r["ok"]) and r["binding"] != TIE_OPEN_NA:
-            why = str(r["binding"])
-            open_.setdefault(hour, f"{r['event']} {why}" if why.startswith(NOT_CHECKED) else f"{r['event']} has no result")
+            why = str(r["binding"])                             # a requirement with two values says so
+            open_.setdefault(hour, f"{r['event']} {why}" if why.startswith(NOT_CHECKED) else
+                             why if why.startswith(NOT_JUDGED) else f"{r['event']} has no result")
     for r in study.bridge.to_dict("records"):
         hour = int(r["period"]), int(r["hour"])
         if overloaded(_number(r["it_mw"]), _number(r["rating_mw"])):
@@ -1714,6 +1871,12 @@ def _not_applicable(key, event, columns, **extra):
     """An event row not run because the tie is open: every metric empty,
     ``ok`` None, ``binding`` ``TIE_OPEN_NA``."""
     return {**dict.fromkeys(columns), **key, "event": event, **extra, "ok": None, "binding": TIE_OPEN_NA}
+
+
+def _unjudged(row, why):
+    """``row`` not judged because of ``why`` (a requirement with two values that shapes the event itself);
+    as it is when ``why`` is empty."""
+    return {**row, "ok": None, "binding": why, "worst": None} if why else row
 
 
 #: What the name of a running genset's units that stand still ends in (``_at_opening``).
@@ -1779,7 +1942,7 @@ def _ample(u):
 
 
 def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenario="seamless",
-                  dt=5e-3, t_end=10.0, f0=F0, tie_open=()):
+                  dt=5e-3, t_end=10.0, f0=F0, tie_open=(), unclear=None):
     """E1 at every hour (plan I6b): the PCC opens on I3a's lossless 0⁺ steps,
     ``dp_up_mw`` (an import lost, under-frequency) and ``dp_down_mw`` (an
     export lost, over-frequency), each run where it is above 0, on the
@@ -1792,12 +1955,13 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
     run once. Returns one row per (period, hour, direction). At an hour in
     ``tie_open`` (``(period, hour)`` pairs whose solved tie is open) there
     is no islanding: each step is written ``TIE_OPEN_NA`` with ``ok`` None,
-    not run."""
+    not run. ``unclear``: the requirements with two values (``two_values``)."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly
 
-    limits, req = _limits(campus)
+    limits, req = _limits(campus, unclear)
     window, eq = req["values"]["rocof_window_ms"], equipment(campus, f0)
     floor = trip_floor(limits, eq, f0)
     ih = validate_island_hourly(island_hourly)
@@ -1987,13 +2151,14 @@ def _start_events(c, key, campus, isl, i4, step_mw, emt, tie_open, amps):
     def e2(us):
         return run(e2_load_step, us, step_mw)
     add("E2", step_mw, e2(isl))
+    out[-1] = _unjudged(out[-1], c["step_unclear"])
     trip = largest_trip(isl, tie_open)
     if trip is not None:
         add("E3", trip.mw, run(lambda us, dp, **k: simulate(us, step(dp), **k), _after_trip(isl, trip), trip.mw), unit=trip.name, trips=trip.trips)
     pv = _pv_mw(campus, i4.units.set_index("unit_id")["p_mw"])
     if pv > 1e-9:
         add("E5", pv, run(e5_pv_loss, isl, pv))
-    reruns = [_event_row(key, "E2", step_mw, tr, limits, window, eq, f0, emt, i_max_pu=v)
+    reruns = [_unjudged(_event_row(key, "E2", step_mw, tr, limits, window, eq, f0, emt, i_max_pu=v), c["step_unclear"])
               for v, tr in i_max_sensitivity(isl, e2, amps)]
     return out, reruns, traces
 
@@ -2068,6 +2233,7 @@ def _keep_running(c, key, rows, urows, cold, step_mw):
     if not options:
         gensets = {u for u, b in campus.island["units"].items() if b["kind"] == "genset"}
         return {**at, "note": KEEP_NO_IDLE if gensets & built(rows) else KEEP_NO_GENSET}
+    unsure = False                                   # a trial breaks nothing but is not judged in full
     for more, mw, g, n in options:
         shares = {**running, g: _share_of(campus, g, n)}
         trial = _make_room(campus, rows, built(rows) - set(cold), g, mw, shares)
@@ -2088,19 +2254,24 @@ def _keep_running(c, key, rows, urows, cold, step_mw):
             return {**at, "unit": g, "units": n if _size_stated(campus, g) else math.nan, "p_mw": mw,
                     "note": KEEP_HELPS + (KEEP_RUNNING_ALREADY.format(n - more) if n > more else "")
                     + ("" if stated else KEEP_NO_MINIMUM)}
-    return {**at, "note": KEEP_NONE}
+        unsure = unsure or not any(failed(r["ok"]) for r in base)
+    return {**at, "note": KEEP_NOT_JUDGED if unsure else KEEP_NONE}
 
 
-def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=frozenset(), rerun_hours=None):
+def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=frozenset(), rerun_hours=None,
+                   unclear=None):
     """What every island hour of ``campus_frequency_study`` shares; built
     once per worker (``parallel.ordered_map``)."""
-    limits, req = _limits(campus)
+    limits, req = _limits(campus, unclear)
     eq = equipment(campus, f0)
     floor = trip_floor(limits, eq, f0)               # beyond it every event is a trip, not a number
     return {"campus": campus, "hourly": hourly, "iu": iu, "load_step_mw": load_step_mw, "f0": f0,
             "limits": limits, "req": req, "eq": eq,
             "kw": {"t_end": t_end, "dt": dt, "f0": f0, "floor": floor},
             "tie_open": frozenset(tie_open), "rerun_hours": rerun_hours,
+            "pickup_unclear": "; ".join(str((unclear or {})[f]) for f in _PICKUP_REQUIREMENTS if f in (unclear or {})),
+            "step_unclear": str(unclear["pickup_blocks"]) if load_step_mw is None and "pickup_blocks" in (unclear or {})
+            else "",
             "e4_cache": {}}                       # hours with the same fleet share one E4 pickup
 
 
@@ -2231,7 +2402,8 @@ def _study_hour(c, hour_key):
         for name, rec in trace.ups.items():
             ups.append({**key, "event": event, "ups": name, "drops": len(rec.drops),
                         "first_drop_s": rec.drops[0] if rec.drops else math.nan, "energy_mwh": rec.energy_mwh,
-                        "e_mwh": rec.e_mwh, "t_online_s": rec.t_online_s, "autonomy_ok": rec.autonomy_ok,
+                        "e_mwh": rec.e_mwh, "t_online_s": rec.t_online_s,
+                        "autonomy_ok": None if event == "E2" and c["step_unclear"] else rec.autonomy_ok,
                         "it_mw": rec.it_mw, "rating_mw": rec.rating_mw})
 
     key = {"period": int(period), "hour": int(hour)}
@@ -2295,19 +2467,21 @@ def _study_hour(c, hour_key):
             feeds = [(u.name, u.ups["it_mw"], u.ups["e_mwh"], u.p_n) for u in units if u.model == "ups"]
             res = e4_ups_bridged(gens, rv["pickup_blocks"], feeds, rv["bridge_s"], rv["genset_redundancy_n"],
                                  window_ms=window, f0=f0, cache=e4_cache, floor=floor)
+            complete = None if c["pickup_unclear"] else res.complete     # with two values, of one of them only
             for i, m in enumerate(res.blocks):
                 v = judge(m, limits, f0, eq)
-                ev.append({**sk, "event": "E4", "block": i + 1, "dp_mw": rv["pickup_blocks"][i],
-                           "t_block_s": res.ready_s + res.block_times_s[i], "pickup_complete": res.complete,
+                ev.append(_unjudged({**sk, "event": "E4", "block": i + 1, "dp_mw": rv["pickup_blocks"][i],
+                           "t_block_s": res.ready_s + res.block_times_s[i], "pickup_complete": complete,
                            "rocof_window_hz_per_s": m.rocof_window_hz_per_s, "nadir_hz": m.nadir_hz,
                            "t_nadir_s": m.t_nadir_s, "df_qss_hz": m.df_qss_hz, "t_return_s": m.t_return_s,
                            "trip_s": m.trip[0] if m.trip else None,
                            "ok": v.ok, "binding": v.binding, "worst": v.worst,
-                           "emt": "; ".join(emt_flags(m, limits, f0))})
+                           "emt": "; ".join(emt_flags(m, limits, f0))}, c["pickup_unclear"]))
             for b in res.bridge:
                 bridge.append({**sk, "unit": b.ups, "kind": "ups", "it_mw": b.it_mw, "e_mwh": b.e_mwh,
                                "autonomy_s": b.autonomy_s,
-                               "needed_s": b.needed_s, "ok": b.ok, "rating_mw": b.rating_mw, "pickup_complete": res.complete,
+                               "needed_s": b.needed_s, "ok": None if c["pickup_unclear"] else b.ok,
+                               "rating_mw": b.rating_mw, "pickup_complete": complete,
                                "ready_s": res.ready_s, "dropped": ", ".join(res.dropped)})
         elif scenario == "planned":
             res = e6_planned([u for u in opening if u.model != "ups"], dp_e1, **kw)
@@ -2337,7 +2511,7 @@ def worst_events(events):
 
 def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_step_mw=None,
                            dt=1e-3, t_end=20.0, f0=F0, workers=1, should_stop=None, tie_open=(),
-                           rerun_hours=None, progress=None) -> FrequencyStudy:
+                           rerun_hours=None, progress=None, unclear=None) -> FrequencyStudy:
     """E1–E6 at ``hours``, ``[(period, hour)]`` (plan I6b; the driver gives
     every hour of the plan), in each of the campus's island ``scenarios``:
 
@@ -2370,7 +2544,13 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     island, each is a failing row that says so (``NOT_VIABLE``); and
     ``keep_running`` names, for each such hour that fails, a genset that
     would help if kept running. E4 and E6 run as at any hour, E6 on the
-    running units' ΔP_AC."""
+    running units' ΔP_AC.
+
+    ``unclear`` (``two_values``): the requirements with two values. An event
+    that breaks no other limit then has ``ok`` None and says so in
+    ``binding``; E2, E4 and the UPS bridge, whose steps such a requirement
+    sets, are not judged at all."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_unit_hourly
@@ -2382,7 +2562,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
         rerun_hours = frozenset((int(p), int(h)) for p, h in rerun_hours)
     alike = alike_hours(hours, [t.reset_index(drop=True) for t in (hourly, iu) if t is not None], tie_open, rerun_hours)
     ran = judge_hours(hours, _study_hour, _study_context,
-                      (campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open, rerun_hours), alike=alike,
+                      (campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open, rerun_hours, unclear), alike=alike,
                       n_workers=workers, should_stop=should_stop, progress=progress)
     ev, losses, bridge, planned, ups, keep, whole = (
         [{**row, "period": p, "hour": h} for p, h in hours for row in ran[(p, h)][i]] for i in range(7))
@@ -2482,10 +2662,40 @@ def _at_the_end(trace) -> bool:
     return trace.t[-1] >= EVENT_T_MAX - 1e-9
 
 
+def _short_mw(units, trace, f0=F0):
+    """The MW the island is short of once every unit that can respond gives
+    all it has, signed as a load step (positive: a deficit); 0 where one has
+    room left. The frequency then runs away at a constant rate, which no
+    inertia or droop gain stops: the shortfall is that rate times the M that
+    turns."""
+    if trace.collapse is not None or len(trace.df) < 3:
+        return 0.0
+    dt = trace.t[-1] - trace.t[-2]
+    rate, before = (trace.df[-1] - trace.df[-2]) / dt, (trace.df[-2] - trace.df[-3]) / dt
+    if abs(rate) < 1e-6 or rate * trace.df[-1] <= 0.0 or abs(rate - before) > 1e-6 * abs(rate):
+        return 0.0
+    s, m = -math.copysign(1.0, rate), 0.0
+    for u in units:
+        if u.model in ("genset", "inertia"):
+            m += 2.0 * u.h * u.s_n / f0
+        if u.model == "genset":
+            room = max(0.0, u.p_n - u.p0) if s > 0.0 else u.p0
+            if u.ramp_mw_per_s <= 0.0:
+                room = min(room, u.step_mw)
+        elif u.model in ("gfm_droop", "gfm_vsm"):
+            room = s * ((u.hi if s > 0.0 else u.lo) - u.p0)
+        else:
+            continue
+        if (u.model == "genset" and trace.t[-1] <= u.join_s) or s * trace.dp[u.name][-1] < room - 1e-9:
+            return 0.0
+    return -rate * m
+
+
 def _settle_run(run, units, t_end, tries=5):
     """``run(units, t)`` from the caller's horizon, doubled until the trace
-    has settled (Δf moved less than 0.5 % + 1 mHz over its second half) or
-    collapsed; ``(trace, t)``."""
+    has settled (Δf moved less than 0.5 % + 1 mHz over its second half),
+    collapsed or runs away for want of power (``_short_mw``: it never
+    settles); ``(trace, t)``."""
     t = t_end
     for i in range(tries):
         if i:
@@ -2494,7 +2704,7 @@ def _settle_run(run, units, t_end, tries=5):
         if trace.collapse is not None or _at_the_end(trace):
             break
         half = trace.df[int(np.searchsorted(trace.t, 0.5 * trace.t[-1]))]
-        if abs(trace.df[-1] - half) <= 0.005 * abs(trace.df[-1]) + 1e-3:
+        if abs(trace.df[-1] - half) <= 0.005 * abs(trace.df[-1]) + 1e-3 or _short_mw(units, trace):
             break
     return trace, t
 
@@ -2517,7 +2727,11 @@ def cuts_for_event(units, run, limits, f0=F0, equipment_=(), window_ms=500.0, t_
     * a GFM at a limit → ``headroom_up``/``_down``: what the saturated GFMs
       were asked for beyond their range, from the event re-run without it;
       the droop and inertia cuts then come from that re-run, not from the
-      runaway trace (``_saturated_cuts``).
+      runaway trace (``_saturated_cuts``);
+    * every unit left at its limit and still short of power, with no GFM
+      among them → ``headroom_up``/``_down`` too: the MW missing
+      (``_short_mw``). No droop or inertia cut: the frequency has no settled
+      value to read one from.
 
     ``failing``: the binding limit the study gave the event. Where the
     re-run asks for nothing, one infeasible row says the failure was not
@@ -2530,6 +2744,10 @@ def cuts_for_event(units, run, limits, f0=F0, equipment_=(), window_ms=500.0, t_
                  "no machine joined and every GFM at a limit: the island needs a former, not a cut")]
     if m.saturated:
         out = _saturated_cuts(units, run, m, t_end, limits, f0, equipment_, window_ms)
+    elif short := _short_mw(units, tr, f0):
+        out = [("headroom_up" if short > 0.0 else "headroom_down", abs(short), "every unit at its limit",
+                "the power missing with every unit at its limit: the frequency's rate of change times M", True,
+                "the frequency runs away: droop and inertia are judged once the power is there")]
     else:
         out = _response_cuts(units, run, tr, m, v, t_end, limits, f0, equipment_, window_ms)
     if not out and failing is not None:
@@ -2828,6 +3046,7 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     another hour's is inverted once. The events run over ``workers`` processes and
     ``should_stop`` is asked between them, as in ``campus_frequency_study``,
     whose ``tie_open`` hours are given again here."""
+    refuse_built(campus)
     import pandas as pd
 
     from gridspine.schema.island import validate_island_hourly, validate_island_unit_hourly

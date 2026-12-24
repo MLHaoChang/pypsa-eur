@@ -18,12 +18,17 @@ E9-01 (the sizing judges every hour) changed five of them on purpose: the
 per-hour PCC, bus and reactive tables hold more hours, and both compliance
 tables count them. The sizes, the purchases and
 their cost are still the ones of a812e21e.
+
+Issue 24 gave the switchgear row a sentence in place of a Python list. The
+hash is taken with that one sentence put back, so everything else in the
+compliance files is still held to master's pins.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -34,10 +39,11 @@ import yaml
 NEW_FILES = {
     "campus_lf_line.csv",
     "campus_hours.json",
+    "campus_load_demands.csv",
     "campus_study_hours.csv",
     "campus_workers.json",
 }
-_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256")}
+_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256", "load_demands")}
 
 
 def _canon(x):
@@ -50,9 +56,18 @@ def _canon(x):
     return x
 
 
+def _before_issue_24(x):
+    """``no rating for ['A', 'B']``, as master wrote ``No rating for buses “A” and “B”``."""
+    if not isinstance(x, str) or not re.match("No rating for bus(es)? “", x):
+        return x
+    return f"no rating for {re.findall('“(.*?)”', x)}"
+
+
 def content_hash(path: Path) -> str:
     if path.suffix == ".csv":
         df = pd.read_csv(path)
+        if path.name.startswith("campus_compliance"):
+            df = df.map(_before_issue_24)
         text = df.to_csv(index=False, float_format="%.6g")
     elif path.suffix in (".json", ".yaml"):
         data = (json.loads if path.suffix == ".json" else yaml.safe_load)(
@@ -70,6 +85,17 @@ def _v(x):
     return {"value": x, "source": "assumed"}
 
 
+def _as_assumed(x):
+    """The marks a draft gave when the hashes were made (E7-07): the pin shows that nothing else in it changed."""
+    if isinstance(x, dict):
+        return (
+            _v(x["value"])
+            if set(x) == {"value", "source"}
+            else {k: _as_assumed(v) for k, v in x.items()}
+        )
+    return x
+
+
 def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     from gridspine.drivers.campus_study import (
         draft_from_project,
@@ -82,7 +108,9 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
 
     nc = tmp / "n.nc"
     solved_hub(periods=[2030, 2040]).export_to_netcdf(str(nc))
-    spec = draft_from_project(nc).spec
+    spec = _as_assumed(draft_from_project(nc).spec)
+    # The draft's load power factor when the hashes were made. The pin is of the study, not of that default.
+    spec["campus"]["units"]["DC_LOAD"]["pf"] = _v(0.98)
     if cabled:
         c = spec["campus"]
         c["buses"]["MV2"] = {"vn_kv": 20.0}
