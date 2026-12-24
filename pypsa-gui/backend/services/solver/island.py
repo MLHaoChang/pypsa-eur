@@ -103,9 +103,13 @@ gives inside I6's window; its ramp after the step is not credited
 same way, so a spinning genset counts the same at the islanding step as in
 the event rows.
 
-**Ledgered:** PV is left out (conservative); the site is a copperplate (the
-hub's one-way site transformer is not seen here; I4 catches it at the island
-hours); U_max over-subtracts when an extendable genset is not built
+**The site's own network (E1-60).** Where the gensets, ride-through storages
+and critical loads stand on more than one bus, ``island_site`` replaces the
+sum in (a) by a balance per bus, with the ratings and losses of the parts
+between them. The rows of the islanding instant stay sums.
+
+**Ledgered:** PV is left out (conservative); the grid-forming MVA is held
+against the critical load without losses, as gridspine does; U_max over-subtracts when an extendable genset is not built
 (conservative); the occurrence derating is not applied, since N+k covers
 outages. I2b: only ``spinning`` gensets are online at 0⁺, whatever they
 dispatch (linearised UC is I2c); isochronous gensets add no droop gain
@@ -151,6 +155,7 @@ import re
 import numpy as np
 import pandas as pd
 
+from services.solver import island_site
 from services.solver.process_uc import LinearisedModularRefusal, refuse_linearised_modular
 from services.solver.runtime import _safe_log
 
@@ -1237,19 +1242,28 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
 
         # (a) the deficit d(τ) ≥ L_c(τ) − G(τ), as d + Σ avail·P_var ≥ L_c + kU − Σ avail·P_fixed.
         coord = _snapshot_coord(m, sns_p)
-        d = m.add_variables(lower=0.0, coords=[coord], name=f"Island-deficit{tag}")
-        lhs = d.to_linexpr()
-        rhs = l_c + k * u_max
-        for g in g_p:
-            comp = genset_comp(g)
-            avail = _dense(n, comp, "p_max_pu", sns_p, [g])[g]
-            if comp == "Link":
-                avail = avail * float(n.links.at[g, "efficiency"])
-            var, fixed = _nominal(n, comp, g)
-            rhs = rhs - avail * fixed
-            if var is not None:
-                lhs = lhs + var * xr_series(avail, coord)
-        m.add_constraints(lhs >= xr_series(rhs, coord), name=f"Island-deficit-lower{tag}")
+        # Sources and critical loads on several buses: a balance per bus instead (E1-60).
+        site = None
+        if len(island_site.buses_of(n, critical, g_p, rt_p)) > 1:
+            site = island_site.add_rows(
+                n, sns_p, coord, tag, period, units=units, critical=critical, gensets=g_p, storages=rt_p,
+                unit_rating=unit_rating, k=k)
+            facts["only_in_the_sum"] = sorted({*facts.get("only_in_the_sum", ()), *site.only_in_the_sum})
+            d = site.cases[0].deficit
+        else:
+            d = m.add_variables(lower=0.0, coords=[coord], name=f"Island-deficit{tag}")
+            lhs = d.to_linexpr()
+            rhs = l_c + k * u_max
+            for g in g_p:
+                comp = genset_comp(g)
+                avail = _dense(n, comp, "p_max_pu", sns_p, [g])[g]
+                if comp == "Link":
+                    avail = avail * float(n.links.at[g, "efficiency"])
+                var, fixed = _nominal(n, comp, g)
+                rhs = rhs - avail * fixed
+                if var is not None:
+                    lhs = lhs + var * xr_series(avail, coord)
+            m.add_constraints(lhs >= xr_series(rhs, coord), name=f"Island-deficit-lower{tag}")
 
         # (a) power: d(τ) ≤ Σ_{s∈RT} p_nom_s.
         p_lhs, p_fixed = d.to_linexpr(), 0.0
@@ -1280,13 +1294,23 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
             if rt_p else True
         if not cyclic_all and steps > 1:
             facts["truncated"] = True
-        e_lhs = _Lin(sns_p).var(-dt * _window_sum(d, steps, cyclic_all))
-        for s in rt_p:
-            _add_soc_before(e_lhs, n, sns, sns_p, s,
-                            float(n.storage_units.at[s, "efficiency_dispatch"]))
+        def energy_row(output, storages, need, name):
+            lhs = _Lin(sns_p).var(-dt * _window_sum(output, steps, cyclic_all))
+            for s in storages:
+                _add_soc_before(lhs, n, sns, sns_p, s, float(n.storage_units.at[s, "efficiency_dispatch"]))
+            _row(m, lhs, need, name, coord)
+
         in_row = [s for s in gfm_p if s in rt_p]
         e_rhs = bridge if in_row else _Lin(sns_p)
-        _row(m, e_lhs, e_rhs, f"Island-energy{tag}", coord)
+        energy_row(d, rt_p, e_rhs, f"Island-energy{tag}")
+        # E1-60: each case has its own output of the storages, and storages on several buses hold their own part
+        # of it. That part is the same for every hour an outage can start in, which is slightly too strict.
+        for case in site.cases if site else ():
+            if case.name:
+                energy_row(case.deficit, rt_p, e_rhs, f"Island-energy{case.name}{tag}")
+            for bus, output in case.storage.items() if len(case.storage) > 1 else ():
+                there = [s for s in rt_p if str(n.storage_units.at[s, "bus"]) == bus]
+                energy_row(output, there, _Lin(sns_p), f"Island-energy-{bus}{case.name}{tag}")
 
         # B(t) for GFM storage outside RT: its own row.
         own = [s for s in gfm_p if s not in rt_p]
@@ -1317,6 +1341,8 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
          f"storage {rt or 'none'}; fuel {facts['fuel']['status']}; islanding "
          f"{'/'.join(sorted(scenarios))}: {len(facts['instant']['rows'])} instant rows"
          + (f"; surplus {facts['surplus']['status']}" if facts["surplus"] else "") + ".")
+    if text := only_in_the_sum_text(facts):
+        emit(text)
     return facts
 
 
@@ -1552,6 +1578,14 @@ def _add_soc_before(lin: _Lin, n, sns, sns_p, name, coef):
     lin.var(soc, coef)
     lin.const.iloc[0] += coef * init
     return lin
+
+
+def only_in_the_sum_text(facts) -> str | None:
+    """Where the plan counts a lost unit only among all gensets, not at its bus (E1-60)."""
+    if not (buses := (facts or {}).get("only_in_the_sum")):
+        return None
+    return (f"The loss of a generator is counted in the sum of all generators, not at bus {island_site.quoted(buses)}: "
+            "the plan chooses sizes there. The check of the plan as built tests it at that bus.")
 
 
 def _reserve_row(n, m, sns, sns_p, coord, names, need: _Lin, cname):
@@ -2245,8 +2279,12 @@ def _fuel(n, m, sns, units, gensets, vals, critical) -> dict:
         peak = _dense(n, "Load", "p_set", sns_p, critical).sum(axis=1).max() if critical else 0.0
         fed_p = [g for g in fed if g in in_service[period]]
         for bus in sorted({n.links.at[g, "bus0"] for g in fed_p}):
-            eta = min(float(n.links.at[g, "efficiency"]) for g in fed_p if n.links.at[g, "bus0"] == bus)
-            need = float(peak) * float(hours) / eta
+            own = [g for g in fed_p if n.links.at[g, "bus0"] == bus]
+            eta = min(float(n.links.at[g, "efficiency"]) for g in own)
+            power = peak
+            if critical and len(island_site.buses_of(n, critical, own, ())) > 1:
+                power = island_site.supply_at_the_gensets(n, sns_p, period, units, critical, own)
+            need = float(power) * float(hours) / eta
             stores = on("Store", n.stores.index[n.stores.bus == bus].tolist(), period)
             if not stores:
                 keep(bus, {"need_mwh": need, "status": "no store"})

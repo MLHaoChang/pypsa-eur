@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The island's ride-through serves each critical load over the site's own links, lines and transformers, with their losses and ratings. A critical load that nothing can reach in the island is named, and the loss of a generator counts at its own bus. Stored plans, cost studies and island checks that this can change read as out of date.

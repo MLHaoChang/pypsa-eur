@@ -993,3 +993,27 @@ def test_unreadable_growth_settings_are_logged_and_said_in_the_report(
         "load growth settings could not be read" in r.message and r.exc_info
         for r in caplog.records
     )
+
+
+def test_an_assumed_range_is_one_row_with_both_cases():
+    n = _net()
+    g = n.generators.index[0]
+    for col in ("outage_rate_value", "mttr_hours"):
+        if col in n.generators.columns:
+            n.generators.loc[g, col] = np.nan
+    n.generators["outage_range"] = ""
+    n.generators.loc[g, "outage_range"] = "own"
+    n.generators.loc[g, ["failures_per_year_good", "repair_hours_good"]] = 1.0, 10.0
+    n.generators.loc[g, ["failures_per_year_bad", "repair_hours_bad"]] = 4.0, 100.0
+    rows = run_assumptions(n, {}, None)
+    row = _row(rows, f"outage_range:Generator:{g}")
+    assert row["shown"] == (
+        "good case 1 failures a year, 10 h to repair each; bad case 4 failures a year, 100 h to repair each"
+    )
+    # The carrier's typical rate and repair time are not used for it.
+    assert not [
+        r
+        for r in rows
+        if r["key"].startswith(("outage_rate:", "mttr:"))
+        and g in r["entity"].split(", ")
+    ]

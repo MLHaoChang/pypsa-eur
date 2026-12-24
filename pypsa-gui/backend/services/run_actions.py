@@ -1322,6 +1322,39 @@ def mg_skipped(project_dir) -> list:
     return [k for k in MG_SKIPPED if on.get(k)]
 
 
+def _mg_config(project_dir):
+    """The project's saved solver settings; None when they can't be read, which `mg_skipped` names."""
+    from routers.projects import _solver_config_from_dict
+    from services.campus_electrical_service import SOLVER_CONFIG_FILE
+
+    path = Path(project_dir) / SOLVER_CONFIG_FILE
+    try:
+        raw = json.loads(path.read_text()) if path.is_file() else {}
+        return _solver_config_from_dict(raw)
+    except Exception:  # noqa: BLE001 — as in `mg_skipped`
+        return None
+
+
+def _mg_options(project_dir) -> dict:
+    """What the check's solve takes over from the project's own: its line losses."""
+    from services.solver import line_losses
+
+    return line_losses.solve_kwargs(_mg_config(project_dir))
+
+
+def mg_counts(n, project_dir) -> dict:
+    """What the check counts on this network today: the solve rules that reach it and whether line losses are on.
+    An app update or a changed setting moves it, and then a stored verdict is no longer the project's."""
+    from services.solver import island_site, solve_rules
+
+    rules = solve_rules.touching(n, _mg_config(project_dir))
+    if island_site.reaches(
+        n
+    ):  # the check has these rows also where the project's solve has not
+        rules[island_site.RULE] = island_site.VERSION
+    return {"solve_rules": rules, "line_losses": bool(_mg_options(project_dir))}
+
+
 def _locked(ctx, read):
     """`read()` under the bound context's mutation lock, the lock a network
     edit takes (C2); None when the lock is busy past the runner's wait."""
@@ -1336,19 +1369,29 @@ def _locked(ctx, read):
         lock.release()
 
 
-def _mg_solve(calls):
-    """The check's one solve (C1): plain HiGHS, held to MG_TIME_LIMIT_S.
+def _mg_solve(calls, options=None):
+    """The check's one solve (C1): plain HiGHS with `_mg_options`, held to what
+    is left of MG_TIME_LIMIT_S once the island rows are built (E1-60).
     A second call raises, so the one reserved solve is the true count."""
     from services.adequacy import island_survival
+    from services.solver import run_deadline
 
     def solve(n, extra_functionality, **kw):
         calls.append(1)
         if len(calls) > SOLVES:
             raise RuntimeError("the island check asked for a second solve")
+        limit = {"time_limit": MG_TIME_LIMIT_S}
+
+        def rows(network, snapshots):
+            if extra_functionality is not None:
+                extra_functionality(network, snapshots)
+            limit["time_limit"] = min(MG_TIME_LIMIT_S, max(run_deadline.left(), 1.0))
+
         return island_survival._solve(
             n,
-            extra_functionality,
-            solver_options={"time_limit": MG_TIME_LIMIT_S},
+            rows,
+            solver_options=limit,
+            **(options or {}),
             **kw,
         )
 
@@ -1406,6 +1449,7 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
     from services.adequacy import island_survival
     from services.project_context import ProjectContext
     from services.pypsa_service import PyPSAService
+    from services.solver import run_deadline
     from services.study.findings import copy_network
 
     call_id = attempt
@@ -1437,6 +1481,8 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
                 settings_digest(island),
                 copy_network(ctx.network),
                 mg_skipped(project_dir),
+                _mg_options(project_dir),
+                mg_counts(ctx.network, project_dir),
             )
 
         try:
@@ -1445,15 +1491,20 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
             return stop("mg_" + exc.state, str(exc))
         if inputs is None:
             return stop("mg_busy", "the project is busy; run the check again")
-        revision, island, settings, n, skipped = inputs
+        revision, island, settings, n, skipped, options, counts = inputs
         if settings != frozen["settings_digest"]:
             return stop(
                 "mg_island_changed",
                 "the island settings changed since the step was frozen; review the run again",
             )
         try:
-            with PyPSAService.solving_context(ProjectContext(network=n)):
-                out = island_survival.survival(n, island, solve=_mg_solve(calls))
+            with (
+                run_deadline.one_run(MG_TIME_LIMIT_S),
+                PyPSAService.solving_context(ProjectContext(network=n)),
+            ):
+                out = island_survival.survival(
+                    n, island, solve=_mg_solve(calls, options)
+                )
         except Exception as exc:  # noqa: BLE001 — a check that broke fails the step, never strands it running
             logger.exception("the island check failed for run %s", path.stem)
             return stop("mg_check_failed", f"{type(exc).__name__}: {exc}"[:240])
@@ -1476,6 +1527,7 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
                     "network_revision": revision,
                     "solves": len(calls),
                     "skipped": skipped,
+                    "counts": counts,
                 },
                 default=str,
             )
@@ -1862,6 +1914,8 @@ def contingency(project, task, revision: int) -> dict:
             "state": "campus_rerun",
             "reason": "the published campus run is not the run's own campus study",
         }
+    if ce.unstated_not_recorded(run):
+        return {"state": "campus_rerun", "reason": ce.UNSTATED_NOT_RECORDED}
     recorded = result.get("network_revision")
     if (
         not isinstance(recorded, int)
@@ -1958,7 +2012,7 @@ def contingency(project, task, revision: int) -> dict:
             )
         detail = _text(row.get("detail")) or ""
         if row.get("status_as_is") != "pass" or "recommended" in detail:
-            measures.append({"check": check, "detail": detail})
+            measures.append({"check": check, "detail": _before_measures(detail)})
     if failing:
         return {"failing": failing, "measures": []}
     if waiting:
@@ -1967,6 +2021,16 @@ def contingency(project, task, revision: int) -> dict:
     if why is not None:
         return {"state": "cases", "reason": why}
     return {"failing": [], "measures": measures}
+
+
+def _before_measures(detail: str) -> str:
+    """The as-is ``detail`` as what the measures changed: its cases without a
+    load flow solution are those before them."""
+    from services import campus_electrical_service as ce
+
+    return detail.replace(
+        f"{ce.UNSOLVED} in ", f"{ce.UNSOLVED} before the measures in "
+    )
 
 
 def _text(v):
@@ -2002,7 +2066,18 @@ def mg_shape_ok(result) -> bool:
     return True
 
 
-def mg_outcome(task, revision, settings) -> dict:
+def _counts_moved(held, now) -> bool:
+    """Whether `mg_counts` says more or something else today than a stored result's. A result from before it was
+    written counted no rule and no line losses, so it stands where none reaches the network."""
+    held = held if isinstance(held, dict) else {}
+    rules = held.get("solve_rules")
+    rules = rules if isinstance(rules, dict) else {}
+    return bool(held.get("line_losses")) != now["line_losses"] or any(
+        rules.get(name) != version for name, version in now["solve_rules"].items()
+    )
+
+
+def mg_outcome(task, revision, settings, counts=None) -> dict:
     """The gate's read of the run's latest island check (study harness 12b):
     `{"state", "result"}` for a current `survives` or `fails`, else
     `{"no_evidence": state, "reason": words}`. Current means the result's
@@ -2038,6 +2113,11 @@ def mg_outcome(task, revision, settings) -> dict:
             "reason": "the island settings changed after the island check ran",
         }
     if state in (island_survival.SURVIVES, island_survival.FAILS):
+        if counts is not None and _counts_moved(result.get("counts"), counts):
+            return {
+                "no_evidence": "counts_changed",
+                "reason": "an app update or a solver setting changed what the island check counts, after it ran",
+            }
         return {"state": state, "result": result}
     if state in (island_survival.NOT_SOLVED, island_survival.NOT_EVALUATED):
         return {
