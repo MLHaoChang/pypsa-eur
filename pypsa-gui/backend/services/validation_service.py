@@ -2552,11 +2552,9 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "availability profile, or unset the margin.",
         ))
 
-    not_counted = dict(facts.get("not_counted") or {})
-    if not_counted:
-        from services.solver.adequacy import not_counted_message
-        issues.append(_warn("reserve_margin_supply_not_counted", "", "",
-                            not_counted_message(not_counted)))
+    from services.solver.adequacy import left_out_messages
+    issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
+                  for text in left_out_messages(facts))
 
     # Option (y): extendable capacity behind a grid_import Link. The margin
     # cannot credit it, so the run is refused by name rather than enforced

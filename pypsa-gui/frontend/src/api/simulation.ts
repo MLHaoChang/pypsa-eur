@@ -1457,6 +1457,10 @@ export interface ReserveMarginAsset {
    *  net-load window. A SECOND PROXY, never a correction. null when the row
    *  has no varying profile or the period has no `ok` net window. */
   derate_net?: number | null
+  /** In how many of the period's peak hours it reaches the site (E1-31). Absent on an older result. */
+  peak_hours_reached?: number | null
+  /** Its way to the site crosses another carrier and then a grid import: not counted. */
+  over_other_carrier?: boolean
 }
 
 /** Phase 12b — the net-load window for one period. ALWAYS present on a
