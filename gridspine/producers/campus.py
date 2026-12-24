@@ -1070,14 +1070,11 @@ def _active(n, tbl, name, period, multi):
     row = getattr(n, tbl).loc[name]
     built, life = float(row["build_year"]), float(row.get("lifetime", math.inf))
     cost = float(row.get("overnight_cost", math.nan))
-    assumed = not math.isfinite(life) and not math.isnan(cost) and cost != 0
-    if assumed:
-        life = float(n.meta.get("assumed_lifetime", 25.0))
-    if assumed or not built > 0:
-        start = built if built > 0 else min(n.investment_periods)
-        on = bool(row.get("active", True))
-        return on and start <= period and (not life > 0 or period < start + life)
-    return bool(n.get_active_assets(_COMPONENT[tbl], period)[name])
+    if not 0 < life < math.inf:  # none entered
+        priced = not math.isnan(cost) and cost != 0
+        life = float(n.meta.get("assumed_lifetime", 25.0)) if priced else math.inf
+    start = built if 0 < built < math.inf else min(n.investment_periods)
+    return bool(row.get("active", True)) and start <= period < start + life
 
 
 def campus_hourly(n, campus):

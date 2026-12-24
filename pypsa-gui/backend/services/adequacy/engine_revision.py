@@ -21,13 +21,18 @@ whatever its network, and any other verdict stands.
 Revision 4 (E4-06): the feeders of a must-stay-on bus carry no more than their
 MW. The hours themselves change, so an older study with such feeders is marked
 whatever it says.
+
+Revision 5 (E1-47, E1-49): a unit is in service in the periods the solve has it
+in. One without a build year and with a lifetime was in none, and one without a
+lifetime never ended. An older study of a staged plan with such a unit is
+marked, whatever it says.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 4
+ENGINE_REVISION = 5
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -55,9 +60,12 @@ def outdated(record, n=None) -> bool:
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    if _may_have_passed(record["report"]) or _has_critical_feeders(record["report"]):
+    since = made_with if isinstance(made_with, int) else 0
+    if since < 4 and (_may_have_passed(record["report"]) or _has_critical_feeders(record["report"])):
         return True
-    return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
+    if _units_moved(record["report"], n):
+        return True
+    return since < 2 and not _unaffected(n)
 
 
 def corrected_fields(payload) -> dict:
@@ -107,6 +115,19 @@ def _has_critical_feeders(report) -> bool:
     for key in ("sections", "certification", "payload"):
         part = (part or {}).get(key)
     return bool((part or {}).get("critical_feeders"))
+
+
+def _units_moved(report, n) -> bool:
+    """Whether the plan has a unit that an older study had in other periods than
+    the solve. Without the network, whether the study may be of a staged plan."""
+    if n is None:
+        return not isinstance(report, dict) or report.get("period_basis") != "single_period"
+    from services.period_utils import reads_otherwise
+
+    try:
+        return reads_otherwise(n)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
 
 
 def _unaffected(n) -> bool:

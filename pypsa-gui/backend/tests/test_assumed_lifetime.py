@@ -15,7 +15,7 @@ from services.asset_results.service import _life_note
 from services.commercial.connection import active_periods
 from services.results.asset_economics import compute_asset_economics
 from services.results.carrier_kpis import compute_carrier_kpis
-from services.results.finance_case import _active_periods
+from services.results.finance_case import _active_periods, network_rules
 from services.results.plausibility import _stands
 from services.results_workbook.views_network import _capacity_by_period
 from services.solver import solve_rules
@@ -37,6 +37,7 @@ CASES = {
     "built 2040": (2040, INF, PRICED, (False, True), False),
     "built 1995": (1995, INF, PRICED, (False, False), True),
     "built 2031, ends between": (2031, INF, PRICED, (False, False), True),
+    "a lifetime of 0": (2030, 0.0, PRICED, (True, False), True),
     "a lifetime entered": (2030, 40.0, PRICED, (True, True), False),
     "a short one entered": (2030, 10.0, PRICED, (True, False), False),
     "a yearly cost": (2030, INF, {}, (True, True), False),
@@ -112,19 +113,34 @@ def test_the_solve_and_its_readers_agree(case, strategy):
     assert _life_note(n, "Generator", "dear") == []
 
 
+#: What the solve before had in other periods: it moved these into the first one, to the end of the plan.
+SOLVED_OTHERWISE = {
+    "nothing entered",
+    "nothing entered, empty",
+    "built 1995",
+    "built 2031, ends between",
+    "a lifetime of 0",
+}
+
+
 @pytest.mark.parametrize("case", CASES)
-def test_a_plan_from_before_is_out_of_date_where_the_asset_ends_early(case):
+def test_what_was_made_before_is_out_of_date_where_the_asset_ended_later(case):
+    """A plan where the solve kept the asset, a study or a saved case where only the results did."""
     n, _on, named = _plan(case)
-    assert ("assumed_lifetime" in solve_rules.touching(n, STAGED)) == named
-    assert "assumed_lifetime" not in solve_rules.touching(n, SolverConfig())
+    assert ("build_years" in solve_rules.touching(n, STAGED)) == (
+        case in SOLVED_OTHERWISE
+    )
+    assert "build_years" not in solve_rules.touching(n, SolverConfig())
+    assert (network_rules(n) == {"years_in_service": 1}) == named
     n.generators["active"] = False
-    assert "assumed_lifetime" not in solve_rules.touching(n, STAGED)
+    assert "build_years" not in solve_rules.touching(n, STAGED)
+    assert network_rules(n) == {}
 
 
 def test_a_plan_that_ends_before_the_assumed_years_stays_as_it_is(monkeypatch):
     monkeypatch.setattr(years, "LAST", 2054)
     n = years._plan(0, INF, **PRICED)
-    assert "assumed_lifetime" not in solve_rules.touching(n, STAGED)
+    assert "build_years" not in solve_rules.touching(n, STAGED)
     assert years._issues(n) == {}
     log = "\n".join(years._solved(n))
     assert n.generators_t.p["x"].min() == MW
@@ -141,7 +157,7 @@ def test_the_project_s_own_default_counts_and_the_results_keep_it():
     assert (
         solve_rules.touching(
             n, SolverConfig(multi_investment_periods=True, default_lifetime=31.0)
-        ).get("assumed_lifetime")
+        ).get("build_years")
         is None
     )
 
@@ -210,3 +226,20 @@ def test_a_budget_names_an_asset_built_outside_its_periods_only_while_it_is_in_s
     for build_year, named in ((2010, True), (1995, False)):
         n = years._plan(build_year, INF, p_nom_extendable=True, **PRICED)
         assert bool(outside_the_periods(n, cfg)) == named
+
+
+@pytest.mark.parametrize("strategy", ["full", "myopic"])
+@pytest.mark.parametrize("build_year", [2032, 0])
+def test_a_short_default_ends_it_and_never_moves_a_typed_year(
+    build_year, strategy, monkeypatch
+):
+    """Periods 2030 and 2040, default 5 years: 2032 to 2037 reaches neither, no year is 2030 to 2035."""
+    monkeypatch.setattr(years, "LAST", 2040)
+    n = years._plan(build_year, INF, **PRICED)
+    cfg = SolverConfig(multi_investment_periods=True, default_lifetime=5.0)
+    assert "build_years" in solve_rules.touching(n, cfg)
+    years._solved(n, strategy, default_lifetime=5.0)
+    on = (build_year == 0, False)
+    assert years._power(n) == tuple(MW * s for s in on)
+    active = tuple(bool(active_mask(n, "generators", p)["x"]) for p in (FIRST, 2040))
+    assert active == on

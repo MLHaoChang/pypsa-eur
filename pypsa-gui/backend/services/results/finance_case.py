@@ -226,7 +226,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
-from services.period_utils import active_assets
+from services.period_utils import active_assets, reads_otherwise
 from services.solver.bess_roles import is_battery
 from services.solver.periodized_costs import basis_in_force
 
@@ -2211,6 +2211,19 @@ def owner_assets_digest(n, commercial) -> str:
         return json_digest(sorted(out, key=lambda e: (e[0], e[1])))
     except Exception as exc:                        # noqa: BLE001 — a digest never raises
         return json_digest({"error": type(exc).__name__})
+
+
+def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
+    """The staleness key's `case_rules` that the network brings in: {rule: version}, a rule only for a network
+    whose figures it can move. Raise the version when the rule changes.
+
+    `years_in_service` 1: an asset is in service in the periods the solve has it in, also without a build year or a
+    lifetime (E1-47, E1-49). Never raises (a network it cannot read is version 0); the caller holds the network
+    lock."""
+    try:
+        return {"years_in_service": 1} if reads_otherwise(n) else {}
+    except Exception:                               # noqa: BLE001 — a key part never raises
+        return {"years_in_service": 0}
 
 
 def _build_year(n, comp: str, name: str) -> int | None:

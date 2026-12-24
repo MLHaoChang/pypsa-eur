@@ -14,11 +14,13 @@ import pytest
 
 from gridspine.producers import campus
 from services import period_utils
+from services.adequacy import engine_revision
 from services.adequacy.activity import active_mask
 from services.compare.economics import _compute_economics_summary
+from services.results import finance_case
 from services.results.carrier_kpis import compute_carrier_kpis
 from services.results.cost_breakdown import compute_cost_breakdown
-from services.results.finance_case import _active_periods
+from services.results.finance_case import _active_periods, network_rules
 from services.results_workbook.views_network import _capacity_by_period
 from services.solver import solve_rules
 from services.solver.diagnostics import _diagnose_infeasibility
@@ -41,6 +43,21 @@ CASES = {
     "between the periods": (2032, 5.0, (False, False)),
     "built 2040": (2040, 30.0, (False, True)),
     "built 2030, 5 years": (2030, 5.0, (True, False)),
+    "built 2030, 0 years": (2030, 0.0, (True, True)),
+    "built 2040, 0 years": (2040, 0.0, (False, True)),
+    "no year, 0 years": (0, 0.0, (True, True)),
+    "built 2040, empty": (2040, float("nan"), (False, True)),
+}
+#: Where the solve before E1-47 had the asset in other periods.
+SOLVED_OTHERWISE = {
+    "no year, 5 years",
+    "negative year, 5 years",
+    "planned 2050",
+    "retired 2025",
+    "retired 2020",
+    "between the periods",
+    "built 2040, 0 years",
+    "built 2040, empty",
 }
 
 
@@ -79,6 +96,7 @@ def _plan(build_year, lifetime, **x) -> pypsa.Network:
     )
     n.generators["build_year"] = n.generators["build_year"].astype(float)
     n.generators.loc["x", "build_year"] = build_year
+    n.generators.loc["x", "lifetime"] = lifetime  # `add` would drop an empty one
     return n
 
 
@@ -213,13 +231,12 @@ def test_a_plan_that_cannot_do_without_the_asset_names_it(build_year, named):
 
 @pytest.mark.parametrize("case", CASES)
 def test_a_plan_from_before_is_out_of_date_where_the_solve_was_wrong(case):
-    build_year, lifetime, on = CASES[case]
+    build_year, lifetime, _on = CASES[case]
     n = _plan(build_year, lifetime)
-    wrong = not any(on) or (build_year <= 0 and lifetime == 5.0)
-    assert (
-        "build_years"
-        in solve_rules.touching(n, SolverConfig(multi_investment_periods=True))
-    ) == wrong
+    cfg = SolverConfig(multi_investment_periods=True)
+    assert ("build_years" in solve_rules.touching(n, cfg)) == (case in SOLVED_OTHERWISE)
+    n.generators["active"] = False
+    assert "build_years" not in solve_rules.touching(n, cfg)
     assert "build_years" not in solve_rules.touching(n, SolverConfig())
 
 
@@ -239,3 +256,54 @@ def test_the_network_is_untouched_after_an_error_and_not_copied_without_need():
     settled = _plan(0, INF)
     with period_utils.assumed_years_view(settled) as view:
         assert view is settled
+
+
+#: Where the readers of the results had the asset in other periods than the solve: PyPSA's own rule.
+READ_OTHERWISE = {
+    "no year, 25 years",
+    "no year, 5 years",
+    "negative year, 5 years",
+    "built 2030, 0 years",
+    "built 2040, 0 years",
+    "no year, 0 years",
+    "built 2040, empty",
+}
+
+
+def _study(made_with, basis="npv_multi_period") -> dict:
+    report = {"mc_lole_h": 1.0, "period_basis": basis}
+    return {
+        "study": "eh_study",
+        "report": report,
+        engine_revision.ENGINE_KEY: made_with,
+    }
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_reliability_study_and_a_saved_case_from_before_are_out_of_date(case):
+    build_year, lifetime, _on = CASES[case]
+    n = _plan(build_year, lifetime)
+    moved = case in READ_OTHERWISE
+    assert engine_revision.outdated(_study(4), n) == moved
+    assert not engine_revision.outdated(_study(engine_revision.ENGINE_REVISION), n)
+    assert network_rules(n) == ({"years_in_service": 1} if moved else {})
+    n.generators["active"] = False  # a unit that is switched off moves nothing
+    assert not engine_revision.outdated(_study(4), n)
+    assert network_rules(n) == {}
+
+
+def test_without_its_network_only_a_study_of_one_period_is_spared():
+    assert engine_revision.outdated(_study(4))
+    assert engine_revision.outdated(_study(4, None))
+    assert not engine_revision.outdated(_study(4, "single_period"))
+    assert not engine_revision.outdated(_study(engine_revision.ENGINE_REVISION))
+
+
+def test_a_network_that_cannot_be_read_is_in_doubt(monkeypatch):
+    def broken(n):
+        raise ValueError
+
+    monkeypatch.setattr(period_utils, "reads_otherwise", broken)
+    monkeypatch.setattr(finance_case, "reads_otherwise", broken)
+    assert engine_revision.outdated(_study(4), _plan(2030, 25.0))
+    assert network_rules(None) == {"years_in_service": 0}

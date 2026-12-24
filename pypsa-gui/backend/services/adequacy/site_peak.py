@@ -214,10 +214,12 @@ def in_service(df, name: str, year: int | None, first: int | None, assumed_years
         return True
     built = float(df.at[name, "build_year"]) if "build_year" in df.columns else 0.0
     life = float(df.at[name, "lifetime"]) if "lifetime" in df.columns else float("inf")
+    if not life > 0:
+        life = float("inf")                     # none entered
     if first is not None and life_is_assumed(df.loc[[name]]).iloc[0]:
         life = assumed_years
     if not built > 0:
-        return first is None or not life > 0 or year < first + life
+        return first is None or year < first + life
     return built <= year < built + life
 
 

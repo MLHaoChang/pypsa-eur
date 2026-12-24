@@ -179,23 +179,24 @@ def assumed_life(n, cfg=None) -> float:
 
 
 def life_is_assumed(df: pd.DataFrame) -> pd.Series:
-    """Which rows of a component frame have an upfront cost and no entered lifetime. The solve fills in the assumed
-    one for exactly these (`periodized_costs._fill_overnight_defaults`)."""
+    """Which rows of a component frame have an upfront cost and no entered lifetime (empty, endless, or not above 0).
+    The solve fills in the assumed one for exactly these (`periodized_costs._fill_overnight_defaults`)."""
     if "overnight_cost" not in df.columns or "lifetime" not in df.columns:
         return pd.Series(False, index=df.index)
     cost = _years(df["overnight_cost"])
-    return cost.notna() & (cost != 0) & ~_years(df["lifetime"]).abs().lt(math.inf)
+    life = _years(df["lifetime"])
+    return cost.notna() & (cost != 0) & ~((life > 0) & (life < math.inf))
 
 
 def _service(df: pd.DataFrame, first, assumed_years: float) -> tuple[pd.Series, pd.Series, pd.Series]:
     """``(from, life, assumed)`` of each row: an asset without an entered build year (0, negative, empty or not a
-    number) is in service from the first period, ``assumed`` says which. A lifetime of theirs that is not above
-    0 is none entered. One whose lifetime the solve assumes (`life_is_assumed`) has ``assumed_years``."""
+    number) is in service from the first period, ``assumed`` says which. A lifetime that is empty or not above 0 is
+    none entered: the asset has ``assumed_years`` where the solve assumes them (`life_is_assumed`), else no end."""
     by = _years(df["build_year"])
     life = _years(df["lifetime"]) if "lifetime" in df.columns else pd.Series(math.inf, index=df.index)
-    life = life.mask(life_is_assumed(df), assumed_years)
+    life = life.where(life > 0, math.inf).mask(life_is_assumed(df), assumed_years)
     assumed = ~((by > 0) & (by < math.inf))
-    return by.mask(assumed, float(first)), life.mask(assumed & ~(life > 0), math.inf), assumed
+    return by.mask(assumed, float(first)), life, assumed
 
 
 def in_service(df: pd.DataFrame, period, first, assumed_years: float) -> pd.Series:
@@ -230,6 +231,8 @@ def _read_otherwise(n):
         differs = pd.Series(False, index=df.index)
         for p in periods:
             differs |= in_service(df, p, min(periods), assumed_life(n)) != ((by <= p) & (p < end))
+        if "active" in df.columns:
+            differs &= df["active"].astype(bool)
         if differs.any():
             yield frame, df.index[differs]
 
@@ -320,7 +323,6 @@ def left_out(n, periods=None, years: float | None = None) -> list[dict]:
         if df is None or df.empty or "build_year" not in df.columns:
             continue
         by, life, none_entered = _service(df, periods[0], years)
-        life = life.where(life > 0, math.inf)
         seen = none_entered.copy()
         for p in periods:
             seen |= (by <= p) & (p < by + life)
@@ -331,14 +333,39 @@ def left_out(n, periods=None, years: float | None = None) -> list[dict]:
     return out
 
 
-def retired_within_plan(n, periods=None) -> bool:
-    """Whether an asset without a build year has an entered lifetime that ends before the last period."""
-    periods = [int(p) for p in (n.investment_periods if periods is None else periods)]
+def reads_otherwise(n) -> bool:
+    """Whether PyPSA's own rule, which the readers of the results went by before E1-47, has an asset in service in
+    other periods than the solve."""
+    return next(_read_otherwise(n), None) is not None
+
+
+def solved_otherwise(n, periods=None, years: float | None = None) -> bool:
+    """Whether a staged solve from before E1-47 had an asset in other periods than the solve has now. It wrote the
+    first period into each asset that no period had, with a lifetime to the end of the plan where its own was
+    shorter."""
+    periods = sorted(int(p) for p in (n.investment_periods if periods is None else periods))
+    years = assumed_life(n) if years is None else years
     for frame in _BUILT_FRAMES if periods else ():
         df = getattr(n, frame, None)
-        if df is not None and not df.empty and "build_year" in df.columns:
-            start, life, none_entered = _service(df, min(periods), math.inf)
-            if (none_entered & (start + life <= max(periods))).any():
+        if df is None or df.empty or "build_year" not in df.columns:
+            continue
+        first, last = periods[0], periods[-1]
+        by = _years(df["build_year"]).replace([math.inf, -math.inf], math.nan)
+        life = _years(df["lifetime"]) if "lifetime" in df.columns else pd.Series(math.inf, index=df.index)
+        # The solve filled in the default lifetime first, for an empty or endless one.
+        life = life.mask(life_is_assumed(df) & ~life.abs().lt(math.inf), years)
+        end = by.fillna(0.0) + life.fillna(math.inf)
+        seen = pd.Series(False, index=df.index)
+        for p in periods:
+            seen |= (by.fillna(0.0) <= p) & (p < end)
+        by = by.where(seen, first)
+        life = life.mask(~seen & (first + life <= last), last - first + 1)
+        for p in periods:
+            before = (by <= p) & (p < by + life)
+            differs = before != in_service(df, p, first, years)
+            if "active" in df.columns:
+                differs &= df["active"].astype(bool)
+            if differs.any():
                 return True
     return False
 
@@ -370,7 +397,7 @@ def static_private_copy(n):
 def assumed_years_view(n):
     """``n`` for PyPSA's own functions (statistics, activity masks): a private copy with the solve's years
     written in where PyPSA would read others (`assume_build_years`), else ``n`` as it is. ``n`` itself is never changed."""
-    if next(_read_otherwise(n), None) is None:
+    if not reads_otherwise(n):
         yield n
         return
     view = static_private_copy(n)
