@@ -16,8 +16,8 @@ is demanded and in which order it is served. It draws nothing and solves nothing
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -34,6 +34,8 @@ __all__ = [
     "ProductSystem",
     "SystemRefusal",
     "Store",
+    "at_ends",
+    "ranges_of",
     "read_system",
 ]
 
@@ -59,12 +61,14 @@ class ProductTerms:
 
 @dataclass(frozen=True)
 class Machine:
-    """What can fail: ``name`` as the simulation draws it. ``q`` None: no failure data, so it never fails here."""
+    """What can fail: ``name`` as the simulation draws it. ``q`` None: no failure data, so it never fails here.
+    ``range``: the ``assumed_ranges.Range`` its data come from; ``q`` and ``mttr_hours`` are then its bad end."""
 
     name: str
     q: float | None
     mttr_hours: float
     source: str
+    range: object = None
 
 
 @dataclass(frozen=True)
@@ -229,7 +233,8 @@ def _failure(params, component: str, name: str, drawn_as: str) -> Machine:
         q = 0.0  # its availability series already holds them
     if q > 0.0 and not (math.isfinite(mttr) and mttr > 0.0):
         raise OutageRateError(f"“{name}” has an outage rate but no repair time.")
-    return Machine(drawn_as, q, mttr if q > 0.0 else 1.0, source)
+    known = None if bool(row["outages_in_availability"]) else row["range"]
+    return Machine(drawn_as, q, mttr if q > 0.0 else 1.0, source, known)
 
 
 def _ramps(n, component: str, name: str) -> bool:
@@ -259,9 +264,10 @@ def _connections(n, machines: dict) -> dict:
         first = machines[links[0]]
         for link in links:
             other = machines[link]
-            if (first.q, first.q and first.mttr_hours) != (
+            if (first.q, first.q and first.mttr_hours, first.range) != (
                 other.q,
                 other.q and other.mttr_hours,
+                other.range,
             ):
                 raise SystemRefusal(
                     f"“{first.name.removeprefix('link:')}” and “{link.removeprefix('link:')}” are one connection "
@@ -534,6 +540,43 @@ def read_system(
     )
 
 
+def ranges_of(system: ProductSystem) -> dict:
+    """``{name: Range}`` of the machines and batteries whose failure data come from an assumed range."""
+    batteries = (s.reduced_by for s in system.stores if s.reduced_by is not None)
+    return {m.name: m.range for m in (*system.machines, *batteries) if m.range}
+
+
+def at_ends(system: ProductSystem, ends: Mapping) -> ProductSystem:
+    """``system`` with every machine and battery in ``ends`` at that ``assumed_ranges.End``; None: it never fails."""
+
+    def at(m: Machine) -> Machine:
+        if m.name not in ends:
+            return m
+        end = ends[m.name]
+        if end is None or end.out <= 0.0:
+            return replace(m, q=0.0)
+        return replace(m, q=end.out, mttr_hours=end.hours_to_repair)
+
+    def resized(s: Store) -> Store:
+        if s.reduced_by is None or s.reduced_by.name not in ends:
+            return s
+        m = at(s.reduced_by)
+        by = (1.0 - m.q) / (1.0 - (s.reduced_by.q or 0.0))
+        return replace(
+            s,
+            size=s.size * by,
+            power_in=s.power_in * by,
+            power_out=s.power_out * by,
+            reduced_by=m,
+        )
+
+    return replace(
+        system,
+        machines=tuple(at(m) for m in system.machines),
+        stores=tuple(resized(s) for s in system.stores),
+    )
+
+
 def _links_of_store(n, store: str) -> list:
     """The links at the bus of ``store`` when it has that bus for itself: nothing else there, and every link leads to
     one and the same other bus. Else none: they serve the rest of the system."""
@@ -630,6 +673,7 @@ def _batteries(n, cfg, steps, index, electric, params, notes: list) -> tuple[lis
                     None if s.source == "missing" else s.q,
                     float(row["mttr_hours"]),
                     s.source,
+                    row["range"],
                 ),
             )
         )

@@ -1,0 +1,395 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The delivered share of a contract over many years of drawn outages (``product_reliability``)."""
+
+from __future__ import annotations
+
+import threading
+
+import numpy as np
+import pandas as pd
+import pytest
+from tests.test_product_system import CONTRACT, YEAR, _hub
+
+from services.adequacy import product_reliability as R
+from services.adequacy.assumed_ranges import (
+    BAD_COLS,
+    CLASS_COL,
+    GOOD_COLS,
+    OWN,
+    End,
+)
+from services.adequacy.common_cause import CommonCauseGroup
+from services.adequacy.mc import BatchStopped
+from services.adequacy.product_workers import Crew
+from services.adequacy.product_system import (
+    Machine,
+    ProductTerms,
+    SystemRefusal,
+    at_ends,
+    ranges_of,
+    read_system,
+)
+
+
+def _failing(q: float = 0.01, mttr: float = 24.0, **kw):
+    """The hub without a store, whose electrolyser is out ``q`` of the time."""
+    return _hub(
+        0.0, outage_rate_value=q, outage_rate_basis="FOR", mttr_hours=mttr, **kw
+    )
+
+
+def _study(n, draws: int, **kw) -> dict:
+    return R.product_reliability(n, **{"looks": (draws,), "workers": 1} | kw)
+
+
+def _machines(*names, q=0.05, mttr=20.0):
+    return [Machine(name, q, mttr, "test") for name in names]
+
+
+def test_a_rate_goes_in_and_comes_out():
+    """1.00 % out is 1.00 % missed when nothing stands behind the machine."""
+    found = _study(_failing(), 60, seed=3)["periods"]["ALL"]
+    share = found["products"]["h2"]
+    low, high = share["in_time"]["share_ci"]
+    # The unfavourable end is a year begun in the worst state: another day of 24 h without the machine.
+    assert low < 0.99 < high and high - low < 0.02
+    assert share["contract"] == pytest.approx(CONTRACT * YEAR)
+    assert share["missed"] == pytest.approx(
+        (1 - share["in_time"]["share"]) * CONTRACT * YEAR
+    )
+    # A day's outage is 600 MWh, and 15.8 MWh an hour are to spare: back within the 720 h unless outages crowd.
+    assert share["with_make_up"]["share"] > 0.999
+    assert share["made_up"] <= share["missed"]
+    worst = share["in_time"]["worst_years"]
+    assert len(worst) == 5 and worst == sorted(worst) and worst[0] < 0.98
+    # A year without an outage has the chance exp(-365 x 0.01) = 3 %, so about 58 of the 60 have one.
+    assert 50 <= share["in_time"]["years_with_a_loss"] <= 60
+
+
+def test_a_machine_out_as_often_as_drawn():
+    out = R.draw_outages(_machines("a", q=0.05, mttr=10.0), 20_000, 50, 1)["a"]
+    assert out.shape == (50, 20_000)
+    assert out.mean() == pytest.approx(0.05, abs=0.002)
+    starts = (out[:, 1:] & ~out[:, :-1]).sum()
+    assert out.sum() / starts == pytest.approx(10.0, rel=0.05)
+
+
+def test_a_new_machine_changes_no_other_draw():
+    few = R.draw_outages(_machines("a", "b"), 2000, 4, 7)
+    more = R.draw_outages(_machines("new", "b", "a"), 2000, 4, 7)
+    assert set(more) == {"a", "b", "new"}
+    for name in few:
+        np.testing.assert_array_equal(few[name], more[name])
+    assert not np.array_equal(more["a"], more["b"])
+    other = R.draw_outages(_machines("a"), 2000, 4, 8)["a"]
+    assert not np.array_equal(few["a"], other)
+
+
+def test_more_years_keep_the_first_ones():
+    system = read_system(_failing())
+    with Crew(1) as crew:
+        years = R.Years(system, crew, seed=5)
+        few = years.upto(3)[0]["h2"]["in_time"]
+        more = years.upto(12)[0]["h2"]["in_time"]
+        at_once = R.Years(system, crew, seed=5).upto(12)[0]["h2"]["in_time"]
+    np.testing.assert_array_equal(few, more[:3])
+    np.testing.assert_array_equal(more, at_once)
+    assert len(more) == 12 and len(set(more.tolist())) > 6
+
+
+def test_a_common_cause_takes_its_members_together():
+    machines = _machines("a", "b", q=0.04)
+    group = CommonCauseGroup("room", "shared_switchgear", ("a", "b"), 0.5)
+    alone = R.draw_outages(machines, 40_000, 20, 2)
+    joined = R.draw_outages(machines, 40_000, 20, 2, [group])
+    for name in ("a", "b"):
+        assert joined[name].mean() == pytest.approx(0.04, abs=0.003)
+    assert (alone["a"] & alone["b"]).mean() == pytest.approx(0.0016, abs=0.0006)
+    assert (joined["a"] & joined["b"]).mean() == pytest.approx(0.02, abs=0.003)
+
+
+def test_a_machine_without_data_is_named_and_does_not_fail():
+    found = _study(_hub(0.0), 2)["periods"]["ALL"]
+    assert "link:electrolyser" in found["without_failure_data"]
+    assert found["products"]["h2"]["in_time"]["share"] == 1.0
+    assert found["products"]["h2"]["in_time"]["years_with_a_loss"] == 0
+
+
+def _two_periods():
+    n = _failing(mttr=10.0)
+    years = pd.MultiIndex.from_product([[2030, 2035], n.snapshots])
+    n.set_snapshots(years)
+    n.investment_periods = [2030, 2035]
+    n.snapshot_weightings.loc[:, :] = YEAR / 24
+    contract = np.where(years.get_level_values(0) == 2030, 10.0, CONTRACT)
+    n.loads_t.p_set["offtake"] = pd.Series(contract, n.snapshots)
+    return n
+
+
+def test_every_period_has_its_own_contract():
+    found = _study(_two_periods(), 5)["periods"]
+    contracts = [x["products"]["h2"]["contract"] for x in found.values()]
+    assert len(found) == 2
+    np.testing.assert_allclose(contracts, [10.0 * YEAR, CONTRACT * YEAR])
+    # The same outages in both, and no store: the same share.
+    shares = [x["products"]["h2"]["in_time"]["share"] for x in found.values()]
+    assert shares[0] == pytest.approx(shares[1], abs=1e-6) and shares[0] < 1.0
+
+
+def test_the_result_says_what_it_covers():
+    result = _study(_failing(), 2)
+    assert result["engine"] == R.PRODUCT_ENGINE_REVISION >= 1
+    assert result["range_covers"].endswith("rare outages, assumed failure values")
+    notes = " ".join(result["periods"]["ALL"]["notes"])
+    assert "Prices play no part" in notes and "real share can be lower" in notes
+    assert "even with every machine running" not in notes
+
+
+def test_a_site_short_without_outages_is_named():
+    n = _hub(0.0, power=30.0)
+    found = _study(n, 2)["periods"]["ALL"]
+    missed = found["products"]["h2"]["missed_without_outages"]
+    assert missed == pytest.approx((CONTRACT - 30 * 0.68) * YEAR, rel=1e-4)
+    assert any("“h2” misses part of its contract even" in x for x in found["notes"])
+
+
+def test_without_a_make_up_period_both_shares_agree():
+    terms = [ProductTerms("h2", make_up_hours=0)]
+    result = _study(_failing(), 4, terms=terms)
+    share = result["periods"]["ALL"]["products"]["h2"]
+    assert share["made_up"] == 0.0
+    assert share["in_time"] == share["with_make_up"]
+
+
+def test_a_range_without_a_loss_seen_is_not_a_point():
+    """The store covers every outage drawn in 20 years; the lower end still allows for the one it can't cover."""
+    n = _failing(q=0.002, mttr=12.0)
+    n.add("Store", "tank", bus="h2", e_nom=3000.0)
+    found = _study(n, 20)["periods"]["ALL"]
+    share = found["products"]["h2"]["in_time"]
+    assert (share["share"], share["years_with_a_loss"]) == (1.0, 0)
+    low, high = share["share_ci"]
+    assert high == 1.0 and 0.99 < low < 0.99999
+    assert found["rare_outages"] == []
+
+
+def test_an_outage_too_rare_to_be_drawn_has_its_own_line():
+    n = _failing(q=1e-5, mttr=500.0)
+    found = _study(n, 10)["periods"]["ALL"]
+    (rare,) = found["rare_outages"]
+    assert rare["name"] == "link:electrolyser"
+    # Out at first, or failing in one of two years and 720 h: 18,240 h x 1e-5 / 500 h, and 1e-5.
+    assert rare["chance"] == pytest.approx(18_240 * 1e-5 / 500 + 1e-5, rel=0.01)
+    low, high = found["products"]["h2"]["in_time"]["share_ci"]
+    # 500 h of 8,760 are 5.7 %; its upper end from 20 runs is up to four times that.
+    assert high == 1.0 and 0.057 < (1.0 - low) / rare["chance"] < 0.23
+
+
+# ── assumed failure values ────────────────────────────────────────────────
+
+GOOD, BAD = End(2.0, 20.0), End(6.0, 60.0)
+
+
+def _assume(n, component: str, name: str, good=GOOD, bad=BAD):
+    """Failure values between two ends of its own, as a user types them."""
+    df = getattr(n, component)
+    for col in (CLASS_COL, *GOOD_COLS, *BAD_COLS):
+        if col not in df.columns:
+            df[col] = None if col == CLASS_COL else np.nan
+    df.loc[name, CLASS_COL] = OWN
+    ends = (good.failures_per_year, good.hours_to_repair)
+    ends += (bad.failures_per_year, bad.hours_to_repair) if bad else (np.nan, np.nan)
+    df.loc[name, [*GOOD_COLS, *BAD_COLS]] = ends
+
+
+@pytest.fixture
+def runs(monkeypatch):
+    """In place of the simulation: every product misses the sum of the rates of what fails. The rates of every run."""
+    seen = []
+
+    class Years:
+        looks = 1
+
+        def __init__(self, system, crew, **_how):
+            batteries = [s.reduced_by for s in system.stores if s.battery]
+            self.system = system
+            self.rates = {m.name: m.q for m in (*system.machines, *batteries)}
+
+        def upto(self, draws):
+            seen.append(self.rates)
+            share = 1.0 - sum(q or 0.0 for q in self.rates.values())
+            year = {"contract": 1.0, "in_time": np.full(draws, share)}
+            year |= {"made_up": np.zeros(draws), "missed_without_outages": 0.0}
+            return {p: {**year, "lines": None} for p in self.system.products}, []
+
+    monkeypatch.setattr(R, "Years", Years)
+    return seen
+
+
+def test_the_range_spans_both_ends_of_an_assumed_value():
+    n = _hub(0.0)
+    _assume(n, "links", "electrolyser")
+    found = _study(n, 20, seed=2)["periods"]["ALL"]
+    assert found["assumed"] == ["link:electrolyser"]
+    assert found["without_a_bad_end"] == []
+    assert "link:electrolyser" not in found["without_failure_data"]
+    bad = found["products"]["h2"]["in_time"]
+    good = found["products"]["h2"]["at_good_ends"]["in_time"]
+    assert bad["share"] == pytest.approx(1 - BAD.out, abs=0.01)
+    assert good["share"] == pytest.approx(1 - GOOD.out, abs=0.002)
+    assert bad["share_ci"][0] < bad["share"] < good["share"] < bad["share_ci"][1]
+    assert bad["share_ci"][1] == good["share_ci"][1]
+
+
+def test_with_several_loads_every_machine_has_its_turn(runs):
+    """Three assumed machines. For h2 the link to b only takes power away: its failure helps."""
+    n = _hub(0.0)
+    n.add("Bus", "b", carrier="H2")
+    n.add("Link", "make b", bus0="hub", bus1="b", p_nom=30.0, efficiency=0.5)
+    n.add("Load", "b", bus="b", p_set=5.0)
+    names = ["supply", "link:electrolyser", "link:make b"]
+    for name in names:
+        of = "links" if name.startswith("link:") else "generators"
+        _assume(n, of, name.removeprefix("link:"))
+    found = _study(n, 2)["periods"]["ALL"]
+    seen = [tuple(x[m] for m in names) for x in runs]
+    assert len(seen) == len(set(seen))  # shared between the products
+    g, b, never = GOOD.out, BAD.out, 0.0
+    # All bad, all good, and for h2: the machine that helps fails in the good case and never in the bad one.
+    assert {(b, b, b), (b, b, never), (g, g, b)} <= set(seen)
+    # One alone at its other end, from either side.
+    assert {(g, b, never), (b, g, never), (b, b, b)} <= set(seen)
+    assert {(b, g, b), (g, b, b), (g, g, never)} <= set(seen)
+    assert R.NOTE_TURNED_ALONE in found["notes"]
+    # h2 at its best: only the machine that helps it still fails. All at the bad end: every rate at once.
+    h2, other = (found["products"][p] for p in ("h2", "b"))
+    assert h2["in_time"]["share"] == pytest.approx(1 - 3 * b)
+    assert h2["in_time"]["share_ci"] == pytest.approx([1 - 3 * b, 1 - 2 * g])
+    assert h2["at_good_ends"]["in_time"]["share"] == pytest.approx(1 - 2 * g - b)
+    assert other["with_make_up"]["share_ci"] == pytest.approx([1 - 3 * b, 1 - 2 * g])
+
+
+def test_with_one_load_the_rule_decides(runs):
+    n = _hub()
+    for of, name in (("links", "electrolyser"), ("stores", "tank")):
+        _assume(n, of, name)
+    found = _study(n, 2)["periods"]["ALL"]
+    assert len(runs) == 2 and R.NOTE_TURNED_ALONE not in found["notes"]
+    share = found["products"]["h2"]["in_time"]["share_ci"]
+    assert share == pytest.approx([1 - 2 * BAD.out, 1 - 2 * GOOD.out])
+
+
+def test_a_battery_is_smaller_at_its_bad_end(runs):
+    n = _hub(0.0)
+    n.add("Load", "works", bus="hub", p_set=5.0)
+    n.add("StorageUnit", "battery", bus="hub", p_nom=10.0, max_hours=4.0)
+    _assume(n, "storage_units", "battery")
+    system = read_system(n)
+    assert list(ranges_of(system)) == ["battery:battery"]
+    for end in (GOOD, BAD, None):
+        up = 1.0 - (end.out if end else 0.0)
+        (battery,) = at_ends(system, {"battery:battery": end}).stores
+        assert (battery.power_in, battery.power_out) == pytest.approx((10 * up,) * 2)
+        assert battery.size.max() == pytest.approx(40 * up)
+    found = _study(n, 2)["periods"]["ALL"]
+    assert found["assumed"] == ["battery:battery"]
+    assert {x["battery:battery"] for x in runs} == {GOOD.out, BAD.out}
+
+
+def test_a_machine_without_a_bad_end_is_named(runs):
+    n = _hub(0.0)
+    _assume(n, "links", "electrolyser", bad=None)
+    found = _study(n, 2)["periods"]["ALL"]
+    assert found["without_a_bad_end"] == ["link:electrolyser"]
+
+
+def test_one_connection_has_one_range():
+    n = _hub(0.0)
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Link", ["import", "export"], bus0="grid", bus1="hub", p_nom=5.0)
+    n.links["physical_connection"] = ["", "cable", "cable"]
+    _assume(n, "links", "import")
+    _assume(n, "links", "export")
+    assert len(ranges_of(read_system(n))) == 1
+    _assume(n, "links", "export", good=End(1.0, 20.0))
+    with pytest.raises(SystemRefusal, match="are one connection"):
+        read_system(n)
+
+
+def test_what_it_cannot_do_is_refused():
+    with pytest.raises(ValueError, match="two years"):
+        _study(_hub(), 1)
+    with pytest.raises(SystemRefusal, match="electrolyser"):
+        _study(_hub(committable=True), 2)
+    stop = threading.Event()
+    stop.set()
+    with pytest.raises(BatchStopped):
+        _study(_hub(), 2, stop_event=stop)
+
+
+def test_the_network_is_only_held_while_it_is_read(monkeypatch):
+    lock = threading.Lock()
+    seen, held = [], []
+    read = R.read_system
+    monkeypatch.setattr(
+        R, "read_system", lambda *a, **kw: held.append(lock.locked()) or read(*a, **kw)
+    )
+
+    class Stop:
+        def is_set(self):
+            seen.append(lock.locked())
+            return False
+
+    _study(_failing(), 2, lock=lock, stop_event=Stop())
+    assert seen and not any(seen)
+    assert held == [True]
+
+
+# ── looks ─────────────────────────────────────────────────────────────────
+
+
+def test_the_drawing_ends_at_the_look_that_decides():
+    n, seen = _failing(), []
+
+    def decided(result) -> bool:
+        seen.append(result)
+        return len(seen) == 2
+
+    last = _study(n, 0, looks=(5, 10, 20), decided=decided, seed=4)
+    assert [x["years_drawn"] for x in seen] == [5, 10] and last is seen[1]
+    assert last["looks"] == [5, 10, 20] and last["stopped"] is False
+    first, second = (x["periods"]["ALL"]["products"]["h2"]["in_time"] for x in seen)
+    alone = _study(n, 10, seed=4)["periods"]["ALL"]["products"]["h2"]["in_time"]
+    # The same ten years as in a run of ten, with a wider range: this look is one of three.
+    assert second["share"] == alone["share"] != first["share"]
+    low, high = second["share_ci"]
+    assert low < alone["share_ci"][0] and high >= alone["share_ci"][1]
+
+
+def test_the_last_look_ends_the_drawing_undecided():
+    last = _study(_hub(0.0), 0, looks=(2, 4), decided=lambda _result: False)
+    assert last["years_drawn"] == 4 and last["stopped"] is False
+
+
+def test_a_stop_keeps_the_last_look():
+    stop = threading.Event()
+
+    def decided(_result) -> bool:
+        stop.set()
+        return False
+
+    kw = {"looks": (5, 30), "decided": decided, "stop_event": stop}
+    last = _study(_failing(), 0, **kw)
+    assert last["years_drawn"] == 5 and last["stopped"] is True
+
+
+@pytest.mark.parametrize("looks", [(), (1, 5), (5, 5), (10, 5)])
+def test_looks_that_make_no_sense_are_refused(looks):
+    with pytest.raises(ValueError, match="looks need two years"):
+        _study(_hub(), 0, looks=looks, decided=bool)
+
+
+def test_several_looks_need_something_to_decide():
+    with pytest.raises(ValueError, match="something to decide"):
+        _study(_hub(), 0, looks=(5, 10))
