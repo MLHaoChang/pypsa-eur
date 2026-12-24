@@ -239,7 +239,7 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
               action={saveAction(i.field, i.label)} />
           ))}
           <Row label="Control in the last solve" value={gen.control_solved}
-            tip="The solver takes one generator in each connected part of the grid as the slack. The AC control stays as you typed it." />
+            tip="What the solver took for this generator: one in each connected part of the grid is the slack. The AC control stays as you typed it." />
         </Section>
         {showChart && hasProfile && (
           <MiniProfileChart component="generators" attribute="p_max_pu" name={gen.name} unit="pu" />
