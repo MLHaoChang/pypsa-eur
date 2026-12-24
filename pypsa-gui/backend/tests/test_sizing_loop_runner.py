@@ -134,6 +134,25 @@ def test_the_runner_wires_the_checks_and_reports_each_round():
     assert out["library"]["trafo"] in (63.0, 80.0, 100.0, 125.0)
 
 
+@pytest.mark.parametrize("held", [False, True], ids=["sized", "held at a size"])
+def test_a_line_of_a_ring_has_the_impedance_of_its_size(held):
+    """The load moves behind a ring. Its direct line of 50 MW is to be sized; three times that is a third of the ohms."""
+    n = _tiny()
+    n.add("Bus", ["hall", "mid"], v_nom=n.buses.at["mv", "v_nom"])
+    n.add("Load", "racks", bus="hall", p_set=60.0)
+    n.add("Line", ["m", "h"], bus0=["mv", "mid"], bus1=["mid", "hall"], x=0.1, s_nom=20.0)
+    low, high = (150.0, 150.0) if held else (0.0, 300.0)
+    n.add("Line", "direct", bus0="mv", bus1="hall", x=0.2, s_nom=50.0, s_nom_extendable=True, s_nom_min=low,
+          s_nom_max=high, capital_cost=10.0)
+    x = n.lines.x.copy()
+    got = slr.solve_once(n, _config(), _inputs(), {"cuts": {}, "frozen": {}}, reduce=False)
+    assert got["status"] == "ok", got["condition"]
+    p, size = got["network"].lines_t.p0, got["network"].lines.at["direct", "s_nom_opt"]
+    assert size > 1.0
+    assert (p["direct"] * 0.2 * 50.0 / size).tolist() == pytest.approx((p["m"] * 0.2).tolist(), rel=1e-4)
+    assert n.lines.x.equals(x) and got["network"].lines.x.equals(x)
+
+
 def test_the_runner_leaves_the_network_and_config_untouched():
     n, cfg = _tiny(), _config()
     before = _fingerprints(n, cfg)
