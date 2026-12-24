@@ -97,7 +97,9 @@ def on_and_output(n, c, attr, names, hours: slice):
 
 def whole_before(n, c, attr, names, sns) -> None:
     """Write the state of these units before ``sns`` as whole units. The check of a relaxed plan solves a week twice,
-    relaxed and with whole units, and compares the two: both start from the same state."""
+    relaxed and with whole units, and compares the two: both start from the same
+    state. That state is assumed, not planned: a unit that the plan has partly on counts as on or off here, by its output.
+    Without it the difference would hold a part of a start, and not only the cost of the on/off decision."""
     i = n.snapshots.get_loc(sns[0])
     status = c.dynamic["status"]
     names = names.intersection(status.columns)
