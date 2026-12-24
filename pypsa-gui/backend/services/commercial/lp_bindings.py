@@ -1485,10 +1485,16 @@ def demand_year_unscaled(n, info: dict | None, cfg) -> bool:
             and scales_demand_to_the_year(n, cfg))
 
 
+def has_import_tariff(commercial) -> bool:
+    """Whether a commercial setup, as stored or parsed, has the tariff a demand charge is in."""
+    return bool(commercial.get("import_tariff") if isinstance(commercial, dict)
+                else getattr(commercial, "import_tariff", None))
+
+
 def demand_scaled_by_config(n, commercial) -> bool:
-    """`scales_demand_to_the_year` for a stored commercial setup, False for none.
-    Raises for one that cannot be read: the caller then takes it as reached."""
-    if not commercial or not len(n.snapshots):
+    """`scales_demand_to_the_year` for a stored commercial setup, False for one without
+    an import tariff. Raises for one that cannot be read: the caller then takes it as reached."""
+    if not has_import_tariff(commercial) or not len(n.snapshots):
         return False
     return scales_demand_to_the_year(n, _parse(commercial))
 
