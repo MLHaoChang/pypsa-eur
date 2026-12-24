@@ -319,18 +319,14 @@ def test_an_import_that_a_shared_event_takes_away_comes_back_with_its_loss(firm)
 
 def _ward(eff):
     """9.8 MW of load on one board, a set of 10 MW on another, a transformer between; the feeder is out half the time."""
-    from types import SimpleNamespace
-
-    from services.adequacy.lossy_run import inner_load
+    from services.adequacy.lossy_run import raised_load
     from services.adequacy.mc import MCInputs, PocketSpec, with_pockets
 
     n = _site(eff, own=0.0, hub=10.0)
     n.loads["p_set"] = 9.8
     unit = CoptUnit(name="hub", capacity_mw=10.0, q=0.0, mttr_hours=24.0)
     load, flat = np.full(HOURS, 9.8), np.ones(HOURS)
-    raised = inner_load(
-        n, ["mv", "it"], ["hub"], [], SimpleNamespace(units=(unit,), storage=()), load
-    )
+    raised = raised_load(n, ["mv", "it"], {"it": load}, {"mv": 10.0})
     pocket = PocketSpec(
         name="ward", feeders=(("feeder", 0.5, 1e6),), load=load, units=("hub",), lossy_load=raised
     )  # fmt: skip
@@ -366,20 +362,160 @@ def test_what_a_cut_off_section_loses_inside_counts_in_the_upper_end(eff, short)
     assert "“ward”" in res["worst_ways"]["text"]
 
 
-def test_an_import_that_ends_in_two_parts_is_split_by_size():
-    """12 MW of load behind 95 %, and one grid with two Links of 6 MW: one ends there, the other at the hub. While both
-    are in, the part draws 6 MW, as it should. While the first is out, the other's 6 MW are taken as 3 and 3: the part
-    draws 9 MW instead of 12 and 0.16 MW of its loss is missed. So this errs towards too few hours, by at most the
-    loss on what the Link that is out would have brought."""
+@pytest.mark.parametrize("out", [None, "a", "b"])
+def test_an_import_with_two_ends_counts_the_loss_of_the_link_that_is_in(out):
+    """12 MW of load behind 95 % and one grid with two Links of 6 MW, "a" ends there, "b" at the hub. With both in the
+    hub gives (12 - 6) / 0.95 = 6.32 for the part, "b" out 6.32 too, "a" out 12.63."""
+    from services.adequacy.lossy_run import LossyPart
+    from services.adequacy.mc import MCInputs
+    from services.adequacy.mc_zonal import GridArea, ZonalInputs, simulate_zonal_blocks
+
+    flat = np.ones(6)
+    units = tuple(
+        CoptUnit(name=f"link:{x}", capacity_mw=6.0, q=0.5, mttr_hours=1e6) for x in "ab"
+    )
+    keep = {"a": 1.0, "b": 1.0, out: 0.0}
+    # Any draw holds one state throughout; the size 0 stands for the Link that is out.
+    units = tuple(
+        CoptUnit(
+            name=u.name, capacity_mw=6.0, q=0.0, mttr_hours=24.0, profile=keep[u.name[-1]] * flat
+        )
+        for u in units
+    )  # fmt: skip
+    part = LossyPart("it", 12 * flat, ("link:a",), (), 0.95 * flat, 0 * flat)
+    hub = MCInputs(
+        units=units, residual=12 * flat, weights=flat, periods=(("ALL", 0, 6),), parts=(part,)
+    )  # fmt: skip
+    area = GridArea(
+        grid=None, import_idx=(0, 1), firm_import_mw=0 * flat, delivery_ratio=flat
+    )
+    [(lole, eue)] = simulate_zonal_blocks(
+        ZonalInputs(hub=hub, areas=(area,)), draws=2, seed=0
+    ).values()
+    brings = {None: 6.0, "a": 6.0, "b": 0.0}[out]
+    need = 12 / 0.95 if out == "a" else 6 / 0.95
+    assert set(lole) == {6.0} and np.allclose(eue, 6 * (need - brings))
+
+
+def _section(feeders=2):
+    """A must-stay-on section without supply of its own: 9.8 MW behind a transformer, feeders of 10 MW each."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=HOURS, freq="h"))
+    n.add("Carrier", ["AC", "gas"])
+    n.add("Bus", ["hub", "mv", "ward"], carrier="AC")
+    n.buses["eh_critical"] = [False, False, True]
+    n.add("Generator", "set", bus="hub", p_nom=50.0, carrier="gas",
+          outage_rate_value=1e-9, outage_rate_basis="FOR", mttr_hours=24.0, start_failure_rate=0.0)  # fmt: skip
+    names = [f"f{i}" for i in range(feeders)]
+    n.add("Link", names, bus0="hub", bus1="mv", p_nom=10.0, carrier="AC",
+          outage_rate_value=0.1, outage_rate_basis="FOR", mttr_hours=24.0)  # fmt: skip
+    n.add("Load", "beds", bus="ward", p_set=9.8)
+    return n
+
+
+@pytest.mark.parametrize("eff, short", [(0.97, True), (0.98, False), (1.0, False)])
+def test_a_section_without_supply_counts_its_inner_loss_in_the_upper_end(eff, short):
+    """GK A2 (14): one feeder in brings 10 x 0.97 = 9.7 of 9.8 MW; 10 x 0.98 = 9.8 is enough."""
+    from services.adequacy.critical_feeders import (
+        Pocket,
+        _feeder_ends,
+        loses_inside,
+        pocket_terms,
+        with_inner_losses,
+    )
+    from services.adequacy.lossy_run import raised_load
+
+    n = _section()
+    n.add(
+        "Link", "tr", bus0="mv", bus1="ward", p_nom=30.0, efficiency=eff, carrier="AC"
+    )
+    load, ten, w = np.full(HOURS, 9.8), np.full(HOURS, 10.0), np.ones(HOURS)
+    p = Pocket(
+        buses=["ward"], feeders=["f0", "f1"], u=0.01, load=load, pocket_buses=["mv", "ward"],
+        q={"f0": 0.1, "f1": 0.1}, feeder_mw={"f0": ten, "f1": ten}, loads={"ward": load},
+    )  # fmt: skip
+    p.lossy_load = raised_load(n, p.pocket_buses, p.loads, _feeder_ends(n, p))
+    assert (p.lossy_load is None) == (eff == 1.0)
+    # Both out in 1 % of the time, one of them in 18 %.
+    assert pocket_terms([p], w)[0] == pytest.approx(0.01 * HOURS)
+    raised = pocket_terms(with_inner_losses([p]), w)[0]
+    assert raised == pytest.approx((0.19 if short else 0.01) * HOURS)
+    assert loses_inside([p], w) == (["ward"] if short else [])
+
+
+def test_the_study_carries_that_section_in_its_range():
+    from services.adequacy.mc import MCInputs, exactly, mc_adequacy
+    from services.adequacy.rare_outages import with_rare_outages
+
+    unit = CoptUnit(name="set", capacity_mw=50.0, q=0.0, mttr_hours=24.0)
+    x = MCInputs(
+        units=(unit,), residual=np.full(HOURS, 9.8), weights=np.ones(HOURS), periods=(("ALL", 0, HOURS),)
+    )  # fmt: skip
+
+    def run(inputs, _areas, draws):
+        return mc_adequacy(inputs, **exactly(draws), seed=0)
+
+    def whole(r):
+        return {**r, "lole_hours": 2.0, "lole_ci": [2.0, 3.0]}
+
+    res = run(x, (), 40)
+    assert "worst_ways" not in with_rare_outages(res, x, run, whole=whole)
+    res = with_rare_outages(res, x, run, whole=whole, inside=["ward"])
+    assert (res["lole_hours"], res["lole_ci"]) == (0.0, [0.0, 3.0])
+    assert "“ward”" in res["worst_ways"]["text"]
+
+
+@pytest.mark.parametrize("ohm, high", [(0.35, True), (0.1, False)])
+def test_a_certified_study_does_not_pass_on_a_loss_it_left_out(ohm, high):
+    """Two feeders of 10 MW and 9.8 MW behind a cable of the section's own. Both out: 0.01 x 0.01 x 8,760 = 0.876 h a
+    year. The cable loses 3.4 % or 1 %: with the first, one feeder alone is not enough, another 173 h."""
+    from tests.test_adequacy_feeder_sizes import _second
+    from tests.test_energy_hub_critical_feeder import (
+        _hub_with_one_critical_feeder,
+        _pack,
+        _run,
+    )
+
+    n = _hub_with_one_critical_feeder()
+    n.links.at["crit_feeder", "p_nom"] = 10.0
+    _second(n, p_nom=10.0)
+    n.add("Bus", "ward", carrier="AC")
+    n.buses["v_nom"] = 10.0
+    n.buses["eh_critical"] = n.buses.index == "crit"
+    n.add("Line", "cable", bus0="crit", bus1="ward", s_nom=30.0, x=0.1, r=ohm)
+    n.loads.loc["hospital", ["bus", "p_set"]] = ["ward", 9.8]
+    report = _run(n, _pack())
+    sec = report.sections["certification"]
+    assert "verdict" in sec.payload, sec.note
+    lo, hi = sec.payload["lole_ci"]
+    assert report.mc_lole_h == pytest.approx(0.876, rel=0.01), sec.note
+    assert lo == pytest.approx(0.876, rel=0.01)
+    if high:
+        assert hi == pytest.approx(174.3, rel=0.01) and sec.payload["verdict"] != "pass"
+        assert "“crit”" in sec.payload["worst_ways"]["text"]
+    else:
+        assert hi == pytest.approx(0.876, rel=0.01) and sec.payload["verdict"] == "pass"
+        assert "worst_ways" not in sec.payload
+
+
+def test_a_part_of_the_hub_needs_what_its_own_cables_lose():
+    """``hub_parts``: two boards joined by a cable, 10 MW behind it, nothing where no cable is."""
     from types import SimpleNamespace
 
-    from services.adequacy.lossy_run import LossyPart, landing
+    from services.adequacy.hub_parts import _Hub, _Part
+    from tests.test_adequacy_hub_parts import _net
 
-    units = [
-        CoptUnit(name=f"link:{x}", capacity_mw=6.0, q=0.1, mttr_hours=24.0)
-        for x in "ab"
-    ]
-    flat = np.ones(2)
-    part = LossyPart("it", 12 * flat, ("link:a",), (), 0.95 * flat, 0 * flat)
-    area = SimpleNamespace(import_idx=(0, 1), firm_links=())
-    assert landing((part,), (area,), units) == [{0: (0.5, 0.0)}]
+    n = pypsa.Network(snapshots=range(4))
+    n.add("Bus", ["a", "b", "c"], carrier="AC", v_nom=10.0)
+    n.add("Line", "cable", bus0="b", bus1="c", s_nom=30.0, x=0.1, r=0.3)
+    ten = np.full(4, 10.0)
+    n.add("Link", "in", bus0="a", bus1="b", p_nom=20.0)
+    net = _net(n, {"in": ("a", "b", 0.1, 0 * ten, 2 * ten)})
+    net.group = {"a": ("a",), "b": ("b", "c"), "c": ("b", "c")}
+    inputs = SimpleNamespace(units=(), storage=(), residual=ten, common_cause=())
+    hub = _Hub(n, net, inputs, {"c": ten}, {}, ())
+    [with_cable] = [i for i, g in enumerate(hub.groups) if g == ("b", "c")]
+    assert not hub.lost[1 - with_cable].any()
+    need = _Part(hub, 1 << with_cable).need
+    # 0.3 ohm x (10 MW / 10 kV) squared = 0.3 MW of 10 that go in.
+    assert np.allclose(need, 10 / 0.97, rtol=2e-3)

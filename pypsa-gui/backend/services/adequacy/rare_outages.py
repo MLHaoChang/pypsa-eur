@@ -205,7 +205,7 @@ def _feeder_cuts(p, inputs):
     gives = power(p.stores, lambda s: s.e_nom_mwh * s.eff_dispatch / step_h)
     takes = power(p.stores, lambda s: s.e_nom_mwh / s.eff_store / step_h)
     out = gives + power(p.units)
-    into = p.load + takes if p.stores else np.zeros(H)
+    into = p.needs + takes if p.stores else np.zeros(H)
     # Links with unlike losses do not stand in for each other: the hub gets most over those that lose least.
     unlike = len({np.asarray(e, dtype=float).tobytes() for e in p.back_eff}) > 1
     eff = np.ones((len(links), H))
@@ -600,7 +600,15 @@ def _at_most(line: RareOutage, ends: tuple, draws: int) -> RareOutage:
 
 
 def with_rare_outages(
-    res: dict, inputs, run, *, areas=(), passes=None, stop_event=None, whole=None
+    res: dict,
+    inputs,
+    run,
+    *,
+    areas=(),
+    passes=None,
+    stop_event=None,
+    whole=None,
+    inside=(),
 ) -> dict:
     """``res`` with the lines of the outages it drew too rarely (``raise_upper_end``); ``res`` itself without any.
 
@@ -612,6 +620,9 @@ def with_rare_outages(
     2. With each one alone, largest line first. That run hardly holds the others, so the lines of those still to come
        go on its upper end; a draw with two of them counts in the line of the first.
 
+    ``inside``: the sections in the closed form that are short for longer with what they lose inside
+    (``critical_feeders.loses_inside``); the run for the upper end is made for them too, and ``whole`` adds them so.
+
     At most ``MAX_EXTRA_RUNS`` in all: the lines left over stay as they are, which is too high, never too low.
 
     ``whole``: what was added to ``res`` after its simulation (``critical_feeders.compose``), for the one at the
@@ -621,7 +632,7 @@ def with_rare_outages(
     thrown away. The lines it would have lowered stay as they are."""
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
-    res, inputs, ways = _at_worst_ways(res, inputs, run, areas, n, whole)
+    res, inputs, ways = _at_worst_ways(res, inputs, run, areas, n, whole, inside)
     res, inputs, held = _at_worst_starts(res, inputs, run, areas, stop_event, n, whole)
     rare = rare_outages(inputs, n, areas=areas) + ways + held
     if not rare:
@@ -632,14 +643,16 @@ def with_rare_outages(
     return raise_upper_end(res, rare, inputs)
 
 
-def _at_worst_ways(res: dict, inputs, run, areas, n: int, whole=None) -> tuple:
+def _at_worst_ways(
+    res: dict, inputs, run, areas, n: int, whole=None, inside=()
+) -> tuple:
     """``(res, inputs, lines)`` whose upper end holds whichever way the power takes to a load (E4-41). Stopped before
     that is known, any hour may be short."""
     from services.adequacy.lossy_run import WAYS, worst_ways, worst_ways_said
     from services.adequacy.mc import BatchStopped
     from services.adequacy.start_range import ends_of, unknown
 
-    worst = worst_ways(inputs) if n else None
+    worst = (worst_ways(inputs) or (inputs if inside else None)) if n else None
     if worst is None:
         return res, inputs, []
     try:
@@ -657,7 +670,7 @@ def _at_worst_ways(res: dict, inputs, run, areas, n: int, whole=None) -> tuple:
         "lole_h_per_year": hours,
         "event_h": there.get("event_h"),
         "range_h": out["lole_ci"],
-        **worst_ways_said(inputs, hours),
+        **worst_ways_said(inputs, hours, inside),
     }
     return out, worst, []
 
@@ -857,7 +870,7 @@ def expected_pocket_outages(inputs, n_samples: int) -> dict:
         chances = [
             joint_chance(
                 p.feeders,
-                np.asarray(p.load, dtype=float)[start:end],
+                np.asarray(p.needs, dtype=float)[start:end],
                 None if inputs.step_h is None else inputs.step_h[start:end],
             )
             for _label, start, end in inputs.periods
@@ -932,7 +945,7 @@ def expected_state_outages(inputs, states: dict, n_samples: int) -> dict:
         outs = [tuple(x["out"]) for x in states.get(p.name, ())]
         if not outs:
             continue
-        load = np.asarray(p.load, dtype=float)
+        load = np.asarray(p.needs, dtype=float)
         shorts = np.array(
             [
                 load

@@ -132,6 +132,10 @@ class Pocket:
     unmet: np.ndarray | None = None
     # Only these combinations count (``bound_undrawn``); None: all.
     only_out: list[tuple[str, ...]] | None = None
+    # E4-41: ``load`` per bus, and ``load`` with the most that its own cables
+    # lose behind its feeders (None: nothing), for ``with_inner_losses``.
+    loads: dict[str, np.ndarray] = field(default_factory=dict)
+    lossy_load: np.ndarray | None = None
 
 
 @dataclass
@@ -661,10 +665,13 @@ def pocket_series(
         return []
     loads = n.loads
     by_bus = load_by_bus(n, cfg, demand_scaled_in_place=demand_scaled_in_place)
+    from services.adequacy.lossy_run import raised_load
+
     for key, p in pockets.items():
-        p.load = sum(
-            (by_bus[b] for b in key if b in by_bus), np.zeros(len(n.snapshots))
-        )
+        p.loads = {b: by_bus[b] for b in key if b in by_bus}
+        p.load = sum(p.loads.values(), np.zeros(len(n.snapshots)))
+        if p.feeder_mw:
+            p.lossy_load = raised_load(n, key, p.loads, _feeder_ends(n, p))
     off = [
         x
         for x in loads_off(n)
@@ -683,6 +690,37 @@ def pocket_series(
                     f"not evaluated: every load behind it is switched off ({off_words(dark)})"
                 )
     return list(pockets.values())
+
+
+def _feeder_ends(n, p: Pocket) -> dict:
+    """MW at each bus of the pocket where its feeders end."""
+    out: dict = {}
+    for f, mw in p.feeder_mw.items():
+        ends = (str(n.links.at[f, end]) for end in ("bus0", "bus1"))
+        bus = next(b for b in ends if b in p.pocket_buses)
+        out[bus] = out.get(bus, 0.0) + float(np.max(mw, initial=0.0))
+    return out
+
+
+def with_inner_losses(pockets: list[Pocket]) -> list[Pocket]:
+    """``pockets`` with what their own cables lose at most, for the upper end
+    of a result (E4-41)."""
+    return [
+        p if p.lossy_load is None else dataclasses.replace(p, load=p.lossy_load)
+        for p in pockets
+    ]
+
+
+def loses_inside(pockets: list[Pocket], weights) -> list[str]:
+    """The pockets in the closed form that are short for longer with that."""
+    w = np.asarray(weights, dtype=float)
+    return [
+        mc_pocket_name(p)
+        for p in pockets
+        if p.lossy_load is not None
+        and not (p.bound or p.sampled)
+        and pocket_terms(with_inner_losses([p]), w)[0] > pocket_terms([p], w)[0]
+    ]
 
 
 def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
@@ -798,7 +836,7 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
     treatment: a pocket with nothing of its own stays composed in closed form,
     which is exact where a sampled rare outage would read 0; the rest stay
     bounded with their wording."""
-    from services.adequacy.lossy_run import inner_load
+    from services.adequacy.lossy_run import raised_load, supply_of
     from services.adequacy.mc import PocketSpec
 
     unit_names = {str(u.name) for u in getattr(inputs, "units", ()) or ()}
@@ -845,6 +883,13 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
             p.back.get(x, nothing)
             for x in [str(r["name"]) for r in live or feeder_rows[:1]] + outlets
         ]
+        gives, holds = supply_of(n, units, stores, inputs)
+        need = raised_load(n, p.pocket_buses, p.loads, gives, holds)
+        most = p.load if need is None else need
+        if any(((mw > 0) & (mw < most)).any() for mw in p.feeder_mw.values()):
+            # Its feeders can carry a share of it, so their ends count too.
+            gives = {**_feeder_ends(n, p), **gives}
+            need = raised_load(n, p.pocket_buses, p.loads, gives, holds)
         specs.append(
             PocketSpec(
                 name=mc_pocket_name(p),
@@ -865,7 +910,7 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
                 back_mw=tuple(w[2] for w in ways) if p.feeder_mw else (),
                 back_eff=tuple(w[3] for w in ways) if p.feeder_mw else (),
                 buses=tuple(p.pocket_buses),
-                lossy_load=inner_load(n, p.pocket_buses, units, stores, inputs, p.load),
+                lossy_load=need,
             )
         )
         p.sampled, p.bound = True, False

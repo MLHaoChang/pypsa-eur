@@ -715,8 +715,11 @@ def _stage_mc_certify(st: _Study) -> None:
     pocket_lines = lines_of_pockets(
         inputs, res.get("n_samples") or 0,
         areas=() if zonal is None else zonal.areas)
-    def _whole(r):
-        return cf.compose(r, list(frozen.critical_pockets or []),
+    pockets = list(frozen.critical_pockets or [])
+    lossy = cf.with_inner_losses(pockets)
+
+    def _whole(r, pockets=pockets):
+        return cf.compose(r, pockets,
                           weights=inputs.weights, periods=inputs.periods)
 
     try:
@@ -744,7 +747,8 @@ def _stage_mc_certify(st: _Study) -> None:
             again = zonal_mod.zonal_mc_adequacy(
                 dataclasses.replace(zonal, hub=hub, areas=areas),
                 **mc_mod.exactly(draws), seed=st.mc_seed, stop_event=st.stop_event)
-        return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
+        inner = any(p.counts_inner for p in hub.pockets)
+        return cf.bound_undrawn(again, lossy if inner else pockets, [],
                                 weights=inputs.weights, periods=inputs.periods,
                                 years=horizon_years, expected=pocket_draws,
                                 expected_states=state_draws, lines=pocket_lines)
@@ -760,7 +764,9 @@ def _stage_mc_certify(st: _Study) -> None:
         res = with_rare_outages(
             res, inputs, _again,
             areas=tuple(zonal.areas) if zonal is not None else (),
-            passes=_passes, stop_event=st.stop_event, whole=_whole)
+            passes=_passes, stop_event=st.stop_event,
+            whole=lambda r: _whole(r, lossy),
+            inside=cf.loses_inside(pockets, inputs.weights))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("the rare outages' upper end failed")
         return _not_established(f"MC certification failed: {exc}",

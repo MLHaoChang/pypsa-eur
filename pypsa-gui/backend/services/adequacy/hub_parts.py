@@ -175,9 +175,12 @@ class _Hub:
         self.of_bus = {b: number[g] for b, g in net.group.items()}
         size = (len(self.groups), hours)
         self.load, self.sure = np.zeros(size), np.zeros(size)
+        #: Most that the cables inside a group lose (E4-41).
+        self.lost = np.zeros(size)
         for b, mw in loads.items():
             if b in self.of_bus:
                 self.load[self.of_bus[b]] += mw
+        self._cables(n, net, loads)
         #: Most a group gives and stores; what stands at no known bus counts
         #: behind every Link.
         self.gives, self.charges = np.zeros(size), np.zeros(size)
@@ -224,6 +227,18 @@ class _Hub:
                 self.links.append((key, (a, b), into, net.lost(lk)))
                 self.rate[key], self.needs[key] = net.rate.get(lk, 1.0), (key,)
 
+    def _cables(self, n, net, loads) -> None:
+        from services.adequacy.lossy_run import raised_load
+
+        feeds = {b for ends in net.ends.values() for b in ends}
+        for df in (n.generators, n.storage_units, n.stores):
+            feeds |= {str(b) for b in df.bus}
+        for i, g in enumerate(self.groups):
+            peak = float(np.max(self.load[i], initial=0.0))
+            need = raised_load(n, g, loads, {b: peak for b in g if b in feeds})
+            if need is not None:
+                self.lost[i] = need - sum(loads[b] for b in g if b in loads)
+
     def buses(self, part: int) -> list[str]:
         return sorted(b for i, g in enumerate(self.groups) if part >> i & 1 for b in g)
 
@@ -254,7 +269,7 @@ class _Part:
 
     def __init__(self, hub: _Hub, mask: int):
         self.mask = mask
-        load = hub.total(hub.load, mask)
+        load = hub.total(hub.load, mask) + hub.total(hub.lost, mask)
         for _, (a, b), into, lost in hub.links:
             if mask >> a & 1 and mask >> b & 1:
                 load = load + lost * np.minimum(

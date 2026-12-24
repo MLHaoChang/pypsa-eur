@@ -199,11 +199,13 @@ def worst_ways(inputs):
     return dataclasses.replace(inputs, parts=parts, pockets=pockets)
 
 
-def worst_ways_said(inputs, per_year: float) -> dict:
+def worst_ways_said(inputs, per_year: float, inside=()) -> dict:
     """What a result says about the run of ``worst_ways(inputs)``: ``text``,
-    what the upper end ``covers`` and why a pass is ``held``."""
+    what the upper end ``covers`` and why a pass is ``held``. ``inside``: the
+    sections without supply of their own that lose power inside."""
     ways = any(p.worst for p in inputs.parts)
-    names = [f"“{p.name}”" for p in inputs.pockets if p.lossy_load is not None]
+    names = [p.name for p in inputs.pockets if p.lossy_load is not None]
+    names = [f"“{x}”" for x in (*names, *inside)]
     text, covers = [], []
     if ways:
         covers.append(
@@ -230,39 +232,40 @@ def worst_ways_said(inputs, per_year: float) -> dict:
     }
 
 
-def inner_load(n, buses, units, stores, inputs, load):
-    """``load`` (MW per step) of the section ``buses`` with what its own cables
-    lose at most when its ``units`` and ``stores`` alone feed it, or None where
-    nothing loses any: every load over the worst way from any of its supplies
-    (GK A2: a bound, not a balance)."""
-    from services.adequacy.connected import electrical_demand
-    from services.adequacy.losses import site_losses
+def supply_of(n, units, stores, inputs) -> tuple:
+    """``({bus: MW}, {bus: MW})`` of the ``units`` and the ``stores`` named."""
     from services.solver.storage_inventory import list_storages
 
-    inside = {str(b) for b in buses}
-    here: dict = {}
-    for name, mw in electrical_demand(n):
-        bus = str(n.loads.at[name, "bus"])
-        if bus in inside:
-            here[bus] = here.get(bus, 0.0) + mw
-    size = {
-        u.name: float(
-            np.max(u.capacity_mw if u.capacity_series is None else u.capacity_series)
-        )
-        for u in inputs.units
-    }
     gives, holds = {}, {}
-    for u in units:
-        link = u.removeprefix("link:")
-        bus = str(n.links.at[link, "bus1"] if link != u else n.generators.at[u, "bus"])
-        gives[bus] = gives.get(bus, 0.0) + size[u]
-    place = {str(e.name): str(e.bus) for e in list_storages(n)}
+    for u in inputs.units:
+        if u.name in units:
+            link = u.name.removeprefix("link:")
+            at = (
+                n.generators.at[u.name, "bus"]
+                if link == u.name
+                else n.links.at[link, "bus1"]
+            )
+            size = u.capacity_mw if u.capacity_series is None else u.capacity_series
+            gives[str(at)] = gives.get(str(at), 0.0) + float(np.max(size))
+    place = {str(e.name): str(e.bus) for e in list_storages(n)} if stores else {}
     for s in inputs.storage:
         if s.name in stores:
-            bus = place[s.name]
-            holds[bus] = holds.get(bus, 0.0) + float(s.p_nom_mw)
+            holds[place[s.name]] = holds.get(place[s.name], 0.0) + float(s.p_nom_mw)
+    return gives, holds
+
+
+def raised_load(n, buses, loads, gives, holds={}):
+    """What the ``loads`` (MW per step and bus) at ``buses`` need with the most
+    that the cables between them lose, or None where nothing loses any: every
+    load over the worst way from any bus that ``gives`` or ``holds`` MW (GK A2:
+    a bound, not a balance)."""
+    from services.adequacy.losses import site_losses
+
+    here = {str(b): np.asarray(loads[b], dtype=float) for b in buses if b in loads}
+    if not here:
+        return None
     peaks = {bus: float(np.max(mw, initial=0.0)) for bus, mw in here.items()}
-    found = site_losses(n, inside, gives, peaks, holds)
+    found = site_losses(n, {str(b) for b in buses}, gives, peaks, holds)
     if found is None:
         return None
     of = {b: j for j, p in enumerate(found.parts) for b in p.buses}
@@ -282,20 +285,19 @@ def inner_load(n, buses, units, stores, inputs, load):
                 if not (j in up and j in down):
                     p = found.parts[j]
                     out = out * (p.worst or (p.into, p.back))[k]
-        return np.broadcast_to(out, np.shape(load))
+        return out
 
-    total = sum(here.values())
-    raised = 0.0
+    raised, more = 0.0, False
     for bus, mw in here.items():
-        # From where nothing arrives, nothing is lost on the way.
-        ways = [
-            np.where((s := arrives(b, bus)) > 0.0, s, 1.0) for b in {*gives, *holds}
-        ]
-        raised = raised + mw / np.min(ways, axis=0) if ways else raised + mw
-    more = np.divide(
-        raised, total, out=np.ones(np.shape(load)), where=np.asarray(total) > 0.0
-    )
-    return np.asarray(load, dtype=float) * more if (more > 1.0).any() else None
+        worst = np.ones(len(mw))
+        for b in {*gives, *holds}:
+            share = arrives(b, bus)
+            # From where nothing arrives, nothing is lost on the way.
+            worst = np.minimum(worst, np.where(share > 0.0, share, 1.0))
+        need = np.where(mw > 0.0, mw / worst, mw)
+        more = more or bool((need > mw).any())
+        raised = raised + need
+    return raised if more else None
 
 
 def loss_notes(found, cfg) -> list[str]:
@@ -457,7 +459,8 @@ def with_part_pockets(parts, pockets) -> tuple:
 def landing(parts, areas, units) -> list:
     """Per grid area ``{part: (share of its import that ends there, share of
     its firm import)}``, by the size of its Links; the rest ends at the
-    reference."""
+    reference. Where an import ends in several places, ``links_into`` tells
+    the simulation which of its Links are in service."""
     out = []
     for a in areas:
         links = [
@@ -476,6 +479,17 @@ def landing(parts, areas, units) -> list:
                 here[j] = tuple(shares)
         out.append(here)
     return out
+
+
+def links_into(part, area, units) -> frozenset | None:
+    """The Links of ``area`` that end in ``part``; None where all of them do,
+    or none."""
+    mine = {*part.units, *part.netted}
+    links = {int(i): units[int(i)].name in mine for i in area.import_idx}
+    ends = [*links.values(), *(str(x) in mine for x, _mw in area.firm_links)]
+    if all(ends) or not any(ends):
+        return None
+    return frozenset(i for i, here in links.items() if here)
 
 
 class PartRun(_PocketRun):

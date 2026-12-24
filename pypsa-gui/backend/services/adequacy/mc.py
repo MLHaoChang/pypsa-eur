@@ -298,6 +298,11 @@ class PocketSpec:
     lossy_load: np.ndarray | None = None
     counts_inner: bool = False
 
+    @property
+    def needs(self):
+        """MW per step that its own supply and its feeders have to bring."""
+        return self.lossy_load if self.counts_inner else self.load
+
     def __post_init__(self):
         # GK A C5: the units' own chain check for every feeder, and a load
         # the dispatch can use.
@@ -1938,7 +1943,7 @@ class _PocketRun:
             gap = float(p.load[h]) - self.own_t[k][h].astype(np.float64)
             alone_gap = gap
             if p.counts_inner:
-                alone_gap = float(p.lossy_load[h]) - self.own_t[k][h].astype(np.float64)
+                alone_gap = float(p.needs[h]) - self.own_t[k][h].astype(np.float64)
             short = alone_gap > np.where(carried <= 0.0, SHORTFALL_TOL * p.counts_inner,
                                          carried + SHORTFALL_TOL)
             back, arrives = self._back(k, h)
@@ -1960,8 +1965,7 @@ class _PocketRun:
     def lacks(self, k: int, h: int):
         """MW the pocket's units have to give at least for its own load."""
         p = self.pockets[k]
-        load = p.lossy_load if p.counts_inner else p.load
-        return (float(load[h]) - self._carried(k, h)
+        return (float(p.needs[h]) - self._carried(k, h)
                 - self.own_t[k][h].astype(np.float64))
 
     def _mine(self) -> list:
@@ -2075,7 +2079,7 @@ class _PocketRun:
             return
         for k, p in enumerate(self.pockets):
             load = np.zeros(np.shape(p.load))
-            load[counted] = np.asarray(p.load, dtype=float)[counted]
+            load[counted] = np.asarray(p.needs, dtype=float)[counted]
             on = load > 0.0
             if p.feeder_mw:
                 self._count_states(p, sink, load)
@@ -2094,7 +2098,7 @@ class _PocketRun:
         n_state = 1 << len(names)
         cells = np.zeros(n_state, dtype=np.int64)
         ever = np.zeros(n_state, dtype=bool)
-        load = np.asarray(p.load if load is None else load, dtype=float)
+        load = np.asarray(p.needs if load is None else load, dtype=float)
         # A block of hours at a time: all of them at once is 2 GB with 12
         # feeders and three years.
         for start in range(0, len(load), 256):

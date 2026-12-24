@@ -243,6 +243,17 @@ class _AreaState:
             exclude=frozenset(range(len(units))) - imp,
             periods=hub.periods, **_step_kw(hub), **_sinks(behind)).T)
         self.firm = np.asarray(area.firm_import_mw, dtype=np.float64)
+        #: Per part of the site what the Links that end in it can carry, where
+        #: others end elsewhere: the same draws again.
+        from services.adequacy.lossy_run import links_into
+
+        self.into = {
+            j: np.ascontiguousarray(sample_capacity(
+                link_only, H, draws, _fresh(ss),
+                exclude=frozenset(range(len(units))) - mine,
+                periods=hub.periods, **_step_kw(hub)).T)
+            for j, p in enumerate(getattr(hub, "parts", ()) or ())
+            if (mine := links_into(p, area, units)) is not None}
         self.ratio = np.asarray(area.delivery_ratio, dtype=np.float64)
         g = area.grid
         self.own_mwh = self.support_mwh = self.charge_mwh = 0.0
@@ -331,6 +342,15 @@ class _AreaState:
         if self.cm_up is not None:
             self.surplus_g = self.surplus_g * self.cm_up[h]
         return offered, np.minimum(offered, self.surplus_g * self.ratio[h])
+
+    def arrives(self, h, j, imp, share, firm_share):
+        """MW of the import ``imp`` that end in part ``j`` beyond the firm ones."""
+        firm = self.firm[h] * firm_share
+        if j not in self.into:
+            return imp * share - firm
+        whole = self.link_t[h] + self.firm[h]
+        here = self.into[j][h] + firm
+        return imp * np.divide(here, whole, out=np.zeros(whole.shape), where=whole > 0.0) - firm
 
     def _give(self, h, need):
         """``_discharge_only`` of the stores that reach a load in step ``h``."""
@@ -656,7 +676,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 cap = cap + offers[k][1]
             deficit = residual_raw[h] - cap
             if parts:
-                run.arrives = {j: sum(offers[k][1] * at[j][0] - areas[k].firm[h] * at[j][1]
+                run.arrives = {j: sum(areas[k].arrives(h, j, offers[k][1], *at[j])
                                       for k, at in enumerate(lands) if j in at)
                                for j in set().union(*lands)}
             if calls is not None:
