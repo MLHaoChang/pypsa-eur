@@ -1546,13 +1546,28 @@ UNSTATED_NOT_RECORDED = ("The project does not say whether two of its links are 
                          "from before that was checked: rerun the campus study.")
 
 
+def _or_out_of_date(check):
+    """``check`` of an older run, answering True (out of date) when anything keeps it from reading the run: the page
+    must open, and a new run is what repairs it."""
+    @functools.wraps(check)
+    def asked(run: Path, *args) -> bool:
+        try:
+            return check(run, *args)
+        except Exception:  # noqa: BLE001
+            logger.warning("campus run %s cannot be checked by %s: it reads as out of date", run, check.__name__, exc_info=True)
+            return True
+    return asked
+
+
 @functools.lru_cache(maxsize=64)
+@_or_out_of_date
 def _unstated_in_run(run: Path, network_sha256: str, campus_sha256: str) -> bool:
     """``cs.run_unstated`` found a pair; kept per run, network and campus file (the two digests)."""
     with _netcdf_lock():
         return bool(cs.run_unstated(run))
 
 
+@_or_out_of_date
 def unstated_not_recorded(run: Path) -> bool:
     """The run has two links that may be one connection and does not say so: its results are from before the
     check, so a pass among them does not count. Reads the project once per run."""
@@ -1568,12 +1583,14 @@ def unstated_not_recorded(run: Path) -> bool:
 
 
 @functools.lru_cache(maxsize=64)
+@_or_out_of_date
 def _unbuilt_in_run(run: Path, *digests: str) -> bool:
     """``cs.counted_unbuilt`` found a unit; kept per run, its manifest, hourly table and project (the digests)."""
     with _netcdf_lock():
         return bool(cs.counted_unbuilt(run))
 
 
+@_or_out_of_date
 def _counted_unbuilt(run: Path) -> bool:
     """The run gave a unit that its solve did not build a fault current, a reactive power and a bay."""
     files = [run / cs.CAMPUS_MANIFEST, run / cs.HOURLY_CSV, run / cs.CAMPUS_YAML]

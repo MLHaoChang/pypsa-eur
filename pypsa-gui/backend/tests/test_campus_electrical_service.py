@@ -348,6 +348,103 @@ def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeyp
     ce._unstated_in_run.cache_clear()
 
 
+def _older_run(hub, edit):
+    """A run whose own campus file is ``edit``-ed, as an earlier version of the app may have left it."""
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML
+    spec = yaml.safe_load(path.read_text())
+    edit(spec["campus"])
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    ce._unstated_in_run.cache_clear()
+    ce._unbuilt_in_run.cache_clear()
+    return path.parent
+
+
+def _name_no_text(campus):
+    for block in ("transformers", "cables"):
+        for element in (campus.get(block) or {}).values():
+            element["pypsa_name"] = ["grid_import"]
+
+
+def _unit_no_mapping(campus):
+    campus["units"] = {uid: None for uid in campus["units"]}
+
+
+def test_an_older_run_the_connection_check_cannot_read_is_out_of_date_and_the_page_opens(hub, monkeypatch):
+    n = hub_network(priced=True)
+    n.add("Link", "grid_export", bus0="mv", bus1="grid", p_nom=60.0)
+    n.links_t.p0["grid_export"] = n.links_t.p1["grid_export"] = 0.0
+    n.export_to_netcdf(str(project_registry.ensure_project_dir(hub) / "network.nc"))
+    run = _older_run(hub, _name_no_text)
+    path = run / ce.cs.CAMPUS_MANIFEST
+    m = json.loads(path.read_text())
+    m.pop(ce.cs.UNSTATED, None)
+    path.write_text(json.dumps(m))
+    monkeypatch.setattr(ce, "_counted_unbuilt", lambda run: False)     # this check alone
+    with pytest.raises(TypeError):
+        ce.cs.run_unstated(run)
+    assert ce.unstated_not_recorded(run) is True
+    state = ce.get_state(hub)
+    assert state["stale"] and state["results"] is not None
+
+
+def test_an_older_run_the_unbuilt_check_cannot_read_is_out_of_date_and_the_page_opens(hub, monkeypatch):
+    run = _older_run(hub, _unit_no_mapping)
+    table = pd.read_csv(run / ce.cs.HOURLY_CSV)
+    table.assign(status=1, p_mw=0.0).to_csv(run / ce.cs.HOURLY_CSV, index=False)
+    monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: False)     # this check alone
+    with pytest.raises(AttributeError):
+        ce.cs.counted_unbuilt(run)
+    assert ce._counted_unbuilt(run) is True
+    state = ce.get_state(hub)
+    assert state["stale"] and state["results"] is not None
+
+
+@pytest.mark.parametrize("name, check", [("run_unstated", "unstated_not_recorded"), ("counted_unbuilt", "_counted_unbuilt")])
+def test_a_check_that_cannot_read_a_run_is_asked_once_and_says_out_of_date(tmp_path, monkeypatch, name, check):
+    """The page asks at every poll; the project is not read again each time."""
+    asked = []
+
+    def broken(run):
+        asked.append(run)
+        raise KeyError("any")
+
+    monkeypatch.setattr(ce.cs, name, broken)
+    nc = tmp_path / "network.nc"
+    nc.write_bytes(b"as the run read it")
+    manifest = tmp_path / ce.cs.CAMPUS_MANIFEST
+    manifest.write_text(json.dumps({"network_path": str(nc), "network_sha256": ce._file_digest(nc)}))
+    for file in (ce.cs.CAMPUS_YAML, ce.cs.HOURLY_CSV):
+        (tmp_path / file).write_text("")
+    assert getattr(ce, check)(tmp_path) is True and getattr(ce, check)(tmp_path) is True
+    assert asked == [tmp_path]
+    manifest.write_text("cut off")
+    assert getattr(ce, check)(tmp_path) is True
+
+
+def test_the_unbuilt_check_follows_the_run_s_own_campus_file(hub, monkeypatch):
+    """Without the file no stage reads the run; a changed one is read again."""
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    path = ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML
+    asked = []
+    monkeypatch.setattr(ce.cs, "counted_unbuilt", lambda run: asked.append(run))
+    ce._unbuilt_in_run.cache_clear()
+    assert not ce._counted_unbuilt(path.parent) and not ce._counted_unbuilt(path.parent)
+    assert len(asked) == 1
+    text = path.read_text()
+    path.write_text(text + "# changed\n")
+    assert not ce._counted_unbuilt(path.parent) and len(asked) == 2
+    path.unlink()
+    monkeypatch.setattr(ce.cs, "counted_unbuilt", lambda run: ["bess"])
+    assert ce._counted_unbuilt(path.parent) is False
+    path.write_text(text + "# back\n")
+    assert ce._counted_unbuilt(path.parent) is True
+    ce._unbuilt_in_run.cache_clear()
+
+
 def test_results_that_counted_a_unit_the_solve_did_not_build_are_stale_until_the_next_run(hub):
     """A run from before the limit of 1 W: the file's battery in service, the project's at a solver's remainder."""
     ce.draft(hub)
