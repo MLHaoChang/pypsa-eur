@@ -148,3 +148,33 @@ def test_joint_failures_of_more_than_one_a_step_are_refused():
 )
 def test_the_units_that_stand_when_part_of_a_plant_is_built(built, parts):
     assert P.built_shares((0.25,) * 4, built) == pytest.approx(parts)
+
+
+def test_the_largest_plants_take_no_noticeable_time(monkeypatch):
+    """Security, #3377: one plant of 1,000 units took 36 s, as each chance of "k of n units" was worked out again in
+    every inner step. Now once for each n, for the failures and for the repairs."""
+    from services.adequacy.unit_sizes import MAX_UNITS
+
+    calls = []
+    once = P._binomial
+    monkeypatch.setattr(
+        P, "_binomial", lambda n, p: calls.append(n) or once(n, p)
+    )
+    law = P._law_of(0.05, 47.0, "mean", MAX_UNITS, None)
+    down = law.stationary
+    assert len(calls) == 2 * (MAX_UNITS + 1)
+    # Whatever fails together, each unit is out for its own share of the time.
+    assert float(down @ range(MAX_UNITS + 1)) / MAX_UNITS == pytest.approx(0.05)
+
+
+def test_the_chance_of_k_of_n_units_is_the_exact_one():
+    from fractions import Fraction
+
+    p = Fraction(3, 1000)
+    got = P._binomial(1000, float(p))
+    exact = [
+        float(math.comb(1000, k) * p**k * (1 - p) ** (1000 - k)) for k in range(40)
+    ]
+    assert got[:40] == pytest.approx(exact, rel=1e-10) and got.sum() == pytest.approx(1)
+    assert P._binomial(3, 0.0).tolist() == [1.0, 0.0, 0.0, 0.0]
+    assert P._binomial(3, 1.0).tolist() == [0.0, 0.0, 0.0, 1.0]

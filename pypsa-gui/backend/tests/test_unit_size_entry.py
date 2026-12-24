@@ -3,6 +3,7 @@
 """The unit size a user enters on a plant's form: kept in the settings, counted by the studies (E4-56)."""
 
 import json
+import pathlib
 
 import pypsa
 import pytest
@@ -209,3 +210,77 @@ def test_undoing_an_added_plant_takes_its_size_along(site, session_ctx):
     assert site.post("/api/network/generators", json=row).status_code == 201
     _put(site, 10.0, url=URL + "new")
     assert not _sizes_after_undo(site, session_ctx)
+
+
+# ── a size or a settings file that is wrong (Security, #3377) ────────────────
+
+RESULTS = (
+    "/api/results/copt",
+    "/api/results/fmea_modes",
+    "/api/results/mc/elcc_candidates",
+)
+
+
+@pytest.fixture
+def saved(site, session_ctx):
+    """The site as a saved project: its hub page can be read, and its folder holds the island settings."""
+    assert site.post("/api/projects/Site").status_code == 200
+    return session_ctx(site)
+
+
+def _hub(site) -> int:
+    return site.get("/api/projects/Site/flow").status_code
+
+
+@pytest.mark.parametrize("size", [1e-310, 1e-9, 0.0399, 1e308, 40_001.0])
+def test_a_size_the_plant_cannot_have_is_refused_before_it_is_stored(site, saved, size):
+    answer = _put(site, size)
+    assert answer.status_code == 422
+    assert answer.json()["detail"]["code"] == "unit_size_unusable"
+    assert "Check the unit size" in answer.json()["detail"]["message"]
+    assert not _config(saved).firm_power_unit_mw
+
+
+def test_a_plant_the_solve_still_sizes_can_have_a_unit_above_its_size_today(site, ctx):
+    ctx.network.generators.loc["plant", ["p_nom", "p_nom_extendable"]] = [0.01, True]
+    assert _put(site, 20.0).status_code == 200
+
+
+@pytest.mark.parametrize("sizes", [{"plant": 1e-310}, {"plant": 10**400}, {"plant": "ten"}, "ten", [10.0]])  # fmt: skip
+def test_a_stored_size_that_cannot_be_used_is_told_and_can_be_repaired(
+    site, saved, sizes
+):
+    """However it came into the settings, every page answers and the form says what is wrong."""
+    _config(saved).firm_power_unit_mw = sizes
+    assert _hub(site) == 200
+    for url in RESULTS:
+        assert site.get(url).status_code < 500, url
+    got = site.get(URL + "plant")
+    assert got.status_code == 200, got.text
+    assert "unit size" in got.json()["problem"].lower() and got.json()["units"] is None
+    was = sizes.get("plant") if isinstance(sizes, dict) else None
+    if was in (None, 1e-310):  # the form can send back what it shows
+        assert _put(site, 10.0, was=was).json()["units"] == 4
+
+
+@pytest.mark.parametrize("content", [b"\xff\xfe\x00", b"{", b"[" * 200_000, b'{"units": 3}', b"3"])  # fmt: skip
+def test_island_settings_that_cannot_be_read_are_told(site, saved, content):
+    (pathlib.Path(saved.storage_dir) / SIDECAR_NAME).write_bytes(content)
+    assert _hub(site) == 200
+    for url in RESULTS:
+        assert site.get(url).status_code < 500, url
+    got = site.get(URL + "plant")
+    assert got.status_code == 422, got.text
+    assert got.json()["detail"]["code"] == "island_config_invalid"
+
+
+def test_island_settings_without_permission_are_told(site, saved, monkeypatch):
+    from services.adequacy import island_config
+
+    def refuse(_path):
+        raise PermissionError(13, "Permission denied", "/a/private/path")
+
+    monkeypatch.setattr(island_config, "load_island_config", refuse)
+    assert _hub(site) == 200
+    got = site.get(URL + "plant")
+    assert got.status_code == 422 and "private" not in got.text
