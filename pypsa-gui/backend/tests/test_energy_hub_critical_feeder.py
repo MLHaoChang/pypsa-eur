@@ -1076,8 +1076,16 @@ def test_the_generic_site_without_its_second_feeder_still_fails_certification(
 
 
 def _run_stages(n, pack, stages):
+    """A study at this file's ``VOLL``, not a template's own settings: refuses a network
+    with a unit that costs more, which would never run or be built."""
     from services.pypsa_service import PyPSAService
 
+    dear = n.generators.index[n.generators["marginal_cost"] >= VOLL]
+    if len(dear):
+        raise ValueError(
+            f"{', '.join(dear)} cost {VOLL:g} €/MWh or more, the price of unserved "
+            "energy here: run a template's study at the template's own settings"
+        )
     PyPSAService.set_network(n)
     return S.run_eh_study(
         n,
