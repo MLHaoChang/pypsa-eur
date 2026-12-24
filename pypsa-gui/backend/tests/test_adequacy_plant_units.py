@@ -246,6 +246,22 @@ def test_the_hourly_sum_agrees_with_going_through_every_state(monkeypatch):
         assert rows[name] == pytest.approx(mwh, rel=2e-3), name
 
 
+def test_the_hourly_sum_holds_a_table_far_larger_than_the_plants(monkeypatch):
+    """Twenty 100 MW units in steps of 10 MW beside one plant of 40 MW; and no load asks for nothing."""
+    rng = np.random.default_rng(2)
+    dist = copt.build_copt(
+        [_plant(1, 100.0, name=f"t{i}") for i in range(20)], delta_mw=10.0
+    )
+    plant = [_plant(4, 40.0, profile=rng.uniform(0.2, 1.0, 200))]
+    load = rng.uniform(1500.0, 1950.0, 200)
+    exact = copt.mixture_surfaces(dist, [load], plant)[0]
+    monkeypatch.setattr(copt, "MAX_STATES", 1)
+    summed = copt.mixture_surfaces(dist, [load], plant)[0]
+    for a, b in zip(summed, exact):
+        assert a.sum() == pytest.approx(b.sum(), rel=5e-3)
+    assert copt.mixture_surfaces(dist, [], plant) == []
+
+
 def test_the_grid_side_reads_every_threshold_off_one_sum(monkeypatch):
     from services.adequacy import mc_zonal
 
