@@ -1342,9 +1342,12 @@ def _solver_readback(args: dict, rows: list[dict]) -> list[Any]:
             out.append(_setting(_scaler_at(value, row["field"])))
             continue
         if key == _DESIGN_GOAL:
-            from services.integrated_design import goal_card
+            from services.integrated_design import goal, goal_card
 
-            cell, asked = goal_card.cells(value).get(sub), goal_card.cells(args["partial"][key]).get(sub)
+            # As the schema stores it: the argument may leave out what is optional.
+            wanted = args["partial"][key]
+            asked = goal_card.cells(None if wanted is None else goal.validate(wanted)).get(sub)
+            cell = goal_card.cells(value).get(sub)
             shown = cell and (cell.shown if isinstance(cell.shown, str) else cell.value)
             # Compared as it is stored: the card can show two texts alike.
             if cell and asked and cell.value != asked.value and shown == row["new"]:

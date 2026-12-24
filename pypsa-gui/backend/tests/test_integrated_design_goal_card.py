@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from harness import edit_card
+from services import chat_tools
 from services.integrated_design import contracts as C
 from services.integrated_design import goal_card
 from services.pypsa_service import PyPSAService
@@ -114,6 +115,15 @@ def test_a_text_is_shown_without_marks_and_compared_as_it_is_stored(grid):  # no
     # Stored is not what was asked, though it looks the same: not verified.
     args = {"partial": {"design_goal": other}}
     assert edit_card._solver_readback(args, rows)[at] != rows[at]["new"]
+
+
+@pytest.mark.parametrize("goal", [None, {}, {"targets": None}, {"targets": [HOURS]}, {"targets": [share("h2")]}], ids=str)  # fmt: skip
+def test_a_goal_that_leaves_something_out_is_read_back(grid, goal):  # noqa: F811
+    store({"minimise": "lifetime_cost"})
+    args, rows = {"partial": {"design_goal": goal}}, card(goal)["rows"]
+    assert rows
+    chat_tools.update_solver_config(**args)
+    assert edit_card._solver_readback(args, rows) == [r["new"] for r in rows]
 
 
 def test_two_products_with_names_cut_to_the_same_one_are_told_apart():
