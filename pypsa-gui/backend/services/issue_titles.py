@@ -172,6 +172,7 @@ ISSUE_TITLES: dict[str, str] = {
     "commercial.grid_connection_double_count": "Grid connection may be paid twice",
 
     # Outages and availability
+    "assumed_range_unreadable": "Assumed failure data cannot be used",
     "outage_params_implausible": "Outage data looks implausible",
     "profile_and_outage_modelled": "Outages may be counted twice (profile and sampled outages)",
     "availability_may_include_outages": "Availability may already include outages",

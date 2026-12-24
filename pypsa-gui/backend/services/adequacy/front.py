@@ -659,6 +659,15 @@ def _mc_point(
             hub, rec["n_samples"], areas=areas, states=res.get("pocket_states_drawn")
         ):
             rec["rare_outages_left_out"] = True
+        from services.adequacy.range_certificate import fleet_ranges
+
+        ranged = {
+            name: r.bad is not None
+            for side in (hub, *(a.grid for a in areas))
+            for (_c, name), (r, _key) in fleet_ranges(work, side)[0].items()
+        }
+        if ranged:
+            rec["assumed_failure_data"] = ranged
         return rec, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
         logger.exception("front: MC result unreadable")
@@ -1268,10 +1277,20 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         for p in ok
         if (p.get("mc") or {}).get("rare_outages_left_out")
     ]
+    notes = []
     if rare:
-        result["range_note"] = (
+        notes.append(
             f"Rare outages are not in the simulated ranges of {', '.join(rare)}, so their upper ends can be too low."
         )
+    from services.adequacy.range_text import front_note
+
+    ranged: dict[str, bool] = {}
+    for p in ok:
+        ranged.update((p.get("mc") or {}).get("assumed_failure_data") or {})
+    if ranged:
+        notes.append(front_note(ranged))
+    if notes:
+        result["range_note"] = " ".join(notes)
     mark_dominance(points, basis)
     _flag_indistinct(points, basis)
     result["degenerate"] = degenerate_findings(

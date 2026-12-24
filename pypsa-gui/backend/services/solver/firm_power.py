@@ -213,12 +213,19 @@ def facts(
     st = settings(cfg)
     if st is None:
         return None
+    from services.adequacy.demand import off_words
+
     scope = _adequacy.firm_scope(
         n, cfg, snapshots, demand_scaled_in_place=demand_scaled_in_place
     )
     if scope is None:
         raise FirmPowerRefusal(
             "firm power needs the network's buses and loads; none were found"
+        )
+    if scope["all_off"]:
+        raise FirmPowerRefusal(
+            f"firm power: every load is switched off ({off_words(scope['off'])}), so there is "
+            "nothing to supply. Switch one on, or turn the firm-power rule off."
         )
     snaps, elec = scope["snapshots"], scope["elec_buses"]
     walk = _adequacy.firm_walk(n, elec)

@@ -819,6 +819,22 @@ def test_a_fuel_generator_with_its_own_outage_data_withholds_the_credit():
     ) in b.fleet_notes
 
 
+def test_a_fuel_generator_on_an_assumed_range_withholds_the_credit_too():
+    n = _fuel_cell(_net())
+    n.generators["outage_range"] = ""
+    n.generators.loc["gas_supply", "outage_range"] = "own"
+    for col, v in (
+        ("failures_per_year_good", 1.0),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 4.0),
+        ("repair_hours_bad", 9.0),
+    ):
+        n.generators.loc["gas_supply", col] = v
+    b = sampled_fleet(n)
+    assert "link:fuel_cell" not in _names(b)
+    assert any("gas_supply has its own outage data" in s for s in b.fleet_notes)
+
+
 def test_a_carrier_default_on_the_fuel_generator_is_not_outage_data():
     """F3: a plant-class carrier default says nothing about a fuel supply."""
     n = _fuel_cell(_net())
