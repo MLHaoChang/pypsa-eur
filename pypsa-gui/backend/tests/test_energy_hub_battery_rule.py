@@ -298,14 +298,22 @@ def test_a_finished_loop_says_how_the_plan_it_shows_counts_its_batteries():
     from services.adequacy.grid_connection import plan_batteries_field
 
     def row(batteries):
-        m = {"lole_hours": 1.0, "batteries": batteries} if batteries else {"lole_hours": 1.0}
+        m = (
+            {"lole_hours": 1.0, "batteries": batteries}
+            if batteries
+            else {"lole_hours": 1.0}
+        )
         return {"mc": _mc_block(m)}
 
     start, built = {"notes": ["start"]}, {"notes": ["built"]}
     assert plan_batteries_field({}, None, row(built)) == {"batteries": built}
-    assert plan_batteries_field({"batteries": start}, row(built), row(start)) == {"batteries": built}
+    assert plan_batteries_field({"batteries": start}, row(built), row(start)) == {
+        "batteries": built
+    }
     # The plan it shows has none left, and a loop without any plan keeps what it said at the start.
-    assert plan_batteries_field({"batteries": start}, None, row(None)) == {"batteries": None}
+    assert plan_batteries_field({"batteries": start}, None, row(None)) == {
+        "batteries": None
+    }
     assert plan_batteries_field({"batteries": start}, None, None) == {}
     assert plan_batteries_field({}, None, row(None)) == {}
 
@@ -316,7 +324,9 @@ def test_the_studys_failure_rows_say_that_the_batteries_help_in_every_outage(use
 
     out = helped_everywhere_field({"uses": [{"battery": "b", "use": use}]})
     assert out == ({"battery_note": SWEEP_NOTE} if said else {})
-    assert helped_everywhere_field(None) == helped_everywhere_field({"uses": None}) == {}
+    assert (
+        helped_everywhere_field(None) == helped_everywhere_field({"uses": None}) == {}
+    )
 
 
 # ── each period of a staged plan (E4-11) against both results ───────────────
@@ -371,3 +381,23 @@ def test_the_simulations_goal_reads_both_results_in_each_period():
     assert "only one of the two results" in out["settle_reason"]
     assert run(3.6, 3.2)["verdict"] == "miss" and run(2.0, 1.0)["verdict"] == "pass"
     assert run(3.6, 2.4, unknown=False)["verdict"] == "miss"
+
+
+def test_a_period_is_compared_with_its_own_second_result():
+    """GK A2 on #3126: the second result of the whole horizon in its place would read as a miss."""
+    from services.adequacy.lole_verdict import plan_verdict
+    from tests.test_staged_goal import _stage
+
+    def rows(early, late):
+        by = {"2030": _stage(5, early), "2035": _stage(10, late)}
+        hours = sum(r["lole_hours"] for r in by.values())
+        ci = [sum(r["lole_ci"][k] for r in by.values()) for k in (0, 1)]
+        return {"lole_hours": hours, "lole_ci": ci, "by_period": by}
+
+    beside = {"id": "battery_help", **rows(2.0, 2.4)}
+    batteries = {"connection_unknown": [{"cause": "no_link"}], "beside": beside}
+    m = {**rows(2.8, 3.6), "n_samples": 400, "batteries": batteries}
+    out = plan_verdict(m, 15 * 3.0, 2000, both=True)
+    assert out["verdict"] == "not_confident"
+    assert out["worst_stage"]["period"] == "2035"
+    assert [s["verdict"] for s in out["stages"]] == ["pass", "not_confident"]
