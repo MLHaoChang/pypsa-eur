@@ -810,3 +810,22 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
         inputs,
     )
     assert "holds" not in missed
+
+
+def test_rare_outages_are_not_judged_all_at_once_with_a_tank():
+    # A genset that is out saves fuel, so one more outage can shorten a shortfall.
+    from services.adequacy import rare_outages as R  # noqa: N812
+
+    units = (_unit(GRID, 10.0, q=1e-6), _unit("a", 10.0, q=1e-6), _unit("b", 9.0))
+    inputs = _site(H=48, units=units, fuel_units=("a", "b"))
+    seen = []
+
+    def run(hub, _areas, draws):
+        seen.append(sum(getattr(u, "certain_outage", False) for u in hub.units))
+        return mc.mc_adequacy(hub, draws=draws, max_draws=draws)
+
+    for tank, first in ((None, 2), (_tank(units=(("a", 0.4), ("b", 0.4))), 1)):
+        x = dataclasses.replace(inputs, tank=tank)
+        seen.clear()
+        R._with_lines(mc.mc_adequacy(x, draws=20, max_draws=20), x, run)
+        assert seen[0] == first
