@@ -177,19 +177,22 @@ def _merge_firm(held, held_source, proposed, source):
 
 
 def _merge_firm_periods(held, held_source, proposed, source):
-    was = {str(r["period"]): r for r in (held or {}).get("by_period") or ()}
-    rows = []
+    # A period that this round proposes no floor for keeps the held one.
+    by = {str(r["period"]): r for r in (held or {}).get("by_period") or ()}
+    whole = None if by else held  # a floor held without periods holds in every one
     for r in proposed["by_period"]:
         if _finite(r["value"]) is None:
             raise FeedbackRefusal(
                 f"a firm floor needs a finite value for {r['period']}, not {r['value']} ({source})"
             )
-        # A held floor without periods holds in every one.
-        h = was.get(str(r["period"]), r if was or held is None else held)
+        h = by.get(str(r["period"])) or whole or r
         ks = [x["k"] for x in (h, r) if x.get("k") is not None]
-        rows.append(
-            {**r, "value": max(h["value"], r["value"]), "k": max(ks) if ks else None}
-        )
+        by[str(r["period"])] = {
+            **r,
+            "value": max(h["value"], r["value"]),
+            "k": max(ks) if ks else None,
+        }
+    rows = list(by.values())
     if held is not None and rows == held.get("by_period"):
         return held, held_source, False
     ks = [r["k"] for r in rows if r["k"] is not None]

@@ -221,6 +221,9 @@ def test_the_loop_tightens_the_period_that_asks_for_more():
     assert firm == _firm(p2030=(40.0, 2), p2035=(30.0, 3))
     assert F._raised(held, firm) == [2035]
     assert F._merge_firm(firm, "round 2", held, "round 3") == (firm, "round 2", False)
+    # A period that a round proposes no floor for keeps its own.
+    later = F._merge_firm(firm, "round 2", _firm(p2035=(35.0, 3)), "round 3")
+    assert later == (_firm(p2030=(40.0, 2), p2035=(35.0, 3)), "round 3", True)
     # A floor held without periods holds in each.
     assert F._merge_firm({"value": 35.0, "k": 2}, "a", held, "b")[0] == _firm(
         p2030=(40.0, 2), p2035=(35.0, 2)
