@@ -283,6 +283,15 @@ def test_a_supply_the_study_sized_itself_is_a_doubt():
     rec = _record(None, fleet_scope=_freeze(n).scope)
     n.generators.loc["grid_supply", "p_nom_extendable"] = True
     assert R.outdated(rec, n) is True
+    n.generators.loc["grid_supply", "p_nom_opt"] = 500.0  # an earlier solve's
+    assert R.outdated(rec, n) is True
+
+
+def test_a_shortfall_generator_is_no_supply():
+    n = _site(500.0)
+    rec = _record(None, fleet_scope=_freeze(n).scope)
+    n.generators.loc["grid_supply", "carrier"] = "load_shedding"
+    assert R.outdated(rec, n) is True
 
 
 def test_two_links_need_the_supply_for_both():
