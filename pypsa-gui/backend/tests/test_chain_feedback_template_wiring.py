@@ -380,8 +380,9 @@ def test_a_refused_firm_floor_is_named_as_not_evaluated(monkeypatch, refused, ex
     monkeypatch.setattr(
         FT.X,
         "constraints_out",
-        lambda model, gens, target, run, judged=None: {
+        lambda model, gens, target, run, **kw: {
             "rows": [],
+            "need_text": "why",
             "floor": {"refused": refused},
             "check": {"meets_target": True, "availability": 0.995},
         },

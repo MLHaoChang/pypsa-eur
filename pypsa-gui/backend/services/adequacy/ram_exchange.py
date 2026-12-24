@@ -78,6 +78,15 @@ FLEET_ALL_OUT = (
 )
 
 
+#: Hours a year both transformers of a pair are lost to one cause (GK A2 on
+#: E6-22): 0.0194 outages a year of 78.8 h, transformers of 200 to 299 kV in
+#: Canada, 2008 to 2014, out together with another element (M. Papic and others,
+#: "Research on Common-Mode and Dependent (CMD) Outage Events in Power Systems -
+#: A Review", IEEE Transactions on Power Systems). An upper bound: the other
+#: element may be a line, and the paper does not give the size of the fleet.
+PAIR_LOST_H = 0.0194 * 78.8
+
+
 class RamExchangeError(ValueError):
     """A RAM result that cannot be handed on, with the cause in words."""
 
@@ -196,15 +205,21 @@ def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
     return out
 
 
-def _floor_by_period(periods, generators, target_availability) -> dict:
+def _floor_by_period(asks, generators) -> dict:
     """``firm_floor`` of the period with the highest cover, named in ``period``,
-    with every period's own in ``by_period``. A period whose floor cannot be handed
-    on refuses the whole (``refused_in`` names each): a floor that leaves a period out
-    would read as holding it."""
-    rows = [
-        {"period": p, **firm_floor(m, generators, target_availability)}
-        for p, m in periods
-    ]
+    with every period's own in ``by_period``. ``asks``: ``(period, diagram, the
+    availability its supply needs, None where it needs no cover)``; a period without
+    one takes 0 MW, so no reader gives it another period's. A period whose floor
+    cannot be handed on refuses the whole (``refused_in`` names each): a floor that
+    leaves a period out would read as holding it."""
+    rows = []
+    for p, m, target in asks:
+        # Without an ask the target only sizes the units' list; the period holds 0 MW.
+        row = firm_floor(m, generators, 0.5 if target is None else target)
+        if target is None:
+            row |= {"k": 0, "cover_mw": 0.0, "floor_mw": row["critical_peak_mw"]}
+            row |= {"p_exceed": None, "refused": None}
+        rows.append({"period": p, **row, "target": target})
     refused = [r for r in rows if r["refused"]]
     if refused:
         # A unit with q = 1 is one with no outage data; each is named once.
@@ -224,6 +239,190 @@ def refused_periods(floor: Mapping) -> str:
     """The periods of a staged plan that no floor holds in, "2030 and 2035"; "" otherwise."""
     names = [str(p) for p in floor.get("refused_in") or ()]
     return " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
+
+
+def _supply_block(root, gens: set[str]):
+    """The top-level block that holds the generators, and the others beside it."""
+    tops = list(rbd._children(root)) if isinstance(root, rbd.Series) else [root]
+    held = [b for b in tops if any(c.name in gens for c in rbd.components(b))]
+    return held, [b for b in tops if b not in held]
+
+
+def transformers(n) -> set[str]:
+    """The branches that change the voltage: Transformers, and Links between
+    two buses of different nominal voltage."""
+    kv = n.buses["v_nom"]
+    links = n.links[n.links["bus0"].isin(kv.index) & n.links["bus1"].isin(kv.index)]
+    changes = links["bus0"].map(kv) != links["bus1"].map(kv)
+    return set(map(str, n.transformers.index)) | set(map(str, links.index[changes]))
+
+
+def _worst(blocks, pairs: Iterable[str] = ()) -> list[dict]:
+    """Each block as the reader needs it, the least available first. Of the
+    branches in ``pairs`` a joint loss of two is known (``PAIR_LOST_H``)."""
+    out = []
+    for b in blocks:
+        parts = rbd.components(b)
+        # A capacity marks a branch of the network: only that can have a second one beside it.
+        single = len(parts) == 1 and float(parts[0].capacity_mw) > 0.0
+        a = rbd.availability(b)
+        feed = None
+        if single:
+            best = 1.0 - (1.0 - a) ** 2
+            joint = (
+                AV.availability_from_lole(PAIR_LOST_H)
+                if parts[0].name in pairs
+                else None
+            )
+            feed = {"block": best, "one_cause": None if joint is None else best * joint}
+        out.append(
+            {
+                "name": str(b.name),
+                "availability": a,
+                "parts": [c.name for c in parts],
+                "assumed": any("assumed" in str(c.source) for c in parts),
+                "no_data": any(_q(c) >= 1.0 for c in parts),
+                "second_feed": feed,
+            }
+        )
+    return sorted(out, key=lambda b: (b["availability"], b["name"]))
+
+
+def supply_need(
+    model, generators: Iterable[str], target_availability, pairs: Iterable[str] = ()
+) -> dict:
+    """What the goal asks of the supply, given everything in series with it
+    (GK A2 on E6-22): ``needed`` = goal / product of the other blocks.
+
+    ``{"supply", "others", "needed", "supply_short", "out_of_reach",
+    "blocks"}``. At 1 or above (``out_of_reach``) no supply reaches the goal,
+    and ``blocks`` names what must change, worst first: as many as it takes
+    until the goal would be met, a single branch counted with a second one
+    beside it, any other block as if it never failed. ``second_feed`` gives the
+    block and the whole site with that second branch: at best, the two failing
+    independently, and with both lost to one cause where that is known (the
+    transformers in ``pairs``), which is then the one that counts."""
+    goal = _target(target_availability)
+    root = _root(model)
+    rbd.validate(root)
+    held, others = _supply_block(root, set(map(str, generators)))
+    supply = float(np.prod([rbd.availability(b) for b in held]))
+    rest = float(np.prod([rbd.availability(b) for b in others]))
+    needed = goal / rest if rest > 0.0 else math.inf
+    out = {
+        "supply": supply,
+        "others": rest,
+        "needed": needed,
+        # Out of reach, the goal itself is what the supply is held against.
+        "supply_short": supply < (goal if needed >= 1.0 else needed) - 1e-15,
+        "out_of_reach": needed >= 1.0 - 1e-12,
+        "blocks": [],
+    }
+    if not out["out_of_reach"]:
+        return out
+    worst = _worst(others, set(pairs))
+    for b in worst:
+        if (feed := b["second_feed"]) is not None:
+            beside = float(np.prod([x["availability"] for x in worst if x is not b]))
+            feed["system"] = supply * beside * feed["block"]
+            joint = feed["one_cause"]
+            feed["system_one_cause"] = (
+                None if joint is None else supply * beside * joint
+            )
+            # The joint loss is an assumed bad end, so it can withhold a pass but not decide a miss (GK A2).
+            if feed["system"] < goal:
+                feed["verdict"] = "missed"
+            elif joint is not None and feed["system_one_cause"] >= goal:
+                feed["verdict"] = "reached"
+            else:
+                feed["verdict"] = "not decided"
+            # Missed only because of the supply: what it would have to hold then.
+            then = goal / (beside * feed["block"]) if beside > 0.0 else math.inf
+            feed["supply_needed"] = (
+                then if feed["system"] < goal and then < 1.0 else None
+            )
+    # A supply that is short is named on its own, so it does not hide a block here.
+    now = [1.0 if out["supply_short"] else supply, *(b["availability"] for b in worst)]
+    for i, b in enumerate(worst, start=1):
+        if float(np.prod(now)) >= goal:
+            break
+        out["blocks"].append(b)
+        feed = b["second_feed"]
+        now[i] = 1.0 if feed is None else feed["one_cause"] or feed["block"]
+    return out
+
+
+def _shown(a: float) -> str:
+    """An availability to four decimals; one below 1 never reads 100 %."""
+    text = f"{100.0 * min(a, 0.999999 if a < 1.0 else 1.0):.4f}".rstrip("0").rstrip(".")
+    return f"{text} %"
+
+
+_ENDS = {
+    "reached": ", which reaches the goal.",
+    "missed": ", which is still below the goal.",
+    "not decided": ", so whether that is enough is not decided.",
+}
+
+
+def _gap(need: Mapping) -> float:
+    """How far a site is from the goal: the availability everything beside the supply is short of, or the
+    supply's own."""
+    if need["out_of_reach"]:
+        return need["needed"]
+    return need["needed"] - need["supply"]
+
+
+def need_text(need: Mapping, target_availability) -> str:
+    """What the need means, in words: that no more supply is wanted and why, or what more of it is for."""
+    goal = _shown(_target(target_availability))
+    if not need["out_of_reach"]:
+        if need["supply_short"]:
+            return (
+                f"The supply reaches {_shown(need['supply'])}; the goal needs "
+                f"{_shown(need['needed'])} of it."
+            )
+        return (
+            f"More firm capacity is not needed: the supply reaches {_shown(need['supply'])} "
+            f"and {_shown(need['needed'])} is enough."
+        )
+    said = [
+        f"More firm capacity cannot reach the goal of {goal}: with a supply that never "
+        f"failed the site would reach {_shown(need['others'])}."
+    ]
+    if need["supply_short"]:
+        said.append(
+            f"The supply is too weak as well: it reaches {_shown(need['supply'])}."
+        )
+    for b in need["blocks"]:
+        parts = ", ".join(f"“{x}”" for x in b["parts"][:5])
+        more = len(b["parts"]) - 5
+        parts += f" and {more} more" if more > 0 else ""
+        name = parts if len(b["parts"]) == 1 else f"“{b['name']}” ({parts})"
+        if b["no_data"]:
+            said.append(f"{name} has no outage data, so it counts as always out.")
+            continue
+        line = f"{name} is available {_shown(b['availability'])} of the time"
+        line += " (assumed data)" if b["assumed"] else ""
+        if (feed := b["second_feed"]) is None:
+            said.append(line + ".")
+            continue
+        line += f". With a second one beside it the site would reach {_shown(feed['system'])} at best"
+        if feed["system_one_cause"] is None:
+            line += ", without counting a cause that takes both"
+        else:
+            line += (
+                f", and {_shown(feed['system_one_cause'])} when one cause takes both for "
+                f"{PAIR_LOST_H:.1f} h a year (assumed)"
+            )
+        line += _ENDS[feed["verdict"]]
+        if feed["supply_needed"] is not None:
+            line += (
+                f" The supply, at {_shown(need['supply'])}, would then have to reach "
+                f"{_shown(feed['supply_needed'])}."
+            )
+        said.append(line)
+    return " ".join(said)
 
 
 def _path_derates(model, generators: Iterable[str]) -> dict[str, float]:
@@ -283,11 +482,20 @@ def constraints_out(
     generators: Iterable[str],
     target_availability,
     run_id: str,
+    pairs: Iterable[str] = (),
+    planned: bool = False,
     judged=None,
 ) -> dict:
-    """The RAM stage's exchange: ``{"rows", "floor", "check", "derates"}``.
-    ``judged`` (``rbd_stages.judged``): the diagram the check is held against, when it
-    is not ``model``, and each period's, which the floor and the derates come from.
+    """The RAM stage's exchange: ``{"rows", "floor", "need", "need_text",
+    "check", "derates"}``. ``pairs`` as in ``supply_need``. The cover is for
+    the value the goal needs of the supply, and none is handed on while no
+    supply reaches the goal. ``planned``: the diagram is of the plan itself and
+    is checked again after each plan, so a supply that holds that value gets no
+    cover either. Without it planning comes after this check and could drop
+    what holds it today, so the cover stays. ``judged``
+    (``rbd_stages.judged``): the diagram the check is held against, when it is
+    not ``model``, and each period's, which the need, the floor and the derates
+    come from; ``need`` is then that of the period furthest from the goal.
 
     ``rows`` are ``constraints_out`` rows the stage record accepts, each
     citing ``run_id``. A refused floor adds no floor row; its cause is in
@@ -296,16 +504,36 @@ def constraints_out(
     if not run:
         raise RamExchangeError("a RAM exchange needs the id of its run")
     gens = list(generators)
-    periods = judged.periods if judged else ()
-    if periods:
-        floor = _floor_by_period(periods, gens, target_availability)
-        derates: dict[str, float] = {}
-        for _, m in periods:
-            for g, d in block_derates(m, gens).items():
-                derates[g] = min(d, derates.get(g, d))
+    staged = judged.periods if judged else ()
+    needs = [
+        (p, m, supply_need(m, gens, target_availability, pairs))
+        for p, m in staged or ((None, model),)
+    ]
+    period, _, need = max(needs, key=lambda x: (x[2]["out_of_reach"], _gap(x[2])))
+    if staged:
+        need = {**need, "period": period}
+    asks = [
+        (p, m, x["needed"] if x["supply_short"] or not planned else None)
+        for p, m, x in needs
+    ]
+    if need["out_of_reach"] or all(target is None for *_, target in asks):
+        # More of it would only cost money.
+        floor = {
+            **firm_floor(model, gens, target_availability),
+            "target": None,
+            "cover_mw": None,
+            "floor_mw": None,
+            "refused": None,
+        }
+    elif staged:
+        floor = _floor_by_period(asks, gens)
     else:
-        floor = firm_floor(model, gens, target_availability)
-        derates = block_derates(model, gens)
+        floor = {**firm_floor(model, gens, need["needed"]), "target": need["needed"]}
+    held = not need["supply_short"] and floor["cover_mw"] is not None
+    derates: dict[str, float] = {}
+    for _, m, _ in needs:
+        for g, d in block_derates(m, gens).items():
+            derates[g] = min(d, derates.get(g, d))
     src = run_source(run)
     rows: list[dict] = []
     if floor["cover_mw"] is not None:
@@ -319,7 +547,7 @@ def constraints_out(
                 "run": run,
             }
         )
-        if periods:
+        if staged:
             rows[0]["k"] = max(r["k"] for r in floor["by_period"])
             rows[0]["by_period"] = [
                 {"period": r["period"], "value": r["cover_mw"], "k": r["k"]}
@@ -341,6 +569,14 @@ def constraints_out(
     return {
         "rows": rows,
         "floor": floor,
+        "need": need,
+        "need_text": (f"In {period}: " if staged else "")
+        + (
+            f"The supply reaches {_shown(need['supply'])} and {_shown(need['needed'])} is "
+            "enough; the firm cover keeps it there when planning changes the sizes."
+            if held
+            else need_text(need, target_availability)
+        ),
         "check": availability_check(model, target_availability, judged),
         "derates": derates,
     }

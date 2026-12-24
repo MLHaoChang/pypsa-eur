@@ -227,8 +227,15 @@ class Template:
                 "skipped": f"no reliability diagram ({exc})",
                 "source": run,
             }
-        of = judged(n_fixed, model)
-        ex = X.constraints_out(model, n_fixed.generators.index, self.target, run, of)
+        ex = X.constraints_out(
+            model,
+            n_fixed.generators.index,
+            self.target,
+            run,
+            pairs=X.transformers(n_fixed),
+            planned=True,
+            judged=judged(n_fixed, model),
+        )
         check = ex["check"]
         why = check.get("undecided")
         out = {
@@ -241,6 +248,7 @@ class Template:
             },
             "value": check.get("availability"),
             "limit": self.target,
+            "reason": ex["need_text"],
         }
         floor = X.floor_row(ex["rows"])
         if floor is not None:

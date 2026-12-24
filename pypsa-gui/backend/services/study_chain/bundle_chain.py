@@ -272,7 +272,12 @@ def _run_ram(r: StageRun) -> None:
     artefact_id = f"{RAM_FILE}#{r.run_id}"
     try:
         ex = X.constraints_out(
-            model, n.generators.index, target, artefact_id, worst_period(n, model)
+            model,
+            n.generators.index,
+            target,
+            artefact_id,
+            pairs=X.transformers(n),
+            judged=worst_period(n, model),
         )
     except (ValueError, X.RamExchangeError) as exc:
         raise StepRefused(f"the RAM exchange cannot be built: {exc}") from exc
@@ -309,6 +314,8 @@ def _run_ram(r: StageRun) -> None:
                 "run_id": r.run_id,
                 "target_availability": target,
                 "floor": ex["floor"],
+                "need": ex["need"],
+                "need_text": ex["need_text"],
                 "check": ex["check"],
                 "rows": ex["rows"],
                 "basis_note": X.BASIS_NOTE,
@@ -345,6 +352,17 @@ def _ram_rows(r: StageRun) -> tuple[list[dict], str | None]:
             return [], reason
         return [], f"{NO_FLOOR_HELD}: the RAM stage was skipped."
     return list(rec.get("constraints_out") or []), None
+
+
+def _no_floor_note(r: StageRun) -> str:
+    """Why a done RAM stage hands on no floor: its own sentence, from the table beside its record."""
+    try:
+        said = json.loads((pathlib.Path(r.fork_dir) / RAM_FILE).read_text())[
+            "need_text"
+        ]
+    except (OSError, ValueError, KeyError):
+        return RAM_FLOOR_NONE
+    return f"{NO_FLOOR_HELD}. {said}"
 
 
 def _solves_the_basis(r: StageRun, cfg: Any, judged: Mapping[str, Mapping]) -> None:
@@ -413,7 +431,7 @@ def _run_planning(r: StageRun) -> None:
         except ValueError as exc:
             raise StepRefused(f"the RAM firm floor cannot be held: {exc}") from exc
         if applied is None:
-            r.notes.append(RAM_FLOOR_NONE)
+            r.notes.append(_no_floor_note(r))
         else:
             r.notes.append(
                 f"firm floor from {applied['source']}: reserve margin "

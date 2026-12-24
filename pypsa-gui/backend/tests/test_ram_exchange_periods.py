@@ -25,7 +25,7 @@ TARGET = 0.985
 def _exchange(n, target=TARGET):
     model = rbd.template_rbd(n, balance_of_plant=False)
     of = rbd_stages.judged(n, model)
-    return X.constraints_out(model, n.generators.index, target, "run#1", of), of
+    return X.constraints_out(model, n.generators.index, target, "run#1", judged=of), of
 
 
 def _units(monkeypatch):
@@ -169,7 +169,7 @@ def test_a_derate_holds_in_every_period(monkeypatch):
     of = rbd_stages.judged(n, model)
     lows = iter([{"old": 0.9, "g2": 0.8}, {"old": 0.95, "g2": 0.7, "new": 0.95}])
     monkeypatch.setattr(X, "block_derates", lambda m, g: next(lows))
-    ex = X.constraints_out(model, n.generators.index, TARGET, "run#1", of)
+    ex = X.constraints_out(model, n.generators.index, TARGET, "run#1", judged=of)
     assert ex["derates"] == {"old": 0.9, "g2": 0.7, "new": 0.95}
 
 
@@ -234,9 +234,10 @@ def test_the_loop_tightens_the_period_that_asks_for_more():
 
 
 def test_the_loops_ram_check_hands_on_every_periods_floor(monkeypatch):
+    """The goal of 99.85 % is more than either supply reaches: 1 - 0.01 * 0.19 = 99.81 % in 2030, 99 % in 2035."""
     _units(monkeypatch)
     n = _site({2030: 20.0, 2035: 20.0}, old_until=2035)
-    me = SimpleNamespace(network=n, caps={}, run_id="run", target=0.99)
+    me = SimpleNamespace(network=n, caps={}, run_id="run", target=0.9985)
     firm = feedback_template.Template.ram(me, {}, {"round": 1})["firm"]
     assert firm == _firm(p2030=(40.0, 2), p2035=(30.0, 1))
     me.target = 0.9995
@@ -254,7 +255,8 @@ def test_every_period_without_a_floor_is_named():
         (2033, _model(sound, 5.0)),
         (2035, _model([new], 5.0)),
     ]
-    floor = X._floor_by_period(periods, ["old", "new", "s0", "s1", "s2"], 0.99)
+    asks = [(p, m, 0.99) for p, m in periods]
+    floor = X._floor_by_period(asks, ["old", "new", "s0", "s1", "s2"])
     assert floor["refused_in"] == [2027, 2030, 2035]
     assert floor["refused"] == f"{X.FLEET_ALL_OUT} (no outage data for old, new)"
     assert X.refused_periods(floor) == "2027, 2030 and 2035"

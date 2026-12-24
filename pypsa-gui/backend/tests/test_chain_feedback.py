@@ -699,3 +699,26 @@ def test_a_failed_or_unsettled_plan_quotes_its_own_verdict():
         out["verdict"]
         == "not converged: round 1's plan reads unresolved (needs an EMT study)"
     )
+
+
+def test_a_check_that_says_why_it_fails_ends_the_run_with_that_reason():
+    """E6-22: a second feed is missing, no cut can help, and the end names it instead of "tightened nothing"."""
+    why = "More firm capacity cannot reach the goal."
+    out = run(Script([_plan()], ram=[_fail(reason=why)], dispatch=[_ok()]))
+    assert out["status"] == "not_converged"
+    assert out["verdict"] == f"not converged: ram fails: {why}"
+    assert out["rounds"][-1]["checks"]["ram"]["reason"] == why
+    assert "reason" not in out["rounds"][-1]["checks"]["dispatch"]
+    silent = run(Script([_plan()], ram=[_fail(reason=why)], dispatch=[_fail()]))
+    assert "tightened nothing" in silent["verdict"] and why in silent["verdict"]
+
+
+def test_a_cover_from_an_earlier_round_stays_when_the_supply_is_then_enough():
+    """E6-22: the check hands on no cover once the supply is enough, which must not drop the one that made it so."""
+    s = Script(
+        [_plan(100.0), _plan(104.0)],
+        ram=[_fail(firm={"value": 12.0, "k": 1}), _ok(reason="The supply is enough.")],
+    )
+    out = run(s)
+    assert out["status"] == "converged"
+    assert s.states[1]["firm"] == out["firm"] == {"value": 12.0, "k": 1}

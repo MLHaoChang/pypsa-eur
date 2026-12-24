@@ -264,6 +264,7 @@ def _check_row(out) -> dict:
         "firm": out.get("firm"),
         "derates": dict(out.get("derates") or {}),
         "source": out.get("source"),
+        **({"reason": str(out["reason"])} if out.get("reason") else {}),
     }
 
 
@@ -500,11 +501,17 @@ def run_feedback(
                 f"({p.get('verdict') or 'no verdict'})",
             )
         if not added:
-            stuck = [f"{name} fails" for name in failing] + unjudged
-            return done(
-                NOT_CONVERGED,
-                f"not converged: round {k} tightened nothing; {'; '.join(stuck)}",
+            stuck = [
+                f"{name} fails"
+                + (f": {why}" if (why := results[name].get("reason")) else "")
+                for name in failing
+            ] + unjudged
+            # A check that says why it fails explains the end better than that nothing changed (E6-22).
+            named = (
+                all(results[name].get("reason") for name in failing) and not unjudged
             )
+            head = "" if named else f"round {k} tightened nothing; "
+            return done(NOT_CONVERGED, f"not converged: {head}{'; '.join(stuck)}")
         if k == budget:
             return done(
                 NOT_CONVERGED,

@@ -98,14 +98,10 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling(tmp_p
     costs = [r["plan"]["cost_eur"] for r in out["rounds"]]
     assert costs == sorted(costs)
     assert all("cost_drop" not in r for r in out["rounds"]) and out["warnings"] == []
-    # Round 1 is the plain sizing run; the RAM floor and derates re-plan it.
-    assert (
-        "firm_cover_mw" in out["rounds"][0]["added"]
-        and out["rounds"][-1]["added"] == {}
-    )
-    assert out["firm"]["k"] >= 1 and out["sources"]["firm"].startswith(
-        "round 1 ram: RAM run t/r1/ram"
-    )
+    # Round 1 is the plain sizing run; the derates re-plan it. Its supply is enough, so no cover is asked for (E6-22).
+    first = out["rounds"][0]["added"]
+    assert "derate:genset_1" in first and "firm_cover_mw" not in first
+    assert out["rounds"][-1]["added"] == {} and out["firm"] is None
     # GK A F9: the network handed in is the same object, unchanged.
     assert t.network is n and _digest(n) == before
     assert network_fingerprint(n) == fingerprint
@@ -115,7 +111,7 @@ def test_the_template_converges_within_four_rounds_with_cost_never_falling(tmp_p
 
 @pytest.mark.parametrize(
     ("saved_mw", "library_mva", "meets", "firm_mw"),
-    [(58.0, 10.0, False, 10.0), (58.0, 30.0, True, 29.85), (0.0, 63.0, True, 62.685)],
+    [(58.0, 10.0, False, 20.0), (58.0, 30.0, True, None), (0.0, 63.0, True, None)],
 )
 def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     saved_mw, library_mva, meets, firm_mw
@@ -149,7 +145,12 @@ def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     # The balance-of-plant library values the hand count leaves out are worth under 0.2 points.
     assert seen["value"] == pytest.approx(hand, abs=0.002)
     assert seen["ok"] is meets
-    # The floor the next round has to keep: the largest single unit, a genset of 10 MW or the link at 99.5 %.
+    # The cover the next round has to hold (E6-22): none when the supply is enough. The link at 99.5 % is one unit.
+    # At 10 MW two gensets: the goal of 99 % needs 99.24 % of the supply (99 % / 99.76 % for everything else), and
+    # two of the five gensets are out together 10 * 0.0302^2 * 0.9698^3 = 0.83 % of the time, more than the 0.76 %.
+    if firm_mw is None:
+        assert "firm" not in seen and "is enough" in seen["reason"]
+        return
     assert seen["firm"]["value"] == pytest.approx(firm_mw)
     handed = {}
     t.sizing = lambda n, cfg, inp, **kw: (
