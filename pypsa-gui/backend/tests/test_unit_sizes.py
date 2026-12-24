@@ -65,7 +65,7 @@ def test_whole_units_and_the_rest_as_the_last_one(mw, sizes):
 
 def test_the_order_of_the_sources():
     same = network(g=10.0)
-    assert "settings" in split(n=same, c=cfg(g=10.0), isl=island(10.0)).source
+    assert "Unit size field" in split(n=same, c=cfg(g=10.0), isl=island(10.0)).source
     assert "p_nom_mod" in split(n=same, isl=island(10.0)).source
     got = split(isl=island(20.0))
     assert got.sizes_mw == (20.0, 20.0) and "island" in got.source and not got.assumed
@@ -94,9 +94,9 @@ def test_a_size_the_app_assumed_is_marked_and_gives_way_to_one_that_was_entered(
     [
         (
             {"c": cfg(g=20.0), "isl": island(10.0)},
-            ("solver settings", "island settings"),
+            ("Unit size field", "island settings"),
         ),
-        ({"c": cfg(g=20.0), "n": network(g=10.0)}, ("solver settings", "p_nom_mod")),
+        ({"c": cfg(g=20.0), "n": network(g=10.0)}, ("Unit size field", "p_nom_mod")),
         ({"n": network(g=20.0), "isl": island(10.0)}, ("p_nom_mod", "island settings")),
     ],
 )
@@ -137,3 +137,21 @@ def test_the_island_settings_speak_of_generators_and_links_only():
     assert unit_sizes(n, "StorageUnit", ["g"], {"g": 40.0}, cfg(), island(10.0))[
         "g"
     ].sizes_mw == (40.0,)
+
+
+def test_the_island_settings_are_read_as_the_app_loads_them(tmp_path):
+    """The app validates the settings of a project on reading them, which gives them another form."""
+    import json
+
+    from project_templates.eh_templates import ISLAND_CONFIG
+    from services.adequacy.island_config import SIDECAR_NAME, load_island_config
+
+    (tmp_path / SIDECAR_NAME).write_text(json.dumps(ISLAND_CONFIG["eh_datacenter"]))
+    loaded = load_island_config(tmp_path / SIDECAR_NAME)
+    mw = {"genset_new": 36.67}
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Generator", "genset_new", bus="b", p_nom=36.67)
+    got = unit_sizes(n, "Generator", list(mw), mw, None, loaded)["genset_new"]
+    assert len(got.sizes_mw) == 4
+    assert got.source == "10 MW from the island settings, assumed"
