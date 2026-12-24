@@ -2659,7 +2659,7 @@ def _lole_row(inp: _Inputs) -> dict:
                            else "hours the study did not resolve, and its bound was not recorded"))
     missed = payload.get("verdict") == "fail"
     if (missed or verdict == "pass") and (rests := stored_if(payload)):
-        why += f"; it {'misses' if missed else 'is within'} the goal {rests}"
+        why += f"; {'the study misses its goal' if missed else 'it is within the goal'} {rests}"
     if payload.get("common_cause_note"):
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.

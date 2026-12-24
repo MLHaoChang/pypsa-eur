@@ -1027,6 +1027,10 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
 
     for where, said in surfaces(cert, inputs).items():
         assert IF_LASTS in said, where
+    # The checklist holds back its own pass, so it names no goal that is met.
+    chained = [{"name": "tie", "chained": True}]
+    said = surfaces(cert | {"critical_feeders": chained}, inputs)["the grid checklist"]
+    assert "has no bound" in said and IF_LASTS not in said
     # A result from before the tank was read from the project lists the units.
     before = {k: v for k, v in cert.items() if k != "fuel_if"} | {
         "fuel_assumed": ["base"]
@@ -1106,6 +1110,16 @@ def test_a_tank_for_72_h_at_full_power(out, delivery, short):
     inputs = _site(out=out, tank=_tank(72.0 * 10.0 / 0.4, delivery=delivery))
     assert lasts(inputs) is (delivery == 72.0)
     assert mc.simulate(inputs, draws=1, seed=0)[0].sum() == short
+
+
+def test_a_delivery_within_an_hour_comes_at_the_end_of_it():
+    from services.adequacy.fuel_tank import lasts
+
+    for hours, enough in ((72.5, False), (73.0, True)):
+        tank = _tank(hours * 10.0 / 0.4, delivery=72.5)
+        inputs = _site(out=[(10, 110)], tank=tank)
+        assert lasts(inputs) is enough
+        assert bool(mc.simulate(inputs, draws=1, seed=0)[0].sum() == 0.0) is enough
 
 
 @pytest.mark.parametrize("step_h, delivery", [(1.0, 72.0), (3.0, 72.0), (5.0, 71.5)])
