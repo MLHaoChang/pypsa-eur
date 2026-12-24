@@ -143,7 +143,7 @@ def _same_number(text: str, value: Any) -> bool:
 
 def _some(names: list[str]) -> str:
     more = f" and {len(names) - 5} more" if len(names) > 5 else ""
-    return ", ".join(names[:5]) + more
+    return ", ".join(f"“{name}”" for name in names[:5]) + more
 
 
 def keep_unchanged(n: Any) -> list[str]:
@@ -183,8 +183,10 @@ def keep_unchanged(n: Any) -> list[str]:
             "stated, so check them."
         )
     if changed:
+        one = len(changed) == 1
         said.append(
-            f"The sheet changes a rating that the app had assumed: {_some(changed)}. Impedances are per unit of the "
-            "rating, so check that x, r, g and b of these transformers are stated on the new one."
+            f"The sheet gives {'a rating for transformer' if one else 'ratings for transformers'} {_some(changed)}, "
+            f"where the app had assumed {'one. Its' if one else 'them. Their'} x, r, g and b are per unit of the "
+            f"rating. Check that they fit the new {'rating' if one else 'ratings'}."
         )
     return said

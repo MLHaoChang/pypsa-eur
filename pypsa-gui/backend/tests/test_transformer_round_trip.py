@@ -210,7 +210,10 @@ def test_a_rating_typed_into_the_workbook_is_a_stated_one():
     got = _sheet(_network(), "Transformers", "full", {"s_nom": 60.0})
     assert got.network.transformers.at["full", "s_nom"] == 60
     assert got.network.transformers.at["full", "s_nom_source"] == "file"
-    assert [w for w in got.report.warnings if "the app had assumed: full. " in w]
+    assert (
+        "The sheet gives a rating for transformer “full”, where the app had assumed one. Its x, r, g and b are per "
+        "unit of the rating. Check that they fit the new rating."
+    ) in got.report.warnings
 
 
 def test_another_cell_leaves_the_rating_assumed():
@@ -256,7 +259,7 @@ def test_a_cleared_or_slightly_changed_rating_is_no_longer_the_assumed_one(cell)
     n.transformers.loc["full", "s_nom"] = 250.0
     got = _sheet(n, "Transformers", "full", {"s_nom": cell})
     assert got.network.transformers.at["full", "s_nom_source"] == "file"
-    assert [w for w in got.report.warnings if "changes a rating that the app" in w]
+    assert [w for w in got.report.warnings if "the app had assumed" in w]
 
 
 @pytest.mark.parametrize("mark", ["assumed", " assumed ", "assumed by me"])
@@ -265,7 +268,7 @@ def test_a_mark_without_its_number_reads_as_stated(mark):
     n = _network()
     got = _sheet(n, "Transformers", "full", {"s_nom_source": mark})
     assert got.network.transformers.at["full", "s_nom_source"] == "file"
-    said = [w for w in got.report.warnings if "but not for which number: full. " in w]
+    said = [w for w in got.report.warnings if "but not for which number: “full”. " in w]
     assert len(said) == (mark.strip() == "assumed")
 
 
@@ -292,7 +295,7 @@ def test_a_rating_typed_into_the_plain_excel_export_is_a_stated_one(
     assert back.status_code == 200, back.text
     now = getattr(session_ctx(client).network, tab).loc[name]
     assert now["s_nom_source"] == want
-    said = [w for w in back.json()["report"]["warnings"] if "changes a rating" in w]
+    said = [w for w in back.json()["report"]["warnings"] if "the app had assumed" in w]
     assert len(said) == (typed is not None and tab == "transformers")
 
 
@@ -378,7 +381,12 @@ def test_another_circuit_is_refused_in_an_edit_and_a_bulk_edit(
 
 
 @pytest.mark.parametrize(
-    "count, said", [(5, "t0, t1, t2, t3, t4. "), (7, "t0, t1, t2, t3, t4 and 2 more. ")]
+    "count, said",
+    [
+        (2, "“t0”, “t1”"),
+        (5, "“t0”, “t1”, “t2”, “t3”, “t4”"),
+        (7, "“t0”, “t1”, “t2”, “t3”, “t4” and 2 more"),
+    ],
 )
 def test_the_question_about_impedances_names_five(count, said):
     n = _network()
@@ -387,8 +395,10 @@ def test_the_question_about_impedances_names_five(count, said):
     n.transformers["s_nom_source"] = "file"
     n.transformers.loc[names, "s_nom_source"] = "assumed 50.0"
     (said_now,) = assumed_rating.keep_unchanged(n)
-    assert f"had assumed: {said}" in said_now
-    assert "x, r, g and b" in said_now
+    assert said_now == (
+        f"The sheet gives ratings for transformers {said}, where the app had assumed them. Their x, r, g and b are "
+        "per unit of the rating. Check that they fit the new ratings."
+    )
 
 
 def test_a_typed_rating_is_a_stated_one_where_every_rating_was_assumed():
@@ -404,3 +414,11 @@ def test_a_transformer_with_a_type_has_no_impedance_to_check():
     n.transformers["s_nom_source"] = ["", "assumed 50.0", ""]
     assert assumed_rating.keep_unchanged(n) == []
     assert n.transformers.at["typed", "s_nom_source"] == "file"
+
+
+@pytest.mark.parametrize("kind, refused", [("", True), ("40 MVA 110/20", False)])
+def test_a_rating_that_a_type_gives_may_be_left_out(kind, refused):
+    """A type brings its own impedance, so there is none to lose."""
+    row = {"type": kind, "s_nom_source": "assumed"}
+    said = assumed_rating.no_rating_problem("Transformer", "s_nom", 0, row)
+    assert (said is not None) == refused
