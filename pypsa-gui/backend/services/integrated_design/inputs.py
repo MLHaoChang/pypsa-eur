@@ -82,6 +82,7 @@ RULE_MODULES = (
             "coupling",
         )
     ),
+    "services.carrier_kind",
     "services.solver.bess_roles",
     "services.solver.storage_inventory",
     "services.period_utils",
@@ -97,6 +98,7 @@ RULE_HELPERS = {
     ),
     "services.adequacy.eh_study": ("critical_buses",),
     "services.adequacy.scr_gate": ("_solved",),
+    "services.process_products": ("is_product_bus", "_cell"),
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
     "services.solver.process_uc": ("_fallback_truthy",),
