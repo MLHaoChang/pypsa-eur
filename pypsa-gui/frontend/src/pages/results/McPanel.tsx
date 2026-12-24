@@ -17,6 +17,7 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { StepClockNote } from './StepClockNote'
 import {
   activityChipText, basisSuffix, foldChipText, foldChipTitle,
@@ -516,7 +517,8 @@ export function McPanel() {
       >
         <Dices size={11} /> Sequential Monte Carlo {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="mc-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} marksChanged={!!payload?.sites_marked?.length}
+        testId="mc-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -725,8 +727,9 @@ export function McPanel() {
                 <span data-testid="mc-goal-verdict"
                   className={`text-[11px] self-end ${result.goal.verdict === 'pass' ? 'text-success' : 'text-warn'}`}>
                   {result.assumed_ranges?.text
-                    ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year.` : result.no_failure_data?.holds
-                      ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year.` : mcGoalText(result.goal)}
+                    ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}.` : result.no_failure_data?.holds
+                      ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}.`
+                      : <>{mcGoalText(result.goal)}{siteTakenText(m.site_assumed)}</>}
                   {result.goal.target_source === 'default' && (
                     <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId="mc-goal-assumed" /></>
                   )}
@@ -755,6 +758,7 @@ export function McPanel() {
               )}
             </div>
           )}
+          <SiteAssumedNote rows={m?.site_assumed} settled={payload?.sites_marked} />
 
           <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.holds ? null : result?.no_failure_data?.text} testId="mc-assumed-data" />
 

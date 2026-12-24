@@ -147,7 +147,7 @@ class HubNet:
     #: (Link, "bus0" or "bus1") -> MW per snapshot it delivers there.
     into: dict[tuple[str, str], np.ndarray]
     #: Link -> MW it loses per MW that arrives, per snapshot.
-    lost: Callable[[str], np.ndarray]
+    lost: Callable[[str], np.ndarray] = field(repr=False)
     #: The Links with a shared outage rate.
     together: list[str]
     #: The Links without outage data: those taken as always out, and those
@@ -328,11 +328,12 @@ def critical_feeders(
         resolve_outage_params,
     )
 
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import demand_buses
 
     # Electrical buses only: a conversion Link from a fuel or heat bus is a
     # supplying unit the fleet walk already samples, not a feeder.
-    buses = [str(b) for b in electrical_columns(n, [str(b) for b in hub_buses])]
+    electric = demand_buses(n)
+    buses = [str(b) for b in hub_buses if str(b) in electric]
     if not buses or "eh_critical" not in n.buses.columns:
         return [], {}, {}, None
     crit = {b for b in buses if _truthy(n.buses.at[b, "eh_critical"])}

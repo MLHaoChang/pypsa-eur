@@ -27,12 +27,16 @@ FIRST_PAYMENT_SHARE = 0.10
 LARGE_INVESTMENT_SHARE = 0.10
 IRR_FALL = 0.25
 
+#: A stored report's limits: a case runs for at most 60 years, and a note takes about 200 characters.
+MAX_YEARS = 300
+MAX_NOTE = 400
+
 
 def early_income_irr(cash, investment, value: float | None) -> dict | None:
     """``{"first_payment_share", "irr_without_early_income", "large_later"}`` where the IRR ``value`` of the yearly
     ``cash`` hangs on its early income, else None. ``investment`` is what this cash's owner pays in
     each year (positive), without replacements."""
-    if value is None or value <= 0:
+    if value is None or value <= 0 or len(cash) > MAX_YEARS:
         return None
     cash, investment = (
         np.asarray(cash, dtype=float),
@@ -80,9 +84,30 @@ def flag(series: str, found: dict) -> str:
     return f"{series}:{FLAG}:{float(found['first_payment_share'])}:{left}:{found['large_later']:d}"
 
 
+def stored_notes(payload) -> dict[str, str]:
+    """The notes a report's project payload keeps, by series. Every reader of a stored note goes through this one:
+    a report can come from a file, so only text for one of the four IRRs counts, cut to `MAX_NOTE`."""
+    kept = payload.get("irr_notes") if isinstance(payload, dict) else None
+    if not isinstance(kept, dict):
+        return {}
+    return {s: text[:MAX_NOTE] for s in NAMES if _is_writable(text := kept.get(s))}
+
+
+def _is_writable(text) -> bool:
+    if not isinstance(text, str) or not text.strip():
+        return False
+    try:
+        text.encode("utf-8")
+    except (
+        UnicodeEncodeError
+    ):  # half of a surrogate pair: no answer and no file can carry it
+        return False
+    return True
+
+
 def note_of(payload: dict | None, series: str) -> str | None:
     """The note a report's project payload keeps for one IRR, or None."""
-    return ((payload or {}).get("irr_notes") or {}).get(series)
+    return stored_notes(payload).get(series)
 
 
 def _marked(flags) -> dict[str, dict]:

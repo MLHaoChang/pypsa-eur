@@ -28,6 +28,10 @@ have no outage data gives no more than they have left after its own loads. The
 hours themselves change, so an older study is marked, whatever it says, unless
 its report or its network shows that no such grid stood behind its Links.
 
+Also (E1-46): a load counts by its bus, and a bus named DC, LV or low voltage is
+electric. An older study is marked when its network has a bus or a load that
+reads differently now.
+
 Beside the revisions: a study made with an assumed range (``assumed_ranges``)
 is marked when an update changed one of the ends it used, and only then.
 
@@ -89,10 +93,9 @@ def cause_text(record, n=None) -> str:
     if ends_changed(record) and not _calculation_corrected(record, n):
         return RANGE_TEXT
     report = record.get("report") if isinstance(record, dict) else None
-    made_with = record.get(ENGINE_KEY) if isinstance(record, dict) else None
     if (
         isinstance(report, dict)
-        and not (isinstance(made_with, int) and made_with >= 6)
+        and _made_with(record) < 6
         and _may_have_passed(report)
         and _stage_count(report) != 1
     ):
@@ -100,23 +103,34 @@ def cause_text(record, n=None) -> str:
     return CORRECTED_TEXT
 
 
-def _calculation_corrected(record: dict, n) -> bool:
+def _made_with(record: dict) -> int:
+    """The revision the study was made with; 0 when the record does not say."""
     made_with = record.get(ENGINE_KEY)
-    if not isinstance(made_with, int):
-        made_with = 1
-    if made_with >= ENGINE_REVISION:
+    return made_with if isinstance(made_with, int) else 0
+
+
+def _calculation_corrected(record: dict, n) -> bool:
+    made = _made_with(record)
+    if made >= ENGINE_REVISION:
         return False
     report = record["report"]
     return (
-        (made_with < 2 and not _proved(_unaffected, n))
-        or (
-            made_with < 9
-            and (_may_have_passed(report) or _has_critical_feeders(report))
-        )
+        (made < 2 and not _proved(_unaffected, n))
+        or (made < 5 and n is not None and _loads_read_differently(n))
+        or (made < 9 and (_may_have_passed(report) or _has_critical_feeders(report)))
         # After ``_may_have_passed``: the report is readable from here on.
-        or (made_with < 5 and _firm_grid_may_bind(report, n))
-        or (made_with < 10 and not _proved(_no_run_up, n))
+        or (made < 5 and _firm_grid_may_bind(report, n))
+        or (made < 10 and not _proved(_no_run_up, n))
     )
+
+
+def _loads_read_differently(n) -> bool:
+    from services.carrier_kind import reads_differently
+
+    try:
+        return reads_differently(n)
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
 
 
 def corrected_fields(payload) -> dict:

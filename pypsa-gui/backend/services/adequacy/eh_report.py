@@ -42,6 +42,7 @@ EXPORT_KEYS: tuple[str, ...] = (
     "mc_lole_h",
     "certified",
     "cost_at_target_eur",
+    "battery_wear_eur",
     "period_basis",
     "valued_to_year",
     "excludes_shed_cost",
@@ -555,7 +556,7 @@ def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
 def compute_tea(*, cost_eur: float | None,
                 served_energy_mwh: float | None,
                 no_energy: str | None = None,
-                network=None, cfg=None) -> TeaBlock:
+                network=None, cfg=None, wear_eur: float | None = None) -> TeaBlock:
     """Post-process LCOE (+ optional LCOH) from existing cost + energy — no
     second cost engine (spec decision 9).
 
@@ -577,7 +578,9 @@ def compute_tea(*, cost_eur: float | None,
             lcoe_eur_per_mwh=float(cost_eur) / float(served_energy_mwh),
             # In words: a delivered PDF refuses a formula (services/reports/deliverable_check.py).
             notes="Cost per MWh served: the cost at target, without the cost of unserved energy, "
-                  "divided by the electricity served",
+                  "divided by the electricity served" + (
+                f"; {wear_eur / served_energy_mwh:,.2f} EUR/MWh of it is the wear of battery cells, not a payment"
+                if wear_eur else ""),
         )
     block.electricity_only = True
     if network is None:
@@ -655,6 +658,7 @@ def assemble_reference_design_report(
     mc_lole_h: float | None = None,
     certified: bool | None = None,
     cost_at_target_eur: float | None = None,
+    battery_wear_eur: float | None = None,
     period_basis: str | None = None,
     valued_to_year: int | None = None,
     tea: TeaBlock | None = None,
@@ -683,6 +687,7 @@ def assemble_reference_design_report(
         mc_lole_h=mc_lole_h,
         certified=certified,
         cost_at_target_eur=cost_at_target_eur,
+        battery_wear_eur=battery_wear_eur,
         period_basis=period_basis,  # type: ignore[arg-type]
         valued_to_year=valued_to_year,
         sections=sections,
@@ -924,6 +929,7 @@ def _stamp_is_readable(stamp) -> bool:
     return (isinstance(stamp, dict) and stamp.get("recipe") == INPUT_STAMP_RECIPE
             and stamp.get("form") == "plain"
             and isinstance(stamp.get("digest"), str) and bool(stamp["digest"])
+            and isinstance(stamp.get("solve_rules", {}), dict)
             and stamp.get("version") in runs.vouching_versions())
 
 

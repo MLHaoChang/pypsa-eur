@@ -32,6 +32,10 @@ export interface CampusSettings {
 export type PccTapControl = 'campus' | 'grid_operator'
 
 export interface ComplianceRow {
+  /** On a check that rests on two links that may be one connection: what that means for its two verdicts, and
+   *  the row's own figures. The whole reason is `CampusResults.links_reason`. */
+  links_note?: string
+  as_drawn?: string
   check: 'pcc_reactive' | 'pcc_voltage' | 'campus_voltage' | 'transformer_loading' | 'switchgear' | 'cable_loading'
     | 'pcc_q_band' | 'pcc_power_factor'
   status_as_is: CheckStatus
@@ -56,12 +60,17 @@ export interface ComplianceRow {
 export interface TransformerSizing {
   group: string
   units: number
+  /** The smallest unit's. */
   unit_rating_mva: number
+  /** "63 + 5" when the group's units differ in size; absent or empty when they are equal. */
+  unit_ratings_mva?: string | null
   max_s_intact_mva: number
   max_s_n1_mva: number
   required_unit_mva: number
   recommended_unit_mva: number | null
   adequate: boolean
+  /** The largest load over the rating with the margin, 1 = just adequate; absent in an older run. */
+  utilisation?: number
   worst_period: number | null
   worst_hour: number | null
   unconverged_hours: number
@@ -76,6 +85,8 @@ export interface CompensationSizing {
   worst_period: number | null
   worst_hour: number | null
   margin: number
+  /** Why the size stands for some hours only; absent when every hour has a result. */
+  not_judged?: string | null
 }
 
 export interface FaultLevel {
@@ -398,15 +409,66 @@ export interface IbrQCurveRow {
   basis: string
 }
 
+/** One check at another load power factor: `lower`, or `unity` for the hours where the loads feed in or draw least. */
+export interface LoadPfCaseRow {
+  case: 'lower' | 'unity'
+  check: string
+  side: string | null
+  status: CheckStatus
+  value: number | null
+  limit: number | null
+  unit: string | null
+  worst_period: number | null
+  worst_hour: number | null
+  worst_case: string | null
+  source: string | null
+  detail: string | null
+  /** The cases of this check without a load-flow solution, and the first of them. */
+  unsolved: number
+  unsolved_period: number | null
+  unsolved_hour: number | null
+  unsolved_case: string | null
+  /** What a pass takes from the site's own units: Mvar, "inverters" or "generators", and their rating with its source. */
+  own_mvar: number | null
+  own_units: string | null
+  own_rating: string | null
+}
+/** A load the case moved: its power factor in the study (`pf`) and in the case (`pf_case`). */
+export interface LoadPfLoadRow {
+  case: 'lower' | 'unity'
+  unit: string
+  load_kind: string | null
+  project_kind: string | null
+  pf: number
+  pf_case: number
+  basis: 'assumed' | 'simulated' | 'stated'
+}
+/** A load whose reactive demand the project states: the file's power factor and the project's (negative: leading). */
+export interface LoadPfDemandRow { unit: string; load: string; pf: number; source: string; pf_project: number; q_leading_mvar: number }
+export interface LoadPfResults {
+  error?: string
+  equipment?: 'bought' | 'as described'
+  rows?: LoadPfCaseRow[]
+  loads?: LoadPfLoadRow[]
+  demands?: LoadPfDemandRow[]
+}
+
 export interface CampusResults {
+  /** Why some checks are not judged: two links may be one connection. Absent in every other run. */
+  links_reason?: string
   selection: SelectedHour[]
   transformers: TransformerSizing[]
   compensation: CompensationSizing[]
   short_circuit: FaultLevel[]
   compliance: ComplianceRow[]
+  /** Cases without a load flow solution, null when there is nothing to say. `out`: the shown table names one with
+   *  equipment out. `older`: the study had such a case and is from before its table said so. */
+  unsolved?: { out: boolean; older: boolean } | null
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]
+  /** The checks again at other load power factors (LOAD-PF-1); null for a run from before they were a stage. */
+  load_pf?: LoadPfResults | null
   /** The harmonic impedance scan from the PCC (DC-SURFACE-1); null for a run from before it was a stage. */
   harmonic_scan?: HarmonicScan | null
   harmonic_emission?: HarmonicEmission | null
@@ -743,8 +805,10 @@ export type DipsRestart =
 export interface CampusMilp {
   status: MilpJobRecord | null
   results: MilpResults | null
-  /** The least-cost run it was made from has changed since. */
+  /** The least-cost run it was made from has changed since, or `only_rules_changed`. */
   stale: boolean
+  /** Out of date although that run has not changed: the app now solves it more accurately. */
+  only_rules_changed?: boolean
 }
 
 /** What the campus file holds differently from the island settings, or why an edit did not reach it. */
@@ -763,6 +827,12 @@ export interface CampusState {
   campus_yaml: string | null
   /** `{element name: load kind}`: what the project knows of a load whose campus file does not state its kind. */
   site_load_kinds?: Record<string, string>
+  /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
+  site_load_demands?: Record<string, SiteLoadDemand>
+  /** What a draft made now would take from the project and its solve, by section, element name and field. */
+  site_values?: SiteValues
+  /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
+  site_missing?: SiteMissing
   skipped: string[]
   island_notes?: IslandNote[]
   /** Why the run does not describe the island settings of now; null when it does. */
@@ -795,6 +865,10 @@ export interface CampusState {
    *  when none has run since the backend started. */
   run_job?: CampusRunJob | null
 }
+
+export type SiteMissing = Record<string, 'removed' | 'unbuilt'>
+export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' | 'calculated' }>>>
+export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
 export type CampusRunStage = 'prepare' | 'rank' | 'island_checks' | 'cuts' | 'size' | 'harmonic_scan' | 'voltage_stability' | 'dips_restart' | 'ssti_screens' | 'planning' | 'strength' | 'invest'
@@ -951,7 +1025,7 @@ export interface GridCodeDraft {
 
 export type IslandScenario = 'ups_bridged' | 'seamless' | 'planned'
 export const ISLAND_SCENARIOS: IslandScenario[] = ['ups_bridged', 'seamless', 'planned']
-export type IslandSource = 'measured' | 'datasheet' | 'assumed'
+export type IslandSource = 'measured' | 'datasheet' | 'assumed' | 'user'
 /** Every number in the sidecar is `{value, source}`. */
 export interface Tagged<T = number> { value: T; source: IslandSource }
 
@@ -995,6 +1069,8 @@ export interface IslandState {
   study: Record<string, unknown> | null
   /** When the study was written (UTC, ISO 8601); null without one. Absent from a server that predates it. */
   study_at?: string | null
+  /** Why the island study does not run on this project (it is staged); null when it does. */
+  study_refusal?: { error_kind: string; message: string; years: number[] } | null
   /** The sidecar's revision, sent back as `base` on a PATCH; null without one. */
   revision?: string | null
 }
@@ -1042,6 +1118,7 @@ export type RefreshedRating =
   | { unit: string; field: 'p_mw' | 's_mva' | 'e_mwh'; from: number | null; to: number }
   | { unit: string; added: true }
   | { unit: string; added: false; reason: string }
+  | { unit: string; built: false; reason: string }
 
 export interface CutTrial {
   trial: number
@@ -1156,6 +1233,8 @@ export interface ControlStrategyState {
   ledger: string[]
   /** The buses with no worst-case fault level (state `incomplete`). */
   missing: string[]
+  /** Why the grid strength was not judged at all: links that may be one connection (state `incomplete`). */
+  not_judged?: string
   k_gfm_assumed: string[]
   /** The buses that an outage cuts off from the grid: their settings are not checked for island operation. */
   cut_off: { bus: string; outages: string[] }[]

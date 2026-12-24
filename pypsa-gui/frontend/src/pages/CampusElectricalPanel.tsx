@@ -34,6 +34,9 @@ import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { parseDocument } from 'yaml'
 import CampusFileForm from './CampusFileForm'
+import { setInDocument } from './campusFileForm'
+import { num } from './campusNumbers'
+import { LoadPfLines, LoadPfSummary } from './LoadPfChecks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
@@ -67,6 +70,7 @@ import CampusHarmonicScanSection from './CampusHarmonicScanSection'
 import CampusHarmonicEmissionSection from './CampusHarmonicEmissionSection'
 import CampusUnitQCurveSection from './CampusUnitQCurveSection'
 import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScorecard'
+import { sentence } from '../components/series/SeriesKit'
 import CampusIslandSection, { ISLAND_REPORT_KEY, islandNoteText, openCampusFile } from './CampusIslandSection'
 import DcArchitectureSection from './DcArchitectureSection'
 import { useIsDcProject } from './useIsDcProject'
@@ -99,10 +103,6 @@ export const DEFAULT_SETTINGS: CampusSettings = {
 
 const STATUS_TONE: Record<CheckStatus, 'ok' | 'err' | 'neutral' | 'warn'> = {
   pass: 'ok', fail: 'err', not_rated: 'neutral', not_rechecked: 'warn', unknown: 'neutral',
-}
-
-function num(v: number | null | undefined, digits = 2): string {
-  return v == null || !isFinite(v) ? '—' : v.toFixed(digits).replace(/\.?0+$/, m => (m.startsWith('.') ? '' : m))
 }
 
 /** A figure and its unit; a missing figure is "—" alone, with no unit after it. */
@@ -408,8 +408,8 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds}
-          onSet={(path, value) => editDoc(d => d.setIn(path, value))}
+        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteValues={state.site_values} siteMissing={state.site_missing}
+          onSet={(path, value) => editDoc(d => setInDocument(d, path, value))}
           onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (
         <textarea
@@ -681,8 +681,9 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
  *  A rating is never adequate while an hour has no load-flow solution; the
  *  solved hours are enough to show that it is undersized. */
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
-  const verdict = !t.adequate ? 'undersized' : t.unconverged_hours > 0 ? 'not confirmed' : 'adequate'
-  if (!bought) return <Tag tone={({ undersized: 'err', 'not confirmed': 'warn', adequate: 'ok' } as const)[verdict]}>{verdict}</Tag>
+  const open = t.unconverged_hours > 0 && (t.adequate || (t.utilisation != null && t.utilisation <= 1))
+  const verdict = open ? 'not confirmed' : t.adequate ? 'adequate' : 'undersized'
+  if (!bought) return <Tag tone={open ? 'warn' : t.adequate ? 'ok' : 'err'}>{verdict}</Tag>
   return (
     <span className="whitespace-nowrap">
       <Tag tone="accent">planned</Tag>{' '}
@@ -1020,7 +1021,10 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                       : limit == null ? 'no limit set' : `${num(limit, 3)} ${c.unit ?? ''}`.trim()}
                   </td>
                     <td className="align-top min-w-[16rem]">
-                      <div>{detail}</div>
+                      <div>{c.links_note ? [c.links_note, c.as_drawn && `As drawn: ${c.as_drawn}`].filter(Boolean).join(' ') : detail}</div>
+                      {/* the cases are solved with the bought equipment when there is any, else with the campus as it is */}
+                      <LoadPfLines check={c.check} results={r.load_pf}
+                                   base={invested ? c.status_with_measures : c.status_as_is} withMeasures={c.status_with_measures} />
                       {/* a row without a limit has no clause, and so no source to tag */}
                       {c.clause && (
                         <div className="text-[11px] text-muted flex items-start gap-1.5 mt-0.5">
@@ -1034,9 +1038,23 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
             </tbody>
           </table>
         </TableScroll>
+        {r.links_reason && rows.some(c => c.links_note) && (
+          <p data-testid="compliance-links-reason" className="text-[12px] mt-2">{sentence(r.links_reason)}</p>
+        )}
+        {r.unsolved?.out && (
+          <p data-testid="compliance-no-solution" className="text-[11px] text-muted mt-2">
+            No solution can mean that the remaining equipment cannot carry the load. It is not proof of it.
+          </p>
+        )}
+        {r.unsolved?.older && (
+          <p data-testid="compliance-older-run" className="text-[11px] text-warn mt-2">
+            This run is from before the app checked for hours without a solution. Run the campus study again.
+          </p>
+        )}
         <p className="text-[11px] text-muted mt-2">
           PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause}); P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
         </p>
+        <LoadPfSummary results={r.load_pf} joint={!!state.milp?.results} />
         {rms.length > 0 && (
           <p data-testid="compliance-rms" className="text-[11px] text-muted mt-1">
             Needs an RMS study (not checked here): {rms.join(' · ')}
@@ -1071,7 +1089,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
               {r.transformers.map(t => (
                 <tr key={t.group} data-testid={`trafo-${t.group}`} className="border-t border-border">
                   <td className="py-1 pr-3 whitespace-nowrap">{t.group}</td>
-                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.units} × {num(t.unit_rating_mva)} MVA</td>
+                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.unit_ratings_mva || `${t.units} × ${num(t.unit_rating_mva)}`} MVA</td>
                   <td className="pr-3 tabular-nums">{num(t.max_s_intact_mva)} MVA</td>
                   <td className="pr-3 tabular-nums">{t.n_minus_1 ? `${num(t.max_s_n1_mva)} MVA` : '—'}</td>
                   <td className="pr-3 tabular-nums">{num(t.required_unit_mva)} MVA</td>
@@ -1102,6 +1120,9 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
             </tbody>
           </table>
         </TableScroll>
+        {r.compensation[0]?.not_judged && (
+          <p data-testid="comp-not-judged" className="mt-1 text-[11px] text-muted">{r.compensation[0].not_judged}</p>
+        )}
       </PageSection>
 
       <PageSection title="Short circuit" hint="IEC 60909, every installed unit energised, per period">

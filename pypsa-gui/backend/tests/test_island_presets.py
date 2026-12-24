@@ -52,11 +52,23 @@ def test_selecting_grid_forming_support_is_written_and_the_study_reads_it(projec
     assert study["cost_of_seamless"] == pytest.approx(1000.0, abs=1e-4)
 
 
-def test_under_grid_following_the_bess_is_not_credited_and_the_genset_runs(project):  # noqa: F811
+def test_under_grid_following_the_bess_is_not_credited_and_the_genset_runs(project, monkeypatch):  # noqa: F811
     ce.save_island(project, _config())
     out = ce.select_island_preset(project, "grid_following")
     assert out["services"]["services"] == []
     assert out["warnings"] == []                       # the genset still forms the island
+    # 1 MW of critical load: nothing forms the grid at the instant, so seamless is refused.
+    refused = ce.run_island_study(project)["variants"]["seamless"]
+    assert refused["status"] == "refused" and "grid-forming MVA" in refused["reason"]
+    # With no critical load the rows still make the genset run. The study reads that as Not checked, so the
+    # objective is read before that rule.
+    from services import project_registry
+    from services.solver import island as island_mod
+    from tests.test_island_rows import _hub
+
+    nc = project_registry.project_dir(project) / "network.nc"
+    _hub(load=10.0, gensets=[("g", 20.0)]).export_to_netcdf(str(nc))
+    monkeypatch.setattr(island_mod, "settled_study", lambda study, **_: study)
     study = ce.run_island_study(project)
     assert study["variants"]["seamless"]["objective"] == pytest.approx(10.0 * 4 * 1000.0, rel=1e-6)
     assert study["cost_of_seamless"] == pytest.approx(40000.0 - 400.0, rel=1e-6)
@@ -123,7 +135,7 @@ def test_every_template_sidecar_takes_every_preset(template, preset):
     try:
         out = island_study(n, cfg)
     except IslandRefusal as exc:
-        assert "island_study_multi_period_unsupported" in str(exc)
+        assert getattr(exc, "error_kind", None) == "island_study_multi_period_unsupported", exc
         return
     assert out["variants"]["baseline"]["status"] == "ok"
 
@@ -136,3 +148,27 @@ def test_the_h2_hub_under_grid_following_has_no_grid_former():
     assert [w["code"] for w in warnings] == [NO_GRID_FORMER]
     assert "grid_following" in warnings[0]["message"]
     assert island_warnings(validate_island_config(T.ISLAND_CONFIG["eh_h2_hub"])) == []
+
+
+def test_the_island_study_solves_with_the_battery_wear_at_the_real_rate(project, monkeypatch):  # noqa: F811
+    from services.solver import battery_wear
+    from services.solver_service import SolverConfig
+
+    ce.save_island(project, _config())
+    monkeypatch.setattr(ce, "_solver_config", lambda _p: SolverConfig(discount_rate=0.07, inflation_rate=0.02))
+    rates, solved = [], []
+
+    def wrap(net, rows, cfg):
+        rates.append((cfg.discount_rate, cfg.inflation_rate))
+
+        def fn(n, snapshots):
+            if rows is not None:
+                rows(n, snapshots)
+            solved.append(n)
+
+        return fn
+
+    monkeypatch.setattr(battery_wear, "wrap_lp", wrap)
+    study = ce.run_island_study(project)
+    assert len(solved) == len(rates) == len(study["variants"]) >= 2  # the baseline and every scenario
+    assert all(r == (pytest.approx(1.07 / 1.02 - 1), 0.0) for r in rates)

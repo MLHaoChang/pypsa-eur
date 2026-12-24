@@ -185,6 +185,7 @@ def assemble_fleet(
     ``vre_assets`` is ``snapshot_inputs``' (the must-take profiles kept for
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
     it, so the hub side is copied once."""
+    from services.adequacy.eh_stages import SENDS_AWAY, site_assumed_note
     from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
     from services.adequacy.mc import snapshot_inputs
 
@@ -204,8 +205,11 @@ def assemble_fleet(
         candidates += sorted(str(x) for x in scope.import_links)
         import_units = sorted(scope.import_units, key=lambda u: u.name)
         firm = np.asarray(scope.import_firm_mw, dtype=np.float64)
+        notes += [site_assumed_note(row) for row in scope.site_assumed or ()]
         for m in scope.link_models:
-            if m.model == "firm_block":
+            if m.reason == SENDS_AWAY:
+                notes.append(f"import Link {m.name}: {m.reason}; not counted")
+            elif m.model == "firm_block":
                 notes.append(_never_failing(m))
             elif m.model == "islanded":
                 notes.append(
@@ -238,6 +242,7 @@ def assemble_fleet(
         residual=residual,
         fleet_notes=tuple(notes + firm_notes),
         supply_links=tuple(candidates + firm_cands),
+        site_assumed=tuple(scope.site_assumed or ()),
         loads_off=off,
     )
 
@@ -391,7 +396,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
     from services.adequacy.copt import CoptUnit
     from services.adequacy.eh_stages import _series
     from services.adequacy.energization import capped_mw
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     from services.adequacy.occurrence import (
         OutageRateError,
         basis_refusal,
@@ -405,7 +410,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
     ldf = getattr(n, "links", None)
     if ldf is None or ldf.empty:
         return [], [], []
-    elec = set(electrical_columns(n, list(n.buses.index)))
+    elec = electric_buses(n)
     split = {x for e in list_storages(n) for x in (e.charger, e.discharger) if x}
     cands: list[str] = []
     for lk in ldf.index:

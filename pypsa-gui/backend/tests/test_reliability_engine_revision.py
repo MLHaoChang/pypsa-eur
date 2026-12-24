@@ -428,7 +428,7 @@ def test_a_store_alone_is_storage_too():
     assert R.outdated(_record(**{R.ENGINE_KEY: 9}), n)
 
 
-def test_every_revision_has_its_rule():
+def test_every_revision_has_its_rule(monkeypatch):
     """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
     without a study that it alone marks is a rule lost on the way. Add yours here."""
 
@@ -457,6 +457,8 @@ def test_every_revision_has_its_rule():
     # 9 marks every "pass" and every study with must-stay-on feeders, so 3, 4
     # and 6 mark no study alone any more; 7 and 8 come with other changes.
     assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 6, 7, 8}
+    # Each rule names its own number: a later revision marks no study again.
+    monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for made_with, old in ((8, True), (9, False)):
         rec = _record(report={"mc_lole_h": 1.0, "sections": fed})
         rec[R.ENGINE_KEY] = made_with
@@ -475,9 +477,9 @@ def test_a_staged_pass_names_the_rule_as_the_cause():
     }
     staged = {"report": {"mc_lole_h": 1.0, "sections": sections}}
     assert R.cause_text(staged) == f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}"
-    assert R.cause_text({"report": {"mc_lole_h": 1.0}}) == R.CORRECTED_TEXT
-    # One made with that rule is marked for another reason.
+    # A study that already judged each period is marked for another reason.
     assert R.cause_text({**staged, R.ENGINE_KEY: 6}) == R.CORRECTED_TEXT
+    assert R.cause_text({"report": {"mc_lole_h": 1.0}}) == R.CORRECTED_TEXT
     assert R.STAGES_TEXT in R.cause_text({**staged, R.ENGINE_KEY: 5})
 
 

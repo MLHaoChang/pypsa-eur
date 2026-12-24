@@ -871,3 +871,17 @@ describe('adequacy loops 04: a not-confident finish', () => {
     expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
   })
 })
+
+
+describe('MarginLoopPanel: a site side that was assumed (E4-14)', () => {
+  it('stands beside the verdict and under the figures', async () => {
+    const row = {
+      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', site_critical: [], grid_critical: [], hub_study_differs: false,
+      text: 'This figure takes “hub” as the site.',
+    }
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, site_assumed: [row] } as never)
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-status')).textContent).toMatch(/, with “hub” taken as the site$/)
+    expect(screen.getByTestId('site-assumed').textContent).toContain(row.text)
+  })
+})
