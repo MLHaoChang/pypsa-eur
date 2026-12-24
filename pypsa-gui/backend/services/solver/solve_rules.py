@@ -45,6 +45,13 @@ def _limits_per_period(n, cfg) -> bool:
     return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
 
 
+def _co2_hourly_efficiency(n, cfg) -> bool:
+    """E1-06: a CO2 price charges an hourly efficiency by the hour; a solve from before took one efficiency."""
+    from services.co2_override import priced_by_hourly_efficiency
+
+    return bool(priced_by_hourly_efficiency(n, cfg))
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
 #: budget or limits per period, which no rule reaches today. The first rule that reaches such a year brings that check
 #: with it (E1-23).
@@ -56,6 +63,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "limits_per_period": (1, _limits_per_period),
     # The hourly carbon-free target counts what converters draw, not what they make.
     "clean_energy_converter": (1, converters_reach),
+    "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
 }
 
 
