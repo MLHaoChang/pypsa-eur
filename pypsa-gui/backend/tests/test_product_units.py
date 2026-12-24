@@ -83,6 +83,12 @@ def test_an_outage_of_its_supply_costs_the_restart_too():
         ("link:cable", (118, 121), 21 + 8),
         ("link:cable", (105, 110), 20),  # repaired in time: nothing is delayed
         ("spare", (105, 130), 20),  # delays nothing
+        (
+            "spare",
+            (95, 130),
+            20 + 8,
+        ),  # out as it stops: only a plan with every machine running knows the restart
+        ("spare", (95, 98), 20),
     ],
 )
 def test_a_calm_with_and_without_a_failure_in_it(machine, failure, lost):
@@ -147,6 +153,74 @@ def test_a_unit_rises_and_falls_within_its_ramps():
         load[100:130].max() < 10.0 + 1e-2 < load[95]
     )  # it sees the calm and begins before it
     assert np.diff(load).min() >= -0.05 * 60.0 - 1e-6
+
+
+def test_a_ramp_goes_on_from_plan_to_plan():
+    """Up by 1.2 MW an hour from the minimum load at hour 110; a new plan is made at hour 120."""
+    n = _site([(100, 110)], ramp_limit_up=0.02, ramp_limit_start_up=0.4)
+    load = _run(n, {}, 480).loads[UNIT]
+    np.testing.assert_allclose(load[110:121], 24.0 + 1.2 * np.arange(11), atol=1e-3)
+
+
+def test_a_plan_begins_within_the_ramp_of_the_hour_before():
+    """From 36 MW down by 6 MW an hour, with 24 MW of wind: the battery gives the 6 MW that the first hour lacks,
+    although the small contract would need neither."""
+    n = _site([(0, 480)], ramp_limit_down=0.1)
+    n.generators_t.p_max_pu["wind"] = 0.24
+    n.loads.loc["offtake", "p_set"] = 5.0
+    n.add("StorageUnit", "battery", bus="hub", p_nom=60.0, max_hours=0.2)
+    d = P.Dispatch(read_system(n))
+    (unit,), (battery,) = d.units.of, d.stores
+    one = d.unit[unit.power]
+    level, state = 6.0 * d.unit[battery.level], State(True, 0, power=36.0 * one)
+    plan, on, _ = d._plan(np.arange(48), (), (level,), (0.0,), ((),), (state,))
+    assert on.all()
+    assert plan[:2, unit.power] / one == pytest.approx([30.0, 24.0], abs=1e-2)
+
+
+# ── the state of several units ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "stops, hours, waits",
+    [
+        ((5, 5), 6, (True, True)),
+        ((5, 3), 4, (False, True)),
+        ((3, 5), 4, (True, False)),
+        ((24, 24), 24, (False, False)),  # past the hours that are followed
+    ],
+)
+def test_the_first_stop_that_was_not_foreseen_ends_the_plan(stops, hours, waits):
+    units = P.Dispatch(read_system(_two_ranks(100.0))).units
+    runs = np.arange(48)[:, None] < np.array(stops)
+    states = [State(True, power=u.load) for u in units.of]
+    plan = np.zeros((48, units.columns))
+    found, out = units.after(states, [None, None], runs, plan, 24, False)
+    assert (found, tuple(s.waits for s in out)) == (hours, waits)
+    assert [s.on for s in out] == [not w for w in waits]
+
+
+def test_a_unit_could_run_once_its_waiting_time_is_over():
+    units = P.Dispatch(read_system(_two_ranks(100.0))).units
+    runs = np.zeros((48, 2), dtype=bool)
+    runs[:3, 0] = runs[15:, 0] = True  # stops at 3 and needs 8 hours
+    could = units.could_run(runs, [State(True), State(left=5)])
+    np.testing.assert_array_equal(np.flatnonzero(could[:, 0]), np.arange(11, 15))
+    np.testing.assert_array_equal(np.flatnonzero(could[:, 1]), np.arange(5, 48))
+
+
+def test_a_unit_has_the_place_of_the_first_load_it_works_for():
+    """Through the links behind it, and not through another one that only makes the same product."""
+    n = _site()
+    n.add("Bus", ["o2", "nh3"], carrier=["O2", "NH3"])
+    n.add("Load", ["oxygen", "ammonia"], bus=["o2", "nh3"], p_set=1.0)
+    n.add("Link", "other", bus0="hub", bus1="h2", p_nom=10.0, efficiency=0.6)
+    n.links["bus2"], n.links["efficiency2"] = "", np.nan
+    n.links.loc["other", ["bus2", "efficiency2"]] = ["o2", 0.1]
+    n.add("Link", "synthesis", bus0="h2", bus1="nh3", bus2="", p_nom=10.0)
+    for order, place in ((("o2", "nh3", "h2"), 1), (("o2", "h2", "nh3"), 1)):
+        (unit,) = P.Dispatch(read_system(n, priority=order)).units.of
+        assert unit.rank == place
 
 
 # ── against a count of every way ──────────────────────────────────────────
