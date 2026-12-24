@@ -2860,11 +2860,14 @@ def _check_outage_params(n) -> list[Issue]:
 #: Faults that stop the run although the part is switched off: PyPSA checks every part's buses before it builds the
 #: model.
 STOPS_WHEN_OFF = frozenset({"bus_ref_missing", "bus_ref_unknown"})
+#: The same with transmission losses, whose approximation reads the largest size of every branch.
+STOPS_LOSSES_WHEN_OFF = frozenset(
+    {"line_s_nom_invalid", "line_s_nom_bounds", "transformer_s_nom_invalid", "transformer_s_nom_bounds"})
 
 
-def _notes_for_parts_that_are_off(n, issues: list[Issue]) -> list[Issue]:
-    """A fault of a switched-off part does not stop the run: it takes no part in it, so its refusals become notes
-    (E1-48)."""
+def _notes_for_parts_that_are_off(n, issues: list[Issue], losses: bool = False) -> list[Issue]:
+    """A switched-off part takes no part in the run, so its refusals do not stop it and become notes (E1-48)."""
+    stops = STOPS_WHEN_OFF | (STOPS_LOSSES_WHEN_OFF if losses else frozenset())
     off = {}
 
     def is_off(cls: str, name: str) -> bool:
@@ -2877,17 +2880,13 @@ def _notes_for_parts_that_are_off(n, issues: list[Issue]) -> list[Issue]:
     return [
         Issue("warning", i.code, i.component_class, i.name,
               f"It is switched off, so this does not stop the run. Correct it before you switch it on: {i.message}")
-        if i.severity == "error" and i.code not in STOPS_WHEN_OFF and is_off(i.component_class, i.name) else i
+        if i.severity == "error" and i.code not in stops and is_off(i.component_class, i.name) else i
         for i in issues
     ]
 
 
 def validate_for_run(n, solver_config) -> list[Issue]:
     """Return all issues. Empty list = ready to run."""
-    return _notes_for_parts_that_are_off(n, _all_issues(n, solver_config))
-
-
-def _all_issues(n, solver_config) -> list[Issue]:
     issues: list[Issue] = []
     issues += _check_network_level(n)
     # Stop early if the network is degenerate — the rest assumes buses exist.
@@ -2948,7 +2947,7 @@ def _all_issues(n, solver_config) -> list[Issue]:
 
     mode = solver_config.mode
     if mode == "pf":
-        issues += _check_pf(n)
+        issues = _notes_for_parts_that_are_off(n, issues + _check_pf(n))
     elif mode == "lopf":
         issues += _check_lopf(n, solver_config)
         # When Stage 2 auto-chains, the AC PF inherits the LP's dispatch and
@@ -2976,6 +2975,8 @@ def _all_issues(n, solver_config) -> list[Issue]:
         # blocking one on it would be a refusal with no standard behind it.
         issues += _check_reserve_margin(n, solver_config)
         issues += _check_capex_budget(n, solver_config)
+        issues = _notes_for_parts_that_are_off(n, issues, bool(solver_config.transmission_losses))
+        # The next two say what is wrong with a setting, not with a part.
         # Edge Investment Case commercial layer (P1 WP1.8): the solve's own
         # binding refusals, stated at preflight, plus the warnings that bind
         # but mislead (arbitrage loop, demand resolution / partial months,
