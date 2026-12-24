@@ -324,11 +324,14 @@ def _stage_ens_solve(st: _Study) -> None:
         "ok", {"binding": tgt.get("binding"), "system": system,
                "metrics": metrics}, None)
     st.cost_at_target = cost.get("total_system_cost_eur")
+    st.battery_wear = cost.get("battery_wear_eur")
     st.period_basis = cost.get("period_basis")
     st.valued_to_year = cost.get("valued_to_year")
     cost_payload = {"total_system_cost_eur": st.cost_at_target,
                     "period_basis": st.period_basis,
                     "excludes_shed_cost": True}
+    if st.battery_wear:
+        cost_payload["battery_wear_eur"] = st.battery_wear
     if st.cost_at_target is None:
         # AA 21: no established cost is never an "ok" section at 0.
         # The report's only reason today is `objective_not_finite` (CostBlock).
@@ -348,6 +351,7 @@ def _stage_ens_solve(st: _Study) -> None:
     # never zeroed — when there is no electrolyser or it never ran.
     tea_block = report_mod.compute_tea(
         cost_eur=st.cost_at_target, served_energy_mwh=served, no_energy=no_energy,
+        wear_eur=st.battery_wear,
         network=network, cfg=cfg)
     if any(v is not None for v in (tea_block.lcoe_eur_per_mwh, tea_block.lcoh_eur_per_kg,
                                    tea_block.lcoa_eur_per_t)):
@@ -1841,7 +1845,7 @@ def _run_eh_study(
         undo=lambda: None, pack_h=arch.pack_hash(pack),
         ens_cap=pack.availability.ens_cap_permyriad,
         achieved_ens_permyriad=None, achieved_shed_hours=None,
-        cost_at_target=None, period_basis=None, valued_to_year=None, adequacy_report=None,
+        cost_at_target=None, battery_wear=None, period_basis=None, valued_to_year=None, adequacy_report=None,
         mc_lole_h=None, certified=None, executed=[], ens_met=None,
         fixed_plan=None, on_solves=on_solves,
     )
@@ -1969,6 +1973,7 @@ def _run_eh_study(
         mc_lole_h=st.mc_lole_h,
         certified=st.certified,
         cost_at_target_eur=st.cost_at_target,
+        battery_wear_eur=st.battery_wear,
         period_basis=st.period_basis,
         valued_to_year=st.valued_to_year,
         tea=tea_obj,

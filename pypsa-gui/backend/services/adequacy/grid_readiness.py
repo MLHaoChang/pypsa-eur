@@ -2978,25 +2978,36 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     with themselves or with its table is unreadable (verdict None)."""
     cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
     lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
-    if cases is None or failures is None or not all(isinstance(v, list) for v in lists.values()):
+    # Both are written only while the project does not say whether two links are one connection: the cases that
+    # would have passed, and why they do not count.
+    open_, said = _count(meta.get("not_judged", 0)), meta.get("unstated_connections", {})
+    why = said.get("reason", "") if isinstance(said, dict) else None
+    if (None in (cases, failures, open_) or not isinstance(why, str)
+            or not all(isinstance(v, list) for v in lists.values())):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
     if nc or failures:
         expect = "fail"
     elif cases == 0:
         expect = "not_evaluated"
-    elif un or ex:
+    elif un or ex or open_:
         expect = "incomplete"
     else:
         expect = "pass"
     table_ok = (frame is not None and "verdict" in frame.columns and len(frame) == cases
-                and int((frame["verdict"].astype(str) == "fail").sum()) == failures) if cases else True
-    if meta.get("verdict") != expect or failures > cases or not table_ok:
+                and int((frame["verdict"].astype(str) == "fail").sum()) == failures
+                and int((frame["verdict"].astype(str) == "not_judged").sum()) == open_) if cases else True
+    if (meta.get("verdict") != expect or failures > cases or not table_ok or (open_ and not why)
+            or (why and expect == "pass")):
         return None, "The run's planning record disagrees with its own counts"
     words = [f"{cases} case{'s' if cases != 1 else ''} screened at each period's maximum-import and "
              f"maximum-export hour.", f"{failures} fail{'s' if failures == 1 else ''}."]
     if expect == "not_evaluated":
         words = ["No contingency was screened, so the screen cannot pass."]
+    if open_:
+        words = [*words, f"{open_} not judged: {why}"] if failures else [f"Not judged: {why}"]
+    elif why and failures:
+        words.append(f"The split of the flow over two links may be the only cause: {why}")
     if nc:
         words.append(f"{nc} load flow{'s' if nc != 1 else ''} did not solve, and each counts as a violation "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")
@@ -3059,6 +3070,14 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     source = meta.get("source") if isinstance(meta.get("source"), str) else "the campus N-1"
     # the violations: failing cases and load flows that did not solve
     violations = meta["failures"] + len(meta["not_converged"])
+    if not violations and meta.get("not_judged"):
+        violations = None                              # the other cases were not judged: a zero would read as a result
+    if verdict == "pass" and ce.unstated_not_recorded(run):
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=ce.UNSTATED_NOT_RECORDED, **common)]
+    links = (meta.get("unstated_connections") or {}).get("links")
+    if links:                                          # the way to the field that settles it
+        common["target"] = _target("connection", "Link", str(links[0]), "physical_connection")
     return [_row(PLANNING_ID, _PLANNING_REQ, project_value=violations, verdict=verdict, assumed=True,
                  note=f"Contingencies from {source}. {note}{_planning_unmatched(ce, meta)}", **common)]
 
@@ -3145,6 +3164,13 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
             reason = _gc03_missing(run, "strength screen", CAMPUS_YAML)
         elif meta.get("verdict") == ce.STRENGTH_NOT_EVALUATED:
             reason = f"{meta.get('note') or 'There is no grid infeed'}. Strength is not evaluated."
+        elif isinstance(meta.get("unstated_connections"), dict):
+            reason = f"Not judged: {meta['unstated_connections'].get('reason')}"
+            links = meta["unstated_connections"].get("links")
+            if links:
+                target = _target("connection", "Link", str(links[0]), "physical_connection")
+        elif ce.unstated_not_recorded(run):
+            reason = ce.UNSTATED_NOT_RECORDED
         else:
             try:
                 # ids and outage names stay text: "001" or "7" reads as written, never as a number
