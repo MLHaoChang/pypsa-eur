@@ -390,3 +390,51 @@ def test_the_control_sheet_lists_the_battery():
     assert tier["p_sm_mw"] == pytest.approx(40.0)
     assert tier["e_sm_mwh"] >= 30.0 - 1e-6
     assert tier["latency_s"] > 0
+
+
+@pytest.mark.parametrize("mark", [0.0, math.nan, None])
+def test_an_unmarked_battery_is_split_without_a_mark(mark):
+    from services.solver.split_storage import migrate_storage_unit
+
+    n = _flat()
+    _unit(n, p_nom_max=60.0, mark=False)
+    if mark is None:
+        del n.storage_units["smoothing_tier"]
+    else:
+        n.storage_units.loc["fast", "smoothing_tier"] = mark
+    migrate_storage_unit(n, "fast")
+    assert "fast" in n.stores.index and not EF.has_smoothing_battery(n)
+
+
+def test_the_control_sheet_names_a_battery_the_solve_did_not_size():
+    from services.control_settings import ControlSettingsError, tiers_from_solved
+
+    n = _flat()
+    _unit(n)
+    with pytest.raises(
+        ControlSettingsError, match="^StorageUnit 'fast' .* no solved model"
+    ):
+        tiers_from_solved(n)
+    _solve(n, power_floor_mw=40.0)
+    _unit(n, "later")
+    with pytest.raises(
+        ControlSettingsError, match="^StorageUnit 'later' .* the model has no"
+    ):
+        tiers_from_solved(n)
+
+
+def test_a_storage_units_power_flow_type_is_not_read_as_a_converter_control():
+    from services.adequacy.spectrum import store_latency
+
+    n = _flat()
+    _unit(n, control="PV")
+    alone = store_latency(n, "fast")
+    assert alone[1].endswith("assumed for a battery")
+    add_split_storage(n, "split", "ac", technology="high_c_bess")
+    n.stores["control"] = ""
+    assert store_latency(n, "fast") == alone
+    n.stores.loc["split", "control"] = "grid_forming"
+    assert store_latency(n, "split")[1].endswith(
+        "from the store's control grid_forming"
+    )
+    assert store_latency(n, "fast") == alone
