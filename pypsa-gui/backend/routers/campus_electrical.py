@@ -1057,7 +1057,8 @@ def get_control_strategy(proj: AuthorizedProject = ProjectAccessDep, db: DBSessi
     """The proposed GFM/GFL control per converter from the last campus run's grid strength
     (screening; confirm in EMT/RMS): ``{state: not_run|unknown|stale|not_evaluated|incomplete|ready,
     reason, cause, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed,
-    cut_off}``."""
+    cut_off, loss, applied}``. ``loss``: what the run's island check found for the outages in
+    ``cut_off``; ``applied``: the values from before an apply whose study then failed."""
     from services import control_strategy as cst
     return cst.proposal(_row(proj, db))
 

@@ -22,12 +22,12 @@ import { errorKind } from '../api/memory'
 import type { FlowSectionId } from '../api/flow'
 import { Btn } from '../components/PageKit'
 import { EditCardTable, EditReceiptLine, type EditCard, type EditCardRow, type EditReceipt } from '../components/EditCard'
-import { openFlowTarget, openFlowTargetInPlace, showGridReadinessFrom, withReturnFrom } from '../layout/flowNavigation'
+import { openFlowTarget, openFlowTargetInPlace, showGridReadinessFrom, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { controlModeLabel } from '../plainNames'
 import { ISLAND_REPORT_KEY } from './CampusIslandSection'
 import {
-  BAND_WORDS, CONTROL_STRATEGY_KEY, READINESS_LIST, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords,
+  BAND_WORDS, CONTROL_STRATEGY_KEY, READINESS_LIST, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords, appliedWords,
   UNREADABLE_KIND, UNREADABLE_WORDS, controlStrategyWords, cutOffWords, guidedAction, modeWords, noteLines, pocWords, qModeWords,
 } from './controlStrategyWords'
 
@@ -131,7 +131,8 @@ export default function CampusControlStrategySection(
   const stateLine = data ? controlStrategyStateWords(data, guided) : null
   const ready = data?.state === 'ready'
   const poc = ready ? pocWords(data.poc, data.reachable) : null
-  const cutOff = ready ? cutOffWords(data.cut_off) : null
+  const cutOff = ready ? cutOffWords(data.cut_off, data.loss, guided) : null
+  const openCheck = ready && (data.loss?.verdict === 'fails' || data.loss?.cause === 'gaps')
 
   return (
     <div className="mt-2" data-testid="cs-section">
@@ -162,7 +163,19 @@ export default function CampusControlStrategySection(
           {guided
             ? <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening">{SCREENING_LINE}</p>
             : <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening-expert">{SCREENING_LINE_EXPERT}</p>}
-          {cutOff && <p className="text-[11.5px] text-muted mt-1" data-testid="cs-cut-off">{cutOff}</p>}
+          {cutOff && <p className="text-[11.5px] text-muted mt-1" data-testid="cs-cut-off">
+            <span className={data.loss?.verdict === 'fails' ? 'text-warn' : ''}>{cutOff}</span>
+            {openCheck && <>{' '}<button type="button" data-testid="cs-island" className="text-link underline underline-offset-2"
+              onClick={() => showResultsTab('island', { from: backLabel })}>Open the island results</button></>}
+          </p>}
+          {data.applied && (
+            <div className="mt-2" data-testid="cs-applied">
+              <p className="text-[12px] text-warn mb-1">{appliedWords(data.applied)}</p>
+              <EditCardTable guided={guided} labels={{ header: '', caption: 'Values from before the apply', old: 'Before', new: 'In use now' }}
+                card={worded({ version: 1, kind: 'settings_edit', tool: 'campus_control_strategy', rows: data.applied.rows,
+                  says: '', complete: true, digest: '' })} />
+            </div>
+          )}
           {!guided && <ExpertDetail rows={data.rows} ledger={data.ledger} />}
         </div>
       )}

@@ -364,10 +364,11 @@ def old_rule(run) -> str | None:
     return OLD_RULE.format(changed) if changed else None
 
 
-def judge(run, proposed=(), new=()) -> Judgement:
+def judge(run, proposed=(), new=(), only=None) -> Judgement:
     """The run in ``run`` judged. ``proposed`` are its cuts and ``new`` those
     still to apply: a failing event is one a cut can fix only while its hour
-    has one of those and no infeasible cut names the event."""
+    has one of those and no infeasible cut names the event. ``only`` leaves
+    the results of every other scenario out."""
     from services.campus_electrical_service import require_engine
 
     require_engine()
@@ -392,6 +393,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
     except (OSError, ValueError, KeyError, TypeError):
         gaps.append("the summary of the frequency check is missing or cannot be read")
         scenarios, island_hours = set(SCENARIOS), set()
+    if only is not None:
+        scenarios &= set(only)
     seamless = "seamless" in scenarios
 
     def table(name, title, columns, expected=True):
@@ -427,6 +430,11 @@ def judge(run, proposed=(), new=()) -> Judgement:
         ("scenario", "dp_up_mw", "dp_down_mw"),
         seamless,
     )
+    if only is not None:
+        events, bridge, ups = (
+            [r for r in rows if r["scenario"] in scenarios]
+            for rows in (events, bridge, ups)
+        )
     blocks = _pickup_blocks(run, gaps) if "ups_bridged" in scenarios else None
     unreadable = bool(gaps)
 

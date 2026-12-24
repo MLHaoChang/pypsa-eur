@@ -41,6 +41,7 @@ from fastapi import HTTPException
 
 from services import campus_electrical_service as ce
 from services import campus_island_tuning as cit
+from services import control_strategy_loss as csl
 
 logger = logging.getLogger(__name__)
 
@@ -85,8 +86,8 @@ LINE_POC = (
     "the campus file's grid S_k''min ({sk:g} MVA), its filters' Q_c not deducted"
 )
 LINE_CUT_OFF = (
-    "bus {bus}: the outage of {outages} cuts it off from the grid; these settings are not checked "
-    "for island operation"
+    "bus {bus}: the outage of {outages} cuts it off from the grid; these settings are for the "
+    "connected case"
 )
 LINE_INTACT = (
     "bus {bus}: no outage leaves it connected with a lower fault level to judge, so its fault level "
@@ -506,7 +507,7 @@ def _rerun(run, units, pcc):
 
 def proposal(project) -> dict:
     """``{state, reason, cause, label, rows, poc, escr_eff, reachable, ledger, missing,
-    k_gfm_assumed, cut_off, basis}``. ``state``, the first that holds: ``not_run`` (no campus run;
+    k_gfm_assumed, cut_off, loss, applied, basis}``. ``state``, the first that holds: ``not_run`` (no campus run;
     ``cause`` says when the project has no grid connection to judge), ``unknown`` (the
     run has no manifest, so its freshness cannot be told), ``stale`` (the campus
     file, network, library or profile changed since that run), ``not_evaluated`` (the run has no
@@ -527,6 +528,8 @@ def proposal(project) -> dict:
         "missing": [],
         "k_gfm_assumed": [],
         "cut_off": [],
+        "loss": None,
+        "applied": None,
         "basis": None,
     }
     run, d = _run(project), ce.campus_dir(project)
@@ -645,6 +648,13 @@ def proposal(project) -> dict:
     )
     for r in rows:
         r.update(pypsa_name=names[r["unit"]], component=classes.get(names[r["unit"]]))
+    try:
+        lost = csl.loss(run, cut_off, bool(cut_off) and _changes_control(project, rows))
+        applied = csl.old_values(project, run, spec["units"], lost, _value)
+        if applied:
+            applied["rows"] = [_typed_row(c) for c in applied.pop("changes")]
+    except UNREADABLE as exc:
+        raise _unreadable(exc) from exc
     k_lines = [LINE_K_GFM.format(unit=uid, k=k) for uid, k in assumed]
     out.update(
         state="ready",
@@ -654,6 +664,8 @@ def proposal(project) -> dict:
         reachable=bool(prop.reachable),
         ledger=[*prop.ledger, *lines, *k_lines],
         cut_off=cut_off,
+        loss=lost,
+        applied=applied,
         k_gfm_assumed=[uid for uid, _ in assumed],
         basis=basis,
     )
@@ -767,31 +779,16 @@ def _changes(uid, name, old: dict, new: dict) -> list:
     return out
 
 
-def _plan(project) -> dict:
-    """Everything ``apply`` decides before it writes: the proposal, the new texts (validated) and
-    the changes. Refuses as ``apply`` does, except for a busy project."""
-    from services.adequacy.island_config import validate
-
-    prop = proposal(project)
-    if prop["state"] in ("not_run", "stale", "unknown"):
-        raise HTTPException(status_code=409, detail=prop["reason"])
-    if prop["state"] != "ready":
-        raise HTTPException(status_code=422, detail=prop["reason"])
-    campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE
-    sidecar_path, study_path = ce._island_paths(project)
-    old_sidecar = sidecar_path.read_text() if sidecar_path.is_file() else None
-    if old_sidecar is None:
-        raise HTTPException(
-            status_code=422, detail="the project has no island sidecar to write into"
-        )
-    spec, config = _spec(project), json.loads(old_sidecar)
+def _pending(project, rows, spec, config) -> tuple[list, list]:
+    """``(changes, lines)`` of the proposal's ``rows``, written into ``spec`` (the campus file) and
+    ``config`` (the island sidecar). 422 when the two disagree on a unit's control."""
     units = spec["campus"]["units"]
     used = ce._profile_used(_run(project)) or {}
     _, code = _profile(project, used.get("profile"))
     band = code.get("voltage_deadband_pct")
     deadband = float(_value(band)) if band is not None else DEADBAND_PCT
     changes, lines = [], []
-    for row in prop["rows"]:
+    for row in rows:
         uid = row["unit"]
         unit = units[uid]
         block = dict(unit.get("island") or {})
@@ -814,6 +811,38 @@ def _plan(project) -> dict:
         if config.get("preset"):
             side["preset"] = None  # its own block, not the project preset's
         config.setdefault("units", {})[unit["pypsa_name"]] = side
+    return changes, lines
+
+
+def _changes_control(project, rows) -> bool:
+    """Whether the apply of ``rows`` would change a unit's control; one it would refuse counts as a change."""
+    sidecar = ce._island_paths(project)[0]
+    config = json.loads(sidecar.read_text()) if sidecar.is_file() else {}
+    try:
+        return bool(_pending(project, rows, _spec(project), config)[0])
+    except HTTPException:
+        return True
+
+
+def _plan(project) -> dict:
+    """Everything ``apply`` decides before it writes: the proposal, the new texts (validated) and
+    the changes. Refuses as ``apply`` does, except for a busy project."""
+    from services.adequacy.island_config import validate
+
+    prop = proposal(project)
+    if prop["state"] in ("not_run", "stale", "unknown"):
+        raise HTTPException(status_code=409, detail=prop["reason"])
+    if prop["state"] != "ready":
+        raise HTTPException(status_code=422, detail=prop["reason"])
+    campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    sidecar_path, study_path = ce._island_paths(project)
+    old_sidecar = sidecar_path.read_text() if sidecar_path.is_file() else None
+    if old_sidecar is None:
+        raise HTTPException(
+            status_code=422, detail="the project has no island sidecar to write into"
+        )
+    spec, config = _spec(project), json.loads(old_sidecar)
+    changes, lines = _pending(project, prop["rows"], spec, config)
     if not changes:
         raise HTTPException(
             status_code=422,
@@ -840,6 +869,7 @@ def _plan(project) -> dict:
         raise ce._unprocessable(exc)
     return {
         "proposal": prop,
+        "units": _spec(project)["campus"]["units"],
         "changes": changes,
         "ledger": [*prop["ledger"], *lines],
         "campus_path": campus_path,
@@ -870,14 +900,27 @@ def apply(project) -> dict:
             detail=f"{busy}; wait for it before applying the control strategy",
         )
     plan = _plan(project)
-    cit.write_island_files(
-        plan["sidecar_path"],
-        plan["campus_path"],
-        plan["study_path"],
-        plan["old_sidecar"],
-        plan["sidecar_text"],
-        plan["campus_text"],
+    lost = plan["proposal"]["loss"]
+    put_back = csl.keep_old(
+        project,
+        _run(project),
+        plan["changes"],
+        plan["units"],
+        lost and lost["current"],
+        _value,
     )
+    try:
+        cit.write_island_files(
+            plan["sidecar_path"],
+            plan["campus_path"],
+            plan["study_path"],
+            plan["old_sidecar"],
+            plan["sidecar_text"],
+            plan["campus_text"],
+        )
+    except BaseException:
+        put_back()
+        raise
     record = cit.record_applied(project, plan["changes"], ledger=plan["ledger"])
     return {
         "changes": plan["changes"],
@@ -901,6 +944,21 @@ _MODE_WORDS = {
 }
 
 
+def _typed_row(change) -> dict:
+    label, unit = _MODE_WORDS.get(change["field"], (change["field"], ""))
+    return {
+        "component_class": "Settings",
+        "name": change["unit"],
+        "field": change["field"],
+        "label": label,
+        "says_name": f"{change['unit']} {label}",
+        "old": change["from"],
+        "new": change["to"],
+        "unit": unit,
+        "role": "typed",
+    }
+
+
 def card_rows(project) -> list[dict]:
     """The edit card's rows: one typed row per field the apply changes, then the ledger as notes.
     Writes nothing; refuses as ``apply`` would (``campus_island_tuning._card_refusal``'s kinds)."""
@@ -908,23 +966,9 @@ def card_rows(project) -> list[dict]:
         plan = _plan(project)
     except HTTPException as exc:
         raise cit._card_refusal(exc) from exc
-    rows = []
-    for c in plan["changes"]:
-        label, unit = _MODE_WORDS.get(c["field"], (c["field"], ""))
-        rows.append(
-            {
-                "component_class": "Settings",
-                "name": c["unit"],
-                "field": c["field"],
-                "label": label,
-                "says_name": f"{c['unit']} {label}",
-                "old": c["from"],
-                "new": c["to"],
-                "unit": unit,
-                "role": "typed",
-            }
-        )
+    rows = [_typed_row(c) for c in plan["changes"]]
     notes = [
+        *csl.card_notes(plan["proposal"]["loss"]),
         "Control strategy: screening, confirm in EMT/RMS; values a preset fills are written tagged "
         "assumed to the island data and the campus file.",
         "The island study made with the current controls is discarded.",

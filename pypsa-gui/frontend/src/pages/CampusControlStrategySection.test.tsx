@@ -42,7 +42,7 @@ const READY: ControlStrategyState = {
   poc: { bus: 'PCC', escr_eff_before: 2.1, escr_eff_after: 3.6, gfm_units: ['BESS1'], note: '' },
   escr_eff: { B1: 3.41, B2: 5.0 }, reachable: true, ledger: ['bands on the worst-case ESCR (generic)'], missing: [],
   k_gfm_assumed: [],
-  cut_off: [],
+  cut_off: [], loss: null, applied: null,
 }
 const NOT_READY: Record<string, ControlStrategyState> = {
   not_run: { ...READY, state: 'not_run', rows: [], poc: null, reason: 'Run the campus study first: …' },
@@ -142,16 +142,52 @@ describe('CampusControlStrategySection ready', () => {
     expect(container.textContent).not.toMatch(/ESCR|GFM|GFL/)
   })
 
-  it.each(['guided', 'expert'] as const)('%s: a bus that an outage cuts off is named under the screening line', async uiMode => {
+  const CUT = [{ bus: 'HUB', outages: ['GRID-HUB-1'] }]
+  const lossOf = (verdict: 'passes' | 'fails' | 'not_judged', cause: string, reason: string): ControlStrategyState['loss'] =>
+    ({ verdict, cause, reason, outages: ['GRID-HUB-1'], current: { verdict, cause, reason } })
+
+  it.each(['guided', 'expert'] as const)('%s: a bus that an outage cuts off is named with the verdict on it', async uiMode => {
     useUIStore.setState({ uiMode })
-    api.controlStrategy.mockResolvedValue({ ...READY, cut_off: [{ bus: 'HUB', outages: ['GRID-HUB-1'] }] })
+    api.controlStrategy.mockResolvedValue({ ...READY, cut_off: CUT, loss: lossOf('passes', 'passes', 'The screening passes.') })
     renderSection()
     const line = await screen.findByTestId('cs-cut-off')
-    expect(line.textContent)
-      .toBe('The outage of GRID-HUB-1 cuts bus HUB off from the grid. These settings are not checked for island operation.')
+    expect(line.textContent).toBe('The outage of GRID-HUB-1 cuts bus HUB off from the grid. The screening passes.')
     expect(line.className).toContain('text-muted')
     expect(line.closest('details')).toBeNull()
     expect(line.previousElementSibling).toBe(screen.getByTestId(uiMode === 'guided' ? 'cs-screening' : 'cs-screening-expert'))
+    expect(screen.queryByTestId('cs-island')).toBeNull()
+    expect(screen.queryByTestId('cs-applied')).toBeNull()
+  })
+
+  it.each([
+    ['fails', 'fails', true], ['not_judged', 'gaps', true], ['not_judged', 'settings', false],
+  ] as const)('%s (%s): the link to the island results is there: %s', async (verdict, cause, linked) => {
+    api.controlStrategy.mockResolvedValue({ ...READY, cut_off: CUT, loss: lossOf(verdict, cause, 'Why.') })
+    renderSection()
+    const line = await screen.findByTestId('cs-cut-off')
+    expect(line.querySelector('span')?.className ?? '').toBe(verdict === 'fails' ? 'text-warn' : '')
+    const link = screen.queryByTestId('cs-island')
+    expect(!!link).toBe(linked)
+    if (!link) return
+    await userEvent.click(link)
+    expect(useUIStore.getState().activeSlidePanel).toBe('results')
+    expect(useUIStore.getState().resultsTabRequest).toBe('island')
+  })
+
+  it.each(['guided', 'expert'] as const)('%s: after an apply whose study fails, the values from before stand there', async uiMode => {
+    useUIStore.setState({ uiMode })
+    api.controlStrategy.mockResolvedValue({
+      ...READY, cut_off: CUT, loss: lossOf('fails', 'fails', 'It fails.'),
+      applied: {
+        at: 1798130768, before: { verdict: 'passes', cause: 'passes' },
+        rows: [{ component_class: 'Settings', name: 'BESS1', field: 'control', label: 'Control mode', old: 'gfl_qu', new: 'gfm_droop', unit: '', role: 'typed' }],
+      },
+    })
+    renderSection()
+    const box = await screen.findByTestId('cs-applied')
+    expect(box.textContent).toMatch(/fails with the settings applied on 24 December\. Before, it passed\. The values before were:/)
+    expect([...box.querySelectorAll('th')].map(h => h.textContent)).toEqual(['Asset', 'Field', 'Before', 'In use now', 'Unit'])
+    if (uiMode === 'guided') expect(box.textContent).not.toMatch(/gfl_qu|gfm_droop/)
   })
 
   it('no such line when no outage cuts a bus off', async () => {

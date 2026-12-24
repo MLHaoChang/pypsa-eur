@@ -9,7 +9,7 @@
 // that inline, so every call passes `skipErrorToast`: a toast is the wrong
 // surface for an expected answer.
 import client, { formatApiDetail } from './client'
-import type { EditCard, EditReceipt } from '../components/EditCard'
+import type { EditCard, EditCardRow, EditReceipt } from '../components/EditCard'
 
 /** `unknown`: the profile sets no limit for the check (or its base is unknown), never pass or fail. */
 export type CheckStatus = 'pass' | 'fail' | 'not_rated' | 'not_rechecked' | 'unknown'
@@ -1256,6 +1256,12 @@ export interface ControlStrategyPoc {
   note: string
 }
 
+export interface LossVerdict {
+  verdict: 'passes' | 'fails' | 'not_judged'
+  cause: string
+  reason: string
+}
+
 /** `GET …/island/control-strategy` (DC 12 slice 12b): the proposal from the last campus run's grid strength. */
 export interface ControlStrategyState {
   state: 'not_run' | 'stale' | 'unknown' | 'not_evaluated' | 'incomplete' | 'ready'
@@ -1274,8 +1280,12 @@ export interface ControlStrategyState {
   /** Why the grid strength was not judged at all: links that may be one connection (state `incomplete`). */
   not_judged?: string
   k_gfm_assumed: string[]
-  /** The buses that an outage cuts off from the grid: their settings are not checked for island operation. */
+  /** The buses that an outage cuts off from the grid. */
   cut_off: { bus: string; outages: string[] }[]
+  /** What the last run's island check found for those outages; null without one. */
+  loss: (LossVerdict & { outages: string[]; current: LossVerdict }) | null
+  /** The values from before the last apply, when the study after it fails this loss; else null. */
+  applied: { at: number | null; before: Pick<LossVerdict, 'verdict' | 'cause'> | null; rows: EditCardRow[] } | null
   basis?: unknown
 }
 

@@ -140,9 +140,11 @@ function busList(buses: string[]): string {
 }
 
 const CUT_OFF_SHOWN = 5
-/** The buses that an outage cuts off from the grid, one sentence each, and what is not checked there
- *  (UX (68)). Null without one; past five buses the rest are counted, and the ledger names them all. */
-export function cutOffWords(cutOff: ControlStrategyState['cut_off']): string | null {
+/** The buses that an outage cuts off from the grid, one sentence each, and what the island check of the last
+ *  run says about that loss: the server's own reason (services/control_strategy_loss.py, UX (68)). Null without one; past five buses the rest are counted, and the ledger names them all. */
+export function cutOffWords(
+  cutOff: ControlStrategyState['cut_off'], loss: ControlStrategyState['loss'], guided = false,
+): string | null {
   if (!cutOff.length) return null
   const said = cutOff.slice(0, CUT_OFF_SHOWN).map(({ bus, outages }) => {
     const names = outages.length > 1 ? `${outages.slice(0, -1).join(', ')} or ${outages[outages.length - 1]}` : outages[0]
@@ -150,7 +152,19 @@ export function cutOffWords(cutOff: ControlStrategyState['cut_off']): string | n
   })
   const more = cutOff.length - said.length
   const rest = more ? `, and ${more} more ${more === 1 ? 'bus is' : 'buses are'} cut off by an outage` : ''
-  return `${said.join('. ')}${rest}. These settings are not checked for island operation.`
+  const reason = loss ? loss.reason : 'This loss is not judged.'
+  return `${said.join('. ')}${rest}. ${guided ? guidedLoss(reason) : reason}`
+}
+
+const guidedLoss = (words: string) => words.replace('run the campus study again.', 'run the grid checks again.')
+
+const BEFORE_WORDS = { passes: 'Before, it passed.', fails: 'Before, it failed too.', not_judged: 'Before, it was not judged.' }
+/** The study after an apply fails this loss (UX (68)). */
+export function appliedWords(applied: NonNullable<ControlStrategyState['applied']>): string {
+  const day = applied.at === null ? '' :
+    ` on ${new Date(applied.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`
+  const before = applied.before ? ` ${BEFORE_WORDS[applied.before.verdict]}` : ''
+  return `The island screening fails with the settings applied${day}.${before} The values before were:`
 }
 
 /** Why the last run has no grid-strength result, by the server's `cause`: its `NO_STRENGTH` sentences
