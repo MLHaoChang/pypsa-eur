@@ -1180,6 +1180,7 @@ describe('a switchgear pass on an assumed highest fault level (E6-24)', () => {
       limit: 25, unit: 'kA', worst_period: 2030, worst_hour: null, clause: 'equipment rating', source: 'assumed',
       detail: `${SAID} every rated bus within its rating`, on_assumed: SAID, on_assumed_with_measures: SAID }]
     st.results!.short_circuit = [{ ...st.results!.short_circuit[0], on_assumed: SAID }]
+    st.results!.requirement = { ...st.results!.requirement, assumed_fault_said: ASSUMED }
     api.state.mockResolvedValue(st)
     renderPanel()
     const row = await screen.findByTestId('compliance-switchgear')
@@ -1192,15 +1193,18 @@ describe('a switchgear pass on an assumed highest fault level (E6-24)', () => {
 
   it('keeps a failing rating failing, and says it is at the assumed level', async () => {
     const st = sized()
-    st.results!.requirement = { ...st.results!.requirement, assumed_fault_rule: 'assumed-fault-level-1' }
+    st.results!.requirement = { ...st.results!.requirement, assumed_fault_rule: 'assumed-fault-level-1',
+      assumed_fault_said: ASSUMED }
     st.results!.short_circuit = [{ ...st.results!.short_circuit[0], adequate: false, on_assumed: null }]
     st.results!.compliance = [{ check: 'switchgear', status_as_is: 'fail', status_with_measures: 'fail', value: 43.4,
       limit: 25, unit: 'kA', worst_period: 2030, worst_hour: null, clause: 'equipment rating', source: 'assumed',
-      detail: 'over rating' }]
+      detail: `${ASSUMED} over rating`, on_assumed: ASSUMED, on_assumed_with_measures: ASSUMED }]
     api.state.mockResolvedValue(st)
     renderPanel()
     const row = await screen.findByTestId('fault-IT_BUS-2030')
     expect(row.querySelector('td:last-child')!.textContent).toBe('over rating at the assumed level')
     expect(screen.getByTestId('compliance-switchgear').textContent!.match(/fail, on 1 assumed value/g)).toHaveLength(2)
+    expect(screen.getByTestId('compliance-switchgear').textContent).toContain(ASSUMED)
+    expect(screen.getByTestId('fault-assumed').textContent).toBe(ASSUMED)
   })
 })

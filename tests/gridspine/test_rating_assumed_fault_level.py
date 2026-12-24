@@ -166,12 +166,24 @@ def test_the_scorecard_pass_stays_a_pass_and_carries_the_condition():
     assert row.on_assumed_with_measures == row.on_assumed
 
 
-@pytest.mark.parametrize("status", ["fail", "not_rated"])
-def test_the_scorecard_leaves_a_fail_and_not_rated_alone(status):
+def test_the_scorecard_leaves_not_rated_alone():
     campus = _campus()
     sc = fla.annotate_short_circuit(campus, NONE, _levels(campus, NONE))
-    table = _scorecard(status)
-    pd.testing.assert_frame_equal(fla.mark_compliance(table, sc), table)
+    table = _scorecard("not_rated")
+    out = fla.mark_compliance(table, sc, assumed=fla.assumption(campus))
+    pd.testing.assert_frame_equal(out, table)
+
+
+def test_a_fail_stays_a_fail_and_names_the_assumed_level_and_the_field():
+    campus = _campus(rated=10.0)
+    sc = fla.annotate_short_circuit(campus, NONE, _levels(campus, NONE))
+    said = fla.assumption(campus)
+    row = fla.mark_compliance(_scorecard("fail"), sc, assumed=said).iloc[0]
+    assert row.status_as_is == "fail" and row.status_with_measures == "fail"
+    assert "assumed (3000 MVA)" in said and "Maximum short-circuit power" in said
+    assert row.on_assumed == said and row.on_assumed_with_measures == said
+    assert row.detail == f"{said} every rated bus" and "holds" not in said
+    assert fla.assumption(_campus("datasheet")) is None
 
 
 def _study(tmp_path, source=None):

@@ -38,7 +38,7 @@ export const STATUS_TEXT: Record<CheckStatus, string> = {
 }
 
 /** A verdict as written: one that rests on an assumed value is never a bare "pass" or "fail" (INPUT-ASSUMED-1). */
-export function statusText(s: CheckStatus, onAssumed?: string | boolean | null): string {
+export function statusText(s: CheckStatus, onAssumed?: string | null): string {
   return (s === 'pass' || s === 'fail') && onAssumed ? `${STATUS_TEXT[s]}, on 1 assumed value` : STATUS_TEXT[s]
 }
 

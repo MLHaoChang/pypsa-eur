@@ -239,6 +239,7 @@ from gridspine.static.fault_level_assumed import (  # noqa: F401  (ASSUMED_FAULT
     annotate_ratings,
     annotate_short_circuit,
     assumed_sk_max,
+    assumption,
     fault_tables,
     mark_compliance,
 )
@@ -1212,8 +1213,10 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     requirement = {"q_limit_mvar": req.q_limit_mvar, "clause": req.clause, "source": req.source,
                    "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from}
     switch_table = with_switches.get("switch_faults")
-    if assumed_sk_max(campus):
+    said = assumption(campus)
+    if said:
         requirement["assumed_fault_rule"] = ASSUMED_FAULT_RULE
+        requirement["assumed_fault_said"] = said
         short_circuit = annotate_short_circuit(campus, _installed(hourly), short_circuit)
         if switch_table is not None:
             switch_table = annotate_short_circuit(campus, _installed(hourly), switch_table, "switch")
@@ -1281,7 +1284,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))
     _write_text_atomic(run_dir / REQUIREMENT_JSON, json.dumps(requirement, indent=2))
     _write_text_atomic(run_dir / SHORT_CIRCUIT_CSV, short_circuit.to_csv(index=False))
-    compliance = mark_compliance(_compliance_not_judged(run_dir, compliance), short_circuit, switch_table)
+    compliance = mark_compliance(
+        _compliance_not_judged(run_dir, compliance), short_circuit, switch_table, assumed=said)
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
     # the IBR capability, and the requirements no steady-state check can show.
@@ -1477,7 +1481,8 @@ def _mark_invested(hourly, spec, bought_spec, table) -> pd.DataFrame:
         switches = pd.concat([s for _, s in found.values()], ignore_index=True) if campus.switches else None
         table = mark_compliance(
             table, annotate_short_circuit(campus, units, buses),
-            None if switches is None else annotate_short_circuit(campus, units, switches, "switch"), *columns)
+            None if switches is None else annotate_short_circuit(campus, units, switches, "switch"), *columns,
+            assumed=assumption(campus))
     return table
 
 

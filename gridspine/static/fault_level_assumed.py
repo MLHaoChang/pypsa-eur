@@ -62,6 +62,12 @@ def _assumption(a: dict) -> str:
     )
 
 
+def assumption(campus) -> str | None:
+    """The sentence naming the assumed level and the field to fill in; None when the level is stated."""
+    a = assumed_sk_max(campus)
+    return None if a is None else _assumption(a)
+
+
 class _Unsettled(Exception):
     pass
 
@@ -244,26 +250,28 @@ def mark_compliance(
     status: str = "status_as_is",
     detail: str = "detail",
     column: str = "on_assumed",
+    assumed: str | None = None,
 ) -> pd.DataFrame:
     """
-    ``table`` with each switchgear pass in ``status`` carrying its condition in ``column`` and first in
-    ``detail``. The status stays ``pass``; a fail and ``not_rated`` are left alone. In a run that did not invest,
-    "with measures" is the as-is row, and takes the same condition.
+    ``table`` with each switchgear verdict in ``status`` carrying, in ``column`` and first in ``detail``, what it
+    rests on: a pass its condition, a fail ``assumed`` (:func:`assumption`). The status stays as it is;
+    ``not_rated`` is left alone. In a run that did not invest, "with measures" is the as-is row, and takes the same.
     """
     out = table
     for check, ratings, kind in (
         ("switchgear", buses, "bus"),
         ("switch_fault_level", switches, "switch"),
     ):
-        said = None if ratings is None else condition_of(ratings, kind)
-        hit = (out["check"] == check) & (out[status] == "pass")
-        if said is None or not hit.any():
-            continue
-        out = out.copy()
-        out.loc[hit, column] = said
-        out.loc[hit, detail] = out.loc[hit, detail].map(
-            lambda d: f"{said} {d}" if isinstance(d, str) and d else said
-        )
-        if column == "on_assumed" and "detail_with_measures" not in out:
-            out.loc[hit, "on_assumed_with_measures"] = said
+        passed = None if ratings is None else condition_of(ratings, kind)
+        for verdict, said in (("pass", passed), ("fail", assumed)):
+            hit = (out["check"] == check) & (out[status] == verdict)
+            if said is None or not hit.any():
+                continue
+            out = out.copy()
+            out.loc[hit, column] = said
+            out.loc[hit, detail] = out.loc[hit, detail].map(
+                lambda d, said=said: f"{said} {d}" if isinstance(d, str) and d else said
+            )
+            if column == "on_assumed" and "detail_with_measures" not in out:
+                out.loc[hit, "on_assumed_with_measures"] = said
     return out

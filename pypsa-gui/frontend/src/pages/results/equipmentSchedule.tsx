@@ -43,7 +43,7 @@ export const FLAG_WORDS: Record<EquipmentFlag, { warn: boolean; words: (r: Equip
   not_rated: { warn: false, words: () => 'Not rated: no load flow reached this cable' },
   withstand_not_evaluated: { warn: false, words: () => 'Short-circuit withstand not evaluated' },
   partly_evaluated: { warn: false, words: () => 'Rated on the periods with a fault level only' },
-  fault_level_assumed: { warn: true, words: () => 'Passes only for the assumed highest grid fault level' },
+  fault_level_assumed: { warn: true, words: () => 'Chosen at the assumed grid fault level' },
 }
 
 /** A row's flags: the backend joins several with "; ", most severe first. */

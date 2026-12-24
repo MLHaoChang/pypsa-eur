@@ -36,7 +36,7 @@ export interface ComplianceRow {
    *  the row's own figures. The whole reason is `CampusResults.links_reason`. */
   links_note?: string
   as_drawn?: string
-  /** A switchgear pass that rests on an assumed highest fault level: the condition in words, per side (E6-24). */
+  /** A switchgear verdict that rests on an assumed highest fault level: what it rests on, per side (E6-24). */
   on_assumed?: string | null
   on_assumed_with_measures?: string | null
   check: 'pcc_reactive' | 'pcc_voltage' | 'campus_voltage' | 'transformer_loading' | 'switchgear' | 'cable_loading'
@@ -124,6 +124,8 @@ export interface Requirement {
   p_ref_from: string
   /** Set when the highest grid fault level was assumed (E6-24). */
   assumed_fault_rule?: string
+  /** The sentence naming that level and the field to fill in. */
+  assumed_fault_said?: string
 }
 
 // ── the investment step (plan C9) ───────────────────────────────────────────
