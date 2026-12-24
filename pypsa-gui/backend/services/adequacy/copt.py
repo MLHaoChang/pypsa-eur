@@ -116,11 +116,14 @@ class CoptUnit:
     # the flag only when it is set.
     outages_in_availability: bool = field(default=False, compare=False)
     # E4-56: the asset is a plant of several units. Each unit's part of the
-    # capacity (they sum to 1; empty: one unit), and the failures that take out
-    # exactly k of them as ``(k, multiple of one unit's rate)``
-    # (``plant_chain``). ``q`` and ``mttr_hours`` are one unit's.
+    # capacity (they sum to 1; empty: one unit). ``q`` and ``mttr_hours`` are
+    # one unit's. ``joint``: "mean", "low" or "high" for the failures that take
+    # out several at once (``joint_unit_failures``), "" for none.
+    # ``builds_up``: ``capacity_series`` is the build over the periods, so the
+    # units come one after another and are not each built in part.
     shares: tuple[float, ...] = ()
-    joint: tuple[tuple[int, float], ...] = ()
+    joint: str = ""
+    builds_up: bool = False
 
 
 #: Exact per-hour mixture for up to this many profiled units (``2^K`` states
@@ -1323,8 +1326,12 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
                 continue
             prof = None if u.profile is None else np.asarray(
                 u.profile, dtype=np.float64)[start:end]
+            shares = u.shares
+            if u.builds_up and shares:
+                from services.adequacy.plant_chain import built_shares
+                shares = built_shares(shares, cap / u.capacity_mw)
             block_units.append(replace(u, capacity_mw=cap, profile=prof,
-                                       capacity_series=None))
+                                       capacity_series=None, shares=shares))
         per[label] = _screen_block(
             block_units, residual_load.iloc[start:end],
             weights=w_full.iloc[start:end], voll=voll, delta_mw=delta_mw,

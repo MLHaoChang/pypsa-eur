@@ -885,45 +885,51 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
 def _plant_chain(stream, u, H, draws, blocks, step_h=None) -> np.ndarray:  # noqa: N803
     """``(H, draws)``: the part of a plant's capacity that is up, from a chain
     of each of its units and their joint failures (``plant_chain``, E4-56).
-    Every block starts from the plant's stationary state. It reads only the
-    row's own ``stream``."""
+    Every block starts from the stationary state of the units built by then.
+    It reads only the row's own ``stream``."""
     from services.adequacy import plant_chain
 
-    shares = np.asarray(u.shares, dtype=np.float64)
-    m = len(shares)
-    lengths = [None] if step_h is None else np.unique(step_h)
-    laws = {None if d is None else float(d): plant_chain.unit_law(
-        u, None if d is None else float(d)) for d in lengths}
     out = np.empty((H, draws), dtype=np.float64)
-    whole = math.fsum(u.shares)
+    laws: dict = {}
 
-    def some(count):
+    def law_of(m, h):
+        d = None if step_h is None else float(step_h[h])
+        if (m, d) not in laws:
+            laws[m, d] = plant_chain.unit_law(u, d, m=m)
+        return laws[m, d]
+
+    def some(m, count):
         """``(m, len(count))`` True for ``count`` units chosen at random."""
         rank = stream.random((m, len(count))).argsort(axis=0).argsort(axis=0)
         return rank < count
 
     for _label, start, end in blocks:
-        law = laws[None if step_h is None else float(step_h[start])]
+        shares = tuple(u.shares)
+        if u.builds_up and u.capacity_series is not None:
+            built = float(u.capacity_series[start]) / float(u.capacity_mw)
+            shares = plant_chain.built_shares(shares, built) or (1.0,)
+        m = len(shares)
+        part = np.asarray(shares, dtype=np.float64) / math.fsum(shares)
+        law = law_of(m, start)
         cum = np.cumsum(law.stationary)
-        down = some(np.searchsorted(cum, stream.random(draws) * cum[-1], side="right"))
+        down = some(m, np.searchsorted(cum, stream.random(draws) * cum[-1], side="right"))
         for h in range(start, end):
             if h > start:
-                if step_h is not None:
-                    law = laws[float(step_h[h - 1])]
+                law = law_of(m, h - 1)
                 u01 = stream.random((m, draws))
                 fails = u01 < law.p_alone
                 if law.events:
-                    # At most one joint failure a step; it spares no chosen unit.
+                    # At most one joint failure a step; the units it takes are any.
                     sizes, chances = zip(*law.events)
                     which = np.searchsorted(np.cumsum(chances), stream.random(draws),
                                             side="right")
                     hit = np.flatnonzero(which < len(sizes))
                     if len(hit):
-                        fails[:, hit] |= some(np.asarray(sizes)[which[hit]])
+                        fails[:, hit] |= some(m, np.asarray(sizes)[which[hit]])
                 down = np.where(down, u01 >= law.p_repair, fails)
-            # Exactly the whole capacity when all are up, whatever the parts' rounding.
-            out[h] = np.where(down.any(axis=0), shares @ ~down, whole)
-    return out / whole
+            # Exactly the whole when all are up, whatever the parts' rounding.
+            out[h] = np.where(down.any(axis=0), part @ ~down, 1.0)
+    return out
 
 
 def with_certain_outage(chain):

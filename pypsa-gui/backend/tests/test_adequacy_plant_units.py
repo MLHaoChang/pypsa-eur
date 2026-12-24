@@ -15,7 +15,7 @@ HOURS = pd.RangeIndex(8760)
 ONES = pd.Series(1.0, index=HOURS)
 
 
-def _plant(parts=4, mw=40.0, *, joint=(), name="plant", **kw):
+def _plant(parts=4, mw=40.0, *, joint="", name="plant", **kw):
     shares = (1.0 / parts,) * parts if parts > 1 else ()
     return CoptUnit(
         name=name,
@@ -73,21 +73,11 @@ def test_the_failure_mode_counts_every_units_failures():
 # ── the simulation ───────────────────────────────────────────────────────
 
 
-def _joint(alphas, m):
-    first = 1.0 - sum(alphas.values())
-    total = first + sum(k * a for k, a in alphas.items())
-    return tuple((k, m * a / total) for k, a in ({1: first} | alphas).items())
-
-
-#: "Fail to run" of four units at the high end, as multiples of one unit's rate.
-HIGH = _joint({2: 1.62e-2, 3: 1.20e-2, 4: 5.99e-3}, 4)
-
-
 def _drawn(units, draws=400, hours=8760, **kw):
     return mc.sample_capacity(units, hours, draws, 7, **kw)
 
 
-@pytest.mark.parametrize("joint", [(), HIGH])
+@pytest.mark.parametrize("joint", ["", "mean", "high"])
 @pytest.mark.parametrize("load", [40.0, 30.0])
 def test_the_simulation_agrees_with_the_table(joint, load):
     plant = _plant(joint=joint)
@@ -108,8 +98,8 @@ def test_an_odd_sized_unit_in_the_simulation():
 
 
 def test_units_start_the_year_as_often_down_as_later():
-    up = _drawn([_plant(joint=HIGH)], 40_000, 2) / 10.0
-    law = copt.unit_levels(_plant(joint=HIGH))
+    up = _drawn([_plant(joint="high")], 40_000, 2) / 10.0
+    law = copt.unit_levels(_plant(joint="high"))
     for part, chance in law:
         seen = np.mean(np.isclose(up[:, 0], 4 * part))
         assert abs(seen - chance) < 4 * np.sqrt(chance * (1 - chance) / 40_000)
@@ -118,11 +108,40 @@ def test_units_start_the_year_as_often_down_as_later():
 def test_a_plant_leaves_the_draws_of_the_others_alone():
     other = _plant(1, 5.0, name="other")
     with_one = _drawn([_plant(1), other], 20, exclude={0})
-    with_four = _drawn([_plant(joint=HIGH), other], 20, exclude={0})
+    with_four = _drawn([_plant(joint="high"), other], 20, exclude={0})
     assert np.array_equal(with_one, with_four)
 
 
 def test_steps_of_several_hours_keep_the_time_out_of_service():
-    plant = _plant(joint=HIGH)
+    plant = _plant(joint="high")
     up = _drawn([plant], 2000, 200, step_h=np.full(200, 24.0))
     assert up.mean() == pytest.approx(36.0, abs=0.15)
+
+
+def test_a_plant_built_over_the_years_has_whole_units():
+    """Two of the four units stand in the first period: 2 x 10 MW, not 4 x 5 MW."""
+    index = pd.MultiIndex.from_product(
+        [[2030, 2035], range(4380)], names=["period", "timestep"]
+    )
+    built = np.repeat([20.0, 40.0], 4380)
+    plant = _plant(joint="high", capacity_series=built, builds_up=True)
+    load = pd.Series(np.repeat([15.0, 35.0], 4380), index=index)
+    got = copt.screening_analysis(
+        [plant], load, weights=pd.Series(1.0, index=index), voll=1.0
+    )
+    two, four = (
+        copt.unit_levels(
+            dataclasses.replace(plant, shares=(1 / m,) * m, capacity_mw=10.0 * m)
+        )
+        for m in (2, 4)
+    )
+    want = {2030: 4380 * (1 - two[-1][1]), 2035: 4380 * (1 - four[-1][1])}
+    hours = {p: x["lole_hours"] for p, x in got["metrics"]["by_period"].items()}
+    assert hours == pytest.approx(want, rel=1e-9)
+    up = _drawn([plant], 600, periods=(("2030", 0, 4380), ("2035", 4380, 8760)))
+    assert set(np.unique(np.round(up[:, :4380], 9))) == {0.0, 10.0, 20.0}
+    short = (up < load.to_numpy() - 1e-9).reshape(600, 2, 4380).sum(axis=2)
+    for k, p in enumerate((2030, 2035)):
+        assert abs(short[:, k].mean() - want[p]) < 3.5 * short[:, k].std(
+            ddof=1
+        ) / np.sqrt(600)

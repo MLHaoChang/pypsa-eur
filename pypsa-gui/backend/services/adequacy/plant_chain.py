@@ -67,8 +67,23 @@ class PlantLaw:
         return out
 
 
-def unit_law(u, step_h: float | None = None) -> PlantLaw:
-    """The law of a plant ``u`` (``copt.CoptUnit`` with ``shares``) for a step of ``step_h`` hours, None for one."""
+def built_shares(shares, built: float) -> tuple[float, ...]:
+    """The units that stand when the part ``built`` of a plant is there, first unit first, as parts of what is built.
+    ``()`` for one unit or none."""
+    left, out = float(built), []
+    for x in shares:
+        if left <= 1e-9:
+            break
+        out.append(min(float(x), left))
+        left -= x
+    whole = math.fsum(out)
+    return tuple(x / whole for x in out) if len(out) > 1 else ()
+
+
+def unit_law(u, step_h: float | None = None, *, m: int | None = None) -> PlantLaw:
+    """The law of a plant ``u`` (``copt.CoptUnit`` with ``shares``), or of its first ``m`` units, for a step of
+    ``step_h`` hours, None for one."""
+    from services.adequacy.joint_unit_failures import joint_shares
     from services.adequacy.mc import transition_probs
 
     t = transition_probs(
@@ -77,8 +92,13 @@ def unit_law(u, step_h: float | None = None) -> PlantLaw:
         name=u.name,
         **({} if step_h is None else {"step_h": step_h}),
     )
-    m = len(u.shares)
-    return plant_law(m, dict(u.joint) or {1: float(m)}, t.p_fail, t.p_repair)
+    m = len(u.shares) if m is None else m
+    by_size = {1: float(m)}
+    if u.joint:
+        by_size = joint_shares(
+            m, "run", high=u.joint == "high", low=u.joint == "low"
+        ).by_size
+    return plant_law(m, by_size, t.p_fail, t.p_repair)
 
 
 def _binomial(n: int, p: float) -> np.ndarray:
