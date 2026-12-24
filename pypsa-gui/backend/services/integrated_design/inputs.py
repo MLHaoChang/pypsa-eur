@@ -75,6 +75,7 @@ RULE_MODULES = (
             "rare_outages",
             "hub_parts",
             "run_up",
+            "joint_unit_failures",
             "start_failures",
             "start_range",
             "starts",
