@@ -19,7 +19,8 @@ import pytest
 
 from models.finance import FinanceInputs, SolvePpa
 from services.finance.case import CONTRACT_CLASS, AssetFinance, FinanceCase, Template, TemplateLine
-from services.finance.engine import _asset_costs, run_case, solve_ppa
+from services.finance.added_energy import added_costs
+from services.finance.engine import run_case, solve_ppa
 from services.finance.tax import DepreciationClass, TaxLayer, sl_half_year
 
 LAYER = (TaxLayer(name="corp", rate=0.25,
@@ -165,7 +166,7 @@ def test_a_losing_cfd_sale_is_no_cost_of_the_plant():
                        indexation=0.0, contract_id="d1", price=0.5 * REF, price_qty_mwh=q, sale=True)
     r = run_case(_case((merchant, cfd)), layers=LAYER)
     assert r.op.lines[cfd.key].min() < 0
-    assert not _asset_costs(r.op, r.case).any()
+    assert not added_costs(r.op, r.op_counterfactual).any()
 
 
 @pytest.mark.parametrize("stream", ["ppa_settlement", "cfd_settlement", "lease", "eaas_fee"])
@@ -174,4 +175,4 @@ def test_a_contract_the_owner_buys_under_stays_a_cost(stream):
     merchant = TemplateLine("export_price:export_price", "energy_export", REF * EXPORT, "export")
     paid = TemplateLine("contract:b1:x", stream, -1000.0, CONTRACT_CLASS, indexation=0.0, contract_id="b1")
     r = run_case(_case((merchant, paid)), layers=LAYER)
-    assert _asset_costs(r.op, r.case).sum() == pytest.approx(1000.0 * YEARS)
+    assert added_costs(r.op, r.op_counterfactual).sum() == pytest.approx(1000.0 * YEARS)

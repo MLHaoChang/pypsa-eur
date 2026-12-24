@@ -85,6 +85,7 @@ def install_network(n: pypsa.Network) -> None:
 
     ctx = PyPSAService._ensure_active()
     ctx.network = n
+    ctx.adoptable = True  # the session under test may take it over
     sim_router._state["solver_config"] = SolverConfig()
 
 

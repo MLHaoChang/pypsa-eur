@@ -375,7 +375,9 @@ def test_a_save_whose_access_ends_midway_still_reports_the_save(
     monkeypatch.setattr(projects, "_carry_sidecars_on_move", access_ends_first)
     r = client.post("/api/projects/Copy", params={"rebind": True})
     assert r.status_code == 200, r.text
-    assert "were not copied" in r.json()["side_files_warning"]
+    assert r.json()["side_files_warning"].startswith(
+        "“Copy” was saved, but without the chat"
+    )
     with shared["session_local"]() as db:
         copy = project_registry.project_dir(
             db.query(Project).filter_by(name="Copy").one()
@@ -506,3 +508,46 @@ def test_a_load_completes_when_the_project_leaves_memory_during_the_read(
     monkeypatch.setattr(projects, "_restore_results_state", leaves_meanwhile)
     _open(http, shared["P1"], "load")
     assert _buses(http) == {"P1_bus"}
+
+
+def test_a_copy_locks_the_reports_of_the_project_itself(client, shared, monkeypatch):
+    """By identity, not by name."""
+    _open(client, shared["P1"], "activate")
+    [ctx] = [
+        c for c in PyPSAService._contexts.values() if c.project_uuid == shared["P1"]
+    ]
+    monkeypatch.setattr(ctx, "loaded_project", "P2")
+    guard, sources = projects._reports_copy_guard, []
+
+    def recorded(src=None, dst=None, **kwargs):
+        sources.append(src)
+        return guard(src, dst, **kwargs)
+
+    monkeypatch.setattr(projects, "_reports_copy_guard", recorded)
+    r = client.post("/api/projects/Copy")
+    assert r.status_code == 200, r.text
+    assert len(sources) >= 2  # the early refusal and the save itself
+    assert set(sources) == {shared["P1_dir"]}
+
+
+def test_a_project_deleted_during_the_read_is_not_found(as_user, shared, monkeypatch):
+    http = as_user(shared["editor"])
+    restore = projects._restore_results_state
+    reset = PyPSAService.reset_network
+    contexts = []
+
+    def deleted_meanwhile(*args, **kwargs):
+        (shared["P1_dir"] / "network.nc").unlink()
+        return restore(*args, **kwargs)
+
+    def recorded(*args, **kwargs):
+        reset(*args, **kwargs)
+        contexts.append(PyPSAService.get_active_context())
+
+    monkeypatch.setattr(projects, "_restore_results_state", deleted_meanwhile)
+    monkeypatch.setattr(PyPSAService, "reset_network", recorded)
+    assert http.get(f"/api/projects/{shared['P1']}").status_code == 404
+    assert _buses(http) == set()
+    # The request ends on an empty context that belongs to no project.
+    assert contexts[-1].project_uuid is None
+    assert contexts[-1].loaded_project is None

@@ -94,7 +94,13 @@ def _evict_pending(storage_dir: str | Path, keep: int = KEEP_PENDING) -> None:
     pending = Path(storage_dir) / "profiles_pending"
     if not pending.exists():
         return
-    ncs = sorted(pending.glob("*.nc"), key=lambda p: p.stat().st_mtime)
+    ages = []
+    for nc in pending.glob("*.nc"):
+        try:
+            ages.append((nc.stat().st_mtime, nc))
+        except FileNotFoundError:  # another write's eviction took it since the listing
+            continue
+    ncs = [nc for _, nc in sorted(ages)]
     for old in ncs[:-keep] if keep else ncs:
         for f in (old, old.with_suffix(".json")):
             try:
@@ -114,8 +120,7 @@ def pending_io_lock():
     must not run beside another one, a project save/load, an export or a
     campus read (concurrent pending writes crashed the API).
 
-    Non-re-entrant: never call under the lock. It is a plain Lock, and every
-    pending access takes it on its own, so a nested call would hang."""
+    Never `await` or `yield` while holding it."""
     from services.pypsa_service import PyPSAService
 
     return PyPSAService.get_netcdf_io_lock()

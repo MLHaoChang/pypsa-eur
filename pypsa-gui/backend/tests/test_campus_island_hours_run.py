@@ -31,7 +31,7 @@ hub, user_and_db = _ces.hub, _ces.user_and_db          # the campus service's fi
 
 STATIC_FILES = (*cs.ISLAND_STATIC_CSV.values(), cs.ISLAND_STATIC_SUMMARY_JSON)
 FREQ_FILES = (cs.FREQ_E1_HOURLY_CSV, cs.FREQ_EVENTS_CSV, cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV,
-              cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_SUMMARY_JSON,
+              cs.FREQ_PLANNED_CSV, cs.FREQ_UPS_CSV, cs.FREQ_WHOLE_GENSET_CSV, cs.FREQ_SUMMARY_JSON,
               cs.FREQ_CUTS_CSV)                  # I7: the cuts the frequency check proposes
 
 
@@ -101,7 +101,7 @@ def test_a_driver_refusal_is_a_422_with_its_reason(hub, monkeypatch):
     _sidecar(hub)
     _island_campus(hub)
 
-    def refuse(run_dir):
+    def refuse(run_dir, **_):
         raise ContractError("the island has no grid-forming unit")
 
     monkeypatch.setattr(ce.cs, "island_static_campus", refuse)

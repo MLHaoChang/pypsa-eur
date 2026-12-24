@@ -72,9 +72,9 @@ _STATE_WORDS = {"needs_user": "needs you", "completed": "completed", "failed": "
 
 
 class _Stop(Exception):
-    def __init__(self, status, reason):
+    def __init__(self, status, reason, **noted):
         super().__init__(reason)
-        self.status, self.reason = status, reason
+        self.status, self.reason, self.noted = status, reason, noted  # `noted`: more fields of the run
 
 
 def _tasks():
@@ -577,7 +577,10 @@ class Runner:
             did = self._act(path, task, lease == "takeover")
             self._errors.pop(task_id, None)
         except _Stop as stop:
-            _update(path, lambda t, stop=stop: _stop_in(t, stop.status, stop.reason))
+            def stopped(t, stop=stop):
+                _stop_in(t, stop.status, stop.reason)
+                t["run"].update(stop.noted)
+            _update(path, stopped)
             did = stop.reason
         except Exception:  # noqa: BLE001
             logger.exception("harness runner: run %s errored", task_id)
@@ -664,7 +667,7 @@ class Runner:
     def _bound(self, task, ctx, slot):
         """Bind the run's context, owner and session in the current
         (copied) contextvars context."""
-        from harness import eventlog
+        from harness import eventlog, run_model
         from harness import session as harness_session
         from services import chat_tools, harness_locks
         from services.pypsa_service import PyPSAService
@@ -680,6 +683,7 @@ class Runner:
         chat_tools.set_acting_user(task["owner_id"])
         chat_tools.set_acting_session(None)
         chat_tools.set_chat_session(session)
+        run_model.bind(session, task)
         run_token = _tasks().RUN_CONTEXT.set(ctx)
         lock_token = harness_locks.enter_run(task["task_id"])
         try:
@@ -804,10 +808,14 @@ class Runner:
         if run["status"] != "running":
             return run["status"]
         if run_loops.due(task):
+            self._model(task)
             return self._agent_round(path, ctx, session, task)
         if research.due(task):
+            if research.granted(path):
+                self._research_model(task)
             return self._research_turn(path, ctx, session, task)
         if run_explore.due(task):
+            self._model(task)
             return self._explore_turn(path, ctx, session, task)
         if task["status"] == "paused_at_card":
             card = task["pause"]["card"]
@@ -844,6 +852,7 @@ class Runner:
                     approved = (run_actions.approval_card(step) or {}).get("digest")
                 return run_actions.start(path, ctx, step, instance=self.instance, approved=approved)
             if step["native"] == "report":
+                self._model(task, run_report.provider_for)
                 return run_report.start(path, ctx, step, instance=self.instance)
             return run_handoff.run_step(path, ctx, step)
         if step["status"] == "waiting":
@@ -996,6 +1005,30 @@ class Runner:
         thread.start()
         return "l1_round"
 
+    def _model(self, task, provider_for=None):
+        """Before a step that calls a model: the run's own can be used, else
+        the run stops here, before anything is sent, and says why."""
+        from harness import run_model
+        from harness.providers import wiring
+        if provider_for is None and self._agent_provider is None:
+            provider_for = wiring._provider_for_profile
+        try:
+            return run_model.usable(task, provider_for)
+        except run_model.ModelUnusableError as exc:
+            raise _Stop("needs_user", exc.reason, model_problem=exc.cause) from None
+
+    def _research_model(self, task):
+        """As `_model`; a model without web search is asked nothing, so it
+        only has to be there (`research` then lists the values it misses)."""
+        from harness import run_model
+        from harness.providers import research, wiring
+        try:
+            if research.web_research(run_model.resolve(task)) is not None:
+                run_model.usable(task, None if self._research_provider or self._agent_provider
+                                 else wiring._provider_for_profile)
+        except run_model.ModelUnusableError as exc:
+            raise _Stop("needs_user", exc.reason, model_problem=exc.cause) from None
+
     def _round_provider(self, path, session):
         """The provider an agent round streams from, always behind the send
         reservation (issue 24): with the durable budget mode on every send
@@ -1004,7 +1037,9 @@ class Runner:
         from harness import send_reservation
         inner = self._agent_provider
         if inner is None:
+            from harness import run_model
             from harness.providers import wiring
+            run_model.bind(session, _read(path))  # as it is now, not as the tick read it
             inner, _ = wiring._provider_for_profile(wiring._resolve_turn_profile(session))
             if inner is None:
                 return None  # the loop reports the missing provider; nothing is sent
@@ -1101,6 +1136,11 @@ class Runner:
             try:
                 ctx, slot = self._context(task)
                 with self._bound(task, ctx, slot) as session:
+                    try:
+                        self._model(task)
+                    except _Stop as stop:  # the draft says so; the completed run stays as it is
+                        run_revise.no_model(path, project_dir, row, self.instance, stop.reason)
+                        return
                     run_revise.run_turn(path, project_dir, row, provider=self._revision_provider(path, session),
                                         model=getattr(session, "model", None), boot=self.instance)
             except BaseException:  # noqa: BLE001 — a lost owner or any fault refuses the draft, never the run
@@ -1124,7 +1164,9 @@ class Runner:
         from harness import run_revise, send_reservation
         inner = self._agent_provider
         if inner is None:
+            from harness import run_model
             from harness.providers import wiring
+            run_model.bind(session, _read(path))  # as it is now, not as the tick read it
             inner, _ = wiring._provider_for_profile(wiring._resolve_turn_profile(session))
             if inner is None:
                 return None

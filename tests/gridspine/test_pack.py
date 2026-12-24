@@ -7,9 +7,9 @@ import json
 
 import numpy as np
 import pytest
+import yaml
 
 from gridspine.drivers.readback import (
-    RATED_MW_SOURCE,
     judge_pack_results,
     run_data_hash,
     run_ratings,
@@ -20,7 +20,9 @@ from gridspine.handoff.test_battery import (
     Case,
     Thevenin,
     battery_json,
+    contract_channels,
 )
+from gridspine.ingest.campus import load_campus
 from gridspine.readback.pack import (
     KNOWN_CONTRACT_VERSIONS,
     KNOWN_PACKS,
@@ -32,6 +34,7 @@ from gridspine.readback.pack import (
     status_counts,
 )
 from gridspine.schema.contracts import ContractError
+from tests.gridspine.test_campus import campus_spec, t
 
 CITE = {"clause": "synthetic test clause", "source": "assumed"}
 PROFILE = {
@@ -104,9 +107,9 @@ def _csv(path, channels, times=T):
     with path.open("w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["time [s]"] + [f"{n} [{channels[n][0]}]" for n in names])
-        for k, t in enumerate(times):
+        for k, at in enumerate(times):
             w.writerow(
-                [repr(float(t))] + [repr(float(channels[n][1][k])) for n in names]
+                [repr(float(at))] + [repr(float(channels[n][1][k])) for n in names]
             )
 
 
@@ -383,11 +386,28 @@ def test_tiny_positive_rating_is_accepted():
     assert Ratings(float(np.nextafter(0.0, 1.0)), "edge").rated_mw > 0
 
 
+def _site(capacity=40.0, source="datasheet", **units):
+    """A site of 45 MW (battery 20, PV 15, genset 10) without a load, on ``capacity`` MW."""
+    spec = campus_spec()
+    del spec["campus"]["units"]["DC_LOAD"]
+    spec["campus"]["units"].update(units)
+    spec["campus"]["pcc"]["p_connection_mw"] = t(capacity, source)
+    return spec
+
+
+def _run_dir(tmp_path, spec):
+    """``spec`` as a run stores it; the campus study must be able to read it."""
+    (tmp_path / "campus.yaml").write_text(yaml.safe_dump(spec))
+    load_campus(tmp_path / "campus.yaml")
+    return tmp_path
+
+
 def test_run_ratings_reads_the_campus_connection(tmp_path):
-    (tmp_path / "campus.yaml").write_text("pcc:\n  p_connection_mw: 80.0\n")
-    r = run_ratings(tmp_path)
-    assert r.rated_mw == 80.0 and r.mw_source == RATED_MW_SOURCE
-    assert r.rated_mva is None
+    r = run_ratings(_run_dir(tmp_path, _site()))
+    assert (r.rated_mw, r.rated_mva, r.mw_missing) == (40.0, None, "")
+    assert r.mw_source == (
+        "connection capacity p_connection_mw (campus file), source: datasheet"
+    )
     r = run_ratings(
         tmp_path,
         rated_mw=90.0,
@@ -399,9 +419,238 @@ def test_run_ratings_reads_the_campus_connection(tmp_path):
     with pytest.raises(ContractError, match="rated_mw needs a stated source"):
         run_ratings(tmp_path, rated_mw=90.0)
     assert run_ratings(tmp_path / "none").rated_mw is None
-    for text in ("", "name: x\n", "pcc:\n", "pcc:\n  vn_kv: 33\n"):
+    for text in (
+        "",
+        "campus:\n",
+        "campus:\n  pcc:\n",
+        "campus:\n  pcc:\n    vn_kv: 33\n",
+    ):
         (tmp_path / "campus.yaml").write_text(text)
-        assert run_ratings(tmp_path).rated_mw is None
+        r = run_ratings(tmp_path)
+        assert r.rated_mw is None and r.mw_missing.startswith(
+            "No rated power for the plant, and the campus file states no connection "
+            "capacity, so the results cannot be put in per unit. Name the plant's unit"
+        )
+
+
+def test_a_capacity_equal_to_the_installed_power_is_the_rated_power(tmp_path):
+    r = run_ratings(_run_dir(tmp_path, _site(45.0)))
+    assert (r.rated_mw, r.mw_missing) == (45.0, "")
+
+
+def test_a_capacity_equal_to_the_installed_power_survives_the_rounding_of_the_sum(
+    tmp_path,
+):
+    spec = _site(0.3)  # 0.1 + 0.2 is a little above 0.3, 0.1 + 0.7 a little below 0.8
+    units = spec["campus"]["units"]
+    del units["GEN1"]
+    for small, large, capacity in ((0.1, 0.2, 0.3), (0.1, 0.7, 0.8)):
+        units["BESS1"]["p_mw"], units["PV1"]["p_mw"] = t(small), t(large)
+        spec["campus"]["pcc"]["p_connection_mw"] = t(capacity)
+        assert run_ratings(_run_dir(tmp_path, spec)).rated_mw == capacity
+
+
+def _with_a_load(spec):
+    spec["campus"]["units"]["AUX"] = {
+        "kind": "load",
+        "bus": "MV2",
+        "p_mw": t(0.1),
+        "pf": t(1.0),
+    }
+
+
+def _with_an_open_tie(spec):
+    spec["campus"]["pcc"]["tie_normally_open"] = True
+
+
+def _with_a_large_capacity(spec):
+    spec["campus"]["pcc"]["p_connection_mw"] = t(45.1, "datasheet")
+
+
+@pytest.mark.parametrize(
+    ("change", "cause"),
+    [
+        (_with_a_load, "the site has loads"),
+        (_with_an_open_tie, "the connection to the grid is normally open"),
+        (
+            _with_a_large_capacity,
+            "it is above the installed power of the generating units and batteries "
+            "(45 MW)",
+        ),
+    ],
+)
+def test_a_capacity_that_is_not_the_rating_of_the_site_is_not_used(
+    tmp_path, change, cause
+):
+    spec = _site()
+    change(spec)
+    r = run_ratings(_run_dir(tmp_path, spec))
+    assert (r.rated_mw, r.mw_source) == (None, "")
+    assert cause in r.mw_missing
+    others = {"has loads", "normally open", "installed power"}
+    assert [o for o in others if o in r.mw_missing] == [o for o in others if o in cause]
+
+
+def test_every_cause_is_named(tmp_path):
+    spec = _site()
+    _with_a_load(spec)
+    _with_a_large_capacity(spec)
+    why = run_ratings(_run_dir(tmp_path, spec)).mw_missing
+    assert why == (
+        "No rated power for the plant. The connection capacity (45.1 MW) is not used as "
+        "its rating, because the site has loads and it is above the installed power of "
+        "the generating units and batteries (45 MW). Name the plant's unit and its "
+        "transformer under pcc.plant in the campus file, run the study again, then run "
+        "the EMT cases of the new pack."
+    )
+    _with_an_open_tie(spec)
+    why = run_ratings(_run_dir(tmp_path, spec)).mw_missing
+    assert (
+        "the site has loads, the connection to the grid is normally open and it is above"
+        in why
+    )
+
+
+@pytest.mark.parametrize("kind", ["bess", "pv", "wind", "fuel_cell", "genset"])
+def test_every_kind_that_generates_counts_as_installed_power(kind):
+    from gridspine.drivers.readback import _capacity_not_rated
+
+    campus = {"pcc": {}, "units": {"U": {"kind": kind, "p_mw": t(15.0)}}}
+    assert _capacity_not_rated(campus, 15.0) == ""
+
+
+def test_a_ups_is_not_generation_of_the_site():
+    from gridspine.drivers.readback import _capacity_not_rated
+
+    units = {
+        "PV1": {"kind": "pv", "p_mw": t(15.0)},
+        "UPS1": {"kind": "ups", "p_mw": t(5.0)},
+    }
+    assert "(15 MW)" in _capacity_not_rated({"pcc": {}, "units": units}, 20.0)
+    units["UPS1"]["kind"] = "bess"
+    assert _capacity_not_rated({"pcc": {}, "units": units}, 20.0) == ""
+    assert "(0 MW)" in _capacity_not_rated({"pcc": {}}, 20.0)
+
+
+def _droop_case(tmp_path, spec, p_mw_change):
+    """The judged frequency step of a plant whose power changes by ``p_mw_change``."""
+    p = np.where(T < 0.2, 50.0, 50.0 + p_mw_change)
+    ch = {
+        "f_hz": ("Hz", np.where(T < 0.2, 50.0, 50.5)),
+        "p_poc_mw": ("MW", p),
+        "connected": ("status", np.ones_like(T)),
+    }
+    case = Case(
+        "f_step_skmin_xrmin_up",
+        "f_step",
+        "06",
+        GRID,
+        0.2,
+        1.5,
+        contract_channels("2"),
+        {"step_hz": 0.5},
+    )
+    pack = tmp_path / "pack"
+    (pack / "results").mkdir(parents=True)
+    text = battery_json([case], contract_version="2")
+    (pack / "battery.json").write_text(text, newline="\n")
+    manifest = {
+        "pack": "pscad_emt",
+        "pack_version": "1",
+        "contract_version": "2",
+        "files": {"battery.json": hashlib.sha256(text.encode()).hexdigest()},
+        "data_hash": "d" * 64,
+    }
+    (pack / "manifest.json").write_text(json.dumps(manifest))
+    _csv(pack / "results" / "f_step_skmin_xrmin_up.csv", ch)
+    j = judge_pack(pack, PROFILE, run_ratings(_run_dir(tmp_path, spec)))
+    return j["header"], j["cases"][0]
+
+
+def test_a_droop_is_not_judged_on_a_capacity_above_the_plant(tmp_path):
+    # 60 MW behind a 100 MW connection, 15 MW for 0.3 Hz: a droop of 2.4 % on the
+    # plant, 4 % (the required one) on the connection
+    spec = _site(100.0)
+    units = spec["campus"]["units"]
+    del units["GEN1"], units["BESS1"]
+    units["PV1"].update(p_mw=t(60.0), s_mva=t(66.0))
+    header, case = _droop_case(tmp_path / "a", spec, -15.0)
+    assert case["status"] == "unknown"
+    assert (
+        "installed power of the generating units and batteries (60 MW)"
+        in case["detail"]
+    )
+    assert "pcc.plant" in case["detail"]
+    assert header["rated_p_base"] == case["detail"]
+    assert header["ratings"]["rated_mw"] is None
+    # the same results on a connection of the plant's own size: 2.4 % fails
+    spec["campus"]["pcc"]["p_connection_mw"] = t(60.0)
+    _, case = _droop_case(tmp_path / "b", spec, -15.0)
+    assert case["status"] == "fail" and _rows(case)["droop"][
+        "measured"
+    ] == pytest.approx(2.4)
+
+
+@pytest.mark.parametrize("change", [None, _with_a_load, _with_an_open_tie])
+def test_a_named_plant_is_never_judged_on_the_connection_capacity(tmp_path, change):
+    # the plant is the 60 MW of PV1: 2.4 % there, 4 % (the required one) on the 100 MW
+    spec = _site(100.0)
+    units = spec["campus"]["units"]
+    del units["GEN1"]
+    units["PV1"].update(p_mw=t(60.0), s_mva=t(66.0))
+    units["BESS1"].update(p_mw=t(60.0), s_mva=t(66.0))
+    spec["campus"]["pcc"]["plant"] = {"unit": "PV1", "transformer": "TR1"}
+    if change:
+        change(spec)
+    header, case = _droop_case(tmp_path, spec, -15.0)
+    assert case["status"] == "unknown" and header["ratings"]["rated_mw"] is None
+    assert case["detail"] == (
+        "No rated power for the plant. The campus file names the plant, but this pack "
+        "was written without its ratings. Run the study again, then run the EMT cases of "
+        "the new pack."
+    )
+
+
+def test_a_pass_on_an_assumed_capacity_says_assumed(tmp_path):
+    spec = _site(45.0, "assumed")
+    # (0.5 - 0.2) Hz / 50 Hz / 4 % = 0.15 of 45 MW
+    header, case = _droop_case(tmp_path, spec, -0.15 * 45.0)
+    base = (
+        "rated P = connection capacity p_connection_mw (campus file), source: assumed"
+    )
+    assert case["status"] == "pass"
+    assert base in _rows(case)["droop"]["detail"] and header["rated_p_base"] == base
+
+
+def test_a_fault_case_says_why_its_power_is_not_judged(tmp_path):
+    spec = _site()
+    _with_a_load(spec)
+    ratings = run_ratings(_run_dir(tmp_path, spec))
+    case_id = "fault_3ph_skmin_xrmin_v030"
+    c = _one(
+        tmp_path,
+        _case(case_id, "fault_3ph", {"v_retained_pu": 0.3, "duration_s": 0.15}),
+        case_id,
+        _ride_through(),
+        ratings,
+    )
+    row = _rows(c)["active_power_recovery"]
+    assert row["status"] == "unknown" and "the site has loads" in row["detail"]
+    assert "the site has loads" in c["detail"]  # the app shows the case's text only
+
+
+def test_a_power_step_says_why_it_has_no_rated_power_and_a_reactive_step_does_not(
+    tmp_path,
+):
+    why = "the site has loads"
+    cases = _by_id(judge_pack(_full_pack(tmp_path), PROFILE, Ratings(mw_missing=why)))
+    assert why in cases["p_step_skmin_xrmin_up"]["detail"]
+    assert why not in cases["q_step_skmin_xrmin_up"]["detail"]
+
+
+def test_a_reason_for_no_rated_power_beside_a_rated_power_is_refused():
+    with pytest.raises(ContractError, match="mw_missing"):
+        Ratings(10.0, "x", mw_missing="the site has loads")
 
 
 # --- pack binding ---------------------------------------------------------------------------------------------

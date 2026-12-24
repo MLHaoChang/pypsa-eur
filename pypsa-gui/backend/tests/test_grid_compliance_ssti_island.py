@@ -44,8 +44,9 @@ UNCHECKED = (
 )
 #: The open-tie hub's run (``_grid_run_with_open_tie`` at 2000 MVA), recorded from the engine: the grid cases'
 #: worst UIF (GAS_B, max) and the island cases' (GAS_B, the island's SC_i from GAS_A alone).
-GRID_WORST = 0.13671203327453138
-ISLAND_WORST = 1.9699394258240364
+#: LOAD-PF-1 recorded them again: a load nobody gave a power factor now has 0.95, so its converters have more MVA.
+GRID_WORST = 0.13914607540998297
+ISLAND_WORST = 2.005012531328322
 
 
 def _meta(run):
@@ -85,7 +86,7 @@ def test_an_open_tie_grid_project_warns_on_its_island_uif(tmp_path):
         ISLAND_WORST
     )
     assert row["note"] == (
-        "Worst UIF 1.97 · bus MV · islanded, max fault level · machine GAS_B. This is above the assumed screening "
+        "Worst UIF 2.005 · bus MV · islanded, max fault level · machine GAS_B. This is above the assumed screening "
         "threshold 0.1, so an EMT SSTI study is warranted for the grid-connected and islanded states. "
         + SCREENING
     )
@@ -101,10 +102,10 @@ def test_the_pack_judges_the_island_rows_and_holds_the_cards_worst_row(
     _shared_plant_note(t, card["note"])
     printed = [r for r in t.rows if r[1] in ISLANDED]
     assert [(r[1], r[2], r[3], r[5]) for r in printed] == [
-        ("islanded max", "GAS_A", "0.788", "warn"),
-        ("islanded max", "GAS_B", "1.97", "warn"),
-        ("islanded min", "GAS_A", "0.788", "warn"),
-        ("islanded min", "GAS_B", "1.97", "warn"),
+        ("islanded max", "GAS_A", "0.802", "warn"),
+        ("islanded max", "GAS_B", "2.005", "warn"),
+        ("islanded min", "GAS_A", "0.802", "warn"),
+        ("islanded min", "GAS_B", "2.005", "warn"),
     ]
     # GK A2 C1: the card's worst row is one of the rows the pack prints judged
     assert ("MV", "islanded max", "GAS_B") in _rows_of(t)

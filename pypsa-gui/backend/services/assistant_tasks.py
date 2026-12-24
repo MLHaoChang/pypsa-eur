@@ -805,7 +805,8 @@ def _next_stage(run, name):
 
 
 def _start_run(session, title, request_id, run, profile, brief, *, origin=None, intake=None, grant=None,
-               intake_request=None):
+               intake_request=None, model=None):
+    from harness import run_model
     root, project, owner = _authority()
     if intake_request is not None:
         from services import run_intake
@@ -837,6 +838,7 @@ def _start_run(session, title, request_id, run, profile, brief, *, origin=None, 
             task = {"version": 3, "task_id": task_id, "owner_id": owner, "project_id": project,
                     "title": title.strip(), "status": "ready", "steps": [], "brief": brief, "fingerprint": fingerprint,
                     "run": {**run, "status": "running", "stage": "intake", "stages": stages,
+                            "model": model or run_model.record(getattr(session, "profile_id", None)),  # the starting chat's
                             # Issue 21: the host task a hand-over started this run from,
                             # and the confirmed intake rows it was created with.
                             **({"origin": dict(origin)} if origin else {}),
@@ -886,7 +888,8 @@ def handover_starter(host_task: dict, profile: dict, owner_id: str, *, grant=Non
                               host_task["title"], request_id, run, profile, host_task.get("brief"),
                               origin={"project_id": host_task["project_id"], "task_id": host_task["task_id"],
                                       **(handover or {})},
-                              intake=(host_task["run"].get("intake") or {}).get("rows"), grant=grant)
+                              intake=(host_task["run"].get("intake") or {}).get("rows"), grant=grant,
+                              model=host_task["run"].get("model"))
         finally:
             RUN_CONTEXT.reset(token)
         return view["task_id"]
@@ -1130,6 +1133,7 @@ def _held_view(held):
 
 
 def _run_view(task):
+    from harness import run_model
     run = task["run"]
     stages = []
     for name, stage in run["stages"].items():
@@ -1152,6 +1156,7 @@ def _run_view(task):
             **({"intake": _intake_view(run)} if isinstance(run.get("intake"), dict) else {}),
             **({"handed_over": run["handed_over"]} if run.get("handed_over") else {}),
             **({"reason": run["reason"]} if run.get("reason") else {}),
+            **({"model_problem": problem} if (problem := run_model.problem(run)) else {}),
             # Only while the run waits on the user: never on a cancelled or completed run.
             **({"held": _held_view(run["held"])} if run.get("held") and run["status"] == "needs_user" else {}),
             "next_stage": _next_stage(run, run["stage"]), "scope": (run.get("scope") or {}).get("preset"),
@@ -1177,6 +1182,13 @@ def get_task(task_id: str) -> dict:
 
 
 def resume_task(task_id: str) -> dict:
+    from services import chat_tools
+    # A run that stopped for its model goes on with the one of this chat.
+    return resume(task_id, getattr(chat_tools.chat_session(), "profile_id", None))
+
+
+def resume(task_id: str, profile_id: str | None) -> dict:
+    """`resume_task`; `profile_id` is the model shown to the user."""
     from services import chat_tools
     session = chat_tools.chat_session()
     if session is None:
@@ -1204,13 +1216,18 @@ def resume_task(task_id: str) -> dict:
         run = task.get("run")
         if run and run["status"] == "needs_user" and run["stages"][run["stage"]]["status"] == "failed":
             # The user fixed the inputs: the harness checks the same gate again
-            # from native facts (attempts + 1); nothing the caller says reaches it.
+            # from native facts (attempts + 1); nothing the caller says reaches it
+            # but the model the card names.
+            from harness import run_model
+            run_model.choose(run, profile_id)
             run["status"], run["stages"][run["stage"]]["status"], task["status"] = "running", "active", "ready"
             _save(path, task)
         elif run and run["status"] in ("needs_user", "paused") and run.get("reason"):
             # The runner stopped it (a card, a budget, a lock, an unknown job,
             # a crash loop): the user's resume lets it look again, and the
             # runner's own stop checks decide anew (harness/runner.py).
+            from harness import run_model
+            run_model.choose(run, profile_id)
             run["status"], run["waiting"] = "running", None
             run.pop("reason")
             if task["status"] == "needs_review" and not any(s["status"] == "uncertain" for s in task["steps"]):

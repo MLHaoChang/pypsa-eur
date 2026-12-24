@@ -334,6 +334,8 @@ export const networkApi = {
       // engines); absent on older breakdowns and on myopic entries.
       periods: Array<{ build_year: number; lifetime?: number | null; p_nom_opt: number; p_nom_min: number; p_nom_max: number | null }>
     }>>
+    /** The finished Guided study's sizes, `{class: {name: size}}`, while its solve is the one shown; else null. */
+    study?: { sizes: Record<string, Record<string, number>>; results: unknown } | null
   }>('/network/vintage_results').then(r => r.data),
 
   // Bulk update — sets the same field(s) on N components in one transaction.

@@ -38,6 +38,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from services.adequacy.eh_report import mark_legacy_report
 from services.provenance_graph import pins, runs
 from services.provenance_graph.explain import TargetUnknown
 from services.provenance_graph.queries import Builder, staleness
@@ -246,7 +247,8 @@ def normalise(raw: Any) -> Record:
             unreadable=f"the study record's version {version} is not one this reads",
         )
     report = raw.get("report")
-    report = report if isinstance(report, dict) else {}
+    # Without the costs an older rule worked out, as the page shows the report.
+    report = mark_legacy_report(report) if isinstance(report, dict) else {}
     sections = report.get("sections")
     cert = sections.get("certification") if isinstance(sections, dict) else None
     payload = cert.get("payload") if isinstance(cert, dict) else None
@@ -293,7 +295,9 @@ def normalise(raw: Any) -> Record:
         fields=fields,
         figures={
             "expected_shortfall": _number(report, "mc_lole_h"),
-            "design_cost": _number(report, "cost_at_target_eur"),
+            "design_cost": Unrecorded(report["cost_note"])
+            if report.get("cost_note")
+            else _number(report, "cost_at_target_eur"),
             "verdict": verdict,
         },
         lole_ci=lole_ci,

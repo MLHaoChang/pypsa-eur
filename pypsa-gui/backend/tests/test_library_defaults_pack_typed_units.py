@@ -25,7 +25,7 @@ from services.library.defaults_pack.loader import (
     CAPACITY_BASES, LEGACY_VERSIONS, DefaultsPackError, LegacyPackVersion, load_defaults_pack)
 
 TYPED = "2026-10-22"
-LATEST = "2026-12-19"      # LG-05 PR2: the cables' r_basis (2026-12-18: DC review 08 filter price)
+LATEST = "2026-12-22"      # integrated design 27: 110/33 kV transformers (2026-12-19: LG-05 PR2 r_basis)
 LATEST_REGIONAL = "2026-12-20"      # LG-18: the newest typed regional version (CCGT rows added)
 FIXTURES = Path(__file__).parent / "fixtures" / "defaults_pack"
 
@@ -512,6 +512,9 @@ def test_every_template_and_redundancy_asset_keeps_its_price_but_the_electrolyse
         new = now[key].pop("StorageUnit:bess_smoothing_new")
         bess = next(v for a, v in now[key].items() if a.startswith("StorageUnit:bess_new"))
         assert {c: new[c] for c in same} == {c: bess[c] for c in same}, key
+    # The ammonia hub's existing NH3 tank came after the fixture too: already there, so it costs nothing.
+    tank = now["eh_ammonia_staged"].pop("Store:nh3_tank_existing")
+    assert (tank["overnight_cost"], tank["capital_cost"]) == (0.0, 0.0)
     changed = []
     for template, assets in before.items():
         assert now[template].keys() == assets.keys(), template

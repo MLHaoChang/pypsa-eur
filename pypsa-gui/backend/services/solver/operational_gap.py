@@ -26,6 +26,9 @@ import hashlib
 
 import pandas as pd
 
+from services.solver import inactive_parts
+
+inactive_parts.install()
 #: ``n.meta`` key of the last operational run's gap record.
 GAP_KEY = "operational_gap"
 VERSION = 1

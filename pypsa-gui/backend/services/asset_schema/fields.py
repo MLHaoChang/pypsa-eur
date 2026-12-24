@@ -406,8 +406,8 @@ LOAD: tuple[FieldSpec, ...] = (
     ),
     FieldSpec("p_set", "size", "Demand", "Active-power demand. A profile uploaded on the Time Series page replaces "
               "this static value hour by hour.", "MW", "MW", depth="essentials"),
-    FieldSpec("q_set", "size", "Reactive demand", "Reactive-power demand, used by the AC power flow only.", "MVAr",
-              "MVAr"),
+    FieldSpec("q_set", "size", "Reactive demand", "Reactive-power demand. Used by the AC power flow, to size "
+              "converters, and by the campus study, which takes its value in the load's peak hour.", "MVAr", "MVAr"),
     FieldSpec("sign", "performance", "Sign", "Power sign convention: −1 for a consumer (the default), +1 to make the "
               "load inject power.", "", ""),
     *_harmonic_rows("load"),

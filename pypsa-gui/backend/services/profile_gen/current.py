@@ -31,6 +31,7 @@ from services.profile_gen.apply import (
     current_digest,
 )
 from services.profile_gen.defaults import is_network_native
+from services.user_timeseries import carried_series
 
 FAMILY_BY_ATTRIBUTE = {
     "p_set": "load", "p_max_pu": "availability", "p_min_pu": "availability",
@@ -89,10 +90,10 @@ def describe_current(ctx, component_type: str, attribute: str, component: str) -
     extra = ({"applicable": inflow_applies(ctx, component)}
              if (component_type, attribute) == ("storage_units", "inflow") else {})
     key = (component_type, attribute, component)
-    series = ctx.user_ts.get(key)
+    series, meta = carried_series(ctx, key)
     if series is None:
         return {"exists": False, **extra}
-    meta = ctx.user_ts_meta.get(key) or {}
+    meta = meta or {}
     idx = series.index
     stamps = pd.DatetimeIndex(idx.get_level_values(-1) if isinstance(idx, pd.MultiIndex) else idx)
     if (component_type, attribute) == ("loads", "p_set"):
@@ -185,7 +186,7 @@ def series_from_current(ctx, component_type: str, attribute: str,
                         component: str) -> tuple[pd.Series, dict[str, Any]]:
     """(source-year series, meta) of the component's current series."""
     key = (component_type, attribute, component)
-    series = ctx.user_ts.get(key)
+    series, record = carried_series(ctx, key)
     if series is None:
         raise CurrentSeriesError(
             f"{component!r} has no {attribute} series to refine; generate or "
@@ -194,7 +195,7 @@ def series_from_current(ctx, component_type: str, attribute: str,
         raise CurrentSeriesError(
             f"{component!r}'s {attribute} spans several investment periods; "
             "refining a tiled series is not supported — regenerate it instead")
-    stored = dict(ctx.user_ts_meta.get(key) or {})
+    stored = dict(record or {})
     return _pending_on_snapshot_clock(series, stored, component_type, attribute,
                                       component, what="the current series",
                                       source="current", based_on=current_digest(series))

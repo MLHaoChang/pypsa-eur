@@ -1,5 +1,6 @@
 """DC study chain 42: ramp rows of committable generators written with their status
-(`services.solver.committable_ramp`; issue 53's repro of the PyPSA 1.1.2 gap)."""
+(`services.solver.committable_ramp`; issue 53's repro of the PyPSA 1.1.2 gap, and E1-32: a start or a stop
+holds no unit at a high load)."""
 
 from __future__ import annotations
 
@@ -105,32 +106,33 @@ def test_pypsa_alone_writes_the_wrong_row_and_ours_replaces_it():
     R.add_rows(n, n.snapshots)
     m = n.model
     assert _masked(m, R.UP) and _masked(m, R.DOWN)
-    # t=1: p1 − p0 − RU·P·s0 − RSU·P·(s1 − s0) ≤ 0 with RU = 1, RSU = 0.5, P = 20.
+    # t=1: p1 − p0 − RU·P·(s1 − u1) − RSU·P·u1 ≤ 0 with RU = 1, RSU = 0.5, P = 20.
     coeffs, sign, rhs = _row(m, R.OWN_UP, 1)
     assert coeffs == {
         ("Generator-p", 1): 1.0,
         ("Generator-p", 0): -1.0,
-        ("Generator-status", 0): pytest.approx(-20.0 + 10.0),
-        ("Generator-status", 1): pytest.approx(-10.0),
+        ("Generator-status", 1): pytest.approx(-20.0),
+        ("Generator-start_up", 1): pytest.approx(20.0 - 10.0),
     }
     assert (sign, rhs) == ("<=", 0.0)
-    # t=1 down: p1 − p0 + RD·P·s1 + RSD·P·(s0 − s1) ≥ 0 with RD = 1, RSD unset → 1.
+    # t=1 down: p1 − p0 + RD·P·(s1 − u1) + RSD·P·(u1 − s1 + s0) ≥ 0 with RD = 1, RSD unset → 1.
     coeffs, sign, rhs = _row(m, R.OWN_DOWN, 1)
     assert coeffs == {
         ("Generator-p", 1): 1.0,
         ("Generator-p", 0): -1.0,
         ("Generator-status", 0): pytest.approx(20.0),
-    }  # RD·P·s1 − RSD·P·s1 cancels at RSD = RD
+    }  # the terms in s1 and u1 cancel at RSD = RD
     assert (sign, rhs) == (">=", 0.0)
 
 
 def test_the_first_snapshot_starts_from_off():
-    """up_time_before = 0: off before the horizon, so p0 ≤ RSU·P·s0 (PyPSA's first-snapshot row)."""
+    """up_time_before = 0: off before the horizon, so what is on has started (u0 ≥ s0) and p0 ≤ RSU·P·s0."""
     m = _model(_net(ramp_limit_start_up=0.5))
     coeffs, sign, rhs = _row(m, R.OWN_UP, 0)
     assert coeffs == {
         ("Generator-p", 0): 1.0,
-        ("Generator-status", 0): pytest.approx(-10.0),
+        ("Generator-status", 0): pytest.approx(-20.0),
+        ("Generator-start_up", 0): pytest.approx(10.0),
     }
     assert (sign, rhs) == ("<=", 0.0)
 
@@ -138,13 +140,14 @@ def test_the_first_snapshot_starts_from_off():
 def test_initially_up_with_a_known_output_starts_from_it():
     n = _net(ramp_limit_start_up=0.5, up_time_before=1, p_init=12.0)
     m = _model(n)
-    # p0 − 12 − RU·P·1 − RSU·P·(s0 − 1) ≤ 0  →  p0 − 10·s0 ≤ 12 + 20 − 10
+    # p0 − 12 − RU·P·(s0 − u0) − RSU·P·u0 ≤ 0
     coeffs, sign, rhs = _row(m, R.OWN_UP, 0)
     assert coeffs == {
         ("Generator-p", 0): 1.0,
-        ("Generator-status", 0): pytest.approx(-10.0),
+        ("Generator-status", 0): pytest.approx(-20.0),
+        ("Generator-start_up", 0): pytest.approx(10.0),
     }
-    assert rhs == pytest.approx(22.0)
+    assert rhs == pytest.approx(12.0)
 
 
 def test_initially_up_without_a_known_output_has_no_first_row():
@@ -229,22 +232,9 @@ def _pypsa_rows(n):
 @pytest.mark.parametrize(
     "units",
     [
-        # a fixed committable unit (without and with a module size), a plain extendable unit with a ramp, and a
-        # CCGT-like unit with none (GK A G2; the module-size case is GK A's ask 1 on #2372)
+        # a fixed plain unit and a plain extendable unit, each with a ramp, and a CCGT-like unit with none (GK A G2)
         {
-            "fix": {
-                "p_nom": P,
-                "committable": True,
-                "p_min_pu": 0.4,
-                "ramp_limit_up": 0.5,
-            },
-            "fixmod": {
-                "p_nom": 2 * P,
-                "p_nom_mod": P,
-                "committable": True,
-                "p_min_pu": 0.4,
-                "ramp_limit_up": 0.5,
-            },
+            "fix": {"p_nom": P, "ramp_limit_up": 0.5},
             "ext2": {
                 "p_nom_extendable": True,
                 "ramp_limit_up": 0.3,
@@ -272,7 +262,7 @@ def test_every_other_unit_keeps_pypsas_rows(units):
     n = build()
     n.optimize.create_model(include_objective_constant=False)
     before = {k: v for k, v in _pypsa_rows(n).items() if k[2] != "gt"}
-    assert {k[2] for k in before} == {"fix", "fixmod", "ext2"}
+    assert {k[2] for k in before} == {"fix", "ext2"}
     R.add_rows(n, n.snapshots)
     after = _pypsa_rows(n)
     assert (
@@ -308,6 +298,7 @@ def test_no_row_reads_another_generators_size():
             assert rhs == 0.0 and {v for v, _ in coeffs} <= {
                 "Generator-p",
                 "Generator-status",
+                "Generator-start_up",
             }
 
 
@@ -338,19 +329,28 @@ def test_a_half_hour_network_takes_its_start_up_ramp_from_its_own_snapshots():
     n.generators.loc["gt", [R.RATE, R.START_H]] = [0.30, 5 / 60]
     m = _model(n)
     coeffs, _, _ = _row(m, R.OWN_UP, n.snapshots[1])
-    assert coeffs[("Generator-status", n.snapshots[1])] == pytest.approx(-(25 / 30) * P)
-    assert coeffs[("Generator-status", n.snapshots[0])] == pytest.approx(
-        -(1.0 - 25 / 30) * P
+    assert coeffs[("Generator-status", n.snapshots[1])] == pytest.approx(-P)
+    assert coeffs[("Generator-start_up", n.snapshots[1])] == pytest.approx(
+        (1.0 - 25 / 30) * P
     )
 
 
-def test_without_a_plain_extendable_the_rows_equal_pypsas():
-    """PyPSA's row is right without a plain extendable unit; ours is the same row."""
-    n = _net(plain_ext=False, ramp_limit_start_up=0.5, ramp_limit_up=0.3)
+def test_with_one_limit_for_all_the_rows_equal_pypsas():
+    """PyPSA's rows are right without a plain extendable unit where the start and stop limits equal the ramp
+    limits; ours are then the same rows."""
+    n = _net(
+        plain_ext=False,
+        ramp_limit_start_up=0.5,
+        ramp_limit_up=0.5,
+        ramp_limit_down=0.4,
+        ramp_limit_shut_down=0.4,
+    )
     n.optimize.create_model(include_objective_constant=False)
-    theirs = _row(n.model, R.UP, 2)
+    theirs = [_row(n.model, key, 2) for key in (R.UP, R.DOWN)]
     R.add_rows(n, n.snapshots)
-    assert _row(n.model, R.OWN_UP, 2) == theirs
+    ours = [_row(n.model, key, 2) for key in (R.OWN_UP, R.OWN_DOWN)]
+    # PyPSA's up row grants RU·P·s2 at the equal limits, its down row RD·P·s1.
+    assert ours == theirs
 
 
 @pytest.mark.parametrize(
@@ -368,12 +368,12 @@ def test_without_a_plain_extendable_the_rows_equal_pypsas():
         ),  # big-M path
         (
             {"p_nom_extendable": False, "p_nom": 20.0, "p_nom_mod": 0.0},
-            False,
-        ),  # fixed committable
+            True,
+        ),  # fixed committable (E1-32)
         (
             {"p_nom_extendable": False, "p_nom": 40.0, "p_nom_mod": 20.0},
-            False,
-        ),  # fixed modular committable: PyPSA's p_nom rows stay (GK A ask 1 on #2372)
+            True,
+        ),  # fixed modular committable (E1-32)
     ],
 )
 def test_which_units_are_covered(gt, covered):
@@ -386,18 +386,23 @@ def test_a_time_varying_limit_alone_is_covered():
     assert list(R.units(n)) == ["gt"]
     m = _model(n)
     coeffs, _, _ = _row(m, R.OWN_UP, 1)
-    assert coeffs[("Generator-status", 0)] == pytest.approx(-10.0 + 20.0)
+    assert coeffs[("Generator-status", 1)] == pytest.approx(-10.0)
+    assert coeffs[("Generator-start_up", 1)] == pytest.approx(10.0 - 20.0)
     # The down row has no limit at all: none is written.
     assert (m.constraints[R.OWN_DOWN].labels.sel(name="gt") == -1).all()
 
 
-def test_wrap_lp_is_a_no_op_without_a_covered_unit():
-    n = _net(ramp_limit_up=float("nan"), ramp_limit_down=float("nan"))
+def test_wrap_lp_is_a_no_op_without_an_on_off_unit():
+    """An on/off unit without a ramp limit still needs the rows of a relaxed plan (E1-32)."""
+    n = _net(committable=False)
 
     def user(n, sns):
         return None
 
     assert R.wrap_lp(n, user) is user
+    assert (
+        R.wrap_lp(n, user, island=True) is not user
+    )  # its generators are committed later
     assert R.wrap_lp(_net(), user) is not user
 
 
@@ -412,12 +417,13 @@ def test_a_rolling_horizon_starts_from_the_previous_window():
     n.optimize.create_model(snapshots=sns, include_objective_constant=False)
     R.add_rows(n, sns)
     coeffs, _, rhs = _row(n.model, R.OWN_UP, 2)
-    # p2 − 10 − RU·P·1 − RSU·P·(s2 − 1) ≤ 0  →  p2 − 10·s2 ≤ 10 + 20 − 10
+    # p2 − 10 − RU·P·(s2 − u2) − RSU·P·u2 ≤ 0, u2 this module's start of the window
     assert coeffs == {
         ("Generator-p", 2): 1.0,
-        ("Generator-status", 2): pytest.approx(-10.0),
+        ("Generator-status", 2): pytest.approx(-20.0),
+        ("Generator-window_start_up", "gt"): pytest.approx(10.0),
     }
-    assert rhs == pytest.approx(20.0)
+    assert rhs == pytest.approx(10.0)
 
 
 def test_a_rolling_horizon_solve_keeps_every_window_within_the_rows():
@@ -503,18 +509,27 @@ def test_a_covered_unit_with_scenarios_is_refused():
         R.wrap_lp(n, None)
 
 
+def test_an_island_unit_with_scenarios_is_refused_once_it_is_on_off():
+    """The island commits its generators after the rows are chained, so the solve itself checks again."""
+    n = _net(ramp_limit_start_up=0.5, committable=False)
+    n.set_scenarios({"a": 0.5, "b": 0.5})
+    fn = R.wrap_lp(n, None, island=True)
+    n.generators["committable"] = n.generators.index.get_level_values("name") == "gt"
+    with pytest.raises(R.ScenariosNotCovered, match="gt"):
+        fn(n, n.snapshots)
+
+
 def test_a_rate_without_a_start_time_keeps_the_static_limits():
     """Both columns are needed to derive the limits; with one, the unit's own ramp attributes stand."""
     n = _net(ramp_limit_start_up=0.5, ramp_limit_up=0.3)
     n.generators.loc["gt", R.RATE] = 0.30
     coeffs, _, _ = _row(_model(n), R.OWN_UP, 1)
-    assert coeffs[("Generator-status", 1)] == pytest.approx(
-        -10.0
-    )  # RSU 0.5, not 1 − start/1 h
+    # RU 0.3 and RSU 0.5, not 1 − start/1 h
+    assert coeffs[("Generator-start_up", 1)] == pytest.approx((0.3 - 0.5) * P)
     n = _net(ramp_limit_start_up=0.5, ramp_limit_up=0.3)
     n.generators.loc["gt", R.START_H] = 5 / 60
     coeffs, _, _ = _row(_model(n), R.OWN_UP, 1)
-    assert coeffs[("Generator-status", 0)] == pytest.approx(-0.3 * P + 0.5 * P)
+    assert coeffs[("Generator-start_up", 1)] == pytest.approx((0.3 - 0.5) * P)
 
 
 def test_a_re_solve_of_a_solved_network_starts_from_up_time_before():
@@ -525,7 +540,8 @@ def test_a_re_solve_of_a_solved_network_starts_from_up_time_before():
     coeffs, _, rhs = _row(_model(n), R.OWN_UP, 0)
     assert coeffs == {
         ("Generator-p", 0): 1.0,
-        ("Generator-status", 0): pytest.approx(-10.0),
+        ("Generator-status", 0): pytest.approx(-20.0),
+        ("Generator-start_up", 0): pytest.approx(10.0),
     }
     assert rhs == 0.0
 
@@ -538,19 +554,21 @@ def test_a_later_window_without_an_earlier_dispatch_starts_from_up_time_before()
     coeffs, _, rhs = _row(n.model, R.OWN_UP, 2)
     assert coeffs == {
         ("Generator-p", 2): 1.0,
-        ("Generator-status", 2): pytest.approx(-10.0),
+        ("Generator-status", 2): pytest.approx(-20.0),
+        ("Generator-start_up", 2): pytest.approx(10.0),
     }
     assert rhs == 0.0
 
 
 def test_the_down_row_carries_the_ramp_down_and_shut_down_limits():
-    """G9: p1 − p0 + RD·P·s1 + RSD·P·(s0 − s1) ≥ 0 with RD = 0.3 and RSD = 0.6."""
+    """G9: p1 − p0 + RD·P·(s1 − u1) + RSD·P·(u1 − s1 + s0) ≥ 0 with RD = 0.3 and RSD = 0.6."""
     n = _net(ramp_limit_down=0.3, ramp_limit_shut_down=0.6)
     coeffs, sign, rhs = _row(_model(n), R.OWN_DOWN, 1)
     assert coeffs == {
         ("Generator-p", 1): 1.0,
         ("Generator-p", 0): -1.0,
         ("Generator-status", 1): pytest.approx(0.3 * P - 0.6 * P),
+        ("Generator-start_up", 1): pytest.approx(0.6 * P - 0.3 * P),
         ("Generator-status", 0): pytest.approx(0.6 * P),
     }
     assert (sign, rhs) == (">=", 0.0)
@@ -574,7 +592,7 @@ def test_a_unit_with_one_of_its_two_rates_unset_keeps_its_static_limits():
         k = n.copy()
         k.generators.loc["gt", col] = {R.RATE: 0.30, R.START_H: 5 / 60}[col]
         coeffs, _, _ = _row(_model(k), R.OWN_UP, 1)
-        assert coeffs[("Generator-status", 1)] == pytest.approx(-10.0), col
+        assert coeffs[("Generator-start_up", 1)] == pytest.approx((0.3 - 0.5) * P), col
 
 
 def test_the_chain_logs_the_units_it_covered():
@@ -587,6 +605,6 @@ def test_the_chain_logs_the_units_it_covered():
     fn(n, n.snapshots)
     assert (
         q.get_nowait()
-        == "[UC] ramp rows of 1 committable modular generator(s) written with their status"
+        == "[UC] ramp rows of 1 committable unit(s) written with their status"
     )
     assert q.empty()

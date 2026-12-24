@@ -3,7 +3,7 @@
 
 # "Unsaved · last save just now" differs from the status bar's "Unsaved changes"
 
-Status: ready-for-agent
+Status: ready-for-agent (rechecked 2026-12-22 on f11b1555: still there, by reading)
 Model: claude-sonnet-5-5
 Review: UX
 Size: S

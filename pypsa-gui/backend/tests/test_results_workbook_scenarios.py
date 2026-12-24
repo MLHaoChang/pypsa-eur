@@ -293,6 +293,18 @@ def test_per_run_case_staleness_and_a_not_established_delta(solved):
     _assert_deltas_read_two_numbers(ws)
 
 
+def test_an_irr_that_hangs_on_its_early_income_has_its_note_for_each_run(solved):
+    """IRR-NOTE-1: named by run; a run whose case is out of date shows neither the IRR nor its note."""
+    rep = _report()
+    rep.sections["project"].payload["irr_notes"] = {"project_post_tax": "why"}
+    current, stale = {"stale": False}, {"stale": True, "reason": "ASSUMPTIONS_CHANGED", "changed": ["finance"]}
+    scen = S.Scenarios(runs=[_run(solved, "A", ic_report=rep, case_state=current),
+                             _run(solved, "B", ic_report=rep, case_state=stale)])
+    texts = _texts(_sheet(_blob(solved, scen, _report(), current))[1])
+    label = next(la for key, la, _unit, _rd in CASE_ROWS if key == "irr_project_post_tax")
+    assert [t for t in texts if t.endswith(": why")] == [f"A, {label}: why"]
+
+
 def test_not_comparable_reasons_are_written_and_hidden_runs_counted(solved):
     scen = S.Scenarios(runs=[S.Run(name="H", reasons=["baseline_unavailable", "horizon_differs"])],
                        no_access=2, over_cap=1, base_current=False)

@@ -103,6 +103,7 @@ def test_the_counterfactual_buys_the_h2_at_the_reference_price(reset_backend):
         # by hand: 3 MW over the period's weighted hours, 33.33 kWh/kg, 2 EUR/kg, annualised
         assert ln.amount == pytest.approx(-_kg(n, p) * PRICE_KG * _annual(n, p), rel=1e-9)
         assert ln.stream == "fuel" and ln.money_year == case.base_year
+        assert ln.product  # bought hydrogen: a saving of it is value, not a lower cost
         # no CO2 price: no CO2 line
         assert not any(k.startswith("co2:") for k in _lines(t))
 

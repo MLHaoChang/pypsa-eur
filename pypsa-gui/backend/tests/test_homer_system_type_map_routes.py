@@ -190,6 +190,33 @@ def test_a_small_budget_is_refused(client, studies_on, install_network, arch_sol
     assert arch_solver.calls == []
 
 
+def test_a_map_from_before_a_solve_rule_reads_stale_until_it_runs_again(
+    client, studies_on, install_network, arch_solver, monkeypatch
+):
+    """The inputs did not change, but the app now solves this project by a corrected rule (`solve_rules`)."""
+    from services.solver import solve_rules
+
+    monkeypatch.setattr(solve_rules, "RULES", {})
+    sid = _project(client, install_network, "tm-rule")
+    url = _url("tm-rule", sid)
+
+    def run():
+        client.post(
+            url,
+            json=_body(
+                architectures=["pv"],
+                x={"variable": "load", "values": [1, 2]},
+                y={"variable": "genset_fuel_price", "values": [1, 2]},
+            ),
+        )
+        return _wait(client, "tm-rule", sid)["stale"]
+
+    assert run() is False
+    monkeypatch.setattr(solve_rules, "RULES", {"fix": (1, lambda n, cfg: True)})
+    assert client.get(url).json()["stale"] is True
+    assert run() is False and client.get(url).json()["stale"] is False
+
+
 def test_an_edited_base_reads_stale_and_an_unknown_schema_is_not_evaluated(
     client, studies_on, install_network, arch_solver, project_storage_dir
 ):

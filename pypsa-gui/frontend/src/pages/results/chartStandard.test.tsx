@@ -144,7 +144,7 @@ describe('the chart theme on Operation and Build (ui-modern 02)', () => {
     'StorageCycling', 'LostLoadTab', 'TornadoChart',
     // slice 6: the rest of Results
     'Prices', 'Economics', 'AggregatedOverview', 'Curtailment', 'LoadFlow', 'BranchLoading', 'ReserveCommitments',
-    'StorageHeatmap', 'investment/ValueFlowsView']
+    'StorageHeatmap', 'investment/ValueFlowsView', 'IntegratedDesignCurve']
   it('sizes every chart with CHART_HEIGHT, never a one-off pixel height', () => {
     const offenders = THEMED.flatMap(f => [...readFileSync(resolve(here, `${f}.tsx`), 'utf8')
       .matchAll(/<ResponsiveContainer[^>]*height=\{(\d+)/g)].map(m => `${f}: ${m[1]}`))

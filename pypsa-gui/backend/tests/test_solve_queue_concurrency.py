@@ -20,6 +20,8 @@ import threading
 import time
 import uuid
 
+import pytest
+
 from services.pypsa_service import PyPSAService
 from services.solve_queue import SolveJob, solve_queue
 from tests.conftest import build_network
@@ -28,6 +30,21 @@ from tests.conftest import build_network
 def _save_project(client, name: str) -> None:
     r = client.post(f"/api/projects/{name}", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
+
+
+def _untracked_dispatchers() -> set:
+    return {t for t in threading.enumerate()
+            if t.name.startswith("solve-queue-dispatcher") and t not in solve_queue._dispatchers}
+
+
+@pytest.fixture(autouse=True)
+def _no_dispatcher_is_lost():
+    """A live worker the queue no longer lists survives `reset_for_tests` and
+    takes a later test's jobs out of order (test_lc19_queue_retry_journey)."""
+    before = _untracked_dispatchers()
+    yield
+    lost = _untracked_dispatchers() - before
+    assert not lost, f"live dispatchers the queue no longer lists: {lost}"
 
 
 def test_the_default_is_one():
@@ -77,7 +94,6 @@ def test_two_concurrent_jobs_share_no_context_and_no_mutation_lock(
 
     monkeypatch.setattr(sq, "MAX_CONCURRENT_SOLVES", 2)
     solve_queue.reset_for_tests()
-    solve_queue._dispatchers = []
 
     for name in ("Par1", "Par2"):
         install_network(build_network(), name=name)
@@ -183,10 +199,10 @@ def test_a_freed_slot_wakes_a_worker_parked_on_the_cap(monkeypatch):
 
     monkeypatch.setattr(solve_queue, "_run_job", stub_run_job)
     try:
-        # TWO live workers...
+        # TWO live workers (topped up, never by emptying `_dispatchers`: a reset
+        # cannot retire a worker that the list no longer names)...
         monkeypatch.setattr(sq, "MAX_CONCURRENT_SOLVES", 2)
         with solve_queue._lock:
-            solve_queue._dispatchers = []
             solve_queue._ensure_dispatcher_locked()
         # ...then a cap of ONE. More workers than slots is the state that parks
         # the second worker on `_slot_free.wait()`.

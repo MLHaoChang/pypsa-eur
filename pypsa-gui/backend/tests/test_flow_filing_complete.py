@@ -341,9 +341,12 @@ def test_an_off_grid_section_keeps_its_defaults_out_of_scope(client, tmp_project
     assert _run_defaults(flow) == MICROGRID_RUN_DEFAULTS
     # 21: 19 rows plus the off-grid dispatch limits (operating reserve,
     # minimum renewable fraction; RESERVE-SHOW-1), plus the hospital feeder's
-    # outage rate and repair time (OUTAGE-DATA-2).
+    # outage rate and repair time (OUTAGE-DATA-2), plus the gensets' assumed
+    # efficiency (E5-34).
     assert _feeder_rows(flow) == FEEDER_ROWS
-    assert by_id["readiness"]["summary"] == "0 to do, 22 to check"
+    assert "Genset efficiency: 35% of the fuel's energy (assumed)" in " ".join(
+        i["message"] for i in by_id["assets"]["items"])
+    assert by_id["readiness"]["summary"] == "0 to do, 23 to check"
     assert [i["target"]["entity"] for i in by_id["commercial"]["items"]
             if i["code"] == "assumed_default" and i["target"].get("entity") == "tax"] == ["tax"]
     # The assumed rows of the sections the project does need are still asked for.
@@ -371,9 +374,9 @@ def test_the_staged_microgrid_keeps_its_feeder_losses_counted(client, tmp_projec
     assert _run_defaults(flow) == MICROGRID_RUN_DEFAULTS
     # plus the tax rule as an assumption (WALK-IMPROVE-1 b), plus the two
     # dispatch limits (RESERVE-SHOW-1), plus the hospital feeder's outage rate
-    # and repair time (OUTAGE-DATA-2).
+    # and repair time (OUTAGE-DATA-2), plus the gensets' efficiency (E5-34).
     assert _feeder_rows(flow) == FEEDER_ROWS
-    assert readiness["summary"] == "0 to do, 19 to check"
+    assert readiness["summary"] == "0 to do, 20 to check"
 
 
 def test_a_section_the_scope_leaves_out_says_so(client, tmp_projects_dir, monkeypatch):

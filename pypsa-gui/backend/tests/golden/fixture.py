@@ -210,6 +210,7 @@ def install_golden(network: pypsa.Network) -> None:
 
     ctx = PyPSAService._ensure_active()
     ctx.network = network
+    ctx.adoptable = True  # for the session under test
     sim_router._state["solver_config"] = SolverConfig(
         discount_rate=GOLDEN_DISCOUNT_RATE,
         multi_investment_periods=True,

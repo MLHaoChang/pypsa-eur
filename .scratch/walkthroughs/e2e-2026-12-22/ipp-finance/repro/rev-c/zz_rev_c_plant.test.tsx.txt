@@ -1,0 +1,116 @@
+// Template-e2e 27 (TE2E-27-RUN-1): on a generation-only plant with no load, Guided's
+// Results shows the optimisation's net revenue, with the NPV and IRR of the investment
+// case; never "Go to Goal and run the study", and no reliability-against-cost front.
+import { signedMoney } from '../../../utils/money'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { resultsApi, simulationApi } from '../../../api/simulation'
+import { financeApi } from '../../../api/finance'
+import { getFlowScope } from '../../../api/flow'
+import { networkApi } from '../../../api/network'
+import { useUIStore } from '../../../store/uiStore'
+import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
+import { ResultsCard } from './ResultsCard'
+import { useProjectFlow } from '../../../hooks/useProjectFlow'
+import { IC_NEEDS_SOLVE, IC_NOT_RUN, IC_WAITS, NET_REVENUE_NOT_RUN, NET_REVENUE_RUNNING } from './PlantResult'
+import { HEADLINES } from '../../results/investment/financeModel'
+import { NET_REVENUE_BASIS } from '../../results/costBasis'
+import { getObjectiveDecomposition } from '../../../api/results'
+import { useProjectRun } from '../../../hooks/useProjectRun'
+import { RUN_NAME } from '../../../utils/runStatus'
+import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
+
+vi.mock('../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
+// The front tile runs the Goal's study (DC COH 11); FrontTile.test covers it.
+vi.mock('./FrontTile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./FrontTile')>()), FrontTile: () => null,
+}))
+vi.mock('../../../hooks/useProjectRun', () => ({ useProjectRun: vi.fn(() => null) }))
+vi.mock('../../../api/simulation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../api/simulation')>()
+  return {
+    ...actual,
+    resultsApi: { ...actual.resultsApi, getEhStudy: vi.fn(), getEhReview: vi.fn(), getEhReferenceDesign: vi.fn(),
+      getEhTemplate: vi.fn(), getEhLevers: vi.fn() },
+    simulationApi: { ...actual.simulationApi, getStatus: vi.fn() },
+  }
+})
+vi.mock('../../../api/finance', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../api/finance')>()
+  return { ...actual, financeApi: { ...actual.financeApi,
+    getInvestmentCase: vi.fn(), getReport: vi.fn(), startInvestmentCase: vi.fn() } }
+})
+vi.mock('../../../api/results', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../api/results')>()), getObjectiveDecomposition: vi.fn(),
+}))
+vi.mock('../../../api/flow', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../api/flow')>()), getFlowScope: vi.fn(),
+}))
+
+const SCOPE = (noLoad: boolean) => ({
+  scope: { version: 1, groups: ['capacity', 'handoff'], source: 'project', preset_id: 'eh_ipp_hybrid',
+    options: { capacity: ['sizing', 'dispatch'], grid: [], control: [], reliability: [], commercial: [],
+      handoff: ['reports'] } },
+  cards: [], preset_id: 'eh_ipp_hybrid', preset_label: 'Renewables IPP with battery',
+  preset: { version: 1, groups: [], options: {} }, no_load: noLoad,
+})
+const IPP = { id: 'eh_ipp_hybrid', name: 'Renewables IPP with battery' }
+const solved = (objective: number) => vi.mocked(simulationApi.getStatus).mockResolvedValue(
+  { status: 'completed', objective, solve_time: 10, dispatch: 'fresh', solved_at: '2026-11-28T18:26:00Z',
+    objective_basis: 'lp_objective', objective_discounted_to: null } as never)
+const optimisation = (freshness: string) => vi.mocked(useProjectFlow).mockReturnValue({ flow: { deferred: false,
+  run_request: { optimisation: true, study: false, loadflow: false },
+  sections: [{ section: 'results', freshness_by_kind: { optimisation: freshness, study: null, loadflow: null } }] },
+} as unknown as ReturnType<typeof useProjectFlow>)
+// A plain solve: the decomposition shows nothing in the objective but revenue and cost.
+const DEC = { n_objective: -4.552e6, n_objective_constant: 0, existing_asset_constant: 0, lp_total: -4.552e6,
+  cost_breakdown_total: -4.552e6, gap_eur: 0, lp_total_scope: 'horizon', nonextendable_fixed_cost_eur: 0,
+  period_weighting_adjustment_eur: 0, reserve_revenue_eur: 0, residual_gap_eur: 0, discount: null }
+const IC_DONE = { status: 'done', finished_at: Date.UTC(2026, 10, 28, 18, 30) / 1000,
+  report: { present: true, stale: false, changed: [], verdict: { state: 'fresh', broken: [] } } }
+const IC_REPORT = { npv_at_wacc: 29_333_318, project_irr_post_tax: 0.0812, project_irr_pre_tax: 0.095, sections: {} }
+
+beforeEach(() => {
+  // The optimisation is current (the study is not offered here).
+  optimisation('fresh')
+  vi.mocked(getObjectiveDecomposition).mockResolvedValue(DEC as never)
+  useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'hubDesign', resultsTabRequest: null,
+    ehReportRequest: false })
+  useHubDesignStore.setState({ ...HUB_DESIGN_INITIAL, project: 'Demo', ready: true, step: 'results' })
+  vi.mocked(resultsApi.getEhStudy).mockResolvedValue(null)
+  vi.mocked(resultsApi.getEhReview).mockResolvedValue(null as never)
+  vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(null)
+  vi.mocked(resultsApi.getEhTemplate).mockResolvedValue(IPP as never)
+  vi.mocked(resultsApi.getEhLevers).mockResolvedValue(null)
+  vi.mocked(getFlowScope).mockResolvedValue(SCOPE(true) as never)
+  vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(null)
+  vi.mocked(financeApi.getReport).mockResolvedValue(null)
+  vi.spyOn(networkApi, 'getInvestmentPeriods').mockResolvedValue({ periods: [2026], weightings: [] } as never)
+  solved(-4_552_000)
+})
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); vi.mocked(useProjectRun).mockReturnValue(null) })
+
+function mount() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><ResultsCard /></QueryClientProvider>)
+}
+const card = () => screen.getByTestId('hub-card-results').textContent ?? ''
+
+
+describe('rev-c', () => {
+  const U = { ...IC_REPORT, sections: { project: { status: 'ok', payload: { currency: 'USD', wacc_nominal: .07, cost_of_equity: .1 } } } }
+  const go = async (study: unknown, report: unknown) => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(study as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue(report as never)
+    mount(); await screen.findByTestId('hub-plant-npv'); await new Promise(r => setTimeout(r, 300))
+    for (const id of ['hub-plant-npv','hub-plant-irr','hub-plant-ic-source','hub-chapter-investment']) {
+      const e = screen.queryByTestId(id); console.log(id, e?.getAttribute('data-state'), '|', e?.textContent) }
+    console.log('CARD', card().slice(-900))
+  }
+  it('USD', () => go(IC_DONE, U))
+  it('failed, stale old report', () => go({ status: 'failed', error: 'boom', error_code: 'internal_error', finished_at: Date.UTC(2026,11,1,9,0)/1000,
+     report: { present: true, stale: true, changed: ['finance'], verdict: { state: 'stale', broken: ['finance'] } } }, IC_REPORT))
+  it('done, stale', () => go({ ...IC_DONE, report: { present: true, stale: true, changed: ['finance'], verdict: { state: 'stale', broken: ['finance'] } } }, IC_REPORT))
+  it('aborted, old report fresh', () => go({ ...IC_DONE, status: 'aborted', finished_at: Date.UTC(2026,11,1,9,0)/1000 }, IC_REPORT))
+})

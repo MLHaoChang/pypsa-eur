@@ -119,6 +119,7 @@ def read_live(expected: dict) -> dict:
                 for k in (
                     "status",
                     "kind",
+                    "ac_pf_error",
                     "ac_pf_converged_count",
                     "ac_pf_total_snapshots",
                 )
@@ -192,6 +193,10 @@ def classify(
     if status == "completed":
         if read.get("kind") != "ac_pf":
             return out("completed")
+        from services.run_grid_pf import flow_failed
+
+        if flow_failed(read):
+            return out("failed")
         counts = _counts(read)
         if counts is None:
             return out("uncertain", "convergence_unknown")
@@ -1018,7 +1023,7 @@ def _classify_write(note: dict | None, read: dict | None) -> dict:
     extra = [
         p
         for p in diff
-        if not _allowed(note, p, carriers)
+        if not _allowed(note, p, carriers, diff)
         and not _output_emptied(p, before, read.get("state"))
     ]
     if extra:
@@ -1202,9 +1207,11 @@ _IDENTITY_STORE = "component_ids"  # services.component_identity._KEY
 _EDIT_KEPT_KEY = "assistant_edit_kept_run"  # services.dispatch_status.EDIT_KEPT_KEY
 
 
-def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
+def _allowed(
+    note: dict, path: str, carriers: set[str] = frozenset(), diff=frozenset()
+) -> bool:
     """A path the call named: a cell write its cell, a create/delete its rows,
-    and the new carriers its rows name (`_new_carriers`)."""
+    and the new carriers its rows name (`_new_carriers`). `diff`: every changed path."""
     cls = note["cls"]
     if path == f"/meta/{_EDIT_KEPT_KEY}" and all(
         i["kind"] == "cell" for i in note["items"]
@@ -1234,13 +1241,18 @@ def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
                 return True
             # A rating write owns that row's own marker cell (psse-import 05): entering
             # s_nom / p_nom marks it stated. Only that cell, only on the row written.
+            # When it does, a transformer's impedance follows, since it is per unit of the rating.
             from services.assumed_rating import SOURCE_COLUMN
 
-            if (
-                item["attr"] in SOURCE_COLUMN
-                and path == f"/{cls}/{item['name']}/{SOURCE_COLUMN[item['attr']]}"
-            ):
-                return True
+            if item["attr"] in SOURCE_COLUMN:
+                row = f"/{cls}/{item['name']}/"
+                marker = row + SOURCE_COLUMN[item["attr"]]
+                if path == marker or (
+                    cls == "Transformer"
+                    and marker in diff
+                    and path in {row + field for field in ("r", "x", "g", "b")}
+                ):
+                    return True
         elif path.startswith("/user_ts/") and _own_series(note, item, path):
             return True
         elif path.startswith(f"/{cls}/{item['name']}/"):
@@ -1275,7 +1287,8 @@ def extra_paths(note: dict, before, read: dict) -> list[str] | _Uncomparable:
     return [
         p
         for p in diff
-        if not _allowed(note, p, carriers) and not _output_emptied(p, before, after)
+        if not _allowed(note, p, carriers, diff)
+        and not _output_emptied(p, before, after)
     ]
 
 
@@ -1929,11 +1942,14 @@ def _read_file(fmt: str, data: bytes, *, filename=None, export: bool = False):
     return n
 
 
-# MATPOWER (row AA04-P5) carries buses, their summed static loads, generators
-# and lines, rounded to 4 decimals; nothing else. `_matpower_holds` compares
+# MATPOWER (row AA04-P5) carries one snapshot: buses, their summed loads and shunts,
+# generators, lines and transformers, sizes and powers rounded to 4 decimals;
+# nothing else. `_matpower_holds` compares
 # those fields of the parsed file with the live network, by position (the
 # file numbers buses 1..N in the live order), written apart from the exporter.
-MATPOWER_CLASSES = frozenset({"Bus", "Load", "Generator", "Line"})
+MATPOWER_CLASSES = frozenset(
+    {"Bus", "Load", "Generator", "Line", "Transformer", "ShuntImpedance"}
+)
 # Rows in every network, never content a file carries.
 _STANDARD_TYPES = frozenset({"LineType", "TransformerType"})
 # A field the file rounds to 4 decimals is within half a unit of the 4th
@@ -1957,10 +1973,95 @@ def _matpower_bus_types(text: str) -> list[int]:
     return [int(float(row[1])) for row in rows if row]
 
 
-def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
-    """The live network's MATPOWER fields against the parsed file.
+def _want_bus_types(gens, circuits, buses) -> list[int]:
+    """The bus types of the generators that are on: in each part of the network
+    joined by circuits that are on, the bus of the first Slack generator (or the
+    first of any) is the reference, and the other Slack and PV ones hold a voltage."""
+    import networkx as nx
 
-    Not compared: Pg (the exporter's dispatch guess, not network data), and the
+    graph = nx.Graph()
+    graph.add_nodes_from(buses)
+    graph.add_edges_from(
+        row[:2] for rows in circuits.values() for row in rows if row[-1]
+    )
+    part = {b: k for k, own in enumerate(nx.connected_components(graph)) for b in own}
+    out, first, slack = dict.fromkeys(buses, 1), {}, {}
+    for gen in gens.itertuples():
+        if gen.control in ("PV", "Slack"):
+            out[gen.bus] = 2
+        first.setdefault(part[gen.bus], gen.bus)
+        if gen.control == "Slack":
+            slack.setdefault(part[gen.bus], gen.bus)
+    out |= dict.fromkeys((first | slack).values(), 3)
+    return [out[bus] for bus in buses]
+
+
+def _transformer_without_size(live):
+    """Which transformers have neither a size nor a type that gives one: MATPOWER
+    cannot hold them, since their impedance is per unit of that size."""
+    import numpy as np
+
+    size = live.transformers.s_nom
+    return (live.transformers.type == "") & ~((size > 0) & np.isfinite(size))
+
+
+def _branch_circuits(n):
+    """The circuits of `n` on 1 MVA, by class, and what each bus has to earth.
+
+    `n` is a throwaway: PyPSA's own calculation (types, a transformer's own base,
+    T model) writes to it. A circuit is (bus on the tap's side, other bus,
+    impedance, charging, ratio, angle, on), so that a transformer with its tap at
+    either end reads the same. The iron losses count at the buses at its ends."""
+    n.calculate_dependent_values()
+    earth = dict.fromkeys(n.buses.index, 0j)
+    for shunt in n.shunt_impedances.itertuples():
+        if shunt.active:
+            earth[shunt.bus] += complex(shunt.g_pu, shunt.b_pu)
+    circuits = {"Line": [], "Transformer": []}
+    for cls, out in circuits.items():
+        for row in n.static(cls).itertuples():
+            ends, ratio, angle = (row.bus0, row.bus1), 1.0, 0.0
+            if cls == "Transformer":
+                ratio, angle = row.tap_ratio or 1.0, row.phase_shift
+                if row.tap_side:
+                    ends, angle = ends[::-1], -angle
+            if row.active:
+                earth[ends[0]] += row.g_pu / 2 / ratio**2
+                earth[ends[1]] += row.g_pu / 2
+            out.append(
+                (*ends, row.r_pu, row.x_pu, row.b_pu, ratio, angle, bool(row.active))
+            )
+    return circuits, earth
+
+
+def _matpower_snapshot(live, text: str):
+    """The live snapshot that the file names in its header, on one line of at most 100 characters. None: it names
+    none, or one that several snapshots read as."""
+    import re
+
+    def shown(at) -> str:
+        words = " ".join(str(x) for x in (at if isinstance(at, tuple) else (at,)))
+        plain = "".join(c if c.isprintable() else " " for c in words)
+        return " ".join(plain.split())[:100]
+
+    named = re.search(r"^%% Snapshot: (.*?)\. Demand", text, re.MULTILINE)
+    found = [at for at in live.snapshots if named and named[1] == shown(at)]
+    return found[0] if len(found) == 1 else None
+
+
+def _in_service(live, at):
+    """``live`` with only the rows that exist and are on in the snapshot ``at`` left on."""
+    copy = live.copy(snapshots=live.snapshots[:0])
+    for cls in MATPOWER_CLASSES - {"Bus"}:
+        mask = live.c[cls].get_activity_mask().loc[at]
+        copy.static(cls)["active"] = mask.reindex(copy.static(cls).index).astype(bool)
+    return copy
+
+
+def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
+    """The live network's MATPOWER fields against the parsed file, at the snapshot the file names.
+
+    Not compared: Pg (a generator's fixed output, else a guess), and the
     fields of carried classes that MATPOWER has no column for (carrier,
     coordinates, line length...)."""
     import math
@@ -1971,7 +2072,28 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
     def rounded(file_value, live_value) -> bool:
         return abs(float(file_value) - float(live_value)) <= MATPOWER_ABS
 
+    def ratings_hold(rows, read) -> bool:
+        """0 is "no limit" in the file: it stands for a rating that an importer assumed, and for one that is
+        none (0, infinite). The reader gives it an assumed one of its own; every other rating is the live one."""
+        for (_, a), (_, b) in zip(rows.iterrows(), read.iterrows(), strict=True):
+            stated = 0 < a.s_nom < math.inf and (
+                a.get("s_nom_source") != "assumed" or bool(a.get("own_rating"))
+            )
+            if (b.s_nom_source != "assumed") != stated:
+                return False
+            if stated and not rounded(b.s_nom, a.s_nom):
+                return False
+        return True
+
     try:
+        at = _matpower_snapshot(live, text)
+        if at is None:
+            return False
+
+        def value(cls, attr):
+            return live.get_switchable_as_dense(cls, attr).loc[at]
+
+        now = _in_service(live, at)
         buses = list(live.buses.index)
         name = {bus: f"bus_{i + 1}" for i, bus in enumerate(buses)}
         if list(parsed.buses.index) != [name[b] for b in buses]:
@@ -1979,18 +2101,19 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         for bus in buses:
             if not same(
                 parsed.buses.at[name[bus], "v_nom"], live.buses.at[bus, "v_nom"]
+            ) or not same(
+                parsed.buses.at[name[bus], "v_mag_pu_set"],
+                value("Bus", "v_mag_pu_set")[bus],
             ):
                 return False
-        types = [
-            _MATPOWER_BUS_TYPE.get(live.buses.at[bus, "control"], 1) for bus in buses
-        ]
-        if _matpower_bus_types(text) != types:
-            return False
-        # Demand sits on the bus: one load per bus with any, its static sums.
+        # Demand sits on the bus: one load per bus with any, the sums of those on.
         want = {}
         for i, bus in enumerate(buses):
-            rows = live.loads[live.loads.bus == bus]
-            pd_, qd = float(rows.p_set.sum()), float(rows.q_set.sum())
+            rows = now.loads.index[(now.loads.bus == bus) & now.loads.active]
+            pd_, qd = (
+                -float((value("Load", attr)[rows] * live.loads.sign[rows]).sum())
+                for attr in ("p_set", "q_set")
+            )
             if round(pd_, 4) or round(qd, 4):
                 want[f"load_{i + 1}"] = (name[bus], pd_, qd)
         got = {
@@ -2007,27 +2130,62 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         gens = list(live.generators.index)
         if list(parsed.generators.index) != [f"gen_{i + 1}" for i in range(len(gens))]:
             return False
+        most, least = value("Generator", "p_max_pu"), value("Generator", "p_min_pu")
         for i, gen in enumerate(gens):
             a, b = live.generators.loc[gen], parsed.generators.loc[f"gen_{i + 1}"]
             if (
                 b.bus != name.get(a.bus)
-                or not rounded(b.p_nom, a.p_nom)
-                or not rounded(b.p_min_pu * b.p_nom, float(a.p_min_pu) * float(a.p_nom))
+                or bool(b.active) != bool(now.generators.at[gen, "active"])
+                or not rounded(b.p_nom, float(most[gen]) * float(a.p_nom))
+                or (b.p_nom and not rounded(b.p_min_pu * b.p_nom, least[gen] * a.p_nom))
                 or not rounded(b.marginal_cost, a.marginal_cost)
             ):
                 return False
         lines = list(live.lines.index)
         if list(parsed.lines.index) != [f"line_{i + 1}" for i in range(len(lines))]:
             return False
-        for i, line in enumerate(lines):
-            a, b = live.lines.loc[line], parsed.lines.loc[f"line_{i + 1}"]
-            if (
-                b.bus0 != name.get(a.bus0)
-                or b.bus1 != name.get(a.bus1)
-                or not all(same(b[k], a[k]) for k in ("r", "x", "b"))
-                or not rounded(b.s_nom, a.s_nom)
-            ):
+        if not ratings_hold(live.lines, parsed.lines):
+            return False
+        # The live network as it is: PyPSA's calculation works on copies.
+        ours, theirs = now, parsed.copy(snapshots=parsed.snapshots[:0])
+        ours.remove(
+            "Transformer", live.transformers.index[_transformer_without_size(live)]
+        )
+        (want_c, want_e), (got_c, got_e) = (
+            _branch_circuits(ours),
+            _branch_circuits(theirs),
+        )
+        types = _want_bus_types(now.generators[now.generators.active], want_c, buses)
+        if _matpower_bus_types(text) != types:
+            return False
+        # The controls that the parsed network has at each bus say the same.
+        for bus, kind in zip(buses, types, strict=True):
+            on = parsed.generators[parsed.generators.active]
+            read = on.control[on.bus == name[bus]].map(_MATPOWER_BUS_TYPE)
+            if max(read, default=1) != kind:
                 return False
+        for cls, rows in want_c.items():
+            if len(rows) != len(got_c[cls]):
+                return False
+            for a, b in zip(rows, got_c[cls], strict=True):
+                if (
+                    b[:2] != (name.get(a[0]), name.get(a[1]))
+                    or b[-1] != a[-1]
+                    or not all(
+                        same(y, x) for x, y in zip(a[2:-1], b[2:-1], strict=True)
+                    )
+                ):
+                    return False
+        # A type brings its own rating (`_branch_circuits` has read it into `ours`).
+        sized = ours.transformers.assign(own_rating=ours.transformers["type"] != "")
+        if not ratings_hold(sized, theirs.transformers):
+            return False
+        if not all(
+            same(got_e[name[bus]].real, value.real)
+            and same(got_e[name[bus]].imag, value.imag)
+            for bus, value in want_e.items()
+        ):
+            return False
     except (TypeError, ValueError, KeyError):
         return UNCOMPARABLE
     return True
@@ -2035,9 +2193,10 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
 
 def _matpower_not_carried(live) -> dict[str, int]:
     """{class: rows} MATPOWER cannot carry, and "series": the non-empty time series."""
+    unsized = int(_transformer_without_size(live).sum())
     out = {
         cls: len(live.static(cls))
-        for cls in sorted(
+        for cls in (
             set(live.all_components)
             - DERIVED_CLASSES
             - MATPOWER_CLASSES
@@ -2050,7 +2209,9 @@ def _matpower_not_carried(live) -> dict[str, int]:
         for cls in live.all_components
         for frame in live.dynamic(cls).values()
     )
-    return {**out, **({"series": series} if series else {})}
+    if unsized:
+        out["Transformer"] = unsized
+    return dict(sorted(out.items())) | ({"series": series} if series else {})
 
 
 def _rows(n) -> dict[str, set[str]]:

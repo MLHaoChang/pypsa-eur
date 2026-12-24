@@ -122,7 +122,10 @@ def update_dc_load(
     ``network`` is the live network to edit (None: the project is not open,
     which refuses a PUE or critical-share change). A series that no longer
     matches what the stored spec produces was edited by the user: it is
-    refused (``dc_series_edited``) unless ``overwrite_series``.
+    refused (``dc_series_edited``) unless ``overwrite_series``. While the
+    network's snapshots leave out steps of the stored series (a shorter range,
+    a coarser step, sampled weeks), the change is refused
+    (``dc_range_shortened``): the steps left out would have no load.
 
     ``solver_state`` is the live session's solver state (``solver_config``
     in it), which a candidate change edits under the solver-state lock."""
@@ -215,6 +218,13 @@ def update_dc_load(
             f"dc_load.{units[0]}",
             "project_not_open",
         )
+    from services.user_timeseries import (
+        _refresh_rewritten,
+        _stored_series_of,
+        stored_beyond_the_snapshots,
+    )
+
+    stored_series = _stored_series_of(network)
     saved = None
     if series_changed:
         if (
@@ -227,6 +237,19 @@ def update_dc_load(
                 "cooling plant, workload or ambient",
                 None,
                 "project_not_open",
+            )
+        beyond = stored_beyond_the_snapshots(network, dc_cooling_plant.SERIES_NAMES)
+        if beyond is not None:
+            steps = beyond.get_level_values(-1).unique().sort_values()
+            step_h = steps.to_series().diff().min().total_seconds() / 3600
+            raise DcLoadUpdateError(
+                "dc_load: the project's time steps leave out part of the stored load "
+                f"({steps[0]:%Y-%m-%d %H:%M} to {steps[-1]:%Y-%m-%d %H:%M}, one value "
+                f"every {step_h:g} h), so this change would leave that part without a "
+                "load. Set the full time range with all its periods, that time step and "
+                "no sampled weeks, make the change, then set the time steps back",
+                None,
+                "dc_range_shortened",
             )
         saved = network.loads_t.p_set[_LOADS].copy()
         if not overwrite_series and not _matches_spec(
@@ -304,6 +327,7 @@ def update_dc_load(
         if picked is not None:
             _restore_candidates(network, solver_state, picked)
         raise
+    _refresh_rewritten(network, stored_series)
     return {
         "spec": meta["dc_load"]["spec"],
         "series_changed": series_changed or bool(units),

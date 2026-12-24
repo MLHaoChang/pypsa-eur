@@ -141,6 +141,16 @@ const HAND = {
     return [status, { ...body, binding: { ...body.binding,
       gfm_state: gfm.state === 'not_run' ? 'not_run' : 'shown', control_strategy_state: 'not_run' } }]
   },
+  // A5.2 S6d: Electrical design's bound view. The fixture's campus state has no results, so the view answers 204
+  // (the tab's "Not run yet" gate), as the backend's does; the schedule is read only beside results.
+  '/api/results/displayed/electrical_design': kind => {
+    const state = rec(kind, CE)
+    if (!state.results) return [204, null]
+    const schedule = answered(kind, `${CE}/equipment-schedule`)
+    const [status, body] = bound(kind, 'electrical_design', { state, equipment_schedule: schedule })
+    return [status, { ...body, binding: { ...body.binding, state_state: 'shown',
+      equipment_schedule_state: schedule ? 'shown' : 'unreadable' } }]
+  },
   // Contracts & revenue reads the CFE score too; the fixture's run has none (204), as billing does.
   '/api/results/cfe_score': () => [204, null],
   '/api/results/displayed/grid_risk': () => [200, { status: 'ok', data: GRID_RISK,
@@ -157,7 +167,7 @@ export const TAB_ROUTES = {
   loadflow: ['/api/results/loadflow-view', '/api/results/lines', '/api/results/transformers', '/api/results/prices',
     '/api/results/line_duals', '/api/results/losses', '/api/results/unit_commitment', '/api/results/carrier_kpis'],
   grid_code: [`/api/gridspine/${encodeURIComponent(PROJECT)}/status`, CE],
-  electrical_design: [`/api/gridspine/${encodeURIComponent(PROJECT)}/status`],
+  electrical_design: [`/api/gridspine/${encodeURIComponent(PROJECT)}/status`, '/api/results/displayed/electrical_design'],
   island: ['/api/results/displayed/island'],
   grid_forming: ['/api/results/displayed/grid_forming'],
   flows: ['/api/results/displayed/flows'],

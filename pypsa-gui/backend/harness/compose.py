@@ -598,20 +598,14 @@ def _profile_awareness_block() -> str:
     #
     # So: resolving the active profile is all-or-nothing (without it there is
     # genuinely nothing to say), and everything after it degrades instead.
+    from services import llm_config
     try:
-        from services import llm_config
         profiles, active_id = llm_config.load_profiles()
-        by_id = {p.id: p for p in profiles}
-        active = by_id.get(active_id)
+        active = llm_config.resolve_active()
+    except llm_config.ActiveProfileUnusableError:
+        return ""  # none is active: naming another would be wrong
     except Exception:  # noqa: BLE001 — prompt meta must never abort a turn
         logger.warning("chat: profile awareness block unavailable", exc_info=True)
-        return ""
-    if active is None:
-        # Not reachable today — `load_profiles` synthesizes the built-ins on
-        # every read and only accepts a stored active id that is among the
-        # ids it actually loaded, so the lookup always hits. Kept because
-        # this function's contract is "never raises", and a KeyError here
-        # would be a turn-level failure rather than a missing sentence.
         return ""
 
     block = f"Active model profile: {active.label}."

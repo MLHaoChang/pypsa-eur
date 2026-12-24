@@ -1,6 +1,6 @@
 # Results workbook Summary and About carry engine keys, 15-digit floats and 'not_established'
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there, workbook opened)
 Severity: minor
 Area: finance-2 (e2e walkthrough 2026-12-09)
 

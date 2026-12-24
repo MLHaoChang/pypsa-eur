@@ -154,7 +154,10 @@ _AMMONIA = {
         Generator={"__buy_nh3": "Bought-in ammonia", "__lost_nh3": "Ammonia shortfall"},
         Link={"haber_bosch": "Ammonia synthesis (Haber-Bosch)"},
         Load={"nh3_delivery": "Ammonia delivery"},
-        Store={"nh3_tank": "Ammonia tank"},
+        Store={
+            "nh3_tank": "Ammonia tank",
+            "nh3_tank_existing": "Existing ammonia tank",
+        },
     ),
 }
 

@@ -200,6 +200,74 @@
    "frontend": "load"
   },
   {
+   "why": "a load named as a data hall",
+   "cls": "Load",
+   "row": {
+    "name": "it_load",
+    "carrier": "AC",
+    "bus": "B1"
+   },
+   "buses": {
+    "B1": "AC",
+    "H": "H2",
+    "HT": "heat",
+    "G": "gas"
+   },
+   "backend": "dataHall",
+   "frontend": "dataHall"
+  },
+  {
+   "why": "a load whose carrier is a data centre",
+   "cls": "Load",
+   "row": {
+    "name": "tenant",
+    "carrier": "data centre",
+    "bus": "B1"
+   },
+   "buses": {
+    "B1": "AC",
+    "H": "H2",
+    "HT": "heat",
+    "G": "gas"
+   },
+   "backend": "dataHall",
+   "frontend": "dataHall"
+  },
+  {
+   "why": "a name that only holds the letters it",
+   "cls": "Load",
+   "row": {
+    "name": "transit_load",
+    "carrier": "AC",
+    "bus": "B1"
+   },
+   "buses": {
+    "B1": "AC",
+    "H": "H2",
+    "HT": "heat",
+    "G": "gas"
+   },
+   "backend": "load",
+   "frontend": "load"
+  },
+  {
+   "why": "a heat load of a data hall is an offtake",
+   "cls": "Load",
+   "row": {
+    "name": "data hall heat",
+    "carrier": "heat",
+    "bus": "B1"
+   },
+   "buses": {
+    "B1": "AC",
+    "H": "H2",
+    "HT": "heat",
+    "G": "gas"
+   },
+   "backend": "offtake",
+   "frontend": "offtake"
+  },
+  {
    "why": "a line",
    "cls": "Line",
    "row": {

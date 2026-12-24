@@ -1,6 +1,6 @@
 # Process walk 10: Renewables IPP: the eight example cases are not reachable; Guided and Expert say 'Project variants: not set'
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there)
 Severity: minor
 Area: process (WALK-E2E-1, WALK-FIX-1: file)
 

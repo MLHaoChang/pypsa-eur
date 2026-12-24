@@ -31,7 +31,7 @@ from gridspine.handoff.dyr_writer import (
     check_model,
     format_record,
 )
-from gridspine.ingest.campus import build_campus
+from gridspine.ingest.campus import LOAD_KINDS, LoadKind, build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.templates import unit_params as UP
 from tests.gridspine.test_campus_bundle import _plant_and_model_set, bundle, read, rows
@@ -432,6 +432,28 @@ def test_stating_the_default_models_changes_nothing(tmp_path):
 # --- the model assignment ----------------------------------------------------------
 
 
+def _kinds(**kinds):
+    """The reference campus with these loads' kinds; a load it lacks is a copy of DC_LOAD."""
+    s = spec()
+    units = s["campus"]["units"]
+    load = units["DC_LOAD"]
+    for uid, kind in kinds.items():
+        units[uid] = {**load, **({"load_kind": kind} if kind else {})}
+    return s
+
+
+def _hour(s):
+    """The reference hour for ``s``: a load it adds draws 1 MW."""
+    r = rows()
+    more = [{**r[r["unit_id"] == "DC_LOAD"].iloc[0], "unit_id": u, "p_mw": -1.0} for u in s["campus"]["units"]
+            if u not in set(r["unit_id"])]
+    return pd.concat([r, pd.DataFrame(more)], ignore_index=True)
+
+
+def _it():
+    return _kinds(DC_LOAD="it")
+
+
 def _table(b):
     return pd.read_csv(b.path / CB.ASSIGNMENT, keep_default_na=False).set_index(
         "unit_id"
@@ -448,7 +470,7 @@ def test_every_unit_has_one_assignment_row_with_a_known_status(tmp_path):
 
 
 def test_the_statuses_of_the_reference_campus(tmp_path):
-    _, b = bundle(tmp_path)
+    _, b = bundle(tmp_path, _it())
     t = _table(b)
     assert t["status"].to_dict() == {
         "GRID": "modelled",
@@ -483,7 +505,7 @@ def test_the_statuses_of_the_reference_campus(tmp_path):
 
 
 def test_the_dc_load_is_pending_refused_by_name_in_the_table_and_readme(tmp_path):
-    _, b = bundle(tmp_path)
+    _, b = bundle(tmp_path, _it())
     note = _table(b).at["DC_LOAD", "note"]
     assert note.startswith(
         "DC load model (constant-power electronic share): parameters by name in "
@@ -493,12 +515,12 @@ def test_the_dc_load_is_pending_refused_by_name_in_the_table_and_readme(tmp_path
     assert f"| DC_LOAD | load | - | pending | {note} |" in text
     assert (
         "The DC load model's electronic-load parameters and their sources are in "
-        "dc_load_models.csv." in text
+        "dc_load_models.csv, for the IT loads only." in text
     )
 
 
 def test_the_dc_load_parameters_are_named_and_sourced_per_load(tmp_path):
-    _, b = bundle(tmp_path)
+    _, b = bundle(tmp_path, _it())
     t = pd.read_csv(b.path / CB.DC_LOAD_CSV)
     assert list(t.columns) == CB.DC_LOAD_COLUMNS
     assert set(t["unit_id"]) == {"DC_LOAD"} and set(t["model"]) == {"CMLDBLU2"}
@@ -509,13 +531,20 @@ def test_the_dc_load_parameters_are_named_and_sourced_per_load(tmp_path):
         "Vd2": 0.50,
         "frcel": 0.85,
     }
-    assert set(t["source"]) == {
+    source = (
         "name: WECC Composite Load Model Specification (MVS, April 2021), Electronic "
         "Load Model; value: WECC MVS, Interim Data Center Load Representation in the "
-        "WECC Composite Load Model, September 2025 (interim; posted as a draft), "
+        "WECC Composite Load Model, draft, September 2025 (interim), "
         "generic example (assumed)"
+    )
+    # GK L7: the source's Fel is a whole data centre's, cooling fans beside it
+    fel = "Fel 0.90 (assumed) is the source's share of a whole data centre, its cooling fans being the other 0.10; a campus that states cooling as a load of its own counts part of it twice"
+    assert dict(zip(t["parameter"], t["source"])) == {
+        **dict.fromkeys(("PFel", "Vd1", "Vd2", "frcel"), source),
+        "Fel": f"{fel}; {source}",
     }
-    assert CB._placeholder(t["source"].iloc[0])  # a typical value, never "modelled"
+    assert _table(b).at["DC_LOAD", "note"].endswith(fel)
+    assert t["source"].map(CB._placeholder).all()  # a typical value, never "modelled"
     with pytest.raises(NoPublicLayout, match="CMLDBLU2"):
         DW.check_model("CMLDBLU2", CB.DYR_VERSION)
 
@@ -581,6 +610,249 @@ def test_a_dc_load_set_with_a_missing_or_extra_name_is_refused(drop, add):
         CB.check_dc_load(params)
 
 
+# --- the load model by load kind (package G, G2) --------------------------------------
+
+NO_MODEL = "static in the .raw, no dynamic model; how it rides through a voltage dip is not represented"
+
+
+def _files(b):
+    return {
+        p.relative_to(b.path).as_posix(): p.read_bytes()
+        for p in b.path.rglob("*")
+        if p.is_file()
+    }
+
+
+@pytest.mark.parametrize("kind", [k for k in LOAD_KINDS if k != "it"])
+def test_a_load_of_another_kind_gets_no_load_model_and_names_its_kind(tmp_path, kind):
+    _, b = bundle(tmp_path, _kinds(DC_LOAD=kind))
+    row = _table(b).loc["DC_LOAD"]
+    assert (row["status"], row["records"], row["note"]) == (
+        "missing",
+        "",
+        f"load kind {kind}: {NO_MODEL}",
+    )
+    man, text = json.loads(read(b, "manifest.json")), read(b, "README.md")
+    assert not (b.path / CB.DC_LOAD_CSV).exists()
+    assert CB.DC_LOAD_CSV not in man["files"] and CB.DC_LOAD_CSV not in text
+    assert man["load_models"] == {
+        "DC_LOAD": {"load_kind": kind, "kind_source": "user", "model": None}
+    }
+    assert "A load with the status missing is a constant load in the .raw." in text
+
+
+def test_a_load_of_no_stated_kind_says_so_and_is_never_taken_as_it(tmp_path):
+    _, b = bundle(tmp_path)  # its name, DC_LOAD, and its bus decide nothing
+    assert _table(b).at["DC_LOAD", "note"] == f"load kind not stated: {NO_MODEL}"
+    assert json.loads(read(b, "manifest.json"))["load_models"] == {
+        "DC_LOAD": {"load_kind": None, "kind_source": None, "model": None}
+    }
+
+
+def test_a_mixed_campus_gives_parameters_to_its_it_loads_only(tmp_path):
+    s = _kinds(DC_LOAD="it", IT_2="it", EL1="electrolysis", X=None)
+    _, b = bundle(tmp_path, s, _hour(s))
+    assert _table(b)["status"][["DC_LOAD", "IT_2", "EL1", "X"]].tolist() == [
+        "pending", "pending", "missing", "missing",
+    ]  # fmt: skip
+    csv = pd.read_csv(b.path / CB.DC_LOAD_CSV)
+    assert csv["unit_id"].value_counts().to_dict() == {"DC_LOAD": 5, "IT_2": 5}
+    text = read(b, "README.md")
+    assert "for the IT loads only." in text and "status missing" in text
+
+
+def test_the_kind_moves_no_raw_dyr_v35_or_emt_byte(tmp_path):
+    a, b = (
+        _files(bundle(tmp_path / str(k), _kinds(DC_LOAD=k))[1]) for k in (None, "it")
+    )
+    assert {f for f in a.keys() | b.keys() if a.get(f) != b.get(f)} == {
+        "README.md",
+        "manifest.json",
+        CB.ASSIGNMENT,
+        CB.DC_LOAD_CSV,
+    }
+
+
+def test_the_callers_kinds_fill_in_and_the_campus_files_own_kind_wins(tmp_path):
+    given = {"DC_LOAD": "it", "EL1": "it", "OFF": "offices", "NS": "it"}
+    s = _kinds(
+        DC_LOAD=None,
+        EL1="electrolysis",
+        OFF={"value": "offices", "source": "template"},
+        NS={"value": "not_stated", "source": "user"},
+        X=None,
+    )
+    camp = build_campus(s)
+    assert CB.kinds_of_loads(camp, given) == {
+        "DC_LOAD": LoadKind("it", "site_facts"),
+        "EL1": LoadKind("electrolysis", "user"),
+        "OFF": LoadKind("offices", "template"),
+        "NS": LoadKind(None, "user"),
+        "X": LoadKind(None, None),
+    }
+    b = CB.export_campus_bundle(tmp_path, camp, _hour(s), "h18", load_kinds=given)
+    assert set(pd.read_csv(b.path / CB.DC_LOAD_CSV)["unit_id"]) == {"DC_LOAD"}
+    # GK M3: the manifest says of every load what it is and who said so
+    assert json.loads(read(b, "manifest.json"))["load_models"] == {
+        "DC_LOAD": {"load_kind": "it", "kind_source": "site_facts", "model": "CMLDBLU2", "assumed_fel": 0.9},
+        "EL1": {"load_kind": "electrolysis", "kind_source": "user", "model": None},
+        "OFF": {"load_kind": "offices", "kind_source": "template", "model": None},
+        "NS": {"load_kind": None, "kind_source": "user", "model": None},
+        "X": {"load_kind": None, "kind_source": None, "model": None},
+    }
+
+
+@pytest.mark.parametrize("site, used", [("cooling", None), ("it", "it"), (None, "it")])
+def test_a_templates_kind_that_the_site_now_contradicts_is_not_used(tmp_path, site, used):
+    """GK condition 1: neither kind is used; the source stays as written and the reason names both."""
+    s = _kinds(DC_LOAD={"value": "it", "source": "template"})
+    given = {"DC_LOAD": site} if site else {}
+    b = CB.export_campus_bundle(tmp_path, build_campus(s), rows(), "h18", load_kinds=given)
+    model = json.loads(read(b, "manifest.json"))["load_models"]["DC_LOAD"]
+    assert (model["load_kind"], model["kind_source"]) == (used, "template")
+    assert (b.path / CB.DC_LOAD_CSV).exists() is (used == "it")
+    if used:
+        assert "contradicts" not in model
+        return
+    assert model["model"] is None
+    assert model["contradicts"] == {"campus_file": "it", "site_facts": "cooling"}
+    assert _table(b).at["DC_LOAD", "note"] == (
+        "load kind not used, the campus file's template says it and the site's facts say cooling: " + NO_MODEL
+    )
+
+
+def test_a_users_kind_wins_over_a_site_that_says_another(tmp_path):
+    s = _kinds(DC_LOAD="it")
+    camp = build_campus(s)
+    assert CB.kinds_of_loads(camp, {"DC_LOAD": "cooling"}) == {"DC_LOAD": LoadKind("it", "user")}
+
+
+def test_the_three_ways_to_have_no_kind_stay_apart_and_give_no_parameters(tmp_path):
+    """GK condition 4."""
+    s = _kinds(
+        DC_LOAD=None,
+        OPEN={"value": "not_stated", "source": "user"},
+        MOVED={"value": "it", "source": "template"},
+    )
+    given = {"OPEN": "it", "MOVED": "offices"}
+    b = CB.export_campus_bundle(tmp_path, build_campus(s), _hour(s), "h18", load_kinds=given)
+    assert not (b.path / CB.DC_LOAD_CSV).exists()
+    models = json.loads(read(b, "manifest.json"))["load_models"]
+    assert {m["load_kind"] for m in models.values()} == {None}
+    notes = _table(b)["note"][list(models)]
+    assert notes["DC_LOAD"] == f"load kind not stated: {NO_MODEL}"
+    assert notes["OPEN"] == f"load kind left open by the user: {NO_MODEL}"
+    assert notes["MOVED"].startswith("load kind not used, ")
+
+
+def test_the_kinds_source_is_no_source_of_a_value():
+    """GK condition 2: ``template`` never enters the campus's value list, whose sources are of numbers."""
+    camp = build_campus(_kinds(DC_LOAD={"value": "it", "source": "template"}))
+    plain = build_campus(spec())
+    pd.testing.assert_frame_equal(camp.params, plain.params)
+    assert "template" not in set(camp.params["source"]) and camp.assumptions == plain.assumptions
+
+
+@pytest.mark.parametrize("source", ["user", "template"])
+def test_a_stated_it_load_gets_the_model_whoever_stated_it(tmp_path, source):
+    _, b = bundle(tmp_path, _kinds(DC_LOAD={"value": "it", "source": source}))
+    assert _table(b).at["DC_LOAD", "status"] == "pending"
+    assert json.loads(read(b, "manifest.json"))["load_models"] == {
+        "DC_LOAD": {"load_kind": "it", "kind_source": source, "model": "CMLDBLU2", "assumed_fel": 0.9}
+    }
+
+
+def test_a_static_load_still_counts_as_open(tmp_path):
+    """GK M1: a case with one static load does not read as complete."""
+    _, b = bundle(tmp_path, _kinds(DC_LOAD="cooling"))
+    assert "missing" in set(_table(b)["status"])
+    assert "| DC_LOAD | load | - | missing |" in read(b, "README.md")
+
+
+@pytest.mark.parametrize(
+    "given, match",
+    [
+        ({"DC_LOAD": "server"}, "unknown load kind 'server'"),
+        ({"PV1": "it"}, "not loads of campus"),
+        ({"NOPE": "it"}, "not loads of campus"),
+    ],
+)
+def test_a_callers_kind_that_does_not_fit_is_refused(given, match):
+    with pytest.raises(ContractError, match=match):
+        CB.kinds_of_loads(build_campus(spec()), given)
+
+
+@pytest.mark.parametrize("kind", ["server", "", None, ["it"], 1, True])
+@pytest.mark.parametrize("tagged", [False, True])
+def test_a_campus_with_an_unknown_load_kind_is_refused_by_name(kind, tagged):
+    s = _kinds(DC_LOAD="it")
+    s["campus"]["units"]["DC_LOAD"]["load_kind"] = (
+        {"value": kind, "source": "user"} if tagged else kind
+    )
+    with pytest.raises(ContractError) as e:
+        build_campus(s)
+    assert str(e.value) == (
+        f"units.DC_LOAD.load_kind: unknown load kind {kind!r}; "
+        f"allowed {[*LOAD_KINDS, 'not_stated']}"
+    )
+
+
+@pytest.mark.parametrize(
+    "stated, words",
+    [
+        ("x" * 501, "unknown load kind 'xxxxx"),
+        ("x" * 60, f"unknown load kind '{'x' * 60}'; "),
+        (10**400, "unknown load kind a whole number of about 401 digits; "),
+        (2**64, f"unknown load kind {2**64}; "),
+        ({"value": {"a": "x" * 9999}, "source": "user"}, "unknown load kind {'a': 'xxxxx"),
+        ({"value": "it", "source": "x" * 9999}, "unknown source 'xxxxx"),
+        ({"value": "it", "source": [["user"] * 9999]}, "unknown source [['user', 'user', "),
+        ({"value": (1,), "source": "user"}, "unknown load kind (1,); "),
+        ({}, "nothing else, got neither"),
+        ({"value": "it", "x" * 9999: 1}, "nothing else, got 'value', 'xxxxx"),
+        ({c: 1 for c in "abcd"}, "nothing else, got 'a', 'b', 'c', 'd'"),
+        ({i: 1 for i in range(9999)}, "nothing else, got 0, 1, 2, 3, 9995 more"),
+    ],
+)
+def test_a_refused_load_kind_is_named_in_short(stated, words):
+    s = _kinds(DC_LOAD="it")
+    s["campus"]["units"]["DC_LOAD"]["load_kind"] = stated
+    with pytest.raises(ContractError) as e:
+        build_campus(s)
+    text = str(e.value)
+    assert text.startswith("units.DC_LOAD.load_kind: ") and words in text + "; "
+    assert len(text) < 300
+
+
+@pytest.mark.parametrize(
+    "kind, match",
+    [
+        ({"value": "it", "source": "assumed"}, r"unknown source 'assumed'; allowed \['template', 'user'\]"),
+        ({"value": "it", "source": ["user"]}, "unknown source"),
+        ({"value": "it"}, "needs a value and a source"),
+        ({"source": "user"}, "needs a value and a source"),
+        ({}, "needs a value and a source"),
+        ({"value": "it", "source": "user", "note": "x"}, "needs a value and a source"),
+        ({"value": "not_stated", "source": "template"}, "only the user can state"),
+    ],
+)
+def test_a_malformed_load_kind_is_refused(kind, match):
+    s = _kinds(DC_LOAD="it")
+    s["campus"]["units"]["DC_LOAD"]["load_kind"] = kind
+    with pytest.raises(ContractError, match=rf"units\.DC_LOAD\.load_kind: .*{match}"):
+        build_campus(s)
+
+
+@pytest.mark.parametrize("unit", ["PV1", "BESS1", "GEN1"])
+def test_only_a_load_may_state_a_load_kind(unit):
+    s = spec()
+    s["campus"]["units"][unit]["load_kind"] = "it"
+    with pytest.raises(
+        ContractError, match=rf"units\.{unit}\.load_kind: only a load has a load kind"
+    ):
+        build_campus(s)
+
+
 def test_the_bundle_checks_the_dc_load_set(tmp_path, monkeypatch):
     monkeypatch.setitem(CB.DC_LOAD_PARAMS, "Vd2", 0.9)
     with pytest.raises(ContractError, match="must be below Vd1"):
@@ -589,8 +861,8 @@ def test_the_bundle_checks_the_dc_load_set(tmp_path, monkeypatch):
 
 #: master 3cb8c91b, the reference campus without its load (recorded before DC 48 PR2).
 NO_LOAD_MASTER_SHA256 = {
-    "README.md": "31778c5ddbe57f2765eac92f8f2b019fc76802859ac51dcdc0b8b49ec512ba25",
-    "manifest.json": "4e1afcb0c2175d3b65832f761aba0a0437a8aed2d7937e20b73b2e146c6e5fd4",  # DC 50 PR-1: the EMT data_hash (network files; commits 8a25f1f2, 5b04f9a6, be364467, eb8a03b4)
+    "README.md": "9441f4193b9242ced22427a6866fe23b956ba3634854bfb79b84f6c920f57d4a",
+    "manifest.json": "946865d8c0c138d9086bac9ef6f87cc26f70a3281c055db3edd872574d9a97d3",  # DC 50 PR-1: the EMT data_hash (network files; commits 8a25f1f2, 5b04f9a6, be364467, eb8a03b4)
     "model_assignment.csv": "779d62a8f50647b6d23a9e2412cd92cd2f8a41587af66a1900018c984bf01d32",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
 }
@@ -825,7 +1097,7 @@ def test_a_compensator_is_listed_as_missing(tmp_path):
 
 
 def test_the_dc_load_sidecar_line_follows_the_load_rows(tmp_path):
-    camp, b = bundle(tmp_path / "b")
+    camp, b = bundle(tmp_path / "b", _it())
     line = "The DC load model's electronic-load parameters and their sources are in"
     gfm = pd.read_csv(b.path / "gfm_models.csv")
     grid_id = tuple(json.loads(read(b, "manifest.json"))["event"]["trip_machine"])
@@ -833,7 +1105,7 @@ def test_the_dc_load_sidecar_line_follows_the_load_rows(tmp_path):
     for table, present in ((b.assignment, True), (no_load, False)):
         out = tmp_path / f"README_{present}.md"
         CB._readme(
-            out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table
+            out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table, {}
         )
         assert (line in out.read_text()) is present
 
@@ -919,12 +1191,10 @@ def test_a_combined_cycle_steam_turbine_follows_its_gas_turbine_through_a_lag(tm
     ]
     g, t = _record(b, "GGOV1"), _record(b, "TGOV1")
     assert g["trate"] == pytest.approx(10.0 * 2 / 3, abs=5e-6)
-    # No free droop: the ST's R is its GT's, its limits the GT's valve limits.
-    assert (
-        (t["r"], t["vmax"], t["vmin"])
-        == (g["r"], g["vmax"], g["vmin"])
-        == (0.04, 1.0, 0.15)
-    )
+    # No free droop: the ST's R is its GT's, its limits the GT's valve limits,
+    # converted from its P_n to its MBASE (10 MW of 12.5 MVA).
+    assert (g["r"], g["vmax"], g["vmin"]) == (0.04, 1.0, 0.15)
+    assert (t["r"], t["vmax"], t["vmin"]) == (0.05, 0.8, 0.12)
     assert (t["t1"], t["t2"], t["t3"], t["dt"]) == (30.0, 1.0, 1.0, 0.0)
     d = b.drafted[b.drafted["unit"] == "GEN1_ST"]
     src = d[d["record"] == "TGOV1"].set_index("param")["source"]
@@ -1252,6 +1522,6 @@ def test_the_ledger_derives_the_split_and_states_the_st_limits_basis(tmp_path):
     text = read(b, "README.md")
     assert CB.LEDGER_CC_LIMITS in text
     assert "per unit of the gas turbine's Trate" in CB.LEDGER_CC_LIMITS
-    assert CB.LEDGER_CC_LIMITS.endswith("(assumed)")
+    assert "(assumed) and converted to its MBASE" in CB.LEDGER_CC_LIMITS
     _, g = _gas(tmp_path / "gt", prime_mover="gas_turbine")
     assert CB.LEDGER_CC_LIMITS not in read(g, "README.md")

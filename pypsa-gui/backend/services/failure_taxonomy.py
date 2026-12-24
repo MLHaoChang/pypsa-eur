@@ -28,6 +28,15 @@ _SUCCESS_STATUSES = {"ok", "optimal"}
 # more-specific combined cases (infeasible_or_unbounded) precede their parts.
 # Matched against a lowercased haystack built from condition (+ optional detail).
 _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
+    # First: the condition holds asset names, which may contain any other rule's words.
+    (
+        ("limits_per_period_broken",),
+        "limits_per_period_broken",
+        "The result breaks a size limit",
+        "The solve built a size outside the limits you set for a period, so its result "
+        "is not used. This is a fault in the app, not in your project. Please report it "
+        "with the lines below.",
+    ),
     (
         ("site_location_missing",),
         "site_location_missing",
@@ -80,6 +89,14 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "names the reason (no cooling load on dc_mv, or a maximum curtailment duration "
         "longer than the horizon). Change that setting or clear the curtailment price, "
         "then run again.",
+    ),
+    (
+        ("capex_budget_exceeded",),
+        "capex_budget_exceeded",
+        "Investment budget not held",
+        "The solve built more new capacity than an investment budget allows, so its plan is not "
+        "shown as a result. The log gives the cost of what was built and the budget. Run it again; "
+        "if it happens again, please report it with the log.",
     ),
     (
         ("validation_failed",),

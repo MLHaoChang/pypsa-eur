@@ -205,6 +205,11 @@ def network_fingerprint(n) -> str:
     if p_set_t is not None and not p_set_t.empty:
         h.update(np.ascontiguousarray(
             p_set_t.to_numpy(dtype=np.float64)).tobytes())
+    # E1-08: growth scales a constant load too. Whether a factor applies is the solver
+    # config's, not known here, so each multi-period network with such a load is marked.
+    from services.adequacy.demand import has_constant_loads
+    if has_constant_loads(n):
+        h.update(b"\x1dconstant-load-growth/1")
     su = getattr(n, "storage_units", None)
     if su is not None and not su.empty:
         for col in ("p_nom", "p_nom_opt", "max_hours", "build_year", "lifetime", "active"):

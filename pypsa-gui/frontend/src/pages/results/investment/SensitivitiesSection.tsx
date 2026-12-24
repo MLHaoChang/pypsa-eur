@@ -96,6 +96,20 @@ export function tornadoRows(rec: SensitivitiesPayload, measure: Measure): Tornad
   return rows.sort((x, y) => (y.swing ?? -1) - (x.swing ?? -1))
 }
 
+/** The base case and the steps whose IRR hangs on its early income (IRR-NOTE-1): the first note in full, of
+ *  the others the figures alone. */
+export function irrStepNotes(rec: SensitivitiesPayload): string[] {
+  const marked = [
+    { name: 'Base case', ...rec.base },
+    ...rec.drivers.flatMap(d => (['low', 'high'] as const).map(side => (
+      { name: `${d.label} ${stepText(d, side === 'low' ? MINUS : '+')}`, ...rec.steps[`${d.key}:${side}`] }))),
+  ].filter(c => c.irr_note)
+  if (!marked.length) return []
+  const [first, ...rest] = marked
+  return [`${first.name}: ${first.irr_note}`,
+    ...(rest.length ? [`The same holds for: ${rest.map(c => `${c.name}: ${'irr_note_figures' in c ? c.irr_note_figures : ''}`).join('; ')}.`] : [])]
+}
+
 export const finishedSteps = (rec: SensitivitiesPayload) =>
   Object.values(rec.steps).filter(s => s.status === 'done').length
 
@@ -215,6 +229,9 @@ export default function SensitivitiesSection({ blocked }: { blocked: Blocked }) 
               Each end of a bar names its step (low, high).{' '}
               {done < STEPS_TOTAL ? `${done} of ${STEPS_TOTAL} steps finished.` : `All ${STEPS_TOTAL} steps finished.`}
             </p>
+            {measure === 'irr' && irrStepNotes(rec).map(n => (
+              <p key={n} className="text-[11px] text-muted" data-testid="ic-sens-irr-note">{n}</p>
+            ))}
             <p className="text-[11px] text-muted" data-testid="ic-sens-not-modelled">{NOT_MODELLED}</p>
           </TornadoChart>
         </>

@@ -36,6 +36,9 @@ from collections.abc import Iterator
 
 import pandas as pd
 
+from services.solver import inactive_parts
+
+inactive_parts.install()
 #: ``n.meta`` key of the last operational run's report (windows, opex, notes).
 META_KEY = "operational_run"
 

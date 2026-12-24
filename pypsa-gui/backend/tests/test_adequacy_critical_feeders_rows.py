@@ -79,18 +79,26 @@ def test_a_reversed_link_that_runs_backwards_is_a_feeder():
     assert [r["name"] for r in rows] == ["crit_feeder"]
 
 
-@pytest.mark.parametrize("p_min_pu, p_nom", [(0.0, 20.0), (-1.0, 0.0)])
-def test_a_reversed_link_that_cannot_deliver_is_not_a_feeder(p_min_pu, p_nom):
-    n = _reversed(_hub_with_one_critical_feeder(), p_min_pu=p_min_pu, p_nom=p_nom)
-    assert _rows(n) == []
+def test_a_reversed_link_that_cannot_deliver_is_not_a_feeder():
+    assert _rows(_reversed(_hub_with_one_critical_feeder(), p_min_pu=0.0)) == []
 
 
-@pytest.mark.parametrize("extendable, n_rows", [(False, 0), (True, 1)])
-def test_a_0_mw_feeder_feeds_only_if_it_can_be_built(extendable, n_rows):
+def test_a_reversed_link_of_0_mw_is_named_as_without_capacity():
+    # E4-06: it was left out without a word, and the bus with it.
+    n = _reversed(_hub_with_one_critical_feeder(), p_min_pu=-1.0, p_nom=0.0)
+    assert [(r["name"], r["model"]) for r in _rows(n)] == [
+        ("crit_feeder", "no_capacity")
+    ]
+
+
+@pytest.mark.parametrize(
+    "extendable, model", [(False, "no_capacity"), (True, "composed")]
+)
+def test_a_0_mw_feeder_feeds_only_if_it_can_be_built(extendable, model):
     n = _hub_with_one_critical_feeder()
     n.links.at["crit_feeder", "p_nom"] = 0.0
     n.links.at["crit_feeder", "p_nom_extendable"] = extendable
-    assert len(_rows(n)) == n_rows
+    assert [r["model"] for r in _rows(n)] == [model]
 
 
 @pytest.mark.parametrize(
@@ -383,7 +391,7 @@ def _stage_rows(monkeypatch, nyears):
         {"name": "fc", "model": NO_OUTAGE_DATA, "lole_h": None, "eue_mwh": None},
         {"name": "fd", "model": NO_OUTAGE_DATA, "lole_h": None, "eue_mwh": None},
     ]
-    scope = SimpleNamespace(critical_feeders=rows)
+    scope = SimpleNamespace(critical_feeders=rows, critical_feeder_mw={})
     inputs = SimpleNamespace(nyears=nyears, weights=np.ones(10))
     assert eh_stages._critical_pockets(None, scope, inputs, cfg=None) == pockets
     return _by_name(rows)

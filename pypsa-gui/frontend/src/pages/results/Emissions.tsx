@@ -180,6 +180,9 @@ export default function Emissions() {
           )}
         </div>
         <NotRecordedNote show={kpiPriceUnknown} />
+        {emissions.efficiency_note && (
+          <p role="note" className="mt-2 text-xs text-warn">{emissions.efficiency_note}</p>
+        )}
       </section>
 
       {/* ── All CO₂ caps table (when multiple exist OR per-period caps) ── */}

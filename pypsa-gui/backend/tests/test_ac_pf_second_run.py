@@ -106,7 +106,9 @@ def test_a_pf_that_raises_midway_leaves_the_lp_values(client, site, bound_ctx, m
 
     monkeypatch.setattr(pypsa.Network, "pf", _half_pf)
     assert client.post("/api/simulation/run_ac_pf").status_code == 200
-    assert _wait_idle(client)["status"] == "failed"
+    # The solve stays solved; the failure is the flow's own (E7-01).
+    assert _wait_idle(client)["status"] == "completed"
+    assert client.get("/api/results/ac_pf/status").json()["failed"] == "boom"
     with bound_ctx(client):
         n = PyPSAService.get_network()
         np.testing.assert_allclose(n.lines_t.p0, lp_p0)

@@ -1350,7 +1350,7 @@ data:
     source: archive
     version: latest
   scigrid_gas:
-    source: primary
+    source: archive
     version: latest
   hera_test_cutout:
     source: archive
@@ -1374,7 +1374,7 @@ data:
     source: archive
     version: latest
   copernicus_land_cover:
-    source: primary
+    source: archive
     version: latest
   ship_raster:
     source: archive

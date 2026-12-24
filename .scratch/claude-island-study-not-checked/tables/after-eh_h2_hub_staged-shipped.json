@@ -1,0 +1,14 @@
+{
+ "template": "eh_h2_hub_staged",
+ "mode": "shipped",
+ "refused": "Not checked: the cost-of-islanding study runs on projects with one planning period, and this one has stages 2027, 2030 and 2035.",
+ "rows": [
+  {
+   "id": "ride_through:seamless",
+   "verdict": "unknown",
+   "project_value": null,
+   "limit": "bridge 600 s on \u201cSite battery\u201d, \u201cBESS new 2027\u201d, \u201cBESS new 2030\u201d, \u201cBESS new 2035\u201d",
+   "note": "Not checked: the cost-of-islanding study runs on projects with one planning period, and this one has stages 2027, 2030 and 2035."
+  }
+ ]
+}

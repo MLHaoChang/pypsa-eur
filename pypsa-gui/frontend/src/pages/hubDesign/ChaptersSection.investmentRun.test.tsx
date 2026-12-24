@@ -74,7 +74,8 @@ describe('the Investment tile before the study has results', () => {
       .mockResolvedValue({ status: 'done' } as never)
     vi.mocked(financeApi.getReport)
       .mockResolvedValueOnce(null).mockResolvedValueOnce(null)
-      .mockResolvedValue({ npv_at_wacc: 29_300_000, sections: {} } as never)
+      .mockResolvedValue({ npv_at_wacc: 29_300_000,
+        sections: { project: { status: 'ok', payload: { currency: 'EUR' } } } } as never)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
     render(<QueryClientProvider client={client}>
       <ChaptersSection reliability={RELIABILITY} /></QueryClientProvider>)
@@ -91,7 +92,8 @@ describe('the Investment tile before the study has results', () => {
       .mockResolvedValue({ status: 'done' } as never)
     vi.mocked(financeApi.getReport)
       .mockResolvedValueOnce(null).mockResolvedValueOnce(null)
-      .mockResolvedValue({ npv_at_wacc: 29_300_000, sections: {} } as never)
+      .mockResolvedValue({ npv_at_wacc: 29_300_000,
+        sections: { project: { status: 'ok', payload: { currency: 'EUR' } } } } as never)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
     render(<QueryClientProvider client={client}>
       <ChaptersSection reliability={RELIABILITY} /><ChaptersSection reliability={RELIABILITY} /></QueryClientProvider>)
