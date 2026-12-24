@@ -276,10 +276,15 @@ def use_the_design(body: TakeRequest) -> dict:
     ctx = PyPSAService.get_active_context()
     if ctx.loaded_project != body.project or not ctx.storage_dir:
         raise _refused(run.BUSY, "Another project is open now. Go back to this one, and start again.")  # fmt: skip
-    PyPSAService.refuse_if_study_running("use the design", swap=False)
-    _no_job(ctx.registry_key)
     folder = ctx.storage_dir
+
+    def idle() -> None:
+        _no_solve(ctx)
+        PyPSAService.refuse_if_study_running("use the design", swap=False)
+        _no_job(ctx.registry_key)
+
+    idle()
     try:
-        return take.put(ctx, folder, lambda: _now(ctx, folder), body.seen)
+        return take.put(ctx, folder, lambda: _now(ctx, folder), body.seen, idle)
     except take.Refused as exc:
         raise _refused(run.REFUSED, str(exc)) from exc

@@ -123,7 +123,7 @@ def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = 
     (``dc_candidates.config_dict``), which a gas or fuel-cell candidate edit
     changes (DC COH 12b).
     ``taken``: what an integrated design put into the settings beside the
-    network (``integrated_design.take.taken_back``).
+    network (``integrated_design.take.Undoing``).
 
     Evicts oldest entries when cumulative payload size would exceed MAX_BYTES.
     Always retains at least one entry so a single-step undo is always available

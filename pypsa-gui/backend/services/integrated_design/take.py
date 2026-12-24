@@ -8,10 +8,12 @@ search counted it: one row each, with its size, failure data, price, life and se
 sees before the click; its ``seen`` covers everything shown and everything written, and ``put`` runs only for the same one.
 
 What the project could still size is no longer open, for it would be bought twice otherwise: it stays at the size the
-project builds in any case, and a unit without one goes, as in the search. The app solves no fixed unit of 0 MW.
+project builds in any case. A generator, storage, link or store without one leaves: the search had none of it, and the
+app's own check refuses a fixed unit of 0 MW. (A line of size 0 is not the same as none, so it is not removed.)
 
 A setting that names a unit on offer has the same entry for each unit built from it (``swapped``). A place where the app
-does not know what that means is refused by its name, never left out. Undo brings all of it back (``taken_back``).
+does not know what that means is refused by its name, never left out. Undo brings all of it back (``Undoing``), except
+the study without the grid, which every edit of its settings deletes, and places in the 3D view, which the list tells.
 
 Afterwards the network carries a note (``NOTE``) of the design it holds, for as long as its inputs are the same.
 """
@@ -37,6 +39,8 @@ from services.integrated_design import words as W
 #: The key of the note in the network's ``meta``: it is saved, copied and undone with the network.
 NOTE = "integrated_design_taken"
 _TABLES = {"Generator": "generators", "StorageUnit": "storage_units", "Link": "links"}
+#: What can leave: a row of size 0 of these does what no row does.
+_LEAVES = {**_TABLES, "Store": "stores"}
 #: Every table with a size the optimisation could choose, as (table, size, unit).
 _SIZED = (
     ("generators", "p_nom", "MW"),
@@ -46,8 +50,9 @@ _SIZED = (
     ("lines", "s_nom", "MVA"),
     ("transformers", "s_nom", "MVA"),
 )
-UNDO = "One undo takes all of it back, until you close the project."
+UNDO = "One undo takes all of it back, until you save or close the project."
 CAMPUS = "The campus study keeps its own list of units. Draft it again to have the new ones in it."
+NO_BRIDGE = "The settings for running without the grid name no battery any more, for the design has none."
 _CHANGED = "The project or its design has changed since this list was made. Look at the new list, and start again."
 
 
@@ -58,14 +63,15 @@ class Refused(Exception):
 @dataclasses.dataclass(frozen=True)
 class Plan:
     """What taking the design changes. ``rows``: per component the new rows with their series; ``held``: per table each
-    size that is no longer open; ``paid``: those of ``held`` that the site has already; ``gone``: the units that leave; ``config``: the solver settings that change; ``island``: the settings for running
-    without the grid, None when they stay; ``told``: the list for the user."""
+    size that is no longer open; ``paid``: those of ``held`` that the site has already; ``gone``: per table the units that
+    leave; ``params``: where the figures of the new rows come from; ``config``: the solver settings that change;
+    ``island``: the settings for running without the grid, None when they stay; ``told``: the list for the user."""
 
     rows: Mapping[str, Mapping[str, dict]]
     series: Mapping[str, Mapping[str, Mapping[str, Any]]]
     held: Mapping[str, Mapping[str, float]]
     paid: Mapping[str, tuple[str, ...]]
-    gone: tuple[str, ...]
+    gone: Mapping[str, tuple[str, ...]]
     params: Mapping[str, Mapping[str, dict]]
     config: Mapping[str, Any]
     island: dict | None
@@ -75,6 +81,10 @@ class Plan:
     @property
     def names(self) -> list[str]:
         return [x for rows in self.rows.values() for x in rows]
+
+    @property
+    def leaves(self) -> frozenset[str]:
+        return frozenset(x for names in self.gone.values() for x in names)
 
 
 # ── settings that name a unit ────────────────────────────────────────────────
@@ -91,14 +101,25 @@ def _entry_of_each(path: tuple[str, ...]) -> bool:
 
 _BRIDGES = "ride_through_storage"
 _NAME_LISTS = ("asset_ids", _BRIDGES)
+#: What a unit bought beside one that stands there does not take from it: the date it was built, and its contracts.
+_OF_ITS_OWN = ("cod_by_asset", "asset_ids")
 
 
-def swapped(value: Any, new: Mapping[str, tuple[str, ...]], gone: frozenset[str], where: str) -> Any:  # fmt: skip
+def swapped(
+    value: Any,
+    new: Mapping[str, tuple[str, ...]],
+    gone: frozenset[str],
+    where: str,
+    beside: frozenset[str] = frozenset(),
+) -> Any:
     """A copy of the settings ``value`` in which each unit of ``new`` has what its source has, and a source in ``gone``
-    has nothing. ``Refused`` for a place that names a source and is not known; ``where`` names the settings in it."""
+    has nothing. ``Refused`` for a place that names a source and is not known; ``where`` names the settings in it.
+    ``beside``: the sources that were never on offer themselves (``_OF_ITS_OWN``)."""
     named = {**dict.fromkeys(gone, ()), **new}
 
-    def after(name: str) -> tuple[str, ...]:
+    def after(name: str, path: tuple[str, ...]) -> tuple[str, ...]:
+        if name in beside and set(_OF_ITS_OWN) & set(path[-2:]):
+            return (name,)
         return (*(() if name in gone else (name,)), *named[name])
 
     def go(x: Any, path: tuple[str, ...]) -> Any:
@@ -111,7 +132,7 @@ def swapped(value: Any, new: Mapping[str, tuple[str, ...]], gone: frozenset[str]
                     continue
                 if not _entry_of_each(path):
                     raise _unknown(k, path, where)
-                out.update({name: copy.deepcopy(own) for name in after(k)})
+                out.update({name: copy.deepcopy(own) for name in after(k, path)})
             return out
         if isinstance(x, (list, tuple)):
             out = []
@@ -120,22 +141,36 @@ def swapped(value: Any, new: Mapping[str, tuple[str, ...]], gone: frozenset[str]
                 if isinstance(v, str) and v in named:
                     if path[-1:] == () or path[-1] not in _NAME_LISTS:
                         raise _unknown(v, path, where)
-                    out += after(v)
+                    out += after(v, path)
                 elif own in named:
                     go({k: y for k, y in v.items() if k != "asset_id"}, path)
-                    out += [copy.deepcopy(dict(v)) | {"asset_id": name} for name in after(own)]  # fmt: skip
+                    out += [copy.deepcopy(dict(v)) | {"asset_id": name} for name in after(own, path)]  # fmt: skip
                 else:
                     out.append(go(v, path))
             return type(x)(out)
         if hasattr(x, "model_dump"):
             raw = x.model_dump()
             done = go(raw, path)
-            return x if done == raw else type(x).model_validate(done)
-        if isinstance(x, str) and x in named:
+            return x if done == raw else _valid(type(x), done, path, where)
+        # A unit can be called "bess", as its kind is.
+        if isinstance(x, str) and x in named and path[-1:] != ("kind",):
             raise _unknown(x, path, where)
         return copy.deepcopy(x)
 
     return go(value, ())
+
+
+def _valid(model, value: dict, path: tuple[str, ...], where: str):
+    from pydantic import ValidationError
+
+    try:
+        return model.model_validate(value)
+    except ValidationError as exc:
+        at = (*path, *map(str, exc.errors()[0]["loc"]))
+        raise Refused(
+            f"{W._capital(where)} at “{W._clean(' / '.join(at), 200)}” do not hold without the units that leave. Change "
+            "them there first. Nothing was changed."
+        ) from exc
 
 
 def _unknown(name: str, path: tuple[str, ...], where: str) -> Refused:
@@ -182,15 +217,24 @@ def _named_by(entry: Any) -> str | None:
     return name if isinstance(name, str) else None
 
 
-def _documents(project_dir) -> Iterator[tuple[str, Any]]:
-    """The other files that a run reads, by the words for them. What cannot be parsed names no unit the app could follow,
-    and is refused by the run itself."""
-    from services.adequacy import ram_inputs
+def _document_names() -> dict[str, str]:
+    from services.adequacy import asset_health, ram_inputs, stress, worksheet
+    from services.solver.island import CUTS_FILE
 
-    for name, text in (
-        (ram_inputs.CC_FILE, "the common causes of failures"),
-        (ram_inputs.MW_FILE, "the maintenance windows"),
-    ):
+    return {
+        ram_inputs.CC_FILE: "the common causes of failures",
+        ram_inputs.MW_FILE: "the maintenance windows",
+        asset_health.SIDECAR_NAME: "the notes on where outage rates come from",
+        worksheet.SIDECAR_NAME: "the reliability worksheet",
+        stress.SIDECAR_NAME: "the stress scenarios",
+        CUTS_FILE: "the frequency limits you applied",
+    }
+
+
+def _documents(project_dir) -> Iterator[tuple[str, Any]]:
+    """The other files that can name a unit, by the words for them. Undo does not hold them, so one that does is
+    refused, and so is one that cannot be parsed."""
+    for name, text in _document_names().items():
         data = inputs._bytes(pathlib.Path(project_dir), name)
         if data is None:
             continue
@@ -246,6 +290,7 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
     series: dict[str, dict] = {}
     params: dict[str, dict] = {}
     new: dict[str, tuple[str, ...]] = {}
+    beside = set()
     for c, k in chosen:
         df, source = _TABLES[c.component], _source_of(c.id, c.component, n)
         names = offered.members[c.id][:k]
@@ -264,15 +309,24 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
                 if name in frame.columns
             }
             if source in known:
-                params.setdefault(c.component, {})[name] = copy.deepcopy(known[source])
+                own = copy.deepcopy(known[source])
+                if (
+                    source != c.id
+                ):  # its price is the library's, not the one of the transformer it stands beside
+                    own = {k: v for k, v in own.items() if k not in offers.PRICE_FIELDS}
+                params.setdefault(c.component, {})[name] = own
+        if source != c.id:
+            beside.add(source)
         new[source] = (*new.get(source, ()), *names)
 
     held = _held(n)
-    gone = _gone(held)
+    leaves = _gone(held)
+    gone = frozenset(x for names in leaves.values() for x in names)
+    _one_unit_each(n, gone | {*new}, leaves)
     settings = _fields(config)
     for text, document in _documents(project_dir):
         swapped(document, new, gone, text)
-    after = swapped(settings, new, gone, "the project's settings")
+    after = swapped(settings, new, gone, "the project's settings", frozenset(beside))
     island_after = None if island is None else _island_with(island, new, gone)
     plan = Plan(
         rows=rows,
@@ -282,7 +336,7 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
             for df, sizes in held.items()
         },
         paid=_paid(n, held),
-        gone=tuple(sorted(gone)),
+        gone=leaves,
         params=params,
         config={k: v for k, v in after.items() if v != settings[k]},
         island=island_after if island_after != island else None,
@@ -290,7 +344,13 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
         told={},
     )
     _can_be_solved(n, config, plan)
-    told = _told(result, chosen, offered, held, config, project_dir, n)
+    told = _told(result, chosen, offered, held, config, project_dir, n, plan)
+    if (
+        island_after
+        and _BRIDGES in (island.get("requirements") or {})
+        and _BRIDGES not in island_after["requirements"]
+    ):
+        told["notes"].append(NO_BRIDGE)
     written = {
         "rows": _json(rows),
         "series": {
@@ -303,8 +363,10 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
         "held": plan.held,
         "paid": plan.paid,
         "gone": plan.gone,
+        "params": _json(params),
         "config": _json(plan.config),
         "island": plan.island,
+        "project": str(project_dir),
         "note": plan.note,
     }
     return dataclasses.replace(
@@ -363,14 +425,23 @@ def _island_with(island: dict, new, gone: frozenset[str]) -> dict:
     return out
 
 
-def _gone(held: Mapping[str, Mapping[str, tuple[float, float]]]) -> frozenset[str]:
-    """The units that leave: open ones of which the project builds none in any case."""
-    return frozenset(
-        x
-        for df in ("generators", "storage_units")
-        for x, (_, least) in held.get(df, {}).items()
-        if least <= 0
-    )
+def _gone(held: Mapping[str, Mapping[str, tuple[float, float]]]) -> dict[str, tuple[str, ...]]:  # fmt: skip
+    """Per table the units that leave: open ones of which the project builds none in any case."""
+    out = {
+        df: tuple(sorted(x for x, (_, least) in held.get(df, {}).items() if least <= 0))
+        for df in _LEAVES.values()
+    }
+    return {df: names for df, names in out.items() if names}
+
+
+def _one_unit_each(n, names, leaves: Mapping[str, tuple[str, ...]]) -> None:
+    """A setting names a unit by its name alone, so two of one name cannot be told apart in it."""
+    for x in sorted(names):
+        there = [df for df, _, _ in _SIZED if x in getattr(n, df).index]
+        if len(there) > 1 and not all(x in leaves.get(df, ()) for df in there):
+            raise Refused(
+                f"The project has {len(there)} units called {W._clean(x)}. Give each its own name first."
+            )
 
 
 def _paid(n, held) -> dict[str, tuple[str, ...]]:
@@ -408,7 +479,7 @@ def _can_be_solved(n, config, plan: Plan) -> None:
             raise Refused(f"The project could not be solved with this design in it: {W._clean(name)}: {W._sentence(text)}")  # fmt: skip
 
 
-def _told(result, chosen, offered, held, config, project_dir, n) -> dict:
+def _told(result, chosen, offered, held, config, project_dir, n, plan: Plan) -> dict:
     """The list the user sees before the click."""
     money = result.currency
     rows, total, by_year = [], 0.0, {}
@@ -433,20 +504,25 @@ def _told(result, chosen, offered, held, config, project_dir, n) -> dict:
             }
         )
     units = {df: unit for df, _, unit in _SIZED}
-    leave = _gone(held)
 
     def of_one(df: str, x: str, now: float, least: float) -> str:
         name, unit = W._clean(x), units[df]
-        if x in leave:
+        if x in plan.gone.get(df, ()):
             return f"{name} leaves the project" + (f", with its {W._plain(now)} {unit}" if now else "")  # fmt: skip
         if math.isclose(now, least, abs_tol=1e-9):
-            return f"{name} stays at {W._plain(least)} {unit}"
+            priced = x in plan.paid.get(df, ()) and _priced(n, df, x)
+            return f"{name} stays at {W._plain(least)} {unit}" + (
+                ". The site has it already, so its price is taken out" if priced else ""
+            )
         return f"{name} goes from {W._plain(now)} to {W._plain(least)} {unit}"
 
-    kept = [W._sentence(of_one(df, x, *of)) for df, sizes in held.items() for x, of in sizes.items()]  # fmt: skip
+    kept = [W._sentence(of_one(df, x, *size)) for df, sizes in held.items() for x, size in sizes.items()]  # fmt: skip
     notes = [UNDO]
     if _has_campus(project_dir) and chosen:
         notes.append(CAMPUS)
+    placed = _in_3d(project_dir, plan)
+    if placed:
+        notes.append(f"The 3D view loses the place of {W._and(map(W._clean, placed))}. Undo does not bring that back.")  # fmt: skip
     return {
         "headline": f"The design adds {sum(k for _, k in chosen)} units for {W._money(total, money)}."
         if chosen
@@ -457,6 +533,36 @@ def _told(result, chosen, offered, held, config, project_dir, n) -> dict:
         "notes": notes,
         "reached": _reached(result),
     }
+
+
+def _price_columns(frame) -> list[str]:
+    return [x for x in frame.columns if x in ("overnight_cost", "capital_cost") or x.startswith("inv_")]  # fmt: skip
+
+
+def _priced(n, df: str, name: str) -> bool:
+    frame = getattr(n, df)
+    return any((frame.at[name, col] or 0) > 0 for col in _price_columns(frame))
+
+
+def _in_3d(project_dir, plan: Plan) -> list[str]:
+    """The units that leave and have a place or a size in the 3D view."""
+    from services import site_service
+    from services.site_scene import store as scenes
+
+    folder = pathlib.Path(project_dir)
+    try:
+        doc = site_service.read_sites(folder)
+        shown = [doc, *doc.get("sites", [])]
+        for site in scenes.enabled_site_ids(folder):
+            scene = scenes.read_scene(folder, site)
+            shown += [scene, scene.get("site") or {}]
+    except (
+        OSError,
+        ValueError,
+    ):  # it cannot be read, so nothing in it is removed either
+        return []
+    keys = {k for x in shown for part in ("asset_footprints", "placements") for k in x.get(part) or {}}  # fmt: skip
+    return [x for c, df in _LEAVES.items() for x in plan.gone.get(df, ()) if f"{c}:{x}" in keys]  # fmt: skip
 
 
 def _reached(result: C.Result) -> str:
@@ -496,8 +602,8 @@ def _budget(config, by_year: Mapping[str, float], total: float, n, money: str) -
 def built(network, plan: Plan):
     """A copy of ``network`` with the design in it."""
     n = network.copy()
-    for component, df in _TABLES.items():
-        for name in [x for x in plan.gone if x in plan.held.get(df, {})]:
+    for component, df in _LEAVES.items():
+        for name in plan.gone.get(df, ()):
             n.remove(component, name)
     for df, size, _ in _SIZED:
         frame = getattr(n, df)
@@ -508,11 +614,8 @@ def built(network, plan: Plan):
                 name, [size, f"{size}_opt", f"{size}_extendable"]
             ] = [least, least, False]  # fmt: skip
         for name in plan.paid.get(df, ()):
-            for col in frame.columns:
-                if col in ("overnight_cost", "capital_cost"):
-                    frame.at[name, col] = 0.0
-                elif col.startswith("inv_"):  # a battery's price in parts
-                    frame.at[name, col] = math.nan
+            for col in _price_columns(frame):  # a battery's price can be in parts
+                frame.at[name, col] = math.nan if col.startswith("inv_") else 0.0
         frame[f"{size}_extendable"] = frame[f"{size}_extendable"].astype(bool)
     for component, rows in plan.rows.items():
         df = _TABLES[component]
@@ -528,7 +631,7 @@ def built(network, plan: Plan):
 
 
 def _state_of(ctx, exact: bool = True) -> tuple | None:
-    """What a plan is made from in the open project. None: it cannot be read."""
+    """The open project as a design depends on it. None: it cannot be read."""
     from services.provenance_graph import runs
 
     net = runs.input_fingerprint(ctx, exact=exact)
@@ -536,44 +639,58 @@ def _state_of(ctx, exact: bool = True) -> tuple | None:
     return None if net is None or None in own.values() else (net, own)
 
 
-def _planned(ctx, project_dir, now: Callable[[], store.Now]) -> tuple[Plan, Any]:
-    """The plan for the open project, and the state it was made from."""
+def _files_of(project_dir) -> dict[str, str | None]:
+    """Every file that a plan reads, by its digest."""
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    folder = pathlib.Path(project_dir)
+    out = dict(inputs.files(folder))
+    for name in (SIDECAR_NAME, *_document_names()):
+        data = inputs._bytes(folder, name)
+        out[name] = inputs.ABSENT if data is None else hashlib.sha256(data).hexdigest()
+    return out
+
+
+def _planned(ctx, project_dir, now: Callable[[], store.Now]) -> tuple[Plan, Any, dict]:
+    """The plan for the open project, and the project and the files it was made from."""
     from services.network_read import ctx_read
 
     config = ctx.solver_state.get("solver_config")
-    before = _state_of(ctx)
+    before, files = _state_of(ctx), _files_of(project_dir)
     design = store.read(project_dir, now())
     plan = ctx_read(ctx, lambda n: of(n, config, project_dir, design))
-    return plan, before
+    return plan, before, files
 
 
 def listed(ctx, project_dir, now: Callable[[], store.Now]) -> dict:
     """The list before the click, or why there is none."""
     try:
-        plan, _ = _planned(ctx, project_dir, now)
+        plan, _, _ = _planned(ctx, project_dir, now)
     except Refused as exc:
         return {"ready": False, "reason": str(exc)}
     return {"ready": True, "reason": None, **plan.told}
 
 
-def put(ctx, project_dir, now: Callable[[], store.Now], seen: str) -> dict:
+def put(ctx, project_dir, now: Callable[[], store.Now], seen: str, idle: Callable[[], None]) -> dict:  # fmt: skip
     """Put the design into the open project ``ctx``, the one of this request. ``seen`` is that of the list the user
-    agreed to. All of it or nothing: what can fail comes before the network is exchanged."""
-    from services import change_log_service, network_crud, undo_service
+    agreed to; ``idle`` raises while a run works on the project. All of it goes in, or nothing changes."""
+    from services import change_log_service, undo_service
     from services.network_undo import push_undo_snapshot
     from services.pypsa_service import PyPSAService
 
-    plan, before = _planned(ctx, project_dir, now)
+    plan, before, files = _planned(ctx, project_dir, now)
     if plan.told["seen"] != seen:
         raise Refused(_CHANGED)
+    # A run that starts later waits for this lock, and reads the project with the design in it.
     with PyPSAService.get_lock():
+        idle()
         if before is None or _state_of(ctx) != before:
             raise Refused(_CHANGED)
         old = _fields(ctx.solver_state["solver_config"])
         token = push_undo_snapshot(
             taken={
                 "new": plan.names,
-                "gone": plan.gone,
+                "gone": sorted(plan.leaves),
                 "config": {k: copy.deepcopy(old[k]) for k in plan.config},
                 "island": _island_bytes(project_dir),
             }
@@ -583,27 +700,52 @@ def put(ctx, project_dir, now: Callable[[], store.Now], seen: str) -> dict:
                 "The app could not keep the state for an undo, so nothing was changed. Try again."
             )
         try:
-            n = built(ctx.network, plan)
-            config = dataclasses.replace(ctx.solver_state["solver_config"], **plan.config)  # fmt: skip
-            if plan.island is not None:
-                _write_island(project_dir, json.dumps(plan.island, indent=2))
+            _exchange(ctx, project_dir, plan, files)
         except BaseException:
             undo_service.discard(token)
             raise
-        ctx.network = n
-        for component, df in _TABLES.items():
-            for name in [x for x in plan.gone if x in plan.held.get(df, {})]:
-                network_crud.purge_component_side_data(n, component, df, name)
-        with PyPSAService.get_solver_state_lock():
-            ctx.solver_state["solver_config"] = config
-        n.meta[NOTE] = {
-            **plan.note,
-            "at": _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds"),
-            "inputs": _inputs_of(ctx, project_dir),
-        }
     for name in plan.names:
         change_log_service.log("add", "Network", name, f"Added '{name}' from the integrated design")  # fmt: skip
     return {"taken": True, "units": plan.names}
+
+
+def _exchange(ctx, project_dir, plan: Plan, files: Mapping[str, str | None]) -> None:
+    """The network, the settings and the file of ``plan``; as they were when one of them fails."""
+    from services import network_crud
+    from services.pypsa_service import PyPSAService
+    from services.user_timeseries import _user_ts, _user_ts_lock
+
+    network, config = ctx.network, ctx.solver_state["solver_config"]
+    with _user_ts_lock:
+        series = _user_ts.copy()
+    n = built(network, plan)
+    with _island_lock(project_dir):
+        if _files_of(project_dir) != files:
+            raise Refused(_CHANGED)
+        island = _island_bytes(project_dir)
+        if plan.island is not None:
+            _write_island(project_dir, json.dumps(plan.island, indent=2).encode())
+        try:
+            ctx.network = n
+            with PyPSAService.get_solver_state_lock():
+                ctx.solver_state["solver_config"] = dataclasses.replace(config, **plan.config)  # fmt: skip
+            n.meta[NOTE] = {
+                **plan.note,
+                "at": _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds"),
+            }
+            for component, df in _LEAVES.items():
+                for name in plan.gone.get(df, ()):
+                    network_crud.purge_component_side_data(n, component, df, name)
+            n.meta[NOTE]["inputs"] = _inputs_of(ctx, project_dir)
+        except BaseException:
+            ctx.network = network
+            with PyPSAService.get_solver_state_lock():
+                ctx.solver_state["solver_config"] = config
+            with _user_ts_lock:
+                _user_ts.update(series)
+            if plan.island is not None:
+                _write_island(project_dir, island)
+            raise
 
 
 def _island_bytes(project_dir) -> bytes | None:
@@ -612,41 +754,67 @@ def _island_bytes(project_dir) -> bytes | None:
     return inputs._bytes(pathlib.Path(project_dir), SIDECAR_NAME)
 
 
-def _write_island(project_dir, text: str) -> None:
-    """The settings for running without the grid. The study made with the old ones goes, as after every edit of them
-    (``campus_electrical_service._write_island``)."""
+def _island_lock(project_dir):
+    from services import campus_electrical_service as ce
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    return ce._lock(pathlib.Path(project_dir) / SIDECAR_NAME)
+
+
+def _write_island(project_dir, data: bytes) -> None:
+    """The settings for running without the grid, under ``_island_lock``. The study made with the old ones goes. Unlike an
+    edit on the campus page (``campus_electrical_service._write_island``) this leaves the campus file alone: that lists
+    the units of the last solve, so the new ones are not in it before it is drafted again (``CAMPUS``)."""
     from services import campus_electrical_service as ce
     from services.adequacy.island_config import SIDECAR_NAME
     from services.atomic_io import atomic_write_text
 
     path = pathlib.Path(project_dir) / SIDECAR_NAME
-    with ce._lock(path):
-        atomic_write_text(path, text)
-        (path.parent / ce.SUBDIR / ce.ISLAND_STUDY_FILE).unlink(missing_ok=True)
+    atomic_write_text(path, data.decode())
+    (path.parent / ce.SUBDIR / ce.ISLAND_STUDY_FILE).unlink(missing_ok=True)
 
 
-def taken_back(ctx, project_dir, taken: Mapping[str, Any]) -> None:
-    """The settings of an undone take, after its network is back. What the user changed since stays."""
-    from services.pypsa_service import PyPSAService
+class Undoing:
+    """The settings of an undone take. The file goes back first, since only that can fail: then nothing is undone yet.
+    What the user changed since stays."""
 
-    new, gone = frozenset(taken["new"]), frozenset(taken["gone"])
-    with PyPSAService.get_solver_state_lock():
-        config = ctx.solver_state.get("solver_config")
-        if config is not None:
+    def __init__(self, project_dir, taken: Mapping[str, Any]):
+        self.project_dir, self.taken = project_dir, taken
+        self.new, self.gone = frozenset(taken["new"]), frozenset(taken["gone"])
+        with _island_lock(project_dir):
+            self.replaced = self._file_back()
+
+    def _file_back(self) -> bytes | None:
+        now, stored = _island_bytes(self.project_dir), self.taken["island"]
+        if now is None or stored is None:
+            return None
+        before, there = json.loads(stored), json.loads(now)
+        back = put_back(there, before, self.new, self.gone)
+        if back == there:
+            return None
+        _write_island(self.project_dir, stored if back == before else json.dumps(back, indent=2).encode())  # fmt: skip
+        return now
+
+    def rollback(self) -> None:
+        if self.replaced is not None:
+            with _island_lock(self.project_dir):
+                _write_island(self.project_dir, self.replaced)
+
+    def finish(self, ctx) -> None:
+        """After the network is back."""
+        from services.pypsa_service import PyPSAService
+
+        with PyPSAService.get_solver_state_lock():
+            config = ctx.solver_state.get("solver_config")
+            if config is None:
+                return
             ctx.solver_state["solver_config"] = dataclasses.replace(
                 config,
                 **{
-                    k: put_back(getattr(config, k), before, new, gone)
-                    for k, before in taken["config"].items()
+                    k: put_back(getattr(config, k), before, self.new, self.gone)
+                    for k, before in self.taken["config"].items()
                 },
             )
-    now, stored = _island_settings(project_dir), taken["island"]
-    if now is None or stored is None:
-        return
-    before = json.loads(stored)
-    back = put_back(now, before, new, gone)
-    if back != now:
-        _write_island(project_dir, stored.decode() if back == before else json.dumps(back, indent=2))  # fmt: skip
 
 
 # ── afterwards ───────────────────────────────────────────────────────────────
@@ -654,11 +822,8 @@ def taken_back(ctx, project_dir, taken: Mapping[str, Any]) -> None:
 
 def _inputs_of(ctx, project_dir) -> str | None:
     """The inputs of the open project that a design depends on. The note is not in them: it would be about itself."""
-    from services.adequacy.island_config import SIDECAR_NAME
-
-    state, island = _state_of(ctx, exact=False), _island_bytes(project_dir)
-    text = island and hashlib.sha256(island).hexdigest()
-    return None if state is None else fingerprint([*state, {SIDECAR_NAME: text}])
+    state = _state_of(ctx, exact=False)
+    return None if state is None else fingerprint([*state, inputs.files(project_dir)])
 
 
 def note_of(ctx, project_dir, design: store.Design) -> str | None:

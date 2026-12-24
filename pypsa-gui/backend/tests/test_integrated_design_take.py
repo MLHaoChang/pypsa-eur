@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+import shutil
 import types
 
 import pandas as pd
@@ -178,6 +179,8 @@ def test_a_new_unit_has_every_setting_of_the_one_on_offer(client, opened, tid):
             assert x in new
             assert owner(config)[x] == owner(before)[source]
             for field, values in before.finance.items():
+                if source != cid and field == "cod_by_asset":
+                    continue  # it is built now, not when the first one was
                 if field.endswith("_by_asset") and source in values:
                     assert config.finance[field][x] == values[source], field
             left = source in getattr(ctx.network, take._TABLES[next(c.component for c in found.candidates if c.id == cid)]).index  # fmt: skip
@@ -357,6 +360,41 @@ def test_the_project_says_that_it_holds_the_design_until_it_changes(client, open
     assert client.get(page).json()["taken_at"] is None
 
 
+def test_a_stored_design_is_current_again_after_undo(client, opened, monkeypatch):
+    """With real records: current, then taken, then current with the same list."""
+    from services import study_chain
+    from services.integrated_design import input_values, inputs
+    from services.study_chain import record
+
+    read, chosen = store.read, take._chosen
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 2})
+    ours = take._chosen(None)
+    monkeypatch.setattr(take.store, "read", read)
+    monkeypatch.setattr(take, "_chosen", lambda design: chosen(design) and ours)
+    folder = pathlib.Path(ctx.storage_dir)
+    now, steps = inputs.now(folder, ctx), {}
+    for stage in record.DESIGN.stages:
+        pinned = {"network_fingerprint": now.network.fingerprint, "files": now.files, "pins": now.pins}  # fmt: skip
+        if stage == "upgrade":
+            pinned["judged"] = study_chain.stage_limits(folder, stage)
+        steps[stage] = store.record_step(folder, stage, **pinned)
+    values = input_values.now(ctx, folder)
+    store.store_result(folder, dataclasses.replace(RESULT, inputs=values), steps)
+
+    page = f"/api/projects/{name}/integrated-design"
+    told = listed(client, name)
+    assert told["ready"], told
+    assert client.get(page).json()["state"] == store.CURRENT
+    assert use(client, name, told["seen"]).status_code == 200
+    after = client.get(page).json()
+    assert after["state"] != store.CURRENT and after["taken_at"]
+    assert not listed(client, name)["ready"]
+    assert client.post("/api/network/undo").status_code == 200
+    again = client.get(page).json()
+    assert (again["state"], again["taken_at"]) == (store.CURRENT, None)
+    assert listed(client, name) == told
+
+
 def same_units(a, b) -> bool:
     return all(
         list(getattr(a, df).index) == list(getattr(b, df).index)
@@ -379,6 +417,194 @@ def test_a_taken_design_is_an_edit_like_any_other(client, opened):
     assert dirty_state.revision(ctx) > was
 
 
+def test_a_change_of_a_file_during_the_click_is_not_overwritten(client, opened, monkeypatch):  # fmt: skip
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    path = pathlib.Path(ctx.storage_dir) / "island_config.json"
+    seen, of, steps = listed(client, name)["seen"], take.of, len(ctx.undo.stack)
+
+    def and_then_an_edit(*a):
+        plan = of(*a)
+        path.write_text(path.read_text() + " ")
+        return plan
+
+    monkeypatch.setattr(take, "of", and_then_an_edit)
+    assert "has changed" in refused(use(client, name, seen))
+    assert path.read_text().endswith(" ")
+    assert "genset_new" in project(name).network.generators.index
+    assert len(project(name).undo.stack) == steps
+
+
+def test_a_run_that_starts_during_the_click_refuses(client, opened, monkeypatch):
+    from services import solve_queue
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    seen, of, jobs = listed(client, name)["seen"], take.of, []
+    monkeypatch.setattr(solve_queue.solve_queue, "list_jobs", lambda: jobs)
+
+    def and_then_a_run(*a):
+        jobs.append({"project_key": ctx.registry_key, "status": "running"})
+        return of(*a)
+
+    monkeypatch.setattr(take, "of", and_then_a_run)
+    assert "under way" in refused(use(client, name, seen))
+    assert "genset_new" in project(name).network.generators.index
+
+
+def test_a_failure_after_the_exchange_puts_all_back(client, opened, monkeypatch):
+    from services import network_crud
+
+    name, ctx, _ = opened("eh_h2_hub", TEMPLATES["eh_h2_hub"])
+    seen, before = listed(client, name)["seen"], everything(ctx)
+    steps, real = len(ctx.undo.stack), network_crud.purge_component_side_data
+
+    def then_fails(*a):
+        real(*a)
+        raise RuntimeError("anything")
+
+    monkeypatch.setattr(network_crud, "purge_component_side_data", then_fails)
+    with pytest.raises(RuntimeError):
+        use(client, name, seen)
+    assert same(before, everything(project(name))) == []
+    assert len(project(name).undo.stack) == steps
+
+
+def test_an_undo_that_cannot_write_changes_nothing_and_can_be_tried_again(client, opened, monkeypatch):  # fmt: skip
+    name, ctx, _ = opened("eh_datacenter", TEMPLATES["eh_datacenter"])
+    first = everything(ctx)
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    taken, write = everything(project(name)), take._write_island
+
+    def full(*a):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(take, "_write_island", full)
+    assert client.post("/api/network/undo").status_code == 500
+    assert same(taken, everything(project(name))) == []
+    monkeypatch.setattr(take, "_write_island", write)
+    assert client.post("/api/network/undo").status_code == 200
+    assert same(first, everything(project(name))) == []
+
+
+def test_it_is_one_step_and_later_edits_are_steps_of_their_own(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    before, steps = everything(ctx), len(ctx.undo.stack)
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    assert len(project(name).undo.stack) == steps + 1
+    edit(client, "genset_new (unit 1)", mttr_hours=48.0)
+    undone = 0
+    while "genset_new" not in project(name).network.generators.index:
+        assert client.post("/api/network/undo").status_code == 200
+        undone += 1
+    assert undone <= 2
+    assert same(before, everything(project(name))) == []
+
+
+@pytest.mark.parametrize(
+    "file, content, says",
+    [
+        ("adequacy_common_cause.json", {"groups": [{"id": "g", "members": ["genset_new"]}]}, "common causes"),
+        ("adequacy_maintenance.json", {"windows": [{"id": "w", "unit": "genset_new"}]}, "maintenance windows"),
+        ("asset_health.json", {"entries": [{"component": "generators", "name": "genset_new"}]}, "outage rates"),
+        ("island_cuts.json", {"cuts": [{"unit": "genset_new"}]}, "frequency limits"),
+        ("adequacy_worksheet.json", {"rows": [{"asset": "genset_new"}]}, "worksheet"),
+        ("adequacy_stress_scenarios.json", {"scenarios": [{"out": ["genset_new"]}]}, "stress scenarios"),
+        ("adequacy_maintenance.json", None, "cannot be read"),
+    ],
+)  # fmt: skip
+def test_a_file_that_undo_does_not_hold_and_names_a_unit_refuses(client, opened, file, content, says):  # fmt: skip
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    text = "{" if content is None else json.dumps(content)
+    (pathlib.Path(ctx.storage_dir) / file).write_text(text)
+    told = listed(client, name)
+    assert not told["ready"] and says.lower() in told["reason"].lower()
+
+
+def test_a_place_in_the_3d_view_is_told(client, opened):
+    from services import site_service
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    size = {"length_m": 12.0, "width_m": 3.0, "height_m": 3.0}
+    doc = {**site_service.empty_document(), "asset_footprints": {"Generator:genset_new": size, "Generator:genset_1": size}}  # fmt: skip
+    site_service.write_sites(pathlib.Path(ctx.storage_dir), doc)
+    told = listed(client, name)
+    assert "The 3D view loses the place of genset_new. Undo does not bring that back." in told["notes"]  # fmt: skip
+    assert use(client, name, told["seen"]).status_code == 200
+    left = site_service.read_sites(pathlib.Path(ctx.storage_dir))["asset_footprints"]
+    assert [*left] == ["Generator:genset_1"]
+
+
+def test_no_battery_left_to_bridge_is_told(client, opened):
+    name, *_ = opened("eh_datacenter", {"genset_new": 2})
+    assert take.NO_BRIDGE in listed(client, name)["notes"]
+
+
+def test_the_second_transformer_keeps_nothing_of_the_first_but_its_kind(client, opened):
+    """Not where its price comes from, nor the date it was built, nor a contract that names it."""
+    name, ctx, found = opened("eh_datacenter", {"site_transformer (2)": 1})
+    about = {"overnight_cost": {"source": "invoice"}, "mttr_hours": {"source": "sheet"}}
+    ctx.network.meta.setdefault("asset_params", {})["Link"] = {"site_transformer": about}  # fmt: skip
+    cfg = ctx.solver_state["solver_config"]
+    fin = {**cfg.finance, "cod_by_asset": {"site_transformer": "2015-01-01"}}
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, finance=fin)
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    ctx = project(name)
+    assert ctx.network.meta["asset_params"]["Link"] == {
+        "site_transformer": about,
+        "site_transformer (2)": {"mttr_hours": {"source": "sheet"}},
+    }
+    dates = ctx.solver_state["solver_config"].finance["cod_by_asset"]
+    assert dates == {"site_transformer": "2015-01-01"}
+    got = take.swapped({"asset_ids": ["t"], "x_by_asset": {"t": 1}}, {"t": ("t2",)}, frozenset(), "s", frozenset({"t"}))  # fmt: skip
+    assert got == {"asset_ids": ["t"], "x_by_asset": {"t": 1, "t2": 1}}
+
+
+def test_an_open_link_without_a_minimum_leaves_and_comes_back(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    n = ctx.network
+    a, b = n.buses.index[:2]
+    n.add(
+        "Link",
+        "tie",
+        bus0=a,
+        bus1=b,
+        p_nom_extendable=True,
+        capital_cost=1.0,
+        eh_role="",
+    )
+    n.add("Store", "tank", bus=a, e_nom_extendable=True, capital_cost=1.0)
+    before, told = everything(ctx), listed(client, name)
+    assert {"tie leaves the project.", "tank leaves the project."} <= {*told["holds"]["rows"]}  # fmt: skip
+    assert use(client, name, told["seen"]).status_code == 200
+    n = project(name).network
+    assert "tie" not in n.links.index and "tank" not in n.stores.index
+    assert {a, b} <= {*n.buses.index}
+    assert client.post("/api/network/undo").status_code == 200
+    assert same(before, everything(project(name))) == []
+
+
+def test_two_units_of_one_name_are_refused(client, opened):
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    n = ctx.network
+    n.add("Link", "genset_new", bus0=n.buses.index[0], bus1=n.buses.index[1], p_nom=1.0)  # fmt: skip
+    told = listed(client, name)
+    assert not told["ready"] and "2 units called genset_new" in told["reason"]
+
+
+def test_a_price_that_is_taken_out_is_told(client, opened):
+    name, *_ = opened("eh_datacenter", {"genset_new": 1}, genset_new=(10.0, 10.0))
+    rows = listed(client, name)["holds"]["rows"]
+    assert "genset_new stays at 10 MW. The site has it already, so its price is taken out." in rows  # fmt: skip
+
+
+def test_the_list_of_one_project_is_not_that_of_another(client, opened, tmp_path):
+    """Two workspaces can hold a project of the same name with the same design."""
+    _, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    args = (ctx.network, ctx.solver_state["solver_config"])
+    a, b = (take.of(*args, shutil.copytree(ctx.storage_dir, tmp_path / x), take.store.read()).told for x in "ab")  # fmt: skip
+    assert {k: v for k, v in a.items() if k != "seen"} == {k: v for k, v in b.items() if k != "seen"}  # fmt: skip
+    assert a["seen"] != b["seen"]
+
+
 def test_a_waiting_run_or_another_project_refuses(client, opened, monkeypatch):
     from services import solve_queue
 
@@ -388,6 +614,21 @@ def test_a_waiting_run_or_another_project_refuses(client, opened, monkeypatch):
     jobs = [{"project_key": ctx.registry_key, "status": "queued"}]
     monkeypatch.setattr(solve_queue.solve_queue, "list_jobs", lambda: jobs)
     assert "waiting" in refused(use(client, name, seen))
+
+
+def test_a_unit_bought_later_does_nothing_before(client, opened):
+    from services.integrated_design import normal_operation as normal
+
+    name, *_ = opened("eh_datacenter_staged", {"genset_new_2030": 2})
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    ctx = project(name)
+    ran = normal.dispatch(ctx.network.copy(), ctx.solver_state["solver_config"], ctx.storage_dir)  # fmt: skip
+    assert ran.state == C.SERVED, ran.reason
+    made = ran.solved.generators_t.p[["genset_new_2030 (unit 1)", "genset_new_2030 (unit 2)"]]  # fmt: skip
+    active = ran.solved.get_active_assets("Generator", 2027)
+    assert (made.loc[2027].fillna(0.0).abs() < 1e-9).all().all()
+    assert not active["genset_new_2030 (unit 1)"]
+    assert ran.solved.get_active_assets("Generator", 2030)["genset_new_2030 (unit 1)"]
 
 
 # ── the investment case ──────────────────────────────────────────────────────
@@ -474,11 +715,27 @@ def test_a_unit_that_stays_keeps_its_own():
 
 @pytest.mark.parametrize(
     "value",
-    [{"rule": "a"}, {"rule": ["b"]}, {"rule": {"a": 1}}, {"o": [{"asset_id": "a", "with": "b"}]}],
+    [{"rule": "a"}, {"rule": ["b"]}, {"rule": {"a": 1}}, {"o": [{"asset_id": "a", "with": "b"}]}, {"deep": {"rule": [{"unit": "a"}]}}],
 )  # fmt: skip
 def test_a_place_nobody_knows_is_refused_by_its_name(value):
     with pytest.raises(take.Refused, match="rule|o"):
         take.swapped(value, NEW, GONE, "the settings")
+
+
+def test_a_name_inside_another_one_and_a_kind_are_no_name():
+    value = {"rule": "a 2", "ruled": ["ab"], "units": {"c": {"kind": "a"}}}
+    assert take.swapped(value, NEW, GONE, "the settings") == value
+
+
+def test_a_contract_that_would_hold_nothing_is_refused_in_words():
+    import pydantic
+
+    class Lease(pydantic.BaseModel):
+        asset_ids: list[str] = pydantic.Field(min_length=1)
+
+    with pytest.raises(take.Refused, match="lease / asset_ids") as exc:
+        take.swapped({"lease": Lease(asset_ids=["b"])}, NEW, GONE, "the settings")
+    assert "pydantic" not in str(exc.value)
 
 
 def test_undo_keeps_what_was_changed_since():

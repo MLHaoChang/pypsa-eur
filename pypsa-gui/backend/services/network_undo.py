@@ -134,12 +134,27 @@ def apply_undo():
     # and changes nothing (GK B (100) 1, DC COH 12b).
     from services import dc_candidates
 
+    def keep_the_step():
+        undo_service.push(netcdf_bytes, user_ts_data, result["template_meta"],
+                          result["profile_cutouts"], result["candidate_config"], result["taken"])
+
     try:
         candidate_plan = dc_candidates.undo_plan(result)
     except dc_candidates.UndoRefused as exc:
-        undo_service.push(netcdf_bytes, user_ts_data, result["template_meta"],
-                          result["profile_cutouts"], result["candidate_config"], result["taken"])
+        keep_the_step()
         raise HTTPException(500, str(exc)) from exc
+    taken = None
+    if result["taken"] is not None:
+        from services.integrated_design import take
+
+        try:
+            taken = take.Undoing(PyPSAService.get_active_context().storage_dir, result["taken"])
+        except (OSError, ValueError) as exc:
+            if candidate_plan is not None:
+                candidate_plan.rollback()
+            keep_the_step()
+            raise HTTPException(500, "The settings for running without the grid could not be written, so nothing was "
+                                     "undone. Try again.") from exc
     # PyPSA ≥ 1.0 import_from_netcdf also requires a path — round-trip via tempfile.
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
         tmp = pathlib.Path(f.name)
@@ -195,6 +210,8 @@ def apply_undo():
     except BaseException:
         if candidate_plan is not None:
             candidate_plan.rollback()
+        if taken is not None:
+            taken.rollback()
         raise
     finally:
         tmp.unlink(missing_ok=True)
@@ -215,11 +232,8 @@ def apply_undo():
         # The candidates' finance entries go back with their marker rows (DC COH 12b).
         if candidate_plan is not None:
             candidate_plan.finish(PyPSAService.get_active_context())
-        if result["taken"] is not None:
-            from services.integrated_design import take
-
-            ctx = PyPSAService.get_active_context()
-            take.taken_back(ctx, ctx.storage_dir, result["taken"])
+        if taken is not None:
+            taken.finish(PyPSAService.get_active_context())
     change_log_service.log("undo", "Network", "", "Undone last action")
     out = {"undone": True, "remaining": undo_service.depth()}
     if not_restored:

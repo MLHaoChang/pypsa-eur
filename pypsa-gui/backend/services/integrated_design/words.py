@@ -1257,8 +1257,8 @@ def _state(design: S.Design) -> str:
 
 #: Its units are the project's own now, so the result is of the project before that, and nothing else has run since.
 TAKEN = (
-    "The units of this design are in the project now. This result was calculated before that. The other studies have to "
-    "run again to include them."
+    "The units of this design are in the project now. This result was calculated before that. Studies made "
+    "earlier do not have them."
 )
 
 
