@@ -753,6 +753,7 @@ def hot_net(campus, sources, island, gfl, bus, fault, t_s, cache, gfm_override=N
     at ``bus`` with every cable at the temperature ``t_s`` seconds of that
     fault leave it at (``fault_heat``; an infinite time: its limit).
     Memoised in ``cache`` beside ``_net_at``'s."""
+    refuse_built(campus)
     key = ("hot", bus, fault, t_s, island, gfl, gfm_override, frozenset(sources.items()))
     if key in cache:
         return cache[key]
