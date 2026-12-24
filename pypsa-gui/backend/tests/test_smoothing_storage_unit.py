@@ -284,44 +284,186 @@ def test_a_battery_at_half_its_availability_smooths_with_half_its_power(
     assert EF.smoothing_reach(n)[0] == pytest.approx(20.0)
 
 
-@pytest.mark.parametrize("split", [False, True])
-@pytest.mark.parametrize("before", [0.0, 0.5])
-def test_the_years_before_a_battery_is_built_do_not_hold_it_back(split, before):
-    """Built in 2040 for 30 MW and 5 MWh of smoothing; its series say nothing or half for 2030, where it isn't there."""
+def _staged(*years):
     n = _flat()
-    n.set_investment_periods([2030, 2040])
+    n.set_investment_periods(list(years))
     n.investment_period_weightings["objective"] = 1.0
-    late = pd.Series(1.0, index=n.snapshots)
-    late.loc[2030] = before
-    if split:
-        _split_battery(n, p_nom_max=40.0)
-        ways = ["split charger", "split discharger"]
-        n.links.loc[ways, "build_year"] = n.stores.at["split", "build_year"] = 2040
-        n.links.at["split charger", "capital_cost"] = 70.0  # no larger than needed
-        for way in ways:
-            n.links_t.p_max_pu[way] = late
-        n.stores_t.e_max_pu["split"] = late
-    else:
-        _unit(n, p_nom_max=40.0, build_year=2040)
-        n.storage_units_t.p_max_pu["fast"] = late
-        n.storage_units_t.p_min_pu["fast"] = -late
-    power, energy = EF.smoothing_reach(n)
-    assert power == pytest.approx(40.0) and energy >= 5.0
-    floors = {"power_floor_mw": 30.0, "energy_floor_mwh": 5.0}
-    assert EF.refusals(n, floors) == []
+    n.investment_period_weightings["years"] = 5.0
+    return n
+
+
+def _candidate(n, name, split, build_year, cost=70.0, **kw):
+    """A marked battery of either layout, 1 h, bought at ``cost`` a MW; ``kw`` goes to every part of it."""
+    size = {"p_nom_max": 100.0} if "p_nom" not in kw else {}
+    if not split:
+        fixed = {"p_nom_extendable": False} if "p_nom" in kw else {}
+        years = {"build_year": build_year, **size, **fixed, **kw}
+        return _unit(n, name, capital_cost=cost, **years)
+    _split_battery(n, name, **size)
+    ways = [f"{name} charger", f"{name} discharger"]
+    n.links.loc[ways, "build_year"] = n.stores.at[name, "build_year"] = build_year
+    n.links.at[ways[0], "capital_cost"] = cost
+    if "lifetime" in kw:
+        n.links.loc[ways, "lifetime"] = n.stores.at[name, "lifetime"] = kw["lifetime"]
+    if "p_nom" in kw:
+        n.links.loc[ways, "p_nom_extendable"] = False
+        n.links.loc[ways, "p_nom"] = kw["p_nom"]
+        n.stores.loc[name, ["e_nom_extendable", "e_nom"]] = [False, kw["p_nom"]]
+
+
+def _solve_staged(n, **floors):
     fn = EF._wrap_with_envelope_floors(
         n, _wrap_with_split_storage(n, None), SimpleNamespace(envelope_floors=floors)
     )
-    status, why = n.optimize(
+    done = n.optimize(
         solver_name="highs", multi_investment_periods=True, extra_functionality=fn
     )
-    assert (status, why) == ("ok", "optimal")
-    size = (
-        n.links.at["split charger", "p_nom_opt"]
+    assert done == ("ok", "optimal")
+
+
+def _bought(n, name, split):
+    return (
+        n.links.at[f"{name} charger", "p_nom_opt"]
         if split
-        else n.storage_units.at["fast", "p_nom_opt"]
+        else n.storage_units.at[name, "p_nom_opt"]
     )
-    assert size == pytest.approx(30.0)
+
+
+LAYOUTS = pytest.mark.parametrize("split", [False, True])
+
+
+@LAYOUTS
+@pytest.mark.parametrize("before", [0.0, 0.5])
+def test_the_years_before_a_battery_is_built_do_not_hold_it_back(split, before):
+    """Built in 2040 for 30 MW and 5 MWh of smoothing; its series say nothing or half for 2030, where it isn't there.
+    An older battery smooths 2030 and is gone by 2040."""
+    n = _staged(2030, 2040)
+    late = pd.Series(1.0, index=n.snapshots)
+    late.loc[2030] = before
+    _candidate(n, "old", split, 2020, p_nom=30.0, lifetime=15.0)
+    _candidate(n, "new", split, 2040)
+    if split:
+        for way in ("new charger", "new discharger"):
+            n.links_t.p_max_pu[way] = late
+        n.stores_t.e_max_pu["new"] = late
+    else:
+        n.storage_units_t.p_max_pu["new"] = late
+        n.storage_units_t.p_min_pu["new"] = -late
+    power, energy = EF.smoothing_reach(n)
+    assert power == pytest.approx(30.0) and energy >= 5.0
+    floors = {"power_floor_mw": 30.0, "energy_floor_mwh": 5.0}
+    assert EF.refusals(n, floors) == []
+    _solve_staged(n, **floors)
+    assert _bought(n, "new", split) == pytest.approx(30.0)
+
+
+@LAYOUTS
+@pytest.mark.parametrize(
+    "floors",
+    [
+        {"power_floor_mw": 30.0},
+        {"energy_floor_mwh": 5.0},
+        {"power_floor_mw": 30.0, "energy_floor_mwh": 5.0},
+    ],
+)
+def test_a_battery_that_comes_later_smooths_no_earlier_year(split, floors):
+    n = _staged(2030, 2040)
+    _candidate(n, "new", split, 2040)
+    assert EF.smoothing_reach(n) == (0.0, 0.0)
+    why = EF.refusals(n, floors)
+    assert len(why) == 1 and "none is in service in 2030. Plan one" in why[0]
+    with pytest.raises(EF.EnvelopeFloorsError, match="2030"):
+        _solve_staged(n, **floors)
+
+
+@LAYOUTS
+def test_the_floor_holds_in_each_period(split):
+    """GK A2's example: 40 MW, one candidate for 2027 and a cheaper one for 2035. Before, 0 MW and 40 MW were bought."""
+    n = _staged(2027, 2035)
+    _candidate(n, "first", split, 2027, cost=100.0)
+    _candidate(n, "second", split, 2035, cost=10.0)
+    _solve_staged(n, power_floor_mw=40.0)
+    assert _bought(n, "first", split) == pytest.approx(40.0)
+    assert _bought(n, "second", split) == pytest.approx(0.0, abs=1e-6)
+
+
+@LAYOUTS
+def test_a_battery_that_retires_is_followed_by_another(split):
+    n = _staged(2027, 2035)
+    _candidate(n, "first", split, 2027, lifetime=8.0)
+    _candidate(n, "second", split, 2035)
+    _solve_staged(n, power_floor_mw=40.0)
+    assert _bought(n, "first", split) == pytest.approx(40.0)
+    assert _bought(n, "second", split) == pytest.approx(40.0)
+
+
+def test_the_reach_is_that_of_the_period_with_the_least():
+    n = _staged(2027, 2035)
+    _candidate(n, "first", False, 2027, p_nom=10.0)
+    _candidate(n, "second", False, 2035, p_nom=30.0)
+    assert EF.smoothing_reaches(n) == {2027: (10.0, 10.0), 2035: (40.0, 40.0)}
+    assert EF.smoothing_reach(n) == (10.0, 10.0)
+    assert EF.least_smoothing(n, {"first": 7.0, "second": 30.0}) == pytest.approx(7.0)
+
+
+def test_a_plan_whose_batteries_stay_the_same_has_one_row_as_before():
+    n = _staged(2027, 2035)
+    _candidate(n, "first", False, 2027)
+    _solve_staged(n, power_floor_mw=40.0, energy_floor_mwh=5.0)
+    rows = [c for c in n.model.constraints if c.startswith("envelope_floors_")]
+    assert {"envelope_floors_power", "envelope_floors_energy"} <= set(rows)
+    assert not [c for c in rows if c.endswith(("-2027", "-2035"))]
+
+
+def test_the_flicker_limit_holds_in_each_period_too():
+    """A swing of 40 MW of which 10 may stay at X/R 4: the first period needs its 30 MW itself."""
+    from services.solver import sizing_cuts as SC
+
+    n = _staged(2027, 2035)
+    link = "import"
+    n.add("Bus", "grid")
+    n.add("Link", link, bus0="grid", bus1="ac", p_nom=200.0)
+    n.add("Generator", "supply", bus="grid", p_nom=200.0, marginal_cost=40.0)
+    SC.tag_cuts(
+        n,
+        link,
+        {"pst_rhs_mva": 10.0 * COS_PSI},
+        swing_mw=40.0,
+        tan_phi_swing=0.0,
+        xr=4.0,
+    )
+    _candidate(n, "first", False, 2027, cost=100.0)
+    _candidate(n, "second", False, 2035, cost=10.0)
+    fn = SC._wrap_with_sizing_cuts(
+        n, EF._wrap_with_envelope_floors(n, None, SimpleNamespace(envelope_floors=None))
+    )
+    done = n.optimize(
+        solver_name="highs", multi_investment_periods=True, extra_functionality=fn
+    )
+    assert done == ("ok", "optimal")
+    assert _bought(n, "first", False) == pytest.approx(30.0)
+    assert _bought(n, "second", False) == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("second", "floors", "old"),
+    [
+        (2035, {"power_floor_mw": 40.0}, True),
+        (2027, {"power_floor_mw": 40.0}, False),
+        (2035, {}, False),
+    ],
+)
+def test_a_plan_from_before_reads_out_of_date_where_the_batteries_differ_by_period(
+    second, floors, old
+):
+    from services.solver import solve_rules
+
+    n = _staged(2027, 2035)
+    _candidate(n, "first", False, 2027)
+    _candidate(n, "second", False, second)
+    cfg = SimpleNamespace(envelope_floors=floors)
+    assert solve_rules._smoothing_per_period(n, cfg) is old
+    assert not solve_rules._smoothing_per_period(_flat(), cfg)
 
 
 def test_a_battery_with_an_hour_without_power_reaches_nothing_however_large():
@@ -702,3 +844,39 @@ def test_a_storage_units_power_flow_type_is_not_read_as_a_converter_control():
         "from the store's control grid_forming"
     )
     assert store_latency(n, "fast") == alone
+
+
+def test_the_sizing_says_which_period_falls_short():
+    from services.adequacy import sizing_loop_runner as R
+
+    n = _staged(2027, 2035)
+    _candidate(n, "first", False, 2027, p_nom=10.0)
+    _candidate(n, "second", False, 2035, p_nom=30.0)
+    said = R._out_of_reach(n, 40.0)
+    assert (
+        "40 MW is needed, but the smoothing batteries reach 10 MW at most in 2027."
+        in said
+    )
+    assert R._out_of_reach(n, 10.0) is None
+    n.storage_units.at["first", "build_year"] = 2035
+    assert R._out_of_reach(n, 5.0) == (
+        "No smoothing battery is in service in 2027. Plan one with a build year of 2027 or earlier and a lifetime "
+        "that covers it, or lower the load swing."
+    )
+    assert R._out_of_reach(n, 0.0) is None
+    n.storage_units.at["first", "build_year"] = 2027
+    n.storage_units.at["second", "p_nom"] = 0.0
+    assert "reach 10 MW at most. Raise" in R._out_of_reach(n, 40.0)
+
+
+def test_the_solved_smoothing_is_that_of_the_period_with_the_least():
+    from services.adequacy import sizing_loop_runner as R
+
+    n = _staged(2027, 2035)
+    _candidate(n, "first", False, 2027)
+    _candidate(n, "second", False, 2035, p_nom=30.0)
+    _solve_staged(n, power_floor_mw=40.0, energy_floor_mwh=5.0)
+    held = n.model.variables["EnvelopeFloor-p_smooth"].solution.to_series()
+    assert R._smoothed(n, "EnvelopeFloor-p_smooth") == pytest.approx(held["first"])
+    assert R._smoothed(n, "EnvelopeFloor-p_smooth") >= 40.0 - 1e-6
+    assert R._smoothed(n, "EnvelopeFloor-unknown") == 0.0

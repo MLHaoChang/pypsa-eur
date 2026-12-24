@@ -50,6 +50,7 @@ import numpy as np
 import pandas as pd
 
 from services.adequacy.flicker_inputs import residual_swing, voltage_form_mva
+from services.solver.envelope_floors import smoothing_rows
 from services.solver.pcs_statcom import LINK_COLUMNS as PQ_LINK_COLUMNS
 from services.solver.pcs_statcom import _p_nom
 from services.solver.pcs_statcom import _tagged as _pq_tagged
@@ -324,13 +325,15 @@ def _add_rows(n, snapshots, link: str, tags: dict, emit) -> None:
         psi = math.atan(tags["pst_xr"])
         p_res = m.add_variables(lower=0, name="Sizing-p_res")
         q_res = m.add_variables(lower=0, name="Sizing-q_res")
-        p_sm = m.variables["EnvelopeFloor-p_smooth"].sum() if "EnvelopeFloor-p_smooth" in m.variables else 0
         q_dyn = m.variables["Statcom-q_dyn"] if "Statcom-q_dyn" in m.variables else 0
-        m.add_constraints(p_res + p_sm >= swing, name="Sizing-pst_p_res")
+        # One residual for the plan: the largest of any period, each with the batteries in service then.
+        smoothed = smoothing_rows(n, m, snapshots, "EnvelopeFloor-p_smooth")
+        for tag, _, p_sm in smoothed:
+            m.add_constraints(p_res + p_sm >= swing, name=f"Sizing-pst_p_res{tag}")
         m.add_constraints(q_res + q_dyn >= tags.get("pst_tan_phi_swing", 0.0) * swing, name="Sizing-pst_q_res")
         m.add_constraints(math.cos(psi) * p_res + math.sin(psi) * q_res <= tags["cut_pst_rhs_mva"],
                           name="Sizing-pst")
-        rows += 3
+        rows += 2 + len(smoothed)
     if "bess_floor" in ROWS:
         rows += _bess_rows(n, m, tags)
     emit(f"{rows} sizing-cut rows on link {link}")

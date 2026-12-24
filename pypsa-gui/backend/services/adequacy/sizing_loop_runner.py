@@ -61,8 +61,9 @@ from services.adequacy import bess_four_stage as bfs
 from services.adequacy import sizing_loop as sl
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
-from services.solver.envelope_floors import (_flagged, floors_from_envelope, has_smoothing_battery, marked_out_of_service,
-                                             smoothing_reach)
+from services.solver.envelope_floors import (BUILD_ONE_EARLIER, _flagged, floors_from_envelope, has_smoothing_battery,
+                                             least_smoothing, marked_out_of_service, periods_without_smoothing,
+                                             smoothing_reaches)
 from services.solver import inactive_parts
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import pcs_statcom_tags, solution
@@ -650,15 +651,16 @@ def _nominal(frame, attr, name) -> float:
     return float(frame.at[name, f"{attr}_opt" if bool(frame.at[name, f"{attr}_extendable"]) else attr])
 
 
-def _sum_var(m, var) -> float:
-    return float(m.variables[var].solution.sum()) if var in m.variables else 0.0
+def _smoothed(n, var) -> float:
+    """What the smoothing batteries hold back together, in the period with the least (E6-25)."""
+    m = n.model
+    return least_smoothing(n, m.variables[var].solution.to_series().to_dict()) if var in m.variables else 0.0
 
 
 def _sizes(n, link: str) -> dict:
-    m = n.model
     pq = solution(n)
     sizes = {link: _nominal(n.links, "p_nom", link), "q_ss": pq["q_ss"], "q_dyn": pq["q_dyn"],
-             "p_sm": _sum_var(m, "EnvelopeFloor-p_smooth"), "e_sm": _sum_var(m, "EnvelopeFloor-e_smooth")}
+             "p_sm": _smoothed(n, "EnvelopeFloor-p_smooth"), "e_sm": _smoothed(n, "EnvelopeFloor-e_smooth")}
     for s in n.stores.index:
         sizes[f"store:{s}"] = _nominal(n.stores, "e_nom", s)
         ch = n.stores.at[s, "charger"] if "charger" in n.stores.columns else None
@@ -994,17 +996,35 @@ def _apart(a: float, b: float) -> tuple[str, str]:
     return f"{a:.{digits}g}", f"{b:.{digits}g}"
 
 
+def _none_in_service(n) -> str | None:
+    """Which periods have no smoothing battery although another one has, and what helps; None where all have one."""
+    bare = periods_without_smoothing(n) if has_smoothing_battery(n) else []
+    if not bare:
+        return None
+    return (f"No smoothing battery is in service in {', '.join(map(str, bare))}. "
+            + BUILD_ONE_EARLIER.format(period=bare[0]))
+
+
+def _least_reach(n, k: int) -> tuple[float, str]:
+    """The least that the batteries reach in any period (``k``: 0 power, 1 energy), and " in …" where periods differ."""
+    reaches = {period: reach[k] for period, reach in smoothing_reaches(n).items()}
+    period = min(reaches, key=reaches.get)
+    return reaches[period], f" in {period}" if len(set(reaches.values())) > 1 else ""
+
+
 def _out_of_reach(n, need_mw: float, need_mwh: float = 0.0) -> str | None:
     """Why no size of the marked smoothing batteries meets the need, or None: a cut for it would only leave the
     next round without a plan (E6-18)."""
     if not has_smoothing_battery(n):
         return _no_smoothing_battery(n)
-    mw, mwh = smoothing_reach(n)
+    if max(need_mw, need_mwh) > 1e-6 and (none := _none_in_service(n)):
+        return none
     short = []
-    for need, have, unit in ((need_mw, mw, "MW"), (need_mwh, mwh, "MWh")):
+    for k, (need, unit) in enumerate(((need_mw, "MW"), (need_mwh, "MWh"))):
+        have, when = _least_reach(n, k)
         if need > have * (1 + 1e-9) + 1e-6:
             asked, most = _apart(need, have)
-            short.append(f"{asked} {unit} is needed, but the smoothing batteries reach {most} {unit} at most.")
+            short.append(f"{asked} {unit} is needed, but the smoothing batteries reach {most} {unit} at most{when}.")
     return " ".join([*short, "Raise their largest size, or lower the load swing."]) if short else None
 
 
@@ -1042,12 +1062,13 @@ def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
     # The least step any plan can reach: every marked battery at its largest size, and dynamic reactive power, which
     # the plan may buy without limit, for the whole reactive swing. Above the limit no cut can help (E6-18). The row
     # holds Q_res >= 0, so a STATCOM swinging against the active power is not counted; the note says so.
-    reach = smoothing_reach(n)[0] if has_smoothing_battery(n) else 0.0
+    reach, when = _least_reach(n, 0) if has_smoothing_battery(n) else (0.0, "")
     least = sc.pst_step_mva(swing, reach, math.inf, tan_phi, inp.xr)
     if least > rhs0 * (1 + 1e-6):
         left, allowed = _apart(least, rhs0)
-        batteries = (f"The smoothing batteries reach {reach:.4g} MW at most. Raise their largest size, lower the load "
-                     "swing, or plan a stronger grid connection." if has_smoothing_battery(n) else _no_smoothing_battery(n))
+        batteries = _none_in_service(n) or (
+            f"The smoothing batteries reach {reach:.4g} MW at most{when}. Raise their largest size, lower the load "
+            "swing, or plan a stronger grid connection." if has_smoothing_battery(n) else _no_smoothing_battery(n))
         return _check("pst", False, lever="none", value=pst, limit=inp.pst_limit,
                       note=f"The load's swing of {swing:.4g} MW leaves a step of at least {left} MVA, and the limit "
                            f"allows {allowed} MVA. {batteries} Not counted: reactive power that swings against the "
