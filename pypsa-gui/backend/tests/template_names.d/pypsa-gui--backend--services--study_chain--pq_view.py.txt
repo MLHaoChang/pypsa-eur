@@ -1,7 +1,8 @@
 UNIT_LOADS = {"ups_rectifiers": "it_load", "cooling_drives": "cooling"}
 False: "Power quality is checked for data-centre loads only. This project has none.",
-None: "Not checked: the app can't tell whether this project has a data-centre load.",
-True: "Not checked: the project has a data-centre load, but its set-up is missing or cannot be read.",
+None: "Not checked: the app can't tell whether this project has a data-centre load, and there is no field for it "
+True: "Not checked: the project has a data-centre load, but its set-up is missing or cannot be read. Create a new "
+"project from the data-centre template and fill in its set-up form.",
 class NotADataCentre(ValueError):
 class DataCentreNotKnown(ValueError):
 has = site_facts.project_has_data_centre(project_dir, n)

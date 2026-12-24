@@ -185,3 +185,20 @@ def test_a_stage_that_is_done_has_no_note(site):
     study_chain.record_stage(site["folder"], "inputs")
     err, _, gate = _call(site, "study_chain_gate", {"stage": "inputs"})
     assert err is None and '"passed": true' in gate and '"marking": null' in gate
+
+
+@pytest.mark.parametrize("site", ["eh_site"], indirect=True)
+def test_a_product_row_that_cannot_be_read_leaves_the_chain_readable(site):
+    from services.template_marker import MARKER_FILE
+
+    marker = site["folder"] / MARKER_FILE
+    told = json.loads(marker.read_text())
+    told["site"] = {"loads": [], "products": [{"load": ["x"]}, {"load": {"a": 1}}, 7]}
+    marker.write_text(json.dumps(told))
+    r = site["client"].get(f"/api/projects/{site['name']}/study-chain")
+    assert r.status_code == 200 and r.json()["data_centre_load"] is None
+    r = site["client"].get(f"/api/projects/{site['name']}/study-chain/power-quality")
+    assert r.status_code == 409
+    assert r.json()["detail"]["error_kind"] == "pq_dc_not_known"
+    err, _, _ = _call(site, "get_study_chain", {})
+    assert err is None

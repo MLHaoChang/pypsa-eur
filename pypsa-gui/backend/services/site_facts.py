@@ -147,10 +147,21 @@ def has_data_centre(marker: dict | None, n) -> bool | None:
     if any(f.kind == "it" for f in facts):
         return True
     rows, _source = _stated(marker, "products")
-    sold = {r.get("load") for r in rows if isinstance(r, dict)}
+    # A row that cannot be read sells nothing, so its load stays "not known".
+    sold = {
+        r["load"]
+        for r in rows
+        if isinstance(r, dict) and isinstance(r.get("load"), str)
+    }
     if any(f.kind is None and f.name not in sold for f in facts):
         return None
     return False
+
+
+def ships_data_centre(marker: dict | None) -> bool:
+    """Whether the project's template itself comes with a data-centre load."""
+    own = {"id": marker.get("id")} if isinstance(marker, dict) else None
+    return any(r["kind"] == "it" for r in _stated_loads(own)[0])
 
 
 def project_has_data_centre(project_dir, n) -> bool | None:

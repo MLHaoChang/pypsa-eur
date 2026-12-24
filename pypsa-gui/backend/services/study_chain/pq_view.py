@@ -72,8 +72,10 @@ UNIT_LOADS = {"ups_rectifiers": "it_load", "cooling_drives": "cooling"}
 #: Why there is no check, by ``site_facts.has_data_centre``: none, not known, or one whose set-up cannot be used.
 NO_CHECK = {
     False: "Power quality is checked for data-centre loads only. This project has none.",
-    None: "Not checked: the app can't tell whether this project has a data-centre load.",
-    True: "Not checked: the project has a data-centre load, but its set-up is missing or cannot be read.",
+    None: "Not checked: the app can't tell whether this project has a data-centre load, and there is no field for it "
+    "yet. The assistant asks for it in the full site study.",
+    True: "Not checked: the project has a data-centre load, but its set-up is missing or cannot be read. Create a new "
+    "project from the data-centre template and fill in its set-up form.",
 }
 
 

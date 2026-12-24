@@ -1,1 +1,1 @@
-"in the network (for a data centre, in the data-centre load settings)"
+_WHERE_CANDIDATES = "to the network as a unit that the plan may build (for a data centre, turn it on under “Backup and power”)"

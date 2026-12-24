@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import json
 import pathlib
+import re
 
 import pytest
 
@@ -14,6 +15,7 @@ from services import study_chain
 from services.study_chain import bundle as B
 from services.study_chain import bundle_chain, feedback_store, marking
 from services.study_chain import record as R
+from tests.test_study_chain_every_site import TEMPLATES
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
@@ -70,17 +72,36 @@ def test_no_other_module_records_a_study_stage():
 @pytest.mark.parametrize(
     "stage, where, words",
     [
-        ("load", "not_yet", "the app can't mark it as done yet."),
-        ("inputs", "elsewhere", "only in a scenario copy."),
-        ("planning", "elsewhere", "only by the feedback run or in a scenario copy."),
+        ("load", "not_yet", "yet. This is"),
+        ("inputs", "elsewhere", "yet, only in the copies that “Three futures” makes"),
+        (
+            "planning",
+            "elsewhere",
+            "on the Scenarios page (in Guided: on the Improve card). This",
+        ),
     ],
 )
 def test_a_project_is_told_what_the_app_cannot_do(tmp_path, stage, where, words):
+    (tmp_path / "eh_template.json").write_text('{"id": "eh_datacenter"}')
     got = marking.of(tmp_path, stage)
     assert got["where"] == where and words in got["note"]
-    assert f"{got['reason']}." in got["note"]
+    assert (got["reason"] == "not possible yet") is (where == "not_yet")
     assert f"“{R.STAGE_LABELS[stage]}”" in got["note"]
     assert "a limit of the app, not of your inputs" in got["note"]
+
+
+def test_the_copies_are_named_only_where_a_page_makes_them(tmp_path):
+    """The page offers “Three futures” for these templates (``dcLoadForm.ts``); elsewhere the user would not find it."""
+    form = (BACKEND.parent / "frontend/src/pages/hubDesign/dcLoadForm.ts").read_text()
+    offered = re.search(r"DC_TEMPLATES: readonly string\[\] = \[(.*?)\]", form)
+    named = set()
+    for template in TEMPLATES:
+        (tmp_path / "eh_template.json").write_text(json.dumps({"id": template}))
+        if marking.of(tmp_path, "ram")["where"] == "elsewhere":
+            named.add(template)
+    assert named == set(re.findall(r"'(\w+)'", offered[1]))
+    (tmp_path / "eh_template.json").unlink()
+    assert marking.of(tmp_path, "ram")["reason"] == "not possible yet"
 
 
 @pytest.mark.parametrize("held", [{"co2": 1.0}, {}, "damaged"])

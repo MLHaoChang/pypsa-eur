@@ -198,14 +198,12 @@ def check_forks(raw: Any) -> list[dict]:
 
 #: What to turn on so a mix is offered, in the user's words.
 _CANDIDATE_HINT = {
-    SCGT_HEAVY: "a simple-cycle gas turbine or genset candidate",
-    CC_BESS: "the combined-cycle (CCGT) candidate",
-    FC_PV_BESS: "the fuel cell candidate",
+    SCGT_HEAVY: "a simple-cycle gas turbine or genset",
+    CC_BESS: "a combined-cycle gas turbine (CCGT)",
+    FC_PV_BESS: "a fuel cell",
 }
 
-_WHERE_CANDIDATES = (
-    "in the network (for a data centre, in the data-centre load settings)"
-)
+_WHERE_CANDIDATES = "to the network as a unit that the plan may build (for a data centre, turn it on under “Backup and power”)"
 
 
 def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
@@ -224,7 +222,7 @@ def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
             raise B.BundleError(
                 "mix_comparison_too_few_offered",
                 f"Only {len(picked)} of the candidate mixes can be compared on this project; "
-                f"a comparison needs {MIN_FORKS}. Offer "
+                f"a comparison needs {MIN_FORKS}. Add "
                 + " or ".join(missing)
                 + f" {_WHERE_CANDIDATES}, then make the comparison again.",
                 409,
@@ -236,7 +234,7 @@ def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
         raise B.BundleError(
             "mix_not_offered",
             "; ".join(
-                f"the {label(m)} mix has nothing of its own to build: offer "
+                f"the {label(m)} mix has nothing of its own to build: add "
                 f"{_CANDIDATE_HINT[m]} {_WHERE_CANDIDATES}"
                 for m in absent
             ),

@@ -794,9 +794,9 @@ def test_too_few_offered_is_refused_naming_what_to_turn_on():
     assert (exc.value.code, exc.value.status) == ("mix_comparison_too_few_offered", 409)
     assert exc.value.message == (
         "Only 2 of the candidate mixes can be compared on this project; a comparison "
-        "needs 3. Offer the combined-cycle (CCGT) candidate or the fuel cell candidate "
-        "in the network (for a data centre, in the data-centre load settings), then make "
-        "the comparison again."
+        "needs 3. Add a combined-cycle gas turbine (CCGT) or a fuel cell to the network as a "
+        "unit that the plan may build (for a data centre, turn it on under “Backup and "
+        "power”), then make the comparison again."
     )
 
 
@@ -806,9 +806,9 @@ def test_a_named_mix_that_is_not_offered_is_refused_by_name():
         M.forks_for(raw, [M.SCGT_HEAVY, M.FC_PV_BESS, M.FREE])
     assert (exc.value.code, exc.value.status) == ("mix_not_offered", 409)
     assert exc.value.message == (
-        "the Combined cycle + BESS mix has nothing of its own to build: offer "
-        "the combined-cycle (CCGT) candidate in the network (for a data centre, in the "
-        "data-centre load settings)"
+        "the Combined cycle + BESS mix has nothing of its own to build: add "
+        "a combined-cycle gas turbine (CCGT) to the network as a unit that the plan may "
+        "build (for a data centre, turn it on under “Backup and power”)"
     )
 
 

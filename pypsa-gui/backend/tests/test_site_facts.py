@@ -1119,6 +1119,11 @@ def _states(**kinds):
             ["h2"],
             False,  # the Load takes the site's product
         ),
+        (
+            {"site": {"loads": [], "products": [{"load": ["h2"]}, {"load": {}}, 3]}},
+            ["h2"],
+            None,  # rows that cannot be read sell nothing
+        ),
     ],
 )
 def test_a_data_centre_load_is_known_there_known_absent_or_not_known(
