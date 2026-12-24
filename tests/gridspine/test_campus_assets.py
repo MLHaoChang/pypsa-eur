@@ -87,7 +87,7 @@ def test_every_entry_carries_every_field_tagged():
 #: (2026-10-23 .. 2026-10-30 pinned the library before the 220/110 kV units, 2026-11-06 .. 2026-11-10
 #: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2, 2026-12-19 before the 110/33 kV units,
 #: 2026-12-22 before the 33/11 kV prices of 16 to 40 MVA).
-SHIPPED_SHA256 = "8cb1e0c8f213361cb4989c31cb539568819fb02b6742e0d0ffc31eb136bfabb6"
+SHIPPED_SHA256 = "0ca2fb5b6cc28c780212452dd41781bc3598da3b6a8a7bcb8a1b01743b793462"
 #: How many cost fields of each kind are cited reference values (tag literature).
 LITERATURE_COUNTS = {
     ("transformers", "capex_eur"): 33,  # 36 before the 33/11 kV units of 16, 20 and 25 MVA (integrated design 06)
@@ -127,6 +127,7 @@ def test_only_a_cost_is_a_cited_reference_value_and_each_names_its_row():
                     assert e[f].get("note", "").strip(), (e["id"], f)
                     counts[(kind, f)] = counts.get((kind, f), 0) + 1
     assert counts == LITERATURE_COUNTS
+    # 211 and 539 before the same three 33/11 kV prices.
     assert tags == {"literature": 208, "assumed": 542}
     header = DEFAULT_PATH.read_text().split("\n\n")[0].lower()
     assert "reference values, not quotes" in header and "vendor quotes" in header
@@ -793,20 +794,10 @@ R_BASIS_LINE = ('    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per
 PRE_110_33_SHA256 = "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67"
 
 
-def _without_110_33(text):
-    """The library text with the seven 110/33 kV units and their citation taken out (integrated design 27)."""
-    src = text.index("#   [IEEMA-SM]")
-    text = text[:src] + text[text.index("#\n# Conversion. Money is EUR", src):]
-    para = text.index("# The 110/33 kV units (2026-12-22, integrated design 27)")
+def _without_33_11_prices(text):
+    """The library text with the five 33/11 kV prices of 2026-12-24 back to the ones before them (integrated design 06)."""
+    para = text.index("# The 33/11 kV units of 16 to 40 MVA (2026-12-24, integrated design 06)")
     text = text[:para] + text[text.index("# The discount rate is unchanged", para):]
-    text = text.replace("# 220/110 kV units' losses and the 110/33 kV units (see below), and stay\n"
-                        "# `assumed` (only a cost may be tagged `literature`).\n",
-                        "# 220/110 kV units' losses (see below), and stay `assumed` (only a cost may be\n"
-                        "# tagged `literature`).\n")
-    units = text.index("  - id: TR_110_33_16\n")
-    text = text[:units] + text[text.index("  - id: TR_110_20_16\n", units):]
-    assert "TR_110_33" not in text and "110/33" not in text
-    # The five 33/11 kV prices of 2026-12-24 (integrated design 06) back to the ones before them.
     own = ('{{value: {}, source: literature, note: "[EI-NVL] {}, 24-36/12 kV {} MVA, {} SEK (2022) -> EUR 2025"}}')
     fit = ('{{value: {}, source: assumed, note: "outside the source\'s range (Ei 24-36/12 kV: 4-25 MVA): power law '
            'fitted to its six rows, 1334738 x S^0.619 SEK (2022), extrapolated, -> EUR 2025"}}')
@@ -819,8 +810,25 @@ def _without_110_33(text):
     return text
 
 
-def test_the_library_differs_from_the_2026_12_19_pin_only_in_the_110_33_units_and_their_citation():
-    """GK GridSpine condition 13: taking them out gives the 2026-12-19 pin byte for byte."""
+def _without_110_33(text):
+    """The library text before the seven 110/33 kV units and their citation (integrated design 27)."""
+    text = _without_33_11_prices(text)
+    src = text.index("#   [IEEMA-SM]")
+    text = text[:src] + text[text.index("#\n# Conversion. Money is EUR", src):]
+    para = text.index("# The 110/33 kV units (2026-12-22, integrated design 27)")
+    text = text[:para] + text[text.index("# The discount rate is unchanged", para):]
+    text = text.replace("# 220/110 kV units' losses and the 110/33 kV units (see below), and stay\n"
+                        "# `assumed` (only a cost may be tagged `literature`).\n",
+                        "# 220/110 kV units' losses (see below), and stay `assumed` (only a cost may be\n"
+                        "# tagged `literature`).\n")
+    units = text.index("  - id: TR_110_33_16\n")
+    text = text[:units] + text[text.index("  - id: TR_110_20_16\n", units):]
+    assert "TR_110_33" not in text and "110/33" not in text
+    return text
+
+
+def test_the_library_differs_from_the_2026_12_19_pin_only_in_the_110_33_units_and_the_33_11_prices():
+    """GK GridSpine condition 13: taking both out gives the 2026-12-19 pin byte for byte."""
     text = _without_110_33(DEFAULT_PATH.read_text(encoding="utf-8"))
     assert hashlib.sha256(text.encode("utf-8")).hexdigest() == PRE_110_33_SHA256
 

@@ -66,14 +66,28 @@ PRICES = {
 }
 
 
+#: The library's header paragraph, before the one on the discount rate.
+HEADER = """\
+# The 33/11 kV units of 16 to 40 MVA (2026-12-24, integrated design 06) cost what
+# [EI-NVL] asks for the next voltage class, 52/12-24 kV. They are tagged `assumed`
+# although the figures are published: the class is not the unit's own. Ei's own
+# 24-36/12 kV rows ask more for the same unit at 16, 20 and 25 MVA, and end there.
+# The reference-cost document above still shows the earlier prices of these five.
+#
+"""
+BEFORE = "# The discount rate is unchanged"
+
+
 def library(text):
-    for unit, (eur, note) in PRICES.items():
+    assert text.count(BEFORE) == 1
+    text = text.replace(BEFORE, HEADER + BEFORE)
+    for unit, (price, why) in PRICES.items():
         start = text.index(f"  - id: {unit}\n")
         a = text.index("    capex_eur: ", start)
         b = text.index("\n", a)
         text = (
             text[:a]
-            + f"    capex_eur: {{value: {eur}, source: assumed, note: {json.dumps(note)}}}"
+            + f"    capex_eur: {{value: {price}, source: assumed, note: {json.dumps(why)}}}"
             + text[b:]
         )
     return text
@@ -82,14 +96,14 @@ def library(text):
 def values(body):
     lines = body.split("\n")
     header = next(csv.reader([lines[0]]))
-    for unit, (eur, note) in PRICES.items():
+    for unit, (price, why) in PRICES.items():
         key = f"transformer.{unit.lower()}.investment.overnight"
         (i,) = [k for k, line in enumerate(lines) if line.startswith(key + ",")]
         row = dict(zip(header, next(csv.reader([lines[i]]))))
         assert write(row, header) == lines[i]
         row |= {
-            "original_value": str(float(eur)),
-            "note": note,
+            "original_value": str(float(price)),
+            "note": why,
             # As every assumed campus cost of the pack; the note names the published row.
             "source": "assumed (gridspine campus_assets.yaml)",
             "source_year": "2026",

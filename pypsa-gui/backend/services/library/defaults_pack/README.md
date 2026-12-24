@@ -307,7 +307,8 @@ Every row carries a source, a year and an `illustrative` flag.
   - the synthetic load profiles;
   - stated assumptions, such as the sizing-limit multiple;
   - every campus equipment row up to 2026-10-22 (`source = "assumed (gridspine campus_assets.yaml placeholder)"`);
-  - from 2026-10-23, a campus row whose value no source covers (`source = "assumed (gridspine campus_assets.yaml)"`).
+  - from 2026-10-23, a campus row whose value no source covers (`source = "assumed (gridspine campus_assets.yaml)"`),
+    or whose value a cited source gives for another voltage class only (from 2026-12-24; the note names the row).
 - Catalogue rows (DEA, PyPSA-Eur) and the cited campus rows from 2026-10-23 are `false`.
 - A range marked `assumed` (±30 %) is flagged on the range itself, not through this flag.
 
