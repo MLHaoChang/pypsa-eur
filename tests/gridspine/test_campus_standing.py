@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -13,7 +14,13 @@ import pytest
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_bays import MOST_NAMES
-from gridspine.static.campus_invest import COST_COLUMNS, select_assets
+from gridspine.static.campus_board_notes import BoardNotes
+from gridspine.static.campus_invest import (
+    COST_COLUMNS,
+    Need,
+    open_candidates,
+    select_assets,
+)
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_standing import (
     added_bays,
@@ -568,6 +575,43 @@ def test_a_unit_that_grows_pays_the_bays_beyond_those_that_stand():
     bays = {"PV": 3, "T1": 5, "K1": 3, "A": 1, "L": 1, "U": 1}
     got = added_bays(BY_HAND, BY_HAND, "B", bays, ENTRY, BUILT)
     assert got == {"PV": 2, "T1": 0, "K1": 0, "A": 0, "L": 0, "U": 1}
+
+
+def test_a_bank_that_stands_and_stays_pays_no_bay_whatever_the_study_counts():
+    got = added_bays(BY_HAND, BY_HAND, "B", {"A": 2}, ENTRY, BUILT)
+    assert got["A"] == 0
+
+
+def test_a_board_that_is_too_weak_anyway_does_not_blame_the_ups(monkeypatch):
+    study = SimpleNamespace(
+        campus=SimpleNamespace(
+            units=pd.DataFrame({"kind": ["ups"]}), net=SimpleNamespace(f_hz=50.0)
+        )
+    )
+    monkeypatch.setattr(BoardNotes, "_highest", lambda self, **k: {"B": (30.0, 60.0)})
+    assert BoardNotes(study, {}).ups("B", 25.0) == ""
+
+
+@pytest.mark.parametrize(
+    "standing, rated, offered",
+    [
+        (False, None, ["SG25 per bay", "SG31 per bay"]),  # a new board: every type
+        (True, None, ["add bays SG25", "add bays SG31"]),  # it stands: only its bays
+        (
+            True,
+            25.0,
+            ["add bays SG25", "add bays SG31", "SG25 per bay", "SG31 per bay"],
+        ),
+        (False, 1.0, ["SG25 per bay", "SG31 per bay"]),  # too weak: every type
+    ],
+)
+def test_the_joint_optimisation_is_offered_what_fits_the_board(
+    tmp_path, standing, rated, offered
+):
+    target = {"bus": "B", "kv": 20.0, "standing": standing, "rated": rated}
+    need = Need("switchgear B", "switchgear", target, [], 2030)
+    got = open_candidates(need, lib(tmp_path), {}, WIDE, 50)
+    assert [c.label for c in got] == offered
 
 
 @pytest.mark.parametrize(

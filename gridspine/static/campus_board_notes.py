@@ -33,13 +33,9 @@ class BoardNotes:
         """``{bus: (Ik'' kA, peak kA)}``, the highest of the periods, with one input changed."""
         key = tuple(changed.items())
         if key not in self._levels:
-            comp = self.study.campus.compensation
-            statcoms = {str(n) for n in comp.index[comp["kind"] == "statcom"]}
             out = {}
             for units in self.study.installed.values():
-                sc = campus_fault_levels(
-                    self.study.campus, set(units) | statcoms, **changed
-                )
+                sc = campus_fault_levels(self.study.campus, set(units), **changed)
                 for r in sc.itertuples(index=False):
                     ik, ip = out.get(str(r.bus), (0.0, 0.0))
                     out[str(r.bus)] = (
@@ -50,8 +46,10 @@ class BoardNotes:
         return self._levels[key]
 
     def ups(self, bus: str, rated_ka: float, own: bool = False) -> str:
-        """The UPS sentence of a board of ``rated_ka``, empty where the UPS does not decide whether that is enough.
-        ``own``: the rating is the campus file's, not that of a type from the library."""
+        """
+        The UPS sentence of a board of ``rated_ka``, empty where the UPS does not decide whether that is enough.
+        ``own``: the rating is the campus file's, not that of a type from the library.
+        """
         if "ups" not in set(self.study.campus.units["kind"]):
             return ""
         (ik, ip), (ik_ups, ip_ups) = (
