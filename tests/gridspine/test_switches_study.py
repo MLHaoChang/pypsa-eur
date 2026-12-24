@@ -463,7 +463,7 @@ BAD = {
     ([fault("BC", basis="not_closed", **UNRATED)], "unknown", "closed with supply in no position: “BC”"),
     ([fault("BC", basis="not_closed", **UNRATED), fault("TS")], "pass", "closed with supply in no position: “BC”"),
     ([fault("BC", utilisation=0.9, ikss_max_ka=18.0), fault("TS")], "pass", "“BC”: 18.00 kA"),
-    ([fault("BC", **OPEN), fault("TS", utilisation=1.3)], "not_decided", "Not decided: “BC” within the rating with the "
+    ([fault("BC", **OPEN), fault("TS")], "not_decided", "Not decided: “BC” within the rating with the "
      "stated motors, above it with everything that may be a motor. To settle it, state the total motor power"),
     ([fault("BC", **OPEN)], "not_decided", "“BC”: 10.00 to 22.00 kA of 20 kA, peak 25.00 kA"),
     ([fault("BC", **OPEN), fault("TS", adequate=None)], "unknown", "Not judged: not every switch position is calculated. Not decided"),

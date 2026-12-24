@@ -468,7 +468,7 @@ def _switch_fault_row(faults):
     if between.any():
         why.append(f"Not decided: {named(sorted(set(rated.loc[between, 'switch'])))} within the rating with the stated motors, "
                    f"above it with everything that may be a motor. {SETTLE}.")
-    among = rated[over] if over.any() else rated[between] if status == "not_decided" else rated
+    among = rated[over] if over.any() else rated
     top = SimpleNamespace(**among.loc[among["utilisation"].idxmax()].to_dict())
     text = f"“{top.switch}”: {_ends(top.ikss_max_ka, top.ikss_max_high_ka)} kA of {top.rated_ka:g} kA, "
     text += f"peak {_ends(top.ip_max_ka, top.ip_max_high_ka)} kA{_position(top)}"
