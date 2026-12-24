@@ -30,6 +30,8 @@ from services.adequacy.outage_frequency import ALL_LOAD, CUT_FIRST, CUT_LAST
 
 #: As ``critical_feeders``: more feeders than this are not gone through.
 MAX_FEEDERS = 12
+#: Combinations x steps worked out at a time, 8 bytes each and three arrays of them.
+MAX_CELLS = 1 << 22
 
 
 @dataclass(frozen=True)
@@ -99,31 +101,52 @@ def closed_form(pockets, rows, critical=None) -> tuple[list, list]:
     return out, left
 
 
-def _missing(x: Feeders) -> tuple[np.ndarray, np.ndarray]:
-    """``(probability, MW missing per step)`` of each combination of feeders out,
-    feeder ``j`` out where bit ``j`` is set."""
-    n, load = len(x.links), np.asarray(x.load, dtype=float)
+def _missing(x: Feeders, steps: slice) -> tuple[np.ndarray, np.ndarray]:
+    """``(probability, MW missing in each of steps)`` of each combination of feeders
+    out, feeder ``j`` out where bit ``j`` is set."""
+    n, load = len(x.links), np.asarray(x.load, dtype=float)[steps]
     which = np.arange(1 << n)
     prob = np.ones(1 << n)
     carried = np.zeros((1 << n, load.size))
     for j, (_, q, _, mw) in enumerate(x.links):
         out = (which >> j & 1).astype(bool)
         prob *= np.where(out, q, 1.0 - q)
-        carried[~out] += np.inf if mw is None else np.asarray(mw, dtype=float)
+        carried[~out] += np.inf if mw is None else np.asarray(mw, dtype=float)[steps]
     return prob, np.maximum(load - carried, 0.0)
 
 
-def _short(x: Feeders, missing) -> dict:
+def _short(x: Feeders, steps: slice, missing) -> dict:
     """Per subject ``(combinations, steps)``: short or not (``outage_frequency``)."""
     from services.adequacy.mc import SHORTFALL_TOL
 
     out = {ALL_LOAD: missing > SHORTFALL_TOL}
     if x.critical is not None:
-        crit = np.asarray(x.critical, dtype=float)
-        other = np.maximum(np.asarray(x.load, dtype=float) - crit, 0.0)
+        crit = np.asarray(x.critical, dtype=float)[steps]
+        other = np.maximum(np.asarray(x.load, dtype=float)[steps] - crit, 0.0)
         out[CUT_LAST] = (crit > 0) & (missing > other + SHORTFALL_TOL)
         out[CUT_FIRST] = (crit > 0) & out[ALL_LOAD]
     return out
+
+
+def _kinds(x: Feeders, hours: int) -> tuple[np.ndarray, dict]:
+    """The probability of each combination and per subject ``(kinds, which)``: every
+    different column of ``_short`` and the one each step has. 12 feeders are 4,096
+    combinations, too many to keep for three years of steps in MW."""
+    size = max(MAX_CELLS >> len(x.links), 1)
+    packed: dict = {}
+    for a in range(0, hours, size):
+        steps = slice(a, a + size)
+        prob, missing = _missing(x, steps)
+        for subject, short in _short(x, steps, missing).items():
+            packed.setdefault(subject, []).append(np.packbits(short, axis=0))
+    out = {}
+    for subject, parts in packed.items():
+        kinds, which = np.unique(
+            np.concatenate(parts, axis=1), axis=1, return_inverse=True
+        )
+        kinds = np.unpackbits(kinds, axis=0, count=prob.size).astype(bool)
+        out[subject] = kinds, which.ravel()
+    return prob, out
 
 
 def _step_on(x: Feeders, weight: np.ndarray, dt: float | None) -> np.ndarray:
@@ -165,10 +188,8 @@ def per_period(inputs, feeders) -> dict:
     starts: dict = {}
     supplied: dict = {}
     for x in feeders:
-        prob, missing = _missing(x)
-        for subject, short in _short(x, missing).items():
-            kinds, which = np.unique(short, axis=1, return_inverse=True)
-            which = which.ravel()
+        prob, kinds_of = _kinds(x, w.size)
+        for subject, (kinds, which) in kinds_of.items():
             chance = prob @ kinds
             pairs = np.stack([which[before], which, length[before]])
             different, back = np.unique(pairs, axis=1, return_inverse=True)
