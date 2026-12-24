@@ -61,9 +61,9 @@ def test_against_every_level_one_by_one():
     """Two stretches with weights of their own, against a plain loop."""
     r = np.random.default_rng(3)
     for _ in range(200):
-        x, w = r.integers(0, 4, 12).astype(float), np.repeat([2.0, 5.0], [5, 7])
+        x, w = r.integers(-2, 4, 12).astype(float), np.repeat([2.0, 5.0], [5, 7])
         want = 0.0
-        for level in np.arange(-0.5, 4.0):
+        for level in np.arange(0.5, 4.0):
             # An outage from each hour on, to the end of the last stretch.
             for begin in range(12):
                 total, was = 0.0, False
@@ -89,6 +89,13 @@ def test_sun_makes_two_a_day_of_one():
     # A unit whose size changes counts the same way.
     fading = _unit("ct", 8.0, capacity_series=8.0 * SUN)
     assert _one(_inputs([fading], load=DAY, **YEAR)) == 730
+
+
+def test_supply_is_never_below_nothing():
+    """Sun beyond the load all day: how the surplus changes interrupts nothing."""
+    surplus = 20.0 + 5.0 * (HOUR % 2)
+    load = np.where(HOUR < 6, 5.0, -surplus)
+    assert _one(_inputs([], load=load, **YEAR)) == 365
 
 
 def test_maintenance_changes_the_level():

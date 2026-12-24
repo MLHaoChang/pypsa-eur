@@ -34,8 +34,8 @@ def _most(x, w, starts) -> float:
     levels. ``starts``: the first step of each stretch. The time before a stretch is
     its own end (``run_up``), so an outage that runs on begins nothing new there; the
     one stretch it begins in counts its first hour if that is above the level."""
-    # Rounding is no crossing.
-    x = np.round(np.asarray(x, dtype=float) / SHORTFALL_TOL) * SHORTFALL_TOL
+    # Rounding is no crossing, and supply is never below nothing.
+    x = np.maximum(np.round(np.asarray(x, dtype=float) / SHORTFALL_TOL), 0.0)
     ends = [*starts[1:], x.size]
     before = np.roll(x, 1)
     before[list(starts)] = x[np.array(ends) - 1]
@@ -58,7 +58,7 @@ def _most(x, w, starts) -> float:
         begins = (each[:, None] * over(first[:, None], levels)).max(axis=0)
         return float((crossed + begins).max(initial=0.0))
 
-    return max(at(low, "right"), at(first[np.isfinite(first)], "left"))
+    return max(at(low, "right"), at(first, "left"))
 
 
 def _changing(units, hours: int) -> tuple[np.ndarray, set]:
@@ -142,7 +142,7 @@ def most_by_one_outage(inputs, areas=(), critical=None) -> dict:
             on = np.ones(hours, dtype=bool) if where[s] is None else where[s]
             # Many ways to stand give the same load.
             each = {
-                (y := np.where(on, x, -np.inf)[a:b]).tobytes(): y for x in loads
+                (y := np.where(on, x, 0.0)[a:b]).tobytes(): y for x in loads
             }.values()
             most = max(_most(y, w[a:b], starts) for y in each)
             out[label][s] = max(most, float(w[a:b].max()))

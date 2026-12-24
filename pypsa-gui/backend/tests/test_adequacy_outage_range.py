@@ -106,6 +106,15 @@ def test_few_draws_are_no_estimate_on_their_own():
     assert row["range"][0] <= 1 / 650 < row["range"][1]
 
 
+def test_ten_draws_with_an_interruption_are_no_longer_few():
+    x = _inputs([_outage((10, 12))])
+    few = [
+        "few_draws" in of.interruptions(x, draws=n)["by_period"]["ALL"][of.ALL_LOAD]
+        for n in (9, 10)
+    ]
+    assert few == [True, False]
+
+
 def test_the_range_is_per_year():
     """The period stands for ten years."""
     x = _inputs([_outage((10, 12))], weight=10 * WEEK_W)
