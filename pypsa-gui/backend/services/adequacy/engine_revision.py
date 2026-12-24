@@ -25,7 +25,7 @@ whatever it says.
 Revision 5: a "pass" that rests on supply without failure data is not decided.
 Like revision 3 it can only take a "pass" away.
 
-Revision 13 (E4-42): the site's gas supply line can fail, and machines on gas give nothing where the supplier may cut
+Revision 14 (E4-42): the site's gas supply line can fail, and machines on gas give nothing where the supplier may cut
 it. The hours of a site with such machines change, so its older study is marked whatever it says.
 
 Beside the revisions: a study made with an assumed range (``assumed_ranges``)
@@ -39,7 +39,7 @@ import numpy as np
 from services.adequacy.assumed_ranges import ends_changed
 from services.adequacy.gas_line import on_gas
 
-ENGINE_REVISION = 13
+ENGINE_REVISION = 14
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
