@@ -23,20 +23,25 @@ def typed_topology(n) -> dict:
     return out
 
 
-def put_back(n, typed: dict) -> None:
+def put_back(n, typed: dict, answer: dict | None = None) -> None:
     """
     Write ``typed`` back into ``n`` after a solve and keep the solver's answer beside it.
+
+    ``answer`` is what the solver wrote, as ``typed_topology`` copies it, for a caller that has changed the columns
+    since; else it is what they hold now. An empty one records nothing: a run that failed has no answer.
 
     Without a ``SubNetwork`` the solve did not get as far as these columns. The rows are removed: they point at the
     solver's values, and PyPSA builds them again when it needs them.
     """
     if n.sub_networks.empty:
         return
+    answer = typed_topology(n) if answer is None else answer
     for table, old in typed.items():
         df = getattr(n, table)
         rows = old.index.intersection(df.index)
         for col in old.columns:
-            df[f"{col}{SOLVED}"] = df[col].copy()
+            if table in answer:
+                df[f"{col}{SOLVED}"] = answer[table][col]
             df.loc[rows, col] = old.loc[rows, col]
     n.remove("SubNetwork", list(n.sub_networks.index))
 

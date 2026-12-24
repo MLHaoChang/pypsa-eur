@@ -10,11 +10,14 @@ import pypsa
 import pytest
 from routers.clustering import ClusterRequest, _build_busmap
 from routers.io import _matpower_text
-from services.ac_pf_service import _pick_ac_pf_slack_bus
+from routers.simulation import _state
+from services.ac_pf_service import _pick_ac_pf_slack_bus, run_ac_pf_stage
 from services.process_products import capture_key
+from services.pypsa_service import PyPSAService
+from services.solver import pf_parts
 from services.solver import typed_topology as T
 from services.solver_service import SolverConfig, run_simulation
-from services.validation_service import _check_pf
+from services.validation_service import _check_pf, _check_sclopf
 
 
 def _two_regions():
@@ -32,9 +35,9 @@ def _two_regions():
     return n
 
 
-def _run(n):
+def _run(n, **config):
     return run_simulation(
-        SolverConfig(mode="lopf"),
+        SolverConfig(**{"mode": "lopf"} | config),
         n,
         threading.RLock(),
         threading.Event(),
@@ -124,3 +127,69 @@ def test_a_solve_that_stops_early_changes_and_adds_nothing():
     assert n.buses.equals(before[0]) and n.generators["control"].equals(
         before[1]["control"]
     )
+
+
+TYPED = {
+    "sub_network": ["North", "North", "", ""],
+    "control": ["PQ", "PV", "PQ", "PQ"],
+}
+ANSWER = ["Slack", "PQ", "PQ", "PV"]
+
+
+def _keeps_both(n):
+    assert {c: n.buses[c].tolist() for c in TYPED} == TYPED
+    assert n.generators["control"].tolist() == ["PQ", "PV"]
+    assert n.buses["control_solved"].tolist() == ANSWER
+    assert n.generators["control_solved"].tolist() == ["Slack", "PV"]
+    assert n.sub_networks.empty
+
+
+def test_a_solve_with_the_ac_flow_after_it_keeps_both():
+    n = _two_regions()
+    assert _run(n, run_ac_pf_after_lopf=True)[0] == "ok"
+    _keeps_both(n)
+    assert _check_pf(n) == []
+    assert _run(n, mode="pf")[0] == "ok"  # it still knows its slack
+    _keeps_both(n)
+
+
+def test_a_separate_ac_flow_keeps_both():
+    n = _solve(_two_regions())
+    n.buses[["control_solved", "sub_network_solved"]] = ""
+    n.generators["control_solved"] = ""
+    run_ac_pf_stage(n, SolverConfig(), queue.SimpleQueue())
+    _keeps_both(n)
+    busmap = _build_busmap(n, ClusterRequest(mode="region"))
+    assert busmap["a"] == busmap["b"] != busmap["c"]
+
+
+def test_an_ac_flow_that_fails_keeps_what_was_typed_and_the_last_answer(monkeypatch):
+    n = _solve(_two_regions())
+
+    def fails(m, flow):
+        m.determine_network_topology()
+        for part in m.sub_networks.obj:
+            part.find_bus_controls()
+        raise RuntimeError("no flow")
+
+    monkeypatch.setattr(pf_parts, "solve", fails)
+    with pytest.raises(RuntimeError, match="no flow"):
+        run_ac_pf_stage(n, SolverConfig(), queue.SimpleQueue())
+    _keeps_both(n)
+
+
+def test_the_check_with_n1_security_leaves_what_was_typed(client, monkeypatch):
+    n = _two_regions()
+    n.add("Line", "da", bus0="d", bus1="a", x=1.0, r=0.1, s_nom=100.0)
+    PyPSAService.set_network(n)
+    n = PyPSAService.get_network()
+    before = n.buses.copy(), n.generators.copy(), n.lines.copy()
+    config = SolverConfig(sclopf=True, sclopf_include_all_lines=True)
+    monkeypatch.setitem(_state, "solver_config", config)
+    r = client.post("/api/simulation/preflight")
+    assert r.status_code == 200, r.text
+    # The ring has as many lines as buses, so only the count of cases can speak of N-1.
+    assert "sclopf_radial_subnet" not in r.text and _check_sclopf(n, config) == []
+    for was, now in zip(before, (n.buses, n.generators, n.lines)):
+        assert now.equals(was)
+    assert n.sub_networks.empty

@@ -103,6 +103,8 @@ def _sanitise_transformer_type(n, payload: dict, stored=()) -> dict:
     if not given:
         return payload
     name = str(given).strip()
+    if not name:
+        return {**payload, "type": ""}
     if name in stored:
         return payload
     if name in map(str, n.transformer_types.index):

@@ -740,17 +740,19 @@ def _check_sclopf(n, cfg) -> list[Issue]:
     # If the user picked ALL passive branches, any radial subnet will have at
     # least one bridge whose outage islands part of the system → infeasible.
     try:
-        n.determine_network_topology()
-        for sn in n.sub_networks.obj:
-            n_buses = len(sn.buses())
-            n_branches = len(sn.branches())
-            if n_branches > 0 and n_branches <= n_buses - 1:
-                out.append(_warn("sclopf_radial_subnet", "", "",
-                    f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
-                    "looks radial — N-1 will island the network at some contingency "
-                    "and the LP will be infeasible there. Consider excluding radial "
-                    "branches from the outage set or adding redundancy."))
-                break
+        from services.adequacy.sweep import preserve_bus_topology
+        with preserve_bus_topology(n):  # E2-22: a check leaves the region labels and controls as typed
+            n.determine_network_topology()
+            for sn in n.sub_networks.obj:
+                n_buses = len(sn.buses())
+                n_branches = len(sn.branches())
+                if n_branches > 0 and n_branches <= n_buses - 1:
+                    out.append(_warn("sclopf_radial_subnet", "", "",
+                        f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
+                        "looks radial — N-1 will island the network at some contingency "
+                        "and the LP will be infeasible there. Consider excluding radial "
+                        "branches from the outage set or adding redundancy."))
+                    break
     except Exception:
         pass  # topology computation isn't critical; just skip the hint
     return out

@@ -19,7 +19,7 @@ import pandas as pd
 
 from services.adequacy.slack import slack_generator_mask
 from services.pypsa_service import PyPSAService
-from services.solver.typed_topology import bus_controls
+from services.solver.typed_topology import bus_controls, put_back, typed_topology
 from services.solver_service import (
     _DISPATCH_FIX_ACCESSORS,
     _normalise_dynamic_indexes,
@@ -611,15 +611,17 @@ def run_ac_pf_stage(
         **_empty_pf_only(_output_tables(network, lopf_snapshot.keys())),
         **lopf_snapshot,
     }
+    typed = typed_topology(network)
     try:
         # LOAD-PF-2: a load without a stated reactive demand gets the default of its kind, for this flow only
         with load_reactive.applied(network, ctx, phase) as loads:
-            return {**_flow_and_capture(network, config, phase, lopf_snapshot, revision), **loads}
+            return {**_flow_and_capture(network, config, phase, lopf_snapshot, revision, typed), **loads}
     finally:
+        put_back(network, typed, {})  # E2-22: a flow that failed leaves what was typed, and no answer
         _restore_result_state(network, live_lp)
 
 
-def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision) -> dict:
+def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict, revision, typed: dict) -> dict:
     """Steps 2-6 of `run_ac_pf_stage`: run the flow and capture its tables.
     Leaves the PF values in the live frames; the caller restores the LP's."""
 
@@ -696,6 +698,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         # Revert *_t.p_set so autosave writes a clean network. PyPSA's PF has
         # already consumed p_set as input by this point; the result data
         # lives in *_t.p / *_t.q / buses_t.v_mag_pu etc.
+        found = typed_topology(network)  # the flow's own controls, before the typed ones are back
         _restore_dispatch_fix_state(network, dispatch_fix_snapshot)
 
     # The slack bus the flow used on the picked bus's island. PyPSA takes it from
@@ -766,6 +769,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     ac_pf_snapshot = _snapshot_result_state(network)
     balancing = _balancing(network, lp_dispatch, oks)
     above_rating = _above_rating(network, lp_dispatch, oks)
+    put_back(network, typed, found)  # after every line that reads the flow's sub-networks
 
     return {
         "lopf_results": lopf_snapshot,

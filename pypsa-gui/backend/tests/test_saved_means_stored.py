@@ -59,7 +59,7 @@ def test_an_unknown_transformer_type_is_refused_by_name_on_every_path(grid):
     assert "no such type" in r.text and _row(grid, TYPES, "t1")["type"] == known
 
 
-@pytest.mark.parametrize("label", ["110/20 kV", "Custom", ""])
+@pytest.mark.parametrize("label", ["110/20 kV", "Custom", "", "  "])
 def test_a_presets_label_is_no_type_and_is_still_dropped(grid, label):
     assert grid.post(TYPES, json=_trafo(type=label)).status_code == 201
     assert _row(grid, TYPES, "t1")["type"] == ""
