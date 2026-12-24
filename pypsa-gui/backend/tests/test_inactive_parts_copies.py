@@ -7,11 +7,11 @@ from services.solver import inactive_parts as app_copy
 
 
 def _functions(module) -> dict[str, tuple[str, str]]:
-    """Per function its docstring and its code; the two linters lay a docstring out differently."""
+    """Per function and class its docstring and its code; the two linters lay a docstring out differently."""
     return {
         name: (inspect.getdoc(f), inspect.getsource(f).replace(f.__doc__ or "", ""))
         for name, f in vars(module).items()
-        if inspect.isfunction(f) and f.__module__ == module.__name__
+        if (inspect.isfunction(f) or inspect.isclass(f)) and f.__module__ == module.__name__
     }
 
 
