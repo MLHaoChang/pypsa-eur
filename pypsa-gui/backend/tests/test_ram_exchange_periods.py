@@ -14,6 +14,7 @@ from services.solver_service import SolverConfig
 from services.study_chain import feedback as F
 from services.study_chain import feedback_store, feedback_template
 from services.study_chain import record as R
+from tests.test_ram_exchange import _model, _unit
 from tests.test_rbd_stages import _site
 
 #: P(more than k of the import, `old` and `g2` out), q 0.01 / 0.1 / 0.1:
@@ -236,9 +237,26 @@ def test_the_loops_ram_check_hands_on_every_periods_floor(monkeypatch):
     firm = feedback_template.Template.ram(me, {}, {"round": 1})["firm"]
     assert firm == _firm(p2030=(40.0, 2), p2035=(30.0, 1))
     me.target = 0.9995
-    assert "firm floor in 2035" in str(
-        feedback_template.Template.ram(me, {}, {"round": 1})["not_evaluated"]
-    )
+    (said, *_) = feedback_template.Template.ram(me, {}, {"round": 1})["not_evaluated"]
+    assert said == f"firm floor (in 2035, {X.FLEET_ALL_OUT}; no period gets a floor)"
+
+
+def test_every_period_without_a_floor_is_named():
+    """A unit without outage data (q 1) is named once, though it stands in two periods."""
+    old, new = _unit("old", 10.0, 1.0), _unit("new", 10.0, 1.0)
+    sound = [_unit(f"s{i}", 10.0, 0.01) for i in range(3)]
+    periods = [
+        (2027, _model([old], 5.0)),
+        (2030, _model([old, new], 5.0)),
+        (2033, _model(sound, 5.0)),
+        (2035, _model([new], 5.0)),
+    ]
+    floor = X._floor_by_period(periods, ["old", "new", "s0", "s1", "s2"], 0.99)
+    assert floor["refused_in"] == [2027, 2030, 2035]
+    assert floor["refused"] == f"{X.FLEET_ALL_OUT} (no outage data for old, new)"
+    assert X.refused_periods(floor) == "2027, 2030 and 2035"
+    assert X.refused_periods({"refused_in": [2030]}) == "2030"
+    assert X.refused_periods({}) == ""
 
 
 def test_the_periods_reach_the_next_solve_and_the_record():

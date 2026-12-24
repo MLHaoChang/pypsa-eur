@@ -70,6 +70,11 @@ RAM_NO_FLOOR = (
     f"{NO_FLOOR_HELD}: every unit in the diagram would have to be assumed out "
     "to meet the target."
 )
+#: The same on a plan built in stages, with the periods it is so in.
+RAM_NO_FLOOR_IN = (
+    f"{NO_FLOOR_HELD}: in {{periods}}, every unit in the diagram would have to be "
+    "assumed out to meet the target, so no period gets a floor."
+)
 RAM_NO_RECORD = f"{NO_FLOOR_HELD}: the RAM stage has no record."
 RAM_FLOOR_NONE = f"{NO_FLOOR_HELD}: the RAM record holds none."
 NO_RUNNER = "no runner yet"
@@ -275,17 +280,15 @@ def _run_ram(r: StageRun) -> None:
         # No floor can be handed on: skipped with the cause, never done
         # without its floor (GK A (53) on #2690, 2).
         refused = str(ex["floor"]["refused"])
-        of_period = ex["floor"].get("period")
-        where = "" if of_period is None else f" This is so in {of_period}."
+        periods = X.refused_periods(ex["floor"])
+        said = RAM_NO_FLOOR_IN.format(periods=periods) if periods else RAM_NO_FLOOR
         logger.info("RAM stage skipped, no firm floor: %s", refused)
         # The units with no outage data are a cause the user can act on.
         head = " (no outage data for "
         rest = refused[len(X.FLEET_ALL_OUT) :]
         if rest.startswith(head) and rest.endswith(")"):
-            return skip(
-                f"{RAM_NO_FLOOR}{where} There is no outage data for {rest[len(head) : -1]}."
-            )
-        return skip(f"{RAM_NO_FLOOR}{where}")
+            return skip(f"{said} There is no outage data for {rest[len(head) : -1]}.")
+        return skip(said)
     if r.stop_event.is_set():
         raise StepAborted()
     # The exchange's diagram treats every member as independent: stored

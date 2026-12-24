@@ -1218,8 +1218,8 @@ def test_a_forks_plan_leaves_only_the_binary_check_out(made):
     assert seen == [("binary", 0.03, False)]
 
 
-def test_a_refused_floor_of_a_staged_plan_names_its_period(made, monkeypatch):
-    """E4-57: the floor is each period's own, so the reason says which one has none."""
+def test_a_refused_floor_of_a_staged_plan_names_its_periods(made, monkeypatch):
+    """E4-57: the floor is each period's own, so the reason says which ones have none."""
     from services.adequacy import ram_exchange as X
 
     _dc17_three_units(monkeypatch, q=0.5)
@@ -1227,7 +1227,7 @@ def test_a_refused_floor_of_a_staged_plan_names_its_period(made, monkeypatch):
 
     def in_2035(*a, **kw):
         ex = real(*a, **kw)
-        return {**ex, "floor": {**ex["floor"], "period": 2035}}
+        return {**ex, "floor": {**ex["floor"], "refused_in": [2030, 2035]}}
 
     monkeypatch.setattr(X, "constraints_out", in_2035)
     BC.run_fork(
@@ -1239,4 +1239,7 @@ def test_a_refused_floor_of_a_staged_plan_names_its_period(made, monkeypatch):
         read_keys=BC.B.SCENARIO_READ_KEYS,
     )
     reason = _stage(made.dirs[2], "ram")["record"]["reason"]
-    assert reason == f"{BC.RAM_NO_FLOOR} This is so in 2035."
+    assert reason == (
+        "No firm floor is held: in 2030 and 2035, every unit in the diagram would have "
+        "to be assumed out to meet the target, so no period gets a floor."
+    )

@@ -248,9 +248,11 @@ class Template:
                 x: floor[x] for x in ("value", "k", "by_period") if x in floor
             }
         elif ex["floor"].get("refused"):
-            of_period = ex["floor"].get("period")
-            where = "" if of_period is None else f" in {of_period}"
-            out["not_evaluated"] = [f"firm floor{where} ({ex['floor']['refused']})"]
+            periods = X.refused_periods(ex["floor"])
+            why_not = ex["floor"]["refused"]
+            if periods:
+                why_not = f"in {periods}, {why_not}; no period gets a floor"
+            out["not_evaluated"] = [f"firm floor ({why_not})"]
         if why:
             out.setdefault("not_evaluated", []).append(f"the availability goal ({why})")
         return out

@@ -143,6 +143,11 @@ def outage_count_pmf(qs: Iterable[float]) -> np.ndarray:
     return pmf
 
 
+def _all_out(missing: Iterable[str]) -> str:
+    names = ", ".join(missing)
+    return FLEET_ALL_OUT + (f" (no outage data for {names})" if names else "")
+
+
 def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
     """The N-k floor the target asks for (module docstring).
 
@@ -183,10 +188,7 @@ def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
         "refused": None,
     }
     if units and k == len(units):
-        missing = [c.name for c in units if q_eff[c.name] >= 1.0]
-        out["refused"] = FLEET_ALL_OUT + (
-            f" (no outage data for {', '.join(missing)})" if missing else ""
-        )
+        out["refused"] = _all_out(c.name for c in units if q_eff[c.name] >= 1.0)
         return out
     cover = float(sum(float(c.capacity_mw) for c in units[:k]))
     out["cover_mw"] = cover
@@ -197,14 +199,31 @@ def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
 def _floor_by_period(periods, generators, target_availability) -> dict:
     """``firm_floor`` of the period with the highest cover, named in ``period``,
     with every period's own in ``by_period``. A period whose floor cannot be handed
-    on refuses the whole: a floor that leaves a period out would read as holding it."""
+    on refuses the whole (``refused_in`` names each): a floor that leaves a period out
+    would read as holding it."""
     rows = [
         {"period": p, **firm_floor(m, generators, target_availability)}
         for p, m in periods
     ]
-    refused = next((r for r in rows if r["refused"]), None)
-    lead = refused or max(rows, key=lambda r: r["cover_mw"])
-    return {**lead, "by_period": rows}
+    refused = [r for r in rows if r["refused"]]
+    if refused:
+        # A unit with q = 1 is one with no outage data; each is named once.
+        missing = dict.fromkeys(
+            u["name"] for r in refused for u in r["units"] if u["q"] >= 1.0
+        )
+        return {
+            **refused[0],
+            "refused": _all_out(missing),
+            "refused_in": [r["period"] for r in refused],
+            "by_period": rows,
+        }
+    return {**max(rows, key=lambda r: r["cover_mw"]), "by_period": rows}
+
+
+def refused_periods(floor: Mapping) -> str:
+    """The periods of a staged plan that no floor holds in, "2030 and 2035"; "" otherwise."""
+    names = [str(p) for p in floor.get("refused_in") or ()]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
 
 
 def _path_derates(model, generators: Iterable[str]) -> dict[str, float]:
