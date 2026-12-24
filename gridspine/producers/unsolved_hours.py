@@ -1,4 +1,5 @@
-"""Whether a stored network's last run ended without a plan for all hours.
+"""
+Whether a stored network's last run ended without a plan for all hours.
 
 A project saved after a first run in parts (windows, or period by period) that failed holds the hours before the
 failure and nothing after it, and reads as solved. The app undoes such a run since its E1-62; this finds the files from
@@ -11,6 +12,9 @@ them apart: a solve writes the load of every hour it solved, also one that is su
 that is left unserved, so a solved hour with an entered load is never 0 in all of them. Where no load has a stored
 result at all, nothing can be told and the network keeps its results. An entered load may have been edited since: only
 that it is not 0 counts.
+
+The app and the grid package each hold this file, word for word (`services/solver/` and `gridspine/producers/`): the
+app opens projects without the grid package, and the grid package reads them without the app.
 """
 
 from __future__ import annotations

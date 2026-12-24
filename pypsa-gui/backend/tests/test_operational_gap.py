@@ -205,7 +205,9 @@ def test_a_failed_window_is_counted_and_survives_its_own_run(reset_backend):
     assert out["metrics"] is None
     # Read against the record directly with a matching fingerprint: failed, not missing. The solve that leaves the
     # fingerprint leaves the solve rules with it.
-    solve_rules.record(n, PyPSAService.get_active_context().solver_state["solver_config"])
+    solve_rules.record(
+        n, PyPSAService.get_active_context().solver_state["solver_config"]
+    )
     n.meta["assistant_solve_input_fingerprint"] = _live()
     out = _read(n)
     assert out["flag"] == G.WINDOW_FAILED

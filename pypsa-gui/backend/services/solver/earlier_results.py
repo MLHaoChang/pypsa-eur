@@ -15,6 +15,7 @@ import copy
 import pandas as pd
 
 from services.solver import operational_gap
+from services.solver.unsolved_hours import has_unsolved_hours
 
 #: What a run writes on the network besides its tables. ``_objective`` is what makes a network read as solved.
 _ATTRIBUTES = (
@@ -68,9 +69,7 @@ def touches(n, cfg) -> bool:
 
 def drop_a_plan_with_gaps(network) -> bool:
     """Empty the results of a stored network whose last run ended without a plan for all hours; whether it did
-    (`gridspine.producers.unsolved_hours`)."""
-    from gridspine.producers.unsolved_hours import has_unsolved_hours
-
+    (`unsolved_hours`)."""
     if not has_unsolved_hours(network):
         return False
     empty = Earlier.__new__(Earlier)

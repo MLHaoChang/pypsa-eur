@@ -10,6 +10,7 @@ import queue
 import threading
 import time
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import linopy
@@ -19,13 +20,14 @@ import pytest
 from fastapi import HTTPException
 
 from gridspine.producers import campus
+from gridspine.producers import unsolved_hours as grid_unsolved_hours
 from services.solver_service import SolverConfig
 from services.failure_taxonomy import saved_run_status
 from services.gridspine_service import _require_solved_network
 from services.provenance_graph import runs
 from services.solve_queue import solve_queue
 from services.solve_snapshot import TAG_KEY
-from services.solver import earlier_results, solve_rules
+from services.solver import earlier_results, solve_rules, unsolved_hours
 from services.solver.operational_gap import GAP_KEY
 from services.solver_service import run_simulation
 
@@ -461,3 +463,8 @@ def test_the_records_beside_the_results_are_those_of_the_earlier_run(
 )
 def test_an_opened_project_says_how_its_last_run_ended(condition, objective, status):
     assert saved_run_status(condition, objective) == status
+
+
+def test_the_app_and_the_grid_package_find_such_projects_alike():
+    here = Path(unsolved_hours.__file__).read_text()
+    assert here == Path(grid_unsolved_hours.__file__).read_text()

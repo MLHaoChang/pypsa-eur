@@ -522,7 +522,7 @@ def _require_solved_network(nc: Path, row) -> None:
             detail=f"Project '{row.name}' has no saved network yet — save it first",
         )
     import pypsa
-    from gridspine.producers.unsolved_hours import has_unsolved_hours
+    from services.solver.unsolved_hours import has_unsolved_hours
     from services.pypsa_service import PyPSAService
 
     with PyPSAService.get_netcdf_io_lock():

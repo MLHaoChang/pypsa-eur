@@ -1595,7 +1595,7 @@ def hub_cost(project) -> tuple:
         if key in _HUB_COST_CACHE:
             return _HUB_COST_CACHE[key], None
         import pypsa
-        from gridspine.producers.unsolved_hours import has_unsolved_hours
+        from services.solver.unsolved_hours import has_unsolved_hours
         with _netcdf_lock():
             n = pypsa.Network(str(nc))
         if has_unsolved_hours(n):
