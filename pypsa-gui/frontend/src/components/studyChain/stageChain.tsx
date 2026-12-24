@@ -71,8 +71,11 @@ export function resultElsewhereWords(at: string | null | undefined): string {
 /** One cause of "out of date" as a clause; `label` names a stage. */
 export function becauseWords(code: string, label: (stage: string) => string): string {
   if (code === 'network') return 'the network changed since it ran'
+  if (code === 'solve_rules') return 'the app now solves this project more accurately'
   if (code.startsWith('ledger:')) return 'an assumption it read has changed'
   if (code.startsWith('basis:')) return 'a study-basis criterion it judged has changed'
+  if (code === 'all_periods') return 'its availability was not worked out for each investment period'
+  if (code === 'connection_schedule') return 'an app update corrected the availability, which left out the connection schedule. Run the RAM stage again'
   const m = /^upstream:([^:]+):(.+)$/.exec(code)
   if (m) return m[2] === 'changed' ? `${label(m[1])} ran again` : `${label(m[1])} is not up to date`
   return 'an input it read has changed'
@@ -216,7 +219,7 @@ export function useStageChain() {
   const holds = (stage: string): boolean | null => stage === 'ram'
     ? (studyPending ? null : studyHasResults(study))
     : stage === 'dynamics' && mode === 'guided'
-      ? (controlLoading ? null : !!controlFindings(controlReport.data) || proposalHeld)
+      ? (controlLoading ? null : !!controlFindings(controlReport.data)?.costs.some(c => c.checked) || proposalHeld)
     : stage === 'dynamics'
       ? (gfm.isPending || controlProposal.isPending ? null : !!gfm.data?.recommendation || proposalHeld)
     : (solve === undefined ? null : !!solve.condition)

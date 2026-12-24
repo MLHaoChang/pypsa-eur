@@ -195,6 +195,8 @@ export interface CfeScorePayload {
   site_buses: string[]
   site_loads: string[]
   onsite_clean_generators: string[]
+  /** What the share counts beyond the site's electric loads, in sentences. */
+  words?: string[]
 }
 /** One ledger line (IC P3 WP3.1): payer → payee, amount ≥ 0 or null. */
 export interface ValueFlowLine {

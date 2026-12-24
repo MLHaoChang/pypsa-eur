@@ -178,7 +178,8 @@ What it builds:
   under the staged-build rules); refused
   `extra_asset_duplicates_network_asset:<name>`, `extra_asset_duplicate:<name>`,
   `extra_asset_derived_upfront:<name>`; flagged
-  `extra_asset_may_double_count:<name>` beside an owned network Transformer or
+  `extra_asset_same_as_network_asset:<name>:<element>` when the network element it was drawn from has a cost
+  too (both are counted), else `extra_asset_may_double_count:<name>` beside an owned network Transformer or
   Line.
 
 Refusal vs None: a lossy PoC chain REFUSES the case (a counterfactual that
@@ -2593,13 +2594,28 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     """The staleness key's `case_rules` that the network brings in: {rule: version}, a rule only for a network
     whose figures it can move. Raise the version when the rule changes.
 
+    `running_costs` 1: the case counts start-up costs weighted like the objective (E5-06) and the opex
+    sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05).
+
     `demand_months` 1 (E1-07): a monthly demand charge shares the year's twelve months as the solve does. A
-    case whose months were counted otherwise. Never raises (settings it cannot read are version 0); the caller
-    holds the network lock."""
+    case whose months were counted otherwise.
+
+    Never raises (what one rule cannot read is that rule's version 0); the caller holds the network lock."""
+    from services.fuel_curve import running_costs
+    from services.solver.process_uc import counts_starts
+
+    rules = {}
     try:
-        return {"demand_months": 1} if _demand_months_recounted(n, commercial, finance) else {}
+        if counts_starts(n) or running_costs(n):
+            rules["running_costs"] = 1
     except Exception:                               # noqa: BLE001 — a key part never raises
-        return {"demand_months": 0}
+        rules["running_costs"] = 0
+    try:
+        if _demand_months_recounted(n, commercial, finance):
+            rules["demand_months"] = 1
+    except Exception:                               # noqa: BLE001 — a key part never raises
+        rules["demand_months"] = 0
+    return rules
 
 
 def short_lived_cells(n, cfg) -> list[dict]:
@@ -2718,6 +2734,25 @@ def _extra_assets(extras: tuple[ExtraOwnerAsset, ...], owned_list, invest_list
             flags.append(f"extra_asset_may_double_count:{e.name}")
         out.append(e.asset_finance())
     return tuple(out), flags
+
+
+def _drawn_from(n, kind: str, name: str) -> list[tuple[str, str]]:
+    """The network components a study asset of ``kind`` can be drawn from under ``name`` (components may share
+    one): the campus draft makes its transformers from Links alone, its cables from Lines and from Links."""
+    comps = {"transformer": ("Link", "Transformer"), "cable": ("Line", "Link")}.get(kind, ())
+    found = [(c, name) for c in comps if name in getattr(n, _frame_of(c)).index]
+    return found[:1] if kind == "transformer" else found
+
+
+def _drawn_twice(n, extras: tuple[ExtraOwnerAsset, ...], assets) -> dict[str, list[str]]:
+    """E6-13: the network elements with a cost that an extra asset stands for, by the extra asset's name."""
+    costed = {(a.component, a.name) for a in assets if a.overnight_cost}
+    out = {}
+    for e in extras:
+        for name in e.stands_for:
+            if costed.intersection(_drawn_from(n, e.kind, name)):
+                out.setdefault(e.name, []).append(name)
+    return out
 
 
 def _extra_cods(fin, extras: tuple[ExtraOwnerAsset, ...], cod: date
@@ -3122,6 +3157,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
 
     lp_rate = _fin(getattr(cfg, "discount_rate", None))
     assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate)
+    twice = _drawn_twice(n, extras, assets)
+    extra_flags = [f for f in extra_flags if f.removeprefix("extra_asset_may_double_count:") not in twice]
+    extra_flags += [f"extra_asset_same_as_network_asset:{e}:{name}" for e, names in twice.items() for name in names]
     dates, cod_flags = _asset_cods(n, fin, invest_list)
     cod = min(dates.values())
     extra_dates, extra_cod_flags = _extra_cods(fin, extras, cod)
@@ -3208,6 +3246,8 @@ def _canon(o):
                 del out["service_to"]
             if o.existing_renewal is False:
                 del out["existing_renewal"]
+            if o.stands_for == ():
+                del out["stands_for"]
         # P5 (staged builds) likewise: a case without stages, at the default
         # lead, keeps its pre-P5 hash.
         if isinstance(o, FinanceCase):

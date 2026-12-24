@@ -59,6 +59,16 @@ class NetworkProbe:
     fingerprint: str | None = None
     note: str | None = NOT_OPEN
     digests: frozenset = field(default=frozenset(), compare=False)
+    #: The network has investment periods (``record.evaluate``'s ``staged``).
+    staged: bool = field(default=False, compare=False)
+    #: It has one period and a connection schedule (``scheduled`` there).
+    scheduled: bool = field(default=False, compare=False)
+    #: Its start-up costs carry a weight (`process_uc.counts_starts`).
+    start_costs: bool = field(default=False, compare=False)
+    #: The solve rules that reach it today (``solve_rules.touching``).
+    solve_rules: dict = field(default_factory=dict, compare=False)
+    #: The same with the reserve margin that a firm floor adds (``solve_rules.touching_with_a_margin``).
+    floor_rules: dict = field(default_factory=dict, compare=False)
 
     def matching(self, pinned: str) -> str | None:
         return (
@@ -111,14 +121,32 @@ def network_probe(name: str, registry_key: str) -> NetworkProbe:
 def context_probe(ctx) -> NetworkProbe:
     """``network_probe`` on a context already in hand (a study worker's
     pinned project); ``None`` reads as not open."""
+    from services.adequacy.energization import has_flat_schedule
+    from services.period_utils import is_multi_period
     from services.provenance_graph import runs
+    from services.solver.process_uc import counts_starts
+    from services.solver import solve_rules
 
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
     settled, (fp, digests) = runs.settled_digest_set(ctx, lambda: _quiet(ctx))
+    has = {
+        "staged": is_multi_period(ctx.network),
+        "scheduled": has_flat_schedule(ctx.network),
+    }
     if not settled:
-        return NetworkProbe(None, BUSY)
-    return NetworkProbe(fp, None, digests) if fp else NetworkProbe(None, NO_FINGERPRINT)
+        return NetworkProbe(None, BUSY, **has)
+    if not fp:
+        return NetworkProbe(None, NO_FINGERPRINT, **has)
+    return NetworkProbe(
+        fp,
+        None,
+        digests,
+        solve_rules=solve_rules.touching_in(ctx),
+        floor_rules=solve_rules.touching_with_a_margin(ctx),
+        **has,
+        start_costs=counts_starts(ctx.network),
+    )
 
 
 def _resident(name: str, registry_key: str):
@@ -587,6 +615,10 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         attempts=attempts,
         store_problem=problem,
         basis=basis,
+        staged=probe.staged,
+        scheduled=probe.scheduled,
+        solve_rules=probe.solve_rules,
+        floor_rules=probe.floor_rules,
     )
     if problem:
         problems = [problem]
@@ -602,7 +634,13 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         "started": stored is not None or problem is not None,
         "readable": problem is None,
         "problems": problems,
-        "network": {"compared": probe.fingerprint is not None, "note": probe.note},
+        "network": {
+            "compared": probe.fingerprint is not None,
+            "note": probe.note,
+            **({"staged": True} if probe.staged else {}),
+            **({"scheduled": True} if probe.scheduled else {}),
+            **({"start_costs": True} if probe.start_costs else {}),
+        },
         "ledger": {"compared": ledger is not None, "note": ledger_problem},
         "basis": _basis_view(project_dir, basis, basis_problem, basis_default, stored),
         "stages": stages,
@@ -724,8 +762,11 @@ def record_stage(
     reason: str | None = None,
     criteria: Iterable[str] = (),
     judged: Mapping[str, Mapping] | None = None,
+    solve_rules: Mapping[str, int] | None = None,
     guard=None,
     also=None,
+    by_period: Mapping | None = None,
+    schedule_counted: bool = False,
     group: R.StageGroup = R.STUDY,
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
@@ -746,12 +787,16 @@ def record_stage(
     its keys are the criteria pinned (a key outside ``STAGE_CRITERIA[stage]``,
     or a ``criteria`` that names others, is refused), and a criterion whose fingerprint changed since the read is
     refused, so a pin is never taken from a basis the runner did not see
-    (DC 40c). ``guard(stored)``, under the same lock, refuses the write by
+    (DC 40c). ``solve_rules`` are the rules that reached the solve of a stage
+    that solves (``evaluate``). ``guard(stored)``, under the same lock, refuses the write by
     raising; ``also(stored, out)`` returns top-level keys written in the
     same write, beside the records (DC 32's round log, so a round and its
-    record land together or not at all). A step of the integrated design
-    (``group``) is written to its own part, with the ``files`` and ``pins``
-    it read."""
+    record land together or not at all). ``by_period`` is a staged network's
+    availability per investment period (``record.validate``);
+    ``schedule_counted`` marks one that counted the connection schedule of a
+    network with one period (``record.SCHEDULE_KEY``). A step of the
+    integrated design (``group``) is written to its own part, with the
+    ``files`` and ``pins`` it read."""
     ledger_keys = list(ledger_keys)
     ledger, ledger_problem = _ledger(project_dir)
     if ledger is None and ledger_keys:
@@ -799,6 +844,9 @@ def record_stage(
             reason=reason,
             basis=basis,
             criteria=criteria,
+            by_period=by_period,
+            schedule_counted=schedule_counted,
+            solve_rules=solve_rules,
             group=group,
             files=files,
             pins=pins,

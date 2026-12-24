@@ -10,7 +10,9 @@ A process unit is a Link with ``eh_process=True``. When one is committable:
   relaxes them and the phase line says so. This module writes nothing to the network: the units
   are committable in the data. The island path (``solver/island.py:linearised_uc``) stays the
   only writer and restorer of ``committable``; ``merge_uc_kwargs`` passes the keyword once.
-* **The binary operational check** (``binary_check``) is mandatory after a linearised plan: the
+* **The binary operational check** (``binary_check``) runs after every linearised plan whose result
+  somebody can read; only a study's trial solves, whose results are thrown away, leave it out
+  (``run_simulation(uc_check=False)``). The
   relaxation lets a unit sit "half on" below its minimum load, so it understates restarts and
   the shortfall. Per period it solves the first ``CHECK_WINDOW`` snapshots on a copy with every
   capacity fixed at the plan, once linearised and once binary, and flags the period above
@@ -52,6 +54,10 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import product_role_generators
+from services.solver import committable_ramp, inactive_parts
+from services.solver.candidate_start import not_running
+
+inactive_parts.install()
 
 #: Snapshots per period the binary check solves: one representative week at 1 h.
 CHECK_WINDOW = 168
@@ -70,6 +76,8 @@ FLAG_PCT = 0.02
 SHORTFALL_TOL_REL = 1e-6
 SHORTFALL_TOL_ABS = 1e-6
 FLAG_MESSAGE = "linearised UC understates restarts"
+#: The reason on a trial solve's payload (``run_simulation(uc_check=False)``).
+NOT_RUN = "not run, because this trial solve's own results are not kept"
 _LIN = {"linearized_unit_commitment": True}
 
 
@@ -434,6 +442,42 @@ def priced_start_cost(n, comp: str, name: str, attr: str, var: pd.Series | None)
     return float(v.sum() * cost)
 
 
+#: Marks a start-up or shut-down frame `weight_starts` has weighted, so a view of a view keeps one weight.
+_WEIGHTED = "eh_starts_weighted"
+
+
+#: What a stored figure notes when it counted starts as `weight_starts` does (`counts_starts`).
+STARTS_WEIGHTED = "weighted"
+
+
+def counts_starts(n) -> bool:
+    """Whether a figure stored from ``n`` before `weight_starts` left out part of its start-up or shut-down
+    costs, so a reader asks the stored figure for `STARTS_WEIGHTED`."""
+    return bool(start_cost_term_units(n))
+
+
+def weight_starts(view) -> None:
+    """Make ``view.statistics`` price a start-up or shut-down as the objective did: PyPSA's ``opex`` adds
+    ``var × cost`` without a weight. The frames are replaced by ``var × snapshot weight`` for the units the term
+    covers; the period's weight stays the reader's, as for every other cost. ``view`` is a private copy
+    (`periodized_costs.statistics_view`) whose time series are shared, so a frame is replaced, never written."""
+    w = view.snapshot_weightings["objective"].to_numpy(float)
+    if np.allclose(w, 1.0):
+        return
+    for comp, df in (("Generator", view.generators), ("Link", view.links)):
+        units = [g for g in df.index[committable_mask(df)] if _term_covers(view, comp, g)]
+        dyn = view.c[comp].dynamic
+        for var in UNWEIGHTED_COSTS.values():
+            frame = dyn[var]
+            cols = [g for g in units if g in frame.columns]
+            if not cols or frame.attrs.get(_WEIGHTED):
+                continue
+            frame = frame.copy()
+            frame[cols] = frame[cols].mul(w, axis=0)
+            frame.attrs[_WEIGHTED] = True
+            dyn[var] = frame
+
+
 # ── the binary operational check ───────────────────────────────────────────
 
 
@@ -497,8 +541,12 @@ def _tonnes(m, bus, value):
 def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, float]:
     # `include_objective_constant=False`: with every capacity fixed the objective is the
     # operating cost of the window (capex is a constant, not a decision).
+    # The ramp rows are the unit's own, so the check has them as the plan does (E1-32). A link the plan sized holds
+    # its connection schedule by a row, not in p_max_pu (E8-12): it needs it here too.
+    from services.adequacy.energization import wrap_lp
+
     common = dict(snapshots=sns, solver_name=cfg.solver_name, solver_options=solver_options,
-                  include_objective_constant=False, **kw)
+                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, wrap_lp(m, None)), **kw)
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No
     # single-period retry: it would make every asset active; a failure is "unverified".
@@ -596,6 +644,7 @@ def window_copy(n, period, first: int):
     m = _copy(n)
     if isinstance(n.snapshots, pd.MultiIndex):
         m.snapshots.name = "snapshot"   # PyPSA's copy() drops the MultiIndex name
+    not_running(m)   # E1-38: what the plan built started from standstill, also with its size fixed here
     _fix_capacities(m)
     _start_from_plan(m, n, period, first)
     return m
