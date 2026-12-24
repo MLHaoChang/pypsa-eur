@@ -92,6 +92,10 @@ CHANGES_NO_FIGURE = {
     "services.adequacy.redundancy": {
         "_detach_solver_model": "frees the solver's memory before a copy"
     },
+    "services.adequacy.scope_statements": {
+        "scope_statements": "the sentences beside a figure on what it leaves out",
+        "with_rounding": "the sentence on the step the import is counted in",
+    },
     "services.adequacy.worksheet": {"zero_reason": "the words beside a zero"},
     "services.asset_schema.settings": {
         "eh_custom_columns": "the names of the tag columns, whose values are pinned"

@@ -2260,8 +2260,8 @@ def get_copt():
     Screening adequacy + the class-A FMECA ranking from the COPT engine
     (adequacy plan Phase 2), computed ON DEMAND from the current network —
     no solve required, zero LP solves involved. fidelity =
-    "analytic_convolution": thermal-only, storage-excluded, network-free;
-    NOT comparable to a statutory standard, and its divergence from the
+    "analytic_convolution": storage-excluded, the grid held to its marked
+    link, no other line or link limit; NOT comparable to a statutory standard, and its divergence from the
     LP proxy is the diagnostic (spec §5.3).
 
     204 = nothing to convolve: no electrical generator carries resolvable

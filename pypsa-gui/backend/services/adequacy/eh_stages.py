@@ -94,6 +94,8 @@ class FixedPlanSnapshot:
     # the screening's fidelity note (profiled units beyond K_EXACT netted).
     screening_units: list = field(default_factory=list)
     copt_fidelity_note: str | None = None
+    # What the screening counts (``scope_statements``), None without one.
+    copt_scope: dict | None = None
     # Composed and bounded critical pockets (``critical_feeders.Pocket``), per snapshot;
     # the certification adds their loss of supply to the MC LOLE.
     critical_pockets: list = field(default_factory=list)
@@ -1363,6 +1365,56 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     return {**base_analysis, "metrics": metrics, "rows": rows}, base_units, note
 
 
+def something_fails(zonal) -> bool:
+    """Whether a grid area holds an outage to draw; one that is only limited
+    in size does not."""
+    return zonal is not None and any(
+        a.common_mode or (a.grid is not None and a.grid.units) for a in zonal.areas)
+
+
+def scope_fleet(network, scope: FleetScope, *, cfg=None,
+               import_model: str = "auto"):
+    """
+    The site as ``scope`` sees it → ``(inputs, zonal)``: the hub's fleet and
+    residual, and the two-area inputs when the grid behind a Link can be
+    sampled (else ``None``). The one way the screening reads a network,
+    behind both ``freeze_fixed_plan`` and ``/results/copt``. Call under the
+    PyPSAService lock.
+    """
+    from services.adequacy.link_supply import assemble_fleet
+
+    # Adequacy loops 01 (Q1 = a): the loops' own assembly of units, residual
+    # and notes, on the caller's scope.
+    inputs = assemble_fleet(network, scope, cfg=cfg)
+    zonal, why = None, None
+    if scope.mode == "hub_side":
+        if import_model == "auto":
+            zonal, why = _grid_areas(network, cfg, scope, inputs)
+        # Review of WP4 (B1): only the "auto" path builds the chains.
+        for e in scope.common_mode:
+            if e["applied"] and e["area"] is None:
+                e["applied"] = False
+                e["reason"] = (
+                    f"import_model={import_model}: common-mode events "
+                    "are modelled only on the default 'auto' path")
+        # AFTER the loop: the note states import_firmness, which
+        # reads the `applied` flags the loop may just have cleared.
+        scope.note = _scope_note(scope, why)
+    return inputs, zonal
+
+
+def exact_headline(metrics: dict, exact: dict) -> dict:
+    """The screening's ``metrics`` with the totals of ``exact``
+    (``mc_zonal.exact_import_metrics``): behind a sampled grid the screening
+    itself holds the grid at its average surplus, which only ranks. Its own
+    totals stay as ``ranking_totals``."""
+    keys = ("lole_hours", "eue_mwh", "lolp_max", "by_period")
+    return {**{k: v for k, v in metrics.items() if k != "lolp_max_is_upper_bound"},
+            **{k: exact[k] for k in keys},
+            "ranking_totals": {k: metrics[k] for k in keys},
+            "import_exact": exact}
+
+
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                       import_model: str = "auto",
                       boundary: dict | None = None) -> FixedPlanSnapshot:
@@ -1388,7 +1440,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
     """
-    from services.adequacy.link_supply import assemble_fleet
+    from services.adequacy.scope_statements import scope_statements, with_rounding
 
     if import_model not in ("auto", "sampled_unit", "firm_block"):
         raise ValueError(f"unknown import_model {import_model!r}")
@@ -1401,25 +1453,8 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                      if overlay is not None
                      else FleetScope(mode="whole_network",
                                      note="no import overlay given"))
-            # Adequacy loops 01 (Q1 = a): the loops' own assembly of units,
-            # residual and notes, on this route's scope (pack overlay and
-            # carrier fallback).
-            inputs = assemble_fleet(network, scope, cfg=cfg)
-            if scope.mode == "hub_side":
-                why = None
-                if import_model == "auto":
-                    snap.zonal_inputs, why = _grid_areas(network, cfg, scope,
-                                                         inputs)
-                # Review of WP4 (B1): only the "auto" path builds the chains.
-                for e in scope.common_mode:
-                    if e["applied"] and e["area"] is None:
-                        e["applied"] = False
-                        e["reason"] = (
-                            f"import_model={import_model}: common-mode events "
-                            "are modelled only on the default 'auto' path")
-                # AFTER the loop: the note states import_firmness, which
-                # reads the `applied` flags the loop may just have cleared.
-                scope.note = _scope_note(scope, why)
+            inputs, snap.zonal_inputs = scope_fleet(
+                network, scope, cfg=cfg, import_model=import_model)
             snap.critical_pockets = _critical_pockets(network, scope, inputs,
                                                       cfg=cfg)
             from services.adequacy import critical_feeders as cf
@@ -1431,6 +1466,9 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
             return snap
+        said = scope_statements(
+            network, scope, snap.zonal_inputs,
+            cf.left_out_feeders(scope.critical_feeders, snap.critical_pockets, inputs))
     try:  # E4-29: can take a minute, so not under the lock
         snap.critical_pockets += _hub_parts(hub, scope, snap.critical_pockets, inputs)
     except Exception as exc:  # noqa: BLE001 — as above
@@ -1438,9 +1476,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         snap.copt_error = snap.mc_error
         return snap
     snap.scope = scope.as_payload()
-    if not inputs.units and snap.zonal_inputs is not None and any(
-            a.common_mode or (a.grid is not None and a.grid.units)
-            for a in snap.zonal_inputs.areas):
+    if not inputs.units and something_fails(snap.zonal_inputs):
         # Nothing sampled on the hub side, but the grid behind a firm Link
         # is: the two-area MC can still certify; the COPT has no unit to rank.
         snap.mc_inputs = inputs
@@ -1471,13 +1507,15 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         if snap.zonal_inputs is not None:
             from services.adequacy.mc_zonal import exact_import_metrics
             try:
-                snap.copt_metrics["import_exact"] = exact_import_metrics(
-                    snap.zonal_inputs)
+                exact = exact_import_metrics(snap.zonal_inputs)
+                snap.copt_metrics = exact_headline(snap.copt_metrics, exact)
+                said = with_rounding(said, exact)
             except Exception as exc:  # noqa: BLE001 — disclosed, not fatal
                 logger.exception("EH exact import metric failed")
                 snap.copt_metrics["import_exact"] = {
                     "lole_hours": None, "eue_mwh": None,
                     "note": f"exact import metric not computed: {exc}"}
+        snap.copt_scope = {"mode": scope.mode, "statements": said}
     except Exception as exc:  # noqa: BLE001
         logger.exception("EH fixed-plan COPT screening failed")
         snap.copt_error = f"COPT screening failed: {exc}"
