@@ -73,6 +73,8 @@ _OTHERS_FIRST = C.LeftOut(
     "its cooling. The upper end of its range counts every hour in which any load of the site is short",
     C.WORSE,
 )
+#: MW. A generator that gives no more than this stands still.
+_STILL_MW = 1e-3
 _UPS = "It bridges seconds to minutes and serves no hours"
 
 
@@ -152,6 +154,20 @@ class Judge:
         s = self.site
         return normal_operation.dispatch(self._built(units), s.config, s.folder)
 
+    def _must_start(self, built, normal: normal_operation.Normal) -> list[str]:
+        """The generators with failure data that stand still in some hour when nothing fails, so that a failure can need
+        them to start. Without a dispatch nobody knows, so then it is every one."""
+        most = built.get_switchable_as_dense("Generator", "p_max_pu").max()
+        drawn = [
+            u.name
+            for u in self.site.fleet.inputs.units
+            if u.q > 0 and most.get(u.name, 0.0) > 0
+        ]
+        if normal.solved is None:
+            return drawn
+        runs = normal.solved.generators_t.p.reindex(columns=drawn, fill_value=0.0)
+        return [x for x in drawn if (runs[x] <= _STILL_MW).any()]
+
     def _of_set(self, units: C.UnitSet) -> dict:
         """Everything of a set that no draw changes."""
         if units in self._fixed:
@@ -189,6 +205,9 @@ class Judge:
         if groups := _alike(built, s):
             text = f"Machines of one kind can fail together, which is not counted yet: {'; '.join(groups)}"
             held_back.append(C.LeftOut("alike", text, C.WORSE))
+        if starts := self._must_start(built, normal):
+            text = f"{', '.join(starts)}: taken as starting whenever needed. A failure to start is not counted yet"
+            held_back.append(C.LeftOut("starts", text, C.WORSE))
         assumed = [
             *s.assumed,
             *(
@@ -638,9 +657,6 @@ def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
         C.LeftOut("grid_behind", "The grid connection fails as one unit. What fails in the grid behind it is not simulated on its own", C.EITHER),
         *offered.left_out,
     ]  # fmt: skip
-    if any(not u.name.startswith("link:") for u in fleet.inputs.units):
-        text = "Every generator starts when it is needed. One that fails to start is not counted yet"
-        out.append(C.LeftOut("starts", text, C.WORSE))
     if fleet.inputs.storage:
         out += [_FULL_STORES, _SMALLER_BATTERY] if off_grid else [_FULL_STORES]
     notes = [x for x in fleet.inputs.fleet_notes if x != scope.loop_note]

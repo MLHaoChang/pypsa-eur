@@ -36,8 +36,9 @@ def share(limit):
     return C.Target("eens_share", C.ALL_LOAD, "<=", limit, C.SHARE, ASSUMED, share_of=C.OF_DEMAND)  # fmt: skip
 
 
-def site(q=0.1, spare_cost=200.0, most=20.0, **own):
-    """A day that stands for the year. ``own``: other values of the engine on offer."""
+def site(q=0.1, spare_cost=1.0, most=20.0, **own):
+    """A day that stands for the year. ``own``: other values of the engine on offer, which is cheaper to run than the
+    grid and so never has to start."""
     n = pypsa.Network()
     n.set_snapshots(range(24))
     n.snapshot_weightings.loc[:] = 365.0
@@ -163,7 +164,7 @@ def test_the_faults_that_are_not_simulated_are_on_the_bad_end_only(plain):
 def test_what_the_first_version_does_not_do_is_in_the_result(plain):
     r = plain[0].result
     there = {x.id for x in r.left_out}
-    assert {C.OUTAGE_LOAD_FLOW, C.COVERAGE, "starts", "grid_behind"} <= there
+    assert {C.OUTAGE_LOAD_FLOW, C.COVERAGE, "grid_behind"} <= there
     assert "cooling" not in there  # it is a line of the upper end
     assert "full_stores" not in there
     assert r.time.scaled_to_year and r.time.hours == 24
@@ -223,6 +224,17 @@ def test_failure_data_that_nobody_entered_is_told_as_assumed(tmp_path):
     assert i.assumed == ("failure data of old",)
     (kept,) = [x for x in i.held_back if x.id == "assumed_data"]
     assert "of old are assumed" in kept.text and kept.effect == C.EITHER
+
+
+@pytest.mark.parametrize("cost,idle", [(200.0, True), (1.0, False)])
+def test_a_generator_that_stands_still_can_fail_to_start(tmp_path, cost, idle):
+    """One that runs in every hour is not started, so only the other keeps the goal open for it."""
+    rows = design(tmp_path, site(spare_cost=cost), hours(200.0)).result.upgrade.simulated  # fmt: skip
+    kept = {x.units: [h.text for h in figure(x).held_back if h.id == "starts"] for x in rows}  # fmt: skip
+    assert kept[C.UnitSet()] == []
+    assert ["spare" in x for x in kept[SPARE]] == [True] * idle
+    row = next(x for x in rows if x.units == SPARE)
+    assert row.goal_state == (C.NOT_DECIDED if idle else C.REACHED)
 
 
 def test_two_machines_of_one_kind_leave_the_answer_open(tmp_path):
