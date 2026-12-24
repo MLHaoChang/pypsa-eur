@@ -15,13 +15,17 @@ issues 01 and 02):
 - ``optimize`` builds the energy balance of the stores when there is a store,
   switched on or not, and raises ``IndexError`` when none is on (issue 30).
   ``install`` leaves that step out then.
+- ``optimize`` writes the on/off limits and the ramp limits for every unit, and
+  raises ``KeyError`` or ``ValueError`` for one that is not in the model
+  (E3-12). ``install`` gives those steps the units in service only.
 
-The canaries in ``tests/test_inactive_parts.py`` and ``tests/test_all_stores_off.py``
-fail once PyPSA fixes the loops and the stores.
+The canaries in ``tests/test_inactive_parts.py``, ``tests/test_all_stores_off.py`` and
+``tests/test_switched_off_on_off_unit.py`` fail once PyPSA fixes these.
 """
 
 from __future__ import annotations
 
+import copy
 import functools
 import re
 from collections.abc import Iterator
@@ -41,8 +45,8 @@ SOURCELESS_TOL = 1e-3
 
 
 def install() -> None:
-    """Wrap ``pypsa.Network.determine_network_topology`` and the stores' energy
-    balance of ``optimize``, once per process.
+    """Wrap ``pypsa.Network.determine_network_topology``, the stores' energy
+    balance, on/off limits and ramp limits of ``optimize``, once per process.
 
     Call it at import from every module that solves or reads the topology and
     does not import one that does. Not from ``services/__init__``: the
@@ -73,6 +77,42 @@ def install() -> None:
     pypsa_optimize.define_store_constraints = _store_constraints(
         pypsa_optimize.define_store_constraints
     )
+    for step in _UNIT_STEPS:
+        setattr(pypsa_optimize, step, _in_service_only(getattr(pypsa_optimize, step)))
+
+
+#: The steps of ``optimize`` that take a component and forget that some of its units are not in the model.
+_UNIT_STEPS = (
+    "define_committability_variables_constraints_with_fixed_upper_limit",
+    "define_committability_variables_constraints_with_variable_upper_limit",
+    "define_ramp_limit_constraints",
+)
+
+
+class _WithoutIdle:
+    """``n`` with one component replaced by a copy that lacks the units that are never in service."""
+
+    def __init__(self, n, component):
+        self._n = n
+        c = copy.copy(n.c[component])
+        idle = c.static.index.get_level_values("name").isin(c.inactive_assets)
+        c.static = c.static[~idle]
+        c.da = type(c.da)(c)  # it reads the component it was made for
+        self.components = self.c = type(n.c)(n.c)
+        self.components[c.list_name] = c
+
+    def __getattr__(self, name):
+        return getattr(self._n, name)
+
+
+def _in_service_only(original):
+    @functools.wraps(original)
+    def step(n, sns, component, attr):
+        if len(n.c[component].inactive_assets):
+            n = _WithoutIdle(n, component)
+        return original(n, sns, component, attr)
+
+    return step
 
 
 def _store_constraints(original):
