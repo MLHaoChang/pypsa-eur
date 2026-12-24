@@ -660,8 +660,12 @@ def test_the_smoothing_candidate_is_pinned():
 
 
 @pytest.mark.live_solve
-def test_the_dc_template_objective_is_unchanged():
-    """Plain LP of the single-period template, HiGHS: 37,538,332.182 EUR on master and here (nothing built)."""
+def test_the_dc_template_objective_is_unchanged(monkeypatch):
+    """Plain LP of the single-period template, HiGHS: 37,538,332.182 EUR on master and here (nothing built).
+    Pinned before the gas engine (E5-31), so solved with the gensets of that time."""
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch, _dc())
     n = _dc().BUILDERS["eh_datacenter"]()
     status, cond = n.optimize(solver_name="highs")
     assert (status, cond) == ("ok", "optimal")

@@ -379,32 +379,54 @@ def test_the_study_can_compare_scenarios_the_sidecar_does_not_ship():
     assert out["cost_of_seamless"] == pytest.approx(1000.0, abs=TOL)
 
 
-def test_the_template_cost_of_island_capability():
+#: E5-31 made the gas gensets engines: 148.9523 instead of 165 EUR per MWh, and genset_new 2,446 EUR more per MW and
+#: year (the pack's price, yearly share and life at 7 %). Every plan stays the same, so each new figure below is the
+#: old one minus 16.0477 times the gensets' MWh plus 2,446 times the MW of genset_new:
+#: baseline 61,311 MWh, 0 MW; ups_bridged 61,311 MWh, 36.667 MW; seamless 386,555 MWh, 8.498 MW.
+BEFORE_AND_AFTER_THE_ENGINE = pytest.mark.parametrize("engine", [False, True], ids=["turbine", "engine"])
+
+
+def _gensets_of(engine, monkeypatch):
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    if not engine:
+        before_the_engine(monkeypatch, T)
+
+
+@BEFORE_AND_AFTER_THE_ENGINE
+def test_the_template_cost_of_island_capability(engine, monkeypatch):
     """The Data Center template ships ups_bridged. With no island rows it
     solves at 3.754e7 and buys no genset_new; with the ups_bridged rows it
     buys genset_new and the objective is 3.975e7 (I2b as built; its 3.882e7
     was the I2a rows alone, which is the planned variant). Re-pinned for IC S3
     seeds (owner 2026-10-13, Q2 a): genset_new is priced from defaults pack
-    2026-10-13 (gas-genset), not the old literal; it was 3.981e7."""
+    2026-10-13 (gas-genset), not the old literal; it was 3.981e7.
+    With the gas engine: 3.6554e7 and 3.8853e7."""
+    _gensets_of(engine, monkeypatch)
+    baseline, ups_bridged = (3.6554e7, 3.8853e7) if engine else (3.754e7, 3.975e7)
     island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
     out = island_study(T.build_eh_datacenter(), island)
     v = out["variants"]
-    assert v["baseline"]["objective"] == pytest.approx(3.754e7, rel=1e-3)
-    assert v["ups_bridged"]["objective"] == pytest.approx(3.975e7, rel=1e-3)
+    assert v["baseline"]["objective"] == pytest.approx(baseline, rel=1e-3)
+    assert v["ups_bridged"]["objective"] == pytest.approx(ups_bridged, rel=1e-3)
     assert out["cost_of_island_capability"]["ups_bridged"] == pytest.approx(
         v["ups_bridged"]["objective"] - v["baseline"]["objective"])
     assert "Island-rocof-block" in {r["row"] for r in v["ups_bridged"]["binding"]}
 
 
 @pytest.mark.parametrize(
-    ("nominal", "seamless"), [(True, 7.128e7), (False, 7.050e7)], ids=["before REAL-RATE-1", "real rate"]
+    ("engine", "nominal", "seamless"),
+    [(False, True, 7.128e7), (False, False, 7.050e7), (True, True, 6.510e7), (True, False, 6.431e7)],
+    ids=["before REAL-RATE-1", "real rate", "engine, before REAL-RATE-1", "engine, real rate"],
 )
-def test_the_template_cost_of_seamless_with_the_bess_cap_lifted(nominal, seamless):
+def test_the_template_cost_of_seamless_with_the_bess_cap_lifted(engine, nominal, seamless, monkeypatch):
     """seamless runs the site on its gensets: about 7.128e7 against 3.975e7
     (6.87e7 against 3.981e7 before genset_new was pack-priced, IC S3 seeds). The batteries' yearly
-    cost is all that REAL-RATE-1 changed: at 7 % the old figure stands."""
+    cost is all that REAL-RATE-1 changed: at 7 % the old figure stands.
+    The gas engine: see BEFORE_AND_AFTER_THE_ENGINE."""
     from tests.test_energy_hub_template_staged import at_the_nominal_rate
 
+    _gensets_of(engine, monkeypatch)
     n = T.build_eh_datacenter()
     if nominal:
         at_the_nominal_rate(n)
@@ -412,7 +434,7 @@ def test_the_template_cost_of_seamless_with_the_bess_cap_lifted(nominal, seamles
     island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
     out = island_study(n, island, scenarios=("ups_bridged", "seamless"))
     assert out["variants"]["seamless"]["objective"] == pytest.approx(seamless, rel=5e-3)
-    assert out["cost_of_seamless"] == pytest.approx(seamless - 3.975e7, rel=1e-2)
+    assert out["cost_of_seamless"] == pytest.approx(seamless - (3.8853e7 if engine else 3.975e7), rel=1e-2)
 
 
 def test_a_unit_commitment_solve_reports_its_binding_rows_as_not_available():
