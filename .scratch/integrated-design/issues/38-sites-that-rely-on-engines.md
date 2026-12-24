@@ -58,7 +58,7 @@ Bad end, h/yr, goal 3; second type = half way between A and B; both boards split
 - **These plans don't depend on the price of unserved energy:** in the solved files of all four sites no load is left unserved, and engines run at 165 (149 with the new price), 260 for diesels.
 - **Prices:** E5-31, not pushed yet: gas engines 633.17 EUR/kW, 8,349 EUR/MW a year, 148.95 EUR/MWh, standing ones too; second type 655 EUR/kW and diesel at 88.2 / 0.46 + 8.01 = 199.7 EUR/MWh. The one-year plan equals the builder's 48.128. By hand: 3.33 MW x (633.17 x 0.0702 + 8.35) EUR/kW = 0.18 million a year (rate 4.902 %, 25 years).
 - **So 4 + 2 leaves about EUR 5.2 million** for the store's building, spare parts and service before 7 gas engines are cheaper.
-- Checked by GK A2: hours of the one-year data centre, the staged one in 2027, the engine part on the one-year microgrid. Staged microgrid, GK A2's own simulation, 48,000 site-years each, 2027 / 2030 / 2035: 5 diesels 1.92 / 1.99 / 3.04 (± 0.07 to 0.10), 6 diesels 1.33 / 1.29 / 1.70. **Not checked: 3 + 2 on the staged microgrid** (half way, 1.43 / 1.67 / 2.70).
+- Checked by GK A2: hours of the one-year data centre, the staged one in 2027, the engine part on the one-year microgrid. Staged microgrid, GK A2's own simulation, 48,000 site-years each, 2027 / 2030 / 2035: 5 diesels 1.92 / 1.99 / 3.04 (± 0.07 to 0.10), 6 diesels 1.33 / 1.29 / 1.70. 3 + 2: A 0.86 / 1.23 / 2.21, half way 1.39 / 1.61 / 2.63 there; here A 0.93 / 1.31 / 2.31, B 1.93 / 2.02 / 3.09, half way 1.43 / 1.67 / 2.70. **All rows are checked. "Half way" is an assumption, so A and B are always shown beside it** (GK A2).
 - **Five diesels on the staged microgrid stay at the limit, the sixth clears it.** The tables take all batteries out with the wind section of the board. On different sections they gain nothing (3.01 and 2.94 ± 0.10 in 2035, GK A2); only batteries that no board fault can reach give 2.75.
 - Good case (library's normal values): every design above 0.3 to 0.7 h/yr. `../repro/on_the_plan.py`.
 
@@ -207,7 +207,7 @@ Final values of GK A2, 23 December (`grid-connection.md` and `110kv-lines.md`, `
 6. Offered from the network, never by template name; no sentence about it where there are no engines.
 7. One switch turns the offer off.
 8. The second type has its **own fuel store.** On a site with a gas line, a second type on that line does not meet this: the table for the data centre holds for a type with its own store.
-9. The sea cable as a standby stays out until the owner allows it.
+9. The sea cable as a standby: only when the user switches it on (SEA-CABLE-1, owner, 24 December), issue 44.
 
 ## Conditions
 

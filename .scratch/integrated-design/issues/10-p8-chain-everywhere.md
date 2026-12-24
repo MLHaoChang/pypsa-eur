@@ -15,6 +15,7 @@ Blocked by: 01, 02 (G3), #3059
 ## Conditions
 
 1. "Validated" needs all four steps done on one design, a reached goal and passed checks, and nothing left out by the run. The three kinds of what is left out: `../spec.md`, Verdict (VALIDATED-1).
+   - The eight stages of the study chain are marked by their own studies on the project (chain issue 78), never by the design's run. The design has three steps of its own (`record.DESIGN`: baseline, upgrade, compliance).
 2. A stage a site does not have reads "does not apply", with the reason.
 3. A result stored by P0 stays readable.
 
