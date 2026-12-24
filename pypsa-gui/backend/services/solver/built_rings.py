@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import gc
 import itertools
+import math
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -73,6 +74,8 @@ class Plan:
     sizes: dict[Branch, float]
     flows: dict[Branch, np.ndarray]
     margin: dict[tuple[str, int, tuple[str, str]], float] = field(default_factory=dict)
+    #: False: the solver stopped at a limit with this plan in hand, and a cheaper one may exist.
+    proven: bool = True
 
 
 @dataclass
@@ -90,11 +93,14 @@ class Report:
     not_tried: int = 0
     #: The prices are those of a solve with the sizes held, also of a candidate that isn't built.
     prices_held: bool = False
+    #: The solver's own gap where decisions are whole numbers: the bound may lie that much lower.
+    rounding: float = 0.0
     keeps_ohms: list[Branch] = field(default_factory=list)
 
     @property
     def gap(self) -> float:
-        return (self.cost - self.bound) / max(abs(self.cost), 1e-9)
+        """``bound`` is -inf where its solve stopped at a limit: then the gap isn't known."""
+        return (self.cost - self.bound) / max(abs(self.cost), 1e-9) + self.rounding
 
     def facts(self) -> dict:
         """As JSON. ``more_as_entered``: how much dearer the plan is that is sized with the impedances as they are
@@ -104,7 +110,7 @@ class Report:
             "sized": [[cls, str(name)] for cls, name in self.candidates],
             "solves": self.solves,
             "seconds": round(self.seconds, 1),
-            "gap": max(self.gap, 0.0),
+            "gap": max(self.gap, 0.0) if np.isfinite(self.gap) else None,
             "more_as_entered": float(real / self.cost - 1.0)
             if np.isfinite(real) and self.cost > 0
             else None,
@@ -266,6 +272,17 @@ def _as(
             df.loc[rows, columns] = was.loc[rows]
 
 
+STOPPED = "The solver stopped at its limit before it found a plan whose flows the built lines can carry. Allow it more time and run again."
+#: What the solver says when no plan exists. Any other condition but "optimal" means that it stopped at a limit.
+IMPOSSIBLE = ("infeasible", "infeasible_or_unbounded", "unbounded")
+
+
+def _units(low: float, high: float, unit: float) -> tuple[int, float]:
+    """The fewest and the most whole units within the limits, at least one. None fits where fewest > most."""
+    least = max(math.ceil(low / unit - 1e-9), 1)
+    return least, math.floor(high / unit + 1e-9) if np.isfinite(high) else np.inf
+
+
 class Search:
     """One search on ``n``. ``solve`` runs the app's own solve on ``n`` and returns its status and condition."""
 
@@ -285,7 +302,9 @@ class Search:
         self.names = candidates(n, sns)
         self.clock, self.start, self.seconds = clock, clock(), seconds
         self.report = Report(
-            self.names, keeps_ohms=[b for b in self.names if keeps_its_ohms(n, b)]
+            self.names,
+            keeps_ohms=[b for b in self.names if keeps_its_ohms(n, b)],
+            rounding=rounding,
         )
         rows = {b: n.c[b[0]].static.loc[b[1]] for b in self.names}
         self.limits = {
@@ -294,6 +313,8 @@ class Search:
         self.unit = {b: float(r.get("s_nom_mod", 0.0) or 0.0) for b, r in rows.items()}
         self.best: Plan | None = None
         self.last: tuple[str, str] = ("", "")
+        #: The limit of the solver that a solve of this search stopped at, if any.
+        self.limit: str | None = None
 
     # ── one solve ────────────────────────────────────────────────
 
@@ -323,7 +344,11 @@ class Search:
                 f"Sizes in rings: solve {self.report.solves}, {so_far}, "
                 f"{(self.clock() - self.start) / 60:.0f} min."
             )
-        if self.last[0] not in ("ok", "optimal") or self.last[1] != "optimal":
+        proven = self.last[1] == "optimal"
+        self.stopped = not proven and self.last[1] not in IMPOSSIBLE
+        if self.stopped:
+            self.limit = self.last[1]
+        if self.last[0] not in ("ok", "optimal") or self.last[1] in IMPOSSIBLE:
             return None
         sizes = {b: float(n.c[b[0]].static.at[b[1], "s_nom_opt"]) for b in self.names}
         flows = {
@@ -340,7 +365,7 @@ class Search:
                 margin[name, group, branch] = sum(
                     sign * x[c] for c, sign in terms.items()
                 )
-        return Plan(float(n.objective), sizes, flows, margin)
+        return Plan(float(n.objective), sizes, flows, margin, proven)
 
     def _off(self, on) -> dict[Branch, tuple[float, float]]:
         return {b: (0.0, 0.0) for b in self.names if b not in on}
@@ -372,13 +397,18 @@ class Search:
     # ── one set of candidates ────────────────────────────────────
 
     def _fit(self, b: Branch, size: float) -> float:
-        """Within the limits and at a whole number of units, never 0."""
+        """Within the limits, never 0, and at a whole number of units that lies within them (`_can_build`)."""
         low, high = self.limits[b]
-        least = min(self.floor, high)
-        size = min(max(size, low, least), high)
         if (unit := self.unit[b]) > 0:
-            size = max(round(size / unit), 1) * unit
-        return size
+            least, most = _units(low, high, unit)
+            return min(max(round(size / unit), least), most) * unit
+        return min(max(size, low, min(self.floor, high)), high)
+
+    def _can_build(self, b: Branch) -> bool:
+        if not (unit := self.unit[b]) > 0:
+            return self.limits[b][1] > 0
+        least, most = _units(*self.limits[b], unit)
+        return least <= most
 
     def _workable(self, sizes: dict[Branch, float]) -> Plan | None:
         """A plan with these candidates whose flows can serve the loads, where ``sizes`` can't: the tangent at the
@@ -426,11 +456,14 @@ class Search:
         if on in self.seen:
             return False
         self.seen.add(on)
+        if not all(map(self._can_build, on)):
+            return False
         if self.best is not None and len(on) < len(self.names):
             low = self.bound(on)
-            if low is None or low.cost >= self.best.cost - self.worth * abs(
-                self.best.cost
-            ):
+            if low is None and not self.stopped:
+                return False
+            enough = self.best.cost - self.worth * abs(self.best.cost)
+            if low is not None and low.proven and low.cost >= enough:
                 return False
         return self._keep(
             self.settle({b: start.get(b) or self.scale / 5 for b in sorted(on)})
@@ -444,9 +477,11 @@ class Search:
         ):
             return False
         self.best = plan
+        above = (
+            f", {self._gap():.1%} above the lower bound" if self.relaxed.proven else ""
+        )
         self.say(
-            f"Impedance of built lines: plan of {plan.cost:.6g} after {self.report.solves} solves, "
-            f"{(plan.cost - self.relaxed.cost) / max(abs(plan.cost), 1e-9):.1%} above the lower bound."
+            f"Impedance of built lines: plan of {plan.cost:.6g} after {self.report.solves} solves{above}."
         )
         return True
 
@@ -461,11 +496,18 @@ class Search:
     def run(self) -> Report | None:
         """Leaves the best plan solved on ``n``. None: the plain problem itself has no solution."""
         report = self.report
+        for b in self.names:
+            if self.limits[b][0] > 0 and not self._can_build(b):
+                low, high = self.limits[b]
+                raise NoPlan(
+                    f"No whole number of units of {self.unit[b]:g} MVA fits {open_branches.named([b])}: its smallest "
+                    f"size is {low:g} and its largest {high:g} MVA. Change the limits or the unit size."
+                )
         everything = {b: 1.0 for b in self.names}
         self.relaxed = self.bound(everything)
         if self.relaxed is None:
             return None
-        report.bound = self.relaxed.cost
+        report.bound = self.relaxed.cost if self.relaxed.proven else -np.inf
         sizes = self.relaxed.sizes
         peak = max(
             (float(np.abs(f).max(initial=0.0)) for f in self.relaxed.flows.values()),
@@ -493,6 +535,8 @@ class Search:
             self._keep(self.settle({b: s * by for b, s in self.best.sizes.items()}))
         if self.late:  # otherwise what is left can't be cheaper
             report.not_tried = sum(on not in self.seen for on in set(self._flips()))
+        if self.best is None and self.limit:
+            raise NoPlan(STOPPED)
         if self.best is None:
             raise NoPlan(
                 "No plan was found whose flows the built lines can carry, with "
@@ -539,6 +583,8 @@ class Search:
             box /= 10
         final = self.built(sizes)
         self.report.prices_held = True
+        if final is None and self.stopped:
+            raise NoPlan(STOPPED)
         if final is None or (wrong := misses(n, self.sns, sizes)):
             what = open_branches.named(self.names if final is None else wrong)
             raise NoPlan(
@@ -547,6 +593,8 @@ class Search:
         return final
 
     def _gap(self) -> float:
+        if not self.relaxed.proven:
+            return np.inf
         return (self.best.cost - self.relaxed.cost) / max(abs(self.best.cost), 1e-9)
 
     def _one_flip(self) -> bool:
@@ -569,7 +617,47 @@ LONGEST_S = 20 * 3600.0
 
 def forget(n) -> None:
     n._built_rings = {}
-    n.meta.pop(META_KEY, None)
+    n._built_rings_before = n.meta.pop(META_KEY, None)
+
+
+@contextmanager
+def _results_stay(n) -> Iterator[None]:
+    """A search that is stopped or finds no plan leaves the results as they were, as a single solve does: a trial
+    plan is no result."""
+    static, dynamic = {}, {}
+    for c in n.components:
+        if c.name == "SubNetwork" or c.static.empty:
+            continue
+        found = c.defaults.index[c.defaults["status"].str.contains("Output")]
+        columns = c.static.columns.intersection(found)
+        static[c.name] = c.static[columns].copy()
+        inputs = c.defaults.index.difference(found)
+        dynamic[c.name] = {
+            attr: frame.copy()
+            for attr, frame in c.dynamic.items()
+            if attr not in inputs
+        }
+    own = ("_model", "_objective", "_objective_constant")
+    kept = {name: getattr(n, name) for name in own if hasattr(n, name)}
+    try:
+        yield
+    except BaseException:
+        for name, was in static.items():
+            n.c[name].static[was.columns] = was
+            now = n.c[name].dynamic
+            inputs = n.c[name].defaults.index[
+                ~n.c[name].defaults["status"].str.contains("Output")
+            ]
+            for attr in [a for a in now if a not in inputs and a not in dynamic[name]]:
+                del now[attr]
+            for attr, frame in dynamic[name].items():
+                now[attr] = frame
+        for name, value in kept.items():
+            setattr(n, name, value)
+        before = getattr(n, "_built_rings_before", None)
+        if before is not None and not getattr(n, "_built_rings", None):
+            n.meta[META_KEY] = before
+        raise
 
 
 def notes(n) -> list[str]:
@@ -586,7 +674,9 @@ def notes(n) -> list[str]:
             f"{start}{quoted(names)} {'is' if one else 'are'} in a ring, where power splits by impedance. The plan "
             f"counts the impedance of the {'size' if one else 'sizes'} it builds."
         )
-        if facts["gap"] >= 1e-3:
+        if facts["gap"] is None:
+            text += " A solve stopped at the solver's limit, so there may be a cheaper plan."
+        elif facts["gap"] >= 1e-3:
             text += f" No other sizes can make it more than {facts['gap']:.1%} cheaper."
         more = facts["more_as_entered"]
         if more is None:
@@ -635,16 +725,22 @@ def size(
         f"{open_branches.named(search.names)} {'is' if len(search.names) == 1 else 'are'} sized in a ring. The "
         "impedance depends on the size, so the plan is solved several times."
     )
-    report = search.run()
+    with _results_stay(n):
+        report = search.run()
     if report is None:
         return search.last
     n._built_rings = {**getattr(n, "_built_rings", {}), label: report.facts()}
     n.meta[META_KEY] = n._built_rings  # a solve can empty ``n.meta``
     say(
-        f"Impedance of built lines: plan of {report.cost:.6g} after {report.solves} solves, at most "
-        f"{max(report.gap, 0.0):.1%} above the cheapest possible."
+        f"Impedance of built lines: plan of {report.cost:.6g} after {report.solves} solves"
+        + (
+            f", at most {max(report.gap, 0.0):.1%} above the cheapest possible."
+            if np.isfinite(report.gap)
+            else "."
+        )
     )
-    return search.last
+    # Without a proven bound the plan isn't proven either, whatever the last solve says.
+    return search.last[0], (search.last[1] if np.isfinite(report.gap) else search.limit)
 
 
 REFUSED = {
@@ -683,9 +779,9 @@ def many_solves(n, cfg) -> str | None:
     if not (names := candidates(n, n.snapshots)):
         return None
     return (
-        f"{open_branches.named(names)} {'is' if len(names) == 1 else 'are'} sized in a ring, so the plan is solved "
-        "many times, sometimes hundreds of times. This can take hours on a large network. If you stop the run, the "
-        "best plan so far is not kept. Fixed sizes need one solve."
+        f"{open_branches.named(names)} ({len(names)} in all) {'is' if len(names) == 1 else 'are'} sized in a ring, so "
+        "the plan is solved many times. The number grows fast with each line or transformer to size: a few dozen "
+        "solves for one or two, hundreds for four or more. This can take hours on a large network. If you stop the run, the best plan so far is not kept. Fixed sizes need one solve."
     )
 
 
