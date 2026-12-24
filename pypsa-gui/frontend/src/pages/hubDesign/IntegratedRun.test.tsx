@@ -1,0 +1,210 @@
+// The Run of an integrated design: start, steps and stop on what the backend answers.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { DesignRun } from '../../api/integratedDesign'
+import { useUIStore } from '../../store/uiStore'
+
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
+vi.mock('../../api/client', async original => ({ ...await original<object>(), default: http }))
+const saved = vi.hoisted(() => vi.fn(async () => true))
+vi.mock('../../utils/projectActions', () => ({ saveProjectQuietly: saved }))
+
+import { ASK_EVERY_MS, IntegratedRun, RUN_NOT_SAVED, RUN_NOT_VALIDATED, RUN_READ_FAILED, RUN_START_FAILED, RUN_STOP_FAILED, RUN_WAITS } from './IntegratedRun'
+
+const URL = '/projects/My%20site/integrated-design'
+const IDLE: DesignRun = { state: 'idle', steps: ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' })) as DesignRun['steps'], sets_done: null, sets: null, reason: null }
+const at = (n: number, more: Partial<DesignRun> = {}): DesignRun => ({
+  ...IDLE, state: 'running', ...more,
+  steps: IDLE.steps.map((s, i) => ({ ...s, state: i < n ? 'done' : i === n ? 'running' : 'waiting' })),
+})
+
+/** What the server holds. */
+let run: DesignRun
+let design: object
+const refused = (status: number, message: string, error_kind = 'x') => ({ response: { status, data: { detail: { error_kind, message } } } })
+const calls = (url: string) => http.get.mock.calls.filter(c => c[0] === url).length
+const see = vi.fn(), change = vi.fn()
+const show = () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<QueryClientProvider client={qc}><IntegratedRun changeGoal={change} seeResult={see} /></QueryClientProvider>)
+}
+const start = () => screen.getByRole('button', { name: /^(Run integrated design|Starting…)$/ }) as HTMLButtonElement
+const ready = () => waitFor(() => expect(start().disabled).toBe(false))
+const steps = () => within(screen.getByTestId('integrated-run-steps')).getAllByRole('listitem')
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  useUIStore.setState({ currentProject: 'My site', uiMode: 'guided', readOnly: false })
+  run = IDLE
+  design = { state: 'none', text: 'Not run.', answer: null }
+  http.get.mockImplementation(async (url: string) => ({
+    data: url === `${URL}/run` ? run : url === `${URL}/goal` ? { sentence: 'Lowest investment with 3 h.', no_reliability: '' } : design,
+  }))
+  http.post.mockImplementation(async (url: string) => {
+    run = url.endsWith('/abort') ? { ...IDLE, state: 'stopped', reason: 'The run was stopped.' } : { ...IDLE, state: 'queued' }
+    return { data: url.endsWith('/abort') ? at(1) : run }
+  })
+})
+afterEach(() => { cleanup(); vi.useRealTimers() })
+
+describe('IntegratedRun', () => {
+  it('shows the goal, what a run does and what it cannot do', async () => {
+    const { container } = show()
+    await ready()
+    await screen.findByText('Lowest investment with 3 h.', { exact: false })
+    for (const x of ['Baseline', 'Upgrades', 'Grid checks', RUN_NOT_VALIDATED]) expect(container.textContent).toContain(x)
+    expect(screen.queryByRole('button', { name: 'See the result ›' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Change the goal ›' }))
+    expect(change).toHaveBeenCalledOnce()
+  })
+
+  it('saves the project, starts, and shows the steps of the run', async () => {
+    show()
+    await ready()
+    fireEvent.click(start())
+    await screen.findByText(RUN_WAITS)
+    expect(saved).toHaveBeenCalledWith('My site')
+    expect(http.post.mock.calls.map(c => c[0])).toEqual([`${URL}/run`])
+    expect(saved.mock.invocationCallOrder[0]).toBeLessThan(http.post.mock.invocationCallOrder[0])
+    expect(steps().map(x => x.textContent)).toEqual([
+      expect.stringMatching(/Baseline.*Waiting$/), expect.stringMatching(/Upgrades.*Waiting$/), expect.stringMatching(/Grid checks.*Waiting$/)])
+    expect(screen.queryByRole('button', { name: 'Run integrated design' })).toBeNull()
+  })
+
+  it.each([
+    [409, 'The project has changes that are not saved. Save it first.'],
+    [422, 'This version of the app cannot run a design yet.'],
+  ])('says why it did not start: %s', async (status, message) => {
+    show()
+    await ready()
+    http.post.mockRejectedValueOnce(refused(status, message))
+    fireEvent.click(start())
+    expect((await screen.findByRole('alert')).textContent).toBe(message)
+    expect(start().disabled).toBe(false)
+    http.post.mockRejectedValueOnce(refused(500, 'a trace'))
+    fireEvent.click(start())
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(RUN_START_FAILED))
+  })
+
+  it('says so when the save before the run failed, and the run needs it', async () => {
+    show()
+    await ready()
+    const unsaved = refused(409, 'The project has changes that are not saved.', 'integrated_design_unsaved')
+    http.post.mockRejectedValueOnce(unsaved)
+    fireEvent.click(start())
+    expect((await screen.findByRole('alert')).textContent).toBe('The project has changes that are not saved.')
+    saved.mockResolvedValue(false)
+    http.post.mockRejectedValueOnce(unsaved)
+    fireEvent.click(start())
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(`The project has changes that are not saved. ${RUN_NOT_SAVED}`))
+    http.post.mockRejectedValueOnce(refused(409, 'Busy.'))
+    fireEvent.click(start())
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Busy.'))
+    saved.mockResolvedValue(true)
+  })
+
+  it('a run somebody else started is shown after the refusal', async () => {
+    show()
+    await ready()
+    http.post.mockImplementationOnce(async () => { run = at(0); throw refused(409, 'A design is already running for this project.') })
+    fireEvent.click(start())
+    await screen.findByText('Step 1 of 3: baseline')
+  })
+
+  it('follows the run, counts the sets, and reads the result again when it ends', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    run = at(1, { sets_done: 3, sets: 1200 })
+    design = { state: 'current', text: '', answer: {} }
+    show()
+    await screen.findByText('Step 2 of 3: upgrades')
+    const bar = screen.getByRole('progressbar', { name: 'Sets of units simulated' })
+    expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['3', '1200'])
+    screen.getByText('3 of 1,200 sets of units simulated once')
+    expect(steps()[1].getAttribute('aria-current')).toBe('step')
+    screen.getByText('The earlier result stays until this run ends.', { exact: false })
+    run = at(2)
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS + 50)
+    await screen.findByText('Step 3 of 3: grid checks')
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    const before = calls(URL)
+    run = IDLE
+    await vi.advanceTimersByTimeAsync(ASK_EVERY_MS + 50)
+    await ready()
+    await waitFor(() => expect(calls(URL)).toBe(before + 1))
+    // Nothing goes on, so nobody asks.
+    const asked = calls(`${URL}/run`)
+    await vi.advanceTimersByTimeAsync(5 * ASK_EVERY_MS)
+    expect(calls(`${URL}/run`)).toBe(asked)
+    fireEvent.click(screen.getByRole('button', { name: 'See the result ›' }))
+    expect(see).toHaveBeenCalledOnce()
+  })
+
+  it('stops only after a question, and the focus stays with it', async () => {
+    run = at(1)
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop the run' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop it' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Go on' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop the run' }))
+    expect(http.post).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop the run' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop it' }))
+    await ready()
+    expect(http.post.mock.calls.map(c => c[0])).toEqual([`${URL}/run/abort`])
+    expect(screen.getByTestId('integrated-run-ended').textContent).toBe('The run was stopped.')
+  })
+
+  it('says when a stop failed', async () => {
+    run = at(1)
+    show()
+    http.post.mockRejectedValueOnce(new Error('offline'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop the run' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop it' }))
+    expect((await screen.findByRole('alert')).textContent).toBe(RUN_STOP_FAILED)
+    expect((screen.getByRole('button', { name: 'Stop the run' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('a failed run says why beside a result that is out of date', async () => {
+    run = { ...IDLE, state: 'failed', reason: 'The project has no saved network.' }
+    design = { state: 'out_of_date', text: 'This result is out of date.', answer: {} }
+    show()
+    expect((await screen.findByTestId('integrated-run-ended')).textContent).toBe(run.reason)
+    await screen.findByText('This result is out of date.', { exact: false })
+  })
+
+  it('an unknown state starts nothing and is read again', async () => {
+    const answers = http.get.getMockImplementation()!
+    http.get.mockImplementation(async (url: string) => { if (url.endsWith('/run')) throw new Error('offline'); return answers(url) })
+    show()
+    await screen.findByText(RUN_READ_FAILED)
+    expect(start().disabled).toBe(true)
+    http.get.mockImplementation(answers)
+    fireEvent.click(screen.getByRole('button', { name: 'Read it again' }))
+    await ready()
+    expect(screen.queryByText(RUN_READ_FAILED)).toBeNull()
+  })
+
+  it('a read-only project is watched, not run or stopped', async () => {
+    useUIStore.setState({ readOnly: true })
+    show()
+    await screen.findByText('This project is read-only.')
+    expect(start().disabled).toBe(true)
+    cleanup()
+    run = at(0)
+    show()
+    await screen.findByText('Step 1 of 3: baseline')
+    expect(screen.queryByRole('button', { name: 'Stop the run' })).toBeNull()
+  })
+
+  it('says why the goal cannot be read for now, and that none is ticked', async () => {
+    const answers = http.get.getMockImplementation()!
+    http.get.mockImplementation(async (url: string) => { if (url.endsWith('/goal')) throw refused(409, 'A solve is running.'); return answers(url) })
+    show()
+    await screen.findByText('A solve is running.', { exact: false })
+    cleanup()
+    http.get.mockImplementation(async (url: string) => (url.endsWith('/goal') ? { data: { sentence: 'S.', no_reliability: 'No reliability goal is ticked.' } } : answers(url)))
+    show()
+    await screen.findByText('No reliability goal is ticked.')
+  })
+})

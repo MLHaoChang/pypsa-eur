@@ -15,6 +15,7 @@ import ResultState, { StatePill, failedReadState } from '../../components/Result
 import { useNetworkRevisionInvalidation } from '../../hooks/useNetworkRevisionInvalidation'
 import { openReliabilityGoalFrom, openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
+import { IntegratedRunSteps, RunEnded, useDesignRun } from '../hubDesign/IntegratedRun'
 import { IntegratedDesignCurve } from './IntegratedDesignCurve'
 import { IntegratedDesignTables, More, figuresTitle } from './IntegratedDesignTables'
 import { runWhen } from './runWhen'
@@ -23,6 +24,8 @@ export const INTEGRATED_DESIGN_TITLE = 'Integrated design'
 export const DESIGN_READ_FAILED = 'The integrated design could not be read. Try again in a moment.'
 /** What the design does, for a project that has none yet. */
 export const DESIGN_ABOUT = 'It works out how reliable the site is without upgrades, finds the cheapest upgrades that reach the goal, and checks the grid with them.'
+
+export const DESIGN_EARLIER = 'The figures below are from the earlier run.'
 
 const FOLLOWS_EDITS = ['integrated_design']
 
@@ -281,12 +284,18 @@ export function IntegratedDesignView({ design }: { design: IntegratedDesign }) {
 
 export default function IntegratedDesignTab() {
   const { data, isLoading, isError, error } = useIntegratedDesign()
+  const project = useUIStore(s => s.currentProject)
+  const { data: run, on } = useDesignRun(project)
   return (
     <PageBody>
+      {run && on && project && <IntegratedRunSteps project={project} run={run} />}
+      {run && !on && <RunEnded run={run} />}
+      {on && data?.answer && !isError && <p className="text-[12px] text-text">{DESIGN_EARLIER}</p>}
       {isLoading && <p className="text-[12px] text-muted">Reading the integrated design…</p>}
       {/* After a failed read an answer read earlier may no longer fit the project, so it is not shown either. */}
       {isError && <ResultState state={failedReadState(error)} reason={DESIGN_READ_FAILED} />}
-      {data && !isError && <IntegratedDesignView design={data} />}
+      {/* The steps say already that a first run goes on. */}
+      {data && !isError && !(on && data.state === 'none') && <IntegratedDesignView design={data} />}
     </PageBody>
   )
 }

@@ -228,7 +228,29 @@ export interface DesignGoalEdits {
   make_up?: Record<string, { value?: string; confirmed?: boolean }>
 }
 
+export type RunState = 'queued' | 'running' | 'stopped' | 'failed' | 'idle'
+export type RunStepId = 'baseline' | 'upgrade' | 'compliance'
+/** Where the run is (`backend/services/integrated_design/run.py`). `idle`: nothing runs, and the last run, if there
+ *  was one, stored its result. */
+export interface DesignRun {
+  state: RunState
+  steps: { id: RunStepId; state: 'waiting' | 'running' | 'done' | 'failed' }[]
+  /** How many sets of units were simulated once; both null outside the second step. */
+  sets_done: number | null
+  sets: number | null
+  /** After `stopped` or `failed`: why, as a sentence. */
+  reason: string | null
+}
+
+const runUrl = (project: string) => `/projects/${encodeURIComponent(project)}/integrated-design/run`
+
 export const integratedDesignApi = {
+  run: (project: string): Promise<DesignRun> => client.get(runUrl(project), { skipErrorToast: true } as never).then(r => r.data),
+  /** Starts a run of the project as it is saved. */
+  startRun: (project: string): Promise<DesignRun> =>
+    client.post(runUrl(project), undefined, { skipErrorToast: true } as never).then(r => r.data),
+  stopRun: (project: string): Promise<DesignRun> =>
+    client.post(`${runUrl(project)}/abort`, undefined, { skipErrorToast: true } as never).then(r => r.data),
   goal: (project: string): Promise<GoalPage> =>
     client.get(`/projects/${encodeURIComponent(project)}/integrated-design/goal`, { skipErrorToast: true } as never)
       .then(r => r.data),
@@ -245,3 +267,4 @@ export const integratedDesignApi = {
 export const integratedDesignKey = (project: string | null) => nk(project, 'results', 'integrated_design')
 /** Under the design's own key: a change of the goal or the project reads both again. */
 export const designGoalKey = (project: string | null) => [...integratedDesignKey(project), 'goal'] as const
+export const designRunKey = (project: string | null) => [...integratedDesignKey(project), 'run'] as const

@@ -18,7 +18,7 @@ const nav = vi.hoisted(() => ({
 }))
 vi.mock('../../layout/flowNavigation', () => nav)
 
-import IntegratedDesignTab, { DESIGN_READ_FAILED, IntegratedDesignLine, IntegratedDesignView, markTone } from './IntegratedDesignTab'
+import IntegratedDesignTab, { DESIGN_EARLIER, DESIGN_READ_FAILED, IntegratedDesignLine, IntegratedDesignView, markTone } from './IntegratedDesignTab'
 
 const all = examples as unknown as Record<string, IntegratedDesign>
 const show = (name: string) => render(<IntegratedDesignView design={all[name]} />)
@@ -217,6 +217,22 @@ describe('IntegratedDesignView', () => {
 })
 
 describe('IntegratedDesignTab', () => {
+  it.each(['reached', 'none'])('shows the steps of a run that goes on, above the earlier result: %s', async name => {
+    const steps = ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' }))
+    get.mockImplementation(async (url: string) => ({
+      data: url.endsWith('/run') ? { state: 'queued', steps, sets_done: null, sets: null, reason: null } : all[name],
+    }))
+    const { container } = withClient(<IntegratedDesignTab />)
+    await screen.findByTestId('integrated-run-steps')
+    if (name === 'reached') {
+      await screen.findByText(DESIGN_EARLIER)
+      expect(screen.getByTestId('design-answer')).toBeTruthy()
+    } else {
+      expect(screen.queryByText(DESIGN_EARLIER)).toBeNull()
+      expect(container.querySelector('[data-state="not_run"]')).toBeNull()
+    }
+  })
+
   it('reads the design of the open project', async () => {
     get.mockResolvedValue({ data: all.reached })
     withClient(<IntegratedDesignTab />)
