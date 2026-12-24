@@ -267,7 +267,8 @@ def _run(path, spec, hours, selected=None):
         path / PCC_CSV, index=False
     )
     (path / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
-    (path / cs.CAMPUS_MANIFEST).write_text("{}")
+    gone = {"network_path": str(path / "gone.nc"), "network_sha256": ""}
+    (path / cs.CAMPUS_MANIFEST).write_text(json.dumps(gone))
     cs.rank_campus(path)
     if selected is not None:
         cs._write_selection(path, selected)
@@ -326,6 +327,10 @@ def test_the_verdicts_hold_for_every_hour(tmp_path, monkeypatch, cable, comp, co
     ):  # how many of the hours it checked had too little MW for a power factor
         out["compliance"]["detail"] = out["compliance"]["detail"].str.replace(
             r"\d+ hour\(s\) with", "hours with", regex=True
+        )
+        # and how many hours there were beside one without a solution
+        out["compensation"] = out["compensation"].replace(
+            r"of \d+ hours", "of the hours", regex=True
         )
     for table in ("compliance", "transformers", "compensation"):
         pd.testing.assert_frame_equal(picked[table], full[table], atol=1e-6)

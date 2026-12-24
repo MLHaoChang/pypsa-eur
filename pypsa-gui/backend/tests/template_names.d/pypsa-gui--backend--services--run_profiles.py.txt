@@ -1,0 +1,35 @@
+"it_load", "it_load_mw", "process_demand", "offtake", "p_set",
+"existing.ups.mw": _num("Existing UPS power", _MW),
+"existing.ups.minutes": _num("Existing UPS autonomy", {"native_type": "float", "unit_storage": "min"}),
+"id": "eh_site", "version": 1,
+"templates": ["eh_site"],
+_rule("set.project.template", "project.template", "eq", "eh_site",
+basis="The profile serves the eh_site template only."),
+"bounds": {"min": 0.0, "max": 200.0}, "basis": "Candidate genset sizes the eh_site template offers."},
+"bounds": {"min": 0.0, "max": 200.0}, "basis": "Candidate BESS power the eh_site template offers."},
+"bounds": {"min": 1.0, "max": 8.0}, "basis": "BESS durations the eh_site template offers."},
+_DC_LOAD = "the data-centre load profile stored at project creation (no run)"
+def _eh_datacenter(staged: bool = False) -> dict:
+template = "eh_datacenter_staged" if staged else "eh_datacenter"
+EH_DATACENTER = _eh_datacenter()
+EH_DATACENTER_STAGED = _eh_datacenter(staged=True)
+DC_CHAIN_TEMPLATES = ("eh_datacenter", "eh_datacenter_staged")
+basis="The study chain serves the data-centre templates only."))
+template = "eh_h2_hub_staged" if staged else "eh_h2_hub"
+template = "eh_ammonia_staged"
+template = "eh_concentrator_staged"
+template = "eh_ipp_hybrid"
+MG_BESS = {"eh_microgrid": ("bess_new", 15.0, 4.0), "eh_microgrid_staged": ("bess_new_*", 10.0, 4.0)}
+template = "eh_microgrid_staged" if staged else "eh_microgrid"
+PROFILES: dict[str, dict] = {"eh_site@1": EH_SITE, "eh_site@2": EH_SITE_V2, "eh_site@3": EH_SITE_V3,
+"eh_site@4": EH_SITE_V4, "eh_site@5": EH_SITE_V5,
+"eh_site@6": EH_SITE_V6, "eh_site@7": EH_SITE_V7,
+"eh_datacenter@1": EH_DATACENTER,
+"eh_datacenter_staged@1": EH_DATACENTER_STAGED,
+"eh_h2_hub@1": EH_H2_HUB, "eh_h2_hub_staged@1": EH_H2_HUB_STAGED,
+"eh_ammonia_staged@1": EH_AMMONIA_STAGED,
+"eh_concentrator_staged@1": EH_CONCENTRATOR_STAGED,
+"eh_concentrator_staged@2": EH_CONCENTRATOR_STAGED_V2,
+"eh_ipp_hybrid@1": EH_IPP_HYBRID, "eh_ipp_hybrid@2": EH_IPP_HYBRID_V2,
+"eh_ipp_hybrid@3": EH_IPP_HYBRID_V3,
+"eh_microgrid@1": EH_MICROGRID, "eh_microgrid_staged@1": EH_MICROGRID_STAGED,

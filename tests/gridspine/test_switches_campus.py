@@ -26,7 +26,6 @@ from gridspine.drivers import campus_study as cs
 from gridspine.ingest import campus as ingest
 from gridspine.ingest.aggregate import aggregate, freeze
 from gridspine.ingest.campus import build_campus, load_campus
-from gridspine.ranking.campus import campus_metrics
 from gridspine.schema import switches as S
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_invest import select_assets
@@ -118,7 +117,6 @@ ENTRIES = {
     "aggregate": lambda s, d: aggregate(s),
     "freeze": lambda s, d: freeze(s, {}),
     "freeze, detailed only": lambda s, d: freeze(s, {}, aggregated=False),
-    "campus_metrics": lambda s, d: campus_metrics(None, None, s),
 }
 
 
@@ -166,14 +164,6 @@ def test_a_block_beside_the_campus_is_refused_for_a_listed_reader_too(up):
         f"Campus file: {named} stand beside “campus”, where no study reads them. "
         "Move them under “campus”, or take them out of the file."
     )
-
-
-def test_the_ranking_refuses_switches_also_when_the_study_reads_them(monkeypatch):
-    listed = S.SWITCH_READERS | {"gridspine.drivers.campus_study"}
-    monkeypatch.setattr(S, "SWITCH_READERS", listed)
-    S.refuse_switches(two_bars(), cs.__name__)
-    with pytest.raises(ContractError, match="switches are not supported yet"):
-        campus_metrics(None, None, two_bars())
 
 
 @pytest.mark.parametrize("select", [select_assets, select_assets_milp])
@@ -238,6 +228,7 @@ GATE = "calls the gate, itself or through build_campus"
 BUILT = "takes a net or a built campus; the gate refuses to build one with switches"
 GRID = "reads the grid's model or a results file, never a campus file"
 DRAFT = "writes a campus file and reads none"
+KNOWS = "knows switches and takes them into account"
 LIBRARY = "names the kinds of the equipment library"
 TEXT = "names a line of a text file, never a cable or an overhead line"
 RESULT = "names a result table, a class of the project or a check, never the campus file's block"
@@ -268,11 +259,12 @@ HOW = {
     "gridspine/static/cable_r.py": BUILT,
     "gridspine/static/campus_compliance.py": BUILT,
     "gridspine/static/campus_flow.py": BUILT,
-    "gridspine/static/campus_hours.py": BUILT,
+    "gridspine/static/campus_hours.py": KNOWS,
     "gridspine/static/campus_invest.py": GATE,
     "gridspine/static/campus_load_pf.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
     "gridspine/static/campus_ratings.py": BUILT,
+    "gridspine/static/campus_sc.py": KNOWS,
     "gridspine/static/campus_reactive.py": BUILT,
     "gridspine/static/campus_taps.py": BUILT,
     "gridspine/static/contingency.py": BUILT,
@@ -288,6 +280,7 @@ HOW = {
     "gridspine/static/series_caps.py": BUILT,
     "gridspine/static/shortcircuit.py": BUILT,
     "gridspine/static/strength_outages.py": BUILT,
+    "gridspine/static/switches.py": BUILT,
     "gridspine/templates/campus_assets.py": LIBRARY,
     "pypsa-gui/backend/harness/edit_card.py": RESULT,
     "pypsa-gui/backend/harness/edit_card_campus.py": LIBRARY,
@@ -333,7 +326,11 @@ def _calls(tree, *names):
 #: not from a net. Each must be reached only behind the gate; a new one is
 #: added here after that is checked.
 RAW = {
-    "gridspine/drivers/campus_study.py": {"rate_campus", "size_campus"},
+    "gridspine/drivers/campus_study.py": {
+        "_compliance_not_judged",
+        "rate_campus",
+        "size_campus",
+    },
     "gridspine/handoff/emt_workbook.py": {"workbook"},  # names of its sheets
     "gridspine/ingest/aggregate.py": {
         "_collector",
@@ -429,18 +426,24 @@ def _wrong_readers(module, tree):
     module, and the ``refuse_switches`` calls that name another than their own.
     """
     name = module.removeprefix("pypsa-gui/backend/")[:-3].replace("/", ".")
+    # the campus study hands on the name of the study that asks (test_switches_study.py checks who does)
+    study = module == "gridspine/drivers/campus_study.py"
     wrong = []
     for call in _calls(tree, "build_campus"):
         given = [*call.args[1:], *(k.value for k in call.keywords if k.arg != "spec")]
         own = [isinstance(r, ast.Name) and r.id == "__name__" for r in given]
-        if given and not (all(own) and name in S.SWITCH_READERS):
+        asked = study and [ast.unparse(r) for r in given] == [
+            "_reader(study) if study else None"
+        ]
+        if given and not asked and not (all(own) and name in S.SWITCH_READERS):
             wrong.append(ast.unparse(call))
     for call in _calls(tree, "refuse_switches"):
         given = [ast.unparse(a) for a in call.args[1:]]
         given += [ast.unparse(k.value) for k in call.keywords if k.arg != "spec"]
         # build_campus hands on the reader its own callers name, checked above
         handed_on = module == "gridspine/ingest/campus.py" and given == ["reader"]
-        if given != ["__name__"] and not handed_on:
+        asked = study and given == ["_reader(study) if study else __name__"]
+        if given != ["__name__"] and not handed_on and not asked:
             wrong.append(ast.unparse(call))
     return wrong
 
@@ -481,8 +484,22 @@ def test_the_check_of_the_readers_finds_a_borrowed_name(module, call, ok):
 
 
 def test_every_module_on_the_list_exists():
-    assert S.SWITCH_READERS == {READER}
-    assert all((ROOT / f"{r.replace('.', '/')}.py").is_file() for r in S.SWITCH_READERS)
+    studies = {
+        f"{cs.__name__}.{f}"
+        for f in (
+            "rank_campus",
+            "size_campus",
+            "rate_campus",
+            "run_unstated",
+            "counted_unbuilt",
+        )
+    }
+    assert S.SWITCH_READERS == {READER, "gridspine.ranking.campus"} | studies
+    assert all(
+        (ROOT / f"{r.replace('.', '/')}.py").is_file()
+        for r in S.SWITCH_READERS - studies
+    )
+    assert all(callable(getattr(cs, r.rpartition(".")[2])) for r in studies)
 
 
 def test_the_study_reads_the_campus_of_a_run_in_one_place():
@@ -676,11 +693,10 @@ def test_the_search_agrees_with_trying_every_position_on_random_campuses():
 
 def test_a_search_that_is_too_long_is_refused_and_not_cut_short(monkeypatch):
     lock = {"IL": {"members": ["T-5", "T-6"], "max_closed": 1}}
-    # one for MV5, one for all the buses that no named element parts
-    monkeypatch.setattr(S, "MAX_STEPS", 2)
+    monkeypatch.setattr(S, "MAX_STEPS", 13)
     with pytest.raises(ContractError, match=r"\['MV6'\] .* in any position"):
         _campus(with_bars(chain(), lock))
-    monkeypatch.setattr(S, "MAX_STEPS", 1)
+    monkeypatch.setattr(S, "MAX_STEPS", 12)
     with pytest.raises(
         ContractError, match="too many ways through the switches of TEST_HUB"
     ):
@@ -722,6 +738,34 @@ def test_the_largest_file_is_searched_in_a_short_time():
     with pytest.raises(ContractError, match="too many ways"):
         S.unfed_buses(switching, "PCC", [*edges, *more], buses)
     assert time.process_time() - start < 2 * alone + 2
+
+
+def test_the_ways_that_wait_count_too(monkeypatch):
+    # few buses with many interlocked elements between them: a way opens many others
+    buses = dict.fromkeys(["PCC", "B0", "B1", "X"], 20.0)
+    switches = {f"S{i}": coupler(from_bus="B0", to_bus="B1") for i in range(64)}
+    locks = {"L": {"members": sorted(switches)[:32], "max_closed": 16}}
+    locks["M"] = {"members": sorted(switches)[32:], "max_closed": 16}
+    switching = S.check_switching(
+        switches, locks, buses=buses, branches=["C"], others=[], campus_name="BIG"
+    )
+    edges = [("PCC", "B0", "C")] + [
+        (a, b, n, at)
+        for n, r in switching.switches.items()
+        for _, a, b, at in S.contacts(n, r)
+    ]
+    put = []
+
+    class Queue(S.deque):
+        def append(self, way):
+            put.append(way)
+            super().append(way)
+
+    monkeypatch.setattr(S, "deque", Queue)
+    monkeypatch.setattr(S, "MAX_STEPS", 1000)
+    with pytest.raises(ContractError, match="too many ways"):
+        S.unfed_buses(switching, "PCC", edges, buses)
+    assert 0 < len(put) <= 1000
 
 
 def test_the_switches_and_interlocks_are_on_the_campus_with_their_tagged_values():

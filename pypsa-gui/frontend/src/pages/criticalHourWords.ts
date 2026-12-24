@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 /** Why the grid study checked an hour in full: gridspine's reasons (`ranking/campus.py`, `static/campus_hours.py`) in words. */
 const REASON_WORDS: Record<string, string> = {
+  max_no_supply_mw: 'most power without supply',
   max_import_mw: 'highest import',
   max_export_mw: 'highest export',
   max_consumption_mw: 'highest consumption (with battery charging)',

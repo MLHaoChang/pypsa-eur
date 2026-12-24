@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from services import assumed_rating
+from services import assumed_rating, load_reactive
 from services.results import stored_flow
 
 NO_PF = (
@@ -127,6 +127,8 @@ def read(ctx) -> Evidence | Missing:
         return Missing(
             "stale_ac_pf", "the inputs changed after the AC power flow: re-run it"
         )
+    if why := load_reactive.outdated(ctx, state):
+        return Missing("stale_ac_pf", why)
     rows = state.get("ac_pf_convergence_list")
     if (
         not isinstance(rows, list)

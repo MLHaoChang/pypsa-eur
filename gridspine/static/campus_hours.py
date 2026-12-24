@@ -18,6 +18,10 @@ says holds for every hour.
 All hours fit in one calculation because a campus net has one source and
 otherwise only loads and units with a given P and Q: the admittance matrix is
 the same for every hour, and Newton's method runs on all of them side by side.
+
+Switches stand in their normal position in every hour, as in the study. Buses
+that closed ones join are one. An hour with power at a bus without supply has
+no figures (``without_supply``): the critical hours name it already.
 """
 
 import copy
@@ -29,9 +33,8 @@ import pandas as pd
 from scipy.sparse import csr_array
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import refuse_built
 from gridspine.static.campus_compliance import PF_MIN_P_SHARE
-from gridspine.static.campus_flow import trafo_groups
+from gridspine.static.campus_flow import P_TOL_MW, trafo_groups
 from gridspine.static.campus_reactive import (
     _SUPPLIERS,
     ALWAYS_ON,
@@ -39,6 +42,7 @@ from gridspine.static.campus_reactive import (
     _s_mva,
     compensation_bus,
 )
+from gridspine.static.switches import dead_buses, one_side, rated_currents
 from gridspine.templates.grid_codes import q_band_at
 
 DRAW, FEED = "max_reactive_draw", "max_reactive_feed"
@@ -61,7 +65,7 @@ _BATCH = 2000  # hours at a time: the Jacobians of a batch are in memory togethe
 class _Flow:
     """
     The load flow of a campus net for many hours. The buses are those of
-    the reduced net; ``at`` finds the one of a pandapower bus.
+    the reduced net; ``at`` finds the one of a pandapower bus that has supply.
     """
 
     def __init__(self, net, out=None):
@@ -82,7 +86,7 @@ class _Flow:
                 "Ybus": none,
                 "Yf": no_row,
                 "Yt": no_row,
-                "branch": np.empty((0, 1)),
+                "branch": np.empty((0, 2)),
                 "branch_is": np.zeros(len(net._ppc["branch"]), dtype=bool),
                 "ref": np.arange(len(bus)),
                 "V": bus[:, 7].real.astype(complex),
@@ -90,10 +94,10 @@ class _Flow:
         self.base = float(internal["baseMVA"])
         self.y = internal["Ybus"].toarray()
         self.yf, self.yt = internal["Yf"].toarray(), internal["Yt"].toarray()
-        self.f = internal["branch"][:, 0].real.astype(int)
-        self.at = dict(
-            zip(net.bus.index, net._pd2ppc_lookups["bus"][net.bus.index.to_numpy()])
-        )
+        self.ends = internal["branch"][:, :2].real.astype(int)
+        dead = dead_buses(net)
+        lookup = net._pd2ppc_lookups["bus"]
+        self.at = {int(b): int(lookup[b]) for b in net.bus.index if b not in dead}
         live = np.flatnonzero(internal["branch_is"])
         row = {int(b): i for i, b in enumerate(live)}
         self.branches = {}
@@ -184,6 +188,8 @@ class CampusHours:
     highest_pu: dict  # {case: [per hour]}, one per voltage level and one for the PCC
     lowest_pu: dict
     loading: dict  # {case: [per hour]}: MVA of a transformer or a group, else a current in per unit
+    #: Units with power on buses without supply: no figures, and no load flow was tried.
+    without_supply: np.ndarray = False
 
     @property
     def unsolved(self) -> dict:
@@ -191,16 +197,16 @@ class CampusHours:
         ``{case: per hour}``: no load-flow solution; "correction": none
         once the campus's own equipment or the compensation has acted.
         """
-        out = {case: np.isnan(v[0]) for case, v in self.highest_pu.items()}
+        tried = ~np.asarray(self.without_supply)
+        out = {case: np.isnan(v[0]) & tried for case, v in self.highest_pu.items()}
         after = np.isnan(self.q_own_mvar) | np.isnan(self.q_comp_mvar)
-        return {**out, "correction": after & ~out["intact"]}
+        return {**out, "correction": after & ~out["intact"] & tried}
 
 
 def solve_hours(
     campus, hourly: pd.DataFrame, req: ReactiveRequirement, tol: float = 0.01
 ) -> CampusHours:
     """Every hour of ``hourly``, as ``solve_cases`` and ``reactive_need`` find it one by one."""
-    refuse_built(campus)
     units, net = campus.units, campus.net
     wide = hourly.pivot(index=["period", "hour"], columns="unit_id")
     p, on = (
@@ -216,31 +222,42 @@ def solve_hours(
 
     flow = _Flow(net)
     where = {
-        str(n): flow.at[b]
+        str(n): int(b)
         for t in ("load", "sgen", "shunt")
         for n, b in zip(net[t]["name"], net[t]["bus"])
     }
     names = dict(zip(net.bus["name"].astype(str), net.bus.index))
     n_bus = len(flow.y)
-    s = np.zeros((len(p), n_bus), dtype=complex)
+    own_mva = {int(b): np.zeros(len(p), dtype=complex) for b in net.bus.index}
     head = np.zeros((len(p), n_bus))
+    cut = np.zeros(
+        len(p), dtype=bool
+    )  # taking out one of two in parallel cuts nothing more off
     for j, (uid, u) in enumerate(units.iterrows()):
         bus = where[str(uid)]
         if u["kind"] == "load":
             draw = np.maximum(-p[:, j], 0.0)
-            s[:, bus] -= draw * (1 + 1j * np.tan(np.arccos(float(u["pf"]))))
-            continue
-        s[:, bus] += p[:, j]
-        if u["kind"] in _SUPPLIERS:
+            own_mva[bus] -= draw * (1 + 1j * np.tan(np.arccos(float(u["pf"]))))
+        else:
+            own_mva[bus] += p[:, j]
+        if bus not in flow.at:
+            cut |= np.abs(p[:, j]) > P_TOL_MW
+        elif u["kind"] in _SUPPLIERS:
             runs = (on[:, j] == 1) & (
                 (u["kind"] in ALWAYS_ON) | (np.abs(p[:, j]) > 1e-9)
             )
             left = np.sqrt(np.maximum(_s_mva(u) ** 2 - p[:, j] ** 2, 0.0))
-            head[:, bus] += np.where(runs, left, 0.0)
+            head[:, flow.at[bus]] += np.where(runs, left, 0.0)
+    s = np.zeros((len(p), n_bus), dtype=complex)
+    for bus, node in flow.at.items():
+        s[:, node] += own_mva[bus]
+    s[cut] = np.nan
     stat, ladders = np.zeros(n_bus), {1.0: [], -1.0: []}
     comp = getattr(campus, "compensation", None)
     for name, c in comp.iterrows() if comp is not None else ():
-        bus, q = where[str(name)], float(c["q_mvar"])
+        bus, q = flow.at.get(where[str(name)]), float(c["q_mvar"])
+        if bus is None:  # what stands without supply gives the connection point nothing
+            continue
         if c["kind"] == "statcom":
             stat[bus] += q
         else:
@@ -249,11 +266,27 @@ def solve_hours(
             ladders[sign] += [(bus, q / steps)] * steps
 
     pcc_bus = int(net.ext_grid["bus"].iloc[0])
-    levels = [[flow.at[pcc_bus]]] + [
-        [flow.at[i] for i in rows.index if i != pcc_bus]
+    pcc = flow.at[pcc_bus]
+    levels = [
+        {flow.at[i] for i in rows.index if i in flow.at} - {pcc}
         for _, rows in net.bus.groupby("vn_kv")
-        if set(rows.index) - {pcc_bus}
     ]
+    levels = [[pcc], *(sorted(level) for level in levels if level)]
+    rated = rated_currents(campus) if getattr(campus, "switches", None) else {}
+    sides = {
+        contact: buses
+        for contact, buses in (one_side(net) if rated else {}).items()
+        if contact.split("~")[0] in rated
+    }
+    joins = {
+        (table, str(row["name"])): (int(row[a]), int(row[b]))
+        for table, a, b in (
+            ("trafo", "hv_bus", "lv_bus"),
+            ("line", "from_bus", "to_bus"),
+            ("impedance", "from_bus", "to_bus"),
+        )
+        for _, row in (net[table].iterrows() if sides else ())
+    }
     highest, lowest, loading = {}, {}, {}
     cases = {"intact": flow}
     idx = dict(zip(net.trafo["name"].astype(str), net.trafo.index))
@@ -271,12 +304,22 @@ def solve_hours(
             i_from, i_to = np.abs(v @ f.yf[row]), np.abs(v @ f.yt[row])
             loading[case].append(np.maximum(i_from, i_to))
             if table == "trafo":
-                mva[name] = np.abs(v[:, f.f[row]]) * i_from * f.base
+                mva[name] = np.abs(v[:, f.ends[row, 0]]) * i_from * f.base
         loading[case] += mva.values()
+        for (
+            side
+        ) in sides.values():  # what the buses behind a contact draw flows through it
+            power = -sum(own_mva[b] for b in side)
+            for element, row in f.branches.items():
+                for bus, node, y in zip(joins[element], f.ends[row], (f.yf, f.yt)):
+                    if bus in side:
+                        power = power + v[:, node] * np.conj(v @ y[row]) * f.base
+            loading[case].append(np.abs(power / v[:, f.at[min(side)]]) / f.base)
         if case == "intact":
             grid = f.pcc(v, s)
             for members in trafo_groups(campus).values():
-                loading[case].append(sum(mva[m] for m in members if m in mva))
+                if any(m in mva for m in members):
+                    loading[case].append(sum(mva[m] for m in members if m in mva))
 
     q0, lim = grid.imag, req.q_limit_mvar
     own, inverters, bought = q0.copy(), np.zeros(len(s)), np.zeros(len(s))
@@ -309,6 +352,7 @@ def solve_hours(
         highest,
         lowest,
         loading,
+        cut,
     )
 
 
