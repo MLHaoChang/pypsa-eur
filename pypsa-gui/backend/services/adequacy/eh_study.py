@@ -1290,6 +1290,7 @@ def _class_a_block(st: _Study, class_b_rows: list[dict], top_n: int) -> dict:
         "copt_metrics": frozen.copt_metrics,
         "copt_error": frozen.copt_error,
         "copt_fidelity_note": frozen.copt_fidelity_note,
+        "scope": frozen.copt_scope,
         "fleet_scope": frozen.scope,
         "import_link_ranking": link_ranking,
         "import_link_ranking_note": (stages_mod.IMPORT_LINK_RANKING_NOTE
