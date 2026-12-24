@@ -10,7 +10,7 @@ import time
 import pytest
 
 from services.finance.degradation import GENERIC_LFP, cycle_fade
-from services.finance.replacements import annuity, annuity_pv_factor
+from services.finance.replacements import annuity
 from services.solver import battery_wear
 
 NOMINAL, PRICES = 0.07, 0.02
@@ -35,8 +35,10 @@ def runs(client, session_ctx, monkeypatch):
     kept, run_case = [], engine.run_case
 
     def keep(case, *a, **k):
-        kept.append((case, run_case(case, *a, **k)))
-        return kept[-1][1]
+        result = run_case(case, *a, **k)
+        if k.get("_solve", True):  # not the inner run for the NPV without an end value
+            kept.append((case, result))
+        return result
 
     monkeypatch.setattr(engine, "run_case", keep)
     r = client.post(
@@ -99,23 +101,6 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
     )
     at_full_depth = cells * annuity(REAL, wear["life_years"])
     price = power + cells
-    ends = {t.part: t for t in free.op.terminal_terms if t.asset == "bess"}
-
-    def left(rate, cost):
-        return sum(
-            c
-            * annuity(rate, t.lifetime_years)
-            * annuity_pv_factor(rate, t.remaining_years)
-            for c, t in cost
-        )
-
-    last = worth[-1]
-    booked = sum(t.value for t in ends.values())
-    real_rate = left(REAL, [(t.base, t) for t in ends.values()])
-    today = (
-        left(REAL, [(power, ends["power"]), (cells, ends["energy"])])
-        * (1 + PRICES) ** 24
-    )
     items = {
         "the sizing's own benefit": benefit * all_years,
         "straight lines instead of the curve": (
@@ -143,9 +128,6 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
                 for y in years
             ]
         ),
-        # Open (issue 02): the value at the end of the study.
-        "end value at the nominal rate": (booked - real_rate) * last,
-        "end value in the money of the purchase": (real_rate - today) * last,
     }
     npv = free.metrics["project_pre_tax_npv"] - none.metrics["project_pre_tax_npv"]
     assert npv == pytest.approx(sum(items.values()), abs=5_000), {
@@ -160,8 +142,10 @@ def test_the_wear_is_never_cash(client, session_ctx, monkeypatch):
     kept, run_case = [], engine.run_case
 
     def keep(case, *a, **k):
-        kept.append((case, run_case(case, *a, **k)))
-        return kept[-1][1]
+        result = run_case(case, *a, **k)
+        if k.get("_solve", True):  # not the inner run for the NPV without an end value
+            kept.append((case, result))
+        return result
 
     monkeypatch.setattr(engine, "run_case", keep)
     r = client.post("/api/projects/from_template/eh_h2_hub", params={"name": "cash"})
