@@ -33,13 +33,11 @@ class _IslandComponents(ComponentsStore):
     """An island's components; walking them leaves out a kind of branch it has none of."""
 
     def __iter__(self):
-        kinds = list(super().__iter__())
-        branches = [c for c in kinds if c.name in BRANCHES]
-        absent = [c for c in branches if not c.static["active"].any()]
-        # Without any branch PyPSA joins the empty kinds, and joining none raises.
-        if len(absent) == len(branches):
-            return iter(kinds)
-        return iter([c for c in kinds if c not in absent])
+        return iter(
+            c
+            for c in super().__iter__()
+            if c.name not in BRANCHES or c.static["active"].any()
+        )
 
 
 def install() -> None:
