@@ -299,3 +299,46 @@ def test_a_cheaper_plan_that_only_leaks_is_not_kept(monkeypatch):
     first = two.Answer(100.0, 0.0)
     check = two.check(h, first=first, plan=[1.0, 1.0, 0.0])
     assert check.better is None and not check.second_kept
+
+
+@pytest.mark.parametrize(
+    "first, second, finished, why",
+    [
+        ((100.0, 100.0), (100.0, 100.0), True, None),
+        # Dearer than a plan the first pair had, which holds.
+        ((120.0, 120.0), (120.0, 120.0), True, "contradicts the plan found before"),
+        ((100.0, 100.0), (100.0, 90.0), False, "could not be compared to the end"),
+        ((100.0, 100.0), None, False, "could not be compared to the end"),
+    ],
+)
+def test_a_step_solved_again_counts_only_once_it_is_settled(
+    first, second, finished, why
+):
+    """GK A: the new pair has to agree with itself and with the plan of the first pair, and has to finish."""
+
+    def solve(**options):
+        if not options:
+            raise two.SolvesContradict("x", "A at 100, B at 90.", 100.0)
+        assert options == {"presolve": "off"}
+        two._collected.get().append(
+            two.Check(
+                two.Answer(*first),
+                None if second is None else two.Answer(*second),
+                finished,
+            )
+        )
+        return "done"
+
+    with two.collected() as checks:
+        if why is None:
+            assert two.settled(solve, "Step 3") == ("done", True)
+        else:
+            with pytest.raises(two.SolvesContradict) as stop:
+                two.settled(solve, "Step 3")
+            assert "Step 3" in str(stop.value) and why in str(stop.value)
+            assert "A at 100, B at 90." in str(stop.value)
+    assert len(checks) == 1
+
+
+def test_a_step_without_a_contradiction_is_solved_once():
+    assert two.settled(lambda: "done", "Step 3") == ("done", False)

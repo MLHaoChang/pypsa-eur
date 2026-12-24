@@ -840,6 +840,14 @@ describe('which result feeds the investment case', () => {
     expect(line.textContent).toMatch(/^Investment case uses: joint optimisation \(MILP\)\.$/)
   })
 
+  it('says what the second solves found', async () => {
+    const said = 'A second solve without presolve found no contradiction to this plan.'
+    const summary = { ...milpOf().summary, second_solve: said }
+    api.state.mockResolvedValue(stateWith(results(), { milp: { status: null, stale: false, results: milpOf({ summary }) } }))
+    renderPanel()
+    expect((await screen.findByTestId('milp-second-solve')).textContent).toBe(said)
+  })
+
   it('says the least cost feeds it when there is no joint optimisation', async () => {
     api.state.mockResolvedValue(stateWith(results(), { owner_assets_count: 2, owner_assets_method: 'least_cost' }))
     renderPanel()

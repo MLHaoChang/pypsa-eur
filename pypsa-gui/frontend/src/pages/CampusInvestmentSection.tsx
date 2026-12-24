@@ -359,6 +359,9 @@ function MilpBlock({ milp, marginPct }: { milp: CampusMilp; marginPct: number })
           {saving > 1 ? `, ${formatEur(saving)}/a less` : ''}. {iterationsText(s.iterations)} after the warm start,{' '}
           {STOP_TEXT[m.stop] ?? m.stop}.
         </p>
+        {s.second_solve && (
+          <p data-testid="milp-second-solve" className="text-[12px] text-muted mb-1">{s.second_solve}</p>
+        )}
         {m.stop === 'cancelled' && (
           <p data-testid="milp-cancelled" className="text-[12px] text-warn mb-1">
             Cancelled before it finished: {m.fallback == null

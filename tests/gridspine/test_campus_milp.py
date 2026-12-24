@@ -10,11 +10,13 @@ The oracles do not run the code under test:
 * the returned compliance is checked against a direct pandapower solve of
   the returned campus file with the returned dispatch.
 """
+import dataclasses
 import math
 
 import pandapower as pp
 import pytest
 
+from gridspine import second_solve
 from gridspine.static.campus_flow import SizingCriteria
 from gridspine.static.campus_invest import ParallelRules, open_candidates, select_assets
 from gridspine.static.campus_reactive import ReactiveRequirement
@@ -916,3 +918,55 @@ def test_the_warm_start_is_named_in_plain_words(tmp_path):
     spec, table, sel, lib, crit = outage_case(tmp_path)
     h = select_assets_milp(spec, table, sel, lib, WIDE, PROFILE, crit)["milp_history"]
     assert h.iloc[0]["iteration"] == 0 and h.iloc[0]["note"] == "the least-cost choice, re-solved as the warm start"
+
+
+# --------------------------------------------------------------------------
+# E1-39: a step whose two solves contradict each other
+# --------------------------------------------------------------------------
+def _contradicting(monkeypatch, wrong_step, both):
+    """Doubles the first solve's cost and bound in one step of the loop; with ``both``, in the solve again without
+    presolve as well."""
+    real, seen = second_solve._answer, {"calls": 0, "step": 0, "off": 0}
+
+    def answer(h):
+        got = real(h)
+        off = h.getOptionValue("presolve")[1] == "off"
+        first = not off and h.getOptionValue("random_seed")[1] == 0
+        seen["step"] += first
+        if seen["step"] != wrong_step:
+            return got
+        seen["off"] += off and h.getOptionValue("random_seed")[1] == 0
+        if first or (both and seen["off"] == 2 and off and h.getOptionValue("random_seed")[1] == 0):
+            seen["calls"] += 1
+            return dataclasses.replace(got, cost=2 * abs(got.cost), bound=2 * abs(got.cost))
+        return got
+
+    monkeypatch.setattr(second_solve, "_answer", answer)
+    return seen
+
+
+def test_a_step_that_contradicts_itself_is_solved_again_without_presolve_and_named(tmp_path, monkeypatch):
+    from gridspine.static.campus_milp import select_assets_milp
+    spec, table, sel, lib, crit = outage_case(tmp_path)
+    args = (spec, table, sel, lib, WIDE, PROFILE, crit)
+    clean = select_assets_milp(*args)
+    assert "contradicted" not in clean["summary"]["second_solve"]
+    _contradicting(monkeypatch, 2, both=False)
+    out = select_assets_milp(*args)
+    said = out["summary"]["second_solve"]
+    steps = len(out["milp_history"]) - 1
+    assert steps >= 3
+    assert f"In 1 of {steps} steps (Step 2) the solver's answers contradicted each other at first." in said
+    assert out["summary"]["milp_cost"] == pytest.approx(clean["summary"]["milp_cost"])
+
+
+def test_a_step_that_contradicts_itself_twice_stops_the_run_with_both_figures(tmp_path, monkeypatch):
+    from gridspine.static.campus_milp import select_assets_milp
+    spec, table, sel, lib, crit = outage_case(tmp_path)
+    args = (spec, table, sel, lib, WIDE, PROFILE, crit)
+    _contradicting(monkeypatch, 2, both=True)
+    with pytest.raises(second_solve.SolvesContradict) as stop:
+        select_assets_milp(*args)
+    text = str(stop.value)
+    assert text.startswith("solves_contradict: Step 2: ") and "Presolve" not in text
+    assert text.count("a plan at ") >= 4

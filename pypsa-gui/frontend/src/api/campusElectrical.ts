@@ -469,6 +469,8 @@ export interface MilpSummary {
   c8_cost: number
   milp_cost: number
   c8_feasible: boolean
+  /** What the second solves without presolve found; absent in older results. */
+  second_solve?: string
   iterations: number
 }
 

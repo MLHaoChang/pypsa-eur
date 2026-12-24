@@ -3321,8 +3321,8 @@ def _run_milp_job(record: dict, milp_dir: Path, kw: dict) -> None:
         logger.exception("campus MILP job failed")
         _clear_milp_results(milp_dir)
         with _MILP_LOCK:
-            record.update(state="failed", finished_at=time.time(), error=str(exc) or type(exc).__name__,
-                          message="failed")
+            record.update(state="failed", finished_at=time.time(), message="failed",
+                          error=str(exc).removeprefix("solves_contradict: ") or type(exc).__name__)
 
 
 def start_milp_job(project, settings: dict) -> dict:

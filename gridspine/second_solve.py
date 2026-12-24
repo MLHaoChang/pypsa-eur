@@ -42,6 +42,7 @@ __all__ = [
     "contradiction",
     "install",
     "said",
+    "settled",
 ]
 
 #: Both solves together, in seconds, where the user set no limit.
@@ -55,7 +56,14 @@ _MARK = "_second_solve"
 
 
 class SolvesContradict(RuntimeError):
-    """The solves of one model contradict each other: no result of it is used."""
+    """
+    The solves of one model contradict each other: no result of it is used. ``figures``: what they answered, in words.
+    ``cost``: of the cheapest plan among them that holds, which is a proof whatever they say (None: there is none).
+    """
+
+    def __init__(self, text: str, figures: str = "", cost: float | None = None):
+        super().__init__(text)
+        self.figures, self.cost = figures, cost
 
 
 @dataclasses.dataclass(frozen=True)
@@ -273,9 +281,54 @@ def check(h: highspy.Highs, *, first: Answer | None = None, plan=None) -> Check:
         logger.info(said([found]))
         return found
     third = _solved(h, left, None, seed=1)
+    figures = _figures(h, first, second, None if third is None else _answer(third))
     raise SolvesContradict(
-        _message(h, first, second, None if third is None else _answer(third))
+        "solves_contradict: The solver gave answers to this model that contradict each other, so no result is stored. "
+        f"{figures} {_NEXT}",
+        figures,
+        min((a.cost for a in (first, second) if a.cost is not None), default=None),
     )
+
+
+def settled(solve, name: str):
+    """
+    ``(solve(), False)``. Where its two solves contradict each other: ``(solve(presolve="off"), True)``, which is
+    compared too, with another seed, and has to agree with itself and with every plan that holds of the first pair.
+    For a run of many solves whose user can't switch presolve off (GK A). ``name``: of this solve, for the message.
+    """
+    try:
+        return solve(), False
+    except SolvesContradict as exc:
+        before = exc
+
+    def stop(why: str, figures: str):
+        raise SolvesContradict(
+            f"solves_contradict: {name}: the solver's answers contradict each other, and solving it again without "
+            f"presolve {why}, so no result is stored. The first time: {before.figures or before} Without presolve: "
+            f"{figures} What you can do: change an input or a setting slightly and run it again. It is a fault of the "
+            "solver, not of your inputs.",
+            figures,
+            before.cost,
+        ) from before
+
+    outer = _collected.get()
+    with collected() as checks:
+        try:
+            done = solve(presolve="off")
+        except SolvesContradict as exc:
+            stop("did not settle it", exc.figures or str(exc))
+    found = checks[-1]
+    if outer is not None:
+        outer.append(found)
+    figures = f"first solve: {_says(found.first)}; second solve: {_says(found.second)}."
+    if not (found.finished and found.compared):
+        stop("could not be compared to the end", figures)
+    if before.cost is not None:
+        proof = Answer(before.cost)
+        for new in (found.first, found.second):
+            if contradiction(proof, new, tolerance(proof, new)):
+                stop("contradicts the plan found before", figures)
+    return done, True
 
 
 def _cheaper(h, first, second, other, left) -> highspy.Highs | None:
@@ -334,27 +387,26 @@ _NEXT = (
 )
 
 
-def _message(h, first, second, third) -> str:
+def _says(a: Answer | None, turn: float = 1.0) -> str:
+    if a is None:
+        return "no time was left for it"
+    if a.none:
+        return "says that no plan exists"
+    bound = (
+        f"no plan can cost less than {turn * a.bound:,.2f}"
+        if math.isfinite(a.bound)
+        else "it gives no lower limit of the cost"
+    )
+    if a.cost is None:
+        return f"found no plan in its time; {bound}"
+    return f"a plan at {turn * a.cost:,.2f}; {bound}"
+
+
+def _figures(h, first, second, third) -> str:
     turn = -1.0 if _maximised(h) else 1.0
-
-    def says(a: Answer | None) -> str:
-        if a is None:
-            return "no time was left for it"
-        if a.none:
-            return "says that no plan exists"
-        bound = (
-            f"no plan can cost less than {turn * a.bound:,.2f}"
-            if math.isfinite(a.bound)
-            else "it gives no lower limit of the cost"
-        )
-        if a.cost is None:
-            return f"found no plan in its time; {bound}"
-        return f"a plan at {turn * a.cost:,.2f}; {bound}"
-
     return (
-        "solves_contradict: The solver gave answers to this model that contradict each other, so no result is stored. "
-        f"First solve: {says(first)}. Second solve, without presolve: {says(second)}. "
-        f"Third solve, with another random seed: {says(third)}. {_NEXT}"
+        f"First solve: {_says(first, turn)}. Second solve, without presolve: {_says(second, turn)}. "
+        f"Third solve, with another random seed: {_says(third, turn)}."
     )
 
 

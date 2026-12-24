@@ -459,6 +459,7 @@ class _Problem:
         self.spec0, self.library, self.req, self.criteria = campus_spec, library, req, criteria
         self.tap_control = pcc_tap_control
         self.st = state
+        self.solved_again = []                                 # steps whose two solves contradicted each other (E1-39)
         self.lib_by_id = state.lib_by_id
         self.hours = state.hours
         self.profile = state.profile
@@ -903,7 +904,7 @@ def _controls(prob, lin, keys):
     return inv, hours, A_inv, A_h
 
 
-def _solve_milp(prob, lin, point, backoff, delta, penalty, cuts=(), free_switch=None):
+def _solve_milp(prob, lin, point, backoff, delta, penalty, cuts=(), free_switch=None, name="This step"):
     free_switch = FREE_SWITCH if free_switch is None else free_switch
     keys = lin.keys
     inv, hours, A_inv, A_h = _controls(prob, lin, keys)
@@ -1042,8 +1043,11 @@ def _solve_milp(prob, lin, point, backoff, delta, penalty, cuts=(), free_switch=
         obj.append((xr.DataArray(coef, dims=["r", "q"]) * w).sum())
     obj.append(penalty * sig.sum())
     m.add_objective(sum(obj[1:], obj[0]))
-    status, cond = m.solve(solver_name="highs", io_api="direct", output_flag=False, mip_rel_gap=1e-9,
-                           mip_abs_gap=1e-6)
+    (status, cond), again = second_solve.settled(
+        lambda **kw: m.solve(solver_name="highs", io_api="direct", output_flag=False, mip_rel_gap=1e-9,
+                             mip_abs_gap=1e-6, **kw), name)
+    if again:
+        prob.solved_again.append(name)
     if status != "ok":
         raise ContractError(f"the MILP did not solve: {status}, {cond}")
     xs = np.round(x.solution.values).astype(int)
@@ -1183,7 +1187,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
         return _fallback(c8, prob, [], "the least-cost choice does not converge in the joint optimisation's re-solve", c8_cost)
     delta, d_cap, d_floor = DELTA_START * prob.q_ref, DELTA_CAP * prob.q_ref, DELTA_FLOOR * prob.q_ref
     best = cur if cur.feasible else None
-    stop, cuts, lin_rows = "max_iter", [], []
+    stop, cuts, lin_rows, checks = "max_iter", [], [], []
     try:
         lin = _linearise(prob, cur)
         fd0 = lin.fd_solves
@@ -1211,7 +1215,9 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
             stop = "cancelled"
             break
         backoff = np.array([beta.setdefault(k, BETA0) * abs(err.get(k, 0.0)) for k in lin.keys])
-        trial_pt, pred, sigma = _solve_milp(prob, lin, cur.point, backoff, delta, penalty, cuts)
+        with second_solve.collected() as found:
+            trial_pt, pred, sigma = _solve_milp(prob, lin, cur.point, backoff, delta, penalty, cuts, name=f"Step {it}")
+        checks += found
         slack_on = sorted((k for k, s in sigma.items() if s > 1e-6), key=lambda k: -sigma[k])
         slack = float(sum(sigma.values()))
         row = {"iteration": it, "delta": delta, "slack": slack, "beta_up": "",
@@ -1295,9 +1301,19 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
         out = _fallback(c8, prob, hist, why, c8_cost, stop)
     else:
         out = _result(c8, prob, best, hist, c8_cost, stop)
+    if checks:                                                 # E1-39: what the second solves found, stored with it
+        out["summary"]["second_solve"] = _second_solves(checks, prob.solved_again)
     out["lin_errors"] = pd.DataFrame(lin_rows, columns=["iteration", "constraint", "error"])
     out["sizing"] = (best.study if out["fallback"] is None else state.study).sizing
     return out
+
+
+def _second_solves(checks, again) -> str:
+    said = second_solve.said(checks)
+    if again:
+        said += (f" In {len(again)} of {len(checks)} steps ({', '.join(again)}) the solver's answers contradicted each "
+                 "other at first. Solved again without presolve, they agreed.")
+    return said
 
 
 def _key_label(key):
