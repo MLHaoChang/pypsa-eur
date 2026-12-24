@@ -162,3 +162,21 @@ def test_a_link_of_the_same_name_is_said_to_share_the_size(site, ctx):
     assert _put(site, 10.0).json()["also"] == []
     ctx.network.add("Link", "plant", bus0="site", bus1="site", p_nom=5.0)
     assert _put(site, 20.0, was=10.0).json()["also"] == ["Link"]
+
+
+def test_only_what_the_studies_draw_outages_for_is_counted(site, ctx):
+    from services.adequacy.slack import SLACK_CARRIERS
+
+    n = ctx.network
+    n.add("Generator", "__voll_load", bus="site", p_nom=1.0)
+    n.add("Generator", "shed", bus="site", carrier=sorted(SLACK_CARRIERS)[0], p_nom=1.0)
+    n.add("Link", "heater", bus0="site", bus1="gas", p_nom=1.0)
+
+    def counted(component, name):
+        url = f"/api/simulation/unit_size/{component}/{name}"
+        return site.get(url).json()["counted"]
+
+    assert counted("Generator", "plant") and counted("Link", "turbine")
+    for name in ("well", "__voll_load", "shed"):
+        assert not counted("Generator", name)
+    assert not counted("Link", "heater")

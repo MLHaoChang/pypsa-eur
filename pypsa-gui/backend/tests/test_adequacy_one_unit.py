@@ -7,7 +7,7 @@ import pytest
 
 from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.mc import mc_adequacy
-from services.adequacy.one_unit import assumed_text
+from services.adequacy.one_unit import assumed_rows, assumed_text
 from services.adequacy.run_assumptions import run_assumptions
 from services.solver_service import SolverConfig
 
@@ -37,6 +37,12 @@ def test_the_result_names_the_plant_that_counts_as_one_unit():
         "rows": [{"name": "big", "mw": 40.0, "units": 1, "sizes": ""}],
         "text": ", if the 40 MW of “big” are one unit (assumed)",
     }
+
+
+def test_a_plant_without_capacity_yet_is_not_named():
+    fleet = sampled_fleet(_net(big={}, none={"p_nom": 0.0}), keep_zero_capacity=True)
+    assert {u.name for u in fleet.units} == {"big", "none"}
+    assert [row["name"] for row in assumed_rows(fleet.units)] == ["big"]
 
 
 def test_a_size_that_was_entered_says_nothing():
