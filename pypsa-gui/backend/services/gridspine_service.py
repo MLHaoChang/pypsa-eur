@@ -531,6 +531,10 @@ def _require_solved_network(nc: Path, row) -> None:
             status_code=422,
             detail=f"Project '{row.name}' is not solved — solve it and save, then pick it as the source",
         )
+    from routers.projects import _drop_unopened_staged_flow
+
+    if why := _drop_unopened_staged_flow(n, nc.parent)[1]:
+        raise HTTPException(status_code=422, detail=f"Project '{row.name}' is not solved. {why}")
 
 
 def _project_for_network(db, project, path):

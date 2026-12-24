@@ -82,6 +82,7 @@ export interface ResultsBundle {
   objective: number | null
   condition: string | null
   solve_time: number | null
+  unsolved_reason?: string | null   // why results on disk are not shown
   ac_pf_convergence_list: AcPfConvergenceRow[] | null
   carriers: Record<string, string>          // generator name → carrier
   generators: TSPayload | null              // generators_t.p

@@ -81,7 +81,7 @@ function generationMix(b: ResultsBundle): Array<{ carrier: string; total: number
     .sort((a, b2) => b2.total - a.total)
 }
 
-function JobResultsPreview({ name }: { name: string }) {
+export function JobResultsPreview({ name }: { name: string }) {
   const { data, isLoading, isError } = useQuery({
     // Keyed by the QUEUED job's project name (not the active project) — each
     // queue row previews its OWN on-disk results. `nk(name, …)` yields
@@ -95,7 +95,7 @@ function JobResultsPreview({ name }: { name: string }) {
     return <div className="px-3 py-2 text-[11px] text-muted flex items-center gap-1.5"><Loader size={12} className="animate-spin" /> Loading results…</div>
   }
   if (isError) return <div className="px-3 py-2 text-[11px] text-danger">Couldn't read results.</div>
-  if (!data || !data.available) return <div className="px-3 py-2 text-[11px] text-muted">No dispatch on disk for this project.</div>
+  if (!data || !data.available) return <div className="px-3 py-2 text-[11px] text-muted">{data?.unsolved_reason ?? 'No dispatch on disk for this project.'}</div>
 
   const mix = generationMix(data)
   const max = mix.reduce((m, e) => Math.max(m, Math.abs(e.total)), 0) || 1

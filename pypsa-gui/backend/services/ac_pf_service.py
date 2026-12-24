@@ -211,6 +211,29 @@ def without_staged_flow(n, state: dict, tables_from_flow: bool) -> dict:
     return flow
 
 
+# metadata.json key of a save whose network.nc holds the LP's tables after an
+# AC power flow (PF-SAVE-1). A save without it predates the restore (GK A 3).
+LP_DISPATCH_SAVED = "lp_dispatch_saved"
+
+
+def saved_from_flow(meta: dict) -> bool:
+    """Whether the tables of a saved ``network.nc`` are those of an AC power flow, by its ``metadata.json``: chained,
+    on its own, or the settings' power flow alone, whose condition is "ok"."""
+    condition = str(meta.get("condition") or "")
+    return meta.get(LP_DISPATCH_SAVED) is not True and ("ac_pf" in condition or condition in ("ok", ""))
+
+
+def drop_saved_staged_flow(n, meta: dict, state: dict) -> dict:
+    """`without_staged_flow` for a saved project that is read without opening it, as opening it would do: ``n`` is
+    read from its ``network.nc``, ``state`` from its ``results_state.pkl``."""
+    lp = state.get("lopf_results")
+    has_lp = isinstance(lp, dict) and bool(lp) and bool(state.get("ac_pf_results"))
+    changes = without_staged_flow(n, state, not has_lp and saved_from_flow(meta))
+    if changes and has_lp:
+        keep_lp_tables(n, lp)
+    return changes
+
+
 def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:
     """
     Resolve the slack bus for the AC PF.

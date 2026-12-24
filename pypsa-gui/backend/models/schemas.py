@@ -1292,6 +1292,8 @@ class CompareState(BaseModel):
     objective: float | None = None
     solve_time: float | None = None
     dispatch_status: str = "none"
+    # Why a saved project reads as not solved although it has results on disk.
+    unsolved_reason: str | None = None
     # Scenario-tree fields piped through unmodified for the compare view.
     parent_project: str | None = None
     scenario_description: str | None = None
@@ -1830,6 +1832,8 @@ class ResultsSummary(BaseModel):
     # The frontend uses this top-level flag to render a "scenario not
     # solved" badge instead of charts.
     has_solve: bool = False
+    # Why a saved project reads as not solved although it has results on disk.
+    unsolved_reason: str | None = None
     # True when the app now solves this project by a corrected rule that its
     # stored solve did not have (`services/solver/solve_rules.py`). Compare
     # says so above both sides: a plan from before a rule beside one from

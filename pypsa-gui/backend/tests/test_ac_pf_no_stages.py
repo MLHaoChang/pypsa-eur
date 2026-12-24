@@ -267,8 +267,6 @@ def _save_with_a_flow(client, name, how, monkeypatch, install_network, session_c
         )
         monkeypatch.setattr(validation_service, "_check_no_stages", checked)
     install_network(pypsa.Network())
-    loaded = client.get(f"/api/projects/{name}")
-    assert loaded.status_code == 200, loaded.text
 
 
 def _workbook(client, name, ctx):
@@ -330,8 +328,28 @@ READERS = {
 }
 
 
-def _read_all(client, name, ctx):
-    return {reader: read(client, name, ctx) for reader, read in READERS.items()}
+def _of_the_project(path):
+    def read(client, name, ctx):
+        answer = client.get(f"/api/projects/{name}/{path}")
+        body = answer.json() if answer.content else {}
+        #: the names, the times and the length of the solve differ between two saves
+        own = {"name", "project", "created_at", "last_saved", "solve_time"}
+        return {k: v for k, v in body.items() if k not in own}
+
+    return read
+
+
+#: The same for a project that is not open.
+UNOPENED = {
+    "compare, state": _of_the_project("compare-state"),
+    "compare, results": _of_the_project("results-summary"),
+    "queue": _of_the_project("results_bundle"),
+    "queue, the flow": _of_the_project("results_bundle?source=ac_pf"),
+}
+
+
+def _read_all(client, name, ctx, readers=READERS):
+    return {reader: read(client, name, ctx) for reader, read in readers.items()}
 
 
 @pytest.fixture
@@ -341,6 +359,8 @@ def after_a_load(client, api_project, install_network, session_ctx, monkeypatch)
     def give(how):
         name = api_project("staged")
         _save_with_a_flow(client, name, how, monkeypatch, install_network, session_ctx)
+        loaded = client.get(f"/api/projects/{name}")
+        assert loaded.status_code == 200, loaded.text
         ctx = session_ctx(client)
         return ctx.solver_state, ctx.network, _read_all(client, name, ctx)
 
@@ -365,6 +385,66 @@ def test_a_stored_flow_leaves_no_reader_a_figure_after_a_load(how, after_a_load)
     assert (state["status"], state["condition"]) == (
         ("completed", "optimal") if how == "beside the plan" else ("idle", None)
     )
+
+
+@pytest.mark.parametrize("how", STORED)
+def test_a_stored_flow_leaves_no_figure_of_a_project_that_is_not_open(
+    how,
+    client,
+    api_project,
+    install_network,
+    session_ctx,
+    monkeypatch,
+    project_row,
+    project_storage_dir,
+):
+    """Beside the plan, Compare and the queue show the plan; else the project reads as not solved, and why."""
+
+    def read(how):
+        name = api_project("staged")
+        _save_with_a_flow(client, name, how, monkeypatch, install_network, session_ctx)
+        return name, _read_all(client, name, None, UNOPENED)
+
+    beside = how == "beside the plan"
+    _, expected = read(None if beside else "never")
+    name, shown = read(how)
+    if beside:
+        assert expected["queue"]["line_loading"]["data"][0] == pytest.approx([40, 0])
+        assert expected["compare, results"]["has_solve"]
+    for reader, body in shown.items():
+        assert body.pop("unsolved_reason") == (None if beside else AC_PF_NO_STAGES)
+        if reader.startswith("queue") and not beside:
+            assert not body.pop("available") and not any(
+                body.pop("source_available").values()
+            )
+            assert {k for k, v in body.items() if v} == {"source", "carriers"}, reader
+            continue
+        expected[reader].pop("unsolved_reason")
+        if reader == "compare, results" and not beside:
+            # The plan's own sizes are still in the file, marked as not available.
+            for side in (body, expected[reader]):
+                assert side.pop("capacity")["available"] is False
+        assert body == expected[reader], reader
+    # A study that reads the saved file is refused with the same reason.
+    from fastapi import HTTPException
+
+    from services.campus_electrical_service import _job_network
+    from services.gridspine_service import _require_solved_network
+
+    row, saved = project_row(name), project_storage_dir(name) / "network.nc"
+    for ask in (
+        lambda: _job_network(row, None),
+        lambda: _require_solved_network(saved, row),
+    ):
+        if beside:
+            ask()
+            continue
+        with pytest.raises(HTTPException) as refused:
+            ask()
+        assert refused.value.status_code == 422
+        assert (
+            refused.value.detail == f"Project '{name}' is not solved. {AC_PF_NO_STAGES}"
+        )
 
 
 def _one_period(year):

@@ -455,9 +455,7 @@ function CapacityTab({ a, b }: { a: string; b: string }) {
 
   if (!sa.has_solve || !sb.has_solve) {
     return (
-      <UnsolvedBanner
-        unsolved={[!sa.has_solve && sa.project, !sb.has_solve && sb.project].filter(Boolean) as string[]}
-      />
+      <UnsolvedBanner sides={[sa, sb]} />
     )
   }
 
@@ -632,9 +630,7 @@ function DispatchTab({ a, b }: { a: string; b: string }) {
 
   if (!sa.has_solve || !sb.has_solve) {
     return (
-      <UnsolvedBanner
-        unsolved={[!sa.has_solve && sa.project, !sb.has_solve && sb.project].filter(Boolean) as string[]}
-      />
+      <UnsolvedBanner sides={[sa, sb]} />
     )
   }
 
@@ -749,7 +745,7 @@ export function LoadingTab({ a, b }: { a: string; b: string }) {
   const sa = qA.data!
   const sb = qB.data!
   if (!sa.has_solve || !sb.has_solve) {
-    return <UnsolvedBanner unsolved={[!sa.has_solve && sa.project, !sb.has_solve && sb.project].filter(Boolean) as string[]} />
+    return <UnsolvedBanner sides={[sa, sb]} />
   }
   // Whether this side's loading block resolved at all — `?? false` so an
   // absent flag (an older cached payload) reads as unavailable, never as
@@ -1032,7 +1028,7 @@ export function PricesTab({ a, b }: { a: string; b: string }) {
   const sa = qA.data!
   const sb = qB.data!
   if (!sa.has_solve || !sb.has_solve) {
-    return <UnsolvedBanner unsolved={[!sa.has_solve && sa.project, !sb.has_solve && sb.project].filter(Boolean) as string[]} />
+    return <UnsolvedBanner sides={[sa, sb]} />
   }
 
   const pa = sa.prices
@@ -1474,7 +1470,7 @@ export function EmissionsTab({ a, b }: { a: string; b: string }) {
   const sa = qA.data!
   const sb = qB.data!
   if (!sa.has_solve || !sb.has_solve) {
-    return <UnsolvedBanner unsolved={[!sa.has_solve && sa.project, !sb.has_solve && sb.project].filter(Boolean) as string[]} />
+    return <UnsolvedBanner sides={[sa, sb]} />
   }
 
   const emA = sa.emissions
@@ -1695,7 +1691,7 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
   const sa = qA.data!
   const sb = qB.data!
   if (!sa.has_solve || !sb.has_solve) {
-    return <UnsolvedBanner unsolved={[!sa.has_solve && sa.project, !sb.has_solve && sb.project].filter(Boolean) as string[]} />
+    return <UnsolvedBanner sides={[sa, sb]} />
   }
   const ecA = ecMaps.A
   const ecB = ecMaps.B
@@ -2064,7 +2060,7 @@ export function CurtailmentTab({ a, b }: { a: string; b: string }) {
   const sa = qA.data!
   const sb = qB.data!
   if (!sa.has_solve || !sb.has_solve) {
-    return <UnsolvedBanner unsolved={[!sa.has_solve && sa.project, !sb.has_solve && sb.project].filter(Boolean) as string[]} />
+    return <UnsolvedBanner sides={[sa, sb]} />
   }
 
   const cA = sa.curtailment
@@ -2237,7 +2233,7 @@ export function LostLoadTab({ a, b }: { a: string; b: string }) {
   const sa = qA.data!
   const sb = qB.data!
   if (!sa.has_solve || !sb.has_solve) {
-    return <UnsolvedBanner unsolved={[!sa.has_solve && sa.project, !sb.has_solve && sb.project].filter(Boolean) as string[]} />
+    return <UnsolvedBanner sides={[sa, sb]} />
   }
 
   const llA = sa.lost_load
@@ -2593,7 +2589,7 @@ export function StorageCyclingTab({ a, b }: { a: string; b: string }) {
   const sa = qA.data!
   const sb = qB.data!
   if (!sa.has_solve || !sb.has_solve) {
-    return <UnsolvedBanner unsolved={[!sa.has_solve && sa.project, !sb.has_solve && sb.project].filter(Boolean) as string[]} />
+    return <UnsolvedBanner sides={[sa, sb]} />
   }
 
   const scA = sa.storage_cycling
@@ -3178,6 +3174,9 @@ function SolverTable({ a, b }: { a: CompareState; b: CompareState }) {
           </tr>
         </tbody>
       </table>
+      <div className="text-[11px] text-muted">
+        <UnsolvedReasons sides={[a, b].map(p => ({ name: p.name, reason: p.unsolved_reason }))} />
+      </div>
     </Section>
   )
 }
@@ -3561,7 +3560,17 @@ function ErrorBanner({ which }: { which: string }) {
   )
 }
 
-function UnsolvedBanner({ unsolved }: { unsolved: string[] }) {
+/** Why a saved project reads as not solved although it has results on disk. */
+function UnsolvedReasons({ sides }: { sides: { name: string; reason?: string | null }[] }) {
+  return (
+    <>
+      {sides.map((s, i) => s.reason && <span key={i} className="block mt-1">“{s.name}”: {s.reason}</span>)}
+    </>
+  )
+}
+
+function UnsolvedBanner({ sides }: { sides: ResultsSummary[] }) {
+  const unsolved = sides.filter(s => !s.has_solve).map(s => s.project)
   return (
     <div className="flex items-center gap-2 text-xs text-warn border border-warn/30 bg-warn/5 rounded p-3">
       <AlertTriangle size={14} />
@@ -3569,6 +3578,7 @@ function UnsolvedBanner({ unsolved }: { unsolved: string[] }) {
         {unsolved.length === 1
           ? `Scenario “${unsolved[0]}” has no fresh solve — load it and re-run before comparing.`
           : `Neither scenario has a fresh solve — re-run both before comparing.`}
+        <UnsolvedReasons sides={sides.map(s => ({ name: s.project, reason: s.unsolved_reason }))} />
       </span>
     </div>
   )

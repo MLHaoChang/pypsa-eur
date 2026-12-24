@@ -886,6 +886,8 @@ export interface CompareState {
   objective: number | null
   solve_time: number | null
   dispatch_status: 'none' | 'fresh' | 'stale'
+  /** Why a saved project reads as not solved although it has results on disk. */
+  unsolved_reason?: string | null
   parent_project: string | null
   scenario_description: string | null
   created_at: string | null
@@ -1157,6 +1159,8 @@ export interface ResultsSummary {
   is_multi_period: boolean
   periods: number[]
   has_solve: boolean
+  /** Why a saved project reads as not solved although it has results on disk. */
+  unsolved_reason?: string | null
   /** The stored solve is from before a corrected solve rule that reaches this project. */
   solve_outdated?: boolean
   capacity: CapacityComparison | null
