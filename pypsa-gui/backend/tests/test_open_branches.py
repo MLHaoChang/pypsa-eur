@@ -567,6 +567,31 @@ def test_a_part_cut_off_with_a_switched_off_unit_flows_as_without_the_unit():
     pd.testing.assert_frame_equal(off.buses_t.v_mag_pu, deleted.buses_t.v_mag_pu)
 
 
+def _dead_part_that_splits(load: float) -> pypsa.Network:
+    """Elsewhere d–e, shut in the first hour, with one unit that is switched off, at d. Then e has none at all."""
+    n = _ring()
+    n.add("Bus", ["d", "e"], v_nom=110.0)
+    n.add("Generator", "off", bus="d", p_nom=50.0, active=False)
+    n.add("Load", "own", bus="e", p_set=load)
+    n.add("Line", "de", bus0="d", bus1="e", s_nom=10.0, x=0.1, r=0.01)
+    n.lines_t.s_max_pu["de"] = [0, 1, 1, 1]
+    n.generators_t.p_set["dear"] = [300.0] * 4
+    return n
+
+
+def test_a_dead_part_that_an_open_line_splits_converges():
+    n = _dead_part_that_splits(load=0.0)
+    units = list(n.generators.index)
+    result, _ = _flow(n)
+    assert result["converged"].to_numpy().all()
+    assert list(n.generators.index) == units
+
+
+def test_a_dead_part_with_a_load_that_an_open_line_splits_is_refused():
+    with pytest.raises(ValueError, match="'off'.*switched off"):
+        _flow(_dead_part_that_splits(load=5.0))
+
+
 def test_a_dead_part_elsewhere_is_refused_with_an_open_line_too():
     n = _ring(s_max_pu=0.0)
     n.add("Bus", "alone", v_nom=110.0)
