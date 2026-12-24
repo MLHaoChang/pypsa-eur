@@ -214,6 +214,25 @@ def test_no_statcom_before_the_grid_link_stands():
     }
 
 
+def test_no_statcom_after_the_grid_link_retired():
+    n = _site({EARLY: [105.0], LATE: [60.0]})
+    n.links.loc["trafo", ["build_year", "lifetime"]] = (EARLY, 5.0)
+    n.add(
+        "Generator",
+        "own",
+        bus="campus",
+        p_nom=60.0,
+        build_year=LATE,
+        lifetime=25.0,
+        marginal_cost=50.0,
+    )
+    _solve(n)
+    assert {p: q for p, (q, _) in _sizes(n).items()} == {
+        EARLY: pytest.approx(105 * NEED, rel=1e-6),
+        LATE: 0.0,
+    }
+
+
 def test_a_dynamic_floor_counts_per_period():
     """A floor on the dynamic slice in 2035 leaves 2030 without one."""
     n = _site({EARLY: [60.0], LATE: [105.0]})
@@ -499,3 +518,18 @@ def test_a_converter_needs_both_its_battery_and_its_charger(c, name):
     assert [ps.store_stands(n, "small", p) for p in (EARLY, LATE)] == [True, True]
     getattr(n, c).at[name, "lifetime"] = 5.0
     assert [ps.store_stands(n, "small", p) for p in (EARLY, LATE)] == [True, False]
+
+
+def test_a_solve_without_the_investment_flag_weighs_no_period():
+    """PyPSA then charges every investment once, so the STATCOM is not weighed by 2030's 5 either."""
+    n = _site({EARLY: [100.0]})
+    status, condition = n.optimize(
+        solver_name="highs",
+        extra_functionality=flat._then(n, None),
+        multi_investment_periods=False,
+    )
+    assert status == "ok", condition
+    energy = 100.0 * 8760.0 * 10.0
+    assert float(n.objective) - energy == pytest.approx(
+        100 * NEED * flat.C_STATCOM, rel=1e-6
+    )
