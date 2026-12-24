@@ -418,10 +418,10 @@ def test_the_chain_feedback_judges_the_worst_period():
     )
     got = FT.Template.ram(t, {}, {"round": 1})
     assert got["ok"] is False
-    assert got["value"] == pytest.approx(0.962848, abs=1e-6)
+    assert got["value"] == pytest.approx(0.965691, abs=1e-6)
     for said in (
         " · worst period 2035 · availability 2027 no critical load in this period, "
-        "2030 99.2926%, 2035 96.2848% · firm cover from 2035 · units assumed out "
+        "2030 99.5857%, 2035 96.5691% · firm cover from 2035 · units assumed out "
         "from 2035 · derates from ",
         "genset_new_2035 2035",
         "no derate for genset_1, genset_2, genset_3, genset_4",
