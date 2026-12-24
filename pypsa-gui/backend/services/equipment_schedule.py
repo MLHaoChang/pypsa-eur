@@ -548,7 +548,9 @@ def _switchgear(run: Path, spec: dict, out_of_service=frozenset()) -> list:
         rated = _num(r.chosen_ka)
         capex = _num(r.capex_eur) if rated is not None else None
         skipped = _text(r.skipped_periods) and _text(r.flag) != "not_evaluated"
-        said = _text(r.on_assumed)  # the pass rests on an assumed highest fault level (E6-24)
+        said = _text(
+            r.on_assumed
+        )  # the pass rests on an assumed highest fault level (E6-24)
         flags = flags_of(r.flag) + (["fault_level_assumed"] if said else [])
         kv = _num(r.vn_kv)
         if kv is None:  # a bus voltage is an input: take it from the campus file

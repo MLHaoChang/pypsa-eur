@@ -786,7 +786,9 @@ def test_only_a_run_on_an_assumed_level_without_the_rule_reads_older(tmp_path):
     (run / ce.cs.COMPLIANCE_CSV).write_text("check\n")
 
     def reads(source, record):
-        (run / ce.cs.CAMPUS_YAML).write_text(f"campus: {{pcc: {{sk_max_mva: {{value: 1.0, source: {source}}}}}}}\n")
+        (run / ce.cs.CAMPUS_YAML).write_text(
+            f"campus: {{pcc: {{sk_max_mva: {{value: 1.0, source: {source}}}}}}}\n"
+        )
         (run / ce.cs.REQUIREMENT_JSON).write_text(json.dumps(record))
         return ce._assumed_level_unsaid(run)
 

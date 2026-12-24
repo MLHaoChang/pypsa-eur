@@ -1076,17 +1076,27 @@ def _on_assumed(run):
     """The run's MV1 rating as ``rate_campus`` writes it on an assumed highest level (E6-24)."""
     path = run / cs.SWITCHGEAR_RATING_CSV
     sg = pd.read_csv(path)
-    sg.assign(on_assumed=[SAID if b == "MV1" else None for b in sg["bus"]]).to_csv(path, index=False)
+    sg.assign(on_assumed=[SAID if b == "MV1" else None for b in sg["bus"]]).to_csv(
+        path, index=False
+    )
     return run
 
 
-def test_a_switchgear_row_on_an_assumed_level_says_so_in_the_schedule_and_the_workbook(tmp_path):
+def test_a_switchgear_row_on_an_assumed_level_says_so_in_the_schedule_and_the_workbook(
+    tmp_path,
+):
     out = es.build(_on_assumed(_run(tmp_path)))
     rows = {r["asset"]: r for r in out["rows"] if r["kind"] == "switchgear"}
     mv1 = rows["MV1 switchgear"]
-    assert mv1["governing"].endswith(SAID) and "fault_level_assumed" in es.flags_of(mv1["flag"])
+    assert mv1["governing"].endswith(SAID) and "fault_level_assumed" in es.flags_of(
+        mv1["flag"]
+    )
     other = rows["MV2 switchgear"]
-    assert "assumed" not in other["governing"] and "fault_level_assumed" not in es.flags_of(other["flag"])
-    sheet = pd.read_excel(io.BytesIO(es.to_xlsx(out)), sheet_name="Schedule").set_index("Asset")
+    assert "assumed" not in other[
+        "governing"
+    ] and "fault_level_assumed" not in es.flags_of(other["flag"])
+    sheet = pd.read_excel(io.BytesIO(es.to_xlsx(out)), sheet_name="Schedule").set_index(
+        "Asset"
+    )
     assert sheet.at["MV1 switchgear", "Governing criterion"] == mv1["governing"]
     assert sheet.at["MV1 switchgear", "Flag"] == mv1["flag"]

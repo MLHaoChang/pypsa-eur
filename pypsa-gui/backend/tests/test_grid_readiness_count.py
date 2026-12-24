@@ -348,7 +348,13 @@ def test_without_gridspine_no_check_detail_reads_as_no_limit(monkeypatch):
 
 def test_a_pass_on_an_assumed_value_is_counted_and_said():
     # E6-24: the switchgear passes on an assumed highest fault level
-    rows = [_row("pass"), {**_row("pass"), "on_assumed_with_measures": "The highest grid fault level is assumed."}]
+    rows = [
+        _row("pass"),
+        {
+            **_row("pass"),
+            "on_assumed_with_measures": "The highest grid fault level is assumed.",
+        },
+    ]
     c = readiness_count(SUMMARY, rows)
     assert c["after_run"]["pass"] == 2 and c["after_run"]["pass_on_assumed"] == 1
     assert "2 of 2 pass (1 on an assumed value)" in c["text"]["headline"]
