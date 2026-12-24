@@ -75,7 +75,7 @@ class GoalError(ValueError):
 @dataclass(frozen=True)
 class Offer:
     """What the site can be judged on: the ``subjects`` it has, its products, and the targets proposed for it.
-    ``left_out``: the products it states that cannot have a target, each with the reason."""
+    ``left_out``: what the site states and cannot have a target on, a product or a subject, each with the reason."""
 
     subjects: frozenset[str]
     products: tuple[C.Product, ...] = ()
@@ -92,7 +92,13 @@ def offer_of(marker: Mapping | None, n: Any, config: Mapping) -> Offer:
         subjects=site_facts.subjects(marker, n, cfg),
         products=site_facts.products(marker, n, cfg),
         proposed=site_facts.proposed_targets(marker, n, cfg),
-        left_out=site_facts.products_left_out(marker, n, cfg),
+        left_out=(
+            *site_facts.products_left_out(marker, n, cfg),
+            *(
+                (SUBJECTS[s].capitalize(), why)
+                for s, why in site_facts.goals_left_out(marker, n, cfg)
+            ),
+        ),
     )
 
 

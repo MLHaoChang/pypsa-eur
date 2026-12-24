@@ -416,6 +416,21 @@ def proposed_targets(marker: dict | None, n, cfg=None) -> tuple[C.Target, ...]:
     return tuple(out.values())
 
 
+def goals_left_out(marker: dict | None, n, cfg=None) -> tuple[tuple[str, str], ...]:
+    """The subjects of the stated goals that ``subjects`` does not find here, each with why. A goal on a product is
+    left out with it (``products_left_out``)."""
+    rows, _ = _stated(marker, "goals")
+    stated = [r.get("subject") for r in rows if isinstance(r, dict)]
+    has, facts, out = subjects(marker, n, cfg), read(marker, n), []
+    if C.CRITICAL_LOAD in stated and C.CRITICAL_LOAD not in has:
+        out.append((C.CRITICAL_LOAD, "no load in the network is known to be critical"))
+    if C.EXPORT in stated and C.EXPORT not in has:
+        unknown = [p.grid.reason for p in facts.periods.values() if p.grid.exports is None]  # fmt: skip
+        why = f"it is not known whether the site can export ({unknown[0]})" if unknown else "the site cannot export"  # fmt: skip
+        out.append((C.EXPORT, why))
+    return tuple(out)
+
+
 def _connection_text(n, link) -> str:
     """The link's ``physical_connection``; "" when it states none."""
     text = (

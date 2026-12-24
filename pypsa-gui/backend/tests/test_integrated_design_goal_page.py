@@ -613,6 +613,16 @@ def test_the_page_offers_what_the_open_network_delivers(client, hydrogen):
     assert row(now, share["id"])["value"] == "98" and now["stored"]
 
 
+def test_every_template_offers_all_the_goals_it_states_and_an_unknown_grid_is_said():
+    for name in F.KINDS:
+        n = F._sized(F.build_for_solve(F.T, name))
+        assert G.offer_of(F._marker(name), n, {}).left_out == ()
+    n = F.T.BUILDERS["eh_ipp_hybrid"]()
+    n.links["eh_role"], n.buses["eh_poc"] = "", False
+    notes = P.view({}, None, G.offer_of(F._marker("eh_ipp_hybrid"), n, {}))["notes"]
+    assert notes[0].startswith("“Export to the grid” cannot have a goal: it is not known whether the site can export (")  # fmt: skip
+
+
 def test_the_contract_grows_as_the_demand_of_the_solve_does(client, hydrogen, ctx_of):
     n = ctx_of(hydrogen).network = F._hub()
     n.set_investment_periods([2030, 2035])

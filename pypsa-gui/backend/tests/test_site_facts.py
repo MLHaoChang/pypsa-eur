@@ -1038,6 +1038,23 @@ def test_a_product_keeps_the_unit_of_its_bus():
     assert p.source.text.endswith("name and unit as the project states them")
 
 
+def test_a_goal_that_is_left_out_says_why():
+    export = SHARE | {"subject": "export", "product": None, "share_of": "no_failures"}
+    block = _block((), (HOURS, export, export, 3))
+    assert S.goals_left_out(None, _site()) == ()
+    n = _site()
+    assert S.proposed_targets(block, n) == ()
+    assert S.goals_left_out(block, n) == (
+        ("critical_load", "no load in the network is known to be critical"),
+        ("export", "the site cannot export"),
+    )
+    unmarked = _site(tag=False)
+    reason = S.read(None, unmarked).periods["all"].grid.reason
+    why = dict(S.goals_left_out(block, unmarked))["export"]
+    assert reason and why == f"it is not known whether the site can export ({reason})"
+    assert "export" not in dict(S.goals_left_out(block, _site(p_min_pu=-1.0)))
+
+
 def test_the_first_of_two_rows_for_one_goal_wins():
     (goal,) = S.proposed_targets(_block(goals=[SHARE, SHARE | {"limit": 0.5}]), _hub())
     assert goal.limit == 0.99
