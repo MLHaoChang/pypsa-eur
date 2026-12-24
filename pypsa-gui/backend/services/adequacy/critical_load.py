@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""Which load must stay on: the one definition every reader shares (E4-54).
+
+Two marks, both ``eh_critical``:
+
+* on a **bus**: the bus is the site's critical side, and every load on it is critical;
+* on a **load**: this load is critical wherever it is, and its bus is not. What a
+  critical load cannot run without is marked too: a data centre's cooling, on the
+  same bus as its offices.
+
+So a reader asks one of three questions:
+
+* ``critical_loads``: which loads must stay on (what is lost, what an island keeps);
+* ``critical_buses``: which bus is the site (its boundary, its feeders, firm capacity);
+* ``fed_buses``: which buses a critical load hangs on (whose only path must be counted).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+import numpy as np
+
+COLUMN = "eh_critical"
+
+
+def _marked(frame) -> set[str]:
+    from services.solver.process_uc import flag_column
+
+    if frame is None or frame.empty:
+        return set()
+    return {str(x) for x in frame.index[flag_column(frame, COLUMN)]}
+
+
+def critical_buses(n) -> set[str]:
+    """The buses marked critical."""
+    return _marked(n.buses)
+
+
+def marked_loads(n) -> set[str]:
+    """The loads marked themselves, on a critical bus or not."""
+    return _marked(n.loads)
+
+
+def critical_loads(n, buses: Iterable = (), loads: Iterable = ()) -> set[str]:
+    """Every load that must stay on: marked, or on a critical bus. ``buses`` and
+    ``loads`` are critical besides the marks (a study's own list)."""
+    if n.loads is None or n.loads.empty:
+        return set()
+    at = critical_buses(n) | {str(b) for b in buses}
+    named = marked_loads(n) | {str(x) for x in loads}
+    return {
+        str(x) for x, b in n.loads["bus"].items() if str(b) in at or str(x) in named
+    }
+
+
+def loads_beside(n, buses: Iterable = ()) -> set[str]:
+    """The marked loads that are not on a critical bus: a count per bus misses them."""
+    at = critical_buses(n) | {str(b) for b in buses}
+    return {x for x in marked_loads(n) if str(n.loads.at[x, "bus"]) not in at}
+
+
+def fed_buses(n) -> set[str]:
+    """The critical buses and the buses of the marked loads."""
+    return critical_buses(n) | {str(n.loads.at[x, "bus"]) for x in marked_loads(n)}
+
+
+def load_mw(n, names: Iterable[str]) -> np.ndarray:
+    """MW of these loads together, per snapshot, as stored; a switched-off load is 0."""
+    from services.adequacy.demand import loads_in_service
+
+    total = np.zeros(len(n.snapshots))
+    series = n.loads_t.p_set
+    for x in n.loads.index.intersection(list(names)).intersection(loads_in_service(n)):
+        if x in series.columns:
+            total += series[x].to_numpy(float)
+        else:
+            total += float(n.loads.at[x, "p_set"] or 0.0)
+    return total
+
+
+def disagreement(n, island: dict | None) -> str | None:
+    """The sentence for a project whose network and electrical model mark different
+    loads as critical; None when they agree, or when one of them names none."""
+    from services.adequacy.dc_backup import critical_loads as electrical
+
+    here, there = critical_loads(n), set(electrical(island))
+    if not here or not there or here == there:
+        return None
+
+    def names(xs) -> str:
+        return ", ".join(sorted(xs))
+
+    parts = []
+    if there - here:
+        parts.append(
+            f"The electrical model counts {names(there - here)} as critical, "
+            "the reliability study does not."
+        )
+    if here - there:
+        parts.append(
+            f"The reliability study counts {names(here - there)} as critical, "
+            "the electrical model does not."
+        )
+    return " ".join(parts) + (
+        " These figures use the reliability study's marks. Mark the same loads as "
+        "critical in both, then run the study again."
+    )

@@ -1382,11 +1382,10 @@ def _stage_fmea_top(st: _Study) -> None:
 
 def critical_buses(network) -> list[str]:
     """Buses tagged ``eh_critical``."""
-    if network.buses is None or "eh_critical" not in getattr(
-            network.buses, "columns", []):
-        return []
-    return [str(b) for b in network.buses.index
-            if arch._truthy(network.buses.at[b, "eh_critical"])]
+    from services.adequacy import critical_load
+
+    marked = critical_load.critical_buses(network)
+    return [str(b) for b in network.buses.index if str(b) in marked]
 
 
 def derive_dtc_config(network, pack: ArchetypePack, *,
@@ -1394,15 +1393,18 @@ def derive_dtc_config(network, pack: ArchetypePack, *,
     """Minimal DtcConfig from import Links + ``eh_critical`` bus tags, or
     None when either is missing (shared by the driver and readiness).
     ``attribution`` (P18) lets a caller choose ``per_load`` without writing
-    a whole dtc_config."""
+    a whole dtc_config; a marked load off the critical buses needs it."""
     from models.energy_hub import DtcConfig
+    from services.adequacy import critical_load
 
     links = arch.select_import_links(network, pack.import_overlay)
     crit = critical_buses(network)
-    if not links or not crit:
+    marked = sorted(critical_load.loads_beside(network))
+    if not links or not (crit or marked):
         return None
-    return DtcConfig(critical_bus_ids=crit, islanding_contingencies=list(links),
-                     attribution=attribution)
+    return DtcConfig(critical_bus_ids=crit, critical_load_ids=marked,
+                     islanding_contingencies=list(links),
+                     attribution="per_load" if marked else attribution)
 
 
 def frontier_point_count(remaining: int, budget_solves: int) -> int:

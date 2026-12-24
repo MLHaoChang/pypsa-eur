@@ -54,12 +54,15 @@ from dataclasses import asdict, dataclass, replace
 
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.rbd import (
+    MW_TOL,
     Component,
     KofN,
     Parallel,
     RBDModel,
     Series,
     _rates,
+    availability,
+    capacity_mw,
     components,
     validate,
 )
@@ -384,16 +387,52 @@ def fuel_kind(carrier) -> str | None:
     return None
 
 
-def fuel_pool(fuel, units: list, demand_mw: float, name: str) -> Series:
+#: Of more other supplies than this the first are combined; fewer combinations only
+#: leave a stricter figure.
+MAX_BESIDE = 12
+
+
+def _beside_need(fuel, units: list, demand_mw: float, name: str, beside: list) -> float:
+    """What a pool too small to carry the demand alone counts at beside the other
+    supplies: all of it, or what some of them together leave over, whichever keeps the
+    supply up longest. Never optimistic: the pool is up only when its up units reach the
+    figure, and it counts at no more."""
+    mw = sum(float(u.capacity_mw) for u in units)
+    sums = {0.0}
+    for b in beside[:MAX_BESIDE]:
+        sums |= {round(s + float(capacity_mw(b)), 9) for s in sums}
+    left = {demand_mw - s for s in sums if MW_TOL < demand_mw - s < mw}
+
+    def up(need: float) -> float:
+        pool = _pool(fuel, units, need, name)
+        return availability(
+            KofN("Supply", (*beside, pool), threshold_mw=float(demand_mw))
+        )
+
+    return max(sorted({mw, *left}, reverse=True), key=up)
+
+
+def _pool(fuel, units: list, need: float, name: str) -> Series:
+    pool = KofN(f"Units on {name}", tuple(units), threshold_mw=need, capacity_mw=need)
+    return Series(f"{name} and its units", (fuel, pool), capacity_mw=need)
+
+
+def fuel_pool(
+    fuel, units: list, demand_mw: float, name: str, beside: list = ()
+) -> Series:
     """Units sharing one fuel path, in series with it. The pool is up when
     its up units reach ``min(demand, pool MW)`` and then counts at that
     capacity: never optimistic (a pool partly up beside a partial other
     supply is not credited; GK C3), exact when the other supply carries the
-    demand alone or not at all. Exact shared-fuel conditioning is issue 55."""
+    demand alone or not at all. A pool that cannot carry the demand alone counts at
+    what the supplies ``beside`` it leave over (``_beside_need``): with all its units
+    needed, one unit out would read as the site down although two beside the grid are
+    enough (E4-54). Exact shared-fuel conditioning is issue 55."""
     mw = sum(float(u.capacity_mw) for u in units)
     need = min(float(demand_mw), mw)
-    pool = KofN(f"Units on {name}", tuple(units), threshold_mw=need, capacity_mw=need)
-    return Series(f"{name} and its units", (fuel, pool), capacity_mw=need)
+    if beside and mw < demand_mw - MW_TOL:
+        need = _beside_need(fuel, units, float(demand_mw), name, list(beside))
+    return _pool(fuel, units, need, name)
 
 
 def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
@@ -498,14 +537,13 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
             "Fuel paths in series",
             tuple(bop_component(k, f"{_row(k).label} ({src})") for k in kinds),
         )
-        kept.append(fuel_pool(fuels, units, demand, " + ".join(labels)))
+        kept.append(fuel_pool(fuels, units, demand, " + ".join(labels), kept))
         pools = {k: [] for k in kinds}
     else:
         for kind, units in pools.items():
             label = _row(kind).label
-            kept.append(
-                fuel_pool(bop_component(kind, f"{label} ({src})"), units, demand, label)
-            )
+            fuel = bop_component(kind, f"{label} ({src})")
+            kept.append(fuel_pool(fuel, units, demand, label, kept))
 
     new_supply = replace(supply, children=tuple(kept))
     zones += components(feeders)
@@ -545,7 +583,8 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
         "fuel_notes": fuel_notes,
         "cooling": f"{COOLING_UNITS_NEEDED} of {COOLING_UNITS}",
         "controllers": CONTROLLERS,
-        "fuel_pool_rule": "pool up when its units reach the source demand "
+        "fuel_pool_rule": "pool up when its units reach the source demand, or what "
+        "the other supplies leave over when it is too small for that alone "
         "(never optimistic; conservative when the other supply is partial)",
     }
     return RBDModel(root=root, not_credited=model.not_credited, assumptions=assumptions)

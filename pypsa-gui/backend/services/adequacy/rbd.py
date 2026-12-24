@@ -475,17 +475,10 @@ class RBDModel:
 
 
 def _critical_peak(n, critical: set) -> float:
-    from services.adequacy.demand import loads_in_service
+    from services.adequacy import critical_load
 
-    loads = n.loads.loc[loads_in_service(n)]
-    loads = loads[loads.bus.isin(critical)]
-    total = pd.Series(0.0, index=n.snapshots)
-    for name, row in loads.iterrows():
-        if name in n.loads_t.p_set.columns:
-            total = total + n.loads_t.p_set[name].astype(float)
-        else:
-            total = total + float(row.get("p_set", 0.0) or 0.0)
-    return float(total.max()) if len(total) else 0.0
+    at = [x for x, b in n.loads["bus"].items() if b in critical]
+    return float(critical_load.load_mw(n, at).max(initial=0.0))
 
 
 def _not_credited(name, component: str, cap: float, note: str) -> dict:
@@ -607,7 +600,9 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
       criterion is its peak load (non-critical load is shed in an outage),
       read from the network's ``p_set`` as stored: a solver-side load
       scaling (a run's demand multiplier) is not applied here.
-      This version takes one such bus and refuses none or several.
+      This version takes one such bus and refuses none or several. A load marked
+      critical itself on the source bus adds to what the supply must deliver, not to
+      what the feeders carry; one on any other bus is refused.
     * **The feeders** are the rated branches between the site and one other
       bus, the **source bus**: links whose ``bus1`` is the site, and lines and
       transformers with an end there. Together they must carry the peak (a
@@ -636,6 +631,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     14 are added (``bop.with_balance_of_plant``); without it the diagram is
     the network's own branches and units only.
     """
+    from services.adequacy import critical_load
     from services.adequacy.copt import solved_capacity, static_fold_factor
     from services.adequacy.demand import loads_off, refuse_no_load
     from services.adequacy.eh_study import critical_buses
@@ -700,7 +696,19 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
         ),
         threshold_mw=peak,
     )
-    source_demand = peak / min(f[4] for f in feeders)
+    # A marked load on the source bus (a data centre's cooling) is no part of what the
+    # feeders carry, but the supply must deliver it in the same hour (E4-54).
+    beside = sorted(critical_load.loads_beside(n))
+    if far := [x for x in beside if str(n.loads.at[x, "bus"]) != src]:
+        raise ValueError(
+            "template RBD takes a critical load on the critical bus or on the source "
+            f"bus {src}: {', '.join(far)} is on neither"
+        )
+    off += [x for x in loads_off(n) if x in beside]
+    site_mw = critical_load.load_mw(n, here)
+    beside_mw = critical_load.load_mw(n, beside)
+    source_demand = float((site_mw / min(f[4] for f in feeders) + beside_mw).max())
+    critical_peak = float((site_mw + beside_mw).max())
 
     gp = params.get("generators")
     # A slack row is a modelling device, not an asset (GK A (25), #1461 S1).
@@ -844,7 +852,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
         not_credited=tuple(not_credited),
         assumptions={
             "critical_bus": crit,
-            "critical_peak_mw": peak,
+            "critical_peak_mw": critical_peak,
             "source_bus": src,
             "source_demand_mw": source_demand,
             # Components taken as failed for want of outage data (C1).
