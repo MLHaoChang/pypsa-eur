@@ -29,6 +29,7 @@
 import { CaseDownloadButton } from '../components/downloads/CampusCaseDownloads'
 import { EmtResults } from './CampusEmtResults'
 import { incompleteWords, ModelAssignment } from './CampusModelAssignment'
+import { criticalHourWords } from './criticalHourWords'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -255,7 +256,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         <div data-testid="campus-intro">
           <PageSection title={PART_TITLE[part]} hint="From the solved hub to its electrical design">
             <p className="text-[12px] text-muted">
-              A steady-state AC load-flow study at the hub's critical hours. It sizes the transformers and the
+              A steady-state AC load-flow study of the hub. It solves every hour, then checks the worst ones in full. It sizes the transformers and the
               reactive compensation, checks short circuit against the switchgear, and checks the PCC against
               the chosen grid code. It is not a dynamic study, and not a compliance certificate.
             </p>
@@ -1138,10 +1139,23 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
       </PageSection>
 
       <PageSection title="Critical hours" count={r.selection.length} hint="selected per investment period">
+        {req.hours_total != null && (
+          <p className="mb-1.5 text-[12px] text-muted" data-testid="hours-checked">
+            {`The load flow was solved for all ${req.hours_total.toLocaleString('en-US')} hours. The hours below `
+              + 'include the worst one for each limit, and these were checked in full.'}
+          </p>
+        )}
+        {!!req.hours_unsolved && (
+          <p className="mb-1.5 text-[12px] text-warn" data-testid="hours-unsolved">
+            {`In ${req.hours_unsolved.toLocaleString('en-US')} ${req.hours_unsolved === 1 ? 'hour' : 'of these hours'} at least one case has no load-flow solution. `
+              + 'A check that needs such an hour can’t pass: it reads “not checked”. '
+              + 'Check the site’s data for the hours marked “no load-flow solution” below.'}
+          </p>
+        )}
         <ul className="text-[12px] space-y-0.5">
           {r.selection.map(s => (
             <li key={`${s.period}-${s.hour}`} className="tabular-nums">
-              {s.period} · h{s.hour} <span className="text-muted">— {s.reasons.join(', ')}</span>
+              {s.period} · h{s.hour} <span className="text-muted">— {s.reasons.map(criticalHourWords).join(', ')}</span>
             </li>
           ))}
         </ul>

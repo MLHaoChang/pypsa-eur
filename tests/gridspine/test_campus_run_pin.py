@@ -13,6 +13,10 @@ significant digits, so a solver's last-digit noise between platforms does
 not move them, and a changed figure does. ``campus_manifest.json`` is
 pinned without ``network_path`` and ``network_sha256``, which name the
 temporary network file of each run.
+
+E6-17 changed two of them on purpose: the sizing adds the worst hours of the
+whole year to ``campus_selected.csv`` with their reasons, and says in
+``campus_requirement.json`` how many hours it solved and checked.
 """
 
 from __future__ import annotations
@@ -127,8 +131,8 @@ MASTER = {
         "campus_pcc.csv": "26c86d86f697296d",
         "campus_reactive.csv": "6afc0fe26106f784",
         "campus_reported_requirements.json": "700196ca79a9dfae",
-        "campus_requirement.json": "54c5cf021141b40d",
-        "campus_selected.csv": "7c6bd957dc229506",
+        "campus_requirement.json": "f3383f2c5f4e9fe2",
+        "campus_selected.csv": "e0e55c625b108faa",
         "campus_short_circuit.csv": "aeeadb05e159dd55",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "bf0e05bf9c738699",
@@ -153,8 +157,8 @@ MASTER = {
         "campus_pcc.csv": "26c86d86f697296d",
         "campus_reactive.csv": "31329d893aacfc34",
         "campus_reported_requirements.json": "700196ca79a9dfae",
-        "campus_requirement.json": "54c5cf021141b40d",
-        "campus_selected.csv": "7c6bd957dc229506",
+        "campus_requirement.json": "f3383f2c5f4e9fe2",
+        "campus_selected.csv": "e0e55c625b108faa",
         "campus_short_circuit.csv": "0c2700246a188390",
         "campus_sizing_compensation.csv": "3090c7f548810417",
         "campus_sizing_trafo.csv": "2fca442a6fa7d81a",
