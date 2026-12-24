@@ -350,8 +350,10 @@ FILTER_NO_SCAN = "the harmonic scan of this run did not complete, so no filter i
 #: What a filter design, its basis or its stored tables raise when they cannot be read or computed (a
 #: ``ContractError`` is a ValueError): the stage and the reads catch these by name, never every exception.
 FILTER_READ_ERRORS = (OSError, ValueError, LookupError, TypeError, ArithmeticError)
-#: An indicative (IEEE 519 unknown, or a limit not judged) set is shown with its note only, never with figures to build from (W1).
-FILTER_INDICATIVE_SHOWN = ("candidate", "kind", "bus", "verdict", "spectrum", "note", "not_judged", "label")
+#: An indicative (IEEE 519 unknown, or a limit not judged) set is shown with its note and which limits it
+#: fails, never with figures to build from (W1).
+FILTER_INDICATIVE_SHOWN = ("candidate", "kind", "bus", "verdict", "tdd_verdict", "voltage_verdict", "resonance_verdict",
+                           "duty_verdict", "spectrum", "note", "not_judged", "label")
 
 
 def filter_state(rows: pd.DataFrame) -> str:

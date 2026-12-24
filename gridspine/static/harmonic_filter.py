@@ -76,8 +76,10 @@ the lowest fault level is not the worst: a stronger grid takes more of the curre
 filter, and one in between can be worst of all. Each corner is held to the current limits, the grid
 code's harmonic voltage limits, the duty and the resonance clearance over the whole range from
 ``Site.sk_mva`` to ``Site.sk_max_mva``, proven by bounds, not by sampling. What cannot be judged
-(no stated maximum, no voltage limits, a background measured at some of the orders only) turns a
-pass into ``unknown`` and is named in ``not_judged``; a fail at a known level stays a fail.
+(a fault level nobody stated, no voltage limits, a background measured at some of the orders only) turns a
+pass into ``unknown`` and is named in ``not_judged``. An end that is only assumed is left out
+(``_at_known_levels``): a fail at a level somebody stated stays a fail; with neither end stated, a fail
+at the assumed level is ``unknown`` too, its figures in ``blocking``.
 
 **IEEE 519 unknown.** With no harmonic spectrum, a set that clears every resonance is ``unknown``,
 never ``chosen``: its duty covers the fundamental only (``FUNDAMENTAL_ONLY``) and its note says so
@@ -484,6 +486,8 @@ NONE_KNOWN = (
 SMALLEST_KNOWN = (
     "the smallest set that passes for the known sources, not a passing design"
 )
+#: A set over a limit at a fault level nobody stated: neither a pass nor a fail.
+LEVEL_OPEN = "over a limit at the fault level in the Campus file, which is only assumed, so the set is not judged"
 #: A set blocked by a resonance alone while a source has no inputs: neither a pass nor a fail.
 RESONANCE_OPEN = "a resonance is too close, but a source without inputs can still move it, so the set is not judged"
 SMALLEST_JUDGED = (
@@ -519,8 +523,8 @@ class Site:
     first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty. ``generation``:
     the site's generation that is no harmonic source (``tdd_table``'s ``generation_by_poc``).
 
-    ``sk_max_mva``: the highest fault level, None when nobody stated it. ``sk_typical``:
-    ``sk_mva`` is only typical for the voltage. ``limits``: the grid code's harmonic
+    ``sk_max_mva``: the highest fault level, None when nobody stated it. ``sk_min_stated``: whether
+    somebody stated ``sk_mva``, else it is only assumed. ``limits``: the grid code's harmonic
     voltage limits (``harmonics.Limits``). With any of them open, a set can fail but never pass.
     """
 
@@ -541,7 +545,7 @@ class Site:
     scan_notes: tuple = ()
     generation: tuple = ()
     sk_max_mva: float | None = None
-    sk_typical: bool = False
+    sk_min_stated: bool = True
     limits: object = None
     background_pct: dict = dataclasses.field(default_factory=dict)
 
@@ -634,18 +638,30 @@ def _status(verdict: str, note: str, tdd_before=None) -> dict:
     }
 
 
-#: What the user does about a missing maximum, where the filter is chosen.
-NO_SK_MAX = (
-    "The highest fault level is not stated. Enter the highest fault level your grid operator states in the Campus "
-    "file, under “Maximum short-circuit power (MVA)”, with its source set to Measured or Datasheet."
+#: What the user does about a fault level nobody stated, where the filter is chosen.
+NO_SK = (
+    "The {end} fault level is not known: the number in the Campus file is only assumed. Enter your grid operator's "
+    "figure there, under “{field} short-circuit power (MVA)”."
 )
-SK_MIN_TYPICAL = (
-    "The lowest fault level is a typical value for this voltage, not your grid operator's. Enter it in the Campus "
-    "file, under “Minimum short-circuit power (MVA)”."
+NO_SK_MAX = NO_SK.format(end="highest", field="Maximum")
+NO_SK_MIN = NO_SK.format(end="lowest", field="Minimum")
+NO_SK_BOTH = (
+    "The lowest and the highest fault level are not known: the numbers in the Campus file are only assumed. Enter "
+    "your grid operator's figures there, under “Minimum short-circuit power (MVA)” and “Maximum short-circuit power "
+    "(MVA)”."
 )
-NO_ORDER_LIMIT = "The grid code states no harmonic voltage limit for orders that the site emits ({orders})."
-NO_U_LIMITS = "The grid code states no harmonic voltage limits, so the harmonic voltage is not judged."
-NOT_MEASURED = "The measured background leaves out orders that the site emits ({orders}), so the harmonic voltage is not judged."
+NO_ORDER_LIMIT = (
+    "The grid code states no harmonic voltage limit for orders that the site emits ({orders}). Enter these limits in "
+    "the grid code, or choose a grid code that has them."
+)
+NO_U_LIMITS = (
+    "The grid code states no harmonic voltage limits, so the harmonic voltage is not judged. Enter them in the grid "
+    "code, or choose a grid code that has them."
+)
+NOT_MEASURED = (
+    "The measured background leaves out orders that the site emits ({orders}), so the harmonic voltage is not judged. "
+    "Measure these orders and add them to the background harmonics."
+)
 #: What an undecided limit reads, by the limit.
 TOO_CLOSE = "The {limit} is too close to call over the range of fault levels."
 
@@ -654,13 +670,30 @@ def _has_limits(limits) -> bool:
     return limits is not None and bool(limits.thd_pct is not None or limits.orders_pct)
 
 
+def _at_known_levels(site) -> Site:
+    """
+    The site with the fault levels somebody stated: an assumed end is no level to fail or pass at, so the
+    other end stands for both. With neither stated, the assumed ``sk_mva`` stays, and nothing is decided at it.
+    """
+    cases = dict(site.cases)
+    if not _positive(site.sk_max_mva):
+        cases.pop("max", None)
+        return dataclasses.replace(site, cases=cases or site.cases)
+    if site.sk_min_stated:
+        return site
+    if "max" in cases:
+        cases["min"] = cases["max"]
+    return dataclasses.replace(site, cases=cases, sk_mva=float(site.sk_max_mva))
+
+
 def _open_points(site, i_h) -> list:
     """Why a set of this site can fail but never pass, sources aside."""
     out = []
-    if not _positive(site.sk_max_mva):
-        out.append(NO_SK_MAX)
-    if site.sk_typical:
-        out.append(SK_MIN_TYPICAL)
+    no_max = not _positive(site.sk_max_mva)
+    if no_max or not site.sk_min_stated:
+        out.append(
+            NO_SK_MIN if not no_max else NO_SK_MAX if site.sk_min_stated else NO_SK_BOTH
+        )
     if not _has_limits(site.limits):
         out.append(NO_U_LIMITS)
     elif site.limits.orders_pct:
@@ -815,6 +848,8 @@ def design(site: Site) -> Design:
             return {"verdict": "unknown", "note": NO_SOURCE, "tdd_pct": None}
         return table.iloc[0].to_dict()
 
+    site = _at_known_levels(site)
+    known_level = site.sk_min_stated or _positive(site.sk_max_mva)
     i_h, demo = _sources(site)
     orders = _orders(site, i_h)
     scan_kw = dict(
@@ -825,11 +860,6 @@ def design(site: Site) -> Design:
         notes=site.scan_notes,
     )
     before = tdd()
-    # a maximum nobody stated is no level to fail at
-    cases = {
-        c: v for c, v in site.cases.items() if c != "max" or _positive(site.sk_max_mva)
-    }
-    site = dataclasses.replace(site, cases=cases or site.cases)
     base = hs.impedance_scan(site.net, site.poc_bus, site.cases, **scan_kw)
     triggers = _triggers(before, base.resonance)
     open_points = _open_points(site, i_h)
@@ -900,7 +930,13 @@ def design(site: Site) -> Design:
         if u_before["verdict"] == "fail":
             return status(
                 NOT_EVALUATED,
-                "; ".join([f"not evaluated: {u_before['text']}", *causes]),
+                "; ".join(
+                    [
+                        f"not evaluated: {u_before['text']}",
+                        *causes,
+                        *([] if known_level else open_points),
+                    ]
+                ),
                 before["tdd_pct"],
             )
         if open_points or close_before:
@@ -932,7 +968,9 @@ def design(site: Site) -> Design:
         [ASSUMED_NOTE]
         + ([DEMO_SPECTRUM] if demo else [])
         + (
-            ["IEEE 519 unknown before the filter, so its TDD is not judged"]
+            [
+                f"IEEE 519 unknown before the filter ({before['note']}), so its TDD is not judged"
+            ]
             if tdd_unknown
             else []
         )
@@ -978,10 +1016,10 @@ def design(site: Site) -> Design:
         if row["verdict"] == "pass" and chosen is None:
             row["verdict"], chosen, chosen_env = "chosen", branches, env
         elif row["verdict"] == "unknown":
-            if tdd_unknown:
+            if tdd_unknown and not row["blocking"]:
                 row["note"] += "; " + INDICATIVE
             if row["blocking"]:
-                row["note"] += "; " + RESONANCE_OPEN
+                row["note"] += "; " + (RESONANCE_OPEN if known_level else LEVEL_OPEN)
             elif not any(r["verdict"] == "unknown" and not r["blocking"] for r in rows):
                 row["note"] += "; " + (
                     SMALLEST_CLEARING
@@ -997,7 +1035,7 @@ def design(site: Site) -> Design:
         scans += scan_rows
     if chosen is None:
         for row in rows:
-            row["note"] += "; no candidate passes at every corner"
+            row["note"] += "; no candidate passes at every fault level"
     return Design(
         pd.DataFrame(rows, columns=list(COLUMNS)),
         pd.DataFrame(branch_rows, columns=list(BRANCH_COLUMNS)),
@@ -1122,6 +1160,7 @@ def _judge(
     u_orders = sorted({*i_h, *(int(h) for h in site.background_pct)})
     background = {int(h): v for h, v in site.background_pct.items()}
     nominal_u, u_verdict, unjudged = None, "pass", list(open_points)
+    known_level = _positive(site.sk_max_mva) or site.sk_min_stated
 
     def terms(bc, orders_, f):
         h_eff = np.asarray(orders_, dtype=float) * f
@@ -1327,7 +1366,11 @@ def _judge(
                 "c2_v_rated_kv": None if c2_rating[j] is None else c2_rating[j][0],
                 "c2_q_rated_mvar": None if c2_rating[j] is None else c2_rating[j][1],
                 "r_loss_fundamental_kw": fundamental[j],
-                "duty_verdict": "fail" if over[j] else "pass",
+                "duty_verdict": "pass"
+                if not over[j]
+                else "fail"
+                if known_level
+                else "unknown",
             }
         )
     failed = bool(blocking)
@@ -1340,10 +1383,12 @@ def _judge(
         and not any(over)
     )
     # what one level alone passes is not a pass over a range nobody stated the end of
-    whole = _positive(site.sk_max_mva) and not site.sk_typical
+    whole = _positive(site.sk_max_mva) and site.sk_min_stated
 
     def judged(verdict, limit, *needs):
-        """``verdict``, or unknown for a pass that is undecided or lacks what it needs."""
+        """``verdict``, or unknown for a pass that is undecided or lacks what it needs, or a fail at no known level."""
+        if not known_level:
+            return "unknown"
         too_close = TOO_CLOSE.format(limit=limit) in unjudged
         if verdict in ("pass", "clear") and (too_close or not all((whole, *needs))):
             return "unknown"
@@ -1379,7 +1424,7 @@ def _judge(
             not (background and set(i_h) - set(background)),
             not (judge_u and limits.orders_pct and set(i_h) - set(limits.orders_pct)),
         ),
-        "sk_min_mva": site.sk_mva,
+        "sk_min_mva": site.sk_mva if site.sk_min_stated else None,
         "sk_max_mva": site.sk_max_mva if _positive(site.sk_max_mva) else None,
         "h_p": h_p,
         "resonance_verdict": judged(res_verdict, "resonance clearance"),
@@ -1390,14 +1435,14 @@ def _judge(
         },
         "r_loss_kw": sum(w["r_loss_kw"] for w in worst),
         "r_loss_fundamental_kw": sum(fundamental),
-        "duty_verdict": "fail"
+        "duty_verdict": judged("fail", "capacitor duty limit")
         if any(over)
         else (
             FUNDAMENTAL_ONLY if tdd_unknown else judged("pass", "capacitor duty limit")
         ),
         "binding_corner": binding,
         "verdict": "reject"
-        if failed and not undecided
+        if failed and known_level and not undecided
         else ("unknown" if tdd_unknown or partial or unjudged else "pass"),
         "blocking": "; ".join(blocking),
         "not_judged": " ".join(dict.fromkeys(unjudged)),

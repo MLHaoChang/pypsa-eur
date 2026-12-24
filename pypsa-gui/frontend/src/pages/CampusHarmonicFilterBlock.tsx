@@ -41,7 +41,7 @@ function CandidateTable({ rows, notesOnly }: { rows: HarmonicFilterRow[]; notesO
               <th className={THR}>Branches</th>
               <th className={THR}>TDD before → after (%)</th>
               <th className={THR}>TDD limit (%)</th>
-              <th className={TH}>Voltage</th>
+              <th className={TH}>Harmonic voltage</th>
               <th className={TH}>Resonance</th>
               <th className={TH}>Duty</th>
             </>}
@@ -50,7 +50,8 @@ function CandidateTable({ rows, notesOnly }: { rows: HarmonicFilterRow[]; notesO
         </thead>
         <tbody>
           {rows.map((r, i) => {
-            const note = rowNoteWords(r)
+            // the full table has a column per limit, so a rejected set names them in the notes-only one alone
+            const note = notesOnly || r.verdict !== 'reject' ? rowNoteWords(r) : null
             return (
               <tr key={i} data-testid="filter-row" data-verdict={r.verdict} className="border-t border-border">
                 {!notesOnly && <td className="py-1 pr-3 align-top">{r.verdict === 'chosen' ? <span aria-label="Chosen set">✓</span> : null}</td>}
@@ -157,6 +158,10 @@ function RescanTable({ filter, candidate }: { filter: HarmonicFilterResults; can
   )
 }
 
+const mva = (v: number) => Number(v.toPrecision(4)).toLocaleString('en-GB')
+const judgedAt = (lo: number, hi: number) => (mva(lo) === mva(hi) ? `, judged at ${mva(lo)}\u00A0MVA`
+  : `, judged at every fault level from ${mva(lo)} to ${mva(hi)}\u00A0MVA`)
+
 /** The state line: one sentence, in words. */
 function stateLine(f: HarmonicFilterResults, chosen: HarmonicFilterRow | undefined, branches: HarmonicFilterBranch[]): string {
   const status = f.rows[0]
@@ -166,7 +171,7 @@ function stateLine(f: HarmonicFilterResults, chosen: HarmonicFilterRow | undefin
       return `Chosen: ${chosen?.branches ?? branches.length} ${(chosen?.branches ?? branches.length) === 1 ? 'branch' : 'branches'}, `
         + `${fig(chosen?.q_mvar)}\u00A0Mvar at ${chosen?.bus ?? 'the connection point'}, tuned to order ${orders}. `
         + `IEEE 519 TDD ${fig(chosen?.tdd_before_pct)}\u00A0% → ${fig(chosen?.tdd_pct)}\u00A0% (limit ${fig(chosen?.tdd_limit_pct)}\u00A0%)`
-        + `${chosen?.sk_min_mva != null && chosen?.sk_max_mva != null ? `, judged from ${fig(chosen.sk_min_mva, 4)} to ${fig(chosen.sk_max_mva, 4)}\u00A0MVA` : ''}.`
+        + `${chosen?.sk_min_mva != null && chosen?.sk_max_mva != null ? judgedAt(chosen.sk_min_mva, chosen.sk_max_mva) : ''}.`
     }
     case 'no filter needed': return 'No filter needed: IEEE 519, the harmonic voltage limits and the resonance scan pass at every fault level.'
     case 'not evaluated': return `Not evaluated: ${notEvaluatedWords(status?.note)}.`

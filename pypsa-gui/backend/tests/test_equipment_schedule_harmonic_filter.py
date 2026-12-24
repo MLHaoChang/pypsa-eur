@@ -210,7 +210,7 @@ def test_a_filter_for_the_known_sources_only_is_one_row_without_a_price(tmp_path
             "computed",
             "none needed: IEEE 519, the harmonic voltage limits and the resonance scan",
         ),
-        (NO_PASS, "not sized", "not sized: no candidate passes at every corner"),
+        (NO_PASS, "not sized", "not sized: no candidate passes at every fault level"),
         (
             dict(source="", spectrum=None),
             "not sized",
@@ -266,5 +266,5 @@ def test_the_screen_asks_for_the_missing_maximum_in_the_same_words():
     from pathlib import Path
 
     words = Path(__file__).parents[2] / "frontend/src/pages/harmonicFilterWords.ts"
-    assert f"'{hf.NO_SK_MAX}'" in words.read_text(encoding="utf-8")
-    assert f"'{hf.NO_U_LIMITS}'" in words.read_text(encoding="utf-8")
+    for text in (hf.NO_SK_MAX, hf.NO_SK_MIN, hf.NO_SK_BOTH, hf.NO_U_LIMITS):
+        assert f'"{text}"' in words.read_text(encoding="utf-8")

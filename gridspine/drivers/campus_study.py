@@ -1239,15 +1239,14 @@ def _pcc_sk_min(pcc: dict) -> float:
 
 
 def _stated_sk_max(pcc: dict) -> float | None:
-    """The PCC's highest fault level when someone stated it. The draft copies one fault level into both ends,
-    or takes a typical one, and marks them ``assumed``: that is no maximum, whatever its number. A campus file
-    drafted before this rule carries the same mark, so it reads the same."""
+    """The PCC's highest fault level when someone stated it, the project included. A value the draft had to assume
+    is no maximum, whatever its number: it is a copy of the other end, or typical for the voltage."""
     return float(pcc["sk_max_mva"]["value"]) if _is_stated(pcc.get("sk_max_mva")) else None
 
 
 def _is_stated(value) -> bool:
-    """Whether someone stated this campus value, rather than the draft assuming it."""
-    return isinstance(value, dict) and value.get("source") in ("measured", "datasheet")
+    """Whether someone stated this campus value, rather than the draft assuming it (``schema.sources``)."""
+    return isinstance(value, dict) and not is_assumed(value.get("source"))
 
 
 def _sk_source(campus: dict, n) -> tuple[str, bool]:
@@ -1723,7 +1722,7 @@ def _filter_site(run_dir, profile, profile_dirs):
                    basis=(hf.EACH_LEVEL, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
                    background_pct=dict(background["orders_pct"]) if background else {},
                    generation=synchronous_generation(n), sk_max_mva=_stated_sk_max(pcc),
-                   sk_typical=_sk_source(spec, n)[1],
+                   sk_min_stated=_is_stated(pcc["sk_min_mva"]),
                    limits=hm.limits_from_profile(code)[0])
     return site, code, campus, spec
 
@@ -1777,7 +1776,7 @@ def _filter_basis(site, spec, q_band) -> dict:
     campus_spec = hashlib.sha256(json.dumps(_plain_json(spec), sort_keys=True).encode()).hexdigest()
     return _plain_json({
         "poc": site.poc, "sk_mva": site.sk_mva, "sk_max_mva": site.sk_max_mva,
-        "sk_typical": site.sk_typical,
+        "sk_min_stated": site.sk_min_stated,
         "limits": None if site.limits is None else [
             site.limits.thd_pct, {str(h): v for h, v in sorted((site.limits.orders_pct or {}).items())}],
         "i_l_mva": site.i_l_mva, "vn_kv": site.vn_kv,

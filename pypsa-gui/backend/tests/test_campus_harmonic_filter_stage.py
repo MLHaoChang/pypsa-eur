@@ -95,6 +95,16 @@ def test_the_run_designs_after_its_scan_and_reads_back_fresh(hub):  # noqa: F811
         "changed": [],
     }
 
+    # E6-02: a design stored before the rule on stated fault levels did not record who stated them.
+    record = run / ce.HARMONIC_FILTER_META
+    now = record.read_bytes()
+    old = json.loads(now)
+    old["basis"].pop("sk_min_stated")
+    record.write_text(json.dumps(old))
+    assert _filter(hub)["freshness"] == "stale"
+    assert _filter(hub)["changed"] == ["sk_min_stated"]
+    record.write_bytes(now)
+
     # A real input: the grid code republished with another clearance (limit_h).
     _publish(hub, harmonic_resonance_clearance_h={**CLEARANCE, "value": 0.4})
     assert _filter(hub)["freshness"] == "stale" and "limit_h" in _filter(hub)["changed"]

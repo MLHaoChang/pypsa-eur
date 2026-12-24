@@ -606,7 +606,7 @@ export interface HarmonicFilterRow {
   tdd_verdict?: string | null
   /** The harmonic voltage at the connection point with the set in place, against the grid code's limits. */
   voltage_verdict?: string | null
-  /** The range of fault levels it is judged over; `sk_max_mva` is null when nobody stated the highest. */
+  /** The range of fault levels it is judged over; an end is null when nobody stated it. */
   sk_min_mva?: number | null
   sk_max_mva?: number | null
   not_judged?: string | null

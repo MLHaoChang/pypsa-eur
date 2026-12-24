@@ -33,33 +33,62 @@ PLAIN_Q0 = 15.273229190991174
 
 
 def _run(tmp_path, n, edit=None):
-    """A run whose campus file states its highest fault level (the same as the lowest)."""
+    """A run whose campus file states its highest and its lowest fault level (the same)."""
 
     def stated(spec):
-        spec["campus"]["pcc"]["sk_max_mva"]["source"] = "datasheet"
+        for end in ("sk_max_mva", "sk_min_mva"):
+            spec["campus"]["pcc"][end]["source"] = "datasheet"
         if edit:
             edit(spec)
 
     return _run_as_drafted(tmp_path, n, stated)
 
 
-def test_a_drafted_copy_of_the_fault_level_is_no_maximum(tmp_path):
-    # the draft writes one fault level into both ends and marks both assumed
+def test_the_projects_one_fault_level_is_the_highest_and_the_lowest_is_asked_for(
+    tmp_path,
+):
+    # the draft takes the project's one level as the highest and assumes the same for the lowest
     run, _ = _run_as_drafted(tmp_path / "a", _hub(rated=(6.0, 2.0)))
     d = harmonic_filter_campus(run)
-    assert d.chosen is None and "chosen" not in set(d.rows["verdict"])
-    assert (d.rows["verdict"] != "pass").all() and d.rows["sk_max_mva"].isna().all()
-    assert d.rows["note"].str.contains(hf.NO_SK_MAX, regex=False).all()
-    # the same number stated by someone is a maximum: told by its source, not by being equal
+    assert d.chosen is None and not {"chosen", "pass"} & set(d.rows["verdict"])
+    # a fail at the level that is known stays one
+    assert "reject" in set(d.rows["verdict"])
+    assert set(d.rows["sk_max_mva"]) == {2000.0}
+    assert d.rows["note"].str.contains(hf.NO_SK_MIN, regex=False).all()
+    assert not d.rows["note"].str.contains(hf.NO_SK_MAX, regex=False).any()
+    # the same number stated by someone is a lowest level: told by its source, not by being equal
     run, _ = _run(tmp_path / "b", _hub(rated=(6.0, 2.0)))
     d = harmonic_filter_campus(run)
-    assert d.chosen is not None and set(d.rows["sk_max_mva"]) == {2000.0}
+    assert d.chosen is not None and set(d.rows["sk_min_mva"]) == {2000.0}
 
 
-def test_a_passing_campus_without_a_stated_maximum_is_not_cleared(tmp_path):
-    run, _ = _run_as_drafted(tmp_path, _hub(sk=1e5, rated=(1.0, 1.0)))
+@pytest.mark.parametrize(
+    "highest, lowest, asked",
+    [
+        ("project", "assumed", [hf.NO_SK_MIN]),
+        # a file drafted before the source marks
+        ("assumed", "assumed", [hf.NO_SK_BOTH]),
+        ("calculated", "user", [hf.NO_SK_MAX]),
+        ("assumed", "datasheet", [hf.NO_SK_MAX]),
+        ("measured", "calculated", [hf.NO_SK_MIN]),
+        ("user", "user", []),  # a number typed into the campus file
+        ("project", "measured", []),
+        ("measured", "datasheet", []),
+        ("datasheet", "project", []),
+    ],
+)
+def test_each_end_nobody_stated_is_asked_for_by_name(tmp_path, highest, lowest, asked):
+    def edit(spec):
+        for end, source in (("sk_max_mva", highest), ("sk_min_mva", lowest)):
+            spec["campus"]["pcc"][end]["source"] = source
+
+    run, _ = _run_as_drafted(tmp_path, _hub(sk=1e5, rated=(1.0, 1.0)), edit)
     row = harmonic_filter_campus(run).rows.iloc[0]
-    assert row["verdict"] == hf.NOT_EVALUATED and hf.NO_SK_MAX in row["note"]
+    texts = (hf.NO_SK_MAX, hf.NO_SK_MIN, hf.NO_SK_BOTH)
+    assert [t for t in texts if t in row["note"]] == asked
+    assert row["verdict"] == (hf.NOT_EVALUATED if asked else hf.NO_FILTER_NEEDED), row[
+        "note"
+    ]
 
 
 def test_a_typical_minimum_clears_nothing_until_someone_states_it(tmp_path):
@@ -80,10 +109,10 @@ def test_a_typical_minimum_clears_nothing_until_someone_states_it(tmp_path):
 
     typical = row("a", False)
     assert typical["verdict"] == hf.NOT_EVALUATED
-    assert hf.SK_MIN_TYPICAL in typical["note"]
+    assert hf.NO_SK_MIN in typical["note"]
     # the same number, stated: the text above can be acted on
     known = row("b", True)
-    assert hf.SK_MIN_TYPICAL not in known["note"]
+    assert hf.NO_SK_MIN not in known["note"]
     assert known["verdict"] == hf.NO_FILTER_NEEDED, known["note"]
 
 
@@ -293,7 +322,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
         ({"spec": {"campus": {"pcc": {"bus": "PoC", "vn_kv": 20.0}}}}, "campus_spec"),
         ({"generation": ({"component": "Generator", "unit": "g"},)}, "generation"),
         ({"sk_max_mva": 900.0}, "sk_max_mva"),
-        ({"sk_typical": True}, "sk_typical"),
+        ({"sk_min_stated": False}, "sk_min_stated"),
         ({"limits": hm.Limits(thd_pct=50.0, orders_pct={5: 2.0})}, "limits"),
         ({"q_band": {**band, "q_max_mvar": 6.0}}, "q_band"),
     ):
@@ -320,7 +349,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
         "poc",
         "sk_mva",
         "sk_max_mva",
-        "sk_typical",
+        "sk_min_stated",
         "limits",
         "i_l_mva",
         "vn_kv",

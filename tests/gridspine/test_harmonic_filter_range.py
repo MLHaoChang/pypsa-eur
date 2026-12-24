@@ -176,6 +176,7 @@ def test_a_failing_voltage_limit_is_never_no_filter_needed_nor_chosen(spec):
     "over, why",
     [
         ({"stated": False}, hf.NO_SK_MAX),
+        ({"sk_min_stated": False}, hf.NO_SK_MIN),
         ({"limits": None}, hf.NO_U_LIMITS),
         ({"limits": hm.Limits()}, hf.NO_U_LIMITS),
         ({"background_pct": {5: 0.1}}, hf.NOT_MEASURED.format(orders="7")),
@@ -509,13 +510,41 @@ def test_a_minimum_on_a_row_edge_is_held_to_the_row_below():
     assert len(small) and "chosen" not in set(small["verdict"])
 
 
-def test_a_typical_minimum_is_no_level_to_pass_on():
-    clean = _site(500, 900, 47, 20, {5: 0.5, 7: 0.3}, sk_typical=True)
+VERDICTS = ["tdd_verdict", "voltage_verdict", "resonance_verdict", "duty_verdict"]
+
+
+def test_an_assumed_lowest_level_passes_nothing():
+    clean = _site(500, 900, 47, 20, {5: 0.5, 7: 0.3}, sk_min_stated=False)
     row = hf.design(clean).rows.iloc[0]
-    assert row["verdict"] == hf.NOT_EVALUATED and hf.SK_MIN_TYPICAL in row["note"]
-    rows = hf.design(_site(500, 900, 47, 20, sk_typical=True)).rows
-    read = rows[["tdd_verdict", "voltage_verdict", "resonance_verdict", "duty_verdict"]]
-    assert not {"pass", "clear"} & set(read.to_numpy().ravel())
+    assert row["verdict"] == hf.NOT_EVALUATED and hf.NO_SK_MIN in row["note"]
+    rows = hf.design(_site(500, 900, 47, 20, sk_min_stated=False)).rows
+    assert not {"pass", "clear"} & set(rows[VERDICTS].to_numpy().ravel())
+    assert rows["sk_min_mva"].isna().all() and set(rows["sk_max_mva"]) == {900.0}
+
+
+@pytest.mark.parametrize(
+    "ends, over",
+    [((900, 900), {"sk_min_stated": False}), ((500, 500), {"stated": False})],
+)
+def test_an_assumed_level_fails_nothing_and_a_stated_one_does(ends, over):
+    """With one end assumed a set fails where it fails at the stated end alone, and nowhere else."""
+    got = hf.design(_site(500, 900, 47, 20, **over)).rows["verdict"]
+    alone = hf.design(_site(*ends, 47, 20)).rows["verdict"]
+    assert list(got == "reject") == list(alone == "reject")
+    assert set(got) == {"reject", "unknown"}
+
+
+def test_with_neither_end_stated_nothing_passes_or_fails():
+    rows = hf.design(_site(500, 900, 47, 20, stated=False, sk_min_stated=False)).rows
+    assert set(rows["verdict"]) == {"unknown"} == set(rows[VERDICTS].to_numpy().ravel())
+    over = rows["blocking"] != ""
+    assert over.any() and not over.all()  # the figures stay, the verdict does not
+    assert list(rows["note"].str.contains(hf.LEVEL_OPEN, regex=False)) == list(over)
+    assert rows["not_judged"].str.contains(hf.NO_SK_BOTH, regex=False).all()
+
+
+def test_two_equal_stated_ends_are_one_level():
+    assert set(hf.design(_site(500, 500, 47, 20)).rows["not_judged"]) == {""}
 
 
 def test_the_voltage_is_judged_when_no_current_standard_is_named():

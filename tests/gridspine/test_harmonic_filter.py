@@ -467,7 +467,9 @@ def test_a_corner_is_judged_against_the_nameplate():
 def test_the_notes_say_when_no_set_passes_and_when_orders_were_left_out():
     six = hf.design(_site("6-pulse"))  # fails 5, 7, 11, 13, 17, 23, 25
     assert six.chosen is None
-    assert six.rows["note"].str.contains("no candidate passes at every corner").all()
+    assert (
+        six.rows["note"].str.contains("no candidate passes at every fault level").all()
+    )
     assert (
         six.rows["note"]
         .str.contains(f"lowest {hf.MAX_BRANCHES} triggered orders only")

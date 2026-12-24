@@ -5,7 +5,7 @@ import { useUIStore } from '../store/uiStore'
 import CampusHarmonicFilterBlock, { FILTER_NOT_COMPUTED } from './CampusHarmonicFilterBlock'
 import CampusHarmonicScanSection, { OVERLAY_WORDS } from './CampusHarmonicScanSection'
 import {
-  FILTER_FAILED, FILTER_NO_SK_MAX, FILTER_OPEN_ROW, FILTER_RESONANCE_OPEN_ROW, FILTER_UNKNOWN_ROW, rowNoteWords, FILTER_GENERIC_NOT_EVALUATED, FILTER_GENERIC_UNKNOWN, freshnessLine, kindWords, notEvaluatedWords, notJudgedReasons, unknownWords,
+  FILTER_FAILED, FILTER_LEVEL_OPEN_ROW, FILTER_NO_SK_BOTH, FILTER_NO_SK_MAX, FILTER_NO_SK_MIN, FILTER_OPEN_ROW, FILTER_RESONANCE_OPEN_ROW, FILTER_UNKNOWN_ROW, rowNoteWords, FILTER_GENERIC_NOT_EVALUATED, FILTER_GENERIC_UNKNOWN, freshnessLine, kindWords, notEvaluatedWords, notJudgedReasons, unknownWords,
 } from './harmonicFilterWords'
 
 afterEach(() => cleanup())
@@ -84,14 +84,31 @@ describe('CampusHarmonicFilterBlock', () => {
     expect(screen.queryByTestId('filter-branches')).toBeNull()
   })
 
-  it('asks by name for a missing highest fault level where the filter is chosen, in every state', () => {
-    const note = FILTER_NO_SK_MAX
-    for (const [state, verdict] of [['indicative', 'unknown'], ['no passing set', 'reject'], ['not evaluated', 'not evaluated']] as const) {
+  it.each([['highest', FILTER_NO_SK_MAX], ['lowest', FILTER_NO_SK_MIN], ['lowest and highest', FILTER_NO_SK_BOTH]])('asks by name for a missing %s fault level where the filter is chosen, wherever an answer can change the result', (_, note) => {
+    for (const [state, verdict] of [['indicative', 'unknown'], ['not evaluated', 'not evaluated']] as const) {
       render(<CampusHarmonicFilterBlock filter={filter({ state, branches: [], scan: [], envelope: [], rows: [row({ verdict, note })] })} />)
-      expect(screen.getByTestId('filter-not-judged').textContent).toContain(FILTER_NO_SK_MAX)
+      expect(screen.getByTestId('filter-not-judged').textContent).toContain(note)
       expect(screen.getByRole('list', { name: 'Still open:' })).toBeTruthy()
       cleanup()
     }
+  })
+
+  it('says which limit an indicative run\'s rejected set fails, and asks nothing once every set fails', () => {
+    const reject = row({ verdict: 'reject', voltage_verdict: 'fail', note: FILTER_NO_SK_MAX })
+    render(<CampusHarmonicFilterBlock filter={filter({ state: 'indicative', branches: [], scan: [], envelope: [], rows: [row({ verdict: 'unknown', note: FILTER_NO_SK_MAX }), reject] })} />)
+    expect(screen.getAllByTestId('filter-row')[1].textContent).toContain('Fails: the harmonic voltage is over its limit.')
+    expect(screen.getByTestId('filter-not-judged')).toBeTruthy()
+    cleanup()
+    render(<CampusHarmonicFilterBlock filter={filter({ state: 'no passing set', branches: [], scan: [], envelope: [], rows: [reject] })} />)
+    expect(screen.queryByTestId('filter-not-judged')).toBeNull()
+  })
+
+  it('writes one level as one and a range with thousands separators', () => {
+    render(<CampusHarmonicFilterBlock filter={filter({ rows: [row({ sk_min_mva: 1200, sk_max_mva: 1800 })] })} />)
+    expect(screen.getByTestId('filter-line').textContent).toContain('judged at every fault level from 1,200 to 1,800\u00A0MVA')
+    cleanup()
+    render(<CampusHarmonicFilterBlock filter={filter({ rows: [row({ sk_min_mva: 1200, sk_max_mva: 1200 })] })} />)
+    expect(screen.getByTestId('filter-line').textContent).toContain('judged at 1,200\u00A0MVA')
   })
 
   it('a rejected candidate reads as a fail, and the voltage and the range are shown', () => {
@@ -100,7 +117,7 @@ describe('CampusHarmonicFilterBlock', () => {
     expect(rejected.textContent).toMatch(/Fail/)
     expect(rejected.textContent).not.toMatch(/Unknown/)
     expect(chosen.textContent).toContain('Passes')
-    expect(screen.getByTestId('filter-line').textContent).toContain('judged from 500 to 900')
+    expect(screen.getByTestId('filter-line').textContent).toContain('judged at every fault level from 500 to 900')
     expect(screen.queryByTestId('filter-not-judged')).toBeNull()
   })
 
@@ -134,7 +151,25 @@ describe('harmonic filter words', () => {
     expect(open({ note: 'a resonance is too close, but a source without inputs can still move it' })).toBe(FILTER_RESONANCE_OPEN_ROW)
     expect(open({ spectrum: 'none', note: FILTER_NO_SK_MAX })).toBe(FILTER_UNKNOWN_ROW)
     expect(open({ spectrum: 'vendor', note: FILTER_NO_SK_MAX })).toBe(FILTER_OPEN_ROW)
+    expect(open({ spectrum: 'none', note: 'over a limit at the fault level in the Campus file, which is only assumed, so the set is not judged' })).toBe(FILTER_LEVEL_OPEN_ROW)
+    expect(rowNoteWords(row({ verdict: 'reject', tdd_verdict: 'fail', resonance_verdict: 'flag', duty_verdict: 'fail' })))
+      .toBe('Fails: the current distortion is over the IEEE 519 limit; a resonance is too close to an order the site emits; a capacitor is over its duty limit.')
     expect(kindWords('single-tuned + single-tuned + c-type')).toBe('Single-tuned ×2 + C-type')
+  })
+})
+
+describe('what is still open', () => {
+  const reasons = (note: string) => notJudgedReasons([row({ verdict: 'unknown', note, not_judged: null })])
+  it.each([
+    ['The grid code states no harmonic voltage limit for orders that the site emits (23, 25). x', /^The grid code states no harmonic voltage limit for orders 23 and 25\. Enter these limits in the grid code, or/],
+    ['The grid code states no harmonic voltage limit for orders that the site emits (23). x', /for order 23\. Enter this limit in the grid code, or choose a grid code that has it\.$/],
+    ['The measured background leaves out orders that the site emits (5, 7, 11), so the harmonic voltage', /leaves out orders 5, 7 and 11, .* Measure these orders and add them to the background harmonics\.$/],
+    ['covers the known harmonic sources only, so its size and price are not final: no input for UPS 1, Rectifier B; next', /no inputs yet: UPS 1, Rectifier B\. Enter the harmonic spectrum/],
+    ['no harmonic source has inputs, so its size and price are not final: no input for UPS 1', /no inputs yet: UPS 1\./],
+    ['IEEE 519 unknown before the filter (the grid code names no current-distortion standard), so its TDD is not judged', /^IEEE 519 is not judged for this site: the grid code names no/],
+    ['IEEE 519 unknown before the filter (IEEE 519-2014 Table 2 (a), x; no input for A: b), so its TDD is not judged', /sources of the site have no inputs\.$/],
+  ])('keeps what the engine names and says what to do: %s', (note, words) => {
+    expect(reasons(note)).toEqual([expect.stringMatching(words)])
   })
 })
 

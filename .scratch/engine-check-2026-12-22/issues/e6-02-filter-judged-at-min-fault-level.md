@@ -46,9 +46,9 @@ The 500/900 MVA case must not choose 7.05 Mvar. It fails today, so it stays out 
 
 `gridspine/static/fault_range.py` finds the largest value over the whole range with a proof: on each interval of 1/S every order takes its own exact largest value, and intervals are halved until the limit is decided. `filter_range.py` applies it to current, voltage, duty and resonance; `harmonic_filter.py` calls it for every candidate and tolerance corner.
 
-- The maximum is known only when the campus file marks it Measured or Datasheet. The draft writes one fault level into both ends and marks both Assumed, so its copy is no maximum. Files from before this change carry the same marks and read the same.
-- No stated maximum: a pass becomes "not judged", a fail at the known level stays a fail. The filter block, the schedule and the export note ask for "Maximum short-circuit power (MVA)".
-- The minimum counts too: when it is only the typical value for the voltage and nobody stated it, a pass becomes "not judged" and the text asks for "Minimum short-circuit power (MVA)".
+- An end counts as stated when its source mark says that somebody stated it (`schema.sources.is_assumed` says no): typed in the form, measured, datasheet or the project. The draft takes the project's one fault level as the highest and assumes the same for the lowest; without a project level both are assumed. Files from before the marks have both ends Assumed.
+- An assumed end is no level to pass or fail at: the design is held to the stated end alone. A pass there is "not judged" until both ends are stated; a fail there stays a fail. With neither end stated, nothing passes or fails, and a set over a limit says that the level is only assumed.
+- The filter block, the schedule and the export note ask for the missing end or ends by name.
 - The harmonic voltage at the connection point is judged with the plant's current entering there and at each filter bus, and the worse counts. A set on the medium-voltage bus can cancel the transformer's reactance and lift the voltage, which the first view alone hides.
 - Each level is held to the row of its own Isc/IL, and to both rows at an edge. A fail that rests on that alone says so, since IEEE 519 takes the row from the maximum.
 - The sum of each order's own worst level is used for the duty first. Only when that is over a limit is the worst single level searched.

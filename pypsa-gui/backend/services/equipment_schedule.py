@@ -759,7 +759,7 @@ def _filters(run: Path) -> tuple[list, list]:
         governing = (
             note
             if state == "not evaluated"
-            else "not sized: no candidate passes at every corner"
+            else "not sized: no candidate passes at every fault level"
         )
         return _no_filter("not sized", governing), []
     row = next(r for r in design["rows"] if r["verdict"] == "chosen")
