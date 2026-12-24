@@ -26,7 +26,10 @@ from project_templates.eh_templates import (
     build_eh_datacenter_staged,
 )
 from services.adequacy import energization as E
-from tests.test_energy_hub_template_staged import at_the_nominal_rate
+from tests.test_energy_hub_template_staged import (
+    at_the_nominal_rate,
+    before_the_smoothing_mark,
+)
 
 TEMPLATES = pathlib.Path(__file__).resolve().parents[1] / "project_templates"
 LINK = "grid_import"
@@ -487,7 +490,7 @@ def test_d2a_an_unscheduled_network_keeps_its_pre_02b_key_and_reads_fresh():
 
 
 def test_d2a_the_fingerprint_of_an_unscheduled_template_is_pre_02b():
-    n = at_the_nominal_rate(build_eh_datacenter())
+    n = before_the_smoothing_mark(at_the_nominal_rate(build_eh_datacenter()))
     assert E.energization_frame(n) is None
     assert (
         _fps(n) == MASTER_FP_EH_DATACENTER
@@ -499,7 +502,7 @@ def test_d2a_a_build_shares_no_snapshot_index_with_an_earlier_one():
     # build must not inherit the name through a shared module-level index, or
     # its exact fingerprint moves (CI shard order exposed it on #1874).
     build_eh_datacenter().loads_t.p_set.index.name = "snapshot"
-    n = at_the_nominal_rate(build_eh_datacenter())
+    n = before_the_smoothing_mark(at_the_nominal_rate(build_eh_datacenter()))
     assert n.loads_t.p_set.index.name is None
     assert _fps(n) == MASTER_FP_EH_DATACENTER
 
