@@ -380,6 +380,71 @@ def test_without_a_battery_it_does_not_matter_whether_gensets_charge(lossless):
     assert short > 0
 
 
+def _way_out(name, units, back, arrives, store=()):
+    H = 48  # noqa: N806
+    return mc.PocketSpec(
+        name,
+        ((f"feeder {name}", 0.0, 50.0),),
+        np.full(H, 4.0),
+        units=units,
+        stores=store,
+        feeder_mw=(np.zeros(H),),
+        back_mw=(np.full(H, back),),
+        back_eff=(np.full(H, arrives),),
+    )
+
+
+@pytest.mark.parametrize(("arrives", "hub", "fuel"), [(1.0, 3.0, 660), (0.5, 2.0, 720)])
+def test_two_pockets_give_the_hub_no_more_than_it_needs(arrives, hub, fuel):
+    # Each has 4 MW, a genset of 7 and a way out for 2 MW. One gives 2, the other the
+    # rest, and the hub's battery gets nothing: fuel for 24 h, then all are short.
+    inputs = _site(
+        H=48,
+        load=hub + 8.0,
+        units=(_unit("a", 7.0), _unit("b", 7.0)),
+        tank=_tank(float(fuel), units=(("a", 0.4), ("b", 0.4)), charges=False),
+        storage=(mc.StorageSpec("s", 10.0, 500.0, 0.5, 1.0),),
+        pockets=(
+            _way_out("p", ("a",), 2.0, arrives),
+            _way_out("q", ("b",), 2.0, arrives),
+        ),
+    )
+    _, eue = mc.simulate(inputs, draws=1, seed=0, initial_soc_frac=0.0)
+    assert eue[0] == pytest.approx((hub + 8.0) * 24)
+
+
+def test_what_other_units_send_out_leaves_less_room_for_the_genset():
+    # The pocket's wind sends 1 of the 2 MW that can leave, so its genset adds 1, and
+    # the pocket's battery gets nothing. The hub lacks 3 of 5 MW all the time.
+    inputs = _site(
+        H=48,
+        load=9.0,
+        units=(_unit("wind", 5.0), _unit(GENSET, 7.0)),
+        tank=_tank(48 / 0.4, charges=False),
+        storage=(mc.StorageSpec("s", 10.0, 500.0, 0.5, 1.0),),
+        pockets=(_way_out("p", ("wind", GENSET), 2.0, 1.0, ("s",)),),
+    )
+    _, eue = mc.simulate(inputs, draws=1, seed=0, initial_soc_frac=0.0)
+    assert eue[0] == pytest.approx(3 * 48)
+
+
+def test_a_genset_that_replaces_what_its_pocket_draws_sends_nothing_out():
+    # The grid carries the hub's 2 MW, the genset the pocket's 4: 240 MWh in 24 h.
+    pocket = dataclasses.replace(
+        _way_out("p", (GENSET,), 2.0, 1.0), feeder_mw=(np.full(48, 10.0),)
+    )
+    inputs = _site(
+        H=48,
+        load=6.0,
+        units=(_unit(GRID, 2.0), _unit(GENSET, 7.0)),
+        tank=_tank(240.0, charges=False),
+        storage=(mc.StorageSpec("s", 10.0, 500.0, 0.5, 1.0),),
+        pockets=(pocket,),
+    )
+    _, eue = mc.simulate(inputs, draws=1, seed=0, initial_soc_frac=0.0)
+    assert eue[0] == pytest.approx(4 * 24)
+
+
 def test_what_the_pocket_s_battery_takes_from_the_feeder_its_units_must_give():
     # For 24 h the feeder brings 5 MW, all for the battery (a tenth is kept: 12 MWh),
     # so the genset carries the 4 MW: 240 of 480 MWh of fuel. Then no feeder: 24 h
