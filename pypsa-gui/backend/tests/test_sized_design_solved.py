@@ -35,12 +35,17 @@ def test_solved_datacenter():
 
 
 def test_solved_ammonia_staged():
-    _n, p = _solved("eh_ammonia_staged")
+    n, p = _solved("eh_ammonia_staged")
     assert p["by_carrier"] == pytest.approx({"solar": 140.0, "wind": 210.0}, abs=0.05)
     assert p["total_p_nom_mw"] == pytest.approx(350.0, abs=0.05)
     assert p["grid_connection_mw"] == 200.0 and p["grid_supply_mw"] == 1000.0
     assert set(p["grid_import_peak_by_period"]) == {"2027", "2030", "2035"}
-    assert p["grid_import_peak_mw"] == pytest.approx(95.47, abs=0.05)
+    drawn = n.links_t.p0["grid_import"].groupby(level=0).max()
+    for year, peak in p["grid_import_peak_by_period"].items():
+        assert peak == pytest.approx(drawn[int(year)], abs=0.05)
+    assert p["grid_import_peak_mw"] == pytest.approx(drawn.max(), abs=0.05)
+    # Plans of the same cost peak differently in 2035; none stays below 95.47 MW.
+    assert p["grid_import_peak_mw"] > 95.47 - 0.05
     assert p["connection_check"] == "within"
     lost = next(s for s in p["product_slacks"] if s["process_role"] == "shortfall")
     assert lost["carrier"] == "NH3 shortfall" and lost["p_nom"] == pytest.approx(

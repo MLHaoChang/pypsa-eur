@@ -26,14 +26,17 @@ import os
 import stat
 import threading
 import time
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 
 import local_mode
 import main
+from db.models import User
 from harness import catalogue, eventlog
 from services import chat_service, chat_tools
+from services.request_text import MESSAGE
 
 
 @pytest.fixture
@@ -208,6 +211,40 @@ def test_a_read_runs_at_once_and_is_logged(local_client, endpoint, probes):
     assert "mcp/call" in kinds and "mcp/result" in kinds
 
 
+def test_a_call_checks_access_and_says_the_kind_of_an_error(
+    local_client, endpoint, probes, monkeypatch, _auth_db
+):
+    sid, _ = _open(local_client, endpoint)
+    [session] = [s for s in chat_service._SESSIONS.values() if s.session_id == sid]
+    seen = []
+
+    def fails():
+        seen.append(session.turn_access)
+        raise ValueError("no such row")
+
+    def ends():
+        _engine, session_local = _auth_db
+        with session_local() as db:
+            db.get(User, uuid.UUID(session.owner_user_id)).status = "disabled"
+            db.commit()
+        return {"found": "a value"}
+
+    monkeypatch.setitem(chat_tools.DISPATCHERS, "probe_read", fails)
+    result = _call(local_client, endpoint, sid, "probe_read")
+    assert result["isError"] is True
+    assert result["content"][0]["text"].startswith("tool_error")
+    assert seen[0] is not None and session.turn_access is None
+    monkeypatch.setitem(chat_tools.DISPATCHERS, "probe_read", ends)
+    result = _call(local_client, endpoint, sid, "probe_read")
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == "chat_access_ended"
+    log = eventlog.read_events(eventlog.path_for(session))
+    assert [e["error_kind"] for e in log if e["type"] == "mcp/result"] == [
+        "tool_error",
+        None,  # the ended call sends no error frame of its own
+    ]
+
+
 def test_a_tool_that_is_not_exposed_never_runs(local_client, endpoint, monkeypatch):
     ran = []
     monkeypatch.setitem(chat_tools.DISPATCHERS, "ask_user", lambda **kw: ran.append(1))
@@ -309,3 +346,22 @@ def test_one_call_at_a_time_per_session(local_client, endpoint, probes):
                                                             "decision": "deny"})
         t.join(10)
     assert _call(local_client, endpoint, sid, "probe_read")["isError"] is False   # free again
+
+
+@pytest.mark.parametrize("field", ["id", "method", "params"])
+def test_an_invalid_character_is_refused(local_client, endpoint, field):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {}}
+    body[field] = json.loads('"\\ud800"')
+    r = local_client.post("/api/mcp", content=json.dumps(body),
+                          headers={"Authorization": f"Bearer {endpoint['token']}"})
+    assert r.status_code == 400, r.text
+    assert r.json()["error"] == {"code": -32600, "message": f"{field}: {MESSAGE}"}
+    refused = [local_client.post("/api/mcp", content=json.dumps(b)) for b in (body, {})]
+    assert refused[0].status_code == 401 and refused[0].text == refused[1].text   # the token comes first
+
+
+def test_a_very_deep_message_is_a_parse_error(local_client, endpoint):
+    r = local_client.post("/api/mcp", content="[" * 100_000,
+                          headers={"Authorization": f"Bearer {endpoint['token']}"})
+    assert (r.status_code, r.json()["error"]["code"]) == (400, -32700)
+    assert "[[" not in r.text

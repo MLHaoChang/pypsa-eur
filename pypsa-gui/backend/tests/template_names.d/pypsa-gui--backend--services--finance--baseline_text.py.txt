@@ -1,0 +1,1 @@
+_GROWTH_LABELS = {"it_mw": "The IT load", "energized_mw": "The energized import",

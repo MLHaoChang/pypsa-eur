@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): When the server fails or does not answer while a page loads, the app now says "The server can’t be reached", keeps the page's address and tries again by itself. It used to send signed-in users to the sign-in page. A page load also asks the server for its mode and the session once instead of twice, so a slow server delays it half as long.

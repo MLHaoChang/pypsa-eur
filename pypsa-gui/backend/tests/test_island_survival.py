@@ -99,10 +99,13 @@ def test_the_shipped_plan_survives_with_the_facts_of_its_own_rows(solved, tid):
     assert (
         out["critical_loads"] == ["hospital_load"] and out["seamless_bridge"] == "held"
     )
+    unfed = out["fuel"].pop("unchecked")
+    assert unfed and set(unfed) <= set(n.generators.index)
     assert out["fuel"] == {
         "status": "not checked",
         "reason": "the gensets have no fuel bus",
     }
+    out["fuel"]["unchecked"] = unfed
     assert sorted(out["fixed"]) == sorted(left) and left
     periods = [str(int(p)) for p in n.investment_periods] or ["None"]
     assert list(out["periods"]) == periods
@@ -218,6 +221,23 @@ def test_an_asset_added_since_the_solve_is_not_fixed_at_zero(solved):
         S.fix_design(n)
 
 
+def test_the_check_starts_what_the_plan_built_from_standstill(solved):
+    """E1-38: a genset the plan built was not running before the study, also once its size is fixed."""
+    from services.study.findings import copy_network
+
+    n = copy_network(solved["eh_microgrid"])
+    n.generators.loc["diesel_new", ["committable", "up_time_before"]] = [True, 1]
+    seen = {}
+
+    def solve(c, extra_functionality, **kw):
+        seen["before"] = c.generators.at["diesel_new", "up_time_before"]
+        return "warning", "infeasible"
+
+    S.survival(n, _island("eh_microgrid"), solve=solve)
+    assert seen["before"] == 0
+    assert n.generators.at["diesel_new", "up_time_before"] == 1
+
+
 def test_the_check_commits_only_the_gensets_the_own_solve_committed(solved):
     """I2: with linearised unit commitment on, a genset the own solve sized is not committed by the check."""
     raw = {**T.ISLAND_CONFIG["eh_microgrid"]}
@@ -279,9 +299,9 @@ def test_an_event_row_short_of_its_step_fails_with_the_shortfall_in_words(
 
     out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
     sentence = (
-        "the largest load step is 7.50 MW, but the grid formers can pick up at most 3.50 MW at the "
-        "instant (GFM storage at its rating 2.00 MW, the online gensets' load step 1.50 MW): "
-        "4.00 MW is missing."
+        "the largest load step is 7.50 MW, but the units that can form the island can pick up at most 3.50 MW at "
+        "once: grid-forming batteries 2.00 MW (from full charging to full output), running gensets 1.50 MW. 4.00 MW "
+        "is missing."
     )
     assert out["state"] == S.FAILS and out["shortfalls"] == [
         {"row": "Island-e2-up", "sentence": sentence}
@@ -403,7 +423,8 @@ def test_an_ok_solve_without_the_rows_is_not_a_pass(solved):
     )
     assert (out["state"], out["reason"]) == (
         S.NOT_EVALUATED,
-        "the island rows were not added to the solve",
+        "the study recorded no island limits, so what it checked is not known. "
+        "Run the study again.",
     )
 
 
@@ -678,6 +699,25 @@ def test_an_objective_that_is_not_a_finite_number_is_not_solved(objective):
     assert out["fixed"] == [] and out["periods"] == {} and out["missing"] == {}
 
 
+@pytest.mark.parametrize(
+    "facts, words",
+    [
+        ({"missing": {"genset": ["ghost"]}}, "which the network does not have"),
+        ({"critical_loads": []}, "no critical load"),
+        ({"periods": {"None": {"critical_peak_mw": 0.0}}}, "ask for 0 MW"),
+    ],
+)
+def test_a_check_that_left_a_limit_out_does_not_survive(solved, facts, words):
+    """Each clause of the shared rule on its own, not only skipped or empty facts."""
+
+    def solve(c, fn, **kw):
+        c._island_facts = {"critical_loads": ["hospital_load"], **facts}
+        return ("ok", "optimal")
+
+    out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
+    assert out["state"] == S.NOT_EVALUATED and words in out["reason"]
+
+
 def test_rows_the_solve_skipped_are_not_a_pass_and_missing_units_are_reported(solved):
     def solve(c, fn, **kw):
         c._island_facts = {"skipped": "dispatch-only solve"}
@@ -686,7 +726,8 @@ def test_rows_the_solve_skipped_are_not_a_pass_and_missing_units_are_reported(so
     out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
     assert (out["state"], out["reason"]) == (
         S.NOT_EVALUATED,
-        "the island rows were not added to the solve",
+        "this solve could not size any battery or generator, so it applied no "
+        "island limit.",
     )
 
     def solve(c, fn, **kw):
@@ -716,7 +757,8 @@ def test_only_the_port_columns_are_read_as_a_branch_s_ends():
 
 
 def test_a_real_time_limit_is_not_evaluated_never_survives(solved):
-    """F1: HiGHS stopped by its time limit ends status ok, condition time_limit, with the rows built."""
+    """F1: HiGHS stopped by its time limit without a plan ends status warning (E1-56), condition time_limit, with
+    the rows built."""
     seen = {}
 
     def solve(c, fn, **kw):
@@ -733,13 +775,13 @@ def test_a_real_time_limit_is_not_evaluated_never_survives(solved):
         return ending
 
     out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
-    assert seen == {"ending": ("ok", "time_limit"), "rows": True}
+    assert seen == {"ending": ("warning", "time_limit"), "rows": True}
     assert (out["state"], out["reason"]) == (
         S.NOT_EVALUATED,
         "the island check's solve ended time limit, not optimal",
     )
     assert out["solves"] == 1 and out["solver"] == {
-        "status": "ok",
+        "status": "warning",
         "condition": "time_limit",
     }
     assert out["binding"] == []
@@ -826,6 +868,37 @@ def test_the_rows_stay_skipped_by_default_on_a_dispatch_only_solve(solved):
     S.fix_design(c)
     facts = I.add_island_rows(c, c.snapshots, _island("eh_microgrid"))
     assert facts == {
-        "skipped": "dispatch-only: nothing the rows can size is extendable"
+        "skipped": "dispatch-only: nothing the rows can size is extendable",
+        "fixed": [
+            "diesel_1",
+            "diesel_2",
+            "diesel_3",
+            "diesel_new",
+            "island_battery",
+            "bess_new",
+        ],
     }
     assert c._island_facts == facts
+
+
+def test_a_switched_off_on_off_genset_changes_neither_solve(solved):
+    """E3-12: it stopped the plan with the island rows and the check with a KeyError."""
+    n = T.BUILDERS["eh_microgrid"]()
+    n.add(
+        "Generator",
+        "g off",
+        bus=n.generators.at["diesel_1", "bus"],
+        p_nom=5.0,
+        marginal_cost=1.0,
+        committable=True,
+        p_min_pu=0.3,
+        ramp_limit_up=0.2,
+        active=False,
+    )
+    _own_solve(n, "eh_microgrid")
+    without = solved["eh_microgrid"]
+    assert n.objective == pytest.approx(without.objective)
+    kept = ("state", "reason", "shortfalls", "binding")
+    island = _island("eh_microgrid")
+    results = [S.survival(x, island) for x in (n, without)]
+    assert [results[0][k] for k in kept] == [results[1][k] for k in kept]

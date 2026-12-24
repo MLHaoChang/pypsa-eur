@@ -278,3 +278,12 @@ def test_catalogue_dispatcher_route_and_toolset_parity():
     assert 'compare_project_runs' in toolsets.CONTROL_TOOLS
     tool = next(t for t in catalogue.TOOLS if t['name'] == 'compare_project_runs')
     assert tool['input_schema']['required'] == ['run_id', 'baseline_run_id']
+
+
+def test_the_percentage_keeps_the_deltas_sign_for_a_negative_baseline(roots):
+    root = roots['root_for'](PROJECT)
+    _publish(root, 'fg-base', metrics={'objective': {'value': -100.0, 'unit': 'EUR'}})
+    _publish(root, 'fg-run', metrics={'objective': {'value': -80.0, 'unit': 'EUR'}})
+    delta = re_.compare_project_runs('fg-run', 'fg-base')['deltas']['objective']
+    assert delta['delta']['value'] == 20.0
+    assert delta['delta_pct'] == 20.0

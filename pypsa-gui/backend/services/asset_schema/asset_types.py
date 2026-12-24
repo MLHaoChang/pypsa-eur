@@ -33,6 +33,8 @@ OFFTAKE = r"(^|[^a-z])(h2|hydrogen)([^a-z]|$)|heat|gas"
 BATTERY = r"batter|li-?ion|bess"
 ELECTRICAL = r"^(ac|dc|electricity|electric|el|power)?$"
 NEVER = r"(?!)"
+#: A load that serves computers, as the data-centre templates and people name it.
+DATA_HALL_NAME = r"(^|[^a-z])it[ _-]?load|data[ _-]?(hall|cent)"
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,9 @@ class Match:
     has_bus2: bool = False
     port: str | None = None
     generic_unless: str | None = None
+    name: str | None = (
+        None  # regex on the component's own name; ignores case, as the others do
+    )
 
     def as_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"component": self.component}
@@ -80,6 +85,8 @@ class Match:
             d["port"] = self.port
         if self.generic_unless is not None:
             d["generic_unless"] = self.generic_unless
+        if self.name is not None:
+            d["name"] = self.name
         return d
 
 
@@ -283,20 +290,30 @@ ASSET_TYPES: tuple[AssetTypeSpec, ...] = (
         _ONE,
     ),
     AssetTypeSpec(
-        "load",
+        "dataHall",
         "Data hall",
         "Data halls",
         "demand",
-        "load_elec",
+        "server",
         (
             Match("Link", carrier=r"data.?cent", port="bus0"),
-            Match("Load", generic_unless=ELECTRICAL),
+            Match("Load", carrier=r"data.?cent"),
+            Match("Load", carrier=ELECTRICAL, name=DATA_HALL_NAME),
         ),
         # A data hall drawn from a Link draws at its input side; one drawn from a Load at its bus.
         (
             Port("bus0", "Power in", "AC", component="Link"),
             Port("bus", "Connected to", component="Load"),
         ),
+    ),
+    AssetTypeSpec(
+        "load",
+        "Electrical load",
+        "Electrical loads",
+        "demand",
+        "load_elec",
+        (Match("Load", generic_unless=ELECTRICAL),),
+        _ONE,
     ),
     # Infrastructure
     AssetTypeSpec(

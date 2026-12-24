@@ -86,7 +86,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from services.adequacy.mc import MAX_DRAWS, mc_adequacy
+from services.adequacy.mc import MAX_DRAWS, mc_adequacy, relief_key
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +136,7 @@ def unit_nameplate_mw(u) -> float:
     return nameplate if math.isfinite(nameplate) else 0.0
 
 
-def elcc_candidates(n, cfg=None) -> list[dict]:
+def elcc_candidates(n, cfg=None, island=None) -> list[dict]:
     """
     Every asset in ``n`` whose capacity credit this module can price, as
     ``[{kind, name, nameplate_mw}, …]`` sorted by nameplate DESCENDING with
@@ -187,7 +187,8 @@ def elcc_candidates(n, cfg=None) -> list[dict]:
     scope = loop_scope(n)
     side = fleet_side(n, scope)
     must_take = must_take_generators(side)
-    inputs = assemble_fleet(n, scope, side=side, vre_assets=must_take, cfg=cfg)
+    inputs = assemble_fleet(n, scope, side=side, vre_assets=must_take, cfg=cfg,
+                            island=island)
 
     # Phase 12c-pre: a profiled unit's nameplate for the bracket is its
     # best hour, max_h(a_{i,h}) — the firm block then dominates the unit
@@ -290,6 +291,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     set — the v2 review's MINOR 10, closed by construction rather than by
     trust. Content, never ``id()``.
     """
+    from services.adequacy.plant_chain import plant_key
+
     h = hashlib.sha256()
     for u in inputs.units:
         prof = getattr(u, "profile", None)
@@ -302,6 +305,7 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         # review, finding 4).
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
         h.update(b"\x1e")
+        h.update(plant_key(u))
     h.update(b"\x1d")
     for st in inputs.storage:
         cs = getattr(st, "capacity_series", None)
@@ -309,6 +313,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
                  f"{float(st.eff_store)!r}\x1f{float(st.eff_dispatch)!r}\x1f"
                  f"{float(getattr(st, 'q', 0.0))!r}\x1e".encode())
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
+        es = getattr(st, "energy_series", None)
+        h.update(b"" if es is None else b"\x1f" + np.asarray(es, dtype=np.float64).tobytes())
         h.update(b"\x1e")
     h.update(b"\x1d")
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())
@@ -326,12 +332,27 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         h.update(f"\x1b{p.name!r}\x1f{tuple(p.feeders)!r}\x1f"  # repr-ok: key
                  f"{tuple(p.units)!r}\x1f{tuple(p.stores)!r}\x1f".encode())  # repr-ok: key
         h.update(np.ascontiguousarray(p.load, dtype=np.float64).tobytes())
+        for mw in p.feeder_mw:  # E4-06
+            h.update(np.ascontiguousarray(mw, dtype=np.float64).tobytes())
     # DC chain 72 PR 2a (GK A (55) M2): the planned outages, only when there
     # are any, so a key without windows is the key it always was.
     for i, m in getattr(inputs, "planned_out", ()) or ():
         m = np.asarray(m, dtype=bool)
         h.update(f"\x1a{int(i)}\x1f{m.size}\x1f".encode())
         h.update(np.packbits(m).tobytes())
+    # E4-03: the steps' length, only when it is not one hour, so an hourly
+    # key is the key it always was.
+    step_h = getattr(inputs, "step_h", None)
+    if step_h is not None:
+        h.update(b"\x19")
+        h.update(np.ascontiguousarray(step_h, dtype=np.float64).tobytes())
+    h.update(relief_key(inputs))
+    # E4-10: and where the hours stand for the year, each set of units out.
+    for share, out in getattr(inputs, "planned_states", ()) or ():
+        h.update(f"\x18{float(share)!r}".encode())  # repr-ok: hash key material
+        for i, m in out:
+            h.update(f"\x1a{int(i)}\x1f{len(m)}\x1f".encode())
+            h.update(np.packbits(np.asarray(m, dtype=bool)).tobytes())
     h.update(f"\x1d{int(draws)}\x1f{seed!r}\x1f{float(cov_target)!r}\x1f"
              f"{int(max_draws)}\x1f{int(batch)}".encode())
     for k in sorted(sim_kwargs or {}):

@@ -271,6 +271,32 @@ describe('GridspinePanel', () => {
     expect((await screen.findByTestId('study-error')).textContent).toContain('aborted during dispatch')
   })
 
+  it('names the failed stage by the label its row has', async () => {
+    api.status.mockResolvedValue({
+      ...completed, status: 'failed',
+      error: { stage: 'dispatch', element_ids: ['BESS'], cause: 'The planning study cannot carry it.' },
+    })
+    renderPanel()
+    expect((await screen.findByTestId('study-error')).textContent).toBe('Unit commitment: The planning study cannot carry it.')
+  })
+
+  it('names what the study does not carry of its source project, and says nothing when there is nothing', async () => {
+    const note = "Storage unit “BESS” on BUS_16 (50 MW) has no solved power in the saved project. "
+      + 'The study leaves out its fault contribution and its outage.'
+    api.status.mockResolvedValue({ ...completed, source_notes: [note], source_unchecked: ['Not checked: x.'] })
+    const view = renderPanel()
+    const [first, second] = within(await screen.findByTestId('source-notes')).getAllByRole('listitem')
+    expect(first.textContent).toBe('Not checked: x.')
+    expect(first.className).toContain('text-warn')
+    expect(second.textContent).toBe(note)
+    expect(second.className).not.toContain('text-warn')
+    view.unmount()
+    api.status.mockResolvedValue({ ...completed, source_notes: [] })
+    renderPanel()
+    await screen.findByTestId('stage-dispatch')
+    expect(screen.queryByTestId('source-notes')).toBeNull()
+  })
+
   it('explains a capacity-expansion project instead of erroring, on the 409 the backend returns', async () => {
     api.status.mockRejectedValue({ response: { status: 409, data: { detail: 'not planning' } } })
     renderPanel()
@@ -690,6 +716,44 @@ const assessed = (): ConnectionRow[] => [
             detail: "Sk''min 9000 MVA / on-site converter 100 MVA: strong", source: 'assumed' }),
   connRow({ hour: 19, check: 'load_trip', status: 'pass', value: 1.2, detail: 'voltage step +1.20 % at BUS_16' }),
 ]
+
+describe('an outage without a load flow solution', () => {
+  const why = 'the load flow found no solution in 2 of 4 outages, even before anything connects (A-B-1, A-B-2)'
+
+  it('gives no capacity figure and says why', async () => {
+    api.capacity.mockResolvedValue(capacityTable([capRow({
+      method: 'ac', capacity_mw: null, binding_kind: 'not_judged', binding_element: null,
+      binding_contingency: null, not_evaluated: why,
+    })]))
+    renderPanel()
+    const row = await screen.findByTestId('capacity-row-BUS_16')
+    expect(row.textContent).toContain('Not judged')
+    expect(row.textContent).toContain(why)
+    expect(row.textContent).not.toContain('455')
+    expect(within(row).getByText('AC').className).not.toMatch(/ok|success/)
+  })
+
+  it('names the outages that cut the grid beside a figure', async () => {
+    api.capacity.mockResolvedValue(capacityTable([capRow({
+      method: 'ac', capacity_mw: 80, not_evaluated: 'Not compared, since it cuts the grid in two: A-B-1',
+    })]))
+    renderPanel()
+    const row = await screen.findByTestId('capacity-row-BUS_16')
+    expect(row.textContent).toContain('80.0 MW')
+    expect(within(row).getByText('AC').className).toMatch(/ok|success/)
+    expect(row.textContent).toContain('cuts the grid in two: A-B-1')
+  })
+
+  it('shows the connection check as not judged', async () => {
+    api.connection.mockResolvedValue({ rows: [connRow({
+      check: 'connection', status: 'not_judged', value: null, unit: 'violations', limit: null, detail: why,
+    })] })
+    renderPanel()
+    const row = await screen.findByTestId('connection-check-connection')
+    expect(row.textContent).toContain('not judged')
+    expect(row.textContent).toContain(why)
+  })
+})
 
 describe('connection-point assessment', () => {
   it('assesses a facility entered from a capacity row and shows each check with its clause', async () => {

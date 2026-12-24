@@ -25,6 +25,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.adequacy import study_rules
 from services.adequacy.elcc import MAX_ELCC_ASSETS
 from services.adequacy.mc import MAX_DRAWS, MC_WARNING_V1
 
@@ -220,7 +221,7 @@ def _poll(client, timeout: float = 300.0) -> dict:
         r = client.get("/api/results/mc")
         assert r.status_code == 200, r.text
         body = r.json()
-        if body.get("status") in ("done", "failed"):
+        if body.get("status") in ("done", "failed", "aborted"):
             return body
         time.sleep(0.05)
     raise AssertionError(f"the MC run never finished: {body!r}")
@@ -271,6 +272,7 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
     assert "thread" not in body
     assert body["error"] is None
     assert isinstance(body.get("started_at"), float)
+    assert body[study_rules.KEY] == study_rules.mark()[study_rules.KEY]
 
     res = body["result"]
     assert res["engine"] == "mc"
@@ -311,6 +313,26 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
 
 
 # ── ★ the mutual-exclusion mesh ───────────────────────────────────────────
+
+
+def test_a_run_stopped_in_its_first_batch_is_stopped_without_a_result(
+    client, install_network, session_state, monkeypatch
+):
+    from services.adequacy import mc
+
+    install_network(_network())
+    real = mc._simulate_blocks
+
+    def stopped(inputs, **kw):
+        kw["stop_event"].set()
+        return real(inputs, **kw)
+
+    monkeypatch.setattr(mc, "_simulate_blocks", stopped)
+    r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert (body["status"], body["result"]) == ("aborted", None)
+    assert "before its first batch" in body["error"]
 
 
 def test_409_mesh_between_mc_frontier_sweep_and_solve(
@@ -845,3 +867,265 @@ def test_installed_is_the_capacity_the_mc_draws_with_its_basis():
         if got is not None:
             assert got == solved_capacity(n.generators.loc[name])
     assert _installed(n, "nope") is None
+
+
+# ── units on an assumed range (ASSUMED-RANGE-1) ───────────────────────────
+
+
+def _ranged(*names, bad=(20.0, 60.0)):
+    """Either unit carries the load alone; a unit without a range never fails."""
+    n = _network()
+    n.generators["p_nom"] = 120.0
+    n.generators["outage_rate_value"] = 0.0
+    for g in names:
+        n.generators.loc[g, "outage_rate_value"] = float("nan")
+        n.generators.loc[g, "outage_range"] = "own"
+        n.generators.loc[g, ["failures_per_year_good", "repair_hours_good"]] = 0.01, 5.0
+        n.generators.loc[g, ["failures_per_year_bad", "repair_hours_bad"]] = bad
+    return n
+
+
+def _check(client, install_network, n, target=8.76):
+    install_network(n)
+    _set_goal(target_lole_h=target)
+    r = client.post(
+        "/api/results/mc", json={"draws": 200, "seed": 5, "cov_target": COV}
+    )
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "done", body
+    return body["result"]
+
+
+def test_a_pass_of_the_check_that_rests_on_a_battery_without_data_is_held(
+    client, install_network
+):
+    """GK A2: through ``start_mc``, not only ``hold_check``."""
+    n = _ranged()  # both units never fail, so the goal is met
+    assert _check(client, install_network, n)["goal"]["verdict"] == "pass"
+    n = _ranged()
+    n.add("StorageUnit", "batt", bus="b", p_nom=10.0, max_hours=2.0)
+    result = _check(client, install_network, n)
+    assert result["goal"]["verdict"] == "not_confident"
+    assert result["goal"]["confident"] is False
+    missing = result["no_failure_data"]
+    assert missing["names"] == ["batt"] and missing["holds"] is True
+    assert missing["text"].startswith(
+        "Not decided. The goal is reached if “batt” never fails"
+    )
+
+
+def test_the_check_says_nothing_of_ranges_without_one(client, install_network):
+    assert "assumed_ranges" not in _check(client, install_network, _ranged())
+
+
+def test_the_check_names_the_unit_whose_range_decides(client, install_network):
+    n = _ranged("g1")
+    n.remove("Generator", "g2")
+    result = _check(client, install_network, n, target=100.0)
+    assert result["goal"]["verdict"] == "not_confident"
+    said = result["assumed_ranges"]
+    assert said["cause"] == "units" and said["deciding"] == [["g1"]]
+    assert said["good_case"]["lole_h_per_year"] < 100.0
+    assert said["bad_case"]["lole_h_per_year"] > 100.0
+    # The figures shown are those of the bad case.
+    assert result["metrics"]["lole_hours"] * 365 == pytest.approx(
+        said["bad_case"]["lole_h_per_year"]
+    )
+
+
+def test_the_check_reaches_the_goal_only_at_the_bad_ends_too(client, install_network):
+    result = _check(client, install_network, _ranged("g1"))
+    assert result["goal"]["verdict"] == "pass"
+    assert result["assumed_ranges"]["cause"] is None
+    assert [u["name"] for u in result["assumed_ranges"]["units"]] == ["g1"]
+
+
+def test_the_check_shows_the_average_of_a_plants_joint_failures(
+    client, install_network
+):
+    """A plant of four units through the whole check (E4-56): both cases differ and the hours shown are neither's."""
+    n = _ranged()
+    n.remove("Generator", "g2")
+    n.loads["p_set"] = 60.0
+    n.loads_t["p_set"] = n.loads_t["p_set"].iloc[:, :0]
+    for column, value in {"p_nom_mod": 30.0, "outage_rate_value": 0.2,
+                          "outage_rate_basis": "FOR", "mttr_hours": 4.0}.items():  # fmt: skip
+        n.generators[column] = value
+    result = _check(client, install_network, n, target=100.0)
+    said = result["assumed_ranges"]
+    assert said["plants"] == [{"name": "g1", "units": 4, "good": "low", "bad": "high"}]
+    shown = result["metrics"]["lole_hours"] * 365
+    good, average, bad = (
+        said[k]["lole_h_per_year"] for k in ("good_case", "average_case", "bad_case")
+    )
+    assert shown == pytest.approx(average) and len({good, average, bad}) == 3
+    assert bad > good
+
+
+def test_a_fleet_at_other_ends():
+    from services.adequacy import range_certificate as RC
+    from services.adequacy.assumed_ranges import End
+    from services.adequacy.link_supply import sampled_fleet
+
+    fleet = sampled_fleet(_ranged("g1", "g2"))
+    ends = {("generators", "g1"): End(1.0, 10.0), ("generators", "g2"): None}
+    at = {u.name: u for u in RC.fleet_at(fleet, ends).units}
+    assert (at["g1"].q, at["g1"].mttr_hours) == (10 / 8760, 10.0)
+    assert at["g2"].q == 0.0 and at["g2"].mttr_hours > 0.0
+
+
+def test_the_other_ends_keep_the_projects_common_cause_groups(tmp_path):
+    """The group takes its share of the rate of the case, not of the bad one."""
+    from services.adequacy import mc_loop_runner as M
+    from services.adequacy import range_certificate as RC
+    from services.adequacy import ram_inputs
+    from services.adequacy.assumed_ranges import End
+    from services.adequacy.link_supply import sampled_fleet
+
+    group = {"name": "same fuel", "kind": "gas_supply", "members": ["g1", "g2"]}
+    ram_inputs.save_groups(tmp_path, 0, [{**group, "beta": 0.1}], lambda g: None)
+    n = _ranged("g1", "g2")
+    fleet = sampled_fleet(n)
+    steps = M._ram_steps(n, str(tmp_path))
+    as_run, _block, _basis = M._common_cause(n, fleet, str(tmp_path))
+    assert steps(fleet) == as_run and len(as_run.common_cause) == 1
+
+    end = End(1.0, 10.0)
+    keys = [("generators", "g1"), ("generators", "g2")]
+    case = steps(RC.fleet_at(fleet, dict.fromkeys(keys, end)))
+    assert case.units[0].q < end.out
+    assert case.common_cause[0].q < as_run.common_cause[0].q
+
+
+def _undrawn_connection() -> pypsa.Network:
+    """100 MW behind one connection that is out for 500 h once in 1,000 years: 2,000 draws of a week hold no such
+    outage, so the simulation alone sees no shortfall, while the outage is worth 0.01 h."""
+    n = _network()
+    n.remove("Generator", ["g1", "g2"])
+    n.set_snapshots(pd.date_range("2030-01-01", periods=168, freq="h"))
+    n.add(
+        "Generator",
+        "connection",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        outage_rate_value=0.00005,
+        outage_rate_basis="FOR",
+        mttr_hours=500.0,
+    )
+    n.loads["p_set"] = 100.0
+    return n
+
+
+def test_an_outage_no_draw_holds_keeps_the_check_from_saying_reached(
+    client, install_network
+):
+    """Through the endpoint, so that a merge that drops the rule there is seen (second pass (18))."""
+    install_network(_undrawn_connection())
+    _set_goal(target_lole_h=0.005 * 8760 / 168)  # 0.005 h in the week
+    r = client.post(
+        "/api/results/mc", json={"draws": 200, "seed": 5, "cov_target": COV}
+    )
+    assert r.status_code == 200, r.text
+    result = _poll(client)["result"]
+    metrics, goal = result["metrics"], result["goal"]
+    assert metrics["lole_hours"] == 0.0 and metrics["lole_ci"][1] > 0.005
+    assert [r["name"] for r in metrics["rare_outages"]] == ["connection"]
+    assert goal["verdict"] == "not_confident" and goal["confident"] is False
+    assert goal["held_by"] == ["connection"]
+
+
+def test_every_case_of_the_check_is_simulated_as_the_first_one(
+    client, install_network, monkeypatch
+):
+    """The same draws, the project's groups and windows, and the rare-outage rule, at both ends."""
+    from services.adequacy import mc, rare_outages
+    from services.adequacy import mc_loop_runner as M
+
+    ran, judged, stepped = [], [], []
+    simulate, rule, steps_of = mc.mc_adequacy, rare_outages.against_goal, M._ram_steps
+
+    def spy_run(fleet, **kw):
+        ran.append((fleet, kw["seed"], kw["draws"]))
+        return simulate(fleet, **kw)
+
+    def spy_rule(metrics, fleet, target, **kw):
+        judged.append((fleet, kw["seed"]))
+        return rule(metrics, fleet, target, **kw)
+
+    def spy_steps(n, project_dir):
+        steps = steps_of(n, project_dir)
+        return lambda fleet: stepped.append(steps(fleet)) or stepped[-1]
+
+    monkeypatch.setattr(mc, "mc_adequacy", spy_run)
+    monkeypatch.setattr(rare_outages, "against_goal", spy_rule)
+    monkeypatch.setattr(M, "_ram_steps", spy_steps)
+    result = _check(client, install_network, _ranged("g1"))
+    assert result["assumed_ranges"]["cause"] is None
+    assert len(ran) == 2 and {(seed, draws) for _f, seed, draws in ran} == {(5, 200)}
+    assert [f for f, _s in judged] == [f for f, _s, _d in ran]
+    assert {s for _f, s in judged} == {5}
+    assert stepped == [ran[1][0]]
+
+
+def test_the_other_ends_keep_the_projects_maintenance_windows(tmp_path, monkeypatch):
+    from services.adequacy import mc_loop_runner as M
+    from services.adequacy import ram_inputs
+    from services.adequacy import range_certificate as RC
+    from services.adequacy.assumed_ranges import End
+    from services.adequacy.link_supply import sampled_fleet
+
+    window = {"component": "g1", "start_h": 0, "end_h": 2}
+    ram_inputs.save_windows(tmp_path, 0, [window], lambda w: None)
+    n = _ranged("g1")
+    fleet = sampled_fleet(n)
+    ends = {("generators", "g1"): End(1.0, 10.0)}
+    case = M._ram_steps(n, str(tmp_path))(RC.fleet_at(fleet, ends))
+    ((unit, out),) = case.planned_out
+    assert case.units[unit].name == "g1" and out[:2].all() and not out[2:].any()
+
+
+def test_a_battery_on_a_range_is_simulated_at_both_ends(client, install_network):
+    n = _ranged()
+    n.generators["p_nom"] = 1.0
+    n.add("StorageUnit", "b1", bus="b", carrier="battery", p_nom=120.0, max_hours=100.0)
+    n.storage_units["outage_rate_value"] = float("nan")
+    n.storage_units["outage_range"] = "own"
+    for col, v in (
+        ("failures_per_year_good", 0.01),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 80.0),
+        ("repair_hours_bad", 60.0),
+    ):
+        n.storage_units[col] = v
+    said = _check(client, install_network, n, target=100.0)["assumed_ranges"]
+    assert [u["name"] for u in said["units"]] == ["b1"]
+    assert said["good_case"]["lole_h_per_year"] < said["bad_case"]["lole_h_per_year"]
+
+
+def test_every_case_with_an_unknown_connection_is_simulated_with_both_battery_results(
+    client, install_network, monkeypatch
+):
+    """BATTERY-RELIEF-2 (B5) beside a range: a case without the second result would read as a stopped run."""
+    from services.adequacy import mc
+
+    beside = []
+    simulate = mc.mc_adequacy
+
+    def spy(fleet, **kw):
+        out = simulate(fleet, **kw)
+        beside.append((kw.get("beside"), out["batteries"].get("matters")))
+        return out
+
+    monkeypatch.setattr(mc, "mc_adequacy", spy)
+    n = _ranged("g1")
+    n.remove("Generator", "g2")
+    n.add("StorageUnit", "batt", bus="b", p_nom=5.0, max_hours=2.0, outage_rate_value=0.0,
+          outage_rate_basis="FOR", mttr_hours=1.0)  # fmt: skip
+    n.buses["eh_poc"] = True
+    result = _check(client, install_network, n, target=100.0)
+    assert result["metrics"]["batteries"]["connection_unknown"]
+    assert len(beside) > 1 and all(told for told, _matters in beside)
+    assert any(matters for _told, matters in beside)
+    assert "stopped" not in str(result["goal"]["settle_reason"])

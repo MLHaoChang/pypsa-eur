@@ -51,6 +51,8 @@ __all__ = [
     "blocking_study_detail",
     "study_in_flight_detail",
     "refuse_edit_during_live_study",
+    "corrected_since",
+    "corrected_since_field",
     "edited_since",
     "finished_study_record",
 ]
@@ -181,16 +183,92 @@ def _storage_dir(ctx=None):
     return getattr(ctx, "storage_dir", None)
 
 
-#: Why ``edited_since`` reads True with no edit: the record's link ranking was
-#: made before ``sweep.CLASS_B_RULE`` (coherence issue 15).
-LINK_SWEEP_RULE_CHANGED = "link_sweep_rule_changed"
-#: The same, on a record that cannot say whether anything else changed: what it
-#: shows outside the link ranking reads as for ``edited_since`` None.
-LINK_SWEEP_RULE_CHANGED_REST_UNKNOWN = "link_sweep_rule_changed_rest_unknown"
+def out_of_date_note(record, *, ctx=None, network=None) -> str | None:
+    """Why a finished study is out of date although nobody edited the project: a
+    rule it is from before changes its figures (``adequacy.study_rules``). None
+    otherwise. ``network`` is the record's own when it is not ``ctx``'s (or the
+    active project's)."""
+    from services.adequacy import study_rules
+
+    if not isinstance(record, dict) or record.get("status") == "running":
+        return None
+    if network is None:
+        network = getattr(ctx or PyPSAService.get_active_context(), "network", None)
+    rule = study_rules.outdated(record, network)
+    return rule.note if rule else None
+
+
+def out_of_date_field(record) -> dict:
+    """``out_of_date_note`` as a payload field; empty when there is none, so
+    every other payload keeps its keys."""
+    found = out_of_date_note(record)
+    return {"out_of_date_note": found} if found else {}
+
+
+def corrected_since(record, *, ctx=None) -> bool:
+    """Whether an app update corrected the reliability calculation after this
+    energy-hub study ran, so its figures may be wrong although nobody edited
+    the project (``engine_revision.outdated``, E4-02 and E4-03). A cause of its
+    own beside ``edited_since``, which stays about edits. ``ctx`` is the
+    project the record belongs to (the active one when None)."""
+    from services.adequacy.engine_revision import outdated
+
+    if not isinstance(record, dict) or record.get("status") == "running":
+        return False
+    if ctx is None:
+        try:
+            ctx = PyPSAService.get_active_context()
+        except Exception:  # noqa: BLE001  no project proves nothing
+            ctx = None
+    n = getattr(ctx, "network", None)
+    if not outdated(record, n, ctx):
+        return n is not None and outdated(record) and _inputs_moved(record, ctx)
+    return True
+
+
+def _inputs_moved(record, ctx) -> bool:
+    """Whether the open network is not provably the one the study read, so it
+    proves nothing about it: the report's input digest is missing or differs.
+    While a write is in flight the last network speaks (as every polled read)."""
+    from services.provenance_graph import runs
+    from services.study_chain import _quiet
+
+    stamp = (record.get("report") or {}).get("input_stamp")
+    digest = stamp.get("digest") if isinstance(stamp, dict) else None
+    if not digest:
+        return True
+    settled, current = runs.settled_input_fingerprint(
+        ctx, lambda: _quiet(ctx), recorded=digest
+    )
+    return settled and current != digest
+
+
+def corrected_since_field(record, *, ctx=None) -> dict:
+    """``{"corrected_since_study": True, "corrected_since_text": …}`` (the
+    cause in words) for a payload of that study, or ``{}``: only a study from
+    before a correction carries the keys."""
+    from services.adequacy.engine_revision import battery_cause, cause_text
+
+    if not corrected_since(record, ctx=ctx):
+        return {}
+    text = cause_text(record)
+    if ctx is None:
+        try:
+            ctx = PyPSAService.get_active_context()
+        except Exception:  # noqa: BLE001  no project proves nothing
+            ctx = None
+    n = getattr(ctx, "network", None)
+    if n is not None and (proven := cause_text(record, n, ctx)) != text:
+        # The network proves that the corrected calculation changes nothing here, if it is the study's own.
+        if not _inputs_moved(record, ctx):
+            text = proven
+    if battery := battery_cause(record, n):
+        text = f"{text} {battery}"
+    return {"corrected_since_study": True, "corrected_since_text": text}
 
 
 def edited_since(
-    record, *, revision: int | None = None, ctx=None, link_ranking: bool = True
+    record, *, revision: int | None = None, ctx=None, network=None
 ) -> bool | None:
     """Has an edit seam been crossed since this study STARTED? (P33b 10b)
 
@@ -227,15 +305,16 @@ def edited_since(
     an MC record from before them read none, so it reads True once a groups
     file exists (GK A (55) Q2-1).
 
+    A record that names the solve it measured (``solve_source``: the sweep and
+    the MC) also reads True once the adequacy readers show another solve
+    (`study_solve.shown_state`).
+
+    A study from before a rule that changes its figures reads True
+    (``out_of_date_note``).
+
     ``ctx`` names the context the record belongs to, for a caller that reads
     another project's records (with its ``revision``): a record without a
     folder reads that context's groups, never the active project's.
-
-    A record that holds a class-B link sweep from before it read solved sizes
-    (coherence issue 15) reads True when that sweep could have picked other
-    links on the project's network, and None when there is none to tell by.
-    ``link_ranking=False`` leaves that out, for a reader that shows nothing
-    from the ranking. ``edited_since_cause`` tells it from an edit.
     """
     if not isinstance(record, dict):
         return None
@@ -244,17 +323,22 @@ def edited_since(
     captured = record.get("network_revision")
     if not isinstance(captured, int) or isinstance(captured, bool):
         return None
-    other_project = revision is not None
     if revision is None:
         from services import dirty_state
 
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
-    if link_ranking:
-        moved = class_b_rule_moved(record, ctx=ctx, other_project=other_project)
-        if moved is not False:
-            return moved
+    # dc-expert 02: a sweep or an MC run names the solve it measured. When the readers now show another
+    # one (the study run again, or the user's own solve), it is stale without any edit.
+    if record.get("solve_source") is not None:
+        from services import study_solve
+
+        shown = study_solve.shown_state(ctx or PyPSAService.get_active_context())
+        if record["solve_source"] != study_solve.solve_name(shown):
+            return True
+    if out_of_date_note(record, ctx=ctx, network=network):
+        return True
     # The study record itself, not a campaign log entry of the same study
     # (`campaign.record_entry`), which carries no report and no basis.
     if record.get("study") == "eh_study":
@@ -282,56 +366,6 @@ def edited_since(
             return True
         return None if ram is None else changed
     return False
-
-
-def edited_since_cause(record) -> str | None:
-    """``LINK_SWEEP_RULE_CHANGED`` when that alone is why the active project's
-    ``record`` reads ``edited_since``, ``LINK_SWEEP_RULE_CHANGED_REST_UNKNOWN``
-    when other changes cannot be told; None otherwise, an edit included."""
-    if not edited_since(record):
-        return None
-    rest = edited_since(record, link_ranking=False)
-    if rest is None:
-        return LINK_SWEEP_RULE_CHANGED_REST_UNKNOWN
-    return None if rest else LINK_SWEEP_RULE_CHANGED
-
-
-def cause_field(key: str, record) -> dict:
-    """``{key: cause}`` beside an ``edited_since`` flag; empty for an edit."""
-    cause = edited_since_cause(record)
-    return {key: cause} if cause else {}
-
-
-def class_b_rule_moved(
-    record: dict, *, ctx=None, other_project: bool = False
-) -> bool | None:
-    """Whether ``record`` holds a class-B sweep made before
-    ``sweep.CLASS_B_RULE`` that could have picked other links; None when
-    the record or the network cannot be read. ``other_project``: the record's
-    project need not be the active one, so that one is not read."""
-    from services.adequacy import sweep
-
-    if record.get(sweep.CLASS_B_RULE_KEY) == sweep.CLASS_B_RULE:
-        return False
-    if record.get("study") == "eh_study":
-        held = record
-        for key in ("report", "sections", "fmea_top", "payload"):
-            held = held.get(key)
-            if not held:
-                return False
-            if not isinstance(held, dict):
-                return None
-    elif not ("rows" in record and "base_restore_status" in record):
-        return False  # not the FMEA sweep's record
-    if ctx is None and not other_project:
-        ctx = PyPSAService.get_active_context()
-    network = getattr(ctx, "network", None)
-    if network is None:
-        return None
-    try:
-        return sweep.class_b_rule_moved(network)
-    except Exception:  # noqa: BLE001 - an unreadable network cannot vouch for it
-        return None
 
 
 def _ram_record_changed(record: dict) -> bool | None:

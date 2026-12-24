@@ -83,15 +83,16 @@ def test_every_entry_carries_every_field_tagged():
                 assert set(e[f]) >= {"value", "source"}, (e["id"], f)
 
 
-#: sha256 of the shipped library: the defaults pack 2026-12-19 manifest pins the same bytes
+#: sha256 of the shipped library: the defaults pack 2026-12-24 manifest pins the same bytes
 #: (2026-10-23 .. 2026-10-30 pinned the library before the 220/110 kV units, 2026-11-06 .. 2026-11-10
-#: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2).
-SHIPPED_SHA256 = "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67"
+#: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2, 2026-12-19 before the 110/33 kV units,
+#: 2026-12-22 before the 33/11 kV prices of 16 to 40 MVA).
+SHIPPED_SHA256 = "0ca2fb5b6cc28c780212452dd41781bc3598da3b6a8a7bcb8a1b01743b793462"
 #: How many cost fields of each kind are cited reference values (tag literature).
 LITERATURE_COUNTS = {
-    ("transformers", "capex_eur"): 29,
-    ("transformers", "opex_frac"): 34,
-    ("transformers", "lifetime_a"): 34,
+    ("transformers", "capex_eur"): 33,  # 36 before the 33/11 kV units of 16, 20 and 25 MVA (integrated design 06)
+    ("transformers", "opex_frac"): 41,
+    ("transformers", "lifetime_a"): 41,
     ("cables", "capex_eur_per_km"): 11,
     ("cables", "opex_frac"): 12,
     ("cables", "lifetime_a"): 12,
@@ -126,7 +127,8 @@ def test_only_a_cost_is_a_cited_reference_value_and_each_names_its_row():
                     assert e[f].get("note", "").strip(), (e["id"], f)
                     counts[(kind, f)] = counts.get((kind, f), 0) + 1
     assert counts == LITERATURE_COUNTS
-    assert tags == {"literature": 190, "assumed": 490}
+    # 211 and 539 before the same three 33/11 kV prices.
+    assert tags == {"literature": 208, "assumed": 542}
     header = DEFAULT_PATH.read_text().split("\n\n")[0].lower()
     assert "reference values, not quotes" in header and "vendor quotes" in header
 
@@ -136,18 +138,23 @@ def test_transformers_cover_the_four_voltage_pairs_in_r10_sizes():
     for t in LIB["transformers"]:
         pairs.setdefault((value(t["hv_kv"]), value(t["lv_kv"])), []).append(value(t["s_mva"]))
         assert value(t["s_mva"]) in STANDARD_MVA
-    assert set(pairs) == {(220.0, 110.0), (132.0, 33.0), (110.0, 20.0), (33.0, 11.0), (20.0, 0.4)}
+    assert set(pairs) == {(220.0, 110.0), (132.0, 33.0), (110.0, 33.0), (110.0, 20.0), (33.0, 11.0), (20.0, 0.4)}
     # campus-library-gaps 01: R10 sizes priced from Ei R-NR-T-8-1..5 (120-315 MVA)
     assert pairs[(220.0, 110.0)] == [125.0, 160.0, 200.0, 250.0, 315.0]
     assert pairs[(132.0, 33.0)] == [20.0, 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0]
+    assert pairs[(110.0, 33.0)] == [16.0, 20.0, 25.0, 31.5, 40.0, 50.0, 63.0]      # integrated design 27
     assert all(len(v) >= 4 for v in pairs.values())
 
 
 def test_transformer_data_is_the_producers_typical_class_data():
-    """Every unit but the 220/110 kV ones, whose losses are sourced (campus-library-gaps 03)."""
+    """Every unit but the 220/110 kV ones, whose losses are sourced (campus-library-gaps 03), and the 110/33 kV
+    ones, whose impedance and losses are (integrated design 27; checked in their own test below)."""
     for t in LIB["transformers"]:
         s = value(t["s_mva"])
         vk, vkr = _trafo_class(s)
+        if (value(t["hv_kv"]), value(t["lv_kv"])) == (110.0, 33.0):
+            assert value(t["i0_percent"]) == I0_PERCENT, t["id"]
+            continue
         assert value(t["vk_percent"]) == vk and value(t["i0_percent"]) == I0_PERCENT, t["id"]
         if t["id"] in SOURCED_LOSSES:
             continue
@@ -565,7 +572,7 @@ def test_entries_are_listed_by_kind_and_filtered_by_value():
     t = library_entries(LIB, "transformers", hv_kv=110.0, lv_kv=20.0)
     assert t and all(value(e["hv_kv"]) == 110.0 and value(e["lv_kv"]) == 20.0 for e in t)
     assert len(library_entries(LIB, "transformers")) == len(LIB["transformers"])
-    assert library_entries(LIB, "transformers", hv_kv=110.0, lv_kv=33.0) == []
+    assert library_entries(LIB, "transformers", hv_kv=66.0, lv_kv=33.0) == []
     one = library_entries(LIB, "cables", id=LIB["cables"][0]["id"])
     assert one == [LIB["cables"][0]]
 
@@ -783,8 +790,107 @@ R_BASIS_LINE = ('    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per
                 'circuit at 20 °C"}\n')
 
 
+#: The library's sha256 as the defaults pack 2026-12-19 pins it, before the 110/33 kV units.
+PRE_110_33_SHA256 = "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67"
+
+
+def _without_33_11_prices(text):
+    """The library text with the five 33/11 kV prices of 2026-12-24 back to the ones before them (integrated design 06)."""
+    para = text.index("# The 33/11 kV units of 16 to 40 MVA (2026-12-24, integrated design 06)")
+    text = text[:para] + text[text.index("# The discount rate is unchanged", para):]
+    own = ('{{value: {}, source: literature, note: "[EI-NVL] {}, 24-36/12 kV {} MVA, {} SEK (2022) -> EUR 2025"}}')
+    fit = ('{{value: {}, source: assumed, note: "outside the source\'s range (Ei 24-36/12 kV: 4-25 MVA): power law '
+           'fitted to its six rows, 1334738 x S^0.619 SEK (2022), extrapolated, -> EUR 2025"}}')
+    for unit, price in (("16", own.format(857200, "R-NR-T-1-4", 16, 8260262)),
+                        ("20", own.format(782500, "R-NR-T-1-5", 20, 7540068)),
+                        ("25", own.format(1135400, "R-NR-T-1-6", 25, 10940180)),
+                        ("31p5", fit.format(1173600)), ("40", fit.format(1360800))):
+        a = text.index("    capex_eur: ", text.index(f"  - id: TR_33_11_{unit}\n"))
+        text = text[:a] + f"    capex_eur: {price}" + text[text.index("\n", a):]
+    return text
+
+
+def _without_110_33(text):
+    """The library text before the seven 110/33 kV units and their citation (integrated design 27)."""
+    text = _without_33_11_prices(text)
+    src = text.index("#   [IEEMA-SM]")
+    text = text[:src] + text[text.index("#\n# Conversion. Money is EUR", src):]
+    para = text.index("# The 110/33 kV units (2026-12-22, integrated design 27)")
+    text = text[:para] + text[text.index("# The discount rate is unchanged", para):]
+    text = text.replace("# 220/110 kV units' losses and the 110/33 kV units (see below), and stay\n"
+                        "# `assumed` (only a cost may be tagged `literature`).\n",
+                        "# 220/110 kV units' losses (see below), and stay `assumed` (only a cost may be\n"
+                        "# tagged `literature`).\n")
+    units = text.index("  - id: TR_110_33_16\n")
+    text = text[:units] + text[text.index("  - id: TR_110_20_16\n", units):]
+    assert "TR_110_33" not in text and "110/33" not in text
+    return text
+
+
+def test_the_library_differs_from_the_2026_12_19_pin_only_in_the_110_33_units_and_the_33_11_prices():
+    """GK GridSpine condition 13: taking both out gives the 2026-12-19 pin byte for byte."""
+    text = _without_110_33(DEFAULT_PATH.read_text(encoding="utf-8"))
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == PRE_110_33_SHA256
+
+
+#: MVA -> ([IEEMA-SM] p. 11, 145 kV class, low loss: no-load kW, load kW, impedance %; Peak Efficiency Index % by
+#: hand, 1 - 2 sqrt(P0 Pk) / Sr; Tier 1 and Tier 2 minimum, Regulation (EU) No 548/2014 Annex I Table I.7)
+UNITS_110_33 = {
+    16.0: (11, 100, 10.0, 99.5854, 99.615, 99.663),
+    20.0: (12, 110, 10.0, 99.6367, 99.639, 99.684),
+    25.0: (14, 115, 10.0, 99.6790, 99.657, 99.700),
+    31.5: (18, 125, 12.5, 99.6988, 99.671, 99.712),
+    40.0: (20, 140, 12.5, 99.7354, 99.684, 99.724),
+    50.0: (25, 160, 12.5, 99.7470, 99.696, 99.734),
+    63.0: (27, 190, 12.5, 99.7726, 99.709, 99.745),
+}
+
+
+def test_the_110_33_units_carry_the_cited_low_loss_values_and_say_which_ecodesign_tier_they_miss():
+    units = library_entries(LIB, "transformers", hv_kv=110.0, lv_kv=33.0)
+    assert [value(u["s_mva"]) for u in units] == list(UNITS_110_33)
+    for u in units:
+        s = value(u["s_mva"])
+        p0, pk, vk, pei, tier1, tier2 = UNITS_110_33[s]
+        assert value(u["pfe_kw"]) == p0 and value(u["vk_percent"]) == vk
+        assert value(u["vkr_percent"]) == pytest.approx(pk / (s * 1000) * 100, rel=2e-6)
+        assert value(u["vkr_percent"]) < vk
+        assert 100 * (1 - 2 * math.sqrt(p0 * pk) / (s * 1000)) == pytest.approx(pei, abs=1e-4)
+        for f in ("vk_percent", "vkr_percent", "pfe_kw"):
+            assert u[f]["source"] == "assumed" and "145 kV class (not 123 kV)" in u[f]["note"], (s, f)
+            assert "[IEEMA-SM] p. 11" in u[f]["note"], (s, f)
+            assert ("low loss" in u[f]["note"]) == (f != "vk_percent"), (s, f)     # impedance has its own column
+        rule = _trafo_class(s)[0]
+        assert vk > rule and f"Above the {rule:g} % of the 132/33 kV class" in u["vk_percent"]["note"]
+        assert "not for switchgear duty" in u["vk_percent"]["note"]
+        note = u["pfe_kw"]["note"]
+        said = ("misses Tier 1 and Tier 2" if pei < tier1 else "meets Tier 1, misses Tier 2" if pei < tier2
+                else "meets Tier 1 and Tier 2")
+        assert said in note and f"[EU-548] minimum {tier1:.3f} % (Tier 1) and {tier2:.3f} % (Tier 2)" in note
+        assert ("new units on the EU market must meet Tier 2" in note) == (s < 40)
+
+
+def test_every_full_checksum_in_the_header_has_64_hex_digits():
+    header = DEFAULT_PATH.read_text(encoding="utf-8").split("\ntransformers:")[0]
+    sums = [w for w in header.split() if len(w) > 40 and set(w) <= set("0123456789abcdef")]
+    assert sums == ["a062b1daf6e80de9117767848e3b779deaedb2d6a9a1e571833230193be6552d"]       # [IEEMA-SM], as read
+    assert all(len(w) == 64 for w in sums)
+
+
+def test_the_110_33_units_cost_what_the_132_33_units_of_the_same_rows_cost():
+    twins = {value(t["s_mva"]): t for t in library_entries(LIB, "transformers", hv_kv=132.0, lv_kv=33.0)}
+    for u in library_entries(LIB, "transformers", hv_kv=110.0, lv_kv=33.0):
+        s = value(u["s_mva"])
+        if s == 16.0:                                             # R-NR-T-5-1 has no 132/33 kV unit
+            assert value(u["capex_eur"]) == 1103700 and "R-NR-T-5-1," in u["capex_eur"]["note"]
+        else:
+            assert u["capex_eur"] == twins[s]["capex_eur"]
+        assert u["opex_frac"] == twins[40.0]["opex_frac"] and u["lifetime_a"] == twins[40.0]["lifetime_a"]
+
+
 def _without_r_basis(text):
-    """The library text with LG-05 PR2's additions taken out."""
+    """The library text with LG-05 PR2's additions and the later 110/33 kV units taken out."""
+    text = _without_110_33(text)
     start = text.index(R_BASIS_PARAGRAPH)
     text = text[:start] + text[text.index("\n#\n", start) + 3:]
     src = text.index("#   [NBS-109]")

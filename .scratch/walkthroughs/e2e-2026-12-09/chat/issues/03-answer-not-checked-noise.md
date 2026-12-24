@@ -1,6 +1,6 @@
 # "Answer not checked" under every user message when checking is off
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present)
 Severity: minor
 Area: chat (walkthrough e2e-2026-12-09)
 

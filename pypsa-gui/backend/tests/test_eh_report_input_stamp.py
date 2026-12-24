@@ -41,6 +41,24 @@ def test_a_finished_study_with_no_edits_reads_current(project):  # noqa: F811
     }
 
 
+def test_a_study_from_before_a_solve_rule_reads_stale(project, monkeypatch):  # noqa: F811
+    """The study solves the network too, so a corrected rule makes its figures old without an edit."""
+    from services.solver import solve_rules
+
+    monkeypatch.setattr(solve_rules, "RULES", {})
+    n, live, d = project
+    before = _run(n, live)
+    record = _record(d, front_runner.study_basis(d))
+    assert "solve_rules" not in before.input_stamp
+    monkeypatch.setattr(solve_rules, "RULES", {"r": (1, lambda net, cfg: True)})
+    assert _fresh(before, record, live) == {"state": "stale", "reason": "solve_rules"}
+    after = _run(n, live)
+    assert after.input_stamp["solve_rules"] == {"r": 1}
+    assert _fresh(after, record, live) == {"state": "current", "reason": None}
+    monkeypatch.setattr(solve_rules, "RULES", {"r": (2, lambda net, cfg: True)})
+    assert _fresh(after, record, live)["reason"] == "solve_rules"
+
+
 def test_a_sidecar_edit_reads_stale(project):  # noqa: F811
     n, live, d = project
     report = _run(n, live)
@@ -77,6 +95,9 @@ def test_never_current_by_default(project):  # noqa: F811
         {**stamp, "digest": 123},
         {**stamp, "form": "exact"},
         {k: v for k, v in stamp.items() if k != "form"},
+        {**stamp, "solve_rules": ["co2_hourly_efficiency"]},
+        {**stamp, "solve_rules": "co2_hourly_efficiency"},
+        {**stamp, "solve_rules": None},
         "v2:abc",
     ):
         assert (
@@ -209,31 +230,3 @@ def test_the_route_serves_inputs_freshness(client, install_network):
     finally:
         with runs._cache_lock:
             runs._cache.clear()
-
-
-def test_a_link_ranking_by_the_old_rule_is_never_current(project, monkeypatch):  # noqa: F811
-    """Coherence issue 15: the inputs did not move, the rule that picked the links did."""
-    from services.adequacy import sweep
-
-    n, live, d = project
-    report = _run(n, live)
-    old = _record(d, front_runner.study_basis(d)) | {
-        "study": "eh_study",
-        "report": {"sections": {"fmea_top": {"payload": {"rows": [], "top_n": 5}}}},
-    }
-    seen: list = []
-    answers = iter([True, False])
-
-    def moved(network):
-        seen.append(network)
-        return next(answers)
-
-    monkeypatch.setattr(sweep, "class_b_rule_moved", moved)
-    reason = "link_sweep_rule_changed"
-    assert _fresh(report, old, live) == {"state": "stale", "reason": reason}
-    assert _fresh(report, old, live)["state"] == "current"
-    assert all(net is live.network for net in seen) and len(seen) == 2
-    malformed = {**old, "report": "cut"}
-    assert _fresh(report, malformed, live) == {"state": "unknown", "reason": reason}
-    stamped = {**old, sweep.CLASS_B_RULE_KEY: sweep.CLASS_B_RULE}
-    assert _fresh(report, stamped, live)["state"] == "current"

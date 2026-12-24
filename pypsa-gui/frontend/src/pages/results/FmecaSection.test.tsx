@@ -49,15 +49,6 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('Expert FMECA table', () => {
-  it.each([
-    ['stale', 'Sweep out of date'],
-    ['rule_changed', 'Link-outage check changed since the sweep'],
-  ])('says why a sweep figure is not shown: %s', async (sweep_reference, words) => {
-    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS, { sweep_reference }) as never)
-    renderIt('expert')
-    expect((await screen.findByTestId('fmeca-table')).textContent).toContain(words)
-  })
-
   it('pins the headers in the xlsx order, with units in words', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
     renderIt('expert')
@@ -221,7 +212,15 @@ describe('Step 4 RAM view (DC chain 18)', () => {
     await screen.findByTestId('fmeca-guided')
     expect(screen.getByTestId('ram-summary-spof').textContent).toBe('No single points of failure')
     expect(screen.queryByTestId('fmeca-fix-link')).toBeNull()
+    expect((await screen.findByTestId('ram-summary-no-shortfall')).textContent).toBe('The last study has no expected shortfall figure.')
+    expect(screen.queryByText(/has not run/)).toBeNull()
+  })
+  it('says the study has not run only when none has', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    hub(null, { status: 'failed' })
+    renderIt('guided')
     expect(await screen.findByText(/has not run/)).toBeTruthy()
+    expect(screen.queryByTestId('ram-summary-no-shortfall')).toBeNull()
   })
   it('says the shortfall is out of date when the network changed', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)

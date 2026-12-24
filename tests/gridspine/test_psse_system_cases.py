@@ -4,6 +4,7 @@
 """DC 47 PR1: PSS/E system-event cases, their scripts and channels."""
 
 import ast
+import dataclasses
 import math
 import sys
 
@@ -22,6 +23,7 @@ from gridspine.handoff.psse_system_cases import (
     SysChannel,
     SystemCase,
     check_targets,
+    grid_source,
     playback_csv,
     write_system_scripts,
 )
@@ -38,12 +40,17 @@ BP = SysChannel("bess_p_pu", 301, "B1")
 BQ = SysChannel("bess_q_pu", 301, "B1")
 FB = SysChannel("fdev_pu", 201)
 ALL = (ANG, SPD, PEL, PMC, EFD, BP, BQ, FB)
+GRID = grid_source("t", 1, "G", 250.0, 33.0, 500.0, 0.3)
 IDS = RawIds(
     buses=frozenset({1, 101, 201, 301}),
     machines=frozenset({(101, "1")}),
     bess=frozenset({(301, "B1")}),
     loads=frozenset({(201, "1")}),
     branches=frozenset({(1, 201, "1"), (201, 301, "2")}),
+    off=frozenset(),
+    bus_kv={1: 110.0, 101: 11.0, 201: 33.0, 301: 33.0},
+    load_mw={(201, "1"): 10.0},
+    grids=(GRID,),
 )
 SERIES = ((0.0, 1.5), (0.02, 2.0), (0.04, -1.0))
 
@@ -80,8 +87,13 @@ def case(kind="unit_trip", /, **kw):
 
 
 class FakePsspy:
-    def __init__(self, delt=0.01):
+    def __init__(self, delt=0.01, macdat=(0, 250.0)):
         self.t, self.log, self.delt, self.channels = 0.0, [], delt, []
+        self._mbase = macdat
+
+    def macdat(self, bus, mid, name):
+        self.log.append(("macdat", self.t, bus, mid, name))
+        return self._mbase
 
     def run(self, _opt, t, *_a):
         self.t = t
@@ -136,8 +148,8 @@ class FakeDyntools:
         return C()
 
 
-def run_script(pack, cid, monkeypatch, delt=0.01):
-    fake = FakePsspy(delt)
+def run_script(pack, cid, monkeypatch, delt=0.01, macdat=(0, 250.0)):
+    fake = FakePsspy(delt, macdat)
     monkeypatch.setitem(sys.modules, "psspy", fake)
     monkeypatch.setitem(sys.modules, "dyntools", FakeDyntools(fake))
     path = pack / f"run_{cid}.py"
@@ -407,7 +419,28 @@ def test_the_csv_is_written_as_recorded_with_units(tmp_path, monkeypatch):
         (
             "bus_fault",
             dict(params={"duration_s": 0.0, "base_kv": 33.0}),
-            "duration_s: 0.0 must be > 0",
+            "duration_s: 0.0 is below 0.001 s",
+        ),
+        (
+            "bus_fault",
+            dict(params={"duration_s": 0.000999, "base_kv": 33.0}),
+            "duration_s: 0.000999 is below 0.001 s",
+        ),
+        (
+            "bus_fault",
+            dict(params={"duration_s": 1e-17, "base_kv": 33.0}),
+            "duration_s: 1e-17 is below 0.001 s",
+        ),
+        ("unit_trip", dict(kind=["unit_trip"]), r"kind: unknown \['unit_trip'\]"),
+        (
+            "unit_trip",
+            dict(channels=(SysChannel(["speed_pu"], 101, "1"),)),
+            r"channels\[0\]: unknown quantity \['speed_pu'\]",
+        ),
+        (
+            "load_step",
+            dict(params={"step_mw": 1.0, 5: 1.0, "x": 1.0}),
+            r"params: kind load_step takes no \[5, 'x'\]",
         ),
         (
             "bus_fault",
@@ -827,6 +860,56 @@ def test_the_script_spacing_guard_keeps_its_tolerance(
     assert [e[1] for e in sets] == [1.0 + t for t, _ in series]
 
 
+# --- the grid's source impedance (GK A (69) R1-R6) -----------------------------------------
+
+
+def test_the_grid_source_is_the_minimum_short_circuit_case_by_hand():
+    # |Z1| = 1.1 * 250 MVA / 500 MVA = 0.55 pu on MBASE; X = 0.55 / sqrt(1 + 0.3^2)
+    assert GRID.z1_pu == pytest.approx((0.15804133706148, 0.52680445687163), rel=1e-12)
+    assert (GRID.bus, GRID.mid, GRID.mbase_mva) == (1, "G", 250.0)
+    assert (GRID.sk_mva, GRID.r_over_x, GRID.c) == (500.0, 0.3, 1.1)
+
+
+@pytest.mark.parametrize("bad", [None, float("nan"), float("inf"), 0.0, -1.0, "5"])
+@pytest.mark.parametrize("name", ["s_sc_min_mva", "rx_min"])
+def test_a_grid_source_without_its_data_is_refused(name, bad):
+    sk, rx = (bad, 0.3) if name == "s_sc_min_mva" else (500.0, bad)
+    with pytest.raises(ContractError, match=f"^dp x: {name} .* is not a finite number"):
+        grid_source("dp x", 1, "G", 100.0, 33.0, sk, rx)
+
+
+def test_every_grid_machine_is_set_before_the_power_flow(tmp_path, monkeypatch):
+    second = grid_source("t", 201, "H", 250.0, 33.0, 800.0, 0.1)
+    ids = dataclasses.replace(IDS, grids=(GRID, second))
+    written(tmp_path, case(), ids={"dp_peak.raw": ids})
+    log = run_script(tmp_path, "unit_trip", monkeypatch).log
+    names = [e[0] for e in log]
+    assert names[2:7] == [*["macdat", "machine_chng_2"] * 2, "fnsl"]
+    default_i, default_f = -1, -9.9e9
+    assert [e[2:] for e in log if e[0] == "machine_chng_2"] == [
+        (
+            g.bus,
+            g.mid,
+            [default_i] * 6,
+            [default_f] * 7 + list(g.z1_pu) + [default_f] * 8,
+        )
+        for g in (GRID, second)
+    ]
+    assert [e[2:] for e in log if e[0] == "macdat"] == [
+        (1, "G", "MBASE"),
+        (201, "H", "MBASE"),
+    ]
+
+
+@pytest.mark.parametrize("macdat", [(1, 250.0), (0, 250.1), (0, 100.0)])
+def test_another_grid_mbase_stops_the_script(tmp_path, monkeypatch, macdat):
+    written(tmp_path, case())
+    with pytest.raises(SystemExit, match="grid machine MBASE differs"):
+        run_script(tmp_path, "unit_trip", monkeypatch, macdat=macdat)
+    names = [e[0] for e in sys.modules["psspy"].log]
+    assert "machine_chng_2" not in names and "fnsl" not in names
+
+
 # --- second pass S1-S3: each case on its own RAW; the preamble's order and paths ---------
 
 NIGHT = RawIds(
@@ -835,6 +918,10 @@ NIGHT = RawIds(
     bess=IDS.bess,
     loads=IDS.loads,
     branches=IDS.branches,
+    off=IDS.off,
+    bus_kv=IDS.bus_kv | {102: 11.0},
+    load_mw=IDS.load_mw,
+    grids=IDS.grids,
 )
 
 
@@ -869,6 +956,8 @@ def test_the_preamble_order_and_paths(tmp_path, monkeypatch):
     assert upto == [
         "psseinit",
         "read",
+        "macdat",
+        "machine_chng_2",
         "fnsl",
         "cong",
         "conl",
@@ -888,3 +977,152 @@ def test_the_preamble_order_and_paths(tmp_path, monkeypatch):
     assert dyre[2:] == ([1, 1, 1, 1], str(tmp_path / DYR), "", "", "")
     strt = next(e for e in fake.log if e[0] == "strt")
     assert strt[2:] == (0, str(tmp_path / "results" / "unit_trip.out"))
+
+
+# --- PR2: what the RAW now says about a case (status, BASKV, load), and the fault's floor -----
+
+
+def _ids(**kw):
+    return dataclasses.replace(IDS, **kw)
+
+
+@pytest.mark.parametrize(
+    "kind, kw, off, why",
+    [
+        ("unit_trip", {}, ("machine", (101, "1")), r"target: machine \(101, '1'\)"),
+        ("bess_trip", {}, ("bess", (301, "B1")), r"target: bess \(301, 'B1'\)"),
+        ("load_step", {}, ("load", (201, "1")), r"target: load \(201, '1'\)"),
+        ("load_playback", {}, ("load", (201, "1")), r"target: load \(201, '1'\)"),
+        ("islanding", {}, ("branch", (1, 201, "1")), r"target: branch \(1, 201, '1'\)"),
+        (
+            "islanding",
+            dict(target=(201, 1, "1")),
+            ("branch", (1, 201, "1")),
+            r"target: branch \(201, 1, '1'\)",
+        ),
+        ("bus_fault", {}, ("bus", (201,)), r"target: bus \(201,\)"),
+        (
+            "bus_fault",
+            {},
+            ("branch", (201, 301, "2")),
+            r"clear_branch: branch \(201, 301, '2'\)",
+        ),
+        (
+            "load_step",
+            dict(channels=(SPD,)),
+            ("machine", (101, "1")),
+            r"channel speed_pu__101_1: machine \(101, '1'\)",
+        ),
+    ],
+)
+def test_an_element_out_of_service_is_refused_by_name(kind, kw, off, why):
+    kw = {"channels": (FB,) if kind != "bus_fault" else (SPD,)} | kw
+    check_targets(case(kind, **kw), IDS)
+    with pytest.raises(
+        ContractError,
+        match=f"system case {kind}: {why} is out of service at dispatch point dp_peak$",
+    ):
+        check_targets(case(kind, **kw), _ids(off=frozenset({off})))
+
+
+def test_a_fault_base_kv_is_the_raws_baskv():
+    def fault(kv):
+        return case("bus_fault", params={"duration_s": 0.1, "base_kv": kv})
+
+    check_targets(fault(33.0 * (1 + 0.9e-9)), IDS)
+    with pytest.raises(
+        ContractError,
+        match=r"bus_fault: params.base_kv: 33.1 kV is not the BASKV 33.0 kV of bus 201",
+    ):
+        check_targets(fault(33.1), IDS)
+    with pytest.raises(ContractError, match="params.base_kv"):
+        check_targets(fault(33.0 * (1 + 1.2e-9)), IDS)
+
+
+def test_the_shortest_fault_accepted_is_one_millisecond():
+    c = case("bus_fault", params={"duration_s": 0.001, "base_kv": 33.0})
+    assert c.params["duration_s"] == 0.001
+
+
+def test_a_load_change_may_undershoot_by_the_raws_rounding():
+    none = _ids(load_mw={(201, "1"): 0.0})  # PL has three decimals: 5e-4 MW is its half
+    check_targets(case("load_step", params={"step_mw": -5e-4}), none)
+    with pytest.raises(ContractError, match="below 0 MW"):
+        check_targets(case("load_step", params={"step_mw": -5.1e-4}), none)
+
+
+def test_a_load_change_never_takes_the_load_below_zero():
+    check_targets(case("load_step", params={"step_mw": -10.0}), IDS)  # to exactly 0 MW
+    with pytest.raises(
+        ContractError,
+        match=r"load_step: params.step_mw: -10.001 MW on the dispatch point's 10.0 MW "
+        r"takes load \(201, '1'\) below 0 MW",
+    ):
+        check_targets(case("load_step", params={"step_mw": -10.001}), IDS)
+    # the lowest sample decides, wherever it is in the series
+    deep = ((0.0, 1.0), (0.1, -10.5), (0.2, 2.0))
+    with pytest.raises(ContractError, match="load_playback: playback: -10.5 MW on"):
+        check_targets(case("load_playback", playback=deep), IDS)
+    check_targets(
+        case("load_playback", playback=deep), _ids(load_mw={(201, "1"): 10.5})
+    )
+
+
+@pytest.mark.parametrize(
+    "raw, dyr, why",
+    [
+        ("load_playback.playback.csv", DYR, "raw: 'load_playback.playback.csv'"),
+        ("Load_Playback.Playback.CSV", DYR, "raw: 'Load_Playback.Playback.CSV'"),
+        ("dp_peak.raw", "run_load_playback.py", "dyr: 'run_load_playback.py'"),
+    ],
+)
+def test_a_raw_or_dyr_named_as_a_written_file_is_refused(tmp_path, raw, dyr, why):
+    c = case("load_playback", raw=raw)
+    with pytest.raises(
+        ContractError,
+        match=f"system case load_playback: {why} is the name of a file system case "
+        "load_playback writes",
+    ):
+        write_system_scripts([c], tmp_path / "p", dyr=dyr, ids={raw: IDS})
+    assert not (tmp_path / "p").exists()
+
+
+def test_a_fault_shorter_than_the_time_step_stops_the_script(tmp_path, monkeypatch):
+    delt = 0.0083
+    kw = dict(channels=ALL)
+    at = case(
+        "bus_fault",
+        case_id="at",
+        params={"duration_s": delt, "base_kv": 33.0},
+        **kw,
+    )
+    under = case(
+        "bus_fault",
+        case_id="under",
+        params={"duration_s": delt - 1e-6, "base_kv": 33.0},
+        **kw,
+    )
+    written(tmp_path, at, under)
+    log = run_script(tmp_path, "at", monkeypatch, delt=delt).log
+    assert ("dist_clear_fault", 1.0 + delt, 1) in log
+    with pytest.raises(SystemExit, match="fault duration shorter than the time step"):
+        run_script(tmp_path, "under", monkeypatch, delt=delt)
+    assert not [
+        e for e in sys.modules["psspy"].log if e[0] in ("run", "dist_bus_fault")
+    ]
+    for bad in (0.0, -0.01):
+        with pytest.raises(SystemExit, match="DELT not read: fault duration"):
+            run_script(tmp_path, "at", monkeypatch, delt=bad)
+    monkeypatch.setattr(FakePsspy, "dsrval", lambda _self, _name: (1, delt))
+    with pytest.raises(SystemExit, match="DELT not read: fault duration"):
+        run_script(tmp_path, "at", monkeypatch, delt=delt)
+
+
+def test_only_fault_and_playback_scripts_read_the_time_step(tmp_path):
+    written(tmp_path, *(case(k) for k in SYSTEM_KIND_PARAMS))
+    reads = {
+        k
+        for k in SYSTEM_KIND_PARAMS
+        if "dsrval" in (tmp_path / f"run_{k}.py").read_text()
+    }
+    assert reads == {"bus_fault", "load_playback"}

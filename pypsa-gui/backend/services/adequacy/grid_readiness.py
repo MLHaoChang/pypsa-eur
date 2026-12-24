@@ -40,12 +40,15 @@ Rules (gatekeeper review of 02):
 """
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import math
 import re
 import pathlib
 from typing import Any
+
+from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
 
 logger = logging.getLogger(__name__)
 try:
@@ -219,7 +222,7 @@ def _judge(value: float, limit: float, rule: dict) -> str:
 def _num(v) -> float | None:
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if math.isfinite(f) else None
 
@@ -237,7 +240,29 @@ def _read_json(path: pathlib.Path):
 class _Inputs:
     """What the scorecard reads, gathered once."""
 
-    def __init__(self, project_dir, n, profile, profile_error, eh_study, study_edited):
+    @functools.cached_property
+    def harmonic_units(self):
+        """The site's harmonic sources, None without a network. Several rows read them, and a large network takes
+        seconds to go through, so it is done once per answer."""
+        try:
+            from gridspine.ingest.harmonic_sources import harmonic_units
+        except ImportError:  # pragma: no cover - build-shape branch; each row says what it needs first
+            return None
+
+        return None if self.n is None else harmonic_units(self.n, "PoC", ups=_ups_names(self.island_raw))
+
+    @functools.cached_property
+    def process_units(self):
+        """The process units among them."""
+        try:
+            from gridspine.ingest.harmonic_sources import process_units
+        except ImportError:  # pragma: no cover - build-shape branch; each row says what it needs first
+            return None
+
+        return None if self.n is None else process_units(self.n, self.harmonic_units)
+
+    def __init__(self, project_dir, n, profile, profile_error, eh_study, study_edited,
+                 study_corrected=False):
         from services.adequacy.site_peak import import_links
 
         self.dir = pathlib.Path(project_dir)
@@ -267,9 +292,12 @@ class _Inputs:
                 self.island_error = str(exc)
         else:
             self.island_raw = None
-        self.island_study = _read_json(self.dir / "campus_electrical" / "island_study.json")
+        from services.solver.island import settled_study
+        # A study stored before the "checked nothing" rule reads as one run today (GK A M1).
+        self.island_study = settled_study(_read_json(self.dir / "campus_electrical" / "island_study.json"))
         self.eh_study = eh_study if isinstance(eh_study, dict) else None
         self.study_edited = study_edited
+        self.study_corrected = study_corrected
         self.links = import_links(n) if n is not None else []
         self.connection_mw = (sum(float(n.links.at[l, "p_nom"]) for l in self.links)
                               if self.links else None)
@@ -517,6 +545,13 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                      note=("The grid connection is normally open, so there is no import to check: the "
                            "island's adequacy is the reliability study's (the LOLE row)"),
                      section="connection", target=target)]
+    from services.adequacy.demand import loads_off_note, off_words
+    if any(r["all_off"] for r in checked):
+        return [_row("energization_peak", req, limit=None, unit="MW", source="the network",
+                     project_value=None, verdict="unknown", assumed=True,
+                     note=(f"not evaluated: every load is switched off ({off_words(checked[0]['loads_off'])}). "
+                           "Switch one on to check the peak."),
+                     section="connection", target=target)]
     from services.dc_cooling_plant import CoolingPlantUnreadable
 
     rows = []
@@ -560,6 +595,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                  "fixed loads only (a flexible conversion unit is a decision, not counted)"]
         if r.get("not_electric"):
             notes.append("not electric load: " + ", ".join(r["not_electric"]))
+        if r.get("loads_off"):
+            notes.append(loads_off_note(r["loads_off"]))
         if step is not None:
             notes.append(step[1])
         rows.append(_row(f"energization_peak:{r['period']}", f"{req} ({r['period']})",
@@ -829,15 +866,14 @@ _HARMONIC_SCREENING = ("a screening estimate (IEC 61000-3-6 summation, U_h = I_h
 
 
 def _harmonic_row(inp: _Inputs) -> dict:
-    """The harmonic voltage distortion the process units cause at the PoC (grid-to-process issue 17,
+    """The harmonic voltage distortion the site's equipment causes at the PoC (grid-to-process issue 17,
     ``gridspine.static.harmonics``): every unit lumped at the PoC, S_k from ``_poc_sk_mva``, judged on whichever
     of ``thd_limit_pct`` and ``harmonic_limits_pct`` the profile sets."""
     import pandas as pd
 
-    rid, req = "harmonic_distortion", "Harmonic voltage distortion at the PoC from the site's drives and heaters"
+    rid, req = "harmonic_distortion", "Harmonic voltage distortion at the PoC from the site's equipment"
     unit_target = _target("assets", "Link", None, "harmonic_source")
     try:
-        from gridspine.drivers.campus_study import harmonic_units
         from gridspine.schema.contracts import ContractError
         from gridspine.static import harmonics as hm
     except ImportError as exc:  # pragma: no cover - build-shape branch
@@ -857,12 +893,12 @@ def _harmonic_row(inp: _Inputs) -> dict:
     unit = "% THD" if by_thd else "% of nominal"
     part = {"thd_limit_pct": "THD", "harmonic_limits_pct": "Individual orders"}
     source = f"{_profile_title(inp)}: " + "; ".join(f"{part[c['key']]}: {c['clause']}" for c in cited)
-    units = harmonic_units(inp.n, "PoC") if inp.n is not None else None
+    units = inp.harmonic_units
     if units is None or units.empty:
         return _row(rid, req, rule=RULE_HARMONIC, limit=limit, unit=unit, source=source, project_value=None,
                     verdict="unknown", assumed=True,
-                    note="No process unit on this project: the screen reads each drive's or heater's Harmonic "
-                         "source and Rated apparent power",
+                    note="No load, generator, battery or process unit on an electrical bus of this project: the "
+                         "screen reads each one's Harmonic source and Rated apparent power",
                     section="assets", target=_target("assets", "Link", None, "eh_process"))
     sk = _poc_sk_mva(inp.n)
     fault_assumed = _marking_assumed(inp.marking("fault_level"))
@@ -879,22 +915,32 @@ def _harmonic_row(inp: _Inputs) -> dict:
             # One unit's malformed stored input reads as unknown here, not a failed scorecard.
             field = "harmonic_spectrum" if str(exc).startswith("Harmonic spectrum") else "harmonic_source"
             return _row(rid, req, rule=RULE_HARMONIC, limit=limit, unit=unit, source=source, project_value=None,
-                        verdict="unknown", assumed=True, note=f"{rec['unit']}: {exc}", section="assets",
-                        target=_target("assets", "Link", rec["unit"], field))
+                        verdict="unknown", assumed=True, note=f"{hm.name_list([hm.unit_label(rec)])}: {exc}", section="assets",
+                        target=_target("assets", rec["component"], rec["unit"], field))
     study = hm.harmonic_table(units, {"PoC": sk}, limits)
     poc = study.pocs.iloc[0]
-    demo = study.units.loc[study.units["spectrum_source"].astype(str).str.startswith("demo"), "unit"].tolist()
+    by_label = {hm.unit_label(rec): rec for rec in study.units.to_dict("records")}
+    demo = [name for name, rec in by_label.items() if str(rec["spectrum_source"]).startswith("demo")]
+    linear = [name for name, rec in by_label.items() if rec["spectrum_source"] == hm.DECLARED_LINEAR]
     missing = list(poc["no_input_units"])
     first = missing[0] if missing else (demo[0] if demo else None)
-    field = ("rated_mva" if missing and "rated_mva" in study.units.set_index("unit").at[first, "note"]
+    field = ("rated_mva" if missing and "rated_mva" in by_label[first]["note"]
              else "harmonic_source" if missing else "harmonic_spectrum" if demo else "harmonic_source")
-    target = _target("assets", "Link", first, field)
+    if first and by_label[first]["component"] == "Store":
+        field = "bus"
+    target = (_target("assets", by_label[first]["component"], by_label[first]["unit"], field) if first
+              else _target("assets", "Link", None, field))
     thd, worst = _num(poc["thd_pct"]), _num(poc["worst_u_h_pct"])
-    value = thd if by_thd else worst
+    # With a unit missing the figure is a floor: shown when it already fails, never as a low number that reads fine.
+    floor = bool(missing) and poc["verdict"] != "fail"
+    value = None if floor else thd if by_thd else worst
     if not by_thd:
         limit = _num(poc["worst_limit_pct"])
-    notes = []
-    if thd is not None:
+    # A connection point that is not judged at all has no figures: its own note says why.
+    notes = [] if thd is not None else [hm.NOT_JUDGED]
+    if thd and missing:
+        notes.append("at least, from the units with inputs")
+    if thd is not None and (thd or not missing):
         notes.append(f"THD {thd:.4g} %" + (f" (limit {limits.thd_pct:g} %)" if by_thd else ""))
     if worst is not None and pd.notna(poc["worst_order"]):
         lim_h = _num(poc["worst_limit_pct"])
@@ -903,10 +949,14 @@ def _harmonic_row(inp: _Inputs) -> dict:
     if poc["failing_orders"]:
         notes.append("orders over their limit: " + ", ".join(map(str, poc["failing_orders"])))
     if missing:
-        notes.append("no input for " + ", ".join(map(str, missing)) + ": a unit without its inputs blocks a pass")
+        notes.append("no input for " + hm.name_list(missing) + ": a unit without its inputs blocks a pass")
+        notes += [note.rstrip(".") for note in _store_note(missing, by_label, hm)]
+    notes += filter(None, (hm.too_large(units.to_dict("records")), hm.counted_twice(units.to_dict("records"))))
     if demo:
-        notes.append("demo default spectrum for " + ", ".join(map(str, demo))
+        notes.append("demo default spectrum for " + hm.name_list(demo)
                      + " (no vendor spectrum entered)")
+    if linear:
+        notes.append("declared linear, so counted as no emission: " + hm.name_list(linear))
     notes.append(f"S_k {sk:g} MVA; {_HARMONIC_SCREENING}")
     verdict = {"pass": "pass", "fail": RULE_HARMONIC["otherwise"]}.get(poc["verdict"], "unknown")
     row = _row(rid, req, rule=RULE_HARMONIC, limit=limit, unit=unit, source=source, project_value=value,
@@ -914,8 +964,8 @@ def _harmonic_row(inp: _Inputs) -> dict:
                section="assets", target=target)
     row["harmonics"] = {"sk_mva": sk, "thd_pct": thd, "worst_order": None if pd.isna(poc["worst_order"])
                         else int(poc["worst_order"]), "worst_u_h_pct": worst,
-                        "failing_orders": list(poc["failing_orders"] or []), "no_input_units": missing,
-                        "demo_spectrum_units": demo}
+                        "failing_orders": list(poc["failing_orders"] or []), "no_input_units": missing[:hm.NAMES_SHOWN], "no_input_count": len(missing),
+                        "demo_spectrum_units": demo[:hm.NAMES_SHOWN], "demo_spectrum_count": len(demo)}
     return row
 
 
@@ -939,17 +989,29 @@ def _poc_vn_kv(n) -> float | None:
     return min(pocs)[1] if pocs else None
 
 
+def _ups_names(island) -> set:
+    """The storage units the project's island data marks as UPSs."""
+    units = island.get("units") if isinstance(island, dict) else None
+    return {k for k, u in units.items() if isinstance(u, dict) and u.get("kind") == "ups"} if isinstance(units, dict) else set()
+
+
+def _store_note(missing, by_label, hm) -> list:
+    """What the user does (``harmonics.STORE_ADVICE``) about a store on an AC bus, which has no harmonic fields to fill in."""
+    stores = [m for m in missing if by_label[m]["component"] == "Store"]
+    return [f"{hm.name_list(stores)} {'has' if len(stores) == 1 else 'have'} no harmonic inputs: {hm.STORE_ADVICE}."] if stores else []
+
+
 def _tdd_row(inp: _Inputs) -> dict:
-    """The current distortion the process units draw at the PoC (DC grid readiness 12 part 1,
+    """The current distortion the site's equipment draws at the PoC (DC grid readiness 12 part 1,
     ``gridspine.static.current_tdd``): the single-PoC form of ``tdd_table``, every unit lumped at the PoC,
     S_sc from ``_poc_sk_mva``, I_L the connection's rated import (else the process units' rated load), judged on
     the standard the profile's ``current_tdd_standard`` names. Every row is assumed: I_L is not IEEE 519's."""
     import pandas as pd
 
-    rid, req = "current_distortion", "Current distortion (TDD) at the PoC from the site's drives and heaters"
+    rid, req = "current_distortion", "Current distortion (TDD) at the PoC from the site's equipment"
     unit_target = _target("assets", "Link", None, "harmonic_source")
     try:
-        from gridspine.drivers.campus_study import harmonic_units
+        from gridspine.drivers.campus_study import synchronous_generation
         from gridspine.schema.contracts import ContractError
         from gridspine.static import current_tdd as td
         from gridspine.static import harmonics as hm
@@ -965,12 +1027,12 @@ def _tdd_row(inp: _Inputs) -> dict:
                     note="The grid code names no current-distortion standard", section="assets",
                     target=unit_target)
     source = f"{_profile_title(inp)}: {cited[0]['clause']}"
-    units = harmonic_units(inp.n, "PoC") if inp.n is not None else None
+    units = inp.harmonic_units
     if units is None or units.empty:
         return _row(rid, req, rule=RULE_TDD, limit=None, unit=_TDD_UNIT, source=source, project_value=None,
                     verdict="unknown", assumed=True,
-                    note="No process unit on this project: the screen reads each drive's or heater's Harmonic "
-                         "source and Rated apparent power",
+                    note="No load, generator, battery or process unit on an electrical bus of this project: the "
+                         "screen reads each one's Harmonic source and Rated apparent power",
                     section="assets", target=_target("assets", "Link", None, "eh_process"))
     sk = _poc_sk_mva(inp.n)
     if sk is None:
@@ -979,7 +1041,7 @@ def _tdd_row(inp: _Inputs) -> dict:
                     section="assets",
                     target=_target("connection", "Bus", (inp.marking("fault_level") or {}).get("entity"),
                                    "eh_sk_mva"))
-    demo = []
+    demo, linear = [], []
     for rec in units.to_dict("records"):
         try:
             _, spectrum_source = hm.unit_spectrum(rec["harmonic_source"], rec["harmonic_spectrum"])
@@ -987,24 +1049,34 @@ def _tdd_row(inp: _Inputs) -> dict:
             # One unit's malformed stored input reads as unknown here, not a failed scorecard.
             field = "harmonic_spectrum" if str(exc).startswith("Harmonic spectrum") else "harmonic_source"
             return _row(rid, req, rule=RULE_TDD, limit=None, unit=_TDD_UNIT, source=source, project_value=None,
-                        verdict="unknown", assumed=True, note=f"{rec['unit']}: {exc}", section="assets",
-                        target=_target("assets", "Link", rec["unit"], field))
+                        verdict="unknown", assumed=True, note=f"{hm.name_list([hm.unit_label(rec)])}: {exc}", section="assets",
+                        target=_target("assets", rec["component"], rec["unit"], field))
         if spectrum_source.startswith("demo"):
-            demo.append(rec["unit"])
-    rated = pd.to_numeric(units["rated_mva"], errors="coerce")
+            demo.append(hm.unit_label(rec))
+        elif spectrum_source == hm.DECLARED_LINEAR:
+            linear.append(hm.unit_label(rec))
+    by_label = {hm.unit_label(rec): rec for rec in units.to_dict("records")}
+    # The fallback I_L stays the process units' alone: a load behind one would count twice and relax the limit.
+    process = inp.process_units
+    rated = process["rated_mva"].map(hm.rating).astype(float)
     if inp.connection_mw:
         i_l, i_l_note = inp.connection_mw, _TDD_IL_IMPORT
     else:
-        i_l, i_l_note = (float(rated.sum()) if rated.notna().any() else None), _TDD_IL_PROCESS
+        # A linear unit may leave its rating out, but then this sum would miss its current.
+        unrated_linear = any(hm.unit_spectrum(rec["harmonic_source"], rec["harmonic_spectrum"])[1] == hm.DECLARED_LINEAR
+                             for rec in process[rated.isna()].to_dict("records"))
+        i_l = float(rated.sum()) if rated.notna().any() and not unrated_linear else None
+        i_l_note = _TDD_IL_PROCESS
     vn_kv = _poc_vn_kv(inp.n)
     poc = td.tdd_table(units, {"PoC": sk}, {"PoC": i_l}, {"PoC": vn_kv}, standard,
-                       basis=(_TDD_SK_NOTE, i_l_note)).iloc[0]
+                       basis=(_TDD_SK_NOTE, i_l_note),
+                       generation_by_poc={"PoC": synchronous_generation(inp.n)}).iloc[0]
     tdd, limit = _num(poc["tdd_pct"]), _num(poc["tdd_limit_pct"])
     missing = list(poc["no_input_units"] or [])
     if poc["verdict"] == "unknown" and poc["band"] is None:
         # tdd_table's own guards: no voltage, or no load current at the PoC. Without a connection rating I_L
         # is the process units' rated load, so Go to field opens the first unit without a rating.
-        unrated = units.loc[rated.isna(), "unit"]
+        unrated = process.loc[rated.isna(), "unit"]
         if vn_kv is None:
             target = _target("connection", "Bus", None, "v_nom")
         elif i_l_note == _TDD_IL_PROCESS and len(unrated):
@@ -1014,18 +1086,22 @@ def _tdd_row(inp: _Inputs) -> dict:
         return _row(rid, req, rule=RULE_TDD, limit=None, unit=_TDD_UNIT, source=source, project_value=None,
                     verdict="unknown", assumed=True, note=str(poc["note"]), section="assets", target=target)
     if missing:
-        first = missing[0]
-        rated = pd.to_numeric(units.set_index("unit")["rated_mva"], errors="coerce").get(first)
-        target = _target("assets", "Link", first, "rated_mva" if pd.isna(rated) else "harmonic_source")
+        first = by_label[missing[0]]
+        rated = hm.rating(first["rated_mva"])
+        target = (_target("assets", "Store", first["unit"], "bus") if first["component"] == "Store" else
+                  _target("assets", first["component"], first["unit"], "rated_mva" if pd.isna(rated) else "harmonic_source"))
     elif demo:
         # As the harmonic row: Go to field opens the first unit whose spectrum is a topology's demo default.
-        target = _target("assets", "Link", demo[0], "harmonic_spectrum")
+        target = _target("assets", by_label[demo[0]]["component"], by_label[demo[0]]["unit"], "harmonic_spectrum")
     else:
         target = unit_target
     notes = []
     if missing:
-        notes.append(f"{', '.join(map(str, missing))} {'has' if len(missing) == 1 else 'have'} no Harmonic source "
+        notes.append(f"{hm.name_list(missing)} {'has' if len(missing) == 1 else 'have'} no Harmonic source "
                      "or Rated apparent power; a unit without them blocks a pass.")
+        notes += _store_note(missing, by_label, hm)
+        if tdd:
+            notes.append(f"At least {tdd:.4g} % of the load current from the units with inputs, against {limit:g} %.")
     else:
         notes.append(f"Current distortion {tdd:.4g} % of the load current against {limit:g} %.")
     notes.append(f"IEEE 519-2014 {poc['table']}: short-circuit ratio {poc['isc_il']:.3g}, "
@@ -1037,16 +1113,33 @@ def _tdd_row(inp: _Inputs) -> dict:
     if poc["failing_orders"]:
         notes.append("Orders over their limit: " + ", ".join(map(str, poc["failing_orders"])) + ".")
     if demo and not missing:
-        notes.append("Demo default spectrum for " + ", ".join(map(str, demo)) + " (no vendor spectrum entered).")
+        notes.append("Demo default spectrum for " + hm.name_list(demo) + " (no vendor spectrum entered).")
+    if linear:
+        notes.append("Declared linear, so counted as no emission: " + hm.name_list(linear) + ".")
+    notes += [f"{note}." for note in (hm.too_large(by_label.values()), hm.counted_twice(by_label.values())) if note]
+    if poc["generation_units"]:
+        notes.append(f"The limit is {limit:g} % because the site has generation: "
+                     + hm.name_list(poc["generation_units"]) + ".")
+        if poc["own_row_band"] != poc["band"]:
+            own_band = str(poc["own_row_band"]).replace("<=", "≤")
+            own = {"pass": "passes", "fail": "fails"}.get(poc["own_row_verdict"], "cannot be judged")
+            notes.append(f"On the ordinary row for its short-circuit ratio (band {own_band}) the site {own}.")
+            if poc["verdict"] == "fail" and poc["own_row_verdict"] != "fail":
+                notes.append(f"It fails {td.READING_ONLY}.")
+            elif poc["reading_only_orders"]:
+                notes.append("Over the limit " + td.READING_ONLY + ": "
+                             + ", ".join(f"order {h}" for h in poc["reading_only_orders"]) + ".")
+            notes.append(td.READING + ".")
     notes.append(f"{_TDD_SK_NOTE}. {i_l_note}. Screening: above the limit, run a harmonic load-flow study.")
     verdict = {"pass": "pass", "fail": RULE_TDD["otherwise"]}.get(poc["verdict"], "unknown")
     row = _row(rid, req, rule=RULE_TDD, limit=limit, unit=_TDD_UNIT, source=source,
-               project_value=None if missing else round(tdd, 4), verdict=verdict, assumed=True,
+               project_value=None if missing and poc["verdict"] != "fail" else round(tdd, 4), verdict=verdict, assumed=True,
                note=" ".join(notes), section="assets", target=target)
     row["tdd"] = {"sk_mva": sk, "i_l_mva": i_l, "isc_il": float(poc["isc_il"]), "table": poc["table"],
                   "band": poc["band"], "tdd_pct": tdd, "tdd_limit_pct": limit,
                   "worst_order": None if pd.isna(poc["worst_order"]) else int(poc["worst_order"]),
-                  "failing_orders": list(poc["failing_orders"] or []), "no_input_units": missing,
+                  "failing_orders": list(poc["failing_orders"] or []),
+                  "no_input_units": missing[:hm.NAMES_SHOWN], "no_input_count": len(missing),
                   "label": td.LABEL}
     return row
 
@@ -1072,8 +1165,8 @@ def _unbalance_row(inp: _Inputs) -> dict:
     rid, req = "voltage_unbalance", "Voltage unbalance at the PoC from the site's single-phase load"
     unit_target = _target("assets", "Link", None, "single_phase_share")
     try:
-        from gridspine.drivers.campus_study import harmonic_units
         from gridspine.schema.contracts import ContractError
+        from gridspine.static import harmonics as hm
         from gridspine.static import unbalance as ub
         from gridspine.static.island_sc_seq import c_factor
     except ImportError as exc:  # pragma: no cover - build-shape branch
@@ -1088,7 +1181,7 @@ def _unbalance_row(inp: _Inputs) -> dict:
                     assumed=True, note=ub.NO_LIMIT, section="assets", target=unit_target)
     source = f"{_profile_title(inp)}: {cited[0]['clause']}"
     lim_assumed = cited[0]["source"] != "code"
-    units = harmonic_units(inp.n, "PoC") if inp.n is not None else None
+    units = inp.process_units
     if units is None or units.empty:
         return _row(rid, req, rule=RULE_UNBALANCE, limit=limit, unit=_UNBALANCE_UNIT, source=source,
                     project_value=None, verdict="unknown", assumed=True,
@@ -1097,7 +1190,7 @@ def _unbalance_row(inp: _Inputs) -> dict:
                     section="assets", target=_target("assets", "Link", None, "eh_process"))
     shares = (inp.n.links["single_phase_share"] if "single_phase_share" in inp.n.links.columns
               else pd.Series(None, index=inp.n.links.index, dtype=object))
-    loads = pd.DataFrame({"load": units["unit"], "poc": units["poc"], "s_mva": units["rated_mva"],
+    loads = pd.DataFrame({"load": units["unit"], "poc": units["poc"], "s_mva": units["rated_mva"].map(hm.rating),
                           "single_phase_share": list(shares.reindex(units["unit"]))})
     try:
         s_unbal, _, missing = ub.unbalanced_mva(loads)
@@ -1121,7 +1214,7 @@ def _unbalance_row(inp: _Inputs) -> dict:
         if verdict != "fail":
             verdict = "unknown"
         # A unit without inputs leaves u2 a floor, so the row shows no number; a floor above 0 is said in words.
-        notes = [f"{', '.join(map(str, missing))} {'has' if len(missing) == 1 else 'have'} no Single-phase share "
+        notes = [f"{hm.name_list(missing)} {'has' if len(missing) == 1 else 'have'} no Single-phase share "
                  "or Rated apparent power; a unit without them blocks a pass."]
         if u2 > 0:
             notes.append(f"At least {u2:.4g} % from the units with inputs.")
@@ -1136,7 +1229,7 @@ def _unbalance_row(inp: _Inputs) -> dict:
                note=" ".join(notes), section="assets",
                target=_target("assets", "Link", missing[0], "single_phase_share") if missing else unit_target)
     row["unbalance"] = {"s_unbalanced_mva": s_unbal["PoC"], "s_sc2_mva": s_sc2, "margin_pct": margin,
-                        "band": _UNBALANCE_BAND, "no_input_units": missing, "label": ub.LABEL}
+                        "band": _UNBALANCE_BAND, "no_input_units": missing[:hm.NAMES_SHOWN], "no_input_count": len(missing), "label": ub.LABEL}
     return row
 
 
@@ -1145,6 +1238,67 @@ _FLICKER_SCREENING = ("a screening estimate (IEC 61000-3-7 analytic method, d = 
                       "planning level; units summed with alpha 3 (assumed; units stepping together are not "
                       "covered); S_k is the entered S_k'' with the IEC 60909 c factor, so d may be understated "
                       "by up to 1.1; above the limit a flicker-meter study is needed")
+
+
+def _quoted(names) -> str:
+    """Asset ids as the app reads them, each in quotes: “a”, “b” and “c”."""
+    *most, last = (f"“{_display(n)}”" for n in names)
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+def _smoothing_words(phase: dict, env_unit: dict) -> str | None:
+    """What the battery or UPS takes off the swing in the phase that decides the flicker row; None without one."""
+    units = phase.get("units")
+    if not units:
+        return None
+    many = len(units) > 1
+    takes, its = f"{_quoted(units)} {'take' if many else 'takes'}", "their" if many else "its"
+    off = env_unit["p_sm_mw"]
+    if off > 0:
+        return f"{takes} {off:.3g} MW off the swing of {off + env_unit['p_res_mw']:.3g} MW"
+    left = "no energy is" if phase.get("reserve_mwh", 0.0) <= 0 else "too little power or energy is"
+    return f"{takes} nothing off the swing: {left} left after {its} backup duty"
+
+
+def _taken_off(phase: dict, after: dict | None) -> float:
+    """What the battery or UPS takes off the swing of one screened phase, MW. The screen gives the oscillation it
+    covers for all units together, so it is left out when one of them is a UPS that isn't counted."""
+    if after is None:
+        return 0.0
+    smoothed = after["amplitude_mw"] - after["residual_amplitude_mw"]
+    return after["covered_step_mw"] + (0.0 if _not_counted(phase, after) else smoothed)
+
+
+def _not_counted(phase: dict, after: dict | None) -> tuple[list[str], bool] | None:
+    """``(units, for want of a walk-in time)`` that the flicker row leaves out of one screened phase, else None.
+    A phase that is short of power or energy still counts its batteries, but not a UPS without its walk-in."""
+    units, missing = phase.get("units") or [], bool(phase.get("missing"))
+    if after is not None:
+        units = [x["unit"] for x in phase["latency"] if x["kind"] == "ups" and x["unit"] in units] if missing else []
+    return (units, missing) if units else None
+
+
+def _not_counted_words(units: list[str], no_walk_in: bool, above: bool | None, complete: bool) -> str:
+    """Why a battery or UPS isn't counted in the flicker row, what that does to the result, and what to do.
+    ``above``: the figure without it is over the limit, None with no figure; ``complete``: the figure holds every
+    unit."""
+    many = len(units) > 1
+    if no_walk_in:
+        why = "the UPS walk-in time is not known" if many else "its walk-in time is not known"
+        fix = "Set the walk-in time in the island settings"
+    else:
+        why = "the ramp limit of the connection can't be read"
+        fix = "Correct the ramp limit in the study basis"
+    without = "them" if many else "it"
+    said = f"{_quoted(units)} {'are' if many else 'is'} not counted, because {why}"
+    if above is None:
+        return f"{said}. {fix}, then check again"
+    if above:
+        return (f"{said}. Without {without} the flicker is above the limit. With {without}, it may be lower. "
+                f"{fix}, then check again")
+    if complete:
+        return f"{said}; the flicker is below the limit without {without}"
+    return f"{said}. Without {without} the flicker of the units that could be calculated is below the limit"
 
 
 def _flicker_row(inp: _Inputs) -> dict:
@@ -1173,17 +1327,19 @@ def _flicker_row(inp: _Inputs) -> dict:
     part = {"pst_limit": "Pst", "plt_limit": "Plt"}
     source = f"{_profile_title(inp)}: " + "; ".join(f"{part[c['key']]}: {c['clause']}" for c in cited)
     units = flicker_units(inp.n, "PoC") if inp.n is not None else None
-    env_unit = None
+    env_unit = not_counted = smoothing = None
     if units is not None and inp.envelope is not None:
         import pandas as pd
         from services.adequacy import flicker_inputs as fi
-        from services.adequacy.smoothing import _reserve, _year
 
-        p_sm = 0.0
-        if inp.island_raw is not None:
-            p_sm = float(_reserve(inp.n, inp.island_raw, _year((inp.envelope["phases"][-1] or {}).get("cod")))["mw"])
+        # What the smoothing screen covers with the power AND the energy left after the backup duty.
+        screened = _screened_phases(inp, _ramp_limit(inp)[0], None)
+        p_sm = [_taken_off(ph, after) for ph, after in screened] or [0.0] * len(inp.envelope["phases"])
+        not_counted = next((words for words in (_not_counted(ph, after) for ph, after in screened) if words), None)
         env_unit = fi.envelope_unit(inp.envelope, p_sm, fi.DEFAULT_XR if inp.poc_xr is None else inp.poc_xr)
-        cycles = env_unit.pop("cycles_per_min")
+        cycles, deciding = env_unit.pop("cycles_per_min"), env_unit.pop("phase")
+        if screened and not_counted is None:
+            smoothing = _smoothing_words(screened[deciding][0], env_unit)
         env_unit["changes_per_min"] = fl.changes_per_min(cycles) if cycles is not None else None
         units = pd.concat([units, pd.DataFrame([{"unit": env_unit["unit"], "poc": "PoC",
                                                  "step_mva": env_unit["step_mva"],
@@ -1246,6 +1402,14 @@ def _flicker_row(inp: _Inputs) -> dict:
         notes.append("a unit without its inputs or outside the method blocks a pass")
     notes.append(f"S_k {sk:g} MVA; {_FLICKER_SCREENING}")
     verdict = {"pass": "pass", "fail": RULE_FLICKER["otherwise"]}.get(poc["verdict"], "unknown")
+    if not_counted is not None:
+        # Without it the row can still pass; above the limit it is not known whether the battery would help.
+        verdict = "pass" if verdict == "pass" else "unknown"
+        shown = p if by_pst else plt
+        above = None if shown is None else _judge(shown, limit, RULE_FLICKER) != "pass"
+        smoothing = _not_counted_words(*not_counted, above, verdict == "pass")
+    if smoothing is not None:
+        notes.insert(0 if p is None else 1, smoothing)          # it is what moves the result: right after the figures
     row = _row(rid, req, rule=RULE_FLICKER, limit=limit, unit=unit, source=source,
                project_value=p if by_pst else plt, verdict=verdict, assumed=lim_assumed or fault_assumed,
                note="; ".join(notes), section="assets", target=target)
@@ -1276,10 +1440,11 @@ def _poc_sk_min(inp: _Inputs):
     try:
         import yaml
         from gridspine.drivers.campus_study import SK_CAMPUS, _pcc_sk_min, _sk_source
+        from gridspine.schema.refusal import load_yaml
     except ImportError:  # pragma: no cover - build-shape branch
         return None, None
     try:
-        campus = yaml.safe_load((inp.dir / "campus_electrical" / "campus_input.yaml").read_text())
+        campus = load_yaml((inp.dir / "campus_electrical" / "campus_input.yaml").read_bytes())
         pcc = campus["campus"]["pcc"]
         bus = pcc.get("pypsa_name")
         if bus not in inp.n.buses.index or not _truthy(inp.n.buses.at[bus, "eh_poc"]):
@@ -1384,6 +1549,16 @@ def _motor_start_rows(inp: _Inputs) -> list[dict]:
             field = "motor_kw" if d is None and _num(rec["motor_kw"]) is None else "start_method"
             target = _target("assets", "Link", name, field)
         notes = [r["note"]]
+        own_k = _num(rec["i_start_pu"])
+        # What a computed value rests on, and what would help a failed start (integrated design, issue 28).
+        rests_on = [] if d is None else ms.assumed_inputs(own_k, limit is not None and lim_assumed, fault_assumed)
+        options = ms.start_method_options(rec, sources["PoC"], q_gfm, limit) if r["verdict"] == "fail" else []
+        remedy = ms.remedy_text(options, limit, own_k)
+        if remedy:
+            # Directly after the result: the table's note goes on with the short-circuit level it used.
+            basis = ms.short_circuit_power(sources["PoC"])[-1]
+            head, _, tail = r["note"].partition(f"; {basis}")
+            notes = [head, remedy, f"Assumed data behind this result: {', '.join(rests_on)}.", basis + tail]
         if d is not None:
             notes += [q_note] if q_note else []
             notes.append(_MOTOR_START_SCREENING)
@@ -1396,6 +1571,7 @@ def _motor_start_rows(inp: _Inputs) -> list[dict]:
         row["motor_start"] = {k: (r[k] if isinstance(r[k], str) or r[k] is None else _num(r[k]))
                               for k in ("motor_kw", "start_method", "start_multiple", "start_pf", "s_start_mva",
                                         "q_gfm_mvar", "sk_mva", "sk_case", "c", "s_sc_mva", "du_pct")}
+        row["motor_start"].update(options=options, remedy=remedy, assumed_inputs=rests_on)
         rows.append(row)
     return rows
 
@@ -2435,20 +2611,35 @@ def _island_rows(inp: _Inputs) -> list[dict]:
     bridge = _num((vals.get("bridge_s") or {}).get("value") if isinstance(vals.get("bridge_s"), dict)
                   else vals.get("bridge_s"))
     storage = vals.get("ride_through_storage") or []
+    from services.solver import island as study_rules
+
     variants = (inp.island_study or {}).get("variants") or {}
+    unrun = _no_island_study(inp)
+    fuel = _fuel_row(inp, [v for sc in scenarios if (v := variants.get(sc))], unrun, target)
     for sc in scenarios:
         v = variants.get(sc)
-        if inp.island_study is None or v is None:
-            verdict, value, note = ("unknown", None,
-                                    "No island study since the island requirements were saved")
-        elif v.get("status") == "ok":
-            verdict, value, note = "pass", "feasible", "The plan, sized with the island rows, is feasible"
+        value = None
+        if unrun or v is None:
+            verdict, note = "unknown", unrun or NO_ISLAND_STUDY
+        elif v.get("status") == study_rules.NOT_CHECKED:
+            verdict, note = "unknown", f"Not checked: {v.get('reason')}"
+            if short := study_rules.fuel_shortfall(v.get("facts")):
+                # A tank that is too small is arithmetic: it fails however the solve ended (GK A on #3078).
+                verdict, value = "fail", "fuel too small"
+                note = f"{study_rules.capital(short)}. The rest was not checked: {v.get('reason')}"
         else:
-            verdict, value = "fail", str(v.get("status"))
-            note = (f"The island study's {SCENARIO_WORDS.get(sc, sc)} case: "
-                    f"{v.get('reason') or v.get('condition') or v.get('status')}")
-        if inp.island_study is not None:
-            note += "; the study is the stored one, re-run it after a network edit"
+            short = study_rules.fuel_shortfall(v.get("facts")) if v.get("status") == "ok" else None
+            if short:
+                verdict, value, note = "fail", "fuel too small", study_rules.capital(short)
+            elif v.get("status") == "ok":
+                verdict, value, note = "pass", "feasible", "The plan, sized with the island rows, is feasible"
+                if fuel and fuel["verdict"] == "fail":
+                    note += f"; the project's own fuel tank is too small, see the \u201c{FUEL_ROW_TITLE}\u201d line"
+            else:
+                verdict, value = "fail", str(v.get("status"))
+                note = (f"The island study's {SCENARIO_WORDS.get(sc, sc)} case: "
+                        f"{study_rules.refusal_words(v.get('reason') or v.get('condition') or v.get('status'))}")
+            note = note.removesuffix(".") + "; the study is the stored one, re-run it after a network edit"
         rows.append(_row(f"ride_through:{sc}", f"Island ride-through ({SCENARIO_WORDS.get(sc, sc)})",
                          limit=(f"bridge {bridge:g} s on {_asset_names(storage) or 'the site storage'}"
                                 if bridge is not None else "the island requirements"),
@@ -2456,7 +2647,68 @@ def _island_rows(inp: _Inputs) -> list[dict]:
                          project_value=value, verdict=verdict,
                          assumed=_sidecar_assumed(inp.island_raw), note=note, section="assets",
                          target=target))
-    return rows
+    return [*rows, fuel] if fuel else rows
+
+
+NO_ISLAND_STUDY = "No island study since the island requirements were saved"
+FUEL_ROW_TITLE = "Fuel on site"
+
+
+def _no_island_study(inp: _Inputs) -> str | None:
+    """Why no island study can be read for this project, or None: a staged project has none that applies
+    (the study runs on one planning period), and one may not have been run."""
+    from services.solver import island as study_rules
+
+    years = study_rules.stage_years(inp.n.snapshots) if inp.n is not None else []
+    if years:
+        return f"Not checked: {study_rules.multi_period_reason(years)}"
+    return NO_ISLAND_STUDY if inp.island_study is None else None
+
+
+def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dict) -> dict | None:
+    """The fuel autonomy the island requirements ask for, as its own line (GK A M3): fail on a shortfall any
+    scenario of the study found or a tank of the solved project that the study had to enlarge, pass from a
+    checked one (``facts["fuel"]``), unknown with the reason when none checked it or the study does not apply
+    (``unrun``), and no line when no autonomy is asked for. The fuel does not depend on the scenario, so any
+    one answers."""
+    from services.solver import island as study_rules
+
+    req = inp.island["requirements"]
+    hours = _num(req["values"].get("fuel_autonomy_h"))
+    if hours is None:
+        return None
+    found = [v["facts"] for v in variants if v.get("status") == "ok"]
+    fuels = {(f.get("fuel") or {}).get("status"): f for f in found}
+    verdict, value = "unknown", None
+    if unrun:
+        note = unrun
+    elif short := next(filter(None, (study_rules.fuel_shortfall(v.get("facts")) for v in variants)), None):
+        verdict, value, note = "fail", "too small", study_rules.capital(short)
+    elif short := next(filter(None, (study_rules.fuel_enlarged(v.get("facts")) for v in variants)), None):
+        verdict, value, note = "fail", "too small", study_rules.capital(short)
+    elif why := next(filter(None, map(study_rules.fuel_not_held, found)), None):
+        note = f"Not checked: {why}"
+    elif "row" in fuels:
+        verdict, value = "pass", "enough"
+        note = f"The fuel tank is large enough, when full, for the critical load's peak for {hours:g} h"
+    elif not found:
+        reasons = list(dict.fromkeys(study_rules.refusal_words(v.get("reason") or study_rules.no_reason_words(v))
+                                     for v in variants))
+        if variants and all((v.get("facts") or {}).get("skipped") for v in variants):
+            # The ride-through line above gives the whole reason (UX (60) on #3078).
+            note = ("Not checked: the island study applied no island limit. The \u201cIsland ride-through\u201d "
+                    "line says why.")
+        else:
+            note = (f"Not checked: {' '.join([reasons[0], *map(study_rules.capital, reasons[1:])])}" if reasons
+                    else NO_ISLAND_STUDY)
+    elif any((f.get("fuel") or {}).get("reason") == study_rules.NO_GENSETS for f in found):
+        note = "Not checked: the network has none of the island's generators in service, so there is no fuel to check"
+    else:
+        note = "Not checked: the generators have no fuel tank in the model, so the study could not check it"
+    return _row("fuel_on_site", FUEL_ROW_TITLE, limit=f"{hours:g} h at the critical load's peak", unit=None,
+                source="The island requirements' fuel autonomy", project_value=value, verdict=verdict,
+                assumed=req["sources"].get("fuel_autonomy_h", "assumed") == "assumed", note=note,
+                section="assets", target=target)
 
 
 def _sidecar_assumed(raw: dict) -> bool:
@@ -2469,6 +2721,15 @@ def _certification(inp: _Inputs) -> dict | None:
     cert = ((report or {}).get("sections") or {}).get("certification") if isinstance(report, dict) else None
     payload = cert.get("payload") if isinstance(cert, dict) else None
     return payload if isinstance(payload, dict) else None
+
+
+def _lole_rank(stage: dict, limit: float) -> tuple:
+    """How bad one stage of the certification is against ``limit``: fail over
+    undecided over pass (``_lole_row``'s rule), then the most hours per year."""
+    lo, hi = map(_num, stage["lole_ci_h_per_year"])
+    bound = _num(stage.get("critical_pocket_bound_h_per_year")) or 0.0
+    word = 2 if lo > limit else (0 if hi + bound <= limit else 1)
+    return word, _num(stage.get("lole_h_per_year"))
 
 
 def _lole_row(inp: _Inputs) -> dict:
@@ -2502,22 +2763,39 @@ def _lole_row(inp: _Inputs) -> dict:
     if payload is None or mean is None or years is None or years <= 0:
         return unknown("No reliability study for this project since the app was opened" if inp.eh_study is None
                        else "The reliability study did not certify a Monte-Carlo LOLE")
+    if inp.study_corrected:
+        from services.adequacy.engine_revision import cause_text
+        from services.adequacy.front_words import corrected_text
+        from services.study_state import corrected_since_field
+        cause = corrected_since_field(inp.eh_study).get("corrected_since_text") or cause_text(inp.eh_study)
+        return unknown(corrected_text(cause))
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
     ci = payload.get("lole_ci") or []
-    lo, hi = (_num(ci[0]), _num(ci[1])) if len(ci) == 2 else (None, None)
+    lo, hi = (_num(ci[0]) / years, _num(ci[1]) / years) if len(ci) == 2 and None not in map(_num, ci) else (None, None)
     # GK R1 (shared gate): the certification's own feeder bound counts toward
     # "within the goal", a chained feeder has none, and a verdict the
     # certification withheld is never read as a pass here.
     bound = _num(payload.get("critical_pocket_bound_h_per_year"))
+    # E4-11: a staged plan meets the limit in every stage, so the row judges and
+    # shows the stage that comes out worst on this row's own rule.
+    read = read_stages(payload)
+    if read is None:
+        return unknown(STAGES_UNREADABLE)
+    stages = read[0]
+    stage = max(stages, key=lambda s: _lole_rank(s, limit), default=None)
+    if stage is not None:
+        mean = _num(stage.get("lole_h_per_year"))
+        lo, hi = map(_num, stage["lole_ci_h_per_year"])
+        bound = _num(stage.get("critical_pocket_bound_h_per_year"))
+        years = _num(stage.get("years"))
     chained = sorted(str(f.get("name")) for f in payload.get("critical_feeders") or []
                      if isinstance(f, dict) and f.get("chained"))
     held = payload.get("verdict") == "inconclusive" and isinstance(payload.get("feeder_bound"), dict)
     if lo is None or hi is None:
         verdict, why = "warn", "the study gives no confidence interval"
     else:
-        lo, hi = lo / years, hi / years
         verdict = "pass" if hi + (bound or 0.0) <= limit else ("fail" if lo > limit else "warn")
         why = "pass needs the CI upper bound within the goal, fail the lower bound above it"
         pockets = (payload["feeder_bound"].get("pockets") or []) if held else []
@@ -2554,15 +2832,22 @@ def _lole_row(inp: _Inputs) -> dict:
     if payload.get("maintenance_note"):
         # DC chain 72 2b: nor its stored maintenance windows.
         why += f"; {payload['maintenance_note']}"
+    from services.adequacy.grid_connection import stored_notes
+
+    if notes := stored_notes(payload.get("batteries")):
+        why += "; " + " ".join(notes)
     # DC COH 03: a horizon summed from snapshot weights carries float noise
     # (4.000000000000004); it is a count of years, read as one.
     years = round(years, 6)
     return _row("lole", req, limit=limit, unit="h/yr", source=source,
                 project_value={"lole_h_per_year": round(mean, 4),
                                "ci_h_per_year": None if hi is None else [round(lo, 4), round(hi, 4)],
-                               "horizon_years": years},
+                               "horizon_years": years,
+                               **({} if stage is None else {"period": stage["period"]})},
                 verdict=verdict, assumed=assumed,
-                note=f"Monte-Carlo LOLE annualised over {years:g} modelled year{'' if years == 1 else 's'}; {why}",
+                note=("" if stage is None else f"This is the {stage['period']} period, the worst of {len(stages)}. "
+                      "The goal has to be met in every period. ")
+                     + f"Monte-Carlo LOLE annualised over {years:g} modelled year{'' if years == 1 else 's'}; {why}",
                 section="scenarios", target=target)
 
 
@@ -2570,6 +2855,16 @@ def _lole_row(inp: _Inputs) -> dict:
 
 
 _AFTER_IDS = ("ramp_rate", "oscillation", "rapid_voltage_change")
+
+
+def _screened_phases(inp: _Inputs, ramp_limit: float | None, oscillation_limit: float | None) -> list[tuple]:
+    """``[(phase, after_mitigation(phase))]`` of the smoothing screen; [] without an envelope or an island sidecar."""
+    from services.adequacy.smoothing import after_mitigation, smoothing_screen
+
+    screen = smoothing_screen(inp.n, inp.island_raw, inp.envelope, ramp_limit_mw_per_min=ramp_limit,
+                              oscillation_limit_pct=oscillation_limit, connection_mw=inp.connection_mw,
+                              band_hz=OSCILLATION_BAND_HZ)
+    return [(ph, after_mitigation(ph)) for ph in (screen or {}).get("phases", [])]
 
 
 def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
@@ -2580,18 +2875,12 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
     declared rule. The row's own verdict stays before mitigation. Nothing is
     added without an AI-training envelope, an island sidecar or a committed
     battery/UPS; "not known yet" where the row itself has no value."""
-    from services.adequacy.smoothing import after_mitigation, smoothing_screen
-
     by_id = {r["id"]: r for r in rows if r["id"] in _AFTER_IDS}
     ramp, osc = by_id.get("ramp_rate"), by_id.get("oscillation")
     if inp.envelope is None or inp.n is None or inp.island_raw is None or ramp is None:
         return
-    screen = smoothing_screen(inp.n, inp.island_raw, inp.envelope,
-                              ramp_limit_mw_per_min=ramp["limit"],
-                              oscillation_limit_pct=(osc or {}).get("limit"),
-                              connection_mw=inp.connection_mw, band_hz=OSCILLATION_BAND_HZ)
-    screened = [(ph, after_mitigation(ph)) for ph in (screen or {}).get("phases", [])]
-    screened = [(ph, after) for ph, after in screened if after is not None]
+    screened = [(ph, after) for ph, after in _screened_phases(inp, ramp["limit"], (osc or {}).get("limit"))
+                if after is not None]
     if not screened:
         return
     units = sorted({u for ph, _ in screened for u in ph["units"]})
@@ -2771,25 +3060,36 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     with themselves or with its table is unreadable (verdict None)."""
     cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
     lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
-    if cases is None or failures is None or not all(isinstance(v, list) for v in lists.values()):
+    # Both are written only while the project does not say whether two links are one connection: the cases that
+    # would have passed, and why they do not count.
+    open_, said = _count(meta.get("not_judged", 0)), meta.get("unstated_connections", {})
+    why = said.get("reason", "") if isinstance(said, dict) else None
+    if (None in (cases, failures, open_) or not isinstance(why, str)
+            or not all(isinstance(v, list) for v in lists.values())):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
     if nc or failures:
         expect = "fail"
     elif cases == 0:
         expect = "not_evaluated"
-    elif un or ex:
+    elif un or ex or open_:
         expect = "incomplete"
     else:
         expect = "pass"
     table_ok = (frame is not None and "verdict" in frame.columns and len(frame) == cases
-                and int((frame["verdict"].astype(str) == "fail").sum()) == failures) if cases else True
-    if meta.get("verdict") != expect or failures > cases or not table_ok:
+                and int((frame["verdict"].astype(str) == "fail").sum()) == failures
+                and int((frame["verdict"].astype(str) == "not_judged").sum()) == open_) if cases else True
+    if (meta.get("verdict") != expect or failures > cases or not table_ok or (open_ and not why)
+            or (why and expect == "pass")):
         return None, "The run's planning record disagrees with its own counts"
     words = [f"{cases} case{'s' if cases != 1 else ''} screened at each period's maximum-import and "
              f"maximum-export hour.", f"{failures} fail{'s' if failures == 1 else ''}."]
     if expect == "not_evaluated":
         words = ["No contingency was screened, so the screen cannot pass."]
+    if open_:
+        words = [*words, f"{open_} not judged: {why}"] if failures else [f"Not judged: {why}"]
+    elif why and failures:
+        words.append(f"The split of the flow over two links may be the only cause: {why}")
     if nc:
         words.append(f"{nc} load flow{'s' if nc != 1 else ''} did not solve, and each counts as a violation "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")
@@ -2852,6 +3152,14 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     source = meta.get("source") if isinstance(meta.get("source"), str) else "the campus N-1"
     # the violations: failing cases and load flows that did not solve
     violations = meta["failures"] + len(meta["not_converged"])
+    if not violations and meta.get("not_judged"):
+        violations = None                              # the other cases were not judged: a zero would read as a result
+    if verdict == "pass" and ce.unstated_not_recorded(run):
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=ce.UNSTATED_NOT_RECORDED, **common)]
+    links = (meta.get("unstated_connections") or {}).get("links")
+    if links:                                          # the way to the field that settles it
+        common["target"] = _target("connection", "Link", str(links[0]), "physical_connection")
     return [_row(PLANNING_ID, _PLANNING_REQ, project_value=violations, verdict=verdict, assumed=True,
                  note=f"Contingencies from {source}. {note}{_planning_unmatched(ce, meta)}", **common)]
 
@@ -2872,21 +3180,6 @@ def _planning_unmatched(ce, meta: dict) -> str:
     return f" Not screened from the list: {' · '.join(words)}{more}."
 
 
-def _islanding(v) -> list:
-    """The islanding outages a strength table cell lists (written as a Python list), else []."""
-    import ast
-
-    if isinstance(v, list):
-        return v
-    if not isinstance(v, str) or not v.strip():
-        return []
-    try:
-        out = ast.literal_eval(v)
-    except (ValueError, SyntaxError):
-        return [v]
-    return list(out) if isinstance(out, (list, tuple)) else [out]
-
-
 def _outage_name(v) -> str | None:
     """An outage cell as text, None when empty (NaN)."""
     return None if v is None or (isinstance(v, float) and math.isnan(v)) else str(v)
@@ -2902,13 +3195,15 @@ def _strength_worst(frame, spec: dict) -> dict | None:
       out of the worst (``static/strength.py``): a ratio under them is not evaluated, never 0.
 
     None when no row is connected."""
+    from services.campus_electrical_service import islanding_outages
+
     worst, gap, islands, connected = None, None, [], False
     for _, r in frame.sort_values(["stage", spec["where"]], kind="mergesort").iterrows():
         p = _num(r.get("p_mw"))
         if p is not None and p == 0:
             continue
         connected = True
-        isl = sorted(map(str, _islanding(r.get("islanding_outages"))))
+        isl = sorted(map(str, islanding_outages(r.get("islanding_outages"))))
         islands += [(o, r) for o in isl]
         v = _num(r.get(spec["value"]))
         if v is None or p is None:
@@ -2951,6 +3246,13 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
             reason = _gc03_missing(run, "strength screen", CAMPUS_YAML)
         elif meta.get("verdict") == ce.STRENGTH_NOT_EVALUATED:
             reason = f"{meta.get('note') or 'There is no grid infeed'}. Strength is not evaluated."
+        elif isinstance(meta.get("unstated_connections"), dict):
+            reason = f"Not judged: {meta['unstated_connections'].get('reason')}"
+            links = meta["unstated_connections"].get("links")
+            if links:
+                target = _target("connection", "Link", str(links[0]), "physical_connection")
+        elif ce.unstated_not_recorded(run):
+            reason = ce.UNSTATED_NOT_RECORDED
         else:
             try:
                 # ids and outage names stay text: "001" or "7" reads as written, never as a number
@@ -3167,15 +3469,17 @@ def _own_reference(rows: list[dict], profile: dict | None) -> None:
 
 
 def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
-                   eh_study: dict | None = None, study_edited: bool | None = None) -> dict:
+                   eh_study: dict | None = None, study_edited: bool | None = None,
+                   study_corrected: bool = False) -> dict:
     """The scorecard of the project at ``project_dir`` (``network`` its saved
     network, or None) against grid-code profile ``profile_id``.
 
     ``eh_study`` is the project's reliability-study record when the caller
     has one for it (``report.sections.certification``), ``study_edited``
-    whether the network was edited since (``study_state.edited_since``)."""
+    whether the network was edited since (``study_state.edited_since``) and
+    ``study_corrected`` whether an app update corrected its calculation since."""
     profile, error = _load_profile(profile_id, profile_dirs)
-    inp = _Inputs(project_dir, network, profile, error, eh_study, study_edited)
+    inp = _Inputs(project_dir, network, profile, error, eh_study, study_edited, study_corrected)
     rows, sk_built, conn_built = [], set(), set()
     for build in _BUILDERS:
         out = build(inp)
@@ -3270,17 +3574,21 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
         after = {"state": "stale" if stale else "ready",
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
                  "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
-    late = {"not_run": "grid checks fill in after the run",
+    said = f"{after['pass']} of {after['judged']} pass" if after["judged"] else "none could be judged"
+    if after["judged"] and after["not_checked"]:
+        said += f", {after['not_checked']} not judged"
+    late = {"not_run": "grid study not run yet",
             "unreadable": "grid checks could not be read: run the study again",
-            "stale": f"grid checks after the run (out of date): {after['pass']} of {after['judged']} pass",
-            "ready": f"grid checks after the run: {after['pass']} of {after['judged']} pass"}[after["state"]]
+            "stale": f"grid checks after the run (out of date): {said}",
+            "ready": f"grid checks after the run: {said}"}[after["state"]]
     mitig = f" · {s['pass_after_mitigation']} pass with the battery or UPS" if s["pass_after_mitigation"] else ""
     flags = _plural(s["red_flags"], "red flag", "red flags")
     text = {
         "guided": (f"{_plural(s['red_flags'], 'thing', 'things')} to look at · {s['unknown']} not yet known"
                    f"{mitig} · {late}"),
         "expert": f"{flags} · {s['unknown']} unknown · {s['assumed']} assumed{mitig} · {late}",
-        "headline": f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else ""),
+        "headline": (f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else "")
+                     + f" · {late}"),
     }
     return {"before_run": before, "after_run": after, "text": text}
 
@@ -3311,12 +3619,12 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
                 return rows, False, False
             # ``ce._stale`` reads "fresh" when a file it compares is missing and raises on a bad manifest:
             # either way the run's freshness is unknown, which is unreadable, never fresh.
-            if not all(x.is_file() for x in (d / "run" / cs.CAMPUS_MANIFEST, d / ce.CAMPUS_FILE,
-                                              project_registry.project_dir(project) / ce.NETWORK_FILE)):
+            if not ce.run_files_present(project):
                 return None, False, True
             try:
+                ce.load_yaml((d / ce.CAMPUS_FILE).read_bytes())    # ``ce._stale`` calls an unreadable one stale
                 return rows, ce._stale(project, d), False
-            except Exception:  # noqa: BLE001 - a corrupt manifest is a named unreadable state, not a crash
+            except Exception:  # noqa: BLE001 - a corrupt manifest or campus file is a named unreadable state, not a crash
                 return None, False, True
     return None, False, False
 
@@ -3333,8 +3641,11 @@ def grid_readiness_for(project, profile: str | None = None, *, source: str = "li
     from services import campus_electrical_service as ce
 
     d, n, profile, codes, unsaved = _project_inputs(project, profile, source)
+    from services.study_state import corrected_since
+
     record, edited = _active_study(d)
-    out = grid_readiness(d, n, profile, profile_dirs=(codes,), eh_study=record, study_edited=edited)
+    out = grid_readiness(d, n, profile, profile_dirs=(codes,), eh_study=record, study_edited=edited,
+                         study_corrected=corrected_since(record))
     # "live": the rows read the loaded network, unsaved edits included;
     # "out_of_date": it was busy, so the saved file was read and may lag them.
     out["network"] = unsaved
@@ -3529,5 +3840,4 @@ def _active_study(project_dir: pathlib.Path) -> tuple[dict | None, bool | None]:
     record: Any = ctx.solver_state.get("eh_study") if hasattr(ctx, "solver_state") else None
     if not isinstance(record, dict) or record.get("status") == "running":
         return None, None
-    # The LOLE row reads the certification, never the link ranking.
-    return record, edited_since(record, link_ranking=False)
+    return record, edited_since(record)

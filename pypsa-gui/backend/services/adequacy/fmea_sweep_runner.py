@@ -44,7 +44,8 @@ def start_fmea_sweep(
     scenarios in the body — in a worker thread: a sweep is several LP
     solves and must never block a request. 409 while a sweep or a
     foreground solve is running. The sweep solves a private copy of the
-    network (template-e2e 59), so the network and the foreground results
+    network (template-e2e 59), or of the finished study's own solve when the
+    network has none (dc-expert 02), so the network and the foreground results
     stay as the user left them; ``state_update`` is not written.
     """
     # A missing site location blocks every solve-the-network run (STUDY-GATE-1,
@@ -59,12 +60,7 @@ def start_fmea_sweep(
         StressValidationError,
         run_class_c_sweep,
     )
-    from services.adequacy.sweep import (
-        CLASS_B_RULE,
-        CLASS_B_RULE_KEY,
-        SweepBudgetError,
-        run_class_b_sweep,
-    )
+    from services.adequacy.sweep import SweepBudgetError, run_class_b_sweep
 
     # GK A (53) 2: the edit counter the preflight reads against, read before
     # any of them (`dirty_state.capture`, the one capture path). The study's
@@ -75,11 +71,22 @@ def start_fmea_sweep(
     _preflight = {}
     preflight_revision = _dirty_state.capture(_preflight,
                                               PyPSAService.get_active_context())
-    cfg = solver_state.get("solver_config")
+    study_ctx = PyPSAService.get_active_context()
+    # The solve the FMECA and the COPT stand on, so the link outages measured here are ranked beside
+    # generator outages of the same solve (dc-expert 02): the finished study's own network and config
+    # when the live network has none, else the live pair. The record names it.
+    from services import study_solve
+
+    def solve(pair):
+        return pair.network, pair.cfg, study_solve.solve_name(pair.state)
+
+    n, cfg, solve_source = study_solve.read_pair(
+        study_ctx, solve, network=PyPSAService.get_network())
     if cfg is None or float(getattr(cfg, "voll", 0.0) or 0.0) <= 0:
         raise HTTPException(422, voll_refusal("the contingency sweep"))
-    n = PyPSAService.get_network()
     lock = PyPSAService.get_lock()
+    from services.adequacy.engine_revision import battery_note_field
+    from services.adequacy.grid_connection import SWEEP_NOTE
 
     scenarios = list(getattr(body, "scenarios", None) or [])
 
@@ -87,11 +94,9 @@ def start_fmea_sweep(
     record: dict = {"status": "running", "rows": [], "error": None,
                     "base_restored": None, "base_restore_status": None,
                     "network_revision": preflight_revision,
-                    CLASS_B_RULE_KEY: CLASS_B_RULE,
+                    "solve_source": solve_source,
                     "started_at": time.time(), "thread": None,
-                    "stop_event": stop_event}
-
-    study_ctx = PyPSAService.get_active_context()
+                    "stop_event": stop_event, **battery_note_field(n, SWEEP_NOTE)}
 
     def worker():
         import contextlib
@@ -136,9 +141,8 @@ def start_fmea_sweep(
                     rows = rows + rows_c
             # LG-13c: the Links class B did not evaluate (a refused outage
             # basis), named on the record; the key only when there is one.
-            # The same for the Links that are not in service (``left_out``).
-            named = {k: _restore_b[k] for k in ("basis_refused", "left_out")
-                     if _restore_b.get(k)}
+            named = ({"basis_refused": _restore_b["basis_refused"]}
+                     if _restore_b.get("basis_refused") else {})
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
@@ -214,9 +218,8 @@ class FmecaRefusal(ValueError):
 # What the About sheet says about the sweep cross-reference.
 SWEEP_REFERENCE_WORDS = {
     "current": "the last sweep describes the current network",
+    "other_solve": "the last sweep was run on an earlier state of the network, so its figures are not shown",
     "stale": "the network was edited since the last sweep, so its figures are not shown",
-    "rule_changed": "the link-outage check has changed since the last sweep, "
-                    "so its figures are not shown",
     "unknown": "it cannot be told whether the last sweep describes the current network, "
                "so its figures are not shown",
     "none": "no finished contingency sweep",
@@ -227,23 +230,24 @@ _BASIS_WORDS = {None: "per study horizon", "per_horizon": "per study horizon",
                 "per_event": "per event"}
 
 
-def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
+def _sweep_reference(sweep_record: dict | None, other_solve: bool = False) -> tuple[str, dict]:
     """``(state, {branch name: its class-B failure mode})``: the contingency
     sweep's measured rows, and whether they describe the current network
-    ("current"), an edited one ("stale"), were made before the
-    link-outage check changed ("rule_changed"), cannot tell ("unknown": a record
+    ("current"), an edited one ("stale"), cannot tell ("unknown": a record
     with no captured revision, which is never taken as current), or there is
-    no finished sweep ("none")."""
+    no finished sweep ("none"). ``other_solve``: the sweep measured another
+    solve than the one read here (`study_solve.sweep_of_another_solve`)."""
     from services import study_state
 
     if not sweep_record or sweep_record.get("status") not in ("done", "aborted"):
         return "none", {}
+    if other_solve:
+        return "other_solve", {}
     edited = study_state.edited_since(sweep_record)
     if edited is None:
         return "unknown", {}
     if edited:
-        return ("rule_changed" if study_state.edited_since_cause(sweep_record)
-                else "stale"), {}
+        return "stale", {}
     swept: dict = {}
     for r in sweep_record.get("rows") or []:
         fm = r.get("failure_mode") or {}
@@ -253,7 +257,8 @@ def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
 
 
 def build_fmeca_payload(
-    n, cfg, *, sweep_record: dict | None, groups=(), windows=()
+    n, cfg, *, sweep_record: dict | None, groups=(), windows=(),
+    sweep_other_solve: bool = False,
 ) -> dict:
     """The FMECA worksheet (``GET /results/fmeca`` and its xlsx): one row per
     failure mode of the site's template RBD (``fmeca.fmeca_table``), each row
@@ -282,7 +287,7 @@ def build_fmeca_payload(
     Raises ``ValueError`` when the network has no RBD (no critical bus): the
     route's 422."""
     from services.adequacy import common_cause, fmeca, rbd
-    from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
+    from services.adequacy.run_assumptions import loads_off_rows, voll_is_set, voll_missing_row
 
     try:
         model = rbd.template_rbd(n)
@@ -301,7 +306,7 @@ def build_fmeca_payload(
     )
     rows = table["rows"]
     calendar = _maintenance_block(model, groups, windows) if windows else None
-    sweep_state, swept = _sweep_reference(sweep_record)
+    sweep_state, swept = _sweep_reference(sweep_record, sweep_other_solve)
     for r in rows:
         fm = swept.get(r["name"]) or {}
         # Only a per-year sweep figure sits under the per-year column; one on
@@ -328,7 +333,7 @@ def build_fmeca_payload(
         "not_credited": [dict(nc) for nc in model.not_credited],
         # DC chain 18: the Expert RBD table, from the same model and the same refusal.
         "rbd_rows": rbd.rbd_table(model),
-        "assumptions": [] if priced else [voll_missing_row()],
+        "assumptions": ([] if priced else [voll_missing_row()]) + loads_off_rows(n),
         **({"maintenance": calendar} if calendar is not None else {}),
     }
 
@@ -347,10 +352,11 @@ def _maintenance_block(model, groups, windows) -> dict:
     availability and overlap hours of ``windows`` (``ram_inputs.Window``s)
     on ``model``. ``support={}``: the app keeps no planned hours per year,
     so the both-given refusal cannot fire from here (GK A (55) M6)."""
-    from services.adequacy import maintenance, rbd
+    from services.adequacy import common_cause, maintenance, rbd
     from services.adequacy.ram_inputs import YEAR_H, missing_components, windows_map
 
-    missing_components(windows, {c.name for c in rbd.components(model.root)})
+    root, refused = common_cause.diagram_root(model)
+    missing_components(windows, {c.name for c in rbd.components(root)}, refused)
     availability, overlap_h = maintenance.calendar_availability(
         model, windows_map(windows), groups, hours=YEAR_H, support={}
     )
@@ -381,8 +387,11 @@ def fmeca_workbook(payload: dict) -> bytes:
     ws = wb.active
     ws.title = "FMECA"
     # GK A F4: the basis on the worksheet itself, above its header.
+    # What an out-of-date study sized and these rows leave out sits there too.
+    left_out = payload.get("left_out")
     put(ws, 1, 1, f"Criticality €/yr is an {fmeca.CRITICALITY_BASIS_TEXT}: "
-                  f"{fmeca.CRITICALITY_FORMULA_TEXT}.")
+                  f"{fmeca.CRITICALITY_FORMULA_TEXT}."
+                  + (f" {left_out['text']}" if left_out else ""))
     heading(ws, HEADER_ROW, [label for _key, label in fmeca.COLUMNS])
     for i, r in enumerate(payload.get("rows") or [], start=HEADER_ROW + 1):
         for j, v in enumerate(fmeca.worksheet_cells(r), start=1):

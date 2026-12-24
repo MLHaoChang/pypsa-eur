@@ -122,6 +122,10 @@ def _plain_only(n, ctx):
 
 def _loadflow(n, ctx, *, captured=None):
     ctx.solver_state["ac_pf_results"] = {}
+    ctx.solver_state["ac_pf_load_mvar"] = {
+        "rows": [],
+        "error": None,
+    }  # what every flow records (LOAD-PF-2)
     ctx.solver_state["ac_pf_network_revision"] = (
         ctx.network_revision if captured is None else captured
     )
@@ -239,6 +243,19 @@ def test_the_load_flow_reads_its_own_counter(solved):
     assert _answers()["loadflow"] == "fresh"
     ctx.network_revision = int(ctx.network_revision or 0) + 1
     assert _answers()["loadflow"] == "stale"
+
+
+def test_a_load_flow_whose_loads_changed_power_factor_is_stale(solved, monkeypatch):
+    """LOAD-PF-2: neither the counter nor the dispatch tells; the edge to the loads' power factor does."""
+    from services import load_reactive
+
+    n, ctx = solved
+    _loadflow(n, ctx)
+    monkeypatch.setattr(load_reactive, "outdated", lambda ctx, state: "changed")
+    got = runs.results_verdicts(runs.read())["loadflow"]
+    assert got.state == "stale" and [(b.edge, b.dst) for b in got.broken] == [
+        ("derived_from", "input:load_pf")
+    ]
 
 
 @pytest.mark.parametrize("captured", ["7", True, 1.0])
@@ -1263,10 +1280,8 @@ def test_the_study_record_is_judged_against_its_own_context(monkeypatch):
 
     seen = {}
 
-    def edited_since(record, *, revision=None, ctx=None, link_ranking=True):
-        seen.update(
-            record=record, revision=revision, ctx=ctx, link_ranking=link_ranking
-        )
+    def edited_since(record, *, revision=None, ctx=None):
+        seen.update(record=record, revision=revision, ctx=ctx)
         return False
 
     monkeypatch.setattr(study_state, "edited_since", edited_since)
@@ -1277,9 +1292,4 @@ def test_the_study_record_is_judged_against_its_own_context(monkeypatch):
         network_revision=4,
     )
     assert runs._records(ctx)["study_edited"] is False
-    assert seen == {
-        "record": record,
-        "revision": 4,
-        "ctx": ctx,
-        "link_ranking": False,
-    }
+    assert seen == {"record": record, "revision": 4, "ctx": ctx}

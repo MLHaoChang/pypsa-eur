@@ -722,10 +722,12 @@ def _evidence(bases):
 
 
 def test_the_run_evidence_of_a_for_only_sweep_is_masters(solved):
-    evidence = _evidence({"good": "FOR", "other": "FOR"})
-    # Coherence issue 15 stamps the rule the links were picked by.
-    assert evidence.pop("class_b_rule") == "solved_size"
-    assert _digest(evidence) == EVIDENCE_MASTER
+    from services.adequacy import study_rules
+
+    out = _evidence({"good": "FOR", "other": "FOR"})
+    # Every new record also names the rules it ran under; all else is master's.
+    assert {study_rules.KEY: out.pop(study_rules.KEY)} == study_rules.mark()
+    assert _digest(out) == EVIDENCE_MASTER
 
 
 def test_the_run_evidence_keeps_the_refused_links_verbatim(solved):
@@ -773,6 +775,9 @@ def test_an_old_record_without_the_key_reads_as_on_master():
     )
     live.pop("edited_since_sweep")
     study.pop("edited_since_sweep")
+    live.pop(
+        "scope"
+    )  # what the rows count: worked out on each view, not stored (E7-02)
     assert _digest([live, study]) == OLD_RECORD_MASTER
 
 
