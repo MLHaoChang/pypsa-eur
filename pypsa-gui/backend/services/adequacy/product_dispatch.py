@@ -16,7 +16,7 @@ that its caller gives it.
   give no more than the losses ask for. The deadlines inside the window are rows of the plan.
 * **A reserve is kept for the whole window.** A store that leaks therefore stops a little above its lowest level.
 * **Prices play no part.** Stores fill whenever they can, as in ``mc.py``. A plant run for cost can hold less.
-* **One plan for one state.** Every solve starts cold, so its answer depends on its inputs alone, never on the draws
+* **One plan for one state.** Every plan starts cold, so it depends on its inputs alone, never on the draws
   before it. That is what lets a plan be used again.
 """
 
