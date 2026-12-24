@@ -46,6 +46,8 @@ the study basis. When a gate fails, say which rule failed and what
 the user can do; when a stage cannot be run from chat yet, say so and
 point the user to the stage's card. A finished step names the next one.
 
+## Step: inputs
+
 At the start read `get_study_chain` and tell the user, once, which stages
 the app can't mark as done on this project, from its
 `cannot_be_finished_here`: "N of the eight stages can't be finished on
@@ -64,8 +66,6 @@ the answers "It has one" and "It has none"; "If it has one, power quality
 is checked too." Use the answer in this chat as the user's; the app does
 not store it. A stage is a step of this study; the years of a plan are
 periods.
-
-## Step: inputs
 
 "What we know and what we assumed." Read
 `get_study_chain_assumptions`, which lists every assumption the runs used,
@@ -202,7 +202,9 @@ Hands on: The chosen mix with its capacities, its capital and running cost, and 
 "Normal day, bad day." Say how the chosen mix runs on a normal day and in
 an emergency, and each contingency's verdict in plain words. Check the
 stage with `study_chain_gate` (stage dispatch). Power quality at the
-connection is checked for data-centre loads only. To compare the plan under
+connection is checked for data-centre loads only: do it when
+`data_centre_load` in `get_study_chain` is true or the user said there is
+one, and otherwise say that it does not apply. To compare the plan under
 three futures (a stress member, load growth and fuel price for each), point
 the user to the Three futures line on the Improve card. The bundle runs in
 the app, not through chat.
