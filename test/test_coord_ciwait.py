@@ -28,9 +28,9 @@ case "$2" in
   *commits/sha6/*) printf 'completed\\tcancelled\\tUnit\\t\\t20\\ncompleted\\tskipped\\tChanges\\t\\t91\\ncompleted\\tskipped\\tGUI backend\\t\\t92\\ncompleted\\tskipped\\tGUI frontend\\t\\t93\\n' ;;
   *commits/sha7/*) printf 'completed\\tfailure\\tUnit\\t\\t21\\ncompleted\\tskipped\\tChanges\\t\\t91\\ncompleted\\tskipped\\tGUI backend\\t\\t92\\ncompleted\\tskipped\\tGUI frontend\\t\\t93\\n' ;;
   *commits/sha8/*) printf 'completed\\tsuccess\\tChanges\\t\\t30\\ncompleted\\tsuccess\\tGUI backend (not run: no file in its filter changed)\\t\\t31\\ncompleted\\tsuccess\\tGUI frontend\\t\\t32\\ncompleted\\tskipped\\tChanges\\t\\t91\\ncompleted\\tskipped\\tGUI backend\\t\\t92\\ncompleted\\tskipped\\tGUI frontend\\t\\t93\\n' ;;
-  *commits/sha10/*) printf 'completed\tsuccess\tlint\t\t1\n'; row skipped Changes 91; row skipped "$RAW" 92; row skipped GUI\ frontend 93 ;;
-  *commits/sha11/*) row cancelled Changes 11; row cancelled "$RAW" 14; row skipped Changes 91; row skipped "$RAW" 92; row skipped GUI\ frontend 93 ;;
-  *commits/sha12/*) row success Changes 11; row cancelled GUI\ backend\ shard\ 1/1 13; row cancelled "$RAW" 14; row skipped Changes 91; row skipped "$RAW" 92; row skipped GUI\ frontend 93 ;;
+  *commits/sha10/*) printf 'completed\tsuccess\tlint\t\t1\n'; row skipped Changes 91; row skipped "$RAW" 92; row skipped "GUI frontend" 93 ;;
+  *commits/sha11/*) row cancelled Changes 11; row cancelled "$RAW" 14; row skipped Changes 91; row skipped "$RAW" 92; row skipped "GUI frontend" 93 ;;
+  *commits/sha12/*) row success Changes 11; row cancelled "GUI backend shard 1/1" 13; row cancelled "$RAW" 14; row skipped Changes 91; row skipped "$RAW" 92; row skipped "GUI frontend" 93 ;;
   *commits/sha3/*) printf 'in_progress\\t-\\ttests\\t\\t4\\n' ;;
 esac
 """
