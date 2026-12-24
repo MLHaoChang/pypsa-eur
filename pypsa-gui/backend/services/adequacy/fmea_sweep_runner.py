@@ -384,6 +384,7 @@ def fmeca_workbook(payload: dict) -> bytes:
         ("Worksheet", "FMECA of the site's reliability-block diagram, ranked by "
                       "criticality (€ per year), highest first"),
         ("Critical bus", payload.get("critical_bus")),
+        *([("Critical load", payload["critical_load_note"])] if payload.get("critical_load_note") else []),
         ("Critical peak (MW)", payload.get("critical_peak_mw")),
         ("VoLL (€/MWh)", voll),
         ("System availability", payload.get("system_availability")),

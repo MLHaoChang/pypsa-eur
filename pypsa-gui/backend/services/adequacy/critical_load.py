@@ -81,30 +81,60 @@ def load_mw(n, names: Iterable[str]) -> np.ndarray:
     return total
 
 
-def disagreement(n, island: dict | None) -> str | None:
-    """The sentence for a project whose network and electrical model mark different
-    loads as critical; None when they agree, or when one of them names none."""
+def differences(n, island: dict | None) -> tuple[list[str], list[str]]:
+    """``(electrical only, network only)``: the loads that only one side marks
+    critical. Two empty lists when they agree, or when one side names none."""
     from services.adequacy.dc_backup import critical_loads as electrical
 
     here, there = critical_loads(n), set(electrical(island))
-    if not here or not there or here == there:
+    if not here or not there:
+        return [], []
+    return sorted(there - here), sorted(here - there)
+
+
+def note(n, island: dict | None) -> str | None:
+    """The sentence beside every figure of the critical load in a project whose
+    electrical model marks other loads as critical than its network; None otherwise."""
+    there, here = differences(n, island)
+    if not there and not here:
         return None
-
-    def names(xs) -> str:
-        return ", ".join(sorted(xs))
-
     parts = []
-    if there - here:
+    if there:
         parts.append(
-            f"The electrical model counts {names(there - here)} as critical, "
-            "the reliability study does not."
+            f"The electrical model counts {', '.join(there)} as critical, but the "
+            "reliability figures don't."
         )
-    if here - there:
+    if here:
         parts.append(
-            f"The reliability study counts {names(here - there)} as critical, "
-            "the electrical model does not."
+            f"The reliability figures count {', '.join(here)} as critical, but the "
+            "electrical model doesn't."
         )
     return " ".join(parts) + (
-        " These figures use the reliability study's marks. Mark the same loads as "
-        "critical in both, then run the study again."
+        " Mark the same loads as critical in both, then run the reliability study again."
     )
+
+
+def sidecar(storage) -> dict | None:
+    """The project's electrical island settings; None without any it can read."""
+    from pathlib import Path
+
+    from services.adequacy.island_config import (
+        SIDECAR_NAME,
+        ContractError,
+        load_island_config,
+    )
+
+    if not storage:
+        return None
+    try:
+        return load_island_config(Path(storage) / SIDECAR_NAME)
+    except (ContractError, OSError, ValueError):
+        return None  # refused by name where the settings themselves are read
+
+
+def note_field(ctx) -> dict:
+    """``note`` as a payload field; empty when there is none, so every other payload
+    keeps its keys."""
+    n = getattr(ctx, "network", None)
+    found = note(n, sidecar(getattr(ctx, "storage_dir", None))) if n is not None else None
+    return {"critical_load_note": found} if found else {}

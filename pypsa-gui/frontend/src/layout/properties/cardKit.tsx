@@ -1055,6 +1055,21 @@ export function ehBusPayload(fs: FS, current: object): Record<string, unknown> {
   return out
 }
 
+/** The critical mark of a Load: its form seed and its part of a PUT (same send-only-when-meaningful rule). */
+export const ehLoadFS = (load: object): FS =>
+  ({ eh_critical: (load as Record<string, unknown>).eh_critical === true ? 'true' : 'false' })
+export const ehLoadPayload = (fs: FS, current: object): Record<string, unknown> =>
+  fs.eh_critical === 'true' || 'eh_critical' in current ? { eh_critical: fs.eh_critical === 'true' } : {}
+
+export function EhLoadInputs({ fs, set }: { fs: FS; set: SetFS }) {
+  const tip = useGuideField('eh_critical_load', 'This load must not be lost. Mark also what a critical load cannot run without, such as the cooling of servers.')
+  return (
+    <div data-testid="eh-load-fields">
+      <ChkInput label="Critical load" k="eh_critical" fs={fs} set={set} tip={tip} />
+    </div>
+  )
+}
+
 /** The EH part of a Link PUT (same send-only-when-meaningful rule). */
 export function ehLinkPayload(fs: FS, current: object): Record<string, unknown> {
   const role = (fs.eh_role ?? '').trim()

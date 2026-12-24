@@ -1356,6 +1356,8 @@ export interface EhStudyPayload {
   corrected_since_study?: boolean
   /** The cause in words. */
   corrected_since_text?: string
+  /** The electrical model marks other loads as critical than the network does; absent otherwise. */
+  critical_load_note?: string
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }

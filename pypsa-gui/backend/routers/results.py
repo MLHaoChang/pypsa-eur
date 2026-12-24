@@ -1382,6 +1382,7 @@ def _fmeca_payload() -> dict:
     # AA 39: read through the context's write epoch (409 network_busy during
     # a gated write) and under the mutation lock, like /fmea_modes: a solve
     # scales the load frame in place for its duration.
+    from services.adequacy import critical_load
     from services.adequacy.common_cause import CommonCauseError
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
     from services.adequacy.maintenance import MaintenanceError
@@ -1401,9 +1402,10 @@ def _fmeca_payload() -> dict:
 
     def read(n):
         with PyPSAService.get_lock():
-            return build_fmeca_payload(n, _state.get("solver_config"),
-                                       sweep_record=_state.get("fmea_sweep"),
-                                       groups=groups, windows=windows)
+            return {**build_fmeca_payload(n, _state.get("solver_config"),
+                                          sweep_record=_state.get("fmea_sweep"),
+                                          groups=groups, windows=windows),
+                    **critical_load.note_field(PyPSAService.get_active_context())}
     try:
         return ctx_read(PyPSAService.get_active_context(), read)
     except FmecaRefusal as exc:
@@ -2297,6 +2299,7 @@ def get_eh_study():
     st = _state.get("eh_study")
     if not st:
         return Response(status_code=204)
+    from services.adequacy import critical_load
     from services.study_state import corrected_since_field, edited_since
     out = run_evidence.wire_record(st)
     # C#14 (and LC-30): the panel reads this report first, so a report saved
@@ -2309,6 +2312,7 @@ def get_eh_study():
     out["edited_since_study"] = edited_since(st)
     out.update(_study_state.out_of_date_field(st))
     out.update(corrected_since_field(st))
+    out.update(critical_load.note_field(PyPSAService.get_active_context()))
     return out
 
 

@@ -44,6 +44,8 @@ export interface FmecaPayload {
   /** A block too wide to search in full: its rows read 'not established'. */
   capped?: boolean
   max_cut_order: number
+  /** The electrical model marks other loads as critical than the network does; absent otherwise. */
+  critical_load_note?: string
   sweep_reference: 'current' | 'stale' | 'unknown' | 'none'
   /** DC chain 18: the reliability-block diagram's table rows and the units it does not credit. */
   rbd_rows?: import('./RbdSection').RbdRow[]
@@ -209,7 +211,7 @@ export default function FmecaSection() {
   } else if (error) {
     body = isAxiosError(error) && error.response?.status === 422
       ? <ResultState state="not_applicable"
-          reason="The FMECA needs one bus marked as the critical load, and this network has none or several." />
+          reason="The FMECA needs one critical bus, and every other critical load on the bus that supplies it. This network has it otherwise." />
       : <ResultState state={failedReadState(error)} reason="The FMECA could not be read. Try again in a moment." />
   } else if (guided) {
     body = <GuidedSentences rows={rows} />
@@ -229,6 +231,9 @@ export default function FmecaSection() {
         )}
       </div>
       {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} />}
+      {data?.critical_load_note && (
+        <p className="mb-1.5 text-[11px] text-warn" data-testid="fmeca-critical-load-note">{data.critical_load_note}</p>
+      )}
       {body}
       {!guided && <RbdSection />}
       {!guided && <CommonCauseSection />}

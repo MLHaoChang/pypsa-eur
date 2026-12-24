@@ -67,10 +67,13 @@ import {
   SetFS,
   NumInput,
   EhBusInputs,
+  EhLoadInputs,
   EhLinkInputs,
   EhStorageInputs,
   ehBusFS,
   ehBusPayload,
+  ehLoadFS,
+  ehLoadPayload,
   ehLinkPayload,
   ehStoragePayload,
   useGlobalDiscountRate,
@@ -747,6 +750,7 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
         payload.bus = (form.bus as string | undefined)?.trim() || load.bus
         payload.carrier = form.carrier || current.carrier
         Object.assign(payload, extrasPatch(form, loadExtras(editScope('Load'))))
+        Object.assign(payload, ehLoadPayload(form, current))
         return payload
   })
 
@@ -766,7 +770,7 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
   })
 
   const startEdit = () => {
-    setForm(seedExtras(load, seedForm(specs, asset), loadExtras(editScope('Load'))))
+    setForm({ ...seedExtras(load, seedForm(specs, asset), loadExtras(editScope('Load'))), ...ehLoadFS(load) })
     setOpen(true)
   }
 
@@ -849,6 +853,7 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
           carriers={carriers as Carrier[]} buses={buses as Bus[]}
         />
       ) : <FieldsPending failed={unitsFailed} onRetry={retryUnits} />}
+      <EhLoadInputs fs={form} set={setForm} />
       <SectionHdr title="Time Series" />
       <div className="flex items-center gap-2 py-1">
         <div className={`w-3 h-3 rounded-sm border flex items-center justify-center shrink-0 ${hasProfile ? 'bg-success border-success text-on-status' : 'bg-bg border-border'}`}>

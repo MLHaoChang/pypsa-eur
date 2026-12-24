@@ -1021,6 +1021,8 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   degradation_bill_first_order: () => 'The bill effect of generator degradation is a first-order estimate.',
   degradation_bill_volume_items_only: () => 'The bill effect of generator degradation covers only the bill items priced by volume.',
   island_critical_load_mw: v => `The island capability carries a mean critical load of ${v} MW.`,
+  critical_loads_differ: v => `The electrical model and the reliability study don't mark the same loads as critical (${v}). `
+    + "The value per MWh of critical load uses the reliability study's marks.",
   contract_ends: v => {
     const at = v.lastIndexOf(':')
     return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} pays until ${v.slice(at + 1)}, inside the case's horizon: `
@@ -1093,7 +1095,7 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
  *  - the site-today basis, when the counterfactual sentence is the site-today one;
  *  - `counterfactual_no_plant` / `counterfactual_existing_only`, when the counterfactual
  *    sentence is that no-load one (`no_load_basis`);
- *  - `baseline_island_rows_relaxed`, when the counterfactual notes are served: report.py words
+ *  - `baseline_island_rows_relaxed` and `critical_loads_differ:*`, when the counterfactual notes are served: report.py words
  *    every case flag through `baseline_text.flag_text` into them, and this one always has words
  *    (a backend contract test pins it);
  *  - `lcoe_not_established:*`, when its reason stands beside the LCOE;
@@ -1109,7 +1111,7 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
     ...(cf?.basis === 'site_today' ? ['counterfactual_basis:site_today'] : []),
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
     ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
-    ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed'] : []),
+    ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed', ...flags.filter(f => f.startsWith('critical_loads_differ:'))] : []),
   ])
 }
 

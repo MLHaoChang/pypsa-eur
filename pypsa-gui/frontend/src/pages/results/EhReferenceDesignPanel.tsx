@@ -2466,6 +2466,11 @@ export function EhReferenceDesignPanel() {
                     {dtcPriorityCaveat(dtcTable)}
                   </span>
                 )}
+                {study?.critical_load_note && (
+                  <span className="text-[10px] text-warn w-full" data-testid="eh-dtc-critical-load-note">
+                    {study.critical_load_note}
+                  </span>
+                )}
                 {dtcTable.refused && (
                   <span className="text-[10px] text-danger w-full"
                         data-testid="eh-dtc-refused">
