@@ -3,7 +3,7 @@
 
 # E1-59 Each later rolling window books a start for a unit that keeps running
 
-Status: ready-for-agent (session_01G7qCunu65TwcJf3FSH2pXE, after E1-57)
+Status: closed, the same fault as E1-36 (found by its builder, 2026-12-24)
 Rank: A proposed, GK A decides
 Found by: the builder of E1-57 on master, 2026-12-24; not repeated by the coordinator
 

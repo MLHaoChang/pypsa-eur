@@ -4,7 +4,7 @@
 # E1-36 Solved in windows, a running unit pays its start cost again in every window
 
 Status: ready-for-agent
-Rank: B proposed (GK A confirms; A if a shipped template or the default path solves in windows with start costs)
+Rank: A (GK A, 2026-12-24)
 Found by: GK A2 in the review of #3259; it was there before
 
 An on/off unit that keeps running, with a minimum up time of 0, pays its start cost again in the first hour of every window.
@@ -25,3 +25,5 @@ The cause is wider than the start cost. PyPSA limits the hours a unit has been r
 This holds for every on/off unit solved in windows, not only for plants of several modules.
 
 **Also do:** set the state at the start of a window from the last hour of the one before for every on/off unit, whatever its minimum times. **Also done when:** a unit with a minimum down time of 3 that stops in a window's first hour stays off for 3 hours, solved whole and in windows alike.
+
+E1-59 was the same fault and is closed. Checked on the branch on 24 December: starts and stops in windows and stage by stage equal those of the solve in one piece. Waits for #3333, the finance chain and the shared deadline of #3369. The rounding of the stored state is E1-61.
