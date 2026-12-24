@@ -8,6 +8,7 @@ import { useRunNotifications } from '../../hooks/useRunNotifications'
 import { useUIStore } from '../../store/uiStore'
 import { readOnlyMessage } from '../../utils/mutationGuard'
 import { runAgainError } from '../../utils/runNotify'
+import { RUN_FROM_STUDY } from '../../utils/runStatus'
 import { openNoticeResults, openNoticeWhy } from './noticeActions'
 import { useRunNotices, type RunNotice } from './runNotices'
 import { useAuthUserId } from '../../auth/AuthProvider'
@@ -88,7 +89,7 @@ function NoticeItem({ notice: n }: { notice: RunNotice }) {
             See why
           </button>
         )}
-        {n.kind === 'interrupted' && <RunAgain notice={n} />}
+        {n.kind === 'interrupted' && (n.studyStep ? <span>{RUN_FROM_STUDY}</span> : <RunAgain notice={n} />)}
         {n.kind === 'away' && (
           <button type="button" data-testid="run-notice-show" className={link} aria-expanded={open}
             onClick={() => setOpen(o => !o)}>

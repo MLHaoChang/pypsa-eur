@@ -229,7 +229,8 @@ def test_the_candidate_is_a_linear_extendable_unit_priced_as_two_parts(
     tech = T.FUEL_CELLS[kind]["technology"]
     pack = load_defaults_pack(T.TEMPLATE_PACK_VERSION)
     parts = {p.part: p for p in pack.cost_parts(tech)}
-    rate = float(pack.finance.discount_rate.value)
+    rate = 1.07 / 1.02 - 1  # real: 7 % less the templates' 2 % inflation (REAL-RATE-1)
+    assert float(pack.finance.discount_rate.value) == 0.07
     # The LP charges each part's annuity over its own life: the stack's every 5 years, so its replacement is in
     # the sizing, plus both parts' fixed O&M.
     want = sum(
@@ -485,11 +486,12 @@ def test_no_stack_is_bought_in_the_plants_last_year():
 @pytest.mark.parametrize(
     "kind,stack,bop,bop_factor,capital,fom",
     [
-        # stack 30 % and bop 70 % of the sheet's overnight cost (EUR/MW); annuity factors at the pack's 7 %:
-        # 0.07 / (1 - 1.07**-5) = 0.2438906944 (the 5-year stack), 0.07 / (1 - 1.07**-20) = 0.0943929257 (the
-        # SOFC plant), 0.07 / (1 - 1.07**-10) = 0.1423775027 (the PEM plant).
-        ("sofc", 801_481.9, 1_870_124.3, 0.0943929257, 372_000.48, 133_580.31),
-        ("pem", 440_815.0, 1_028_568.4, 0.1423775027, 253_955.68, 73_469.17),
+        # stack 30 % and bop 70 % of the sheet's overnight cost (EUR/MW); annuity factors at the pack's 7 %
+        # less the templates' 2 % inflation, r = 1.07 / 1.02 - 1 = 0.0490196078 (REAL-RATE-1):
+        # r / (1 - (1 + r)**-5) = 0.2303491881 (the 5-year stack), r / (1 - (1 + r)**-20) = 0.0795769036 (the
+        # SOFC plant), r / (1 - (1 + r)**-10) = 0.1288887175 (the PEM plant).
+        ("sofc", 801_481.9, 1_870_124.3, 0.0795769036, 333_439.41, 133_580.31),
+        ("pem", 440_815.0, 1_028_568.4, 0.1288887175, 234_112.24, 73_469.17),
     ],
 )
 def test_the_capital_cost_is_each_parts_annuity_on_its_own_life(
@@ -497,7 +499,7 @@ def test_the_capital_cost_is_each_parts_annuity_on_its_own_life(
 ):
     g = _on("eh_datacenter", kind).generators.loc["fuel_cell_new"]
     assert (g.inv_stack_overnight, g.inv_bop_overnight) == pytest.approx((stack, bop))
-    assert 0.2438906944 * stack + bop_factor * bop == pytest.approx(capital, abs=0.01)
+    assert 0.2303491881 * stack + bop_factor * bop == pytest.approx(capital, abs=0.01)
     assert g.capital_cost == pytest.approx(capital, abs=0.01)
     assert g.fom_cost == pytest.approx(fom, abs=0.01)  # 5 % of both parts
 
@@ -820,8 +822,13 @@ from services.asset_schema.fields import schema_payload
 from tests.test_energy_hub_template_staged import _without_technology
 # DC 21 M1: without the `eh_technology` label, master's export.
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
-print(json.dumps([_h(_heads(X.template_bytes())),
-                  _h(_heads(X._write(n, None, template=False))),
+def before(data):
+    heads = _heads(data)
+    heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
+    heads["Loads"].remove("Power factor of this load")  # LOAD-PF-3: a field added since
+    return heads
+print(json.dumps([_h(before(X.template_bytes())),
+                  _h(before(X._write(n, None, template=False))),
                   _h(schema_payload("Generator"))]))
 """
 
@@ -829,7 +836,10 @@ print(json.dumps([_h(_heads(X.template_bytes())),
 def test_the_blank_template_the_default_export_and_the_schema_payload_are_masters():
     """Digests taken on master 95c83b2d with the same functions: the Generator's part columns reach no output
     until a row holds one (GK A (38) L1). In a fresh interpreter: the blank template's bytes also depend on which
-    template builders ran before in the process (pre-existing), so an in-process pin would read test order."""
+    template builders ran before in the process (pre-existing), so an in-process pin would read test order.
+
+    Taken again on 23 December 2026 for ASSUMED-RANGE-1: without the five columns of the assumed failure data
+    (``outage_range`` and its two cases) all three digests are master's."""
     import subprocess
     import sys
 
@@ -842,9 +852,12 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         check=True,
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
-        "67d87e20b4329692",
-        "76c223962a162727",
-        "bf0df15d948a20b4",
+        # moved by #3198 (E6-03: the storage units' three harmonic columns, beside those of #3185 and #3211) and by #3126
+        # (the five relief columns of a storage unit and of a store), and by #3376, which gives those five
+        # a name and a form field, so that an export carries them too
+        "ccc1deec7a2f503e",
+        "48aabc7549826680",
+        "75156e8292596c79",
     ]
 
 

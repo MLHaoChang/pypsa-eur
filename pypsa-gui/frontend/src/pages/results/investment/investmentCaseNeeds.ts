@@ -103,7 +103,8 @@ export function comparedLine(report: InvestmentCaseReportPayload, noLoad = false
 
 /** Why a run did not start or finish, in the words the panel shows. */
 export type Blocker =
-  /** `detail`: the refusal's own sentence, shown for the need when it names the field (`NAMES_FIELD`). */
+  /** `detail`: the refusal's own sentence, shown for a finance need when it names the field (`NAMES_FIELD`),
+   *  or why a solved project needs a new solve, in place of the need's own words. */
   | { kind: 'needs'; needs: Need[]; detail?: string }
   | { kind: 'wait'; text: string }
   /** No plain fix; `detail` is a stored run's own reason (Expert shows it). */
@@ -146,8 +147,8 @@ export function blockerOf(err: unknown, study: InvestmentCaseStudy | null | unde
   if (study && ['refused', 'error', 'failed'].includes(String(study.status))) {
     const code = study.error_code ?? study.code ?? null
     const need = needOf(code)
-    const detail = NAMES_FIELD.has(String(code).split(':')[0]) ? reasonOf(study, code) : null
-    return need ? { kind: 'needs', needs: [need], ...(detail ? { detail } : {}) } : { kind: 'unknown', detail: reasonOf(study, code), ...(code === 'internal_error' ? { internal: true } : {}) }
+    const why = NAMES_FIELD.has(String(code).split(':')[0]) || (need === 'solve' && code !== 'not_solved') ? reasonOf(study, code) : null
+    return need ? { kind: 'needs', needs: [need], ...(why ? { detail: why } : {}) } : { kind: 'unknown', detail: reasonOf(study, code), ...(code === 'internal_error' ? { internal: true } : {}) }
   }
   return null
 }

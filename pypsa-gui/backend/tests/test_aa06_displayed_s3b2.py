@@ -83,8 +83,13 @@ def solved(baseline):  # noqa: F811
 def with_pf(solved):
     pf = solved.network.generators_t.p * 0.9
     solved.solver_state["ac_pf_results"] = {"generators_t.p": pf}
+    # Every hour has a solution, as the flow records it: an hour without that record shows no figures.
+    solved.solver_state["ac_pf_convergence_list"] = [
+        {"snapshot": str(s), "period": None, "ok": True} for s in pf.index
+    ]
     yield solved
     solved.solver_state.pop("ac_pf_results", None)
+    solved.solver_state.pop("ac_pf_convergence_list", None)
 
 
 def _periods():

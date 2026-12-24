@@ -67,6 +67,8 @@ export interface Link {
   overnight_cost: number | null
   discount_rate: number | null
   build_year: number; lifetime: number | null
+  /** Links with the same text are one cable or transformer. */
+  physical_connection?: string | null
 }
 export interface Generator {
   // Adequacy occurrence attributes (custom GUI columns, spec §5.4).
@@ -146,6 +148,7 @@ export interface Store {
 }
 export interface Load {
   name: string; bus: string; carrier: string; p_set: number; q_set: number; sign: number
+  load_pf?: number | null
   // Read-only, from `_serialize_component`: the largest-magnitude value of
   // `loads_t.p_set[name]` when the load has a profile, else the static p_set,
   // else null. The Bus card's "Peak load" row reads it (bug 4).
@@ -232,10 +235,11 @@ export interface SolverConfig {
   // restores originals after. Safe defaults reproduce pre-feature behaviour.
   discount_rate: number              // 0..1 (7% = 0.07)
   // Expected inflation rate (decimal). Combined with discount_rate via the
-  // Fisher relation real = (1+nom)/(1+infl) − 1 to derive the real discount
-  // used in the cross-period PV factor when auto_discount_periods is on.
-  // Default 0.0 preserves prior behaviour (real ≡ nominal).
+  // Fisher relation real = (1+nom)/(1+infl) − 1 to derive the real rate of
+  // the annuity and of the cross-period PV factor. Default 0.0: real ≡ nominal.
   inflation_rate: number             // 0..1 (2% = 0.02)
+  /** 'nominal': a project from before REAL-RATE-1 whose annuities leave the inflation out. */
+  annuity_rate_basis?: 'real' | 'nominal'
   default_lifetime: number           // years; fallback when asset.lifetime is empty
   co2_price: number                  // €/tCO2 — added to fossil marginal_cost
   // Per-investment-period override of the scalar co2_price. Keyed by period
@@ -354,8 +358,7 @@ export interface SolverConfig {
   // Stage 2 — post-solve AC Power Flow. When run_ac_pf_after_lopf is true,
   // the solver auto-chains an AC PF run with dispatch fixed from the LP
   // solution. Standalone trigger lives at POST /api/simulation/run_ac_pf.
-  // ac_pf_slack_bus="" ⇒ backend auto-picks the bus with the largest
-  // aggregate generation.
+  // ac_pf_slack_bus="" ⇒ the generator marked Slack, or else the first in service.
   run_ac_pf_after_lopf: boolean
   ac_pf_slack_bus: string
   ac_pf_x_tol: number
@@ -497,6 +500,7 @@ export interface PpaContract extends ContractBase {
   floor?: number | null
   cap?: number | null
   tenor_years: number
+  start_year?: number | null
   seller: string
   buyer: string
   asset_ids: string[]
@@ -519,6 +523,7 @@ export interface CfdContract extends ContractBase {
   strike: number
   reference_price?: LibraryRef | null
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
   generator_owner?: string | null
   counterparty?: string | null
@@ -546,6 +551,7 @@ export interface LeaseContract extends ContractBase {
   lessee: string
   annual_payment: number
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
 }
 export interface EaasContract extends ContractBase {
@@ -555,6 +561,7 @@ export interface EaasContract extends ContractBase {
   fee_eur_per_mwh?: number | null
   fee_eur_per_year?: number | null
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
 }
 export interface RetailContract extends ContractBase {
@@ -739,6 +746,9 @@ export interface SimulationStatus {
   /** When the solve behind the dispatch was recorded (ISO-8601 UTC), saved with the project; null when the
    *  dispatch is gone or the project predates the stamp (control-strategy 06). */
   solved_at?: string | null
+  /** False when the dispatch came with an import or an undone import, so no record says which standards
+   *  its solve had. */
+  solve_settings_kept?: boolean
   /** What `objective` is, from the solve's own record (template-e2e 18): the LP objective, or under myopic
    *  foresight and rolling horizon the horizon system cost (undiscounted, as the Summary's total); "unknown"
    *  for a result solved before the record. Null without an objective. */
@@ -778,6 +788,8 @@ export interface PreflightResult {
 export interface ImportSummary {
   buses: number; generators: number; lines: number; links: number
   storage_units: number; stores: number; loads: number; transformers: number; snapshots: number
+  /** A MATPOWER case: what the reader had to assume, in sentences. */
+  notes?: string[]
 }
 export interface ProjectInfo {
   id?: string | null
@@ -880,6 +892,8 @@ export interface CompareState {
   objective: number | null
   solve_time: number | null
   dispatch_status: 'none' | 'fresh' | 'stale'
+  /** Why a saved project reads as not solved although it has results on disk. */
+  unsolved_reason?: string | null
   parent_project: string | null
   scenario_description: string | null
   created_at: string | null
@@ -894,14 +908,23 @@ export interface CompareStudy {
   state: 'current' | 'out_of_date'
   // EUR, excluding shed load; per year when period_basis is single_period.
   cost_at_target_eur: number | null
+  // The cost is withheld: an older rule worked it out.
+  cost_out_of_date?: boolean
   period_basis: string | null
   // Unserved energy reached and allowed, ‱ of demand.
   achieved_ens_permyriad: number | null
   ens_cap_permyriad: number | null
-  // Expected loss of load, h per year.
+  // Expected loss of load, h per year; the worst period's on a staged plan.
   mc_lole_h: number | null
-  // True on a pass, false on a fail, null when no goal was set.
+  // How the study counts the batteries, in its own words; empty without one.
+  battery_notes?: string[]
+  // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
+  // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
+  verdict?: string | null
+  worst_period?: string | null
+  // A period of the stored study cannot be read: no hours, no verdict.
+  periods_unreadable?: boolean
 }
 
 // ── Results-Summary types (Compare Scenarios v2) ─────────────────────────────
@@ -1017,6 +1040,8 @@ export interface EmissionsComparison {
   total_kt: CarrierPeriodValue
   by_carrier_kt: Record<string, CarrierPeriodValue>
   intensity_kg_per_mwh: CarrierPeriodValue
+  /** Set while a fuel unit states no efficiency, so the figures are too low (E5-34). */
+  efficiency_note?: string | null
 }
 
 export interface CarrierEconomics {
@@ -1032,10 +1057,14 @@ export interface CarrierEconomics {
   opex_meur: CarrierPeriodValue | null
   gen_cost_meur?: CarrierPeriodValue
   storage_charge_cost_meur?: CarrierPeriodValue | null
+  // Battery cells' wear the sizing charged by use: in the LCOE, in neither opex nor capex.
+  wear_cost_meur?: CarrierPeriodValue
   curtailment_cost_meur?: CarrierPeriodValue
   lost_load_cost_meur?: CarrierPeriodValue
   capex_meur: CarrierPeriodValue
   dispatch_gwh: CarrierPeriodValue
+  // null without output (a cost per MWh does not exist, so never 0) and when
+  // opex_meur is null; a period without output has no entry in by_period.
   lcoe_eur_per_mwh: CarrierPeriodValue | null
   // Grid-to-process shortfall at its lost-production value: lost revenue, not
   // part of opex_meur. null when the carrier has none, or (flagged
@@ -1147,6 +1176,10 @@ export interface ResultsSummary {
   is_multi_period: boolean
   periods: number[]
   has_solve: boolean
+  /** Why a saved project reads as not solved although it has results on disk. */
+  unsolved_reason?: string | null
+  /** The stored solve is from before a corrected solve rule that reaches this project. */
+  solve_outdated?: boolean
   capacity: CapacityComparison | null
   dispatch: DispatchComparison | null
   loading: LoadingComparison | null
@@ -1160,6 +1193,10 @@ export interface ResultsSummary {
 export interface SaveResult {
   saved: string; path: string
   ts_columns_saved: number; bus_count: number; snapshot_count: number
+  /** Set when the save could not copy the source project's side files. */
+  side_files_warning?: string
+  /** Save As / Save a Copy only: why the copy has no grid study, a sentence for the user. */
+  grid_study_warning?: string
 }
 export interface BundleImportResult {
   imported: string; summary: ImportSummary
@@ -1432,6 +1469,7 @@ export interface InvestmentCaseReport {
   created_at?: number | null
   packs?: Record<string, string>
   cost_at_target_eur?: number | null
+  battery_wear_eur?: number | null
   excludes_shed_cost?: true
   haircut_pct?: number | null
   project_irr_pre_tax?: number | null
@@ -1515,7 +1553,14 @@ export interface GraphVerdict {
  *  neither a run nor a report exists. Read defensively: the progress is a
  *  fraction / record (`progress`) or the runner's stages; the staleness is
  *  the stored report's block (`report`), whose `verdict` is the one source (PG-05). */
+/** A battery the sizing gave a longer cell life than the finance step (`finance_case.short_lived_cells`). */
+export interface ShortLivedCells { asset: string; part: string; sizing_years: number; finance_years: number
+  /** A new solve would count this battery's wear; false when it cannot (`battery_wear.not_charged`). */
+  sizing_can_count?: boolean }
+
 export interface InvestmentCaseStudy {
+  /** Only with a report that is up to date. */
+  short_lived_cells?: ShortLivedCells[]
   status: 'idle' | 'running' | 'done' | 'aborted' | 'error' | 'refused' | 'failed' | (string & {})
   study?: string
   /** A fraction in [0, 1], or a stage record. */
@@ -1604,4 +1649,21 @@ export interface GridRiskProduction {
   overlap_rule?: string; overlap_label?: string; lines?: GridRiskLine[]
   total?: { label: string; overlap_rule: string; incomplete: boolean; lower_bound_lines: string[];
             by_period: Record<string, GridRiskCell> }
+}
+
+/** What counts for a load while its field "Power factor of this load" is empty (LOAD-PF-3). */
+export interface LoadReactiveBasis {
+  load: string
+  source: 'project' | 'campus file' | 'assumed'
+  pf: number | null
+  /** Its reactive demand comes hour by hour. */
+  series: boolean
+  /** Its 0 Mvar come from a grid file. */
+  file_zero: boolean
+}
+
+/** A load whose power factor no study reads. */
+export interface LoadPfUnused {
+  load: string
+  unused: 'switched off' | 'not on an AC bus'
 }

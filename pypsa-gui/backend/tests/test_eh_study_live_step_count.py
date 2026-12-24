@@ -179,7 +179,7 @@ def test_running_record_counts_a_finished_step_while_the_study_runs(
         assert body["solves_consumed"] == 1
     finally:
         release.set()
-    done = poll(client, 60)
+    done = poll(client)
     assert done["status"] == "done", done.get("error")
     assert done["solves_consumed"] == done["report"]["pipeline"]["solves_consumed"] == 1
     t = (session_state(client).get("eh_study") or {}).get("thread")
@@ -190,7 +190,7 @@ def test_running_record_counts_a_finished_step_while_the_study_runs(
 def test_aborted_record_keeps_its_count(blocked_study, client):
     client.post(ABORT_URL)
     blocked_study.release.set()
-    body = poll(client, 30)
+    body = poll(client)
     assert body["status"] == "aborted"
     assert body["solves_consumed"] == body["report"]["pipeline"]["solves_consumed"]
 
@@ -265,7 +265,7 @@ def test_polling_while_charges_publish_never_deadlocks(
     poller.start()
     try:
         assert published.wait(60), "the study's charges deadlocked"
-        done = poll(client, 60)
+        done = poll(client)
     finally:
         stop.set()
         poller.join(10)
@@ -288,7 +288,7 @@ def test_failed_record_keeps_its_last_count(
         raise RuntimeError("worker crash after one step")
 
     _held_study(client, install_network, monkeypatch, "live-failed", _crash)
-    body = poll(client, 60)
+    body = poll(client)
     assert body["status"] == "failed", body
     assert body["solves_consumed"] == 1
     t = (session_state(client).get("eh_study") or {}).get("thread")
@@ -309,7 +309,7 @@ def test_finished_record_takes_its_count_from_the_report(
         STUDY_URL, json={"archetype": "weak_flexible", "stages": list(_STAGES)}
     )
     assert r.status_code == 200, r.text
-    body = poll(client, 60)
+    body = poll(client)
     assert body["status"] == "done", body.get("error")
     assert body["solves_consumed"] == body["report"]["pipeline"]["solves_consumed"] == 1
     t = (session_state(client).get("eh_study") or {}).get("thread")

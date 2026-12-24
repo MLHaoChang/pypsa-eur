@@ -266,6 +266,7 @@ def test_c1_goal_free_config_drops_only_the_named_field():
             "load_growth_pct_per_year",
             "load_growth_base_year",
             "load_scalers_derived",
+            "design_goal",
         }
     )
     d = {
@@ -464,6 +465,7 @@ def test_a_run_stores_the_report_and_it_reads_stale_on_its_own_inputs(
     assert "thread" not in body and "stop_event" not in body
     rep = body["report"]
     assert rep["basis"]["label"] == "the project on its own"
+    assert rep["study_rules"] == ["staged_links_and_stores"]
     assert rep["ic_case_hash"] == "case-hash-for-test"
     assert set(rep["kpis"]) >= {
         "ebitda_margin_gross",
@@ -1470,3 +1472,47 @@ def test_the_sensitivities_are_one_owners_own(
     r = client.get(f"{IC_URL}/sensitivities")
     assert r.status_code == 200, r.text
     assert r.json()["out_of_date"] is out_of_date
+
+
+def test_a_german_declining_line_is_current_right_after_its_run(
+    client, install_network, monkeypatch
+):
+    """E5-07: the run records the app's rules that reach it, and the read compares them with the pack of the
+    finance inputs, so only a report from before the rule reads out of date."""
+    german = {
+        **_s2_inputs(),
+        "tax_pack_id": "eu_de",
+        "hebesatz_pct": 400.0,
+        "acquisition_date": "2027-01-01",
+    }
+
+    def german_case():
+        case = S.to_finance_case("s2")
+        return dataclasses.replace(
+            case, inputs=type(case.inputs).model_validate(german)
+        )
+
+    _fake_build(monkeypatch, case_fn=german_case)
+    _solved(install_network)
+    r = _put_fin(client, german)
+    assert r.status_code == 200, r.text
+    assert client.post(IC_URL, json={}).status_code == 200
+    assert _poll(client)["status"] == "done"
+    plant = _line(
+        name="plant",
+        kind="capex",
+        category="equipment",
+        unit="unit",
+        quantity=1.0,
+        price=1e6,
+        depreciation="declining_balance",
+        rate=0.2,
+        life_years=8.0,
+    )
+    r = _put(client, _bc(_line(), plant))
+    assert r.status_code == 200, r.text
+    assert client.post(BC_URL, json={}).status_code == 200
+    body = _bc_poll(client)
+    assert body["status"] == "done", body
+    assert body["report"]["case_rules"] == {"write_off": 1}
+    assert body["staleness"]["stale"] is False, body["staleness"]

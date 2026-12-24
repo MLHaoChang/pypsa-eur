@@ -43,7 +43,7 @@ const job = (rows: IntentRow[], over: Partial<IntentJob> = {}): IntentJob => ({
 
 const PQ = {
   x_pu: { value: 0.12, source: 'assumed: a typical transformer short-circuit reactance', kind: 'assumed' as const },
-  pf: { value: 0.95, source: 'assumed: a typical load power factor', kind: 'assumed' as const },
+  pf: { value: 0.95, source: 'assumed: a typical power factor at the grid transformer', kind: 'assumed' as const },
   pf_req: { value: 0.95, source: 'assumed: no grid code value', kind: 'assumed' as const },
   s_n_mva: { value: 40, source: "assumed: the connection's rating", kind: 'assumed' as const },
   p_cap_mw: { value: 40, source: "assumed: the connection's rating", kind: 'assumed' as const },
@@ -243,6 +243,8 @@ describe('IntentComparisonSection', () => {
     expect(refusalField('Point of connection: transformer rating (MVA): enter it')).toEqual(
       { label: 'Transformer rating (MVA)', testId: 'intent-pq-s_n_mva' })
     expect(refusalField('Point of connection: every value must be a number')?.testId).toBe('intent-pq-x_pu')
+    expect(refusalField('None of the transformer sizes (40, 63 MVA) fits the capacity limits of the link “poc” (80 to 125 MW).')).toEqual(
+      { label: 'Transformer sizes', testId: 'intent-in-library' })
     expect(refusalField('Island limits in the optimisation: on for this project')).toBeNull()
   })
 
@@ -280,6 +282,43 @@ describe('IntentComparisonSection', () => {
     expect(screen.getAllByTestId(/^intent-progress-/).map(e => e.textContent)).toEqual(['A: done', 'B: done', 'D: done'])
     expect(screen.getByTestId('intent-row-D').textContent).toContain('No UPS (BESS-EPS in parallel)')
     expect(screen.getByTestId('intent-row-D').textContent).toContain('Grid-code warning')
+  })
+
+  it("shows a grid-code warning, a loop note and a cost note once each, in their own places", async () => {
+    const note = 'The transformer “poc” is an existing one (110 MVA), so it was not resized.'
+    const cost = 'Not the cost of the final sizes: the last round was solved before “poc” was set to 125 MVA.'
+    api.get.mockResolvedValue(job([row('A', { warnings: [note], grid_code_warnings: [], loop_warnings: [], loop_notes: [note] }),
+      row('D', { warnings: ['no ride-through', note], grid_code_warnings: ['no ride-through'], loop_warnings: [], loop_notes: [note], cost_note: cost })]))
+    renderIt()
+    const a = await screen.findByTestId('intent-row-A')
+    expect(screen.getByTestId('intent-loop-note-A').textContent).toBe(note)
+    expect(a.textContent).not.toContain('Grid-code warning')
+    expect(screen.queryByTestId('intent-warning-A')).toBeNull()
+    expect(screen.queryByTestId('intent-cost-note-A')).toBeNull()
+    expect(screen.getByTestId('intent-row-D').textContent).toContain('Grid-code warning')
+    expect(screen.getByTestId('intent-warning-D').textContent).toBe('D. no ride-through')
+    expect(screen.getByTestId('intent-cost-note-D').textContent).toBe(cost)
+    expect(screen.getByTestId('intent-table').textContent!.split(note)).toHaveLength(3)
+  })
+
+  it('a loop warning keeps the warning colour, a loop note is muted, both after the verdict', async () => {
+    api.get.mockResolvedValue(job([row('C', { status: 'not_converged', outcome: 'not_converged', verdict: 'the verdict',
+      warnings: ['act on this', 'a fact'], grid_code_warnings: [], loop_warnings: ['act on this'], loop_notes: ['a fact'] })]))
+    renderIt()
+    const warning = await screen.findByTestId('intent-loop-warning-C')
+    const note = screen.getByTestId('intent-loop-note-C')
+    expect([warning.textContent, note.textContent]).toEqual(['act on this', 'a fact'])
+    expect(warning.className).toContain('text-warn')
+    expect(note.className).toContain('text-muted')
+    expect(screen.getByTestId('intent-row-C').textContent).toMatch(/not final.*the verdict.*act on this.*a fact/)
+  })
+
+  it('a failed transformer check shows its note under the chip; a passed one does not', async () => {
+    const c = (state: 'ok' | 'fail') => [{ name: 'transformer', state, value: 1, limit: 1, note: `note ${state}` }]
+    api.get.mockResolvedValue(job([row('A', { checks: c('fail') }), row('B', { checks: c('ok') })]))
+    renderIt()
+    expect((await screen.findByTestId('intent-check-note-A')).textContent).toBe('note fail')
+    expect(screen.queryByTestId('intent-check-note-B')).toBeNull()
   })
 
   it('a row that did not converge never shows a Pass or an ok tone on its checks', async () => {
@@ -494,13 +533,13 @@ describe('IntentComparisonSection prefill from the project (walkthrough bug 06)'
   it('says which inputs a finished run took from where', async () => {
     api.get.mockResolvedValue(job([row('B'), row('C')], { inputs: { values: {}, sources: {
       link: 'project', ramp_mw_per_min: 'Template assumption: 10%', envelope: "the DC load's dynamic envelope",
-      pq: { x_pu: 'request', pf: 'assumed: a typical load power factor' }, xr: 'assumed' } } }))
+      pq: { x_pu: 'request', pf: 'assumed: a typical power factor at the grid transformer' }, xr: 'assumed' } } }))
     renderIt()
     await waitFor(() => expect(screen.getByTestId('intent-inputs-used')).toBeTruthy())
     const text = screen.getByTestId('intent-inputs-used').textContent
     expect(text).toContain('Grid ramp limit assumed')
     expect(text).toContain('transformer reactance entered here')
-    expect(text).toContain('load power factor assumed')
+    expect(text).toContain('power factor at the grid transformer assumed')
   })
 
   // DC chain 19 PR 3: one backup string's reliability feeds stage 4 of the battery table; all three or none.

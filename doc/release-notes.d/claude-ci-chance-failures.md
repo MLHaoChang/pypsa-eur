@@ -1,0 +1,1 @@
+* Test(pypsa-gui): A template journey that fails between two steps now reports where it stopped, the control it waited for, what blocked it and the requests still open, with a screenshot. The store-lock test no longer fails when a process closes a file while the test lists it.

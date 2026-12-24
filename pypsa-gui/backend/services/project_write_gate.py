@@ -35,10 +35,13 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
+from typing import Any
 
 from fastapi import Depends, HTTPException, Request
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session as DBSession
 
 from db.models import Project, User
@@ -245,6 +248,56 @@ def _active_project(db: DBSession) -> Project | None:
         return None
 
 
+@cache
+def _handler_routes(app) -> dict:
+    """Each route's handler with the (method, full path) pairs it serves."""
+    found: dict = {}
+
+    def walk(routes):
+        for route in routes:
+            effective = getattr(route, "effective_route_contexts", None)
+            if callable(effective):
+                walk(effective())
+                continue
+            endpoint = getattr(
+                getattr(route, "original_route", route), "endpoint", None
+            )
+            methods = getattr(getattr(route, "original_route", route), "methods", None)
+            for method in methods or ():
+                found.setdefault(endpoint, set()).add((method, route.path))
+
+    walk(app.routes)
+    return found
+
+
+def require_handler_write(
+    app, db: DBSession, user: User | None, handler, arguments: Mapping[str, Any]
+) -> None:
+    """`require_project_write` for a route's handler called in this process.
+
+    The rows of the handler's own route decide. A handler that serves no route
+    counts as a write to the active project."""
+    from routers.deps import AuthorizedProject
+
+    # No route: the row of a route the table does not know (`rule_for`).
+    for method, path in _handler_routes(app).get(handler, {("POST", None)}):
+        rule = rule_for(method, path)
+        if method not in WRITE_METHODS or rule.kind != "write":
+            continue
+        if rule.detail == "handler":
+            continue  # it calls `require_writable` itself
+        named = [v.uuid for v in arguments.values() if isinstance(v, AuthorizedProject)]
+        value = arguments.get(rule.detail.partition(":")[2])
+        if isinstance(value, str):
+            named.append(value)
+        if rule.detail == "active" or not named:
+            projects = [_active_project(db)]
+        else:
+            projects = [p for v in named for p in _path_projects(db, user, v)]
+        for project in projects:
+            require_writable(db, user, project)
+
+
 def require_project_write(request: Request, db: DBSession = Depends(get_db)) -> None:
     """App-level dependency: refuse a viewer's write before the handler runs."""
     method = request.method.upper()
@@ -253,15 +306,19 @@ def require_project_write(request: Request, db: DBSession = Depends(get_db)) -> 
     rule = rule_for(method, route_path(request))
     if rule.kind != "write" or rule.detail == "handler":
         return
-    from deps import optional_user
+    from deps import ProjectLookupUnavailable, optional_user
 
     user = optional_user(request, db)
     if user is None:
         return
-    if rule.detail == "active":
-        projects = [p for p in [_active_project(db)] if p is not None]
-    else:
-        value = request.path_params.get(rule.detail.split(":", 1)[1])
-        projects = _path_projects(db, user, str(value)) if value is not None else []
-    for project in projects:
-        require_writable(db, user, project)
+    try:
+        if rule.detail == "active":
+            projects = [p for p in [_active_project(db)] if p is not None]
+        else:
+            value = request.path_params.get(rule.detail.split(":", 1)[1])
+            projects = _path_projects(db, user, str(value)) if value is not None else []
+        for project in projects:
+            require_writable(db, user, project)
+    except SQLAlchemyError as exc:
+        logger.exception("could not read the caller's role; refusing the write")
+        raise ProjectLookupUnavailable from exc

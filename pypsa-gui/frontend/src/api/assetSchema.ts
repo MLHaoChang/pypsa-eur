@@ -1,4 +1,5 @@
 import client from './client'
+import type { LoadPfUnused, LoadReactiveBasis } from './types'
 
 // S1 (plan 2026-10-13-s1-expert-asset-cards.md): one descriptor per field,
 // served by `GET /api/network/asset_schema/{component}`
@@ -106,6 +107,8 @@ export interface AssetCostRow {
   parts: AssetCostPart[]            // empty: not priced
   upfront_per_unit: number | null
   upfront_total: number | null
+  /** Why an asset with a yearly cost has no upfront cost: its own rate is below the inflation. */
+  upfront_error?: string | null
   capital_cost: number | null       // annual, as stored (derived where priced by parts)
   fom_cost: number | null
   provenance: Record<string, ProvenanceEntry>
@@ -137,7 +140,9 @@ export const assetSchemaApi = {
   units: (component: string, name: string) =>
     client.get<{ component: string; name: string; units: Record<string, string>;
       /** Cost-field unit and scale on a tonne bus (EUR/t, scale 1); empty on an energy bus. */
-      costs?: Record<string, { unit: string; scale: number }> }>(
+      costs?: Record<string, { unit: string; scale: number }>
+      /** A Load only: what counts for it while its power factor is empty; or why it never counts. */
+      reactive?: LoadReactiveBasis | LoadPfUnused | null }>(
       `/network/asset_schema/${component}/units/${encodeURIComponent(name)}`).then(r => r.data),
   /** For a table: each asset on a tonne bus with its cost units (the card's unit and scale), the assets whose bus is
    *  unreadable (no per-unit claim) and the class's cost columns that follow the bus. */

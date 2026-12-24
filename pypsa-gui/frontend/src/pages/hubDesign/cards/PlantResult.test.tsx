@@ -60,9 +60,9 @@ const IPP = { id: 'eh_ipp_hybrid', name: 'Renewables IPP with battery' }
 const solved = (objective: number) => vi.mocked(simulationApi.getStatus).mockResolvedValue(
   { status: 'completed', objective, solve_time: 10, dispatch: 'fresh', solved_at: '2026-11-28T18:26:00Z',
     objective_basis: 'lp_objective', objective_discounted_to: null } as never)
-const optimisation = (freshness: string) => vi.mocked(useProjectFlow).mockReturnValue({ flow: { deferred: false,
+const optimisation = (freshness: string, extra = {}) => vi.mocked(useProjectFlow).mockReturnValue({ flow: { deferred: false,
   run_request: { optimisation: true, study: false, loadflow: false },
-  sections: [{ section: 'results', freshness_by_kind: { optimisation: freshness, study: null, loadflow: null } }] },
+  sections: [{ section: 'results', freshness_by_kind: { optimisation: freshness, study: null, loadflow: null }, ...extra }] },
 } as unknown as ReturnType<typeof useProjectFlow>)
 // A plain solve: the decomposition shows nothing in the objective but revenue and cost.
 const DEC = { n_objective: -4.552e6, n_objective_constant: 0, existing_asset_constant: 0, lp_total: -4.552e6,
@@ -273,6 +273,23 @@ describe('Guided Results on a plant with no load', () => {
     expect(ui.resultsSectionRequest).toBe('case')
   })
 
+  it('an IRR that hangs on its early income is no headline: the sound one stands, else the note (IRR-NOTE-1)', async () => {
+    const note = 'The first payment is 3.0 % of all investment. Without the income before the next large investment the IRR would be 9.0 % instead of 24.0 %. The net present value is the better guide.'
+    const marked = (irr_notes: object) => ({ ...IC_REPORT, sections: { project: { status: 'ok', payload: { irr_notes } } } })
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue(marked({ project_post_tax: note }) as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-irr').textContent).toContain('before tax'))
+    cleanup()
+    vi.mocked(financeApi.getReport).mockResolvedValue(marked({ project_post_tax: note, project_pre_tax: note }) as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-irr').textContent).toContain(`Not shown as a main figure. ${note}`))
+    // The case has the figure: the tile must not call it missing.
+    expect(screen.getByTestId('hub-plant-irr').getAttribute('data-state')).toBe('ready')
+    expect(screen.getByTestId('hub-plant-irr').textContent).toContain('—')
+    expect(screen.getByTestId('hub-plant-irr').textContent).not.toContain('8.1')
+  })
+
   it('no after-tax IRR: the before-tax one under its own name', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, project_irr_post_tax: null } as never)
@@ -334,6 +351,16 @@ describe('Guided Results on a plant with no load', () => {
       expect(k.textContent).not.toMatch(/€|%/)
     }
     expect(net.textContent).not.toContain('Not run yet')
+  })
+
+  it('no edit, the app now solves the project otherwise: the cause is the app, never "your latest edits"', async () => {
+    optimisation('stale', { only_rules_changed: true })
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue(IC_REPORT as never)
+    mount()
+    const net = await screen.findByTestId('hub-plant-net-revenue')
+    await waitFor(() => expect(net.textContent).toContain('The app now solves this project more accurately. These figures are from the last run.'))
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').textContent).toContain('The app now solves this project more accurately. Run again to see the figures.'))
   })
 
   it('the optimisation current but the case out of date: NPV and IRR out of date only', async () => {

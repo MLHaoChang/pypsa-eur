@@ -53,7 +53,7 @@ is the scalar path, byte-for-byte: every single-period network without
 ``active=False``, every multi-period network whose assets are all active
 everywhere, is untouched by construction. The series is in MW, not a
 fraction, so the residual netting, the preserved must-take profiles and the
-per-block COPT read ``c_P`` directly (finding 11); only the sampler's float32
+per-block COPT read ``c_P`` directly (finding 11); only the sampler's
 column multiplies it by the availability profile.
 
 Membership is NOT per period: a row is in the fleet when ``cap_max > 0`` (or
@@ -67,7 +67,9 @@ import math
 import numpy as np
 import pandas as pd
 
-_CLASS_OF_COMP = {"generators": "Generator", "storage_units": "StorageUnit"}
+_CLASS_OF_COMP = {"generators": "Generator", "storage_units": "StorageUnit", "links": "Link", "stores": "Store"}
+#: The restore writes a vintage's size as ``p_nom_opt`` for every class; a Store's own total is its ``e_nom_opt``.
+_SIZE_OPT = {"stores": "e_nom_opt"}
 _REL = 1e-9
 _ABS = 1e-6
 #: a series is "constant" when every block is within this of the maximum
@@ -147,17 +149,19 @@ def _row_value(row, col) -> float | None:
         return None
 
 
-def vintage_breakdown(n, comp: str, name: str, row) -> dict | None:
+def vintage_breakdown(n, comp: str, name: str, row, *, cls: str | None = None) -> dict | None:
     """The CONSISTENT persisted breakdown for ``(comp, name)`` as
     ``{"initial": float, "vintages": [(build_year, p_nom_opt, lifetime), …]}``
     or None: none persisted, malformed, or ``initial + Σ opt`` does not equal
-    the row's ``p_nom_opt``. ``lifetime`` falls back to the parent's finite
-    positive lifetime, else ``inf`` (module docstring)."""
+    the row's ``p_nom_opt`` (a Store's ``e_nom_opt``). ``lifetime`` falls back to the parent's finite
+    positive lifetime, else ``inf`` (module docstring). ``cls`` names the class
+    the breakdown is stored under when ``comp`` is not one the engines score
+    by vintage (``period_capacities``)."""
     meta = getattr(n, "meta", None)
     root = meta.get("vintage_results") if isinstance(meta, dict) else None
     if not isinstance(root, dict):
         return None
-    by_asset = root.get(_CLASS_OF_COMP.get(comp, ""))
+    by_asset = root.get(cls or _CLASS_OF_COMP.get(comp, ""))
     entry = by_asset.get(str(name)) if isinstance(by_asset, dict) else None
     if not isinstance(entry, dict):
         return None
@@ -187,8 +191,8 @@ def vintage_breakdown(n, comp: str, name: str, row) -> dict | None:
             lt = fallback_lt
         vintages.append((by, max(opt, 0.0), lt))
     total = initial + sum(v[1] for v in vintages)
-    p_nom_opt = _row_value(row, "p_nom_opt")
-    if p_nom_opt is None or not math.isclose(total, p_nom_opt, rel_tol=_REL, abs_tol=_ABS):
+    solved = _row_value(row, _SIZE_OPT.get(comp, "p_nom_opt"))
+    if solved is None or not math.isclose(total, solved, rel_tol=_REL, abs_tol=_ABS):
         return None
     return {"initial": initial, "vintages": vintages}
 
@@ -198,9 +202,10 @@ class ActivityContext:
     ONCE per network (one ``get_active_assets`` per period, not per row),
     and the per-row capacity rule applied against them."""
 
-    def __init__(self, n, comp: str, blocks) -> None:
+    def __init__(self, n, comp: str, blocks, *, cls: str | None = None) -> None:
         self.n = n
         self.comp = comp
+        self.cls = cls
         self.blocks = tuple(blocks)
         self.labels = [b[0] for b in self.blocks]
         self.H = int(self.blocks[-1][2]) if self.blocks else 0
@@ -221,11 +226,12 @@ class ActivityContext:
         """§1's rule, one value per block label. A non-integer label (the
         flat axis's ``"ALL"``) takes the plain rule: there is no period to
         compare a build year against, so the vintage line does not apply and
-        the static ``active`` column decides alone."""
+        the static ``active`` column decides alone. MW; a Store's MWh."""
         from services.adequacy.copt import solved_capacity
+        from services.solver.storage_inventory import energy_capacity
 
-        base = float(solved_capacity(row))
-        bd = vintage_breakdown(self.n, self.comp, name, row)
+        base = energy_capacity(row) if self.comp == "stores" else float(solved_capacity(row))
+        bd = vintage_breakdown(self.n, self.comp, name, row, cls=self.cls)
         out: list[float] = []
         for P in self.labels:
             act = self.is_active(name, P)
@@ -254,6 +260,31 @@ class ActivityContext:
         for (_label, start, end), c in zip(self.blocks, caps):
             series[start:end] = c
         return cap_max, series
+
+
+def period_capacities(n, comp: str, cls: str, attr: str, period: int) -> dict:
+    """``{name: capacity}`` in ``period`` of every row of ``comp`` built in
+    vintages, by ``ActivityContext.capacity_by_period``: units and branches
+    alike. ``cls`` is the class its breakdown is stored under, ``attr`` its
+    capacity column (``p_nom``, or a line's ``s_nom``). A row without a
+    consistent breakdown is not listed: its own capacity stands."""
+    meta = getattr(n, "meta", None)
+    root = meta.get("vintage_results") if isinstance(meta, dict) else None
+    stored = root.get(cls) if isinstance(root, dict) else None
+    if not isinstance(stored, dict):
+        return {}
+    df = getattr(n, comp)
+    ctx = ActivityContext(n, comp, ((period, 0, 0),), cls=cls)
+    out = {}
+    for name in df.index:
+        if str(name) not in stored:
+            continue
+        row = df.loc[name].rename({
+            attr: "p_nom", f"{attr}_opt": "p_nom_opt",
+            f"{attr}_extendable": "p_nom_extendable"})
+        if vintage_breakdown(n, comp, name, row, cls=cls) is not None:
+            out[name] = ctx.capacity_by_period(name, row)[0]
+    return out
 
 
 def split_power_by_period(n, e, link_ctx: ActivityContext,
@@ -304,7 +335,7 @@ def activity_summary(n, blocks) -> dict:
     statements.
     """
     from services.adequacy.copt import _membership_walk, solved_capacity
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     from services.adequacy.slack import is_slack_carrier, is_slack_name
 
     blocks = tuple(blocks)
@@ -312,7 +343,7 @@ def activity_summary(n, blocks) -> dict:
     rows: list[tuple] = []          # (name, base, caps)
 
     buses = getattr(n, "buses", None)
-    elec = set(electrical_columns(n, list(buses.index))) if buses is not None else set()
+    elec = electric_buses(n) if buses is not None else set()
     gens = getattr(n, "generators", None)
     if gens is not None and not gens.empty:
         gen_ctx = ActivityContext(n, "generators", blocks)

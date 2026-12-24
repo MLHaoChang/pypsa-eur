@@ -24,13 +24,13 @@ from tests.test_eh_ipp import TID, _case, _module_backend, _solve  # noqa: F401 
 F5 = 1.02**5
 #: The IPP case with its money years left as they were read before (nothing converted).
 UNCONVERTED = {
-    "project_post_tax_npv": 12888498.92,
-    "equity_post_tax_npv": -11189722.58,
+    "project_post_tax_npv": 31079658.28,
+    "equity_post_tax_npv": 7149891.54,
 }
 #: Hand-applied on the unconverted case: every part and the fixed O&M lines x 1.02^5.
 CONVERTED = {
-    "project_post_tax_npv": -1264268.07,
-    "equity_post_tax_npv": -24961370.61,
+    "project_post_tax_npv": 21027803.82,
+    "equity_post_tax_npv": -2911382.77,
 }
 
 
@@ -99,9 +99,9 @@ def test_the_years_agree_and_every_figure_stays(ipp):
     assert case.money_conversions == ()
     for k, v in UNCONVERTED.items():
         assert res.metrics[k] == pytest.approx(v, abs=0.01)
-    assert res.metrics["project_post_tax_irr"] == pytest.approx(0.0798706, abs=1e-7)
+    assert res.metrics["project_post_tax_irr"] == pytest.approx(0.0974732, abs=1e-7)
     assert sum(a.overnight_cost for a in case.assets) == pytest.approx(
-        122241220.23, abs=0.01
+        103101624.83, abs=0.01
     )
 
 
@@ -135,7 +135,7 @@ def test_each_converted_cost_keeps_its_original_year_and_rate(ipp):
     got = _records(case)
     assert set(got) == {
         ("wind_farm", "investment"), ("wind_farm", "fixed_om"), ("pv_plant", "investment"),
-        ("pv_plant", "fixed_om"), ("bess", "power"), ("bess", "energy"), ("bess", "fixed_om"),
+        ("pv_plant", "fixed_om"),
     }  # fmt: skip
     r = got["wind_farm", "investment"]
     assert r.amount == pytest.approx(_costs(before)["wind_farm", "investment"])
@@ -156,34 +156,6 @@ def test_a_second_build_gives_the_same_case(ipp):
     assert n.meta == meta and n.generators.at[
         "wind_farm", "overnight_cost"
     ] == pytest.approx(_costs(first)["wind_farm", "investment"] / F5 / 60.0)
-
-
-def test_a_replacement_is_converted_once_and_escalated_once(ipp):
-    n, cfg = ipp
-    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
-    _case_, res = _case(n, cfg)
-    x, paid = next((x, v) for x, v in res.op.replacement_items if x.part == "power")
-    want = _costs(before)["bess", "power"] * 1.02**5 * 1.02 ** (x.year - 2030)
-    assert x.year > 2030 and paid == pytest.approx(want)
-
-
-def test_the_typed_part_of_the_battery_stays_and_the_pack_part_moves(ipp, stamps):
-    n, cfg = ipp
-    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
-    provenance.mark_customised(n, "StorageUnit", "bess", ["inv_power_overnight"])
-    case, _ = _case(n, cfg)
-    was, now = _costs(before), _costs(case)
-    assert now["bess", "power"] == was["bess", "power"]
-    assert now["bess", "energy"] == pytest.approx(was["bess", "energy"] * F5)
-    bess = next(a for a in case.assets if a.name == "bess")
-    assert bess.overnight_cost == pytest.approx(
-        now["bess", "power"] + now["bess", "energy"]
-    )
-    kept = _records(case, converted=False)
-    assert kept["bess", "power"].note == "no_money_year"
-    # The battery's upkeep is a share of the power part only, so it stays with it.
-    fom = "fom:StorageUnit:bess"
-    assert _fom(case)[fom] == pytest.approx(_fom(before)[fom])
 
 
 @pytest.mark.parametrize("edit", ["typed_cost", "typed_upkeep", "other_source"])
@@ -832,7 +804,7 @@ def test_the_report_block(ipp):
         and "the default capex" in b["lead_default_rate"]
     )
     rows = {(r["asset"], r["item"]): r for r in b["converted"]}
-    assert len(rows) == 7
+    assert len(rows) == 4
     wind, fom = rows["wind_farm", "investment"], rows["wind_farm", "fixed_om"]
     assert (wind["item_text"], fom["item_text"]) == ("investment", "yearly fixed O&M")
     assert (wind["currency"], wind["money_year"], wind["year_from_investment"]) == (

@@ -49,6 +49,17 @@ PLANT = Plant("PV1", PocBranch("trafo", 0, 0))  # TR1, grid end at the PCC
 #: branch on base origin/master 3cf79487: README gains only the network note, to_be_supplied
 #: only the network rows (checked by stripping them back to master's digests); every other
 #: entry is master's.
+#: G2 (load model by load kind) re-recorded each hour's README.md, manifest.json and model_assignment.csv and
+#: dropped dc_load_models.csv: this campus states no load kind; every .dyr, .raw and pack file is unchanged.
+#: E3-06 (droop, gain and limits of a governor on the machine's MVA) re-recorded each hour's README.md, manifest.json,
+#: model_assignment.csv, both .dyr and the psse_v35 manifest; every .raw is unchanged.
+#: E3-05 (the drafted governor is a published one) re-recorded each hour's README.md, manifest.json, model_assignment.csv, both .dyr and the
+#: psse_v35 manifest; every .raw is unchanged.
+#: The running-genset rule (#3124) re-recorded each hour's README.md: six assumption lines more (checked by
+#: stripping them back to G2's digest).
+#: DC 47 issue 83 (the PSS/E pack states each genset's ZX) re-recorded each hour's
+#: manifest.json (recomputed with DC 50 PR-1 merged), psse_v35/README.md and psse_v35/manifest.json;
+#: every .raw and .dyr is unchanged, since this genset's X''d is the 0.15 pu written before.
 MASTER_SHA256 = {
     "TEST_HUB_p2030_h0/emt/build_network.py": "8f3ab0b009e72a19489ce1070914d81096eef673fc60fd75dc0b828d8f8b9f6c",  # DC 50 PR-1
     "TEST_HUB_p2030_h0/emt/network/branches.csv": "3e5009a0c0611e830a688af80272521afda8ccce006b81d552cdc09a4c50697c",  # DC 50 PR-1
@@ -62,12 +73,10 @@ MASTER_SHA256 = {
     "TEST_HUB_p2030_h2/emt/network/excluded.csv": "2345bad40461424ae965ad91b7501a531900bf260b646c88ecbef21478330d3e",  # DC 50 PR-1
     "TEST_HUB_p2030_h2/emt/network/injections.csv": "0df47268344c46663749ebc56ff562958d12da7cafc4fde5521e74234d0bde90",  # DC 50 PR-1
     "TEST_HUB_p2030_h2/emt/network/shunts.csv": "a4ac00c367698ba2e29fb1ff614b3e2c1c124ac012ca0ae6a6f30548ff88f276",  # DC 50 PR-1
-    "TEST_HUB_p2030_h0/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
-    "TEST_HUB_p2030_h2/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
-    "TEST_HUB_p2030_h2/model_assignment.csv": "acee3d35311f43374133449023cdc0197de1f53a6390cdfe43210f3a47a45e9a",
-    "TEST_HUB_p2030_h0/model_assignment.csv": "acee3d35311f43374133449023cdc0197de1f53a6390cdfe43210f3a47a45e9a",
-    "TEST_HUB_p2030_h0/README.md": "be1ac35903ecd1573a59d6b1ea762771ca7c2399d54df7db339de1ac1065f1d3",
-    "TEST_HUB_p2030_h0/TEST_HUB_p2030_h0.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
+    "TEST_HUB_p2030_h2/model_assignment.csv": "52d16a2bd5aa265465378de0f12344c728ecabfe920abb4d0076074409fc00b6",
+    "TEST_HUB_p2030_h0/model_assignment.csv": "52d16a2bd5aa265465378de0f12344c728ecabfe920abb4d0076074409fc00b6",
+    "TEST_HUB_p2030_h0/README.md": "6259e062f896051853204477b766b8b66f2e9467c4d49d6b47eb3a6583232708",
+    "TEST_HUB_p2030_h0/TEST_HUB_p2030_h0.dyr": "bcb922af747ce3d9831b314c6fb48ee390c71919ba3d5b3f206c28a89b5decd2",
     "TEST_HUB_p2030_h0/TEST_HUB_p2030_h0.raw": "86b2d3133bc332049baf4c5225a58c3b1ebf3cba31219f55b6703b9bd14f3d2f",
     "TEST_HUB_p2030_h0/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",
     "TEST_HUB_p2030_h0/emt/RSCAD_NOTES.md": "be12376e26799425ed992cfa063df31874849a655a581168f6fe4b1aabf3c46f",
@@ -78,27 +87,27 @@ MASTER_SHA256 = {
     "TEST_HUB_p2030_h0/emt/filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
     "TEST_HUB_p2030_h0/emt/gensets.csv": "c3f9f15688f2c0b527af561171aacf8ef9b2732dde1debddcb84554441a6bb8e",
     "TEST_HUB_p2030_h0/emt/insulation.csv": "28545e4d1ba616b621789a96554cdf91a8d23e555a4dbb6134665d9b47a3e940",
-    "TEST_HUB_p2030_h0/emt/manifest.json": "586446e1e42670c2b162cc7555ae6be5b300fdf1061d26820de3fe54ee2ad229",
+    "TEST_HUB_p2030_h0/emt/manifest.json": "4bf8da9f715e9df2f65fc97f29a1e8165e723fad63bbfa68b777d34f237da961",
     "TEST_HUB_p2030_h0/emt/plant_units.csv": "0d7d180157832d0f44c7972d7dd532daf9bfc1ed5972d463e0e47e3b0dda87e3",
     "TEST_HUB_p2030_h0/emt/protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
     "TEST_HUB_p2030_h0/emt/thevenin_set.csv": "f6cde30356a138b0b6edeb34de8b9bbfb02fbfaef349f2a43017c0c9e19792d5",
-    "TEST_HUB_p2030_h0/emt/thevenin_set.json": "533a775cc47d37c4a7b213bf529360609045ec2333bb8492d854711b3857a8d2",
-    "TEST_HUB_p2030_h0/emt/thevenin_stages.csv": "bf2bef4209441e202a650c3cbf0c6fb890be191746d2f94007fe645aef3c1365",
+    "TEST_HUB_p2030_h0/emt/thevenin_set.json": "24ce7281cd71ec1a2b905b631876ec549a111c5c6263ae413e0aae004ea5fbc7",
+    "TEST_HUB_p2030_h0/emt/thevenin_stages.csv": "170265815ae0d94a361463a39e801ff09fe342cdf936121bc0fbbe064a2ea39c",
     "TEST_HUB_p2030_h0/emt/to_be_supplied.csv": "e983a89d56ae0c9f05f1ad6940e33547bf8723adb2cf9facdb86ca08741fc84b",
     "TEST_HUB_p2030_h0/emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "TEST_HUB_p2030_h0/gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "TEST_HUB_p2030_h0/manifest.json": "3d49913a96fd9cd1045936322eda143580e54e6ebe2beb73a1256f91e00c6c4c",
-    "TEST_HUB_p2030_h0/psse_v35/README.md": "3472997a50b4342250491dffccf75e7f807882aa3942591e3f19189a27e9ede9",
+    "TEST_HUB_p2030_h0/manifest.json": "4d7be7796fc0a1b65a2297430f2351c627d483165cd4fc6a82547dd559905858",
+    "TEST_HUB_p2030_h0/psse_v35/README.md": "342be38ba60fc9b2a1632807d0b9e38cd7c179f7d71fb92d517adcf1ef70bc3a",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.con": "a29a2f212b370b74305ebf070f8b0c24f0de0cbf6aea9797a3f39004e1d9c49b",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.conmap.csv": "6ee3d7f208adb5eb9ca99a909be4fcd03ccff4851fb194c8143689945eb49a3d",
-    "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.dyr": "1f7c7882464baa79aa2d4032d6cbf726c8ef9b22ac0e29711a03d729f9c67f61",
+    "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.dyr": "034372b8b55df6846798a8796c1e91b990a41bdd4527f5442aa327bc1d88aa37",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.mon": "919bd3668f0ae9dad850c9ffe65d3d901f8eb256abd78b4240533187276322d2",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.raw": "029169314605de53508a0878486515acda92427122cb2cdbf8e6c1297cb39393",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.seq": "e92ca7eac5e470b7080a4995ed37f1231f96abc11251b62b84ddd7e164f057b0",
     "TEST_HUB_p2030_h0/psse_v35/TEST_HUB_p2030_h0.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
-    "TEST_HUB_p2030_h0/psse_v35/manifest.json": "1ae1c27393ee99e5a3138a722b602d3b5a4d1bfc9de217e66487a95fbb77089c",
-    "TEST_HUB_p2030_h2/README.md": "4450d64c83e3c2153adc1c96965923f7a25291938e85c090566268bba65763ea",
-    "TEST_HUB_p2030_h2/TEST_HUB_p2030_h2.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
+    "TEST_HUB_p2030_h0/psse_v35/manifest.json": "0cd795e52425ede0e8f2408f26b1dd82a2bfb55803fc2dfc7997449c890c8a26",
+    "TEST_HUB_p2030_h2/README.md": "fbec00356a71c968bfb90a2fd955e19e994a0e13f0d45a972d89928121470821",
+    "TEST_HUB_p2030_h2/TEST_HUB_p2030_h2.dyr": "bcb922af747ce3d9831b314c6fb48ee390c71919ba3d5b3f206c28a89b5decd2",
     "TEST_HUB_p2030_h2/TEST_HUB_p2030_h2.raw": "0ef76ab523c2cca01f59de8bf7ffb480444635952e81db9d89f8264369b6f373",
     "TEST_HUB_p2030_h2/emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",
     "TEST_HUB_p2030_h2/emt/RSCAD_NOTES.md": "be12376e26799425ed992cfa063df31874849a655a581168f6fe4b1aabf3c46f",
@@ -109,25 +118,25 @@ MASTER_SHA256 = {
     "TEST_HUB_p2030_h2/emt/filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
     "TEST_HUB_p2030_h2/emt/gensets.csv": "c3f9f15688f2c0b527af561171aacf8ef9b2732dde1debddcb84554441a6bb8e",
     "TEST_HUB_p2030_h2/emt/insulation.csv": "28545e4d1ba616b621789a96554cdf91a8d23e555a4dbb6134665d9b47a3e940",
-    "TEST_HUB_p2030_h2/emt/manifest.json": "586446e1e42670c2b162cc7555ae6be5b300fdf1061d26820de3fe54ee2ad229",
+    "TEST_HUB_p2030_h2/emt/manifest.json": "4bf8da9f715e9df2f65fc97f29a1e8165e723fad63bbfa68b777d34f237da961",
     "TEST_HUB_p2030_h2/emt/plant_units.csv": "0d7d180157832d0f44c7972d7dd532daf9bfc1ed5972d463e0e47e3b0dda87e3",
     "TEST_HUB_p2030_h2/emt/protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
     "TEST_HUB_p2030_h2/emt/thevenin_set.csv": "f6cde30356a138b0b6edeb34de8b9bbfb02fbfaef349f2a43017c0c9e19792d5",
-    "TEST_HUB_p2030_h2/emt/thevenin_set.json": "533a775cc47d37c4a7b213bf529360609045ec2333bb8492d854711b3857a8d2",
-    "TEST_HUB_p2030_h2/emt/thevenin_stages.csv": "bf2bef4209441e202a650c3cbf0c6fb890be191746d2f94007fe645aef3c1365",
+    "TEST_HUB_p2030_h2/emt/thevenin_set.json": "24ce7281cd71ec1a2b905b631876ec549a111c5c6263ae413e0aae004ea5fbc7",
+    "TEST_HUB_p2030_h2/emt/thevenin_stages.csv": "170265815ae0d94a361463a39e801ff09fe342cdf936121bc0fbbe064a2ea39c",
     "TEST_HUB_p2030_h2/emt/to_be_supplied.csv": "e983a89d56ae0c9f05f1ad6940e33547bf8723adb2cf9facdb86ca08741fc84b",
     "TEST_HUB_p2030_h2/emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "TEST_HUB_p2030_h2/gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "TEST_HUB_p2030_h2/manifest.json": "f16985b0cbb2262a5fb22e2c251d5d09eaefbefbe6eb14c6130162564b3abeb4",
-    "TEST_HUB_p2030_h2/psse_v35/README.md": "e82406997f66ce6aae56c8486e1e1a106fd727831329416426cc2a47e5d94441",
+    "TEST_HUB_p2030_h2/manifest.json": "3bc89ce225cc17f70aa518ec87d405b94e22b0e4ac24467207f2c1e8bd1f3fb9",
+    "TEST_HUB_p2030_h2/psse_v35/README.md": "dd5a699730dbd0e8e39abb8a367090dbb492666b40450c9a324d3fce5a1e7632",
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.con": "4f0eb08ab7f472a9b4bb2606fb6aa2de0f4f3179019c1bde332e714c80cd5dc7",
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.conmap.csv": "6ee3d7f208adb5eb9ca99a909be4fcd03ccff4851fb194c8143689945eb49a3d",
-    "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.dyr": "1f7c7882464baa79aa2d4032d6cbf726c8ef9b22ac0e29711a03d729f9c67f61",
+    "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.dyr": "034372b8b55df6846798a8796c1e91b990a41bdd4527f5442aa327bc1d88aa37",
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.mon": "919bd3668f0ae9dad850c9ffe65d3d901f8eb256abd78b4240533187276322d2",
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.raw": "35381d8cfeed9b18716debd6d40cdd6eb364e958b5479f585856c066a24e5641",
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.seq": "e92ca7eac5e470b7080a4995ed37f1231f96abc11251b62b84ddd7e164f057b0",
     "TEST_HUB_p2030_h2/psse_v35/TEST_HUB_p2030_h2.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
-    "TEST_HUB_p2030_h2/psse_v35/manifest.json": "c0146c34d2a3f228c39e9431482adbc16a97fe3d28e0977d7966ffd41867ba8b",
+    "TEST_HUB_p2030_h2/psse_v35/manifest.json": "d6ed44d698a8a314ad4cf6edb05cbec0e3f9d269f42db6538cfe30374ee9edc2",
 }
 
 

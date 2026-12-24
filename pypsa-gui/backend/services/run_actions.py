@@ -1862,6 +1862,8 @@ def contingency(project, task, revision: int) -> dict:
             "state": "campus_rerun",
             "reason": "the published campus run is not the run's own campus study",
         }
+    if ce.unstated_not_recorded(run):
+        return {"state": "campus_rerun", "reason": ce.UNSTATED_NOT_RECORDED}
     recorded = result.get("network_revision")
     if (
         not isinstance(recorded, int)
@@ -1958,7 +1960,7 @@ def contingency(project, task, revision: int) -> dict:
             )
         detail = _text(row.get("detail")) or ""
         if row.get("status_as_is") != "pass" or "recommended" in detail:
-            measures.append({"check": check, "detail": detail})
+            measures.append({"check": check, "detail": _before_measures(detail)})
     if failing:
         return {"failing": failing, "measures": []}
     if waiting:
@@ -1967,6 +1969,16 @@ def contingency(project, task, revision: int) -> dict:
     if why is not None:
         return {"state": "cases", "reason": why}
     return {"failing": [], "measures": measures}
+
+
+def _before_measures(detail: str) -> str:
+    """The as-is ``detail`` as what the measures changed: its cases without a
+    load flow solution are those before them."""
+    from services import campus_electrical_service as ce
+
+    return detail.replace(
+        f"{ce.UNSOLVED} in ", f"{ce.UNSOLVED} before the measures in "
+    )
 
 
 def _text(v):
@@ -2087,7 +2099,8 @@ def mg_frequency(project, task, revision) -> dict:
     judge in, `{"hours": [(period, hour), ...]}`, each hour once whichever
     judges fail it, with `"tie_open_hours"`, the island hours whose solved
     tie is open, where E1 and the bridge were not judged, and `"note"`, the
-    summary's word when that is every island hour (SH 40); else `{"state", "reason"}` for no evidence. Current as
+    summary's word when that is every island hour (SH 40), and `"two_values"`, in words, when some
+    limits have two values and other limits fail; else `{"state", "reason"}` for no evidence. Current as
     the campus contingency read is (B6): the step completed, the published
     run is the one it settled on, and the network is at its revision."""
     from services import campus_electrical_service as ce
@@ -2137,6 +2150,12 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
+    if isinstance(summary, dict) and (changed := ce.rule_changed(summary)):
+        return {
+            "state": "old_rule",
+            "reason": f"the campus run judged the frequency under an earlier rule for {changed}. "
+            "Run the campus study again",
+        }
     try:
         hours = sorted(
             {(int(p), int(h)) for key in MG_FREQUENCY_LISTS for p, h in summary[key]}
@@ -2146,12 +2165,50 @@ def mg_frequency(project, task, revision) -> dict:
         tie_open = sorted(
             {(int(p), int(h)) for p, h in summary.get(MG_FREQUENCY_TIE_OPEN, [])}
         )
+        unchecked = {(int(p), int(h)) for p, h in summary["not_checked_hours"]}
+        # The limits with two values, one in the island settings and one in the campus file.
+        two_values = [
+            str(text).removeprefix("not judged: ")
+            for text in summary.get("not_judged") or []
+        ]
         note = summary.get("e1_bridge_note")
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
+        governor = summary.get("governor_notes", [])
+        if not isinstance(governor, list) or any(
+            not isinstance(x, str) for x in governor
+        ):
+            raise TypeError(governor)
     except (KeyError, TypeError, ValueError, AttributeError):
         return {
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
-    return {"hours": hours, "tie_open_hours": tie_open, "note": note}
+    if unchecked - set(hours):
+        n, bad = len(unchecked - set(hours)), len(hours)
+        known = (
+            f"{bad} island hour{' fails' if bad == 1 else 's fail'} the frequency check, and {n} more"
+            if bad
+            else f"no island hour is known to fail the frequency check, but {n}"
+        )
+        return {
+            "state": "not_checked",
+            "reason": f"{known} could not be judged to the end: an event had not settled after {ce.EVENT_T_MAX:g} s, the stored "
+            "energy of a UPS or a battery is not known, or how long a battery has to last is not known or is more than "
+            f"{ce.EVENT_T_MAX:g} s. The report's table of events names the reason"
+            + (f". Not judged: {'; '.join(two_values)}" if two_values else ""),
+        }
+    out = {
+        "hours": hours,
+        "tie_open_hours": tie_open,
+        "note": note,
+        "governor_notes": governor,
+    }
+    if two_values:
+        unclear = "; ".join(two_values)
+        if not hours:
+            return {"state": "not_judged", "reason": unclear}
+        # A known failure comes first: it holds whichever value is meant.
+        count = f"{len(hours)} hour{'s' if len(hours) > 1 else ''}"
+        out["two_values"] = f"Fails in {count} on other limits. Not judged: {unclear}"
+    return out

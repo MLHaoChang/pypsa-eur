@@ -5,7 +5,7 @@
 // step: it moves to a card in the footer, with its actions behind a menu.
 // Guided keeps its own sidebar (spec §3.5), pinned by Sidebar.uiMode.test.tsx.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
@@ -57,7 +57,8 @@ async function renderSidebar() {
       </MemoryRouter>
     </QueryClientProvider>,
   )
-  await act(async () => { await new Promise(r => setTimeout(r, 10)) })
+  // The rows depend on the queries: read the sidebar once all have answered.
+  await waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 4_000 })
   return utils
 }
 
@@ -196,16 +197,14 @@ describe('M2 — Expert sidebar, icon strip', () => {
   it.each(ORDER)('the %s flyout holds that step', async (id) => {
     await renderSidebar()
     fireEvent.click(screen.getByTestId(`sidebar-section-${id}`))
-    await act(async () => { await new Promise(r => setTimeout(r, 10)) })
-    const flyout = screen.getByTestId('sidebar-flyout')
+    const flyout = await screen.findByTestId('sidebar-flyout')
     for (const label of ROWS[id]) expect(within(flyout).getByText(label)).toBeTruthy()
   })
 
   it('the project flyout holds the project actions', async () => {
     await renderSidebar()
     fireEvent.click(screen.getByTestId('sidebar-section-project'))
-    await act(async () => { await new Promise(r => setTimeout(r, 10)) })
-    const flyout = screen.getByTestId('sidebar-flyout')
+    const flyout = await screen.findByTestId('sidebar-flyout')
     for (const label of PROJECT_MENU_ROWS) expect(within(flyout).getByText(label)).toBeTruthy()
   })
 })

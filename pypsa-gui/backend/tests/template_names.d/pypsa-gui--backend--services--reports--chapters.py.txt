@@ -1,0 +1,3 @@
+*(["After battery/UPS"] if mitigated else []), "Assumed", "Source"]
+backup = "BESS" if words == "site load" else "UPS/BESS"
+"pass after the site's battery/UPS smoothing (a closed-form screen, not a dynamic "

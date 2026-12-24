@@ -198,10 +198,12 @@ def check_forks(raw: Any) -> list[dict]:
 
 #: What to turn on so a mix is offered, in the user's words.
 _CANDIDATE_HINT = {
-    SCGT_HEAVY: "a simple-cycle gas turbine or genset candidate",
-    CC_BESS: "the combined-cycle (CCGT) candidate",
-    FC_PV_BESS: "the fuel cell candidate",
+    SCGT_HEAVY: "a simple-cycle gas turbine or genset",
+    CC_BESS: "a combined-cycle gas turbine (CCGT)",
+    FC_PV_BESS: "a fuel cell",
 }
+
+_WHERE_CANDIDATES = "to the network as a unit that the plan may build (for a data centre, turn it on under “Backup and power”)"
 
 
 def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
@@ -220,9 +222,9 @@ def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
             raise B.BundleError(
                 "mix_comparison_too_few_offered",
                 f"Only {len(picked)} of the candidate mixes can be compared on this project; "
-                f"a comparison needs {MIN_FORKS}. Offer "
+                f"a comparison needs {MIN_FORKS}. Add "
                 + " or ".join(missing)
-                + " in the data-centre load settings, then make the comparison again.",
+                + f" {_WHERE_CANDIDATES}, then make the comparison again.",
                 409,
             )
         return check_forks(picked)
@@ -232,8 +234,8 @@ def forks_for(raw: Any, have: list[str] | None) -> list[dict]:
         raise B.BundleError(
             "mix_not_offered",
             "; ".join(
-                f"the {label(m)} mix has nothing of its own to build: offer "
-                f"{_CANDIDATE_HINT[m]} in the data-centre load settings"
+                f"the {label(m)} mix has nothing of its own to build: add "
+                f"{_CANDIDATE_HINT[m]} {_WHERE_CANDIDATES}"
                 for m in absent
             ),
             409,
@@ -250,7 +252,11 @@ def offered_on_disk(base_dir) -> list[str] | None:
     path = pathlib.Path(base_dir) / "network.nc"
     if not path.exists():
         return None
-    return offered(pypsa.Network(str(path)))
+    from services.pypsa_service import PyPSAService
+
+    with PyPSAService.get_netcdf_io_lock():
+        n = pypsa.Network(str(path))
+    return offered(n)
 
 
 # ── classes and the hold ──────────────────────────────────────────────────
@@ -644,6 +650,7 @@ def classes_row(project_dir) -> tuple[dict | None, str | None]:
     import pypsa
 
     from harness.guards import fingerprint
+    from services.pypsa_service import PyPSAService
 
     path = pathlib.Path(project_dir) / "network.nc"
     try:
@@ -654,7 +661,8 @@ def classes_row(project_dir) -> tuple[dict | None, str | None]:
     value = _CLASSES_CACHE.get(key)
     if value is None:
         try:
-            n = pypsa.Network(str(path))
+            with PyPSAService.get_netcdf_io_lock():
+                n = pypsa.Network(str(path))
         except Exception as exc:  # noqa: BLE001 - named, never read as fresh
             return None, f"the mix fork's saved network cannot be read: {exc}"
         value = fingerprint(class_assignment(n))
@@ -695,6 +703,17 @@ def offered(n) -> list[str]:
 # ── the planned mix's figures ─────────────────────────────────────────────
 
 NOT_RECORDED = "not recorded: the planning table predates the mix figures"
+#: A staged design's availability stored before it was worked out per period.
+ALL_PERIODS_FIGURE = (
+    "out of date: its availability was not worked out for each investment "
+    "period. Run this option again."
+)
+#: The availability of a design with one period and a connection schedule,
+#: stored before it counted the schedule.
+SCHEDULE_FIGURE = (
+    "out of date: an app update corrected the availability, which left out the "
+    "connection schedule. Run this option again."
+)
 CFE_GRID_ASSUMED = "assumed: the grid counted as not carbon-free"
 
 
@@ -742,11 +761,13 @@ def _cfe(n, cfg) -> dict:
 
 
 def _availability(n, target: float | None) -> dict:
-    from services.adequacy.rbd import template_rbd
+    from services.adequacy.energization import has_flat_schedule
+    from services.adequacy.rbd import period_rbds
     from services.study_chain import availability as AV
+    from services.study_chain.record import SCHEDULE_KEY
 
     try:
-        m = AV.system_metric(template_rbd(n), target=target)
+        m = AV.period_metric(period_rbds(n), target=target)
     except (ValueError, AV.MetricInputError) as exc:
         return _figure(None, f"the planned design has no availability: {exc}")
     except Exception:  # noqa: BLE001 - a figure, never the run
@@ -761,6 +782,9 @@ def _availability(n, target: float | None) -> dict:
         target=m["target"],
         meets_target=m["meets_target"],
         note=m["note"],
+        # A staged network's worst period, and every period (STAGED-OUTAGE-1).
+        **{k: m[k] for k in ("period", "periods") if k in m},
+        **({SCHEDULE_KEY: True} if has_flat_schedule(n) else {}),
     )
 
 

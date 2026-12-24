@@ -529,6 +529,77 @@ def test_the_route_reads_the_case_by_the_rule_its_own_route_reads(
         state.pop("business_case_report", None)
 
 
+def test_a_case_without_an_lcoe_says_why_in_one_sentence_everywhere(solved):
+    """E5-02: the workbook, the report and the chat repeat the case's own sentence."""
+    from services.chat_tools import _ic_summary
+    from services.finance.added_energy import ALMOST_NO_ENERGY, NOT_ESTABLISHED, WORDS, not_established_words
+    from services.reports import chapters
+
+    assert not_established_words(["x", NOT_ESTABLISHED + ALMOST_NO_ENERGY]) == WORDS[ALMOST_NO_ENERGY]
+    assert not_established_words(["lcoe_on_incremental_value"]) is None
+    why = WORDS[ALMOST_NO_ENERGY]
+    rep = _report().model_copy(update={"lcoe_finance_consistent_eur_per_mwh": None})
+    rep.sections["project"].payload["lcoe_not_established"] = why
+    ws = _wb(_build(solved, report=rep, views=["investment"]))["Overview"]
+    row = _row(ws, next(label for key, label, _u, _r in CASE_ROWS if key == "lcoe_financial"))
+    assert row[1].value is None and row[3].value.endswith(f": no LCOE, because {why}")
+    stored = rep.model_dump(mode="json")
+    assert _ic_summary({}, stored)["lcoe_not_established"] == why
+    assert f"Investment case: no LCOE, because {why}." in chapters.investment_disclosures(chapters.investment_payload(stored))
+
+
+def test_an_irr_that_hangs_on_its_early_income_has_its_note_everywhere(solved):
+    """IRR-NOTE-1: the workbook, the report and the chat say the case's own note, and the report's
+    summary leaves the IRR out of its headline figures."""
+    from services.chat_tools import _ic_summary
+    from services.reports import chapters, evidence
+
+    note = "The first payment is 3.0 % of all investment. Without ..."
+    rep = _report()
+    rep.sections["project"].payload["irr_notes"] = {"project_post_tax": note, "equity_pre_tax": note}
+    ws = _wb(_build(solved, report=rep, views=["investment"]))["Overview"]
+    noted = {key: str(_row(ws, label)[3].value).endswith(f". {note}")
+             for key, label, _u, _r in CASE_ROWS if key.startswith("irr")}
+    assert noted == {"irr_project_pre_tax": False, "irr_project_post_tax": True,
+                     "irr_equity_pre_tax": True, "irr_equity_post_tax": False}
+    stored = rep.model_dump(mode="json")
+    said = _ic_summary({}, stored)
+    assert set(said["irrs_with_a_note"]) == {"project_post_tax_irr", "equity_pre_tax_irr"}
+    assert said["irrs_with_a_note"]["project_post_tax_irr"] == {"value": 0.095, "note": note}
+    assert "project_post_tax_irr" not in said["headlines"] and "project_pre_tax_irr" in said["headlines"]
+    payload = chapters.investment_payload(stored)
+    assert f"Investment case, project IRR after tax: {note}" in chapters.investment_disclosures(payload)
+    assert "irr_notes" not in chapters.investment_payload(_report().model_dump(mode="json"))
+
+    def headline(p):
+        section = evidence.EvidenceSection(section_id=chapters.INVESTMENT, title="t", kind="investment", status="ok",
+                                           payload=p)
+        return [r[0] for r in evidence.summary_figures_table({chapters.INVESTMENT: section}).rows]
+
+    assert "Project IRR after tax" not in headline(payload) and "Project IRR before tax" in headline(payload)
+
+
+@pytest.mark.parametrize("part, words", [("case_rules", "how the app works out this case"),
+                                         ("solve_rules", "how the app solves this project")])
+def test_a_case_stale_by_the_apps_rules_says_so_in_words(solved, part, words):
+    """E5-01, E1-02: the rule is the app's own, so no text prints its key."""
+    from services.chat_tools import _ic_summary
+    from services.ic_counterfactual import reason_words
+    from services.reports.chapters import investment_disclosures
+
+    state = {"present": True, "stale": True, "changed": [part], "reason": "inputs_changed"}
+    wb = _wb(_build(solved, report=_report(), case_state=state, views=["investment"]))
+    texts = [str(c.value) for ws in wb for row in ws.iter_rows() for c in row if c.value is not None]
+    assert sum(f"changed since: {words}" in t for t in texts) == 2
+    assert not any(part in t for t in texts)
+    chat = _ic_summary({"report": {"present": True, "stale": True, "changed": ["finance", part]}},
+                       {"sections": {}})
+    assert chat["report"]["changed"] == ["finance", words]
+    assert "its inputs or the app's calculation changed" in investment_disclosures({"stale": True})[0]
+    assert reason_words({"reasons": [f"changed:{part}"]}) == \
+        f"{words[0].upper()}{words[1:]} changed since the case"
+
+
 def test_a_stale_case_is_labelled_and_its_figures_not_shown(solved):
     state = {"present": True, "stale": True, "changed": ["dispatch"], "reason": "inputs_changed"}
     wb = _wb(_build(solved, report=_report(), case_state=state, views=["investment"]))
@@ -643,3 +714,25 @@ def test_chat_tool_keeps_the_stale_kind_for_a_kept_run(install_network, monkeypa
     with pytest.raises(HTTPException) as exc:
         T.export_results_workbook()
     assert exc.value.detail["error_kind"] == "results_workbook_stale"
+
+
+def test_the_overview_names_the_tariff_the_solve_charged(solved, monkeypatch):
+    """Tariff and contract terms belong to no component, so no carrier's Opex holds them: their own row,
+    and nothing of them left in the reconciliation."""
+    from services.results import cost_breakdown
+
+    cb = cost_breakdown.compute_cost_breakdown(solved, SolverConfig())
+    plain = _wb(_build(solved))["Overview"]
+    assert not any("Tariff and contract" in str(r[0].value) for r in plain.iter_rows())
+    for block, eur in ((cb, 22.5e6), (cb["by_period"][0], 7.5e6), (cb["by_period"][1], 15.0e6)):
+        block["by_component"].append({"component": "Commercial", "capex": 0.0, "opex": eur})
+        block["total"] += eur
+    monkeypatch.setattr(cost_breakdown, "compute_cost_breakdown", lambda *a, **k: cb)
+    ws = _wb(_build(solved))["Overview"]
+    terms = _row(ws, "Tariff and contract terms (not in Capex or Opex above)")
+    assert [c.value for c in terms[1:4]] == pytest.approx([7.5, 15.0, 22.5])
+    rec = _row(ws, "Reconciliation: total system cost − (annualised capex + opex + the terms not in them)")
+    total, cap, op = (_row(ws, x) for x in ("Total system cost", "Capex, annualised (incl. fixed O&M)", "Opex"))
+    for j in (1, 2, 3):
+        assert rec[j].value == (f"={total[j].coordinate}-({cap[j].coordinate}+{op[j].coordinate}"
+                                f"+{terms[j].coordinate})")

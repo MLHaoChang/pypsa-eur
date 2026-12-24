@@ -398,7 +398,7 @@ def test_line_numbers_count_only_line_breaks():
 @pytest.mark.parametrize(
     "content, words",
     [
-        (None, "cannot be read"),
+        (None, "cannot be read (No such file or directory)"),
         (b"$$General;ID(a:40)\n\x81\xff\n", "neither UTF-8 nor Windows-1252"),
     ],
 )
@@ -408,7 +408,28 @@ def test_an_unreadable_file_is_refused_naming_it(tmp_path, content, words):
         path.write_bytes(content)
     with pytest.raises(ContractError) as e:
         parse_dgs(path)
-    assert str(path) in str(e.value) and words in str(e.value)
+    # The file only: an upload is read from a temporary folder on the server.
+    assert str(e.value).startswith("DGS bad.dgs") and words in str(e.value)
+    assert str(tmp_path) not in str(e.value)
+
+
+def test_a_bad_line_names_the_file_without_its_folder(tmp_path):
+    path = tmp_path / "bad.dgs"
+    path.write_bytes(b"1;a data row before any class header\n")
+    with pytest.raises(ContractError) as e:
+        parse_dgs(str(path))
+    assert str(e.value).startswith("DGS bad.dgs, line 1: ")
+    assert str(tmp_path) not in str(e.value)
+
+
+def test_an_unexplained_read_error_is_put_in_plain_words(tmp_path, monkeypatch):
+    def refuse(self):
+        raise OSError("no error number")
+
+    monkeypatch.setattr("pathlib.Path.read_bytes", refuse)
+    with pytest.raises(ContractError) as e:
+        parse_dgs(tmp_path / "bad.dgs")
+    assert str(e.value) == "DGS bad.dgs: cannot be read (the file could not be opened)"
 
 
 def test_a_file_with_a_byte_order_mark_is_read(tmp_path):

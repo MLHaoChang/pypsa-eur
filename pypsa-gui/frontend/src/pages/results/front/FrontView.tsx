@@ -5,6 +5,7 @@
 // both render this view from the same records (Guided/Expert parity).
 import { Fragment, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CORRECTED_TEXT, forStudy, studyCorrected, studyOutOfDate } from '../../../utils/correctedStudy'
 import {
   CartesianGrid, ErrorBar, ResponsiveContainer, Scatter, ScatterChart, Tooltip as RTooltip, XAxis, YAxis,
 } from 'recharts'
@@ -15,6 +16,7 @@ import AssetName from '../../../components/AssetName'
 import { useUIStore } from '../../../store/uiStore'
 import { openIslandInExpertFrom } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
+import { uncountedBatteries } from '../BatteryNote'
 import { CHART_AXIS, CHART_GRID } from '../shared'
 import {
   applyRefusal, ciText, co2Scale, CO2_HIGH, CO2_LOW, costScale, fmtNum, frontGuidedLinks, frontNotices, frontRows, frontUnits,
@@ -251,7 +253,7 @@ function FrontTable({ record, rows, showUse, onUse, useDisabled, pendingIndex, t
               <tr data-testid={`${testId}-built-${r.index}`} className={r.chosen ? 'bg-accent/5' : undefined}>
                 <td />
                 <td colSpan={2 + rest} className="pb-1 pr-2 text-muted">
-                  Capex {cost.cell(r.capex)} · opex {cost.cell(r.opex)} {cost.unit} · built: {r.built.map((b, k) => (
+                  Capex {cost.cell(r.capex)} · opex {cost.cell(r.opex)} {cost.unit}{r.wear && /[1-9]/.test(cost.cell(r.wear)) ? ` (${cost.cell(r.wear)} of it battery wear, not a payment)` : ''} · built: {r.built.map((b, k) => (
                     <span key={b.key} className="whitespace-nowrap">
                       {k > 0 && ', '}<AssetName id={b.name} /> · {b.size}
                     </span>
@@ -315,7 +317,7 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
   const notices = frontNotices(record, uiMode)
   // DC COH 11: Guided's island fixes are in Expert; each link names this view on the Back pill.
   const links = guidedBackLabel ? frontGuidedLinks(record, uiMode) : []
-  const edited = record.edited_since_study === true
+  const edited = studyOutOfDate(record)
   const appliedHere = record.applied != null
 
   return (
@@ -355,7 +357,7 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
             <div role="status" data-testid={`${testId}-out-of-date`}
               className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5">
               <StatePill state="stale" />
-              <p className="text-[11px] text-text">{OUT_OF_DATE_TEXT}</p>
+              <p className="text-[11px] text-text">{studyCorrected(record) ? forStudy(record, CORRECTED_TEXT) : record.out_of_date_note || OUT_OF_DATE_TEXT}</p>
               {appliedHere
                 ? <StateAction action={{ label: 'Run the solve', onClick: requestRunSolve }} />
                 : runStudy && <StateAction action={runStudy} />}
@@ -401,6 +403,9 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
               onUse={i => apply.mutate({ index: i, fresh: false })}
               useDisabled={edited} pendingIndex={apply.isPending ? (apply.variables?.index ?? null) : null} />
           </div>
+          {uncountedBatteries((record.result?.points ?? []).map(p => p.mc?.batteries))?.map((line, i) => (
+            <p key={i} className={muted} data-testid={`${testId}-batteries`}>{line}</p>
+          ))}
           {!record.applicable && (
             <p className={muted} data-testid={`${testId}-read-only`}>
               The Energy Hub study solved these designs on a copy of the project with its template's settings,
