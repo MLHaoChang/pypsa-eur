@@ -78,6 +78,7 @@ def _money(n, cfg, cods=None) -> dict:
         "cod": case.cod,
         "stages": case.asset_cod,
         "assets": case.assets,
+        "flags": sorted(f for f in case.flags if not f.startswith("switched_off:")),
         "metrics": result.metrics,
         "lines": {
             (i, line.key): line.amount
@@ -110,7 +111,7 @@ def test_a_plant_switched_off_after_a_run_is_as_one_never_on(
 
 
 def _same(got: dict, want: dict) -> None:
-    for key in ("cod", "stages", "assets"):
+    for key in ("cod", "stages", "assets", "flags"):
         assert got[key] == want[key], key
     for key in ("metrics", "lines"):
         assert list(got[key]) == list(want[key]), key
@@ -142,6 +143,90 @@ def test_a_switched_off_plant_of_a_fixed_size_is_as_one_left_out(
         f"switched_off:{plant}"
         in _case(n, cfg, _fin(annualise=True, cod_by_asset={})).flags
     )
+
+
+GAS = [
+    ("Bus", "gas", {"carrier": "gas"}, True),
+    (
+        "Generator",
+        "gas_supply",
+        {"bus": "gas", "p_nom": 50.0, "marginal_cost": 5.0},
+        True,
+    ),
+]
+ENGINE = {"bus0": "gas", "bus1": "site", "efficiency": 0.4, "p_nom": 5.0}
+H2 = [("Bus", "h2", {"carrier": "H2"}, True)]
+#: Parts that stand beside the plants: ``(class, name, values, whether it is on)``.
+BESIDE = {
+    "a gas engine": [*GAS, ("Link", "engine", ENGINE, False)],
+    "a generator of someone else": [
+        ("Generator", "theirs", {"bus": "site", "p_nom": 5.0}, False)
+    ],
+    "a load": [("Load", "hall_load", {"bus": "site", "p_set": 1.0}, False)],
+    "an electric boiler with its own load": [
+        ("Bus", "heat", {"carrier": "heat"}, True),
+        ("Link", "boiler", {"bus0": "site", "bus1": "heat", "p_nom": 1.0}, False),
+    ],
+    "a second supply": [
+        (
+            "Generator",
+            "dear",
+            {"bus": "grid", "p_nom": 50.0, "marginal_cost": 90.0},
+            False,
+        )
+    ],
+    "a second connection": [
+        ("Link", "tie", {"bus0": "grid", "bus1": "site", "p_nom": 50.0}, False)
+    ],
+    "a line past the meter": [
+        (
+            "Line",
+            "past",
+            {"bus0": "grid", "bus1": "site", "x": 0.1, "s_nom": 50.0},
+            False,
+        )
+    ],
+    "a feeder with losses to a load": [
+        ("Bus", "hall", {"carrier": "AC"}, True),
+        ("Load", "hall_load", {"bus": "hall", "p_set": 1.0}, True),
+        ("Link", "clean", {"bus0": "site", "bus1": "hall", "p_nom": 5.0}, True),
+        (
+            "Link",
+            "lossy",
+            {"bus0": "site", "bus1": "hall", "p_nom": 5.0, "efficiency": 0.9},
+            False,
+        ),
+    ],
+    "an electrolyser of an engine's fuel": [
+        *GAS,
+        ("Link", "engine", ENGINE, True),
+        ("Link", "maker", {"bus0": "site", "bus1": "gas", "p_nom": 1.0}, False),
+    ],
+    "the supply of a fuel cell": [
+        *H2,
+        ("Link", "maker", {"bus0": "site", "bus1": "h2", "p_nom": 1.0}, True),
+        ("Link", "cell", {"bus0": "h2", "bus1": "site", "p_nom": 1.0}, True),
+        ("Generator", "h2_supply", {"bus": "h2", "p_nom": 5.0}, False),
+    ],
+}
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("staged", [False, True], ids=["one stage", "two stages"])
+@pytest.mark.parametrize("beside", BESIDE)
+def test_a_switched_off_part_beside_the_plants_is_as_one_left_out(
+    reset_backend, beside, staged
+):
+    """The export split, the supply's price, the meter and the losses are read from the parts in the run."""
+
+    def money(off: bool) -> dict:
+        n = _net(staged)
+        for component, name, values, on in BESIDE[beside]:
+            if on or off:
+                n.add(component, name, active=on, **values)
+        return _money(*_solved(n, staged))
+
+    _same(money(True), money(False))
 
 
 @pytest.mark.live_solve

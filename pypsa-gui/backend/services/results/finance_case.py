@@ -773,7 +773,7 @@ def _all_returns(n, parsed, buses: list[str]) -> bool:
     cell without a hydrogen customer): followed from bus to bus through the Links, it reaches an electric
     bus, and on the way no demand, no sale and no store that ends fuller than it began."""
     ports = {}
-    for name in n.links.index:
+    for name in in_the_run(n.links).index:
         into = {str(n.links.at[name, "bus0"])}
         out = set(_output_buses(n, name))
         into |= {str(n.links.at[name, f"bus{k}"]) for k in range(1, 5)
@@ -796,14 +796,14 @@ def _all_returns(n, parsed, buses: list[str]) -> bool:
 def _leaves(n, bus: str) -> bool:
     """Whether something is taken from the plant at this bus: a demand, a sale (a Generator that can
     run negative), or a Store left fuller than it began."""
-    loads = n.loads.index[n.loads.bus == bus]
+    loads = in_the_run(n.loads[n.loads.bus == bus]).index
     if (n.get_switchable_as_dense("Load", "p_set")[loads].fillna(0.0) != 0.0).any(axis=None):
         return True
-    for g in n.generators.index[n.generators.bus == bus]:
+    for g in in_the_run(n.generators[n.generators.bus == bus]).index:
         low = n.generators_t.p_min_pu[g] if g in n.generators_t.p_min_pu else n.generators.at[g, "p_min_pu"]
         if n.generators.at[g, "sign"] < 0 or np.any(np.asarray(low, dtype=float) < 0):
             return True
-    for s in n.stores.index[n.stores.bus == bus]:
+    for s in in_the_run(n.stores[n.stores.bus == bus]).index:
         cyclic = n.stores.at[s, "e_cyclic"] or (n.has_periods and n.stores.at[s, "e_cyclic_per_period"])
         if not cyclic and s in n.stores_t.e and \
                 n.stores_t.e[s].iloc[-1] > n.stores.at[s, "e_initial"] + _EPS_MW:
@@ -945,10 +945,10 @@ def _lossy_poc(n, parsed, sides, load_buses: set[str]) -> bool:
                 g.setdefault(b, set()).add(a)
 
     for comp in ("lines", "transformers"):
-        df = getattr(n, comp)
+        df = in_the_run(getattr(n, comp))
         for name in df.index:
             edge(str(df.at[name, "bus0"]), str(df.at[name, "bus1"]), True, True)
-    for name in n.links.index:
+    for name in in_the_run(n.links).index:
         if name in meter:
             continue
         b0, b1 = str(n.links.at[name, "bus0"]), str(n.links.at[name, "bus1"])
@@ -971,7 +971,7 @@ def _lossy_poc(n, parsed, sides, load_buses: set[str]) -> bool:
 
 def _site_loads(n, parsed, sides) -> list[str]:
     electric = _lp._electric_bus_test(n, parsed)
-    return [str(ld) for ld in n.loads.index
+    return [str(ld) for ld in in_the_run(n.loads).index
             if str(n.loads.at[ld, "bus"]) in sides.site and electric(str(n.loads.at[ld, "bus"]))]
 
 
@@ -989,7 +989,7 @@ def _no_load_flag(n, plan=None) -> str | None:
     baseline keeps no supply asset. A baseline that keeps one (an owned
     existing row, or an extendable row at a size above zero) is compared with
     the existing equipment only. None for a network with a Load."""
-    if not n.loads.empty:
+    if not in_the_run(n.loads).empty:
         return None
     # `plan.fixed` holds every owned extendable row at its kept size, so a removed
     # build with a size kept above zero is counted here too.
@@ -1077,7 +1077,7 @@ def _is_sink(n, g: str) -> bool:
 def _supply(n, parsed, sides) -> tuple[list[str], str | None]:
     """(the priced grid-side supply generators, why the commodity price is not
     established or None)."""
-    gens = [str(g) for g in n.generators.index
+    gens = [str(g) for g in in_the_run(n.generators).index
             if str(n.generators.at[g, "bus"]) in sides.grid and not _is_sink(n, str(g))]
     if not gens:
         return [], None
@@ -1137,7 +1137,7 @@ def _conversion_draw(n, parsed, sides, owned) -> tuple[np.ndarray, list[str], li
     names: list[str] = []
     owner: list[str] = []
     unknown = False
-    for link in n.links.index:
+    for link in in_the_run(n.links).index:
         name = str(link)
         if name in meter or name in generating:
             continue
@@ -1444,7 +1444,7 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
     if draw_unknown:
         blockers.append("counterfactual_not_established:conversion_load_unknown")
     electric = _lp._electric_bus_test(n, parsed)
-    non_electric = [str(ld) for ld in n.loads.index if str(n.loads.at[ld, "bus"]) in sides.site
+    non_electric = [str(ld) for ld in in_the_run(n.loads).index if str(n.loads.at[ld, "bus"]) in sides.site
                     and not electric(str(n.loads.at[ld, "bus"]))]
     # The non-electric buses the owner's conversion feeds: a load there has no
     # source without the investment. A load a non-owner converter feeds is in
@@ -1846,7 +1846,7 @@ def _island_critical_load(n) -> list[str]:
     the network marks no critical bus."""
     crit = set(n.buses.index[n.buses["eh_critical"].astype(bool)]) \
         if "eh_critical" in n.buses.columns else set()
-    loads = [ld for ld in n.loads.index if str(n.loads.at[ld, "bus"]) in crit]
+    loads = [ld for ld in in_the_run(n.loads).index if str(n.loads.at[ld, "bus"]) in crit]
     if not loads:
         return []
     mw = 0.0
@@ -1965,7 +1965,7 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
         if g in bp.columns:
             supplied[ld] = np.clip(bp[g].reindex(baseline.network.snapshots).fillna(0.0)
                                    .to_numpy(dtype=float), 0.0, None)
-    for ld in n.loads.index:
+    for ld in in_the_run(n.loads).index:
         bus = str(n.loads.at[ld, "bus"])
         if bus not in sides.site or electric(bus) or ld not in baseline.network.loads.index:
             continue
@@ -2975,7 +2975,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     contracts = {c.id: c for c in parsed.contracts}
     owned_names = {name for _c, name in owned_list}
     base_year = info[_key(periods[0])][0]
-    site_gens = _lp.site_generators(n, parsed)
+    site_gens = [g for g in _lp.site_generators(n, parsed) if not _switched_off(n, "Generator", g)]
     gen_links = _lp.site_generating_links(n, parsed)
     gens: dict[str, dict[str, float | None]] = {}
     site_total: dict[str, float | None] = {}

@@ -2,4 +2,4 @@
 
 * Fix(pypsa-gui): Results no longer count switched-off parts: demand, losses, curtailment, energy flows, fixed cost, investment, the levelised cost of hydrogen and ammonia, and the Compare view.
 
-* Fix(pypsa-gui): The investment case no longer charges a switched-off plant: no investment, fixed cost or replacement, and its build year no longer sets the start date. The case names each plant it leaves out. After a run, the size of a switched-off part the run could have sized is 0. A stored case with a switched-off plant reads out of date.
+* Fix(pypsa-gui): The investment case no longer charges a switched-off plant: no investment, fixed cost or replacement, and its build year no longer sets the start date. The case names each plant it leaves out. Other switched-off parts beside the plants, such as a load, a second supply or a gas engine, no longer change the case either. After a run, the size of a switched-off part the run could have sized is 0. A stored case with a switched-off plant reads out of date.
