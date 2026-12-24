@@ -28,6 +28,10 @@ have no outage data gives no more than they have left after its own loads. The
 hours themselves change, so an older study is marked, whatever it says, unless
 its report or its network shows that no such grid stood behind its Links.
 
+Also (E1-46): a load counts by its bus, and a bus named DC, LV or low voltage is
+electric. An older study is marked when its network has a bus or a load that
+reads differently now.
+
 Beside the revisions: a study made with an assumed range (``assumed_ranges``)
 is marked when an update changed one of the ends it used, and only then.
 
@@ -95,6 +99,8 @@ def _calculation_corrected(record: dict, n) -> bool:
     if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
         return False
     made = made_with if isinstance(made_with, int) else 0
+    if made < 5 and n is not None and _loads_read_differently(n):
+        return True
     # A single period's "pass" stands since revision 5, that of several since 6.
     if _may_have_passed(record["report"]) and (
         made < 5 or _stage_count(record["report"]) != 1
@@ -105,6 +111,15 @@ def _calculation_corrected(record: dict, n) -> bool:
     if made < 5 and _firm_grid_may_bind(record["report"], n):
         return True
     return made < 2 and not _unaffected(n)
+
+
+def _loads_read_differently(n) -> bool:
+    from services.carrier_kind import reads_differently
+
+    try:
+        return reads_differently(n)
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
 
 
 def corrected_fields(payload) -> dict:
