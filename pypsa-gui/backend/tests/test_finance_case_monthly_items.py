@@ -29,6 +29,7 @@ import copy
 
 import numpy as np
 import pandas as pd
+import pypsa
 import pytest
 
 from tests.fixtures.investment_case import edge_hourly_year as EY
@@ -276,8 +277,11 @@ def test_the_key_names_the_rule_only_for_such_a_case():
     assert assumptions_digest(**base, network_rules={}) == (key, parts)
     new, marked = assumptions_digest(**base, network_rules={"demand_months": 1})
     assert new != key and marked["case_rules"] == {**parts["case_rules"], "demand_months": 1}
-    assert network_rules(None) == {}
-    assert network_rules(None, {"import_tariff": 3}, {}) == {"demand_months": 0}  # unreadable: never as it was
+    empty = pypsa.Network()
+    assert network_rules(empty) == {}
+    assert network_rules(empty, {"import_tariff": 3}, {}) == {"demand_months": 0}  # unreadable: never as it was
+    # A network that cannot be read is each rule's own version 0 (#3131's `running_costs` beside it).
+    assert network_rules(None, {"import_tariff": 3}, {}) == {"running_costs": 0, "demand_months": 0}
 
 
 def test_a_bill_counts_its_months_and_only_those_of_the_named_items():
