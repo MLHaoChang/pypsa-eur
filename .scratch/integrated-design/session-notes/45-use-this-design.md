@@ -27,3 +27,8 @@ F4. Old candidates are HELD at that size (not sizeable), else the next solve buy
 F5. Investment budget probably sees only sized units: check; if so compare the design's investment with the budget before the click and say when it is above.
 F6. Undo takes back the entries of F2 too.
 Tests: case after the click = the design's list by unit and year, to the euro; total yearly cost on Results = the design's (not the objective); 10 MW existing + 20 MW added: investment for 20; mutants: no owner entry, old candidate left free. If the case reads a new row as existing: back to GK finance first.
+
+## For the PR that lists the pages (from #3351 @ace91cdf, real grid checks)
+- "Not every grid check is decided" (verdict reason) repeats "The grid checks are not decided: …" in `missing`: drop one.
+- `Check.assumed` can hold 15 names: show a count first.
+- UX's two optional words of #3345: where to tick "Critical bus"; no quotes around "3 more products".
