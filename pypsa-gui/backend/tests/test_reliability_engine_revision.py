@@ -179,21 +179,13 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
+@pytest.mark.parametrize("by_period", [{"ALL": {}}, {"2030": {}, "2035": {}}, None])
 @pytest.mark.parametrize(
-    "made_with, by_period, old",
-    [
-        (None, {"ALL": {}}, True),
-        (3, {"ALL": {}}, True),
-        (4, {"ALL": {}}, True),
-        (5, {"ALL": {}}, False),
-        (5, {"2030": {}, "2035": {}}, True),
-        (5, None, True),
-        (6, {"2030": {}, "2035": {}}, False),
-    ],
+    "made_with, old", [(None, True), (3, True), (5, True), (8, True), (9, False)]
 )
 def test_an_older_pass_is_old_on_any_network(made_with, by_period, old):
     # Revision 3: a pass may rest on an outage the runs hardly held. Revision 5: on supply without failure data.
-    # Revision 6: on the average of several periods, or of an unknown number of them.
+    # Revision 6: on the average of several periods. Revision 9 (E4-29): on Links inside the hub that carry too little.
     def rec(verdict):
         payload = {"verdict": verdict, "by_period": by_period}
         sections = {"certification": {"payload": payload}}
@@ -403,11 +395,12 @@ def test_every_surface_says_the_same_sentence():
     )
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (3, True), (4, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (8, True), (9, False)])
 def test_an_older_study_with_must_stay_on_feeders_is_old_whatever_it_says(
     made_with, old
 ):
-    # Revision 4 (E4-06): such a feeder carries no more than its MW.
+    # Revision 4 (E4-06): such a feeder carries no more than its MW; revision 9
+    # (E4-28): neither does what goes back to the hub.
     for verdict in ("fail", "inconclusive", None):
         pay = {"verdict": verdict, "critical_feeders": [{"name": "feeder"}]}
         report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
@@ -487,18 +480,25 @@ def test_every_revision_has_its_rule(monkeypatch):
             "payload": {"verdict": "fail", "critical_feeders": [{"name": "f"}]}
         }
     }
+    linked = _net()
+    linked.add("Bus", "grid side")
+    linked.add("Link", "tie", bus0="grid side", bus1=linked.buses.index[0])
     marked_by = {
         2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
-        4: ({**passed("ALL"), "sections": fed}, _net()),
-        5: (passed("ALL"), _net()),
-        6: (passed("2030", "2035"), _net()),
+        5: ({"mc_lole_h": 1.0}, linked),
         7: ({"mc_lole_h": 1.0}, _battery_net()),
         8: ({"mc_lole_h": 1.0}, _net(p_nom_mod=25.0)),
+        9: (passed("ALL"), _net()),
     }
-    # 3 marked every "pass", as 5 does, so no study is marked by it alone any more.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3}
+    # 9 marks every "pass" and every study with must-stay-on feeders, so 3, 4
+    # and 6 mark no study alone any more.
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 6}
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
+    for made_with, old in ((8, True), (9, False)):
+        rec = _record(report={"mc_lole_h": 1.0, "sections": fed})
+        rec[R.ENGINE_KEY] = made_with
+        assert R.outdated(rec, _net()) is old
     for revision, (report, net) in marked_by.items():
         for made_with, old in ((revision - 1, True), (revision, False)):
             rec = _record(report=report, **{R.ENGINE_KEY: made_with})
@@ -536,6 +536,7 @@ def test_a_staged_pass_names_the_rule_as_the_cause():
     # A study that already judged each period is marked for another reason.
     assert R.cause_text({**staged, R.ENGINE_KEY: 6}) == R.CORRECTED_TEXT
     assert R.cause_text({"report": {"mc_lole_h": 1.0}}) == R.CORRECTED_TEXT
+    assert R.STAGES_TEXT in R.cause_text({**staged, R.ENGINE_KEY: 5})
 
 
 @pytest.mark.parametrize(
