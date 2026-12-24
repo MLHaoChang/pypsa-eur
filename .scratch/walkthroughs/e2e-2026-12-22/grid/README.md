@@ -2,6 +2,8 @@
 
 Status of this audit: **in progress, handed over**. Real app on master `f11b1555` (API :8000, Vite :5173, system Python), dev admin. No PSS/E or PowerFactory here: every export was checked by parsing and by our own solvers, never in the target tool.
 
+The scripts named here and in the issues as `repro/...` are not kept in the tree. They are in this branch's history: `git show 1edea544cbff8299cf2f744901ff6dd27eeb901e:.scratch/walkthroughs/e2e-2026-12-22/grid/repro/<path>`.
+
 ## Walked, with evidence
 
 | stage | how | figure shown | independent figure | result |
@@ -37,7 +39,7 @@ The subagent's engine-level table (taps, off-nominal windings, 60 Hz, scaling: R
 |---|---|---|---|
 | 01 | A switched-off line or transformer in a loop makes Run infeasible, or optimal with wrong flows | major | fixed |
 | 02 | AC power flow counts switched-off shunts and lets a switched-off generator hold its bus voltage | major | fixed |
-| 03 | MATPOWER export leaves out every transformer; import ignores status, taps and shunts | major | next PR |
+| 03 | MATPOWER export leaves out every transformer; import ignores status, taps and shunts | major | #3162 |
 | 04 | An imperfect PowerFactory CSV gives a 500 instead of a refusal | minor | filed |
 | 05 | A truncated EMT or PSS/E recording is judged as a complete one | major | filed |
 | 06 | Hours and N-1 cases whose load flow has no solution are dropped, so checks read PASS | major | filed |

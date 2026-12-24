@@ -10,7 +10,9 @@ A process unit is a Link with ``eh_process=True``. When one is committable:
   relaxes them and the phase line says so. This module writes nothing to the network: the units
   are committable in the data. The island path (``solver/island.py:linearised_uc``) stays the
   only writer and restorer of ``committable``; ``merge_uc_kwargs`` passes the keyword once.
-* **The binary operational check** (``binary_check``) is mandatory after a linearised plan: the
+* **The binary operational check** (``binary_check``) runs after every linearised plan whose result
+  somebody can read; only a study's trial solves, whose results are thrown away, leave it out
+  (``run_simulation(uc_check=False)``). The
   relaxation lets a unit sit "half on" below its minimum load, so it understates restarts and
   the shortfall. Per period it solves the first ``CHECK_WINDOW`` snapshots on a copy with every
   capacity fixed at the plan, once linearised and once binary, and flags the period above
@@ -73,6 +75,8 @@ FLAG_PCT = 0.02
 SHORTFALL_TOL_REL = 1e-6
 SHORTFALL_TOL_ABS = 1e-6
 FLAG_MESSAGE = "linearised UC understates restarts"
+#: The reason on a trial solve's payload (``run_simulation(uc_check=False)``).
+NOT_RUN = "not run, because this trial solve's own results are not kept"
 _LIN = {"linearized_unit_commitment": True}
 
 
@@ -787,9 +791,13 @@ def _solve_in_workers(n, cfg, solver_options: dict, slots: list, workers: int) -
     """``_period_row`` of each window in ``slots``, in order, on ``workers`` fresh processes. Each worker reads the
     solved network once from a temporary NetCDF export (a Network does not pickle); an abort's KeyboardInterrupt
     stops them all."""
+    from services.pypsa_service import PyPSAService
+
     with tempfile.TemporaryDirectory(prefix="uc-check-") as tmp:
         path = os.path.join(tmp, "plan.nc")
-        _copy(n).export_to_netcdf(path)
+        plan = _copy(n)
+        with PyPSAService.get_netcdf_io_lock():
+            plan.export_to_netcdf(path)
         pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
                                    initializer=_init_worker, initargs=(path, cfg, solver_options))
         try:

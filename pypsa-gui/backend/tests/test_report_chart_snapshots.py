@@ -360,6 +360,22 @@ def test_v4_the_route_stamps_the_active_solve_and_earlier_solve_is_computed(
     )
 
 
+def test_a_chart_is_refused_for_a_project_that_is_not_open(
+    client, project, api_project
+):
+    """A tab still showing one project must not store the open one's figures in it."""
+    name, _ = project
+    api_project("other")
+    assert client.post("/api/projects/other/activate").status_code == 200
+    refused = _post(client, name)
+    assert refused.status_code == 409
+    assert _kind(refused) == "project_not_open"
+    assert refused.json()["detail"]["message"].endswith("then save the chart.")
+    assert client.get(f"/api/projects/{name}/report-charts").json()["charts"] == []
+    assert client.post(f"/api/projects/{name}/activate").status_code == 200
+    assert _post(client, name).status_code == 201
+
+
 def test_v4_earlier_solve_compares_fingerprints(tmp_path):
     snap = cs.add(tmp_path, _spec_model(), _png(), solve_fingerprint="fp-1")
     assert cs.earlier_solve(snap, "fp-1") is False
@@ -989,7 +1005,7 @@ def test_v1_the_assistants_evidence_report_has_no_charts_section(
 
 
 def test_v1_a_strict_generate_reads_no_charts_and_a_human_one_does(
-    project, monkeypatch
+    client, project, bound_ctx, project_row, monkeypatch
 ):
     from routers import report_jobs
 
@@ -1007,7 +1023,7 @@ def test_v1_a_strict_generate_reads_no_charts_and_a_human_one_does(
 
     from models.report import ReportDocument  # noqa: F401
 
-    proj = SimpleNamespace(directory=pdir, name=name)
+    proj = SimpleNamespace(directory=pdir, name=name, uuid=project_row(name).id)
     monkeypatch.setattr("services.adequacy.worksheet.load_worksheet", lambda d: None)
     from fastapi import HTTPException
 
@@ -1022,10 +1038,11 @@ def test_v1_a_strict_generate_reads_no_charts_and_a_human_one_does(
     monkeypatch.setattr(
         "services.reports.evidence.collect_evidence", lambda **k: evidence
     )
-    call()
-    with report_job.assistant_strict():
+    with bound_ctx(client):
         call()
-    call(harness_run={"run": 1})
+        with report_job.assistant_strict():
+            call()
+        call(harness_run={"run": 1})
     assert seen == [True, False, False]
 
 

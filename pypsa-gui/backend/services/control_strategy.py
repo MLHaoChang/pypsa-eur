@@ -13,7 +13,8 @@ from the worst-case ESCR of its bus. Here it is:
   network, the library, the background harmonics and the contingency list)
   plus the profile's (``_grid_code_changed``); either moving makes the
   proposal ``stale``. A converter bus with no finite, positive worst-case
-  S_k'' makes it ``incomplete``: never banded by default;
+  S_k'' makes it ``incomplete``: never banded by default. A bus that every
+  outage cuts off takes its intact S_k'', and the ledger names the outage;
 - applied (``apply``): the proposed modes written into the island sidecar and
   the campus file, every value a preset fills tagged ``assumed``, with the
   same writes and record as the GFM settings' apply
@@ -32,6 +33,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import threading
 
 import yaml
@@ -49,8 +51,9 @@ try:
     from gridspine.schema import island as island_schema
     from gridspine.producers import campus as campus_draft
     from gridspine.static import control_strategy as gcs
+    from gridspine.static.strength_outages import FULL_N1
 except ImportError:  # pragma: no cover - build-shape branch
-    gcd = gcs = island_schema = campus_draft = None
+    gcd = gcs = island_schema = campus_draft = FULL_N1 = None
 
 #: The GFM controls of the island schema (``gridspine.schema.island.GFM_CONTROLS``).
 GFM_MODES = ("gfm_droop", "gfm_vsm")
@@ -80,6 +83,15 @@ LINE_POC = (
     "the PoC bus {bus} carries no converter, so the strength study has no row there: its S_k'' is "
     "the campus file's grid S_k''min ({sk:g} MVA), its filters' Q_c not deducted"
 )
+LINE_CUT_OFF = (
+    "bus {bus}: the outage of {outages} cuts it off from the grid; these settings are not checked "
+    "for island operation"
+)
+LINE_INTACT = (
+    "bus {bus}: no outage leaves it connected with a lower fault level to judge, so its fault level "
+    "is taken with every connection in service ({sk:,.0f} MVA)"
+)
+LINE_INTACT_LOWER = ", and the lower {sk:,.0f} MVA of another investment period is used"
 LINE_K_GFM = "unit {unit}: k_gfm_min assumed {k:g} pu (the campus file gives no guaranteed value)"
 LINE_FW_Q = (
     "unit {unit}: gfl_fw carries no Q(V) points in the island data; its proposed Q(V) droop "
@@ -89,6 +101,24 @@ LINE_START = (
     "a unit made GFM starts from the preset droop, H or tau_f, clipped into its proposed range "
     "(assumed); recommend GFM settings to narrow them"
 )
+
+#: Why a finished run has no strength table (state ``not_evaluated``): per ``cause``, one sentence.
+#: ``no_connection``, ``unmarked_connection`` and ``open_connection`` also stand on ``not_run``, where a run would not help.
+#: The study's own failure text is an exception's, so it is not repeated here: the grid readiness
+#: rows carry it. The page has the same sentences (``controlStrategyWords.ts``, parity-tested).
+NO_STRENGTH = {
+    "no_connection": "Does not apply: this project has no connection to the grid, so there is no "
+    "grid strength to base this control on.",
+    "unmarked_connection": "Not yet available: no bus is marked as the point of connection to the grid. "
+    "Mark it, then run the campus study.",
+    "open_connection": "Does not apply: the connection to the grid is normally open, so there is "
+    "no grid strength to base this control on.",
+    "no_converter": "Nothing to propose: the campus file has no converter.",
+    "failed": "Not available: the grid-strength study failed in the last campus run. "
+    "The reason is in the grid readiness list.",
+    "no_results": "Not yet available: the last campus run has no grid-strength results. "
+    "Run the campus study again.",
+}
 
 
 def _value(entry):
@@ -122,32 +152,124 @@ def fingerprint(project) -> dict:
     }
 
 
+def _no_strength(project, run) -> str:
+    """The ``NO_STRENGTH`` cause of the finished run in ``run``, from the record it kept. The
+    strength study refuses a campus without a converter: that is no failure."""
+    record = ce._gc03_results(run, ce.STRENGTH_META, ce.STRENGTH_ERROR, {}) or {}
+    verdict = record.get("verdict")
+    if verdict == "error":
+        units, _, _ = _units(_spec(project)["campus"])
+        return "failed" if units else "no_converter"
+    return "open_connection" if verdict == ce.STRENGTH_NOT_EVALUATED else "no_results"
+
+
+#: A name or carrier that says grid; a site's own ("microgrid", "off-grid", "grid-forming") does not.
+_GRID_WORD = re.compile(
+    r"(?<!micro)(?<!micro[ _-])(?<!off)(?<!off[ _-])grid(?![ _-]?form)", re.I
+)
+
+
+def _points_to_a_grid(n) -> bool:
+    """Whether anything in the network says it is a grid: a role, or a bus, generator or link by its name
+    or carrier (``commercial.binding._grid_like`` reads buses so, for a hint about direction)."""
+    tables = (n.buses, n.generators, n.links)
+    return any(
+        _GRID_WORD.search(str(word))
+        for t in tables
+        for word in (*t.index, *t["carrier"])
+    ) or any(
+        t["eh_role"].isin(["grid_supply", "grid_import"]).any()
+        for t in tables
+        if "eh_role" in t
+    )
+
+
+def _without_grid(project) -> str | None:
+    """Why no campus run can give a grid strength, before one ran: ``no_connection`` (nothing in
+    the network points to a grid), ``unmarked_connection`` (a grid, but no bus marked as the connection point) or
+    ``open_connection`` (every link there is held open); None otherwise, and when the project's network cannot be read."""
+    import pypsa
+    from models.energy_hub import ImportOverlaySpec
+    from services.adequacy.archetypes import select_import_links
+
+    try:
+        nc = ce._network(project)
+        with ce._netcdf_lock():
+            n = pypsa.Network(str(nc))
+        marked = n.buses["eh_poc"] if "eh_poc" in n.buses.columns else ()
+        poc = [b for b, v in zip(n.buses.index, marked) if campus_draft._marked(v)]
+        if not poc:
+            if _points_to_a_grid(n):
+                return "unmarked_connection"
+            # A plain AC or DC link may be an import too: the run then names what is missing.
+            plain = select_import_links(n, ImportOverlaySpec())
+            return None if plain else "no_connection"
+        return (
+            "open_connection"
+            if len(poc) == 1 and campus_draft._open_tie_rating(n, poc[0])
+            else None
+        )
+    except Exception:  # noqa: BLE001 - the page then asks for a run, whose own refusal names the fault
+        logger.warning(
+            "whether %s has a grid connection is not known", project.name, exc_info=True
+        )
+        return None
+
+
+def _mva(cell) -> float:
+    """A table cell as a number, NaN when it is none."""
+    import pandas as pd
+
+    return float(pd.to_numeric(cell, errors="coerce"))
+
+
 def _strength(run, buses):
-    """``({bus: BusStrength}, missing, no_row)``: per bus the smallest worst-case S_k'' over the
-    stages and the largest Q_c; a NaN Q_c is None (ESCR not run). A bus with no row, or with a
-    non-finite or non-positive S_k'' in any stage, is missing; ``no_row`` are those with no row."""
+    """``({bus: BusStrength}, missing, no_row, lines, cut_off)``: per bus the smallest S_k'' over intact, every
+    outage and the stages, and the largest Q_c; a NaN Q_c is None (ESCR not run). The intact S_k''
+    stands alone only in a stage with an empty worst case whose row names the outages that cut the
+    bus off, and only when every single outage was solved (above the study's cap one is, and the
+    others could leave a lower value). ``cut_off`` ({bus, outages} per bus) and ``lines`` name each
+    outage that cuts a bus off. A bus with no row, or with a non-finite or non-positive S_k'' in any stage, is missing; ``no_row`` are
+    those with no row."""
     import pandas as pd
 
     table = pd.read_csv(run / ce.cs.STRENGTH_CSV)
-    out, missing, no_row = {}, [], set()
+    out, missing, no_row, lines, cut_off = {}, [], set(), [], []
     for bus in sorted(buses):
         rows = table[table["bus"].astype(str) == bus]
         if rows.empty:
             no_row.add(bus)
-        sk = pd.to_numeric(rows["sk_worst_mva"], errors="coerce")
-        if (
-            rows.empty
-            or sk.isna().any()
-            or not bool((sk > 0).all())
-            or not all(map(math.isfinite, sk))
-        ):
+            missing.append(bus)
+            continue
+        judged, alone, outages = [], [], set()
+        for r in rows.to_dict("records"):
+            # an older table has neither the intact value nor the outages: the worst case alone
+            worst, intact = r["sk_worst_mva"], r.get("sk_intact_mva")
+            names = ce.islanding_outages(r.get("islanding_outages"))
+            outages.update(map(str, names))
+            solved_all = str(r.get("outage_method")).split("; ")[0] == FULL_N1
+            if pd.isna(worst) and names and solved_all:
+                alone.append(_mva(intact))
+            else:
+                judged.append(_mva(worst))
+                if not pd.isna(intact):
+                    judged.append(_mva(intact))
+        sk = judged + alone
+        if not all(math.isfinite(v) and v > 0 for v in sk):
             missing.append(bus)
             continue
         q = pd.to_numeric(rows["q_c_mvar"], errors="coerce")
-        out[bus] = gcs.BusStrength(
-            float(sk.min()), None if q.isna().all() else float(q.max())
-        )
-    return out, missing, no_row
+        out[bus] = gcs.BusStrength(min(sk), None if q.isna().all() else float(q.max()))
+        if outages:
+            cut_off.append({"bus": bus, "outages": sorted(outages)})
+            named = " or ".join(sorted(outages))
+            lines.append(LINE_CUT_OFF.format(bus=bus, outages=named))
+        if alone:
+            line = LINE_INTACT.format(bus=bus, sk=min(alone))
+            if min(sk) < min(alone):
+                line += LINE_INTACT_LOWER.format(sk=min(sk))
+            lines.append(line)
+    return out, missing, no_row, lines, cut_off
 
 
 def _profile(project, pid):
@@ -374,15 +496,18 @@ def _rerun(run, units, pcc):
 
 
 def proposal(project) -> dict:
-    """``{state, reason, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed,
-    basis}``. ``state``: ``not_run`` (no strength table for the last campus run), ``unknown`` (the
+    """``{state, reason, cause, label, rows, poc, escr_eff, reachable, ledger, missing,
+    k_gfm_assumed, cut_off, basis}``. ``state``, the first that holds: ``not_run`` (no campus run;
+    ``cause`` says when the project has no grid connection to judge), ``unknown`` (the
     run has no manifest, so its freshness cannot be told), ``stale`` (the campus
-    file, network, library or profile changed since that run), ``incomplete`` (a converter bus or
+    file, network, library or profile changed since that run), ``not_evaluated`` (the run has no
+    strength table: ``cause`` is why, a key of ``NO_STRENGTH``, from the run's record), ``incomplete`` (a converter bus or
     the PoC has no finite worst-case S_k'': ``missing`` names them), or ``ready``."""
     ce.require_capacity_expansion(project)
     out = {
         "state": "not_run",
         "reason": "",
+        "cause": None,
         "label": gcs.LABEL,
         "rows": [],
         "poc": None,
@@ -391,15 +516,22 @@ def proposal(project) -> dict:
         "ledger": [],
         "missing": [],
         "k_gfm_assumed": [],
+        "cut_off": [],
         "basis": None,
     }
     run, d = _run(project), ce.campus_dir(project)
-    if not (run / ce.cs.STRENGTH_CSV).is_file():
-        out["reason"] = (
-            "Run the campus study first: the control strategy reads its grid-strength results"
+    manifest = run / ce.cs.CAMPUS_MANIFEST
+    table = run / ce.cs.STRENGTH_CSV
+    kept = (manifest, table, run / ce.STRENGTH_META, run / ce.STRENGTH_ERROR)
+    if not any(f.is_file() for f in kept):
+        cause = _without_grid(project)
+        out.update(
+            cause=cause,
+            reason=NO_STRENGTH[cause]
+            if cause
+            else "Run the campus study first: the control strategy reads its grid-strength results",
         )
         return out
-    manifest = run / ce.cs.CAMPUS_MANIFEST
     if (
         not manifest.is_file()
     ):  # ce._stale reads a missing manifest as fresh; here it is unknown
@@ -434,6 +566,13 @@ def proposal(project) -> dict:
             "changed since the campus run; run the campus study again",
         )
         return out
+    if not table.is_file():
+        try:
+            cause = _no_strength(project, run)
+        except UNREADABLE as exc:
+            raise _unreadable(exc) from exc
+        out.update(state="not_evaluated", cause=cause, reason=NO_STRENGTH[cause])
+        return out
     try:
         basis = {
             "campus_sha256": m.get("campus_sha256"),
@@ -442,10 +581,12 @@ def proposal(project) -> dict:
         spec = _spec(project)["campus"]
         units, island, assumed = _units(spec)
         pcc = str(spec["pcc"]["bus"])
-        strength, missing, no_row = _strength(run, {u.bus for u in units} | {pcc})
+        strength, missing, no_row, islanded, cut_off = _strength(
+            run, {u.bus for u in units} | {pcc}
+        )
     except UNREADABLE as exc:
         raise _unreadable(exc) from exc
-    lines = []
+    lines = list(islanded)
     if pcc in no_row:  # a PoC row with a bad S_k'' stays missing (P2)
         sk = _value(spec["pcc"].get("sk_min_mva"))
         if isinstance(sk, (int, float)) and math.isfinite(sk) and sk > 0:
@@ -496,6 +637,7 @@ def proposal(project) -> dict:
         escr_eff={k: _jsonable(v) for k, v in prop.escr_eff.items()},
         reachable=bool(prop.reachable),
         ledger=[*prop.ledger, *lines, *k_lines],
+        cut_off=cut_off,
         k_gfm_assumed=[uid for uid, _ in assumed],
         basis=basis,
     )

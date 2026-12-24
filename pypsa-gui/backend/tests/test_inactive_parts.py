@@ -220,6 +220,46 @@ def test_a_branch_switched_off_in_a_saved_plan_with_its_sizes_fixed(tmp_path):
     _same_solution(kept, removed)
 
 
+#: The ring as a MATPOWER case: 120 MW at bus 3, the cheap unit at bus 1, and a diagonal 2-4 that is out (status 0).
+_CASE = """function mpc = ring
+mpc.version = '2';
+mpc.baseMVA = 100;
+mpc.bus = [
+ 1 3   0 0 0 0 1 1 0 110 1 1.1 0.9;
+ 2 1   0 0 0 0 1 1 0 110 1 1.1 0.9;
+ 3 2 120 0 0 0 1 1 0 110 1 1.1 0.9;
+ 4 1   0 0 0 0 1 1 0 110 1 1.1 0.9;
+];
+mpc.gen = [
+ 1 0 0 100 -100 1 100 1 200 0;
+ 3 0 0 100 -100 1 100 1 200 0;
+];
+mpc.branch = [
+ 1 2 0.0001 0.01 0 100 0 0 0 0 1 -360 360;
+ 2 3 0.0001 0.02 0 100 0 0 0 0 1 -360 360;
+ 3 4 0.0001 0.01 0 100 0 0 0 0 1 -360 360;
+ 4 1 0.0001 0.01 0 100 0 0 0 0 1 -360 360;
+ 2 4 0.0001 0.01 0 100 0 0 {ratio} 0 0 -360 360;
+];
+"""
+
+
+@pytest.mark.parametrize("ratio", [0, 1.05], ids=["line", "transformer"])
+def test_a_matpower_branch_with_status_0_shapes_no_solve(ratio):
+    from routers.io import _parse_matpower
+
+    kept = pypsa.Network()
+    _parse_matpower(kept, _CASE.format(ratio=ratio))
+    kept.generators["marginal_cost"] = [10.0, 50.0]
+    dead = [kept.lines, kept.transformers][ratio > 0]
+    assert (~dead.active.astype(bool)).sum() == 1
+    removed = _without_dead(kept)
+    _run(kept)
+    _run(removed)
+    _same_solution(kept, removed)
+    assert kept.objective == pytest.approx(1200.0)
+
+
 @pytest.mark.parametrize("unit", ["cheap", "third"])
 def test_a_dead_branch_and_a_unit_that_is_out(unit):
     """The unit is out in the second hour, so power comes over the ring from elsewhere."""
