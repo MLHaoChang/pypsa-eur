@@ -216,7 +216,6 @@ def protected_text(names) -> str:
 
 
 #: Beside a result that keeps the batteries' help without a stated control.
-MARGIN_NOTE = "The reserve margin still counts the batteries in full, also without a stated control."
 SWEEP_NOTE = "Here the batteries help in every outage, also without a stated control."
 
 

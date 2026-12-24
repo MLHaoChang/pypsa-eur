@@ -51,8 +51,27 @@ None of the nine templates sets a reserve margin, so no shipped size moves. In t
 
 The reserve margin's table shows 0 MW with the reason and the link to the field, in the block of #3376. UX's three wishes on #3376 go in here too.
 
-## Questions, my proposal first
+## Decided by GK A2
 
-1. **`held`:** (a) 0 MW. Clear, and on the safe side. It also drops planned peak shaving: with 60 MW from the grid, a peak of 80 MW and 25 MW of battery, a margin then asks for more supply although the battery covers the peak while everything works. (b) Credit it up to the part of the peak that the other supply does not cover while everything works. Closer, but this part depends on the sizes that the solve chooses, so it needs whole-number decisions. Proposal (a), and the page says it.
-2. **Two or more controlled batteries:** each with its own 1 - failure on demand, as the simulation assumes that they fail independently.
-3. **Known limit:** a `Store` with its own links gets no margin credit today; unchanged and named. Agreed?
+1. A battery without a stated control counts as 0 MW. A credit for the planned peak it shaves lifts the sum to the peak at most, so with any margin above 0 the rest must bring (1 + margin) x peak either way. With a margin of 0 or below the app asks for no reserve, so the question does not come up.
+2. Each controlled battery takes its own 1 - failure on demand; the credit is an expected value.
+3. A `Store` with its own links gets no margin credit, as before.
+
+## Figures
+
+Firm capacity with a margin of 10 %, at the sizes the templates start with (before any new asset):
+
+| Template | Needed | Before | After |
+|---|---|---|---|
+| Hydrogen hub, and staged | 48.0 | 54.0 | 44.2 |
+| Ammonia plant, staged | 48.0 | 87.1 | 77.3 |
+| Data centre, data centre staged, ore concentrator, hybrid plant | | unchanged: their batteries are candidates, which now count as 0 MW | |
+| Microgrid, and staged | | unchanged: off the grid | |
+
+Data centre with its connection cut to 20 MW, a battery of 20 MW and 80 MWh added and a margin of 40 % (73.5 MW needed), one week solved:
+
+| | Firm at the start | New gensets | Cost |
+|---|---|---|---|
+| Before | 80.6 MW | none | 52.59 M |
+| After, no control stated | 61.0 MW | 13.0 MW | 53.37 M |
+| After, a control that fails in 10 % of its starts | 78.6 MW | none | 52.59 M |

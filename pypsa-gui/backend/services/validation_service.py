@@ -2595,6 +2595,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
         ))
 
     from services.solver.adequacy import left_out_messages, unreachable_text
+    from services.solver.margin_batteries import not_counted_text
     issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
                   for text in left_out_messages(facts))
 
@@ -2654,7 +2655,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                unreachable_text(n, margin, where, per),
+                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P)))),
             ))
 
     defaults = list(facts.get("carrier_default") or [])

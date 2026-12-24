@@ -174,6 +174,8 @@ def _diagnose_infeasibility(network, config, log_queue,
     #     VoLL set (the configuration a reliability study is most likely to be
     #     in) it never fires at all.
     try:
+        from services.solver.margin_batteries import not_counted_text
+
         periods = (margin_targets or {}).get("periods") or {}
         margin = float((margin_targets or {}).get("margin", 0.0) or 0.0)
         for P, per in periods.items():
@@ -196,6 +198,8 @@ def _diagnose_infeasibility(network, config, log_queue,
                     "can meet that standard — raise a p_nom_max, add "
                     "candidate capacity, or lower the margin."
                 )
+            if text := not_counted_text(margin_targets, str(P)):
+                emit(f"[INFEASIBLE]     {text}")
     except Exception:
         pass
 

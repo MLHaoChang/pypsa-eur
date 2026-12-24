@@ -578,3 +578,28 @@ describe('ReserveMarginPanel — dispatch without its solve settings', () => {
     expect(await screen.findByTestId('reserve-margin-empty')).toBeTruthy()
   })
 })
+
+describe('the batteries in the reserve margin (BATTERY-RELIEF)', () => {
+  const why = 'No automatic control is stated for “bess”.'
+  const rule = 'The reserve margin is the reserve for failures.'
+  const bess = { ...PAYLOAD.assets[2], name: 'bess', energy_limited: false, derate: 0, firm_mw: 0, battery_reason: why }
+  const show = (payload: ReserveMarginPayload) => {
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({ ...payload, configured: true } as never)
+    render(<QueryClientProvider client={new QueryClient()}><ReserveMarginPanel /></QueryClientProvider>)
+  }
+
+  it('says at the row and below the table why a battery counts for nothing, with the way to its field', async () => {
+    show({ ...PAYLOAD, assets: [...PAYLOAD.assets, bess], batteries: { rule_notes: 1, notes: [rule, why], connection_unknown: [],
+      uses: [{ battery: 'bess', use: 'held', code: 'no_control_stated', reason: why, missing: [], component: 'StorageUnit' }] } as never })
+    expect((await screen.findByTestId('rm-asset-battery-bess-ALL')).textContent).toBe(why)
+    expect(screen.queryByTestId('rm-asset-energy-limited-bess-ALL')).toBeNull()
+    expect(screen.getByRole('button', { name: 'State a control for bess' })).toBeTruthy()
+    expect(screen.getByTestId('battery-rule').textContent).toContain(rule)
+  })
+
+  it('still shows what an older result says about them', async () => {
+    show({ ...PAYLOAD, battery_note: 'The reserve margin still counts the batteries in full.' })
+    expect((await screen.findByTestId('battery-line')).textContent).toContain('in full')
+    expect(screen.queryByTestId('battery-note')).toBeNull()
+  })
+})

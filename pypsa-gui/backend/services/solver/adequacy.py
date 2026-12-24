@@ -892,6 +892,16 @@ def ring_changes_the_margin(n, cfg) -> bool:
         for per in facts["stash"]["periods"].values())
 
 
+def batteries_change_the_margin(n, cfg) -> bool:
+    """Whether a margin from before the battery rule can differ from today's (``solve_rules``): it counts a battery
+    for less than in full."""
+    if _prm_margin(cfg) is None or n.storage_units.empty:
+        return False
+    facts = reserve_margin_facts(n, cfg, seconds=1.0)
+    return facts is not None and any(
+        row.get("battery_reason") and (row["extendable"] or row["capacity_mw"] > 0) for row in facts["stash"]["assets"])
+
+
 def reach_changes_the_margin(n, cfg) -> bool:
     """Whether a margin or firm-power figure from before E1-31 can differ
     from today's (``solve_rules``): a supply that runs in an hour in which it
@@ -1514,6 +1524,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     from services.adequacy.occurrence import basis_refusal, resolve_outage_params
     from services.adequacy.supply_reach import reach_through
     from services.solver import margin_flow
+    from services.solver.margin_batteries import factor, margin_batteries, not_counted_text
 
     margin = _prm_margin(cfg)
     if margin is None:
@@ -1770,6 +1781,9 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "periods": {},
         "assets": [],
     }
+    batteries = margin_batteries(n, [m["name"] for m in members if m["kind"] == "storage"], periods)
+    if batteries is not None and (block := batteries.field())["uses"]:
+        stash["batteries"] = block
     terms: dict[str, list] = {}
     carrier_default: list[str] = []
 
@@ -1812,11 +1826,15 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             if not bool(active[mem["comp"]].get(mem["name"], False)):
                 continue
             connected = paths["connected"][mem["bus"]]
+            is_battery = mem["kind"] == "storage"
+            # A battery counts as in the reliability simulation after a failure.
+            avail_static = mem["avail_static"] * (
+                factor(batteries.use(mem["name"], P)) if is_battery else 1.0)
             # Its credit: the average over all the peak hours, also in the hour
             # that decides (MARGIN-HOUR-1). A single calm hour takes no credit
             # from wind.
             avail = (_finite(mem["profile"].reindex(window).mean(), 0.0)
-                     if mem["profile"] is not None and len(peak_idx) else mem["avail_static"])
+                     if mem["profile"] is not None and len(peak_idx) else avail_static)
             d = (1.0 - mem["q"]) * avail
             d = max(0.0, min(1.0, d if math.isfinite(d) else 0.0))
             behind_import = False
@@ -1875,7 +1893,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             # row that is never netted (plan v4 §2.2, v5.1 §6).
             profile_kind = "none"
             profile_p = None
-            avail_flat = mem["avail_static"]
+            avail_flat = avail_static
             if mem["profile"] is not None:
                 import numpy as _np
                 candidate = (pmp_period[mem["name"]] if pmp_period is not None
@@ -1905,6 +1923,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 "profile": profile_p,
                 "peak_hours_reached": reached,
             }
+            if is_battery and (why := batteries.reason(mem["name"], P)):
+                asset_row["battery_reason"] = why
             if not connected[hours_of[P]].all():
                 # For the net-load window: the hours of the period in which it
                 # reaches the site, and its availability without a profile.
@@ -2008,6 +2028,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     }
     if emit is not None:
         for text in left_out_messages(left_out):
+            emit(text)
+        if text := not_counted_text(stash):
             emit(text)
 
     return {
