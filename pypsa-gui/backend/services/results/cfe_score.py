@@ -421,6 +421,7 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
                           "draw": draw_mw * w, "back": back_mw * w, "w": w,
                           "thrown": thrown_away(n, conv.product) * w,
                           "left": left_in_stores(n, conv.product, starts),
+                          "lnan": hour_load_nan, "cnan": clean_nan,
                           "store_h": n.snapshot_weightings.stores.reindex(sns).to_numpy(dtype=float),
                           "onsite": consumed * w, "offsite": offsite * w, "grid": grid * w})
     per_period: dict = {}
