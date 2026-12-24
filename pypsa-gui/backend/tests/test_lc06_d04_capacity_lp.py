@@ -124,4 +124,4 @@ def test_raising_the_cap_lowers_the_objective_by_the_cost_difference(lp, client)
 
 def test_a_single_period_network_reports_no_vintages(lp):
     lp()
-    assert chat_tools.get_vintage_results() == {'results': {}}
+    assert chat_tools.get_vintage_results() == {'results': {}, 'study': None}

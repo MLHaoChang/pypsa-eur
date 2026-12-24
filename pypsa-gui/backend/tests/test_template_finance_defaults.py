@@ -57,7 +57,7 @@ def test_the_tax_rule_resolves_for_every_owned_asset(tid):
     )
     assert res.missing == []
     # Straight line throughout: a later stage cannot take the degressive election (P5).
-    assert "degressive_afa_elected" not in res.flags
+    assert not any(f.startswith("degressive_afa_elected") for f in res.flags)
 
 
 def test_depreciation_classes_follow_the_afa_table_where_it_lists_the_asset():
@@ -504,14 +504,31 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize(
-    "tid,npv", [("eh_h2_hub", -887_350.51), ("eh_microgrid", 1_772_039.53)]
+    "tid,basis,npv",
+    [
+        # E5-24, the first investment paid a year earlier (a 1.02nd less, net of its tax and of what is left at the
+        # end), adds 1 010 706.39 to the hub, 949 682.00 on the old basis and 110 360.71 to the island.
+        ("eh_h2_hub", "real", -1_065_791.62),
+        # On the old rate basis the cell wear leaves cost and pre-tax NPV as they were and picks an equally cheap
+        # plan, taxed a little differently (-1 837 032.50 without it).
+        ("eh_h2_hub", "nominal", -890_124.45),
+        ("eh_microgrid", "real", 2_443_856.34),
+    ],
 )
-def test_the_single_year_hub_and_island_cases_establish_tax(reset_backend, tid, npv):
+def test_the_single_year_hub_and_island_cases_establish_tax(
+    reset_backend, monkeypatch, tid, basis, npv
+):
     """The hub and the island were pre-tax (no pack): now every section is
     established, and the post-tax NPV is pinned (a regression pin; the data
     centre above carries the hand check of the tax layer). DC chain 45
     (owner decision DC45-DEGR-ON-1): the island's new battery cycles to end of
-    life in 14 years, so its energy part is re-bought in 2043 (was 2 867 262.22)."""
+    life. Since the sizing pays for cell wear (issue 05) it is cycled less and its
+    cells last the study (was 1 653 691.12, re-bought in 2043; the hub was
+    -3 409 119.11 with a battery that wore out early)."""
+    shipped = T.solver_config
+    monkeypatch.setattr(
+        T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis}
+    )
     _case_, res = _case(tid)
     assert res.reasons == {}
     assert res.metrics["project_post_tax_npv"] == pytest.approx(npv, rel=1e-6)

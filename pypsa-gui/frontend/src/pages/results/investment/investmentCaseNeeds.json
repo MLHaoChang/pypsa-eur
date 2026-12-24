@@ -14,7 +14,7 @@
     "financial_close_after_cod", "staged_capex_before_close"
   ],
   "generic": [
-    "request_invalid", "internal_error", "owner_asset_missing", "template_missing", "template_not_annual",
+    "request_invalid", "internal_error", "real_rate_unusable", "owner_asset_missing", "template_missing", "template_not_annual",
     "co2_price_year_uncovered", "asset_retires_in_horizon", "asset_lifetime_short",
     "staged_build_vintage_bounds_not_supported", "staged_incentive_not_supported",
     "staged_tax_schedule_not_supported", "extra_asset_derived_upfront", "extra_asset_duplicate",

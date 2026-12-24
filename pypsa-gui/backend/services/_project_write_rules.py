@@ -231,10 +231,13 @@ POST   /api/projects/{base}/scenarios  write path:base
 DELETE /api/projects/{name}  write path:name
 POST   /api/projects/{name}  write path:name
 PUT    /api/projects/{name}/asset_health  write path:name
+POST   /api/projects/{name}/chain-feedback  write path:name
+POST   /api/projects/{name}/chain-feedback/abort  write path:name
 POST   /api/projects/{name}/flow/ack  write path:name
 POST   /api/projects/{name}/flow/ack-many  write path:name
 PUT    /api/projects/{name}/flow/energization  write path:name
 PUT    /api/projects/{name}/flow/scope  write path:name
+POST   /api/projects/{name}/integrated-design/goal/check  allow a check: the goal page for edits not saved, computes and returns, writes nothing
 POST   /api/projects/{name}/intent-comparison  write path:name
 POST   /api/projects/{name}/intent-comparison/abort  write path:name
 POST   /api/projects/{name}/intent-comparison/choose  write path:name

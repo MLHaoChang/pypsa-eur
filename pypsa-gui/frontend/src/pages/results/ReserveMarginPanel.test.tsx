@@ -20,15 +20,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
-import { resultsApi } from '../../api/simulation'
+import { resultsApi, simulationApi } from '../../api/simulation'
 import type { ReserveMarginPayload } from '../../api/simulation'
-import { ReserveMarginPanel, basisLabel, derateNetText, forOptimisticNote, maxAchievableText, netWindowSentence, peakHoursCell, scopeSentence } from './ReserveMarginPanel'
+import { ReserveMarginPanel, basisLabel, derateNetText, forOptimisticNote, maxAchievableText, netWindowSentence, peakHoursCell, reachText, scopeSentence } from './ReserveMarginPanel'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
   return {
     ...actual,
     resultsApi: { ...actual.resultsApi, getReserveMargin: vi.fn() },
+    simulationApi: { ...actual.simulationApi, getStatus: vi.fn() },
   }
 })
 
@@ -106,6 +107,7 @@ afterEach(() => cleanup())
 beforeEach(() => {
   useUIStore.setState({ currentProject: 'Demo' })
   // The 204 state is the DEFAULT: nothing has been solved with a margin.
+  vi.mocked(simulationApi.getStatus).mockReset().mockResolvedValue({ running: false, status: 'completed' } as never)
   vi.mocked(resultsApi.getReserveMargin).mockReset().mockResolvedValue(null)
 })
 
@@ -262,6 +264,33 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     const head = text('rm-derating-head')
     expect(head).toMatch(/basis/i)
     expect(head).toMatch(/source/i)
+  })
+
+  it('says in how many peak hours a supply reaches the site, only when it misses some', async () => {
+    const [coal, peaker, reservoir, wind] = PAYLOAD.assets
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({
+      ...PAYLOAD,
+      by_period: [{ ...PAYLOAD.by_period[0], n_peak_hours: 24 }],
+      assets: [
+        { ...coal, peak_hours_reached: 18 },
+        { ...peaker, peak_hours_reached: 24 },
+        { ...reservoir, peak_hours_reached: 0 },
+        wind,
+      ],
+    })
+    renderPanel()
+    await screen.findByTestId('rm-asset-reach-coal_a-ALL')
+    expect(text('rm-asset-reach-coal_a-ALL')).toBe('reaches the site in 18 of the 24 peak hours')
+    expect(screen.queryByTestId('rm-asset-energy-limited-coal_a-ALL')).toBeNull()
+    expect(text('rm-asset-reach-reservoir-ALL')).toBe('cannot reach the site in any peak hour')
+    expect(text('rm-asset-energy-limited-reservoir-ALL')).toBe('energy-limited')
+    expect(screen.queryByTestId('rm-asset-reach-peaker-ALL')).toBeNull()
+    expect(screen.queryByTestId('rm-asset-reach-wind-ALL')).toBeNull()
+    expect(reachText({ peak_hours_reached: 0 }, 1)).toBe('cannot reach the site in the peak hour')
+    expect(reachText({ peak_hours_reached: 0, over_other_carrier: true }, 24))
+      .toBe('not counted: its way crosses another carrier and then a grid import')
+    expect(reachText({ peak_hours_reached: 6, over_other_carrier: true }, 24))
+      .toBe('counted in 6 of the 24 peak hours: its way crosses another carrier and then a grid import')
   })
 
   it('flags the energy-limited row (a reservoir takes full POWER credit while '
@@ -454,5 +483,26 @@ describe('ReserveMarginPanel — the net-load window (Phase 12b)', () => {
     expect(netWindowSentence({ status: 'no_finite_demand', netted_assets: [], snapshots: [],
       n_hours: 0, net_peak_mw: null, gross_at_net_peak_mw: null, netted_mw: null,
       overlap_hours: null, firm_gross_mw: null, firm_net_mw: null })).toMatch(/No finite demand/)
+  })
+})
+
+describe('ReserveMarginPanel — dispatch without its solve settings', () => {
+  const statusWith = (solve_settings_kept: boolean) =>
+    vi.mocked(simulationApi.getStatus).mockResolvedValue({
+      running: false, status: 'idle', dispatch: 'fresh', solve_settings_kept,
+    } as never)
+
+  it('is left out, never saying that no margin was set: the tab above says why', async () => {
+    statusWith(false)
+    renderPanel()
+    await vi.waitFor(() => expect(screen.queryByTestId('reserve-margin-panel')).toBeNull())
+    expect(screen.queryByTestId('reserve-margin-empty')).toBeNull()
+  })
+
+  it('a solve whose settings were kept still states its empty case', async () => {
+    statusWith(true)
+    renderPanel()
+    await vi.waitFor(() => expect(simulationApi.getStatus).toHaveBeenCalled())
+    expect(await screen.findByTestId('reserve-margin-empty')).toBeTruthy()
   })
 })

@@ -27,7 +27,7 @@ from harness import job_adapters as ja
 from services import chat_service, chat_tools
 from services.pypsa_service import PyPSAService
 from tests.journey_wire import run_journey
-from tests.test_lv11a_job_contract import _start, _stop_all
+from tests.test_lv11a_job_contract import _no_start_time_left, _start, _stop_all  # noqa: F401 -- autouse cleanup
 from tests.test_oj07_edit_relaunch_walk_journey import (
     _approve,
     _await_due,
@@ -175,6 +175,8 @@ def test_another_users_job_is_not_found(baseline):
 
 
 class _Ctx:
+    project_uuid = None
+
     def __init__(self):
         from routers.simulation import BufferedLogQueue
 

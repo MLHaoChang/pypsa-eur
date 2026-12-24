@@ -64,7 +64,8 @@ just as a base column that never rises above zero. ``select_campus_hours``
 ranks these columns (``ISLAND_CRITERIA``) with the base ones when they are
 present; without them the selection is unchanged.
 
-Engine cage: pandas/numpy only, plus the campus schema and ``select``.
+Engine cage: pandas/numpy only, plus the campus and switch schemas and
+``select``. A campus with switches is refused: the groups ignore them.
 """
 from collections import deque
 
@@ -74,6 +75,7 @@ import pandas as pd
 from gridspine.ranking.select import _top_k_spread
 from gridspine.schema.campus import validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_switches
 
 BASE_CRITERIA = (
     ("max_import_mw", "import_mw"),
@@ -135,6 +137,7 @@ def _downstream(campus_spec):
 def campus_metrics(hourly: pd.DataFrame, pcc: pd.DataFrame, campus_spec: dict) -> pd.DataFrame:
     """One row per ``(period, hour)`` (a MultiIndex) of the columns in the
     module docstring."""
+    refuse_switches(campus_spec, __name__)
     hourly, pcc = validate_hourly(hourly), validate_pcc(pcc)
     units = campus_spec["campus"]["units"]
     unknown = sorted(set(hourly["unit_id"]) - set(map(str, units)))

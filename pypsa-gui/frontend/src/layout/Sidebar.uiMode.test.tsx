@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
@@ -53,7 +53,7 @@ async function renderSidebar() {
       </MemoryRouter>
     </QueryClientProvider>,
   )
-  await act(async () => { await new Promise(r => setTimeout(r, 10)) })
+  await waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 4_000 })
   return utils
 }
 
@@ -137,7 +137,7 @@ describe('Sidebar in Guided mode — icon strip', () => {
   it('the Project flyout shows only the Guided rows', async () => {
     await renderSidebar()
     fireEvent.click(screen.getByTestId('sidebar-section-project'))
-    await act(async () => { await new Promise(r => setTimeout(r, 10)) })
+    await screen.findByTestId('sidebar-flyout')
     for (const label of KEPT_PROJECT_ROWS) expect(screen.getByText(label)).toBeTruthy()
     for (const label of HIDDEN_PROJECT_ROWS) expect(screen.queryByText(label)).toBeNull()
   })

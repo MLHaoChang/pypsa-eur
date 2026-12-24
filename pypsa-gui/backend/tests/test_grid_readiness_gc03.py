@@ -682,7 +682,7 @@ def test_a_lone_gap_with_a_minimum_and_a_gap_beside_a_value_with_none_read_unkno
     ],
 )
 def test_an_islanding_cell_is_read_as_a_list(cell, expect):
-    assert G._islanding(cell) == expect
+    assert ce.islanding_outages(cell) == expect
 
 
 def test_the_strength_rows_point_at_the_fault_level_bus_like_the_scr_row(tmp_path):

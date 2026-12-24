@@ -185,6 +185,7 @@ def assemble_fleet(
     ``vre_assets`` is ``snapshot_inputs``' (the must-take profiles kept for
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
     it, so the hub side is copied once."""
+    from services.adequacy.eh_stages import SENDS_AWAY, site_assumed_note
     from services.adequacy.mc import snapshot_inputs
 
     notes: list[str] = []
@@ -199,8 +200,11 @@ def assemble_fleet(
         candidates += sorted(str(x) for x in scope.import_links)
         import_units = sorted(scope.import_units, key=lambda u: u.name)
         firm = np.asarray(scope.import_firm_mw, dtype=np.float64)
+        notes += [site_assumed_note(row) for row in scope.site_assumed or ()]
         for m in scope.link_models:
-            if m.model == "firm_block":
+            if m.reason == SENDS_AWAY:
+                notes.append(f"import Link {m.name}: {m.reason}; not counted")
+            elif m.model == "firm_block":
                 notes.append(_never_failing(m))
             elif m.model == "islanded":
                 notes.append(
@@ -233,6 +237,7 @@ def assemble_fleet(
         residual=residual,
         fleet_notes=tuple(notes + firm_notes),
         supply_links=tuple(candidates + firm_cands),
+        site_assumed=tuple(scope.site_assumed or ()),
     )
 
 

@@ -156,6 +156,19 @@ describe('branching from a row that is not the active project', () => {
   })
 })
 
+describe('a scenario that was not created', () => {
+  it.each([
+    ['grid_study_not_copied', 'The scenario was not created: X.'],
+    ['another_refusal', 'Create failed: The scenario was not created: X.'],
+  ])('says it once (%s)', async (error_kind, said) => {
+    const detail = { error_kind, message: 'The scenario was not created: X.' }
+    vi.mocked(projectsApi.createScenario).mockRejectedValueOnce({ response: { status: 409, data: { detail } } })
+    renderPanel()
+    await fillAndCreate(await branchFrom('base'), 'child')
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith(said))
+  })
+})
+
 describe('branching the active project captures what is on screen', () => {
   it('saves the base before copying it', async () => {
     useUIStore.setState({ currentProject: 'loaded' })
