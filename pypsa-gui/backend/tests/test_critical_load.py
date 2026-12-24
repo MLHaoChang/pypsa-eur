@@ -321,11 +321,21 @@ def test_the_data_centre_diagram_by_hand():
     assert (1 - rbd.availability(full.root)) * 8760 == pytest.approx(39.14, abs=0.01)
 
 
-def test_a_pool_that_carries_the_demand_alone_keeps_its_strict_rule():
-    units = [_unit(f"u{i}", 0.03, 10.0) for i in range(4)]
-    fuel, grid = _unit("fuel", 0.001, 0.0), _unit("grid", 0.002, 30.0)
-    pool = bop.fuel_pool(fuel, units, 38.0, "Fuel", [grid])
-    assert pool.capacity_mw == 38.0
+@pytest.mark.parametrize("sizes", [(10.0,) * 4 + (36.67,), (25.0, 25.0, 10.0)])
+def test_a_pool_that_carries_the_demand_alone_never_needs_all_its_units(sizes):
+    """The data centre with the unit its study builds: the grid and three small units
+    are enough, so the large one alone is no site outage. Better than asking for the
+    whole demand, and never better than the count of every state."""
+    units = [_unit(f"u{i}", 0.03, mw) for i, mw in enumerate(sizes)]
+    fuel, grid = _unit("fuel", 0.001, 0.0), _unit("grid", 0.002, 39.8)
+    demand = 51.5
+
+    def up(pool):
+        return rbd.availability(KofN("supply", (grid, pool), threshold_mw=demand))
+
+    strict = up(bop._pool(fuel, units, demand, "Fuel"))
+    got = up(bop.fuel_pool(fuel, units, demand, "Fuel", [grid]))
+    assert strict + 0.02 < got <= _up(grid, fuel, units, demand)
 
 
 def test_a_pool_beside_two_supplies_is_never_too_good():

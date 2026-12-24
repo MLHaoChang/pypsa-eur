@@ -2,4 +2,4 @@
 
 * Feat(pypsa-gui): A load can be marked critical itself, wherever it is connected. Its bus and the other loads on it do not become critical with it, and if a single connection feeds it, that connection's outages are counted.
 
-* Fix(pypsa-gui): In the reliability diagram, units on one fuel line that are too small to carry the site alone count at what the other supplies leave over. All of them were needed before, so one unit out read as a site outage.
+* Fix(pypsa-gui): In the reliability diagram, units on one fuel line count at what the other supplies leave over, where that is the better of the two safe readings. They had to carry the whole site alone before, so one large unit out, or one of several small ones, could read as a site outage.
