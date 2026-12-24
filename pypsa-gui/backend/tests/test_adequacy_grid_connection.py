@@ -418,7 +418,7 @@ def test_an_unknown_connection_spans_both_and_decides_only_what_both_agree_on():
 
     def verdict(goal):
         return lole_verdict(both["lole_hours"], both["lole_ci"], goal, got["event_h"], got["n_samples"], 2000,
-                            either_h(both))  # fmt: skip
+                            other_h=either_h(both))  # fmt: skip
 
     assert (
         verdict(between)["verdict"] == "not_confident"
@@ -703,13 +703,13 @@ def test_one_connection_with_two_outage_rates_is_refused():
 
 @pytest.mark.parametrize("first, second", [(2.0, 2.9), (2.9, 2.0)])
 def test_a_goal_is_judged_on_the_worse_of_two_results(first, second):
-    got = lole_verdict(first, [1.8, 3.4], 3.0, 0.5, 2000, 2000, second)
+    got = lole_verdict(first, [1.8, 3.4], 3.0, 0.5, 2000, 2000, other_h=second)
     assert got["verdict"] == "not_confident"
 
 
 @pytest.mark.parametrize("first, second", [(3.0, 2.9), (2.9, 3.0)])
 def test_a_result_exactly_at_the_goal_agrees_with_one_below_it(first, second):
-    got = lole_verdict(first, [2.8, 3.4], 3.0, 0.5, 2000, 2000, second)
+    got = lole_verdict(first, [2.8, 3.4], 3.0, 0.5, 2000, 2000, other_h=second)
     assert "only one of the two results" not in str(got["settle_reason"])
 
 

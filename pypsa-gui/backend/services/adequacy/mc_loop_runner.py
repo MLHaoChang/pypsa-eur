@@ -597,7 +597,8 @@ def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
             **lole_verdict(metrics["lole_hours"], metrics.get("lole_ci"),
                            target_horizon, metrics.get("event_h"),
                            metrics["n_samples"], MAX_DRAWS,
-                           metrics.get("rare_outages"), either_h(metrics))}
+                           metrics.get("rare_outages"),
+                           other_h=either_h(metrics))}
 
 
 def _installed(n, name: str) -> dict | None:

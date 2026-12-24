@@ -96,6 +96,7 @@ def lole_verdict(
     n_samples,
     max_draws,
     rare_outages=None,
+    *,
     other_h=None,
 ) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
