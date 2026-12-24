@@ -6,8 +6,6 @@ direct way has half the impedance of the other one, so it takes two thirds: with
 
 from __future__ import annotations
 
-import logging
-
 import numpy as np
 import pandas as pd
 import pypsa
@@ -221,7 +219,6 @@ def test_random_meshes_give_what_voltage_angles_give(seed):
 @pytest.mark.parametrize("seed", range(12))
 def test_pypsas_own_power_flow_and_dispatch_agree(seed):
     """At the figure the dispatch still covers the loads, and 1 % above it no longer does."""
-    logging.disable(logging.CRITICAL)
     n = _mesh(np.random.default_rng(100 + seed))
     peak, firm = float(n.loads.p_set.sum()), _firm(n)
     n.loads["p_set"] *= firm / peak * (1 - 1e-6)
