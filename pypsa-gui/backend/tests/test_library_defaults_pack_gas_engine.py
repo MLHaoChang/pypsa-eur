@@ -255,3 +255,15 @@ def test_the_templates_other_technologies_cost_what_they_did():
         for p in PARAMETERS
         if p != "lifetime"  # 25 years for both
     }
+
+
+def test_the_efficiency_row_says_whether_it_moves_the_running_cost():
+    gas = eh_templates.genset_efficiency_row("gas-genset")
+    diesel = eh_templates.genset_efficiency_row("diesel-genset")
+    assert gas["value"].startswith("48%")
+    assert gas["note"].endswith(
+        "sets their fuel use and CO2, and their running cost with the gas price"
+    )
+    assert diesel["note"].endswith(
+        "not their running cost, which is given per MWh of electricity"
+    )

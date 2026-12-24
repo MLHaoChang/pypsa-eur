@@ -34,6 +34,8 @@ import pickle
 import pandas as pd
 
 from gridspine.schema.island import REQ_DEFAULTS
+from gridspine.schema.sources import is_assumed
+from gridspine.schema.switches import refuse_built
 from gridspine.static import island_flow as IF
 from gridspine.static import island_sc as SC
 from gridspine.static import island_sc_seq as SEQ
@@ -141,13 +143,14 @@ def island_cases(campus, rows, unit_rows=None) -> dict:
     """``{case: the units in the island}`` at one hour: ``steady`` every
     unit built in the period, ``islanding`` less the gensets that are not
     running (``frequency.cold_gensets``)."""
+    refuse_built(campus)
     steady = built(rows)
     return {"islanding": steady - cold_gensets(campus, rows, unit_rows), "steady": steady}
 
 
 def _assumed_params(campus, elements, fields=None):
     p = campus.params
-    sel = p[(p["source"] == "assumed") & p["element"].astype(str).isin({str(e) for e in elements})]
+    sel = p[p["source"].map(is_assumed) & p["element"].astype(str).isin({str(e) for e in elements})]
     if fields is not None:
         sel = sel[sel["param"].isin(fields)]
     return {f"{e}.{f}" for e, f in zip(sel["element"], sel["param"])}
@@ -158,6 +161,7 @@ def assumed_inputs(campus, online, model) -> list:
     ``unbalanced``, ``earth_relays``) rests on in an island of ``online``
     units, as ``ELEMENT.param`` (sorted). A relay's own pickup is added per
     row by the caller."""
+    refuse_built(campus)
     branches = (set(campus.net.line["name"].astype(str)) | set(campus.net.trafo["name"].astype(str))
                 | set(campus.series_capacitors.index.astype(str)))
     kinds = campus.units["kind"]
@@ -221,6 +225,7 @@ def island_static_hour(campus, rows, unit_rows=None, key=None, kept=None) -> dic
     """``{table: [rows]}`` for one hour (see the module docstring); ``key``
     (``period``, ``hour``) goes in front of every row. ``kept``: the run's
     ``_fault_tables`` so far."""
+    refuse_built(campus)
     key = dict(key or {})
     kept = {} if kept is None else kept
     cases = island_cases(campus, rows, unit_rows)
@@ -301,6 +306,7 @@ def island_static_study(campus, hourly, hours, island_unit_hourly=None, unclear=
     """I4, I5 and I5b at ``hours``, ``[(period, hour)]``, from the campus
     hourly table and, when given, I3a's per-unit table (validated).
     ``unclear``: the relay requirements with two values (``_two_values``)."""
+    refuse_built(campus)
     from gridspine.schema.island import validate_island_unit_hourly
 
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
