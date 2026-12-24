@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The chain feedback run no longer warns that a cut was lost when one round's cost holds the final transformer sizes and the other's does not. The two costs are not compared, and the round says why.

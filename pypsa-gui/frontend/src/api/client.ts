@@ -13,6 +13,8 @@ declare module 'axios' {
   interface AxiosRequestConfig {
     skipAuthRedirect?: boolean
     skipErrorToast?: boolean
+    /** Sent by the page itself (autosave), not by a click. */
+    background?: boolean
   }
 }
 
@@ -101,6 +103,13 @@ const QUIET_TOAST_CODES = new Set([
   'cost_basis_mismatch', 'source_not_available',
 ])
 
+// `project_lookup_unavailable`: the server refused a request because it could
+// not look up its project. It passes by itself, so one toast covers what the
+// page sends on its own (reads, autosave) until a request succeeds again. A
+// change the user made always says that it was not carried out.
+const PROJECT_LOOKUP_UNAVAILABLE = 'project_lookup_unavailable'
+let lookupRefusalShown = false
+
 const AUTH_API_PREFIX = '/auth/'
 const AUTH_PAGES = new Set(['/login', '/set-password', '/reset-password'])
 
@@ -177,6 +186,7 @@ client.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 client.interceptors.response.use(
   (res) => {
+    lookupRefusalShown = false
     noteResultsResponse(res.config.url, res.status, res.headers)
     const method = (res.config.method ?? '').toUpperCase()
     if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
@@ -248,7 +258,11 @@ client.interceptors.response.use(
       // refusals — which the top-level read alone cannot see.
       const quietKey = code ?? lockRefusalCode(data)
       appLog('ERROR', `${method} ${url} — ${msg}${quietKey ? ` [${quietKey}]` : ''}`)
-      if (!quietKey || !QUIET_TOAST_CODES.has(quietKey)) {
+      const refusedLookup = quietKey === PROJECT_LOOKUP_UNAVAILABLE
+      const repeated = refusedLookup && lookupRefusalShown
+        && (method === 'GET' || err.config?.background)
+      if (refusedLookup) lookupRefusalShown = true
+      if (!repeated && (!quietKey || !QUIET_TOAST_CODES.has(quietKey))) {
         toast.error(msg, { id: msg })
       }
     } else if (!isQuietPoll(url, method)) {

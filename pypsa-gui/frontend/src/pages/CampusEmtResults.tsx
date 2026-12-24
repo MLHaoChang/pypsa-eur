@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { campusApi, type EmtJudgment, type EmtJudgmentCase } from '../api/campusElectrical'
 import { Btn, Tag } from '../components/PageKit'
+import { incompleteResultWords } from './CampusModelAssignment'
 
 /** Fixed sentences for what the backend refuses, each with a next step; no key, repr or exception reaches the user. */
 const REFUSALS: Record<string, string> = {
@@ -96,6 +97,9 @@ export function EmtResults({ name, bundle }: { name: string; bundle: string }) {
             </p>
           )}
           {mine.cases!.length === 0 && <p data-testid={`emt-empty-${bundle}`} className="text-muted">This judgment has no cases, so nothing is judged.</p>}
+          {incompleteResultWords(mine.header?.incomplete) && (
+            <p data-testid={`emt-incomplete-${bundle}`} className="text-warn border border-warn/40 rounded px-3 py-2 mb-1">{incompleteResultWords(mine.header?.incomplete)}</p>
+          )}
           <p data-testid={`emt-counts-${bundle}`} className="tabular-nums">{emtCountLine(mine.cases!)}</p>
           {plantRatingsLine(mine.header?.plant_ratings) && (
             <p data-testid={`emt-plant-${bundle}`} className="text-[11px] text-muted">{plantRatingsLine(mine.header?.plant_ratings)}</p>
@@ -108,9 +112,9 @@ export function EmtResults({ name, bundle }: { name: string; bundle: string }) {
               const s = statusOf(c.status)
               return (
                 <li key={String(c.case_id)} data-testid={`emt-case-${bundle}-${c.case_id}`} className="flex items-baseline gap-2">
-                  <span className="tabular-nums">Case {c.case_id}</span>
-                  <Tag tone={STATUS_TONE[s]}>{STATUS_WORD[s]}</Tag>
-                  {c.detail ? <span className="text-muted">{c.detail}</span> : s === 'unknown' ? <span className="text-muted">No result file for this case.</span> : null}
+                  <span className="tabular-nums whitespace-nowrap">Case {c.case_id}</span>
+                  <span className="shrink-0"><Tag tone={STATUS_TONE[s]}>{STATUS_WORD[s]}</Tag></span>
+                  {c.detail ? <span className="text-muted">{c.detail}</span> : s === 'unknown' ? <span className="text-muted">{c.rows?.length ? 'Not every check of this case could be judged.' : 'No result file for this case.'}</span> : null}
                 </li>
               )
             })}

@@ -4,6 +4,7 @@ Unit tests for the solve-failure taxonomy (services/failure_taxonomy.py).
 Pure mapping from a finished solve's ``(status, condition)`` to an actionable
 failure card (or None on success/abort). No PyPSA / network needed.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -30,7 +31,10 @@ def test_success_returns_none(status, condition):
     [
         ("aborted", "user_aborted:native_solve"),
         ("aborted", "user_aborted:before LP solve"),
-        ("warning", "user_aborted:whatever"),  # status non-success but aborted cond wins
+        (
+            "warning",
+            "user_aborted:whatever",
+        ),  # status non-success but aborted cond wins
     ],
 )
 def test_abort_returns_none(status, condition):
@@ -116,3 +120,13 @@ def test_card_shape_is_complete():
     f = classify_failure("warning", "infeasible")
     assert set(f.keys()) == {"category", "title", "hint", "detail"}
     assert all(isinstance(v, str) for v in f.values())
+
+
+def test_a_broken_size_limit_is_the_apps_own_fault_whatever_the_asset_is_called():
+    f = classify_failure(
+        "error",
+        "limits_per_period_broken: Store \u201cinfeasible\u201d: 90 MWh built in 2030, but the limit is 0 to 10 MWh",
+    )
+    assert f["category"] == "limits_per_period_broken"
+    assert f["title"] == "The result breaks a size limit"
+    assert "a fault in the app, not in your project" in f["hint"]

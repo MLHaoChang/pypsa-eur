@@ -107,6 +107,18 @@ describe('AppHeader — the Run gate', () => {
     expect((screen.getByRole('button', { name: /Run/ }) as HTMLButtonElement).disabled).toBe(false)
   })
 
+  it('never blames the inputs when only a corrected solve rule made the results out of date', async () => {
+    const results = { section: 'results', label: 'Results', state: null, required: false, items: [], summary: null,
+      freshness: 'stale', freshness_by_kind: { optimisation: 'stale', study: null, loadflow: 'stale' },
+      only_rules_changed: true }
+    vi.mocked(flowApi.getProjectFlow).mockResolvedValue(flow({
+      sections: [results], run_request: { optimisation: true, study: false, loadflow: true },
+    }))
+    renderHeader()
+    expect((await screen.findByTestId('run-stale')).title)
+      .toBe('The app now solves this project more accurately. Run it again.')
+  })
+
   it('counts the requested kinds whose results are stale beside Run', async () => {
     const results = { section: 'results', label: 'Results', state: null, required: false, items: [], summary: null,
       freshness: 'stale', freshness_by_kind: { optimisation: 'stale', study: 'stale', loadflow: 'stale' } }

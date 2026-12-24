@@ -647,7 +647,14 @@ def test_the_assumptions_route_body_is_pinned_field_by_field(
             _row(
                 key="run:outage_rate:Generator:gas",
                 stage="ram",
-                fix=None,
+                # The outage rate opens its field since OUTAGE-DATA-1.
+                fix={
+                    "card": "reliability",
+                    "component": "Generator",
+                    "entity": "gas",
+                    "field": "outage_rate_value",
+                    "section": "assets",
+                },
                 label="Outage rate of gas generating units (gas)",
                 shown="5 % forced outage rate on demand, repair 50 h",
                 source="the typical value for gas units, about NERC GADS 2019\u20132023 gas CT/CC fleet class "

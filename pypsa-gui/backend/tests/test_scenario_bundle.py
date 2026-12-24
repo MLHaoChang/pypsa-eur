@@ -450,6 +450,33 @@ def test_an_emitting_unit_with_no_fuel_path_is_named_as_not_scaled():
     )
 
 
+def test_fuel_price_reads_the_hourly_efficiency_the_solve_reads():
+    """E1-06: a unit burns fuel by its hourly efficiency, whatever its single value says."""
+    n = _net()
+    for name, single in (("hourly", 1.0), ("hourly_import", 0.5)):
+        n.add(
+            "Generator",
+            name,
+            bus="el",
+            carrier="fossil_x",
+            p_nom=5,
+            marginal_cost=150.0,
+            efficiency=single,
+        )
+    n.generators_t.efficiency["hourly"] = 0.5
+    n.generators_t.efficiency["hourly_import"] = 1.0
+    B.apply_fuel_price(n, 2.0)
+    assert n.generators.at["hourly", "marginal_cost"] == 300.0
+    assert n.generators.at["hourly_import", "marginal_cost"] == 150.0
+    # A gap reads the single value, and an hour at 0 burns nothing.
+    n.generators_t.efficiency["hourly"] = float("nan")
+    n.generators.loc["hourly", "efficiency"] = 0.5
+    n.generators_t.efficiency.loc[n.snapshots[0], "hourly_import"] = 0.0
+    B.apply_fuel_price(n, 2.0)
+    assert n.generators.at["hourly", "marginal_cost"] == 600.0
+    assert n.generators.at["hourly_import", "marginal_cost"] == 150.0
+
+
 def test_fuel_price_scales_a_time_varying_marginal_cost():
     n = _net()
     n.generators_t.marginal_cost["genset"] = 100.0
@@ -829,12 +856,13 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
 
 # `routers.results._ic_assumptions` hash (the IC digest half of
 # `ic_sensitivity._saved_key`) of each data-centre template, as master
-# (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit.
+# (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit, and the second
+# version of the LCOE (`case_rules`, E5-02), which alone moved them from 48271a4a and 22aeaab8.
 # Moved once since, by the German tax pack's own hash alone: the pack gained the campus lives and
-# the earlier declining-balance windows (with the old pack hash the old digests come back).
+# the earlier declining-balance windows (with the old pack the digests are 750fc3ee and aede56f4).
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "d3c2d7182dcef19d0058312520eb80c2",
-    "eh_datacenter_staged": "c2a223d701a256305afda78e1a5fca06",
+    "eh_datacenter": "0c6ec99f17051756b318cefac0351344",
+    "eh_datacenter_staged": "7f93adcd87fb2b83def25847dad7c36b",
 }
 
 

@@ -1,6 +1,6 @@
 # Participants table and chips show raw ids and engine words
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: parties now read as names; the chips still use engine words)
 Severity: minor
 Area: finance (e2e walkthrough 2026-12-09)
 
