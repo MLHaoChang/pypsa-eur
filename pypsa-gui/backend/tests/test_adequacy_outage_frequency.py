@@ -111,9 +111,13 @@ def test_a_full_year_has_its_own_last_hours_before_it(battery):
     year = _inputs([replace(_outage((0, 5), (4000, 4006), (8750, 8760), hours=8760),
                             capacity_mw=20.0)],
                    [_battery(battery)] if battery else (), hours=8760, weight=1.0)
-    row = _count(year)[of.ALL_LOAD]
+    got = of.interruptions(year, draws=1)
+    row = got["by_period"]["ALL"][of.ALL_LOAD]
     assert row["per_year"] == 2
     assert row["hours_per_year"] == 21 - 3 * battery
+    # What the outage over New Year left in the battery: 2 h more.
+    assert row.get("hours_per_year_carried") == (21 - 2 * battery if battery else None)
+    assert (of.AS_THE_YEAR_BEFORE in got["notes"]) == bool(battery)
 
 
 @pytest.mark.parametrize("battery", [0, 4])
@@ -317,19 +321,35 @@ def test_critical_load_cut_last_is_short_once_the_other_load_is_off():
     assert got[of.CUT_LAST] == {"per_year": 0, "hours_per_year": 0, "draws_with_one": 0}
     assert got[of.CUT_FIRST]["per_year"] == pytest.approx(WEEK_W)
     assert got[of.CUT_FIRST]["hours_per_year"] == pytest.approx(10 * WEEK_W)
-    assert got["critical"] == {"decides": pytest.approx(WEEK_W)}
+    assert got["critical"] == {"counts": [of.CUT_LAST, of.CUT_FIRST]}
     got = _count(x, critical=_critical(6.5, 3.5))
     assert got[of.CUT_LAST]["per_year"] == pytest.approx(WEEK_W)
 
 
-def test_the_larger_of_the_two_counts_decides():
+def test_either_of_the_two_counts_can_be_the_larger_one():
     """Short through 48 h, beyond the other load only in the two nights."""
     load = np.where(np.arange(168) % 24 < 12, 10.0, 6.0)
     x = _inputs([_unit("base", 4.0), _outage((24, 72))], load=load)
     got = _count(x, critical=_critical(load - 5.0, 5.0))
     assert got[of.CUT_FIRST]["per_year"] == pytest.approx(WEEK_W)
     assert got[of.CUT_LAST]["per_year"] == pytest.approx(2 * WEEK_W)
-    assert got["critical"]["decides"] == got[of.CUT_LAST]["per_year"]
+    assert of.against_goal(got, WEEK_W) == {
+        "state": of.NOT_DECIDED, "reason": of.ORDER_DECIDES}
+    assert of.against_goal(got, 2.01 * WEEK_W) == {"state": of.REACHED}
+    assert of.against_goal(got, 0.99 * WEEK_W) == {"state": of.MISSED}
+
+
+def test_a_stated_order_leaves_one_count():
+    load = np.where(np.arange(168) % 24 < 12, 10.0, 6.0)
+    x = _inputs([_unit("base", 4.0), _outage((24, 72))], load=load)
+    kw = dict(draws=1, critical=_critical(load - 5.0, 5.0))
+    got = of.interruptions(x, cut_last=True, **kw)
+    assert of.OTHER_ORDERS in of.interruptions(x, **kw)["notes"]
+    assert of.OTHER_ORDERS not in got["notes"]
+    row = got["by_period"]["ALL"]
+    assert of.CUT_FIRST not in row
+    assert row["critical"] == {"counts": [of.CUT_LAST]}
+    assert of.against_goal(row, WEEK_W) == {"state": of.MISSED}
 
 
 def _cut(hours=((10, 20),), load=5.0, hub=10.0, **kw):

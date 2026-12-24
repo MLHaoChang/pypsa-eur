@@ -20,9 +20,10 @@ reliability simulation itself, on the draws its hours and energy come from
 Subjects:
 
 * all load: the hub or a pocket cut off from it is short, as in the hours;
-* the critical load, counted twice, since no order of load shedding is stated:
+* the critical load, counted twice while no order of load shedding is stated:
   ``critical_cut_last`` (short only once all other load is off) and
-  ``critical_cut_first`` (every shortfall of the hub reaches it).
+  ``critical_cut_first`` (every shortfall of the hub reaches it). Either can be
+  the larger one, so a goal needs both (``against_goal``).
 
 Not here yet: grid areas (``mc_zonal`` has no counter), feeders in closed form,
 the range of the count, and outages too rare for the draws. ``NOT_IN_IT`` says
@@ -52,6 +53,18 @@ NOT_IN_IT = (
     "years, and outages of the feeders of a bus that is not simulated on its own."
 )
 NO_CRITICAL = "No load is named critical."
+ORDER_DECIDES = "It depends on whether the critical load is cut last."
+OTHER_ORDERS = (
+    "The critical load is counted as cut last and as reached by every shortfall. An "
+    "order in between, or one that changes during an outage, can interrupt it more "
+    "often than either."
+)
+AS_THE_YEAR_BEFORE = (
+    "The count includes the battery as the year before left it, the hours a full "
+    "battery at the start of the year. So a year can have an interruption and no "
+    "hours short."
+)
+REACHED, MISSED, NOT_DECIDED = "reached", "missed", "not_decided"
 LESS_THAN_A_YEAR = (
     "The modelled hours are less than a year and stand for themselves alone, so "
     "there is no figure per year."
@@ -121,18 +134,20 @@ class Count:
 
     def new_batch(self, periods, draws: int, behind, *, hours: bool = True) -> None:
         """``behind``: the modelled step behind each simulated one. ``hours``:
-        whether this run gives them too, else one after it (``hours_only``)."""
+        whether this run's are the study's; else they are kept as ``carried``
+        and a run after it gives those (``hours_only``)."""
         shape = (len(self.subjects), int(draws))
-        self.batches.append({label: {"events": np.zeros(shape), "hours": np.zeros(shape)}
-                             for label, _, _ in periods})
+        self.batches.append({
+            label: {x: np.zeros(shape) for x in ("events", "hours", "carried")}
+            for label, _, _ in periods})
         self.share = 1.0
         self._behind = np.asarray(behind)
-        self._events, self._hours = True, hours
+        self._events, self._hours = True, "hours" if hours else "carried"
 
     def hours_only(self, behind) -> None:
         """A second run of the same batch, on other steps, for its hours."""
         self._behind = np.asarray(behind)
-        self._events, self._hours = False, True
+        self._events, self._hours = False, "hours"
 
     def drop_batch(self) -> None:
         """The batch was stopped on the way: none of it counts."""
@@ -178,9 +193,8 @@ class Count:
         if w_h > 0.0:
             if self._events:
                 sums["events"] += self.share * w_h / dt * (now & ~self._was & lasts)
-            if self._hours:
-                time = now if span is None else span * now / dt
-                sums["hours"] += self.share * (w_h * time)
+            time = now if span is None else span * now / dt
+            sums[self._hours] += self.share * (w_h * time)
         self._was = np.where(lasts, now, self._was)
 
     # -- read afterwards --
@@ -191,22 +205,41 @@ class Count:
         return dict(zip(self.subjects, rows))
 
 
+def against_goal(period: dict, goal: float) -> dict:
+    """The critical load of one period of ``interruptions`` against at most
+    ``goal`` a year, on the counts alone, without their range. A site has one
+    order of load shedding and nobody stated it: reached when every count
+    reaches the goal, missed when none does, else not decided."""
+    met = [period[s]["per_year"] <= goal for s in period["critical"]["counts"]]
+    if all(met):
+        return {"state": REACHED}
+    if not any(met):
+        return {"state": MISSED}
+    return {"state": NOT_DECIDED, "reason": ORDER_DECIDES}
+
+
 def interruptions(inputs, *, draws: int, seed=0, critical: CriticalLoad | None = None,
-                  stop_event=None) -> dict:
+                  cut_last: bool = False, stop_event=None) -> dict:
     """Interruptions a year of ``inputs`` (``mc.MCInputs``), per period and
     subject, on ``draws`` simulated years: always that many, so the count does
     not stop where it looks steady. The hours beside it are those of
     ``mc.mc_adequacy`` on the same draws, whose result is under ``run``.
 
-    ``critical``: ``{"does_not_apply": reason}`` without one. ``decides``: the
-    larger of its two counts, since with a load that changes by the hour either
-    can be the larger one."""
+    ``critical``: ``{"does_not_apply": reason}`` without one, else the
+    ``counts`` a goal is held against. ``cut_last``: the project states that the
+    critical load is cut last, so only that count stands.
+
+    ``hours_per_year_carried``: where the hours start with full stores and the
+    count does not, the hours of the count's own run."""
     from services.adequacy.mc import mc_adequacy
+    from services.adequacy.run_up import before_alone
 
     count = Count(critical)
     # A target no run meets, and a cap at the first batch: exactly ``draws``.
     run = mc_adequacy(inputs, draws=int(draws), max_draws=int(draws), seed=seed,
                       cov_target=-1.0, stop_event=stop_event, count=count)
+    _, carried = before_alone(inputs, stores=bool(inputs.storage))
+    subjects = [s for s in count.subjects if not (cut_last and s == CUT_FIRST)]
     w = np.asarray(inputs.weights, dtype=float)
     out: dict = {}
     for label, a, b in inputs.periods:
@@ -214,27 +247,31 @@ def interruptions(inputs, *, draws: int, seed=0, critical: CriticalLoad | None =
         if years < 1.0 - NYEARS_TOLERANCE:
             out[label] = {"not_judged": LESS_THAN_A_YEAR}
             continue
-        events, hours = count.draws(label, "events"), count.draws(label, "hours")
+        events, hours, own = (
+            count.draws(label, x) for x in ("events", "hours", "carried"))
         rows = {
             s: {
                 "per_year": float(events[s].mean()) / years,
                 # Of all load those of the run itself, to the last digit.
                 "hours_per_year": (run["by_period"][label]["lole_hours"]
                                    if s == ALL_LOAD else float(hours[s].mean())) / years,
+                **({"hours_per_year_carried": float(own[s].mean()) / years}
+                   if carried else {}),
                 "draws_with_one": int(np.count_nonzero(events[s])),
             }
-            for s in count.subjects
+            for s in subjects
         }
-        both = [rows[s]["per_year"] for s in (CUT_LAST, CUT_FIRST) if s in rows]
+        counts = [s for s in subjects if s != ALL_LOAD]
         out[label] = {
             **rows,
-            "critical": {"decides": max(both)} if both
+            "critical": {"counts": counts} if counts
             else {"does_not_apply": NO_CRITICAL},
         }
     return {
         "by_period": out,
         "n_samples": run["n_samples"],
         "short_interruptions": {"not_judged": SHORT_NOT_JUDGED},
-        "notes": [NOT_IN_IT],
+        "notes": [NOT_IN_IT, *([OTHER_ORDERS] if CUT_FIRST in subjects else []),
+                  *([AS_THE_YEAR_BEFORE] if carried else [])],
         "run": run,
     }
