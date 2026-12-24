@@ -12,11 +12,13 @@ status ``not_costed`` and EMPTY cost fields: the study says nothing about its co
 - A busbar for which no switchgear is bought: the file states a rating that is enough, the library has no switchgear at
   its voltage, or the grid operator pays the only bay. A stated rating does not say that the board stands there.
 - Compensation the file lists without a price: the file has no field that says whether it exists.
+- An earthing transformer and a series capacitor (``NO_LIBRARY_KIND``): the library has no such kind.
 
 Equipment that exists is kept (``campus_invest._existing_rows``), and its costs are empty, too, when the library has no
 price to replace it with. So are those of an unresolved need that nothing in the library meets. The count takes every
 row with empty costs.
 
+Not here: the project's own units, which the project itself costs, and relays, which belong to the switchgear.
 A transformer group always has a need and so a row. A busbar without any feeder has no bay and no row.
 """
 
@@ -27,6 +29,12 @@ from gridspine.static.campus_compliance import _named
 from gridspine.templates.campus_assets import library_entries
 
 NOT_COSTED = "not_costed"
+#: The campus file's equipment that the library has no kind for: ``{block: (one, several)}``.
+NO_LIBRARY_KIND = {
+    "earthing_transformers": ("earthing transformer", "earthing transformers"),
+    "series_capacitors": ("series capacitor", "series capacitors"),
+}
+_EXISTS = "and the campus file does not say whether it exists"
 
 
 def not_costed_count(investment: pd.DataFrame) -> int:
@@ -94,8 +102,10 @@ def not_costed(
                 if lid
                 else "its price is not known"
             )
-            reason = f"{price}, and the campus file does not say whether it exists"
-            out.append((f"compensation {x['name']}", reason))
+            out.append((f"compensation {x['name']}", f"{price}, {_EXISTS}"))
+    for block, (one, several) in NO_LIBRARY_KIND.items():
+        reason = f"no price: the equipment library has no {several}, {_EXISTS}"
+        out += [(f"{one} {name}", reason) for name in campus.get(block) or {}]
     for bus, rows in study.short_circuit.groupby("bus", sort=False):
         bus = str(bus)
         if f"switchgear {bus}" in covered or not feeders(campus, bus, bays.built):
