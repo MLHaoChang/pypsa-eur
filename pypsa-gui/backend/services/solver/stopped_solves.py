@@ -30,8 +30,8 @@ RULE, VERSION = "stopped_solve_needs_a_valid_plan", 1
 TOL, REL_TOL = 1e-4, 1e-6
 #: `HighsInfo.primal_solution_status` of a valid point.
 _FEASIBLE = 2
-#: A solver option that can stop a solve early, in any solver's spelling.
-_LIMIT = re.compile(r"time|limit|tmlim|iter", re.IGNORECASE)
+#: A solver option that can stop a solve early, in any solver's spelling (CBC's time limit is "seconds").
+_LIMIT = re.compile(r"time|limit|tmlim|iter|^sec", re.IGNORECASE)
 
 
 def holds(model: linopy.Model, primal) -> bool:
@@ -95,23 +95,35 @@ def install() -> None:
 
 
 def touches(n, cfg=None) -> bool:
-    """Whether a stored plan can be such a stop: the settings hold a limit that reaches a solve without a whole-number
-    search. A search has no finite cost before it has a plan, so its stop without one was a failure already."""
+    """Whether a stored plan can be such a stop: its settings hold a limit that reaches a solve without whole-number
+    decisions. A search has no finite cost before it has a plan, so its stop without one was a failure already. The
+    settings are part of a plan's fingerprint: with the limit changed since, the plan reads out of date anyway."""
+    from services.solver.process_uc import committable_counts
+
+    options = dict(_setting(cfg, "solver_options", {}))
+    limited = any(
+        _LIMIT.search(str(key)) and value not in (None, "")
+        for key, value in options.items()
+    )
+    # The time limit of whole-number runs goes to every solve of a project with on/off units, relaxed or not.
+    if float(_setting(cfg, "mip_time_limit_s", 0)) > 0:
+        limited |= any(committable_counts(n))
+    return limited and not _every_solve_searches(n, cfg)
+
+
+def _setting(cfg, key, default):
+    got = cfg.get(key) if isinstance(cfg, dict) else getattr(cfg, key, None)
+    return default if got is None else got
+
+
+def _every_solve_searches(n, cfg) -> bool:
+    """Whether every solve of the run takes whole-number decisions: one solve of the whole study, in which no on/off
+    decision is relaxed. A window or a period can be without the unit or the module that asks for them."""
     from services.solver import whole_numbers
     from services.solver.process_uc import planning_uc_mode
 
-    def setting(key, default):
-        got = cfg.get(key) if isinstance(cfg, dict) else getattr(cfg, key, None)
-        return default if got is None else got
-
-    relaxed = bool(setting("island_constraints", False)) or (
-        planning_uc_mode(n, cfg) in ("linearised", "plain")
-    )
-    if whole_numbers.touches(n) and not relaxed:
-        return False
-    if relaxed and float(setting("mip_time_limit_s", 0)) > 0:
-        return True
-    return any(
-        _LIMIT.search(str(key)) and value not in (None, "")
-        for key, value in dict(setting("solver_options", {})).items()
-    )
+    one_solve = _setting(cfg, "solve_strategy", "full") == "full"
+    relaxed = _setting(cfg, "island_constraints", False)
+    relaxed = relaxed or planning_uc_mode(n, cfg) in ("linearised", "plain")
+    # Asked without the settings: it answers for HiGHS only, and here every solver counts.
+    return one_solve and not relaxed and whole_numbers.touches(n)
