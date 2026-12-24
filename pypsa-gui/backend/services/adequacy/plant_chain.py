@@ -114,9 +114,7 @@ def plant_key(u) -> bytes:
     shares = getattr(u, "shares", ())
     if not shares:
         return b""
-    return (
-        f"\x1f{shares!r}\x1f{u.joint}\x1f{u.builds_up}".encode()
-    )  # repr-ok: hash key material
+    return f"\x1f{shares}\x1f{u.joint}\x1f{u.builds_up}".encode()
 
 
 def units_built(u, step: int) -> int:
