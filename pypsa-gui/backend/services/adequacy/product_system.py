@@ -686,7 +686,7 @@ def _batteries(n, cfg, steps, index, electric, params, notes: list) -> tuple[lis
 
 def _ranks(n, buses, index, electric, demand, priority, notes: list) -> tuple:
     from models.process_unit import bus_values
-    from services.process_products import generator_role, lost_production_value
+    from services.process_products import shortfalls
 
     asked = []
     for name in priority:
@@ -696,12 +696,9 @@ def _ranks(n, buses, index, electric, demand, priority, notes: list) -> tuple:
             )
         asked.append(index[name])
     value = {index[b]: v for b, v in bus_values(n).items()}
-    for g in n.generators.index:
-        if (
-            generator_role(n, g)[0] == "shortfall"
-            and (v := lost_production_value(n, g)) is not None
-        ):
-            value.setdefault(index[str(n.generators.at[g, "bus"])], v)
+    for lost in shortfalls(n):
+        if lost.value is not None:
+            value.setdefault(index[lost.bus], lost.value)
     rest = [b for b in demand if b not in asked]
     unknown = [b for b in rest if b not in electric and b not in value]
     # Per unit of its peak hour: a tonne and a MWh are not one amount.
