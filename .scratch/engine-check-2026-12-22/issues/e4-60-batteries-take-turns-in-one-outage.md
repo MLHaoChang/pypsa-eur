@@ -4,7 +4,8 @@
 # E4-60 Several batteries can take turns without end within one outage
 
 Status: ready-for-agent
-Rank: B (no template has a battery with a stated control; the yearly figure is withheld for such a site)
+Rank: A (the hours short depend on it; no template has a battery with a stated control)
+Engine revision: 24
 Review: GK A2 + second pass
 Blocked by: #3277
 Builder: the builder of #3277
@@ -21,7 +22,7 @@ In #3277's battery rule all batteries serve the planned part of the load, the fu
 
 ## Impact
 
-The number of interruptions is wrong for such a site. The hours short may be wrong as well: not checked.
+The number of interruptions is wrong for such a site. The hours short are wrong as well: 0, 7 or 19 h in the same outage, depending on which battery is the fullest (measured by the builder, 24 December). #3277 may not land without this fix or without withholding the hours short for such a site.
 
 ## To do
 
