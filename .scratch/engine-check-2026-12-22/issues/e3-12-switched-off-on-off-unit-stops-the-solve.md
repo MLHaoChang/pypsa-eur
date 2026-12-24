@@ -3,7 +3,7 @@
 
 # E3-12 A project with a switched-off on/off unit can't be solved
 
-Status: ready-for-agent (session_01G7qCunhfVJssgNSWeBDojd), after E3-11's first part
+Status: built in #3362 (batch 36); its behaviour checked with 52 more tests by the builder of E1-36, 2026-12-24
 Rank: B (the run fails, no wrong figure; the reason given helps nobody)
 Found by: second pass (18), POST /api/simulation/run on claude/batch-1222-65 @12ecf29b, 2026-12-24
 

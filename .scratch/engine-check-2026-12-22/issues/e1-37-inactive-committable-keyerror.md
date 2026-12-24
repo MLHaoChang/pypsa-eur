@@ -3,7 +3,7 @@
 
 # E1-37 A switched-off on/off unit stops the solve
 
-Status: ready-for-agent
+Status: built in #3362 (batch 36); its behaviour checked with 52 more tests by the builder of E1-36, 2026-12-24
 Rank: B proposed (GK A confirms)
 Found by: GK A, reviewing #3259; not reproduced by the coordinator
 
