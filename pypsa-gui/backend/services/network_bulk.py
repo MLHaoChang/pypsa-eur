@@ -53,7 +53,10 @@ _FINITE_DEFAULT_BOUNDS = ("p_max_pu", "p_min_pu", "s_max_pu",
 
 
 #: Chances in [0, 1), as `schemas.OutageRate` says.
-_RATES = ("outage_rate_value", "start_failure_rate")
+_RATES = {
+    "outage_rate_value": "It is a probability-like unavailability",
+    "start_failure_rate": "It is the chance per start",
+}
 
 
 def _refuse_bad_mttr(col: str, coerced: float, value: Any) -> None:
@@ -256,9 +259,8 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
                 raise HTTPException(
                     422,
                     f"Column '{col}' must be a finite number in "
-                    f"[0, 1); got {value!r}. It is a probability-like "
-                    "unavailability, not a percentage or count. Send null "
-                    "to unset it (the per-carrier default then applies).")
+                    f"[0, 1); got {value!r}. {_RATES[col]}, not a percentage or "
+                    "count. Send null to unset it (the default then applies).")
             if not math.isfinite(coerced[col]) and (
                     col in _FINITE_DEFAULT_BOUNDS
                     or _finite_input_meta(component_class, col) is not None):
@@ -571,9 +573,8 @@ def apply_bulk_update(body: dict) -> dict:
                         raise HTTPException(
                             422,
                             f"Column '{col}' must be a finite number in "
-                            f"[0, 1); got {value!r}. It is a probability-like "
-                            "unavailability, not a percentage or count. Send null "
-                            "to unset it (the per-carrier default then applies).")
+                            f"[0, 1); got {value!r}. {_RATES[col]}, not a percentage or "
+                            "count. Send null to unset it (the default then applies).")
                     if not math.isfinite(coerced[col]) and (
                             col in _FINITE_DEFAULT_BOUNDS
                             or _finite_input_meta(component_class, col) is not None):

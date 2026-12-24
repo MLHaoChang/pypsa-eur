@@ -116,6 +116,34 @@ def test_the_users_own_group_replaces_the_assumed_one():
     assert sf.without_groups_of(None, {1}) is None
 
 
+def test_a_group_of_the_user_reaches_the_study():
+    from services.adequacy import common_cause as cc
+    from services.adequacy.ram_inputs import apply_to_fleet
+
+    fleet = sampled_fleet(_net(("a", "b", "c")))
+    group = cc.CommonCauseGroup("room", "gas_supply", ("a", "b"), 0.1)
+    out, _block = apply_to_fleet(fleet, (group,))
+    assert out.common_cause and out.starts.sets == fleet.starts.sets
+    assert out.starts.groups == () and out.starts.high.groups == ()
+    assert apply_to_fleet(fleet, ())[0].starts == fleet.starts
+
+
+BAD = [-0.1, 1.0, 1.5]
+
+
+@pytest.mark.parametrize("bad", BAD)
+def test_a_chance_outside_0_to_1_is_refused(client, install_network, bad):
+    n = _net(start_failure_rate={"one": 0.01})
+    install_network(n)
+    whole = {"component_class": "Generator", "names": ["one"]}
+    edit = {"updates": {"start_failure_rate": bad}}
+    r = client.patch("/api/network/_bulk", json={**whole, **edit})
+    assert r.status_code == 422 and "chance per start" in r.text, r.text
+    new = {"name": "x", "bus": "site", "carrier": "gas", "p_nom": 1.0}
+    r = client.post("/api/network/generators", json={**new, "start_failure_rate": bad})
+    assert r.status_code == 422 and "start_failure_rate" in r.text
+
+
 def test_the_assumed_values_are_listed():
     chance, shared = start_rows(_net())
     assert "0.13 % per start; a pass must also hold at 1.88 %" in chance["shown"]
@@ -246,6 +274,19 @@ def test_a_kind_at_the_cap_is_left_to_the_bound():
     known = starts.settled(site)
     seen, *_ = start_range._enough(known, start_range.events(known), 10)
     assert seen == []
+
+
+def test_sampled_weeks_beside_a_grid_measure_the_sets_like_a_site_without():
+    """Two weeks that stand for a year, with and without the two-area engine and an idle grid."""
+    from services.adequacy import mc_zonal
+
+    units = [_set("a", 10.0, 0.05, 24.0), _set("b", 10.0, 0.05, 24.0)]
+    site = _site(units, _evening(14), 0.02, weight=YEAR / 336, stretches=(0, 168))
+    zonal = mc_zonal.settled(mc_zonal.ZonalInputs(hub=site, areas=()))
+    assert zonal.hub.starts == starts.settled(site).starts
+    one, _ = simulate(site, draws=3000, seed=2)
+    blocks = mc_zonal.simulate_zonal_blocks(zonal, draws=3000, seed=2)
+    assert np.array_equal(one, blocks["ALL"][0])
 
 
 def test_without_sets_nothing_changes_with_or_without_the_module():
