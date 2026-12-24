@@ -188,7 +188,7 @@ def test_the_campus_study_assets_are_the_reports_extra_assets_and_its_capex(
     assert full2["sections"]["project"]["payload"]["extra_assets"] == []
     capex2 = -sum(ln["amount"] for ln in full2["cashflow_lines"]
                   if ln["provenance"]["source"] == "capex")
-    assert capex - capex2 == pytest.approx(want_capex)
+    assert capex - capex2 == pytest.approx(want_capex / 1.02)      # paid the year before (E5-24)
     assert not (campus_dir / "run").exists()
 
 

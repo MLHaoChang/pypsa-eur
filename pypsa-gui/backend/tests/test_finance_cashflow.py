@@ -88,8 +88,9 @@ def test_f4_escalation_indexation_tenor_and_a_base_year_before_cod():
         assert op.lines["exp"][i] == pytest.approx(10_000.0 * 1.01 ** (y - 2031) * 0.99 ** (k - 1),
                                                    rel=1e-12)
     assert "contract_ends:p1:2040" in op.flags
-    # Capex: 1 M × 1.1 contingency, 60/40 over the two construction years.
-    assert op.capex[0] == pytest.approx(660_000.0) and op.capex[1] == pytest.approx(440_000.0)
+    # Capex: 1 M × 1.1 contingency, 60/40 over the two construction years, the second a year after
+    # the case's year 2031 (E5-24).
+    assert op.capex[0] == pytest.approx(660_000.0) and op.capex[1] == pytest.approx(440_000.0 * 1.02)
     assert op.revenue[2] == pytest.approx(op.lines["ppa"][2] + op.lines["exp"][2])
     assert op.costs[2] == pytest.approx(-op.lines["bill"][2])
 
@@ -259,7 +260,8 @@ def test_reason_names_the_ppa_rate_and_an_ended_contract_is_not_read():
     b = Template(2036, (TemplateLine("ppa", "ppa_settlement", None, CONTRACT_CLASS,
                                      indexation=0.0, tenor_years=2, contract_id="p"),))
     op2 = build_operating(c2 := _case([], templates=(a, b)), build_timeline(c2))
-    assert op2.status["operating"] == "ok" and op2.flags == ["contract_ends:p:2034"]
+    assert op2.status["operating"] == "ok" and op2.flags == [
+        "contract_paid:p:2033:2034", "contract_ends:p:2034"]
 
 
 def test_the_sam_mapping_refuses_what_it_cannot_express(monkeypatch):

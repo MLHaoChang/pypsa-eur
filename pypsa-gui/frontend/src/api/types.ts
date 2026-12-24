@@ -502,6 +502,7 @@ export interface PpaContract extends ContractBase {
   floor?: number | null
   cap?: number | null
   tenor_years: number
+  start_year?: number | null
   seller: string
   buyer: string
   asset_ids: string[]
@@ -524,6 +525,7 @@ export interface CfdContract extends ContractBase {
   strike: number
   reference_price?: LibraryRef | null
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
   generator_owner?: string | null
   counterparty?: string | null
@@ -551,6 +553,7 @@ export interface LeaseContract extends ContractBase {
   lessee: string
   annual_payment: number
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
 }
 export interface EaasContract extends ContractBase {
@@ -560,6 +563,7 @@ export interface EaasContract extends ContractBase {
   fee_eur_per_mwh?: number | null
   fee_eur_per_year?: number | null
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
 }
 export interface RetailContract extends ContractBase {

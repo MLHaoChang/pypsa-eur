@@ -81,6 +81,7 @@ RULE_MODULES = (
             "joint_ends",
             "unit_sizes",
             "one_unit",
+            "hub_parts",
             "assumed_ranges",
             "range_certificate",
             "range_text",

@@ -629,10 +629,12 @@ def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
     is_below = below_floor(target_h, floor)
     # GK A F6': pockets with units of their own (or chained) can still break
     # a pass this run cannot see; their upper bound decides.
+    pockets = list(frozen.critical_pockets or [])
     verdict, note, feeder_bound = cf.bounded_verdict(
-        verdict, note, hi=float(res["lole_ci"][1]),
-        pockets=list(frozen.critical_pockets or []),
-        rows=feeders, weights=weights, target_h=target_h, years=years)
+        verdict, note, hi=float(res["lole_ci"][1]), pockets=pockets,
+        rows=feeders, weights=weights, target_h=target_h, years=years,
+        short=cf.parts_in((frozen.scope or {}).get("critical_parts"), pockets,
+                          weights, years))
     return {"verdict": verdict, "note": note, "feeder_bound": feeder_bound,
             "below_floor": is_below, "rare_held": rare_held, "by_battery": by_battery,
             "min_draws": (min_draws_to_resolve(floor, n_samples, target_h)
@@ -820,6 +822,7 @@ def _stage_mc_certify(st: _Study) -> None:
     from services.adequacy.rare_outages import (
         expected_pocket_outages,
         expected_state_outages,
+        lines_of_pockets,
         with_rare_outages,
     )
 
@@ -829,6 +832,10 @@ def _stage_mc_certify(st: _Study) -> None:
     # E4-06: the same per combination of feeders out, where their MW are known.
     state_draws = expected_state_outages(
         sampled_hub, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
+    # E4-37: outages with a line of their own, added below by `with_rare_outages`.
+    pocket_lines = lines_of_pockets(
+        sampled_hub, res.get("n_samples") or 0,
+        areas=() if zonal is None else zonal.areas)
     try:
         def with_pockets(figures):
             out = cf.compose(figures, list(frozen.critical_pockets or []),
@@ -838,7 +845,7 @@ def _stage_mc_certify(st: _Study) -> None:
             return cf.bound_undrawn(out, list(frozen.critical_pockets or []), feeders,
                                     weights=inputs.weights, periods=inputs.periods,
                                     years=horizon_years, expected=pocket_draws,
-                                    expected_states=state_draws)
+                                    expected_states=state_draws, lines=pocket_lines)
 
         res_mc, res = res, with_pockets(res)
         # BATTERY-RELIEF-2: the figure beside is of the same site, so it carries
@@ -868,7 +875,7 @@ def _stage_mc_certify(st: _Study) -> None:
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
                                 years=horizon_years, expected=pocket_draws,
-                                expected_states=state_draws)
+                                expected_states=state_draws, lines=pocket_lines)
 
     def _passes(r):
         def judge(row, target_h):
@@ -1000,7 +1007,11 @@ def _stage_mc_certify(st: _Study) -> None:
             u for area in (getattr(zonal, "areas", None) or ())
             if area.grid is not None for u in area.grid.units))),
         "critical_feeders": feeders,
-        "critical_feeder_note": cf.certification_note(feeders),
+        # E4-29: only when a part of the hub can be short or was not checked.
+        **({"critical_parts": dict(scope["critical_parts"])}
+           if scope.get("critical_parts") else {}),
+        "critical_feeder_note": cf.certification_note(
+            feeders, scope.get("critical_parts"), res.get("rare_outages") or ()),
         # Why a pass was withheld (F6'), or None: read by the review and the
         # Guided headline so they name the feeder, not "more draws".
         "feeder_bound": feeder_bound,

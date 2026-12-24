@@ -302,6 +302,8 @@ CABLE_DESIGN_BASIS = ("Every hour of the study, intact and every N-1 transformer
                       "The study has no cable-outage case.")
 SIZING_TRAFO_CSV = "campus_sizing_trafo.csv"
 REACTIVE_CSV = "campus_reactive.csv"
+#: Each selected hour's reactive dispatch (steps and Mvar), which the hand-off files of the hour are written with.
+REACTIVE_DISPATCH_JSON = "campus_reactive_dispatch.json"
 SIZING_COMP_CSV = "campus_sizing_compensation.csv"
 REQUIREMENT_JSON = "campus_requirement.json"
 SHORT_CIRCUIT_CSV = "campus_short_circuit.csv"
@@ -1075,6 +1077,29 @@ def _cited_spec(run_dir, model_set, variant):
     return spec
 
 
+def _rows_key(rows) -> str:
+    """A hash of one hour's dispatch: the reactive correction holds for this dispatch alone."""
+    table = rows[["unit_id", "p_mw", "status"]].sort_values("unit_id")
+    return hashlib.sha256(table.to_csv(index=False, float_format="%.9g").encode()).hexdigest()
+
+
+def hour_reactive(run_dir, period, hour, rows):
+    """The stored reactive dispatch of one hour (``HourReactive``), or why the hour is handed over without one."""
+    from gridspine.handoff.hour_reactive import HourReactive
+
+    path = Path(run_dir) / REACTIVE_DISPATCH_JSON
+    if not path.is_file():
+        return HourReactive(why="This study was stored before the app kept the corrected hour. Run the study again.")
+    campus_sha256 = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text()).get("campus_sha256")
+    found = [d for d in json.loads(path.read_text()) if (d["period"], d["hour"]) == (period, hour)]
+    if (not found or campus_sha256 is None      # a manifest that does not name its campus file proves nothing
+            or (found[0]["campus_sha256"], found[0]["rows"]) != (campus_sha256, _rows_key(rows))):
+        return HourReactive(why="The study's reactive check does not cover this hour. Run the study again.")
+    if not found[0]["converged"]:
+        return HourReactive(why="The study's reactive check found no solution for this hour.")
+    return HourReactive(found[0]["setpoints"], float(found[0]["not_installed_mvar"]))
+
+
 def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None, filter_branches=(),
                 chain_fingerprint=None, chain_stage=None, playback=None, load_kinds=None) -> list:
     """The PSS/E handoff of a ranked run (plan I8): one bundle per island
@@ -1125,7 +1150,8 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
                                                 ledger=LEDGER, plant=plant, model_set=model_set, variant=variant,
                                                 ratings=ratings, filter_branches=filter_branches,
                                                 chain_fingerprint=chain_fingerprint, chain_stage=chain_stage,
-                                                playback=playback, load_kinds=load_kinds))
+                                                playback=playback, load_kinds=load_kinds,
+                                                reactive=hour_reactive(run_dir, period, hour, rows)))
         if bundles:
             _swap_in(stage, out)
     finally:
@@ -1381,6 +1407,13 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         else:
             (run_dir / name).unlink(missing_ok=True)
     _write_text_atomic(run_dir / REACTIVE_CSV, q.to_csv(index=False))
+    by_hour = {(int(p), int(h)): rows for (p, h), rows in hourly.groupby(["period", "hour"])}
+    campus_sha256 = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text()).get("campus_sha256")
+    dispatch = [{"period": p, "hour": h, "campus_sha256": campus_sha256, "rows": _rows_key(by_hour[p, h]),
+                 "converged": reactive[p, h].converged,
+                 "setpoints": reactive[p, h].setpoints, "not_installed_mvar": reactive[p, h].q_comp_mvar}
+                for p, h in study[["period", "hour"]].itertuples(index=False) if (p, h) in by_hour]
+    _write_text_atomic(run_dir / REACTIVE_DISPATCH_JSON, json.dumps(dispatch, indent=2))
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))
     _write_text_atomic(run_dir / REQUIREMENT_JSON, json.dumps(requirement, indent=2))
     _write_text_atomic(run_dir / SHORT_CIRCUIT_CSV, short_circuit.to_csv(index=False))
@@ -3340,8 +3373,9 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
     from gridspine.handoff import converter_controls as CC
     from gridspine.handoff.dgs_writer import HARMONIC_COLUMNS, NOT_WRITTEN_COLUMNS, PENDING_VERIFICATION, write_dgs
     from gridspine.handoff.harmonic_filter_export import with_filter_shunts
+    from gridspine.handoff.hour_reactive import reactive_manifest
     from gridspine.readback.results import DGS_NAMES_CSV
-    from gridspine.static.campus_flow import apply_hour
+    from gridspine.static.campus_flow import apply_hour, apply_setpoints
     from gridspine.static.loadflow import run_lf
 
     run_dir = Path(run_dir)
@@ -3361,7 +3395,9 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
         out.mkdir(parents=True, exist_ok=True)
         hour_campus = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
         apply_hour(hour_campus, rows.reset_index(drop=True))
+        reactive = hour_reactive(run_dir, period, hour, rows)
         net = hour_campus.net
+        apply_setpoints(net, reactive.setpoints or {})
         exp = write_dgs(net, out / f"{case}.dgs", title=f"{campus.name} p{period} h{hour}",
                         harmonics=harmonics, converters=converters, filters=filter_branches)
         exp.names.to_csv(out / DGS_NAMES_CSV, index=False)
@@ -3380,7 +3416,8 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
                                           "verified for ElmGenstat; dgs_name joins each row to its element.",
                     "no_spectrum": sorted(sources.loc[sources["status"] != "spectrum", "pp_name"]),
                     "not_written": _json_ready(exp.not_written[list(NOT_WRITTEN_COLUMNS)].to_dict("records")),
-                    "pending_verification": [PENDING_VERIFICATION]}
+                    "pending_verification": [PENDING_VERIFICATION],
+                    **reactive_manifest(f"p{period}_h{hour}", reactive, filter_branches)}
         if exp.notes:  # only then, so a case without one keeps its bytes
             manifest["notes"] = list(exp.notes)
         if filter_branches:  # likewise only with a chosen set
