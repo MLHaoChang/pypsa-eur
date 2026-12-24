@@ -85,6 +85,34 @@ NOTE_TURNED_ALONE = (
 )
 
 
+NOTE_SHARED = (
+    "The common cause “{}” takes the mean failure rate of its members, and some of them have assumed values. While one "
+    "of them is tried at another end, the others' share of time out moves a little too."
+)
+
+NOTE_NOT_SHARED = "The common cause “{}” is not counted: not all of its members are there with failure data."
+
+
+def _shared(machines: Sequence[Machine], groups) -> list:
+    """The common causes whose members are all among ``machines`` with failure data: a group counts whole or not at
+    all, as in ``ram_inputs.apply_to_fleet``."""
+    names = {m.name for m in machines if m.q is not None}
+    return [g for g in groups if names.issuperset(g.members)]
+
+
+def _check_members(systems, groups) -> None:
+    """Refuses a group with a member that no period knows."""
+    from services.adequacy.common_cause import CommonCauseError
+
+    names = {m.name for system in systems for m in system.machines}
+    for g in groups:
+        if missing := [m for m in g.members if m not in names]:
+            raise CommonCauseError(
+                "cc_member_not_in_diagram",
+                f"Members: group “{g.name}” names {', '.join(f'“{m}”' for m in missing)}, which is not in the design.",
+            )
+
+
 def draw_outages(
     machines: Sequence[Machine], hours: int, draws: int, seed, groups=()
 ) -> dict:
@@ -233,34 +261,49 @@ def _figures(years: Years, draws: int) -> tuple[dict, list]:
     return products, rare
 
 
-def _period(system: ProductSystem, known: dict, new: Callable, draws: int) -> dict:
+def _period(
+    system: ProductSystem, known: dict, new: Callable, draws: int, groups=()
+) -> dict:
     """One period after ``draws`` years: its figures with every assumed value at the bad end, and the range over all
     runs. ``known``: the runs of this period so far, kept from look to look. ``new``: starts one."""
     ranges = ranges_of(system)
+    shared = _shared(system.machines, groups)
     done: dict = {}
 
     def run(ends: dict) -> tuple[dict, list]:
         key = frozenset(ends.items())
         if key not in known:
-            known[key] = new(at_ends(system, ends))
+            known[key] = new(at_ends(system, ends), groups=shared)
         if key not in done:
             done[key] = _figures(known[key], draws)
         return done[key]
 
-    products, rare = run({name: r.bad or r.good for name, r in ranges.items()})
+    products, _rare = run({name: r.bad or r.good for name, r in ranges.items()})
     several = len(system.demand) > 1
     notes = [*NOTES, *system.notes]
     if ranges:
         products = {p: _over_the_ends(system, p, ranges, run) for p in products}
         if several and len(ranges) > 1:
             notes.append(NOTE_TURNED_ALONE)
+    for g in groups:
+        if g not in shared:
+            notes.append(NOTE_NOT_SHARED.format(g.name))
+        elif len(ranges) > 1 and ranges.keys() & set(g.members):
+            notes.append(NOTE_SHARED.format(g.name))
+    rare: dict = {}  # over all runs, as each of them can widen the range
+    for _products, found in done.values():
+        for x in found:
+            rare[x["name"]] = max(x["chance"], rare.get(x["name"], 0.0))
+    batteries = [s.reduced_by for s in system.stores if s.reduced_by is not None]
     for name, x in products.items():
         if x["missed_without_outages"] > 1e-6 * x["contract"]:
             notes.append(NOTE_SHORT_ALREADY.format(name))
     return {
         "products": products,
-        "rare_outages": rare,
-        "without_failure_data": [m.name for m in system.machines if m.q is None],
+        "rare_outages": [{"name": k, "chance": x} for k, x in rare.items()],
+        "without_failure_data": [
+            m.name for m in (*system.machines, *batteries) if m.q is None
+        ],
         "assumed": sorted(ranges),
         "without_a_bad_end": sorted(x for x, r in ranges.items() if r.bad is None),
         "notes": notes,
@@ -345,30 +388,30 @@ def product_reliability(
             )
             for label in labels
         }
+    _check_members(systems.values(), groups)
     result = None
     known: dict = {label: {} for label in systems}
-    with Crew(workers, stop_event) as crew:
-        new = partial(Years, crew=crew, seed=seed, groups=groups, looks=len(looks))
-        for draws in looks:
-            try:
-                periods = {
-                    label: _period(system, known[label], new, draws)
-                    for label, system in systems.items()
+    try:
+        with Crew(workers, stop_event) as crew:
+            new = partial(Years, crew=crew, seed=seed, looks=len(looks))
+            for draws in looks:
+                result = {
+                    "study": "product_reliability",
+                    "engine": PRODUCT_ENGINE_REVISION,
+                    "years_drawn": draws,
+                    "looks": list(looks),
+                    "stopped": False,
+                    "hours_a_year": HOURS_PER_YEAR,
+                    "range_covers": "draws, losses not yet seen, rare outages, assumed failure values",
+                    "periods": {
+                        label: _period(system, known[label], new, draws, groups)
+                        for label, system in systems.items()
+                    },
                 }
-            except BatchStopped:
-                if result is None:
-                    raise
-                return {**result, "stopped": True}
-            result = {
-                "study": "product_reliability",
-                "engine": PRODUCT_ENGINE_REVISION,
-                "years_drawn": draws,
-                "looks": list(looks),
-                "stopped": False,
-                "hours_a_year": HOURS_PER_YEAR,
-                "range_covers": "draws, losses not yet seen, rare outages, assumed failure values",
-                "periods": periods,
-            }
-            if decided is not None and decided(result):
-                break
+                if decided is not None and decided(result):
+                    break
+    except BatchStopped:
+        if result is None:
+            raise
+        return {**result, "stopped": True}
     return result

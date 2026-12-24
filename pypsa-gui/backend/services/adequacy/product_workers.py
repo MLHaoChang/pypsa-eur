@@ -23,8 +23,21 @@ from services.adequacy.product_system import ProductSystem
 
 __all__ = ["Crew", "cores"]
 
-#: ``{key: Dispatch}`` of the system this process works on, with the plans it has made.
+#: In a worker process: ``{key: Dispatch}`` of the system it works on, with the plans it has made. The work of the
+#: app's own process keeps its own in its ``Crew``, because two studies can run there at once, each in a thread.
 _KNOWN: dict[str, Dispatch] = {}
+
+
+class _Stoppable(Dispatch):
+    """Asks before every run whether the user has stopped."""
+
+    stop_event = None
+
+    def run(self, *args, **kw):
+        from services.adequacy.mc import _check_stop
+
+        _check_stop(self.stop_event)
+        return super().run(*args, **kw)
 
 
 def cores() -> int:
@@ -32,16 +45,20 @@ def cores() -> int:
     return max(1, (os.cpu_count() or 1) - 1)
 
 
+def _dispatch(known: dict, key: str, data: bytes) -> _Stoppable:
+    if key not in known:
+        known.clear()  # one system at a time: its plans take memory
+        known[key] = _Stoppable(pickle.loads(data))
+    return known[key]
+
+
 def _follow(key: str, data: bytes, function: Callable, task):
-    if key not in _KNOWN:
-        _KNOWN.clear()  # one system at a time: its plans can take hundreds of MB
-        _KNOWN[key] = Dispatch(pickle.loads(data))
-    return function(_KNOWN[key], task)
+    return function(_dispatch(_KNOWN, key, data), task)
 
 
 class Crew:
     """``workers`` processes for the time of a ``with`` block; with 1 the work stays in this one. ``stop_event``: when
-    it is set, the work ends within a second with ``mc.BatchStopped``."""
+    it is set, the work ends with ``mc.BatchStopped``: within a second, with one worker after the year at hand."""
 
     def __init__(self, workers: int | None = None, stop_event=None):
         self.workers = cores() if workers is None else int(workers)
@@ -49,6 +66,7 @@ class Crew:
             raise ValueError("the simulation needs at least one core")
         self.stop_event = stop_event
         self.pool: ProcessPoolExecutor | None = None
+        self.known: dict[str, Dispatch] = {}
 
     def __enter__(self) -> Crew:
         if self.workers > 1:
@@ -58,7 +76,7 @@ class Crew:
         return self
 
     def __exit__(self, failed, *_rest) -> None:
-        _KNOWN.clear()
+        self.known.clear()
         if self.pool is None:
             return
         if failed:
@@ -85,11 +103,9 @@ class Crew:
 
         def spread(function: Callable, tasks: Sequence) -> list:
             if self.pool is None:
-                out = []
-                for task in tasks:
-                    _check_stop(self.stop_event)
-                    out.append(_follow(key, data, function, task))
-                return out
+                dispatch = _dispatch(self.known, key, data)
+                dispatch.stop_event = self.stop_event
+                return [function(dispatch, task) for task in tasks]
             futures = [self.pool.submit(_follow, key, data, function, t) for t in tasks]
             pending = set(futures)
             while pending:

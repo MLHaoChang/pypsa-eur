@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import multiprocessing
 import threading
+import time
 
 import numpy as np
 import pandas as pd
@@ -19,7 +21,7 @@ from services.adequacy.assumed_ranges import (
     OWN,
     End,
 )
-from services.adequacy.common_cause import CommonCauseGroup
+from services.adequacy.common_cause import CommonCauseError, CommonCauseGroup
 from services.adequacy.mc import BatchStopped
 from services.adequacy.product_workers import Crew
 from services.adequacy.product_system import (
@@ -393,3 +395,65 @@ def test_looks_that_make_no_sense_are_refused(looks):
 def test_several_looks_need_something_to_decide():
     with pytest.raises(ValueError, match="something to decide"):
         _study(_hub(), 0, looks=(5, 10))
+
+
+def test_a_stop_after_a_look_does_not_wait_for_the_work_at_hand():
+    """The processes are ended, not waited for. The first look is there and stays."""
+    stop, begun = threading.Event(), []
+
+    def decided(_result) -> bool:
+        begun.append(time.monotonic())
+        threading.Timer(2.0, stop.set).start()
+        return False
+
+    kw = {"looks": (5, 100_000), "decided": decided, "stop_event": stop, "workers": 2}
+    last = _study(_failing(), 0, **kw)
+    assert last["years_drawn"] == 5 and last["stopped"] is True
+    assert time.monotonic() - begun[0] < 15.0
+    assert not multiprocessing.active_children()
+
+
+def _staged_pair():
+    """Two electrolysers, the second from the second period on."""
+    n = _failing()
+    days = pd.date_range("2030-01-01", periods=24, freq="h")
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], days]))
+    n.investment_periods = [2030, 2035]
+    n.snapshot_weightings["generators"] = 365.0
+    row = n.links.loc["electrolyser"]
+    same = ("bus0", "bus1", "p_nom", "efficiency", "outage_rate_value")
+    same += ("outage_rate_basis", "mttr_hours")
+    n.add("Link", "second", build_year=2035, lifetime=30, **{k: row[k] for k in same})
+    return n
+
+
+def test_a_common_cause_counts_once_all_its_members_are_there():
+    group = CommonCauseGroup(
+        "room", "shared_switchgear", ("link:electrolyser", "link:second"), 0.5
+    )
+    periods = _study(_staged_pair(), 3, groups=[group])["periods"]
+    first, second = periods.values()
+    said = R.NOTE_NOT_SHARED.format("room")
+    assert said in first["notes"] and said not in second["notes"]
+    # Without it, two that fail one by one miss less.
+    alone = _study(_staged_pair(), 3)["periods"]
+    p1, p2 = (list(alone.values())[k]["products"]["h2"]["missed"] for k in (0, 1))
+    assert first["products"]["h2"]["missed"] == p1
+    assert second["products"]["h2"]["missed"] > p2
+
+
+def test_a_common_cause_with_an_unknown_member_is_refused():
+    group = CommonCauseGroup(
+        "room", "shared_switchgear", ("link:electrolyser", "link:gone"), 0.5
+    )
+    with pytest.raises(
+        CommonCauseError, match="“link:gone”, which is not in the design"
+    ):
+        _study(_staged_pair(), 3, groups=[group])
+
+
+def test_a_battery_without_failure_data_is_named():
+    n = _failing()
+    n.add("StorageUnit", "bess", bus="hub", p_nom=5.0, max_hours=2.0)
+    (found,) = _study(n, 2)["periods"].values()
+    assert "battery:bess" in found["without_failure_data"]
