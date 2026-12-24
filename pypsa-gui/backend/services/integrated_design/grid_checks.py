@@ -28,6 +28,14 @@ from fastapi import HTTPException
 from services.integrated_design import contracts as C
 from services.integrated_design import normal_operation
 
+try:
+    from gridspine.schema.refusal import load_yaml
+    from gridspine.schema.sources import WRITTEN_BY_DRAFT, is_assumed
+except ImportError:
+    # A build without gridspine: ``available`` says no, and nothing here is asked.
+    load_yaml = is_assumed = None
+    WRITTEN_BY_DRAFT = frozenset()
+
 logger = logging.getLogger(__name__)
 
 NAME = "campus study"
@@ -182,10 +190,8 @@ class Typed:
     def of(cls, folder) -> Typed:
         """Raises ``Unreadable`` for a file that is there and is no campus."""
         path = own_model(folder)
-        if not path.is_file():
+        if load_yaml is None or not path.is_file():
             return cls()
-        from gridspine.schema.refusal import load_yaml
-
         try:
             campus = load_yaml(path.read_bytes())["campus"]
             pcc, units = campus["pcc"], campus["units"]
@@ -206,8 +212,6 @@ class Typed:
             raise Unreadable("The campus file of the project cannot be read") from exc
 
     def into(self, campus: dict) -> None:
-        from gridspine.schema.sources import is_assumed
-
         pcc = campus["pcc"]
         low, high = pcc["sk_min_mva"], pcc["sk_max_mva"]
         share = low["value"] / high["value"]
@@ -235,8 +239,6 @@ def _no_path(text, folder: pathlib.Path) -> str:
 
 
 def _stated(x) -> bool:
-    from gridspine.schema.sources import WRITTEN_BY_DRAFT, is_assumed
-
     if not isinstance(x, Mapping) or x.get("value") is None:
         return False
     # What a draft wrote from the project is in the new draft too, as the project is now.
@@ -296,8 +298,6 @@ def _assumed(campus: Mapping, reads: Mapping) -> tuple[str, ...]:
 
 
 def _any_assumed(x) -> bool:
-    from gridspine.schema.sources import is_assumed
-
     if isinstance(x, Mapping):
         if "value" in x:
             return is_assumed(x.get("source"))

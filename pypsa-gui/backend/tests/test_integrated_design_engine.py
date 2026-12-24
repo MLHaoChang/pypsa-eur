@@ -16,7 +16,7 @@ import pytest
 
 import project_templates.eh_templates as T
 from services.adequacy import ram_inputs
-from services.adequacy.island_config import load_island_config
+from services.adequacy.island_config import SIDECAR_NAME, load_island_config, validate
 from services.integrated_design import candidates, engine, inputs, job, store, words
 from services.integrated_design import contracts as C
 from services.integrated_design import (
@@ -190,6 +190,25 @@ def test_the_grid_checks_are_of_exactly_the_chosen_set(tmp_path):
         there = [x for x in ASKED[-1].network.generators.index if "spare" in x]
         assert len(there) == row.units.counts.get("spare", 0) == (limit == 150.0)
     assert ASKED[-1].island is None
+
+
+def test_the_grid_checks_get_the_settings_without_the_grid_as_they_were_written(
+    tmp_path,
+):
+    """The study reads them again, and refuses what only reading adds."""
+    theirs = Path(T.__file__).parent / "eh_datacenter" / SIDECAR_NAME
+    theirs = json.loads(theirs.read_text())
+    engine_, load = theirs["units"]["genset_1"], theirs["units"]["cooling"]
+    needs = theirs["requirements"]
+    del needs["ride_through_storage"]
+    written = {"units": {"spare": engine_, "plant": load}, "requirements": needs}
+    (tmp_path / SIDECAR_NAME).write_text(json.dumps(written))
+    r = design(tmp_path, site(), hours(150.0)).result
+    assert r.upgrade.row.units.counts == {"spare": 1}
+    island = ASKED[-1].island
+    name = next(x for x in ASKED[-1].network.generators.index if "spare" in x)
+    assert island == {"units": {name: engine_, "plant": load}, "requirements": needs}
+    validate(island)
 
 
 @pytest.mark.parametrize(
