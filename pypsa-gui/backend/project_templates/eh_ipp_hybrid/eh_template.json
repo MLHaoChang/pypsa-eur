@@ -207,7 +207,7 @@
         "limit": 0.97,
         "share_of": "no_failures",
         "subject": "export",
-        "why": "97 % of what the plant as first dimensioned delivers without failures, the app's default"
+        "why": "97 % of what the plant as first sized delivers without failures, the app's default"
       }
     ],
     "loads": [],

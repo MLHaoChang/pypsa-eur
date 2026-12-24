@@ -247,8 +247,8 @@ def read(marker: dict | None, n) -> SiteFacts:
 
 def site(marker: dict | None, n) -> C.Site | None:
     """The site as the integrated design's records name it. None when it has no word for the grid: the grid is not
-    known, the solve may still build the connection, or the periods differ; and when a period has no years. ``type`` and ``absent`` are the caller's to
-    add: this module does not read the campus file."""
+    known, the solve may still build the connection, or the periods differ; and when a period has no years. ``type`` and
+    ``absent`` are the caller's to add: this module does not read the campus file."""
     facts = read(marker, n)
     grids = {p.grid.state for p in facts.periods.values()}
     if len(grids) != 1 or not grids <= set(C.GRIDS):
@@ -270,16 +270,13 @@ def site(marker: dict | None, n) -> C.Site | None:
 
 
 def subjects(marker: dict | None, n) -> frozenset[str]:
-    """What a goal of this site can be about. Only what is known to be there: a load that is there in some period, one
+    """What a goal of this site can be about. Only what is known to be there: a load that is active, one
     known to be critical, a product that ``products`` finds, and export where the grid takes power or the solve may
     still build the link. Heat is not among them: nothing states yet which load is one."""
     from services.adequacy.site_peak import electric_loads
 
     facts = read(marker, n)
-    there = {
-        name for p in [*n.investment_periods] or [None]
-        for name, on in _active(n, "loads", p).items() if on
-    }  # fmt: skip
+    there = {name for name, on in _active(n, "loads", None).items() if on}
     found = {
         C.ALL_LOAD: bool(there & set(electric_loads(n))),
         C.CRITICAL_LOAD: any(f.critical and f.name in there for f in facts.loads),
@@ -293,8 +290,8 @@ def subjects(marker: dict | None, n) -> frozenset[str]:
 def products(marker: dict | None, n) -> tuple[C.Product, ...]:
     """What the site promises to deliver besides power. The contract is the yearly amount of the product's Load in the
     network. A product is left out when its Load is not in the network, takes electricity, has no amount in one of the
-    periods, or has a placeholder in one: an amount of the example, for years the user entered, is no contract. So is one whose
-    bus counts in another unit than the one stated."""
+    periods, or has a placeholder in one: an amount of the example, for years the user entered, is no contract. Also
+    when its bus counts in another unit than the one stated."""
     from services.adequacy.site_peak import electric_loads
 
     if getattr(n, "has_scenarios", False):
@@ -306,7 +303,7 @@ def products(marker: dict | None, n) -> tuple[C.Product, ...]:
     for r in rows:
         try:
             name = r["load"]
-            if name in electric or name in out or not isinstance(name, str):
+            if name in electric or name in out:
                 continue
             by_period = _yearly(n, name)
             unit = r["unit"]
@@ -337,9 +334,11 @@ def _placeholders(marker: dict | None) -> set[str]:
     out = set()
     for r in rows if isinstance(rows, list) else []:
         if isinstance(r, dict) and r.get("set") is False:
-            for kind, (table, name, attribute) in growth_placeholders.KINDS.items():
-                if r.get("kind") == kind and (table, attribute) == ("loads", "p_set"):
+            for kind, (_, name, _) in growth_placeholders.KINDS.items():
+                if r.get("kind") == kind and name is not None:
                     out.add(name)
+                elif r.get("kind") == kind and isinstance(r.get("value"), dict):
+                    out |= r["value"].keys()  # one kind names its loads in its value
     return out
 
 
@@ -374,7 +373,7 @@ def proposed_targets(marker: dict | None, n) -> tuple[C.Target, ...]:
                 subject=r["subject"],
                 rule=kind.rule,
                 limit=r["limit"],
-                unit=kind.unit or r["unit"],
+                unit=kind.unit,
                 source=C.Source(C.ASSUMED, r["why"]),
                 product=product,
                 share_of=r.get("share_of"),

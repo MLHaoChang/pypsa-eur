@@ -3113,7 +3113,7 @@ def _site_goals(template_id: str) -> list[dict]:
                       "why": "99 % of the contracted yearly amount, the app's default"})
     if template_id == "eh_ipp_hybrid":
         goals.append({"index": "share_delivered", "subject": "export", "limit": 0.97, "share_of": "no_failures",
-                      "why": "97 % of what the plant as first dimensioned delivers without failures, the app's default"})
+                      "why": "97 % of what the plant as first sized delivers without failures, the app's default"})
     return goals
 
 

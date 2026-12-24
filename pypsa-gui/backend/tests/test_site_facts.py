@@ -1024,6 +1024,8 @@ def test_a_placeholder_is_no_contract(is_set):
             {"set": is_set, "kind": "h2_offtake_mw", "year": 2030, "value": 2.0}]  # fmt: skip
     block = _block([ROW | {"load": "h2_offtake"}]) | {"growth_inputs": rows}
     assert len(S.products(block, n)) == is_set
+    scaled = {"set": is_set, "kind": "load_scale", "value": {"h2_offtake": 1.5}}
+    assert len(S.products(block | {"growth_inputs": [scaled]}, n)) == is_set
     assert len(S.products(block | {"growth_inputs": 3}, n)) == 1
 
 
