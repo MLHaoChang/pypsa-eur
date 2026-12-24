@@ -6,7 +6,7 @@
   "reason": "The size of one unit of a plant cannot be set from chat yet. It is entered on the asset's own form.",
   "page": "Network",
   "panel": null,
-  "keywords": ["units", "machines"],
+  "keywords": ["machines"],
   "routes": [["GET", "/api/simulation/unit_size/{component}/{name}"], ["PUT", "/api/simulation/unit_size/{component}/{name}"]]
  }]
 }
