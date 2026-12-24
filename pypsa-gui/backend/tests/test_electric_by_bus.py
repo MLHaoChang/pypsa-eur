@@ -182,6 +182,12 @@ def test_only_a_plan_that_reads_differently_is_out_of_date(bus, load, marked):
     assert not E.outdated(old) and not E.outdated({**old, E.ENGINE_KEY: E.ENGINE_REVISION}, n)
 
 
+def test_a_later_revision_does_not_mark_these_studies_again(monkeypatch):
+    monkeypatch.setattr(E, "ENGINE_REVISION", 6)
+    study = {"study": "eh_study", "report": {"mc_lole_h": 0.0}}
+    assert [E.outdated({**study, E.ENGINE_KEY: made}, _site("LV")) for made in (4, 5)] == [True, False]
+
+
 def test_a_bus_without_a_load_reads_differently_too():
     n = _site()
     n.add("Bus", "yard", carrier="MV")    # a generator there is supply now
