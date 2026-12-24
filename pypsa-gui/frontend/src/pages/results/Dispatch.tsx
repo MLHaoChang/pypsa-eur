@@ -10,6 +10,7 @@ import { displayedResultsApi } from '../../api/displayedResults'
 import { errorKind } from '../../api/profiles'
 import { networkApi } from '../../api/network'
 import { useUIStore } from '../../store/uiStore'
+import { isElectrolyser } from '../../utils/busCarriers'
 import { nk } from '../../utils/queryKeys'
 import type { Generator, Load, StorageUnit, Store, Link as LinkT } from '../../api/types'
 import {
@@ -219,34 +220,6 @@ function storageCarrierSortKey(key: string): string {
   return `m_${key}`
 }
 
-// Electrolyzer / power-to-gas carrier matching. PyPSA examples + PyPSA-Eur
-// use a wide variety of spellings (electrolyser, electrolyzer, "H2
-// Electrolysis", "P2G", "Power-to-H2", and projects sometimes label the
-// link simply with the OUTPUT carrier — "hydrogen" or "h2"). We accept any
-// link whose normalised carrier contains one of these tokens; the
-// substring match also handles "PEM electrolyser", "alkaline electrolyser",
-// "h2_electrolysis_co2", etc.
-//
-// Why `hydrogen` / `h2` are safe to include here even though they could
-// theoretically match H2 PIPELINES: the user-facing semantic of this
-// matcher is "a link that participates in the H2-side energy balance".
-// Pipelines do participate (transporting H2), so including them in the
-// heatmap / dispatch-stack view is informative — and pipelines tend to
-// have small flows compared to the electrolyser, so they don't visually
-// drown out the actual production.
-const ELECTROLYZER_TOKENS = [
-  'electrol',           // electrolyser, electrolyzer, electrolysis
-  'p2g', 'p2h2',
-  'power-to-h2', 'power-to-gas', 'power2gas',
-  'hydrogen',           // user-typed "Hydrogen" carrier (common in PyPSA-Eur)
-  'h2',                 // "H2", "H2 Electrolysis", "H2 pipeline", etc.
-]
-function isElectrolyzerCarrier(c: string | undefined | null): boolean {
-  const norm = (c ?? '').trim().toLowerCase()
-  if (!norm) return false
-  return ELECTROLYZER_TOKENS.some(tok => norm.includes(tok))
-}
-
 export default function Dispatch() {
   const notRecorded = useNotRecordedScope()
   // Result source (LOPF vs AC PF) — the same global toggle LoadFlow exposes.
@@ -355,20 +328,13 @@ export default function Dispatch() {
     return out
   }, [storageUnits])
 
-  // Electrolyzer links: PyPSA convention is the `carrier` field on the Link
-  // contains one of several common spellings (electrolyser, electrolyzer,
-  // 'H2 Electrolysis', …). We match case-insensitively against a small
-  // alias set so all of them collapse into the same "electrolyzer" bucket
-  // for the heatmap + dispatch-stack + seasonal views. Defined alongside
-  // `linkNames` so downstream `useMemo` chains (notably `series`) can rely
-  // on a stable identity reference.
+  // The links that make hydrogen, for the heatmap, the dispatch stack and the seasonal view. Defined alongside
+  // `linkNames` so downstream `useMemo` chains (notably `series`) can rely on a stable identity reference.
   const electrolyzerNames = useMemo(() => {
-    const out = new Set<string>()
-    for (const k of links as LinkT[]) {
-      if (isElectrolyzerCarrier(k.carrier)) out.add(k.name)
-    }
-    return out
-  }, [links])
+    const carrierOf = new Map((buses as Array<{ name: string; carrier?: string }>).map(b => [b.name, b.carrier]))
+    return new Set((links as LinkT[])
+      .filter(k => isElectrolyser(k.carrier, carrierOf.get(k.bus0), carrierOf.get(k.bus1))).map(k => k.name))
+  }, [links, buses])
 
   // Group storage units by carrier (battery / hydrogen / heat / …).
   const storageGroups = useMemo(() => {

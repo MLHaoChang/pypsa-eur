@@ -632,10 +632,11 @@ def get_objective_decomposition():
     out = compute_objective_decomposition(n, cb, _state.get('solver_config') if run is None else run.cfg)
     # The study's figure (template-e2e 58): the objective less the shortfall cost this run captured,
     # the same function the study's `cost_at_target` is (`report.cost_before_shortfall`).
-    from services.adequacy.report import cost_before_shortfall
+    from services.adequacy.report import cost_before_shortfall, old_shortfall_capture
 
-    out["cost_before_shortfall_eur"] = (
-        None if run is None else cost_before_shortfall(n, run.state.get("last_lost_load")))
+    captured = None if run is None else run.state.get("last_lost_load")
+    out["cost_before_shortfall_eur"] = None if run is None else cost_before_shortfall(n, captured)
+    out["cost_before_shortfall_out_of_date"] = old_shortfall_capture(n, captured)
     return out
 
 

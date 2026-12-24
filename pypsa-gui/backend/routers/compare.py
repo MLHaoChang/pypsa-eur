@@ -354,6 +354,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     (``study_state.edited_since``); so does one whose inherited template
     marker changed after it finished, or one an app update corrected the
     calculation of since."""
+    from services.adequacy.eh_report import old_shortfall_cost
     from services.adequacy.engine_revision import outdated
     from services.study_state import edited_since
 
@@ -369,9 +370,11 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
         edited = True
     certified = report.get("certified")
     period = report.get("period_basis")
+    old_cost = old_shortfall_cost(report)
     return CompareStudy(
         state="current" if edited is False else "out_of_date",
-        cost_at_target_eur=_safe_float(report.get("cost_at_target_eur"), None),
+        cost_at_target_eur=None if old_cost else _safe_float(report.get("cost_at_target_eur"), None),
+        cost_out_of_date=old_cost,
         period_basis=period if isinstance(period, str) else None,
         achieved_ens_permyriad=_safe_float(report.get("achieved_ens_permyriad"), None),
         ens_cap_permyriad=_safe_float(report.get("ens_cap_permyriad"), None),

@@ -900,6 +900,8 @@ export interface CompareStudy {
   state: 'current' | 'out_of_date'
   // EUR, excluding shed load; per year when period_basis is single_period.
   cost_at_target_eur: number | null
+  // The cost is withheld: an older rule worked it out.
+  cost_out_of_date?: boolean
   period_basis: string | null
   // Unserved energy reached and allowed, ‱ of demand.
   achieved_ens_permyriad: number | null
@@ -1172,6 +1174,8 @@ export interface ResultsSummary {
 export interface SaveResult {
   saved: string; path: string
   ts_columns_saved: number; bus_count: number; snapshot_count: number
+  /** Set when the save could not copy the source project's side files. */
+  side_files_warning?: string
   /** Save As / Save a Copy only: why the copy has no grid study, a sentence for the user. */
   grid_study_warning?: string
 }
