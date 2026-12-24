@@ -676,6 +676,26 @@ describe('EngineComparison', () => {
     expect(mc).toMatch(/388\.12–436\.98/)   // the +CI column requirement
   })
 
+  it('reads a plan over several years per year in the COPT row and the simulated one', async () => {
+    const over = (r: object, lole: number, extra = {}) => ({ ...r, metrics: { ...(r as { metrics: object }).metrics,
+      time_basis: 'hours_per_horizon', horizon_years: 4, eue_mwh: 1200, lole_hours: lole, ...extra } })
+    vi.mocked(resultsApi.getCopt).mockResolvedValue(over(COPT, 50) as never)
+    const mc = (lole: number, extra: object) => ({ ...DONE, result: over(DONE.result!, lole, extra) }) as never
+    vi.mocked(resultsApi.getMc).mockResolvedValue(mc(40, { eue_ci: [1000, 1400], lole_ci: [36, 44] }))
+    await openPanel()
+    await screen.findByText(/300 MWh\/yr on average.*storage not counted/)
+    expect(screen.getByTestId('cmp-value-copt').textContent).toBe('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
+      + ' · LOLE 12.5 h/yr on average (50 h over 4 years), storage not counted')
+    expect(screen.getByTestId('cmp-value-mc').textContent).toContain('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
+      + ', 95% CI 250–350 MWh/yr · LOLE 10 h/yr on average (40 h over 4 years), 95% CI 9–11 h/yr')
+    cleanup()
+    // No hour short in any draw: below what the draws can resolve, never 0.
+    vi.mocked(resultsApi.getMc).mockResolvedValue(mc(0, { resolution_floor_h: 2, eue_ci: null, lole_ci: null }))
+    await openPanel()
+    await screen.findByText(/300 MWh\/yr on average.*storage not counted/)
+    expect(screen.getByTestId('cmp-value-mc').textContent).toContain('LOLE < 0.5 h/yr on average (< 2 h over 4 years)')
+  })
+
   // ★ Bite: the header tooltip is emptied (title dropped), so the table reads
   // as three unrelated numbers — apples to oranges.
   it('states the metric alignment in the header tooltip', async () => {

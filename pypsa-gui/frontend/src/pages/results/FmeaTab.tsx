@@ -39,25 +39,26 @@ import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, 
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
 import { useOutOfDateReasons } from '../../components/ResultsOutOfDate'
+import { coptLimits, ScopeStatements } from './adequacy'
 import { openVollField } from '../../layout/flowNavigation'
 
+const COPT_TIP = (scopeMode?: string) =>
+  `COPT screening (analytic convolution): ${coptLimits(scopeMode)}. Not comparable to a statutory standard.`
+
 const FIDELITY_TIP: Record<string, string> = {
-  analytic_convolution:
-    'COPT screening (analytic convolution): thermal-only, storage-excluded, ' +
-    'network-free. Not comparable to a statutory standard.',
   deterministic_scenario:
     'LP proxy (deterministic, perfect foresight, one realisation). Not ' +
     'comparable to a statutory standard.',
   expert_judgement: 'Expert-entered — not computed from the model.',
 }
 
-function EngineBadge({ engine, fidelity }: { engine: string; fidelity: string }) {
+function EngineBadge({ engine, fidelity, scopeMode }: { engine: string; fidelity: string; scopeMode?: string }) {
   const cls = engine === 'expert'
     ? 'bg-warn/10 text-warn'
     : 'bg-accent/10 text-accent'
   return (
     <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono ${cls}`}
-      title={FIDELITY_TIP[fidelity] ?? fidelity}>
+      title={fidelity === 'analytic_convolution' ? COPT_TIP(scopeMode) : FIDELITY_TIP[fidelity] ?? fidelity}>
       {engine}
     </span>
   )
@@ -264,6 +265,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         {sourceLine && (
           <p data-testid="fmea-source-line" className="text-[11px] text-muted mt-1">{sourceLine}</p>
         )}
+        <ScopeStatements lines={modesPayload?.scope?.statements} testId="fmea-scope" ranking />
       </header>
 
       {studyRowsOutOfDate(modesPayload) && (
@@ -470,7 +472,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
                       }}
                     />
                   </td>
-                  <td className="py-1 pr-2"><EngineBadge engine={r.engine} fidelity={r.fidelity} /></td>
+                  <td className="py-1 pr-2"><EngineBadge engine={r.engine} fidelity={r.fidelity} scopeMode={modesPayload?.scope?.mode} /></td>
                   <td className="py-1 text-right">
                     {r.editable && (
                       <button onClick={() => deleteManual(r)} title="Delete expert row"
