@@ -12,12 +12,12 @@ fewer hours, and both start from here:
   investment and its re-check) get ``worst_hours`` beside the ranked ones:
   per period the hour at each end of what the sizing judged (the lowest and
   the highest voltage of each bus, the largest loading of each transformer
-  intact and in an outage, of each cable and series capacitor, and the
+  intact and in an outage, of each cable, series capacitor and switch, and the
   reactive exchange and correction in both directions), the worst hour of
   every verdict and size (``named_hours``: the power factor and the band of
   reactive against active power are worst at no end of either), and per case one hour without a load-flow solution, so that a step which skips the other hours
   never passes what the sizing could not judge.
-* **The transformer and bus tables** keep the ranked hours, those worst hours
+* **The transformer, bus and switch tables** keep the ranked hours, those worst hours
   and every hour in which a check fails, ``KEPT_FAILING`` per check at most
   (``kept_hours``). The connection point's own bus keeps every hour, because
   the voltage-stability screen reads its lowest voltage. The connection
@@ -49,7 +49,7 @@ def _at(frame: pd.DataFrame, by: list, column: str, largest: bool) -> list:
 
 
 def worst_hours(
-    bus, trafo, line, series_cap, reactive, pcc, of_checks=None
+    bus, trafo, line, series_cap, reactive, pcc, of_checks=None, switch=()
 ) -> dict[Hour, list[str]]:
     """
     ``{(period, hour): why}`` of the hours the module docstring lists, in
@@ -84,6 +84,8 @@ def worst_hours(
             _at(series_cap, ["period", "series_cap"], "i_ka", True),
             "largest series capacitor current",
         )
+    if len(switch):
+        add(_at(switch, ["period", "contact"], "i_ka", True), "largest switch current")
     for column, what in (
         ("q0_mvar", "reactive exchange"),
         ("q_comp_mvar", "reactive correction"),

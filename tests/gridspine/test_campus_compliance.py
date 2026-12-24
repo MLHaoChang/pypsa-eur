@@ -170,6 +170,18 @@ def test_switchgear_with_a_rating_is_judged_and_without_one_is_not_rated():
     assert report(short_circuit=sc.assign(adequate=["True", "False"])).loc["switchgear", "status_as_is"] == "fail"
 
 
+def test_switchgear_without_a_rating_names_its_buses():
+    """The buses as the app writes names; the verdict and the figures do not depend on the sentence."""
+    row = report().loc["switchgear"]
+    assert row["detail"] == "No rating for bus “MV1”"
+    assert row["status_as_is"] == row["status_with_measures"] == "not_rated"
+    sc = inputs()["short_circuit"]
+    assert row["value"] == sc["ikss_max_ka"].max() and row["unit"] == "kA"
+    both = report(short_circuit=sc.assign(rated_ka=float("nan"))).loc["switchgear"]
+    assert both["detail"] == "No rating for buses “MV1” and “PCC”" and both["status_as_is"] == "not_rated"
+    assert both["value"] == row["value"]
+
+
 def test_a_row_without_a_limit_never_reads_pass():
     sc = inputs()["short_circuit"].assign(rated_ka=[31.5, 25.0], adequate=[True, True], rating_source=["library", "library"])
     row = report(short_circuit=sc).loc["switchgear"]
@@ -517,9 +529,9 @@ def test_which_unsolved_cases_each_check_reads_is_pinned():
     assert READS == {
         "pcc_reactive": "pcc", "pcc_q_band": "pcc", "pcc_power_factor": "pcc",
         "pcc_voltage": "any", "campus_voltage": "any", "transformer_loading": "any", "cable_loading": "any",
-        "switchgear": None, "switch_loading": "any",
+        "switchgear": None, "switch_loading": "any", "switch_fault_level": None, "switch_over": None,
     }
-    assert set(READS) == {*CHECKS, "cable_loading", "switch_loading"}
+    assert set(READS) == {*CHECKS, "cable_loading", "switch_loading", "switch_fault_level", "switch_over"}
 
 
 @pytest.mark.parametrize("case, unknown", [
@@ -599,7 +611,7 @@ def test_only_the_first_unsolved_cases_are_named():
 
 
 def test_a_solved_campus_reads_byte_for_byte_as_before():
-    """The table of a fully solved campus, pinned from master f11b1555 (before issue 06); the three
+    """The table of a fully solved campus, pinned from master f11b1555 (before issue 06), with the words of issue 24; the three
     columns that count the hours (E9-01) were added after its last one."""
     for name, given in (("measures", inputs()), ("passes", inputs(**solved()))):
         want = (Path(__file__).parent / "fixtures" / "campus_compliance_solved" / f"{name}.csv").read_text()

@@ -18,12 +18,17 @@ E9-01 (the sizing judges every hour) changed five of them on purpose: the
 per-hour PCC, bus and reactive tables hold more hours, and both compliance
 tables count them. The sizes, the purchases and
 their cost are still the ones of a812e21e.
+
+Issue 24 gave the switchgear row a sentence in place of a Python list. The
+hash is taken with that one sentence put back, so everything else in the
+compliance files is still held to master's pins.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -51,9 +56,18 @@ def _canon(x):
     return x
 
 
+def _before_issue_24(x):
+    """``no rating for ['A', 'B']``, as master wrote ``No rating for buses “A” and “B”``."""
+    if not isinstance(x, str) or not re.match("No rating for bus(es)? “", x):
+        return x
+    return f"no rating for {re.findall('“(.*?)”', x)}"
+
+
 def content_hash(path: Path) -> str:
     if path.suffix == ".csv":
         df = pd.read_csv(path)
+        if path.name.startswith("campus_compliance"):
+            df = df.map(_before_issue_24)
         text = df.to_csv(index=False, float_format="%.6g")
     elif path.suffix in (".json", ".yaml"):
         data = (json.loads if path.suffix == ".json" else yaml.safe_load)(

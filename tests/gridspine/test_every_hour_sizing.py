@@ -5,10 +5,12 @@ The campus sizing judges every hour of the run (E9-01). Each case here fails in 
 extremes the ranking takes, so a sizing of the chosen hours alone passes it.
 """
 
+import hashlib
 import json
 from types import SimpleNamespace
 
 import pandas as pd
+import pypsa
 import pytest
 import yaml
 
@@ -55,7 +57,16 @@ def prepared(run, spec, load_mw):
     """A ranked run with the ``load_mw`` = ``{unit: [MW per hour]}``."""
     run.mkdir(parents=True, exist_ok=True)
     (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
-    (run / cs.CAMPUS_MANIFEST).write_text('{"period_weightings": {"2030": 10}}')
+    # it has no links, so none that may be one connection
+    project = run.parent / "project.nc"
+    if not project.is_file():
+        pypsa.Network().export_to_netcdf(project)
+    manifest = {
+        "period_weightings": {"2030": 10},
+        "network_path": str(project),
+        "network_sha256": hashlib.sha256(project.read_bytes()).hexdigest(),
+    }
+    (run / cs.CAMPUS_MANIFEST).write_text(json.dumps(manifest))
     h = pd.DataFrame(
         [
             {"unit_id": u, "period": 2030, "hour": i, "p_mw": -float(p), "status": 1}
@@ -528,6 +539,38 @@ def test_the_power_factor_row_leaves_hours_out_by_its_own_rule():
         row = {"check": check, "status_as_is": "pass", "status_with_measures": "pass", "detail": "",
                "_hours": ({(2030, 0)}, set())}  # fmt: skip
         assert count_hours(row, none, [(2030, 0), (2030, 1)])["status_as_is"] == status
+
+
+def test_an_hour_without_supply_is_not_counted_as_not_judged():
+    """``_not_supplied`` names it; any other hour without a reading takes the pass away."""
+    none = SimpleNamespace(of=lambda check: ([], None))
+    hours = [(2030, 0), (2030, 1)]
+    for cut, status in ((frozenset({(2030, 1)}), "pass"), (frozenset(), "unknown")):
+        row = {
+            "check": "campus_voltage",
+            "status_as_is": "pass",
+            "status_with_measures": "pass",
+            "detail": "",
+            "_hours": ({(2030, 0)}, set()),
+        }
+        assert count_hours(row, none, hours, cut)["status_as_is"] == status
+
+
+def test_the_check_at_other_power_factors_gets_the_worst_hours_too(
+    tmp_path, monkeypatch
+):
+    run = tmp_path / "run"
+    motors(run)
+    got = {}
+
+    def cases(spec, hourly, metrics, selection, *args, **more):
+        got["hours"] = set(selection["hour"])
+        raise ContractError("far enough")
+
+    monkeypatch.setattr(cs, "load_pf_cases", cases)
+    with pytest.raises(ContractError, match="far enough"):
+        cs.load_pf_campus(run)
+    assert got["hours"] == set(cs.study_hours(run)["hour"]) >= {7}
 
 
 @pytest.mark.parametrize(
