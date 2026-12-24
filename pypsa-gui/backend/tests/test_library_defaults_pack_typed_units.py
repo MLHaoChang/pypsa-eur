@@ -25,7 +25,7 @@ from services.library.defaults_pack.loader import (
     CAPACITY_BASES, LEGACY_VERSIONS, DefaultsPackError, LegacyPackVersion, load_defaults_pack)
 
 TYPED = "2026-10-22"
-LATEST = "2026-12-19"      # LG-05 PR2: the cables' r_basis (2026-12-18: DC review 08 filter price)
+LATEST = "2026-12-22"      # integrated design 27: 110/33 kV transformers (2026-12-19: LG-05 PR2 r_basis)
 LATEST_REGIONAL = "2026-12-20"      # LG-18: the newest typed regional version (CCGT rows added)
 FIXTURES = Path(__file__).parent / "fixtures" / "defaults_pack"
 
