@@ -71,6 +71,7 @@ def gc07_tables(project) -> list[Table] | OutOfDate | None:
     """The case summary and the judged rows of the stored judgment; None when
     the latest campus run has none. An unreadable judgment, or one whose run lost its manifest,
     raises, so the tracker shows the source as unavailable, never present."""
+    from services import campus_electrical_service as ce
     from services import campus_judgment
     from services.grid_compliance.ssti_source import _text
 
@@ -79,6 +80,8 @@ def gc07_tables(project) -> list[Table] | OutOfDate | None:
         if campus_judgment.judgment_without_run(project):
             raise ValueError("the judged campus run has no manifest")
         return None
+    if ce.closed_now(campus_judgment._run_dir(project)):
+        return None  # the file has switches now, which no pack covers yet: a new run brings none back
     if got["stale"]:
         return OutOfDate(WITHHELD, None, campus_judgment.remedy(project, got))
     cases = got["judgment"]["cases"]

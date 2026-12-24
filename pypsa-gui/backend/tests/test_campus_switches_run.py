@@ -81,7 +81,7 @@ def test_a_campus_with_switches_runs_and_says_what_is_not_calculated(hub, positi
     if position == "open":
         assert (
             rows["campus_voltage"]["no_result_short"]
-            == "No result in 3 of the 3 studied hours."
+            == "No result in 12 of the 12 studied hours."
         )
         assert "First one" not in "".join(
             r.get("not_judged_short", "") for r in out["transformers"]
