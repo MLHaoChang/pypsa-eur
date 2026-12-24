@@ -39,7 +39,7 @@ Revision 6 (E4-11): a staged plan reaches its goal in every stage, not on the
 average year. An older "pass" is marked when its study has more than one stage,
 or does not say how many.
 
-Revision 7 (E4-15): the off-grid stress and sizing take out every grid
+Revision 20 (E4-15): the off-grid stress and sizing take out every grid
 connection at once; before, one import Link at a time. A record from before it
 that holds either is spared only when the one Link it cut is, on that network,
 the whole grid connection.
@@ -51,7 +51,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 7
+ENGINE_REVISION = 20
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -113,7 +113,7 @@ def _calculation_corrected(record: dict, n) -> bool:
     report = record.get("report")
     if _has_mc_figures(report) and _monte_carlo_corrected(record, n):
         return True
-    return made < 7 and _cut_part_of_the_grid(report, n)
+    return made < 20 and _cut_part_of_the_grid(report, n)
 
 
 def _monte_carlo_corrected(record: dict, n) -> bool:
@@ -152,7 +152,7 @@ def _cut_part_of_the_grid(report, n) -> bool:
 
 def _links_cut(report) -> list[str]:
     """The contingencies of a report's off-grid stress and sizing, which were
-    Link names before revision 7."""
+    Link names before revision 20."""
     if not isinstance(report, dict):
         return []
     sections = report.get("sections")
