@@ -405,7 +405,7 @@ def test_bad_store_values_are_refused(col, value):
         _wrap_with_pcs_statcom(n, None)
 
 
-def test_a_multi_period_solve_is_refused():
+def test_a_part_of_the_horizon_over_two_periods_is_refused():
     periods = [2030, 2035]
     n = pypsa.Network()
     n.set_snapshots(pd.MultiIndex.from_product([periods, pd.RangeIndex(2)], names=["period", "timestep"]))
@@ -418,8 +418,9 @@ def test_a_multi_period_solve_is_refused():
     tag_pq_link(n, "trafo", x_pu=X_TR, pf=PF_TR, s_n_mva=S_N, p_cap_mw=P_CAP, pf_req=PF_REQ,
                 statcom_capital_cost=C_STATCOM)
     fn = _wrap_with_pcs_statcom(n, None)
-    with pytest.raises(PcsStatcomRefusal, match="one investment period"):
-        n.optimize(solver_name="highs", extra_functionality=fn, multi_investment_periods=True)
+    with pytest.raises(PcsStatcomRefusal, match="whole horizon"):
+        n.optimize(snapshots=n.snapshots[:3], solver_name="highs", extra_functionality=fn,
+                   multi_investment_periods=True)
 
 
 # ── persistence and fingerprint (GK A conditions 4 and 5) ───────────────────
