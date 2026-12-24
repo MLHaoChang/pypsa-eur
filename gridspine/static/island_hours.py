@@ -355,6 +355,6 @@ def summary(study: IslandStatic, hours) -> dict:
                                      lambda d: d["verdict"] == NOT_DETERMINABLE)]
             + [list(x) for x in _pairs(study.unbalanced, (*_CASE_KEY, "bus"),
                                        lambda d: d["note"].fillna("").str.startswith(NOT_DETERMINABLE))]),
-        "hours_note": None,  # the driver knows how many hours the run has
         "running_rule": RUNNING_RULE,
+        "hours_note": None,  # the driver knows how many hours the run has
     }
