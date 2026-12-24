@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -138,13 +138,16 @@ class Fleet:
         a_look: int = S.DRAWS_A_LOOK,
         confirming: int = S.CONFIRMING_DRAWS,
         behind: Mapping[str, str] | None = None,
-        others: np.ndarray | None = None,
+        others: Mapping[str, np.ndarray] | None = None,
         critical_mwh: float = 0.0,
+        undrawn: tuple[str, ...] = (),
     ):
         """``behind``: the must-stay-on bus (the name of its pocket) that each park behind a feeder stands at.
-        ``others``: MW of the loads that are not critical, per hour, where the critical load (``critical_mwh`` a year)
-        needs figures of its own."""
+        ``others``: MW of the loads that are not critical, per hour, in each pocket by its name and in the whole site
+        ("") where the critical load (``critical_mwh`` a year) needs figures of its own. ``undrawn``: the loads that
+        can stand behind a link whose outages are not drawn."""
         self.others, self.critical_mwh = others, critical_mwh
+        self.undrawn = undrawn
         self.behind = dict(behind or {})
         self.inputs, self.members = inputs, dict(members)
         self.seed, self.stopped = seed, stopped
@@ -240,8 +243,8 @@ class Fleet:
                 inputs,
                 # What a park gives is taken off the load beforehand, so one that is not there gives it back.
                 residual=np.sum([inputs.residual, *parks], axis=0)
-                - (self.others if critical else 0.0),
-                pockets=tuple(self._without(p, out) for p in inputs.pockets),
+                - (self.others[""] if critical else 0.0),
+                pockets=tuple(self._without(p, out, critical) for p in inputs.pockets),
             ),
             draws=size,
             # Made anew for every call: the sampler spawns from it, so a kept one would give other draws.
@@ -250,17 +253,23 @@ class Fleet:
             exclude_storage=out & self._stores,
         )
 
-    def _without(self, p: mc.PocketSpec, out: frozenset[str]) -> mc.PocketSpec:
-        """The pocket without the feeders in ``out``, and with the load that the parks in ``out`` would have covered."""
+    def _without(
+        self, p: mc.PocketSpec, out: frozenset[str], critical: bool
+    ) -> mc.PocketSpec:
+        """The pocket without the feeders in ``out``, and with the load that the parks in ``out`` would have covered.
+        ``critical``: with its critical load alone."""
         there = [k for k, f in enumerate(p.feeders) if f[0] not in out]
         parks = [
             self.inputs.vre_profiles[x]
             for x, name in self.behind.items()
             if name == p.name and x in out
         ]
+        load = np.sum([p.load, *parks], axis=0)
+        if critical:
+            load = np.maximum(load - self.others.get(p.name, 0.0), 0.0)
         return dataclasses.replace(
             p,
-            load=np.sum([p.load, *parks], axis=0),
+            load=load,
             feeders=tuple(p.feeders[k] for k in there),
             feeder_mw=tuple(p.feeder_mw[k] for k in there) if p.feeder_mw else (),
         )
@@ -273,18 +282,23 @@ def fleet_of(
     *,
     demand_mwh: float,
     batteries_fail: bool,
+    loads: Mapping[str, np.ndarray] | None = None,
+    critical: frozenset[str] = frozenset(),
     **options,
 ) -> Fleet:
     """``n`` with every offered unit in it (``members``: the component names per candidate, in the order they are
     added), frozen. ``demand_mwh``: its electrical demand a year. ``batteries_fail``: the simulation makes a battery
     smaller by the share of the time it is out and never takes it away. That is no best case, so where the help of the
-    batteries only stands beside the figure they do not fail. Raises ``NotSupported`` for what this engine cannot
+    batteries only stands beside the figure they do not fail. ``loads``: MW per hour of each electrical load of the
+    site, whose feeders are drawn like those of a must-stay-on bus. ``critical``: those that need figures of their own,
+    none when no goal asks for them. Raises ``NotSupported`` for what this engine cannot
     judge."""
     from services.adequacy.copt import must_take_generators
 
     if len(getattr(n, "investment_periods", [])):
         raise NotSupported("The design cannot be worked out for a site in stages yet.")
-    scope = loop_scope(n)
+    loads = loads or {}
+    n, scope, undrawn = _fed(n, cfg, loads)
     side = fleet_side(n, scope)
     offered = {x for names in members.values() for x in names}
     parks = must_take_generators(side)
@@ -294,9 +308,27 @@ def fleet_of(
     if not batteries_fail:
         whole = tuple(dataclasses.replace(s, q=0.0) for s in inputs.storage)
         inputs = dataclasses.replace(inputs, storage=whole)
-    pockets, behind = _pockets(n, scope, inputs, cfg)
+    pockets, behind, buses = _pockets(n, scope, inputs, cfg)
     inputs = dataclasses.replace(inputs, pockets=pockets)
-    fleet = Fleet(inputs, members, demand_mwh=demand_mwh, behind=behind, **options)
+    others = None
+    if critical:
+        rest = {x: mw for x, mw in loads.items() if x not in critical}
+        others = {"": sum(rest.values(), np.zeros_like(inputs.residual))} | {
+            name: sum(
+                (mw for x, mw in rest.items() if str(n.loads.at[x, "bus"]) in there),
+                np.zeros_like(inputs.residual),
+            )
+            for name, there in buses.items()
+        }
+    fleet = Fleet(
+        inputs,
+        members,
+        demand_mwh=demand_mwh,
+        behind=behind,
+        others=others,
+        undrawn=undrawn,
+        **options,
+    )
     feeders = {f[0] for p in inputs.pockets for f in p.feeders}
     known = {*fleet._unit, *fleet._stores, *inputs.vre_profiles, *feeders}
     if lost := offered - known:
@@ -306,8 +338,37 @@ def fleet_of(
     return fleet
 
 
-def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str, str]]:  # fmt: skip
-    """Every must-stay-on bus behind feeders, with their outages drawn, and the pocket of each park at one. The certificate
+def _fed(n, cfg, loads: Iterable[str]):
+    """``n`` with every bus of a load marked as one that must stay on, so that the outages of its feeders are drawn;
+    what the simulation takes in; and the loads whose feeders cannot be drawn, when the project's own marks stand."""
+    from services.adequacy.copt import must_take_generators
+    from services.adequacy.eh_study import critical_buses
+
+    scope = loop_scope(n)
+    marked = set(critical_buses(n))
+    rest = tuple(x for x in loads if str(n.loads.at[x, "bus"]) not in marked)
+    if not rest:
+        return n, scope, ()
+    every = n.copy()
+    every.buses["eh_critical"] = every.buses.index.isin(
+        marked | {str(n.loads.at[x, "bus"]) for x in rest}
+    )
+    wider = loop_scope(every)
+    if set(wider.excluded_buses) == set(scope.excluded_buses):
+        side = fleet_side(every, wider)
+        drawn = assemble_fleet(
+            every, wider, side=side, vre_assets=must_take_generators(side), cfg=cfg
+        )
+        try:
+            _pockets(every, wider, drawn, cfg)
+            return every, wider, ()
+        except NotSupported:
+            pass
+    return n, scope, rest
+
+
+def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str, str], dict[str, set[str]]]:  # fmt: skip
+    """Every must-stay-on bus behind feeders, with their outages drawn, the pocket of each park at one, and the buses of each. The certificate
     adds those with nothing of their own by a formula; here they are drawn too, so that a set with and one without a battery there compare."""
     from services.adequacy.eh_stages import _critical_pockets
 
@@ -367,4 +428,8 @@ def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str
                 else (),
             )
         )
-    return tuple(out), behind
+    buses = {
+        cf.mc_pocket_name(p): {*map(str, p.buses), *map(str, p.pocket_buses)}
+        for p in pockets
+    }
+    return tuple(out), behind, buses

@@ -401,6 +401,33 @@ def test_the_critical_load_has_its_own_hours_and_the_worst_end_of_the_whole_site
     assert critical(none).low > 100 and none.goal_state == C.NOT_REACHED
 
 
+def with_a_hall(**feeder):
+    """``with_critical``, and 2 MW of the plant in a hall of its own that nobody marked as critical."""
+    n = with_critical(4.0, q=0.0)
+    n.add("Bus", "hall", carrier="AC")
+    n.buses["eh_critical"] = n.buses.index == "vital"
+    n.loads.loc["plant", "p_set"] = 4.0
+    n.add("Load", "press", bus="hall", p_set=2.0)
+    n.add("Link", "hall_cable", bus0="main", bus1="hall", p_nom=20.0, eh_role="feeder", **feeder)  # fmt: skip
+    return n
+
+
+def test_the_cable_of_a_load_that_is_not_critical_counts_for_the_whole_site(tmp_path):
+    n = with_a_hall(outage_rate_value=0.05, mttr_hours=24.0, outage_rate_basis="FOR")
+    base = design(tmp_path, n, hours(3.0, C.CRITICAL_LOAD)).result.baseline.result
+    own, whole = critical(base), figure(base)
+    assert whole.value == pytest.approx(YEAR * 0.05, rel=0.05)
+    assert own.value == own.low == 0 and own.high == whole.high
+    assert "feeders" not in ids(base)
+
+
+def test_a_cable_that_cannot_be_drawn_keeps_the_goal_open(tmp_path):
+    base = design(tmp_path, with_a_hall(), hours(8000.0)).result.baseline.result
+    (kept,) = [x for x in figure(base).held_back if x.id == "feeders"]
+    assert "feeds plant, press is not" in kept.text and kept.effect == C.WORSE
+    assert base.goal_state == C.NOT_DECIDED
+
+
 def test_the_share_of_the_critical_load_is_of_its_own_demand(tmp_path):
     target = dataclasses.replace(share(0.05), subject=C.CRITICAL_LOAD)
     r = design(tmp_path, with_critical(4.0), target).result

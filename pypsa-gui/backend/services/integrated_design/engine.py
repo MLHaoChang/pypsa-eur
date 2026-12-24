@@ -70,7 +70,8 @@ _NO_RUNNING_COST = C.LeftOut(
 _OTHERS_FIRST = C.LeftOut(
     "others_first",
     "The figure of the critical load takes every other load as switched off before it, and as not needed by it, such as "
-    "its cooling. The upper end of its range counts every hour in which any load of the site is short",
+    "its cooling. The upper end of its range counts every hour in which any load of the site is short. Once the project can say that the "
+    "other loads are switched off automatically before the critical one, the range gets narrower",
     C.WORSE,
 )
 #: MW. A generator that gives no more than this stands still.
@@ -467,15 +468,15 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         raise job.Refused(
             "The site has no electrical load, so no interruption can be counted."
         )
-    others, critical_mwh = None, 0.0
+    critical, critical_mwh = frozenset(), 0.0
     if any(t.subject == C.CRITICAL_LOAD for t in goal.targets):
+        critical = frozenset(facts.critical_loads)
         critical_mwh = math.fsum(loads.get(x, 0.0) for x in facts.critical_loads)
         if not critical_mwh:
             raise job.Refused(
                 "The goal is about the critical load, and no load that takes power stands at a bus marked as critical."
             )
-        rest = [x for x in loads if x not in facts.critical_loads]
-        others = offers._demand(n, cfg)[rest].to_numpy(float).sum(axis=1)
+    hourly = offers._demand(n, cfg)
     try:
         fleet = reliability.fleet_of(
             offered.network,
@@ -484,7 +485,8 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
             demand_mwh=math.fsum(loads.values()),
             batteries_fail=facts.grid == C.GRID_ABSENT,
             stopped=run.stopped,
-            others=others,
+            loads={x: hourly[x].to_numpy(float) for x in loads},
+            critical=critical,
             critical_mwh=critical_mwh,
         )
     except reliability.NotSupported as exc:
@@ -496,6 +498,12 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
     )  # fmt: skip
     held_back += [C.LeftOut(k, text, C.WORSE) for k, there, text in stored if there]
     held_back += _several_in_one(n, island, outside, offered)
+    if fleet.undrawn:
+        text = (
+            f"An outage of a cable or transformer that feeds {', '.join(fleet.undrawn)} is not counted, because the "
+            "simulation cannot draw it"
+        )
+        held_back.append(C.LeftOut("feeders", text, C.WORSE))
     no_data = _without_data(n, offered, outside, scope)
     held_back += [C.LeftOut(x, why, C.WORSE) for x, why in no_data.items()]
     imports = {str(m.name) for m in scope.link_models if m.model == "sampled_unit"}
@@ -520,7 +528,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         assumed=_assumed(fleet, offered),
         left_out=(
             *_left_out(offered, fleet, scope, facts.grid == C.GRID_ABSENT),
-            *([_OTHERS_FIRST] if others is not None and others.any() else []),
+            *([_OTHERS_FIRST] if critical and set(loads) - critical else []),
         ),
         critical_mwh=critical_mwh,
         idle=tuple(str(m.name) for m in scope.link_models if m.model == "islanded"),
