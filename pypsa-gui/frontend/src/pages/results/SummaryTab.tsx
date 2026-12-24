@@ -61,6 +61,7 @@ import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../h
 import { verdictWord } from '../hubDesign/verdictWords'
 import { figureName } from '../../utils/figureWords'
 import { headline as studyHeadline } from '../hubDesign/headline'
+import { CORRECTED_REASON, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
 /** The Results tabs a card links to. */
@@ -250,7 +251,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const studyFigure = studyLole == null ? null
     : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
   const studyOrigin = earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
-    + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : '')
+    + (review?.stale === true || studyOutOfDate(study) ? ' (out of date)' : '')
   // A study that certified (or refused to) leads the reliability row: the solve's unserved energy never hides it.
   const studyVerdict = review?.status === 'ok' ? review.summary?.verdict : null
   const studyGoal = review?.status === 'ok' ? review.summary?.target_lole_h : null
@@ -260,8 +261,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // The solve is named only once the read says which one answered: with no dispatch solve it is the study's.
   const solveName = decompositionRead?.served_from === 'study' ? "In the study's solve: "
     : decompositionRead?.served_from === 'live' ? 'In the dispatch solve: ' : ''
-  const reliabilityLine = studyFigure != null
+  const studyLeads = studyFigure != null
     && (studyVerdict === 'pass' || studyVerdict === 'fail' || studyVerdict === 'inconclusive')
+  const reliabilityLine = studyLeads
     ? [`${verdictWord(studyVerdict)}: ${studyFigure.charAt(0).toLowerCase()}${studyFigure.slice(1)}`
         + `${studyGoal != null ? `, goal ${studyGoal} h/yr` : ''}, ${studyOrigin}`,
       solveReliability && `${solveName}${solveReliability}`].filter(Boolean).join(' · ')
@@ -282,8 +284,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
         <div className="p-4 flex flex-col gap-2" data-testid="summary-study-only">
           <p className="text-[13px] font-semibold text-text" data-testid="summary-study-verdict">{studyHeadline(review, report)}</p>
           <SourceRunLine testId="summary-source" source="study" at={study?.finished_at ?? null}
-            outOfDate={(review.stale === true && !earlierSolve) || study?.edited_since_study === true}
+            outOfDate={(review.stale === true && !earlierSolve) || studyOutOfDate(study)}
             missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy || noLocation.missing }, busy: solveBusy }} />
+          {studyCorrected(study) && (
+            <p className="text-[11px] text-warn" data-testid="summary-study-corrected">{CORRECTED_REASON}</p>
+          )}
           {noLocation.message && solveBusy == null && <SiteLocationReason message={noLocation.message} testId="summary-site-location" />}
         </div>
       )
@@ -340,6 +345,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               <span className="font-mono text-text">{fmtCurrency(studyCost)}</span>
             </span>
           )}
+          {fromStudy && decompositionRead?.cost_before_shortfall_out_of_date && (
+            <span data-testid="summary-study-cost-old">
+              Cost before shortfall: not shown. This solve is from an older version of the app. Run the study again.
+            </span>
+          )}
           {!fromStudy && status.objective != null && (!inStrip('system_cost') || objectiveExplains) && (
             <span data-testid="summary-objective"
               title="The solve's own figure, as in the solve message and the status bar. The total system cost is every asset's annualised fixed cost plus operating cost, summed over the periods' years and not discounted; shed load is in neither.">
@@ -353,6 +363,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       <CardRows
         status={status} onOpenTab={onOpenTab} onOpenGroup={onOpenGroup}
         isIn={card => !scopeRead || inScope(flowScope, card)}
+        studyCorrected={studyCorrected(study) && (studyLeads || (studyFigure != null && solveReliability == null))}
         headline={{
           // The strip above already carries the total cost and the unserved energy.
           capacity: !c ? null
@@ -511,12 +522,14 @@ const ROW_HINT: Partial<Record<CardGroupId, string>> = {
   handoff: 'Reports and exports.',
 }
 
-function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, openReports, openScorecard }: {
+function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, studyCorrected, openReports, openScorecard }: {
   status: SimulationStatus | undefined
   onOpenTab: (t: SummaryLink) => void
   onOpenGroup?: (g: CardGroupId) => void
   isIn: (card: ScopeCardId) => boolean
   headline: Partial<Record<CardGroupId, string | null>>
+  /** The reliability row shows a figure of a study that an app update corrected since. */
+  studyCorrected: boolean
   openReports: () => void
   openScorecard: () => void
 }) {
@@ -540,6 +553,9 @@ function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, openReports,
                 {g.id === 'grid' && headline.grid && (
                   <>{' '}<button type="button" data-testid="summary-grid-scorecard" onClick={openScorecard}
                     className="text-link underline underline-offset-2 hover:text-accent">{CONNECTION_WORDS.openScorecard}</button></>
+                )}
+                {g.id === 'reliability' && studyCorrected && (
+                  <span className="block text-warn" data-testid="summary-row-corrected">{CORRECTED_REASON}</span>
                 )}
               </span>
               {hasResults && fresh !== 'fresh' && <StatePill state={fresh} />}

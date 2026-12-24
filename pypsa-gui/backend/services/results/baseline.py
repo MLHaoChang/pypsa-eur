@@ -81,12 +81,6 @@ def _first_period(n) -> int | None:
     return int(periods[0]) if periods is not None and len(periods) else None
 
 
-def charges_no_capex(row) -> bool:
-    """A fixed asset typed at 0, or untyped at no capital cost: it is on the site already."""
-    typed = _num(row.get("overnight_cost"))
-    return typed == 0.0 or (typed is None and not (_num(row.get("capital_cost")) or 0.0) > 0.0)
-
-
 def plan_baseline(n, owned: list[tuple[str, str]], *,
                   meter_links: tuple[str, ...] | list[str] = ()) -> BaselinePlan:
     """Which owned rows the baseline removes or keeps (see the module docstring)."""
@@ -113,7 +107,7 @@ def plan_baseline(n, owned: list[tuple[str, str]], *,
                 removed.append((comp, name, keep))
                 if typed == 0.0:
                     flags.append(f"baseline_free_capacity:{name}")
-        elif charges_no_capex(df.loc[name]):
+        elif typed == 0.0 or (typed is None and not (_num(df.at[name, "capital_cost"]) or 0.0) > 0.0):
             # charged no capex (typed 0, or untyped at no capital cost): it stays
             kept.append((comp, name))
         else:
@@ -342,7 +336,8 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
         with PyPSAService.solving_context(ctx):
             status, condition = solve(conf, base, threading.Lock(), threading.Event(),
                                       queue.SimpleQueue(),
-                                      state_update=lambda **kw: sink.update(kw))
+                                      state_update=lambda **kw: sink.update(kw),
+                                      uc_check=False)
         return base, sink, status, condition
 
     base, sink, status, condition = attempt(copy.copy(cfg))

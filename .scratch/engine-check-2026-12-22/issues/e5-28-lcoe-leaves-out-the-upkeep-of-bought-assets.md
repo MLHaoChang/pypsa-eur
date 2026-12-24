@@ -3,7 +3,7 @@
 
 # E5-28: the LCOE leaves out the upkeep of what the project buys
 
-Status: ready-for-agent
+Status: done (#3146 for the figure, #3248 for the tests and the missing reason)
 Rank: A
 
 ## What happens
@@ -20,4 +20,4 @@ An investment case with a comparison site shows an LCOE without the upkeep and r
 
 ## Fix
 
-A cost line of one of the project's own assets counts for what the investment adds: the case's amount less the comparison site's. The running cost of an existing set that takes over hours from another one is no cost of the investment. Shared lines of no project asset stay netted, value lines stay out. Stored cases it reaches read out of date.
+#3146 (E5-02) corrected the figure: `added_energy.added_costs` nets the running cost of the owner's units with its sign. #3248 keeps the example above as a test on a solved case, with two for E5-29 (bought gas counted as electricity, tonnes and kilograms counted as MWh), and gives a case that makes no electricity and has no comparison site its reason: its LCOE was empty without one.

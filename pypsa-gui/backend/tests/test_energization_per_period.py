@@ -477,8 +477,7 @@ def test_d2a_an_unscheduled_network_keeps_its_pre_02b_key_and_reads_fresh():
     n = build_eh_datacenter()  # the real template, no schedule
     assert E.energization_frame(n) is None
     key = _ic_key(n)
-    # `case_rules` is the LCOE's rule for a plant with running cost (E5-28), not the schedule's.
-    assert set(key[1]) == PRE_02B_PARTS | {"case_rules"}
+    assert set(key[1]) == PRE_02B_PARTS
     assert key == _pre_02b(key)  # byte-identical hash and parts
     status = staleness(_ic_stored(_pre_02b(key)), _ic_key(n))
     assert status["stale"] is False and status["reason"] is None

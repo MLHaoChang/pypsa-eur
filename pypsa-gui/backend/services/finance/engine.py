@@ -28,7 +28,8 @@ tenor, `not_deducted`, or — with fees and no choice — not established.
 
 LCOE (SAM's `lcoe_nom`, verified on all oracle cases to 1e-12): (NPV of the
 operating revenue − NPV of the post-tax equity cash) / NPV of the degraded
-generation, at the cost of equity; real: the energy discounted at the real
+electricity, at the cost of equity (with a comparison site, of the cost and the
+electricity the investment adds: `added_energy`); real: the energy discounted at the real
 rate (1 + r)/(1 + inflation) − 1.
 
 Every metric whose inputs are not established is None, with the section's
@@ -42,6 +43,14 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import brentq
 
+from services.finance.added_energy import (
+    COST_NOT_ADDED,
+    NO_ELECTRICITY,
+    NOT_ESTABLISHED,
+    added_costs,
+    added_energy,
+    product_reason,
+)
 from services.finance.case import (
     CONTRACT_CLASS, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
@@ -83,8 +92,8 @@ class FinanceResult:
     # The storage LCOS block (`services.finance.lcos.storage_lcos`; owner
     # decision 6): per asset and in total; the totals are also in `metrics`.
     lcos: dict = field(default_factory=dict)
-    # The LCOE's own inputs per year (checked-results S8b): the generation it
-    # divides by and the value it starts from, so the figure can be rebuilt
+    # The LCOE's own inputs per year (checked-results S8b): the added
+    # electricity it divides by and the value it starts from, so the figure can be rebuilt
     # from the report. Empty when the LCOE is not established.
     lcoe_inputs: dict = field(default_factory=dict)
 
@@ -371,26 +380,30 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
         plcr = _cover_ratio(debt.cfads, rates, c, tl.analysis_years, debt.amount)
     m["llcr"], m["plcr"] = llcr, plcr
     # LCOE (SAM's definition, generalised — WP4.5 review B2): (PV of the
-    # investment's value gross of its own operating costs − PV of the post-tax
-    # equity cash) / PV of its generation, i.e. PV of everything the energy
-    # costs. The value = incremental operating cash + the asset costs (fom,
-    # costs — every actual line with no counterfactual counterpart); without
-    # a counterfactual it is SAM's revenue exactly.
-    energy = [e for e in op.energy_mwh.values()]
+    # investment's value gross of the operating costs it adds − PV of the
+    # post-tax equity cash) / PV of the electricity it adds, i.e. PV of
+    # everything that electricity costs (`added_energy`, E5-02). Without a
+    # counterfactual it is SAM's revenue and generation exactly.
     lcoe = lcoe_r = None
     lcoe_inputs: dict = {}
-    if energy and all(e is not None for e in energy) and inc_net is not None and \
-            cash["equity_post_tax"] is not None and fin.cost_of_equity is not None:
-        e_tot = np.sum(energy, axis=0)
-        value = inc_net + _asset_costs(op, case, cf_op)
+    e_tot = why = None
+    if (op.electricity() or case.counterfactual) and inc_net is not None and cash["equity_post_tax"] is not None and \
+            fin.cost_of_equity is not None:
+        e_tot, why = added_energy(case, op, cf_op, fin.cost_of_equity)
+    elif not op.electricity() and not case.counterfactual:
+        why = product_reason(case) or NO_ELECTRICITY
+    if e_tot is not None:
+        value = inc_net + added_costs(op, cf_op)
         r = fin.cost_of_equity
         k = np.arange(n)
         d = powers(1.0 + r, k)
         num = float(np.sum(value / d) - np.sum(cash["equity_post_tax"] / d))
         de = float(np.sum(e_tot / d))
         lcoe_inputs = {"energy_mwh": e_tot, "value": value}
-        lcoe = num / de if de > 0 else None
-        if de > 0:
+        if why is None and case.counterfactual and num <= 0:
+            why = COST_NOT_ADDED
+        lcoe = num / de if de > 0 and why is None else None
+        if lcoe is not None:
             if fin.price_basis == "real":
                 # The cash is already constant money (GS Q6): real = nominal.
                 lcoe_r = lcoe
@@ -406,11 +419,10 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                     lcoe_r = num / de_r
                 else:
                     flags_m.append("lcoe_real_not_established:no_discounted_generation")
-        if case.counterfactual:
+        if case.counterfactual and why is None:
             flags_m.append("lcoe_on_incremental_value")
-            flags_m += [f"lcoe_leaves_out_running_cost:{a}" for a in _running_cost_left_out(op, case, cf_op)]
-            if (more := _shared_running_cost(op, case, cf_op)) > 0.5:
-                flags_m.append(f"lcoe_leaves_out_shared_running_cost:{more:.0f}:{fin.currency}")
+    if why is not None:
+        flags_m.append(NOT_ESTABLISHED + why)
     m["lcoe_nominal_per_mwh"], m["lcoe_real_per_mwh"] = lcoe, lcoe_r
     # Storage LCOS (owner decision 6): None with its reasons when not
     # established; a case without storage adds no flag.
@@ -454,73 +466,6 @@ def _basis_flags(case: FinanceCase) -> list[str]:
             if ln.esc_class == CONTRACT_CLASS and ln.indexation not in (None, 0.0):
                 out.append(f"real_basis_with_escalation:contract:{ln.contract_id or ln.key}")
     return sorted(set(out))
-
-
-def _asset_costs(op: Operating, case: FinanceCase, cf_op: Operating | None = None) -> np.ndarray:
-    """The investment's own costs per year (> 0): the cost part of every
-    actual line with no counterpart in the counterfactual (the shared bill,
-    commodity and connection keys stay netted as savings) — WP4.5 review r2.
-    A cost line of one of the case's own assets that the counterfactual books
-    too counts for what the investment adds to it: the comparison site books a
-    new asset's upkeep at a size near 0, so its key is there without its cost.
-    The running cost counts for a bought asset only: existing sets that share
-    the hours in another way than on today's site are no cost of the investment.
-    The adapter's C5 bill-effect pair (`DEGRADATION_SOURCE`) is avoided-bill
-    value, not a cost of the investment: skipped (WP4.6a review B1). So is the
-    settlement of a sale (`TemplateLine.sale`), which is negative revenue in a
-    year it loses (E5-01): the LCOE does not depend on how a contract's cash is
-    written. Without a counterfactual, net + these = the operating revenue less
-    what the losing sales pay. (A year whose export earns less than nothing
-    still counts here as a cost.)"""
-    shared = {ln.key for t in case.counterfactual for ln in t.lines}
-    bought = {a.name: a.overnight_cost != 0.0 for a in case.assets}
-    out = np.zeros(op.tl.n)
-    for key, arr in op.lines.items():
-        meta = op.line_meta.get(key)
-        if meta is not None and meta.value_not_cost:
-            continue
-        if arr is not None and key not in shared:
-            out += np.clip(-arr, 0.0, None)
-        elif arr is not None and cf_op is not None and meta is not None and meta.source == "asset":
-            name = (meta.source_id or "").split(":", 2)[-1]
-            if name not in bought or not (bought[name] or meta.stream == "fom"):
-                continue
-            out += _added_cost(arr, cf_op.lines[key])
-    return out
-
-
-def _added_cost(arr: np.ndarray, cf_arr: np.ndarray) -> np.ndarray:
-    """The cost per year (> 0) a line has above the counterfactual's."""
-    return np.clip(np.clip(-arr, 0.0, None) - np.clip(-cf_arr, 0.0, None), 0.0, None)
-
-
-def _running_cost_left_out(op: Operating, case: FinanceCase, cf_op: Operating | None) -> list[str]:
-    """The assets that grow at a typed price of 0 (`baseline_free_capacity`) and run more than on the
-    comparison site: `_asset_costs` leaves their added running cost out, so the case says so."""
-    if cf_op is None:
-        return []
-    return sorted(a.name for a in case.assets if f"baseline_free_capacity:{a.name}" in case.flags and any(
-        arr is not None and cf_op.lines.get(key) is not None and meta.source == "asset" and meta.stream != "fom"
-        and (meta.source_id or "").split(":", 2)[-1] == a.name and _added_cost(arr, cf_op.lines[key]).max() > 0.5
-        for key, arr in op.lines.items() if (meta := op.line_meta.get(key)) is not None))
-
-
-def _shared_running_cost(op: Operating, case: FinanceCase, cf_op: Operating | None) -> float:
-    """What all that the project did not buy (existing sets, fuel supplies) costs more to run than on the
-    comparison site, a year on average over the operating years: sets that only swap hours cancel out.
-    `_asset_costs` leaves it out, so the case says so. The grid supply is part of the bill, and
-    `_running_cost_left_out` names the assets that grow at a price of 0."""
-    if cf_op is None:
-        return 0.0
-    named = {a.name for a in case.assets if a.overnight_cost != 0.0 or f"baseline_free_capacity:{a.name}" in case.flags}
-    more = 0.0
-    for key, arr in op.lines.items():
-        meta = op.line_meta.get(key)
-        if (arr is not None and cf_op.lines.get(key) is not None and meta is not None and meta.source == "asset"
-                and meta.stream not in ("fom", "energy_import")
-                and (meta.source_id or "").split(":", 2)[-1] not in named):
-            more += float(np.sum(cf_op.lines[key] - arr))
-    return more / op.tl.analysis_years
 
 
 def _stage_vintages(case: FinanceCase, tl: Timeline, op: Operating) -> tuple:

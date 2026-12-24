@@ -784,8 +784,43 @@ def matching_input_fingerprint(ctx, recorded, *, exact=False):
     return recorded if recorded is not None and recorded in digests else current
 
 
+def only_rules_changed(ctx) -> bool:
+    """Whether the stored solve is out of date only because the app's solve rules changed."""
+    from services.provenance_graph import runs
+
+    return runs.only_rules_changed(ctx)
+
+
+def solve_is_current(ctx, *, exact=False) -> bool | None:
+    """Whether the last solve's figures are those of today's inputs AND of the solve rules the app has today
+    (`solve_rules`); None when no solve recorded its inputs. A reader that judges a stored solve asks this one
+    function, so it cannot forget one half. `exact`: against the exact fingerprint."""
+    from services.solver import solve_rules
+
+    key = "assistant_solve_exact_input_fingerprint" if exact else "assistant_solve_input_fingerprint"
+    recorded = (getattr(ctx.network, "meta", None) or {}).get(key)
+    if not recorded:
+        return None
+    return recorded == matching_input_fingerprint(ctx, recorded, exact=exact) and not solve_rules.outdated_in(ctx)
+
+
 def _digest_sets(ctx, forms):
-    """`{exact: (newest digest, frozenset of every vouching recipe's digest)}` for each form, from one walk."""
+    """`{exact: (newest digest, frozenset of every vouching recipe's digest)}` for each form, from one walk.
+
+    A second walk vouches for a run recorded before `inactive_parts`, when PyPSA could give the slack role to a
+    switched-off generator: its digest holds that choice, with the same inputs. Only a network with one needs it."""
+    found = _recipe_digest_sets(ctx, forms)
+    snapshot = _solve_snapshot(ctx.network)
+    if (ctx.network if snapshot is None else snapshot).generators["active"].astype(bool).all():
+        return found
+    from services.solver.inactive_parts import pypsa_topology
+    earlier = _input_digests(ctx, forms, vouching_recipes(), topology=pypsa_topology)
+    return {exact: (newest, known | {digest for (form, _), digest in earlier.items() if form == exact})
+            for exact, (newest, known) in found.items()}
+
+
+def _recipe_digest_sets(ctx, forms):
+    """`_digest_sets` under the topology step this process runs."""
     vouching = vouching_recipes()
     if len(vouching) == 1:
         digests = _input_digests(ctx, forms)
@@ -823,7 +858,7 @@ def _network_input_fingerprint(ctx, *, exact=False):
     return input_digest_set(ctx, exact=exact)[0]
 
 
-def _input_digests(ctx, forms, recipes=None):
+def _input_digests(ctx, forms, recipes=None, **walk):
     """`{exact: digest}` for each form in `forms` (False: plain, True: exact) under the newest recipe, from one
     private copy and one pass over it: the copy, the topology and every read outside the frames are shared, and
     each form's parts are the text and order its own hash has always had. The walk's index texts
@@ -831,15 +866,15 @@ def _input_digests(ctx, forms, recipes=None):
     still from the one walk."""
     token = _INDEX_TEXTS.set({})
     try:
-        return _walk_digests(ctx, forms) if recipes is None else _walk_digests(ctx, forms, recipes)
+        return _walk_digests(ctx, forms) if recipes is None else _walk_digests(ctx, forms, recipes, **walk)
     finally:
         _INDEX_TEXTS.reset(token)
 
 
-def _walk_digests(ctx, forms, recipes=None):
+def _walk_digests(ctx, forms, recipes=None, topology=None):
     """`_input_digests`' walk: `{exact: digest}` under the newest recipe, or, given `recipes`,
     `{(exact, version): digest}`. The network parts are written once; each recipe adds its own config line and
-    user time-series tail."""
+    user time-series tail. ``topology`` replaces the network's own topology step."""
     # PyPSA assigns a slack control while solving. Canonicalise controls on a
     # private copy, retaining user PV/slack choices, rather than mistaking the
     # deterministic PQ→Slack assignment for a parameter edit.
@@ -847,7 +882,7 @@ def _walk_digests(ctx, forms, recipes=None):
     # from, never its own transient changes (the reader's config still counts).
     snapshot = _solve_snapshot(ctx.network)
     n = _network_copy(ctx.network if snapshot is None else snapshot)
-    n.determine_network_topology()
+    n.determine_network_topology() if topology is None else topology(n)
     for subnet in n.sub_networks.obj:
         subnet.find_bus_controls()
     _canonical_branch_carriers(n)
@@ -995,6 +1030,11 @@ def _walk_digests(ctx, forms, recipes=None):
     if part is not None:
         both("contingency-dispatch/1")
         both(part)
+    # Grid audit 01: a run solved before `inactive_parts` kept a switched-off line or transformer in its
+    # loops, so its flows and cost may be wrong. The mark makes such a run out of date; appended only when
+    # a passive branch is switched off (`active` itself is hashed above).
+    if any((~n.static(cls)["active"].astype(bool)).any() for cls in n.passive_branch_components):
+        both("inactive-branches/1")
     newest_only = recipes is None
     recipes = INPUT_RECIPES[:1] if newest_only else recipes
     cfg = ctx.solver_state["solver_config"]
@@ -1313,3 +1353,6 @@ def _record_solve_inputs(network, config):
     network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again
     network.meta["assistant_solve_input_fingerprint"] = plain_digest
     network.meta["assistant_solve_exact_input_fingerprint"] = exact_digest
+    from services.solver import solve_rules
+
+    solve_rules.record(network, config)

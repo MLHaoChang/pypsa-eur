@@ -360,7 +360,12 @@ def _worksheet_section(worksheet: dict | None) -> EvidenceSection:
 def _headline(eh_report: dict | None) -> dict[str, Any]:
     if not isinstance(eh_report, dict):
         return {}
-    return {key: copy.deepcopy(eh_report.get(key)) for key in HEADLINE_KEYS}
+    headline = {key: copy.deepcopy(eh_report.get(key)) for key in HEADLINE_KEYS}
+    if not isinstance(headline["tea"], dict):  # an odd value in a stored report counts as absent
+        headline["tea"] = None
+    if isinstance(note := eh_report.get("cost_note"), str) and note:  # why the cost at target is withheld
+        headline["cost_note"] = note
+    return headline
 
 
 _PERIOD_BASIS = {"npv_multi_period": "NPV-discounted multi-period"}
@@ -369,6 +374,11 @@ _PERIOD_BASIS = {"npv_multi_period": "NPV-discounted multi-period"}
 def _period_basis(value: Any) -> str:
     """A cost basis in words: a multi-period total is discounted, say so."""
     return _PERIOD_BASIS.get(value, F.fmt_text(value))
+
+
+def _shed_unit(payload: dict) -> str:
+    """The solve weighs shed hours by each period's years, so only a one-period study's count is per year."""
+    return "h, sum over all years of the horizon" if payload.get("period_basis") == "npv_multi_period" else "h/yr"
 
 
 # ── disclosures and the negative space ───────────────────────────────────
@@ -459,6 +469,8 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
     if cost != F.NOT_ESTABLISHED:
         cost += (f" ({_period_basis(headline.get('period_basis'))}; "
                  f"excludes load-shedding cost)")
+    elif headline.get("cost_note"):
+        cost = headline["cost_note"].removeprefix("The cost at target is ")
     lcoh = F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)
     if lcoh == F.NOT_ESTABLISHED and tea.get("lcoh_note"):
         lcoh = f"{F.NOT_ESTABLISHED} — {tea['lcoh_note']}"
@@ -466,13 +478,13 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
         ("Archetype", F.fmt_text(headline.get("archetype"))),
         ("ENS cap (‱ of demand)", F.fmt_number(headline.get("ens_cap_permyriad"), digits=2)),
         ("Achieved ENS (‱ of demand)", F.fmt_number(headline.get("achieved_ens_permyriad"), digits=2)),
-        ("Achieved shed hours (h/yr)", F.fmt_number(headline.get("achieved_shed_hours"), digits=1)),
+        (f"Achieved shed hours ({_shed_unit(headline)})", F.fmt_number(headline.get("achieved_shed_hours"), digits=1)),
         (FW.label("expected_shortfall"),
          F.fmt_number(headline.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
         ("Cost at target", cost),
         # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
         (FW.name("study_cost_per_mwh"),
-         F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)),
+         _study_cost_per_mwh(tea)),
         ("LCOH", lcoh),
         ("Pack hash", F.fmt_text(headline.get("pack_hash"))),
         ("Assumptions hash", F.fmt_text(headline.get("assumptions_hash"))),
@@ -510,14 +522,20 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
 
 
 def _t_certification(payload: dict) -> EvidenceTable:
+    # The sampler's interval and EUE count the whole horizon; the LOLE and its target are per year.
+    ci, years = payload.get("lole_ci"), payload.get("horizon_years")
+    per_year = isinstance(years, (int, float)) and years > 0
+    if per_year and isinstance(ci, (list, tuple)):
+        ci = [x / years if isinstance(x, (int, float)) else x for x in ci]
+    whole = f" over {years:g} years" if per_year and years != 1 else ""
     rows = [
         ("Metric", F.fmt_text(payload.get("metric"))),
         ("Target LOLE", F.fmt_number(payload.get("target_lole_h"), unit="h/yr", digits=2)),
         (FW.name("expected_shortfall"),
          F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
-        ("LOLE interval", F.fmt_ci(payload.get("lole_ci"), unit="h/yr")),
-        ("EUE", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
-        ("EUE interval", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
+        ("LOLE interval", F.fmt_ci(ci, unit="h/yr" if per_year else "h over the whole horizon")),
+        (f"EUE{whole}", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
+        (f"EUE interval{whole}", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
         ("Draws (sampled / requested)",
          f"{F.fmt_number(payload.get('n_samples'))} / "
          f"{F.fmt_number(payload.get('draws_requested'))}"),
@@ -527,6 +545,14 @@ def _t_certification(payload: dict) -> EvidenceTable:
         ("Engine / fidelity",
          f"{F.fmt_text(payload.get('engine'))} / {F.fmt_text(payload.get('fidelity'))}"),
     ]
+    clock = payload.get("clock")
+    if isinstance(clock, dict):  # E4-03: only when a step is not one hour
+        notes = clock.get("notes")
+        notes = notes if isinstance(notes, list) else []
+        rows.append(("Time steps", F.fmt_text(
+            " ".join(x for x in notes if isinstance(x, str)))))
+    if payload.get("repair_note"):
+        rows.append(("Longest repair", F.fmt_text(payload["repair_note"])))
     return _kv("certification", rows,
                "MC LOLE certification of the fixed plan (sampled: the "
                "interval travels with the mean)",
@@ -552,7 +578,7 @@ def _t_frontier(payload: dict) -> EvidenceTable:
     return EvidenceTable(
         table_id="frontier",
         columns=["Target (‱)", "Status", "Total system cost", "ENS (MWh)",
-                 "Shed hours (h/yr)"],
+                 f"Shed hours ({_shed_unit(payload)})"],
         rows=rows,
         caption=(f"Cost of reliability, one full expansion solve per target; "
                  f"{_period_basis(payload.get('period_basis'))}; excludes "
@@ -899,11 +925,20 @@ def _t_expert_rows(payload: dict) -> EvidenceTable:
         source_path=f"/sections/{WORKSHEET_SECTION}/payload/manual_rows")
 
 
+def _study_cost_per_mwh(tea: dict) -> str:
+    """The study's cost per MWh, or why it has none."""
+    value = F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)
+    note = tea.get("lcoe_note")
+    if value != F.NOT_ESTABLISHED or not (isinstance(note, str) and note):
+        return value
+    return note.removeprefix("The cost per MWh is ")
+
+
 def _t_tea(tea: dict) -> EvidenceTable:
     rows = [
         # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
         (FW.name("study_cost_per_mwh"),
-         F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)),
+         _study_cost_per_mwh(tea)),
         ("LCOH", F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)),
         ("LCOH status", F.fmt_status(tea.get("lcoh_status"))),
         ("Notes", F.fmt_text(tea.get("notes"))),
@@ -974,7 +1009,7 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
     tea = headline.get("tea")
     if isinstance(tea, dict) and (tea or ok("tea") is not None):
         out["tea"] = _t_tea(tea)
-    elif (p := ok("tea")) is not None:
+    elif isinstance(p := ok("tea"), dict):
         out["tea"] = _t_tea(p)
     gates = headline.get("gates")
     if isinstance(gates, dict) and (gates or ok("gates") is not None):
