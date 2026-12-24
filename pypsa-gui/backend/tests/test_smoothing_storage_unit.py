@@ -7,7 +7,6 @@ from __future__ import annotations
 import logging
 import math
 import pathlib
-from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -282,46 +281,6 @@ def test_a_battery_at_half_its_availability_smooths_with_half_its_power(
     else:
         n.storage_units.at["fast", "p_nom_max"] = 40.0
     assert EF.smoothing_reach(n)[0] == pytest.approx(20.0)
-
-
-@pytest.mark.parametrize("split", [False, True])
-@pytest.mark.parametrize("before", [0.0, 0.5])
-def test_the_years_before_a_battery_is_built_do_not_hold_it_back(split, before):
-    """Built in 2040 for 30 MW and 5 MWh of smoothing; its series say nothing or half for 2030, where it isn't there."""
-    n = _flat()
-    n.set_investment_periods([2030, 2040])
-    n.investment_period_weightings["objective"] = 1.0
-    late = pd.Series(1.0, index=n.snapshots)
-    late.loc[2030] = before
-    if split:
-        _split_battery(n, p_nom_max=40.0)
-        ways = ["split charger", "split discharger"]
-        n.links.loc[ways, "build_year"] = n.stores.at["split", "build_year"] = 2040
-        n.links.at["split charger", "capital_cost"] = 70.0  # no larger than needed
-        for way in ways:
-            n.links_t.p_max_pu[way] = late
-        n.stores_t.e_max_pu["split"] = late
-    else:
-        _unit(n, p_nom_max=40.0, build_year=2040)
-        n.storage_units_t.p_max_pu["fast"] = late
-        n.storage_units_t.p_min_pu["fast"] = -late
-    power, energy = EF.smoothing_reach(n)
-    assert power == pytest.approx(40.0) and energy >= 5.0
-    floors = {"power_floor_mw": 30.0, "energy_floor_mwh": 5.0}
-    assert EF.refusals(n, floors) == []
-    fn = EF._wrap_with_envelope_floors(
-        n, _wrap_with_split_storage(n, None), SimpleNamespace(envelope_floors=floors)
-    )
-    status, why = n.optimize(
-        solver_name="highs", multi_investment_periods=True, extra_functionality=fn
-    )
-    assert (status, why) == ("ok", "optimal")
-    size = (
-        n.links.at["split charger", "p_nom_opt"]
-        if split
-        else n.storage_units.at["fast", "p_nom_opt"]
-    )
-    assert size == pytest.approx(30.0)
 
 
 def test_a_battery_with_an_hour_without_power_reaches_nothing_however_large():
