@@ -13,9 +13,13 @@ the feedback run. So a reason names the copies there, and nothing that the user 
 
 from __future__ import annotations
 
+import logging
+
 from services import project_meta, site_facts, template_marker
 from services.study_chain import bundle as B
 from services.study_chain import record as R
+
+logger = logging.getLogger(__name__)
 
 #: The app marks the stage on this project; only in the copies that a page makes from it; or not at all yet.
 HERE, ELSEWHERE, NOT_YET = "here", "elsewhere", "not_yet"
@@ -38,14 +42,18 @@ def writers(stage: str) -> list[str]:
     )
 
 
-def draws_diagram(n) -> bool:
-    """Whether the copies can draw the reliability diagram of the network."""
+def draws_diagram(n) -> bool | None:
+    """Whether the copies can draw the reliability diagram of the network; None for a damaged network, which is no
+    reason to refuse the chain's read."""
     from services.adequacy.rbd import template_rbd
 
     try:
         template_rbd(n)
     except ValueError:
         return False
+    except Exception:  # noqa: BLE001 - e.g. a link to a bus that is not there
+        logger.warning("the reliability diagram cannot be checked", exc_info=True)
+        return None
     return True
 
 

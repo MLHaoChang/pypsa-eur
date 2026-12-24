@@ -19,6 +19,7 @@ from harness import catalogue
 from harness.workflows import get as get_workflow
 from services import chat_service, chat_tools, study_chain
 from services.pypsa_service import PyPSAService
+from services.study_chain import marking
 from services.study_chain import record as R
 
 TEMPLATES = sorted(
@@ -213,3 +214,16 @@ def test_without_a_critical_bus_the_copies_are_no_way_to_reliability(site):
     assert "Three futures" in reasons[R.STAGE_LABELS["inputs"]]
     err, _, gate = _call(site, "study_chain_gate", {"stage": "ram"})
     assert err is None and "Critical bus" in gate and "Three futures" not in gate
+
+
+@pytest.mark.parametrize("site", ["eh_datacenter", "eh_microgrid"], indirect=True)
+def test_a_link_to_a_bus_that_is_gone_does_not_stop_the_study(site):
+    n = site["ctx"].network
+    critical = n.buses.index[n.buses["eh_critical"].fillna(False).astype(bool)][0]
+    feeder = n.links.index[n.links["bus1"] == critical][0]
+    n.remove("Bus", n.links.at[feeder, "bus0"])
+    assert marking.draws_diagram(n) is None
+    r = site["client"].get(f"/api/projects/{site['name']}/study-chain")
+    assert r.status_code == 200, r.text
+    err, _, gate = _call(site, "study_chain_gate", {"stage": "ram"})
+    assert err is None and "can't be finished on this project yet" in gate
