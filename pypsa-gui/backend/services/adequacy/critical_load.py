@@ -136,5 +136,7 @@ def note_field(ctx) -> dict:
     """``note`` as a payload field; empty when there is none, so every other payload
     keeps its keys."""
     n = getattr(ctx, "network", None)
-    found = note(n, sidecar(getattr(ctx, "storage_dir", None))) if n is not None else None
+    found = (
+        note(n, sidecar(getattr(ctx, "storage_dir", None))) if n is not None else None
+    )
     return {"critical_load_note": found} if found else {}
