@@ -59,9 +59,9 @@ def _cells_wear(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
-#: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
-#: budget or limits per period, which no rule reaches today. The first rule that reaches such a year brings that check
-#: with it (E1-23).
+#: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
+#: flat year with no growth, CO2 price, investment budget or limits per period, so of these only the battery wear
+#: reaches them. A new rule that reaches such a year is added there too.
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
