@@ -1494,8 +1494,8 @@ def _unstated_in_run(run: Path, network_sha256: str, campus_sha256: str) -> bool
 def unstated_not_recorded(run: Path) -> bool:
     """The run has two links that may be one connection and does not say so: its results are from before the
     check, so a pass among them does not count. Reads the project once per run."""
-    if not (run / cs.CAMPUS_MANIFEST).is_file():
-        return False
+    if not (run / cs.CAMPUS_MANIFEST).is_file() or not (run / CAMPUS_FILE).is_file():
+        return False                                       # without its campus file no stage reads the run either
     m = json.loads((run / cs.CAMPUS_MANIFEST).read_text())
     if m.get(cs.UNSTATED) or not m.get("network_path"):
         return False

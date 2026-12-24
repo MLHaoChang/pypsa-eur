@@ -737,7 +737,7 @@ def test_a_compliance_row_drops_only_what_the_open_question_overrides(
     campus = {pair: {"IMP": {}, "EXP": {}}}
     monkeypatch.setattr(campus_study, "run_unstated", lambda run: unstated)
     monkeypatch.setattr(
-        campus_study, "_run_campus_spec", lambda run: {"campus": campus}
+        campus_study, "_run_campus_spec", lambda run, study: {"campus": campus}
     )
     ours = "EXP+IMP: 2 x 40 MVA recommended (now 20 MVA)"
     other = "PARK: 1 x 25 MVA recommended (now 16 MVA)"
@@ -746,6 +746,8 @@ def test_a_compliance_row_drops_only_what_the_open_question_overrides(
         "pcc_reactive": "passes within the solver tolerance; 3 Mvar",
         "switchgear": "passes on its rating; every bus",
         "pcc_voltage": "passes at every hour",
+        "switch_loading": "BC: 40 %",
+        "switch_fault_level": "BC: 18 kA",
     }
     table = pd.DataFrame({"check": list(rows), "detail": list(rows.values())})
     table[["status_as_is", "status_with_measures"]] = "pass"
@@ -755,7 +757,9 @@ def test_a_compliance_row_drops_only_what_the_open_question_overrides(
     assert detail["switchgear"].startswith(rows["switchgear"])
     assert detail["pcc_voltage"] == rows["pcc_voltage"]
     assert status["switchgear"] == status["pcc_voltage"] == "pass"
-    assert status["pcc_reactive"] == "unknown"
+    assert status["pcc_reactive"] == status["switch_loading"] == "unknown"
+    assert status["switch_fault_level"] == "pass"
+    assert "higher fault level" in detail["switch_fault_level"]
     if pair == "cables":  # no transformer is half of the connection
         assert status["transformer_loading"] == "pass"
         assert detail["transformer_loading"] == rows["transformer_loading"]

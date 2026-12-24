@@ -595,10 +595,17 @@ def _claim(eid, taken, what):
     return eid
 
 
-def _peak_load(n, lname) -> float:
+def _peak_load(n, lname, skipped) -> float:
     """A load's highest power, from the series the hourly results take (``_injection``): the served power of a solve,
-    which has the plan's load growth in it, else the set point."""
-    return -float(_injection(n, "loads", "loads_t", lname, lname, solved=False).min())
+    which has the plan's load growth in it, else the set point. A served power that is no number leaves the set point,
+    and ``skipped`` says so."""
+    try:
+        return -float(_injection(n, "loads", "loads_t", lname, lname, solved=False).min())
+    except (TypeError, ValueError):
+        p_set = n.loads_t.p_set
+        peak = float(p_set[lname].max() if lname in p_set.columns else n.loads.at[lname, "p_set"])
+        skipped.append(f"load {lname}: its solved power cannot be read; rated at its set point, {peak:.1f} MW")
+        return peak
 
 
 def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
@@ -612,7 +619,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
     bus_taken = set(bus_ids.values())
     peaks = {}
     for src, lname in tree.loads.items():
-        peak = _peak_load(n, lname)
+        peak = _peak_load(n, lname, skipped)
         if peak <= P_TOL_MW:
             skipped.append(f"load {lname}: never draws power")
         else:
@@ -1245,7 +1252,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         if bus not in bus_ids:
             skipped.append(f"load {lname}: {where(bus)}")
             continue
-        peak = _peak_load(n, lname)
+        peak = _peak_load(n, lname, skipped)
         if peak <= P_TOL_MW:
             skipped.append(f"load {lname}: never draws power")
             continue

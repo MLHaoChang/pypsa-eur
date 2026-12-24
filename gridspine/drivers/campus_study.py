@@ -239,7 +239,9 @@ CAMPUS_MANIFEST = "campus_manifest.json"
 #: Its key for ``unstated_connections``, written only when there are any.
 UNSTATED = "unstated_connections"
 #: The compliance checks whose result rests on how the flow splits over the two links of such a pair.
-SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor")
+SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor", "switch_loading")
+#: The checks of a fault level, which two links in parallel make higher, never lower.
+SPLIT_FAULT_CHECKS = ("switchgear", "switch_fault_level")
 #: What a result says before the reason (``unstated_reason``): a pass that does not count, and a fail that stays.
 UNJUDGED_NOTE = "Not judged: "
 SPLIT_FAIL_NOTE = "The split of the flow over two links may be the only cause: "
@@ -435,7 +437,7 @@ def counted_unbuilt(run_dir) -> list:
         n = _unchanged_project(run_dir)
     except ContractError:                     # changed since: the run is out of date for that
         return []
-    names = {str(k): u.get("pypsa_name") for k, u in _run_campus_spec(run_dir)["campus"]["units"].items()}
+    names = {str(k): u.get("pypsa_name") for k, u in _run_campus_spec(run_dir, counted_unbuilt)["campus"]["units"].items()}
     return sorted(k for k in idle if names.get(k) and not_built(n, names[k]))
 
 
@@ -451,7 +453,7 @@ def run_unstated(run_dir) -> dict:
         n = _unchanged_project(run_dir)
     except ContractError:                     # changed since: the run is out of date, and the stages that need it refuse
         return {}
-    return unstated_connections(n, _run_campus_spec(run_dir))
+    return unstated_connections(n, _run_campus_spec(run_dir, run_unstated))
 
 
 def _unstated_summary(unstated: dict) -> dict:
@@ -469,7 +471,7 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
     unstated = run_unstated(run_dir)
     if not unstated:
         return compliance
-    trafos = _run_campus_spec(run_dir)["campus"].get("transformers") or {}
+    trafos = _run_campus_spec(run_dir, run_unstated)["campus"].get("transformers") or {}
     out, why = compliance.copy(), unstated_reason(unstated)
     judged = out["check"].isin(c for c in SPLIT_CHECKS if c != "transformer_loading" or set(unstated) & set(map(str, trafos)))
     both = ["status_as_is", "status_with_measures"]
@@ -477,7 +479,7 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
     details = {"detail": both[:1], "detail_with_measures": both[1:]} if "detail_with_measures" in out else {"detail": both}
     for detail, statuses in details.items():
         out[detail] = out[detail].fillna("").astype(object)
-        for i in out.index[judged | (out["check"] == "switchgear")]:
+        for i in out.index[judged | out["check"].isin(SPLIT_FAULT_CHECKS)]:
             was = set(compliance.loc[i, statuses])
             # no size is recommended for a group that may be a half ("<group>: 2 x 40 MVA recommended ..."), and an
             # unjudged row says no "passes within the solver tolerance ..."

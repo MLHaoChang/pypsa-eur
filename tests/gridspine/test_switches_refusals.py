@@ -71,7 +71,10 @@ UNITS_ONLY = {
     "static/voltage_control.py": {"droop_from"},
 }
 #: They take a campus file, which ``refuse_switches`` checks.
-FILE = {"drivers/campus_study.py": {"prepare_campus"}}
+FILE = {
+    "drivers/campus_study.py": {"prepare_campus"},
+    "producers/campus.py": {"check_connections", "unstated_connections"},
+}
 #: The methods with a built campus. The solver builds its campus itself, through the gate.
 METHODS = {
     "static/campus_milp.py": {

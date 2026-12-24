@@ -322,7 +322,11 @@ def _calls(tree, *names):
 #: not from a net. Each must be reached only behind the gate; a new one is
 #: added here after that is checked.
 RAW = {
-    "gridspine/drivers/campus_study.py": {"rate_campus", "size_campus"},
+    "gridspine/drivers/campus_study.py": {
+        "_compliance_not_judged",
+        "rate_campus",
+        "size_campus",
+    },
     "gridspine/handoff/emt_workbook.py": {"workbook"},  # names of its sheets
     "gridspine/ingest/aggregate.py": {
         "_collector",
@@ -473,7 +477,14 @@ def test_the_check_of_the_readers_finds_a_borrowed_name(module, call, ok):
 
 def test_every_module_on_the_list_exists():
     studies = {
-        f"{cs.__name__}.{f}" for f in ("rank_campus", "size_campus", "rate_campus")
+        f"{cs.__name__}.{f}"
+        for f in (
+            "rank_campus",
+            "size_campus",
+            "rate_campus",
+            "run_unstated",
+            "counted_unbuilt",
+        )
     }
     assert S.SWITCH_READERS == {READER, "gridspine.ranking.campus"} | studies
     assert all(
