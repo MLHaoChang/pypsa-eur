@@ -15,7 +15,7 @@
 #
 #   scripts/coord/ciwait.sh --board <board.json> [<max-minutes, at most 118>]
 #
-# It prints one READY/FAIL/MACOS line per PR head and keeps watching the rest, so a
+# It prints one READY/UNTESTED/FAIL/MACOS line per PR head and keeps watching the rest, so a
 # single process covers every coordinator-driven PR and is the one thing to restart
 # after a container restart. The board is re-read each round (a PR added later is
 # picked up, one dropped is forgotten); a PR that gets a new head after a push is
@@ -27,6 +27,8 @@
 #                                  or neutral (a cancelled "Integration (macos)"
 #                                  is ignored)
 #   READY <pr> <sha>               at least one run, and none pending
+#   UNTESTED <pr> <sha>            as READY, but the Test workflow skipped itself
+#                                  (label "lands-in-batch"): the batch must test it
 #   MACOS <pr> <sha>               only "Integration (macos)" is pending, its job
 #                                  has no runner assigned (runner_id 0, as premerge
 #                                  tests it; a queued job has none) and it is over
@@ -68,7 +70,7 @@ for r in json.load(open(sys.argv[1]))["rows"]:
     if r.get("board") == "prs": print(r["pr"])' "$board" 2>/dev/null || true
 }
 
-# check <pr>: sets $hit to the hit line (FAIL/READY/MACOS ...) or "", and $sha
+# check <pr>: sets $hit to the hit line (FAIL/UNTESTED/READY/MACOS ...) or "", and $sha
 check() {
   local pr=$1 runs fail pending since mid
   hit=""
@@ -85,6 +87,11 @@ check() {
   # checks exist, "none pending" is not ready (ci_required.py).
   missing=$(python3 "$(dirname "${BASH_SOURCE[0]}")/ci_required.py" <<<"$runs" | tr '\n' ' ')
   [[ -z $pending && -n $missing ]] && return 0
+  # Every `Changes` run skipped (label `lands-in-batch`): nothing was tested.
+  if [[ -z $pending ]] && awk -F'\t' '$3 == "Changes" { seen = 1; if ($2 != "skipped") ran = 1 }
+    END { exit !(seen && !ran) }' <<<"$runs"; then
+    hit="UNTESTED $pr $sha"; return 0
+  fi
   if [[ -z $pending ]]; then hit="READY $pr $sha"; return 0; fi
   if [[ $pending == "Integration (macos)" ]]; then
     IFS=$'\t' read -r since mid < <(awk -F'\t' '$3 == "Integration (macos)" { print $4 "\t" $5; exit }' <<<"$runs")

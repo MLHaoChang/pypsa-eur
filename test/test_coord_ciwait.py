@@ -21,6 +21,7 @@ case "$2" in
   *commits/sha1/*) printf 'completed\\tsuccess\\tlint\\t\\t1\\ncompleted\\tsuccess\\tChanges\\t\\t5\\ncompleted\\tskipped\\tGUI backend\\t\\t6\\ncompleted\\tskipped\\tGUI frontend\\t\\t7\\n' ;;
   *commits/sha2/*) printf 'completed\\tfailure\\ttests\\t\\t2\\ncompleted\\tsuccess\\tlint\\t\\t3\\n' ;;
   *commits/sha4/*) printf 'completed\\tsuccess\\tlint\\t\\t8\\n' ;;
+  *commits/sha5/*) printf 'completed\\tskipped\\tChanges\\t\\t9\\ncompleted\\tskipped\\tGUI backend\\t\\t10\\ncompleted\\tskipped\\tGUI frontend\\t\\t11\\n' ;;
   *commits/sha3/*) printf 'in_progress\\t-\\ttests\\t\\t4\\n' ;;
 esac
 """
@@ -62,6 +63,12 @@ def test_all_success_without_the_test_workflow_checks_is_not_ready(tmp_path):
     rows = [{"board": "prs", "pr": n} for n in (1, 4)]
     lines = watch(tmp_path, rows)
     assert lines == ["READY 1 sha1"], lines
+
+
+def test_a_skipped_test_workflow_is_untested_not_ready(tmp_path):
+    rows = [{"board": "prs", "pr": n} for n in (1, 5)]
+    lines = watch(tmp_path, rows)
+    assert lines == ["READY 1 sha1", "UNTESTED 5 sha5"], lines
 
 
 def test_board_mode_refuses_a_missing_board(tmp_path):

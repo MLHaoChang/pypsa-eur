@@ -491,6 +491,32 @@ def test_a_run_not_success_or_skipped_blocks_and_is_named(repos, row):
     assert "RESULT: blocked" in res.stdout
 
 
+UNTESTED = "own tests skipped, needs the batch's full test"
+LABELLED = [
+    ("completed", "success", "lint"),
+    ("completed", "skipped", "Changes"),
+    ("completed", "skipped", "GUI backend"),
+    ("completed", "skipped", "GUI frontend"),
+]
+
+
+def test_a_skipped_test_workflow_is_not_a_pass(repos):
+    remote, clone = repos
+    publish_pr(remote, {"a.py": "a2\n"})
+    res = run(clone, runs=LABELLED)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert UNTESTED in res.stdout.split("RESULT:")[1]
+
+
+def test_a_skipped_run_beside_a_real_one_does_not_block(repos):
+    # Taking another label off leaves a run of skipped checks on the same head.
+    remote, clone = repos
+    publish_pr(remote, {"a.py": "a2\n"})
+    res = run(clone, runs=[*GREEN, *LABELLED[1:]])
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert UNTESTED not in res.stdout
+
+
 def test_no_runs_yet_blocks(repos):
     remote, clone = repos
     publish_pr(remote, {"a.py": "a2\n"})

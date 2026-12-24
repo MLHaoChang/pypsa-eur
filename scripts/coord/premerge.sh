@@ -523,6 +523,15 @@ if runs=$(command -v gh >/dev/null &&
   fi
   echo "$total check run(s) on $head"
   [[ -n $waived ]] && printf '%s' "$waived"
+  # A PR labelled `lands-in-batch` skips the Test workflow: its `Changes` job is
+  # skipped and every other job with it. Skipped is not passed (OWN-RUNS-1), so
+  # block unless some `Changes` run on this head did more than skip.
+  if awk -F'\t' '$3 == "Changes" { seen = 1; if ($1 != "completed" || $2 != "skipped") ran = 1 }
+    END { exit !(seen && !ran) }' <<<"$runs"; then
+    echo "  own tests skipped, needs the batch's full test"
+    fail=1
+    reasons+=("own tests skipped, needs the batch's full test")
+  fi
   if ((total == 0)); then
     echo "  none yet"
     if (($(date +%s) - $(git log -1 --format=%ct "$head") > 600)); then

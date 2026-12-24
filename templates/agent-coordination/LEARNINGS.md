@@ -434,3 +434,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Parallel PRs each regenerated one committed, generated register, and premerge treated every overlap in it as untested code.** One PR was blocked three times, each a ~2 h CI restart.
   - Fix: a generated file whose generator has a `--check` mode gets its own waiver: overlap confined to the generator and its outputs passes when, on the clean trial merge, the `--check` and the generator's tests pass. frontier and brief read the same regex from `waivers.conf` and print it as `soft`.
   - Lives in: `scripts/coord/waivers.conf` (`register_overlap_re`), `premerge.sh` (the register section). The template has no generated register, so it keeps the pattern as this note; copy the live section when a project gains one.
+
+## 24 Dec 2026: a PR that lands in a batch ran its own full test as well (OWN-RUNS-1)
+
+- **Every push to a batch member queued a full test that the batch's test repeats, and the coordinator cancelled those runs by hand.**
+  - Fix: the label `lands-in-batch` skips the main test workflow at its first job (batch branches `claude/batch-*`, master, scheduled and manual runs never skip); taking the label off runs it. A skipped check reads as green, so `premerge.sh` blocks with "own tests skipped, needs the batch's full test" and `ciwait.sh` prints UNTESTED when every `Changes` check run on the head is skipped.
+  - Lives in: reference repo `.github/workflows/test.yaml`, `scripts/coord/premerge.sh`, `ciwait.sh`.
