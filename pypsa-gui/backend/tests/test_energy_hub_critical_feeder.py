@@ -7,7 +7,7 @@ Link is out, whatever the hub's generation does (asset-investment walkthrough
 one copper plate and samples import Links only, so the outages of an internal
 feeder to an ``eh_critical`` bus were never drawn. On the Island Microgrid
 template the study certified 0.0 h/yr while its own FMEA ranked the
-hospital's only feeder first; the hand check is 0.01 × 8,760 h = 87.6 h/yr.
+hospital's only feeder first; the hand check was then 0.01 × 8,760 h = 87.6 h/yr.
 """
 
 from __future__ import annotations
@@ -130,6 +130,58 @@ def test_outages_of_the_only_feeder_to_a_critical_bus_count_in_the_certified_lol
     assert [f["name"] for f in feeders] == ["crit_feeder"]
     assert feeders[0]["buses"] == ["crit"]
     assert feeders[0]["lole_h"] == pytest.approx(87.6, rel=0.01)
+
+
+def _staged(n):
+    """``n`` over 2030 (5 years) and 2035 (10 years), the same week in each."""
+    flat = n.snapshots
+    n.set_snapshots(
+        pd.MultiIndex.from_tuples(
+            [(p, t) for p in (2030, 2035) for t in flat], names=["period", "timestep"]
+        )
+    )
+    n.investment_periods = [2030, 2035]
+    n.investment_period_weightings["years"] = [5.0, 10.0]
+    n.investment_period_weightings["objective"] = [5.0, 10.0]
+    n.snapshot_weightings.loc[:, :] = 8760.0 / HOURS
+    return n
+
+
+def test_each_stage_of_a_staged_hub_carries_its_feeder_hours():
+    # e2e 2026-12-22 microgrid 01: the total was right, every stage read 0.
+    pay = (
+        _run(_staged(_hub_with_one_critical_feeder()), _pack())
+        .sections["certification"]
+        .payload
+    )
+    stages = {int(k): v for k, v in pay["by_period"].items()}
+    assert set(stages) == {2030, 2035}
+    # Hand check: 0.01 × 8,760 h = 87.6 h/yr, over 5 and 10 years.
+    assert stages[2030]["lole_hours"] == pytest.approx(438.0)
+    assert stages[2035]["lole_hours"] == pytest.approx(876.0)
+    assert stages[2030]["lole_ci"] == pytest.approx([438.0, 438.0])
+    assert stages[2035]["lole_ci"] == pytest.approx([876.0, 876.0])
+    assert pay["lole_h_per_horizon"] == pytest.approx(438.0 + 876.0)
+    assert pay["lole_ci"] == pytest.approx([438.0 + 876.0] * 2)
+    assert pay["lole_h_per_year"] == pytest.approx(87.6)
+    assert sum(v["eue_mwh"] for v in stages.values()) == pytest.approx(pay["eue_mwh"])
+
+
+def test_a_period_mismatch_is_not_established_not_a_crash(monkeypatch):
+    from services.adequacy import mc
+
+    run = mc.mc_adequacy
+
+    def renamed(*args, **kwargs):
+        res = run(*args, **kwargs)
+        return {**res, "by_period": {"x": v for v in res["by_period"].values()}}
+
+    monkeypatch.setattr(mc, "mc_adequacy", renamed)
+    report = _run(_hub_with_one_critical_feeder(), _pack())
+    sec = report.sections["certification"]
+    assert sec.status == "not_established"
+    assert "period x does not match" in sec.note
+    assert report.mc_lole_h is None
 
 
 def test_a_reliable_feeder_still_certifies():
@@ -530,6 +582,49 @@ def test_the_staged_data_centre_samples_its_site_transformer():
     assert pay["critical_pocket_bound_h_per_year"] is None
 
 
+def test_the_staged_transformer_drawn_alone_agrees_with_its_closed_form():
+    # OUTAGE-DATA-1 (GK A O1): the staged data centre draws its transformer.
+    # With nothing behind it and a supply that never fails, the drawn hours
+    # are the closed form 8,760 × u = 18.09 h/yr. A repair (1178.5 h) outlasts
+    # a modelled week, so one draw resolves little: 40,000 draws hold about
+    # 280 outages, a standard error near 6 %.
+    import numpy as np
+    from project_templates.eh_templates import build_eh_datacenter_staged
+    from services.adequacy import mc
+
+    n = build_eh_datacenter_staged()
+    q, mttr = n.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]]
+    hours = len(n.snapshots)
+    weights = n.snapshot_weightings["generators"].to_numpy(dtype=float)
+    years = n.snapshots.get_level_values(0)
+    periods = tuple(
+        (y, int(np.argmax(years == y)), int(np.argmax(years == y) + (years == y).sum()))
+        for y in years.unique()
+    )
+    draws = 40_000
+    pocket = mc.PocketSpec(
+        name="it_bus",
+        feeders=(("site_transformer", float(q), float(mttr)),),
+        load=np.ones(hours),
+        units=(),
+        stores=(),
+    )
+    inputs = mc.MCInputs(
+        units=(),
+        residual=np.full(hours, -1.0),
+        weights=weights,
+        periods=periods,
+        nyears=weights.sum() / 8760.0,
+        pockets=(pocket,),
+    )
+    lole, _ = mc.simulate(inputs, draws=draws, seed=7)
+    per_year = lole / inputs.nyears
+    error = per_year.std(ddof=1) / draws**0.5
+    assert error < 0.08 * per_year.mean()  # else the next line resolves nothing
+    assert abs(per_year.mean() - 8760.0 * q) < 3.0 * error
+    assert 8760.0 * q == pytest.approx(18.09, abs=5e-3)
+
+
 def test_a_critical_bus_with_a_unit_the_mc_cannot_carry_is_bounded_not_composed():
     # GK A F6': the pocket's must-take unit is not simulated, so its composed
     # figure (units ignored) is an upper bound: 87.6 h/yr > 3 h/yr, so the
@@ -636,11 +731,12 @@ def _dc(rate=None):
 
 @pytest.mark.live_solve
 def test_data_centre_transformer_outage_is_in_the_lole_and_fails_the_goal():
-    # DC COH 28: site_transformer q = 0.005 (0.005 × 8,760 = 43.8 h/yr of IT
-    # bus outage). Its UPS is sub-hourly, so the IT bus has nothing of its
-    # own an hour and keeps the exact closed form (GK A E3); with the hub's
-    # ≈ 15 h/yr the expected shortfall is over the 25 h/yr goal: a fail on
-    # one measure, not an inconclusive beside a bound.
+    # DC COH 28, OUTAGE-DATA-1: site_transformer λ = 1/65 a year, 1178.5 h,
+    # so 18.1308 / 8778.1308 × 8,760 = 18.09 h/yr of IT bus outage. Its UPS
+    # is sub-hourly, so the IT bus has nothing of its own an hour and keeps
+    # the exact closed form (GK A E3); with the hub's ≈ 15 h/yr the expected
+    # shortfall is over the 25 h/yr goal: a fail on one measure, not an
+    # inconclusive beside a bound.
     report = _run(_dc(), _dc_pack())
     sec = report.sections["certification"]
     [row] = sec.payload["critical_feeders"]
@@ -649,9 +745,32 @@ def test_data_centre_transformer_outage_is_in_the_lole_and_fails_the_goal():
         "composed",
         False,
     )
-    assert row["lole_h"] == pytest.approx(43.8, rel=1e-9)
+    # The template rounds the unavailability to 9 decimals (≈ 1e-5 h/yr).
+    assert row["lole_h"] == pytest.approx(18.130769 / 8778.130769 * 8760, abs=1e-5)
     assert sec.payload["verdict"] == "fail", sec.note
     assert sec.payload["feeder_bound"] is None
+
+
+@pytest.mark.live_solve
+def test_a_data_centre_behind_a_rare_grid_outage_is_not_certified_unseen():
+    n = _dc()
+    # One transformer without a spare each: 18.09 h/yr on the site, 18.40 in the grid connection.
+    data = {
+        "site_transformer": (0.002065448, 1178.5),
+        "grid_import": (0.002100973, 509.2),
+    }
+    for link, values in data.items():
+        n.links.loc[link, ["outage_rate_value", "mttr_hours"]] = values
+    sec = _run(n, _dc_pack()).sections["certification"]
+    cert = sec.payload
+    # The 200 draws hold no outage of the connection: on their own they would pass 25 h/yr.
+    assert cert["lole_h_per_year"] < 19.0
+    assert cert["verdict"] == "inconclusive"
+    assert cert["lole_ci"][1] >= 18.09 + 18.40 - 0.05
+    lines = {x["name"]: x for x in cert["rare_outages"]}
+    assert lines["grid_import"]["draws_needed"] == 3585
+    assert lines["grid_supply"]["upper_h_per_year"] < 0.1
+    assert "“grid_import”" in sec.note and "it would take 3,585" in sec.note
 
 
 @pytest.mark.live_solve
@@ -665,22 +784,62 @@ def test_data_centre_with_a_reliable_transformer_passes():
 
 
 @pytest.mark.live_solve
-def test_island_microgrid_certifies_the_hospital_feeder():
+@pytest.mark.parametrize(
+    "outage, hours, verdict",
+    [
+        # As shipped (OUTAGE-DATA-1). Hand check: 1 km of cable and two
+        # terminations, Σλr = 1.94835 h; 1.94835 / 8761.94835 × 8,760 = 1.948.
+        (None, 1.94835 / 8761.94835 * 8760, "pass"),
+        # The control: the feeder as it was, 0.01 × 8,760 h = 87.6 h/yr.
+        ((0.01, 8.0), 87.6, "fail"),
+    ],
+)
+def test_island_microgrid_certifies_the_hospital_feeder(outage, hours, verdict):
     # The walkthrough's own case: Island Microgrid, its shipped 3 h/yr goal.
     from project_templates.eh_templates import build_eh_microgrid
 
-    report = _run(build_eh_microgrid(), _pack())
+    n = build_eh_microgrid()
+    if outage is not None:
+        n.links.loc["hospital_feeder", ["outage_rate_value", "mttr_hours"]] = outage
+    report = _run(n, _pack())
     sec = report.sections["certification"]
-    # Hand check: 0.01 × 8,760 h = 87.6 h/yr; the island fleet adds little.
-    assert report.mc_lole_h == pytest.approx(87.6, rel=0.05), sec.note
-    assert sec.payload["verdict"] == "fail"
+    # The island fleet adds little.
+    assert report.mc_lole_h == pytest.approx(hours, rel=0.05), sec.note
+    assert sec.payload["verdict"] == verdict, sec.note
     [row] = sec.payload["critical_feeders"]
     assert (row["name"], row["model"], row["buses"]) == (
         "hospital_feeder",
         "composed",
         ["hospital"],
     )
-    assert row["lole_h"] == pytest.approx(87.6, rel=0.01)
+    assert row["lole_h"] == pytest.approx(hours, rel=1e-4)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("former, hours", [(True, 87.6), (False, 1.9479)])
+def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage(
+    former, hours
+):
+    # The audit's own case at the former 1 %: 1,576.8 h over the horizon, every stage at 0.0. And the published feeder
+    # data, as in the test above.
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "project_templates"))
+    import eh_staged_hubs
+    import eh_templates
+
+    from tests._outage_data_before import with_former_outage_data
+
+    n = eh_staged_hubs.build_eh_microgrid_staged(eh_templates)
+    if former:
+        n = with_former_outage_data(n)
+    pay = _run(n, _pack()).sections["certification"].payload
+    stages = {int(k): v["lole_hours"] for k, v in pay["by_period"].items()}
+    # The hours a year over the stages' 3, 5 and 10 years.
+    years = {2027: 3, 2030: 5, 2035: 10}
+    assert stages == pytest.approx({y: hours * k for y, k in years.items()}, rel=0.01)
+    assert pay["lole_h_per_horizon"] == pytest.approx(sum(stages.values()))
 
 
 def test_the_copper_plate_views_say_they_leave_the_feeder_out():
@@ -800,6 +959,31 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
     got = json.loads(
         json.dumps({"payload": sec.payload, "note": sec.note}, default=str)
     )
+    # The step note (E4-03) is newer than the fixture: pinned here by value.
+    assert got["payload"].pop("clock") == {
+        "step_hours": [1.0],
+        "stores_weight_hours": [pytest.approx(365 / 7)],
+        "notes": [
+            "Batteries and repairs run in steps of 1 h here. The solve counted each "
+            "step as 52.1429 h for the batteries, so the two can differ."
+        ],
+    }
+    # So is the line of an outage the 200 draws hold too rarely: each unit's 1e-9
+    # of the year, on the upper end alone. Everything else is as it was.
+    rare = got["payload"].pop("rare_outages")
+    assert {x["name"] for x in rare} == {"gen_a", "gen_b"}
+    assert sum(x["upper_h_per_year"] for x in rare) < 2e-5
+    for key in ("lole_ci", "eue_ci"):
+        assert got["payload"][key][0] == golden["payload"][key][0]
+        assert got["payload"][key][1] == pytest.approx(
+            golden["payload"][key][1], abs=2e-3
+        )
+        got["payload"][key] = golden["payload"][key]
+    for label, row in got["payload"]["by_period"].items():
+        for key in ("lole_ci", "eue_ci"):
+            pinned = golden["payload"]["by_period"][label][key]
+            assert row[key] == pytest.approx(pinned, abs=2e-3)
+            row[key] = pinned
     assert got == golden
 
 
@@ -838,6 +1022,7 @@ def test_mc_pocket_specs_never_samples_a_chained_feeder(chained):
     import numpy as np
 
     from services.adequacy import critical_feeders as cf
+    from services.adequacy.copt import CoptUnit
 
     n = _with_backup(_hub_with_one_critical_feeder())
     row = {
@@ -858,7 +1043,8 @@ def test_mc_pocket_specs_never_samples_a_chained_feeder(chained):
         own_units=True,
         pocket_buses=["crit"],
     )
-    inputs = SimpleNamespace(units=(SimpleNamespace(name="crit_backup"),), storage=())
+    unit = CoptUnit(name="crit_backup", capacity_mw=10.0, q=0.01, mttr_hours=8.0)
+    inputs = SimpleNamespace(units=(unit,), storage=())
     specs = cf.mc_pocket_specs(n, [row], [pocket], inputs)
     if chained:
         assert specs == ()
@@ -906,7 +1092,13 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
     assert pay["lole_h_per_year"] == 0.0
     lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
     assert lo == 0.0
-    assert hi == pytest.approx(0.005**2 * 8760, abs=5e-4)  # 0.219 h/yr
+    # Beside it the grid connection's own outage, which about 6 of the 200 draws
+    # hold: what those hours may add (rare_outages).
+    [grid] = pay["rare_outages"]
+    assert (grid["name"], round(grid["expected_draws"], 1)) == ("grid_import", 5.9)
+    assert 0.0 < grid["upper_h_per_year"] < 1.0
+    # 0.219 h/yr from the feeders
+    assert hi == pytest.approx(0.005**2 * 8760 + grid["upper_h_per_year"], abs=5e-4)
     assert hi < 2.0
     for r in pay["critical_feeders"]:
         assert r["method"] == "sampled; closed-form bound where no outage was drawn"
@@ -938,7 +1130,10 @@ def test_the_generic_sites_closed_form_upper_end_withholds_a_pass_under_it():
     n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
     pay = _run(n, pack).sections["certification"].payload
     assert pay["lole_h_per_year"] == 0.0
-    assert pay["lole_ci"][1] / pay["horizon_years"] == pytest.approx(0.219, abs=5e-4)
+    [grid] = pay["rare_outages"]
+    assert pay["lole_ci"][1] / pay["horizon_years"] == pytest.approx(
+        0.219 + grid["upper_h_per_year"], abs=5e-4
+    )
     assert pay["verdict"] != "pass"
 
 
@@ -981,6 +1176,31 @@ def _run_stages(n, pack, stages):
         log_queue=queue.SimpleQueue(),
         stages=stages,
     )
+
+
+def test_a_feeder_drawn_too_rarely_keeps_its_closed_form_in_the_range():
+    # 2,000 draws hold about nine of its outages: more than none, fewer than ten. The simulation's own upper end is
+    # 1.49 h/yr, under the goal of 3; with the feeder's 1.752 h/yr on it there is no pass.
+    from services.adequacy import critical_feeders as cf
+    from services.pypsa_service import PyPSAService
+
+    n = _with_backup(_hub_with_one_critical_feeder(feeder_rate=2e-4))
+    PyPSAService.set_network(n)
+    report = S.run_eh_study(
+        n,
+        _pack(),
+        SolverConfig(voll=VOLL),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        stages=("apply_pack", "ens_solve", "mc_certify", "assemble"),
+        mc_seed=3,
+    )
+    pay = report.sections["certification"].payload
+    [row] = pay["critical_feeders"]
+    assert row["method"] == cf.RARELY_DRAWN_METHOD
+    assert 0.0 < pay["lole_h_per_year"] < 3.0 < pay["lole_ci"][1]
+    assert pay["verdict"] == "inconclusive"
 
 
 def test_certification_leaves_the_fmea_records_feeder_rows_as_they_were():

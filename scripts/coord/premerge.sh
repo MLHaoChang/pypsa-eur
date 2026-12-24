@@ -386,17 +386,16 @@ fi
 echo
 echo "== reviewer verdicts"
 # The gatekeeper (GK) and UX reviewer post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..."
-# (and UX) as PR comments. A NOT OK newer than the reviewer's last OK blocks.
-# An OK carries to the head when every commit after it is a clean merge of
-# $base_branch, or when its tree merged with the current $base_branch equals
-# the head tree, or when every other commit after it changes no file in that
-# reviewer's required set (below); a hand-resolved merge still needs a re-OK.
+# (and UX) as PR comments; the second pass (SECOND PASS) and the security reviewer
+# (SECURITY) do the same. A NOT OK newer than that reviewer's last OK blocks, for
+# all four. Which later commits an OK carries over is decided by carries.py.
 #
 # Required reviews (owner decision STRUCTURE-1): a missing or stale OK blocks
 # when the PR's own files need that reviewer. GK is needed for non-test code
 # under gridspine/, pypsa-gui/backend/ or scripts/ (other than scripts/coord/);
 # UX for non-test files under pypsa-gui/frontend/src/. Anything else (docs,
-# .scratch, tests only) needs neither. PREMERGE_WAIVE="GK: <reason>" (or UX,
+# .scratch, tests only) needs neither. A reviewer of any of the four kinds that has
+# posted a verdict must have a current or carried OK, whatever the files. PREMERGE_WAIVE="GK: <reason>" (or UX,
 # or "GK: ...; UX: ...") waives one, and the waiver is printed.
 gk_gated() { # file names on stdin -> those that need the GK
   grep -E '^(gridspine/|pypsa-gui/backend/|scripts/)' \
@@ -408,36 +407,60 @@ ux_gated() { # file names on stdin -> those that need the UX reviewer
 needs_gk=$(gk_gated <<<"$changed" | sed -n 1p)
 needs_ux=$(ux_gated <<<"$changed" | sed -n 1p)
 waive=${PREMERGE_WAIVE:-}
-declare -A ok_held=([GK]=0 [UX]=0)
+declare -A posted=() ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0)
 carry_why=
-verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean master merges came after the OK
-  local x=$1 c p1 p2 extra mt ok=1
-  git merge-base --is-ancestor "$x" "$head" || return 1
-  carry_why="clean $base_branch merge"
-  while read -r c p1 p2 extra; do
-    # A clean master merge: two parents, the second already in master, and a
-    # tree equal to merge-tree of the two parents. Any other commit needs a
-    # fresh OK, also when it changes only tests or docs (owner decision OK-FRESH-1).
-    if [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
-      || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
-      || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
-      ok=0; break
-    fi
-  done < <(git rev-list --first-parent --reverse --parents "$x..$head")
-  ((ok)) && return 0
-  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]]
+# Every page of a list: `gh api --paginate` can stop silently after the first one.
+gh_pages() { # gh_pages <path> <jq that prints one line per item>
+  local p=1 out n
+  while :; do
+    out=$(gh api "$1?per_page=100&page=$p" --jq "$2") || return 1
+    n=$(grep -c . <<<"$out" || true)
+    ((n)) && printf '%s\n' "$out"
+    ((n < 100)) && return 0
+    p=$((p + 1))
+  done
 }
 
+# Batches the merge lead prepared; without a fresh list no batch merge carries.
+batches= batches_read=0
+if git fetch -q --prune "$remote" "+refs/heads/claude/batch-*:refs/remotes/$remote/claude/batch-*"; then
+  batches="refs/remotes/$remote/claude/batch-*" batches_read=1
+fi
+verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
+  carry_why=$(python3 "$script_dir/carries.py" "$1" "$head" "$master" "$base_branch" "$batches")
+}
+
+# The wait for a merged batch depends on the head, not on any OK. A batch PR (its
+# own branch is claude/batch-*, as GitHub names it) brings batches in by design; any
+# session can push such a name, so there a batch merge carries no OK.
+branch=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .head.ref 2>/dev/null) || branch=
+if [[ $branch != claude/batch-* ]]; then
+  if ((batches_read)) && waits=$(python3 "$script_dir/carries.py" --waits "$head" "$master" "$base_branch" "$batches"); then
+    while IFS= read -r line; do
+      [[ -n $line ]] || continue
+      echo "$line: blocks"
+      fail=1
+      reasons+=("$line")
+    done <<<"$waits"
+  else
+    echo "batch wait: not checked: blocks"
+    fail=1
+    reasons+=("batch wait: not checked")
+  fi
+else
+  batches=
+fi
+
 if verdicts=$(command -v gh >/dev/null &&
-  gh api "repos/$gh_repo/issues/$pr/comments" --paginate \
-    --jq '.[] | {login: .user.login, body: .body}' \
+  gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' \
     | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 "$(dirname "$0")/verdicts.py"); then
-  for who in GK UX; do
+  for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
       echo "$who: no verdict posted (blocks only when required below)"
       continue
     fi
+    posted[$who]=1
     last_ok=$(awk -F'\t' '$2 == "OK" { n = NR } END { print n + 0 }' <<<"$mine")
     last_no=$(awk -F'\t' '$2 == "NOT OK" { n = NR } END { print n + 0 }' <<<"$mine")
     if ((last_no > last_ok)); then
@@ -458,19 +481,21 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who OK @$full: carries ($carry_why)"
       ((last_no > last_ok)) || ok_held[$who]=1
     else
-      files=$(git diff --name-only "$full" "$head" 2>/dev/null | sed -n 1,15p | paste -sd' ')
-      echo "$who OK @$full: stale: changed since: ${files:-unreadable}"
+      echo "$who OK @$full: stale: review only:"
+      sed 's/^/    /' <<<"$carry_why"
     fi
   done
-  for who in GK UX; do
-    if [[ $who == GK ]]; then need=$needs_gk; else need=$needs_ux; fi
+  for who in GK UX "SECOND PASS" SECURITY; do
+    case $who in GK) need=$needs_gk ;; UX) need=$needs_ux ;; *) need= ;; esac
+    # A review that has begun must end in an OK on this head (owner decision OK-FRESH-1).
+    if [[ -n $need ]]; then need="e.g. $need"; elif [[ -n ${posted[$who]:-} ]]; then need="it posted a verdict"; fi
     [[ -n $need ]] || continue
     if ((ok_held[$who])); then
-      echo "$who required (e.g. $need): held"
+      echo "$who required ($need): held"
     elif [[ $waive =~ (^|;)[[:space:]]*$who:[[:space:]]*([^;]+) ]]; then
-      echo "$who required (e.g. $need): WAIVED: ${BASH_REMATCH[2]}"
+      echo "$who required ($need): WAIVED: ${BASH_REMATCH[2]}"
     else
-      echo "$who required (e.g. $need): no current or carried $who OK: blocks"
+      echo "$who required ($need): no current or carried $who OK: blocks"
       fail=1
       reasons+=("$who OK missing")
     fi
@@ -495,8 +520,8 @@ echo "== checks"
 # Every check run on the head must be success or skipped. Anything else,
 # including a run still in progress, blocks; so does failing to read them.
 if runs=$(command -v gh >/dev/null &&
-  gh api "repos/$gh_repo/commits/$head/check-runs" --paginate \
-    --jq '.check_runs[] | [.status, (.conclusion // "-"), .name, .id] | @tsv'); then
+  gh_pages "repos/$gh_repo/commits/$head/check-runs" \
+    '.check_runs[] | [.status, (.conclusion // "-"), .name, .id] | @tsv'); then
   total=$(grep -c . <<<"$runs" || true)
   bad=$(awk -F'\t' 'NF && !($1 == "completed" && ($2 == "success" || $2 == "skipped"))' <<<"$runs")
   # An Integration (macos) job cancelled without ever getting a runner (no
@@ -512,8 +537,18 @@ if runs=$(command -v gh >/dev/null &&
       bad=$(awk -F'\t' -v id="$id" '$4 != id' <<<"$bad")
     done <<<"$bad"
   fi
+  # A PR labelled `lands-in-batch` skips the Test workflow. Skipped is not passed
+  # (OWN-RUNS-1): the head reads as untested, and what ran keeps its result.
+  label=$(python3 "$script_dir/ci_required.py" --label-skip <<<"$runs")
+  bad=$(awk -F'\t' -v drop="$label" 'BEGIN { n = split(drop, l, "\n")
+    for (i = 1; i <= n; i++) if (split(l[i], f, " ") == 2) gone[f[2]] = 1 } !($4 in gone)' <<<"$bad")
   echo "$total check run(s) on $head"
   [[ -n $waived ]] && printf '%s' "$waived"
+  if grep -qx untested <<<"$label"; then
+    echo "  own tests skipped, needs the batch's full test"
+    fail=1
+    reasons+=("own tests skipped, needs the batch's full test")
+  fi
   if ((total == 0)); then
     echo "  none yet"
     if (($(date +%s) - $(git log -1 --format=%ct "$head") > 600)); then
@@ -521,7 +556,7 @@ if runs=$(command -v gh >/dev/null &&
     fi
     fail=1
     reasons+=("checks: none yet")
-  elif [[ -z $bad && -n $(python3 "$script_dir/ci_required.py" <<<"$runs") ]]; then
+  elif ! grep -qx untested <<<"$label" && [[ -z $bad && -n $(python3 "$script_dir/ci_required.py" <<<"$runs") ]]; then
     # Quick checks green, but the main Test workflow has not created its check runs.
     echo "  not created yet: $(python3 "$script_dir/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
     fail=1
@@ -535,7 +570,7 @@ if runs=$(command -v gh >/dev/null &&
     ((running)) && msg+=("$running running")
     ((failed)) && msg+=("$failed failed")
     reasons+=("checks: $(IFS=,; echo "${msg[*]}" | sed 's/,/, /g')")
-  else
+  elif ! grep -qx untested <<<"$label"; then
     echo "all success or skipped"
   fi
 else

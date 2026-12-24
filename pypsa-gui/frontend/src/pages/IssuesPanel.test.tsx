@@ -247,6 +247,16 @@ describe('IssuesPanel — infeasible card names the constraint (homer-parity 05)
     expect(useUIStore.getState().solverBlockRequest).toBe('offgrid')
   })
 
+  it('shows a broken size limit in plain words, not as the solver\'s answer (E1-22)', async () => {
+    vi.mocked(simulationApi.preflight).mockResolvedValue({ ok: true, errors: 0, warnings: 0, issues: [] })
+    vi.mocked(networkApi.getCarriers).mockResolvedValue([])
+    const line = 'Generator “b”: 90 MW built in 2030, but the limit is 0 to 10 MW'
+    useSimulationStore.getState().setLastFailure({ category: 'limits_per_period_broken',
+      title: 'The result breaks a size limit', hint: 'A fault in the app.', detail: `limits_per_period_broken: ${line}` })
+    renderPanel()
+    expect((await screen.findByText(line)).textContent).toBe(line)
+  })
+
   it('links an operating reserve hint to Solver settings › Dispatch › Operating reserve', async () => {
     vi.mocked(simulationApi.preflight).mockResolvedValue({ ok: true, errors: 0, warnings: 0, issues: [] })
     vi.mocked(networkApi.getCarriers).mockResolvedValue([])

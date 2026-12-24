@@ -7,9 +7,11 @@
 import importlib.util
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 COORD = Path(__file__).parents[1] / "scripts" / "coord"
+sys.path.insert(0, str(COORD))
 SPEC = importlib.util.spec_from_file_location("board", COORD / "board.py")
 board = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(board)

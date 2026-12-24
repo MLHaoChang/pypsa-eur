@@ -17,7 +17,8 @@ if [[ ! -s $now ]]; then
   echo "No $now. Restore the coordinator state from the board before any other work (coordinator skill, Compaction)."
   exit 0
 fi
-head -c 9000 "$now"
+# iconv drops a character the cut left in half.
+head -c 9000 "$now" | iconv -c -f utf-8 -t utf-8 2>/dev/null
 (($(wc -c <"$now") <= 9000)) || printf '\n[CUT at 9,000 characters: read %s and shorten it.]\n' "$now"
 echo "Then re-read .claude/skills/coordinator/SKILL.md, call ReadNotifications, and check this file against GitHub and the session list."
 exit 0

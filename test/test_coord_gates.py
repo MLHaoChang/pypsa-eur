@@ -5,12 +5,24 @@
 """What a PR still needs: the cases the coordinator got wrong by hand on 2026-12-22."""
 
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts" / "coord"))
 
-from gates import ci_state, needs, review_states  # noqa: E402
+import pytest
+from gates import (  # noqa: E402
+    UNTESTED,
+    carried,
+    ci_state,
+    fetch_targets,
+    names,
+    needs,
+    review_states,
+    waiting,
+)
 from verdicts import verdicts  # noqa: E402
 
 HEAD = "a" * 40
@@ -69,18 +81,36 @@ def test_a_not_ok_blocks_a_docs_pr_too():
     assert needs(["docs/a.md"], states, "ok") == ["GK: builder fixes"]
 
 
+def test_a_renamed_file_counts_under_both_names():
+    rows = [
+        {"filename": "docs/a.sh", "previous_filename": "scripts/coord/a.sh"},
+        {"filename": "docs/b.md"},
+    ]
+    assert names(rows) == ["docs/a.sh", "scripts/coord/a.sh", "docs/b.md"]
+
+
 def test_ci():
-    assert ci_state(GREEN) == "ok"
-    assert ci_state([]) == "running"
-    assert ci_state(GREEN[:1]) == "running"  # later stages not created yet
-    assert ci_state([*GREEN, ("in_progress", None, "Lint")]) == "running"
+    def ci(*rows):
+        return ci_state([(*row, i) for i, row in enumerate(rows)])
+
+    assert ci(*GREEN) == "ok"
+    assert ci() == "running"
+    assert ci(GREEN[0]) == "running"  # later stages not created yet
+    assert ci(*GREEN, ("in_progress", None, "Lint")) == "running"
     unrun = [
         ("completed", "skipped", n) if "shard" in n else (a, b, n) for a, b, n in GREEN
     ]
-    assert ci_state(unrun) == "running"  # a green name whose shards were skipped
+    assert ci(*unrun) == "running"  # a green name whose shards were skipped
     red = ("completed", "failure", "Lint")
-    assert ci_state([*GREEN, red]) == "failed: Lint"
-    assert ci_state([*GREEN, red, ("completed", "success", "Lint")]) == "ok"
+    assert ci(*GREEN, red) == "failed: Lint"
+    assert ci(*GREEN, red, ("completed", "success", "Lint")) == "ok"
+    assert ci(*GREEN, ("completed", "neutral", "Lint")) == "failed: Lint"  # as premerge
+
+
+def test_the_newest_run_of_a_check_counts_in_any_order():
+    rows = [(*row, i) for i, row in enumerate(GREEN)]
+    red, ok = ("completed", "failure", "Lint", 98), ("completed", "success", "Lint", 99)
+    assert ci_state([ok, *rows, red]) == "ok"
 
 
 def test_verdicts_reads_all_four_reviews():
@@ -88,3 +118,214 @@ def test_verdicts_reads_all_four_reviews():
     comments = [json.dumps({"login": "x", "body": f"{t} @{HEAD}: y"}) for t in lines]
     assert [f"{w} {v}" for w, v, _ in verdicts(comments, ["X"])] == lines
     assert list(verdicts(comments, ["someone-else"])) == []
+
+
+def test_a_not_ok_that_does_not_parse_puts_the_reviewer_up():
+    comments = [json.dumps({"login": "x", "body": "## SECURITY NOT OK"})]
+    states = review_states(verdicts(comments, ["x"]), HEAD)
+    assert states["SECURITY"] == "old NOT OK"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/test.yaml",
+        ".github/scripts/doc_size_guard.py",
+        "scripts/coord/premerge.sh",
+        "scripts/coord/test_x.py",
+        ".claude/settings.json",
+        ".claude/hooks/pre-compact.sh",
+        "templates/agent-coordination/files/scripts/coord/premerge.sh",
+        "templates/agent-coordination/files/dot-github/workflows/a.yaml",
+        "templates/agent-coordination/files/dot-claude/settings.json",
+        "templates/agent-coordination/files/dot-github/scripts/x.py",
+    ],
+)
+def test_a_gate_file_needs_the_gatekeeper_and_security(path):
+    states = dict.fromkeys(("GK", "SECOND PASS", "SECURITY", "UX"), "-")
+    assert needs([path], states, "ok") == ["GK: first review", "SECURITY: first review"]
+
+
+def test_a_skill_text_is_no_gate_file():
+    states = dict.fromkeys(("GK", "SECOND PASS", "SECURITY", "UX"), "-")
+    assert needs([".claude/skills/steward/SKILL.md"], states, "ok") == []
+
+
+def git(cwd, *args):
+    return subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def commit(repo, name, text):
+    (repo / name).parent.mkdir(parents=True, exist_ok=True)
+    (repo / name).write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", name)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize(
+    "second, files, word",
+    [
+        (".scratch/a.md", ["gridspine/x.py"], "carried ok"),
+        ("b.py", ["gridspine/x.py"], "old ok"),
+        (".scratch/a.md", ["scripts/coord/x.sh"], "old ok"),
+    ],
+    ids=["notes", "code", "gate-file"],
+)
+def test_an_old_ok_that_carries_is_fetched_and_named(
+    tmp_path, monkeypatch, second, files, word
+):
+    remote, clone = tmp_path / "remote", tmp_path / "clone"
+    remote.mkdir()
+    git(remote, "init", "-q", "-b", "master")
+    git(remote, "config", "user.email", "t@example.com")
+    git(remote, "config", "user.name", "t")
+    commit(remote, "a.py", "a\n")
+    git(tmp_path, "clone", "-q", str(remote), str(clone))
+    git(remote, "checkout", "-q", "-b", "pr")
+    old = commit(remote, "gridspine/x.py", "x\n")
+    head = commit(remote, second, "n\n")
+    git(remote, "update-ref", "refs/pull/7/head", head)
+    git(remote, "checkout", "-q", "master")
+    monkeypatch.chdir(clone)
+    fetch_targets.cache_clear()
+    markers = [("GK", "OK", old[:12])]
+    states = review_states(markers, head)
+    assert carried(states, markers, files, 7, head, "claude/x", "master")["GK"] == word
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize(
+    "then, branch, word, wait",
+    [
+        ("nothing", "claude/x", "carried ok", "waits"),
+        ("fixed and approved", "claude/x", "ok", "waits"),
+        ("nothing", "claude/batch-top", "old ok", None),
+        ("landed", "claude/x", "carried ok", None),
+        ("rebuilt", "claude/x", "carried ok", "waits"),
+        ("deleted", "claude/x", "old ok", "check"),
+        ("in a batch with the PR", "claude/x", "old ok", "check"),
+    ],
+)
+def test_a_merged_batch_holds_the_head(tmp_path, monkeypatch, then, branch, word, wait):
+    remote, clone = tmp_path / "remote", tmp_path / "clone"
+    remote.mkdir()
+    git(remote, "init", "-q", "-b", "master")
+    git(remote, "config", "user.email", "t@example.com")
+    git(remote, "config", "user.name", "t")
+    commit(remote, "a.py", "a\n")
+    git(tmp_path, "clone", "-q", str(remote), str(clone))
+    git(remote, "checkout", "-q", "-b", "claude/batch-a")
+    commit(remote, "other.py", "o\n")
+    git(remote, "checkout", "-q", "-b", "pr", "master")
+    old = commit(remote, "gridspine/x.py", "x\n")
+    git(
+        remote, "merge", "-q", "--no-ff", "-m", "merge claude/batch-a", "claude/batch-a"
+    )
+    if then == "fixed and approved":
+        old = commit(remote, "gridspine/x.py", "fixed\n")
+    head = git(remote, "rev-parse", "HEAD")
+    git(remote, "update-ref", "refs/pull/7/head", head)
+    git(remote, "checkout", "-q", "master")
+    if then == "landed":
+        git(remote, "merge", "-q", "--no-ff", "-m", "land", "claude/batch-a")
+    elif then == "rebuilt":  # without the member, under a new name, and landed
+        git(remote, "checkout", "-q", "-b", "claude/batch-a2")
+        commit(remote, "kept.py", "k\n")
+        git(remote, "checkout", "-q", "master")
+        git(remote, "merge", "-q", "--no-ff", "-m", "land", "claude/batch-a2")
+    elif then in ("deleted", "in a batch with the PR"):
+        git(remote, "branch", "-q", "-D", "claude/batch-a")
+        if then != "deleted":
+            git(remote, "branch", "claude/batch-7", head)
+    monkeypatch.chdir(clone)
+    fetch_targets.cache_clear()
+    markers = [("GK", "OK", old[:12])]
+    states = review_states(markers, head)
+    assert carried(states, markers, ENGINE, 7, head, branch, "master")["GK"] == word
+    lines = waiting(7, head, branch, "master")
+    if wait == "waits":
+        assert lines == ["waits for batch claude/batch-a to land"]
+    elif wait == "check":
+        assert len(lines) == 1 and "it names claude/batch-a" in lines[0]
+    else:
+        assert lines == []
+
+
+def test_a_wait_that_git_cannot_read_is_listed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # no repository here
+    fetch_targets.cache_clear()
+    assert waiting(7, HEAD, "claude/x", "master") == ["batch wait not checked"]
+    fetch_targets.cache_clear()
+
+
+def runs(*rows):
+    """Check runs from (conclusion, name), with growing ids."""
+    return [("completed", c, n, i) for i, (c, n) in enumerate(rows, 1)]
+
+
+LABELLED = [("skipped", n) for n in ("Changes", "GUI backend", "GUI frontend")]
+RAN = [(c, n) for _, c, n in GREEN]
+
+
+@pytest.mark.parametrize(
+    "rows, state",
+    [
+        (LABELLED, UNTESTED),
+        ([("cancelled", "Changes"), *LABELLED], UNTESTED),
+        ([("cancelled", "GUI backend"), *LABELLED, *RAN], "ok"),
+        ([*RAN, *LABELLED], "ok"),
+        ([("failure", "GUI frontend"), *LABELLED], "failed: GUI frontend"),
+        ([("cancelled", "GUI backend")], "failed: GUI backend"),
+    ],
+    ids=["skipped", "cut", "label-off", "label-after", "failure-kept", "plain-cancel"],
+)
+def test_runs_the_label_skipped_are_not_ok(rows, state):
+    assert ci_state(runs(*rows)) == state
+
+
+RAW_BACKEND = (
+    "needs.changes.outputs.gui_backend == 'true' && 'GUI backend' || "
+    "'GUI backend (not run: changes unknown)'"
+)
+CUT = [("cancelled", "Changes"), ("cancelled", RAW_BACKEND)]
+RAW_SKIPPED = [("skipped", "Changes"), ("skipped", RAW_BACKEND)]
+
+
+@pytest.mark.parametrize(
+    "rows, state",
+    [
+        (RAW_SKIPPED, UNTESTED),
+        ([*CUT, *RAW_SKIPPED], UNTESTED),
+        ([("failure", "Unit"), *RAW_SKIPPED], "failed: Unit"),
+        ([("failure", "GUI backend"), *RAW_SKIPPED], "failed: GUI backend"),
+        ([*CUT, *RAW_SKIPPED, *RAN], "ok"),
+    ],
+    ids=["label-only", "cut", "red-unit", "red-backend", "label-off"],
+)
+def test_raw_check_names_read_as_the_backend_check(rows, state):
+    assert ci_state(runs(*rows)) == state
+
+
+def test_untested_is_one_line_under_needs():
+    assert needs(ENGINE, ALL_OK, UNTESTED) == [UNTESTED]
+
+
+def test_a_wait_is_listed_under_needs():
+    wait = "waits for batch claude/batch-a to land"
+    assert needs(ENGINE, ALL_OK, "ok", [wait]) == [wait]
+
+
+def test_an_ok_that_git_cannot_read_stays_old(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # no repository here
+    fetch_targets.cache_clear()
+    markers = [("GK", "OK", OLD)]
+    states = review_states(markers, HEAD)
+    assert (
+        carried(states, markers, ENGINE, 7, HEAD, "claude/x", "master")["GK"]
+        == "old ok"
+    )
+    fetch_targets.cache_clear()

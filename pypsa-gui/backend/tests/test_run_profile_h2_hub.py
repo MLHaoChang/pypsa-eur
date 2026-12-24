@@ -349,9 +349,10 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     - eh_h2_hub meets the goal on the first solve, the rule passes and the
       run completes (block before, pass now). Its 1.46 h/yr is two sampled
       shortfall events; a third would miss the 2 h/yr goal;
-    - eh_h2_hub_staged misses on the import's outages alone and no lever
-      moves them, so the rule reads fail and the run stops at the result gate
-      (block before, block now).
+    - eh_h2_hub_staged ends undecided on the import's outages alone: 32.0 h
+      over the horizon against a goal of 36, where one more bad draw would
+      miss it. The rule is not evaluated and the run stops at the result
+      gate. Before REAL-RATE-1 its sizes gave 36.2 h, a miss.
     The solve count is the loop's own: solves used + probe solves + the
     closing re-solve."""
     from tests.test_harness_run_report_handoff import runner as run_runner
@@ -373,12 +374,14 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     engine = next(s for s in record["steps"] if s.get("engine"))
     assert engine["tool"] == "run_coupling_loop" and engine["status"] == "completed"
     lole = verdicts["eh.adequacy.lole"]
-    loop = lole["facts"][0]["loop"]
-    assert loop["status"] == ("met" if met else "unreachable") and loop["error"] is None
+    loop = engine["result"]["loop"]
+    assert loop["status"] == ("met" if met else "not_confident")
+    assert loop["error"] is None
     assert loop["solves_used"] == (1 if met else 2)
-    assert lole["facts"][0]["value"] is met
-    assert (
-        lole["verdict"] == ("pass" if met else "fail") and lole["severity"] == "block"
+    assert lole["facts"][0]["value"] == (True if met else "not_confident")
+    assert (lole["verdict"], lole["severity"]) == (
+        "pass" if met else "not_evaluated",
+        "block",
     )
     assert run_gates.passed([lole]) is met
     assert verdicts["h2.offtake.met"]["verdict"] == "pass"

@@ -69,6 +69,7 @@ FORBIDDEN_FILES = {
     # thing a build run from a live app-data directory would otherwise ship
     # by accident, same class of mistake as `local-settings.json` above.
     "llm-profiles.json",
+    "llm-profiles.json.unreadable",  # the old one, kept when it could not be read
 }
 
 # Anything starting `.env`, not an enumeration of the two that exist today.
@@ -238,6 +239,8 @@ ROOTED = (
     "services/library/defaults_pack/versions/2026-12-18/manifest.json",
     # LG-05 PR2: the cables' r_basis (campus sha256 only).
     "services/library/defaults_pack/versions/2026-12-19/manifest.json",
+    # integrated design 27 (110/33 kV transformers)
+    "services/library/defaults_pack/versions/2026-12-22/manifest.json",
     # The shipped common Library items (GS-EU P2d): `common.COMMON_DIR` = the module's
     # sibling `common_items/`; one probe per shipped kind.
     "services/library/common_items/tariff/nl-tennet-2026-hs.json",

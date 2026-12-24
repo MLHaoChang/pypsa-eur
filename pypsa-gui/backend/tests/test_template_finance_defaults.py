@@ -57,7 +57,7 @@ def test_the_tax_rule_resolves_for_every_owned_asset(tid):
     )
     assert res.missing == []
     # Straight line throughout: a later stage cannot take the degressive election (P5).
-    assert "degressive_afa_elected" not in res.flags
+    assert not any(f.startswith("degressive_afa_elected") for f in res.flags)
 
 
 def test_depreciation_classes_follow_the_afa_table_where_it_lists_the_asset():
@@ -504,14 +504,26 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize(
-    "tid,npv", [("eh_h2_hub", -1_837_032.50), ("eh_microgrid", 1_653_691.12)]
+    "tid,basis,npv",
+    [
+        ("eh_h2_hub", "real", -3_409_119.11),
+        # REAL-RATE-1 moved the hub by its rate alone: on the old basis the old figure stands.
+        ("eh_h2_hub", "nominal", -1_837_032.50),
+        ("eh_microgrid", "real", 1_653_691.12),
+    ],
 )
-def test_the_single_year_hub_and_island_cases_establish_tax(reset_backend, tid, npv):
+def test_the_single_year_hub_and_island_cases_establish_tax(
+    reset_backend, monkeypatch, tid, basis, npv
+):
     """The hub and the island were pre-tax (no pack): now every section is
     established, and the post-tax NPV is pinned (a regression pin; the data
     centre above carries the hand check of the tax layer). DC chain 45
     (owner decision DC45-DEGR-ON-1): the island's new battery cycles to end of
     life in 14 years, so its energy part is re-bought in 2043 (was 2 867 262.22)."""
+    shipped = T.solver_config
+    monkeypatch.setattr(
+        T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis}
+    )
     _case_, res = _case(tid)
     assert res.reasons == {}
     assert res.metrics["project_post_tax_npv"] == pytest.approx(npv, rel=1e-6)

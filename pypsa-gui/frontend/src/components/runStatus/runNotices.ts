@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { SolveJob } from '../../api/solveQueue'
 import { awayText, noticeEnd, noticeText, osTitle, runName, type NoticeEnd } from '../../utils/runNotify'
-import { outcomeFromJob, outcomeReason } from '../../utils/runStatus'
+import { isStudyStep, outcomeFromJob, outcomeReason } from '../../utils/runStatus'
 
 /**
  * The run notices on screen (run progress slice 3). One per run of mine that
@@ -19,6 +19,8 @@ export interface RunNotice {
   jobId: string | null
   /** "Campus study": for "Run again: Campus study". */
   runName: string
+  /** One step of a study: it is started again there, not from the notice. */
+  studyStep: boolean
   /** The plain reason behind "See why"; only for failed runs. */
   reason: string | null
   /** The summary's lines, one per run. */
@@ -85,6 +87,7 @@ export function noticeFromJob(job: SolveJob): RunNotice | null {
     project: job.project_id,
     jobId: job.id,
     runName: runName(job),
+    studyStep: isStudyStep(job),
     reason: kind === 'failed' && outcome ? outcomeReason(outcome) : null,
     lines: [],
     osTitle: osTitle(job),
@@ -99,6 +102,7 @@ export function awayNotice(jobs: SolveJob[]): RunNotice {
     project: null,
     jobId: null,
     runName: '',
+    studyStep: false,
     reason: null,
     lines: jobs.map(j => noticeText(j)).filter((t): t is string => t != null),
     osTitle: null,

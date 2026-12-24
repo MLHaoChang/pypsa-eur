@@ -869,11 +869,13 @@ function bindingBase(r: CapacityRow): string {
     case 'n1_divergence': return `no load-flow solution${after}`
     case 'ac_divergence': return 'no load-flow solution'
     case 'none_up_to_cap': return 'nothing binds up to the cap'
+    case 'not_judged': return r.not_evaluated ?? ''
     default: return r.binding_kind
   }
 }
 
 function capacityText(r: CapacityRow): string {
+  if (r.binding_kind === 'not_judged') return 'Not judged'
   const capped = r.binding_kind === 'none_up_to_cap'
   const v = r.method === 'ac' ? r.capacity_mw : r.dc_estimate_mw
   if (v == null) return '—'
@@ -967,9 +969,13 @@ export function CapacitySection({ name, locked, onAssess, readOnly = false }: {
                       <td className="py-1 pr-3 whitespace-nowrap align-top">{r.bus}</td>
                       <td className="pr-3 whitespace-nowrap align-top tabular-nums">{capacityText(r)}</td>
                       <td className="pr-3 whitespace-nowrap align-top">
-                        <Tag tone={r.method === 'ac' ? 'ok' : 'neutral'}>{r.method === 'ac' ? 'AC' : 'DC est.'}</Tag>
+                        <Tag tone={r.method === 'ac' && r.binding_kind !== 'not_judged' ? 'ok' : 'neutral'}>{r.method === 'ac' ? 'AC' : 'DC est.'}</Tag>
                       </td>
-                      <td className="text-muted align-top">{bindingText(r)}</td>
+                      <td className="text-muted align-top">
+                        {bindingText(r)}
+                        {r.not_evaluated && r.binding_kind !== 'not_judged'
+                          && <div className="text-[11px]">{r.not_evaluated}</div>}
+                      </td>
                       {!readOnly && <td className="text-right whitespace-nowrap align-top pl-2">
                         <Btn
                           onClick={() => compute.mutate(r.bus)}
@@ -1015,8 +1021,8 @@ const CHECK_LABEL: Record<ConnectionCheck, string> = {
 }
 const CHECK_ORDER = Object.keys(CHECK_LABEL) as ConnectionCheck[]
 
-const STATUS_TONE: Record<ConnectionRow['status'], 'ok' | 'err' | 'neutral'> = {
-  pass: 'ok', fail: 'err', reported: 'neutral',
+const STATUS_TONE: Record<ConnectionRow['status'], 'ok' | 'err' | 'warn' | 'neutral'> = {
+  pass: 'ok', fail: 'err', not_judged: 'warn', reported: 'neutral',
 }
 
 function checkValueText(r: ConnectionRow): string {
@@ -1199,7 +1205,7 @@ export function ConnectionSection({ name, locked, assessAt, readOnly = false }: 
                 {rows.map(r => (
                   <tr key={r.check} data-testid={`connection-check-${r.check}`} className="border-t border-border">
                     <td className="py-1 pr-3 whitespace-nowrap align-top">{CHECK_LABEL[r.check] ?? r.check}</td>
-                    <td className="pr-3 whitespace-nowrap align-top"><Tag tone={STATUS_TONE[r.status]}>{r.status}</Tag></td>
+                    <td className="pr-3 whitespace-nowrap align-top"><Tag tone={STATUS_TONE[r.status]}>{r.status.replace('_', ' ')}</Tag></td>
                     <td className="pr-3 whitespace-nowrap align-top tabular-nums">{checkValueText(r)}</td>
                     <td className="pr-3 whitespace-nowrap align-top tabular-nums text-muted">{checkLimitText(r)}</td>
                     <td className="align-top">

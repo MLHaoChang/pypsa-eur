@@ -1,8 +1,10 @@
 // The bus-carrier families the creation form's bus pickers filter by, and
 // the 3D asset library matches on (WP1 review-gate finding 5): one
 // definition, pinned against the sets CreationForm used before the move.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { busCarrierFamily, carrierMatches, H2_CARRIER_RE, isH2Carrier } from './busCarriers'
+import { busCarrierFamily, carrierMatches, H2_CARRIER_RE, isElectrolyser, isH2Carrier } from './busCarriers'
 
 // The pre-move sets, verbatim from CreationForm.tsx.
 const H2 = new Set(['h2', 'hydrogen', 'h2 pipeline', 'h2_pipeline'])
@@ -33,5 +35,13 @@ describe('bus carrier families', () => {
     for (const c of ['H2', 'hydrogen', 'H₂', 'H2 Store', 'H2 storage', 'hydrogen storage', 'h2_store']) expect(isH2Carrier(c), c).toBe(true)
     for (const c of ['H2O', 'h20', 'chp', 'hydro', 'H2pipeline']) expect(isH2Carrier(c), c).toBe(false)
     for (const c of ['H2', 'H2 Store']) expect(H2_CARRIER_RE.test(c)).toBe(true)
+  })
+})
+
+describe('isElectrolyser', () => {
+  // The cases the backend's test_lcoh_idle_plant.py runs too. "unsure" is left out, and the backend names it.
+  const cases = JSON.parse(readFileSync(resolve(__dirname, '../../../backend/tests/fixtures/electrolyser_links.json'), 'utf8')) as string[][]
+  it.each(cases)('%s from "%s" to "%s": %s', (carrier, feed, out, makes) => {
+    expect(isElectrolyser(carrier, feed, out)).toBe(makes === 'yes')
   })
 })

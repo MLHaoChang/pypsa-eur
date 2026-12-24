@@ -12,7 +12,7 @@ normal ones: ``line.max_i_ka_emergency`` (kA) and ``trafo.sn_mva_emergency``
 rating, which is conservative; the row says how many branches had none.
 ``validate_emergency_ratings`` refuses a figure below the normal one, at or
 below zero, or present but not finite. Loading is ``branch_loading_pct``'s
-from/HV-side definition with the emergency figure in place of the normal one
+definition (the larger of both ends) with the emergency figure in place of the normal one
 (``emergency_loading_pct``), ``df`` and ``parallel`` kept.
 
 **Stage 1**, right after the outage: taps and shunts as they were, thermal
@@ -282,12 +282,11 @@ def validate_emergency_ratings(net) -> None:
                 raise ContractError(f"emergency rating below the normal rating {norm[pos]:g}: {what}")
 
 
-def emergency_loading_pct(net, i_from_ka, i_hv_ka) -> np.ndarray:
+def emergency_loading_pct(net, i_from_ka, i_hv_ka, i_to_ka, i_lv_ka) -> np.ndarray:
     """``branch_loading_pct`` against each branch's emergency rating, its
-    normal rating where none is given: lines i_from / (max_i_ka_emergency x
-    df x parallel), transformers i_hv x sqrt(3) x vn_hv / (sn_mva_emergency
-    x df x parallel)."""
-    normal = branch_loading_pct(net, i_from_ka, i_hv_ka)
+    normal rating where none is given: max_i_ka_emergency for a line,
+    sn_mva_emergency for a transformer."""
+    normal = branch_loading_pct(net, i_from_ka, i_hv_ka, i_to_ka, i_lv_ka)
     rated = np.concatenate([net.line["max_i_ka"].to_numpy(dtype=float),
                             net.trafo["sn_mva"].to_numpy(dtype=float)])
     emerg = _emergency(net)
@@ -318,11 +317,12 @@ def _solve(net, judged) -> _State | None:
         pp.runpp(net)
     except pp.LoadflowNotConverged:
         return None
-    i_from = net.res_line["i_from_ka"].to_numpy(dtype=float)
-    i_hv = net.res_trafo["i_hv_ka"].to_numpy(dtype=float)
+    line, trafo = net.res_line, net.res_trafo
+    amps = [t[c].to_numpy(dtype=float) for t, c in
+            ((line, "i_from_ka"), (trafo, "i_hv_ka"), (line, "i_to_ka"), (trafo, "i_lv_ka"))]
     on = _branches_on(net)
-    loading = np.where(on, branch_loading_pct(net, i_from, i_hv), np.nan)
-    emergency = np.where(on, emergency_loading_pct(net, i_from, i_hv), np.nan)
+    loading = np.where(on, branch_loading_pct(net, *amps), np.nan)
+    emergency = np.where(on, emergency_loading_pct(net, *amps), np.nan)
     vm = {str(net.bus.at[b, "name"]): float(net.res_bus.at[b, "vm_pu"]) for b in judged}
     if any(not math.isfinite(v) or v <= 0.0 for v in vm.values()):
         return None

@@ -103,6 +103,96 @@ def test_the_template_copies_are_the_same_files():
         assert (copy / name).read_text() == (COORD / name).read_text()
 
 
+def test_a_skipped_run_does_not_stand_in_for_the_real_one():
+    skipped = [
+        ("completed", "skipped", n) for n in ("Changes", "GUI backend", "GUI frontend")
+    ]
+    real = run("Changes", "GUI frontend")
+    assert "GUI backend" in ci.missing(skipped + real)
+    assert ci.missing(skipped + real + run(*SUITE)) == []
+    no_frontend = skipped + run("Changes", *SUITE)
+    assert ci.missing(no_frontend) == ["GUI frontend"]
+    assert ci.missing(skipped) == []
+
+
+def test_label_skip_drops_only_cancelled_runs():
+    rows = [
+        ("completed", "cancelled", "Unit", "1"),
+        ("completed", "failure", "Gridspine", "2"),
+        ("completed", "skipped", "Changes", "3"),
+    ]
+    assert ci.label_skip(rows) == ({1}, True)
+    assert ci.label_skip(rows[:2]) == (set(), False)
+    # A later pass of the same check supersedes the cancelled one, never a failure.
+    assert ci.label_skip([*rows[:2], ("completed", "success", "Gridspine", "9")]) == (
+        set(),
+        False,
+    )
+
+
+def raw_backend_name():
+    """test.yaml's name for the check, as GitHub shows it unevaluated."""
+    text = (COORD.parents[1] / ".github/workflows/test.yaml").read_text()
+    block = text.split("\n  gui-backend:\n")[1].split("needs:")[0]
+    return " ".join(block.split("${{")[1].split("}}")[0].split())
+
+
+def test_the_raw_name_in_test_yaml_is_read_as_the_backend_check():
+    raw = raw_backend_name()
+    assert ci.check_name(raw) == "GUI backend"
+    assert ci.check_name(ci.NOT_NEEDED) == ci.NOT_NEEDED
+
+
+def rows(*checks, start=1):
+    return [("completed", c, n, str(i)) for i, (c, n) in enumerate(checks, start)]
+
+
+@pytest.mark.parametrize("gone", [None, "GUI frontend", *SUITE[:1], *SUITE[-2:]])
+def test_only_a_later_full_run_clears_a_cut_one(gone):
+    # A name no later run has, so only the full-run rule can clear it.
+    cut = rows(("cancelled", "GUI backend shard ${{ matrix.shard }}/8"))
+    skip = rows(("skipped", "Changes"), start=2)
+    names = ["Changes", "GUI frontend", *SUITE]
+    later = rows(*[("success", n) for n in names if n != gone], start=10)
+    dropped, untested = ci.label_skip([*cut, *skip, *later])
+    assert (dropped, untested) == ({1}, gone is not None)
+
+
+# What a run ended during "Changes" shows (a9896f13), and a full run of the workflow.
+JOBS = ["Unit", "Gridspine", "GUI owner journeys (browser)"]
+JOBS += ["GUI template journeys (browser)", "GUI frontend", SUITE[-2]]
+CUT = ["Changes", "Integration", "GUI backend shard ${{ matrix.shard }}/8", *JOBS]
+FULL = ["Changes", "Integration (macos)", "Integration (ubuntu)", *JOBS]
+
+
+def test_a_full_run_clears_every_name_of_a_run_cut_early():
+    cut = rows(*[("cancelled", n) for n in [*CUT, raw_backend_name()]])
+    skip = rows(("skipped", "Changes"), start=20)
+    full = rows(*[("success", n) for n in {*FULL, *SUITE}], start=31)
+    full.append(("completed", "success", "Changes", "30"))
+    dropped, untested = ci.label_skip([*cut, *skip, *full])
+    assert (dropped, untested) == (set(range(1, 11)), False)
+
+
+def test_a_job_the_full_run_skipped_for_lack_of_changes_clears_too():
+    """It decided about every job of the workflow; Guards is none of them."""
+    cut = rows(("cancelled", "Changes"), ("cancelled", "Gridspine"))
+    skip = rows(("skipped", "Changes"), ("skipped", "Gridspine"), start=5)
+    names = [n for n in [*FULL, *SUITE] if n != "Gridspine"]
+    full = rows(*[("success", n) for n in names], ("skipped", "Gridspine"), start=10)
+    assert ci.label_skip([*cut, *skip, *full]) == ({1, 2}, False)
+    assert ci.label_skip([*cut, *skip]) == ({1, 2}, True)
+
+
+def test_a_cancelled_check_of_another_workflow_is_not_cleared():
+    guards = rows(("cancelled", "Guards"))
+    skip = rows(("skipped", "Changes"), start=2)
+    full = rows(*[("success", n) for n in [*FULL, *SUITE]], start=10)
+    assert ci.label_skip([*guards, *skip, *full]) == ({1}, True)
+    again = rows(("success", "Guards"), start=50)
+    assert ci.label_skip([*guards, *skip, *full, *again]) == ({1}, False)
+
+
 def test_cli_reads_tsv():
     out = subprocess.run(
         ["python3", str(COORD / "ci_required.py")],

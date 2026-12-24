@@ -597,3 +597,41 @@ def test_a_stored_block_that_no_longer_validates_reads_as_invalid_not_assumed(
     assert out["load"] is None and out["smoothing"] is None
     assert out["stored"] == {"load": {"seed": 3, "resolution_s": 7}, "smoothing": {}}
     assert out["revision"] != DS.NO_REVISION
+
+
+@pytest.mark.parametrize("value", ["yes", 1])
+def test_a_stored_shaping_toggle_that_is_not_true_or_false_is_refused_by_name(
+    client, ready, value
+):
+    """Issue 77: never coerced on read, never rewritten; the refusal names the setting and its stored value."""
+    path, _ = ready
+    meta = _marker(path)
+    meta["dc_hires"] = {
+        "load": HS.model_dump(mode="json"),
+        "smoothing": {"torsional_shaping": value},
+        "assumed": False,
+    }
+    own_path(path).write_text(json.dumps(meta))
+    before = own_path(path).read_bytes()
+    out = client.get(SETTINGS).json()
+    assert out["stored_invalid"] is True and out["smoothing"] is None
+    assert out["stored"]["smoothing"] == {"torsional_shaping": value}
+    r = client.post(RUN_URL)
+    assert r.status_code == 409 and _kind(r) == "dc_hires_settings_stored_invalid"
+    detail = r.json()["detail"]
+    assert detail["field"] == "smoothing.torsional_shaping"
+    assert f"smoothing.torsional_shaping is {value!r}" in detail["message"]
+    assert own_path(path).read_bytes() == before and not (path / "dc_hires").exists()
+    assert DS.project_settings(path) is None  # so no stored run reads current
+
+
+def test_a_stored_block_without_its_seed_names_the_missing_field(client, ready):
+    path, _ = ready
+    meta = _marker(path)
+    meta["dc_hires"] = {"load": {}, "smoothing": {}}
+    own_path(path).write_text(json.dumps(meta))
+    detail = client.post(RUN_URL).json()["detail"]
+    assert (
+        detail["field"] == "load.seed"
+        and "load.seed Field required" in detail["message"]
+    )

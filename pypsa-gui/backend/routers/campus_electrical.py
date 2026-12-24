@@ -450,6 +450,7 @@ def save_dc_load(
     changed unit's generators, ledger rows and finance settings together, in
     one undo step. 422 ``dc_load_invalid`` names the field; 409
     ``project_not_open`` / ``study_running`` / ``dc_load_busy`` /
+    ``dc_range_shortened`` (the snapshots leave out steps of the stored load) /
     ``dc_candidate_pack``; 500 ``dc_load_write_failed`` after a full rollback."""
     from services import dirty_state, project_registry
     from services.dc_candidates import KEYS as CANDIDATE_KEYS
@@ -521,7 +522,13 @@ def save_dc_load(
     except DcLoadUpdateError as exc:
         status = (
             409
-            if exc.kind in ("project_not_open", "dc_series_edited", "dc_candidate_pack")
+            if exc.kind
+            in (
+                "project_not_open",
+                "dc_series_edited",
+                "dc_range_shortened",
+                "dc_candidate_pack",
+            )
             else 422
         )
         raise HTTPException(
@@ -562,11 +569,10 @@ def get_dc_load(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depe
 
     ctx = PyPSAService.get_active_context()
     net = ctx.network if ctx.loaded_project == proj.name else None
+    tpl = _eh_templates()  # slow to build: not under the lock, or other reads are refused as busy
     try:
         with PyPSAService.get_lock():
-            return read_inputs(
-                project_registry.project_dir(_row(proj, db)), _eh_templates(), net
-            )
+            return read_inputs(project_registry.project_dir(_row(proj, db)), tpl, net)
     except DcBackupError as exc:
         raise HTTPException(status_code=422, detail={
             "error_kind": "dc_load_invalid", "message": str(exc), "field": exc.field}) from exc
@@ -1049,8 +1055,9 @@ CONTROL_APPLY_TOOL = "campus_apply_control_strategy"
 @router.get("/{name}/island/control-strategy")
 def get_control_strategy(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
     """The proposed GFM/GFL control per converter from the last campus run's grid strength
-    (screening; confirm in EMT/RMS): ``{state: not_run|stale|incomplete|ready, reason, label,
-    rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed}``."""
+    (screening; confirm in EMT/RMS): ``{state: not_run|unknown|stale|not_evaluated|incomplete|ready,
+    reason, cause, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed,
+    cut_off}``."""
     from services import control_strategy as cst
     return cst.proposal(_row(proj, db))
 
@@ -1522,8 +1529,8 @@ def run_dc_hires(
         with R.single_flight(proj.directory):
             try:
                 load, smoothing, _ = dc_hires_settings.for_run(proj.directory)
-            except dc_hires_settings.StoredSettingsInvalid:
-                _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": "The stored load profile settings are no longer valid. Change them in Expert, then generate again."})
+            except dc_hires_settings.StoredSettingsInvalid as err:
+                _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": f"The stored load profile settings are no longer valid ({err}). Change them in Expert, then generate again.", "field": err.field})
             try:
                 digest = R.generate_and_store(proj.directory, spec, load, smoothing,
                                               ramp_mw_per_min=ramp, timezone=timezone, unit=params)

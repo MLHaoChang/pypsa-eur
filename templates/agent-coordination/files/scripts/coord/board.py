@@ -28,8 +28,7 @@ Run it from the coordinator's scratchpad (or pass ``--dir``), with any mix of::
   paste its output into a coordinator brief rather than summarising the board.
 - ``--count`` prints the builder count and changes nothing. A ``Build`` row is
   *landing* when its ``doing`` names an open ``prs`` row (``#N``), *held* when
-  it says "held", *done* when it says "to archive", else *building*. The
-  builder cap counts *building* only.
+  it says "held", *done* when it ends in "to archive", else *building*.
 
 Every call appends one ``- HH:MMZ ...`` line to ``coordinator-state.md``
 (your ``--log`` text, else a summary of the edits) and prints the board's path,
@@ -46,6 +45,8 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+from sessions import TO_ARCHIVE
 
 OWNER_TZ = os.environ.get("COORD_TZ", "{{TZ}}")
 PR_FIELDS = ("title", "stream", "state", "eta", "head", "unblocks", "note")
@@ -151,7 +152,7 @@ def count(rows):
         if r.get("board") != "sessions" or not doing.startswith("Build"):
             continue
         low = doing.lower()
-        if "to archive" in low:
+        if TO_ARCHIVE.search(doing):
             kind = "done"
         elif any(n in open_prs for n in re.findall(r"#(\d+)", doing)):
             kind = "landing"

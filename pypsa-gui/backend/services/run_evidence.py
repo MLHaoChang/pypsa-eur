@@ -930,10 +930,10 @@ def _comparison(root: Path, run: dict, base: dict, metrics: list[str] | None,
             'run': {'value': a['value'], 'unit': a['unit']},
             'baseline': {'value': b['value'], 'unit': b['unit']},
             'delta': {'value': delta, 'unit': a['unit']},
-            'delta_pct': (delta / b['value'] * 100.0) if b['value'] else None,
+            'delta_pct': (delta / abs(b['value']) * 100.0) if b['value'] else None,
         }
     out['note'] = ('delta = run - baseline, computed from recorded metrics only; '
-                   'delta_pct is null when the baseline value is zero.')
+                   'delta_pct is of the baseline\'s absolute value, null when it is zero.')
     return out
 
 
@@ -1038,8 +1038,10 @@ def publish_foreground_run(token: dict | None, ctx: Any) -> dict | None:
     kind = state.get('kind')
     metrics: dict[str, dict] = {}
     summary: dict[str, Any] = {'solver_kind': kind, 'condition': state.get('condition')}
-    run_status = 'completed' if status == 'completed' else (
-        'failed' if status == 'failed' else 'interrupted')
+    from services.run_grid_pf import failure_reason, flow_failed
+
+    run_status = 'failed' if status == 'failed' or flow_failed(state) else (
+        'completed' if status == 'completed' else 'interrupted')
     error = None
     if run_status == 'completed':
         objective = state.get('objective')
@@ -1055,7 +1057,8 @@ def publish_foreground_run(token: dict | None, ctx: Any) -> dict | None:
         summary['metrics'] = copy.deepcopy(metrics)
     elif run_status == 'failed':
         error = {'error_kind': 'solver_failed',
-                 'message': str(state.get('condition') or 'The solve failed.')[:500]}
+                 'message': str((failure_reason(state) if flow_failed(state) else state.get('condition'))
+                                or 'The solve failed.')[:500]}
     sections = None
     fingerprint = None
     warnings: list[str] = []
@@ -1441,7 +1444,7 @@ def publish_study_run(study_key: str, record: dict) -> dict | None:
             raw = record.get('status')
             if raw == 'unreachable':
                 message = (
-                    'The study finished and no plan meets the target (unreachable).'
+                    'The study finished, and none of the plans it tried meets the target.'
                 )
             elif raw == 'not_confident':
                 message = (

@@ -52,7 +52,7 @@ M = _mod()
 def test_it_is_registered_with_its_sidecars_and_series():
     assert TID in T.BUILDERS and TID in T.TEMPLATE_META and TID in T.PRICE_SERIES
     meta = json.loads((TPL_DIR / TID / T.META_FILE).read_text())
-    assert meta == json.loads(json.dumps(T.TEMPLATE_META[TID]))
+    assert meta == json.loads(json.dumps(T.template_meta(TID)))
     assert json.loads((TPL_DIR / TID / T.SOLVER_FILE).read_text()) == \
         json.loads(json.dumps(T.solver_config(TID)))
     shipped = json.loads((TPL_DIR / TID / "price_series" / "meta.json").read_text())
@@ -392,15 +392,17 @@ def test_a_project_reopened_before_its_first_save_binds_its_prices(client, tmp_p
 def test_the_flow_states_at_create_hold_spec_8_2(client, tmp_projects_dir):
     """Issue 03's acceptance (spec §8.2), through GET /flow on the created project. `assumed`
     rows read `warning` until confirmed, as on every template (B1's rule), where the table says
-    "complete, with assumed badges"."""
+    "complete, with assumed badges". Assets reads `warning` for the export link's failure data, which have no
+    source (OUTAGE-DATA-3)."""
     name = _create(client).json().get("name", "ipp")
     body = client.get(f"/api/projects/{name}/flow").json()
     states = {s["section"]: s["state"] for s in body["sections"]}
     codes = {s["section"]: [i["code"] for i in s["items"]] for s in body["sections"]}
     assert {s: states[s] for s in list(states)[:8]} == {
         "project": "warning", "carriers": "complete", "connection": "warning",
-        "loads": "not_needed", "assets": "complete", "profiles": "complete",
+        "loads": "not_needed", "assets": "warning", "profiles": "complete",
         "commercial": "warning", "scenarios": "complete"}, json.dumps(codes, indent=1)
+    assert codes["assets"] == ["assumed_grid_export_outage_rate", "assumed_grid_export_mttr"]
     loads = next(s for s in body["sections"] if s["section"] == "loads")
     assert loads["summary"] == "Generation-only: export through the POI in section 3"
     assert loads["required"] is False

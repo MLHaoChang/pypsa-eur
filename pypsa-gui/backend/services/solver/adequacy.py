@@ -102,8 +102,7 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
        ``KeyError`` when X is absent from the variable's coords, and PyPSA
        builds the nominal variable on ``extendables ∩ active_assets`` — so an
        ``active=False`` extendable is in the frame and not in the coords.
-       ``_wrap_with_capex_budget`` guards only the variable's existence and
-       has exactly that bug; this mirrors the curtailment wrapper instead.
+       ``_wrap_with_capex_budget`` and the curtailment wrapper check the same.
 
     4. **Nothing in ``d`` may default to 1.0.** ``resolve_outage_params``
        returns ``source="missing"`` for any carrier outside the 10-entry
@@ -793,6 +792,113 @@ def _import_trees(topo: dict) -> tuple[dict[int, int], dict[int, set[str]]]:
     return root_of, tree_links
 
 
+def _open_edges(n, comp: str, name, snaps) -> set[tuple[str, str]]:
+    """``{(from bus, to bus)}`` over which one active branch can carry power in
+    ANY hour of ``snaps``. A Line or Transformer counts as open both ways
+    whatever its rating, as the Monte Carlo reads it. A Link is read hour by
+    hour at its p_max_pu, energization schedule, p_min_pu and the efficiency of
+    each port (a negative one draws power in)."""
+    from services.adequacy.eh_stages import link_attr_series
+    from services.adequacy.energization import capped_mw
+
+    df = getattr(n, comp)
+    b0 = str(df.at[name, "bus0"])
+    if comp != "links":
+        b1 = str(df.at[name, "bus1"])
+        return {(b0, b1), (b1, b0)}
+    if not _branch_rated(n, "links", name, "p_nom"):
+        return set()
+    lk = str(name)
+    here = n.snapshots.isin(snaps)
+    up = link_attr_series(n, lk, "p_max_pu", 1.0)[0]
+    if _finite(df.at[name, "p_nom"], 0.0) > 0:
+        up = capped_mw(n, lk, up)  # the solve reads the schedule only then
+    forward = (up > 0) & here
+    backward = (link_attr_series(n, lk, "p_min_pu", 0.0)[0] < 0) & here
+    edges: set[tuple[str, str]] = set()
+    # What the Link draws from and feeds, per hour, when it runs forward. It is
+    # the other way round when it runs backward.
+    draws, feeds = {b0: here}, {}
+    for col in df.columns:
+        if not (col.startswith("bus") and col[3:].isdigit()) or col == "bus0":
+            continue
+        port = str(df.at[name, col])
+        if port.strip() in ("", "nan", "None"):
+            continue
+        eff = link_attr_series(n, lk, "efficiency" + ("" if col == "bus1" else col[3:]), 1.0)[0]
+        feeds[port] = feeds.get(port, False) | (eff > 0)
+        draws[port] = draws.get(port, False) | (eff < 0)
+    for a, out in draws.items():
+        for b, into in feeds.items():
+            if (forward & out & into).any():
+                edges.add((a, b))
+            if (backward & out & into).any():
+                edges.add((b, a))
+    return edges
+
+
+def _shut_out_by_imports(n, imports: list[str], members: list[dict],
+                         snapshots, period_of, periods, active) -> dict[tuple[str, str], list[str]]:
+    """``{(kind, name): [the shut Links]}`` for the members that cannot deliver
+    because their grid imports are shut (E7-06). In every period such a member
+    is active, no branch open in any hour (``_open_edges``) leads from its bus,
+    over buses of any carrier, to a Load or an ``eh_critical`` bus, and at
+    least one ``grid_import`` Link would lead on from there."""
+    from services.solver.process_uc import flag_column
+
+    served = {str(b) for b in n.loads["bus"]} | {
+        str(b) for b in n.buses.index[flag_column(n.buses, "eh_critical")]}
+    shut: dict[tuple[str, str], set[str]] = {}
+    delivers: set[tuple[str, str]] = set()
+    for P in periods:
+        snaps = snapshots[(period_of == P).to_numpy()]
+        fwd: dict[str, set[str]] = {}
+        for comp in ("lines", "transformers", "links"):
+            running = active(comp, P)
+            for name in getattr(n, comp).index:
+                if bool(running.get(name, False)):
+                    for a, b in _open_edges(n, comp, name, snaps):
+                        fwd.setdefault(a, set()).add(b)
+        for mem in members:
+            key = (mem["kind"], mem["name"])
+            if not bool(active(mem["comp"], P).get(mem["name"], False)):
+                continue
+            reach = _reach({mem["bus"]}, fwd)
+            closed = {lk for lk in imports if str(n.links.at[lk, "bus0"]) in reach
+                      and str(n.links.at[lk, "bus1"]) not in reach}
+            if closed and not reach & served:
+                shut.setdefault(key, set()).update(closed)
+            else:
+                delivers.add(key)
+    return {key: sorted(links) for key, links in shut.items() if key not in delivers}
+
+
+def not_counted_message(not_counted: dict[str, list[str]]) -> str:
+    """The ONE text for the supplies a shut import keeps out, shared by the
+    preflight and the solve log. Five names at most, of supplies and of the
+    Links of each."""
+    def first(names: list[str]) -> str:
+        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+        return ", ".join(names[:5]) + more
+
+    supplies = first([
+        f"“{name}” (behind {first([f'“{lk}”' for lk in links])})"
+        for name, links in sorted(not_counted.items())])
+    one_supply = len(not_counted) == 1
+    one_import = len({lk for links in not_counted.values() for lk in links}) == 1
+    supply, needs, it = (("supply", "needs", "it") if one_supply
+                         else ("supplies", "need", "they"))
+    this, carries, the_import = (
+        ("This grid import", "carries", "the import") if one_import
+        else ("These grid imports", "carry", "the imports"))
+    return (
+        f"The reserve margin leaves out supply that cannot reach the site: {supplies}. "
+        f"{this} {carries} no power in any hour when the {supply} could run, so the "
+        f"{supply} {needs} no outage data. If {it} should count, let {the_import} carry "
+        f"power in those hours and enter outage data for the {supply}."
+    )
+
+
 def _import_link_caps(n, P, topo: dict, snaps, links_active, link_q: dict,
                       energized: dict, notes: dict) -> dict[str, tuple]:
     """``{link: (C_l, a_l)}`` for every hop Link of the period: ``C_l`` the
@@ -1252,6 +1358,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         {"stash":   <the §2.6 stash, exactly the four contract keys>,
          "terms":   {period: [(member, derate), …]},   # active extendables
          "unpriceable":     [names excluded for lack of evidence],
+         "not_counted":     {name: [Links]},  # no outage data, no way in
          "carrier_default": [names credited off a carrier class average],
          "import_group_extendable": [{"members": [...], "links": [...]}],
          "import_link_extendable":  [grid_import Links that are extendable]}
@@ -1269,6 +1376,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     something behind it is listed in ``import_link_extendable``. The
     preflight and the LP wrapper refuse both. A network with no
     ``grid_import`` Link is untouched.
+
+    A fixed member without outage data that a shut import keeps out
+    (``_shut_out_by_imports``) is not unpriceable: it keeps an ``assets`` row
+    at derate 0 and is named in ``not_counted``.
 
     This is deliberately ONE function rather than two, because §3's preflight
     must answer "can any plan built from this candidate set reach the margin?"
@@ -1326,6 +1437,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     unpriceable: list[str] = []
     # LG-13b: assets whose outage-rate basis is refused -> "basis 'X'".
     refused_basis: dict[str, str] = {}
+    # No outage data at all: unpriceable unless no import lets it in (below).
+    no_data: set[tuple[str, str]] = set()
 
     p_max_pu_t = getattr(getattr(n, "generators_t", None), "p_max_pu", None)
     profile_cols = set(map(str, list(getattr(p_max_pu_t, "columns", []))))
@@ -1336,9 +1449,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             if raw["source"] == "missing":
                 # Split by EVIDENCE, not by absence (§2.2).
                 if raw["profile"] is None:
-                    unpriceable.append(name)
-                    continue
-                q = 0.0          # no outage data — the profile is all we know
+                    no_data.add((raw["kind"], name))
+                    q = float("nan")
+                else:
+                    q = 0.0      # no outage data — the profile is all we know
             elif (why := basis_refusal(raw)) is not None:
                 unpriceable.append(name)
                 refused_basis[name] = why
@@ -1363,16 +1477,17 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 # Same rule as a generator with no evidence: a storage
                 # unit has no availability profile to fall back on, so
                 # crediting it would mean defaulting its derate to 1.0.
-                unpriceable.append(name)
-                continue
-            if (why := basis_refusal(raw)) is not None:
+                no_data.add((raw["kind"], name))
+                q = float("nan")
+            elif (why := basis_refusal(raw)) is not None:
                 unpriceable.append(name)
                 refused_basis[name] = why
                 continue
-            q = raw["rate"]
-            if math.isnan(q) or not (0.0 <= q < 1.0):
-                unpriceable.append(name)
-                continue
+            else:
+                q = raw["rate"]
+                if math.isnan(q) or not (0.0 <= q < 1.0):
+                    unpriceable.append(name)
+                    continue
             max_hours = raw["max_hours"]
             avail_static = min(1.0, max_hours / duration_ref) if max_hours > 0 else 0.0
         members.append({
@@ -1407,6 +1522,17 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     import_group_extendable: list[dict] = []
     import_link_extendable: list[str] = []
     imports = _grid_imports(n, elec_buses)
+    not_counted: dict[str, list[str]] = {}
+    if no_data:
+        shut_out = {} if imports is None else _shut_out_by_imports(
+            n, imports,
+            [m for m in members if (m["kind"], m["name"]) in no_data and not m["extendable"]],
+            snapshots, period_of, periods, _active)
+        for (_kind, name), lks in shut_out.items():
+            not_counted[name] = sorted({*not_counted.get(name, ()), *lks})
+        no_data -= set(shut_out)
+        unpriceable.extend(sorted(name for _kind, name in no_data))
+        members = [m for m in members if (m["kind"], m["name"]) not in no_data]
     if imports is not None:
         used: set[str] = set()
         ext_groups: dict[tuple, set[str]] = {}
@@ -1466,6 +1592,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             f"{unpriceable_names(unpriceable, refused_basis)}. They are "
             "EXCLUDED from the firm-capacity total (never credited at 1.0)."
         )
+    if not_counted and emit is not None:
+        emit(not_counted_message(not_counted))
 
     stash: dict = {
         "margin": margin,
@@ -1627,6 +1755,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "stash": stash,
         "terms": terms,
         "unpriceable": unpriceable,
+        "not_counted": not_counted,
         "refused_basis": refused_basis,
         "carrier_default": carrier_default,
         "import_group_extendable": import_group_extendable,

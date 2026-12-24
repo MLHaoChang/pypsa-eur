@@ -30,7 +30,13 @@ logger = logging.getLogger(__name__)
 
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 #: The solver settings the workbook carries (`excel_layout.HORIZON_SETTINGS`).
-SOLVER_KEYS = ("discount_rate", "multi_investment_periods", "investment_periods")
+SOLVER_KEYS = (
+    "discount_rate",
+    "inflation_rate",
+    "annuity_rate_basis",
+    "multi_investment_periods",
+    "investment_periods",
+)
 
 
 def _gs():
@@ -327,19 +333,27 @@ def _unreadable(message: str) -> HTTPException:
     return HTTPException(422, {"error_kind": "import_unreadable", "message": message})
 
 
-def workbook_rate(sidecars: dict) -> float:
-    """The rate a new project's priced rows are derived at: the workbook's, else the default (never the open project's)."""
-    from services.solver.periodized_costs import discount_rate_problem
+def workbook_rate(sidecars: dict):
+    """The rates (`periodized_costs.Rates`) a new project's priced rows are derived at: the workbook's, else the
+    defaults (never the open project's)."""
+    from services.solver.periodized_costs import discount_rate_problem, rates_in_force
     from services.solver_service import SolverConfig
 
-    rate = (sidecars.get(_gs()[0].SIDECAR_SOLVER) or {}).get("discount_rate")
-    if rate is None:
-        return float(SolverConfig().discount_rate)
-    if problem := discount_rate_problem(rate):
+    solver = dict(sidecars.get(_gs()[0].SIDECAR_SOLVER) or {})
+    if solver.get("discount_rate") is None:
+        solver["discount_rate"] = SolverConfig().discount_rate
+    if problem := discount_rate_problem(solver["discount_rate"]):
         raise _unreadable(
             f"The workbook's discount rate cannot be used ({problem}); nothing was imported."
         )
-    return float(rate)
+    rates = rates_in_force(solver)
+    try:
+        rates.real()
+    except ValueError as exc:
+        raise _unreadable(
+            f"The workbook's discount and inflation rates cannot be used: {exc}; nothing was imported."
+        ) from exc
+    return rates
 
 
 def _new_project_sidecars(sidecars: dict) -> tuple[object, str, int]:

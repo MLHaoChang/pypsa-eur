@@ -27,12 +27,12 @@ export const NOT_ESTABLISHED_REASON: Record<string, string> = {
 /** For a reason this view has no sentence for: the code is logged, never shown (UX). */
 export const UNKNOWN_REASON = 'Curtailment isn’t split by cause for this run.'
 
-const fmtMwh = (v: number) => (Number.isFinite(v)
+const fmtMwh = (v: number | null) => (v != null && Number.isFinite(v)
   ? v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '—')
-const fmtShare = (v: number, total: number) => (total > 0 ? `${((v / total) * 100).toFixed(1)} %` : '—')
+const fmtShare = (v: number | null, total: number | null) => (v != null && total != null && total > 0 ? `${((v / total) * 100).toFixed(1)} %` : '—')
 
 /** An energy cell: MWh, and its share of `total` on a second line. */
-function EnergyCell({ mwh, total, of }: { mwh: number; total: number; of: string }) {
+function EnergyCell({ mwh, total, of }: { mwh: number | null; total: number | null; of: string }) {
   return (
     <td className="py-1 text-right font-mono text-text">
       {fmtMwh(mwh)}

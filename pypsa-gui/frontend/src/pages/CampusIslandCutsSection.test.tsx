@@ -1,6 +1,6 @@
 // The frequency cuts in the island section (campus island plan, I7; owner Q6).
 // It holds the section to the backend's contract:
-// - the limit is stated: bridge-energy failures get no cut;
+// - what no cut can fix is stated;
 // - each proposed cut shows what it bounds, by how much, and its estimate
 //   labelled as one; a cut the hub cannot take shows why, and no estimate;
 // - Apply starts the loop, the job is polled while it runs, and the cuts and
@@ -24,7 +24,7 @@ vi.mock('../api/campusElectrical', async () => {
   return { ...real, campusApi: api }
 })
 
-const LIMIT = 'Bridge-energy and pickup failures (E4, ups_bridged) get no cut: …'
+const LIMIT = 'There are no cuts for a lack of stored energy: …'
 const cut = (over: Partial<ProposedCut> = {}): ProposedCut => ({
   period: 2030, hour: 3, scenario: 'seamless', event: 'E1', kind: 'inertia', required: 25, current: 12.5,
   delta: 12.5, unit: 'MW·s', binding: 'transition RoCoF 1.2 Hz/s', derivation: 'rocof: f0·ΔP/RoCoF_max',
@@ -37,7 +37,7 @@ const CUTS: IslandCuts = {
                           reason: 'collapse: no grid-forming unit', candidate: null, added_mw: null, estimate: null })],
   applied: [{ period: 2030, hour: 1, scenario: 'seamless', kind: 'headroom_up', required: 12 }],
   trials: [{ trial: 1, added: [{ period: 2030, hour: 1, scenario: 'seamless', kind: 'headroom_up', required: 12 }],
-             objective: 2000, verdict: 'fails at 1 hour',
+             objective: 2000, verdict: 'fails in 1 hour',
              refreshed: [{ unit: 'BESS', field: 'p_mw', from: 10, to: 20 }, { unit: 'PV2', added: true }] }],
 }
 const running: CutJobRecord = { state: 'running', started_at: 1, finished_at: null, trials: 1, max_trials: 3,
@@ -75,8 +75,7 @@ describe('frequency cuts: the heading', () => {
 describe('frequency cuts: the preview', () => {
   it('states the limit', async () => {
     renderSection()
-    expect((await screen.findByTestId('cuts-limit')).textContent).toContain('get no cut')
-    expect(screen.getByTestId('cuts-limit').textContent).toContain('(E4, UPS-bridged)')
+    expect((await screen.findByTestId('cuts-limit')).textContent).toBe(LIMIT)
   })
 
   it('names the scenarios and columns in plain words', async () => {
@@ -158,7 +157,7 @@ describe('frequency cuts: the record', () => {
     expect(row.textContent).toMatch(/1/)
     expect(row.textContent).toMatch(/up headroom/)
     expect(row.textContent).toMatch(/2[,.\s]?000/)
-    expect(row.textContent).toContain('fails at 1 hour')
+    expect(row.textContent).toContain('fails in 1 hour')
     // what the trial brought up to the re-solved hub in the campus file
     expect(row.textContent).toMatch(/BESS p_mw 10 → 20/)
     expect(row.textContent).toMatch(/PV2 added/)

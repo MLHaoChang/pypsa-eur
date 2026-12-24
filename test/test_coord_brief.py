@@ -44,8 +44,8 @@ def test_fields_filled_and_standard_paragraphs_kept(tmp_path):
     assert "**Owner decisions.** `USE-2`, `OWN-PR`" in text
     assert "**Read first.**\n- docs/a.md: why" in text
     assert "**Dependencies.** none" in text
-    assert "**Context budget.** Hand off at 300k" in text
-    assert "RETRO-QUIET-1" in text
+    assert "**Context budget.** You stay in this session" in text
+    assert "APPROVAL-CARRY-1" in text
     assert "<" not in text.replace("<full head SHA>", "")
     assert "CONFIDENTIALITY" not in text
     assert "model=claude-sonnet-5-5" in stdout and "team:build" in stdout
@@ -93,7 +93,7 @@ def test_coordinator_id_written_literally(tmp_path):
     text, _ = brief(tmp_path, "--task", "t", "--coordinator", "session_01ABC")
     first = text.split("\n\n")[0]
     assert "coordinator session `session_01ABC`" in first
-    assert "to the coordinator `session_01ABC` once green" in text
+    assert "questions to the coordinator `session_01ABC`" in text
     assert "@COORDINATOR@" not in text and "docs/agents/coordinator.md" not in text
 
 
@@ -142,14 +142,14 @@ def test_unknown_stream_is_silent(tmp_path):
     assert r.returncode == 0 and "warning" not in r.stderr
 
 
-def test_prs_flag_briefs_one_pr_per_session(tmp_path):
+def test_prs_flag_briefs_one_pr_at_a_time(tmp_path):
     text, _ = brief(tmp_path, "--task", "t", "--prs", "3")
-    assert "One PR per session: this session covers one PR (one of 3)" in text
-    assert "hand off to the coordinator with the next PR's plan" in text
+    assert "One PR at a time: start with one PR (one of 3)" in text
+    assert "go on with the next in this session" in text
     text, _ = brief(tmp_path, "--task", "t", "--size", "M")
-    assert "One PR per session" in text
+    assert "One PR at a time" in text
     text, _ = brief(tmp_path, "--task", "t", "--size", "S")
-    assert "One PR per session" not in text
+    assert "One PR at a time" not in text
 
 
 def test_session_labels_cut_at_word_boundary_and_done_rows_dropped(tmp_path):
