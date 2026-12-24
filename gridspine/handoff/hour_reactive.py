@@ -47,10 +47,15 @@ def reactive_manifest(hour, reactive: HourReactive) -> dict:
             f" The installed equipment does not reach the band: {abs(short):.2f} Mvar "
             f"({'capacitive' if short > 0 else 'inductive'}) are missing. They are in no file."
         )
-    sgen, steps = (
-        dict(reactive.setpoints.get(k) or {}) for k in ("sgen_q", "shunt_step")
+    sgen, steps, taps = (
+        dict(reactive.setpoints.get(k) or {})
+        for k in ("sgen_q", "shunt_step", "trafo_tap")
     )
-    if not short and not any(sgen.values()) and not any(steps.values()):
+    if taps:
+        text += (
+            " The tap positions that the study set for this hour are in the case too."
+        )
+    if not short and not any((*sgen.values(), *steps.values(), *taps)):
         text += " None was needed: the hour is inside the band without it."
     return {
         "reactive": {
@@ -58,6 +63,7 @@ def reactive_manifest(hour, reactive: HourReactive) -> dict:
             "text": text,
             "converters_mvar": sgen,
             "steps": steps,
+            **({"taps": taps} if taps else {}),
             "not_installed_mvar": short,
         }
     }
@@ -69,6 +75,7 @@ def reactive_readme(manifest) -> list[str]:
     rows = [
         f"- {unit}: {q:.4g} Mvar" for unit, q in m.get("converters_mvar", {}).items()
     ]
+    rows += [f"- {name}: tap position {pos}" for name, pos in m.get("taps", {}).items()]
     return [
         "## Reactive power of the hour",
         "",

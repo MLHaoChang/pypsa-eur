@@ -75,8 +75,10 @@ from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_S
 from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMMENT, raw_fixed_shunts
 from gridspine.handoff.hour_reactive import HourReactive, reactive_manifest, reactive_readme
 from gridspine.handoff.raw_writer import raw_elements, shunts_manifest, shunts_readme, write_raw
-from gridspine.ingest.campus import LoadKind, check_load_kind
+from gridspine.ingest.campus import IT_LOAD, LoadKind, check_load_kind
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.sources import ASSUMED, CALCULATED
+from gridspine.schema.switches import refuse_built
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
 from gridspine.static import governor
 from gridspine.static.campus_flow import apply_hour, apply_setpoints
@@ -169,11 +171,9 @@ DC_LOAD_CSV = "dc_load_models.csv"
 DC_LOAD_NAMES = "WECC Composite Load Model Specification (MVS, April 2021), Electronic Load Model"
 DC_LOAD_VALUES = ("WECC MVS, Interim Data Center Load Representation in the WECC Composite Load Model, "
                   "draft, September 2025 (interim), generic example (assumed)")
-#: The one load kind (``ingest.campus.LOAD_KINDS``) with a load model here. Every other load is ``missing``.
-IT_LOAD = "it"
 #: The source of a kind the campus does not state and the caller does (``kinds_of_loads``).
 SITE_FACTS = "site_facts"
-#: What a load without a model says after its kind.
+#: What a load without a model says after its kind. Only ``IT_LOAD`` has a model here; every other is ``missing``.
 NO_LOAD_MODEL = "static in the .raw, no dynamic model; how it rides through a voltage dip is not represented"
 DC_LOAD_PARAMS = {"Fel": 0.90, "PFel": 1.0, "Vd1": 0.85, "Vd2": 0.50, "frcel": 0.85}
 DC_LOAD_FEL = (f"Fel {DC_LOAD_PARAMS['Fel']:.2f} (assumed) is the source's share of a whole data centre, its cooling fans "
@@ -365,10 +365,8 @@ def _degov1(campus, uid, block, mbase, num, mid) -> tuple:
     line = format_record(num, mid, "DEGOV1", gov, version=DYR_VERSION)
     ok, worst = governor.fits(_read_degov1(line), h)
     if not ok:
-        return None, [], (f"no governor: the one this tool drafts is not stable enough at an inertia of {h:g} s "
-                          f"(phase margin {worst.margin_deg:.0f}°, at least {governor.MIN_MARGIN_DEG:g}° needed at full "
-                          "load, alone on the island; it must also stay stable at twice the engine's delay). Ask the "
-                          "supplier for the governor's data")
+        return None, [], (f"no governor: the one this tool drafts is {governor.refusal(worst)} at an inertia of {h:g} s, "
+                          "at full load, alone on the island. Ask the supplier for the governor's data")
     src = {"droop": f"{_source(campus, uid, 'droop_pct')} x MBASE / P_n" if droop else "campus (isochronous)",
            "tmax": "P_n / MBASE", **dict.fromkeys(governor.MEASURED, governor.MEASURED_SOURCE)}
     return line, [(uid, "DEGOV1", k, gov[k], src.get(k, TYPICAL)) for k in _DEGOV1_FIELDS], None
@@ -553,7 +551,8 @@ def _dispatch_campuses(campus, dispatch_rows) -> dict:
 
 def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, model_set=None,
                          variant=None, ratings=None, filter_branches=(), system_cases=None, dispatch_rows=None,
-                         chain_fingerprint=None, load_kinds=None, reactive=HourReactive()) -> CampusBundle:
+                         chain_fingerprint=None, chain_stage=None, playback=None,
+                         load_kinds=None, reactive=HourReactive()) -> CampusBundle:
     """Write the bundle for one island ``hour`` (a label) from that hour's
     rows of the campus hourly table. ``ledger`` adds the caller's entries
     to the README's. ``plant`` (the aggregated plant, a ``psse_pack.Plant``)
@@ -565,13 +564,16 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     (``harmonic_filter_export.FilterBranch``, the chosen harmonic filter set,
     DC review 08) are RAW fixed shunts, fundamental only, listed in the
     manifest; the EMT pack does not carry them. ``system_cases`` (DC 47),
-    with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), and
-    ``chain_fingerprint`` go to the PSS/E pack. ``load_kinds`` is
+    with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), goes to
+    the PSS/E pack, and ``playback`` (``emt_playback.Playback``, DC 50) to
+    the EMT pack. ``chain_fingerprint`` with ``chain_stage`` (the study-chain
+    record cited, one never without the other) goes to both. ``load_kinds`` is
     ``kinds_of_loads``'s: only an IT load gets load-model parameters, and the
     manifest's ``load_models`` states every load's kind and its source. A manifest without
     that key is from before load kinds, when every load got them.
     ``reactive`` (an ``HourReactive``) is the hour's stored reactive dispatch;
     every file of the bundle then holds the corrected hour."""
+    refuse_built(campus)
     system_cases = None if system_cases is None else tuple(system_cases)  # read twice below
     dispatch_points = None if dispatch_rows is None else _dispatch_campuses(campus, dispatch_rows)
     case = f"{campus.name}_{hour}"
@@ -585,7 +587,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     for label, point in (dispatch_points or {}).items():
         _refuse_hour_records(label, point, lines)
     from gridspine.handoff.psse_pack import SUBDIR, check_system_request, write_psse_pack  # noqa: PLC0415 (GC-04)
-    system = {"system_cases": system_cases, "dispatch_points": dispatch_points, "chain_fingerprint": chain_fingerprint}
+    system = {"system_cases": system_cases, "dispatch_points": dispatch_points, "chain_fingerprint": chain_fingerprint,
+              "chain_stage": chain_stage}
     check_system_request(raw_campus, case, lines, plant=plant, **system)  # refuses before the first file
     out.mkdir(parents=True, exist_ok=True)
     write_raw(net, out / f"{case}.raw", title=f"{campus.name} hour {hour}", f_hz=f_hz,
@@ -634,7 +637,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if raw_r_note:   # LG-05: only then, so a bundle without a library cable keeps its bytes
         manifest["raw_cable_r"] = raw_r_note
     from gridspine.handoff.emt_pack import bundle_emt_pack  # GC-06 EMT pack; local import
-    manifest["emt_pack"] = bundle_emt_pack(out, hour_campus, rows, ratings=ratings)
+    manifest["emt_pack"] = bundle_emt_pack(out, hour_campus, rows, ratings=ratings, chain_fingerprint=chain_fingerprint,
+                                           chain_stage=chain_stage, playback=playback)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return CampusBundle(out, records, drafted_df, omitted, assignment)
 
@@ -688,7 +692,7 @@ def model_assignment(campus, net, drafted, gfm, omitted, kinds) -> pd.DataFrame:
 
 
 def _placeholder(source) -> bool:
-    return is_placeholder(source) or str(source).endswith("(assumed)")
+    return is_placeholder(source) or str(source).endswith((f"({ASSUMED})", f"({CALCULATED})"))
 
 
 def _refusal(model) -> str:
@@ -700,7 +704,8 @@ def _refusal(model) -> str:
     raise ContractError(f"{model} is now pinned; write its record instead of listing it")
 
 
-def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger, assignment, hour_state, incomplete=None):
+def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger, assignment, hour_state,
+            incomplete=None):
     if grid_id is None:
         raise ContractError("the campus net has no grid machine to trip; the islanding event cannot be named")
     lines = [f"# {campus.name}: island hour {hour}", "",

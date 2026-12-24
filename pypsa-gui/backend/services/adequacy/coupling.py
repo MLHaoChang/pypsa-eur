@@ -199,6 +199,7 @@ def _mc_block(metrics: dict) -> dict:
         "event_h": (None if metrics.get("event_h") is None
                     else float(metrics["event_h"])),
         "by_period": dict(metrics.get("by_period") or {}),
+        **({"rare_outages": metrics["rare_outages"]} if metrics.get("rare_outages") else {}),
     }
 
 
@@ -416,7 +417,8 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         # Adequacy loops 04 (D2): the ONE LOLE-vs-goal rule. It rides on the
         # iterate's `mc` block, so every reader of a row reads the same word.
         mc["goal"] = lole_verdict(mc["lole_hours"], mc["lole_ci"], target,
-                                  mc["event_h"], mc["n_samples"], MAX_DRAWS)
+                                  mc["event_h"], mc["n_samples"], MAX_DRAWS,
+                                  mc.get("rare_outages"))
         row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc)
         _emit(row)
         kind = {"pass": "met", "miss": "miss",
@@ -590,6 +592,8 @@ def snapshot_hash(mc_inputs) -> str:
     finding 5; 12d plan §2.6)."""
     import hashlib
     import numpy as _np
+
+    from services.adequacy.mc import relief_key
     h = hashlib.sha256()
     for name, cap, q, prof in sorted(
             (str(u.name), float(u.capacity_mw),
@@ -621,6 +625,7 @@ def snapshot_hash(mc_inputs) -> str:
         h.update(("\x1f".join(repr(v) for v in row) + "\x1e").encode() + cs + b"\x1e")
     h.update(b"\x1d")
     h.update(mc_inputs.residual.tobytes())
+    h.update(relief_key(mc_inputs))
     return h.hexdigest()
 
 

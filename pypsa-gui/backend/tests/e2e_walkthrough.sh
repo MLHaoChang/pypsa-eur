@@ -76,7 +76,7 @@ note "test targets: $T_TGT / $T_COPY / $T_SCEN"
 pass "pre-check (loaded=$SOURCE, $src_turns turns)"
 
 # ───────────────────────────────────────────────────────────────────────────
-hdr "Step 6: Save-As MOVE — chat.jsonl moves source→target"
+hdr "Step 6: Save-As COPY — chat.jsonl is copied source→target"
 src_before=$(turns "$SOURCE")
 HTTP=$(curl -s -o /tmp/e2e_save_as.json -w "%{http_code}" \
   -X POST "$BACKEND/api/projects/$T_TGT?rebind=true")
@@ -88,10 +88,10 @@ note "HTTP=$HTTP   loaded after: $new_loaded"
 note "source chat.jsonl: $src_file_exists ($src_before before / $src_after after)"
 note "target chat.jsonl: $tgt_after turns"
 if [ "$HTTP" = "200" ] && [ "$new_loaded" = "$T_TGT" ] \
-   && [ "$src_file_exists" = "no" ] && [ "$tgt_after" -ge "$src_before" ]; then
-  pass "Step 6 Save-As MOVE"
+   && [ "$src_after" = "$src_before" ] && [ "$tgt_after" -ge "$src_before" ]; then
+  pass "Step 6 Save-As COPY"
 else
-  fail "Step 6 Save-As MOVE" "expected source gone, target=$src_before+ turns, loaded=$T_TGT"
+  fail "Step 6 Save-As COPY" "expected source unchanged, target=$src_before+ turns, loaded=$T_TGT"
 fi
 
 # ───────────────────────────────────────────────────────────────────────────

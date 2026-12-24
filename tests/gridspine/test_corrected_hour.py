@@ -77,6 +77,23 @@ def test_an_hour_inside_the_band_says_that_it_needed_none():
     assert none not in text(sgen_q={"PV": -1.0}, shunt_step={"CAP1": 0})
     assert none not in text(sgen_q={}, shunt_step={"CAP1": 1})
     assert none not in text(1.0, sgen_q={}, shunt_step={})
+    moved = text(sgen_q={}, shunt_step={}, trafo_tap={"T1": 0})
+    assert none not in moved and "tap positions" in moved
+    assert "tap positions" not in text(sgen_q={}, shunt_step={})
+
+
+def test_the_taps_the_study_moved_are_in_the_case_and_named(tmp_path):
+    camp, r = corrected(0.5)
+    trafo = camp.net.trafo.iloc[0]
+    held = {**r.setpoints, "trafo_tap": {trafo["name"]: 2}}
+    b = CB.export_campus_bundle(
+        tmp_path, camp, rows(), "h18", reactive=HourReactive(held)
+    )
+    assert f"- {trafo['name']}: tap position 2" in (b.path / "README.md").read_text()
+    want = solve_cases(camp, rows(), setpoints=held)["intact"]
+    got = raw_voltages(b.path / f"{b.path.name}.raw")
+    for bus, vm in zip(want.bus["bus"], want.bus["vm_pu"]):
+        assert got[bus] == pytest.approx(vm, abs=2e-5), bus
 
 
 def test_without_a_dispatch_the_files_say_before_and_why(tmp_path):
@@ -128,6 +145,9 @@ def test_a_sized_run_hands_both_tools_the_corrected_hour(tmp_path):
     cs.rank_campus(run, k=1)
     cs.size_campus(run, pf=0.999)
     checked = pd.read_csv(run / cs.REACTIVE_CSV)
+    checked = checked.merge(
+        cs.study_hours(run)[["period", "hour"]]
+    )  # the others are not kept
     row = checked[~checked["compliant_without"]].iloc[0]
     where = (int(row["period"]), int(row["hour"]))
     (psse,), (pf,) = (

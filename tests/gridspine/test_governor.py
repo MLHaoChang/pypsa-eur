@@ -120,6 +120,24 @@ def test_a_genset_it_does_not_hold_is_refused(h, why):
     }[why]
 
 
+@pytest.mark.parametrize(
+    "h, words",
+    [
+        (0.1, "unstable"),
+        (0.3, "unstable"),
+        (0.4, "unstable at 2 times the engine's delay"),
+        (0.5, "not stable enough (phase margin "),
+    ],
+)
+def test_the_refusal_gives_the_reason_that_counts(h, words):
+    """An unstable loop can lie far from -1, so its margin would read as a good one."""
+    _ok, worst = G.fits(drafted(), h)
+    assert G.refusal(worst).startswith(words)
+    assert ("margin" in G.refusal(worst)) == (h == 0.5)
+    if h == 0.1:
+        assert worst.margin_deg > G.MIN_MARGIN_DEG and worst.growth > 0.0
+
+
 def test_the_step_settles_on_the_droop_and_an_isochronous_one_returns_to_nominal():
     # 5 % of 50 Hz on 12.5 MVA x 0.1 pu of load.
     assert G.load_step(drafted(), 1.5, 0.0, 0.1, 50.0)[1] == pytest.approx(
@@ -229,7 +247,8 @@ def test_a_genset_the_governor_does_not_hold_gets_none_and_the_pack_says_so(
     )
     ((uid, why),) = [o for o in b.omitted if o[0] == "GEN1"]
     assert (
-        "not stable enough at an inertia of 0.4 s" in why and "Ask the supplier" in why
+        "unstable at 2 times the engine's delay at an inertia of 0.4 s" in why
+        and "Ask the supplier" in why
     )
     row = b.assignment.set_index("unit_id").loc["GEN1"]
     assert row["status"] == "missing" and why in row["note"]
@@ -246,19 +265,41 @@ def test_a_genset_the_governor_does_not_hold_gets_none_and_the_pack_says_so(
         assert "give no frequency result" in text
 
 
+def test_a_genset_without_island_data_makes_the_pack_incomplete_too(tmp_path):
+    """It has no machine record at all, which is worse than a missing governor."""
+    s = with_inertia(1.5)
+    del s["campus"]["units"]["GEN1"]["island"]
+    _, b = bundle(tmp_path, s)
+    man, inner = (
+        json.loads(read(b, "manifest.json")),
+        json.loads(read(b, "psse_v35/manifest.json")),
+    )
+    assert man["incomplete"] == inner["incomplete"]
+    assert man["incomplete"]["no_dynamics"] == ["GEN1"]
+    assert "no_governor" not in man["incomplete"]
+    for f in ("README.md", "psse_v35/README.md"):
+        assert (
+            "This pack is incomplete. No dynamic model is written for GEN1: the campus file gives it no island "
+            "data. A run can look plausible and still be wrong. Its island cases give no frequency result until "
+            "the island data is added."
+        ) in read(b, f)
+
+
 def test_the_frequency_check_says_what_its_one_response_time_hides():
     assert G.frequency_notes(build_campus(with_inertia(1.5)), 47.5) == []
     (note,) = G.frequency_notes(build_campus(with_inertia(0.4)), 47.5)
-    assert note.startswith("GEN1: ") and "ask the supplier" in note
+    assert note.startswith("“GEN1”: ") and "it can be lower or higher" in note
     camp = build_campus(with_inertia(3.0))
     (s,) = G.screen(camp)
     assert s.fits and s.nadir_hz < s.check_nadir_hz < 0.0
     between = 50.0 + (s.nadir_hz + s.check_nadir_hz) / 2
     (note,) = G.frequency_notes(camp, between)
     assert (
-        f"{50 + s.nadir_hz:.2f} Hz with the governor model for PSS/E, below the limit"
+        f"{50 + s.nadir_hz:.2f} Hz with the governor model for PSS/E. That is below the limit"
         in note
     )
+    # A limit the project states two values for: nothing is held to it.
+    assert G.frequency_notes(camp, None) == []
     # Below both or above both, the check and the model agree: nothing to say.
     assert (
         G.frequency_notes(camp, 50.0 + s.nadir_hz - 0.01)

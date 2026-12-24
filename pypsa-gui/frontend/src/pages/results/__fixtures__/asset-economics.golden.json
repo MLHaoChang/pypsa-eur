@@ -142,6 +142,7 @@
       "discharge_revenue_eur": 0.0,
       "charge_cost_eur": 0.0,
       "vom_cost_eur": 0.0,
+      "wear_cost_eur": 0.0,
       "fixed_cost_eur": 0.0,
       "fom_cost_eur": 0.0,
       "net_profit_eur": 0.0,
@@ -159,6 +160,7 @@
           "fixed_cost_eur": 0.0,
           "fom_cost_eur": 0.0,
           "vom_cost_eur": 0.0,
+          "wear_cost_eur": 0.0,
           "net_profit_eur": 0.0,
           "lcos_eur_per_mwh": null,
           "spread_eur_per_mwh": null
@@ -172,6 +174,7 @@
           "fixed_cost_eur": 0.0,
           "fom_cost_eur": 0.0,
           "vom_cost_eur": 0.0,
+          "wear_cost_eur": 0.0,
           "net_profit_eur": 0.0,
           "lcos_eur_per_mwh": null,
           "spread_eur_per_mwh": null

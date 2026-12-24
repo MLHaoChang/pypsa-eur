@@ -125,7 +125,8 @@ def test_unreachable_study_publishes_instead_of_staying_running(evidence_root, m
         raise AssertionError(re_.list_project_runs())
     detail = re_.get_run_evidence(run_id)
     assert detail['status'] == 'failed'
-    assert 'unreachable' in detail['error']['message']
+    # Never that no plan can: the loop tries one lever.
+    assert 'none of the plans it tried meets the target' in detail['error']['message']
 
 
 def test_study_failed_publishes_failed_run(evidence_root, monkeypatch):

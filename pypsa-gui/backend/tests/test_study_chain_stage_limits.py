@@ -45,7 +45,7 @@ def _set_setting(d, cid, value):
 
 
 def _capture(cfgs):
-    def solve(cfg, n, lock, stop_event, q, state_update):
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
         cfgs.append(cfg)
         return ("ok", "optimal")
 
@@ -211,7 +211,7 @@ def test_a_basis_written_during_the_solve_refuses_the_planning_record(made):
     before = study_chain.stored_records(d)["planning"]
     table = (d / BC.RESULT_FILE).read_bytes()
 
-    def solve(cfg, n, lock, stop_event, q, state_update):
+    def solve(cfg, n, lock, stop_event, q, state_update, uc_check):
         _set_setting(d, "co2", 5000.0)  # a settings save while the solve runs
         return ("ok", "optimal")
 

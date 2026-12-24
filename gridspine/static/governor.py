@@ -24,6 +24,8 @@ import math
 
 import numpy as np
 
+from gridspine.schema.switches import refuse_built
+
 #: DEGOV1 values fitted to measurements on one set: a CAT C15 of 320 kW / 400 kVA, inertia 0.7359 s
 #: (C. Shah et al., arXiv 2204.13894, Table I on page 7, "Tabulated", block DEGOV). The paper states neither the
 #: base of K, so ``fits`` looks at both of the set's ratings, nor the engine's delay.
@@ -138,8 +140,21 @@ def fits(gov, h) -> tuple:
         check({**gov, "k": k}, h, gov["tmax"])
         for k in (gov["k"], gov["k"] * gov["tmax"])
     ]
-    worst = min(checks, key=lambda c: (c.ok, c.margin_deg))
+    # an unstable loop first: its margin is only a distance, which can be wide
+    worst = min(
+        checks,
+        key=lambda c: (c.ok, c.growth < 0.0, c.growth_slow < 0.0, c.margin_deg),
+    )
     return worst.ok, worst
+
+
+def refusal(c: Check) -> str:
+    """Why ``c`` is not ok, in words. A margin is named only when it is the reason."""
+    if not c.growth < 0.0:
+        return "unstable"
+    if not c.growth_slow < 0.0:
+        return f"unstable at {DELAY_FACTOR:g} times the engine's delay"
+    return f"not stable enough (phase margin {c.margin_deg:.0f}°, at least {MIN_MARGIN_DEG:g}° needed)"
 
 
 def load_step(gov, h, p0, dp, f0, t_end=20.0, dt=1e-3) -> tuple:
@@ -207,6 +222,7 @@ def is_reciprocating(block) -> bool:
 
 def screen(campus) -> list:
     """A ``Screen`` for every reciprocating genset of ``campus`` with island data."""
+    refuse_built(campus)
     from gridspine.static import frequency as F
 
     f0, out = float(campus.net.f_hz), []
@@ -248,19 +264,26 @@ def screen(campus) -> list:
 def frequency_notes(campus, f_min_hz) -> list:
     """
     What the frequency check's one response time per genset hides, in words: a genset whose drafted governor
-    is not stable enough, and one that goes below ``f_min_hz`` with it while the check stays above.
+    is not stable enough, and one that goes below ``f_min_hz`` with it while the check stays above
+    (None: the project states two values for it, so nothing is held to it).
     """
+    refuse_built(campus)
     f0, out = float(campus.net.f_hz), []
     for s in screen(campus):
         if not s.fits:
             out.append(
-                f"{s.unit}: this check gives the engine one response time. The governor model for PSS/E is not "
-                "stable enough at this genset's inertia, so ask the supplier for the governor's data."
+                f"“{s.unit}”: this check assumes one response time for the engine. The governor that the app can "
+                "draft for PSS/E is not stable enough at this genset's inertia, so nothing confirms the frequency "
+                "shown here: with the real governor it can be lower or higher. Ask the supplier for the "
+                "governor's data."
             )
-        elif f0 + s.nadir_hz < f_min_hz <= f0 + s.check_nadir_hz:
+        elif (
+            f_min_hz is not None and f0 + s.nadir_hz < f_min_hz <= f0 + s.check_nadir_hz
+        ):
             out.append(
-                f"{s.unit}: its largest load step ({s.step_mw:g} MW, alone on the island) goes down to "
-                f"{f0 + s.check_nadir_hz:.2f} Hz in this check and to {f0 + s.nadir_hz:.2f} Hz with the "
-                f"governor model for PSS/E, below the limit of {f_min_hz:g} Hz."
+                f"“{s.unit}”: after its largest load step ({s.step_mw:g} MW, alone on the island) the frequency "
+                f"falls to {f0 + s.check_nadir_hz:.2f} Hz in this check, but to {f0 + s.nadir_hz:.2f} Hz with the "
+                f"governor model for PSS/E. That is below the limit of {f_min_hz:g} Hz, so a pass here is not "
+                "certain. Ask the supplier for the governor's data."
             )
     return out

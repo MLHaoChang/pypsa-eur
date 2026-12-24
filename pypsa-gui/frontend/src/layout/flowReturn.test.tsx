@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useUIStore } from '../store/uiStore'
 import { FlowReturnButton } from './FlowReturnButton'
 import { openFlowTarget, openFlowTargetInPlace, openSectionInExpert, returnToOrigin, showGridReadiness, showGridReadinessFrom, withReturnFrom,
@@ -40,8 +40,7 @@ describe('fix link return to origin', () => {
     act(() => openFlowTarget(prop))
     top = 0
     act(() => returnToOrigin())
-    await new Promise(r => setTimeout(r, 50))
-    expect(top).toBe(240)
+    await waitFor(() => expect(top).toBe(240))
     box.remove()
   })
 
