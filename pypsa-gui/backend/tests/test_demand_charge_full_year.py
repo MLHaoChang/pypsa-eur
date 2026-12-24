@@ -320,7 +320,8 @@ def test_a_solve_from_before_reads_out_of_date_only_where_it_would_change(
         (None, _commercial(_tariff(_item())), True),
         (1.0, _commercial(_tariff(_item())), False),
         (None, None, False),
-        (None, {"poc_link": 3}, True),  # cannot be read: never wrongly current
+        (None, {"poc_link": 3}, False),  # no tariff, so no demand charge
+        (None, {"import_tariff": 3}, True),  # cannot be read: never wrongly current
     ],
 )
 def test_the_solve_rule_reaches_only_where_the_charge_changes(
