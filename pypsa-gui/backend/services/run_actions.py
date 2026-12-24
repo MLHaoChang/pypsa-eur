@@ -2066,15 +2066,20 @@ def mg_shape_ok(result) -> bool:
     return True
 
 
-def _counts_moved(held, now) -> bool:
-    """Whether `mg_counts` says more or something else today than a stored result's. A result from before it was
-    written counted no rule and no line losses, so it stands where none reaches the network."""
+def _counts_moved(held, now) -> str | None:
+    """Why `mg_counts` says more or something else today than a stored result's, else None. A result from before it
+    was written counted no rule and no line losses, so it stands where none reaches the network."""
     held = held if isinstance(held, dict) else {}
     rules = held.get("solve_rules")
     rules = rules if isinstance(rules, dict) else {}
-    return bool(held.get("line_losses")) != now["line_losses"] or any(
-        rules.get(name) != version for name, version in now["solve_rules"].items()
-    )
+    why = []
+    if any(rules.get(name) != version for name, version in now["solve_rules"].items()):
+        why.append("the app was updated and now counts more")
+    if bool(held.get("line_losses")) != now["line_losses"]:
+        why.append(
+            f"the project's solve {'started' if now['line_losses'] else 'stopped'} counting transmission losses"
+        )
+    return f"after the island check ran, {' and '.join(why)}" if why else None
 
 
 def mg_outcome(task, revision, settings, counts=None) -> dict:
@@ -2113,11 +2118,9 @@ def mg_outcome(task, revision, settings, counts=None) -> dict:
             "reason": "the island settings changed after the island check ran",
         }
     if state in (island_survival.SURVIVES, island_survival.FAILS):
-        if counts is not None and _counts_moved(result.get("counts"), counts):
-            return {
-                "no_evidence": "counts_changed",
-                "reason": "an app update or a solver setting changed what the island check counts, after it ran",
-            }
+        moved = None if counts is None else _counts_moved(result.get("counts"), counts)
+        if moved:
+            return {"no_evidence": "counts_changed", "reason": moved}
         return {"state": state, "result": result}
     if state in (island_survival.NOT_SOLVED, island_survival.NOT_EVALUATED):
         return {

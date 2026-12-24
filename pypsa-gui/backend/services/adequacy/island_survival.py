@@ -151,6 +151,7 @@ def survival(n, island, *, solve=None) -> dict:
     ``(status, condition)``; HiGHS by default."""
     from services.adequacy.energization import apply_energization
     from services.solver import island as rows
+    from services.solver import run_deadline
     from services.solver.candidate_start import not_running
 
     req = island["requirements"]
@@ -199,7 +200,11 @@ def survival(n, island, *, solve=None) -> dict:
     except rows.IslandRefusal as exc:
         if condition := getattr(exc, "condition", None):
             solver = {"status": "warning", "condition": condition}
-            return {**out, "state": NOT_EVALUATED, "reason": str(exc), "solver": solver}
+            reason = (
+                f"the island check reached its time limit of {run_deadline.length():g} s ({exc.done}), "
+                "so there is no verdict"
+            )
+            return {**out, "state": NOT_EVALUATED, "reason": reason, "solver": solver}
         short = getattr(exc, "short", None)
         if (
             short is None
@@ -212,7 +217,9 @@ def survival(n, island, *, solve=None) -> dict:
         return {
             **out,
             "state": FAILS,
-            "reason": f"{exc.row}: the plan as built is short by {short:.4g}",
+            "reason": exc.row
+            if getattr(exc, "says_all", False)
+            else f"{exc.row}: the plan as built is short by {short:.4g}",
         }
     except Exception as exc:  # noqa: BLE001 — a solver that broke is no verdict, in words
         return {

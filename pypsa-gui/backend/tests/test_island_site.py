@@ -181,7 +181,7 @@ def test_a_load_that_only_the_lost_genset_reaches_is_refused_by_name():
     n.storage_units.loc["bess", "bus"] = "site"
     with pytest.raises(
         IslandRefusal,
-        match="only gensets on “hall” can reach the critical load “crit”.*one unit",
+        match="only generators on “hall” can reach the critical load “crit”.*one unit",
     ):
         _solve(n, _with("a", "b", "c", k=1))
 
@@ -344,7 +344,11 @@ def test_the_check_of_the_plan_names_the_load_that_nothing_reaches():
     assert island_survival.survival(n, _island())["state"] == island_survival.SURVIVES
     n.links["p_nom"] = 9.0
     out = island_survival.survival(n, _island())
-    assert out["state"] == island_survival.FAILS and "bus “hall”" in out["reason"]
+    assert out["state"] == island_survival.FAILS
+    assert out["reason"] == (
+        "in the island, at most 8.82 MW can reach bus “hall”, and its critical load “crit” needs 10 MW. Raise the "
+        "rating of its connections, or add a generator or a battery there."
+    )
 
 
 def test_only_a_site_on_several_buses_reads_out_of_date():
@@ -381,8 +385,14 @@ def test_a_verdict_from_before_a_rule_that_reaches_the_site_no_longer_counts(
     from services.run_actions import _counts_moved
 
     stored = None if held is None else {"solve_rules": held, "line_losses": False}
-    assert _counts_moved(stored, {"solve_rules": now, "line_losses": False}) is moved
-    assert _counts_moved(stored, {"solve_rules": now, "line_losses": True})
+    assert _counts_moved(stored, {"solve_rules": now, "line_losses": False}) == (
+        "after the island check ran, the app was updated and now counts more"
+        if moved
+        else None
+    )
+    losses = _counts_moved(stored, {"solve_rules": now, "line_losses": True})
+    assert losses.endswith("the project's solve started counting transmission losses")
+    assert ("the app was updated" in losses) is moved
 
 
 def test_a_check_without_time_left_says_so_and_gives_no_verdict(monkeypatch):
@@ -396,7 +406,9 @@ def test_a_check_without_time_left_says_so_and_gives_no_verdict(monkeypatch):
     with run_deadline.one_run(50.0):
         out = island_survival.survival(n, _island())
     assert out["state"] == island_survival.NOT_EVALUATED
-    assert "the time limit was reached while working out" in out["reason"]
+    assert out["reason"] == (
+        "the island check reached its time limit of 50 s (0 of 1 different hours done), so there is no verdict"
+    )
     assert out["solver"]["condition"] == "time_limit"
 
 

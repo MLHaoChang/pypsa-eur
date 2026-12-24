@@ -219,6 +219,7 @@ def _refuse(text: str, short: float):
 
     exc = IslandRefusal(text)
     exc.row, exc.short = text, short  # a plan that fails, not a setting to correct
+    exc.says_all = True
     return exc
 
 
@@ -346,10 +347,12 @@ def _least(
                 solver_name="highs", output_flag=False, **limit
             )
         if run_deadline.left() <= 0:
+            done = f"{at} of {len(hours.coord)} different hours done"
             exc = IslandRefusal(
-                "the time limit was reached while working out what the batteries have to give in each hour "
-                f"({at} of {len(hours.coord)} hours done)"
+                f"the run reached its time limit of {run_deadline.length():g} s while working out what the "
+                f"batteries have to give in each hour ({done})"
             )
+            exc.done = done
             exc.condition = "time_limit"  # no bad input, as if the solver had stopped
             raise exc
         if status != "ok":
@@ -491,8 +494,9 @@ def add_rows(
     if names := unserved(starts):
         one = len(names) == 1
         raise _refuse(
-            f"in the island, no genset and no ride-through storage can reach the critical load{'' if one else 's'} "
-            f"{quoted(names)}",
+            f"in the island, no generator and no ride-through storage can reach the critical load{'' if one else 's'} "
+            f"{quoted(names)}. Connect {'it' if one else 'each'} to a bus with a generator or a battery, or add one "
+            "there.",
             float(load[names].sum(axis=1).max()),
         )
     _name_a_narrow_bus(ways, load, at_load, fixed, chosen, power)
@@ -517,9 +521,10 @@ def add_rows(
             }
             if names := unserved(left):
                 raise _refuse(
-                    f"in the island, only gensets on {quoted(case)} can reach the critical load"
+                    f"in the island, only generators on {quoted(case)} can reach the critical load"
                     f"{'' if len(names) == 1 else 's'} {quoted(names)}, and none is left when "
-                    f"{'one unit' if k == 1 else f'{k} units'} can't run",
+                    f"{'one unit' if k == 1 else f'{k} units'} can't run. Add a generator or a battery on another "
+                    "bus, or one more unit there.",
                     float(load[names].sum(axis=1).max()),
                 )
             lost.append(case)
@@ -588,7 +593,8 @@ def _name_a_narrow_bus(ways: _Ways, load, at_load, fixed, chosen, power) -> None
             raise _refuse(
                 f"in the island, at most {most.iloc[hour]:.4g} MW can reach bus “{bus}”, and its critical load"
                 f"{'' if len(names) == 1 else 's'} {quoted(names)} need{'s' if len(names) == 1 else ''} "
-                f"{need.iloc[hour]:.4g} MW",
+                f"{need.iloc[hour]:.4g} MW. Raise the rating of its connections, or add a generator or a battery "
+                "there.",
                 float(short.iloc[hour]),
             )
 

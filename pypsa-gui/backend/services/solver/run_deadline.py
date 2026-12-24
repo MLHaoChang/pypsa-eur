@@ -16,6 +16,7 @@ from contextvars import ContextVar, Token
 LONGEST_S = 24 * 3600.0
 
 _until: ContextVar[float | None] = ContextVar("run_deadline", default=None)
+_seconds: ContextVar[float] = ContextVar("run_seconds", default=float("inf"))
 
 
 def _now() -> float:
@@ -24,7 +25,10 @@ def _now() -> float:
 
 def begin(seconds: float = LONGEST_S) -> Token | None:
     """Set the end, unless a run around this one has. Give the answer to ``finish``, whatever happens in between."""
-    return None if _until.get() is not None else _until.set(_now() + seconds)
+    if _until.get() is not None:
+        return None
+    _seconds.set(seconds)
+    return _until.set(_now() + seconds)
 
 
 def finish(token: Token | None) -> None:
@@ -40,6 +44,11 @@ def one_run(seconds: float = LONGEST_S) -> Iterator[None]:
         yield
     finally:
         finish(token)
+
+
+def length() -> float:
+    """The seconds the run has in all, infinite outside a run."""
+    return _seconds.get() if _until.get() is not None else float("inf")
 
 
 def left() -> float:
