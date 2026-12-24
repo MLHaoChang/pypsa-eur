@@ -56,6 +56,28 @@ class Split:
     mixed: np.ndarray  # (draws,) bool
 
 
+class BatteryOrderUnknown(ValueError):
+    """E4-60: the hours short would depend on which battery happens to be the fullest."""
+
+    def __init__(self):
+        super().__init__(
+            "This site has several batteries, and at least one of them counts through its automatic control. The app "
+            "can't yet tell which battery carries the planned use after a failure, and the result would depend on it. "
+            "So it states no hours without supply. Without the entries of the control, all batteries count for "
+            "planned use only, which is on the safe side."
+        )
+
+
+def refuse_unknown_order(inputs) -> None:
+    """Raise ``BatteryOrderUnknown`` where ``Split``'s two passes may go to different batteries. All with a control is
+    no way out: one of them may fail to start, or watch another connection."""
+    if inputs.connection_unknown or not (inputs.import_idx or inputs.import_firm):
+        return
+    built = [s for s in inputs.storage if s.p_nom_mw > 0.0]
+    if len(built) > 1 and any(s.control is not None for s in built):
+        raise BatteryOrderUnknown
+
+
 class Relief:
     """The batteries' treatment along one simulation call.
 

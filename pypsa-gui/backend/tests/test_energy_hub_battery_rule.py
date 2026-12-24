@@ -292,3 +292,15 @@ def test_the_simulations_goal_reads_both_results_in_each_period():
     assert "only one of the two results" in out["settle_reason"]
     assert run(3.6, 3.2)["verdict"] == "miss" and run(2.0, 1.0)["verdict"] == "pass"
     assert run(3.6, 2.4, unknown=False)["verdict"] == "miss"
+
+
+def test_several_batteries_with_a_control_get_a_reason_and_no_hours():
+    """E4-60: the hours would depend on which battery is the fullest."""
+    n = _hub(link_data=True, relief_control="automatic", relief_protects='["grid_import"]', relief_response_s=1.0,
+             relief_failure_on_demand=0.01, relief_source="site test")  # fmt: skip
+    n.add("StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0)  # fmt: skip
+    report, cert = _certificate(n, 350.0)
+    section = report.sections["certification"]
+    assert section.status == "not_established"
+    assert section.note.startswith("This site has several batteries")
+    assert "mc_lole_h" not in (cert or {}) and "verdict" not in (cert or {})
