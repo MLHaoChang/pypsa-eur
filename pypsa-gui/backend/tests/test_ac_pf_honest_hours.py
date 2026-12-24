@@ -153,7 +153,10 @@ def test_the_flow_runs_on_the_templates(tid):
     out = _solve(n)
     assert (out["ac_pf_converged_count"], out["ac_pf_total_snapshots"]) == (6, 6)
     assert (list(n.generators.index), list(n.buses.index)) == before[1:]
-    pd.testing.assert_series_equal(n.generators.dtypes, before[0])
+    # The flow's own controls stand beside the typed ones (E2-22); nothing else is added.
+    pd.testing.assert_series_equal(
+        n.generators.dtypes.drop("control_solved"), before[0]
+    )
     assert not [
         c
         for t in out["ac_pf_results"].values()
