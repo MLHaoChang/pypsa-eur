@@ -329,3 +329,81 @@ def test_an_hour_of_a_week_that_stands_for_a_year_counts_with_its_weight():
     p = res["rare_groups"][0]["chance"][1]
     usual, rare = (1.0 - p) * 50.0 / n0, sum(res["rare_groups"][0]["chance"][k] * (100.0, 5_000.0)[k] for k in (0, 1)) / (1_000 - n0)
     assert res["event_h"] == pytest.approx(max(usual, rare))
+
+
+# ── every kind of chain, against its exact hours ────────────────────────────
+
+RARE_Q, RARE_M = 3.0 / 8760.0, 48.0
+
+
+def _behind_a_link(grid_units, common=()):
+    """1 MW of load behind a Link that never fails by itself."""
+    from services.adequacy import mc_zonal
+
+    hub = _site([CoptUnit("link:poc", 2.0, 0.0, mttr_hours=1.0)])
+    area = mc_zonal.GridArea(
+        grid=_site(grid_units, load=0.0),
+        import_idx=(0,),
+        firm_import_mw=np.zeros(8760),
+        delivery_ratio=np.ones(8760),
+        common_mode=common,
+    )
+    return mc_zonal.ZonalInputs(hub=hub, areas=(area,))
+
+
+@pytest.mark.parametrize("kind", ["grid", "common_mode"])
+def test_a_rare_chain_of_the_grid_area_gives_its_hours_out(kind):
+    from services.adequacy import mc_zonal
+
+    if kind == "grid":
+        z = _behind_a_link([CoptUnit("plant", 5.0, RARE_Q, mttr_hours=RARE_M)])
+    else:
+        event = mc_zonal.CommonMode("poc", RARE_Q, RARE_M, 0)
+        z = _behind_a_link([CoptUnit("plant", 5.0, 0.0, mttr_hours=1.0)], (event,))
+    res = mc_zonal.zonal_mc_adequacy(z, draws=4_000, max_draws=4_000, cov_target=-1.0, seed=1)
+    assert len(res["rare_groups"]) == 1
+    assert res["lole_hours"] == pytest.approx(3.0, rel=0.08)
+    low, high = res["lole_ci"]
+    assert low <= 3.0 <= high
+
+
+def test_a_rare_shared_event_gives_its_hours_out():
+    from services.adequacy.common_cause import SharedEvent
+
+    units = [CoptUnit(x, 1.0, 0.0, mttr_hours=1.0) for x in "ab"]
+    event = SharedEvent("both", RARE_Q, RARE_M, (0, 1))
+    res = _run(_site(units, common_cause=(event,)), 4_000)
+    assert [x["name"] for x in res["rare_groups"]] == ["both"]
+    assert res["lole_hours"] == pytest.approx(3.0, rel=0.08)
+
+
+def test_a_pocket_on_one_rare_feeder_gives_its_hours_out():
+    load = np.ones(8760)
+    pocket = mc.PocketSpec("hall", (("feeder", RARE_Q, RARE_M),), load)
+    res = _run(_site([CoptUnit("hub", 5.0, 0.0, mttr_hours=1.0)], pockets=(pocket,)), 4_000)
+    assert [x["name"] for x in res["rare_groups"]] == ["feeder"]
+    assert res["lole_hours"] == pytest.approx(3.0, rel=0.08)
+
+
+def test_two_rare_feeders_in_a_row_add_their_hours():
+    """The first at the hub's connection, the second at the pocket: 3 h and 5 h, less
+    the hours both are out (3 x 5 / 8,760)."""
+    load = np.ones(8760)
+    pocket = mc.PocketSpec("hall", (("second", 5.0 / 8760.0, 100.0),), load)
+    first = CoptUnit("first", 5.0, RARE_Q, mttr_hours=RARE_M)
+    res = _run(_site([first], pockets=(pocket,)), 8_000)
+    assert sorted(x["name"] for x in res["rare_groups"]) == ["first", "second"]
+    assert res["lole_hours"] == pytest.approx(3.0 + 5.0 - 15.0 / 8760.0, rel=0.08)
+
+
+def test_the_interruptions_of_a_rare_unit_are_counted_with_its_chance():
+    """3 h a year at 48 h each are 1/16 of an interruption a year."""
+    from services.adequacy import outage_frequency as of
+
+    site = _site([CoptUnit("feeder", 2.0, RARE_Q, mttr_hours=RARE_M)])
+    got = of.interruptions(site, draws=4_000, seed=1)
+    exact = 3.0 / RARE_M
+    count = got["by_period"]["2030"]["all_load"]
+    assert count["per_year"] == pytest.approx(exact, rel=0.08)
+    low, high = count["range"]
+    assert low <= exact <= high
