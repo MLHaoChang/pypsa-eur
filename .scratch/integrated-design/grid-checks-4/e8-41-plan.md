@@ -61,4 +61,28 @@ Each row of the table; two separating outages with different verdicts; a transfo
 2. Do both `seamless` and `ups_bridged` cover the sudden loss of the transformer? I recommend yes: in the second the site goes dark on purpose and restarts on its gensets, and the check judges that restart. The sentence then says which of the two it was.
 3. Does the loss of a transformer equal the opening of the grid connection for the frequency check, once nothing of the campus stays on the grid side? I recommend yes for a screening. The island load flow then still contains the lost transformer; if that matters to you, "passes" needs a condition on it.
 
+## Words (UX (68), 24 December 2026)
+
+After "The outage of GRID-MV-1 cuts bus HUB off from the grid.":
+
+1. Passes: "The island screening of the last campus study passes for this loss."
+2. Fails: "The island screening of the last campus study fails for this loss." and a link to the failing island result.
+3. No island check: "This loss is not judged, because the last campus study has no island check. Add the island data in the campus file, then run the campus study again."
+4. Settings change: "This loss is not judged for the proposed settings, because the last campus study ran with other ones. Apply them, then run the campus study again."
+5. Only a part: "This loss is not judged. It cuts off only a part of the site, and the island check is for the whole site. The app has no check for this yet."
+6. Planned scenario only: "This loss is not judged, because the last campus study checks only a planned separation, not a sudden loss." and the setting that adds it, by its name on the page.
+7. Gaps: "This loss is not judged, because the island check could not judge everything." and a link to what is open.
+8. Out of date (no passes or fails from it): "This loss is not judged, because the last campus study is out of date. Run it again."
+
+On the card:
+
+9. "With the settings in use now, the island screening passes / fails / is not judged for this loss." With "not judged", the reason from above follows.
+10. "This can't be undone with one click. The table shows the values in use now; to go back, enter them again." Another text is needed if they cannot be entered by hand.
+
+On the page, when the study after an apply fails:
+
+11. "The island screening fails with the settings applied on 24 December. Before, it passed." (or "failed too", "was not judged"), then "The values before were:" and the table. So the kept record also holds the verdict from before the apply.
+
+Guided: the verdict with reason and next step always; 9, 10 and the table of 11 too, where settings can be applied in Guided. Pictures for the PR: the card with a change of settings, and the page in case 11, one of them dark.
+
 ## Comments
