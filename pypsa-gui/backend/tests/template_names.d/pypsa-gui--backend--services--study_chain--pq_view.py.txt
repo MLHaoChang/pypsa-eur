@@ -1,3 +1,8 @@
 UNIT_LOADS = {"ups_rectifiers": "it_load", "cooling_drives": "cooling"}
+False: "Power quality is checked for data-centre loads only. This project has none.",
+None: "Not checked: the app can't tell whether this project has a data-centre load.",
+True: "Not checked: the project has a data-centre load, but its set-up is missing or cannot be read.",
 class NotADataCentre(ValueError):
-raise NotADataCentre("the project has no data-centre load")
+class DataCentreNotKnown(ValueError):
+has = site_facts.project_has_data_centre(project_dir, n)
+raise (NotADataCentre if has is False else DataCentreNotKnown)(NO_CHECK[has])

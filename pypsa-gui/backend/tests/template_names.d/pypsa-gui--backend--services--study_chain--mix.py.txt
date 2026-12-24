@@ -1,2 +1,1 @@
-+ " in the data-centre load settings, then make the comparison again.",
-f"{_CANDIDATE_HINT[m]} in the data-centre load settings"
+_WHERE_CANDIDATES = "in the network (for a data centre, in the data-centre load settings)"
