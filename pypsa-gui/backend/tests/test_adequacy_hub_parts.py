@@ -214,6 +214,7 @@ def test_a_link_to_a_load_alone_has_its_size_without_outage_data_too(data):
 def test_hours_too_few_to_name_still_count_towards_the_goal():
     n = _on_the_way(0.1, before_rate=4e-7)
     n.links.at["crit_feeder", "outage_rate_value"] = 2e-4
+    n.generators["start_failure_rate"] = 0.0  # the goal is for the Links alone (E4-40)
     assert _held(n, target=1.76)[1]["verdict"] == "pass"
     _, payload, note = _held(n, target=1.754)  # 1.752 + 0.0035
     assert payload["verdict"] == "inconclusive"
