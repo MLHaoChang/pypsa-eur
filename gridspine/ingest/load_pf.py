@@ -18,6 +18,8 @@ import numpy as np
 import pandas as pd
 
 from gridspine.ingest.campus import IT_LOAD
+from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import clip
 from gridspine.schema.sources import WRITTEN_BY_DRAFT, is_assumed
 
 #: Power factor (lagging) of a load nobody gave one: the corrected value large sites aim for and grids ask of
@@ -90,6 +92,16 @@ def campus_load_pf(spec) -> pd.DataFrame:
             rows[name] = {"pf": p / math.hypot(p, q) if p > 0 and len(units) > 1 else units[0][2],
                           "typed": all(typed), "kind": kinds.pop() if len(kinds) == 1 else None}
     return pd.DataFrame.from_dict(rows, orient="index", columns=list(CAMPUS_COLUMNS))
+
+
+def refuse_infinite_mvar(n) -> None:
+    """Refuse by name a switched-on load on an AC bus whose reactive demand is infinite in some hour: it states
+    something, but nothing a study can use. An empty (NaN) one is no demand."""
+    on_ac = _ac(n).reindex(n.loads["bus"], fill_value=True).to_numpy() & n.loads["active"].astype(bool).to_numpy()
+    endless = np.isinf(n.get_switchable_as_dense("Load", "q_set").astype(float)).any()
+    for name in n.loads.index[on_ac]:
+        if endless[name]:
+            raise ContractError(f"the reactive demand of load {clip(str(name))} is infinite; correct it in the project")
 
 
 def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd.DataFrame]:

@@ -230,3 +230,10 @@ def test_the_comparison_has_no_grown_year(folder):
     n = _periodic([50.0, 50.0], [2030, 2035])
     out = run_sizing(n, SolverConfig(), _inputs(), storage_dir=folder)
     assert out["status"] == "failed" and "period" in out["verdict"]
+
+
+def test_the_sizing_refuses_an_infinite_demand_by_name(folder):
+    n = _net([30.0, float("inf")])
+    with pytest.raises(ValueError, match="is infinite; correct it in the project"):
+        load_reactive.behind(n, "trafo")
+    load_reactive.solve_tags(n, "trafo", folder)  # polled: never raises

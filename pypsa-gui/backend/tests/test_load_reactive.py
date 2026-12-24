@@ -318,3 +318,12 @@ def test_a_switched_off_load_is_not_counted(ctx):
     out, said = _flow(n)
     assert [r["load"] for r in out["ac_pf_load_mvar"]["rows"]] == ["mill"]
     assert "1 of 1 loads" in said
+
+
+def test_a_flow_with_an_infinite_demand_is_refused_by_name_and_reading_it_is_not(ctx):
+    n = _net()
+    n.loads.at["mill", "q_set"] = math.inf
+    with pytest.raises(ValueError, match="load mill is infinite"):
+        _flow(n)
+    ctx.network = n
+    assert load_reactive.outdated(ctx, {"ac_pf_results": {}}) is None  # polled: never raises

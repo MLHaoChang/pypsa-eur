@@ -170,6 +170,7 @@ def applied(n, ctx, phase):
         phase(
             f"Stage 2: {error[0].upper()}{error[1:]}; its power factors are not used."
         )
+    gl.refuse_infinite_mvar(n)
     kinds = _kinds(folder, n)
     q, table = gl.load_mvar(n, kinds, campus, _imported(folder))
     # each load's power factor were the campus file to say nothing of it: what `campus_changed` compares with
@@ -225,6 +226,8 @@ def _solve_folder() -> Path | None:
 def behind(n, link: str) -> tuple[pd.Series, list[dict], str | None]:
     """The Mvar per snapshot of the loads that ``link`` (bus0 grid, bus1 campus) feeds, on whichever AC bus behind it,
     their rows (``gl.MVAR_TABLE``) and what could not be read, by the load flow's rule, for the project being solved."""
+    if gl is not None:
+        gl.refuse_infinite_mvar(n)
     return _behind(n, link, _solve_folder())
 
 

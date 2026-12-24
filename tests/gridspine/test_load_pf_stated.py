@@ -15,10 +15,12 @@ import pytest
 from gridspine.ingest.load_pf import (
     Q_SET_SOURCE,
     default_load_pf,
+    refuse_infinite_mvar,
     stated_demands,
     stated_loads,
 )
 from gridspine.producers.campus import draft_campus, state_default_load_pf
+from gridspine.schema.contracts import ContractError
 from tests.gridspine.test_campus_hourly import solved_hub
 
 
@@ -169,3 +171,22 @@ def test_load_growth_scales_the_mw_and_keeps_the_stated_power_factor():
 
 def _unit(draft, name):
     return next(u for u in draft.spec["campus"]["units"].values() if u.get("pypsa_name") == name)
+
+
+def test_an_infinite_demand_is_refused_by_name():
+    n = net(fine={"p_set": 5.0, "q_set": 1.0}, open={"p_set": 5.0})
+    refuse_infinite_mvar(n)
+    n.add("Load", "odd", bus="b", p_set=5.0, q_set=[0.0, -math.inf, 1.0])
+    with pytest.raises(ContractError, match="load odd is infinite"):
+        refuse_infinite_mvar(n)
+    n.loads.at["odd", "active"] = False
+    refuse_infinite_mvar(n)
+    n.loads.at["odd", "active"] = True
+    n.add("Bus", "h2", carrier="H2")
+    n.loads.at["odd", "bus"] = "h2"  # no reactive power there
+    refuse_infinite_mvar(n)
+
+
+def test_the_draft_refuses_an_infinite_demand():
+    with pytest.raises(ContractError, match="is infinite; correct it in the project"):
+        drafted(math.inf)
