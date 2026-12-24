@@ -602,6 +602,8 @@ def _older(project, monkeypatch, what):
         (ce.campus_dir(project) / "run" / ce.cs.HOURS_JSON).unlink()
     elif what == "links_unchecked":
         monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: True)
+    elif what == "assumed_level_unsaid":
+        monkeypatch.setattr(ce, "_assumed_level_unsaid", lambda run: True)
     else:
         monkeypatch.setattr(ce, "_counted_unbuilt", lambda run: True)
 
@@ -777,3 +779,17 @@ def test_no_campus_run_is_not_out_of_date(hub):  # noqa: F811
     grid_code_setting.put(hub, "generic_assumed")
     assert ce.owner_assets_response(hub)["stale"] is False
     assert sources.read(hub, "GC-08") == ("pending", None)
+
+
+def test_only_a_run_on_an_assumed_level_without_the_rule_reads_older(tmp_path):
+    run = tmp_path
+    (run / ce.cs.COMPLIANCE_CSV).write_text("check\n")
+
+    def reads(source, record):
+        (run / ce.cs.CAMPUS_YAML).write_text(f"campus: {{pcc: {{sk_max_mva: {{value: 1.0, source: {source}}}}}}}\n")
+        (run / ce.cs.REQUIREMENT_JSON).write_text(json.dumps(record))
+        return ce._assumed_level_unsaid(run)
+
+    assert reads("assumed", {})
+    assert not reads("assumed", {"assumed_fault_rule": ce.cs.ASSUMED_FAULT_RULE})
+    assert not reads("datasheet", {})

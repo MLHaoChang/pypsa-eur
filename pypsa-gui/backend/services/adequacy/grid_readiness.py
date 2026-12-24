@@ -3570,7 +3570,13 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
         after = {"state": "stale" if stale else "ready",
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
                  "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
+        # a pass that rests on an assumed value is still a pass, and is never counted without saying so (E6-24)
+        if on := sum(r.get("status_with_measures") == "pass" and bool(r.get("on_assumed_with_measures"))
+                     for r in judged):
+            after["pass_on_assumed"] = on
     said = f"{after['pass']} of {after['judged']} pass" if after["judged"] else "none could be judged"
+    if on := after.get("pass_on_assumed"):
+        said += f" ({on} on an assumed value)" if on == 1 else f" ({on} on assumed values)"
     if after["judged"] and after["not_checked"]:
         said += f", {after['not_checked']} not judged"
     late = {"not_run": "grid study not run yet",

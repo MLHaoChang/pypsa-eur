@@ -205,7 +205,7 @@ from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import load_yaml
-from gridspine.schema.sources import is_stated
+from gridspine.schema.sources import is_assumed, is_stated
 from gridspine.schema.switches import refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (

@@ -529,7 +529,7 @@ def _no_fault_level(periods: str) -> str:
 def _switchgear(run: Path, spec: dict, out_of_service=frozenset()) -> list:
     sg = _read(
         run / cs.SWITCHGEAR_RATING_CSV,
-        ("bus", "chosen_id", "governing", "flag", "skipped_periods"),
+        ("bus", "chosen_id", "governing", "flag", "skipped_periods", "on_assumed"),
         (
             "vn_kv",
             "chosen_ka",
@@ -548,6 +548,8 @@ def _switchgear(run: Path, spec: dict, out_of_service=frozenset()) -> list:
         rated = _num(r.chosen_ka)
         capex = _num(r.capex_eur) if rated is not None else None
         skipped = _text(r.skipped_periods) and _text(r.flag) != "not_evaluated"
+        said = _text(r.on_assumed)  # the pass rests on an assumed highest fault level (E6-24)
+        flags = flags_of(r.flag) + (["fault_level_assumed"] if said else [])
         kv = _num(r.vn_kv)
         if kv is None:  # a bus voltage is an input: take it from the campus file
             kv = _num(bus_kv.get(str(r.bus)))
@@ -574,13 +576,14 @@ def _switchgear(run: Path, spec: dict, out_of_service=frozenset()) -> list:
                     )
                     if rated is not None
                     else "",
+                    said or "",
                 )
                 if s
             ),
             source="computed",
             declared_rating=_num(r.declared_ka),
             declared_unit="kA" if _num(r.declared_ka) is not None else None,
-            flag=_text(r.flag),
+            flag="; ".join(flags) or None,
             library_id=_text(r.chosen_id) if rated is not None else None,
             capex_eur=n * capex if capex is not None else None,
         )
