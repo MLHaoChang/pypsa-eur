@@ -116,7 +116,14 @@ def test_a_bus_that_is_gone_is_said_and_ignored():
     n = _net()
     _, state, lines = _run(n, "gone")
     assert state["ac_pf_slack_bus_used"] == "a"
-    assert any("'gone', which is not in the network" in line for line in lines)
+    said = "Stage 2: The slack bus setting names"
+    assert [
+        line
+        for line in lines
+        if said in line and "'gone', which is not in the network" in line
+    ]
+    for fine in ("", "b"):
+        assert not [line for line in _run(n, fine)[2] if said in line]
     cfg = SolverConfig(run_ac_pf_after_lopf=True, ac_pf_slack_bus="gone")
     issues = [
         i for i in _check_stage2_ac_pf(n, cfg) if i.code == "stage2_slack_bus_gone"
