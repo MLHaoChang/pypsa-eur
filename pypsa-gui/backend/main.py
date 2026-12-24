@@ -427,8 +427,13 @@ _SOLVER_BLOCKING_EXEMPT_SUFFIXES = ("/activate",)
 # segment deeper in some other route does not ride the exemption. A route that
 # is added under `studies/` and DOES mutate the network (S4's run) must take
 # its own `_solver_in_flight_ctx` check against the context it solves.
+#
+#   * `/api/projects/{name}/integrated-design/goal/check` — changes nothing (a
+#     POST for its body), and refuses during a solve of the PATH project itself,
+#     in words for the user (`routers/integrated_design.py::_no_solve`).
 _SOLVER_BLOCKING_EXEMPT_PATTERNS = (
     re.compile(r"^/api/projects/[^/]+/studies(/|$)"),
+    re.compile(r"^/api/projects/[^/]+/integrated-design/goal/check$"),
 )
 
 
@@ -805,11 +810,14 @@ stamp_currency.register()
 
 def _json_safe(obj):
     """Replace a non-finite float anywhere in ``obj`` with its repr string,
-    so the object can be serialised by a JSON encoder that refuses NaN/inf."""
+    so the object can be serialised by a JSON encoder that refuses NaN/inf.
+    Half a character (a lone surrogate) has no UTF-8 form: a question mark."""
+    if isinstance(obj, str):
+        return obj.encode("utf-8", "replace").decode()
     if isinstance(obj, float) and not math.isfinite(obj):
         return repr(obj)
     if isinstance(obj, dict):
-        return {k: _json_safe(v) for k, v in obj.items()}
+        return {_json_safe(k): _json_safe(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [_json_safe(v) for v in obj]
     return obj

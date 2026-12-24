@@ -488,6 +488,47 @@ def test_route_exports_a_current_run_with_the_stored_case(client, install_networ
         results_router._state.pop(IC_REPORT_STORE_KEY, None)
 
 
+def test_the_route_reads_the_case_by_the_rule_its_own_route_reads(
+        client, install_network, monkeypatch):
+    """GK I1: the case and the business case in the export are out of date whenever the
+    investment case's route says so, here on a run an edit has since left."""
+    import services.workflow_tools as wt
+    from services.finance import investment_case_runner as icr
+    from services.provenance_graph import runs
+
+    install_network(_network())
+    monkeypatch.setattr(wt, "solve_freshness",
+                        lambda ctx=None: {"inputs_changed_since_solve": False, "results_current": True})
+    monkeypatch.setattr(results_router, "_dispatch_ready", lambda n: True)
+    monkeypatch.setattr(results_router, "_ic_current_assumptions", lambda: (("k", {}), None))
+    monkeypatch.setattr(icr, "staleness", lambda stored, current, reason=None: {
+        "present": True, "stale": False, "changed": []})
+    seen = {}
+    real = RW.build_results_workbook
+    monkeypatch.setattr(RW, "build_results_workbook",
+                        lambda inp: (seen.update(case=inp.case_state, bc=inp.bc_state), real(inp))[1])
+    state = results_router._state
+    state[IC_REPORT_STORE_KEY] = _report().model_dump(mode="json")
+    state["business_case_report"] = {"ic_assumptions_hash": "k", "inputs_digest": None}
+    try:
+        for kept in (False, True):
+            monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None, kept=kept: kept)
+            assert client.get(URL, params={"views": "investment"}).status_code == 200
+            assert seen["case"]["stale"] is kept
+            assert ("investment_case" in seen["bc"]["changed"]) is kept
+        # A business case of another owner's case (GK ask 1): the case itself is current.
+        monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None: False)
+        other = _report().model_dump(mode="json")
+        other["sections"]["project"] = {"payload": {"provenance": {"finance_case_hash": "another owner's"}}}
+        monkeypatch.setattr(results_router, "_ics_stored_report", lambda: other)
+        assert client.get(URL, params={"views": "investment"}).status_code == 200
+        assert seen["case"]["stale"] is False
+        assert "investment_case" in seen["bc"]["changed"]
+    finally:
+        state.pop(IC_REPORT_STORE_KEY, None)
+        state.pop("business_case_report", None)
+
+
 def test_a_case_without_an_lcoe_says_why_in_one_sentence_everywhere(solved):
     """E5-02: the workbook, the report and the chat repeat the case's own sentence."""
     from services.chat_tools import _ic_summary
@@ -505,6 +546,37 @@ def test_a_case_without_an_lcoe_says_why_in_one_sentence_everywhere(solved):
     stored = rep.model_dump(mode="json")
     assert _ic_summary({}, stored)["lcoe_not_established"] == why
     assert f"Investment case: no LCOE, because {why}." in chapters.investment_disclosures(chapters.investment_payload(stored))
+
+
+def test_an_irr_that_hangs_on_its_early_income_has_its_note_everywhere(solved):
+    """IRR-NOTE-1: the workbook, the report and the chat say the case's own note, and the report's
+    summary leaves the IRR out of its headline figures."""
+    from services.chat_tools import _ic_summary
+    from services.reports import chapters, evidence
+
+    note = "The first payment is 3.0 % of all investment. Without ..."
+    rep = _report()
+    rep.sections["project"].payload["irr_notes"] = {"project_post_tax": note, "equity_pre_tax": note}
+    ws = _wb(_build(solved, report=rep, views=["investment"]))["Overview"]
+    noted = {key: str(_row(ws, label)[3].value).endswith(f". {note}")
+             for key, label, _u, _r in CASE_ROWS if key.startswith("irr")}
+    assert noted == {"irr_project_pre_tax": False, "irr_project_post_tax": True,
+                     "irr_equity_pre_tax": True, "irr_equity_post_tax": False}
+    stored = rep.model_dump(mode="json")
+    said = _ic_summary({}, stored)
+    assert set(said["irrs_with_a_note"]) == {"project_post_tax_irr", "equity_pre_tax_irr"}
+    assert said["irrs_with_a_note"]["project_post_tax_irr"] == {"value": 0.095, "note": note}
+    assert "project_post_tax_irr" not in said["headlines"] and "project_pre_tax_irr" in said["headlines"]
+    payload = chapters.investment_payload(stored)
+    assert f"Investment case, project IRR after tax: {note}" in chapters.investment_disclosures(payload)
+    assert "irr_notes" not in chapters.investment_payload(_report().model_dump(mode="json"))
+
+    def headline(p):
+        section = evidence.EvidenceSection(section_id=chapters.INVESTMENT, title="t", kind="investment", status="ok",
+                                           payload=p)
+        return [r[0] for r in evidence.summary_figures_table({chapters.INVESTMENT: section}).rows]
+
+    assert "Project IRR after tax" not in headline(payload) and "Project IRR before tax" in headline(payload)
 
 
 @pytest.mark.parametrize("part, words", [("case_rules", "how the app works out this case"),

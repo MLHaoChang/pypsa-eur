@@ -74,7 +74,7 @@ def _verify_feasible(n: pypsa.Network, label: str, solver_config: dict | None = 
         test.snapshots.name = "snapshot"
     # A connection energized in steps is applied the way run_simulation
     # applies it (`services.adequacy.energization`).
-    from services.adequacy.energization import apply_energization
+    from services.adequacy.energization import apply_energization, wrap_lp
 
     apply_energization(test)
     # A committable process unit is planned as the app does (process_uc auto): linearised, or plain on
@@ -83,7 +83,8 @@ def _verify_feasible(n: pypsa.Network, label: str, solver_config: dict | None = 
 
     relax_for_plan(test, None)
     uc = planning_uc_kwargs(test, None)
-    status, condition = test.optimize(solver_name="highs", multi_investment_periods=multi, **uc)
+    status, condition = test.optimize(solver_name="highs", multi_investment_periods=multi,
+                                      extra_functionality=wrap_lp(test, None), **uc)
     if status != "ok" or condition != "optimal":
         raise SystemExit(
             f"[{label}] template is NOT feasible: status={status} condition={condition}"

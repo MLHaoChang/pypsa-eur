@@ -1,0 +1,34 @@
+{
+ "template": "eh_h2_hub",
+ "mode": "fixed",
+ "cost": {},
+ "variants": {
+  "baseline": {
+   "status": "ok",
+   "condition": "optimal",
+   "objective": 7387349.458382533,
+   "reason": null,
+   "fuel": null,
+   "missing": null,
+   "skipped": null
+  },
+  "seamless": {
+   "status": "not_checked",
+   "condition": "optimal",
+   "objective": null,
+   "reason": "every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cSite battery\u201d.",
+   "fuel": null,
+   "missing": null,
+   "skipped": "dispatch-only: nothing the rows can size is extendable"
+  }
+ },
+ "rows": [
+  {
+   "id": "ride_through:seamless",
+   "verdict": "unknown",
+   "project_value": null,
+   "limit": "bridge 600 s on \u201cSite battery\u201d, \u201cBESS new\u201d",
+   "note": "Not checked: every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cSite battery\u201d."
+  }
+ ]
+}

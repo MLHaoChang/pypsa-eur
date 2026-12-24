@@ -322,7 +322,7 @@ def _changes(changes):
 
 
 def _candidate(ctx, changes):
-    from services import chat_tools
+    from services import assumed_rating, chat_tools
     from services.asset_schema.schema import COMPOSITE
     from services.asset_schema.derive import class_label, split_parts
     from services.network_crud import _check_investment_parts, refusal_text, rederive_scaled_parts
@@ -330,7 +330,7 @@ def _candidate(ctx, changes):
     candidate.network = workflow._network_copy(ctx.network)
     candidate.user_ts = copy.deepcopy(ctx.user_ts)
     candidate.solver_state["solver_config"] = copy.deepcopy(ctx.solver_state["solver_config"])
-    diffs = []
+    diffs, previous = [], {}
     for change in changes:
         component = candidate.network.components[change.component_class]
         if not set(change.names) <= set(component.static.index):
@@ -360,12 +360,20 @@ def _candidate(ctx, changes):
         # Expert catalogue 01a-3: the single edit's hard range, before the copy changes (C8, R7).
         asset_ranges.check_column(change.component_class, change.attribute, change.value,
                                   [component.static.at[name, change.attribute] for name in change.names])
+        for name in change.names:
+            previous.setdefault((change.component_class, name), {}).setdefault(
+                change.attribute, component.static.at[name, change.attribute])
         component.static.loc[change.names, change.attribute] = change.value
         for name in change.names:
             stored = component.static.at[name, change.attribute]
             stored = stored.item() if hasattr(stored, 'item') else stored
             if stored != change.value:
                 workflow._refuse('invalid_change_value', 'The native input field would round this value; choose an exactly representable value and create a new preview.', 409)
+    # A changed rating is stated from here on, not the importer's assumption, as in the single edit.
+    for (component_class, name), before in previous.items():
+        frame = candidate.network.components[component_class].static
+        assumed_rating.mark_entered(candidate.network, component_class, name,
+                                    {k: v for k, v in before.items() if frame.at[name, k] != v})
     with workflow._isolated(candidate):
         # A changed scale (a battery's max_hours) moves the cost its parts own: re-derived on the copy at the
         # copy's own rate, as the native edit does (a no-op on a row without priced parts).

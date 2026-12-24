@@ -2,6 +2,7 @@
 // CO2, one full re-optimisation per point. Two sources share one record shape:
 // the Expert study (GET /results/front, which a point can be applied from) and
 // the Energy Hub study's opt-in front stage (GET /results/eh_front, read-only).
+import type { BatteryResult } from './simulation'
 import type { StepClock } from '../pages/results/StepClockNote'
 import client from './client'
 
@@ -19,11 +20,14 @@ export interface FrontMc {
   time_basis?: 'hours_per_year' | 'hours_per_horizon' | string | null
   /** E4-03: the time steps' length; absent when every step is one hour. */
   clock?: StepClock | null
+  batteries?: BatteryResult
 }
 
 export interface FrontPointValues {
   capex_eur_per_yr: number | null
   opex_eur_per_yr: number | null
+  /** The part of opex sizing charged for the wear of battery cells: no payment. */
+  battery_wear_eur_per_yr?: number | null
   total_eur_per_yr: number | null
   lp_ens_mwh: number | null
   reliability_binding?: boolean | null
@@ -79,6 +83,8 @@ export interface FrontResult {
   maintenance_note?: string | null
   degenerate?: FrontDegenerate | null
   warning?: string | null
+  /** Units without an efficiency, so the CO₂ axis is too low (E5-34). */
+  efficiency_note?: string | null
   aborted?: boolean
   reference_co2_t_per_yr?: number | null
   /** The case's currency (ISO code): the network's own costs, labelled in it, not converted. */
@@ -93,8 +99,11 @@ export interface FrontRecord {
   result: FrontResult | null
   error?: string | null
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** The energy-hub study's own record only: an app update corrected the Monte Carlo since. */
   corrected_since_study?: boolean
+  corrected_since_text?: string
   finished_at?: number | null
   /** The point last put on the network ("Use this design"), Expert study only. */
   applied?: { index: number; network_revision: number } | null

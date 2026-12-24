@@ -57,21 +57,33 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
+from services import load_reactive
 from services.adequacy import bess_four_stage as bfs
 from services.adequacy import sizing_loop as sl
+from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import (BUILD_ONE_EARLIER, _flagged, floors_from_envelope, has_smoothing_battery,
                                              least_smoothing, marked_out_of_service, periods_without_smoothing,
                                              smoothing_reaches, swing_note)
-from services.solver import inactive_parts
+from services.solver import built_rings, inactive_parts, open_branches
 from services.solver.load_smoothing_store import floors_with_smoothing
-from services.solver.pcs_statcom import pcs_statcom_tags, solution
+from services.solver.pcs_statcom import (
+    hours_in,
+    pcs_statcom_tags,
+    periods_of,
+    solution,
+    standing,
+    stands,
+    store_stands,
+)
+from services.solver.run_deadline import one_run
 from services.solver.runtime import _AbortWatcher
 from services.solver.torsional_bands import ASSUMED_INPUTS
 from services.solver.vintage_store import _frozen_vintage_store
 
 inactive_parts.install()
+open_branches.install()
 
 logger = logging.getLogger(__name__)
 
@@ -596,14 +608,10 @@ def _size_notes(n, inp: SizingInputs, final: dict) -> list[str]:
 
 
 def _has_capex_budget(config) -> bool:
-    """Whether the project sets a capex budget: a finite value above 0, as `objective._wrap_with_capex_budget` reads it."""
-    for v in (getattr(config, "capex_budget_per_period", None) or {}).values():
-        try:
-            if 0 < float(v) < math.inf:
-                return True
-        except (TypeError, ValueError):
-            continue
-    return False
+    """Whether the project sets a capex budget, read as the solve reads it, also when the sizes are fixed."""
+    from services.solver import capex_budget
+
+    return bool(capex_budget.budgets(config)) or capex_budget.not_applied(config)
 
 
 def _freeze(n, link: str, size_mva: float) -> None:
@@ -619,9 +627,8 @@ def _freeze(n, link: str, size_mva: float) -> None:
     n.links.at[link, "pq_p_cap_mw"] = size_mva * pu
 
 
-def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
+def _prepare(n, cfg, undo: list) -> dict:
     """The project solve's pre-LP transforms on the private copy `n`, and the `n.optimize` keywords it would pass.
-    `frozen` maps a link held at a size to that size, which its connection schedule is read against.
     Each transform's restore goes on `undo`: the modelling assumptions register their VOLL and DSR slacks in the
     open project's transient rows, and only their restore clears them."""
     from services import fuel_curve
@@ -640,10 +647,10 @@ def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
         n, getattr(cfg, "commercial", None), solve_strategy="full",
         multi_period=bool(getattr(cfg, "multi_investment_periods", False)),
         inflation=ss.rates_in_force(cfg).inflation).undo)
-    undo.append(apply_energization(n, frozen))
+    undo.append(apply_energization(n))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
-        kw["transmission_losses"] = ss._compute_loss_atol(n)
+        kw["transmission_losses"] = True
     return kw
 
 
@@ -725,15 +732,15 @@ def _mip_note(n, cfg, *, time_limit: bool) -> str | None:
     return None
 
 
-def _classify_mip(n, cfg, condition: str, info: dict) -> tuple[str, str]:
+def _classify_mip(n, cfg, condition: str, info: dict, status: str = "ok") -> tuple[str, str]:
     """`(status, condition)` of a binary-UC solve PyPSA returned "ok" (GK A U5). A MIP stopped by its time limit
-    passes only on an incumbent (a finite objective), as "optimal" with the stop in `info["mip"]`; with none it
+    passes only on an incumbent ("ok" with a finite objective, `stopped_solves`), as "optimal" with the stop in `info["mip"]`; with none it
     is a failed round. A gap that binds is named in `info["mip"]` too. Other solves pass through."""
     if info.get("uc") != UC_BINARY:
         return "ok", condition
     if condition == "time_limit":
         limit = float(getattr(cfg, "mip_time_limit_s", 0) or 0)
-        if not math.isfinite(float(n.objective)):
+        if status != "ok" or not math.isfinite(float(n.objective)):
             return "warning", f"no feasible solution before the {limit:g} s MIP time limit"
         info["mip"] = _mip_note(n, cfg, time_limit=True)
         return "ok", "optimal"
@@ -793,25 +800,29 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     own = undo is None
     undo = [] if own else undo
     vintages = dict(_frozen_vintage_store())
+    from services.solver.objective import _rescale_results_for_objective
+
     try:
         watcher.arm()
-        # The sizes the solve is held to, which a connection schedule is read against.
-        held = dict(frozen)
-        if bool(n.links.at[inp.link, "p_nom_extendable"]) and math.isfinite(_set_size(n, inp.link)):
-            held.setdefault(inp.link, _set_size(n, inp.link))
-        kw = _prepare(n, cfg, undo, held)
+        kw = _prepare(n, cfg, undo)
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
-            status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
-        watcher.disarm()
-        # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does: every
-        # round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
-        from services.solver.objective import _rescale_results_for_objective
+            def solve():
+                ensure_link_port_frames(n)
+                got = n.optimize(solver_name=solver_name, **kw, **uc_kw)
+                # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does:
+                # every round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
+                _rescale_results_for_objective(n)
+                return got
 
-        _rescale_results_for_objective(n)
-        if status != "ok":
+            undo.append(built_rings.give(n, built_rings.held_sizes(n)))
+            status, condition = built_rings.size(
+                n, n.snapshots, solve, lambda text: logger.info("sizing loop: %s", text),
+                rounding=built_rings.rounding(n, cfg, solver_options or {}))
+        watcher.disarm()
+        if status != "ok" and not (condition == "time_limit" and info["uc"] == UC_BINARY):
             return {"status": status, "condition": condition, "info": info}
-        status, condition = _classify_mip(n, cfg, condition, info)
+        status, condition = _classify_mip(n, cfg, condition, info, status)
         if status != "ok":
             return {"status": status, "condition": condition, "info": info, "kind": KIND_MIP_NO_INCUMBENT}
         if info["uc"] != UC_NONE:
@@ -872,7 +883,8 @@ def _check(name, ok, *, lever="cut", cut=None, value=None, limit=None, note="", 
 
 def _bus1_load(n, link, col) -> pd.Series:
     frame = n.get_switchable_as_dense("Load", col)
-    return frame[n.loads.index[n.loads["bus"] == n.links.at[link, "bus1"]]].sum(axis=1)
+    on = n.loads.loc[loads_in_service(n)]
+    return frame[on.index[on["bus"] == n.links.at[link, "bus1"]]].sum(axis=1)
 
 
 def _assumed(inp: SizingInputs) -> str:
@@ -923,15 +935,42 @@ def _gridspine():
     return campus_reactive, flicker, island_sc_seq, strength
 
 
+def _link_periods(n, link: str) -> list:
+    """The investment periods the grid Link stands in ([None] on flat snapshots): the grid checks judge each on its
+    own hours, with what stands then. Every period when the Link stands in none."""
+    periods = periods_of(n.snapshots)
+    return [p for p in periods if stands(n, "Link", link, p)] or periods
+
+
+def _worst(rows: list[dict], key) -> tuple[dict, dict]:
+    """The row that decides, and the `periods` a check over several of them shows."""
+    shown = {} if len(rows) == 1 else {
+        "periods": [{k: r[k] for k in ("period", "ok", "value", "limit")} for r in rows]}
+    return max(rows, key=key), shown
+
+
 def _pq(n, inp, state, flow, s_n) -> tuple[dict, float]:
+    """The reactive need at the connection against the converters' and the STATCOM's Mvar, in every period; the
+    period with the largest shortfall decides. Also the dynamic Mvar left free, the least of any period."""
+    rows = [_pq_in(n, inp, flow, s_n, p) for p in _link_periods(n, inp.link)]
+    q_dyn_free = min(r["q_dyn_free"] for r in rows)
+    r, shown = _worst(rows, lambda r: (r["short"], r["limit"] - r["value"]))
+    # An existing transformer's own rating sets its losses; a sized one's are those of its library size.
+    note = _assumed(inp).strip() if state["frozen"].get(inp.link) is None and _built_rating(n, inp) is not None else ""
+    cut = {} if r["ok"] else {"pq_margin_mvar": state["cuts"].get("pq_margin_mvar", 0.0) + r["short"]}
+    return _check("pq", r["ok"], cut=cut, value=r["value"], limit=r["limit"], note=note, **shown), q_dyn_free
+
+
+def _pq_in(n, inp, flow, s_n, period) -> dict:
     cr = _gridspine()[0]
     pcs_s_mva, statcom_split = cr.pcs_s_mva, cr.statcom_split
     t = n.links.loc[inp.link]
-    q_load = _bus1_load(n, inp.link, "q_set").reindex(flow.index).to_numpy()
+    flow = flow.iloc[hours_in(flow.index, period)]
+    q_load = load_reactive.behind(n, inp.link)[0].reindex(flow.index).to_numpy()   # as the pq row reads it
     p = flow.to_numpy()
     q_need = float((q_load + float(t["pq_x_pu"]) * (p / float(t["pq_pf"])) ** 2 / s_n
                     - math.tan(math.acos(float(t["pq_pf_req"]))) * p).max())   # signed, as AS-05's pq row
-    pq = solution(n)
+    pq = standing(n, period)
     q_pcs = 0.0
     for s, s_x in pq["s_x"].items():
         p_mw = _nominal(n.links, "p_nom", n.stores.at[s, "charger"])
@@ -940,29 +979,38 @@ def _pq(n, inp, state, flow, s_n) -> tuple[dict, float]:
     steady_need = max(0.0, q_need - q_pcs)
     _, q_dyn_free = statcom_split(statcom, steady_need)
     short = steady_need - statcom
-    # An existing transformer's own rating sets its losses; a sized one's are those of its library size.
-    note = _assumed(inp).strip() if state["frozen"].get(inp.link) is None and _built_rating(n, inp) is not None else ""
-    if short > 1e-3:
-        margin = state["cuts"].get("pq_margin_mvar", 0.0) + short
-        return _check("pq", False, cut={"pq_margin_mvar": margin}, value=q_pcs + statcom, limit=q_need,
-                      note=note), q_dyn_free
-    return _check("pq", True, value=q_pcs + statcom, limit=q_need, note=note), q_dyn_free
+    return {"period": period, "ok": not short > 1e-3, "value": q_pcs + statcom, "limit": q_need, "short": short,
+            "q_dyn_free": q_dyn_free}
 
 
 def _escr(n, inp, sizes) -> dict:
+    """The effective short-circuit ratio with the grid-forming converters that stand, in every period with a load;
+    the lowest decides."""
     gfm = sc._gfm_stores(n)
-    gfm_mva = sum(sizes.get(f"charger:{s}", 0.0) + sizes.get(f"s_x:{s}", 0.0) for s in gfm)
-    p_n = inp.p_n_mw if inp.p_n_mw is not None else float(_bus1_load(n, inp.link, "p_set").max())
-    if not p_n > 0:
+    load = _bus1_load(n, inp.link, "p_set")
+    strength = _gridspine()[3]
+    rows = []
+    for period in _link_periods(n, inp.link):
+        p_n = inp.p_n_mw if inp.p_n_mw is not None else float(load.iloc[hours_in(load.index, period)].max())
+        if not p_n > 0:
+            continue
+        here = [s for s in gfm if store_stands(n, s, period)]
+        gfm_mva = sum(sizes.get(f"charger:{s}", 0.0) + sizes.get(f"s_x:{s}", 0.0) for s in here)
+        escr = strength.escr(inp.sk_mva + inp.gfm_credit * gfm_mva, 0.0, p_n)   # no shunt Mvar here
+        rows.append({"period": period, "ok": escr >= inp.escr_min - 1e-9, "value": escr, "limit": inp.escr_min,
+                     "p_n": p_n, "gfm": here})
+    if not rows:
         raise SizingLoopRefusal(f"P_n must be > 0 for the ESCR check, got {p_n}")
-    escr = _gridspine()[3].escr(inp.sk_mva + inp.gfm_credit * gfm_mva, 0.0, p_n)   # no shunt Mvar here
-    if escr >= inp.escr_min - 1e-9:
-        return _check("escr", True, value=escr, limit=inp.escr_min)
-    if not gfm:
-        return _check("escr", False, lever="none", value=escr, limit=inp.escr_min,
-                      note="no grid-forming store is offered; the grid alone sets the ESCR")
-    return _check("escr", False, cut={"gfm_mva_min": sc.gfm_mva_min(inp.escr_min, p_n, inp.sk_mva, inp.gfm_credit)},
-                  value=escr, limit=inp.escr_min)
+    r, shown = _worst(rows, lambda r: -r["value"])
+    if r["ok"]:
+        return _check("escr", True, value=r["value"], limit=inp.escr_min, **shown)
+    if not r["gfm"]:        # no purchase can cure it: none is offered, or none stands in the period that fails
+        when = f" in {r['period']}" if gfm else ""
+        return _check("escr", False, lever="none", value=r["value"], limit=inp.escr_min,
+                      note=f"no grid-forming store is offered{when}; the grid alone sets the ESCR", **shown)
+    return _check("escr", False,
+                  cut={"gfm_mva_min": sc.gfm_mva_min(inp.escr_min, r["p_n"], inp.sk_mva, inp.gfm_credit)},
+                  value=r["value"], limit=inp.escr_min, **shown)
 
 
 def _smoothing_floors(inp) -> tuple[dict, dict]:
@@ -1201,6 +1249,7 @@ def _bess_check(n, inp, state, sizes) -> dict | None:
 # ── the loop ────────────────────────────────────────────────────────────────
 
 
+@one_run()
 def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_ROUNDS,
                freeze_after: int = sl.FREEZE_AFTER, stop_event=None, on_iteration=None, solver_name: str = "highs",
                solver_options: dict | None = None, solve=None, storage_dir=None, initial_cuts=None) -> dict:
@@ -1266,6 +1315,8 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
     if built is not None:
         out["fixed_transformer_mva"] = built
     out["notes"] = _size_notes(base, inp, out["final"] or {})   # facts, not warnings: the table shows them apart
+    if off := loads_off(base):
+        out["notes"].append(f"{(note := loads_off_note(off))[0].upper()}{note[1:]}.")
     lines = basis_lines(config, base)
     linked = [r["info"] for r in out["rounds"] if r.get("info", {}).get("time_base") == "monthly_linked"]
     if inp.reduce and linked:
@@ -1274,6 +1325,9 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                           if r.get("basis") == "rounds"):
         lines.append("tsam not available: inner rounds solve the full year" if not _tsam_available()
                      else "the year reduction fell back to the full year for some inner rounds")
+    _, loads, unread = load_reactive.behind(base, inp.link)
+    if said := load_reactive.sizing_note(base, inp.link, loads, unread):
+        lines.append(said)
     _label_uc(out, inp, config)
     lines.extend(out.pop("uc_lines"))
     out["basis_note"] = _join_basis([BASIS_NOTE, *lines])

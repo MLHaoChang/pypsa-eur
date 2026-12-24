@@ -303,6 +303,11 @@ money of the first modelled year, like every other cost there. Left out, nothing
 (`provenance_graph.runs.input_fingerprint`) of the network the case was built on. A caller that does not pass it
 builds the same report as before; the key is left out of the dump while None, so stored reports keep their bytes.
 
+**Additions (2026-12-22, E6-13, #3208):** `ExtraOwnerAsset` gains the trailing
+keyword `stands_for: tuple[str, ...] = ()`: the names of the network elements the equipment was drawn from. When one of
+them has a cost of its own, the case says that the same equipment is counted twice; no cash line changes. With the
+default an extra asset behaves as before, and the case keeps its hash.
+
 **Additions (2026-12-22, E5-02, `.scratch/claude-lcoe-contract-settlement/issues/02-divide-by-the-added-energy.md`):**
 `FinanceCase` gains three trailing keyword-only fields (after `party_scope`): `product_equipment: tuple[str, ...] = ()`
 (the owner's equipment that makes another product), `unknown_output: dict[str, str] = {}` (why a unit's electricity is not

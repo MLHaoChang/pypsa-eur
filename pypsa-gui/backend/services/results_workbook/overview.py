@@ -39,6 +39,7 @@ from typing import Any
 from openpyxl.utils import get_column_letter
 
 from services.finance.investment_case_runner import changed_words
+from services.finance.irr_note import note_of
 from services.results_workbook import charts
 from services.results_workbook.cells import formula, heading, put, width
 
@@ -215,7 +216,8 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         econ_line("capex_annualised", "Capex, annualised (incl. fixed O&M)", "capex_meur"),
         econ_line("opex", "Opex", "opex_meur",
                   "variable + storage charging + curtailment + lost load"),
-        econ_line("opex_variable", "  of which variable opex (marginal cost)", "gen_cost_meur"),
+        econ_line("opex_variable", "  of which variable opex (marginal cost)", "gen_cost_meur",
+                  "output at its marginal cost, plus stand-by, start and stop costs"),
         econ_line("opex_storage_charging", "  of which storage charging", "storage_charge_cost_meur"),
         econ_line("opex_curtailment", "  of which curtailment", "curtailment_cost_meur"),
         econ_line("opex_lost_load", "  of which lost load", "lost_load_cost_meur"),
@@ -242,10 +244,13 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
     lines[at:at] = apart
     lcoe: dict[str, tuple[float | None, dict[str, float | None]]] = {}
     for carrier in sorted(by_carrier):
-        cell = by_carrier[carrier].get("lcoe_eur_per_mwh") or {}
-        disp = _finite((by_carrier[carrier].get("dispatch_gwh") or {}).get("total"))
-        if not disp:
-            continue  # a carrier that served no energy has no LCOE row
+        cell = by_carrier[carrier].get("lcoe_eur_per_mwh") or {}  # None without output, or withheld
+        row = by_carrier[carrier]
+        # A carrier that cost nothing and served no energy has no row; one that was paid for has a row
+        # without a figure (E5-14).
+        if not any(_finite((row.get(k) or {}).get("total"))
+                   for k in ("dispatch_gwh", "capex_meur", "gen_cost_meur")):
+            continue
         lcoe[carrier] = (_finite(cell.get("total")),
                          {p: _finite((cell.get("by_period") or {}).get(p)) for p in periods})
     return OverviewFigures(periods, lines, lcoe, notes)
@@ -257,6 +262,10 @@ def _payload(report, section: str) -> dict:
     st = report.sections.get(section) if report is not None else None
     return (st.payload or {}) if st is not None else {}
 
+
+#: The rows whose note `irr_notes` may hold, by its key there.
+IRR_ROWS = {"irr_project_pre_tax": "project_pre_tax", "irr_project_post_tax": "project_post_tax",
+            "irr_equity_pre_tax": "equity_pre_tax", "irr_equity_post_tax": "equity_post_tax"}
 
 #: (key, label, unit, reader(report) -> value)
 CASE_ROWS: tuple[tuple[str, str, str, Any], ...] = (
@@ -429,6 +438,9 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
         value = _finite(read(report))
         _num(ws, r, 2, value)
         why = _payload(report, "project").get("lcoe_not_established") if key == "lcoe_financial" else None
+        if irr_note := note_of(_payload(report, "project"), IRR_ROWS.get(key)):
+            put(ws, r, 4, f"{src}. {irr_note}")
+            continue
         put(ws, r, 4, src if value is not None else f"{src}: no LCOE, because {why}" if why
             else f"{src}: not_established by the case (see Case About)")
 

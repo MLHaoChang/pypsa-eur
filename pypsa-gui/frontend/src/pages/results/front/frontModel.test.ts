@@ -57,6 +57,12 @@ describe('frontModel', () => {
     expect(pickSource(f, null, 'eh_study')?.source).toBe('front')
   })
 
+  it('says that the CO₂ axis is too low when a unit has no efficiency (E5-34)', () => {
+    const record = degenerateRecord()
+    record.result!.efficiency_note = 'diesel_1 has no efficiency.'
+    expect(frontNotices(record)).toContain('diesel_1 has no efficiency.')
+  })
+
   it('carries the degenerate finding and the ranking note in plain words', () => {
     expect(frontNotices(degenerateRecord())).toEqual([DEGENERATE_TEXT])
     for (const t of frontNotices(degenerateRecord())) {
@@ -88,6 +94,8 @@ describe('frontModel', () => {
       text: 'The network changed while you were choosing, so nothing was applied.', retry: true,
     })
     expect(applyRefusal(err(409, 'the network has changed since the front study started; rerun it')).retry).toBe(false)
+    expect(applyRefusal(err(409, 'Links and stores built in stages are now counted from their own build year. Run the study again.'))).toEqual({
+      text: 'Links and stores built in stages are now counted from their own build year. Run the study again. Nothing was applied.', retry: false })
     expect(applyRefusal(err(422, 'the point does not match ... generators:gas')).text).not.toContain('generators:')
   })
 

@@ -29,6 +29,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from models.finance import (
     IC_EXPORT_KEYS, IC_REPORT_SECTIONS, InvestmentCaseReport, export_investment_case,
 )
+from services.finance import irr_note
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.debt import CFADS_DEFINITION
 from services.finance.tax_layers import write_off_words
@@ -93,7 +94,8 @@ def _flags(report: InvestmentCaseReport) -> list[str]:
                 for xs in v.values():
                     if isinstance(xs, list):
                         found.update(str(x) for x in xs)
-    return sorted(found)
+    # The IRR notes stand in words beside the figures on the Summary sheet.
+    return sorted(f for f in found if f":{irr_note.FLAG}:" not in f)
 
 
 #: Counterfactual flags under which the incremental figures compare against a
@@ -211,7 +213,9 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
     # A flag matches its key alone or with a `:<value>` suffix (counterfactual_shed_at_voll:<MWh>).
     _rows(summary, [["Caveat", text] for f, text in BASELINE_CAVEATS
                     if any(x == f or x.startswith(f + ":") for x in flags)]
-          + [["Caveat", words] for words in map(write_off_words, sorted(flags)) if words],
+          + [["Caveat", words] for words in map(write_off_words, sorted(flags)) if words]
+          + [["Caveat", f"{irr_note.NAMES[series]}: {text}"]
+             for series, text in irr_note.stored_notes(project_payload).items()],
           summary.max_row + 1)
     # What the incremental figures are compared with, and the baseline's notes
     # (owner decision 2026-10-15), next to the figures.

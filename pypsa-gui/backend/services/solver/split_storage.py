@@ -245,6 +245,13 @@ def migrate_storage_unit(n: "pypsa.Network", name: str, technology: str | None =
         if bess_roles.COLUMN not in n.stores.columns:
             n.stores[bess_roles.COLUMN] = pd.Series("", index=n.stores.index, dtype=object)
         n.stores.loc[name, bess_roles.COLUMN] = role
+    # So does its stated control at the grid connection (BATTERY-RELIEF-2).
+    from models.process_unit import RELIEF_COLUMNS
+    from services.adequacy.eh_columns import ensure_eh_column
+    for col in RELIEF_COLUMNS:
+        if col in su.index and pd.notna(su[col]) and su[col] != "":
+            ensure_eh_column(n, "Store", col)
+            n.stores.at[name, col] = su[col]
     from services.solver.envelope_floors import tag_store
 
     if "smoothing_tier" in su.index and pd.to_numeric(su["smoothing_tier"], errors="coerce") > 0:
@@ -368,6 +375,19 @@ def size_conflicts(n: "pypsa.Network") -> list[tuple[str, str]]:
             out.append((name, f"power {p_lo:g}–{p_hi:g} MW and energy {e_lo:g}–{e_hi:g} MWh cannot meet "
                               f"{min_duration:g}–{hi:g} h"))
     return out
+
+
+def staged_members(n: "pypsa.Network") -> list[str]:
+    """The split storages of a project with investment periods whose charger, discharger or cells have saved
+    limits per period. The solve then sizes one asset per period, while ``_add_rows`` ties the parent rows,
+    fixed at 0: nothing holds the stages together. Refused before the solve until the rows are per period (E1-21)."""
+    tagged = _tagged(n)
+    limits = (getattr(n, "meta", None) or {}).get("vintage_bounds") or {}
+    if tagged is None or not limits or not len(n.investment_periods):
+        return []
+    links, stores = limits.get("Link") or {}, limits.get("Store") or {}
+    return [name for name, s in tagged.iterrows()
+            if name in stores or s["charger"] in links or s["discharger"] in links]
 
 
 def _wrap_with_split_storage(network: "pypsa.Network", user_fn, log_queue=None):

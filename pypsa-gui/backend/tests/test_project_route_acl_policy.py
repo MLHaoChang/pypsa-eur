@@ -74,6 +74,7 @@ NAME_MEANS: dict[str, str] = {
     "/api/grid-compliance/": "project",  # GC-09: the project whose connection is tracked
     "/api/network/": "component on the active project",
     "/api/results/": "component on the active project",
+    "/api/simulation/": "component on the active project",  # the plant of a unit size
     "/api/library/": "org library item",
 }
 

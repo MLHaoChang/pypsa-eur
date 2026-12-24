@@ -280,6 +280,63 @@
   ],
   "provenance": "synthetic illustrative data \u2014 an hourly chronological window per period, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "weak_flexible",
+  "site": {
+    "goals": [
+      {
+        "index": "share_delivered",
+        "limit": 0.99,
+        "product": "shipments",
+        "share_of": "contract",
+        "subject": "product",
+        "why": "99 % of the contracted yearly amount, the app's default"
+      }
+    ],
+    "loads": [
+      {
+        "component": "Link",
+        "kind": "process",
+        "name": "crusher"
+      },
+      {
+        "component": "Link",
+        "kind": "process",
+        "name": "mill_1"
+      },
+      {
+        "component": "Link",
+        "kind": "process",
+        "name": "mill_2"
+      },
+      {
+        "component": "Link",
+        "kind": "process",
+        "name": "mill_3"
+      },
+      {
+        "component": "Link",
+        "kind": "process",
+        "name": "flotation"
+      },
+      {
+        "component": "Link",
+        "kind": "process",
+        "name": "flotation_2035"
+      },
+      {
+        "component": "Load",
+        "kind": "other",
+        "name": "site_services"
+      }
+    ],
+    "products": [
+      {
+        "label": "Concentrate",
+        "load": "shipments",
+        "store_may_bridge": true,
+        "unit": "t"
+      }
+    ]
+  },
   "stages": null,
   "study_notes": [
     "Each period is one chronological window of 1030 hours (from early September), weighted to the year, so the concentrate shed fills over 21 days and empties at each vessel.",

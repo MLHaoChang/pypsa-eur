@@ -10,6 +10,7 @@ two simulations as a difference between two designs.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from services.integrated_design import contracts as C
@@ -169,20 +170,24 @@ def _lines(t: W._Told, up: C.Upgrade, n: int) -> list[int | None]:
 
 
 def _beaten_by_broken(t: W._Told, up: C.Upgrade, n: int, lines: list) -> bool:
-    """Whether a set that breaks no rule is beaten by one that does: a reader could drop a good design for it."""
+    """Whether a set that breaks no rule is beaten by one that does: a reader could drop a good design for it.
+    The one that beats it can be among those left out above."""
     g = t.goals[n]
-    found = [
-        (row, _amount(t, row), _worse(g, i))
-        for row in up.simulated
-        if (i := _judged(t, g, row)) and _amount(t, row) is not None
-    ]
+
+    def judged(rows: Iterable[C.Evaluated]) -> list[tuple]:
+        return [
+            (row, _amount(t, row), _worse(g, i), C.alike(row, g.target))
+            for row in rows
+            if (i := _judged(t, g, row)) and _amount(t, row) is not None
+        ]
+
+    broken = judged(row for row in t.up.simulated if row.breaks)
     beaten = {id(row) for row, x in zip(up.simulated, lines) if x is None}
     return any(
-        a <= cost and v <= worse and C.alike(by, g.target) == C.alike(row, g.target)
-        for row, cost, worse in found
+        a <= cost and v <= worse and by == alike
+        for row, cost, worse, alike in judged(up.simulated)
         if id(row) in beaten and not row.breaks
-        for by, a, v in found
-        if by.breaks
+        for _, a, v, by in broken
     )
 
 

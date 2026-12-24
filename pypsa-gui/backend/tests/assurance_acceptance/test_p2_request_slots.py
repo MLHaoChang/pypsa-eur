@@ -470,6 +470,12 @@ def install_ac(ctx, converged, p0, q0, line="L12"):
         ac_pf_converged_count=None if None in converged else sum(converged),
         ac_pf_unknown_count=sum(ok is None for ok in converged),
         ac_pf_total_snapshots=len(n.snapshots),
+        ac_pf_load_mvar={
+            "rows": [],
+            "error": None,
+            "campus_file": False,
+            "links": [],
+        },  # what every flow records (LOAD-PF-2)
     )
     return ctx
 
