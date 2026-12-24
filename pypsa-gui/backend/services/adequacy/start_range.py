@@ -367,17 +367,26 @@ def raised_by(res: dict, other: dict, inputs) -> dict:
         "event_h": other.get("event_h"),
         # Before what is too rare for the draws goes on top.
         "range_h": out["lole_ci"],
-        "text": worst_text(float(other["lole_hours"]) / years),
+        "text": worst_text(
+            float(other["lole_hours"]) / years, float(res["lole_hours"]) / years
+        ),
     }
     return out
 
 
-def worst_text(per_year: float) -> str:
+def worst_text(per_year: float, usual: float) -> str:
+    """``usual``: the hours a year at the assumed chance. More failures never help, so fewer hours are chance."""
     from services.adequacy.start_failures import START_FAILURE_HIGH
 
+    often = f"({100 * START_FAILURE_HIGH:.3g} % of the starts)"
+    if per_year < usual:
+        return (
+            f"Generators that fail to start as often as the worst ones measured {often} make no difference that this "
+            "simulation can show. The upper end of the range covers them too."
+        )
     return (
-        f"With generators that fail to start as often as the worst ones measured ({100 * START_FAILURE_HIGH:.3g} % "
-        f"of the starts), {per_year:.3g} h/yr are expected. The upper end of the range covers that."
+        f"With generators that fail to start as often as the worst ones measured {often}, {per_year:.3g} h/yr are "
+        "expected. The upper end of the range covers that."
     )
 
 

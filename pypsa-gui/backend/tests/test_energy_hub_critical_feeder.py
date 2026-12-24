@@ -1180,6 +1180,20 @@ def test_the_generic_site_is_not_certified_where_its_generators_may_not_start():
     assert "failures that hit several generators at once" in sec.note
 
 
+def test_the_worst_starts_hold_the_hours_of_the_feeders_too():
+    """E4-40: the hours of a bus with one feeder are added after the simulation, so to the one at the worst chance
+    of a failed start as well. Without them its upper end was too low by all of them, and a goal could pass."""
+    n = _hub_with_one_critical_feeder()
+    n.generators["carrier"] = "gas"
+    n.generators["start_failure_rate"] = float("nan")
+    pay = _run(n, _pack()).sections["certification"].payload
+    feeder = pay["critical_pocket_lole_h_per_year"]
+    assert feeder > 1.0
+    worst = pay["worst_starts"]
+    assert worst["lole_h_per_year"] >= feeder
+    assert pay["lole_ci"][1] >= worst["lole_hours"]
+
+
 def test_the_generic_site_without_its_second_feeder_still_fails_certification():
     # DC COH 29 (GK A F2), the negative control for the certifying test above:
     # the same site on ONE feeder (0.005 unavailability, 72 h repair) is out

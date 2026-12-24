@@ -715,9 +715,12 @@ def _stage_mc_certify(st: _Study) -> None:
     pocket_lines = lines_of_pockets(
         inputs, res.get("n_samples") or 0,
         areas=() if zonal is None else zonal.areas)
+    def _whole(r):
+        return cf.compose(r, list(frozen.critical_pockets or []),
+                          weights=inputs.weights, periods=inputs.periods)
+
     try:
-        res = cf.compose(res, list(frozen.critical_pockets or []),
-                         weights=inputs.weights, periods=inputs.periods)
+        res = _whole(res)
         # DC COH 29b: a sampled pocket whose draws held no outage carries its
         # closed-form figure on the interval's upper end, not a bare [0, 0].
         res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
@@ -757,7 +760,7 @@ def _stage_mc_certify(st: _Study) -> None:
         res = with_rare_outages(
             res, inputs, _again,
             areas=tuple(zonal.areas) if zonal is not None else (),
-            passes=_passes, stop_event=st.stop_event)
+            passes=_passes, stop_event=st.stop_event, whole=_whole)
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("the rare outages' upper end failed")
         return _not_established(f"MC certification failed: {exc}",

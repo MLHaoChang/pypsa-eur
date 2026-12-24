@@ -600,7 +600,7 @@ def _at_most(line: RareOutage, ends: tuple, draws: int) -> RareOutage:
 
 
 def with_rare_outages(
-    res: dict, inputs, run, *, areas=(), passes=None, stop_event=None
+    res: dict, inputs, run, *, areas=(), passes=None, stop_event=None, whole=None
 ) -> dict:
     """``res`` with the lines of the outages it drew too rarely (``raise_upper_end``); ``res`` itself without any.
 
@@ -614,11 +614,14 @@ def with_rare_outages(
 
     At most ``MAX_EXTRA_RUNS`` in all: the lines left over stay as they are, which is too high, never too low.
 
+    ``whole``: what was added to ``res`` after its simulation (``critical_feeders.compose``), for the one at the
+    worst starts, which stands beside ``res``. The other runs only say what an outage adds, so they go without.
+
     ``stop_event``: set, no further run starts. A run that raises ``BatchStopped`` or comes back with fewer draws is
     thrown away. The lines it would have lowered stay as they are."""
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
-    res, inputs, held = _at_worst_starts(res, inputs, run, areas, stop_event, n)
+    res, inputs, held = _at_worst_starts(res, inputs, run, areas, stop_event, n, whole)
     rare = rare_outages(inputs, n, areas=areas) + held
     if not rare:
         return res
@@ -628,7 +631,9 @@ def with_rare_outages(
     return raise_upper_end(res, rare, inputs)
 
 
-def _at_worst_starts(res: dict, inputs, run, areas, stop_event, n: int) -> tuple:
+def _at_worst_starts(
+    res: dict, inputs, run, areas, stop_event, n: int, whole=None
+) -> tuple:
     """``(res, inputs, lines)``: how often sets fail to start is an assumption, so the upper end holds for the worst
     values measured too, and every further line is worked out with them (``start_range``, E4-40)."""
     from services.adequacy import start_range
@@ -648,7 +653,7 @@ def _at_worst_starts(res: dict, inputs, run, areas, stop_event, n: int) -> tuple
         worst, there, run, areas=areas, least=MIN_DRAWN, stop_event=stop_event
     )
     return (
-        start_range.raised_by(res, there, inputs),
+        start_range.raised_by(res, whole(there) if whole else there, inputs),
         worst,
         [] if more is None else [more],
     )
@@ -759,9 +764,7 @@ def against_goal(
         return goal["verdict"] == "pass"
 
     def run(hub, _areas, draws):
-        return mc_adequacy(
-            hub, **exactly(draws), seed=seed, stop_event=stop_event
-        )
+        return mc_adequacy(hub, **exactly(draws), seed=seed, stop_event=stop_event)
 
     return with_rare_outages(
         metrics,

@@ -288,6 +288,14 @@ def test_sampled_weeks_beside_a_grid_measure_the_sets_like_a_site_without():
     assert np.array_equal(one, blocks["ALL"][0])
 
 
+def test_fewer_hours_at_the_worst_values_are_called_chance():
+    assert "19 h/yr are expected" in start_range.worst_text(19.0, 3.0)
+    said = start_range.worst_text(2.8, 3.1)
+    assert (
+        "make no difference that this simulation can show" in said and "2.8" not in said
+    )
+
+
 def test_without_sets_nothing_changes_with_or_without_the_module():
     fleet = sampled_fleet(_net(carrier="solar"))
     own = _run(fleet, (), 300, 7)
