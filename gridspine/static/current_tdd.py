@@ -18,9 +18,15 @@ order groups are half-open: 3 <= h < 11, 11 <= h < 17, 17 <= h < 23,
 23 <= h < 35 and 35 <= h <= 50. An even order is limited to 25 % of the odd
 limit of its group; order 2 takes the first group's.
 
-Generation equipment: IEEE 519 limits it to the lowest Isc/IL row whatever
-the actual ratio. A PCC with any unit flagged ``generation`` is judged on
-that row, and its note names the units.
+Generation equipment: IEEE 519-2014, Tables 2-4, note c, limits it to the
+lowest Isc/IL row whatever the actual ratio ("All power generation equipment is
+limited to these values of current distortion, regardless of actual Isc/IL", as
+published reproductions give it; to be confirmed in the standard). The note
+limits the equipment's own current. This screen reads it more strictly: a PCC
+with any unit flagged ``generation`` is judged as a whole on that row, and its
+note names the units and says so (``READING``). The row for the site's own
+Isc/IL is judged beside it (``own_row_verdict``), and the orders that fail only
+through this reading are named (``reading_only_orders``). They still fail.
 
 The caller passes S_sc and I_L. The campus study passes the PCC's minimum
 fault level, while IEEE 519 uses the maximum short-circuit current, so the
@@ -115,12 +121,17 @@ TABLES = (
 
 STRICTER = ("band from S_sc,min, while IEEE 519 uses the maximum short-circuit current, so the screen is "
             "stricter than the standard")
+READING = ("IEEE 519 (note c of its limit tables) limits only the generation equipment's own current. This screen is "
+           "stricter: it holds the whole connection point to that row. The standard's wording is still to be confirmed")
+#: What an order, a row or a purchase says that rests on ``READING`` alone.
+READING_ONLY = "only through the strict reading for sites with generation"
 I_L_NOTE = "I_L: rated campus load, not IEEE 519's average of monthly maximum demands"
 
 POC_COLUMNS = (
     "poc", "units", "no_input_units", "generation_units", "law", "standard", "vn_kv", "sk_mva", "i_l_mva",
     "isc_il", "table", "band", "i_h_pct", "tdd_pct", "tdd_limit_pct", "tdd_margin_pct", "worst_order",
-    "worst_i_h_pct", "worst_limit_pct", "failing_orders", "verdict", "note", "label",
+    "worst_i_h_pct", "worst_limit_pct", "failing_orders", "own_row_band", "own_row_verdict", "reading_only_orders", "verdict", "note",
+    "label",
 )
 
 
@@ -156,8 +167,9 @@ def order_limit(h: int, odd_limits: tuple) -> float | None:
 
 def _unknown(row: dict, note: str) -> dict:
     return row | dict.fromkeys(("isc_il", "table", "band", "i_h_pct", "tdd_pct", "tdd_limit_pct",
-                                "tdd_margin_pct", "worst_order", "worst_i_h_pct", "worst_limit_pct"), None) | {
-        "failing_orders": [], "verdict": "unknown", "note": note}
+                                "tdd_margin_pct", "worst_order", "worst_i_h_pct", "worst_limit_pct",
+                                "own_row_band", "own_row_verdict"), None) | {
+        "failing_orders": [], "reading_only_orders": [], "verdict": "unknown", "note": note}
 
 
 def _judge(i_h_pct: dict, odd_limits: tuple, tdd_limit: float) -> dict:
@@ -180,6 +192,24 @@ def _judge(i_h_pct: dict, odd_limits: tuple, tdd_limit: float) -> dict:
             "verdict": "fail" if failing or tdd_fail else "pass", "notes": notes}
 
 
+def _against_own_row(strict: dict, own: dict, label: str, missing: bool) -> tuple[dict, str]:
+    """The PCC's result on the row of its own Isc/IL beside the ``strict`` one, and its sentence. An order (the
+    worst one, for a TDD-only fail) that fails on the strict row alone is a ``reading_only_orders``."""
+    verdict = "unknown" if missing and own["verdict"] == "pass" else own["verdict"]
+    if own["tdd_pct"] > own["tdd_limit_pct"] + TOLERANCE:
+        only = []  # the ordinary row's TDD fails as well, so no order rests on the reading alone
+    elif strict["failing_orders"]:
+        only = [h for h in strict["failing_orders"] if h not in own["failing_orders"]]
+    else:
+        only = [strict["worst_order"]] if strict["verdict"] == "fail" and own["verdict"] == "pass" else []
+    text = f"the ordinary row for this Isc/IL (band {label}, TDD limit {own['tdd_limit_pct']:g} %): {verdict}"
+    if strict["verdict"] == "fail" and own["verdict"] == "pass":
+        text += f", so the site fails {READING_ONLY}"
+    elif only:
+        text += f"; {', '.join(f'order {h}' for h in only)} above the limit {READING_ONLY}"
+    return {"own_row_band": label, "own_row_verdict": verdict, "reading_only_orders": only}, text
+
+
 def _positive(by_poc, poc) -> float | None:
     """``by_poc[poc]`` as a positive finite number, else None."""
     v = (by_poc or {}).get(poc)
@@ -191,8 +221,8 @@ def _positive(by_poc, poc) -> float | None:
 
 
 def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn_kv_by_poc: dict,
-              standard: str | None, law: str = "iec", basis: tuple = (), transfer_by_poc: dict | None = None
-              ) -> pd.DataFrame:
+              standard: str | None, law: str = "iec", basis: tuple = (), transfer_by_poc: dict | None = None,
+              generation_by_poc: dict | None = None) -> pd.DataFrame:
     """One row per PCC (``POC_COLUMNS``): the total demand distortion of its
     units' summed harmonic currents against IEEE 519-2014.
 
@@ -207,7 +237,9 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
     on where the caller's S_sc and I_L come from, added to every judged
     row. ``transfer_by_poc``: ``{poc: {h: |I_grid / I_h|}}``, the share of
     each order's summed current that reaches the grid with a filter in place
-    (``harmonic_filter.divide``); an order it does not name keeps all of it."""
+    (``harmonic_filter.divide``); an order it does not name keeps all of it. ``generation_by_poc``: ``{poc:
+    ({"component", "unit"}, ...)}``, generation that needs no harmonic inputs (a
+    synchronous machine) and is no row of ``units``; it sets the strictest row too."""
     hm.check_units(units, law)
     if standard is not None and standard not in STANDARDS:
         raise ContractError(f"current-distortion standard {standard!r} is not one of {', '.join(STANDARDS)}")
@@ -215,18 +247,21 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
     by_poc = {}
     for rec in units.to_dict("records"):
         entry = by_poc.setdefault(rec["poc"], {"known": [], "missing": [], "names": [], "generation": []})
-        entry["names"].append(rec["unit"])
+        name = hm.unit_label(rec)
+        entry["names"].append(name)
         gen = rec.get("generation")
         if gen is not None and not (isinstance(gen, float) and math.isnan(gen)) and bool(gen):
-            entry["generation"].append(rec["unit"])
+            entry["generation"].append(name)
         mva, spectrum, _, missing = hm.unit_inputs(rec)
         if missing:
-            entry["missing"].append(rec["unit"])
+            entry["missing"].append(name)
         else:
             entry["known"].append((mva, spectrum))
 
+    twice = {poc: hm.counted_twice(group.to_dict("records")) for poc, group in units.groupby("poc")}
     rows = []
     for poc, entry in by_poc.items():
+        entry["generation"] += [hm.unit_label(g) for g in (generation_by_poc or {}).get(poc) or ()]
         sk, i_l, vn = (_positive(by, poc) for by in (sk_mva_by_poc, i_l_mva_by_poc, vn_kv_by_poc))
         row = {"poc": poc, "units": entry["names"], "no_input_units": entry["missing"],
                "generation_units": entry["generation"], "law": law, "standard": standard,
@@ -245,19 +280,36 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
             continue
         table = table_for(vn)
         ratio = sk / i_l
-        band = table.rows[0 if entry["generation"] else band_index(ratio, table.bounds)]
+        own_band = table.rows[band_index(ratio, table.bounds)]
+        band = table.rows[0] if entry["generation"] else own_band
         i_h = hm._i_h(entry["known"], law)
         share = (transfer_by_poc or {}).get(poc) or {}
         i_h = {h: v * share.get(h, 1.0) for h, v in i_h.items()}
-        j = _judge({h: 100.0 * v / i_l for h, v in i_h.items()}, band.odd, band.tdd)
+        i_h_pct = {h: 100.0 * v / i_l for h, v in i_h.items()}
+        if not all(v <= hm.DISTORTION_MAX_PCT for v in i_h_pct.values()):
+            rows.append(_unknown(row, hm.NOT_JUDGED))
+            continue
+        j = _judge(i_h_pct, band.odd, band.tdd)
+        j |= {"own_row_band": own_band.label, "own_row_verdict": None, "reading_only_orders": []}
+        own_text = None
+        if band is not own_band:
+            own, own_text = _against_own_row(j, _judge(i_h_pct, own_band.odd, own_band.tdd), own_band.label,
+                                             bool(entry["missing"]))
+            j |= own
         notes = [f"IEEE 519-2014 {table.name}, Isc/IL {ratio:.4g}, band {band.label}", *j.pop("notes"), *basis]
         if entry["generation"]:
-            notes.insert(1, "generation equipment (" + ", ".join(map(str, entry["generation"]))
-                         + ") is limited to the lowest Isc/IL row whatever the ratio")
+            notes.insert(1, f"limit {band.tdd:g} % because the site has generation: "
+                         + hm.name_list(entry["generation"]) + " (the lowest Isc/IL row, whatever the ratio)")
+            if own_text:
+                notes[2:2] = [READING, own_text]
         if entry["missing"]:
             if j["verdict"] != "fail":
                 j["verdict"] = "unknown"
-            notes.append("no input for " + ", ".join(map(str, entry["missing"])) + ": a missing unit blocks a pass")
+            notes.append("no input for " + hm.name_list(entry["missing"]) + ": a missing unit blocks a pass")
+        if twice.get(poc):
+            notes.append(twice[poc])
+        if j["own_row_verdict"] is None:
+            j["own_row_verdict"] = j["verdict"]
         rows.append(row | j | {"isc_il": ratio, "table": table.name, "band": band.label, "note": "; ".join(notes)})
     return pd.DataFrame(rows, columns=list(POC_COLUMNS))
 

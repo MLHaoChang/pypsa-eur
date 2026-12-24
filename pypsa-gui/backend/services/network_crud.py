@@ -75,11 +75,13 @@ def _serialize_component(
     # spells it — NaN before a save, "" after a netCDF round trip of a mixed
     # column (whole-branch review, M13) — so a row read here can be sent
     # back unchanged.
-    if "outage_rate_basis" in df.columns:
+    for col in ("outage_rate_basis", "outage_range"):
+        if col not in df.columns:
+            continue
         for row in rows:
-            v = row.get("outage_rate_basis")
+            v = row.get(col)
             if isinstance(v, str) and v.strip() in _BLANK_SPELLINGS:
-                row["outage_rate_basis"] = None
+                row[col] = None
     if attr == "loads":
         _add_load_peak(n, rows)
     return rows
@@ -657,7 +659,8 @@ def _merge_partial_update(n, attr: str, name: str, submitted: dict) -> dict:
     df = getattr(n, attr)
     try:
         defaults = getattr(n.components, attr).defaults
-        mask = defaults["status"].str.startswith("Input", na=False)
+        # PyPSA writes one status with a space before it, that of a transformer's `model`.
+        mask = defaults["status"].str.strip().str.startswith("Input", na=False)
         input_cols = list(defaults.index[mask])
         # AND custom GUI-added columns (curtailment_cost, etc.) — any column on
         # the DataFrame that PyPSA's defaults don't know about. They are inputs
@@ -978,7 +981,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         changed = [k for k, v in before.items()
                    if k in after.columns and not _same_value(v, after.at[new_name, k])]
         if changed:
-            asset_provenance.mark_customised(n, component_class, new_name, changed)
+            asset_provenance.mark_customised(n, component_class, new_name, {k: before[k] for k in changed})
         _normalise_flag_column(n, attr)
     desc = (f"Renamed {component_class.lower()} '{name}' → '{new_name}'"
             if new_name != name else f"Updated {component_class.lower()} '{name}'")

@@ -123,6 +123,7 @@ try:
     from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.ingest.load_pf import stated_demands
     from gridspine.producers.campus import state_default_load_pf
+    from gridspine.static.campus_compliance import UNSOLVED
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
@@ -140,7 +141,8 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = SWITCH_BLOCKS = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = None
+    SWITCH_BLOCKS = UNSOLVED = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -915,6 +917,12 @@ FILTER_DESIGN_FAILED = "no harmonic filter exported: the filter design did not c
 FILTER_EXPORT_STALE = "harmonic filter: these bundles were written with another filter design; run the study again"
 
 
+def filter_known_only(design: dict) -> str | None:
+    """The note of a design sized while harmonic sources had no inputs (``hf.KNOWN_ONLY`` or ``hf.NONE_KNOWN``, and their names)."""
+    parts = (p for r in design["rows"] for p in str(r.get("note") or "").split("; "))
+    return next((p for p in parts if p.startswith((hf.KNOWN_ONLY, hf.NONE_KNOWN))), None)
+
+
 def harmonic_filter_export_note(run: Path, written: dict | None = None, missing: str | None = None) -> str | None:
     """The note of a run's bundles on its filter design. ``written`` is what the bundle step recorded under
     ``FILTER_STATUS_KEY`` (``{"branches", "record_sha256"}``), None for bundles from before the filter was
@@ -934,7 +942,7 @@ def harmonic_filter_export_note(run: Path, written: dict | None = None, missing:
     if written is not None and written.get("record_sha256") != design["record_sha256"]:
         return FILTER_EXPORT_STALE
     if design["state"] != "chosen":
-        return FILTER_NONE_EXPORTED.format(why=design["state"])
+        return FILTER_NONE_EXPORTED.format(why=filter_known_only(design) or design["state"])
     try:  # the set as the bundle steps read it; one that does not read is not known (GK A (61) P1)
         q = [b.q_mvar for b in hfe.chosen_branches(design["rows"], design["branches"])]
     except ContractError:
@@ -1188,6 +1196,55 @@ def _ibr_q_curve_not_computed(run: Path) -> bool:
     return "q_capability_unit" in code
 
 
+def _split_says(as_is: str, with_measures: str, second: str) -> str:
+    """What a compliance row says of two links that may be one connection, for its two verdicts."""
+    words = {"fail": "the split of the flow over two links may be the only cause", "unknown": "not judged"}
+    a, b = words.get(as_is), words.get(with_measures)
+    if a == b:
+        return "Not judged: two links may be one connection." if as_is == "unknown" else f"{a[0].upper()}{a[1:]}."
+    return " ".join(f"{side}: {w}." for side, w in (("As is", a), (second, b)) if w)
+
+
+def _links_reason(run: Path, results: dict) -> dict:
+    """``results`` with what the app shows where two links may be one connection (``cs.UNSTATED``):
+    ``links_reason``, the reason once, and on each compliance row that rests on them ``links_note``, the row's
+    own short sentence, and ``as_drawn``, its figures. The tables keep their full sentences; a run without such
+    links is unchanged."""
+    path = run / cs.CAMPUS_MANIFEST
+    unstated = json.loads(path.read_text()).get(cs.UNSTATED) if path.is_file() else None
+    if not unstated:
+        return results
+    results["links_reason"] = cs.unstated_reason(unstated)
+    for table, column, second in (("compliance", "detail", "With measures"),
+                                  ("compliance_invested", "detail_with_measures", "With the assets")):
+        for r in results.get(table) or []:
+            said = [str(r.get(c) or "") for c in ("detail", column)]
+            if any(x.startswith((cs.UNJUDGED_NOTE, cs.SPLIT_FAIL_NOTE)) for x in said):
+                r["links_note"] = _split_says(r["status_as_is"], r["status_with_measures"], second)
+                r["as_drawn"] = said[1].partition(cs.AS_DRAWN)[2]
+    return results
+
+
+def _unsolved(run: Path) -> dict | None:
+    """What the page says about cases without a load flow solution: ``out``,
+    the grid-code table it shows (after the measures, if there are any) names
+    one with equipment out; ``older``, the study had such a case and is from
+    before its table said so. None when there is nothing to say."""
+    def said(name, column="detail"):
+        return [d for d in pd.read_csv(run / name)[column].fillna("") if UNSOLVED in d]
+
+    lost = pd.Series(dtype=str)
+    if (run / cs.LF_PCC_CSV).is_file():
+        pcc = pd.read_csv(run / cs.LF_PCC_CSV)
+        lost = pcc.loc[~pcc["converged"].astype(bool), "case"]
+    as_is = said(cs.COMPLIANCE_CSV)
+    after = run / cs.COMPLIANCE_INVESTED_CSV
+    shown = said(after.name, "detail_with_measures") if after.is_file() else as_is
+    out = bool(shown) and (bool((lost != "intact").any()) or any(" N-1:" in d.split(UNSOLVED)[1] for d in shown))
+    older = len(lost) > 0 and not as_is
+    return {"out": out, "older": older} if out or older else None
+
+
 def _results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1195,12 +1252,13 @@ def _results(run: Path):
     selection["reasons"] = selection["reasons"].str.split(";")
     investment = _read_csv(run / cs.INVESTMENT_CSV)
     taps = _read_csv(run / cs.INVEST_TAPS_CSV) if investment is not None else None
-    return {
+    return _links_reason(run, {
         "selection": _records(selection),
         "transformers": _read_csv(run / cs.SIZING_TRAFO_CSV),
         "compensation": _read_csv(run / cs.SIZING_COMP_CSV),
         "short_circuit": _read_csv(run / cs.SHORT_CIRCUIT_CSV),
         "compliance": _read_csv(run / cs.COMPLIANCE_CSV),
+        "unsolved": _unsolved(run),
         "reactive": _read_csv(run / cs.REACTIVE_CSV),
         # DC 15: each IBR unit against the grid code's per-unit reactive capability curve; None when the grid
         # code has no curve or the campus no IBR unit, and for a run from before the table was kept.
@@ -1253,7 +1311,7 @@ def _results(run: Path):
         "load_pf": _gc03_results(run, LOAD_PF_META, LOAD_PF_ERROR,
                                  {"rows": cs.LOAD_PF_CSV, "loads": cs.LOAD_PF_LOADS_CSV,
                                   "demands": cs.LOAD_DEMANDS_CSV}),
-    }
+    })
 
 
 def _sha256_file(path: Path) -> str:
@@ -1463,6 +1521,80 @@ def _grid_code_changed(project, d: Path) -> bool:
         Pin("grid_code", used.get("sha256"), lambda: profile_fingerprint(project, used["profile"]))])
 
 
+#: The note of a result from before two links that may be one connection were looked for.
+UNSTATED_NOT_RECORDED = ("The project does not say whether two of its links are one connection, and this campus run is "
+                         "from before that was checked: rerun the campus study.")
+
+
+@functools.lru_cache(maxsize=64)
+def _unstated_in_run(run: Path, network_sha256: str, campus_sha256: str) -> bool:
+    """``cs.run_unstated`` found a pair; kept per run, network and campus file (the two digests)."""
+    with _netcdf_lock():
+        return bool(cs.run_unstated(run))
+
+
+def unstated_not_recorded(run: Path) -> bool:
+    """The run has two links that may be one connection and does not say so: its results are from before the
+    check, so a pass among them does not count. Reads the project once per run."""
+    if not (run / cs.CAMPUS_MANIFEST).is_file() or not (run / cs.CAMPUS_YAML).is_file():
+        return False                                       # without its campus file no stage reads the run either
+    m = json.loads((run / cs.CAMPUS_MANIFEST).read_text())
+    if m.get(cs.UNSTATED) or not m.get("network_path"):
+        return False
+    nc = Path(m["network_path"])                           # a changed or missing project is out of date by itself
+    if not nc.is_file() or _file_digest(nc) != m.get("network_sha256"):
+        return False
+    return _unstated_in_run(run, m["network_sha256"], m.get("campus_sha256"))
+
+
+@functools.lru_cache(maxsize=64)
+def _unbuilt_in_run(run: Path, *digests: str) -> bool:
+    """``cs.counted_unbuilt`` found a unit; kept per run, its manifest, hourly table and project (the digests)."""
+    with _netcdf_lock():
+        return bool(cs.counted_unbuilt(run))
+
+
+def _counted_unbuilt(run: Path) -> bool:
+    """The run gave a unit that its solve did not build a fault current, a reactive power and a bay."""
+    files = [run / cs.CAMPUS_MANIFEST, run / cs.HOURLY_CSV, run / cs.CAMPUS_YAML]
+    if files[0].is_file():
+        files.append(Path(json.loads(files[0].read_text()).get("network_path") or run / "gone"))
+    return all(f.is_file() for f in files) and _unbuilt_in_run(run, *map(_file_digest, files))
+
+
+class RunUnreadable(RuntimeError):
+    """Whether the campus run still matches the project cannot be told: a file it is compared with is missing."""
+
+
+# What `run_changes` names: the campus run's inputs moved, the project's grid code moved, or the run kept no
+# readable record of the grid code it was held to.
+RUN_INPUTS_CHANGED = "inputs"
+RUN_GRID_CODE_CHANGED = "grid_code"
+RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
+
+
+def run_files_present(project) -> bool:
+    """Whether every file ``_stale`` compares is there. It reads "fresh" when one is missing, so a reader that
+    must not take unknown for current asks this first."""
+    d = campus_dir(project)
+    return all(p.is_file() for p in (d / "run" / cs.CAMPUS_MANIFEST, d / CAMPUS_FILE,
+                                     project_registry.project_dir(project) / NETWORK_FILE))
+
+
+def run_changes(project) -> tuple[str, ...]:
+    """What moved since the campus run (the ``RUN_*`` names above), () when it still matches the project. Raises
+    ``RunUnreadable`` when a file the check reads is missing."""
+    if not run_files_present(project):
+        raise RunUnreadable("the campus run's manifest, the campus file or the network is missing")
+    d = campus_dir(project)
+    out = [RUN_INPUTS_CHANGED] if _stale(project, d) else []
+    if _profile_used(d / "run") is None:
+        out.append(RUN_GRID_CODE_UNKNOWN)
+    elif _grid_code_changed(project, d):
+        out.append(RUN_GRID_CODE_CHANGED)
+    return tuple(out)
+
+
 def _stale(project, d: Path) -> bool:
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
@@ -1484,12 +1616,27 @@ def _stale(project, d: Path) -> bool:
         *_library_pins(project, d),
         *_background_pins(project, d),
         *_contingency_pins(project, d),
+        *_harmonic_rule_pins(d / "run"),
         *_planning_pins(d),
         _layout_pin(project, d),
         Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
             lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
         *_running_rule_pins(d / "run"),
-    ])
+    ]) or unstated_not_recorded(manifest.parent) or _counted_unbuilt(manifest.parent)
+
+
+def _harmonic_rule_pins(run: Path) -> list[Pin]:
+    """How the run's emission screen picked its harmonic sources, against the way applied now
+    (``cs.HARMONIC_RULE``): stale when its record names another way or none, or cannot be read. No pin
+    without the screen."""
+    path = run / HARMONIC_EMISSION_META
+    if not path.is_file():
+        return []
+    try:
+        stored = json.loads(path.read_text()).get("harmonic_rule")
+    except (OSError, ValueError, AttributeError):
+        stored = None
+    return [Pin("harmonic_rule", stored, lambda: cs.HARMONIC_RULE)]
 
 
 def _running_rule_pins(run: Path) -> list[Pin]:
@@ -1988,9 +2135,9 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     """The body of ``GET /api/campus-electrical/{name}/owner-assets``:
     ``{"assets": extra_owner_assets, "source_hash": campus_study_hash or None,
     "stale": bool, "study_method": "milp" | "least_cost" | None}``. ``stale`` is
-    the stale flag of the run the assets come from: the results-stale flag of
-    get_state for the least-cost run (a joint optimisation is used only when it
-    is fresh, so it is False then). ``study_method`` is the run's method, None
+    True when the project's grid code changed after the run, whichever run the
+    assets come from, or, for the least-cost run, when get_state's results-stale
+    flag is (a joint optimisation is used only when that flag is clear). ``study_method`` is the run's method, None
     when there are no assets. The assets of a stale study are still listed,
     flagged: the IC refuses to build a case on them. ``replacements`` is
     ``extra_owner_assets``'s (plan C14; off by default, so the IC route gets
@@ -2006,7 +2153,9 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     d = campus_dir(project)
     method, run_dir = _owner_source(project)
     assets = _owner_assets(method, run_dir, replacements=replacements)
-    stale = False if method == "milp" else bool(_results(d / "run")) and _stale(project, d)
+    # A joint optimisation is held to the grid code of the least-cost run it starts from.
+    stale = (method != "milp" and bool(_results(d / "run")) and _stale(project, d)) \
+        or _grid_code_changed(project, d)
     return {"assets": assets, "source_hash": _study_hash(method, run_dir), "stale": stale,
             "study_method": method if assets else None, "unresolved": _owner_unresolved(run_dir)}
 
@@ -2327,10 +2476,42 @@ def _jsonable(value):
     return str(value)
 
 
+@functools.lru_cache(maxsize=32)
+def _stages_of(key: tuple) -> tuple[int, ...]:
+    """The investment periods of the saved network ``_file_key`` names, from its snapshot index alone (the
+    whole network takes seconds to load); ``()`` for a single-period one."""
+    import xarray as xr
+
+    with _netcdf_lock(), xr.open_dataset(key[0]) as ds:
+        if "snapshots_period" not in ds.variables:
+            return ()
+        return tuple(int(p) for p in pd.unique(ds["snapshots_period"].values))
+
+
+def island_study_refusal(project) -> dict | None:
+    """``{error_kind, message, years}`` when the cost-of-islanding study does not run on this project (it is
+    staged), in the words of the study's own 422; None when it does, or when the saved network cannot be
+    read here (the study then answers with its own error)."""
+    from services.solver.island import IslandMultiPeriodRefusal
+
+    try:
+        years = _stages_of(_file_key(_network(project)))
+    except (HTTPException, OSError, ValueError) as exc:
+        logger.info("island: the stages of %s could not be read: %s", project.name, exc)
+        return None
+    return _study_refusal(IslandMultiPeriodRefusal(years)) if years else None
+
+
+def _study_refusal(exc) -> dict:
+    return {"error_kind": "island_study_multi_period_unsupported", "message": str(exc), "years": exc.years}
+
+
 def get_island(project) -> dict:
-    """``{config, study, presets, services, warnings}``: the project's island
+    """``{config, study, study_refusal, presets, services, warnings}``: the project's island
     sidecar as written (None when it has none), the last island study (None
-    when none has run since the sidecar was saved), the control presets a
+    when none has run since the sidecar was saved; a scenario that checked nothing
+    reads ``not_checked``, ``settled_study``), why the study does not run on this project
+    (``island_study_refusal``, else None), the control presets a
     project can select, the grid services its converters offer
     (``offered_services``; None without a valid sidecar) and its typed
     warnings (``island_warnings``).
@@ -2349,12 +2530,14 @@ def get_island(project) -> dict:
         offered_services,
         validate,
     )
+    from services.solver.island import multi_period_reason, settled_study
 
     require_capacity_expansion(project)
     sidecar, study = _island_paths(project)
     # One read: the revision is the hash of the very bytes parsed (GK B3 (6)).
     raw = sidecar.read_bytes() if sidecar.is_file() else None
     config = json.loads(raw) if raw is not None else None
+    refusal = island_study_refusal(project)
     services, warnings, unit_controls = None, [], None
     if config is not None:
         try:
@@ -2368,7 +2551,9 @@ def get_island(project) -> dict:
             # The sidecar's content hash: a PATCH passes it back as ``base`` and
             # is refused (409) when the file changed since (GK B3 K1).
             "revision": _revision(raw),
-            "study": json.loads(study.read_text()) if study.is_file() else None,
+            "study": settled_study(json.loads(study.read_text()), refused=multi_period_reason(refusal["years"])
+                                   if refusal else None) if study.is_file() else None,
+            "study_refusal": refusal,
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
             "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
                          if study.is_file() else None),
@@ -2682,12 +2867,17 @@ def run_island_study(project, scenarios=None) -> dict:
     their duals. ``scenarios`` defaults to the sidecar's. The solves are the
     plain LOPF with HiGHS and the island rows, not the project's own solver
     settings (ledgered). Stored beside the campus run and returned."""
+    import dataclasses
+
     import pypsa
 
     from services.adequacy.island_config import load_island_config
     from services.atomic_io import atomic_write_text
-    from services.solver.island import IslandRefusal, campus_f_hz, island_study
-    from services.solver.periodized_costs import make_rates_real
+    from services.solver import battery_wear
+    from services.solver.island import (
+        IslandMultiPeriodRefusal, IslandRefusal, _default_solve, campus_f_hz, island_study,
+    )
+    from services.solver.periodized_costs import make_rates_real, rates_in_force
 
     require_capacity_expansion(project)
     sidecar, study_path = _island_paths(project)
@@ -2707,16 +2897,22 @@ def run_island_study(project, scenarios=None) -> dict:
         n = pypsa.Network(str(nc))
     try:
         # The variants are plain solves, without the cost fill of the project's own (REAL-RATE-1).
-        make_rates_real(n, _solver_config(project))
+        cfg = _solver_config(project)
+        make_rates_real(n, cfg)
+        # The network's rates are real now, so the wear reads them as they are.
+        real = dataclasses.replace(cfg, discount_rate=rates_in_force(cfg).real(), inflation_rate=0.0)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
     try:
-        out = island_study(n, island, scenarios=scenarios)
+        out = island_study(n, island, scenarios=scenarios, solve=lambda net, rows, **kw: _default_solve(
+            net, battery_wear.wrap_lp(net, rows, real), **kw))
+    except IslandMultiPeriodRefusal as exc:
+        raise HTTPException(status_code=422, detail=_study_refusal(exc)) from exc
     except IslandRefusal as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     out = json.loads(json.dumps(out, default=_jsonable))
     out["model"] = ("hub LP, plain LOPF (HiGHS) with the island rows; linearised unit commitment "
-                    "where the sidecar asks for it")
+                    "where the sidecar asks for it; the wear of battery cells is charged as in the project's own solve")
     out["scenarios"] = list(scenarios or island["requirements"]["scenarios"])
     atomic_write_text(study_path, json.dumps(out, indent=2))
     return out
@@ -4328,7 +4524,8 @@ def _harmonic_emission(project, run: Path, profile: str, profile_dirs) -> None:
         if background["status"] == "unusable":
             out = _unknown_background_rows(out, background["reason"])
             atomic_write_text(run / cs.HARMONICS_CSV, out.to_csv(index=False))
-        meta = {"background": {k: v for k, v in background.items() if k != "record_sha256"}, "label": hm.LABEL}
+        meta = {"background": {k: v for k, v in background.items() if k != "record_sha256"}, "label": hm.LABEL,
+                "harmonic_rule": cs.HARMONIC_RULE}
         atomic_write_text(run / HARMONIC_EMISSION_META, json.dumps(meta))
     except Exception as exc:  # noqa: BLE001 - a screen failure is shown with the results, never a failed run
         if not isinstance(exc, ContractError):

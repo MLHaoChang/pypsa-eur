@@ -5,9 +5,11 @@ chain 24, owner decision DC-CHAIN-D6).
 The target is the share `services.results.cfe_score` reports, per investment
 period P:
 
-    score_P = Σ_h min(load_h, clean_h) / Σ_h load_h  ≥  f
+    score_P = (Σ_h min(load_h, clean_h) − R) / (Σ_h load_h − R)  ≥  f
 
-with h the local clock hours of P. The rows read every term from
+with h the local clock hours of P, load_h the electric loads plus what the
+converters draw (a variable of the LP), and R the electricity that came back
+through a fuel cell (`services.results.cfe_converters`). The rows read every term from
 `cfe_score.definition`, so the constraint and the reported score count the
 same loads, the same clean generators, PPAs and grid share, the same weights
 (`snapshot_weightings.objective`) and the same local hours.
@@ -15,13 +17,18 @@ same loads, the same clean generators, PPAs and grid share, the same weights
 The min is written exactly with one variable per hour, ``CfeShare-matched``:
 
     matched_h ≤ load_h,  matched_h ≤ clean_h                       (two rows per hour)
-    Σ_{h∈P} matched_h ≥ f · Σ_{h∈P} load_h                         (``min_cfe_share[_P]``)
+    Σ_{h∈P} matched_h − R ≥ f · (Σ_{h∈P} load_h − R)               (``min_cfe_share[_P]``)
 
 Any matched_h at or below min(load_h, clean_h) is feasible, so the last row
 holds iff Σ_h min(load_h, clean_h) reaches f · load. matched_h has no lower
 bound: with the export term below, clean_h can be negative in an hour that
 exports more than its clean supply, and a bound at 0 would forbid that
 export; free, such an hour lowers the sum instead.
+
+A converter that runs both ways (``p_min_pu`` < 0) draws and gives back through
+one variable, which no row can tell apart: the target is refused
+(``CONVERTER_REVERSIBLE``). The score caps R at what the converters drew and a
+share at 0; the rows do not, which only asks more of the LP.
 
 Two terms of the score are not linear; each is written so that the LP's
 clean_h is never MORE than the score's, so a feasible LP always reports a
@@ -69,6 +76,8 @@ NEEDS_METER = "min_cfe_share_needs_meter"
 NO_DISPATCH = "min_cfe_share_no_dispatch"
 LOAD_UNKNOWN = "min_cfe_share_load_not_established"
 INVALID = "min_cfe_share_invalid"
+CONVERTER_REVERSIBLE = "min_cfe_share_converter_reversible"
+CONVERTER_PATHS = "min_cfe_share_converter_paths"
 MATCHED = "CfeShare-matched"
 # The facts the rows were built from, kept on the network while they exist.
 _BUILT = "_min_cfe_share_rows"
@@ -105,6 +114,17 @@ def target_of(cfg: Any) -> float | None:
             f"{LABEL}: {raw} is not a share from 0 to 1 (0 % to 100 %).",
         )
     return f
+
+
+def converters_reach(n, cfg) -> bool:
+    """Solve rule `clean_energy_converter`: the target is on, and the site has
+    a converter or a load that is not electricity, so its rows changed."""
+    from services.results.cfe_score import definition
+
+    if target_of(cfg) is None or not getattr(cfg, "commercial", None):
+        return False
+    d = definition(n, _commercial(cfg))
+    return bool(d.converters.electric or d.left_out)
 
 
 def _pct(f: float) -> str:
@@ -194,11 +214,33 @@ def _load_mw(n, loads, sns) -> np.ndarray:
 def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
     import xarray as xr
 
-    from services.results.cfe_score import definition
+    from services.results.cfe_converters import drawn, returned
+    from services.results.cfe_score import _names, definition
 
     m = n.model
     c = _commercial(cfg)
     d = definition(n, c)
+    conv = d.converters
+    if conv.unfollowed:
+        raise CfeShareRefusal(
+            CONVERTER_PATHS,
+            f"{LABEL}: the target of {_pct(f)} cannot be written: {_names(conv.unfollowed)} join "
+            "too many buses in too many ways to follow what the site's electricity made. Join "
+            "the buses with fewer links, or unset the target.",
+        )
+    if conv.reversible:
+        one = len(conv.reversible) == 1
+        raise CfeShareRefusal(
+            CONVERTER_REVERSIBLE,
+            f"{LABEL}: the target of {_pct(f)} cannot be written while {_names(conv.reversible)} "
+            + (
+                "runs both ways: what it draws and what it gives back cannot be told apart. "
+                "Model it as two links, or unset the target."
+                if one
+                else "run both ways: what they draw and what they give back cannot be told apart. "
+                "Model each as two links, or unset the target."
+            ),
+        )
     sns = snapshots
     w = n.snapshot_weightings.objective.reindex(sns).to_numpy(dtype=float)
     codes, group_period, periods = _groups(sns, c.timezone)
@@ -277,6 +319,38 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
     load_const = w * load_mw
     curt = weighted(gvar, list(d.curtailment.values()))
 
+    def flows(coef: dict):
+        """Σ_link w_t·coef_t·p[t, link] per snapshot, or None."""
+        names = [k for k, v in coef.items() if k in lnames and v.any()]
+        if not names:
+            return None
+        da = xr.DataArray(
+            np.column_stack([w * coef[k] for k in names]),
+            dims=["snapshot", "name"],
+            coords={"snapshot": snap_coord, "name": names},
+        )
+        return (lvar.sel(name=names) * da).sum("name")
+
+    unknown = [
+        k for k, v in {**conv.electric, **conv.returned}.items() if np.isnan(v).any()
+    ]
+    if unknown:
+        raise CfeShareRefusal(
+            LOAD_UNKNOWN,
+            f"{LABEL}: the target of {_pct(f)} cannot be written: an efficiency of "
+            f"{_names(unknown)} is not a number in some snapshots, so what "
+            f"{'it draws' if len(unknown) == 1 else 'they draw'} is unknown.",
+        )
+    one = np.ones(len(sns))
+    at = n.snapshots.get_indexer(sns)
+    draw = flows({k: drawn(one, e[at]) for k, e in conv.electric.items()})
+    back = flows(
+        {
+            k: returned(one, conv.electric[k][at], r[at])
+            for k, r in conv.returned.items()
+        }
+    )
+
     keys = xr.DataArray(
         codes, dims=["snapshot"], coords={"snapshot": snap_coord}, name="cfe_hour"
     )
@@ -288,9 +362,11 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
     load_h = np.bincount(codes, weights=load_const, minlength=len(hours))
     base_h = np.bincount(codes, weights=clean_const, minlength=len(hours))
     hour_load = xr.DataArray(load_h, coords=[hours])
-    if curt is not None:
+    # What the hour's load takes from ``matched`` beyond the set points.
+    less = add(curt, draw, sign=-1.0)
+    if less is not None:
         m.add_constraints(
-            matched + curt.groupby(keys).sum() <= hour_load, name=f"{MATCHED}-load"
+            matched + less.groupby(keys).sum() <= hour_load, name=f"{MATCHED}-load"
         )
     else:
         m.add_constraints(matched <= hour_load, name=f"{MATCHED}-load")
@@ -310,7 +386,7 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
         )
         total = float(load_h[in_p].sum())
         demand[P] = total
-        if total <= 0:
+        if total <= 0 and draw is None:
             _safe_log(
                 log_queue,
                 f"{LABEL}: no site load"
@@ -319,16 +395,23 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
             )
             continue
         lhs = matched.sel(cfe_hour=hours[in_p]).sum()
-        if curt is not None:
+        if less is not None or back is not None:
             snap_in = np.isin(codes, np.flatnonzero(in_p))
             mask = xr.DataArray(
                 snap_in.astype(float),
                 dims=["snapshot"],
                 coords={"snapshot": snap_coord},
             )
-            lhs = lhs + f * (curt * mask).sum()
+            if less is not None:
+                lhs = lhs + f * (less * mask).sum()
+            if back is not None:
+                lhs = lhs - (1.0 - f) * (back * mask).sum()
         m.add_constraints(lhs >= f * total, name=row_name(P))
-    return {"target": f, "demand": demand}
+    return {
+        "target": f,
+        "demand": demand,
+        "draws": [k for k, e in conv.electric.items() if (e > 0).any()],
+    }
 
 
 def wrap_lp(network, user_fn, cfg, log_queue=None):
@@ -409,6 +492,19 @@ def infeasibility_lines(n, cfg) -> list[str]:
             f"{LABEL}: {_pct(f)} hourly-matched carbon-free energy "
             f"(row {ROW}) could not be met. Lower the target, or add carbon-free "
             "supply that runs in the hours the site uses it."
+        ]
+    if built.get("draws"):
+        from services.results.cfe_score import _names
+
+        draws = built["draws"]
+        # What these draw is the plan's to choose, so neither the need nor the
+        # reach is a number before the solve.
+        return [
+            f"{LABEL}: {_pct(f)}{'' if P is None else f' in {P}'} hourly-matched carbon-free "
+            f"energy (row {row_name(P)}) could not be met for the site's {_mwh(demand)} MWh of "
+            f"load and what {_names(draws)} {'draws' if len(draws) == 1 else 'draw'}. Lower the target, or add "
+            "carbon-free supply that runs in the hours the site uses it."
+            for P, demand in built.get("demand", {}).items()
         ]
     try:
         reach = max_matched_mwh(n, cfg)

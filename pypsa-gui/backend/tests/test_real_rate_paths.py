@@ -644,3 +644,38 @@ def test_a_guided_study_is_real_throughout():
     assert set(rate_legs(fin, LpBasis(0.07, 0.0)).values()) == {"ok"}
     assert SolverConfig(discount_rate=0.07).annuity_rate_basis == "real"
     assert np.isclose(PC.rates_in_force(SolverConfig(discount_rate=0.07)).real(), 0.07)
+
+
+def test_a_refused_basis_is_named_in_short():
+    from routers.projects import _stored_rates_problem
+
+    text = _stored_rates_problem(
+        {"discount_rate": 0.07, "annuity_rate_basis": "foo" * 100}
+    )
+    assert text.endswith("(got " + ("foo" * 100)[:40] + ")")
+
+
+def test_a_contract_record_with_a_text_inflation_is_not_established():
+    from services.commercial import lp_bindings as L
+    from services.commercial.cost_rows import commercial_cost_terms
+
+    n = pypsa.Network()
+    n.set_investment_periods([2030, 2035])
+    n.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2030, 2035], pd.date_range("2030", periods=2, freq="h")]
+        )
+    )
+    n.add("Bus", "b")
+    n.add("Generator", "g", bus="b")
+    n.generators_t.p = pd.DataFrame({"g": 1.0}, index=n.snapshots)
+    n.generators_t[L.PPA_PRICE_ATTR] = pd.DataFrame({"g": 10.0}, index=n.snapshots)
+    n.meta[L.META_PPA] = {"generators": ["g"], "inflation": 0.02}
+    assert commercial_cost_terms(n, None)["block"]["ppa_settlement"] == pytest.approx(
+        20 + 20 / 1.02**5
+    )
+    n.meta[L.META_PPA]["inflation"] = "2 %"
+    terms = commercial_cost_terms(n, None)
+    assert terms["block"]["ppa_settlement"] is None
+    assert "ppa_settlement_not_established" in terms["flags"]
+    assert terms["items"] == []

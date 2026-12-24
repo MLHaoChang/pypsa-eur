@@ -121,7 +121,7 @@ def business_case_text(report: dict | None, state: dict | None) -> str:
 
 def _kpi_cells(k: dict) -> tuple[Any, str]:
     if k.get("status") == "ok":
-        return k.get("value"), "ok"
+        return k.get("value"), f"ok. {k['reason']}" if k.get("reason") else "ok"
     why = reason_words(k.get("reason"))
     if k.get("status") == "n/a":
         return "n/a", why

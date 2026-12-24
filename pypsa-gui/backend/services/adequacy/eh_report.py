@@ -42,6 +42,7 @@ EXPORT_KEYS: tuple[str, ...] = (
     "mc_lole_h",
     "certified",
     "cost_at_target_eur",
+    "battery_wear_eur",
     "period_basis",
     "valued_to_year",
     "excludes_shed_cost",
@@ -555,7 +556,7 @@ def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
 def compute_tea(*, cost_eur: float | None,
                 served_energy_mwh: float | None,
                 no_energy: str | None = None,
-                network=None, cfg=None) -> TeaBlock:
+                network=None, cfg=None, wear_eur: float | None = None) -> TeaBlock:
     """Post-process LCOE (+ optional LCOH) from existing cost + energy — no
     second cost engine (spec decision 9).
 
@@ -577,7 +578,9 @@ def compute_tea(*, cost_eur: float | None,
             lcoe_eur_per_mwh=float(cost_eur) / float(served_energy_mwh),
             # In words: a delivered PDF refuses a formula (services/reports/deliverable_check.py).
             notes="Cost per MWh served: the cost at target, without the cost of unserved energy, "
-                  "divided by the electricity served",
+                  "divided by the electricity served" + (
+                f"; {wear_eur / served_energy_mwh:,.2f} EUR/MWh of it is the wear of battery cells, not a payment"
+                if wear_eur else ""),
         )
     block.electricity_only = True
     if network is None:
@@ -655,6 +658,7 @@ def assemble_reference_design_report(
     mc_lole_h: float | None = None,
     certified: bool | None = None,
     cost_at_target_eur: float | None = None,
+    battery_wear_eur: float | None = None,
     period_basis: str | None = None,
     valued_to_year: int | None = None,
     tea: TeaBlock | None = None,
@@ -683,6 +687,7 @@ def assemble_reference_design_report(
         mc_lole_h=mc_lole_h,
         certified=certified,
         cost_at_target_eur=cost_at_target_eur,
+        battery_wear_eur=battery_wear_eur,
         period_basis=period_basis,  # type: ignore[arg-type]
         valued_to_year=valued_to_year,
         sections=sections,
@@ -904,13 +909,16 @@ def input_stamp(ctx) -> dict[str, Any] | None:
     """The stamp of `ctx`'s current inputs, or None when they cannot be hashed.
     The caller holds the network lock (the study's hold), so this hashes afresh."""
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     digest = runs.input_fingerprint(ctx, exact=False)  # None for no context
     if not digest:
         return None
     # "plain": the `exact=False` form, the one a stage pins (``study_chain``).
+    # The study solves the network too: the solve rules that reached it (`solve_rules`), when any did.
+    rules = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
     return {"recipe": INPUT_STAMP_RECIPE, "version": runs.vouching_versions()[0],
-            "form": "plain", "digest": digest}
+            "form": "plain", "digest": digest, **({"solve_rules": rules} if rules else {})}
 
 
 def _stamp_is_readable(stamp) -> bool:
@@ -921,6 +929,7 @@ def _stamp_is_readable(stamp) -> bool:
     return (isinstance(stamp, dict) and stamp.get("recipe") == INPUT_STAMP_RECIPE
             and stamp.get("form") == "plain"
             and isinstance(stamp.get("digest"), str) and bool(stamp["digest"])
+            and isinstance(stamp.get("solve_rules", {}), dict)
             and stamp.get("version") in runs.vouching_versions())
 
 
@@ -929,7 +938,8 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     """Whether the network and sidecars still are what the study read (GK A on te 52).
 
     ``{"state": "current" | "stale" | "unknown", "reason": ...}``. Stale when the
-    input digest or the study's sidecar basis (``front_runner.study_basis``) moved.
+    input digest or the study's sidecar basis (``front_runner.study_basis``) moved,
+    or a solve rule reaches the network today that the study's solves did not have.
     Unknown, never current, when the report has no readable stamp, there is no
     open project, a write is in flight (``network_busy``), or the basis cannot be
     read. The digest is read without waiting (``runs.settled_input_fingerprint``,
@@ -941,6 +951,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     landed yet can read the last state's digest until it does (``study_chain._quiet``)."""
     from services.adequacy.front_runner import study_basis_changed
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     stamp = report.input_stamp
     if stamp is None:
@@ -956,6 +967,10 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
         return {"state": "unknown", "reason": "inputs_unreadable"}
     if current != stamp["digest"]:
         return {"state": "stale", "reason": "network_changed"}
+    held = stamp.get("solve_rules") or {}
+    today = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
+    if any(held.get(name) != version for name, version in today.items()):
+        return {"state": "stale", "reason": "solve_rules"}
     # The sidecar basis lives on the study record (te 59). A report with no
     # record, a record from before the basis, or one from a project with no
     # directory (whose sidecars a later save may add) cannot be called current

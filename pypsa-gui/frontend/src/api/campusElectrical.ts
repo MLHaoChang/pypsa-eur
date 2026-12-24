@@ -32,6 +32,10 @@ export interface CampusSettings {
 export type PccTapControl = 'campus' | 'grid_operator'
 
 export interface ComplianceRow {
+  /** On a check that rests on two links that may be one connection: what that means for its two verdicts, and
+   *  the row's own figures. The whole reason is `CampusResults.links_reason`. */
+  links_note?: string
+  as_drawn?: string
   check: 'pcc_reactive' | 'pcc_voltage' | 'campus_voltage' | 'transformer_loading' | 'switchgear' | 'cable_loading'
     | 'pcc_q_band' | 'pcc_power_factor'
   status_as_is: CheckStatus
@@ -56,12 +60,17 @@ export interface ComplianceRow {
 export interface TransformerSizing {
   group: string
   units: number
+  /** The smallest unit's. */
   unit_rating_mva: number
+  /** "63 + 5" when the group's units differ in size; absent or empty when they are equal. */
+  unit_ratings_mva?: string | null
   max_s_intact_mva: number
   max_s_n1_mva: number
   required_unit_mva: number
   recommended_unit_mva: number | null
   adequate: boolean
+  /** The largest load over the rating with the margin, 1 = just adequate; absent in an older run. */
+  utilisation?: number
   worst_period: number | null
   worst_hour: number | null
   unconverged_hours: number
@@ -76,6 +85,8 @@ export interface CompensationSizing {
   worst_period: number | null
   worst_hour: number | null
   margin: number
+  /** Why the size stands for some hours only; absent when every hour has a result. */
+  not_judged?: string | null
 }
 
 export interface FaultLevel {
@@ -443,11 +454,16 @@ export interface LoadPfResults {
 }
 
 export interface CampusResults {
+  /** Why some checks are not judged: two links may be one connection. Absent in every other run. */
+  links_reason?: string
   selection: SelectedHour[]
   transformers: TransformerSizing[]
   compensation: CompensationSizing[]
   short_circuit: FaultLevel[]
   compliance: ComplianceRow[]
+  /** Cases without a load flow solution, null when there is nothing to say. `out`: the shown table names one with
+   *  equipment out. `older`: the study had such a case and is from before its table said so. */
+  unsolved?: { out: boolean; older: boolean } | null
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]
@@ -675,8 +691,14 @@ export interface HarmonicFilterResults {
 export interface HarmonicEmissionRow {
   level: 'poc' | 'unit'
   poc?: string | null
+  /** The element's class (Load, Link, ...); absent in runs from before E6-03. */
+  component?: string | null
   unit?: string | null
   label?: string | null
+  /** The sources without inputs at a connection point, as the run's table holds them: "[]" for none. */
+  no_input_units?: string | string[] | null
+  /** Where a source's spectrum comes from: "declared linear" for one that emits nothing. */
+  spectrum_source?: string | null
   u_h_pct?: Record<string, number> | string | null
   thd_pct?: number | null
   thd_limit_pct?: number | null
@@ -1053,6 +1075,8 @@ export interface IslandState {
   study: Record<string, unknown> | null
   /** When the study was written (UTC, ISO 8601); null without one. Absent from a server that predates it. */
   study_at?: string | null
+  /** Why the island study does not run on this project (it is staged); null when it does. */
+  study_refusal?: { error_kind: string; message: string; years: number[] } | null
   /** The sidecar's revision, sent back as `base` on a PATCH; null without one. */
   revision?: string | null
 }
@@ -1100,6 +1124,7 @@ export type RefreshedRating =
   | { unit: string; field: 'p_mw' | 's_mva' | 'e_mwh'; from: number | null; to: number }
   | { unit: string; added: true }
   | { unit: string; added: false; reason: string }
+  | { unit: string; built: false; reason: string }
 
 export interface CutTrial {
   trial: number
@@ -1214,6 +1239,8 @@ export interface ControlStrategyState {
   ledger: string[]
   /** The buses with no worst-case fault level (state `incomplete`). */
   missing: string[]
+  /** Why the grid strength was not judged at all: links that may be one connection (state `incomplete`). */
+  not_judged?: string
   k_gfm_assumed: string[]
   /** The buses that an outage cuts off from the grid: their settings are not checked for island operation. */
   cut_off: { bus: string; outages: string[] }[]
@@ -1321,8 +1348,11 @@ export interface GridReadinessHarmonics {
   worst_order: number | null
   worst_u_h_pct: number | null
   failing_orders: number[]
+  /** The first five names; the count is of all. */
   no_input_units: string[]
+  no_input_count?: number
   demo_spectrum_units: string[]
+  demo_spectrum_count?: number
 }
 
 export type GridLimitItem = 'connection_ramp' | 'oscillation' | 'fault_level'
@@ -1685,7 +1715,8 @@ export interface DcHiresSettings {
 }
 
 /** GET .../dc-cooling-plant: `plant` null with the plant off. `basis` is `solved` or an unsolved
- *  estimate (never screen text); `run_state` is null before a solve. */
+ *  estimate (never screen text); `run_state` is null before a solve and `not_compared` when no solve
+ *  recorded the inputs of the results on the network. */
 export type DcCoolingPlantView = { plant: null } | {
   plant: {
     pue_hourly: (number | null)[]
@@ -1694,7 +1725,7 @@ export type DcCoolingPlantView = { plant: null } | {
     notes: string[]
   }
   basis: string
-  run_state: 'fresh' | 'out_of_date' | null
+  run_state: 'fresh' | 'out_of_date' | 'not_compared' | null
   cooling_plant_note: string
 }
 

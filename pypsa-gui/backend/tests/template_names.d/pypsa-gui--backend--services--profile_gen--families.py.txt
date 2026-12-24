@@ -1,0 +1,7 @@
+DC_SPLIT_LOADS = ("it_load", "cooling")
+if meta.get("archetype") == "data_centre":
+"this project's data-centre load follows its data-centre set-up "
+"(the IT load and PUE chosen when the project was created), so a "
+"data-centre profile cannot replace it"
+f"{component} carries this project's data-centre load, which follows "
+"its data-centre set-up (the IT load and PUE chosen when the "

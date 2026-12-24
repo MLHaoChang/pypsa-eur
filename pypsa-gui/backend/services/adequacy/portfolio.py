@@ -46,6 +46,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from services.adequacy.copt import _availability_mw, series_is_informative, solved_capacity
+from services.adequacy.demand import loads_off
 from services.adequacy.elcc import elcc_of_removal
 
 #: The fingerprint's version tag. Bump whenever the fields hashed by
@@ -132,10 +133,10 @@ def portfolio_population(n, inputs) -> dict:
     # names come from the SUPERSET walk instead: every generator the scope
     # tests admit whose column is informative and whose capacity is zero.
     from services.adequacy.copt import _membership_walk
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     buses = getattr(n, "buses", None)
     if buses is not None:
-        elec = set(electrical_columns(n, list(buses.index)))
+        elec = electric_buses(n)
         seen = {m.name for m in members} | set(unbuilt)
         for g, cap, _series, _row in _membership_walk(n, elec, keep_zero_capacity=True):
             if float(cap) <= 0.0 and str(g) not in seen and _informative(g):
@@ -201,10 +202,19 @@ def network_fingerprint(n) -> str:
     if loads is not None and not loads.empty and "p_set" in loads.columns:
         h.update(np.ascontiguousarray(
             loads["p_set"].to_numpy(dtype=np.float64, na_value=np.nan)).tobytes())
+    # Hashed only when a load is off: the fingerprint of a network with every
+    # load on is unchanged.
+    for name in loads_off(n):
+        h.update(b"\x1dload_off" + name.encode())
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
     if p_set_t is not None and not p_set_t.empty:
         h.update(np.ascontiguousarray(
             p_set_t.to_numpy(dtype=np.float64)).tobytes())
+    # E1-08: growth scales a constant load too. Whether a factor applies is the solver
+    # config's, not known here, so each multi-period network with such a load is marked.
+    from services.adequacy.demand import has_constant_loads
+    if has_constant_loads(n):
+        h.update(b"\x1dconstant-load-growth/1")
     su = getattr(n, "storage_units", None)
     if su is not None and not su.empty:
         for col in ("p_nom", "p_nom_opt", "max_hours", "build_year", "lifetime", "active"):

@@ -13,7 +13,7 @@ from db.session import get_db
 from deps import current_session
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from models.schemas import ExcelImportSummary, ImportSummary, MatpowerImportSummary
-from services import active_project, change_log_service
+from services import active_project, assumed_rating, change_log_service
 from services.asset_schema import ranges
 from services.network_read import ctx_read
 from sqlalchemy.orm import Session as DBSession
@@ -169,6 +169,7 @@ def export_csv():
 
 def _write_excel(n, tmp: pathlib.Path) -> None:
     """Write the escaped workbook for `n` to `tmp` (CPU-bound; see `_export_excel_bytes`)."""
+    n = assumed_rating.with_the_number(n)  # a sheet that a person may edit
     try:
         # PyPSA appends when the path already exists. An empty mktemp file
         # is not a workbook; let its writer create the file instead.
@@ -269,12 +270,15 @@ def _export_matpower(snapshot: str | None = None, period: int | None = None) -> 
 
     def read(n):
         at, hour = _matpower_hour(n, snapshot, period)
-        return _matpower_text(n, at), _matpower_left_out(n), hour
+        text, left_out = _matpower_text(n, at), _matpower_left_out(n)
+        return text, left_out, hour, _unrated(n)
 
     # AA 39: the whole read goes through the context's write epoch.
-    out = ctx_read(PyPSAService.get_active_context(), read)
-    change_log_service.log("export", "Network", "network.m", "Exported network as MATPOWER (.m)")
-    return out
+    text, left_out, hour, unrated = ctx_read(PyPSAService.get_active_context(), read)
+    change_log_service.log("export", "Network", "network.m", "Exported network as MATPOWER (.m)"
+                           + (f". Not limited in the file, since their rating is 0: {_names(unrated)}"
+                              if unrated else ""))
+    return text, left_out, hour
 
 
 def _one_line(text, limit: int = 100) -> str:
@@ -314,12 +318,45 @@ def _per_unit(n):
             why += f" and {len(unknown) - 3} more" if len(unknown) > 3 else ""
             why += ". Choose another type for these branches"
         raise HTTPException(422, f"The branches' values cannot be read: {why}.") from e
+    for cls in ("Line", "Transformer"):
+        # 0 is "no limit" in the format: what an assumed or infinite rating means, and all that one of 0 can be.
+        size = m.static(cls)["s_nom"]
+        m.static(cls)["limit"] = size.where((size > 0) & (size < float("inf")) & ~_assumed(n, cls), 0.0)
     return m
 
 
 def _unsized(transformers):
     """Which transformers have no size of their own or of a type: their impedance is per unit of it."""
     return (transformers["type"] == "") & ~transformers["s_nom"].between(0, float("inf"), inclusive="neither")
+
+
+def _assumed(n, cls: str):
+    """Which lines or transformers have an importer's assumed rating, which is no real one, also where a solve may
+    change it. A transformer's type brings its own rating."""
+    import pandas as pd
+
+    table = n.static(cls)
+    own = table["type"] == "" if cls == "Transformer" else True
+    return (table.get(assumed_rating.SOURCE_COLUMN["s_nom"], pd.Series("", table.index)) == assumed_rating.ASSUMED) & own
+
+
+def _assumed_names(n) -> list[str]:
+    return [name for cls in ("Line", "Transformer") for name in n.static(cls).index[_assumed(n, cls)]]
+
+
+def _assumed_ratings(n) -> int:
+    return len(_assumed_names(n))
+
+
+def _unrated(n) -> list[str]:
+    """The lines with a rating of 0, or none: the file reads its 0 as no limit. A transformer without one is left out."""
+    return n.lines.index[~(n.lines["s_nom"] > 0) & ~_assumed(n, "Line")].tolist()
+
+
+def _names(names: list[str]) -> str:
+    """The first five of ``names``, and how many more there are."""
+    return ", ".join(f"“{_one_line(name, 40)}”" for name in names[:5]) + (
+        f" and {len(names) - 5} more" if len(names) > 5 else "")
 
 
 def _matpower_branches(m, bus_idx: dict, base_mva: float) -> tuple[list[dict], dict]:
@@ -348,7 +385,7 @@ def _matpower_branches(m, bus_idx: dict, base_mva: float) -> tuple[list[dict], d
                 "r": float(row["r_pu"]) * base_mva,
                 "x": float(row["x_pu"]) * base_mva,
                 "b": float(row["b_pu"]) / base_mva,
-                "rateA": round(float(row["s_nom"]), 4),
+                "rateA": float(row["limit"]),
                 "ratio": tap if ratio else 0,
                 "angle": angle,
                 "status": int(row["active"]),
@@ -446,6 +483,8 @@ def _matpower_hour(n, snapshot: str | None = None, period: int | None = None) ->
                 "highest": bool(demand[at] >= demand.max()), "snapshots": len(n.snapshots),
                 "assumed_output": _without_figure(n, "Generator", at, "p_set"),
                 "loads_without_figure": _without_figure(n, "Load", at, "p_set", "q_set"),
+                "assumed_ratings": _assumed_ratings(n),
+                "unrated": len(_unrated(n)),
                 "extendable": any(bool(n.static(cls)[f"{size}_extendable"].any()) for cls, size in
                                   (("Generator", "p_nom"), ("Line", "s_nom"), ("Transformer", "s_nom")))}
 
@@ -508,6 +547,8 @@ def _matpower_text(n, at=None) -> str:
         branches=branches,
         left_out=", ".join(f"{c} ({k})" for c, k in left_out.items()),
         gaps=_without_figure(n, "Load", at, "p_set", "q_set"),
+        assumed=_assumed_ratings(n),
+        unrated=_names(_unrated(n)),
         hour=_one_line(" ".join(str(x) for x in (at if isinstance(at, tuple) else (at,)))),
     )
     return content
@@ -768,13 +809,27 @@ async def import_matpower(
     flagged = ranges.import_flags(n)
     with PyPSAService.get_lock():
         _replace_with(n)
-    summary = MatpowerImportSummary(**_build_summary(n, flagged).model_dump(), notes=_voltage_notes(n))
+    names = _assumed_names(n)
+    assumed = len(names)
+    summary = MatpowerImportSummary(**_build_summary(n, flagged).model_dump(), assumed_ratings=assumed,
+                                    notes=_voltage_notes(n) + _rating_notes(names))
     change_log_service.log(
         "import", "Network", file.filename or "network.m",
-        f"Imported MATPOWER '{file.filename}': {summary.buses} buses, {summary.generators} generators",
+        f"Imported MATPOWER '{file.filename}': {summary.buses} buses, {summary.generators} generators"
+        + (f", {assumed} assumed rating{'s' if assumed > 1 else ''}" if assumed else ""),
     )
     _unbind_session(db, session)
     return summary
+
+
+def _rating_notes(assumed: list[str]) -> list[str]:
+    """What the user is told of branches that the case gives no limit."""
+    if not assumed:
+        return []
+    branches, them, theirs = (("1 branch", "it", "its") if len(assumed) == 1 else
+                              (f"{len(assumed)} branches", "them", "their"))
+    return [f"The file states no limit (rateA 0) for {branches}: {_names(assumed)}. The app assumes a rating too high "
+            f"to limit {them}, and shows no loading for {them}. If you know {theirs} real rating, enter it on the line or transformer."]
 
 
 def _voltage_notes(n) -> list[str]:
@@ -846,18 +901,31 @@ def _parse_matpower(n, text: str) -> None:
               p_nom=p_nom, p_min_pu=p_min / p_nom if p_nom else 0, control=control, active=active,
               marginal_cost=marginal_cost)
 
+    demand = max(assumed_rating.total_load_mva(n.loads), base_mva)
+
+    def rating(i: int, row: list[float]) -> tuple[float, str]:
+        """The branch's rating and its source. In the format, 0 is no limit."""
+        rate = row[5] if len(row) > 5 else 0.0
+        if math.isnan(rate) or rate < 0:
+            raise HTTPException(422, f"MATPOWER branch {i + 1} (bus {row[0]:g} to bus {row[1]:g}) has a rateA of "
+                                     f"{rate:g}. It must be a positive number, or 0 for no limit.")
+        if 0 < rate < math.inf:
+            return rate, "file"
+        ends = (n.buses.at[bus_map[int(end)], "v_nom"] for end in row[:2])
+        return assumed_rating.assumed_rating_mva(demand, *ends), assumed_rating.ASSUMED
+
     transformers = 0
     for i, row in enumerate(_section("branch")):
         fbus, tbus = int(row[0]), int(row[1])
         ratio, angle = (row[8], row[9]) if len(row) > 9 else (0.0, 0.0)
         active = row[10] > 0 if len(row) > 10 else True
+        s_nom, source = rating(i, row)
         if ratio or angle:
             # A ratio, 1 included, is a transformer in the format; its impedance is on the case's base.
-            s_nom = row[5] or base_mva
             transformers += 1
             n.add("Transformer", f"transformer_{transformers}", bus0=bus_map[fbus], bus1=bus_map[tbus], model="pi",
                   r=row[2] * s_nom / base_mva, x=row[3] * s_nom / base_mva, b=row[4] * base_mva / s_nom,
-                  s_nom=s_nom, tap_ratio=ratio or 1.0, phase_shift=angle, active=active)
+                  s_nom=s_nom, s_nom_source=source, tap_ratio=ratio or 1.0, phase_shift=angle, active=active)
             continue
         # MATPOWER's own cases state 0 kV where the voltage is not given. The bus keeps it, and the import flags
         # it; the impedances are then those of 1 kV.
@@ -867,5 +935,5 @@ def _parse_matpower(n, text: str) -> None:
               bus1=bus_map.get(tbus, f"bus_{tbus}"),
               r=float(row[2]) * impedance_base, x=float(row[3]) * impedance_base,
               b=float(row[4]) / impedance_base if len(row) > 4 else 0,
-              s_nom=float(row[5]) if len(row) > 5 else 0.0, active=active)
+              s_nom=s_nom, s_nom_source=source, active=active)
 
