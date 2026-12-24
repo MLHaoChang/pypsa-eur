@@ -127,3 +127,29 @@ def test_the_docs_stay_compact():
     # 5500 (owner ASSUMED-RANGE-DOCCAP): the good and bad case of a missing outage rate,
     # written once for four classes.
     assert len(attrs_doc()) < 5500
+
+
+def test_a_long_option_list_is_printed_once_and_the_others_name_that_class():
+    """E6-03: "harmonic_source=as Generator" must point to a line that prints every option."""
+    import re
+
+    lines = {line.split(":", 1)[0]: line for line in attrs_doc().split("\n")}
+    options = "harmonic_source=" + "|".join({f.key: f for f in fields_for("Load")}["harmonic_source"].options)
+    refs = {c: re.findall(r"(\w+)\*?=as (\w+)", line) for c, line in lines.items()}
+    assert {c for c, r in refs.items() if r} == {"Link", "Load", "StorageUnit"}
+    assert all(r == [("harmonic_source", "Generator")] for r in refs.values() if r)
+    assert options in lines["Generator"] and attrs_doc().count(options) == 1
+
+
+def test_a_list_is_never_named_after_a_class_with_another_list_or_field(monkeypatch):
+    import dataclasses
+
+    from services.asset_schema import attrs_doc as ad
+
+    long = {f.key: f for f in fields_for("Load")}["harmonic_source"]
+    other = dataclasses.replace(long, options=(*long.options[:-1], "something else"))
+    renamed = dataclasses.replace(long, key="another_source")
+    first = known_components()[0]
+    for earlier in (other, renamed):
+        monkeypatch.setattr(ad, "fields_for", lambda c, e=earlier: (e,) if c == first else (long,))
+        assert f"=as {first}" not in ad._class_entry("Load", long)

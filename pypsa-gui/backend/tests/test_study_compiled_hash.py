@@ -199,10 +199,11 @@ def _strip(project_storage_dir, name, sid, *, hashes=(), run=()):
 @pytest.mark.parametrize("stripped", [
     pytest.param({"hashes": ("compiled_hash", "option_compiled_hashes")}, id="pre_wp8"),
     pytest.param({"run": ("export_series", "commercial_digest")}, id="pre_wp6"),
+    pytest.param({"hashes": ("solve_rules",)}, id="before_the_battery_wear"),
 ])
 def test_a_run_recorded_before_the_engine_inputs_is_stale_with_a_rerun(
         client, api_project, studies_on, fake, project_storage_dir, stripped):
-    name = f"ch-old-{'a' if 'hashes' in stripped else 'b'}"
+    name = f"ch-old-{'-'.join(k for keys in stripped.values() for k in keys)}".replace("_", "")
     sid = _run(client, api_project, name)
     assert client.post(_url(name, sid, "/report")).status_code == 200
     _strip(project_storage_dir, name, sid, **stripped)
@@ -216,6 +217,43 @@ def test_a_run_recorded_before_the_engine_inputs_is_stale_with_a_rerun(
     if "hashes" in stripped:
         assert report["stale"] is True
         assert report["stale_reasons"] == ["run_by_an_earlier_version"]
+
+
+def test_a_run_without_a_battery_stays_current_when_the_wear_comes(
+        client, api_project, studies_on, fake, project_storage_dir):
+    """The battery wear reaches no option of a run that solved none with a battery: nothing is out of date."""
+    from types import SimpleNamespace
+
+    from services.provenance_graph.studies import report_verdict
+    from services.study import questions
+
+    name = "ch-nobattery"
+    sid = _run(client, api_project, name)
+    assert client.post(_url(name, sid, "/report")).status_code == 200
+    _strip(project_storage_dir, name, sid, hashes=("solve_rules",))
+    base = project_storage_dir(name)
+    f = store.load_aux(base, sid, "findings")
+    for o in f["options"]:
+        if o["option_id"] != "none":
+            o["solve_status"] = "failed"
+    store.save_aux(base, sid, "findings", f)
+    r = client.get(_url(name, sid, "/findings"))
+    assert "earlier version" not in r.text, r.text[:400]
+
+    # The same rule in the report's verdict: of these forks only the battery's makes it an earlier version.
+    study = SimpleNamespace(study_id="s", stale=False, stale_reasons=[], intake={})
+    for option, expected in (("none", False), ("bess_2h", True)):
+        report = SimpleNamespace(
+            question_id="bess_at_site",
+            sections={"appendix": SimpleNamespace(payload={"option_forks": {"u": option}})},
+            hashes_at_findings=SimpleNamespace(
+                compiled_hash="c", option_network_hashes={"u": "h"}, option_compiled_hashes={"u": "e"}))
+        codes = report_verdict(report, study, None, lambda u: "h", fork_engine_now=lambda u: "e")[1]
+        assert ("run_by_an_earlier_version" in codes) is expected, (option, codes)
+
+    question = questions.get_question("bess_at_site")
+    assert not run_hashes.rules_current({"solve_rules": {"battery_wear": 0}}, question, ["bess_2h"])
+    assert run_hashes.rules_current({"solve_rules": run_hashes.study_rules()}, question, ["bess_2h"])
 
 
 def test_a_fork_without_the_batterys_two_parts_is_stale_not_the_pro_forma(

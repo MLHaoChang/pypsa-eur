@@ -592,6 +592,8 @@ def snapshot_hash(mc_inputs) -> str:
     finding 5; 12d plan §2.6)."""
     import hashlib
     import numpy as _np
+
+    from services.adequacy.mc import relief_key
     h = hashlib.sha256()
     for name, cap, q, prof in sorted(
             (str(u.name), float(u.capacity_mw),
@@ -626,6 +628,7 @@ def snapshot_hash(mc_inputs) -> str:
         h.update(("\x1f".join(repr(v) for v in row) + "\x1e").encode() + cs + b"\x1e")
     h.update(b"\x1d")
     h.update(mc_inputs.residual.tobytes())
+    h.update(relief_key(mc_inputs))
     return h.hexdigest()
 
 

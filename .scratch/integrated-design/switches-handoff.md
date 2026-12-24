@@ -79,6 +79,7 @@ From (11), where it is sharper than the list: "no supply" is its own state and i
 - `refuse_built(campus)` first in every public function that takes a built campus and does not know switches. The lists and the table of the net functions are in `tests/gridspine/test_switches_refusals.py`.
 - Table per template (S10) against master 05ac647b: the nine campus templates give identical results, plain and with doubled transformers and on-load taps.
 - In the loading PR: `switch_flow`, `rated_currents`, `HourFlow.switch`.
+- The row `switch_loading` reads "not rechecked" with measures when compensation or another transformer size is recommended: they change the currents. `cable_loading` in `campus_invest.py` copies its status as is; that is older and open.
 
 **To check with GK:**
 

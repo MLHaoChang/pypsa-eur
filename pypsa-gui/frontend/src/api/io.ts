@@ -41,7 +41,7 @@ async function rethrowWithServerReason(e: unknown): Promise<never> {
 }
 
 /** The one snapshot that a MATPOWER case holds. */
-export interface ExportedSnapshot { snapshot: string; period: number | null; demand_mw: number; highest: boolean; snapshots: number; assumed_output?: number; loads_without_figure?: number; extendable?: boolean }
+export interface ExportedSnapshot { snapshot: string; period: number | null; demand_mw: number; highest: boolean; snapshots: number; assumed_output?: number; loads_without_figure?: number; assumed_ratings?: number; unrated?: number; extendable?: boolean }
 
 function jsonHeader<T>(header: unknown, none: T): T {
   try { return typeof header === 'string' ? JSON.parse(header) : none } catch { return none }

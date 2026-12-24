@@ -347,6 +347,16 @@ def _inherited_marker_changed(project_dir: pathlib.Path, rec: dict) -> bool:
         return True
 
 
+def _battery_notes(report: dict) -> list[str]:
+    """How the study counted the batteries, in its own words; none from a damaged report."""
+    from services.adequacy.grid_connection import stored_notes
+
+    found = report
+    for key in ("sections", "certification", "payload", "batteries"):
+        found = found.get(key) if isinstance(found, dict) else None
+    return stored_notes(found)
+
+
 def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy | None:
     """The headline of the project's saved Guided study (issue 23), or None
     when it has no finished (``done``) one. A study the network was edited
@@ -391,6 +401,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
         achieved_ens_permyriad=_safe_float(report.get("achieved_ens_permyriad"), None),
         ens_cap_permyriad=_safe_float(report.get("ens_cap_permyriad"), None),
         mc_lole_h=_safe_float(hours, None),
+        battery_notes=_battery_notes(report),
         certified=certified if isinstance(certified, bool) else None,
         worst_period=worst["period"] if worst else None,
         periods_unreadable=read is None,
