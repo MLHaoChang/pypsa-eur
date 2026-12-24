@@ -22,6 +22,7 @@ from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.rare_outages import against_goal
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -187,6 +188,7 @@ def start_coupling_loop(
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
+        clock_field,
         mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
@@ -459,7 +461,10 @@ def start_coupling_loop(
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:  # noqa: BLE001
             pass
-        return _hash(mc_inputs), metrics
+        # The rare outages' own runs do read the flag: one that is cut short is thrown away, and the range stays wide.
+        return _hash(mc_inputs), against_goal(
+            metrics, mc_inputs, target, seed=seed, stop_event=stop_event
+        )
 
     def _plan_hash():
         """The duck-typed probe of spec v1.2 §1. The hash comes from the
@@ -476,6 +481,8 @@ def start_coupling_loop(
         "status": "running",
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        # E4-03: the steps' length, only when a reader needs it.
+        **clock_field(inputs),
         "target_lole_h": target,
         "goal_sources": goal_sources,
         "basis": basis,

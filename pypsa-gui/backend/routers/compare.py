@@ -165,7 +165,11 @@ def get_compare_state(
                 loads_t_p = temp_n.loads_t.p_set
         except Exception:
             loads_t_p = temp_n.loads_t.p_set
+        # A load on a bus that counts tonnes is not energy (as in Compare's dispatch).
+        from services.process_products import tonne_buses
+        in_tonnes = temp_n.loads.index[temp_n.loads["bus"].astype(str).isin(tonne_buses(temp_n))]
         if not loads_t_p.empty:
+            loads_t_p = loads_t_p.drop(columns=in_tonnes, errors="ignore")
             per_snap_total = loads_t_p.abs().sum(axis=1)
             if not per_snap_total.empty:
                 peak_demand_mw = float(per_snap_total.max())
@@ -181,7 +185,7 @@ def get_compare_state(
         elif "p_set" in temp_n.loads.columns:
             # Fallback: static-only loads. Treat the static p_set as a flat
             # per-snapshot demand; not great, but better than reporting 0.
-            static_total = float(temp_n.loads["p_set"].abs().sum())
+            static_total = float(temp_n.loads["p_set"].drop(in_tonnes).abs().sum())
             peak_demand_mw = static_total
             total_energy_mwh = static_total * max(len(temp_n.snapshots), 1)
 
@@ -348,7 +352,9 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     when it has no finished (``done``) one. A study the network was edited
     after, or whose revision is unknown, reads ``out_of_date``
     (``study_state.edited_since``); so does one whose inherited template
-    marker changed after it finished."""
+    marker changed after it finished, or one an app update corrected the
+    calculation of since."""
+    from services.adequacy.engine_revision import outdated
     from services.study_state import edited_since
 
     rec = _saved_results_state(project_dir).get("eh_study_record")
@@ -357,6 +363,9 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     report = rec.get("report") if isinstance(rec.get("report"), dict) else {}
     edited = edited_since(rec, revision=int(meta.get("network_revision") or 0))
     if edited is False and _inherited_marker_changed(project_dir, rec):
+        edited = True
+    # The project is not open, so its network cannot prove the study unaffected.
+    if edited is False and outdated(rec):
         edited = True
     certified = report.get("certified")
     period = report.get("period_basis")

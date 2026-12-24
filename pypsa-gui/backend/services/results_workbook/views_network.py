@@ -18,6 +18,7 @@ from collections.abc import Callable
 
 import pandas as pd
 
+from services.period_utils import period_years_map, years_for_period
 from services.results_workbook.registry import register
 from services.results_workbook.scenarios import run_price_limit
 from services.results_workbook.views import HORIZON, Key, Table, ViewData, write_view
@@ -230,26 +231,44 @@ def _capex(run) -> ViewData | None:
 
 # ── Dispatch ─────────────────────────────────────────────────────────────
 
+def _by_unit(n, static, bus_col: str, frame: pd.DataFrame) -> list[tuple[str, bool, pd.DataFrame]]:
+    """`frame`'s columns in up to two parts, `(name suffix, in tonnes, part)`: the assets on a bus
+    that counts tonnes are t/h and are never put in one table with MW."""
+    from services.process_products import tonne_buses
+    tonnes = static[bus_col].astype(str).isin(tonne_buses(n)).reindex(frame.columns, fill_value=False)
+    parts = [("", False, frame.loc[:, ~tonnes]), (", materials", True, frame.loc[:, tonnes])]
+    return [x for x in parts if len(x[2].columns)]
+
+
 def _dispatch(run) -> ViewData | None:
+    from services.serialization import ts_payload
     n = run.network
-    gen = _ts(run, "generators_t", "p")
-    if gen is None:
+    df = _frame(run, "generators_t", "p")
+    if df is None:
         return None
     d = ViewData(notes=[ENERGY_RULE])
-    df = _frame(run, "generators_t", "p")
-    carrier = n.generators.carrier.reindex(df.columns).fillna("").astype(str)
-    energy = _energy(n, df.T.groupby(carrier.values).sum().T)
-    d.keys += _keys_per_column("Generation", "MWh", energy, n)
-    d.tables.append(_per_period_table("Energy by carrier and period", "MWh", energy))
-    d.tables.append(_ts_table(run, "Generator dispatch", "MW", gen))
-    for accessor, attr, name, unit in (
-            ("storage_units_t", "p", "Storage dispatch", "MW (+ discharge, − charge)"),
-            ("stores_t", "p", "Store dispatch", "MW (+ discharge, − charge)"),
-            ("links_t", "p0", "Link flow (bus0)", "MW"),
-            ("loads_t", "p", "Load", "MW")):
-        ts = _ts(run, accessor, attr)
-        if ts is not None:
-            d.tables.append(_ts_table(run, name, unit, ts))
+    parts = _by_unit(n, n.generators, "bus", df)
+    for suffix, tonnes, part in parts:
+        carrier = n.generators.carrier.reindex(part.columns).fillna("").astype(str)
+        energy = _energy(n, part.T.groupby(carrier.values).sum().T)
+        unit = "t" if tonnes else "MWh"
+        d.keys += _keys_per_column(f"Generation{suffix}", unit, energy, n)
+        d.tables.append(_per_period_table(
+            f"{'Materials' if tonnes else 'Energy'} by carrier and period", unit, energy))
+    for suffix, tonnes, part in parts:
+        d.tables.append(_ts_table(run, f"Generator dispatch{suffix}", "t/h" if tonnes else "MW",
+                                  ts_payload(part)))
+    for accessor, attr, static, bus_col, name, sign in (
+            ("storage_units_t", "p", n.storage_units, "bus", "Storage dispatch", " (+ discharge, − charge)"),
+            ("stores_t", "p", n.stores, "bus", "Store dispatch", " (+ discharge, − charge)"),
+            ("links_t", "p0", n.links, "bus0", "Link flow (bus0)", ""),
+            ("loads_t", "p", n.loads, "bus", "Load", "")):
+        df = _frame(run, accessor, attr)
+        if df is None:
+            continue
+        for suffix, tonnes, part in _by_unit(n, static, bus_col, df):
+            d.tables.append(_ts_table(run, f"{name}{suffix}", ("t/h" if tonnes else "MW") + sign,
+                                      ts_payload(part)))
     return d
 
 
@@ -274,10 +293,13 @@ def _flows(run) -> ViewData | None:
         return ViewData(notes=notes) if notes else None
     d = ViewData(notes=["Source → via → destination MWh per period, as the Energy flow tab "
                         "reads them; each period's energy per modelled "
-                        "year of that period.", *notes])
+                        "year of that period, the horizon figure over all years.", *notes])
+
+    years = period_years_map(n)
 
     def tot(x):
-        return sum(v for v in x.values() if v is not None) if all(
+        """Over every year of the horizon: a period stands for all of its years."""
+        return sum(v * years_for_period(years, p) for p, v in x.items()) if all(
             v is not None for v in x.values()) else None
     for label, x in (("Generation", gen), ("Delivered to destinations", dest),
                      ("Conservation residual", resid)):
@@ -346,15 +368,24 @@ def _storage(run) -> ViewData | None:
         return None
     d = ViewData(notes=["Equivalent full cycles = throughput ÷ (2 × energy capacity), the "
                         "Storage cycling tab's convention: per solved year of each period, the "
-                        "horizon figure is the mean over the periods."])
+                        "horizon figure is the mean over the periods. Throughput over the horizon "
+                        "counts all years."])
+    years = period_years_map(n)
+
+    def whole(x):
+        """MWh over every year of the horizon."""
+        if not x.by_period or not years:
+            return x.total
+        return sum(v * years_for_period(years, p) for p, v in x.by_period.items())
+
     for u in cyc.by_unit:
         d.keys.append(Key(f"Cycles — {u.name}", "cycles",
                           {**u.cycles.by_period, HORIZON: u.cycles.total}))
         d.keys.append(Key(f"Throughput — {u.name}", "MWh",
-                          {**u.throughput_mwh.by_period, HORIZON: u.throughput_mwh.total}))
+                          {**u.throughput_mwh.by_period, HORIZON: whole(u.throughput_mwh)}))
     rows = [{"name": u.name, "carrier": u.carrier, "p_nom_mw": u.p_nom_mw,
              "energy_mwh": u.energy_mwh, "cycles": u.cycles.total,
-             "throughput_mwh": u.throughput_mwh.total} for u in cyc.by_unit]
+             "throughput_mwh": whole(u.throughput_mwh)} for u in cyc.by_unit]
     if rows:
         d.tables.append(_rows("Storage units", "MW, MWh, cycles", rows, ["name", "carrier"]))
     if _periods(n) and cyc.by_unit:
@@ -435,8 +466,10 @@ def _weighted_mean(price, weight) -> float | None:
 
 
 def _prices(run) -> ViewData | None:
+    from services.process_products import tonne_buses
     from services.results.prices import compute_price_drivers, compute_prices
     n = run.network
+    tonnes = tonne_buses(n)
     limit = run_price_limit(run)
     p = compute_prices(n, "lopf", None, None, result_df=run.result_df, price_limit=limit)
     if limit:  # withheld: the reason and an empty cell, never the MIP's 0.0 prices
@@ -476,10 +509,12 @@ def _prices(run) -> ViewData | None:
             whole = float(getattr(df[bus], agg)())
             stats.setdefault((label, bus), (per, whole))
     for (label, bus), (per, whole) in stats.items():
-        d.keys.append(Key(f"{label} — {bus}", "EUR/MWh", _by(n, per, whole)))
+        d.keys.append(Key(f"{label} — {bus}", "EUR/t" if bus in tonnes else "EUR/MWh",
+                          _by(n, per, whole)))
     d.keys.append(Key("Snapshots with a negative price", "count", {HORIZON: p.get("negative_hours")}))
     mean = pd.DataFrame(means, dtype=float)
-    d.tables.append(_per_period_table("Mean price by bus and period", "EUR/MWh", mean))
+    unit = "EUR/MWh; EUR/t on a bus in tonnes" if tonnes & set(mean.columns) else "EUR/MWh"
+    d.tables.append(_per_period_table("Mean price by bus and period", unit, mean))
     curve = {}
     for period in _periods(n) or [None]:
         sel = df if period is None else df[df["Period"] == period]
@@ -488,11 +523,11 @@ def _prices(run) -> ViewData | None:
             curve[name] = sel[bus].sort_values(ascending=False).reset_index(drop=True)
     dur = pd.DataFrame(curve)
     dur.insert(0, "Rank", range(1, len(dur) + 1))
-    d.tables.append(Table("Price duration", "EUR/MWh", dur))
-    d.tables.append(_ts_table(run, "Prices", "EUR/MWh", p, "price"))
+    d.tables.append(Table("Price duration", unit, dur))
+    d.tables.append(_ts_table(run, "Prices", unit, p, "price"))
     drivers = compute_price_drivers(n, 2000.0, 200, price_limit=limit)  # the route's defaults
     if drivers and drivers.get("rows"):
-        d.tables.append(_rows(f"Price drivers (price ≥ {drivers['threshold']:g})", "EUR/MWh",
+        d.tables.append(_rows(f"Price drivers (price ≥ {drivers['threshold']:g})", unit,
                               drivers["rows"], ["snapshot", "bus", "marginal_gen", "carrier"]))
     return d
 

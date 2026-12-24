@@ -839,7 +839,12 @@ def run_simulation(
     stop_event: threading.Event,
     log_queue: queue.SimpleQueue,
     state_update: Callable[..., None] | None = None,
+    *,
+    uc_check: bool = True,
 ) -> tuple[str, str]:
+    # `uc_check=False` leaves out the binary operational check of a plan with
+    # committable process units. Only for a trial solve whose `state_update` is
+    # a private sink that is thrown away: nobody could read the check's result.
     # `state_update` is the sink for this solve's side-results (lost-load,
     # AC-PF). It's injected (not imported) so a multi-project dispatcher can
     # point it at the SOLVING project's ProjectSolverState rather than the
@@ -1606,8 +1611,14 @@ def run_simulation(
                             and (plan_uc_kwargs.get("linearized_unit_commitment") or _plain)
                             and len(_process_uc.process_committable(network))
                             and not getattr(network, "_ic_operational", False)):
-                        _proc_check = _run_process_uc_check(
-                            network, config, merged_solver_options, phase)
+                        if uc_check:
+                            _proc_check = _run_process_uc_check(
+                                network, config, merged_solver_options, phase)
+                        else:
+                            # Never None: that says "nothing to check".
+                            _proc_check = _process_uc.unverified_payload(
+                                network, _process_uc.NOT_RUN, time.monotonic())
+                            phase(_proc_check["message"])
                     _emit_state(last_process_uc_check=_proc_check)
                 finally:
                     # DISARM the abort watcher FIRST — the solve window is over.
