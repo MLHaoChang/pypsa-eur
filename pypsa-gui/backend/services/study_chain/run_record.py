@@ -9,6 +9,9 @@ the lock the run holds on its network, so an edit made later leaves the stage ou
 has finished; a run that failed, was stopped or was replaced never gets there. Neither can fail the run: a record that
 cannot be written leaves the stage as it was, and the run's log says so.
 
+A run that the assistant or Guided starts solves a captured copy of the project; it counts once its result has become
+the project's (``solve_queue._apply_capture``), and not otherwise.
+
 Every optimisation counts: full, rolling, year by year and with fixed sizes. A load flow alone does not, since it
 decides nothing. Nor do the solves inside a study, which call the solver themselves, or a "Three futures" copy, whose
 stages belong to its own run.
@@ -38,10 +41,12 @@ class ProjectGone(RuntimeError):
 
 
 class RunRecord:
-    """One run's record on the project in ``project_dir``; None (a project that was never saved) records nothing."""
+    """One run's record on the project in ``project_dir``; None (a project that was never saved) records nothing.
+    ``read_from``: the folder a captured run reads instead of the project's."""
 
-    def __init__(self, project_dir, config, log_queue) -> None:
+    def __init__(self, project_dir, config, log_queue, *, read_from=None) -> None:
         self._dir = pathlib.Path(project_dir) if project_dir else None
+        self._read_from = pathlib.Path(read_from) if read_from else self._dir
         self._optimises = getattr(config, "mode", None) == "lopf"
         self._log = log_queue
         self._rows: list | None = None
@@ -62,7 +67,7 @@ class RunRecord:
         if self._dir is None or not self._optimises:
             return
         try:
-            self._rows = study_chain._ledger(self._dir)[0]
+            self._rows = study_chain._ledger(self._read_from)[0]
         except Exception:  # noqa: BLE001 - said by `write`
             logger.exception("the run's assumption rows cannot be read")
 

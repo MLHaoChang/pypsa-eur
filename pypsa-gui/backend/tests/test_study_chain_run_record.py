@@ -346,13 +346,16 @@ def test_a_renamed_project_gets_its_record(case, held):
 
 
 def test_a_scenario_copy_keeps_the_records_of_its_own_run(case):
-    project_meta.update_key(case.folder, B.OVERRIDES_KEY, lambda _: {"pue": 1.1})
+    project_meta.update_key(
+        case.folder, B.OVERRIDES_KEY, lambda _: {B.LOAD_GROWTH: 1.2}
+    )
     case.run("queue")
+    assert run_record.NOT_WRITTEN not in case.log()
     assert project_meta.read_key(case.folder, study_chain.META_KEY) is None
     assert marking.of(case.folder, "inputs")["by"] == ["scenario_copy"]
 
 
-def test_a_captured_input_marks_nothing(tmp_path):
+def test_a_project_that_was_never_saved_records_nothing():
     record = run_record.RunRecord(None, SolverConfig(), None)
     record.read_inputs()
     record.write()  # no folder, no log line, no error

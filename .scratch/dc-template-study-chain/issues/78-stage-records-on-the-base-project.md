@@ -49,4 +49,4 @@ The app now says which stages it cannot mark as done and why (`services/study_ch
 
 ### 1. Inputs
 
-The user's own optimisation (`services/study_chain/run_record.py`) marks it, in the solve queue and in the direct run: full, rolling, year by year and with fixed sizes. A load flow alone, a captured input, the solves inside a study and a "Three futures" copy do not. The assumption rows are read at the start of the run, under the lock on its network.
+The user's own optimisation (`services/study_chain/run_record.py`) marks it, in the solve queue and in the direct run: full, rolling, year by year and with fixed sizes. A run that the assistant or Guided starts solves a captured copy; it marks the stage once its result has become the project's. A load flow alone, the solves inside a study and a "Three futures" copy do not. The assumption rows are read at the start of the run, under the lock on its network.

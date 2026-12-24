@@ -1975,8 +1975,11 @@ class SolveQueue:
             #    foreground — the core B4.3 isolation guarantee.
             from services.study_chain.run_record import RunRecord
 
-            # A captured input is not the project as it stands: it marks nothing.
-            study_record = RunRecord(job.storage_dir if manifest is None else None, config, log_queue)
+            # A captured solve runs on the capture's own files, the assumption rows included.
+            study_record = RunRecord(
+                job.storage_dir, config, log_queue,
+                read_from=job.capture["dir"] if manifest is not None else None,
+            )
             with PyPSAService.solving_context(ctx):
                 status, condition = run_simulation(
                     config, n, lock, stop_event, log_queue,
@@ -2042,6 +2045,8 @@ class SolveQueue:
                 with _owning_org(job.project_key):
                     if manifest is not None:
                         self._apply_capture(job, ctx, manifest, final_status)
+                        if job.capture.get("applied"):  # only then is it a run of the project
+                            study_record.write()
                     elif final_status == "completed":
                         _save_context(
                             ctx, project_id, expect=project_id,
