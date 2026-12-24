@@ -76,13 +76,14 @@ class Machine:
 class Unit:
     """How a link may run that is either off or above a minimum load. Shares are of its full size."""
 
-    load: np.ndarray  # MW at ``ports[0]`` it takes at least while it runs, per hour
+    load: float  # MW at ``ports[0]`` it takes at least while it runs
     size: float  # MW
     least_on: int  # hours it runs at least once started
     least_off: int  # hours from a stop to the next start
     up: float  # share by which it can rise in an hour
     down: float
     start: float  # share it can reach in the hour it starts
+    stop: float  # share from which it can stop on purpose
 
 
 @dataclass(frozen=True)
@@ -278,20 +279,28 @@ def _unit(row, size: float, load: np.ndarray, ramps: tuple, steps) -> Unit | Non
             f"“{row.name}” has a minimum load or a ramp limit, which the product simulation cannot follow in steps of "
             "different length."
         )
+    if np.ptp(load) > 0.0:
+        raise SystemRefusal(
+            f"The minimum load of “{row.name}” changes over time, which the product simulation cannot follow yet."
+        )
     hours = int(lasts[0])
-    # A link without on/off states rises from nothing at its ramp, as in the plan. No start stays below the minimum.
-    start = up
+    # A link without on/off states rises from nothing at its ramp, as in the plan, and never stops on purpose. No start
+    # stays below the minimum.
+    start, stop = up / hours, 0.0
     if fixed:
-        start = float(row["ramp_limit_start_up"])
-        start = 1.0 if math.isnan(start) else start
+        start, stop = (
+            1.0 if math.isnan(x := float(row[f"ramp_limit_{end}"])) else x
+            for end in ("start_up", "shut_down")
+        )
     return Unit(
-        load=load,
+        load=float(load.max()),
         size=size,
         least_on=hours * int(row["min_up_time"]) if fixed else 0,
         least_off=hours * int(row["min_down_time"]) if fixed else 0,
         up=min(1.0, up / hours),
         down=min(1.0, down / hours),
-        start=min(1.0, max(start / hours if not fixed else start, load.max() / size)),
+        start=min(1.0, max(start, load.max() / size)),
+        stop=min(1.0, stop),
     )
 
 

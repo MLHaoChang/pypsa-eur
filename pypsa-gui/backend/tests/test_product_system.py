@@ -843,7 +843,7 @@ def _process(**more) -> dict:
 
 def test_a_unit_keeps_its_limits():
     unit = _unit(_hub(**_process()))
-    np.testing.assert_allclose(unit.load, 0.4 * 60.0)
+    assert unit.load == pytest.approx(0.4 * 60.0)
     assert (unit.size, unit.least_on, unit.least_off) == (60.0, 24, 8)
     assert (unit.up, unit.down, unit.start) == (0.2, 1.0, 1.0)
     assert _unit(_hub()) is None
@@ -856,7 +856,7 @@ def test_a_start_reaches_at_least_the_minimum_load():
 
 def test_a_link_with_a_minimum_load_alone_has_no_waiting_times():
     unit = _unit(_hub(p_min_pu=0.3, min_up_time=24, min_down_time=8))
-    assert (unit.load.max(), unit.least_on, unit.least_off) == (18.0, 0, 0)
+    assert (unit.load, unit.least_on, unit.least_off) == (18.0, 0, 0)
 
 
 def test_times_and_ramps_count_in_steps_as_in_the_plan():

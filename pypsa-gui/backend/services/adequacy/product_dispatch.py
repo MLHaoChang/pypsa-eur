@@ -23,9 +23,11 @@ that its caller gives it.
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from collections import deque
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import partial
 
 import numpy as np
 
@@ -36,11 +38,13 @@ from services.adequacy.product_system import (
     SystemRefusal,
     Store,
 )
+from services.adequacy.product_units import State, Units
 
 __all__ = [
     "STEP",
     "Account",
     "Dispatch",
+    "NotDecided",
 ]
 
 #: Hours after which a plan is made again at the latest.
@@ -68,6 +72,14 @@ _OTHER_WAYS = (
     ("solver", "ipm", "choose"),
 )
 _TOL = 1e-6
+#: The first and the last step's price of a start and of a stop within a unit's minimum running time, and the worth of
+#: an hour on. The last one settles what is open else: a unit at half load may be on in full or in part.
+_START, _TRIP, _ON = 0.01, 2.0 * _LOSS, 1e-4
+#: How near the best plan the solver comes with whole on/off states: for the losses, and for all that follows them.
+_GAP_LOSS, _GAP = 1e-7, 1e-3
+#: Branches the solver may try for one such plan. A number of branches, not a time: the figures don't depend on the
+#: computer.
+MOST_NODES = 20_000
 #: Memory for plans kept for use again, in bytes; past it the store of plans starts afresh. Every core has its own.
 PLAN_MEMORY = 100_000_000
 #: What a plan's key and its place take, besides the plan itself.
@@ -83,6 +95,7 @@ class Account:
     made_up: dict
     late: dict
     levels: np.ndarray = field(repr=False)
+    loads: dict = field(repr=False)  # MW each unit with a minimum load or a ramp took
 
 
 # ── the plan ──────────────────────────────────────────────────────────────
@@ -117,6 +130,10 @@ def _unit_values(system: ProductSystem) -> np.ndarray:
     value[value <= 0.0] = 1.0
     sizes = [float(mw.max()) * value[b] for b, mw in system.demand.items()]
     return value / min(1.0, max(min(sizes), max(sizes) / _SPREAD))
+
+
+class NotDecided(RuntimeError):
+    """No plan was proven to be the best one. What was simulated so far says nothing about the period."""
 
 
 class _Model:
@@ -175,6 +192,19 @@ class _Model:
                 self.limit[i, t] = row(
                     -math.inf, math.inf, [(t, p.late, 1.0), (t, p.short, -1.0)]
                 )
+        self.units = d.units.rows(row, hours)
+        self.totals = [
+            row(
+                -math.inf,
+                math.inf,
+                [
+                    (t, c, k[t - hours, i])
+                    for t in range(hours)
+                    for i, c in enumerate(cs)
+                ],
+            )
+            for cs, k in d.order
+        ]
         # What a step has reached, so that the next ones keep it: free until then.
         draws = [s.draw for s in d.stores if not s.of.battery]
         self.drawn = row(
@@ -194,6 +224,10 @@ class _Model:
         lp = highspy.HighsLp()
         lp.num_col_, lp.num_row_ = shape[1], shape[0]
         self.costs = d.cost(hours)
+        self.steps = []
+        for columns, k in d.order:
+            self.steps.append(np.zeros_like(self.costs))
+            self.steps[-1][:, columns] = k[-hours:]
         lp.col_cost_ = self.costs.ravel().copy()
         lp.col_lower_, lp.col_upper_ = np.zeros(shape[1]), np.zeros(shape[1])
         lp.row_lower_, lp.row_upper_ = np.array(low), np.array(high)
@@ -207,6 +241,9 @@ class _Model:
             ("random_seed", 0),
             ("primal_feasibility_tolerance", _EXACT),
             ("dual_feasibility_tolerance", _EXACT),
+            ("mip_feasibility_tolerance", _EXACT),
+            ("mip_rel_gap", 0.0),
+            ("mip_max_nodes", MOST_NODES),
         ):
             self.solver.setOptionValue(key, value)
         self.solver.passModel(lp)
@@ -214,6 +251,56 @@ class _Model:
         self.all_columns = np.arange(shape[1], dtype=np.int32)
         self.all_rows = np.arange(shape[0], dtype=np.int32)
         self.low, self.high = np.array(low), np.array(high)
+        self.on = (np.arange(hours)[:, None] * nc + d.units.on).ravel().astype(np.int32)
+
+    def begin(self, low, high, at, to) -> None:
+        """Bounds of the columns (``low``, ``high``) and rows (``at``, ``to``) before the first step."""
+        self.begins = low, high, at, to
+        self.solver.clearSolver()
+        self.solver.changeColsBounds(
+            self.all_columns.size, self.all_columns, low.ravel(), high.ravel()
+        )
+        self.solver.changeRowsBounds(self.all_rows.size, self.all_rows, at, to)
+
+    def solve_whole(self, costs: np.ndarray, gap: float) -> np.ndarray:
+        """The best plan for ``costs``, within ``gap``, with every unit either on or off in every hour."""
+        from highspy import HighsModelStatus, HighsVarType
+
+        def states(kind) -> None:
+            kinds = np.full(self.on.size, int(kind), dtype=np.uint8)
+            self.solver.changeColsIntegrality(self.on.size, self.on, kinds)
+
+        states(HighsVarType.kInteger)
+        self.solver.clearSolver()
+        self.solver.setOptionValue("mip_abs_gap", gap)
+        self.solver.changeColsCost(
+            self.all_columns.size, self.all_columns, costs.ravel()
+        )
+        self.solver.setOptionValue("simplex_strategy", _DUAL)
+        self.solver.run()
+        if self.solver.getModelStatus() not in (
+            self.optimal,
+            HighsModelStatus.kSolutionLimit,
+            HighsModelStatus.kIterationLimit,
+        ):
+            self.solver.clearSolver()
+            self.solver.setOptionValue("presolve", "off")
+            self.solver.run()
+            self.solver.setOptionValue("presolve", "choose")
+        status = self.solver.getModelStatus()
+        plan = np.array(self.solver.getSolution().col_value)
+        states(HighsVarType.kContinuous)
+        self.solver.clearSolver()
+        if status != self.optimal:
+            raise NotDecided(
+                f"The product simulation could not settle when its units run in the next {self.hours} h ({status})."
+            )
+        return plan.reshape(self.hours, -1)
+
+    def fix(self, on: np.ndarray) -> None:
+        """The units run in the hours ``on`` from here on."""
+        on = on.ravel()
+        self.solver.changeColsBounds(on.size, self.on, on, on)
 
     def solve(self, costs: np.ndarray, *, cold: bool = False) -> np.ndarray:
         """The best plan for ``costs``. After the first one (``cold``) the last plan still keeps to all limits, so the
@@ -268,7 +355,8 @@ class _ProductColumns:
 
 
 class Dispatch:
-    """``system`` planned over ``window`` hours, again every ``step`` hours and at every outage change."""
+    """``system`` planned over ``window`` hours, again every ``step`` hours and at every outage change.
+    ``fewest_trips``: False puts the least loss before the fewest trips, to show what that order costs."""
 
     def __init__(
         self,
@@ -277,6 +365,7 @@ class Dispatch:
         window: int = WINDOW,
         step: int = STEP,
         early: float = _EARLY,
+        fewest_trips: bool = True,
     ):
         if not 0 < step <= window:
             raise ValueError("a plan has to be made again within its own window")
@@ -319,13 +408,11 @@ class Dispatch:
                 self.cut.setdefault(machine, []).append(c)
             return c
 
+        run_on_off = []
         for f in system.flows:
+            c = column(f.ports[0][0], f.high, f.ports, f.low, f.machine)
             if f.unit is not None:
-                raise SystemRefusal(
-                    f"“{f.machine.removeprefix('link:')}” has a minimum load or a ramp limit, which the product "
-                    "simulation cannot follow yet."
-                )
-            column(f.ports[0][0], f.high, f.ports, f.low, f.machine)
+                run_on_off.append((f, c, self.unit[c]))
         self.stores = [
             _StoreColumns(
                 s,
@@ -354,7 +441,12 @@ class Dispatch:
         ]
         for b in range(len(system.buses)):
             column(b, math.inf, [(b, -1.0)])  # surplus goes unused
-        self.columns = len(self.highs)
+        self.units = Units(system, run_on_off, len(self.highs))
+        self.columns = self.units.columns
+        states = np.ones((self.columns - len(self.highs), hours))
+        self.highs += list(states)
+        self.lows += list(0.0 * states)
+        self.unit += [1.0] * len(states)
         self.upper, self.lower = np.array(self.highs), np.array(self.lows)
         self.demand = np.zeros((len(system.buses), hours))
         for b, mw in system.demand.items():
@@ -363,6 +455,38 @@ class Dispatch:
         self.plans: dict = {}
         self.solves = 0
         self.most_plans = PLAN_MEMORY // (8 * self.step * self.columns + _KEY_BYTES)
+        # What decides when units run, in the order of serving: a unit's trips go before the losses of its load. Each
+        # step: ``(columns, what one costs, hour by hour of the window)``.
+        self.order = []
+        for i in range(len(system.ranks) + 1):
+            units = [u for u in self.units.of if u.rank == i]
+            losses = [self.short[b] for group in system.ranks[i : i + 1] for b in group]
+            steps = [
+                ([u.trip for u in units], np.ones((self.window, len(units)))),
+                (
+                    losses + [u.stop for u in units],
+                    np.hstack(
+                        [np.ones((self.window, len(losses)))]
+                        + [self._after(u)[:, None] for u in units]
+                    ),
+                ),
+            ]
+            self.order += [x for x in steps[:: 1 if fewest_trips else -1] if x[0]]
+
+    def _after(self, unit) -> np.ndarray:
+        """What a stop in each hour of the window costs past its end: the hours its restart still takes then, at the
+        contract, or at what the unit gives at most. Else a trip in the last hour would look almost free (GK A2)."""
+        hours = np.arange(self.window) + unit.of.least_off - self.window
+        if unit.rank == len(self.system.ranks):
+            return np.zeros(self.window)
+        loads = list(self.system.ranks[unit.rank])
+        worth = np.zeros(len(self.system.buses))
+        worth[loads] = self.value[loads]
+        gain = _best_yield(self.system, worth)
+        (flow,) = (f for f in self.system.flows if f.unit is unit.of)
+        gives = sum(gain[b] * float(k.max()) for b, k in flow.ports if k.max() > 0.0)
+        need = float(self.demand[loads].sum(axis=0).max())
+        return np.maximum(hours, 0.0) * min(gives * unit.of.size, need)
 
     def cost(self, hours: int) -> np.ndarray:
         """What each column costs per unit of value in the first and the last step, hour by hour of the window."""
@@ -377,19 +501,29 @@ class Dispatch:
             cost[:, s.level] = -_KEEP / hours
             if not s.of.battery:
                 cost[:, s.draw] = _DRAW
+        for u in self.units.of:
+            cost[:, u.start], cost[:, u.on] = _START, -_ON
+            cost[:, u.trip] = _TRIP
         return cost
 
     def _plan(
-        self, idx, down: tuple, levels: tuple, still: tuple, due: tuple
-    ) -> np.ndarray:
-        """The next hours (up to ``step``) from this state, in units of value."""
-        key = (idx.tobytes(), down, levels, still, due)
+        self,
+        idx,
+        down: tuple,
+        levels: tuple,
+        still: tuple,
+        due: tuple,
+        states: tuple = (),
+    ) -> tuple:
+        """``(plan, runs)`` from this state: the next hours (up to ``step``) in units of value, and whether each unit
+        runs, for the whole window."""
+        states = tuple(replace(s, waits=False, back=None) for s in states)
+        key = (idx.tobytes(), down, levels, still, due, states)
         if (known := self.plans.get(key)) is not None:
             return known
         if idx.size not in self.models:
             self.models[idx.size] = _Model(self, idx.size)
         m = self.models[idx.size]
-        m.solver.clearSolver()
         high, low = self.upper[:, idx].T.copy(), self.lower[:, idx].T.copy()
         for name in down:
             high[:, self.cut[name]] = low[:, self.cut[name]] = 0.0
@@ -401,9 +535,6 @@ class Dispatch:
                 low[:, s.level],
                 high[:, s.level],
             )
-        m.solver.changeColsBounds(
-            m.all_columns.size, m.all_columns, low.ravel(), high.ravel()
-        )
         at, to = m.low.copy(), m.high.copy()
         at[m.balance] = to[m.balance] = self.demand[:, idx].T
         for i, s in enumerate(self.stores):
@@ -416,8 +547,10 @@ class Dispatch:
                 to[m.limit[i]] = (
                     p.terms.delivery_limit * self.value[p.bus] - self.demand[p.bus, idx]
                 )
-        m.solver.changeRowsBounds(m.all_rows.size, m.all_rows, at, to)
-        plan = self._in_steps(m, any(still))[: self.step].copy()
+        self.units.enter(states, m.units, high, at, to)
+        m.begin(low, high, at, to)
+        whole = self._in_steps(m, any(still))
+        plan = whole[: self.step].copy(), self.units.runs(whole)
         self.solves += 1
         if len(self.plans) >= self.most_plans:
             self.plans.clear()
@@ -426,6 +559,19 @@ class Dispatch:
 
     def _in_steps(self, m: _Model, is_open: bool) -> np.ndarray:
         """The plan that serves in the order of the module's text. ``is_open``: a missed amount can still come in."""
+        if self.units.of:
+            on, plan = self._choose(m)
+            m.begin(*m.begins)
+            m.fix(on)
+            # An hour goes before every later one only as far as the whole window doesn't lose more by it. What these
+            # hours lose is found anew: the solver's "on" is whole up to its error only.
+            held = np.zeros_like(m.costs)
+            exact = np.array_equal(plan[:, self.units.on], on)
+            for row, x in zip(m.totals, m.steps):
+                if not exact or float((x * plan).sum()) > _TOL:
+                    plan = m.solve(x + held, cold=True)
+                m.keep(row, x, plan, most=True)
+                held += _LOSS * x
         plan = m.solve(m.costs, cold=True)
         shorts = np.array(list(self.short.values()), dtype=np.int32)
         misses = plan[:, shorts].max() > _TOL
@@ -483,6 +629,46 @@ class Dispatch:
                 kept -= _DRAW * x
         return m.solve(m.costs + kept)
 
+    def _choose(self, m: _Model) -> tuple:
+        """``(on, plan)``, when each unit runs in the window: rank by rank the fewest trips, then the least loss over
+        the whole window. An hour alone can't decide it: to spare a small loss now, it would empty a store that keeps a
+        unit at its minimum load, and lose a whole restart after.
+
+        First with units that may also be on in part. If none of them is, that is the best choice. Else what each step
+        has reached is a bound for the one with whole states: a step is solved again only where the plan is worse. From
+        the first step on that ends worse, the bounds are found anew, as they hold for the same steps before (GK A2)."""
+        bounds: list[float] = []
+        for whole in (False, True):
+            if whole:
+                m.begin(*m.begins)
+
+            def best(costs, gap):
+                return m.solve_whole(costs, gap) if whole else m.solve(costs, cold=True)
+
+            plan = None if whole else m.solve(m.costs, cold=True)
+            kept, same, changed = np.zeros_like(m.costs), True, whole
+            for k, (row, x) in enumerate(zip(m.totals, m.steps)):
+                now = math.inf if plan is None else float((x * plan).sum())
+                if now > _TOL:
+                    if whole and not same:
+                        bound = float((x * m.solve(x + kept, cold=True)).sum())
+                    else:
+                        bound = bounds[k] if whole else 0.0
+                    if now > bound + _TOL:
+                        plan, changed = best(x + kept, _GAP_LOSS), True
+                        now = float((x * plan).sum())
+                        same = same and now <= bound + _TOL
+                if not whole:
+                    bounds.append(now)
+                m.keep(row, x, plan, most=True)
+                kept += _LOSS * x
+            if changed:
+                plan = best(m.costs + kept, _GAP)
+            on = plan[:, self.units.on]
+            if np.abs(on - on.round()).max() <= _TOL:
+                break
+        return on.round(), plan
+
     def run(
         self,
         down: Mapping[str, np.ndarray],
@@ -490,9 +676,11 @@ class Dispatch:
         *,
         full: float = 1.0,
         owed: Mapping[str, np.ndarray] | None = None,
+        stopped: bool = False,
     ) -> Account:
         """Follow ``hours`` (indices of modelled hours, in order). ``down``: ``{machine: (len(hours),) bool}``, True
-        while it is out. ``full``: how full the stores start. ``owed``: per product what was missed in each hour
+        while it is out. ``full``: how full the stores start. ``stopped``: every unit has just stopped and waits for
+        its supply; else the first plan chooses how they begin. ``owed``: per product what was missed in each hour
         just before the first one and is still open; what of it comes in counts in ``late``, not in ``made_up``."""
         n_h, w = hours.size, self.window
         out = {m: np.asarray(x, dtype=bool) for m, x in down.items()}
@@ -511,6 +699,10 @@ class Dispatch:
         short = {b: np.zeros(n_h) for b in self.short}
         late = [np.zeros(n_h) for _ in self.products]
         made_up = [np.zeros(n_h) for _ in self.products]
+        states = [
+            State(False, u.of.least_off, True) if stopped else State(open=True)
+            for u in self.units.of
+        ]
         queues: list[deque] = [
             deque() for _ in self.products
         ]  # [hour missed, amount still open]
@@ -521,21 +713,38 @@ class Dispatch:
                 if amount > _TOL:
                     q.append([k, float(amount)])
         track = np.zeros((n_h, len(self.stores)))
+        loads = np.zeros((n_h, len(self.units.of)))
         levels = tuple(
             _down(float(self.upper[s.level, hours[0]]) * full) for s in self.stores
         )
-        for t, z in zip(cuts, cuts[1:]):
+        t, failed = 0, ()
+        while t < n_h:
+            z = cuts[bisect_right(cuts, t)]
             still = tuple(round(sum(a for _, a in q), _DECIMALS) for q in queues)
             due = tuple(
                 self._due(p, q, t, s) for p, q, s in zip(self.products, queues, still)
             )
-            failed = tuple(m for m, x in out.items() if x[t])
-            plan = self._plan(ahead[t : t + w], failed, levels, still, due)[: z - t]
+            before, failed = failed, tuple(m for m, x in out.items() if x[t])
+            make = partial(self._plan, ahead[t : t + w], failed, levels, still, due)
+            states = self.units.failed(states, failed)
+            planned, first = self.units.before(
+                states,
+                bool(set(failed) - set(before)),
+                failed,
+                lambda states: make(tuple(states))[1],
+            )
+            plan, runs = make(tuple(planned))
+            ahead_h, states = self.units.after(
+                states, first, runs, plan, z - t, not failed
+            )
+            z = t + ahead_h
+            plan = plan[:ahead_h]
             for b, c in self.short.items():
                 short[b][t:z] = plan[:, c]
             for p, q, came, made in zip(self.products, queues, late, made_up):
                 came[t:z] = self._settle(p, q, plan, t, made)
             track[t:z] = plan[:, [s.level for s in self.stores]]
+            loads[t:z] = plan[:, [u.power for u in self.units.of]]
             levels = tuple(
                 _down(
                     min(
@@ -545,6 +754,7 @@ class Dispatch:
                 )
                 for s in self.stores
             )
+            t = z
         names = {b: self.system.buses[b] for b in self.short}
         unit = {p.name: self.value[p.bus] for p in self.products}
         kept = {
@@ -558,6 +768,10 @@ class Dispatch:
             track / np.array([self.unit[s.level] for s in self.stores])
             if self.stores
             else track,
+            {
+                u.machine: loads[:, k] / self.unit[u.power]
+                for k, u in enumerate(self.units.of)
+            },
         )
 
     def _due(self, p, queue: deque, t: int, still: float) -> tuple:
