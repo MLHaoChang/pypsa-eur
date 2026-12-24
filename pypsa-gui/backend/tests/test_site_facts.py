@@ -936,6 +936,11 @@ def test_a_product_row_that_cannot_be_read_is_left_out(row, caplog):
     assert "product rows" in caplog.text
 
 
+def test_the_first_row_of_a_load_wins():
+    twice = _block([ROW, ROW | {"label": "Other", "unit": "MWh"}])
+    assert [(p.name, p.unit) for p in S.products(twice, _hub())] == [("Hydrogen", "t")]
+
+
 def test_only_a_stated_store_bridges():
     row = {k: v for k, v in ROW.items() if k != "store_may_bridge"}
     for r in (row, row | {"store_may_bridge": "false"}):
