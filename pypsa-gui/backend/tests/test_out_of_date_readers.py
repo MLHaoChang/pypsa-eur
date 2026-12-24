@@ -716,7 +716,7 @@ def test_a_source_whose_freshness_cannot_be_checked_is_unavailable(
     def broken(*_a):
         raise ValueError("manifest")
 
-    monkeypatch.setattr(ce, "_stale", broken)
+    monkeypatch.setattr(ce, "_inputs_changed", broken)
     assert sources.read(campus_run, "GC-08") == ("unavailable", None)
 
 
