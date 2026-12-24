@@ -243,3 +243,59 @@ def test_a_short_default_ends_it_and_never_moves_a_typed_year(
     assert years._power(n) == tuple(MW * s for s in on)
     active = tuple(bool(active_mask(n, "generators", p)["x"]) for p in (FIRST, 2040))
     assert active == on
+
+
+#: build year, lifetime, costs -> in service in (2030, 2040), in a plan shorter than the assumed years
+NONE_ENTERED = {
+    "2040, 0": (2040, 0.0, {}, (False, True)),
+    "2040, 0, priced": (2040, 0.0, PRICED, (False, True)),
+    "2020, empty, priced": (2020, float("nan"), PRICED, (True, True)),
+    "2030, empty, priced": (2030, float("nan"), PRICED, (True, True)),
+    "2040, empty, priced": (2040, float("nan"), PRICED, (False, True)),
+    "2020, empty": (2020, float("nan"), {}, (True, True)),
+    "2040, empty": (2040, float("nan"), {}, (False, True)),
+}
+
+
+@pytest.mark.parametrize("strategy", ["full", "myopic"])
+@pytest.mark.parametrize("case", NONE_ENTERED)
+def test_an_empty_lifetime_or_0_is_none_entered_from_the_typed_year_on(
+    case, strategy, monkeypatch
+):
+    monkeypatch.setattr(years, "LAST", 2040)
+    build_year, lifetime, costs, on = NONE_ENTERED[case]
+    n = years._plan(build_year, lifetime, **costs)
+    years._solved(n, strategy)
+    assert years._power(n) == tuple(MW * s for s in on)
+    assert (
+        tuple(
+            bool(period_utils.active_assets(n, "Generator", p)["x"])
+            for p in (FIRST, 2040)
+        )
+        == on
+    )
+    assert period_utils.left_out(n) == []
+
+
+@pytest.mark.parametrize("lifetime", [0.0, float("nan"), INF])
+def test_a_connection_without_a_lifetime_is_there_from_its_year_on(lifetime):
+    n = years._plan(0, INF)
+    n.add("Bus", "far")
+    n.add("Link", "poc", bus0="far", bus1="b", build_year=2030)
+    n.links.loc["poc", "lifetime"] = lifetime
+    assert active_periods(n, "poc") == [FIRST, LAST]
+    n.links.loc["poc", "build_year"] = 2040
+    assert active_periods(n, "poc") == [LAST]
+
+
+def test_the_yearly_cost_is_spread_over_the_assumed_years_not_over_the_plan():
+    """An asset with nothing entered costs what one of 25 years from the first period on costs."""
+    found = []
+    for build_year, lifetime in ((0, INF), (2030, 25.0)):
+        n = years._plan(build_year, lifetime, **PRICED)
+        years._solved(n)
+        with periodized_cost_view(n, STAGED) as view:
+            capex = view.statistics.capex(groupby=False, components=["Generator"])
+        found.append((n.objective, capex.xs("x", level="name").sum()[FIRST]))
+    assert found[0] == pytest.approx(found[1])
+    assert found[0][1] > 0
