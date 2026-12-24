@@ -474,6 +474,21 @@ def test_the_critical_load_behind_feeders_is_read_from_the_network():
     assert of.critical_load(n, ["town"], buses=["hub", "it"]) is None
 
 
+def test_a_feeder_changes_over_the_step_before():
+    """Steps of 1 and 5 h in turn: a feeder that fails in a step is out in the next one,
+    so each step's chance is that of the other length."""
+    q, m = 0.1, 20.0
+    long = np.arange(168) % 2 == 1
+    inputs = _site(step_h=np.where(long, 5.0, 1.0))
+    per_step = np.asarray(inputs.weights) / np.asarray(inputs.step_h)
+    fails = {dt: mc.transition_probs(q, m, step_h=dt).p_fail for dt in (1.0, 5.0)}
+    exact = (1 - q) * float(per_step @ np.where(long, fails[1.0], fails[5.0]))
+    starts, _ = _count(inputs, fi.Feeders("it", _links(1, (q,), (m,)), FULL))["ALL"][
+        of.ALL_LOAD
+    ]
+    assert starts == pytest.approx(exact, rel=1e-9)
+
+
 # -- shared events and maintenance windows --
 
 
