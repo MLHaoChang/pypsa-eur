@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "integrated_design_run",
+  "title": "Run of an integrated design",
+  "disposition": "unbuilt",
+  "reason": "An integrated design cannot be started from chat yet, and its page is still being built.",
+  "page": "Reliability goal",
+  "panel": null,
+  "keywords": ["integrated"],
+  "routes": [["GET", "/api/projects/{name}/integrated-design/run"], ["POST", "/api/projects/{name}/integrated-design/run"], ["POST", "/api/projects/{name}/integrated-design/run/abort"]]
+ }]
+}

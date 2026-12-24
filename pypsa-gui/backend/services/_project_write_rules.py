@@ -238,6 +238,8 @@ POST   /api/projects/{name}/flow/ack-many  write path:name
 PUT    /api/projects/{name}/flow/energization  write path:name
 PUT    /api/projects/{name}/flow/scope  write path:name
 POST   /api/projects/{name}/integrated-design/goal/check  allow a check: the goal page for edits not saved, computes and returns, writes nothing
+POST   /api/projects/{name}/integrated-design/run  write path:name
+POST   /api/projects/{name}/integrated-design/run/abort  write path:name
 POST   /api/projects/{name}/intent-comparison  write path:name
 POST   /api/projects/{name}/intent-comparison/abort  write path:name
 POST   /api/projects/{name}/intent-comparison/choose  write path:name

@@ -13,6 +13,11 @@ failure without anything from the file.
 ``GET /{name}/integrated-design/goal`` is the page where the goal is set, and ``POST /{name}/integrated-design/goal/check``
 the same page with what the user changed on it. Neither stores anything: the answer has the body for
 ``PUT /simulation/solver_config``, which has the checks and locks of every other setting.
+
+``POST /{name}/integrated-design/run`` starts a run as a job of the solve queue (202 with the body of the ``GET``),
+``GET`` on the same path says where it is (``services.integrated_design.run.view``), and ``POST .../run/abort`` stops it.
+A refusal has an ``error_kind``: ``integrated_design_busy``, ``_unsaved`` or ``_not_running`` (409), or
+``integrated_design_refused`` (422: the project or its goal cannot be designed).
 """
 
 from __future__ import annotations
@@ -20,12 +25,17 @@ from __future__ import annotations
 import json
 import logging
 import traceback
+import uuid
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy.orm import Session as DBSession
 
+from db.models import Project, User
+from db.session import get_db
+from deps import optional_user
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import (
     flow_scope,
@@ -34,7 +44,15 @@ from services import (
     reliability_goal,
     study_chain,
 )
-from services.integrated_design import contracts, goal, goal_page, inputs, store, words
+from services.integrated_design import (
+    contracts,
+    goal,
+    goal_page,
+    inputs,
+    run,
+    store,
+    words,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -132,3 +150,54 @@ def check_integrated_design_goal(
     rows = {k: goal_page.RowEdit(**x.model_dump()) for k, x in body.rows.items()}
     days = {k: goal_page.RowEdit(**x.model_dump()) for k, x in body.make_up.items()}
     return _goal_page(proj, goal_page.Edits(body.minimise, rows, days))
+
+
+def _may_change(db: DBSession, proj: AuthorizedProject, user: User | None) -> Project:
+    from routers.projects import _check_project_lock
+
+    row = db.get(Project, uuid.UUID(proj.uuid))
+    if row is None:  # found a moment ago, and gone since
+        raise HTTPException(404, f"Project '{proj.name}' not found")
+    _check_project_lock(db, row, user)
+    return row
+
+
+def _refused(kind: str, message: str) -> HTTPException:
+    status = 422 if kind == run.REFUSED else 409
+    return HTTPException(status, {"error_kind": kind, "message": message})
+
+
+@router.get("/{name}/integrated-design/run")
+def get_integrated_design_run(proj: AuthorizedProject = ProjectAccessDep) -> dict:
+    return run.view(proj.directory, proj.registry_key)
+
+
+@router.post("/{name}/integrated-design/run", status_code=202)
+def start_integrated_design_run(
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> dict:
+    row = _may_change(db, proj, user)
+    try:
+        run.start(
+            row,
+            project_dir=proj.directory,
+            project_key=proj.registry_key,
+            user_id=user.id if user else None,
+        )
+    except run.StartError as exc:
+        raise _refused(exc.kind, str(exc)) from exc
+    return run.view(proj.directory, proj.registry_key)
+
+
+@router.post("/{name}/integrated-design/run/abort")
+def abort_integrated_design_run(
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> dict:
+    _may_change(db, proj, user)
+    if not run.abort(proj.registry_key):
+        raise _refused(run.NOT_RUNNING, "No design is running for this project.")
+    return run.view(proj.directory, proj.registry_key)

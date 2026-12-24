@@ -175,12 +175,19 @@ KIND_MIX_COMPARISON = "mix_comparison"
 # converges, its planning record. The run id, the request and the bound input
 # fingerprint ride as `solver_config_json`. One job is the whole run.
 KIND_CHAIN_FEEDBACK = "chain_feedback"
+# The integrated design of a project (P0): `integrated_design/run.py` works on
+# a private copy of the SAVED project and writes only the study chain's
+# `design` part. One job is the whole run.
+KIND_INTEGRATED_DESIGN = "integrated_design"
 KINDS = (KIND_SOLVE, KIND_GRIDSPINE, KIND_CAMPUS, KIND_PROFILE_GEN, KIND_BLENDER_SCENE,
-         KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON, KIND_CHAIN_FEEDBACK)
+         KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON, KIND_CHAIN_FEEDBACK,
+         KIND_INTEGRATED_DESIGN)
 # Kinds that are steps of a chained run, not runs of their project: they
 # record no run evidence (business-case 20, GK B (80) C1). The feedback loop
-# writes no run of the project either: its solves are private copies.
-CHAINED_KINDS = (KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON, KIND_CHAIN_FEEDBACK)
+# and the integrated design write no run of the project either: their solves
+# are private copies.
+CHAINED_KINDS = (KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON, KIND_CHAIN_FEEDBACK,
+                 KIND_INTEGRATED_DESIGN)
 
 # Any other kind is refused, never run as a solve (SC-00 N, decision D04): a
 # kind added by a later build, or a corrupt row, must not fall through to
@@ -1183,6 +1190,8 @@ class SolveQueue:
             self._run_scenario_bundle_job(job)
         elif job.kind == KIND_CHAIN_FEEDBACK:
             self._run_chain_feedback_job(job)
+        elif job.kind == KIND_INTEGRATED_DESIGN:
+            self._run_integrated_design_job(job)
         elif job.kind == KIND_SOLVE:
             self._run_solve_job(job)
         else:
@@ -1530,6 +1539,44 @@ class SolveQueue:
                     fr.settle(job.storage_dir)
             except Exception:  # noqa: BLE001 - the next read settles it
                 logger.exception("solve_queue: chain_feedback log of %s not settled", job.id)
+
+    def _run_integrated_design_job(self, job: SolveJob) -> None:
+        """Run the integrated design (`integrated_design.run.run_queued`) as
+        one job. A cancel before it runs writes nothing. Whether the person who
+        queued it may still write the project is asked again before the result
+        is stored: a design can take long."""
+        from routers import simulation as sim
+        from services.integrated_design import run as design
+
+        stop_event = threading.Event()
+        log_queue = sim.BufferedLogQueue()
+        claim = self._claim(job, stop_event, log_queue)
+        if claim == "parked":
+            return
+        if claim == "cancelled":
+            self._finish(job, "aborted")
+            return
+        status, error = "failed", None
+        try:
+            if not job.storage_dir:
+                error = "integrated design job has no authorized storage directory"
+                return
+            log_queue.put(f"integrated design: starting on {job.project_id}")
+            status, error = design.run_queued(job, stop_event, lambda: not _enqueuer_may_not_write(job))
+            log_queue.put(f"integrated design: {job.project_id} {status}")
+        except BaseException:  # noqa: BLE001 - recorded, never re-raised
+            # The kind of the failure is in the log: its text can hold a piece of the project's files.
+            error = design.job.CRASHED
+            logger.exception("solve_queue: integrated_design job %s failed", job.id)
+        finally:
+            log_queue.put(None)
+            self._finish(job, status, error=error)
+            try:
+                # An end the run could not write (a busy metadata lock): the job is over, so its steps are too.
+                if job.storage_dir:
+                    design.settle(job.storage_dir, job.project_key)
+            except Exception:  # noqa: BLE001 - the next start of the app settles it
+                logger.exception("solve_queue: integrated_design steps of %s not settled", job.id)
 
     def _run_blender_scene_job(self, job: SolveJob) -> None:
         """Run one site-scene Blender job (`site_scene.blender_job.run_queued`).

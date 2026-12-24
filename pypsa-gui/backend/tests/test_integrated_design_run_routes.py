@@ -1,0 +1,342 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""Starting, watching and stopping an integrated design over HTTP, with a stand-in for what computes it."""
+
+# ruff: noqa: F811 -- imported shared fixtures.
+from __future__ import annotations
+
+import threading
+import time
+import uuid
+
+import pytest
+
+from services import solve_queue, study_chain
+from services.integrated_design import contracts as C
+from services.integrated_design import job, run
+from services.integrated_design import store as S
+from tests.test_asset_health_foreign_lock import (  # noqa: F401
+    _is_lock_refusal,
+    same_org_other_user,
+)
+from tests.test_integrated_design_store import RESULT
+from tests import test_viewer_role_gate as gate
+from tests.test_viewer_role_gate import _disk, as_user, baseline, world  # noqa: F401
+
+
+class StandIn:
+    """Walks through the steps; in the second it says how far it is and waits until it may go on."""
+
+    def __init__(self):
+        self.there, self.go, self.goals = threading.Event(), threading.Event(), []
+
+    def __call__(self, taken, goal, at):
+        self.goals.append(goal)
+        at.begin("baseline")
+        at.begin("upgrade")
+        at.progress(3, 70)
+        self.there.set()
+        while not self.go.wait(0.02):
+            at.check()
+        at.begin("compliance")
+        return job.Finished(RESULT)
+
+
+@pytest.fixture
+def engine(monkeypatch):
+    solve_queue.solve_queue.reset_for_tests()
+    standing = StandIn()
+    monkeypatch.setattr(run, "ENGINE", standing)
+    yield standing
+    standing.go.set()
+    solve_queue.solve_queue.reset_for_tests()
+
+
+@pytest.fixture
+def paused(engine):
+    q = solve_queue.solve_queue
+    q.pause()
+    yield q
+    q.reset_for_tests()
+    q.resume()
+
+
+def url(name, tail=""):
+    return f"/api/projects/{name}/integrated-design/run{tail}"
+
+
+def refusal(r):
+    return r.status_code, r.json()["detail"]["error_kind"]
+
+
+def states(body):
+    return [x["state"] for x in body["steps"]]
+
+
+def ended(job_id):
+    until = time.monotonic() + 60
+    while time.monotonic() < until:
+        got = solve_queue.solve_queue.get_job(uuid.UUID(job_id))
+        if got["status"] not in ("queued", "running"):
+            return got
+        time.sleep(0.02)
+    raise AssertionError("the run did not end")
+
+
+def test_a_run_is_started_watched_and_stored(client, api_project, engine):
+    name = api_project("id-run")
+    before = client.get(url(name)).json()
+    assert (before["state"], states(before)) == (run.IDLE, ["waiting"] * 3)
+    r = client.post(url(name))
+    assert r.status_code == 202, r.text
+    assert engine.there.wait(60)
+    now = client.get(url(name)).json()
+    assert (now["state"], now["sets_done"], now["sets"]) == (run.RUNNING, 3, 70)
+    assert states(now) == ["done", "running", "waiting"]
+    assert refusal(client.post(url(name))) == (409, run.BUSY)
+    engine.go.set()
+    ended(now["job_id"])
+    after = client.get(url(name)).json()
+    assert (after["state"], after["job_id"], after["reason"]) == (run.IDLE, None, None)
+    # Nothing the run read from the project reads as changed: it was open, and as saved.
+    assert client.get(url(name)[:-4]).json()["because"] == []
+
+
+def test_a_stopped_run_says_so_and_a_new_one_can_start(client, api_project, engine):
+    name = api_project("id-stop")
+    first = client.post(url(name)).json()
+    assert engine.there.wait(60)
+    first = client.get(url(name)).json()["job_id"]
+    assert client.post(url(name, "/abort")).status_code == 200
+    ended(first)
+    got = client.get(url(name)).json()
+    assert (got["state"], got["reason"]) == (run.STOPPED, job.STOPPED)
+    assert states(got) == ["failed", "failed", "waiting"]
+    assert refusal(client.post(url(name, "/abort"))) == (409, run.NOT_RUNNING)
+    engine.go.set()
+    again = client.post(url(name))
+    assert again.status_code == 202
+    if at := again.json()["job_id"]:
+        ended(at)
+    assert client.get(url(name)).json()["state"] == run.IDLE
+
+
+def test_a_run_that_waits_in_the_queue_can_be_stopped(client, api_project, paused):
+    name = api_project("id-wait")
+    got = client.post(url(name)).json()
+    assert (got["state"], states(got)) == (run.QUEUED, ["waiting"] * 3)
+    assert client.post(url(name, "/abort")).json()["state"] == run.IDLE
+
+
+def test_another_run_of_the_project_refuses_the_start(
+    client, api_project, paused, registry_key_for
+):
+    name = api_project("id-busy")
+    paused.enqueue_unique(name, project_key=registry_key_for(name), kind="solve")
+    r = client.post(url(name))
+    assert refusal(r) == (409, run.BUSY)
+    assert "Another run" in r.json()["detail"]["message"]
+
+
+def _edit_network(ctx):
+    ctx.network.add("Bus", "added")
+    ctx.network_revision += 1
+
+
+def _edit_settings(ctx):
+    ctx.solver_state["solver_config"].target_lole_h = 2.0
+
+
+@pytest.mark.parametrize("edit", [_edit_network, _edit_settings])
+def test_a_project_with_unsaved_changes_is_refused(
+    client, api_project, paused, registry_key_for, edit
+):
+    from services.pypsa_service import PyPSAService
+
+    name = api_project("id-unsaved")
+    edit(PyPSAService.get_context(registry_key_for(name)))
+    assert refusal(client.post(url(name))) == (409, run.UNSAVED)
+    assert paused.list_jobs() == []
+
+
+def test_a_change_in_flight_is_refused_as_busy(
+    client, api_project, paused, monkeypatch
+):
+    from services.study_chain import feedback_run
+
+    name = api_project("id-flight")
+    probe = study_chain.NetworkProbe(None, study_chain.BUSY)
+    monkeypatch.setattr(feedback_run, "_probe", lambda *_: probe)
+    assert refusal(client.post(url(name))) == (409, run.BUSY)
+
+
+@pytest.mark.parametrize("why", [C.LIFETIME_COST, "no critical load", "no engine"])
+def test_what_cannot_be_designed_is_refused_before_anything_is_queued(
+    client, api_project, paused, registry_key_for, monkeypatch, why
+):
+    from services.pypsa_service import PyPSAService
+
+    name = api_project("id-goal")
+    if why == "no engine":
+        monkeypatch.setattr(run, "ENGINE", None)
+    else:
+        critical = {"index": "lole", "subject": C.CRITICAL_LOAD, "limit": 1.0}
+        goal = {"minimise": why} if why == C.LIFETIME_COST else {"targets": [critical]}
+        key = registry_key_for(name)
+        config = PyPSAService.get_context(key).solver_state["solver_config"]
+        config.design_goal = goal
+        client.post(f"/api/projects/{name}", params={"force": True})
+    r = client.post(url(name))
+    assert refusal(r) == (422, run.REFUSED), r.text
+    said = {C.LIFETIME_COST: "lowest upfront cost", "no engine": "This version"}
+    assert said.get(why, "this site has no critical load") in r.text
+    assert paused.list_jobs() == []
+
+
+@pytest.mark.parametrize("tail", ["", "/abort"])
+def test_who_does_not_hold_the_edit_lock_changes_nothing(
+    client, api_project, paused, same_org_other_user, tail
+):
+    name = api_project("id-lock")
+    if tail:
+        assert client.post(url(name)).status_code == 202
+    assert client.post(f"/api/projects/{name}/lock").status_code == 200
+    r = same_org_other_user.post(url(name, tail))
+    assert _is_lock_refusal(r), r.text
+    assert [j["status"] for j in paused.list_jobs()] == ["queued"] * bool(tail)
+
+
+def test_it_is_not_run_again_from_the_queue(client, api_project, paused):
+    name = api_project("id-again")
+    at = client.post(url(name)).json()["job_id"]
+    client.post(url(name, "/abort"))
+    r = client.post(f"/api/simulation/queue/{at}/requeue")
+    assert refusal(r) == (409, "requeue_not_supported")
+
+
+def test_a_run_changes_only_the_metadata_and_leaves_the_open_project_alone(
+    client, api_project, engine, registry_key_for, project_storage_dir
+):
+    from services.pypsa_service import PyPSAService
+
+    name = api_project("id-alone")
+    ctx, folder = (
+        PyPSAService.get_context(registry_key_for(name)),
+        project_storage_dir(name),
+    )
+    network, revision, before = ctx.network, ctx.network_revision, _disk(folder)
+    engine.go.set()
+    client.post(url(name))
+    while at := client.get(url(name)).json()["job_id"]:
+        ended(at)
+    assert (ctx.network, ctx.network_revision) == (network, revision)
+    assert {path for path, _ in {*_disk(folder)} ^ {*before}} == {"metadata.json"}
+
+
+# ── who may do what ──────────────────────────────────────────────────────────
+
+
+def test_a_viewer_sees_the_run_and_neither_starts_nor_stops_it(world, as_user, paused):
+    name = world["project"]
+    viewer, editor = as_user(world["viewer"]), as_user(world["editor"])
+    for tail in ("", "/abort"):
+        assert refusal(viewer.post(url(name, tail))) == (403, gate.KIND)
+    assert paused.list_jobs() == []
+    assert editor.post(url(name)).status_code == 202
+    got = viewer.get(url(name)).json()
+    assert got["state"] == run.QUEUED
+    assert refusal(viewer.post(url(name, "/abort"))) == (403, gate.KIND)
+    assert editor.post(url(name, "/abort")).status_code == 200
+
+
+def test_everyone_else_gets_the_plain_404(world, as_user, other_org_client, paused):
+    member = as_user(gate._member(world["session_local"], gate._org_of(world)))
+    for who in (member, other_org_client):
+        for ask, tail in ((who.get, ""), (who.post, ""), (who.post, "/abort")):
+            real, fake = (ask(url(x, tail)) for x in (world["project"], uuid.uuid4()))
+            assert (real.status_code, real.json()) == (fake.status_code, fake.json())
+            assert real.status_code == 404
+    assert paused.list_jobs() == []
+
+
+def test_who_lost_the_right_to_change_the_project_stores_no_result(
+    world, as_user, engine
+):
+    name, editor = world["project"], as_user(world["editor"])
+    editor.post(url(name))
+    assert engine.there.wait(60)
+    at = editor.get(url(name)).json()["job_id"]
+    gate._set_role(world["session_local"], name, world["editor"], "viewer")
+    engine.go.set()
+    assert ended(at)["error"] == job.NO_WRITE
+    got = editor.get(url(name)).json()
+    assert (got["state"], got["reason"]) == (run.FAILED, job.NO_WRITE)
+    assert editor.get(url(name)[:-4]).json()["answer"] is None
+
+
+# ── how a run can end ────────────────────────────────────────────────────────
+
+
+def test_an_internal_error_is_told_in_fixed_words(
+    client, api_project, engine, monkeypatch
+):
+    def broken(*_):
+        raise ValueError("/secret/path")
+
+    monkeypatch.setattr(run, "ENGINE", broken)
+    name = api_project("id-broken")
+    client.post(url(name))
+    for found in solve_queue.solve_queue.list_jobs():
+        assert ended(found["id"])["error"] == job.CRASHED
+    r = client.get(url(name))
+    assert r.json()["reason"] == job.CRASHED and "secret" not in r.text
+
+
+def test_a_run_cut_off_by_a_restart_is_told_and_then_settled(
+    client, api_project, engine, project_storage_dir
+):
+    from services import solve_job_store
+
+    name = api_project("id-cut")
+    folder = project_storage_dir(name)
+    client.post(url(name))
+    assert engine.there.wait(60)
+    left = {s: "running" for s in ("baseline", "upgrade")}
+
+    def attempts():
+        return {s: a["status"] for s, a in S.read(folder).attempts.items()}
+
+    assert attempts() == left
+    q, before = solve_queue.solve_queue, _disk(folder)
+    running = dict(q._jobs), list(q._order)
+    q._jobs.clear(), q._order.clear()
+    try:
+        got = client.get(url(name)).json()
+        assert (got["state"], got["reason"]) == (run.FAILED, job.CUT_OFF)
+        # The read writes nothing, so many of them at once are cheap.
+        assert attempts() == left and _disk(folder) == before
+        solve_job_store.reconcile_on_boot()
+        assert attempts() == dict.fromkeys(left, "failed")
+        assert client.get(url(name)).json()["reason"] == job.CUT_OFF
+    finally:
+        q._jobs.update(running[0]), q._order.extend(running[1])
+
+
+def test_a_new_run_shows_nothing_of_the_one_before_it_or_of_another_project(
+    client, api_project, engine
+):
+    other, name = api_project("id-other"), api_project("id-next")
+    client.post(url(name))
+    assert engine.there.wait(60)
+    at = client.get(url(name)).json()["job_id"]
+    client.post(url(name, "/abort"))
+    ended(at)
+    solve_queue.solve_queue.pause()
+    try:
+        got = client.post(url(name)).json()
+        assert (got["state"], got["reason"], got["sets"]) == (run.QUEUED, None, None)
+        assert states(got) == ["waiting"] * 3
+        assert client.get(url(other)).json()["state"] == run.IDLE
+    finally:
+        solve_queue.solve_queue.reset_for_tests()
+        solve_queue.solve_queue.resume()
