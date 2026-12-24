@@ -1,0 +1,12 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# E1-46 A load on a bus named DC, LV, MV or HV is left out of the electric load
+
+Status: ready-for-agent (session_01G7qCuk1cuLb7ZqLowbYGKD, after E1-35's first PR)
+Rank: A proposed, once shown in a full study; GK A confirms
+Found by: the builder of E1-35, from reading, 2026-12-24
+
+Eight lists of carrier names in the code agree only in part. A bus with the carrier "DC", "LV", "MV", "HV" or "low voltage" doesn't count as electricity where the app decides what is electric load for the hours of unserved energy, the limit on unserved energy and the reserve margin. A load there without a carrier of its own seems to be left out, so a site could pass although that load has no supply. No template seems affected (AC, H2, NH3; one name still to be checked).
+
+**Do:** 1. Show it in a full study first. 2. Use the one list of E1-35 also in the places that change the solve, with a solve rule, so only the plans it reaches read out of date. 3. All nine templates before and after. See E4-52 (a load without any connection drops out) for the same kind of gap.
