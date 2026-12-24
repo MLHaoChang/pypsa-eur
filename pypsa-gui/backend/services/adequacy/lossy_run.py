@@ -153,6 +153,15 @@ def site_parts(n, inputs, seen, netted_mw, beside, firm=(), cfg=None) -> tuple:
     return tuple(out), loss_notes(found, cfg)
 
 
+#: The ``kind`` and name of the line for ways not looked at (``rare_outages``).
+WAYS = "losses on the longer ways"
+#: Why a pass is withheld when only the way that loses most breaks the goal.
+HELD = (
+    "The goal holds if power takes the cable or transformer that loses least, but not if it takes the one that loses "
+    "most. Plan more supply, or reduce the losses of that way."
+)
+
+
 def worst_ways(inputs):
     """``inputs`` with all power on the open way that loses most, or None where
     that is no other than the one that loses least."""

@@ -591,7 +591,7 @@ def _goal_block(metrics: dict, target: dict, target_horizon, inputs) -> dict | N
                           target_horizon, metrics.get("event_h"),
                           metrics["n_samples"], MAX_DRAWS,
                           metrics.get("rare_outages"),
-                          metrics.get("worst_starts"))}
+                          metrics.get("worst_starts"), metrics.get("worst_ways"))}
     if out["verdict"] == "miss" and getattr(inputs, "stores_differ", False):
         out["store_order"] = STORE_ORDER
     return out

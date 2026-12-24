@@ -106,6 +106,7 @@ def lole_verdict(
     max_draws,
     rare_outages=None,
     worst_starts=None,
+    worst_ways=None,
 ) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
     estimate against one goal (module docstring). All hours per horizon.
@@ -115,7 +116,8 @@ def lole_verdict(
     an outage that was not drawn, so their hours count on that arm too.
 
     ``worst_starts``: the same plan where sets fail to start as often as the worst ones measured
-    (``start_range.raised_by``). A pass needs both arms there as well; the expected hours that miss the goal don't."""
+    (``start_range.raised_by``). A pass needs both arms there as well; the expected hours that miss the goal don't.
+    ``worst_ways``: the same for power that takes the way that loses most (E4-41)."""
     lole = float(lole_h)
     target = float(target_h)
     hi = float(lole_ci[1]) if lole_ci is not None else math.nan
@@ -130,10 +132,11 @@ def lole_verdict(
         out["verdict"] = "miss"
         return out
     rare_h = sum(float(r["upper_h"]) for r in rare_outages or ())
-    if worst_starts:
-        there = worst_starts.get("event_h")
-        event_h = None if event_h is None or there is None else max(event_h, there)
-        lole = max(lole, float(worst_starts["lole_hours"]))
+    for other in (worst_ways, worst_starts):
+        if other:
+            there = other.get("event_h")
+            event_h = None if event_h is None or there is None else max(event_h, there)
+            lole = max(lole, float(other["lole_hours"]))
     if confident or (event_h is not None and lole + float(event_h) + rare_h <= target):
         out["verdict"] = "pass"
         return out
@@ -142,6 +145,9 @@ def lole_verdict(
         # Only so at the worst values: no number of draws settles that.
         from services.adequacy.start_range import HELD
 
+        if worst_ways and float(worst_ways["lole_hours"]) > target:
+            out["settle_reason"] = worst_ways["held"]
+            return out
         out["held_starts"] = True
         out["settle_reason"] = HELD
         return out

@@ -621,9 +621,9 @@ def with_rare_outages(
     thrown away. The lines it would have lowered stay as they are."""
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
-    res, inputs = _at_worst_ways(res, inputs, run, areas, n, whole)
+    res, inputs, ways = _at_worst_ways(res, inputs, run, areas, n, whole)
     res, inputs, held = _at_worst_starts(res, inputs, run, areas, stop_event, n, whole)
-    rare = rare_outages(inputs, n, areas=areas) + held
+    rare = rare_outages(inputs, n, areas=areas) + ways + held
     if not rare:
         return res
     rare = sharpened(
@@ -633,27 +633,34 @@ def with_rare_outages(
 
 
 def _at_worst_ways(res: dict, inputs, run, areas, n: int, whole=None) -> tuple:
-    """``(res, inputs)`` whose upper end holds whichever way the power takes to a load (E4-41). Stopped before that is
-    known, there is no upper end: ``BatchStopped``."""
-    from services.adequacy.lossy_run import worst_ways, worst_ways_text
+    """``(res, inputs, lines)`` whose upper end holds whichever way the power takes to a load (E4-41). Stopped before
+    that is known, any hour may be short."""
+    from services.adequacy.lossy_run import HELD, WAYS, worst_ways, worst_ways_text
     from services.adequacy.mc import BatchStopped
-    from services.adequacy.start_range import ends_of
+    from services.adequacy.start_range import ends_of, unknown
 
     worst = worst_ways(inputs) if n else None
     if worst is None:
-        return res, inputs
-    there = run(worst, areas, n)
-    if int(there["n_samples"]) < n:
-        raise BatchStopped
+        return res, inputs, []
+    try:
+        there = run(worst, areas, n)
+        stopped = int(there["n_samples"]) < n
+    except BatchStopped:
+        stopped = True
+    if stopped:
+        return res, worst, [unknown(inputs, WAYS, WAYS)]
     there = whole(there) if whole else there
     hours = float(there["lole_hours"]) / (float(inputs.nyears) or 1.0)
     out = ends_of(res, there)
     out["worst_ways"] = {
+        "lole_hours": float(there["lole_hours"]),
         "lole_h_per_year": hours,
+        "event_h": there.get("event_h"),
         "range_h": out["lole_ci"],
         "text": worst_ways_text(hours),
+        "held": HELD,
     }
-    return out, worst
+    return out, worst, []
 
 
 def _at_worst_starts(
@@ -687,9 +694,10 @@ def _at_worst_starts(
 def sharpened(res: dict, rare, inputs, run, **kw) -> list[RareOutage]:
     """``_sharpened`` for the outages among ``rare``; no run lowers the line of separated parts, and the one for
     failed starts has had its own (``start_range``)."""
+    from services.adequacy.lossy_run import WAYS
     from services.adequacy.start_range import STARTS
 
-    fixed = (APART, STARTS)
+    fixed = (APART, STARTS, WAYS)
     apart = [line for line in rare if line.kind in fixed]
     outages = [line for line in rare if line.kind not in fixed]
     if not outages:

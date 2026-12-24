@@ -717,6 +717,11 @@ export function McPanel() {
                   {result.maintenance.summary}.
                 </span>
               )}
+              {m.worst_ways && (
+                <span data-testid="mc-worst-ways" className="text-[10px] text-muted self-end">
+                  {m.worst_ways.text}
+                </span>
+              )}
               {m.worst_starts && (
                 <span data-testid="mc-worst-starts" className="text-[10px] text-muted self-end">
                   {m.worst_starts.text}
@@ -805,6 +810,11 @@ export function McPanel() {
               {m?.rare_outages?.some(r => r.kind !== 'separated parts') && (
                 <p className="text-[10px] text-muted" data-testid="elcc-rare-outages">
                   Rare outages are not in the baseline ranges of this table, so their upper ends can be too low.
+                </p>
+              )}
+              {m?.worst_ways && (
+                <p className="text-[10px] text-muted" data-testid="elcc-worst-ways">
+                  These credits count the losses of the cable or transformer that loses least, where power has several ways.
                 </p>
               )}
               {m?.worst_starts && (

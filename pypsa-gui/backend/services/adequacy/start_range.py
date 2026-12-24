@@ -328,7 +328,7 @@ def line(inputs, before, run, *, areas=(), least, stop_event=None, draws=None):
     return dataclasses.replace(bound, hours=hours, mwh=mwh)
 
 
-def unknown(inputs):
+def unknown(inputs, name=NAME, kind=STARTS):
     """Stopped before anything could be said: any hour may be short."""
     from services.adequacy.rare_outages import RareOutage
 
@@ -336,8 +336,8 @@ def unknown(inputs):
     load = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
     spans = [slice(a, b) for _label, a, b in inputs.periods]
     return RareOutage(
-        NAME,
-        STARTS,
+        name,
+        kind,
         (1.0,) * len(spans),
         tuple(float(weights[x].sum()) for x in spans),
         tuple(float((weights[x] * load[x]).sum()) for x in spans),

@@ -761,8 +761,6 @@ def _stage_mc_certify(st: _Study) -> None:
             res, inputs, _again,
             areas=tuple(zonal.areas) if zonal is not None else (),
             passes=_passes, stop_event=st.stop_event, whole=_whole)
-    except mc_mod.BatchStopped:
-        return _stopped()
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("the rare outages' upper end failed")
         return _not_established(f"MC certification failed: {exc}",

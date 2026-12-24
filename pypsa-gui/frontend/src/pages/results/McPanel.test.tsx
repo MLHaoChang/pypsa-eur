@@ -541,6 +541,15 @@ describe('McPanel ELCC table', () => {
       .toBe('These credits use the assumed chance that a generator fails to start, not the worst one measured.')
   })
 
+  it('says what the way that loses most does', async () => {
+    const text = 'If it always took the one that loses most, 19 h/yr would be expected.'
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!,
+      metrics: { ...METRICS, worst_ways: { lole_h_per_year: 19, text } } } })
+    await openPanel()
+    expect((await screen.findByTestId('mc-worst-ways')).textContent).toBe(text)
+    expect(screen.getByTestId('elcc-worst-ways').textContent).toContain('loses least')
+  })
+
   it('states that credits do not add up', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue(DONE)
     await openPanel()

@@ -230,3 +230,30 @@ def test_a_simulated_grid_that_ends_behind_the_feeder_saves_its_loss(hub, short)
     assert z is not None and [p.buses for p in z.hub.parts] == [{"it"}]
     res = mc_zonal.zonal_mc_adequacy(z, draws=20, seed=0)
     assert res["lole_hours"] == short
+
+
+def test_a_goal_that_only_the_better_way_meets_is_held():
+    from services.adequacy.lole_verdict import lole_verdict
+    from services.adequacy.lossy_run import HELD
+
+    ways = {"lole_hours": 5.0, "event_h": 1.0, "held": HELD}
+    got = lole_verdict(1.0, [0.5, 6.0], 3.0, 1.0, 500, 2000, worst_ways=ways)
+    assert got["verdict"] == "not_confident" and got["settle_reason"] == HELD
+    ways["lole_hours"] = 1.5
+    got = lole_verdict(1.0, [0.5, 3.5], 3.0, 1.0, 500, 2000, worst_ways=ways)
+    assert got["verdict"] == "pass"
+
+
+def test_a_stop_before_the_poorer_way_is_known_leaves_every_hour_open():
+    from services.adequacy.mc import BatchStopped, exactly, mc_adequacy
+    from services.adequacy.rare_outages import with_rare_outages
+
+    n = _site(0.98, hub=12.0)
+    n.add("Link", "poor", bus0="mv", bus1="it", p_nom=30.0, efficiency=0.9)
+    x = sampled_fleet(n)
+
+    def stopped(*_):
+        raise BatchStopped
+
+    res = with_rare_outages(mc_adequacy(x, **exactly(20), seed=0), x, stopped)
+    assert res["lole_ci"][1] >= HOURS
