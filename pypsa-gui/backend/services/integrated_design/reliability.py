@@ -1,0 +1,310 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+The hours and the energy a year one set of units leaves the site short, from one common set of outage draws.
+
+``fleet_of`` freezes the network with every offered unit in it, each with its own outages. A set of units is then a set
+of left-out ones on the same draws, so two sets differ by their units only.
+
+**The feeders of a must-stay-on bus** are drawn like every unit, so what stands behind them is simulated with them.
+
+**A battery** is held: nothing in the project says that it starts by itself when something fails. The figure is that
+without any battery, and the one with the full help of all of them stands beside it. What a held battery still does,
+such as serving a part of the site that is cut off, lies between the two, so the range goes from the good end of the
+one to the bad end of the other, and nothing is decided on a battery that may or may not help.
+
+**The range** of a mean of draws is the gamma interval for weighted sums (Fay and Feuer, Statistics in Medicine 16,
+1997), which holds with few events too. Under ten draws with a shortfall, one more event counts as the whole horizon.
+
+Every modelled period starts with full stores. No load flow, one investment period.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.stats import chi2
+
+from services.adequacy import critical_feeders as cf
+from services.adequacy import mc
+from services.adequacy.link_supply import assemble_fleet, fleet_side, loop_scope
+from services.integrated_design import contracts as C
+from services.integrated_design import search as S
+
+#: Under this many draws with a shortfall, the next one could be the worst there is.
+FEW = 10
+#: The chance of error at each end of a range, at a look and at the confirmation.
+AT_A_LOOK, AT_THE_END = 0.005, 0.025
+#: Draws times hours of one batch: 20,000 draws of a week. A longer horizon is drawn in more batches.
+CELLS = 20_000 * 168
+
+
+class NotSupported(ValueError):
+    """The network has something this engine cannot judge; the message says what."""
+
+
+@dataclass(frozen=True)
+class Sums:
+    """One figure over some draws, in sums: two of them add up."""
+
+    draws: int
+    total: float
+    squares: float
+    heaviest: float
+    short: int
+
+    def __add__(self, other: Sums) -> Sums:
+        return Sums(
+            self.draws + other.draws,
+            self.total + other.total,
+            self.squares + other.squares,
+            max(self.heaviest, other.heaviest),
+            self.short + other.short,
+        )
+
+
+def sums_of(values: np.ndarray) -> Sums:
+    return Sums(
+        values.size,
+        float(values.sum()),
+        float((values**2).sum()),
+        float(values.max(initial=0.0)),
+        int((values > 0).sum()),
+    )
+
+
+@dataclass(frozen=True)
+class Range:
+    value: float
+    low: float
+    high: float
+
+
+def range_of(sums: Sums, most: float, chance: float) -> Range:
+    """The mean and its range, with the chance of error ``chance`` at each end. ``most``: what a draw can hold at the
+    most."""
+    mean, variance = sums.total / sums.draws, sums.squares / sums.draws**2
+    low = 0.0
+    if sums.total > 0:
+        scale = variance / (2 * mean)
+        low = scale * float(chi2.ppf(chance, mean / scale))
+    one = (most if sums.short < FEW else sums.heaviest) / sums.draws
+    scale = (variance + one**2) / (2 * (mean + one))
+    high = scale * float(chi2.ppf(1 - chance, (mean + one) / scale))
+    return Range(mean, min(low, mean), max(mean, min(high, most)))
+
+
+@dataclass(frozen=True)
+class Figure:
+    """One figure a year: with every battery held, which counts, and with the help of all of them. ``matters``: whether
+    the batteries changed it in some draw."""
+
+    held: Range
+    helped: Range
+    matters: bool
+
+    @property
+    def low(self) -> float:
+        """The good end: that of the figure with the help."""
+        return min(self.helped.low, self.held.low)
+
+
+@dataclass(frozen=True)
+class Yearly:
+    """Hours short and MWh not supplied, a year."""
+
+    hours: Figure
+    energy: Figure
+    draws: C.Draws
+
+
+class Fleet:
+    """The frozen inputs, and which unit, store, park or feeder belongs to which candidate."""
+
+    def __init__(
+        self,
+        inputs: mc.MCInputs,
+        members: Mapping[str, tuple[str, ...]],
+        *,
+        demand_mwh: float,
+        seed: int = 0,
+        stopped: Callable[[], bool] = lambda: False,
+        a_look: int = S.DRAWS_A_LOOK,
+        confirming: int = S.CONFIRMING_DRAWS,
+    ):
+        self.inputs, self.members = inputs, dict(members)
+        self.seed, self.stopped = seed, stopped
+        self.a_look, self.confirming = a_look, confirming
+        self.years = float(inputs.nyears)
+        #: What a draw can hold at the most, over the horizon: every hour, and the whole demand.
+        self.most = (math.fsum(inputs.weights), demand_mwh * self.years)
+        self._unit = {u.name: i for i, u in enumerate(inputs.units)}
+        self._stores = frozenset(s.name for s in inputs.storage)
+        self._batch = max(1, min(a_look, CELLS // inputs.residual.size))
+        self._found: dict[tuple, tuple[Sums, Sums]] = {}
+
+    def look(self, units: C.UnitSet, looks: int) -> Yearly:
+        """The figures of a set after ``looks`` looks: the draws of the earlier ones and as many new ones."""
+        parts = [(self.seed, k) for k in range(looks)]
+        return self._yearly(units, parts, self.a_look, AT_A_LOOK, S.LOOKS)
+
+    def confirm(self, units: C.UnitSet) -> Yearly:
+        """The figures of a set on draws no look has used, by a seed of their own."""
+        return self._yearly(
+            units, [(self.seed + 1, 0)], self.confirming, AT_THE_END, looks=1
+        )
+
+    def _yearly(self, units, parts, draws: int, chance: float, looks: int) -> Yearly:
+        out = frozenset(
+            name
+            for cid, names in self.members.items()
+            for name in names[units.counts.get(cid, 0) :]
+        )
+        held = self._summed(out | self._stores, parts, draws)
+        helped = self._summed(out, parts, draws)
+        figures = [
+            Figure(self._a_year(a, most, chance), self._a_year(b, most, chance), a != b)
+            for a, b, most in zip(held, helped, self.most, strict=True)
+        ]
+        return Yearly(
+            *figures,
+            C.Draws(draws * len(parts), parts[0][0], 1 - 2 * chance * looks, looks),
+        )
+
+    def _a_year(self, sums: Sums, most: float, chance: float) -> Range:
+        got = range_of(sums, most, chance)
+        return Range(*(x / self.years for x in dataclasses.astuple(got)))
+
+    def _summed(self, out: frozenset[str], parts, draws: int) -> tuple[Sums, Sums]:
+        found = [self._part(out, part, draws) for part in parts]
+        hours, energy = found[0]
+        for h, e in found[1:]:
+            hours, energy = hours + h, energy + e
+        return hours, energy
+
+    def _part(self, out: frozenset[str], part, draws: int) -> tuple[Sums, Sums]:
+        """The draws of one look, or of the confirmation, kept: two sets that differ by a battery only have the same
+        figures without batteries."""
+        key = out, part
+        if key not in self._found:
+            hours = energy = Sums(0, 0.0, 0.0, 0.0, 0)
+            for k in range(math.ceil(draws / self._batch)):
+                if self.stopped():
+                    raise S.Stopped
+                size = min(self._batch, draws - k * self._batch)
+                h, e = self._draw(out, (*part, k), size)
+                hours, energy = hours + sums_of(h), energy + sums_of(e)
+            self._found[key] = hours, energy
+        return self._found[key]
+
+    def _draw(
+        self, out: frozenset[str], stream: tuple[int, int, int], size: int
+    ) -> tuple:
+        inputs, (seed, *key) = self.inputs, stream
+        parks = [inputs.vre_profiles[x] for x in out if x in inputs.vre_profiles]
+        return mc.simulate(
+            dataclasses.replace(
+                inputs,
+                # What a park gives is taken off the load beforehand, so one that is not there gives it back.
+                residual=np.sum([inputs.residual, *parks], axis=0),
+                pockets=tuple(_without(p, out) for p in inputs.pockets),
+            ),
+            draws=size,
+            # Made anew for every call: the sampler spawns from it, so a kept one would give other draws.
+            seed=np.random.SeedSequence(seed, spawn_key=key),
+            exclude=frozenset(self._unit[x] for x in out if x in self._unit),
+            exclude_storage=out & self._stores,
+        )
+
+
+def _without(p: mc.PocketSpec, out: frozenset[str]) -> mc.PocketSpec:
+    """The pocket without the feeders in ``out``."""
+    there = [k for k, f in enumerate(p.feeders) if f[0] not in out]
+    return dataclasses.replace(
+        p,
+        feeders=tuple(p.feeders[k] for k in there),
+        feeder_mw=tuple(p.feeder_mw[k] for k in there) if p.feeder_mw else (),
+    )
+
+
+def fleet_of(
+    n, cfg, members: Mapping[str, tuple[str, ...]], *, demand_mwh: float, **options
+) -> Fleet:
+    """``n`` with every offered unit in it (``members``: the component names per candidate, in the order they are
+    added), frozen. ``demand_mwh``: its electrical demand a year. Raises ``NotSupported`` for what this engine cannot
+    judge."""
+    from services.adequacy.copt import must_take_generators
+
+    if len(getattr(n, "investment_periods", [])):
+        raise NotSupported("The design cannot be worked out for a site in stages yet.")
+    scope = loop_scope(n)
+    side = fleet_side(n, scope)
+    offered = {x for names in members.values() for x in names}
+    parks = [x for x in must_take_generators(side) if x in offered]
+    inputs = assemble_fleet(n, scope, side=side, vre_assets=parks, cfg=cfg)
+    if not inputs.nyears > 0:
+        raise NotSupported("The modelled hours have no length, so there is no year.")
+    inputs = dataclasses.replace(inputs, pockets=_pockets(n, scope, inputs, cfg))
+    fleet = Fleet(inputs, members, demand_mwh=demand_mwh, **options)
+    feeders = {f[0] for p in inputs.pockets for f in p.feeders}
+    known = {*fleet._unit, *fleet._stores, *inputs.vre_profiles, *feeders}
+    if lost := offered - known:
+        raise NotSupported(
+            f"The simulation does not know what {', '.join(sorted(lost))} adds."
+        )
+    return fleet
+
+
+def _pockets(n, scope, inputs, cfg) -> tuple[mc.PocketSpec, ...]:
+    """Every must-stay-on bus behind feeders, with their outages drawn. The certificate adds those with nothing of their
+    own by a formula; here they are drawn too, so that a set with and one without a battery there compare."""
+    from services.adequacy.eh_stages import _critical_pockets
+
+    rows = {str(r["name"]): r for r in scope.critical_feeders}
+    chained = sorted(x for x, r in rows.items() if r.get("chained"))
+    if chained:
+        raise NotSupported(
+            f"{', '.join(chained)} feeds a must-stay-on bus through a bus without supply. Its outages cannot be drawn."
+        )
+    pockets = _critical_pockets(n, scope, inputs, cfg=cfg)
+    specs = {
+        s.name: s
+        for s in cf.mc_pocket_specs(n, scope.critical_feeders, pockets, inputs)
+    }
+    out = []
+    for p in pockets:
+        name = cf.mc_pocket_name(p)
+        if name in specs:
+            out.append(specs[name])
+            continue
+        live = [f for f in p.feeders if rows[f]["model"] != cf.NO_CAPACITY]
+        unknown = [f for f in live if rows[f].get("q") is None]
+        if p.bound or unknown:
+            why = (
+                f"{', '.join(unknown)} has no failure data"
+                if unknown
+                else "the simulation does not know every unit behind it"
+            )
+            raise NotSupported(
+                f"The outages of {', '.join(p.feeders)}, in front of {name}, cannot be drawn: {why}."
+            )
+        load = np.asarray(p.load, dtype=float)
+        out.append(
+            mc.PocketSpec(
+                name,
+                tuple(
+                    (f, float(rows[f]["q"]), float(rows[f]["mttr_hours"])) for f in live
+                )
+                # Without one that carries anything the bus is on its own in every hour.
+                or ((p.feeders[0], 0.0, 1.0),),
+                load,
+                feeder_mw=tuple(p.feeder_mw[f] for f in live or p.feeders[:1])
+                if p.feeder_mw
+                else (),
+            )
+        )
+    return tuple(out)

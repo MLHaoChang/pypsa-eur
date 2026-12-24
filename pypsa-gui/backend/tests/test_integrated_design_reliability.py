@@ -1,0 +1,272 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The hours short of a set of units, against known answers, and the range around a mean of few events."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+import project_templates.eh_templates as T
+from services.adequacy import mc
+from services.adequacy.copt import CoptUnit
+from services.integrated_design import contracts as C
+from services.integrated_design import reliability as R
+from services.integrated_design.candidates import offer
+from services.integrated_design.search import Stopped
+from services.solver_service import SolverConfig
+
+HOURS = 168
+NONE = C.UnitSet()
+G1 = CoptUnit(name="g1", capacity_mw=10.0, q=0.0, mttr_hours=12.0)
+
+
+def unit(name, q, mw=10.0, mttr=12.0):
+    return CoptUnit(name=name, capacity_mw=mw, q=q, mttr_hours=mttr)
+
+
+def battery(name="b", mw=4.0, mwh=40.0):
+    return mc.StorageSpec(name, mw, mwh, 1.0, 1.0)
+
+
+def behind(*feeders, load=4.0, **own):
+    """A must-stay-on bus of 4 MW behind ``feeders``."""
+    return mc.PocketSpec("crit", tuple(feeders), np.full(HOURS, load), **own)
+
+
+def fleet(units=(G1,), load=10.0, pockets=(), stores=(), parks=None, members=None, **kw):  # fmt: skip
+    """One bus, a week, each hour standing for 52 of a year."""
+    inputs = mc.MCInputs(
+        units=tuple(units),
+        residual=np.full(HOURS, load),
+        weights=np.full(HOURS, 8760 / HOURS),
+        periods=(("ALL", 0, HOURS),),
+        storage=tuple(stores),
+        nyears=1.0,
+        pockets=tuple(pockets),
+        vre_profiles=parks or {},
+    )
+    return R.Fleet(inputs, members or {}, demand_mwh=load * 8760, **kw)
+
+
+def holds(figure, true):
+    assert figure.held.low <= true <= figure.held.high
+
+
+# --- the range ------------------------------------------------------------------------------------------------------
+
+
+def test_no_event_leaves_the_exact_upper_end_of_a_poisson_count():
+    """No event in n draws: the rate is under -ln(chance) / n, here times the whole horizon."""
+    got = R.range_of(R.sums_of(np.zeros(1000)), most=8760, chance=0.025)
+    assert (got.value, got.low) == (0.0, 0.0)
+    assert got.high == pytest.approx(8760 * -math.log(0.025) / 1000)
+
+
+def test_events_of_one_size_have_the_range_of_a_poisson_count():
+    """12 events: Garwood's exact interval, 6.20 to 20.96."""
+    got = R.range_of(R.sums_of(np.r_[np.ones(12), np.zeros(988)]), 1.0, 0.025)
+    assert (got.low * 1000, got.high * 1000) == pytest.approx((6.201, 20.962), abs=1e-3)
+
+
+def test_under_ten_events_the_next_one_can_be_the_worst_there_is():
+    nine = R.sums_of(np.r_[np.ones(9), np.zeros(991)])
+    ten = R.sums_of(np.r_[np.ones(10), np.zeros(990)])
+    assert R.range_of(nine, 100.0, 0.025).high > 5 * R.range_of(ten, 100.0, 0.025).high
+
+
+def test_the_range_is_never_more_than_everything():
+    got = R.range_of(R.sums_of(np.full(5, 8760.0)), 8760.0, 0.025)
+    assert got.value == got.high == 8760.0
+
+
+@pytest.mark.parametrize("rate", [0.0005, 0.002, 0.02])
+def test_the_true_mean_is_seldom_outside_the_range(rate):
+    """300 seeds with 10, 40 or 400 events of very different sizes: at most 5 % miss on either side of a 95 % range."""
+    above = below = 0
+    for seed in range(300):
+        rng = np.random.default_rng(seed)
+        x = np.where(rng.random(20_000) < rate, rng.exponential(1.0, 20_000), 0.0)
+        got = R.range_of(R.sums_of(x), 50.0, 0.025)
+        above += rate > got.high
+        below += rate < got.low
+    assert above <= 15 and below <= 15
+
+
+def test_two_parts_of_the_draws_add_up():
+    x = np.random.default_rng(1).exponential(1.0, 100) * (np.arange(100) % 3 == 0)
+    a, b, both = R.sums_of(x[:30]), R.sums_of(x[30:]), R.sums_of(x)
+    assert (a + b).total == pytest.approx(both.total)
+    assert (a + b).squares == pytest.approx(both.squares)
+    assert [(s.draws, s.heaviest, s.short) for s in (a + b, both)] == [
+        (100, x.max(), 34)
+    ] * 2
+
+
+# --- known answers --------------------------------------------------------------------------------------------------
+
+
+def test_one_unit_that_fails_a_tenth_of_the_time():
+    got = fleet([unit("g1", 0.1)]).look(NONE, 1)
+    holds(got.hours, 876.0)
+    holds(got.energy, 8760.0)
+    assert got.hours.held.value == pytest.approx(876.0, rel=0.05)
+    assert not got.hours.matters
+    assert got.draws == C.Draws(20_000, 0, 0.95, 5)
+
+
+def test_a_generator_behind_the_feeder_is_short_only_when_both_are_out():
+    own = behind(("f", 0.05, 24.0), units=("g2",))
+    got = fleet([G1, unit("g2", 0.1, mw=4.0)], pockets=[own]).look(NONE, 1)
+    holds(got.hours, 8760 * 0.05 * 0.1)
+    assert got.hours.held.value == pytest.approx(43.8, rel=0.15)
+
+
+def test_a_second_feeder_on_offer_joins_the_first():
+    pair = behind(("f", 0.05, 24.0), ("f2", 0.05, 24.0))
+    f = fleet(pockets=[pair], members={"f2": ("f2",)})
+    holds(f.look(NONE, 1).hours, 438.0)
+    holds(f.look(C.UnitSet({"f2": 1}), 1).hours, 8760 * 0.05**2)
+
+
+def test_a_feeder_left_out_takes_its_size_with_it():
+    """The second feeder alone could carry the bus; the first cannot, so without the second it is short all year."""
+    size = (np.full(HOURS, 1.0), np.full(HOURS, 9.0))
+    pair = behind(("f", 0.0, 1.0), ("f2", 0.0, 1.0), feeder_mw=size)
+    f = fleet(pockets=[pair], members={"f2": ("f2",)})
+    assert f.look(NONE, 1).hours.held.value == pytest.approx(8760)
+    assert f.look(C.UnitSet({"f2": 1}), 1).hours.held.value == 0
+
+
+def test_a_unit_left_out_does_not_change_the_draws_of_the_others():
+    three = [unit(f"g{k}", 0.1) for k in range(3)]
+    f = fleet(three, members={"g": ("g1", "g2")})
+    alone = fleet(three[:1]).look(NONE, 1)
+    assert f.look(NONE, 1).hours == alone.hours
+    assert f.look(C.UnitSet({"g": 1}), 1).hours.held.high < alone.hours.held.low
+
+
+def test_a_park_that_is_not_there_gives_the_load_back():
+    """What a park gives is taken off the load beforehand: 10 MW of load, 4 of them from a park on offer."""
+    f = fleet(
+        [unit("g1", 0.0, mw=6.0)],
+        load=6.0,
+        parks={"sun": np.full(HOURS, 4.0)},
+        members={"sun": ("sun",)},
+    )
+    assert f.look(NONE, 1).hours.held.value == pytest.approx(8760)
+    assert f.look(C.UnitSet({"sun": 1}), 1).hours.held.value == 0
+
+
+# --- a battery ------------------------------------------------------------------------------------------------------
+
+
+def test_a_battery_is_held_and_its_help_stands_beside():
+    f = fleet([unit("g1", 0.1)], stores=[battery(mw=10.0)], members={"b": ("b",)})
+    without, with_it = f.look(NONE, 1).hours, f.look(C.UnitSet({"b": 1}), 1).hours
+    assert with_it.held == without.held
+    assert with_it.matters and not without.matters
+    assert with_it.helped.value < 0.9 * without.held.value
+    assert with_it.low == with_it.helped.low < with_it.held.low
+
+
+def test_the_help_of_a_battery_behind_a_feeder_against_the_chain():
+    """4 MW and 40 MWh serve the 4 MW bus for ten hours. An hour in an outage is short when the ten before it were in
+    it too: q * (1 - 1/24)**10. The first ten of the week never are."""
+    own = behind(("f", 0.05, 24.0), stores=("b",))
+    got = fleet(
+        [unit("g1", 0.0, mw=20.0)],
+        pockets=[own],
+        stores=[battery()],
+        members={"b": ("b",)},
+    ).look(C.UnitSet({"b": 1}), 1)
+    back = mc.transition_probs(0.05, 24.0).p_repair
+    true = 8760 * 0.05 * (1 - back) ** 10 * (HOURS - 10) / HOURS
+    assert got.hours.helped.value == pytest.approx(true, rel=0.1)
+    holds(got.hours, 438.0)
+
+
+# --- the draws ------------------------------------------------------------------------------------------------------
+
+
+def test_a_later_look_keeps_the_draws_of_the_earlier_ones():
+    f = fleet([unit("g1", 0.001)], a_look=500)
+    one, two, both = f._part(frozenset(), (0, 0), 500), f._part(frozenset(), (0, 1), 500), f.look(NONE, 2)  # fmt: skip
+    assert one != two
+    assert both.hours.held.value == pytest.approx((one[0] + two[0]).total / 1000)
+    assert both.draws.count == 1000
+
+
+def test_the_batches_of_one_look_are_different_draws():
+    f = fleet([unit("g1", 0.1)], a_look=100)
+    f._batch = 50
+    seen = []
+    draw = f._draw
+    f._draw = lambda *a: seen.append(draw(*a)) or seen[-1]
+    assert f.look(NONE, 1).draws.count == 100
+    # Once with and once without the batteries, of which there are none: the second is the first.
+    assert len(seen) == 2 and not np.array_equal(seen[0][0], seen[1][0])
+
+
+def test_the_confirmation_uses_draws_no_look_has_seen():
+    f = fleet([unit("g1", 0.1)], a_look=200, confirming=200)
+    seen, fresh = f.look(NONE, 5), f.confirm(NONE)
+    assert fresh.draws == C.Draws(200, 1, 0.95, 1)
+    parts = {f._part(frozenset(), (0, k), 200)[0].total for k in range(5)}
+    assert fresh.hours.held.value * 200 not in parts
+    assert seen.draws.count == 1000
+
+
+def test_a_stopped_run_gives_no_figure():
+    with pytest.raises(Stopped):
+        fleet(stopped=lambda: True).look(NONE, 1)
+
+
+# --- from a network -------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def dc():
+    n = T.BUILDERS["eh_datacenter"]()
+    cfg = SolverConfig()
+    got = offer(n, cfg)
+    return got, R.fleet_of(got.network, cfg, got.members, demand_mwh=438_000)
+
+
+def test_a_transformer_that_alone_feeds_a_bus_is_drawn_and_a_second_one_relieves_it(dc):
+    offered, f = dc
+    (second,) = (c.id for c in offered.candidates if c.kind == "transformer")
+    one, two = f.look(NONE, 1), f.look(C.UnitSet({second: 1}), 1)
+    gone = one.hours.held.value - two.hours.held.value
+    (pocket,) = f.inputs.pockets
+    q = pocket.feeders[0][1]
+    assert gone == pytest.approx(8760 * q, rel=0.5)
+    assert two.hours.held.high < one.hours.held.low
+
+
+def test_every_offered_unit_is_known_to_the_simulation(dc):
+    offered, f = dc
+    n = offered.network
+    with pytest.raises(R.NotSupported, match="does not know what ghost adds"):
+        R.fleet_of(n, SolverConfig(), {"x": ("ghost",)}, demand_mwh=1.0)
+    assert {len(v) for v in f.members.values()} == {
+        c.max_units for c in offered.candidates
+    }
+
+
+def test_a_site_in_stages_is_refused_by_name():
+    n = T.BUILDERS["eh_microgrid_staged"]()
+    with pytest.raises(R.NotSupported, match="in stages"):
+        R.fleet_of(n, SolverConfig(), {}, demand_mwh=1.0)
+
+
+def test_a_feeder_without_failure_data_is_refused_by_name():
+    n = T.BUILDERS["eh_datacenter"]()
+    (name,) = [x for x in n.links.index if n.links.at[x, "bus1"] == "it_bus"]
+    for column in [c for c in n.links if "outage" in c or "mttr" in c.lower()]:
+        n.links.loc[name, column] = np.nan
+    n.links.loc[name, "carrier"] = "unknown"
+    with pytest.raises(R.NotSupported, match=f"{name} has no failure data"):
+        R.fleet_of(n, SolverConfig(), {}, demand_mwh=1.0)
