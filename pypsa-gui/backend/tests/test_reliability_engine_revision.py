@@ -679,3 +679,8 @@ def test_a_study_whose_table_took_plants_at_their_average_is_marked():
               p_max_pu=[0.2 + 0.6 * (h % 2) for h in range(len(n.snapshots))])  # fmt: skip
     assert R.outdated(old, n)
     assert not R.outdated({**old, R.ENGINE_KEY: 8}, n)
+    # No network at hand proves nothing; a fleet that cannot be read is in doubt, so it is marked.
+    assert not R.outdated(old, None)
+    n = _net()
+    n.generators["outage_rate_value"] = 7.0
+    assert R._table_averaged(n)
