@@ -53,7 +53,10 @@ STORED, TEMPLATE, DEFAULT, OVERRIDE = "stored", "template", "default", "override
 def _number(v: Any) -> float | None:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
-    v = float(v)
+    try:
+        v = float(v)
+    except OverflowError:  # a whole number too large for a float
+        return None
     return v if math.isfinite(v) else None
 
 
