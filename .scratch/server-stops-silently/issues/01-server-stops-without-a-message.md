@@ -14,3 +14,9 @@ The page shows "The investment case could not finish" and "Network Error"; the s
 1. Leave a trace: PYTHONFAULTHANDLER=1 for the test server (`pypsa-gui/frontend/scripts/composer-fixture.py`), and its exit code and signal in the journey's failure text. Consider the same for the real server start, written to the app's log.
 2. Read backend.log of that run (artifact) for memory use, the last requests and the solver: a HiGHS solve in a thread, an out-of-memory kill and a native crash look the same from outside.
 3. Run that journey's investment case repeatedly in CI's own environment (`.pixi/envs/test`) until it stops or 50 rounds pass; report the number.
+
+## 24 December, 06:24Z: one cause found
+
+The microgrid journey crashed in a local repeat with the crash trace on (segmentation fault, memory fine). Two requests read a netCDF file at the same moment; `control_strategy.py` `_without_grid` read it without the netCDF lock. Fixed by 81d97f9618, on master since 54f602ad5c. Both crashed heads (3a3cf702, a7b26249) lacked it.
+
+Still open: whether the investment case's crash (#3324) is the same; 50 rounds with the fix; a guard in the tests that fails on any netCDF read or write outside the lock.
