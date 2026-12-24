@@ -156,6 +156,7 @@ def test_the_state_lists_every_deliverable_with_its_next_step_and_blockers(clien
             "label": cat.PACKAGE_LABELS["GC-07"],
             "available": False,
             "state": "pending",
+            "withheld": None,
         }
     ]
 

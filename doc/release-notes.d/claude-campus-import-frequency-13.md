@@ -1,0 +1,5 @@
+* Bug(GridSpine): A campus drafted from a PSS/E or PowerFactory import uses the grid frequency the file states; it was always 50 Hz. On a 60 Hz import the line capacitance was 20 % too high, resonance and scan frequencies were given at 50 Hz, switchgear was checked at the 50 Hz peak factor (2.5, now 2.6), and the rate of change of frequency and the frequency dip came out a sixth too low. For a 2 MW step on one 8 MW, 10 MVA genset with H 1.5 s, 4 % droop and a 0.5 s governor, the rate goes from 3.33 to 4.00 Hz/s and the dip from 1.04 to 1.25 Hz. Fault currents do not change. No template changes. A project imported before this version carries no frequency: import it again, or set `f_hz` in its campus file and draft again.
+
+* Feat(GridSpine): The Excel workbook carries the grid frequency, on the "Horizon and finance" sheet.
+
+* Bug(GridSpine): Drafting a campus again keeps the frequency set in its campus file, also when the import file states another one. The draft's notes name both, or say that the network states none. A file that states no frequency, or one other than 50 or 60 Hz, is named in the notes with the value the draft assumed.
