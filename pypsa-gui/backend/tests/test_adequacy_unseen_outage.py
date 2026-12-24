@@ -9,13 +9,14 @@ How often one outage nobody drew could interrupt the load (integrated design, is
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from services.adequacy import mc, mc_zonal
 from services.adequacy import outage_frequency as of
-from services.adequacy.mc import PocketSpec
+from services.adequacy.mc import PocketSpec, StorageSpec
 from services.adequacy.unseen_outage import _most, most_by_one_outage
 from tests.test_adequacy_outage_frequency import (
     WEEK_W,
@@ -104,6 +105,55 @@ def test_supply_is_never_below_nothing():
     assert _one(_inputs([], load=load, **YEAR)) == 365
 
 
+def _simulated(inputs, out):
+    """The interruptions of a year with the unit or units ``out`` gone throughout."""
+    gone = replace(inputs, units=tuple(u for u in inputs.units if u.name not in out))
+    return of.interruptions(gone, draws=1)["by_period"]["ALL"][of.ALL_LOAD]["per_year"]
+
+
+def test_one_changing_unit_gone_while_the_others_stay():
+    """Sun by day, another supply by night, a flat load."""
+    day = np.where((HOUR >= 8) & (HOUR < 18), 1.0, 0.0)
+    sun, night = _unit("sun", 10.0, profile=day), _unit("night", 10.0, profile=1 - day)
+    x = _inputs([sun, night], **YEAR)
+    assert _simulated(x, {"sun"}) == 365
+    assert _one(x) == 366  # the night supply gone: the year begins and ends with one
+    # Behind a grid area the same.
+    hub, areas = _behind_a_grid([sun, night], **YEAR)
+    assert _one(hub, areas=areas) >= 365
+
+
+def test_changing_units_a_shared_event_takes_down_together():
+    """Four supplies of six hours each: with the first and the third gone a flat load is
+    short twice a day, with one or all of them gone once at most."""
+    units = [
+        _unit(f"u{k}", 10.0, profile=np.where(HOUR // 6 == k, 1.0, 0.0))
+        for k in range(4)
+    ]
+    event = SimpleNamespace(name="both", q=0.001, mttr_hours=50.0, members=(0, 2))
+    x = _inputs(units, **YEAR)
+    assert _simulated(x, {"u0", "u2"}) == 730
+    assert _one(x) == 365
+    assert _one(replace(x, common_cause=(event,))) == 730
+
+
+@pytest.mark.parametrize("batteries", [1, 2])
+def test_a_battery_that_runs_empty_on_the_way(batteries):
+    """It carries the hours just above the level, so the peaks alone are short, and
+    then it is empty and the rest is short as well."""
+    day = [2.0] * 10 + [9.0, 6.0, 9.0] + [6.0] * 5 + [2.0] * 6
+    stay, gone = _unit("a", 4.0), _unit("b", 10.0)
+    bats = [
+        StorageSpec(f"bat{k}", 4.0 / batteries, 14.0 / batteries, 1.0, 1.0)
+        for k in range(batteries)
+    ]
+    x = _inputs([stay, gone], bats, load=day, **YEAR)
+    assert _simulated(x, {"b"}) == 1095
+    # Of two, one can be empty while the other still carries the 6 MW.
+    assert _one(x) == (1095 if batteries == 1 else 1825)
+    assert _one(replace(x, storage=())) == 730
+
+
 def test_maintenance_changes_the_level():
     out = np.zeros(168, dtype=bool)
     out[[20, 60, 100]] = True
@@ -129,6 +179,10 @@ def test_a_grid_area_short_of_supply_brings_its_own_load():
     assert _one(hub, areas=areas) == pytest.approx(WEEK_W)
     grid = replace(areas[0].grid, residual=day)
     assert _one(hub, areas=(replace(areas[0], grid=grid),)) == pytest.approx(365.0)
+    # A flat load there, but more of it is lost on the way by day.
+    lossy = replace(areas[0], delivery_ratio=day / 10.0)
+    flat = replace(grid, residual=np.full(168, 8.0))
+    assert _one(hub, areas=(replace(lossy, grid=flat),)) == pytest.approx(365.0)
     firm = replace(areas[0], firm_import_mw=day)
     assert _one(hub, areas=(firm,)) == pytest.approx(365.0)
 
@@ -137,16 +191,46 @@ def _pocket(load, **kw):
     return PocketSpec("it", (("feeder", 0.01, 100.0),), load, **kw)
 
 
-def test_a_pocket_cut_off_has_a_load_of_its_own():
-    day = DAY[:168]
-    assert _one(_inputs([], load=day, pockets=(_pocket(day),))) == pytest.approx(365.0)
+def test_a_pocket_adds_the_interruptions_of_its_own_load():
+    day, flat = DAY[:168], np.full(168, 5.0)
+    assert _one(_inputs([], load=day, pockets=(_pocket(day),))) == pytest.approx(730.0)
     # The hub's load is flat, so what is outside the pocket peaks by night: eight
     # nights, as the week begins and ends with one.
-    assert _one(_inputs([], pockets=(_pocket(day),))) == pytest.approx(8 * WEEK_W)
-    flat = _pocket(np.full(168, 5.0))
-    assert _one(_inputs([], pockets=(flat,))) == pytest.approx(WEEK_W)
-    narrow = _pocket(np.full(168, 5.0), feeder_mw=(day / 5.0,), back_mw=(FULL,))
-    assert _one(_inputs([], pockets=(narrow,))) == pytest.approx(8 * WEEK_W)
+    assert _one(_inputs([], pockets=(_pocket(day),))) == pytest.approx(365 + 8 * WEEK_W)
+    assert _one(_inputs([], pockets=(_pocket(flat),))) == pytest.approx(2 * WEEK_W)
+    # The feeder leaves 4 MW missing by night and 3 MW by day, which the hub keeps.
+    narrow = _pocket(flat, feeder_mw=(day / 5.0,), back_mw=(FULL,))
+    got = _one(_inputs([], pockets=(narrow,)))
+    assert got == pytest.approx(365 + 8 * WEEK_W)
+
+
+def test_a_pocket_and_the_hub_are_short_at_other_times_of_one_outage():
+    """Sun in the pocket carries its load by day and the hub's peak at noon. With the
+    feeder out the pocket is short by night and the hub at noon."""
+    by_day = np.where((HOUR >= 8) & (HOUR < 18), 1.0, 0.0)
+    load = np.where((HOUR >= 11) & (HOUR < 14), 10.0, 5.0)
+    units = [
+        _unit("sun", 10.0, profile=by_day),
+        _unit("base", 5.0),
+        _unit("night", 5.0, profile=1.0 - by_day),
+    ]
+
+    def site(feeder_mw):
+        size = (np.full(8760, feeder_mw),)
+        p = PocketSpec(
+            "it",
+            (("feeder", 0.0, 50.0),),
+            np.full(8760, 5.0),
+            units=("sun",),
+            feeder_mw=size,
+            back_mw=size,
+        )
+        return _inputs(units, load=load + 5.0, pockets=(p,), **YEAR)
+
+    x = site(20.0)
+    assert _simulated(x, ()) == 0
+    assert _simulated(site(0.0), ()) == 730
+    assert 730 <= _one(x) <= 1096
 
 
 def test_the_critical_load_has_a_number_of_its_own():
