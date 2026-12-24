@@ -449,7 +449,7 @@ def test_a_store_alone_is_storage_too():
     assert R.outdated(_record(**{R.ENGINE_KEY: 7}), n)
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (10, True), (11, False)])
+@pytest.mark.parametrize("made_with, old", [(None, True), (11, True), (12, False)])
 def test_an_older_study_whose_supply_misses_a_load_is_old(made_with, old):
     # Revision 12 (E4-38): the network behind a shut Link no longer feeds the load.
     n = _net()

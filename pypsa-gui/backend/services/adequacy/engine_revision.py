@@ -84,7 +84,7 @@ def outdated(record, n=None) -> bool:
             and (_may_have_passed(report) or _has_critical_feeders(report))
         )
         or (made_with < 8 and not _proved(_no_run_up, n))
-        or (made_with < 11 and not _proved(_reach_does_not_matter, n))
+        or (made_with < 12 and not _proved(_reach_does_not_matter, n))
         or (made_with < 17 and not _proved(_every_load_is_connected, n))
         or not _proved(_every_set_starts, n)
     )
