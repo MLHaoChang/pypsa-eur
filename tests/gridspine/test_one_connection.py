@@ -888,3 +888,32 @@ def test_the_invested_campus_still_says_which_links_the_transformer_stands_for(
     assert [links_of(b) for b in bought if links_of(b)] == [
         ("grid_import", "grid_export")
     ]
+
+
+def test_a_psse_grid_whose_buses_are_named_by_numbers_gives_names_that_are_text(
+    tmp_path,
+):
+    from gridspine.handoff.raw_writer import SECTIONS
+    from gridspine.ingest.psse_import import read_psse
+
+    rows = {
+        "BUS": ["1,'101', 110.0,3", "2,'201', 110.0,1"],
+        "LOAD": ["2,'1',1,1,1,30.0,5.0"],
+        "GENERATOR": [
+            "1,'1',30.0,0.0,99.0,-99.0,1.0,0,100.0,0,1,0,0,1,1,100,200.0,0.0"
+        ],
+        "BRANCH": ["1,2,'1',0.01,0.1,0.0121,100.0"],
+    }
+    lines = [" 0, 100.00, 33, 0, 0, 50", "title", "second"]
+    for section in SECTIONS[33]:
+        lines += [*rows.get(section, []), "0"]
+    (tmp_path / "grid.raw").write_text("\n".join(lines) + "\nQ\n")
+    n = read_psse([tmp_path / "grid.raw"], {}).network
+    n.generators["carrier"] = "gas"
+    n.buses["eh_poc"] = [True, False]
+    n.export_to_netcdf(tmp_path / "grid.nc")
+    text = yaml.safe_dump(draft_campus(pypsa.Network(tmp_path / "grid.nc")).spec)
+    campus = yaml.safe_load(text)["campus"]
+    assert campus["pcc"]["pypsa_name"] == "101"
+    assert [b["pypsa_name"] for b in campus["buses"].values()] == ["201"]
+    build_campus({"campus": campus})
