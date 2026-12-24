@@ -13,7 +13,7 @@ from gridspine.ingest.load_pf import (
     DEFAULT,
     STATED,
     campus_load_pf,
-    links_at_pf_one,
+    link_mvar,
     load_mvar,
     stated_loads,
 )
@@ -196,20 +196,64 @@ def test_a_split_load_of_0_mw_keeps_the_power_factor_of_its_first_unit():
     assert file.loc["a", "pf"] == 0.9
 
 
-def test_a_link_that_draws_power_into_another_carrier_is_named():
-    n = net(a={"p_set": 1.0})
-    bus = n.loads.at["a", "bus"]
+def linked():
+    """20 MW at a power factor of 0.95 draw 6.574 Mvar; at 0.8, 15."""
+    n = net()
+    n.add("Bus", ["ac", "ac2"], v_nom=20.0)
     n.add("Bus", ["h2", "cells"], carrier=["H2", "battery"])
-    n.add("Bus", "lv", carrier="AC")
-    n.add("Link", ["electrolyser", "idle", "tie", "charger", "fuel cell"], bus0=[bus, bus, bus, bus, "h2"],
-          bus1=["h2", "h2", "lv", "cells", bus])
+    return n
+
+
+def link(n, name, p0, bus0="ac", bus1="h2", **kw):
+    n.add("Link", name, bus0=bus0, bus1=bus1, p_nom=100.0, **kw)
+    n.links_t.p0[name] = p0
+
+
+def drawn(n, campus=None):
+    q, table = link_mvar(n, campus)
+    return {b: [round(x, 3) for x in q[b]] for b in q}, table.set_index("load")[["pf", "source"]].T.to_dict("list")
+
+
+def test_a_link_into_another_carrier_draws_mvar_with_its_solved_mw():
+    n = linked()
+    link(n, "electrolyser", [20.0, 0.0, 10.0])
+    link(n, "idle", [0.0, 1e-6, 0.0])
+    link(n, "tie", [5.0, 5.0, 5.0], bus1="ac2")
+    link(n, "charger", [5.0, 0.0, 0.0], bus1="cells")
+    link(n, "off", [9.0, 9.0, 9.0], active=False)
+    n.stores["charger"] = pd.Series(dtype=object)
     n.add("Store", "pack", bus="cells")
-    assert links_at_pf_one(n) == []                                       # not solved: nothing drawn
-    for name, mw in (("electrolyser", 5.0), ("idle", 1e-6), ("tie", 5.0), ("charger", 5.0), ("fuel cell", 5.0)):
-        n.links_t.p0[name] = [0.0, mw, 0.0]
-    assert links_at_pf_one(n) == ["electrolyser", "charger"]
-    n.stores["charger"] = "charger"                                       # a marked storage: a converter, not a load
-    assert links_at_pf_one(n) == ["electrolyser"]
+    n.stores["charger"] = "charger"  # a marked storage: a converter, not a load
+    assert drawn(n) == ({"ac": [6.574, 0.0, 3.287]}, {"electrolyser": [0.95, "assumed"]})
+    n.stores["charger"] = ""
+    assert set(drawn(n)[1]) == {"electrolyser", "charger"}
+
+
+def test_a_link_reads_the_power_factor_typed_in_the_campus_file():
+    n = linked()
+    link(n, "electrolyser", [20.0, 0.0, 10.0])
+    typed = lambda pf, source="user": campus_load_pf(spec(unit("electrolyser", 20, pf, source)))  # noqa: E731
+    assert drawn(n, typed(0.8)) == ({"ac": [15.0, 0.0, 7.5]}, {"electrolyser": [0.8, "campus file"]})
+    assert drawn(n, typed(1)) == ({"ac": [0.0, 0.0, 0.0]}, {"electrolyser": [1.0, "campus file"]})
+    assert drawn(n, typed(0.8, "assumed")) == drawn(n)
+
+
+def test_only_the_power_a_link_draws_counts_at_whichever_port():
+    n = linked()
+    link(n, "two-way", [20.0, -30.0, 0.0])
+    link(n, "fuel cell", [40.0, 40.0, 40.0], bus0="h2", bus1="ac2", efficiency=0.5)
+    assert drawn(n)[0] == {"ac": [6.574, 0.0, 0.0]}
+    # run backwards: takes 20 MW from ac2 for 40 MW of hydrogen
+    n.links_t.p0["fuel cell"] = [-40.0, 40.0, 0.0]
+    assert drawn(n)[0] == {"ac": [6.574, 0.0, 0.0], "ac2": [6.574, 0.0, 0.0]}
+    # a compressor on a further port, 0.1 MW for each MW of gas, and one with an hourly share
+    n = linked()
+    n.add("Bus", "h2b", carrier="H2")
+    link(n, "pipe", [200.0, 100.0, 0.0], bus0="h2", bus1="h2b", bus2="ac", efficiency2=-0.1)
+    link(n, "hvdc", [50.0, 50.0, 50.0], bus1="ac2", bus2="ac", efficiency2=0.0)
+    assert drawn(n) == ({"ac": [6.574, 3.287, 0.0]}, {"pipe": [0.95, "assumed"]})
+    n.links_t.efficiency2 = pd.DataFrame({"pipe": [-0.1, -0.2, 0.0]}, index=n.snapshots)
+    assert drawn(n)[0] == {"ac": [6.574, 6.574, 0.0]}
 
 
 @pytest.mark.parametrize("pf", [math.nan, 0, -0.9, 1.01, True, "0.9", None])

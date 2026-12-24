@@ -8,8 +8,8 @@ replaced by the default. A default is an assumption and is tagged so by the call
 PyPSA gives every load ``q_set`` 0 and leaves an all-default column out of a saved network, so a 0 says nothing by
 itself. It is stated only where ``Q_SET_SOURCE`` has an entry for that load. Another load's demand does not count: a
 demand typed on one load must not move the others to power factor 1. An importer that reads demands from a file says so
-in that column. A Link that draws power (an electrolyser,
-a mill) has no reactive demand in PyPSA, so for it only ``default_load_pf`` applies.
+in that column. A Link that draws power (an electrolyser, a mill) has no reactive demand in PyPSA: it counts at the
+power factor typed in the campus file, else at ``LOAD_PF`` (``link_pf``).
 """
 
 import math
@@ -188,20 +188,55 @@ def _ac(n) -> pd.Series:
     return n.buses["carrier"].fillna("").astype(str).isin(["AC", ""])
 
 
-def links_off_ac(n) -> list[str]:
-    """The Links from an AC bus to another carrier (an electrolyser, a compressor). The campus study drafts each as a
-    load at ``LOAD_PF``; PyPSA gives a Link no Mvar, so elsewhere it counts at power factor 1. The charger of a marked
-    storage is a converter, not a load."""
-    ac = _ac(n)
+def link_draws(n) -> dict[str, list[tuple[str, pd.Series]]]:
+    """
+    What each switched-on Link that joins an AC bus to another carrier (an electrolyser, a compressor) takes from AC
+    buses, by name: per port the bus and the MW there for 1 MW at its bus0, by snapshot. Above 0 times the Link's power
+    is drawn; below is delivered (a fuel cell), and what the machine can do for the voltage there is not counted.
+
+    Between two AC buses a Link carries power on: only a further port counts. The charger of a marked storage is a
+    converter, not a load.
+    """
+    ac, links = _ac(n), n.links
     chargers = set(n.stores["charger"].dropna()) if "charger" in n.stores else set()
-    return [x for x in n.links.index if x not in chargers and ac.get(n.links.at[x, "bus0"], False)
-            and not ac.get(n.links.at[x, "bus1"], True)]
+    ports = [c[3:] for c in links.columns if c.startswith("bus") and c[3:].isdigit()]
+    share = {k: -n.get_switchable_as_dense("Link", "efficiency" if k == "1" else f"efficiency{k}").astype(float).fillna(0.0)
+             for k in ports if k != "0"}
+    out = {}
+    for name in links.index[links["active"].astype(bool)]:
+        at = {k: links.at[name, f"bus{k}"] for k in ports}
+        between = ac.get(at["0"], False) and ac.get(at["1"], False)
+        mine = [(at[k], share[k][name] if k != "0" else pd.Series(1.0, n.snapshots)) for k in ports
+                if ac.get(at[k], False) and not (between and k in ("0", "1"))]
+        if mine and name not in chargers:
+            out[name] = mine
+    return out
 
 
-def links_at_pf_one(n) -> list[str]:
-    """``links_off_ac`` that draw power in the solved dispatch."""
-    p0 = n.links_t["p0"]
-    return [x for x in links_off_ac(n) if x in p0 and p0[x].max() > DRAWS_MW]
+def link_pf(name, campus=None) -> tuple[float, str]:
+    """The power factor a drawing Link counts at and its source: typed in the campus file (``campus_load_pf``), else
+    ``LOAD_PF``, at which the campus study drafts it."""
+    if campus is not None and name in campus.index:
+        return float(campus.at[name, "pf"]), CAMPUS_FILE if campus.at[name, "typed"] else DEFAULT
+    return LOAD_PF, DEFAULT
+
+
+def link_mvar(n, campus=None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The Mvar that the Links of ``link_draws`` take from each AC bus in the solved dispatch, one column per bus, and
+    the rows of ``MVAR_TABLE`` for those that draw at all. An hour without drawn power has 0 Mvar."""
+    p0, by_bus, rows = n.links_t["p0"], {}, []
+    for name, ports in link_draws(n).items():
+        if name not in p0:
+            continue
+        pf, source = link_pf(name, campus)
+        drawn = [(bus, (share * p0[name].astype(float).fillna(0.0)).clip(lower=0.0)) for bus, share in ports]
+        if max(mw.max() for _, mw in drawn) <= DRAWS_MW:
+            continue
+        rows.append({"load": name, "source": source, "pf": pf, "file_zero": False})
+        for bus, mw in drawn:
+            by_bus[bus] = by_bus.get(bus, 0.0) + mw * math.tan(math.acos(pf))
+    return (pd.DataFrame(by_bus, index=n.snapshots, dtype=float),
+            pd.DataFrame(rows, columns=list(MVAR_TABLE)))
 
 
 def buses_behind(n, link, connections=()) -> set[str]:
