@@ -35,7 +35,7 @@ import uuid
 from typing import Any
 
 from services import component_identity, dirty_state
-from services.carrier_kind import ELECTRICITY, carrier_kind
+from services.carrier_kind import ELECTRIC, carrier_kind
 from services.provenance_graph import Pin, pin_stale
 from services.site_scene import frames
 from services.site_scene.contract import SceneError, quantity
@@ -305,7 +305,7 @@ def _resolve(n, target: Any) -> tuple[str, str | None, str | None]:
 
 
 def _electric(carrier: str | None) -> bool:
-    return bool(carrier) and carrier_kind(carrier) == ELECTRICITY
+    return bool(carrier) and carrier_kind(carrier) in ELECTRIC
 
 
 def _findings(n, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

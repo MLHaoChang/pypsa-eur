@@ -22,12 +22,13 @@ export const isH2Carrier = (carrier: string): boolean => H2_CARRIER_RE.test(carr
 const KINDS: [string, RegExp][] = [
   ['hydrogen', /(h2|h₂)(?!o|s\b)|hydrogen/],
   ['ammonia', /ammonia|nh3|nh₃/],
-  ['heat', /heat|steam|thermal|hot water|water tank/],
-  ['cooling', /cool|chill|cold/],
-  ['electricity', /^(ac|dc|el|elec|power|([a-z]+ )*electric(al|ity)?( (grid|network|distribution))*|[elmh]?hv|[lm]v|(low|medium|high) voltage|((home|ev|li ion) )?battery)?$/],
+  ['heat', /(?<![a-z])((district)?heat(ing)?|steam|thermal|hot water|water tanks?)(?![a-z])/],
+  ['cooling', /(?<![a-z])(cool(ing|th|ant)?|chill(ed|er)?|cold)(?![a-z])/],
+  ['battery', /batter|\bbess\b|\bli ion\b/],
+  ['electricity', /^(ac|dc|el|elec|power|([a-z]+ )*electric(al|ity)?( (grid|network|distribution))*|[elmh]?hv|[lm]v|(low|medium|high) voltage)?$/],
   ['co2', /co2|co₂/],
-  ['water', /water|h2o|h₂o/],
-  ['fuel', /gas|methan|ch4|lng|lpg|biomass|waste|wood|oil|diesel|fuel|coal|lignite|kerosene|naphtha|uranium/],
+  ['water', /(?<![a-z])((waste|sea|fresh)?water)(?![a-z])|h2o|h₂o/],
+  ['fuel', /methan|ch4|biomass|diesel|lignite|kerosene|naphtha|uranium|gasoline|(?<![a-z])((bio|syn|nat|erd)?gas|lng|lpg|waste|wood|oil|(bio|syn|e)?fuels?|(char)?coal)(?![a-z])/],
   ['material', /\bore\b|slurry|concentrate/],
 ]
 const ELECTROLYSIS_RE = /electroly/i
@@ -47,8 +48,8 @@ export function isElectrolyser(linkCarrier: string | null | undefined, bus0: str
   const feed = carrierKind(bus0)
   const out = carrierKind(bus1)
   if (feed === 'hydrogen') return false
-  return ELECTROLYSIS_RE.test(linkCarrier ?? '') ? [undefined, 'hydrogen', 'electricity'].includes(out)
-    : out === 'hydrogen' && feed === 'electricity'
+  return ELECTROLYSIS_RE.test(linkCarrier ?? '') ? [undefined, 'hydrogen', 'electricity', 'battery'].includes(out)
+    : out === 'hydrogen' && (feed === 'electricity' || feed === 'battery')
 }
 
 export type BusFilter = 'h2' | 'non-h2' | 'electricity' | 'heat' | 'gas'

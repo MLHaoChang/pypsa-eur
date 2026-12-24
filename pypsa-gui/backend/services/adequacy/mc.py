@@ -542,7 +542,8 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     depth: the day a slack store appears it must not be counted as a resource.
     """
     from services.adequacy.copt import fleet_and_residual
-    from services.adequacy.metrics import electrical_columns, horizon_years
+    from services.adequacy.metrics import horizon_years
+    from services.carrier_kind import electric_buses
     from services.adequacy.slack import is_slack_carrier, is_slack_name
 
     # Phase 12c-0: the LP's demand basis, threaded to the one place demand
@@ -574,7 +575,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
             refuse_bases,
             resolve_outage_params,
         )
-        elec_buses = set(electrical_columns(n, list(n.buses.index)))
+        elec_buses = electric_buses(n)
         # AS-11: a split storage (Store + charger/discharger Links) is read
         # like the equal StorageUnit: power is the charger's row, so its
         # activity and vintages come from the links frame; its outage rate

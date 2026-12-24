@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 from fastapi import HTTPException
 
-from services.carrier_kind import ELECTRICITY, HYDROGEN, bus_kind
+from services.carrier_kind import BATTERY, ELECTRICITY, HYDROGEN, bus_kind
 
 
 # Carrier-keyword sets used to classify loads into energy-vector sections.
@@ -38,6 +38,8 @@ def _load_section(n, load_name: str) -> str:
         kind = bus_kind(n, bus) if bus in n.buses.index else ELECTRICITY
     except Exception:
         kind = ELECTRICITY
+    if kind == BATTERY:
+        return ELECTRICITY
     return kind if kind in (ELECTRICITY, HYDROGEN, "heat") else "other"
 
 

@@ -36,7 +36,7 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
-import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_LABELS } from './islandWords'
+import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS } from './islandWords'
 import type { IslandNote } from '../api/campusElectrical'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
@@ -319,7 +319,7 @@ export default function CampusIslandSection({ name }: { name: string }) {
                     {tagged?.value ?? 'not set'}
                   </span>
                   {tagged?.source === 'assumed' ? <Tag tone="warn">assumed</Tag>
-                    : tagged && <span className="text-muted" data-testid={`island-${field}-source`}>{tagged.source}</span>}
+                    : tagged && <span className="text-muted" data-testid={`island-${field}-source`}>{ISLAND_SOURCE_WORDS[tagged.source] ?? tagged.source}</span>}
                 </div>
               )
             })}
@@ -405,6 +405,17 @@ function UnitControlRows({ units, lists }: {
   )
 }
 
+/** Where the governor model written for PSS/E does worse than the frequency check, above the check's result. */
+function GovernorWarning({ table }: { table: IslandReport['tables'][number] }) {
+  const notes = table.rows.filter(r => r[0] === 'governor_notes').map(r => String(r[1]))
+  if (notes.length === 0) return null
+  return (
+    <div data-testid="island-governor-notes" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-1">
+      {notes.map(x => <p key={x}>{x}</p>)}
+    </div>
+  )
+}
+
 export function IslandReportView({ report }: { report: IslandReport | undefined }) {
   if (!report) return null
   // A table with no rows says nothing a header can; they are named in one line instead.
@@ -435,7 +446,9 @@ export function IslandReportView({ report }: { report: IslandReport | undefined 
               {GROUP_TITLES[t.group] ?? t.group}
             </h3>
           )}
-          <ReportTable table={t} />
+          {t.id === 'freq_summary' && <GovernorWarning table={t} />}
+          {/* the governor's notes stand in the box above; the report's table keeps them */}
+          <ReportTable table={t.id === 'freq_summary' ? { ...t, rows: t.rows.filter(r => r[0] !== 'governor_notes') } : t} />
         </div>
       ))}
     </div>

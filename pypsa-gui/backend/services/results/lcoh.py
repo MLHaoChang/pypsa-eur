@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import re
 
-from services.carrier_kind import ELECTRICITY, HYDROGEN, carrier_kind, quoted
+from services.adequacy.rare_outages import quoted
+from services.carrier_kind import ELECTRIC, HYDROGEN, carrier_kind
 from services.period_utils import (
     active_period_years,
     is_multi_period,
@@ -51,10 +52,10 @@ def _sort_links(n) -> tuple[list[str], list[str]]:
         if feed == HYDROGEN:
             continue
         named, to_h2 = _ELECTROLYSIS.search(own), out == HYDROGEN
-        if (to_h2 or out in (ELECTRICITY, None)) if named else (to_h2 and feed == ELECTRICITY):
+        if (to_h2 or out in {*ELECTRIC, None}) if named else (to_h2 and feed in ELECTRIC):
             sure.append(name)
         elif (feed is None if to_h2
-              else carrier_kind(own) == HYDROGEN and feed == out == ELECTRICITY):
+              else carrier_kind(own) == HYDROGEN and {feed, out} <= ELECTRIC):
             unsure.append(name)
     return sure, unsure
 
@@ -102,7 +103,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     import math
 
     import pandas as _pd
-    from services.compare.economics import hourly_marginal_cost, link_output_t, vom_t
+    from services.compare.economics import hourly_marginal_cost, link_efficiency_t, link_output_t, vom_t
     from services.solver_service import fom_per_horizon
     from services.solver.periodized_costs import periodized_cost_view
 
@@ -284,9 +285,12 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # part of H2 production cost.
         consume = disp.clip(lower=0)
         # H2 out, the same count as the Compare per-asset LCOH (`link_output_t`, issue 18).
-        h2_t = link_output_t(disp, eff, energy_weights)
+        eff_t = link_efficiency_t(n, name, eff, sns)
+        h2_t = link_output_t(disp, eff_t, energy_weights)
         h2_produced_mwh = float(h2_t.sum())
-        idle_below = _IDLE_SHARE * p_nom_opt * eff * energy_weights
+        if isinstance(eff_t, _pd.Series) and h2_produced_mwh > 0:     # the row shows the efficiency it ran at
+            eff = h2_produced_mwh / float((consume * energy_weights).sum())
+        idle_below = _IDLE_SHARE * p_nom_opt * eff_t * energy_weights
         # A built Link that made no H2 still carries its fixed cost into the fleet, as in the cost of
         # ammonia (finance ruling, 23 December 2026): it has no figure of its own.
 

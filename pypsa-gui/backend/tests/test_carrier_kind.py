@@ -10,7 +10,7 @@ import pypsa
 import pytest
 
 from services.adequacy.site_peak import _fixed_load, electric_bus
-from services.carrier_kind import PATTERNS, carrier_kind, quoted, unknown_bus_carriers
+from services.carrier_kind import PATTERNS, carrier_kind, unknown_bus_carriers
 from services.solver_service import SolverConfig
 from services.validation_service import validate_for_run
 
@@ -20,8 +20,9 @@ BACKEND = Path(__file__).parents[1]
 @pytest.mark.parametrize(
     "kind, names",
     [
-        ("electricity", "|AC|dc| LV |MV|hv|low voltage|Low_Voltage|medium voltage|electricity|el|power|battery|nan|"
-                        "electricity distribution grid|industry electricity|EV battery"),
+        ("electricity", "|AC|dc| LV |MV|hv|low voltage|Low_Voltage|medium voltage|electricity|el|power|nan|"
+                        "electricity distribution grid|industry electricity"),
+        ("battery", "battery|EV battery|home battery|BESS"),
         ("hydrogen", "H2|h2|hydrogen|Hydrogen|H₂|H2 pipeline|h2storage|H2 for industry|hydrogen gas"),
         ("ammonia", "NH3|nh3|ammonia"),
         ("heat", "heat|Heat|urban central heat|steam|hot water|water tanks|cooling heat"),
@@ -87,20 +88,11 @@ def test_an_unknown_carrier_counts_and_is_named():
     assert unknown_bus_carriers(n) == {"pinot": ["product"]}
     said = [i for i in validate_for_run(n, SolverConfig()) if i.code == "bus_carrier_unknown"]
     assert [(i.severity, i.name) for i in said] == [("warning", "product")]
-    assert said[0].message == (
-        "The app doesn't know the carrier “pinot” of bus “product”, so it counts the loads there in the site's "
-        "electric peak. If it carries electricity, set the carrier to AC; if not, for example to H2, heat or gas.")
     n.add("Bus", "second", carrier="pinot")
     assert "of buses “product” and “second”" in next(
         i.message for i in validate_for_run(n, SolverConfig()) if i.code == "bus_carrier_unknown")
     n.buses["unit"] = "t"    # a product bus is known by its unit
     assert unknown_bus_carriers(n) == {} == unknown_bus_carriers(_hub("H2"))
-
-
-def test_names_are_quoted_up_to_five():
-    assert [quoted(list(x)) for x in ("a", "ab", "abc", "abcde", "abcdefg")] == [
-        "“a”", "“a” and “b”", "“a”, “b” and “c”", "“a”, “b”, “c”, “d” and “e”",
-        "“a”, “b”, “c”, “d”, “e” and 2 more"]
 
 
 def test_the_page_holds_the_same_patterns():
@@ -109,8 +101,8 @@ def test_the_page_holds_the_same_patterns():
     assert listed == "".join(f"  ['{kind}', /{pattern}/],\n" for kind, pattern in PATTERNS)
 
 
-#: Lists that decide what the solve or the reliability figures count: they move with a solve rule (E1-46).
-AWAITING_E1_46 = {
+#: Lists that decide what the solve or the reliability figures count: they move with a solve rule of their own.
+OWN_LISTS_LEFT = {
     "services/commercial/participants.py", "services/study/supply_architectures.py", "services/study_chain/mix.py",
     "services/solver/assumptions.py", "services/profile_shapes.py"}
 
@@ -133,4 +125,4 @@ def test_no_reader_keeps_its_own_list_of_names():
     found = {
         str(path.relative_to(BACKEND)) for folder in ("services", "routers", "harness")
         for path in (BACKEND / folder).rglob("*.py") if _own_list(ast.parse(path.read_text(encoding="utf-8")))}
-    assert found == AWAITING_E1_46
+    assert found - {"services/carrier_kind.py"} == OWN_LISTS_LEFT

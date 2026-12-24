@@ -41,7 +41,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from services.carrier_kind import ELECTRICITY, carrier_kind
+from services.carrier_kind import ELECTRIC, carrier_kind
 from services.profile_gen.apply import ProfileApplyError
 
 PROVENANCE = "synthetic/assumed"
@@ -116,7 +116,7 @@ def guard(ctx, component_type: str, component: str, meta: Mapping[str, Any]) -> 
     if meta.get("kind") == "cop" and component_type == "links":
         bus0 = str(n.links.at[component, "bus0"])
         carrier = str(n.buses.at[bus0, "carrier"] or "").strip() if bus0 in n.buses.index else ""
-        if not carrier or carrier_kind(carrier) != ELECTRICITY:
+        if not carrier or carrier_kind(carrier) not in ELECTRIC:
             raise CopBusError(
                 f"{component!r}'s bus0 {bus0!r} carries {carrier or 'nothing'}, "
                 "not electricity; a COP scales the electric input p0")

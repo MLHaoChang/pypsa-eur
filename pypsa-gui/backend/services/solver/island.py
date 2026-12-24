@@ -212,6 +212,7 @@ def campus_f_hz(project_dir) -> float:
     try:
         from gridspine.ingest.campus import campus_f_hz as rule
         from gridspine.schema.contracts import ContractError
+        from gridspine.schema.refusal import clip, load_yaml
     except ImportError as exc:
         # The guarded seam (tests/test_packaging_requirements.py): a build
         # without gridspine refuses by name rather than assume 50 Hz.
@@ -219,9 +220,9 @@ def campus_f_hz(project_dir) -> float:
             f"{CAMPUS_FILE} states the campus, but gridspine is not available in "
             f"this build, so its f_hz cannot be read") from exc
     try:
-        spec = yaml.safe_load(path.read_text())
+        spec = load_yaml(path.read_bytes())
     except yaml.YAMLError as exc:
-        raise IslandRefusal(f"{CAMPUS_FILE} is not valid YAML, so its f_hz cannot be read: {exc}") from exc
+        raise IslandRefusal(f"{CAMPUS_FILE} is not valid YAML, so its f_hz cannot be read: {clip(exc)}") from exc
     campus = spec.get("campus") if isinstance(spec, dict) else None
     if not isinstance(campus, dict):
         raise IslandRefusal(f"{CAMPUS_FILE} has no 'campus' mapping to read f_hz from")
@@ -579,10 +580,11 @@ def solve_uc(network, cfg, island=_UNSET):
 
 
 def _default_solve(n, extra_functionality, **kw):
+    from services.solver.committable_ramp import wrap_lp
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the disposable copy; study harness #42
-    return n.optimize(solver_name="highs", extra_functionality=extra_functionality, **kw)
+    return n.optimize(solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw)
 
 
 def binding_rows(n, tol=1e-6) -> list[dict]:
@@ -1932,6 +1934,7 @@ def island_hourly(n, island, unit_ids=None):
     Per unit: e(t−1), online (u under linearised UC, else the spinning flag),
     headroom both ways, and a UPS's IT load."""
     from services.adequacy.activity import active_mask
+    from services.adequacy.demand import solved_demand
     # gridspine's contracts, through the guarded seam (a build without it says so).
     from services.adequacy.island_config import (
         GFM_CONTROLS,
@@ -1990,7 +1993,7 @@ def island_hourly(n, island, unit_ids=None):
         ups_p = [u for u in upss if on("StorageUnit", u)]
         hours = np.arange(len(sns_p))
         key = _period_label(period, sns_p)
-        loads = n.get_switchable_as_dense("Load", "p_set", sns_p)
+        loads = solved_demand(n).loc[sns_p]    # as the import below, with its growth
         l_c = loads[critical].sum(axis=1) if critical else pd.Series(0.0, index=sns_p)
 
         def it_load(u):

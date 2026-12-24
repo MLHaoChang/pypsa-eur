@@ -43,7 +43,7 @@ import pandas as pd
 
 from services import process_products as PP
 from services.adequacy import process_loss as PL
-from services.carrier_kind import ELECTRICITY, bus_kind
+from services.carrier_kind import ELECTRIC, bus_kind
 from services.solver.process_uc import process_mask
 from datetime import UTC
 
@@ -510,7 +510,7 @@ def _site_transformers(n) -> list[str]:
         if str(name) in imports or bool(proc.get(name, False)):
             continue
         b0, b1 = str(links.at[name, "bus0"]), str(links.at[name, "bus1"])
-        if bus_kind(n, b0) == bus_kind(n, b1) == ELECTRICITY:
+        if {bus_kind(n, b0), bus_kind(n, b1)} <= ELECTRIC:
             out.append(str(name))
     return out
 

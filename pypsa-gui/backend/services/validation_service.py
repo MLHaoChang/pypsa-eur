@@ -242,6 +242,14 @@ def _check_carrier_emissions(n) -> list[Issue]:
     return out
 
 
+def _check_fuel_efficiency(n) -> list[Issue]:
+    """A fuel unit without an efficiency reports too little CO2 (E5-34)."""
+    from services.fuel_efficiency import efficiency_note, fuel_units_without_efficiency
+
+    return [_warn("generator_fuel_no_efficiency", "Generator", name, efficiency_note([name]))
+            for name in fuel_units_without_efficiency(n)]
+
+
 def _check_bus_v_nom(n) -> list[Issue]:
     out: list[Issue] = []
     for name in n.buses.index:
@@ -253,16 +261,18 @@ def _check_bus_v_nom(n) -> list[Issue]:
 
 
 def _check_bus_carriers(n) -> list[Issue]:
-    """A bus carrier the app doesn't know (`carrier_kind`): its loads count as electric, said by name."""
-    from services.carrier_kind import quoted, unknown_bus_carriers
+    """A bus carrier the app doesn't know (`carrier_kind`), by name."""
+    from services.adequacy.rare_outages import quoted
+    from services.carrier_kind import unknown_bus_carriers
 
     out = []
     for carrier, buses in unknown_bus_carriers(n).items():
         one = len(buses) == 1
         out.append(_warn("bus_carrier_unknown", "Bus", buses[0],
-            f"The app doesn't know the carrier “{carrier}” of {'bus' if one else 'buses'} {quoted(buses)}, so it "
-            f"counts the loads there in the site's electric peak. If {'it carries' if one else 'they carry'} electricity, "
-            "set the carrier to AC; if not, for example to H2, heat or gas."))
+            f"The app doesn't know the carrier “{carrier}” of {'bus' if one else 'buses'} {quoted(buses, 20)}. To be safe, "
+            "it counts a load there as electric unless the load's own carrier names another energy, and nothing there "
+            f"as electric supply. If {'the bus carries' if one else 'they carry'} electricity, set the carrier to AC. "
+            f"If not, set it to what {'the bus carries' if one else 'they carry'}, for example H2, heat or gas."))
     return out
 
 
@@ -2639,7 +2649,7 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
     try:
         from services.adequacy.copt import (
             _membership_walk, occurrence_units, series_is_informative)
-        from services.adequacy.metrics import electrical_columns
+        from services.carrier_kind import electric_buses
         from services.adequacy.occurrence import FLAG_COL, flag_is_set
         rows = occurrence_units(n)
     except Exception:                                         # noqa: BLE001
@@ -2730,8 +2740,7 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
     if flags is not None and any(flag_is_set(v) for v in flags):
         try:
             buses = getattr(n, "buses", None)
-            elec = set(electrical_columns(n, list(buses.index))) \
-                if buses is not None else set()
+            elec = electric_buses(n) if buses is not None else set()
             for g, _cap, _series, mrow in _membership_walk(n, elec):
                 if str(g) in seen or not _flagged(g):
                     continue
@@ -2873,6 +2882,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     # conditioned on co2_price or a global constraint, unlike the
     # carrier_co2_nan check further down in _check_lopf.
     issues += _check_carrier_emissions(n)
+    issues += _check_fuel_efficiency(n)
     # Adequacy occurrence data — warnings only, any mode.
     issues += _check_outage_params(n)
     issues += _check_fuel_curves(n)

@@ -36,7 +36,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from services.carrier_kind import ELECTRICITY, carrier_kind
+from services.carrier_kind import BATTERY, ELECTRICITY, carrier_kind
 from services.library.defaults_pack.loader import (
     LegacyPackVersion, load_defaults_pack, typed_successor)
 
@@ -111,7 +111,8 @@ def _carrier(n, bus) -> str:
 
 def _kind(carrier: str | None) -> str | None:
     """`carrier_kind`, with an empty carrier unknown here: the price would rest on a guess."""
-    return carrier_kind(carrier) if carrier and carrier.strip() else None
+    kind = carrier_kind(carrier) if carrier and carrier.strip() else None
+    return ELECTRICITY if kind == BATTERY else kind
 
 
 def _link_outputs(n, df, name) -> list[tuple[str, float, str]]:

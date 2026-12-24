@@ -56,7 +56,7 @@ from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
-from services.carrier_kind import ELECTRICITY, bus_kind
+from services.carrier_kind import ELECTRIC, bus_kind
 
 
 def import_links(n) -> list[str]:
@@ -424,21 +424,19 @@ def electric_bus(n, bus) -> bool:
     check errs towards counting load; the run check names it to the user."""
     from services.process_products import is_product_bus
 
-    return not is_product_bus(n, bus) and bus_kind(n, bus) in (ELECTRICITY, None)
+    return not is_product_bus(n, bus) and bus_kind(n, bus) in {*ELECTRIC, None}
 
 
 def load_split(n) -> tuple[list[str], list[tuple[str, str, str]]]:
-    """(electric Loads, left out as ``(load, bus, carrier)``): every Load
-    counts except one on a product bus (``process_products.is_product_bus``)
-    or on a carrier known as another energy (``carrier_kind``)."""
-    electric, out = [], []
-    for load in n.loads.index:
-        bus = n.loads.at[load, "bus"]
-        if electric_bus(n, bus):
-            electric.append(load)
-        else:
-            out.append((str(load), str(bus), bus_carrier(n, bus)))
-    return electric, out
+    """(electric Loads, left out as ``(load, bus, carrier)``): the loads the
+    reliability figures count (``carrier_kind.electric_loads``), and the rest."""
+    from services import carrier_kind
+
+    counted = set(carrier_kind.electric_loads(n))
+    electric = [load for load in n.loads.index if str(load) in counted]
+    return electric, [
+        (str(load), str(bus), bus_carrier(n, bus))
+        for load, bus in n.loads["bus"].items() if str(load) not in counted]
 
 
 def electric_loads(n) -> list[str]:
