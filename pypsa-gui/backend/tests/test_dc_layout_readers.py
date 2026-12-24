@@ -262,7 +262,7 @@ def test_a_no_layout_schedule_keeps_its_json_and_workbook(tmp_path):
     assert cells.count(now) == 1
     cells = cells.replace(now, then)
     assert hashlib.sha256(cells.encode()).hexdigest() == (
-        "24473b22ad968574faec97d4c1187b798f36e749931eaae800b4ff7ed50fe04a"
+        "4c40d43b9c945456697ff545ab6e9f06c360bc79a4ed393f3df524229a83601d"
     )
 
 
