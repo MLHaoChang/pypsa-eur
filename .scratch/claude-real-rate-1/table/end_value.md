@@ -12,8 +12,9 @@ Built (END-VALUE-1). Each example solved and its investment case run by the app 
 | Staged data centre | -7.34 | -6.88 | -10.32 | -6.41 | -6.06 | -8.66 |
 | Data centre | -20.55 | -19.65 | -25.20 | -17.78 | -17.11 | -21.30 |
 | Staged hydrogen hub | 0.31 | 6.50 | -33.08 | -9.96 | -5.29 | -35.16 |
-| Ammonia | 61.22 | 63.85 | 46.94 | 40.12 | 42.11 | 29.35 |
+| Ammonia | 55.51 | 58.11 | 41.20 | 36.07 | 38.03 | 25.28 |
 
+- Measured again on 24 December, with #3213's head and batch 67. Only ammonia moved: it now has the tank that is already there (#3266; before it 61.22, 63.85, 46.94, 40.12, 42.11, 29.35).
 - Old: nominal rate, first purchase in money of the first year. New: real rate, the cost raised to money of the last year.
 - The figures equal those of the prototype below, which was written apart from the engine.
 - The hydrogen hub's NPV after tax changes sign, and without an end value it is far below 0. Its fuel cell will be bought (HUB-FC-1), which moves both hubs again.
