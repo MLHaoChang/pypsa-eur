@@ -468,3 +468,19 @@ def test_the_figures_do_not_depend_on_the_size_of_the_blocks():
         assert one[mean] > 0.0
         assert three[ci][0] <= one[mean] <= three[ci][1]
         assert one[ci][0] <= three[mean] <= one[ci][1]
+
+
+@pytest.mark.parametrize("cache", ["loop", "credit"])
+def test_plans_that_differ_only_in_their_starts_share_no_stored_result(cache):
+    from services.adequacy import elcc
+    from services.adequacy.coupling import snapshot_hash
+
+    sampling = dict(draws=500, seed=0, cov_target=0.0, max_draws=500, batch=500)
+    read = {
+        "loop": snapshot_hash,
+        "credit": lambda site: elcc.baseline_key(site, **sampling),
+    }[cache]
+    units, load = [_set("a", q=0.05), _set("b", q=0.05)], np.full(48, 8.0)
+    never, some, more = (read(_site(units, load, p)) for p in (0.0, 0.01, 0.02))
+    assert len({never, some, more}) == 3
+    assert some == read(_site(units, load, 0.01))
