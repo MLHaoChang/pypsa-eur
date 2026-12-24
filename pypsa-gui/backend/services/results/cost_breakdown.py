@@ -20,6 +20,7 @@ import logging
 
 from services.period_utils import (
     is_period_only as _is_period_only,
+    in_the_run,
     period_years_map,
     years_for_period,
 )
@@ -214,7 +215,8 @@ def compute_cost_breakdown(n, cfg):
                     capex_expansion_lifetime_by_class[comp_class] = None
                     continue
                 pv_series = _pv_factor_series(df, cfg, reference_year)
-                upfront_pv = upfront_series * pv_series
+                # A switched-off part is not in the run, nor in its CAPEX.
+                upfront_pv = (upfront_series * pv_series).reindex(in_the_run(df).index)
                 nom_col = df[nom] if nom in df.columns else None
                 opt_col = df[f"{nom}_opt"] if f"{nom}_opt" in df.columns else nom_col
                 if opt_col is None:
@@ -230,12 +232,12 @@ def compute_cost_breakdown(n, cfg):
                 cost_unresolved = bool(upfront_pv.isna().any())
                 # Installed: PV-upfront × p_nom_opt across all assets.
                 capex_lifetime_sum = _lifetime_total(
-                    upfront_pv * opt_col, cost_unresolved)
+                    upfront_pv * opt_col.reindex(upfront_pv.index), cost_unresolved)
                 # Expansion only: PV-upfront × positive delta.
                 if nom_col is not None:
                     delta = (opt_col - nom_col).where(lambda s: s > 0, 0)
                     exp_lifetime_sum = _lifetime_total(
-                        upfront_pv * delta, cost_unresolved)
+                        upfront_pv * delta.reindex(upfront_pv.index), cost_unresolved)
                 else:
                     exp_lifetime_sum = None if cost_unresolved else 0.0
                 if capex_lifetime_sum is None or exp_lifetime_sum is None:

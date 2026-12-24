@@ -16,6 +16,7 @@ from services.period_utils import (
     active_period_years,
     is_multi_period,
     snapshot_weights,
+    years_in_service,
 )
 from services.results.load_frames import corrected_marginal_prices
 
@@ -182,6 +183,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     # Of those years each Link pays for the ones it is in service (E1-27), by its own
     # build year and lifetime. Not yet: stages of limits per period (E1-26).
     active_years = active_period_years(n, "Link")
+    charged = years_in_service(n, "Link")
 
     for name in candidate_names:
         try:
@@ -207,7 +209,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # and is API; `fom_eur_per_year` is the FOM share of it.
         fom_eur_per_year = fom_rate * p_nom_opt
         capex_eur_per_year = (cc + fom_rate) * p_nom_opt
-        years_in_service = 1.0 if active_years is None else float(active_years.loc[name].sum())
+        years_charged = float(charged.at[name])
 
         try:
             eff = float(links_df.at[name, "efficiency"])
@@ -243,7 +245,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
                 "efficiency": eff,
                 "capex_eur_per_year": capex_eur_per_year,
                 "fom_eur_per_year": fom_eur_per_year,
-                "capex_eur": capex_eur_per_year * years_in_service,
+                "capex_eur": capex_eur_per_year * years_charged,
                 "vom_cost_eur": 0.0,
                 "electricity_cost_eur": 0.0,
                 "h2_produced_mwh": 0.0,
@@ -274,7 +276,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # Horizon-total CAPEX for the LCOH numerator — annualised €/yr × the
         # years the Link is in service across all investment periods. Keeps the
         # ratio's units consistent (€ / MWh_H2) regardless of horizon length.
-        capex_total_eur = capex_eur_per_year * years_in_service
+        capex_total_eur = capex_eur_per_year * years_charged
 
         total_cost = capex_total_eur + vom_cost + elec_cost
         lcoh_eur_per_mwh = total_cost / h2_produced_mwh if h2_produced_mwh > 0 else None

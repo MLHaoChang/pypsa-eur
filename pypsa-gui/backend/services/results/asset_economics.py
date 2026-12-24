@@ -16,6 +16,7 @@ import logging
 
 from services.period_utils import (
     active_period_years,
+    in_the_run,
     period_years_map,
     years_for_period,
 )
@@ -205,6 +206,8 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
         table = _active_cache[comp_class]
         if table is None or name not in table.index:
             per = {int(p): years_for_period(period_years_lookup, p) for p in period_years_lookup}
+            if not is_multi and name not in in_the_run(n.c[comp_class].static).index:
+                return 0.0, per
             return total_years_factor, per
         row = table.loc[name]
         return float(row.sum()), {int(p): float(v) for p, v in row.items()}

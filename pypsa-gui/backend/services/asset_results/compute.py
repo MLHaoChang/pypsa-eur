@@ -543,7 +543,15 @@ def horizon_years(ctx: Ctx) -> float:
     The share is taken on the cost basis (`objective`), matching `_cost_wsum` —
     the same weights the revenue it is subtracted from was summed with.
     """
-    from services.period_utils import active_period_years, period_years_map, snapshot_weights
+    from services.period_utils import (
+        active_period_years,
+        in_the_run,
+        period_years_map,
+        snapshot_weights,
+    )
+
+    if ctx.name not in in_the_run(ctx.n.c[ctx.component_class].static).index:
+        return 0.0  # switched off: not in the run, so no fixed cost
 
     years_map = period_years_map(ctx.n)
     total = float(sum(years_map.values())) if years_map else 1.0

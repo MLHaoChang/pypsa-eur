@@ -19,9 +19,8 @@ output's unit) answers `not_established` naming that part, never a lower figure.
 from __future__ import annotations
 
 from services.period_utils import (
-    active_period_years,
-    is_multi_period,
     snapshot_weights,
+    years_in_service,
 )
 from services.results.load_frames import corrected_marginal_prices
 
@@ -163,12 +162,10 @@ def _lcoa(n, cfg, names, result_df) -> dict:
     # Horizon-total years for the annuitised fixed cost, as LCOH: the OPEX and
     # input sums already span every period's years through `weights`.
     # Each Link pays for the years it is in service, by its build year and lifetime (E1-27).
-    active_years = None
-    if is_multi_period(n):
-        try:
-            active_years = active_period_years(n, "Link").sum(axis=1)
-        except Exception as exc:
-            raise _NotValued("the investment periods' years are missing") from exc
+    try:
+        active_years = years_in_service(n, "Link")
+    except Exception as exc:
+        raise _NotValued("the investment periods' years are missing") from exc
 
     try:
         with periodized_cost_view(n, cfg) as view:
@@ -242,7 +239,7 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         cc = _part(cap_costs.get(name), "capital cost", name)
         fom = _part(fom_costs.get(name), "fixed O&M", name)
         mc = _part(links.at[name, "marginal_cost"], "marginal cost", name)
-        years = 1.0 if active_years is None else float(active_years.loc[name])
+        years = float(active_years.loc[name])
         fixed = (cc + fom) * p_nom * years
         vom = float((disp.abs() * mc * weights).sum())
         electricity = float(

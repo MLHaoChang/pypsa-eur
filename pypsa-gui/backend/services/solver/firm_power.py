@@ -559,6 +559,7 @@ def cost_split(n, cfg) -> dict:
     objective = getattr(n, "objective", None)
     if objective is None or not math.isfinite(float(objective)):
         raise FirmPowerRefusal("the cost split needs a solved network (no objective)")
+    from services.period_utils import in_the_run
     from services.solver.periodized_costs import periodized_capital_costs
 
     fixed_cost = periodized_capital_costs(n, cfg)
@@ -570,7 +571,7 @@ def cost_split(n, cfg) -> dict:
     }
     rows: list[dict[str, Any]] = []
     for comp, (attr, nom) in _NOMINAL.items():
-        df = getattr(n, attr)
+        df = in_the_run(getattr(n, attr))
         if df.empty:
             continue
         ext_col = f"{nom}_extendable"
