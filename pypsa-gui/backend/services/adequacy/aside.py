@@ -10,8 +10,9 @@ supplies reach which stores in the hours in which they reach no load, and
 A store charged this way reaches no load in that hour either (else the supply
 would), so it gives nothing then and the order within the step does not
 matter. Like everywhere in the study, a connection is open or shut and its size
-is not read. The grid behind an import Link is taken as up while it charges a
-store this way.
+is not read. An import Link charges with what the grid behind it has left in the
+step: after its own loads, what it offers the loads of the hub and what its own
+stores take. A grid that is not simulated always has enough, as elsewhere.
 """
 
 from __future__ import annotations
@@ -103,8 +104,26 @@ class Run:
     to the samplers (``_sample_capacity``'s ``aside``), which add each unit's MW
     while it is up."""
 
-    def __init__(self, inputs, H: int, draws: int):  # noqa: N803
-        self.of = tuple(inputs.aside)
+    def __init__(self, inputs, H: int, draws: int, grids=()):  # noqa: N803
+        # An import Link of a grid area is a piece of its own: (area, ratio).
+        self.of, self.grid = [], []
+        for a in inputs.aside:
+            rest = a
+            for k, links in enumerate(grids):
+                for link, ratio in links:
+                    units = tuple(x for x in rest.units if x == f"link:{link}")
+                    firm = tuple(x for x in rest.netted if x[0] == link)
+                    if units or firm:
+                        self.of.append(dataclasses.replace(a, units=units, netted=firm))
+                        self.grid.append((k, ratio))
+                        rest = dataclasses.replace(
+                            rest,
+                            units=tuple(x for x in rest.units if x not in units),
+                            netted=tuple(x for x in rest.netted if x[0] != link),
+                        )
+            if rest.units or rest.netted:
+                self.of.append(rest)
+                self.grid.append(None)
         place = {}
         for i, u in enumerate(inputs.units):
             place.setdefault(u.name, i)
@@ -119,7 +138,9 @@ class Run:
             )
             for a in self.of
         )
-        self.when = np.logical_or.reduce([a.hours for a in self.of])
+        self.when = np.logical_or.reduce(
+            [np.zeros(H, bool), *(a.hours for a in self.of)]
+        )
         self.sets = [()] * len(self.of)
 
     def without_failed_starts(self, inputs, calls) -> None:
@@ -148,9 +169,14 @@ class Run:
         """What ``charge`` wants to know of the stores before the step."""
         return soc.copy() if self.when[h] and soc.size else None
 
-    def charge(self, h: int, dt: float, was, soc) -> None:
+    def takes_from_grids(self, h: int) -> bool:
+        """Whether an import Link charges a store in step ``h``."""
+        return any(g is not None and a.hours[h] for a, g in zip(self.of, self.grid))
+
+    def charge(self, h: int, dt: float, was, soc, spare=()) -> None:
         """Add to ``soc`` what is stored in step ``h``, within the power the
-        step has left of each store."""
+        step has left of each store. ``spare``: per grid area the MWh it still
+        has, or None without a limit."""
         from services.adequacy.mc_zonal import _charge_only
 
         if was is None:
@@ -158,15 +184,22 @@ class Run:
         p_nom, e_nom, eff_s, eff_d = self.arrays
         left = p_nom[:, None] * dt - np.maximum(soc - was, 0.0) / eff_s[:, None]
         left = np.maximum(left, 0.0)
-        for (_units, mw), reached, sets in zip(self.sinks, self.reached, self.sets):
+        for (_units, mw), reached, sets, grid in zip(
+            self.sinks, self.reached, self.sets, self.grid
+        ):
             rows = np.array([i for i, when in reached if when[h]], dtype=int)
             if not rows.size:
                 continue
             level, power = soc[rows], left[rows]
             gives = mw[h]
-            for k, own in sets:
-                gives = gives - own[h] * self.calls.held[k]
-            _charge_only(
-                gives * dt, level, power, e_nom[rows], eff_s[rows], eff_d[rows]
-            )
+            for j, own in sets:
+                gives = gives - own[h] * self.calls.held[j]
+            gives = gives * dt
+            k, ratio = (None, None) if grid is None else (grid[0], grid[1][h])
+            if k is not None and spare and spare[k] is not None:
+                gives = np.minimum(gives, spare[k] * ratio)
+            _charge_only(gives, level, power, e_nom[rows], eff_s[rows], eff_d[rows])
+            if k is not None and spare and spare[k] is not None and ratio > 0.0:
+                took = (left[rows] - power).sum(axis=0)
+                spare[k] = np.maximum(spare[k] - took / ratio, 0.0)
             soc[rows], left[rows] = level, power
