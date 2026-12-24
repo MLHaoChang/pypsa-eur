@@ -101,7 +101,7 @@ def coerce_eh_value(component_class: str, col: str, value):
         except (TypeError, ValueError):
             v = float("nan")
         if isinstance(value, bool) or not 0 < v <= 1:
-            raise ValueError(f"{col}: enter a number above 0 and up to 1, got {value!r}")
+            raise ValueError(f"{col}: enter a number above 0 and up to 1, got {value}")
         return v
     if kind == "fraction":
         if value is None or value == "":
