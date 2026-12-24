@@ -1,0 +1,16 @@
+# Issue 45 "Use this design": GK app's GO, 24 December, with conditions
+
+Plan: `services/integrated_design/take.py`, GET (what would change) and POST (does it) `/integrated-design/take`; the offer is made again on the unchanged project, must equal the stored candidates, and its rows go in, one per unit.
+
+1. main.py's undo, edit counter and clearing of results run only for /api/network paths. Do all three in the route, on the context of the PATH project, with the existing helpers (their callers take the active one today).
+2. No undo step, no take: push without the 0.5 s slot; None = refuse, nothing changed. Half-way failure: restore the network, drop that step by its token.
+3. Undo lives in memory (20 steps, 500 MB). Text: "undo brings it back until you close the project".
+4. Old rows at 0 MW stay (the search removes them): test that they change nothing in reliability (machine count, draws, k-of-n), island rules, dispatch, campus run. Everything else equals offer()'s network field by field, series too.
+5. One list of every setting by unit name: island units; finance cod_by_asset, construction_months_by_asset, degradation_by_asset, depreciation_class_by_asset; commercial asset_owners; outage, role, campus equipment. Test that fails when a model gets a new one. Each: carried over or refused, never dropped. Carried-over settings must come back with undo, else refuse in this PR.
+6. State "current", fingerprint and offer equality checked under the same hold of the locks as the write (or the network fingerprint compared again inside). Measure offer() on the largest template; out of the lock above 0.2 s. Refuse: solve, queued job, running study, another's edit lock, viewer; not open = 409.
+7. The list's fingerprint covers all shown and all written, prices too.
+8. After undo "current" again, button again. Compare network, series, settings, template file. Take-save-reopen: note there. Take then edit a unit: no longer claimed. A copy keeps no untrue claim.
+9. New name exists already: refuse. Names cleaned; list limited with "N more".
+10. A sizeable row with p_nom 100 and minimum 0: the list says "from 100 MW to 0".
+
+Tests also on a staged and a hydrogen template. May be split: backend first, button second. Finance (GK finance) not answered yet: how the investment case knows the new rows as purchases.
