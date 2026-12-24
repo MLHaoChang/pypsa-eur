@@ -33,6 +33,11 @@ SCOPE = (
     "a plant of 20 engines of 10 MW; with buildings, installation and the connections inside the plant, without "
     "strengthening of the grid, contingency and the owner's own costs"
 )
+#: The catalogue's guideline, page 14 (finance gatekeeper).
+INSIDE = (
+    "the engine's own switchgear bay counts among those connections (guideline of the catalogue, p. 14), the "
+    "connection to the public grid outside the plant does not"
+)
 ROWS = {
     "overnight": {
         "label": "Gas genset (gas engine plant) overnight cost",
@@ -41,7 +46,7 @@ ROWS = {
         "range_high": round(HIGH * FACTOR, 4),
         "source": f"{SHEET}, row 'Specific investment', 2030",
         "note": f"{OVERNIGHT} EUR/kW in the sheet's 2015 EUR x {FACTOR:.6f} (technology-data v0.14.0) -> 2025 EUR; "
-        f"range: note L, {LOW} to {HIGH} EUR/kW observed; {SCOPE}",
+        f"range: note L, {LOW} to {HIGH} EUR/kW observed; {SCOPE}; {INSIDE}",
     },
     "fom_share": {
         "label": "Gas genset (gas engine plant) fixed O&M (share of overnight cost per year)",
