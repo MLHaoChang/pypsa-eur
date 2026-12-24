@@ -87,6 +87,7 @@ def cause_text(record, n=None) -> str:
     report = record.get("report") if isinstance(record, dict) else None
     if (
         isinstance(report, dict)
+        and _made_with(record) < 6
         and _may_have_passed(report)
         and _stage_count(report) != 1
     ):
@@ -94,16 +95,21 @@ def cause_text(record, n=None) -> str:
     return CORRECTED_TEXT
 
 
-def _calculation_corrected(record: dict, n) -> bool:
+def _made_with(record: dict) -> int:
+    """The revision the study was made with; 0 when the record does not say."""
     made_with = record.get(ENGINE_KEY)
-    if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
+    return made_with if isinstance(made_with, int) else 0
+
+
+def _calculation_corrected(record: dict, n) -> bool:
+    if _made_with(record) >= ENGINE_REVISION:
         return False
-    made = made_with if isinstance(made_with, int) else 0
+    made = _made_with(record)
     if made < 5 and n is not None and _loads_read_differently(n):
         return True
     # A single period's "pass" stands since revision 5, that of several since 6.
     if _may_have_passed(record["report"]) and (
-        made < 5 or _stage_count(record["report"]) != 1
+        made < 5 or (made < 6 and _stage_count(record["report"]) != 1)
     ):
         return True
     if made < 4 and _has_critical_feeders(record["report"]):

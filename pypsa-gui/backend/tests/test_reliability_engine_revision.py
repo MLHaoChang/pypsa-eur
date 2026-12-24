@@ -411,7 +411,7 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
 
 
-def test_every_revision_has_its_rule():
+def test_every_revision_has_its_rule(monkeypatch):
     """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
     without a study that it alone marks is a rule lost on the way. Add yours here."""
 
@@ -433,6 +433,8 @@ def test_every_revision_has_its_rule():
     }
     # 3 marked every "pass", as 5 does, so no study is marked by it alone any more.
     assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3}
+    # Each rule names its own number: a later revision marks no study again.
+    monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for revision, (report, net) in marked_by.items():
         for made_with, old in ((revision - 1, True), (revision, False)):
             rec = _record(report=report, **{R.ENGINE_KEY: made_with})
@@ -447,6 +449,8 @@ def test_a_staged_pass_names_the_rule_as_the_cause():
     }
     staged = {"report": {"mc_lole_h": 1.0, "sections": sections}}
     assert R.cause_text(staged) == f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}"
+    # A study that already judged each period is marked for another reason.
+    assert R.cause_text({**staged, R.ENGINE_KEY: 6}) == R.CORRECTED_TEXT
     assert R.cause_text({"report": {"mc_lole_h": 1.0}}) == R.CORRECTED_TEXT
 
 
