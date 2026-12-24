@@ -53,3 +53,15 @@ def test_a_workbook_without_marks_gets_none():
     n = _net("StorageUnit")
     back = X.prepare(_data(n), "x.xlsx", new_project=True).network
     assert "smoothing_tier" not in back.storage_units
+
+
+def test_an_import_into_the_open_network_says_that_it_is_unchanged():
+    n = _net("StorageUnit", rows=("row-a", "row-b"))
+    n.storage_units["smoothing_tier"] = pd.Series(
+        {"row-a": None, "row-b": "x"}, dtype=object
+    )
+    with pytest.raises(HTTPException) as exc:
+        X.refuse_bad_storage_marks(n, " The open network is unchanged.")
+    said = exc.value.detail["message"]
+    assert "“row-b”: “x” is not a mark" in said
+    assert said.endswith("or 0 or nothing for no. The open network is unchanged.")
