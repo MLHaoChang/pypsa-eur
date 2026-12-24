@@ -1324,10 +1324,24 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
         )
 
 
+def _log_unbuilt_ring_lines_post_solve(network, phase) -> None:
+    """E1-42: name the candidate lines and transformers whose ring the solve kept closed though it built none."""
+    from services.solver.open_branches import unbuilt_in_a_ring
+
+    names = [f"{cls.lower()} “{name}”" for cls, name in unbuilt_in_a_ring(network)]
+    if names:
+        phase(
+            f"WARN: {', '.join(names[:5])}{'...' if len(names) > 5 else ''} got a size of 0, but the solve still "
+            "counted it in its ring, so the lines beside it carried nothing. Delete it and run again to see the "
+            "plan without it."
+        )
+
+
 def _emit_core_post_solve_diagnostics(network, sns, current_period, phase) -> None:
     """
-    The SIX per-solve diagnostic loggers shared by the full-horizon and myopic
-    paths: curtailment / storage / line / corridor / capacity / bus-balance.
+    The SEVEN per-solve diagnostic loggers shared by the full-horizon and myopic
+    paths: curtailment / storage / line / corridor / capacity / bus-balance /
+    unbuilt lines in a ring.
 
     Deliberately BARE (no try/except) so each caller keeps its OWN error policy
     — the divergence is intentional, not accidental:
@@ -1350,3 +1364,4 @@ def _emit_core_post_solve_diagnostics(network, sns, current_period, phase) -> No
     _log_corridor_summary_post_solve(network, sns, current_period, phase)
     _log_capacity_summary_post_solve(network, current_period, phase)
     _log_bus_balance_post_solve(network, sns, current_period, phase)
+    _log_unbuilt_ring_lines_post_solve(network, phase)

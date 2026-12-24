@@ -10,9 +10,18 @@ transformer keep the flat-start call exactly as the caller wrote it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
 
 import numpy as np
+import pandas as pd
+
+from services.solver import open_branches
+
+open_branches.install()
+
+#: Least shortage (MW) of a part without a generator that counts: more than a solve's rounding.
+SHORT_MW = 1e-3
 
 
 def phase_shift_transformers(network, snapshots=None) -> list[str]:
@@ -42,8 +51,16 @@ def phase_shift_transformers(network, snapshots=None) -> list[str]:
     return list(t.index[shifted & active])
 
 
-def run_pf(network, phase: Callable[[str], None] | None = None, **pf_kwargs):
+def run_pf(
+    network,
+    phase: Callable[[str], None] | None = None,
+    after_solve: bool = False,
+    **pf_kwargs,
+):
     """``network.pf(**pf_kwargs)``, seeded by ``lpf()`` when a transformer shifts phase.
+
+    ``after_solve``: the flow of a solved dispatch, so what could carry nothing in the solve is out of the flow
+    too (``_flow_by_opening``). A flow of its own reads no limits: an imported branch without a rating has size 0.
 
     Without an active shifting transformer this is exactly
     ``network.pf(**pf_kwargs)``. With one, it runs ``network.lpf()`` on the
@@ -60,6 +77,8 @@ def run_pf(network, phase: Callable[[str], None] | None = None, **pf_kwargs):
     that triggered the seed, empty for a flat start
     (no shift, or the seed skipped).
     """
+    if after_solve:
+        return _flow_by_opening(network, phase, **pf_kwargs)
     # Both callers repair already; repeating it here keeps this solve site
     # self-contained (link-port guard, study harness #42). Idempotent: a
     # healthy network gets nothing added.
@@ -94,3 +113,91 @@ def run_pf(network, phase: Callable[[str], None] | None = None, **pf_kwargs):
             f"transformer(s) shift phase ({names})."
         )
     return network.pf(**{**pf_kwargs, "use_seed": True}), shifted
+
+
+def _flow_by_opening(network, phase, **pf_kwargs):
+    """``run_pf`` with every line and transformer that can carry nothing taken out in the hours it can't, as the
+    solve did (`open_branches`). One flow per group of hours with the same ones out."""
+    sns = pf_kwargs.pop("snapshots", network.snapshots)
+    groups = open_branches.by_opening(network, sns)
+    if not any(gone for _hours, gone in groups):
+        return run_pf(network, phase, snapshots=sns, **pf_kwargs)
+    names = sorted({f"{cls} {name}" for _hours, gone in groups for cls, name in gone})
+    say = phase or (lambda _text: None)
+    say(
+        f"AC PF: {len(names)} line(s) or transformer(s) that can carry nothing are out of the flow in those "
+        f"hours ({', '.join(names[:5])}{'...' if len(names) > 5 else ''})."
+    )
+    results, seeded_by, flows = [], [], []
+    for hours, gone in groups:
+        with open_branches.without(network, gone):
+            with _stand_ins(network) if gone else nullcontext({}) as parts:
+                result, seeded = run_pf(network, phase, snapshots=hours, **pf_kwargs)
+                _mark_shortages(network, hours, parts, result, say)
+            results.append(result)
+            seeded_by += [name for name in seeded if name not in seeded_by]
+            # The next flow drops the columns of the branches that are out of it.
+            flows += [
+                (cls, attr, network.c[cls].dynamic[attr].loc[hours].copy())
+                for cls in open_branches.LINES
+                for attr in ("p0", "p1", "q0", "q1")
+            ]
+    for cls, attr, flow in flows:
+        dynamic, columns = network.c[cls].dynamic, network.c[cls].static.index
+        whole = dynamic[attr].reindex(columns=columns, fill_value=0.0)
+        whole.loc[flow.index] = flow.reindex(columns=columns, fill_value=0.0)
+        dynamic[attr] = whole
+    # A part of the network that exists in some hours only has nothing to converge in the others.
+    nothing_to_do = {"n_iter": 0, "error": 0.0, "converged": True}
+    merged = type(results[0])()
+    for key, value in nothing_to_do.items():
+        parts = list(dict.fromkeys(name for one in results for name in one[key]))
+        merged[key] = pd.concat(
+            [one[key].reindex(columns=parts, fill_value=value) for one in results]
+        ).reindex(sns)
+    return merged, seeded_by
+
+
+@contextmanager
+def _stand_ins(network) -> Iterator[dict[str, pd.Index]]:
+    """A generator of 0 MW for the block in every part that has none: PyPSA's flow needs one to take up the
+    difference. Yields ``{its name: the buses of its part}``."""
+    network.determine_network_topology()
+    generators, part = network.generators, network.buses.sub_network
+    supplied = set(part.reindex(generators.bus[generators.active.astype(bool)]))
+    added = {
+        f"stand-in generator {name}": part.index[part == name]
+        for name in network.sub_networks.index
+        if name not in supplied
+    }
+    for name, buses in added.items():
+        network.add("Generator", name, bus=buses[0], control="Slack")
+    try:
+        yield added
+    finally:
+        if added:
+            network.remove("Generator", list(added))
+
+
+def _mark_shortages(network, hours, parts, result, say) -> None:
+    """A part that an open branch leaves without a generator can't cover a shortage, so its flow counts as not
+    converged there: PyPSA takes the missing power from the stand-in."""
+    for buses in parts.values():
+        net = pd.Series(0.0, index=hours)
+        for cls in ("Load", "StorageUnit", "Store"):
+            static = network.c[cls].static
+            names = static.index[static.bus.isin(buses) & static.active.astype(bool)]
+            out = network.c[cls].dynamic["p"].loc[hours, names]
+            net += (out * static.sign[names]).sum(axis=1)
+        links = network.links
+        for col in [c for c in links.columns if c.startswith("bus")]:
+            names = links.index[links[col].isin(buses) & links.active.astype(bool)]
+            net -= network.links_t[f"p{col[3:]}"].loc[hours, names].sum(axis=1)
+        short = net.index[net < -SHORT_MW]
+        if len(short):
+            part = network.buses.at[buses[0], "sub_network"]
+            result["converged"].loc[short, part] = False
+            say(
+                f"AC PF: bus {buses[0]} is cut off from every generator in {len(short)} snapshot(s) and "
+                f"misses up to {-net.min():.4g} MW there; those snapshots count as not converged."
+            )

@@ -26,6 +26,10 @@ import hashlib
 
 import pandas as pd
 
+from services.solver import open_branches
+
+open_branches.install()
+
 #: ``n.meta`` key of the last operational run's gap record.
 GAP_KEY = "operational_gap"
 VERSION = 1

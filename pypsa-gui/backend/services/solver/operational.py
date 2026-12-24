@@ -36,6 +36,10 @@ from collections.abc import Iterator
 
 import pandas as pd
 
+from services.solver import open_branches
+
+open_branches.install()
+
 #: ``n.meta`` key of the last operational run's report (windows, opex, notes).
 META_KEY = "operational_run"
 

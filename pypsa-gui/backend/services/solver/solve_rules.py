@@ -20,7 +20,20 @@ logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
 
-RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {}
+
+def _shut_branch_opens_its_ring(n, cfg) -> bool:
+    """E1-41: a line or transformer that can carry nothing in an hour kept its ring closed, and the others with
+    it. The load flow after the solve let power through one that is not in a ring too."""
+    from services.solver.open_branches import by_opening, in_a_ring
+
+    if getattr(cfg, "run_ac_pf_after_lopf", False):
+        return any(gone for _hours, gone in by_opening(n, n.snapshots))
+    return bool(in_a_ring(n, n.snapshots))
+
+
+RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
+}
 
 
 def touching(n, cfg) -> dict[str, int]:

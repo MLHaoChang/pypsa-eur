@@ -46,6 +46,9 @@ import threading
 from typing import Callable
 
 from services.adequacy.worksheet import zero_reason
+from services.solver import open_branches
+
+open_branches.install()
 
 logger = logging.getLogger(__name__)
 

@@ -60,6 +60,7 @@ import pandas as pd
 from services.adequacy import bess_four_stage as bfs
 from services.adequacy import sizing_loop as sl
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
+from services.solver import open_branches
 from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import _flagged, floors_from_envelope
 from services.solver.load_smoothing_store import floors_with_smoothing
@@ -67,6 +68,8 @@ from services.solver.pcs_statcom import pcs_statcom_tags, solution
 from services.solver.runtime import _AbortWatcher
 from services.solver.torsional_bands import ASSUMED_INPUTS
 from services.solver.vintage_store import _frozen_vintage_store
+
+open_branches.install()
 
 logger = logging.getLogger(__name__)
 

@@ -558,6 +558,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
             pf_result, seeded_by = run_pf(
                 network,
                 phase,
+                after_solve=True,
                 snapshots=network.snapshots,
                 x_tol=config.ac_pf_x_tol,
                 use_seed=False,
