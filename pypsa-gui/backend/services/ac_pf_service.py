@@ -245,8 +245,14 @@ def slack_candidates(n, bus: str) -> pd.Index:
 
 def no_slack_generator(bus: str) -> str:
     """What to say when the chosen slack bus has no generator to balance the flow."""
-    return (f"The slack bus setting names bus '{bus}', which has no generator in service. "
-            "Choose a bus with a generator, or leave the setting empty.")
+    return (f"The slack bus setting names bus '{bus}', which has no generator in service "
+            "(a link or a storage cannot balance the flow). Choose a bus with a generator, or leave the setting empty.")
+
+
+def slack_bus_gone(bus: str) -> str:
+    """What to say when the chosen slack bus was renamed or deleted."""
+    return (f"The slack bus setting names '{bus}', which is not in the network; it is ignored and the slack is "
+            "picked as when the setting is empty.")
 
 
 def _make_slack(n, bus: str) -> None:
@@ -584,7 +590,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     # 4. Resolve slack bus.
     slack_bus = _pick_ac_pf_slack_bus(network, config)
     if asked and not known:
-        phase(f"Stage 2: The slack bus setting names '{asked}', which is not in the network; it is ignored.")
+        phase(f"Stage 2: {slack_bus_gone(asked)}")
     phase(f"Stage 2: Slack bus = '{slack_bus}'")
 
     # 5. Run AC PF per snapshot. PyPSA's pf() returns a structure containing

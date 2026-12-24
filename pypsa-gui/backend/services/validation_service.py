@@ -1208,7 +1208,7 @@ def _check_myopic_capacity_lock(n, periods) -> list[Issue]:
 # code here.
 STAGE2_CODES = frozenset({
     "stage2_multi_period", "stage2_zero_impedance", "stage2_no_explicit_slack",
-    "stage2_slack_bus_no_generator",
+    "stage2_slack_bus_no_generator", "stage2_slack_bus_gone",
     "stage2_multi_slack", "rolling_with_ac_pf", "myopic_with_ac_pf"})
 
 
@@ -1264,6 +1264,10 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
         if slack_candidates(n, user_bus).empty:
             out.append(_err("stage2_slack_bus_no_generator", "Bus", user_bus,
                 no_slack_generator(user_bus)))
+    elif user_bus:
+        from services.ac_pf_service import slack_bus_gone
+
+        out.append(_warn("stage2_slack_bus_gone", "", "", slack_bus_gone(user_bus)))
     if not user_bus:
         gen_slack_count = 0
         bus_slack_count = 0

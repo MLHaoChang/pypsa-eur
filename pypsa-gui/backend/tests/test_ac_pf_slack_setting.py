@@ -82,6 +82,9 @@ def test_a_bus_that_is_gone_is_said_and_ignored():
     _, state, lines = _run(n, "gone")
     assert state["ac_pf_slack_bus_used"] == "a"
     assert any("'gone', which is not in the network" in line for line in lines)
+    cfg = SolverConfig(run_ac_pf_after_lopf=True, ac_pf_slack_bus="gone")
+    issues = [i for i in _check_stage2_ac_pf(n, cfg) if i.code == "stage2_slack_bus_gone"]
+    assert [i.severity for i in issues] == ["warning"]
 
 
 @pytest.mark.parametrize("switched_off", [False, True])
@@ -109,3 +112,51 @@ def test_the_automatic_pick_counts_only_units_that_are_on():
     n.add("Generator", "off", bus="c", p_nom=9000.0, active=False)
     n.buses["control"] = "PQ"
     assert ac_pf_service._pick_ac_pf_slack_bus(n, SolverConfig()) == "b"
+
+
+@pytest.mark.parametrize("feeder", ["link", "storage"])
+def test_a_bus_that_only_a_link_or_a_storage_feeds_is_refused(feeder):
+    n = _net()
+    n.add("Bus", "site", v_nom=110.0)
+    n.add("Load", "l", bus="site", p_set=1.0)
+    if feeder == "link":
+        n.add("Link", "feed", bus0="a", bus1="site", p_nom=10.0)
+    else:
+        n.add("StorageUnit", "feed", bus="site", p_nom=10.0, state_of_charge_initial=10.0)
+    status, _, lines = _run(n, "site")
+    assert status[1] == "validation_failed"
+    assert any("a link or a storage cannot balance the flow" in line for line in lines)
+
+
+def test_a_plain_solve_ignores_the_setting():
+    status = run_simulation(SolverConfig(ac_pf_slack_bus="mid"), _net(), threading.Lock(), threading.Event(),
+                            queue.SimpleQueue(), state_update=lambda **_: None)
+    assert tuple(status) == ("ok", "optimal")
+
+
+def test_the_order_of_the_units_on_the_bus_does_not_change_the_flow():
+    n = _net()
+    n.add("Generator", "twin", bus="b", p_nom=200.0, marginal_cost=5.0)
+    turned = n.copy()
+    turned.c.generators.static = turned.generators.loc[["ga", "twin", "large", "small", "gc"]]
+    (_, volts, power), (_, volts_turned, power_turned) = _flow(n, "b"), _flow(turned, "b")
+    assert volts_turned[volts.index].to_dict() == pytest.approx(volts.to_dict())
+    on_b = ["small", "large", "twin"]
+    assert power_turned[on_b].sum() == pytest.approx(power[on_b].sum())
+
+
+def test_the_controls_are_as_before_when_the_flow_fails(monkeypatch):
+    from services.solver import pf_seed
+
+    n = _net()
+    assert _run(n, "")[0][0] == "ok"
+    before = n.generators.control.copy()
+
+    def fails(network, *_, **__):
+        assert network.generators.at["large", "control"] == "Slack"
+        raise RuntimeError("no flow")
+
+    monkeypatch.setattr(pf_seed, "run_pf", fails)
+    with pytest.raises(RuntimeError, match="no flow"):
+        ac_pf_service.run_ac_pf_stage(n, SolverConfig(ac_pf_slack_bus="b"), queue.Queue())
+    assert n.generators.control.equals(before)
