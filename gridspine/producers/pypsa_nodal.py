@@ -9,9 +9,12 @@ import pypsa
 
 from gridspine.handoff import raw_writer as RAW
 from gridspine.netcdf_lock import netcdf_lock
+from gridspine.producers import inactive_parts
 from gridspine.schema.contracts import ContractError
 from gridspine.static import lodf as LODF
 from gridspine.static import series_caps as SC
+
+inactive_parts.install()
 
 # Normalised daily load shape (24 h), peak = 1.0 at hour 19. Ledgered
 # assumption: synthetic shape for the vertical slice; real studies supply
@@ -444,8 +447,16 @@ def to_loads_table(n: pypsa.Network, net) -> pd.DataFrame:
 _STATUS_P_TOL_MW = 1e-4
 
 
+def _uc_options(n: pypsa.Network) -> dict:
+    """HiGHS options for ``n``: with on/off units no presolve, since with it
+    HiGHS 1.14.0 can report a wrong optimum (E1-39)."""
+    switched = n.generators["committable"].any() or n.links["committable"].any()
+    return {"presolve": "off"} if switched else {}
+
+
 def run_uc(n: pypsa.Network) -> pypsa.Network:
-    status, condition = n.optimize(solver_name="highs")
+    status, condition = n.optimize(solver_name="highs",
+                                   solver_options=_uc_options(n))
     if condition != "optimal":
         raise RuntimeError(f"UC solve not optimal: {status}/{condition}")
     return n
@@ -553,7 +564,7 @@ def run_uc_rolling(
         w_sns = sns[t0:t0 + window]
         status, condition = n.optimize(
             w_sns, solver_name="highs",
-            solver_options={"mip_rel_gap": mip_rel_gap},
+            solver_options={"mip_rel_gap": mip_rel_gap, **_uc_options(n)},
         )
         if condition != "optimal":
             raise RuntimeError(

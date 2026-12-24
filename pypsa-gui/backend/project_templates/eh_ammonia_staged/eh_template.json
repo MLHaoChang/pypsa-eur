@@ -267,6 +267,16 @@
   "provenance": "synthetic illustrative data (P19 template) \u2014 representative week, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "strong_grid",
   "site": {
+    "goals": [
+      {
+        "index": "share_delivered",
+        "limit": 0.99,
+        "product": "nh3_delivery",
+        "share_of": "contract",
+        "subject": "product",
+        "why": "99 % of the contracted yearly amount, the app's default"
+      }
+    ],
     "loads": [
       {
         "component": "Load",
@@ -287,6 +297,14 @@
         "component": "Link",
         "kind": "process",
         "name": "haber_bosch"
+      }
+    ],
+    "products": [
+      {
+        "label": "Ammonia",
+        "load": "nh3_delivery",
+        "store_may_bridge": true,
+        "unit": "MWh"
       }
     ]
   },

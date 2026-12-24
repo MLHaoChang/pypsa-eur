@@ -237,6 +237,26 @@ def test_electricity_is_no_product():
     assert list(read_system(n).products) == ["h2"]
 
 
+def test_a_bus_without_a_carrier_goes_by_its_loads():
+    """As in the rest of the app (``carrier_kind``): with heat loads alone it is no electricity."""
+    n = _hub()
+    n.add("Bus", ["warm", "plain"], carrier="")
+    n.add("Load", "homes", bus="warm", p_set=5.0, carrier="heat")
+    n.add("Load", "h2", bus="plain", p_set=5.0)  # named like a bus of another kind
+    assert sorted(read_system(n).products) == ["h2", "warm"]
+
+
+def test_a_carrier_the_app_does_not_know_is_a_product_and_is_named():
+    n = _hub()
+    n.add("Bus", ["o2", "odd"], carrier=["O2", "odd"])
+    n.add("Load", "oxygen", bus="o2", p_set=5.0)
+    n.add("Load", "pumps", bus="odd", p_set=5.0, carrier="AC")  # the load says it
+    system = read_system(n)
+    assert sorted(system.products) == ["h2", "o2"]
+    (note,) = (x for x in system.notes if "is not known" in x)
+    assert "“o2”" in note and "“odd”" not in note
+
+
 def test_links_without_a_connection_name_or_a_size_stand_alone():
     n = _hub()
     n.add("Bus", "grid", carrier="AC")

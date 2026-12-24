@@ -1,0 +1,4 @@
+from project_templates.eh_site import SiteParamsError
+if profile["templates"] != ["eh_site"]:
+from project_templates import eh_site
+refused = check(rows, eh_site.site_params)

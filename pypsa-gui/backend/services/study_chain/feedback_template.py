@@ -203,6 +203,7 @@ class Template:
             "status": out["status"],
             "verdict": out.get("verdict"),
             "cost_eur": final.get("cost_eur"),
+            "library_in_cost": final.get("library_in_cost") is not False,
             "sizes": {f"{c}:{name}": v for (c, name), v in sorted(self.caps.items())},
             "cuts": dict(out.get("cuts") or {}),
             "run_id": f"{self.run_id}/r{k}/plan",

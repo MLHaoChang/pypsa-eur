@@ -18,7 +18,6 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -345,7 +344,6 @@ def read_system(
     from services.adequacy.activity import ActivityContext, period_blocks
     from services.adequacy.demand import demand_frame_for
     from services.adequacy.energization import capped_mw
-    from services.adequacy.metrics import electrical_columns
     from services.adequacy.occurrence import resolve_outage_params
     from services.adequacy.slack import slack_generator_mask
     from services.process_products import generator_role
@@ -364,9 +362,7 @@ def read_system(
     place = _joined(n, label, notes)
     buses = tuple(dict.fromkeys(place.values()))
     index = {b: buses.index(p) for b, p in place.items()}
-    # By the buses alone: a load may have the name of a bus of another kind.
-    only_buses = SimpleNamespace(buses=n.buses, loads=None)
-    electric = {index[b] for b in electrical_columns(only_buses, list(n.buses.index))}
+    electric = {index[b] for b in _electric(n, notes) if b in index}
     params = {
         c: resolve_outage_params(n, c)
         for c in ("generators", "links", "stores", "storage_units")
@@ -735,6 +731,25 @@ def _batteries(n, cfg, steps, index, electric, params, notes: list) -> tuple[lis
         if x not in counted and solved_capacity(n.storage_units.loc[x]) > 0.0:
             notes.append(f"“{x}” is not counted as a store.")
     return out, rows
+
+
+def _electric(n, notes: list) -> set[str]:
+    """The buses that carry electricity. The app counts the loads of a bus it can't read as electric, so that no target
+    gets easier. Here that would take the make-up from a product, so such a bus is a product, and is named."""
+    from services.carrier_kind import (
+        demand_buses,
+        electric_loads,
+        unknown_bus_carriers,
+    )
+
+    said = set(n.loads["bus"].astype(str)[electric_loads(n, certain=True)])
+    unread = {b for names in unknown_bus_carriers(n).values() for b in names} - said
+    if served := sorted(unread & set(n.loads["bus"].astype(str))):
+        notes.append(
+            f"The carrier of {', '.join(f'“{b}”' for b in served)} is not known, so what is delivered there counts as a "
+            "product, not as electricity."
+        )
+    return demand_buses(n) - unread
 
 
 def _ranks(n, buses, index, electric, demand, priority, notes: list) -> tuple:

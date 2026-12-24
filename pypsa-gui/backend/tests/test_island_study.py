@@ -305,7 +305,7 @@ def test_the_cost_of_seamless_is_the_extra_bess_headroom():
     """10 MW import, a cold 20 MW genset. ups_bridged: the genset carries the
     1 MW block and no BESS is bought. seamless: the BESS needs 10 MW of
     headroom at 100/MW, so seamless costs 1000 more."""
-    n = _hub(load=10.0, gensets=[("g", 20.0)])
+    n = _hub(load=9.0, crit=1.0, gensets=[("g", 20.0)])
     out = island_study(n, _both(_units(gensets={"g": _genset()})))
     v = out["variants"]
     assert v["ups_bridged"]["objective"] == pytest.approx(v["baseline"]["objective"], abs=TOL)
@@ -328,12 +328,12 @@ def test_binding_rows_report_their_hours_and_duals():
     """The seamless headroom row binds, and its duals sum to the BESS's
     capital cost (p_nom sits in every hour's row; the LP may put the whole
     dual on one hour, since every hour asks for the same 10 MW)."""
-    n = _hub(load=10.0, gensets=[("g", 20.0)])
+    n = _hub(load=9.0, crit=1.0, gensets=[("g", 20.0)])
     out = island_study(n, _both(_units(gensets={"g": _genset()})))
     rows = {r["row"]: r for r in out["variants"]["seamless"]["binding"]}
     up = rows["Island-headroom-up"]
     assert up["hours"] and len(up["hours"]) == len(up["duals"])
-    # A slack row (the steady-island MVA, with no critical load) is built but
+    # A slack row (the steady-island MVA, with 1 MW of critical load) is built but
     # not binding, and no reported hour has a zero dual.
     assert "Island-mva-steady" in out["variants"]["seamless"]["facts"]["instant"]["rows"]
     assert "Island-mva-steady" not in rows
@@ -346,7 +346,7 @@ def test_binding_rows_report_their_hours_and_duals():
 def test_a_static_row_reports_its_dual_without_hours():
     """ups_bridged pickup against an extendable genset: Σ ls·p_nom ≥ block is
     one static row; its dual is the genset's capital cost per MW of block."""
-    n = _hub(load=1.0)
+    n = _hub(crit=1.0)
     _extendable_genset(n, "gx", p_nom_max=100.0)
     units = _units(bess=None, gensets={"gx": _genset(unit_mw=_a(50.0))})
     island = _island(units=units, k=0, scenarios=("ups_bridged",), blocks=[10.0],
@@ -372,7 +372,7 @@ def test_a_refused_variant_is_reported_and_has_no_cost():
 
 
 def test_the_study_can_compare_scenarios_the_sidecar_does_not_ship():
-    n = _hub(load=10.0, gensets=[("g", 20.0)])
+    n = _hub(load=9.0, crit=1.0, gensets=[("g", 20.0)])
     island = _island(units=_units(gensets={"g": _genset()}), k=0, scenarios=("ups_bridged",),
                      blocks=[1.0], sustained_h=1.0, bridge_s=1.0, **SLACK)
     out = island_study(n, island, scenarios=("ups_bridged", "seamless"))
