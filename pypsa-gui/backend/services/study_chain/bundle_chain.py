@@ -239,6 +239,7 @@ def _run_ram(r: StageRun) -> None:
         note_field,
     )
     from services.adequacy.rbd import template_rbd
+    from services.adequacy.rbd_stages import goal_undecided
 
     target, judged = _ram_target(r)
 
@@ -265,7 +266,9 @@ def _run_ram(r: StageRun) -> None:
         return skip(RAM_NO_DIAGRAM)
     artefact_id = f"{RAM_FILE}#{r.run_id}"
     try:
-        ex = X.constraints_out(model, n.generators.index, target, artefact_id)
+        ex = X.constraints_out(
+            model, n.generators.index, target, artefact_id, goal_undecided(n, model)
+        )
     except (ValueError, X.RamExchangeError) as exc:
         raise StepRefused(f"the RAM exchange cannot be built: {exc}") from exc
     if ex["floor"]["refused"]:

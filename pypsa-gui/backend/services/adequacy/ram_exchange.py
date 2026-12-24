@@ -227,19 +227,28 @@ def block_derates(model, generators: Iterable[str]) -> dict[str, float]:
     return _path_derates(model, generators)
 
 
-def availability_check(model, target_availability) -> dict:
+def availability_check(
+    model, target_availability, undecided: str | None = None
+) -> dict:
     """The diagram's system availability against the target: the agreed
     metric itself (``availability.system_metric``), with the firm floor named
     as its lever."""
-    out = AV.system_metric(model, target=_target(target_availability))
+    out = AV.system_metric(
+        model, target=_target(target_availability), undecided=undecided
+    )
     out["lever"] = R.FIRM_FLOOR
     return out
 
 
 def constraints_out(
-    model, generators: Iterable[str], target_availability, run_id: str
+    model,
+    generators: Iterable[str],
+    target_availability,
+    run_id: str,
+    undecided: str | None = None,
 ) -> dict:
     """The RAM stage's exchange: ``{"rows", "floor", "check", "derates"}``.
+    ``undecided``: why the check can't decide the target.
 
     ``rows`` are ``constraints_out`` rows the stage record accepts, each
     citing ``run_id``. A refused floor adds no floor row; its cause is in
@@ -279,7 +288,7 @@ def constraints_out(
     return {
         "rows": rows,
         "floor": floor,
-        "check": availability_check(model, target_availability),
+        "check": availability_check(model, target_availability, undecided),
         "derates": derates,
     }
 

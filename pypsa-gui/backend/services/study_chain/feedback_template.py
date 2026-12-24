@@ -212,6 +212,7 @@ class Template:
 
     def ram(self, plan: Mapping, state: Mapping) -> dict:
         from services.adequacy.rbd import template_rbd
+        from services.adequacy.rbd_stages import goal_undecided
 
         n_fixed = fixed(self.network, self.caps)
         run = f"{self.run_id}/r{state['round']}/ram"
@@ -224,10 +225,12 @@ class Template:
                 "skipped": f"no reliability diagram ({exc})",
                 "source": run,
             }
-        ex = X.constraints_out(model, n_fixed.generators.index, self.target, run)
+        why = goal_undecided(n_fixed, model)
+        ex = X.constraints_out(model, n_fixed.generators.index, self.target, run, why)
         check = ex["check"]
         out = {
-            "ok": bool(check.get("meets_target")),
+            # Not decided is not a failure; ``not_evaluated`` keeps it from converging.
+            "ok": bool(why or check.get("meets_target")),
             "evaluated": 1,
             "source": f"RAM run {run}{_assumed(model)}",
             "derates": {
@@ -241,6 +244,8 @@ class Template:
             out["firm"] = {"value": floor["value"], "k": floor.get("k")}
         elif ex["floor"].get("refused"):
             out["not_evaluated"] = [f"firm floor ({ex['floor']['refused']})"]
+        if why:
+            out.setdefault("not_evaluated", []).append(f"the availability goal ({why})")
         return out
 
     def dispatch(self, plan: Mapping, state: Mapping) -> dict:

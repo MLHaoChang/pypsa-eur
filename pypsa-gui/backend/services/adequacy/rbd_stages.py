@@ -66,3 +66,50 @@ def stage_networks(n) -> list[tuple[int | str, float, object]]:
         years = float(weights["years"].get(stage, 1.0)) if "years" in weights else 1.0
         out.append((stage, years, net))
     return out
+
+
+def goal_undecided(n, model) -> str | None:
+    """Why ``model``, one diagram of the whole plan ``n``, can't decide an availability
+    goal, or None when it can: a unit in it does not stand, or not at its full size, in
+    the period with the highest critical load (GK A2 on E4-55)."""
+    from services.adequacy import rbd
+
+    stages = stage_networks(n)
+    if not stages:
+        return None
+    peaks = []
+    for stage, _, net in stages:
+        try:
+            peak = rbd.template_rbd(net).assumptions["critical_peak_mw"]
+        except ValueError as exc:
+            return (
+                f"The goal is not decided: {stage} has no reliability diagram of its own. "
+                f"{rbd.plain_refusal(exc)}"
+            )
+        peaks.append((stage, net, float(peak)))
+    top = max(p for _, _, p in peaks)
+    in_diagram = {c.name for c in rbd.components(model.root)}
+    missing: dict = {}
+    for stage, net, peak in peaks:
+        if peak < top * (1.0 - 1e-9):
+            continue
+        for comp in _CLASSES:
+            here = getattr(net, comp)
+            for name, row in getattr(n, comp).iterrows():
+                if name not in in_diagram or name in missing:
+                    continue
+                if name not in here.index:
+                    missing[name] = stage
+                elif comp in _SIZED:
+                    nom, opt = _SIZED[comp]
+                    col = opt if bool(row[f"{nom}_extendable"]) else nom
+                    if here.at[name, col] < row[col] * (1.0 - 1e-6) - 1e-6:
+                        missing[name] = stage
+    if not missing:
+        return None
+    units = ", ".join(f"{name} ({stage})" for name, stage in missing.items())
+    return (
+        "The goal is not decided: the diagram counts equipment that does not stand, or "
+        f"not at its full size, in a period with the highest critical load: {units}. "
+        "The failure table has a diagram for each period."
+    )

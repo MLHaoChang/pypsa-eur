@@ -207,3 +207,56 @@ def test_the_workbook_and_the_report_carry_the_same_stages_and_figures():
     for kind in C.RAM_CHAPTERS:
         said = C.study_ram_disclosures(_report(p, kind))
         assert all(f"{k}: {v}." in said for k, v in lines)
+
+
+def _undecided(n):
+    return rbd_stages.goal_undecided(n, rbd.template_rbd(n))
+
+
+def test_a_goal_is_not_decided_by_a_unit_that_is_gone_at_the_highest_load():
+    from services.adequacy import ram_exchange as X
+    from services.study_chain import mix
+
+    n = _site({2027: 25.0, 2030: 35.0}, old_until=2030)
+    why = _undecided(n)
+    assert "old (2030)" in why and "g2" not in why
+    # The mix ranking and the exchange both leave the goal open and say why.
+    got = mix._availability(n, 0.5)
+    assert got["meets_target"] is None and got["undecided"] == why
+    assert got["value"] is not None
+    check = X.constraints_out(rbd.template_rbd(n), n.generators.index, 0.5, "run", why)[
+        "check"
+    ]
+    assert check["meets_target"] is None and check["undecided"] == why
+
+
+def test_a_goal_is_decided_when_everything_stands_at_the_highest_load():
+    from services.study_chain import mix
+
+    # Gone after the highest load, or there throughout: the diagram is right for it.
+    for n in (
+        _site({2027: 35.0, 2030: 25.0}, old_until=2030),
+        _site({2027: 25.0, 2030: 35.0}),
+    ):
+        assert _undecided(n) is None
+        got = mix._availability(n, 0.5)
+        assert got["meets_target"] is True and got["undecided"] is None
+    # The same load in both periods: the one without the unit counts too.
+    assert "old (2030)" in _undecided(_site({2027: 35.0, 2030: 35.0}, old_until=2030))
+
+
+def test_a_unit_built_after_the_highest_load_leaves_the_goal_open():
+    n = _site({2027: 35.0, 2030: 25.0})
+    n.generators.loc["g2", "build_year"] = 2030
+    assert "g2 (2027)" in _undecided(n)
+
+
+def test_the_replanning_loop_does_not_converge_on_an_open_goal(monkeypatch):
+    from services.study_chain import feedback, feedback_template as FT
+
+    n = _site({2027: 25.0, 2030: 35.0}, old_until=2030)
+    monkeypatch.setattr(FT, "fixed", lambda network, caps: network)
+    me = SimpleNamespace(network=n, caps={}, run_id="r", target=0.5)
+    row = feedback._check_row(FT.Template.ram(me, {}, {"round": 1}))
+    assert row["ok"] is True
+    assert "old (2030)" in feedback._unjudged("ram", row)
