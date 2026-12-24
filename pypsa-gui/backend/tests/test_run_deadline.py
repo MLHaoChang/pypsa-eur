@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import inspect
+import queue
 import threading
 
+import pypsa
 import pytest
 
 from services import solver_service
@@ -56,8 +58,26 @@ def test_another_thread_has_its_own(clock):
     assert seen == [float("inf")]
 
 
-@pytest.mark.parametrize(
-    "run", [solver_service.run_simulation, sizing_loop_runner.run_sizing]
-)
-def test_the_apps_runs_have_a_limit(run):
+def test_the_apps_run_has_a_limit_and_leaves_none_behind(monkeypatch):
+    seen = []
+
+    def stop(*_args):
+        seen.append(left())
+        raise ValueError("no more is needed")
+
+    monkeypatch.setattr(solver_service, "build_lp_chain", stop)
+    status, _condition = solver_service.run_simulation(
+        solver_service.SolverConfig(),
+        pypsa.Network(),
+        threading.Lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+    )
+    assert status == "error"
+    assert 0 < seen[0] <= LONGEST_S
+    assert left() == float("inf")
+
+
+def test_the_sizing_loop_has_a_limit():
+    run = sizing_loop_runner.run_sizing
     assert inspect.unwrap(run) is not run

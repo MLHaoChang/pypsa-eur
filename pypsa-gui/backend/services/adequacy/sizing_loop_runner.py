@@ -811,6 +811,7 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
             def solve():
+                ensure_link_port_frames(n)
                 got = n.optimize(solver_name=solver_name, **kw, **uc_kw)
                 # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does:
                 # every round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).

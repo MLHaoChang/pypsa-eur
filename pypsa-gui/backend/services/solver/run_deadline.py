@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 
 LONGEST_S = 24 * 3600.0
 
@@ -22,17 +22,24 @@ def _now() -> float:
     return time.monotonic()
 
 
+def begin(seconds: float = LONGEST_S) -> Token | None:
+    """Set the end, unless a run around this one has. Give the answer to ``finish``, whatever happens in between."""
+    return None if _until.get() is not None else _until.set(_now() + seconds)
+
+
+def finish(token: Token | None) -> None:
+    if token is not None:
+        _until.reset(token)
+
+
 @contextmanager
 def one_run(seconds: float = LONGEST_S) -> Iterator[None]:
     """A context manager, and a decorator for a function that is a run."""
-    if _until.get() is not None:
-        yield
-        return
-    token = _until.set(_now() + seconds)
+    token = begin(seconds)
     try:
         yield
     finally:
-        _until.reset(token)
+        finish(token)
 
 
 def left() -> float:
