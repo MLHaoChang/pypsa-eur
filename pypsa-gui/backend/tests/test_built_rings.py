@@ -199,6 +199,55 @@ def test_the_run_sizes_the_line_with_its_own_impedance(install_network):
     assert solve_rules.outdated(n, ss.SolverConfig()) == ()
 
 
+def test_a_run_with_losses_counts_those_of_the_built_line(install_network):
+    """The plan's losses are those of a run on the network with the built line typed in."""
+    built = _ring()
+    built.lines["r"] = 0.5
+    n = install_network(built)
+    status, _condition, log = _run(n, transmission_losses=True)
+    assert status == "ok", log[-3000:]
+    size, made = n.lines.at["ab", "s_nom_opt"], n.generators_t.p.sum(axis=1)
+    assert size > 1 and (made > n.loads_t.p.sum(axis=1) + 0.1).all()
+    typed = _ring(s_nom=size)
+    typed.lines.at["ab", "x"] = 10.0 * 50.0 / size
+    typed.lines["s_nom_extendable"] = False
+    typed.lines["r"] = [0.5 * 50.0 / size, 0.5, 0.5]
+    n = install_network(typed)
+    status, _condition, log = _run(n, transmission_losses=True)
+    assert status == "ok", log[-3000:]
+    assert n.generators_t.p.sum(axis=1).tolist() == pytest.approx(
+        made.tolist(), abs=0.05
+    )
+
+
+def test_a_second_run_with_losses_after_a_line_grew(install_network):
+    """The losses have more segments then, and the prices of the first run's are still there."""
+    n = _ring()
+    n.lines["r"], n.lines["s_nom_extendable"] = 0.5, False
+    n = install_network(n)
+    assert _run(n, transmission_losses=True)[0] == "ok"
+    n.lines.at["ab", "s_nom"] = 300.0
+    status, _condition, log = _run(n, transmission_losses=True)
+    assert status == "ok", log[-3000:]
+
+
+def test_a_typed_line_gets_the_circuits_of_its_size():
+    """The size of a typed line sets its number of circuits, also without a size today."""
+    kind = "Al/St 240/40 4-bundle 380.0"
+    typed = {"type": kind, "length": 50.0, "s_nom_max": 5e3, "capital_cost": 0.5}
+    n = _ring(s_nom=0.0, num_parallel=0.0, **typed)
+    n.buses["v_nom"] = 380.0
+    n.lines.loc[["ac", "cb"], "x"] = 8.0
+    report = Search(n, n.snapshots, _solver(n)).run()
+    assert not report.keeps_ohms
+    size = n.lines.at["ab", "s_nom_opt"]
+    assert size > 1
+    circuits = size / (3**0.5 * n.line_types.at[kind, "i_nom"] * 380.0)
+    x = n.line_types.at[kind, "x_per_length"] * 50.0 / circuits
+    p = n.lines_t.p0
+    assert (p["ab"] * x).tolist() == pytest.approx((p["ac"] * 16.0).tolist(), rel=1e-4)
+
+
 def test_a_run_on_the_solved_sizes_gives_the_same_plan(install_network):
     n = install_network(_ring())
     assert _run(n)[0] == "ok"

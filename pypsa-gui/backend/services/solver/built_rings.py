@@ -12,11 +12,13 @@ rows (`open_branches.define_voltage_law`):
 - *built*: the sizes are held and have their own impedance. Only the cost of this solve makes a plan the best one.
 
 Which candidates are built at all decides most, so the search also takes single ones in and out, then pairs.
-A line of size 0 today says nothing about the impedance of another size: it keeps the one typed in.
+A line of size 0 today says nothing about the impedance of another size: it keeps the one typed in, unless it has a
+line type, which says what one circuit carries.
 """
 
 from __future__ import annotations
 
+import gc
 import itertools
 import time
 from collections.abc import Callable, Iterator
@@ -150,10 +152,22 @@ def solved_sizes(n) -> dict[Branch, float]:
     }
 
 
+def _circuit(n, name: str) -> float:
+    """The MVA of one circuit of the line's type, or 0."""
+    line = n.lines.loc[name]
+    if line.type not in n.line_types.index:
+        return 0.0
+    return float(
+        3**0.5 * n.line_types.at[line.type, "i_nom"] * n.buses.at[line.bus0, "v_nom"]
+    )
+
+
 def keeps_its_ohms(n, branch: Branch) -> bool:
-    """A line of size 0 today: nothing says to which size its impedance belongs."""
+    """A line of size 0 today without a type: nothing says to which size its impedance belongs."""
     cls, name = branch
-    return cls == "Line" and not n.c[cls].static.at[name, "s_nom"] > 0
+    return cls == "Line" and not (
+        n.lines.at[name, "s_nom"] > 0 or _circuit(n, name) > 0
+    )
 
 
 #: A transformer's impedance is per unit of its own size. One without a size gets this one, in MVA, for a solve.
@@ -168,6 +182,9 @@ def _give(n, sizes: dict[Branch, float]) -> None:
         if not size > 0 or keeps_its_ohms(n, (cls, name)):
             continue
         if not df.at[name, "s_nom"] > 0:
+            if cls == "Line":
+                df.at[name, "num_parallel"] = size / _circuit(n, name)
+                continue
             df.at[name, "s_nom"] = _TINY
         times = size / df.at[name, "s_nom"]
         if df.at[name, "type"]:
@@ -280,6 +297,10 @@ class Search:
     def _run(self, law: Law | None, limits, sizes=None) -> Plan | None:
         n = self.n
         n._margin_nets = {}
+        # The solves of a long search would pile up otherwise: a solved model is freed only by the collector.
+        if (model := getattr(n, "_model", None)) is not None:
+            model.solver_model = None
+        gc.collect()
         with _as(
             n, law, limits, (law.sizes if law else {}) if sizes is None else sizes
         ):

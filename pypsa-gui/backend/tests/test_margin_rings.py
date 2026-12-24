@@ -15,7 +15,7 @@ import pytest
 from scipy.optimize import linprog
 
 from services.adequacy.report import reserve_margin_payload
-from services.solver import built_rings, solve_rules
+from services.solver import adequacy, built_rings, solve_rules
 from services.solver.adequacy import reserve_margin_facts
 from services.solver_service import _wrap_with_reserve_margin
 from services.validation_service import _check_reserve_margin
@@ -99,6 +99,14 @@ def test_hours_that_differ_only_inside_a_ring_are_told_apart():
     n = _ring()
     n.lines.loc[["ac", "cb"], "s_nom"] = 1e4
     n.lines_t.s_max_pu = pd.DataFrame({"ab": [0.0, 0.0, 1.0, 0.0]}, index=n.snapshots)
+    assert _firm(n) == pytest.approx(15.0)
+
+
+def test_a_ring_that_can_bind_in_a_later_hour_only_is_told_apart():
+    """The same lines are open in every hour. In the third the weak one is down to 10 MW."""
+    n = _ring(direct=1e4)
+    n.lines.loc[["ac", "cb"], "s_nom"] = 1e4
+    n.lines_t.s_max_pu = pd.DataFrame({"ab": [1.0, 1.0, 1e-3, 1.0]}, index=n.snapshots)
     assert _firm(n) == pytest.approx(15.0)
 
 
@@ -308,6 +316,18 @@ def test_the_reason_says_that_power_cant_choose_its_way():
     assert reserve_margin_facts(n, _cfg())["deciding"]["ALL"]["split_by"] == []
 
 
+def test_a_load_that_relieves_the_ring_is_not_named():
+    """All power comes from “c”. A third of what “b” takes goes c–a–b, a third of what “a” takes goes c–b–a, so on a–b
+    they cancel: (100 - 30) / 3 MW, and with 10 MW there it's “b” that has too much."""
+    n = _ring(direct=10.0)
+    n.lines.loc[["ac", "cb"], "s_nom"] = 1e3
+    n.generators["bus"] = "c"
+    n.add("Load", "at_a", bus="a", p_set=30.0)
+    facts = reserve_margin_facts(n, _cfg())
+    assert _firm(n) == pytest.approx(130.0 * 30.0 / 70.0)
+    assert facts["deciding"]["ALL"]["buses"] == ["b"]
+
+
 def test_a_line_on_which_supplies_pass_each_other_is_not_called_full():
     """By hand: “b” has a load of 12 MW, the ring has 0.05 on a–b and 0.1 on the two others, so of what “b” takes 0.8
     come over a–b, less 0.4 of what “c” sends. The 4 MW of a–b let 12.5 MW through, and c–b and a–c are far from full."""
@@ -407,6 +427,15 @@ def test_only_plans_with_a_ring_that_can_bind_read_out_of_date():
     n = _ring()
     n.lines.at["ab", "active"] = False
     assert not _marked(n)
+
+
+def test_a_plan_whose_ring_takes_too_long_to_check_reads_out_of_date(monkeypatch):
+    n = _ring()
+    n.lines["s_nom"] = 1e4
+    assert not adequacy.ring_changes_the_margin(n, _cfg())
+    out_of_time = {"too_slow": ["ALL"], "stash": {"periods": {}}}
+    monkeypatch.setattr(adequacy, "reserve_margin_facts", lambda *_a, **_k: out_of_time)
+    assert adequacy.ring_changes_the_margin(n, _cfg())
 
 
 def test_the_network_is_only_read():

@@ -24,6 +24,7 @@ from services.pypsa_service import PyPSAService
 from services.solver import built_rings
 from services.solver.assumptions import (
     _compute_loss_atol,
+    forget_loss_prices,
     _normalise_dynamic_indexes,
     resolve_branch_outages,
 )
@@ -973,12 +974,16 @@ def _run_myopic_foresight(
                 )
                 status, condition = _checked(status, condition)
             else:
-                def _solve_once(sns=sns, tl_kwarg=tl_kwarg) -> tuple[str, str]:
+                def _solve_once(sns=sns) -> tuple[str, str]:
                     _check_stop(stop_event, phase, "before the next solve")
+                    losses = False
+                    if cfg.transmission_losses:
+                        losses = _compute_loss_atol(network)  # it follows the sizes
+                        forget_loss_prices(network)
                     return _checked(*network.optimize(
                         snapshots=sns,
                         solver_name=cfg.solver_name,
-                        transmission_losses=tl_kwarg,
+                        transmission_losses=losses,
                         multi_investment_periods=True,
                         extra_functionality=extra_fn,
                         log_fn=str(tmp_log),

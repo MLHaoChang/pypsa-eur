@@ -68,6 +68,7 @@ from services.solver.assumptions import (  # noqa: F401
     _canonical_load_carrier_key,
     _clear_dispatch_fix,
     _compute_loss_atol,
+    forget_loss_prices,
     _normalise_dynamic_indexes,
     _resolve_mip_kwargs,
     _resolve_presolve_kwargs,
@@ -1588,9 +1589,13 @@ def run_simulation(
 
                             def _solve_once() -> tuple[str, str]:
                                 _check_stop(stop_event, phase, "before the next solve")
+                                losses = False
+                                if config.transmission_losses:
+                                    losses = _compute_loss_atol(network)  # it follows the sizes
+                                    forget_loss_prices(network)
                                 got = network.optimize(
                                     solver_name=config.solver_name,
-                                    transmission_losses=tl_kwarg,
+                                    transmission_losses=losses,
                                     multi_investment_periods=config.multi_investment_periods,
                                     extra_functionality=extra_fn,
                                     log_fn=str(tmp_log),
