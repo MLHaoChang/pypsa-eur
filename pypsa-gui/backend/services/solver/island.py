@@ -2699,7 +2699,7 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
             lasts.append(IF.lasts_h(on_site, step_h, float(hours), cases, energy))
         elif "assumed" in found and not lasts_without(()):
             # Too small beside the largest tanks the plan may build.
-            found = found - {"assumed"} | {"undecided"}
+            found = {"undecided"}
             lasts.append(IF.lasts_h(on_site, step_h, float(hours), most, counted))
             out["buses"][SITE_TANK]["need_mwh"] = max(
                 out["buses"][SITE_TANK]["need_mwh"],

@@ -449,6 +449,8 @@ def test_an_assumed_tank_beside_a_store_with_a_largest_size(tank, most, reads):
     said = I.fuel_if_assumed({"fuel": n._island_facts["fuel"]})
     assert said.startswith(reads), said
     assert ("; 150 MWh are needed" in said) is (reads == "Not decided")
+    # 450 + 100 MWh of the 600 last 22 of the 24 h.
+    assert ("lasts 22 h of the 24 h" in said) is (reads == "Not decided")
 
 
 def test_a_damaged_record_of_the_tank_is_not_read():
