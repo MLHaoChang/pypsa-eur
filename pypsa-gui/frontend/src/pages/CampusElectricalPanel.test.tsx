@@ -5,6 +5,7 @@
 // - each button sends the right request;
 // - each result table shows what the backend sent;
 // - the "stale" warning appears when the backend says so.
+import { criticalHourWords } from './criticalHourWords'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -619,8 +620,13 @@ describe('CampusElectricalPanel', () => {
     expect(tr.textContent).toContain('undersized')
     expect(screen.getByTestId('comp-capacitive').textContent).toContain('5')
     expect(screen.getByTestId('fault-IT_BUS-2030').textContent).toContain('23.41')
-    expect(screen.getByText(/max_consumption_mw/)).toBeTruthy()
+    expect(screen.getByText(/highest consumption \(with battery charging\)/)).toBeTruthy()
     expect(screen.getByText(/bess_new: built at 0 MW/)).toBeTruthy()
+  })
+
+  it('says in words why an hour is in the list, and keeps a name it does not know', () => {
+    expect(['max_no_supply_mw', 'max_trafo_TR1+TR2_mw', 'max_new_thing'].map(criticalHourWords)).toEqual(
+      ['most power without supply', 'most power through “TR1+TR2”', 'max_new_thing'])
   })
 
   it('Short circuit: a bus with no declared rating reads "Not declared", and the switchgear chosen sits under it', async () => {

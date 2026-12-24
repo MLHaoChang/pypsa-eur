@@ -10,8 +10,10 @@ PyPSA 1.1.2 counts some parts with ``active=False`` (e2e-2026-12-22 grid audit):
   generator as the slack and turns the user's own Slack into PV (issue 01).
 - ``optimize`` builds the energy balance of the stores when there is a store,
   switched on or not, and raises ``IndexError`` when none is on (issue 30).
+- ``optimize`` writes the limits of on/off units, of units sized in whole
+  modules and the ramp limits for switched-off units too, and stops (E3-12).
 
-``install`` corrects both for every network in the process, copies included, once.
+``install`` corrects these for every network in the process, copies included, once.
 
 The app has the same code in ``services/solver/inactive_parts.py``: its desktop
 build ships without gridspine, and gridspine runs without the app. The app's
@@ -20,12 +22,14 @@ build ships without gridspine, and gridspine runs without the app. The app's
 
 from __future__ import annotations
 
+import copy
 import functools
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 import pandas as pd
 import pypsa
+from pypsa.components.components import Components
 from pypsa.network.power_flow import find_cycles
 from pypsa.optimization import optimize as pypsa_optimize
 from scipy.sparse import csgraph
@@ -33,8 +37,9 @@ from scipy.sparse import csgraph
 
 def install() -> None:
     """
-    Wrap ``pypsa.Network.determine_network_topology`` and the stores' energy
-    balance of ``optimize``, once per process.
+    Wrap ``pypsa.Network.determine_network_topology``, the stores' energy
+    balance, on/off limits and ramp limits of ``optimize`` and the components'
+    ``committables`` and ``modulars``, once per process.
 
     Call it at import from every module that solves or reads the topology and
     does not import one that does. Not from ``services/__init__``: the
@@ -65,6 +70,51 @@ def install() -> None:
     pypsa_optimize.define_store_constraints = _store_constraints(
         pypsa_optimize.define_store_constraints
     )
+    pypsa_optimize.define_ramp_limit_constraints = _in_service_only(
+        pypsa_optimize.define_ramp_limit_constraints
+    )
+    Components.committables = _units_in_service(Components.committables)
+    Components.modulars = _units_in_service(Components.modulars)
+
+
+def _units_in_service(original: property) -> property:
+    @functools.wraps(original.fget)
+    def in_service(c) -> pd.Index:
+        units = original.fget(c)
+        # The ramp rows read a component of a few columns, without ``active`` (`committable_ramp`).
+        return (
+            units.difference(c.inactive_assets, sort=False)
+            if "active" in c.static
+            else units
+        )
+
+    return property(in_service)
+
+
+class _WithoutIdle:
+    """``n`` with one component replaced by a copy that lacks the units that are never in service."""
+
+    def __init__(self, n, component):
+        self._n = n
+        c = copy.copy(n.c[component])
+        idle = c.static.index.get_level_values("name").isin(c.inactive_assets)
+        c.static = c.static[~idle]
+        c.da = type(c.da)(c)  # it reads the component it was made for
+        self.components = self.c = type(n.c)(n.c)
+        self.components[c.list_name] = c
+
+    def __getattr__(self, name):
+        return getattr(self._n, name)
+
+
+def _in_service_only(original):
+    @functools.wraps(original)
+    def step(n, sns, component, attr):
+        if len(n.c[component].inactive_assets):
+            n = _WithoutIdle(n, component)
+        return original(n, sns, component, attr)
+
+    return step
 
 
 def _store_constraints(original):

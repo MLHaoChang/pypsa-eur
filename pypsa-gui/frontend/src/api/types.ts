@@ -889,6 +889,8 @@ export interface CompareState {
   objective: number | null
   solve_time: number | null
   dispatch_status: 'none' | 'fresh' | 'stale'
+  /** Why a saved project reads as not solved although it has results on disk. */
+  unsolved_reason?: string | null
   parent_project: string | null
   scenario_description: string | null
   created_at: string | null
@@ -911,6 +913,8 @@ export interface CompareStudy {
   ens_cap_permyriad: number | null
   // Expected loss of load, h per year; the worst period's on a staged plan.
   mc_lole_h: number | null
+  // How the study counts the batteries, in its own words; empty without one.
+  battery_notes?: string[]
   // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
   // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
@@ -1167,6 +1171,8 @@ export interface ResultsSummary {
   is_multi_period: boolean
   periods: number[]
   has_solve: boolean
+  /** Why a saved project reads as not solved although it has results on disk. */
+  unsolved_reason?: string | null
   /** The stored solve is from before a corrected solve rule that reaches this project. */
   solve_outdated?: boolean
   capacity: CapacityComparison | null

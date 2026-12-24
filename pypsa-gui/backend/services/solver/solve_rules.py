@@ -18,7 +18,12 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
-from services.solver import candidate_start, committable_ramp, whole_numbers
+from services.solver import (
+    candidate_start,
+    committable_ramp,
+    module_units,
+    whole_numbers,
+)
 from services.solver.cfe_constraint import converters_reach
 
 logger = logging.getLogger(__name__)
@@ -44,6 +49,15 @@ def _limits_per_period(n, cfg) -> bool:
     from services.vintage_service import second_asset_of_a_kind, stages_beside_a_size
 
     return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
+
+
+def _power_flow_with_stages(n, cfg) -> bool:
+    """E3-11: a run of the AC power flow alone on a project with investment periods counted every branch in every one.
+    It is refused now, so only a stored one is reached."""
+    from services.period_utils import has_stages
+
+    mode = cfg.get("mode") if isinstance(cfg, dict) else getattr(cfg, "mode", None)
+    return mode == "pf" and has_stages(n)
 
 
 def _co2_hourly_efficiency(n, cfg) -> bool:
@@ -126,8 +140,10 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
+    "power_flow_with_stages": (1, _power_flow_with_stages),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
+    module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.
     "clean_energy_converter": (1, converters_reach),

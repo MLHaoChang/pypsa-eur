@@ -259,6 +259,7 @@ def build_fmea_modes_payload(
     study_edited_since: bool | None = None,
     study_out_of_date_note: str | None = None,
     study_maintenance_note: str | None = None,
+    study_batteries: dict | None = None,
     project_dir=None,
 ) -> dict | None:
     """Return the ``/fmea_modes`` JSON body, or ``None`` for HTTP 204.
@@ -287,7 +288,7 @@ def build_fmea_modes_payload(
     from services.adequacy.ram_inputs import maintenance_note, mw_note_field
 
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
-                              study_edited_since, study_out_of_date_note)
+                              study_edited_since, study_out_of_date_note, study_batteries)
     if study is not None:
         return {**study, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
@@ -364,6 +365,8 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
             # user reading contingency rows with no sign that the network is
             # still on the last contingency.
             "sweep_base_restored": (sweep or {}).get("base_restored"),
+            # BATTERY-RELIEF-2: the sweep counts the batteries another way.
+            **({"battery_note": sweep["battery_note"]} if (sweep or {}).get("battery_note") else {}),
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),
@@ -408,6 +411,8 @@ def _sweep_fields(sweep: dict | None) -> dict:
     """The last sweep's status fields as both paths serve them."""
     return {"sweep_status": (sweep or {}).get("status"),
             "sweep_base_restored": (sweep or {}).get("base_restored"),
+            # BATTERY-RELIEF-2: the sweep counts the batteries another way.
+            **({"battery_note": sweep["battery_note"]} if (sweep or {}).get("battery_note") else {}),
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),
@@ -421,10 +426,12 @@ def _study_fmea_modes(
     sweep: dict | None,
     edited_since: bool | None = None,
     out_of_date_note: str | None = None,
+    batteries: dict | None = None,
 ) -> dict | None:
     """The ``/fmea_modes`` body from the study's ``fmea_top`` rows, or None
     when the live path answers (no rows, or a sweep finished after it).
     ``fmea_top_modes`` reads a missing payload as no rows."""
+    from services.adequacy.grid_connection import helped_everywhere_field
     from services.reports.evidence import fmea_top_modes
 
     modes = fmea_top_modes(payload)
@@ -442,6 +449,7 @@ def _study_fmea_modes(
             # rows must keep the worksheet polling and its abort control,
             # which read ``sweep_status``.
             **_sweep_fields(sweep),
+            **helped_everywhere_field(batteries),
             # LG-13c: the Links the study's own class-B sweep did not evaluate.
             **({"study_basis_refused": payload["basis_refused"]}
                if payload.get("basis_refused") else {}),
@@ -480,7 +488,10 @@ def study_fmea_args(state: dict) -> dict:
         return {}
     from services.adequacy.ram_inputs import recorded_maintenance_note
 
+    cert = report.sections.get("certification")
+    cert = cert.payload if cert is not None and isinstance(cert.payload, dict) else {}
     return {"study_fmea_top": section.payload,
+            "study_batteries": cert.get("batteries"),
             "study_finished_at": record.get("finished_at"),
             "study_edited_since": edited_since(record),
             "study_out_of_date_note": out_of_date_note(record),
