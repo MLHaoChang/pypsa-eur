@@ -299,6 +299,87 @@ def test_a_tank_that_is_sized_leaves_the_entered_one_as_it_is():
     assert n.stores.at["tank0", "e_nom_opt"] == pytest.approx(400.0, rel=1e-5)
 
 
+def _sized_store_beside(carrier=None, supply=None):
+    """12 MW on a fuel bus whose Store the plan may size, beside 12 MW of ``carrier`` as a Generator or, with
+    ``supply``, on a second fuel bus with a drawn pipeline."""
+    n = _link_net({"e_nom_extendable": True, "capital_cost": 1e4}, mw=12.0)
+    if carrier:
+        n.add(
+            "Generator",
+            "g_x",
+            bus="hub",
+            carrier=carrier,
+            p_nom=12.0,
+            efficiency=0.4,
+            marginal_cost=200.0,
+        )
+    if supply:
+        n.add("Bus", "pipe", carrier="gas")
+        n.add("Generator", "well", bus="pipe", carrier="gas", p_nom=supply)
+        n.add(
+            "Link",
+            "g_x",
+            bus0="pipe",
+            bus1="hub",
+            p_nom=12.0 / 0.4,
+            efficiency=0.4,
+            marginal_cost=200.0,
+        )
+    return n
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "beside, said, built",
+    [
+        (
+            {"carrier": "diesel"},
+            {"fuel_tank_mwh": 900.0, "tank_source": "assumed"},
+            600.0,
+        ),
+        (
+            {"carrier": "diesel"},
+            {"fuel_tank_mwh": 200.0, "tank_source": "assumed"},
+            600.0,
+        ),
+        ({"carrier": "diesel"}, {"fuel_tank_mwh": 900.0}, 0.0),
+        ({"carrier": "gas"}, {}, 600.0),
+        ({"carrier": "gas"}, {"holds": True}, 0.0),
+        ({"supply": 50.0}, {}, 600.0),
+        ({"supply": 50.0}, {"holds": True}, 0.0),
+    ],
+)
+def test_a_tank_the_plan_sizes_leans_on_no_fuel_that_is_only_assumed(
+    beside, said, built
+):
+    """600 MWh are needed; what nobody stated gives none of it, and the pass is true (second pass on #3352)."""
+    from types import SimpleNamespace
+
+    from services.adequacy import grid_readiness as G  # noqa: N812
+
+    n = _sized_store_beside(**beside)
+    island = _island(n, **said)
+    solve = lambda x, extra: x.optimize(solver_name="highs", extra_functionality=extra)  # noqa: E731
+    # As a user does: the project's own solve, then the island study on it.
+    assert solve(n, I.island_extra_functionality(island)) == ("ok", "optimal")
+    assert n.stores.at["tank0", "e_nom_opt"] == pytest.approx(built, rel=1e-5, abs=1e-3)
+    n.model.solver_model = None  # a solved project is read from its file, without one
+    variant = I.island_study(n, island, solve=solve)["variants"]["seamless"]
+    island["requirements"]["sources"]["fuel_autonomy_h"] = "datasheet"
+    row = G._fuel_row(SimpleNamespace(island=island), [variant], None, {})
+    assert row["verdict"] == "pass", (row["note"], variant["facts"]["fuel"])
+    assert ("Not counted, because it is only assumed" in row["note"]) is bool(built)
+
+
+@pytest.mark.live_solve
+def test_two_assumed_supplies_that_could_each_carry_the_load_are_no_pass():
+    """Gas engines or the assumed tank: either would do, but nobody stated any of them."""
+    n = _net(("g_gas", "gas", 12.0, 0.4), ("g_oil", "diesel", 12.0, 0.4))
+    out, facts = _facts(n, fuel_tank_mwh=900.0, tank_source="assumed")
+    assert out["fuel"]["status"] == "not checked"
+    assert "if the tank holds 900 MWh (assumed)" in I.fuel_if_assumed(facts)
+
+
 @pytest.mark.live_solve
 @pytest.mark.parametrize("source, mw", [("datasheet", 10.0), ("assumed", 0.0)])
 def test_only_an_entered_tank_reaches_the_solve(source, mw):

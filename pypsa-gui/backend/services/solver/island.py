@@ -859,9 +859,9 @@ def fuel_if_assumed(facts) -> str | None:
     more = f" {capital(fuel['why'])}" if fuel.get("why") else ""
     size = _mwh(tank["mwh"])[0]
     if tank["holds"]:
-        return (f"Reached, if the tank holds {size} MWh (assumed). A template chooses its size to last the site's hardest "
-                "72 hours while all its other supply works, so this says nothing about your own tank. Enter your tank's "
-                "size to check it." + also + more)
+        return (f"Reached, if the tank holds {size} MWh (assumed). A template works its size out for the load it comes "
+                "with: enough for the hardest 72 hours while all other supply works. That says nothing about your own "
+                "tank. Enter your tank's size to check it." + also + more)
     need = (fuel.get("buses") or {}).get(SITE_TANK, {}).get("need_mwh")
     lasts = (" lasts {} h of the {} h asked for".format(*_mwh(fuel["lasts_h"], fuel["hours"]))
              if _number(fuel.get("lasts_h")) and _number(fuel.get("hours")) else " is too small")
