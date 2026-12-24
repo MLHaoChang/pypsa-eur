@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import NotSolved from './NotSolved'
-import ResultsOutOfDate, { OUT_OF_DATE_FIGURES_TEXT, OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
+import ResultsOutOfDate, {
+  OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_FIGURES_TEXT, OUT_OF_DATE_REASON, OUT_OF_DATE_TEXT, useOutOfDateReasons,
+} from '../../components/ResultsOutOfDate'
 import { renderHook } from '@testing-library/react'
 import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { noteResultsResponse, OUT_OF_DATE_EXPORT_LINE, useResultsOutOfDateFlag } from '../../store/resultsOutOfDate'
@@ -52,6 +54,15 @@ describe('results 204 states', () => {
     render(<ResultsOutOfDate />)
     expect(screen.getByRole('status').textContent).toContain(
       'Out of date: the app now solves this project more accurately. Run again to see the figures.')
+  })
+  it('the reason beside a pill follows the same rule', () => {
+    const Reasons = () => { const why = useOutOfDateReasons(); return <p>{why.reason}|{why.figures}</p> }
+    const { container, rerender } = render(<Reasons />)
+    expect(container.textContent).toBe(`${OUT_OF_DATE_REASON}|${OUT_OF_DATE_FIGURES_REASON}`)
+    rules.only = true
+    rerender(<Reasons />)
+    expect(container.textContent).toBe('The app now solves this project more accurately. Run again to see the figures.'
+      + '|The app now solves this project more accurately. These figures are from the last run. Run again to update them.')
   })
   it("names each mode's own run (template-e2e 18): Guided never says solve", () => {
     noteResultsResponse('/results/generators', 204, hdr('out_of_date'))
