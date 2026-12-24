@@ -440,7 +440,7 @@ def island_project(user_and_db):
     from services import project_registry
 
     row = project_registry.create_root(db, user, "Island W0")
-    n = _cis._hub(load=10.0, gensets=[("g", 20.0)])
+    n = _cis._hub(load=9.0, crit=1.0, gensets=[("g", 20.0)])
     n.export_to_netcdf(str(project_registry.ensure_project_dir(row) / "network.nc"))
     return row
 

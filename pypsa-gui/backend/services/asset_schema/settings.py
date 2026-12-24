@@ -950,6 +950,8 @@ SETTINGS: tuple[Setting, ...] = (
 #: Body fields of the settings routes that are server-owned, each with its reason (spec §3.5).
 NOT_OFFERED_SETTINGS: dict[str, str] = {
     f"{SOLVER_CONFIG} load_scalers_derived": "engine-internal: the server derives it from the growth rate; a sent value is dropped.",
+    # REAL-RATE-1: "nominal" only marks a project from before it.
+    f"{SOLVER_CONFIG} annuity_rate_basis": "not a free choice: a new project sizes at the real rate, and an older one gets a button on the rates card to change to it.",
     # DC chain 10 (DC-CHAIN-D5): the linked-day time base of the sizing loop's reduced rounds. Its Expert
     # control (method, linkage on or off) lands with the time-base fidelity view (DC chain 12).
     f"{SOLVER_CONFIG} lf_time_base": "not offered yet: the sizing loop's linked-day time base gets its Expert control with DC chain 12.",
@@ -961,6 +963,7 @@ NOT_OFFERED_SETTINGS: dict[str, str] = {
     f"{SOLVER_CONFIG} firm_power_availability_target": "not offered yet: the firm-power availability target gets its control with the DC chain 20 results follow-up.",
     f"{SOLVER_CONFIG} firm_power_bess_duration_h": "not offered yet: the battery duration firm power credits gets its control with the DC chain 20 results follow-up.",
     f"{SOLVER_CONFIG} firm_power_unit_mw": "not offered yet: the per-asset unit ratings for firm power get their control with the DC chain 20 results follow-up.",
+    f"{SOLVER_CONFIG} design_goal": "not offered yet: the goal of the integrated design, a list of targets, gets its page with the integrated design.",
     # DC chain 31: matched by the `PATCH .../scenario` prefix, but not a project setting.
     "PATCH /api/projects/{name}/scenario-bundle/forks/{slot} *": "not a project setting: one scenario fork's overrides, edited in the scenario bundle manager (DC chain 31).",
     # DC chain 12 slice 12b: matched by the `POST .../island` prefix, but not a project setting.

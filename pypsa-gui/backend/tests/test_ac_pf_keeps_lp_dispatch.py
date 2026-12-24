@@ -322,7 +322,9 @@ def test_every_outcome_leaves_the_lp_tables(
 
         monkeypatch.setattr(ac_pf_service, "_snapshot_result_state", _second_raises)
     assert client.post("/api/simulation/run_ac_pf").status_code == 200
-    assert _wait_idle(client)["status"] == "failed"
+    # The solve stays solved; the failure is the flow's own (E7-01).
+    assert _wait_idle(client)["status"] == "completed"
+    assert client.get("/api/results/ac_pf/status").json()["failed"] == "boom"
     with bound_ctx(client):
         _assert_live_is_lp(PyPSAService.get_network(), lp)
 

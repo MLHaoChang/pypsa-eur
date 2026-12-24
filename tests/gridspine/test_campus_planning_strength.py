@@ -507,6 +507,7 @@ def test_the_campus_n1_summary_is_unchanged_by_the_tso_list(sized):
         "source",
         "profile",
         "notes",
+        "rules",
     ]
     assert (
         summary["source"] == "campus N-1 (branches and units)"
@@ -617,7 +618,8 @@ def test_source_tags_come_from_the_spec():
     )
     c = SimpleNamespace(params=params)
     assert _gc03_source(c, "WT", "k_sc") == "measured"  # a template tag is kept
-    assert _gc03_source(c, "WT", "rx_sc") == "datasheet"  # another entered value
+    # the templates have no word for it: read as the weaker one (E7-07)
+    assert _gc03_source(c, "WT", "rx_sc") == "assumed"
     assert _gc03_source(c, "PV", "rx_sc") == "assumed"  # not given
     assert _gc03_source(c, "XX", "k_sc") == "assumed"
 

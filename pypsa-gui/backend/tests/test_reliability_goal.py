@@ -91,20 +91,25 @@ def test_goal_free_config_drops_only_the_inert_fields():
     # ...and a config field no solve reads (business case 08a, GK B C1), the
     # load-growth inputs, which reach the LP only through the multipliers they
     # derive into the hashed `load_scalers_by_carrier` (homer-parity 04a), and
-    # the template's assumed-value record (WALK-IMPROVE-1 b, GK B2 D2).
+    # the template's assumed-value record (WALK-IMPROVE-1 b, GK B2 D2), and the
+    # goal of the integrated design, which only its run reads.
     assert G.NOT_LP_FIELDS == {"business_case", "finance_assumed",
                                "load_growth_pct_per_year", "load_growth_base_year",
-                               "load_scalers_derived"}
+                               "load_scalers_derived", "design_goal"}
     # ...and the CO2 limit while None: its 0 is a limit (DC review 02).
     assert G.OFF_WHEN_NONE == {"co2_limit_t_per_yr"}
     # ...and the linked-day time base while it is the clustered default (DC-CHAIN-D5).
     assert G.LINKED_DAY_FIELDS == {"lf_time_base", "lf_linkage", "lf_day_selection"}
+    # ...and the annuity's basis while there is no inflation: both bases are then one rate (REAL-RATE-1).
+    assert cfg.inflation_rate == 0.0
     assert free == {k: v for k, v in asdict(cfg).items()
-                    if k not in G.GOAL_FIELDS and k not in G.OFF_WHEN_FALSY
+                    if k != "annuity_rate_basis" and k not in G.GOAL_FIELDS and k not in G.OFF_WHEN_FALSY
                     and k not in G.NOT_LP_FIELDS and k not in G.OFF_WHEN_NONE
                     and k not in G.LINKED_DAY_FIELDS}
     assert free["ens_cap_permyriad"] == 5.0
     assert G.goal_free_config(asdict(cfg)) == free
+    inflated = SolverConfig(inflation_rate=0.02)
+    assert G.goal_free_config(inflated)["annuity_rate_basis"] == "real"
 
 
 # ── C5: schema bounds and the partial PUT ───────────────────────────────────

@@ -62,11 +62,14 @@ from services.adequacy import sizing_loop as sl
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import _flagged, floors_from_envelope
+from services.solver import inactive_parts
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import pcs_statcom_tags, solution
 from services.solver.runtime import _AbortWatcher
 from services.solver.torsional_bands import ASSUMED_INPUTS
 from services.solver.vintage_store import _frozen_vintage_store
+
+inactive_parts.install()
 
 logger = logging.getLogger(__name__)
 
@@ -631,7 +634,8 @@ def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
     # assumptions, so its undo runs after theirs); never committed. One full-horizon LP: strategy "full".
     undo.append(connection.apply_commercial_for_solve(
         n, getattr(cfg, "commercial", None), solve_strategy="full",
-        multi_period=bool(getattr(cfg, "multi_investment_periods", False))).undo)
+        multi_period=bool(getattr(cfg, "multi_investment_periods", False)),
+        inflation=ss.rates_in_force(cfg).inflation).undo)
     undo.append(apply_energization(n, frozen))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
