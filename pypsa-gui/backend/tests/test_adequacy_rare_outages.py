@@ -243,10 +243,10 @@ def test_every_draw_holds_an_outage_and_the_hours_out_add_up(q, repair, p, out_h
     spread = 4 * hours.std() / hours.size**0.5
     assert hours.mean() == pytest.approx(out_h, abs=0.1 + spread)
     # The chance x the hours of such a draw is exactly the chain's share of time out.
-    q = mc.transition_probs(q, repair).q
+    share = mc.transition_probs(q, repair).q
     got = R.touch_probability(q, repair, 168)
     assert got == pytest.approx(p, rel=1e-3)
-    assert got * hours.mean() == pytest.approx(q * 168, abs=got * spread)
+    assert got * hours.mean() == pytest.approx(share * 168, abs=got * spread)
 
 
 @pytest.mark.parametrize("step_h", [None, np.array([1.0, 6.0, 2.0, 3.0] * 6)])
