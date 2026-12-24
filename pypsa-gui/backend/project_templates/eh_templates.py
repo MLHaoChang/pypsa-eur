@@ -454,6 +454,10 @@ def ccgt_heat_rate() -> tuple[float, float]:
     return 1.0 / eta_full - slope, slope
 
 
+#: How a turbine's variable O&M reaches the solve (`services.fuel_curve`).
+_VOM_NOTE = "The marginal cost is the fuel curve's slope x gas price plus this"
+
+
 def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
     """One modular committable extendable CCGT on the MV bus: built as 0 or 1 module of ``CCGT_UNIT_MW``, with
     the pack's minimum stable load and start cost (EUR/MW × module, per start), and its fuel through the fuel
@@ -540,7 +544,7 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
             "4 MW rooftop PV, under the 8 MW minimum load), so with ramp rows set the unit is never built or "
             "started. The pack's 15 %/min reaches full load within one 1 h snapshot (follow-up: issue 53)"),
         row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", "om_cost_per_mwh",
-            f"the {pack}'s value; the marginal cost is the fuel curve's slope x gas price plus this"),
+            f"the {pack}'s value. {_VOM_NOTE}"),
         row("ccgt_co2_goal", "CCGT under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, the CCGT's fuel from its fuel curve, so "
             "the goal with the CCGT on is refused before the solve (follow-up issue 54: the cap counts fuel-curve CO2)"),
@@ -668,7 +672,7 @@ def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
             "no output while starting, full output after. Every start is a warm start: PyPSA has no "
             f"state-dependent start (the cold start, {_scgt_row('start_time_cold') * 60:g} min, is pack data only)"),
         row("scgt_vom", "Gas turbine (simple cycle) variable O&M", _scgt_row("vom"), "EUR/MWh", "om_cost_per_mwh",
-            f"the {pack}'s value; the marginal cost is the fuel curve's slope x gas price plus this"),
+            f"the {pack}'s value. {_VOM_NOTE}"),
         row("scgt_co2_goal", "Gas turbine (simple cycle) under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, this unit's fuel from its fuel curve, so the "
             "goal with it on is refused before the solve"),

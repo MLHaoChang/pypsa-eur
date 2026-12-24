@@ -1920,3 +1920,23 @@ def test_the_om_per_mwh_makes_an_older_solve_out_of_date(
             n.generators[fuel_curve.OM_MWH] = om
         seen.add(_network_input_fingerprint(ctx, exact=True))
     assert len(seen) == 3
+
+
+def test_clearing_the_curve_alone_never_asks_to_add_the_om_twice():
+    before = {
+        **dict(zip(fuel_curve.COLUMNS, (2.0, None, 30.0))),
+        fuel_curve.OM_MWH: 5.0,
+    }
+    before |= fuel_curve.derived_costs(before)
+    assert before["marginal_cost"] == 65.0
+    after = {**before, **dict.fromkeys(fuel_curve.COLUMNS)}
+    assert fuel_curve.guard(after, before=before) == (
+        "O&M per MWh: clear it together with the fuel curve. The marginal cost that the curve set already "
+        "includes it"
+    )
+    assert fuel_curve.guard({**after, fuel_curve.OM_MWH: None}, before=before) is None
+    # A generator that never had a curve: the marginal cost is typed, so the O&M belongs in it.
+    typed = {"marginal_cost": 60.0}
+    assert "add it to the marginal cost" in fuel_curve.guard(
+        {**typed, fuel_curve.OM_MWH: 5.0}, before=typed
+    )

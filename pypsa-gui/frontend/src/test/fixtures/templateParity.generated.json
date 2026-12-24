@@ -2518,7 +2518,7 @@
      "finance": "uses"
     },
     "group": "running_cost",
-    "guide": "## What it means\n\nThis is the variable cost of each MWh the generator dispatches: fuel plus variable O&M. When a fuel curve is used, it is worked out from the fuel curve slope and the fuel price instead of typed in. Enter it directly for plant without a fuel curve.\n\n## Example\n\nA small gas engine at 60 EUR/MWh.\n",
+    "guide": "## What it means\n\nThis is the variable cost of each MWh the generator dispatches: fuel plus variable O&M. When a fuel curve is used, it is worked out from the fuel curve slope, the fuel price and the O&M per MWh instead of typed in. Enter it directly for plant without a fuel curve.\n\n## Example\n\nA small gas engine at 60 EUR/MWh.\n",
     "id": "generator.running_cost",
     "kind": "number",
     "legacy_group": "variable",
@@ -2590,7 +2590,7 @@
      "finance": "uses"
     },
     "group": "running_cost",
-    "guide": null,
+    "guide": "## What it means\n\nFor generators with a fuel curve only, this is the upkeep cost of each MWh generated. The curve sets the running cost from the fuel alone, and this adds to it. Without a fuel curve, include it in the running cost instead.\n\n## Example\n\nA gas turbine with 6 EUR/MWh of upkeep.\n",
     "id": "generator.o_and_m_per_mwh",
     "kind": "number",
     "legacy_group": "variable",
@@ -11142,7 +11142,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "4a884729b5694387659ad5b3f56c8984f46fce7c9c87c59a221eb9c03c495328"
+  "version": "35d69d8d6d0d74a47886cb7eaaf9845028f88d29cdc9c5fc583a36fbd2bf2eb5"
  },
  "schemas": {
   "Bus": {

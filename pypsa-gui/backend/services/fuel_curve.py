@@ -10,7 +10,7 @@ coefficient), ``fuel_curve_slope`` is MWh of fuel per MWh generated (the unit of
 ``models/flex_archetypes.py``), ``fuel_price`` is EUR per MWh of fuel. The curve reaches the solve through PyPSA's
 own columns, so the objective and ``n.statistics`` opex carry it with no extra term:
 
-* ``marginal_cost = slope × fuel_price`` (EUR/MWh);
+* ``marginal_cost = slope × fuel_price`` (EUR/MWh), plus the O&M per MWh below;
 * ``stand_by_cost = no_load × p_nom × fuel_price`` (EUR/h while committed). PyPSA weights it by the snapshot
   weighting in both the objective and the statistics; it needs ``committable`` and a fixed ``p_nom`` (a cost per
   hour cannot follow ``p_nom_opt``), or a module size: on a modular committable unit (``p_nom_mod`` > 0) PyPSA's
@@ -275,6 +275,16 @@ def guard(
     ``before`` is the stored row (None on a create), ``submitted`` the fields the writer sent, ``cost_series`` the
     derived columns the generator also has a time series for.
     """
+    if (
+        before is not None
+        and curve_of(before) is not None
+        and curve_of(after) is None
+        and (_num(after.get(OM_MWH)) or 0.0) > 0
+    ):
+        return (
+            f"{LABELS[OM_MWH]}: clear it together with the fuel curve. The marginal cost that the curve set "
+            "already includes it"
+        )
     if msg := check(after):
         return msg
     own = owned(after)
@@ -299,7 +309,7 @@ def guard(
             if curve_of(before) is not None:
                 return (
                     f"{LABELS[col]}: set by the fuel curve. Change the fuel price, slope, no-load fuel "
-                    "or O&M per MWh, or clear the curve to enter it directly"
+                    "or O&M per MWh, or clear all of them to enter it directly"
                 )
             return (
                 f"{LABELS[col]}: set by the {LABELS[OM_HOUR]}. Change it, or clear it to enter the stand-by "

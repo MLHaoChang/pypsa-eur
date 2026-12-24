@@ -869,8 +869,8 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
         # moved by #3198 (E6-03: the storage units' three harmonic columns, beside those of #3185 and #3211) and by #3126
-        # (the five relief columns of a storage unit and of a store). Moved again by the O&M per MWh beside a fuel
-        # curve: without its column, and its words in two help texts, all three are the ones before.
+        # (the five relief columns of a storage unit and of a store). Moved again by claude/turbine-upkeep, the
+        # O&M per MWh beside a fuel curve: without its column, and its words in two help texts, all three are the ones before.
         "8b3cf1807a6258a5",
         "dd9b0ead9e53582f",
         "dc044008f9472c95",
