@@ -20,6 +20,7 @@ the looks of the hours short (integrated design, issue 04; GK A2, 24 December 20
 
 from __future__ import annotations
 
+from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.outage_frequency import NOT_DECIDED, Tally
 from services.adequacy.outage_range import (
     RANGE_HOLDS_GOAL,
@@ -73,7 +74,7 @@ class InterruptionDraws:
             events = self.tally.count.draws(label, "events")
             for s in self.tally.counts:
                 more, _short = self.tally.exact.get(label, {}).get(s, (0.0, 0.0))
-                goal = self.goal * hours / 8760.0 - more
+                goal = self.goal * hours / HOURS_PER_YEAR - more
                 one = self.tally.most[label][s]
                 out.append(draws_needed(events[s][:n], one, goal, self._tails))
         return None if None in out else max(out)
