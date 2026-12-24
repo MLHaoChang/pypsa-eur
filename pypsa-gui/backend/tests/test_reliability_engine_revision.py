@@ -119,7 +119,7 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
 
 @pytest.mark.parametrize("made_with, old", [(None, True), (9, True), (10, False)])
 def test_an_older_verdict_is_old_on_any_network(made_with, old):
-    # Revision 10 (E4-32): each verdict was taken after a fixed number of draws.
+    # Revision 11 (E4-32): each verdict was taken after a fixed number of draws.
     def rec(verdict):
         sections = {"certification": {"payload": {"verdict": verdict}}}
         report = {"mc_lole_h": 1.0, "sections": sections}
@@ -335,7 +335,7 @@ def test_an_older_study_with_must_stay_on_feeders_is_old_without_a_goal_too(
 ):
     # Revision 4 (E4-06): such a feeder carries no more than its MW; revision 7
     # (E4-28): neither does what goes back to the hub.
-    # Without a goal, so that no verdict marks it (revision 10).
+    # Without a goal, so that no verdict marks it (revision 11).
     pay = {"verdict": None, "critical_feeders": [{"name": "feeder"}]}
     report = {"mc_lole_h": 1.0, "sections": {"certification": {"payload": pay}}}
     rec = _record(report=report, **{R.ENGINE_KEY: made_with})

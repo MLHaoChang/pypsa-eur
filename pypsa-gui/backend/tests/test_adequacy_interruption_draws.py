@@ -240,6 +240,7 @@ def test_the_draws_needed_settle_it_if_the_count_stays():
     r = np.random.default_rng(1)
     x = (r.random(2000) < 0.1).astype(float)
     goal = 1.05 * float(x.mean())
+
     def needed(one, goal):
         mean, spread, heaviest = rng._seen(x, one)
         return rng.draws_needed((mean, spread / 2000, heaviest / 2000), 2000, goal)

@@ -326,7 +326,9 @@ def _held_by_also(goal: dict) -> str:
 
     said = ""
     if goal.get("held_by"):
-        said += f"Outages of {quoted(goal['held_by'])} are too rare to draw often enough. "
+        said += (
+            f"Outages of {quoted(goal['held_by'])} are too rare to draw often enough. "
+        )
     if "joint" in goal["held_by_also"]:
         said += "Units that rarely fail at the same time may cost more than the draws show. "
     if "start" in goal["held_by_also"]:

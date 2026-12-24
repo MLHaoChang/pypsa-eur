@@ -34,7 +34,6 @@ figure of single draws ``Drawn.sums`` keeps what ``combine`` needs for its mean 
 from __future__ import annotations
 
 import dataclasses
-import math
 
 from dataclasses import dataclass
 
@@ -173,7 +172,11 @@ class Groups:
     def marked(self, inputs, areas, group: np.ndarray) -> tuple:
         """``(inputs, areas)`` for a batch whose draws are of ``group``."""
         for j, x in enumerate(self.chains, start=1):
-            modes = np.where(group == j, CERTAIN, np.where((group == 0) | (group > j), NEVER_OUT, USUAL))
+            modes = np.where(
+                group == j,
+                CERTAIN,
+                np.where((group == 0) | (group > j), NEVER_OUT, USUAL),
+            )
             modes = np.where(np.array(x.periods)[:, None], modes, USUAL).astype(np.int8)
             inputs, areas = _marked(inputs, areas, x.place, modes)
         return inputs, areas
@@ -183,10 +186,17 @@ class Groups:
         before the hours (``mc._counted_blocks``)."""
         from services.adequacy.run_up import before_alone
 
-        return _with_run_up(self.chains, inputs, max(self.repeats, 1), before_alone(inputs, stores=stores))
+        return _with_run_up(
+            self.chains,
+            inputs,
+            max(self.repeats, 1),
+            before_alone(inputs, stores=stores),
+        )
 
 
-def grouped(inputs, areas=(), *, draws: int, plan=None, exclude=frozenset()) -> Groups | None:
+def grouped(
+    inputs, areas=(), *, draws: int, plan=None, exclude=frozenset()
+) -> Groups | None:
     """The groups of a run whose first batch has ``draws``; None without a rare
     chain, or with too few draws to share out. ``plan()``: the run-up
     (``run_up.Plan`` or None), worked out only when there are groups."""
@@ -217,7 +227,9 @@ def _marked(inputs, areas, place: tuple, modes) -> tuple:
 
     where, i, *rest = place
     if where in ("units", "common_cause", "pockets"):
-        return dataclasses.replace(inputs, **{where: on(getattr(inputs, where), i)}), areas
+        return dataclasses.replace(
+            inputs, **{where: on(getattr(inputs, where), i)}
+        ), areas
     area = areas[i]
     if where == "grid":
         grid = dataclasses.replace(area.grid, units=on(area.grid.units, rest[0]))
@@ -258,7 +270,9 @@ class Drawn:
         x = np.asarray(values, dtype=float)
         cells = [
             [y.sum(), (y**2).sum(), y.max(initial=0.0), np.count_nonzero(y)]
-            for y in (row[self.group == g] for g in range(len(self.weights)) for row in x)
+            for y in (
+                row[self.group == g] for g in range(len(self.weights)) for row in x
+            )
         ]
         shape = (len(self.weights), len(x), 4)
         return Sums(self.sizes, *np.moveaxis(np.array(cells).reshape(shape), 2, 0))
@@ -292,7 +306,9 @@ class Sums:
         )
 
 
-def combine(weights, sums: Sums, most, one=0.0, *, usual_by_line=False) -> tuple[float, float, float]:
+def combine(
+    weights, sums: Sums, most, one=0.0, *, usual_by_line=False
+) -> tuple[float, float, float]:
     """``(mean, variance of the mean, heaviest draw)`` of a figure for ``ends``: each
     group and period for itself, then added up; the periods are independent.
 
@@ -336,13 +352,21 @@ def described(groups: Groups, drawn: Drawn, inputs) -> list[dict]:
             "kind": x.kind,
             "chance": [float(p) for p in chance],
             "draws": int(size),
-            **({"pocket": inputs.pockets[x.place[1]].name} if x.kind == "feeder" else {}),
+            **(
+                {"pocket": inputs.pockets[x.place[1]].name}
+                if x.kind == "feeder"
+                else {}
+            ),
         }
-        for x, chance, size in zip(groups.chains, _chances_of(groups.weights), drawn.sizes[1:])
+        for x, chance, size in zip(
+            groups.chains, _chances_of(groups.weights), drawn.sizes[1:]
+        )
     ]
 
 
 def _chances_of(weights: np.ndarray) -> np.ndarray:
     """The chances behind ``_weights``."""
-    before = 1.0 - np.vstack([np.zeros(weights.shape[1]), np.cumsum(weights[1:-1], axis=0)])
+    before = 1.0 - np.vstack(
+        [np.zeros(weights.shape[1]), np.cumsum(weights[1:-1], axis=0)]
+    )
     return weights[1:] / before

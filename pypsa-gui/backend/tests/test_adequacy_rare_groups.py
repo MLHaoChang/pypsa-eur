@@ -32,7 +32,9 @@ def _site(units, load=1.0, H=8760, periods=None, weights=None, **more):  # noqa:
 
 
 def _run(inputs, n=2_000, seed=1, **kw):
-    return mc.mc_adequacy(inputs, draws=n, max_draws=n, cov_target=-1.0, seed=seed, **kw)
+    return mc.mc_adequacy(
+        inputs, draws=n, max_draws=n, cov_target=-1.0, seed=seed, **kw
+    )
 
 
 # ── weights and draws ───────────────────────────────────────────────────────
@@ -76,7 +78,9 @@ def test_the_twelve_with_the_most_hours_out_have_a_group():
 
 
 def test_without_a_rare_chain_the_draws_are_the_same_bits(monkeypatch):
-    inputs = _site([_unit("a", 1.0, 80.0, 24.0), _unit("b", 0.5, 200.0, 24.0)], load=1.2)
+    inputs = _site(
+        [_unit("a", 1.0, 80.0, 24.0), _unit("b", 0.5, 200.0, 24.0)], load=1.2
+    )
     here = _run(inputs, 600)
     monkeypatch.setattr(rg, "grouped", lambda *a, **k: None)
     assert here == _run(inputs, 600)
@@ -97,8 +101,11 @@ def _exact(units, load):
 
 
 def test_two_rare_units_and_a_common_one_against_every_combination():
-    units = [_unit("rare a", 1.0, 3.0, 50.0), _unit("rare b", 1.0, 4.0, 60.0),
-             _unit("common", 1.0, 175.2, 40.0)]
+    units = [
+        _unit("rare a", 1.0, 3.0, 50.0),
+        _unit("rare b", 1.0, 4.0, 60.0),
+        _unit("common", 1.0, 175.2, 40.0),
+    ]
     inputs = _site(units, load=2.0)
     res = _run(inputs, 20_000)
     # Either rare unit with the common one, or both rare ones together.
@@ -138,20 +145,29 @@ def test_two_periods_have_weights_of_their_own():
     assert res["by_period"]["2030"]["lole_hours"] == pytest.approx(1.0, rel=0.15)
     assert res["by_period"]["2035"]["lole_hours"] == pytest.approx(3.0, rel=0.15)
     assert res["lole_hours"] == pytest.approx(
-        sum(p["lole_hours"] for p in res["by_period"].values()))
+        sum(p["lole_hours"] for p in res["by_period"].values())
+    )
 
 
 def test_a_unit_built_later_runs_as_usual_before():
     H = 2_000  # noqa: N806
     built = np.where(np.arange(H) < 1_000, 0.0, 2.0)
     unit = CoptUnit("later", 2.0, 0.002, mttr_hours=50.0, capacity_series=built)
-    base = CoptUnit("base", 1.0, 0.0, mttr_hours=1.0,
-                    capacity_series=np.where(np.arange(H) < 1_000, 1.0, 0.0))
+    base = CoptUnit(
+        "base",
+        1.0,
+        0.0,
+        mttr_hours=1.0,
+        capacity_series=np.where(np.arange(H) < 1_000, 1.0, 0.0),
+    )
     inputs = _site([unit, base], H=H, periods=(("2025", 0, 1_000), ("2030", 1_000, H)))
     [x] = rg.rare_chains(inputs)
     assert x.periods == (False, True)
     marked, _ = rg.grouped(inputs, draws=100).marked(inputs, (), np.array([0, 1]))
-    assert marked.units[0].modes.tolist() == [[rg.USUAL, rg.USUAL], [rg.NEVER_OUT, rg.CERTAIN]]
+    assert marked.units[0].modes.tolist() == [
+        [rg.USUAL, rg.USUAL],
+        [rg.NEVER_OUT, rg.CERTAIN],
+    ]
     res = _run(inputs, 4_000)
     assert res["by_period"]["2025"]["lole_hours"] == 0.0
     assert res["by_period"]["2030"]["lole_hours"] == pytest.approx(2.0, rel=0.15)
@@ -179,7 +195,12 @@ def test_the_chains_of_a_batch_are_what_the_marks_say():
 def test_a_generator_behind_a_rare_feeder_gives_the_product_of_both():
     """2 h a year without the feeder, 5 % without the generator: 0.10 h a year, where a
     range cut at 0 gave 0.42 on average."""
-    inputs = _site([_unit("feeder", 1.0, 2.0, 24.0), CoptUnit("engine", 1.0, 0.05, mttr_hours=40.0)])
+    inputs = _site(
+        [
+            _unit("feeder", 1.0, 2.0, 24.0),
+            CoptUnit("engine", 1.0, 0.05, mttr_hours=40.0),
+        ]
+    )
     runs = [_run(inputs, 2_000, seed=s) for s in range(5)]
     assert np.mean([r["lole_hours"] for r in runs]) == pytest.approx(0.10, rel=0.25)
     assert all(low <= 0.10 <= high for low, high in (r["lole_ci"] for r in runs))
@@ -219,13 +240,19 @@ def test_the_run_up_belongs_to_the_draw():
 
 def test_an_excluded_unit_leaves_every_draw_as_it_was():
     """What an ELCC rests on: the same groups, outages and weights without the unit."""
-    units = [_unit("rare", 1.0, 8.0, 100.0), CoptUnit("base", 1.0, 0.0, mttr_hours=1.0),
-             CoptUnit("often", 1.0, 0.04, mttr_hours=30.0)]
+    units = [
+        _unit("rare", 1.0, 8.0, 100.0),
+        CoptUnit("base", 1.0, 0.0, mttr_hours=1.0),
+        CoptUnit("often", 1.0, 0.04, mttr_hours=30.0),
+    ]
     inputs = _site(units, load=2.0)
     here = _run(inputs, 1_000)
     same = _run(inputs, 1_000, exclude=frozenset({1}), extra_firm_mw=1.0)
     assert here["lole_hours"] == same["lole_hours"]
-    assert _run(inputs, 1_000, exclude=frozenset({0}))["rare_groups"] == here["rare_groups"]
+    assert (
+        _run(inputs, 1_000, exclude=frozenset({0}))["rare_groups"]
+        == here["rare_groups"]
+    )
 
 
 def test_a_stop_within_a_look_leaves_the_last_whole_look():
@@ -249,7 +276,15 @@ def test_a_stop_within_a_look_leaves_the_last_whole_look():
     import threading
 
     stop = threading.Event()
-    res = mc.mc_adequacy(inputs, draws=500, max_draws=1_000, batch=250, seed=4, until=Until(), stop_event=stop)
+    res = mc.mc_adequacy(
+        inputs,
+        draws=500,
+        max_draws=1_000,
+        batch=250,
+        seed=4,
+        until=Until(),
+        stop_event=stop,
+    )
     whole = mc.mc_adequacy(inputs, draws=500, max_draws=500, seed=4, cov_target=-1.0)
     assert res["n_samples"] == 500
     for key in ("lole_hours", "lole_ci", "eue_mwh", "rare_groups", "event_h"):
@@ -269,9 +304,14 @@ def test_the_sums_of_two_looks_give_the_figures_of_both_together():
     most = [1_000.0, 2_000.0]
     mean, var, _heaviest = rg.combine(weights, whole, most, 1.0)
     by_group = [hours[:, group == g] for g in (0, 1)]
-    assert mean == pytest.approx(sum(weights[g] @ x.mean(axis=1) for g, x in enumerate(by_group)))
+    assert mean == pytest.approx(
+        sum(weights[g] @ x.mean(axis=1) for g, x in enumerate(by_group))
+    )
     assert var == pytest.approx(
-        sum(weights[g] ** 2 @ x.var(axis=1) / x.shape[1] for g, x in enumerate(by_group)))
+        sum(
+            weights[g] ** 2 @ x.var(axis=1) / x.shape[1] for g, x in enumerate(by_group)
+        )
+    )
 
 
 def test_draws_without_groups_have_the_range_for_weighted_sums():
@@ -297,12 +337,19 @@ def _peak_site(stores=()):
     that never does: 5 % of five hours are 0.25 h a year without a battery."""
     load = np.full(8760, 1.0)
     load[4_000:4_005] = 2.0
-    units = [CoptUnit("base", 1.0, 0.0, mttr_hours=1.0), CoptUnit("often", 1.0, 0.05, mttr_hours=40.0),
-             _unit("spare feeder", 1e-9, 2.0, 24.0)]
+    units = [
+        CoptUnit("base", 1.0, 0.0, mttr_hours=1.0),
+        CoptUnit("often", 1.0, 0.05, mttr_hours=40.0),
+        _unit("spare feeder", 1e-9, 2.0, 24.0),
+    ]
     return dataclasses.replace(_site(units, storage=stores), residual=load)
 
 
-@pytest.mark.parametrize("stores", [(), (mc.StorageSpec("battery", 1.0, 2.0, 1.0, 1.0),)], ids=["none", "battery"])
+@pytest.mark.parametrize(
+    "stores",
+    [(), (mc.StorageSpec("battery", 1.0, 2.0, 1.0, 1.0),)],
+    ids=["none", "battery"],
+)
 def test_one_usual_outage_at_a_rare_hour_is_on_the_upper_end(stores):
     """With the battery the first two hours of an outage within the peak are carried: summed
     over the 32 courses of five hours (out 5 % of the time, back within an hour with 1/40)."""
@@ -312,8 +359,15 @@ def test_one_usual_outage_at_a_rare_hour_is_on_the_upper_end(stores):
     exact = 0.25 if not stores else 0.142603
     assert _run(site, 20_000)["lole_hours"] == pytest.approx(exact, rel=0.15)
     for seed in range(12):
-        res = E.draw_plan(lambda hub, _a, **k: mc.mc_adequacy(hub, **k), site, 0.9 * exact, first=500,
-                          seed=seed, seeded=E.study_seed, limit=1_000)
+        res = E.draw_plan(
+            lambda hub, _a, **k: mc.mc_adequacy(hub, **k),
+            site,
+            0.9 * exact,
+            first=500,
+            seed=seed,
+            seeded=E.study_seed,
+            limit=1_000,
+        )
         assert res["rare_groups"]
         assert res["goal"]["verdict"] != "pass"
         high = res["lole_ci"][1]
@@ -322,12 +376,21 @@ def test_one_usual_outage_at_a_rare_hour_is_on_the_upper_end(stores):
 
 def test_an_hour_of_a_week_that_stands_for_a_year_counts_with_its_weight():
     weights = np.where(np.arange(200) < 100, 1.0, 50.0)
-    inputs = _site([_unit("rare", 1.0, 2.0, 48.0)], load=0.0, H=200, weights=weights,
-                   periods=(("a", 0, 100), ("b", 100, 200)))
+    inputs = _site(
+        [_unit("rare", 1.0, 2.0, 48.0)],
+        load=0.0,
+        H=200,
+        weights=weights,
+        periods=(("a", 0, 100), ("b", 100, 200)),
+    )
     res = _run(inputs, 1_000)
     n0 = 1_000 - res["rare_groups"][0]["draws"]
     p = res["rare_groups"][0]["chance"][1]
-    usual, rare = (1.0 - p) * 50.0 / n0, sum(res["rare_groups"][0]["chance"][k] * (100.0, 5_000.0)[k] for k in (0, 1)) / (1_000 - n0)
+    usual, rare = (
+        (1.0 - p) * 50.0 / n0,
+        sum(res["rare_groups"][0]["chance"][k] * (100.0, 5_000.0)[k] for k in (0, 1))
+        / (1_000 - n0),
+    )
     assert res["event_h"] == pytest.approx(max(usual, rare))
 
 
@@ -360,7 +423,9 @@ def test_a_rare_chain_of_the_grid_area_gives_its_hours_out(kind):
     else:
         event = mc_zonal.CommonMode("poc", RARE_Q, RARE_M, 0)
         z = _behind_a_link([CoptUnit("plant", 5.0, 0.0, mttr_hours=1.0)], (event,))
-    res = mc_zonal.zonal_mc_adequacy(z, draws=4_000, max_draws=4_000, cov_target=-1.0, seed=1)
+    res = mc_zonal.zonal_mc_adequacy(
+        z, draws=4_000, max_draws=4_000, cov_target=-1.0, seed=1
+    )
     assert len(res["rare_groups"]) == 1
     assert res["lole_hours"] == pytest.approx(3.0, rel=0.08)
     low, high = res["lole_ci"]
@@ -380,7 +445,9 @@ def test_a_rare_shared_event_gives_its_hours_out():
 def test_a_pocket_on_one_rare_feeder_gives_its_hours_out():
     load = np.ones(8760)
     pocket = mc.PocketSpec("hall", (("feeder", RARE_Q, RARE_M),), load)
-    res = _run(_site([CoptUnit("hub", 5.0, 0.0, mttr_hours=1.0)], pockets=(pocket,)), 4_000)
+    res = _run(
+        _site([CoptUnit("hub", 5.0, 0.0, mttr_hours=1.0)], pockets=(pocket,)), 4_000
+    )
     assert [x["name"] for x in res["rare_groups"]] == ["feeder"]
     assert res["lole_hours"] == pytest.approx(3.0, rel=0.08)
 

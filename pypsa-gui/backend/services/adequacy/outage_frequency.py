@@ -370,7 +370,10 @@ class Tally:
                     rows[s]["per_year_feeders"] = more / years
                 if self.carried:
                     rows[s]["hours_per_year_carried"] = (
-                        _union(self.count.seen(label, "carried", own[s])[0], short, total) / years
+                        _union(
+                            self.count.seen(label, "carried", own[s])[0], short, total
+                        )
+                        / years
                     )
             out[label] = {
                 **rows,

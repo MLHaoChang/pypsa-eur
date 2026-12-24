@@ -882,9 +882,7 @@ def expected_state_outages(inputs, states: dict, n_samples: int) -> dict:
     return result
 
 
-def left_out(
-    inputs, n_samples: int, *, areas=(), states=None, groups=()
-) -> bool:
+def left_out(inputs, n_samples: int, *, areas=(), states=None, groups=()) -> bool:
     """Whether a range of ``n_samples`` draws leaves out an outage they hardly hold, for a range shown as drawn.
     ``groups``: the result's ``rare_groups``, which have draws of their own."""
     own_draws = {x["pocket"] for x in groups if "pocket" in x}
@@ -897,9 +895,7 @@ def left_out(
     ]
     return bool(
         rare_outages(inputs, n_samples, areas=areas, has_groups=bool(groups))
-    ) or any(
-        0.0 < x < MIN_DRAWN for x in pockets
-    )
+    ) or any(0.0 < x < MIN_DRAWN for x in pockets)
 
 
 def quoted(names, most: int = 5) -> str:

@@ -347,7 +347,9 @@ def test_the_goal_compares_exactly_never_after_rounding(study, recorded, current
 
 def test_changed_draws_read_stale(study):
     _goal(study, mc_draws=1000)
-    assert _broken_labels(explain_study_figure("expected_shortfall")) == {"Draws at the first look"}
+    assert _broken_labels(explain_study_figure("expected_shortfall")) == {
+        "Draws at the first look"
+    }
 
 
 def test_a_changed_horizon_reads_stale_exactly(study):

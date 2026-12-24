@@ -75,7 +75,10 @@ def _short_without(p):
         yield tuple(names), math.prod(qs), load
         return
     for out in itertools.product((False, True), repeat=len(names)):
-        carried = sum((np.asarray(mw, dtype=float) for mw, x in zip(p.feeder_mw, out) if not x), np.zeros_like(load))
+        carried = sum(
+            (np.asarray(mw, dtype=float) for mw, x in zip(p.feeder_mw, out) if not x),
+            np.zeros_like(load),
+        )
         lost = np.clip(load - carried, 0.0, None)
         lost = np.where(lost > SHORTFALL_TOL, lost, 0.0)
         chance = math.prod(q if x else 1.0 - q for q, x in zip(qs, out))
@@ -96,9 +99,22 @@ def _pocket_lines(inputs) -> list[ro.RareOutage]:
         for _label, start, end in inputs.periods:
             step_h = None if inputs.step_h is None else inputs.step_h[start:end]
             if p.feeder_mw:
-                per_period.append(ro._state_chances(p.feeders, shorts[:, start:end], [x for x, _q, _l in states], step_h))
+                per_period.append(
+                    ro._state_chances(
+                        p.feeders,
+                        shorts[:, start:end],
+                        [x for x, _q, _l in states],
+                        step_h,
+                    )
+                )
             else:
-                per_period.append([ro.joint_chance(p.feeders, shorts[0, start:end].astype(float), step_h)])
+                per_period.append(
+                    [
+                        ro.joint_chance(
+                            p.feeders, shorts[0, start:end].astype(float), step_h
+                        )
+                    ]
+                )
         for j, (names, q, lost) in enumerate(states):
             chance = tuple(float(c[j]) for c in per_period)
             if not any(chance):
@@ -138,7 +154,10 @@ class PlanDraws:
         most = max((float(w) for w in inputs.weights if w > 0.0), default=0.0)
         self._weights = [most]
         #: per period, its heaviest step
-        self._steps = [max(float(np.max(inputs.weights[s:e])), 0.0) for _lab, s, e in inputs.periods]
+        self._steps = [
+            max(float(np.max(inputs.weights[s:e])), 0.0)
+            for _lab, s, e in inputs.periods
+        ]
         self._horizon_h = float(np.sum(inputs.weights))
         lengths = [float(np.sum(inputs.weights[s:e])) for _lab, s, e in inputs.periods]
         cut_off = [0.0] * len(lengths) if cut_off is None else cut_off
@@ -154,20 +173,41 @@ class PlanDraws:
         alone = set() if self.groups is None else {x.place for x in self.groups.chains}
         own_pockets = {place[1] for place in alone if place[0] == "pockets"}
         pockets = [p for p in _pocket_lines(inputs) if p.place[1] not in own_pockets]
-        chances = [*ro.draw_chances(inputs, areas, without=alone), *(p.chance for p in pockets)]
+        chances = [
+            *ro.draw_chances(inputs, areas, without=alone),
+            *(p.chance for p in pockets),
+        ]
         self.need = max(
             (math.ceil(ro.DECIDE_DRAWN / p) for by_period in chances for p in by_period
              if p > 0.0 and ro.DECIDE_DRAWN / p <= self.limit), default=0)  # fmt: skip
         if self.groups is not None:
-            self.need = max(self.need, next((c for c in self.counts if min(self.groups.sizes(c)) >= ro.DECIDE_DRAWN), self.limit))
+            self.need = max(
+                self.need,
+                next(
+                    (
+                        c
+                        for c in self.counts
+                        if min(self.groups.sizes(c)) >= ro.DECIDE_DRAWN
+                    ),
+                    self.limit,
+                ),
+            )
         self.rare = ro.rare_outages(inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN, has_groups=bool(alone))  # fmt: skip
         # A combination of feeders with a line of its own there is simulated, which holds what its load lacks (E4-37).
-        own = {(r.place[1], frozenset(r.place[2][0])) for r in self.rare if r.place[0] == "pockets"}
-        self.rare_pockets = [p for p in pockets if p.draws_needed > self.limit and p.place[1:] not in own]
+        own = {
+            (r.place[1], frozenset(r.place[2][0]))
+            for r in self.rare
+            if r.place[0] == "pockets"
+        }
+        self.rare_pockets = [
+            p for p in pockets if p.draws_needed > self.limit and p.place[1:] not in own
+        ]
         plan = plan_of(inputs, areas, stop_event=stop_event)
         left = {} if plan is None else plan.left
         #: per period, the hours the stores' level at the start can still change
-        self._start = [float(left.get(lab, (0.0, 0.0))[0]) for lab, _s, _e in inputs.periods]
+        self._start = [
+            float(left.get(lab, (0.0, 0.0))[0]) for lab, _s, _e in inputs.periods
+        ]
         self._joint_h = 0.0
         self.verdict: str | None = None
         self.settled = False
@@ -237,8 +277,13 @@ class PlanDraws:
             sem = float(np.std(drawn, ddof=1)) / math.sqrt(n)
             self._at = (n, mean, sem, lv.event_hours(self._weights, n, drawn))
         else:
-            most = [float(np.sum(self.inputs.weights[s:e])) for _lab, s, e in self.inputs.periods]
-            own = [np.asarray(x) * left for x, left in zip(hours, self._left, strict=True)]
+            most = [
+                float(np.sum(self.inputs.weights[s:e]))
+                for _lab, s, e in self.inputs.periods
+            ]
+            own = [
+                np.asarray(x) * left for x, left in zip(hours, self._left, strict=True)
+            ]
             self._seen = self._drawn.seen(own, most, self._steps)
             mean, sem = self._seen[0], math.sqrt(self._seen[1])
             self._at = (n, mean, sem, self._seen[2])
@@ -270,22 +315,34 @@ class PlanDraws:
         n, mean, sem, event = self._at
         low, high = self._ends(self.line_h)
         weights = np.asarray(self.inputs.weights, dtype=float)
-        mwh = weights * np.clip(np.asarray(self.inputs.residual, dtype=float), 0.0, None)
+        mwh = weights * np.clip(
+            np.asarray(self.inputs.residual, dtype=float), 0.0, None
+        )
         by_period = {}
         for k, (x, (lab, start, end)) in enumerate(zip(hours, self.inputs.periods)):
             line = sum(r.hours[k] for r in self.lines) + self._start[k]
             if groups is not None:
-                one = groups.of_period(k).seen([x], [float(weights[start:end].sum())], self._steps[k])
+                one = groups.of_period(k).seen(
+                    [x], [float(weights[start:end].sum())], self._steps[k]
+                )
                 end_h = rare_groups.ends(one, (self.tail, self.tail))[1]
-                by_period[lab] = {"lole_ci": [0.0, end_h + line], "eue_ci": [0.0, float(mwh[start:end].sum())]}
+                by_period[lab] = {
+                    "lole_ci": [0.0, end_h + line],
+                    "eue_ci": [0.0, float(mwh[start:end].sum())],
+                }
                 continue
             width = self.width * float(np.std(x, ddof=1)) / math.sqrt(n)
             # MWh decide nothing here, so their end is the most there can be.
-            by_period[lab] = {"lole_ci": [0.0, float(np.mean(x)) + width + line], "eue_ci": [0.0, float(mwh[start:end].sum())]}
+            by_period[lab] = {
+                "lole_ci": [0.0, float(np.mean(x)) + width + line],
+                "eue_ci": [0.0, float(mwh[start:end].sum())],
+            }
         look = {"n_samples": n, "lole_ci": [low, high], "eue_ci": [0.0, float(mwh.sum())], "by_period": by_period,
                 "short_draws": {"per_period": counts, "looks": len(self.counts),
                                 **({} if groups is None else {"years": int(groups.sizes[0])})}}  # fmt: skip
-        raised = ro.with_joint_line(look, self.inputs, self.areas, error=self.joint_error)
+        raised = ro.with_joint_line(
+            look, self.inputs, self.areas, error=self.joint_error
+        )
         return float(raised["lole_ci"][1]) - high
 
     def _sharpen(self) -> None:
@@ -312,11 +369,12 @@ class PlanDraws:
             passes=passes, draws=RARE_RUN_DRAWS, stop_event=self._stop)  # fmt: skip
 
     def needed(self) -> int | None:
-        """Draws that would decide the plan if its mean and spread stay; None when no number would, or without a
-        goal."""
-        if self._aim is None:
-            return None
+        """Draws that would decide the plan, or without a goal make its mean precise enough, if its mean and spread
+        stay; None when no number would."""
         n, mean, sem, event = self._at
+        if self.target is None:
+            within = self.cov_target * (mean + self._fixed) if mean > 0.0 else 0.0
+            return math.ceil(n * (sem / within) ** 2) if within > 0.0 else None
         gap = self._aim - mean
         if self._seen is not None:
             beside = self.line_h + self._joint_h
@@ -347,7 +405,9 @@ class PlanDraws:
     def _held_by(self) -> tuple[list[str], list[str]]:
         """What the draws don't show and that alone keeps the plan from passing, the largest first, until the rest
         fit: the outages too rare to draw by name, and ``"joint"`` (``_joint``) and ``"start"`` (the stores' level)."""
-        beside = [(sum(r.hours), None, r.name.removeprefix("link:")) for r in self.lines]
+        beside = [
+            (sum(r.hours), None, r.name.removeprefix("link:")) for r in self.lines
+        ]
         beside += [(self._joint_h, "joint", None), (sum(self._start), "start", None)]
         beside.sort(key=lambda x: -x[0])
         names, others = [], []
@@ -370,7 +430,9 @@ class PlanDraws:
         if self.verdict is None:
             out["settle_draws"] = self.needed()
             if out["settle_draws"] is None:
-                names, others = self._held_by() if self._decide(0.0) == "pass" else ([], [])
+                names, others = (
+                    self._held_by() if self._decide(0.0) == "pass" else ([], [])
+                )
                 out["held_by"] = names
                 if others:
                     out["held_by_also"] = others
@@ -441,7 +503,14 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
         return res if bound is None else bound(res)
 
     def run(hub, sides, draws):
-        again = simulate(hub, sides, draws=draws, max_draws=draws, seed=seeded(seed), stop_event=stop_event)
+        again = simulate(
+            hub,
+            sides,
+            draws=draws,
+            max_draws=draws,
+            seed=seeded(seed),
+            stop_event=stop_event,
+        )
         return missed(again)
 
     cut_off = [cf.pocket_terms(list(closed), np.asarray(inputs.weights, dtype=float), slice(s, e))[0]
@@ -464,14 +533,28 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     if also is not None:
         res["interruptions"] = beside
     if closed:
-        res = cf.compose(res, list(closed), weights=inputs.weights, periods=inputs.periods)
+        res = cf.compose(
+            res, list(closed), weights=inputs.weights, periods=inputs.periods
+        )
     if target_h is None:
-        res = ro.with_rare_outages(missed(res), inputs, run, areas=areas, stop_event=stop_event)
-        return {**res, "precise": plan.settled, "stopped": stopped, "limit_draws": plan.limit}
+        res = ro.with_rare_outages(
+            missed(res), inputs, run, areas=areas, stop_event=stop_event
+        )
+        return {
+            **res,
+            "precise": plan.settled,
+            "stopped": stopped,
+            "limit_draws": plan.limit,
+        }
     lined = ro.raise_upper_end(res, plan.lines, inputs)
     if bound is not None:
         # ``bound`` has the feeders on the periods' ranges already, which stay the usual 95 % ones.
-        lined = {**lined, "by_period": ro.raise_upper_end(bound(res), plan.rare, inputs).get("by_period")}
+        lined = {
+            **lined,
+            "by_period": ro.raise_upper_end(bound(res), plan.rare, inputs).get(
+                "by_period"
+            ),
+        }
     res = lined
     res = ro.with_joint_line(res, inputs, areas, error=plan.joint_error)
     goal = plan.goal(res)

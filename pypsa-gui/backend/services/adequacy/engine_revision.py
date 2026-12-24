@@ -33,7 +33,7 @@ when its network has no storage, or none of its hours stand for others.
 Revision 9 (E4-39): outages that rarely come together count in the range. It can
 only take a "pass" away, as revision 3.
 
-Revision 10 (E4-32): the study draws until the whole range lies on one side of
+Revision 11 (E4-32): the study draws until the whole range lies on one side of
 the goal. Older verdicts were taken after a fixed number of draws and with a
 narrower range, so every one of them is marked. Without a goal nothing was
 judged, and the study stays valid.
