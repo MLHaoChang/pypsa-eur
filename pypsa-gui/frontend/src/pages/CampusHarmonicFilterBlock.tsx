@@ -1,6 +1,6 @@
 // The harmonic filter design under the scan (DC review 08 PR3): what the engine sized for a failing IEEE 519 row
 // or a flagged resonance. One line whenever nothing is designed (never hidden); a chosen set shows its candidates
-// and, in Expert, its branches and its re-scan. An indicative best (IEEE 519 unknown) shows its rows with their
+// and, in Expert, its branches and its re-scan. An indicative best (IEEE 519 unknown, or a limit not judged) shows its rows with their
 // notes only, never as chosen (W1). Screening only: the filter is a candidate, not a vendor design.
 import type { HarmonicFilterBranch, HarmonicFilterResults, HarmonicFilterRow } from '../api/campusElectrical'
 import { Tag } from '../components/PageKit'
@@ -9,7 +9,7 @@ import { useUIStore } from '../store/uiStore'
 import { TableScroll } from './CampusInvestmentSection'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
 import {
-  FILTER_FAILED, freshnessLine, kindWords, notEvaluatedWords, FILTER_OPEN_CONNECTION, passFailWords, rowNoteWords, scanVerdictWords,
+  FILTER_FAILED, FILTER_NO_BACKGROUND, freshnessLine, kindWords, lacksBackground, notEvaluatedWords, notJudgedReasons, FILTER_OPEN_CONNECTION, passFailWords, rowNoteWords, scanVerdictWords,
 } from './harmonicFilterWords'
 
 const fig = (v: number | null | undefined, digits = 3): string =>
@@ -26,7 +26,7 @@ export const chosenRow = (f: HarmonicFilterResults): HarmonicFilterRow | undefin
 const verdictChip = (v: string) =>
   v === 'chosen'
     ? <span data-testid="filter-chosen-chip" className="inline-flex items-center gap-1 text-[11px] font-semibold text-text">✓ Chosen</span>
-    : <VerdictChip verdict={v === 'pass' ? 'pass' : v === 'fail' ? 'fail' : 'unknown'} />
+    : <VerdictChip verdict={v === 'pass' ? 'pass' : v === 'fail' || v === 'reject' ? 'fail' : 'unknown'} />
 
 function CandidateTable({ rows, notesOnly }: { rows: HarmonicFilterRow[]; notesOnly: boolean }) {
   return (
@@ -41,6 +41,7 @@ function CandidateTable({ rows, notesOnly }: { rows: HarmonicFilterRow[]; notesO
               <th className={THR}>Branches</th>
               <th className={THR}>TDD before → after (%)</th>
               <th className={THR}>TDD limit (%)</th>
+              <th className={TH}>Harmonic voltage</th>
               <th className={TH}>Resonance</th>
               <th className={TH}>Duty</th>
             </>}
@@ -49,7 +50,8 @@ function CandidateTable({ rows, notesOnly }: { rows: HarmonicFilterRow[]; notesO
         </thead>
         <tbody>
           {rows.map((r, i) => {
-            const note = rowNoteWords(r)
+            // the full table has a column per limit, so a rejected set names them in the notes-only one alone
+            const note = notesOnly || r.verdict !== 'reject' ? rowNoteWords(r) : null
             return (
               <tr key={i} data-testid="filter-row" data-verdict={r.verdict} className="border-t border-border">
                 {!notesOnly && <td className="py-1 pr-3 align-top">{r.verdict === 'chosen' ? <span aria-label="Chosen set">✓</span> : null}</td>}
@@ -62,12 +64,13 @@ function CandidateTable({ rows, notesOnly }: { rows: HarmonicFilterRow[]; notesO
                   <td className={`pr-3 align-top ${NUM}`}>{r.branches ?? '—'}</td>
                   <td className={`pr-3 align-top ${NUM}`}>{fig(r.tdd_before_pct, 3)} → {fig(r.tdd_pct, 3)}</td>
                   <td className={`pr-3 align-top ${NUM}`}>{fig(r.tdd_limit_pct)}</td>
+                  <td className="pr-3 align-top">{passFailWords(r.voltage_verdict)}</td>
                   <td className="pr-3 align-top">{passFailWords(r.resonance_verdict)}</td>
                   <td className="pr-3 align-top">{passFailWords(r.duty_verdict)}</td>
                 </>}
                 <td className="align-top">
                   <span className="inline-flex flex-wrap items-center gap-1.5">
-                    {notesOnly ? <VerdictChip verdict="unknown" /> : verdictChip(r.verdict)}
+                    {notesOnly ? <VerdictChip verdict={r.verdict === 'reject' ? 'fail' : 'unknown'} /> : verdictChip(r.verdict)}
                     {r.assumed && <Tag tone="warn">{ISLAND_SOURCE_WORDS.assumed}</Tag>}
                   </span>
                   {r.spectrum === 'demo spectrum' && <span className="block text-muted">Demo spectrum</span>}
@@ -155,6 +158,10 @@ function RescanTable({ filter, candidate }: { filter: HarmonicFilterResults; can
   )
 }
 
+const mva = (v: number) => Number(v.toPrecision(4)).toLocaleString('en-GB')
+const judgedAt = (lo: number, hi: number) => (mva(lo) === mva(hi) ? `, judged at ${mva(lo)}\u00A0MVA`
+  : `, judged at every fault level from ${mva(lo)} to ${mva(hi)}\u00A0MVA`)
+
 /** The state line: one sentence, in words. */
 function stateLine(f: HarmonicFilterResults, chosen: HarmonicFilterRow | undefined, branches: HarmonicFilterBranch[]): string {
   const status = f.rows[0]
@@ -163,11 +170,12 @@ function stateLine(f: HarmonicFilterResults, chosen: HarmonicFilterRow | undefin
       const orders = branches.map(b => fig(b.h_n)).join(' and ')
       return `Chosen: ${chosen?.branches ?? branches.length} ${(chosen?.branches ?? branches.length) === 1 ? 'branch' : 'branches'}, `
         + `${fig(chosen?.q_mvar)}\u00A0Mvar at ${chosen?.bus ?? 'the connection point'}, tuned to order ${orders}. `
-        + `IEEE 519 TDD ${fig(chosen?.tdd_before_pct)}\u00A0% → ${fig(chosen?.tdd_pct)}\u00A0% (limit ${fig(chosen?.tdd_limit_pct)}\u00A0%).`
+        + `IEEE 519 TDD ${fig(chosen?.tdd_before_pct)}\u00A0% → ${fig(chosen?.tdd_pct)}\u00A0% (limit ${fig(chosen?.tdd_limit_pct)}\u00A0%)`
+        + `${chosen?.sk_min_mva != null && chosen?.sk_max_mva != null ? judgedAt(chosen.sk_min_mva, chosen.sk_max_mva) : ''}.`
     }
-    case 'no filter needed': return 'No filter needed: the scan and IEEE 519 pass.'
+    case 'no filter needed': return 'No filter needed: IEEE 519, the harmonic voltage limits and the resonance scan pass at every fault level.'
     case 'not evaluated': return f.open_links?.length ? FILTER_OPEN_CONNECTION : `Not evaluated: ${notEvaluatedWords(status?.note)}.`
-    case 'no passing set': return 'No passing set: no candidate clears IEEE 519, the resonance clearance and the capacitor duty.'
+    case 'no passing set': return 'No passing set: no candidate clears IEEE 519, the harmonic voltage limits, the resonance clearance and the capacitor duty at every fault level.'
     case 'indicative': return 'Indicative only: not a passing design. Nothing reaches the equipment schedule or the exports.'
     default: return FILTER_FAILED
   }
@@ -191,6 +199,7 @@ export default function CampusHarmonicFilterBlock({ filter }: { filter: Harmonic
   const picked = candidate == null ? [] : filter.branches.filter(b => b.candidate === candidate)
   const fresh = freshnessLine(filter.freshness, filter.changed, filter.reason)
   const designRows = filter.state === 'chosen' || filter.state === 'no passing set' || filter.state === 'indicative'
+  const reasons = notJudgedReasons(filter.rows)
   const anyAssumed = filter.rows.some(r => r.assumed)
   const anyC2 = picked.some(b => b.c2_v_rated_kv != null)
   return (
@@ -210,6 +219,17 @@ export default function CampusHarmonicFilterBlock({ filter }: { filter: Harmonic
           {stateLine(filter, chosen, picked)}
         </p>
       )}
+      {lacksBackground(filter.rows) && (
+        <p data-testid="filter-no-background" className="text-[12px] text-text">{FILTER_NO_BACKGROUND}</p>
+      )}
+      {reasons.length > 0 && (
+        <div data-testid="filter-not-judged" className="text-[12px] text-text">
+          <p id="filter-not-judged-title" className="font-semibold">Still open:</p>
+          <ul aria-labelledby="filter-not-judged-title" className="list-disc pl-4">
+            {reasons.map(r => <li key={r}>{r}</li>)}
+          </ul>
+        </div>
+      )}
       {fresh && <p data-testid="filter-freshness-line" className="text-[11px] text-muted">{fresh.text}</p>}
       {designRows && filter.rows.length > 0 && (
         <>
@@ -217,7 +237,7 @@ export default function CampusHarmonicFilterBlock({ filter }: { filter: Harmonic
           <p data-testid="filter-key" className="text-[11px] text-muted">
             {filter.state !== 'indicative' && <>✓ Chosen set: the smallest candidate that passes. </>}
             {anyAssumed && <>{ISLAND_SOURCE_WORDS.assumed}: a screening assumption (a demo harmonic spectrum or an assumed rating), not a measured or vendor figure. </>}
-            {filter.state === 'indicative' && <>Reading: the set clears the resonance only; IEEE 519 is not evaluated.</>}
+            {filter.state === 'indicative' && <>Reading: what is known of each set. None is a passing design.</>}
           </p>
         </>
       )}

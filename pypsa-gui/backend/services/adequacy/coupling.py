@@ -200,6 +200,8 @@ def _mc_block(metrics: dict) -> dict:
                     else float(metrics["event_h"])),
         "by_period": dict(metrics.get("by_period") or {}),
         **({"rare_outages": metrics["rare_outages"]} if metrics.get("rare_outages") else {}),
+        # BATTERY-RELIEF-2: a plan can hold other batteries than the one before.
+        **({"batteries": metrics["batteries"]} if metrics.get("batteries") else {}),
     }
 
 
@@ -592,6 +594,8 @@ def snapshot_hash(mc_inputs) -> str:
     finding 5; 12d plan §2.6)."""
     import hashlib
     import numpy as _np
+
+    from services.adequacy.mc import relief_key
     h = hashlib.sha256()
     for name, cap, q, prof in sorted(
             (str(u.name), float(u.capacity_mw),
@@ -618,11 +622,15 @@ def snapshot_hash(mc_inputs) -> str:
             ((str(s.name), float(s.p_nom_mw), float(s.e_nom_mwh),
               float(getattr(s, "q", 0.0))),
              b"" if getattr(s, "capacity_series", None) is None
-             else _np.asarray(s.capacity_series, dtype=_np.float64).tobytes())
+             else _np.asarray(s.capacity_series, dtype=_np.float64).tobytes()
+             # …and its energy series, where a split storage has one.
+             + (b"" if getattr(s, "energy_series", None) is None
+                else b"\x1f" + _np.asarray(s.energy_series, dtype=_np.float64).tobytes()))
             for s in mc_inputs.storage):
         h.update(("\x1f".join(repr(v) for v in row) + "\x1e").encode() + cs + b"\x1e")
     h.update(b"\x1d")
     h.update(mc_inputs.residual.tobytes())
+    h.update(relief_key(mc_inputs))
     return h.hexdigest()
 
 

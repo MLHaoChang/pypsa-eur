@@ -1606,6 +1606,17 @@ def _pcc_sk_min(pcc: dict) -> float:
     return float(v["value"] if isinstance(v, dict) else v)
 
 
+def _stated_sk_max(pcc: dict) -> float | None:
+    """The PCC's highest fault level when someone stated it, the project included. A value the draft had to assume
+    is no maximum, whatever its number: it is a copy of the other end, or typical for the voltage."""
+    return float(pcc["sk_max_mva"]["value"]) if _is_stated(pcc.get("sk_max_mva")) else None
+
+
+def _is_stated(value) -> bool:
+    """Whether someone stated this campus value, rather than the draft assuming it (``schema.sources``)."""
+    return isinstance(value, dict) and not is_assumed(value.get("source"))
+
+
 def _sk_source(campus: dict, n) -> tuple[str, bool]:
     """Where the campus PCC's minimum fault level came from, and whether it is
     the producer's typical fallback."""
@@ -1623,7 +1634,7 @@ def _sk_source(campus: dict, n) -> tuple[str, bool]:
     if math.isfinite(given) and given > 0:
         if math.isclose(sk, given, rel_tol=1e-9):
             return SK_FROM_NETWORK, False
-    elif math.isclose(sk, _typical_sk(float(pcc["vn_kv"]))[0], rel_tol=1e-9):
+    elif not _is_stated(pcc["sk_min_mva"]) and math.isclose(sk, _typical_sk(float(pcc["vn_kv"]))[0], rel_tol=1e-9):
         return SK_TYPICAL, True
     return SK_CAMPUS, False
 
@@ -2053,6 +2064,7 @@ def _filter_site(run_dir, profile, profile_dirs):
     from gridspine.static import current_tdd as td
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
+    from gridspine.static import harmonics as hm
     from gridspine.static.campus_reactive import compensation_bus
 
     run_dir = Path(run_dir)
@@ -2081,10 +2093,12 @@ def _filter_site(run_dir, profile, profile_dirs):
     background, unstated = load_background(run_dir), run_unstated(run_dir)
     site = hf.Site(units=harmonic_units(n, poc, ups=_ups_names(spec)), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
                    vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,
-                   basis=(td.STRICTER, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
+                   basis=(hf.EACH_LEVEL, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
                    background_pct=dict(background["orders_pct"]) if background else {},
                    not_judged=_unjudged_note(unstated) if unstated else "",
-                   generation=synchronous_generation(n))
+                   generation=synchronous_generation(n), sk_max_mva=_stated_sk_max(pcc),
+                   sk_min_stated=_is_stated(pcc["sk_min_mva"]),
+                   limits=hm.limits_from_profile(code)[0])
     return site, code, campus, spec
 
 
@@ -2136,7 +2150,11 @@ def _filter_basis(site, spec, q_band) -> dict:
     units = site.units.astype(object).where(site.units.notna(), None)
     campus_spec = hashlib.sha256(json.dumps(_plain_json(spec), sort_keys=True).encode()).hexdigest()
     return _plain_json({
-        "poc": site.poc, "sk_mva": site.sk_mva, "i_l_mva": site.i_l_mva, "vn_kv": site.vn_kv,
+        "poc": site.poc, "sk_mva": site.sk_mva, "sk_max_mva": site.sk_max_mva,
+        "sk_min_stated": site.sk_min_stated,
+        "limits": None if site.limits is None else [
+            site.limits.thd_pct, {str(h): v for h, v in sorted((site.limits.orders_pct or {}).items())}],
+        "i_l_mva": site.i_l_mva, "vn_kv": site.vn_kv,
         "standard": site.standard, "law": site.law, "units": units.to_dict("records"),
         "generation": list(site.generation),
         "background_pct": {str(h): v for h, v in sorted(site.background_pct.items())},
