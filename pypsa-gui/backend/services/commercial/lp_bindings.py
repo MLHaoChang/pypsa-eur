@@ -2084,7 +2084,10 @@ def add_ppa_terms(n) -> None:
         raise CommercialBindingError("a changes_dispatch PPA is not supported on a stochastic "
                                      "(scenario) network")
     m = n.model
-    gens = sorted(spec)
+    # A switched-off generator is not in the model.
+    gens = sorted(set(spec) & set(m["Generator-p"].indexes["name"]))
+    if not gens:
+        return
     p = m["Generator-p"].sel(name=gens)
     snaps = p.indexes["snapshot"]
     pos = n.snapshots.get_indexer(snaps)
