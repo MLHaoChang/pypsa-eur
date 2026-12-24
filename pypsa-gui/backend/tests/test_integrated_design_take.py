@@ -883,6 +883,125 @@ def test_a_contract_that_would_hold_nothing_is_refused_in_words():
     assert "pydantic" not in str(exc.value)
 
 
+def contract(id_, *names):
+    return {"type": "cfd", "id": id_, "strike": 60.0, "tenor_years": 10, "asset_ids": [*names]}  # fmt: skip
+
+
+def save_contracts(client, name, *contracts):
+    stored = project(name).solver_state["solver_config"].commercial
+    return client.put("/api/simulation/solver_config", json={"commercial": {**stored, "contracts": [*contracts]}})  # fmt: skip
+
+
+@pytest.mark.parametrize("first", [["wind_new"], []])
+def test_a_contract_on_new_units_alone_goes_with_them(client, opened, first):
+    """With and without a contract that the design changed itself."""
+    name, ctx, _ = opened("eh_h2_hub", {"wind_new": 2})
+    own = [contract("k1", *first)] if first else []
+    if own:
+        assert save_contracts(client, name, *own).status_code == 200
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    now = (project(name).solver_state["solver_config"].commercial or {}).get("contracts") or []  # fmt: skip
+    r = save_contracts(client, name, *now, contract("k2", "wind_new (unit 1)"))
+    assert r.status_code == 200, r.text
+    r = client.post("/api/network/undo")
+    assert r.status_code == 200, r.text
+    assert r.json()["notes"] == [
+        "“k2” was about units of the design alone and left the settings with them."
+    ]
+    left = project(name).solver_state["solver_config"].commercial["contracts"]
+    assert [(x["id"], x["asset_ids"]) for x in left] == [(x["id"], x["asset_ids"]) for x in own]  # fmt: skip
+    assert save_contracts(client, name, *left).status_code == 200
+
+
+def test_a_battery_list_of_new_units_alone_goes_with_them(client, opened):
+    from services.adequacy.island_config import SIDECAR_NAME, validate
+
+    name, ctx, _ = opened("eh_datacenter", {"bess_new": 1})
+    path = pathlib.Path(ctx.storage_dir) / SIDECAR_NAME
+    island = json.loads(path.read_text())
+    island["requirements"].pop("ride_through_storage", None)
+    path.write_text(json.dumps(island))
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    now = json.loads(path.read_text())
+    now["requirements"]["ride_through_storage"] = ["bess_new (unit 1)"]
+    path.write_text(json.dumps(now))
+    r = client.post("/api/network/undo")
+    assert r.status_code == 200, r.text
+    assert ["every battery counts again" in x for x in r.json()["notes"]] == [True]
+    back = json.loads(path.read_text())
+    assert back == island
+    validate(back)
+
+
+def test_an_undo_with_settings_that_would_not_hold_changes_nothing(client, opened, monkeypatch):  # fmt: skip
+    name, *_ = opened("eh_datacenter", TEMPLATES["eh_datacenter"])
+    assert use(client, name, listed(client, name)["seen"]).status_code == 200
+    taken, real = everything(project(name)), take.put_back
+
+    def broken(now, *a, **k):
+        out = real(now, *a, **k)
+        return {**out, "discount_rate": "x"} if isinstance(out, dict) and "cod_by_asset" in out else out  # fmt: skip
+
+    monkeypatch.setattr(take, "put_back", broken)
+    r = client.post("/api/network/undo")
+    assert (r.status_code, "Nothing was undone" in r.text) == (409, True), r.text
+    assert same(taken, everything(project(name))) == []
+    monkeypatch.setattr(take, "put_back", real)
+    assert client.post("/api/network/undo").status_code == 200
+
+
+def test_settings_that_did_not_hold_before_do_not_stop_an_undo():
+    config = types.SimpleNamespace(discount_rate="x")
+    take._check_settings({"discount_rate": "y"}, config)
+    with pytest.raises(take.Refused, match="discount rate"):
+        take._check_settings({"discount_rate": "y"}, types.SimpleNamespace(discount_rate=0.05))  # fmt: skip
+    take._check_island({"units": 1}, {"units": 2})
+
+
+def test_the_settings_without_the_grid_are_checked_before_an_undo(opened):
+    _, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    good = take._island_settings(ctx.storage_dir)
+    with pytest.raises(take.Refused, match="Nothing was undone"):
+        take._check_island({**good, "requirements": 1}, good)
+
+
+def test_an_entry_on_loads_stays_without_a_unit():
+    lost = []
+    now = [
+        {"id": "a", "asset_ids": ["b1"], "load_ids": ["l"]},
+        {"id": "b", "asset_ids": ["b1"]},
+        {"id": "c", "asset_ids": ["b1"]},
+        {"id": "d", "asset_ids": []},
+    ]
+    back = take.put_back(now, [{"id": "c", "asset_ids": ["x"]}], frozenset({"b1"}), frozenset(), lost)  # fmt: skip
+    assert back == [
+        {"id": "a", "asset_ids": [], "load_ids": ["l"]},
+        {"id": "c", "asset_ids": ["x"]},
+        {"id": "d", "asset_ids": []},
+    ]
+    assert lost == ["b"]
+
+
+@pytest.mark.parametrize("which", ["the common causes of failures", "the settings for running without the grid", "the reliability worksheet"])  # fmt: skip
+@pytest.mark.parametrize("content", [None, "{"])
+def test_a_file_that_cannot_be_read_is_told(client, opened, which, content):
+    """A folder in its place, and a damaged one."""
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    seen = listed(client, name)["seen"]
+    names = {v: k for k, v in take._document_names().items()} | {take._ISLAND: SIDECAR_NAME}  # fmt: skip
+    path = pathlib.Path(ctx.storage_dir) / names[which]
+    path.unlink(missing_ok=True)
+    path.mkdir() if content is None else path.write_text(content)
+    before = everything(ctx) if content else None
+    told = listed(client, name)
+    assert told == {"ready": False, "reason": f"{which[0].upper()}{which[1:]} cannot be read. Nothing was changed."}  # fmt: skip
+    assert "cannot be read. Nothing was changed." in refused(use(client, name, seen))
+    if before:
+        assert same(before, everything(project(name))) == []
+
+
 def test_undo_keeps_what_was_changed_since():
     before = {"x_by_asset": {"a": 1, "c": 2}}
     now = {"x_by_asset": {"a1": 7, "a2": 1, "c": 3, "d": 4}}

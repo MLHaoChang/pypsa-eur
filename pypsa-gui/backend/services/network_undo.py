@@ -148,7 +148,12 @@ def apply_undo():
         from services.integrated_design import take
 
         try:
-            taken = take.Undoing(PyPSAService.get_active_context().storage_dir, result["taken"])
+            taken = take.Undoing(PyPSAService.get_active_context(), result["taken"])
+        except take.Refused as exc:
+            if candidate_plan is not None:
+                candidate_plan.rollback()
+            keep_the_step()
+            raise HTTPException(409, str(exc)) from exc
         except (OSError, ValueError) as exc:
             if candidate_plan is not None:
                 candidate_plan.rollback()
@@ -240,6 +245,8 @@ def apply_undo():
         # The network is back but the growth rows are not: never fully done
         # (GK B K4, UM10-UNDO-1).
         out["template_meta"] = {"restored": False, "reason": not_restored}
+    if taken is not None and taken.notes:
+        out["notes"] = taken.notes
     return out
 
 

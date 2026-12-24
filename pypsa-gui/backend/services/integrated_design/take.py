@@ -100,6 +100,7 @@ def _entry_of_each(path: tuple[str, ...]) -> bool:
     return bool(path) and (path[-1] == "units" or path[-1].endswith("_by_asset"))
 
 
+_ISLAND = "the settings for running without the grid"
 _BRIDGES = "ride_through_storage"
 _NAME_LISTS = ("asset_ids", _BRIDGES)
 #: What a unit bought beside one that stands there does not take from it: the date it was built, and its contracts.
@@ -182,15 +183,23 @@ def _unknown(name: str, path: tuple[str, ...], where: str) -> Refused:
     )
 
 
-def put_back(now: Any, before: Any, new: frozenset[str], gone: frozenset[str]) -> Any:
+def put_back(now: Any, before: Any, new: frozenset[str], gone: frozenset[str], lost: list[str] | None = None) -> Any:  # fmt: skip
     """``now`` without anything about the units ``new``, and with what ``before`` had for those that were ``gone``. What
-    else was changed since stays."""
+    else was changed since stays. An entry that was about new units alone goes, and its name is added to ``lost``."""
+    lost = [] if lost is None else lost
     if hasattr(now, "model_dump"):
         was = before.model_dump() if hasattr(before, "model_dump") else before
-        return type(now).model_validate(put_back(now.model_dump(), was, new, gone))
+        return type(now).model_validate(put_back(now.model_dump(), was, new, gone, lost))  # fmt: skip
     if isinstance(now, Mapping):
         was = before if isinstance(before, Mapping) else {}
-        out = {k: put_back(v, was.get(k), new, gone) for k, v in now.items() if k not in new}  # fmt: skip
+        out = {k: put_back(v, was.get(k), new, gone, lost) for k, v in now.items() if k not in new}  # fmt: skip
+        for k in _NAME_LISTS:
+            if now.get(k) and not out[k]:  # it named new units alone
+                if was.get(k):
+                    out[k] = copy.deepcopy(was[k])
+                elif k == _BRIDGES:
+                    del out[k]
+                    lost.append(_BRIDGES)
         back = {k: copy.deepcopy(v) for k, v in was.items() if (k in gone or k == _BRIDGES) and k not in out}  # fmt: skip
         if not back:
             return out
@@ -199,11 +208,17 @@ def put_back(now: Any, before: Any, new: frozenset[str], gone: frozenset[str]) -
     if isinstance(now, (list, tuple)):
         was = before if isinstance(before, (list, tuple)) else ()
         by_id = {v["id"]: v for v in was if isinstance(v, Mapping) and isinstance(v.get("id"), str)}  # fmt: skip
-        out = [
-            put_back(v, by_id.get(v.get("id")) if isinstance(v, Mapping) else None, new, gone)
-            for v in now
-            if _named_by(v) not in new
-        ]  # fmt: skip
+        out = []
+        for v in now:
+            if _named_by(v) in new:
+                continue
+            is_entry = isinstance(v, Mapping)
+            own = put_back(v, by_id.get(v.get("id")) if is_entry else None, new, gone, lost)  # fmt: skip
+            # An agreement on loads holds without a unit.
+            if is_entry and v.get("asset_ids") and not own["asset_ids"] and not own.get("load_ids"):  # fmt: skip
+                lost.append(str(v.get("id") or v.get("name") or "an entry without a name"))  # fmt: skip
+                continue
+            out.append(own)
         there = {_named_by(v) for v in out}
         for at, v in enumerate(was):
             if _named_by(v) in gone and _named_by(v) not in there:
@@ -264,15 +279,25 @@ def _documents(project_dir) -> Iterator[tuple[str, Any]]:
     """The other files that can name a unit, by the words for them. Undo does not hold them, so one that does is
     refused, and so is one that cannot be parsed."""
     for name, text in _document_names().items():
-        data = inputs._bytes(pathlib.Path(project_dir), name)
+        data = _read(project_dir, name, text)
         if data is None:
             continue
         try:
             yield text, json.loads(data)
         except ValueError as exc:
-            raise Refused(
-                f"{W._capital(text)} cannot be read. Nothing was changed."
-            ) from exc
+            raise _unreadable(text) from exc
+
+
+def _unreadable(text: str) -> Refused:
+    return Refused(f"{W._capital(text)} cannot be read. Nothing was changed.")
+
+
+def _read(project_dir, name: str, text: str) -> bytes | None:
+    """The bytes of one file, None when it is not there. ``text``: the words for it."""
+    try:
+        return inputs._bytes(pathlib.Path(project_dir), name)
+    except OSError as exc:
+        raise _unreadable(text) from exc
 
 
 # ── the plan ─────────────────────────────────────────────────────────────────
@@ -422,8 +447,13 @@ def _json(value: Any) -> Any:
 
 
 def _island_settings(project_dir) -> dict | None:
-    data = _island_bytes(project_dir)
-    return None if data is None else json.loads(data)
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    data = _read(project_dir, SIDECAR_NAME, _ISLAND)
+    try:
+        return None if data is None else json.loads(data)
+    except ValueError as exc:
+        raise _unreadable(_ISLAND) from exc
 
 
 def _held(n) -> dict[str, dict[str, tuple[float, float]]]:
@@ -722,8 +752,8 @@ def _files_of(project_dir) -> dict[str, str | None]:
 
     folder = pathlib.Path(project_dir)
     out = dict(inputs.files(folder))
-    for name in (SIDECAR_NAME, *_document_names()):
-        data = inputs._bytes(folder, name)
+    for name, text in {SIDECAR_NAME: _ISLAND, **_document_names()}.items():
+        data = _read(folder, name, text)
         out[name] = inputs.ABSENT if data is None else hashlib.sha256(data).hexdigest()
     return out
 
@@ -853,23 +883,45 @@ def _write_island(project_dir, data: bytes) -> None:
 
 
 class Undoing:
-    """The settings of an undone take. The file goes back first, since only that can fail: then nothing is undone yet.
-    What the user changed since stays."""
+    """The settings of an undone take. What goes back is checked first, and then the file is written, since only these
+    can fail: then nothing is undone yet (``Refused``, ``OSError``). What the user changed since stays, but for what was
+    about the new units alone (``notes``)."""
 
-    def __init__(self, project_dir, taken: Mapping[str, Any]):
-        self.project_dir, self.taken = project_dir, taken
+    def __init__(self, ctx, taken: Mapping[str, Any]):
+        self.project_dir, self.taken = ctx.storage_dir, taken
         self.new, self.gone = frozenset(taken["new"]), frozenset(taken["gone"])
-        with _island_lock(project_dir):
+        self.lost: list[str] = []
+        config = ctx.solver_state.get("solver_config")
+        if config is not None:
+            _check_settings(self._config_back(config, self.lost), config)
+        with _island_lock(self.project_dir):
             self.replaced = self._file_back()
+
+    def _config_back(self, config, lost: list[str]) -> dict[str, Any]:
+        """Every setting that changes: one that named no unit before can name a new one by now."""
+        now, before = _fields(config), self.taken["config"]
+        back = {k: put_back(v, before.get(k), self.new, self.gone, lost) for k, v in now.items()}  # fmt: skip
+        return {k: v for k, v in back.items() if v != now[k]}
+
+    @property
+    def notes(self) -> list[str]:
+        """What went with the new units, in words."""
+        names = list(dict.fromkeys(W._clean(x) for x in self.lost if x != _BRIDGES))
+        out = [f"{W._quoted(names)} {'was' if len(names) == 1 else 'were'} about units of the design alone and left the settings with them."] if names else []  # fmt: skip
+        if _BRIDGES in self.lost:
+            out.append("The list of batteries that carry the load until the generators run named units of the design alone. It is gone, so every battery counts again.")  # fmt: skip
+        return out
 
     def _file_back(self) -> bytes | None:
         now, stored = _island_bytes(self.project_dir), self.taken["island"]
-        if now is None or stored is None:
+        if now is None:
             return None
-        before, there = json.loads(stored), json.loads(now)
-        back = put_back(there, before, self.new, self.gone)
+        before, there = json.loads(stored or b"{}"), json.loads(now)
+        back = put_back(there, before, self.new, self.gone, self.lost)
         if back == there:
             return None
+        if back != before:
+            _check_island(back, there)
         _write_island(self.project_dir, stored if back == before else json.dumps(back, indent=2).encode())  # fmt: skip
         return now
 
@@ -887,12 +939,56 @@ class Undoing:
             if config is None:
                 return
             ctx.solver_state["solver_config"] = dataclasses.replace(
-                config,
-                **{
-                    k: put_back(getattr(config, k), before, self.new, self.gone)
-                    for k, before in self.taken["config"].items()
-                },
+                config, **self._config_back(config, [])
             )
+
+
+def _check_settings(back: Mapping[str, Any], config) -> None:
+    """``Refused`` when the settings page could not save what goes back. Settings that it could not save before either do
+    not hold up an undo."""
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+
+    from models.finance import FinanceInputs
+    from models.schemas import SolverConfigSchema
+
+    def fault(values: Mapping[str, Any]) -> str | None:
+        try:
+            SolverConfigSchema.model_validate(dict(values))
+            if values.get("finance"):
+                FinanceInputs.model_validate(values["finance"])
+        except ValidationError as exc:
+            return " / ".join(map(str, exc.errors()[0]["loc"]))
+        except HTTPException as exc:  # some fields refuse with their own answer
+            said = exc.detail if isinstance(exc.detail, Mapping) else {}
+            return str(said.get("code") or "a setting").replace("_", " ")
+        return None
+
+    at = fault(back)
+    if at is not None and fault({k: getattr(config, k) for k in back}) is None:
+        raise Refused(
+            f"The project's settings at “{W._clean(at, 200)}” do not hold without the units of the design. Change them "
+            "there first. Nothing was undone."
+        )
+
+
+def _check_island(back: dict, there: dict) -> None:
+    """The same for the settings for running without the grid."""
+    from services.adequacy.island_config import ContractError, validate
+
+    def fault(values: dict) -> str | None:
+        try:
+            validate(copy.deepcopy(values))
+        except ContractError as exc:
+            return W._sentence(exc)
+        return None
+
+    says = fault(back)
+    if says is not None and fault(there) is None:
+        raise Refused(
+            f"The settings for running without the grid do not hold without the units of the design: {says} Change them "
+            "there first. Nothing was undone."
+        )
 
 
 # ── afterwards ───────────────────────────────────────────────────────────────
