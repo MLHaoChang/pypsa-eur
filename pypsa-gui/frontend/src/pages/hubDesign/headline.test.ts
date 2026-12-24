@@ -285,6 +285,12 @@ describe('headline: only one of the two battery results meets the goal', () => {
     expect(said).toBe("Not decided: only one of the two results, with and without the batteries' help, meets your 350 h/yr goal (about 249.0 and 475.7 h/yr of shortfall). More simulation runs would not settle it.")
     expect(headline(review(over), report())).toMatch(/meets your 350 h\/yr goal\. More simulation runs would not settle it\.$/)
   })
+  it('gives both figures of the period a staged plan is judged on', () => {
+    const worst_stage = { period: '2035', years: 10, lole_h_per_year: 400, lole_ci_h_per_year: [380, 420] as [number, number], verdict: 'inconclusive' }
+    const beside = { id: 'battery_help' as const, lole_hours: 3000, lole_h_per_year: 200, by_period: { 2035: { lole_hours: 3000 } } }
+    expect(headline(review({ ...over, worst_stage, batteries: { uses: [], notes: [], beside } }), report()))
+      .toContain('meets your 350 h/yr goal in the 2035 period (about 300.0 and 400.0 h/yr of shortfall)')
+  })
 })
 
 describe('riskName (UX S6, G1)', () => {
