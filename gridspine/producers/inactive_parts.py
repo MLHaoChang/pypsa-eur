@@ -1,4 +1,5 @@
-"""Keep switched-off parts out of PyPSA's topology and solve.
+"""
+Keep switched-off parts out of PyPSA's topology and solve.
 
 PyPSA 1.1.2 counts some parts with ``active=False`` (e2e-2026-12-22 grid audit):
 
@@ -31,7 +32,8 @@ from scipy.sparse import csgraph
 
 
 def install() -> None:
-    """Wrap ``pypsa.Network.determine_network_topology`` and the stores' energy
+    """
+    Wrap ``pypsa.Network.determine_network_topology`` and the stores' energy
     balance of ``optimize``, once per process.
 
     Call it at import from every module that solves or reads the topology and
@@ -66,11 +68,15 @@ def install() -> None:
 
 
 def _store_constraints(original):
+    if getattr(original, "leaves_out_stores_that_are_off", False):
+        return original
+
     @functools.wraps(original)
     def define_store_constraints(n, sns):
         if not n.c.stores.active_assets.empty:
             original(n, sns)
 
+    define_store_constraints.leaves_out_stores_that_are_off = True
     return define_store_constraints
 
 
@@ -129,7 +135,8 @@ def _overridden(n, changes) -> Iterator[None]:
 def _active_controls(
     n, investment_period=None, skip_isolated_buses=False
 ) -> Iterator[tuple[list, list]]:
-    """Let PyPSA read ``control`` from the active generators only.
+    """
+    Let PyPSA read ``control`` from the active generators only.
 
     It takes the first generator of an island without a Slack, active or not.
     So the inactive ones become PQ, and an island without an active Slack gets
