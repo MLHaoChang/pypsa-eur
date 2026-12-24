@@ -64,7 +64,7 @@ def campus_changed(ctx, state: dict) -> list[str]:
     recorded, table = state.get(CAMPUS_KEY), state.get(RESULT_KEY)
     if gl is None or not recorded or not table:
         return []
-    rows = [r for r in table["rows"] if r["source"] != gl.STATED]
+    rows = [r for r in table["rows"] if r["source"] in (gl.CAMPUS_FILE, gl.DEFAULT)]
     try:
         campus = _campus(_folder(ctx))
         now = {} if campus is None else campus["pf"].to_dict()
@@ -89,7 +89,7 @@ def counted_at_one(ctx, state: dict) -> list[str]:
     ):
         return []
     q, table = gl.load_mvar(n, imported=_imported(_folder(ctx)))
-    open_ = table.loc[table["source"] != gl.STATED, "load"]
+    open_ = table.loc[table["source"].isin((gl.CAMPUS_FILE, gl.DEFAULT)), "load"]
     return [
         name for name in open_ if q[name].any()
     ]  # a load that never draws took nothing
@@ -118,6 +118,29 @@ def outdated(ctx, state: dict) -> str | None:
     if counted_at_one(ctx, state):
         return "the AC power flow counted loads without reactive demand at power factor 1: re-run it"
     return None
+
+
+def without_card(ctx) -> list[dict]:
+    """For the field "Power factor of this load": per load on an AC bus, what counts while it is empty. ``source`` and
+    ``pf`` are `gl.load_mvar`'s without any typed on a load; ``series``: its Mvar come hour by hour; ``file_zero``: its
+    0 Mvar come from a grid file, which the field counts before (LOAD-PF-4)."""
+    n = getattr(ctx, "network", None)
+    if gl is None or n is None or n.loads.empty:
+        return []
+    folder = _folder(ctx)
+    try:
+        campus = _campus(folder)
+    except Exception:  # noqa: BLE001 - the flow itself says that the file could not be read
+        logger.warning("campus file not read for the load field", exc_info=True)
+        campus = None
+    q, table = gl.load_mvar(
+        n, _kinds(folder, n), campus, _imported(folder), card=False
+    )
+    rows = json.loads(table[["load", "source", "pf"]].to_json(orient="records"))
+    for r in rows:
+        r["series"] = r["load"] in n.loads_t["q_set"]
+        r["file_zero"] = r["source"] == gl.STATED and not q[r["load"]].any()
+    return rows
 
 
 def _imported(folder: Path | None) -> list[str]:
@@ -170,7 +193,7 @@ def applied(n, ctx, phase):
         phase(
             f"Stage 2: {error[0].upper()}{error[1:]}; its power factors are not used."
         )
-    gl.refuse_infinite_mvar(n)
+    gl.refuse_unusable_demand(n)
     kinds = _kinds(folder, n)
     q, table = gl.load_mvar(n, kinds, campus, _imported(folder))
     # each load's power factor were the campus file to say nothing of it: what `campus_changed` compares with
@@ -227,7 +250,7 @@ def behind(n, link: str) -> tuple[pd.Series, list[dict], str | None]:
     """The Mvar per snapshot of the loads that ``link`` (bus0 grid, bus1 campus) feeds, on whichever AC bus behind it,
     their rows (``gl.MVAR_TABLE``) and what could not be read, by the load flow's rule, for the project being solved."""
     if gl is not None:
-        gl.refuse_infinite_mvar(n)
+        gl.refuse_unusable_demand(n)
     return _behind(n, link, _solve_folder())
 
 

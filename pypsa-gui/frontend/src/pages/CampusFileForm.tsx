@@ -133,6 +133,15 @@ function DemandNote({ pf, demand }: { pf: unknown; demand?: SiteLoadDemand }) {
   const n = (v: number) => String(Number(v.toPrecision(3)))
   const inFile = Number(pf.value)
   const from = `${n(demand.q_mvar)} Mvar at ${n(demand.p_mw)} MW`
+  if (demand.typed) {
+    const same = samePf(inFile, demand.pf)
+    return (
+      <p data-testid="load-demand-note" className={same ? undefined : 'text-warn'}>
+        {same ? `Power factor ${n(demand.pf)}, typed on the load in the project.`
+          : `The project says ${n(demand.pf)} for this load. That value is used.`}
+      </p>
+    )
+  }
   if (demand.q_leading_mvar > 0) {
     return (
       <p data-testid="load-demand-note" className="text-warn">

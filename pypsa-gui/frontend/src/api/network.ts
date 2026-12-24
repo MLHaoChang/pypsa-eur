@@ -2,7 +2,7 @@ import client from './client'
 import { useUIStore } from '../store/uiStore'
 import { useSitesStore } from '../site3d/sitesStore'
 import { sitesApi } from './sites'
-import type { Bus, Carrier, CatalogPayload, ShuntImpedance, Generator, GeneratorProfileMeta, Line, Link, LinkProfileMeta, Load, LoadProfileMeta, LoadAggregate, LoadSection, StorageUnit, Store, Transformer, TransformerType, SnapshotInfo, NetworkMeta, TimeseriesData, TimeseriesInfo } from './types'
+import type { Bus, Carrier, CatalogPayload, ShuntImpedance, Generator, GeneratorProfileMeta, Line, Link, LinkProfileMeta, Load, LoadProfileMeta, LoadAggregate, LoadReactiveBasis, LoadSection, StorageUnit, Store, Transformer, TransformerType, SnapshotInfo, NetworkMeta, TimeseriesData, TimeseriesInfo } from './types'
 import type { RescalePreview } from '../utils/rescale'
 import type { LengthSource } from './mapLayout'
 
@@ -174,6 +174,7 @@ export const networkApi = {
 
   // Loads
   getLoads: () => client.get<Load[]>('/network/loads').then(r => r.data),
+  getLoadsReactiveBasis: () => client.get<{ rows: LoadReactiveBasis[] }>('/network/loads/reactive-basis').then(r => r.data.rows),
   createLoad: (l: Partial<Load>) => client.post('/network/loads', l),
   updateLoad: (name: string, l: Partial<Load>) => client.put(`/network/loads/${encodeURIComponent(name)}`, l),
   deleteLoad: (name: string) => client.delete(`/network/loads/${encodeURIComponent(name)}`),

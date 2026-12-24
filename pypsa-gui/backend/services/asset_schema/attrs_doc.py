@@ -134,7 +134,7 @@ ATTRS_DOC = (
     " (h),max_supply_temp_c (°C),max_pressure_bar (barg),outage_rate_value "
     "(fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h); derived: "
     "capital_cost,start_up_cost,throughput_unit,specific_energy_kwh_per_t.\n"
-    "Load: carrier,bus*,p_set (MW),q_set (MVAr),sign,rated_mva "
+    "Load: carrier,bus*,p_set (MW),q_set (MVAr),load_power_factor (above 0 to 1; empty: assumed),sign,rated_mva "
     "(MVA),harmonic_source=linear|6-pulse|12-pulse|18-pulse|active-front-end|phase-angle|burst|thyristor-stack,harmonic_spectrum.\n"
     "ShuntImpedance: bus*,g (S),b (S).\n"
     "StorageUnit: carrier,bus*,p_nom (MW),max_hours (h),p_nom_extendable (bool),p_nom_min (MW),p_nom_max "

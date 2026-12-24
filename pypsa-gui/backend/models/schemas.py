@@ -239,7 +239,7 @@ GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_s
                                     # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                     "rated_mva", "harmonic_source", "harmonic_spectrum",
                                     "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
-LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectrum"})
+LOAD_LAZY_COLUMNS = frozenset({"load_power_factor", "rated_mva", "harmonic_source", "harmonic_spectrum"})
 
 
 class LinkCreate(BaseModel):
@@ -572,6 +572,7 @@ class LoadCreate(BaseModel):
     q_set: Finite = 0.0
     sign: Finite = -1.0
     # DGS-EXTRAS-1: the harmonic screen's inputs, written only when sent (`LOAD_LAZY_COLUMNS`).
+    load_power_factor: StrictFinite | None = None    # LOAD-PF-3: empty is empty, never the assumed value
     rated_mva: StrictFinite | None = None
     harmonic_source: str | None = None
     harmonic_spectrum: str | None = None

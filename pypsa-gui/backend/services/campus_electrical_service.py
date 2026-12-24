@@ -120,7 +120,7 @@ try:
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
-    from gridspine.ingest.load_pf import stated_demands
+    from gridspine.ingest.load_pf import CARD, demand_sources, stated_demands
     from gridspine.producers.campus import state_default_load_pf
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
@@ -2839,6 +2839,8 @@ def _read_site_demands(nc_key: tuple) -> dict:
     with _netcdf_lock():
         n = cs.load_solved_network(nc_key[0])
     rows = stated_demands(n)[["pf", "p_mw", "q_mvar", "q_leading_mvar"]].to_dict("index")
+    sources = demand_sources(n)
+    rows = {name: {**d, "typed": sources[name] == CARD} for name, d in rows.items()}
     return {name: d for name, d in rows.items() if all(_as_json(v) for v in d.values())}
 
 

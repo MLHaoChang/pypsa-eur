@@ -83,7 +83,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
-from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, refuse_infinite_mvar, stated_demands
+from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, refuse_unusable_demand, stated_demands
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
@@ -942,7 +942,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         spec["units"][eid] = _storage_unit(su, sname, bus_ids[bus], p, island)
 
     loads = n.loads
-    refuse_infinite_mvar(n)
+    refuse_unusable_demand(n)
     stated_q = stated_demands(n)
     for lname in loads.index:
         if tree is not None and lname in tree.loads.values():

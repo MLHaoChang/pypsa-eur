@@ -21,13 +21,16 @@ function assumedText(rows: LoadPfRow[], campusFile: boolean, defaults: LoadPfSta
     : `${open.length} of ${rows.length} loads`
   const why = campusFile ? 'neither the project nor the campus file gives one' : 'the project gives none'
   const used = defaultsText(defaults, open.some(r => r.kind === 'it'), open.some(r => r.kind !== 'it'))
-  return `The power factor of ${which} is assumed, because ${why}${used && `: ${used}`}. To use your own, enter the Reactive demand (MVAr) of the load, then run again.`
+  return `The power factor of ${which} is assumed, because ${why}${used && `: ${used}`}. To use your own, enter the power factor or the reactive demand of the load, then run again.`
 }
 
 function sourceText(r: LoadPfRow): string {
   if (r.source === 'assumed') return r.kind === 'it' ? 'Assumed (IT load)' : 'Assumed (other load)'
   if (r.source === 'campus file') return 'Entered in the campus file'
-  return `From the project (entered or imported)${differs(r) ? `. Campus file: ${pfText(r.pf_campus_file)}` : ''}`
+  const file = differs(r) ? `. Campus file: ${pfText(r.pf_campus_file)}` : ''
+  if (r.source === 'load') return `Entered on the load${r.file_zero ? '. The grid file’s 0 Mvar is not used' : ''}${file}`
+  const unused = r.pf_load != null ? `. The ${num(r.pf_load)} entered on the load is not used` : ''
+  return `From the project (entered or imported)${unused}${file}`
 }
 /** Different as shown: two numbers that read the same are no disagreement to act on. */
 const differs = (r: LoadPfRow) => r.pf != null && r.pf_campus_file != null && pfText(r.pf) !== pfText(r.pf_campus_file)
@@ -77,7 +80,7 @@ export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
                 <tr key={r.load}>
                   <td className="pr-4">
                     <button type="button" className="text-link underline underline-offset-2"
-                      onClick={() => openComponentField({ section: 'assets', panel: null, component: 'Load', entity: r.load, field: 'q_set' })}>
+                      onClick={() => openComponentField({ section: 'assets', panel: null, component: 'Load', entity: r.load, field: r.source === 'project' ? 'q_set' : 'load_power_factor' })}>
                       {r.load}
                     </button>
                   </td>
@@ -90,8 +93,7 @@ export default function LoadPfNote({ status }: { status: LoadPfStatus }) {
           {rows.some(r => r.source === 'assumed') && (
             <p className="mt-1 text-muted">
               A reactive demand of 0 counts as not entered, except in an imported grid.
-              {run?.campus_file ? ' For a load at power factor 1, enter the power factor in the campus file.'
-                : ' A power factor of exactly 1 can\'t be entered in this project yet.'}
+              {' For a load at power factor 1, enter 1 as the power factor of the load.'}
             </p>
           )}
         </details>

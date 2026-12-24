@@ -47,7 +47,7 @@ UNITS_ONLY = {
     "handoff/converter_controls.py": {"converter_controls", "csv_text"},
     "handoff/psse_pack.py": {"grid_following"},
     "handoff/test_battery.py": {"check_plant_ratings"},
-    "ingest/load_pf.py": {"load_mvar"},  # the loads' power factors, a table
+    "ingest/load_pf.py": {"load_mvar", "demand_sources"},  # the loads' power factors, a table
     "producers/campus.py": {"campus_hourly"},
     "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve", "supplier_rating"},
     "static/frequency.py": {"cold_gensets", "equipment"},

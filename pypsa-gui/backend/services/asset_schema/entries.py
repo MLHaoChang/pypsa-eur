@@ -76,6 +76,7 @@ _ELECTRICAL = frozenset(
         "v_nom_1",
         "control",
         "q_set",
+        "load_power_factor",
         "flicker_changes_per_min",
         "flicker_step_mva",
         "harmonic_source",

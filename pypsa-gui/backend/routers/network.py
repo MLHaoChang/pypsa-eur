@@ -489,6 +489,15 @@ def get_loads():
     return _get_component("Load", "loads")
 
 
+@router.get("/loads/reactive-basis")
+def get_loads_reactive_basis():
+    """What counts for each load while its power factor is empty (`load_reactive.without_card`)."""
+    from services import load_reactive
+
+    with PyPSAService.network_lock:
+        return {"rows": load_reactive.without_card(PyPSAService.get_active_context())}
+
+
 @router.post("/loads", status_code=201)
 def create_load(load: LoadCreate):
     unset_lazy = LOAD_LAZY_COLUMNS - load.model_fields_set

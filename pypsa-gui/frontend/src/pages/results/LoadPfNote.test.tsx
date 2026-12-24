@@ -15,7 +15,7 @@ const text = () => screen.getByTestId('load-pf-note').textContent
 
 it('says how many loads are assumed, why, and with which numbers', () => {
   show([row('Hall', 'assumed', 0.98, { kind: 'it' }), row('Offices', 'assumed', 0.95), row('Mill', 'project', 0.82)])
-  expect(text()).toContain('The power factor of 2 of 3 loads is assumed, because neither the project nor the campus file gives one: 0.98 for IT, 0.95 for other loads. To use your own, enter the Reactive demand (MVAr) of the load, then run again.')
+  expect(text()).toContain('The power factor of 2 of 3 loads is assumed, because neither the project nor the campus file gives one: 0.98 for IT, 0.95 for other loads. To use your own, enter the power factor or the reactive demand of the load, then run again.')
 })
 
 it('names only the default used, and no campus file where there is none', () => {
@@ -33,7 +33,7 @@ it('lists each load with its source, and opens the load', () => {
   expect(cells).toEqual(['Hall0.98Assumed (IT load)', 'Offices0.95Assumed (other load)', 'Pump0.9Entered in the campus file',
     'Mill0.98 leadingFrom the project (entered or imported)', 'Idle–From the project (entered or imported)'])
   fireEvent.click(screen.getByRole('button', { name: 'Hall' }))
-  expect(openComponentField).toHaveBeenCalledWith(expect.objectContaining({ component: 'Load', entity: 'Hall', field: 'q_set' }))
+  expect(openComponentField).toHaveBeenCalledWith(expect.objectContaining({ component: 'Load', entity: 'Hall', field: 'load_power_factor' }))
 })
 
 it('shows both numbers where the project and the campus file disagree, and nothing where they read the same', () => {
@@ -81,10 +81,18 @@ it('names the links that count at power factor 1, also when no load is assumed o
   expect(text()).toContain('“A” and “B” count at power factor 1 here')
 })
 
-it('tells the way to power factor 1 only where there is one', () => {
+it('tells the way to power factor 1', () => {
   show([row('A', 'assumed', 0.95)])
-  expect(text()).toContain('For a load at power factor 1, enter the power factor in the campus file.')
-  cleanup()
-  show([row('A', 'assumed', 0.95)], {}, { campus_file: false })
-  expect(text()).toContain("A power factor of exactly 1 can't be entered in this project yet.")
+  expect(text()).toContain('For a load at power factor 1, enter 1 as the power factor of the load.')
+})
+
+it('says when the number typed on the load counts, and what it counts before or after (LOAD-PF-3 to -5)', () => {
+  show([row('Hall', 'load', 0.9), row('Pump', 'load', 0.9, { pf_campus_file: 0.82 }), row('Mill', 'load', 0.8, { file_zero: true }),
+    row('Fan', 'project', 0.7, { pf_load: 0.9 })])
+  expect(screen.getAllByRole('row').slice(1).map(r => r.textContent)).toEqual([
+    'Hall0.9Entered on the load', 'Pump0.9Entered on the load. Campus file: 0.82',
+    'Mill0.8Entered on the load. The grid file’s 0 Mvar is not used',
+    'Fan0.7From the project (entered or imported). The 0.9 entered on the load is not used'])
+  fireEvent.click(screen.getByRole('button', { name: 'Fan' }))
+  expect(openComponentField).toHaveBeenLastCalledWith(expect.objectContaining({ field: 'q_set' }))
 })

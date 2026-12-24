@@ -146,6 +146,7 @@ export interface Store {
 }
 export interface Load {
   name: string; bus: string; carrier: string; p_set: number; q_set: number; sign: number
+  load_power_factor?: number | null
   // Read-only, from `_serialize_component`: the largest-magnitude value of
   // `loads_t.p_set[name]` when the load has a profile, else the static p_set,
   // else null. The Bus card's "Peak load" row reads it (bug 4).
@@ -1621,4 +1622,15 @@ export interface GridRiskProduction {
   overlap_rule?: string; overlap_label?: string; lines?: GridRiskLine[]
   total?: { label: string; overlap_rule: string; incomplete: boolean; lower_bound_lines: string[];
             by_period: Record<string, GridRiskCell> }
+}
+
+/** What counts for a load while its field "Power factor of this load" is empty (LOAD-PF-3). */
+export interface LoadReactiveBasis {
+  load: string
+  source: 'project' | 'campus file' | 'assumed'
+  pf: number | null
+  /** Its reactive demand comes hour by hour. */
+  series: boolean
+  /** Its 0 Mvar come from a grid file. */
+  file_zero: boolean
 }

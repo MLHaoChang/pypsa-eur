@@ -87,6 +87,16 @@ def coerce_eh_value(component_class: str, col: str, value):
         return v
     if kind == "dc_ac_ratio":
         return dc_ac_ratio(value)
+    if kind == "power_factor":
+        if value is None or value == "":
+            return float("nan")
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            v = float("nan")
+        if isinstance(value, bool) or not 0 < v <= 1:
+            raise ValueError(f"{col}: enter a number above 0 and up to 1, got {value!r}")
+        return v
     if kind == "fraction":
         if value is None or value == "":
             return float("nan")
@@ -236,7 +246,7 @@ def _checked_text(kind: str, value) -> str:
 
 
 def _default(kind: str):
-    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "role": "", "bess_role": "", "tier": "",
+    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "power_factor": float("nan"), "role": "", "bess_role": "", "tier": "",
             "process_role": "", "text": "", "harmonic_source": "", "harmonic_spectrum": "",
             "start_method": "", "ride_through_curve": ""}[kind]
 
@@ -250,7 +260,7 @@ def ensure_eh_column(n, component_class: str, col: str) -> None:
     kind = eh_columns_for(component_class)[col]
     df[col] = pd.Series(_default(kind), index=df.index,
                         dtype=bool if kind == "bool" else
-                        float if kind in ("float_nonneg", "float_signed", "fraction", "dc_ac_ratio") else object)
+                        float if kind in ("float_nonneg", "float_signed", "fraction", "power_factor", "dc_ac_ratio") else object)
 
 
 def normalise_eh_columns(n) -> None:
@@ -283,7 +293,7 @@ def normalise_eh_columns(n) -> None:
                         except ValueError:
                             return float("nan")
                     df[col] = df[col].map(_r).astype(float)
-                elif kind in ("float_nonneg", "float_signed", "fraction"):
+                elif kind in ("float_nonneg", "float_signed", "fraction", "power_factor"):
                     df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
                 else:
                     df[col] = df[col].map(

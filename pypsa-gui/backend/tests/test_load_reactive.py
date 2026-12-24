@@ -86,6 +86,8 @@ def test_a_load_without_mvar_gets_the_default_and_the_network_keeps_none(ctx):
                 "source": "assumed",
                 "pf": 0.95,
                 "pf_campus_file": None,
+                "pf_load": None,
+                "file_zero": False,
                 "kind": None,
             }
         ],
@@ -329,3 +331,48 @@ def test_a_flow_with_an_infinite_demand_is_refused_by_name_and_reading_it_is_not
     assert (
         load_reactive.outdated(ctx, {"ac_pf_results": {}}) is None
     )  # polled: never raises
+
+
+def test_a_typed_power_factor_moves_the_flow_and_the_campus_file_no_longer_does(ctx):
+    n = _net(load_power_factor=0.9)
+    _campus(ctx, 0.82, "user")
+    out, said = _flow(n)
+    assert _q(out) == pytest.approx([60 * _tan(0.9), 30 * _tan(0.9)])
+    (row,) = out["ac_pf_load_mvar"]["rows"]
+    assert (row["source"], row["pf"], row["pf_campus_file"]) == ("load", 0.9, 0.82)
+    assert "assumed" not in said
+    _campus(ctx, 0.7, "user")
+    assert load_reactive.campus_changed(ctx, out) == []
+
+
+def test_the_field_is_told_what_counts_without_it(ctx):
+    n = _net(load_power_factor=0.9)
+    ctx.network = n
+    want = {"load": "mill", "source": "assumed", "pf": 0.95, "series": False, "file_zero": False}
+    assert load_reactive.without_card(ctx) == [want]
+    _campus(ctx, 0.82, "user")
+    assert load_reactive.without_card(ctx) == [{**want, "source": "campus file", "pf": 0.82}]
+    n.loads["q_set_source"] = "file"
+    assert load_reactive.without_card(ctx) == [{**want, "source": "project", "pf": 1.0, "file_zero": True}]
+    n.loads_t["q_set"]["mill"] = [3.0, 0.0]
+    (row,) = load_reactive.without_card(ctx)
+    assert (row["source"], row["series"], row["file_zero"]) == ("project", True, False)
+
+
+def test_the_field_is_saved_checked_and_cleared_through_the_api(client, install_network):
+    url = "/api/network/loads"
+    n = pypsa.Network()
+    n.add("Bus", "b", v_nom=110.0)
+    install_network(n)
+    assert client.post(url, json={"name": "mill", "bus": "b"}).status_code == 201
+    assert "load_power_factor" not in n.loads
+    assert client.put(f"{url}/mill", json={"name": "mill", "bus": "b", "load_power_factor": 0.9}).status_code == 200
+    assert n.loads.at["mill", "load_power_factor"] == 0.9
+    for bad in (0, 1.01, -0.5):
+        r = client.put(f"{url}/mill", json={"name": "mill", "bus": "b", "load_power_factor": bad})
+        assert r.status_code in (400, 422) and "above 0 and up to 1" in r.text
+    assert n.loads.at["mill", "load_power_factor"] == 0.9
+    r = client.get(f"{url}/reactive-basis")
+    assert [x["load"] for x in r.json()["rows"]] == ["mill"]
+    assert client.put(f"{url}/mill", json={"name": "mill", "bus": "b", "load_power_factor": None}).status_code == 200
+    assert math.isnan(n.loads.at["mill", "load_power_factor"])

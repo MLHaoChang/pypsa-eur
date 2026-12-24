@@ -6,18 +6,24 @@ A reactive demand the project states on a load wins over the default (LOAD-PF-1,
 The expected power factors are worked out by hand: cos(atan(Q / P)) at the peak MW.
 """
 
+import hashlib
+import json
 import math
 
 import pandas as pd
 import pypsa
 import pytest
+import yaml
 
+from gridspine.drivers.campus_study import CAMPUS_MANIFEST, CAMPUS_YAML, prepare_campus
 from gridspine.ingest.load_pf import (
     Q_SET_SOURCE,
     default_load_pf,
-    refuse_infinite_mvar,
+    load_mvar,
+    refuse_unusable_demand,
     stated_demands,
     stated_loads,
+    with_card_pf,
 )
 from gridspine.producers.campus import draft_campus, state_default_load_pf
 from gridspine.schema.contracts import ContractError
@@ -175,18 +181,99 @@ def _unit(draft, name):
 
 def test_an_infinite_demand_is_refused_by_name():
     n = net(fine={"p_set": 5.0, "q_set": 1.0}, open={"p_set": 5.0})
-    refuse_infinite_mvar(n)
+    refuse_unusable_demand(n)
     n.add("Load", "odd", bus="b", p_set=5.0, q_set=[0.0, -math.inf, 1.0])
     with pytest.raises(ContractError, match="load odd is infinite"):
-        refuse_infinite_mvar(n)
+        refuse_unusable_demand(n)
     n.loads.at["odd", "active"] = False
-    refuse_infinite_mvar(n)
+    refuse_unusable_demand(n)
     n.loads.at["odd", "active"] = True
     n.add("Bus", "h2", carrier="H2")
     n.loads.at["odd", "bus"] = "h2"  # no reactive power there
-    refuse_infinite_mvar(n)
+    refuse_unusable_demand(n)
 
 
 def test_the_draft_refuses_an_infinite_demand():
     with pytest.raises(ContractError, match="is infinite; correct it in the project"):
         drafted(math.inf)
+
+
+def basis(n, campus=None, imported=(), **kw):
+    q, table = load_mvar(n, campus=campus, imported=imported, **kw)
+    (row,) = table.to_dict("records")
+    return row, q[row["load"]].tolist()
+
+
+def test_the_order_of_what_counts_for_a_load():
+    """LOAD-PF-3 to -5. 10 MW at 0.9 draw 4.843 Mvar, at 0.95 3.287 and at 0.82 6.980."""
+    campus = pd.DataFrame({"pf": [0.82], "typed": [True], "kind": [None]}, index=["a"])
+    mw = {"p_set": [10.0, 5.0, 0.0]}
+
+    def of(campus=None, imported=(), **load):
+        row, q = basis(net(a={**mw, **load}), campus, imported)
+        return row["source"], round(row["pf"], 4), [round(x, 3) for x in q]
+
+    assert of() == ("assumed", 0.95, [3.287, 1.643, 0.0])
+    assert of(load_power_factor=math.nan) == of()                                   # empty, or cleared again
+    assert of(load_power_factor=0.9) == ("load", 0.9, [4.843, 2.422, 0.0])          # with a plain 0 Mvar
+    assert of(load_power_factor=1.0) == ("load", 1.0, [0.0, 0.0, 0.0])
+    assert of(load_power_factor=0.9, q_set=2.0)[::2] == ("project", [2.0, 2.0, 2.0])
+    assert of(load_power_factor=0.9, q_set=[0.0, 0.0, 1.0])[::2] == ("project", [0.0, 0.0, 1.0])
+    assert of(imported=["a"]) == ("project", 1.0, [0.0, 0.0, 0.0])
+    assert of(imported=["a"], load_power_factor=0.9) == ("load", 0.9, [4.843, 2.422, 0.0])
+    assert of(campus) == ("campus file", 0.82, [6.98, 3.49, 0.0])
+    assert of(campus, load_power_factor=0.9) == ("load", 0.9, [4.843, 2.422, 0.0])
+
+
+def test_the_numbers_that_do_not_count_are_kept_beside_the_one_that_does():
+    campus = pd.DataFrame({"pf": [0.82], "typed": [True], "kind": [None]}, index=["a"])
+    row, _ = basis(net(a={"p_set": 10.0, "load_power_factor": 0.9}), campus, ["a"])
+    assert (row["pf_campus_file"], row["file_zero"]) == (0.82, True) and math.isnan(row["pf_load"])
+    row, _ = basis(net(a={"p_set": 10.0, "q_set": 1.0, "load_power_factor": 0.9}))
+    assert (row["pf_load"], row["file_zero"]) == (0.9, False)
+    row, q = basis(net(a={"p_set": 10.0, "load_power_factor": 0.9}), None, ["a"], card=False)
+    assert (row["source"], row["pf"], q) == ("project", 1.0, [0.0] * 3)
+
+
+@pytest.mark.parametrize("bad", [0.0, -0.9, 1.01, math.inf])
+def test_a_power_factor_no_load_can_have_is_refused_by_name_and_never_used(bad):
+    n = net(a={"p_set": 10.0, "load_power_factor": bad}, b={"p_set": 10.0})
+    assert load_mvar(n)[1]["source"].tolist() == ["assumed", "assumed"]
+    with pytest.raises(ContractError, match="power factor of load a must be above 0 and up to 1"):
+        refuse_unusable_demand(n)
+
+
+def test_the_draft_takes_a_typed_power_factor_as_the_projects():
+    n = solved_hub()
+    (name,) = n.loads.index[n.loads.index.isin(_electric(n))]
+    n.loads["load_power_factor"] = pd.Series({name: 0.9})
+    d = draft_campus(n)
+    (u,) = (u for u in d.spec["campus"]["units"].values() if u.get("pypsa_name") == name)
+    assert u["pf"] == {"value": 0.9, "source": "project"}
+
+
+def test_the_study_counts_the_number_on_the_load_before_the_campus_files():
+    unit = {"kind": "load", "pypsa_name": "a", "pf": {"value": 0.82, "source": "user"}}
+    spec = {"campus": {"f_hz": 50, "units": {"A1": unit, "A2": dict(unit), "B": {**unit, "pypsa_name": "b"}, "G": {"kind": "pv"}}}}
+    n = net(a={"p_set": 10.0, "load_power_factor": 0.9}, b={"p_set": 10.0, "q_set": 1.0, "load_power_factor": 0.9})
+    out = with_card_pf(spec, n)
+    assert {k: u.get("pf") for k, u in out["campus"]["units"].items()} == {
+        "A1": {"value": 0.9, "source": "project"}, "A2": {"value": 0.9, "source": "project"},
+        "B": {"value": 0.82, "source": "user"}, "G": None}
+    assert unit["pf"]["value"] == 0.82 and out["campus"]["f_hz"] == 50
+    assert with_card_pf(spec, net(a={"p_set": 10.0})) is spec
+
+
+def test_a_prepared_run_holds_the_number_on_the_load_and_is_held_to_the_stored_file(tmp_path):
+    n = solved_hub()
+    (name,) = n.loads.index[n.loads.index.isin(_electric(n))]
+    spec = draft_campus(n).spec
+    (uid,) = (k for k, u in spec["campus"]["units"].items() if u.get("pypsa_name") == name)
+    spec["campus"]["units"][uid]["pf"] = {"value": 0.82, "source": "user"}
+    n.loads["load_power_factor"] = pd.Series({name: 0.9})
+    n.export_to_netcdf(str(tmp_path / "n.nc"))
+    prepare_campus(tmp_path / "run", spec, tmp_path / "n.nc")
+    ran = yaml.safe_load((tmp_path / "run" / CAMPUS_YAML).read_text())
+    assert ran["campus"]["units"][uid]["pf"] == {"value": 0.9, "source": "project"}
+    stored = hashlib.sha256(yaml.safe_dump(spec, sort_keys=False).encode()).hexdigest()
+    assert json.loads((tmp_path / "run" / CAMPUS_MANIFEST).read_text())["campus_sha256"] == stored
