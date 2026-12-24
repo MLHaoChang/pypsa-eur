@@ -172,6 +172,30 @@ def test_an_energy_floor_or_a_flicker_cut_alone_asks_for_smoothing():
         _solve(n)
 
 
+def test_an_empty_flicker_cut_asks_for_no_smoothing():
+    n = _flat()
+    _unit(n, role="grid_side")
+    n.add("Link", "poc", bus0="ac", bus1="ac")
+    n.links["cut_pst_rhs_mva"] = math.nan
+    assert not EF._asks_smoothing(n, {}) and EF.refusals(n, {}) == []
+    n.links["cut_pst_rhs_mva"] = 1.0
+    assert EF._asks_smoothing(n, {})
+
+
+@pytest.mark.parametrize("floor", ["power_floor_mw", "energy_floor_mwh"])
+def test_either_floor_alone_needs_a_marked_battery_that_is_in_service(floor):
+    n = _flat()
+    _unit(n, mark=False)
+    (said,) = EF.refusals(n, {floor: 5.0})
+    assert "no battery is marked" in said
+    n = _flat()
+    _unit(n, active=False)
+    with pytest.raises(
+        EF.EnvelopeFloorsError, match="no smoothing_tier battery is active"
+    ):
+        _solve(n, **{floor: 5.0})
+
+
 def test_a_marked_store_without_its_charger_adds_no_reach():
     n = _flat()
     n.add("Store", "bare", bus="ac", e_nom=10.0)
