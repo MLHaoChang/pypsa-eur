@@ -477,5 +477,6 @@ def test_a_common_cause_with_assumed_values_is_named_as_a_limit():
         return [R.NOTE_SHARED.format("room") in x["notes"] for x in periods]
 
     assert notes() == [False, False]
+    n.links.loc["second", ["outage_rate_value", "mttr_hours"]] = np.nan
     _assume(n, "links", "second")
     assert notes() == [False, True]  # the second one is not there in the first period
