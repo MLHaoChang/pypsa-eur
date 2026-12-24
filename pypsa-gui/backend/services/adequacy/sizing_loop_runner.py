@@ -64,6 +64,7 @@ from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import _flagged, floors_from_envelope
 from services.solver import inactive_parts
 from services.solver.load_smoothing_store import floors_with_smoothing
+from services.solver import pcs_statcom as ps
 from services.solver.pcs_statcom import pcs_statcom_tags, solution
 from services.solver.runtime import _AbortWatcher
 from services.solver.torsional_bands import ASSUMED_INPUTS
@@ -918,15 +919,42 @@ def _gridspine():
     return campus_reactive, flicker, island_sc_seq, strength
 
 
+def _link_periods(n, link: str) -> list:
+    """The investment periods the grid Link stands in ([None] on flat snapshots): the grid checks judge each on its
+    own hours, with what stands then."""
+    periods = ps._periods(n.snapshots)
+    return [p for p in periods if ps._stands(n, "Link", link, p)] or periods
+
+
+def _worst(rows: list[dict], key) -> tuple[dict, dict]:
+    """The row that decides, and the `periods` a check over several of them shows."""
+    shown = {} if len(rows) == 1 else {
+        "periods": [{k: r[k] for k in ("period", "ok", "value", "limit")} for r in rows]}
+    return max(rows, key=key), shown
+
+
 def _pq(n, inp, state, flow, s_n) -> tuple[dict, float]:
+    """The reactive need at the connection against the converters' and the STATCOM's Mvar, in every period; the
+    period with the largest shortfall decides. Also the dynamic Mvar left free, the least of any period."""
+    rows = [_pq_in(n, inp, flow, s_n, p) for p in _link_periods(n, inp.link)]
+    q_dyn_free = min(r["q_dyn_free"] for r in rows)
+    r, shown = _worst(rows, lambda r: (r["short"], r["limit"] - r["value"]))
+    # An existing transformer's own rating sets its losses; a sized one's are those of its library size.
+    note = _assumed(inp).strip() if state["frozen"].get(inp.link) is None and _built_rating(n, inp) is not None else ""
+    cut = {} if r["ok"] else {"pq_margin_mvar": state["cuts"].get("pq_margin_mvar", 0.0) + r["short"]}
+    return _check("pq", r["ok"], cut=cut, value=r["value"], limit=r["limit"], note=note, **shown), q_dyn_free
+
+
+def _pq_in(n, inp, flow, s_n, period) -> dict:
     cr = _gridspine()[0]
     pcs_s_mva, statcom_split = cr.pcs_s_mva, cr.statcom_split
     t = n.links.loc[inp.link]
+    flow = flow.iloc[ps._in_period(flow.index, period)]
     q_load = _bus1_load(n, inp.link, "q_set").reindex(flow.index).to_numpy()
     p = flow.to_numpy()
     q_need = float((q_load + float(t["pq_x_pu"]) * (p / float(t["pq_pf"])) ** 2 / s_n
                     - math.tan(math.acos(float(t["pq_pf_req"]))) * p).max())   # signed, as AS-05's pq row
-    pq = solution(n)
+    pq = ps.standing(n, period)
     q_pcs = 0.0
     for s, s_x in pq["s_x"].items():
         p_mw = _nominal(n.links, "p_nom", n.stores.at[s, "charger"])
@@ -935,29 +963,37 @@ def _pq(n, inp, state, flow, s_n) -> tuple[dict, float]:
     steady_need = max(0.0, q_need - q_pcs)
     _, q_dyn_free = statcom_split(statcom, steady_need)
     short = steady_need - statcom
-    # An existing transformer's own rating sets its losses; a sized one's are those of its library size.
-    note = _assumed(inp).strip() if state["frozen"].get(inp.link) is None and _built_rating(n, inp) is not None else ""
-    if short > 1e-3:
-        margin = state["cuts"].get("pq_margin_mvar", 0.0) + short
-        return _check("pq", False, cut={"pq_margin_mvar": margin}, value=q_pcs + statcom, limit=q_need,
-                      note=note), q_dyn_free
-    return _check("pq", True, value=q_pcs + statcom, limit=q_need, note=note), q_dyn_free
+    return {"period": period, "ok": not short > 1e-3, "value": q_pcs + statcom, "limit": q_need, "short": short,
+            "q_dyn_free": q_dyn_free}
 
 
 def _escr(n, inp, sizes) -> dict:
+    """The effective short-circuit ratio with the grid-forming converters that stand, in every period with a load;
+    the lowest decides."""
     gfm = sc._gfm_stores(n)
-    gfm_mva = sum(sizes.get(f"charger:{s}", 0.0) + sizes.get(f"s_x:{s}", 0.0) for s in gfm)
-    p_n = inp.p_n_mw if inp.p_n_mw is not None else float(_bus1_load(n, inp.link, "p_set").max())
-    if not p_n > 0:
+    load = _bus1_load(n, inp.link, "p_set")
+    strength = _gridspine()[3]
+    rows = []
+    for period in _link_periods(n, inp.link):
+        p_n = inp.p_n_mw if inp.p_n_mw is not None else float(load.iloc[ps._in_period(load.index, period)].max())
+        if not p_n > 0:
+            continue
+        gfm_mva = sum(sizes.get(f"charger:{s}", 0.0) + sizes.get(f"s_x:{s}", 0.0) for s in gfm
+                      if ps.store_stands(n, s, period))
+        escr = strength.escr(inp.sk_mva + inp.gfm_credit * gfm_mva, 0.0, p_n)   # no shunt Mvar here
+        rows.append({"period": period, "ok": escr >= inp.escr_min - 1e-9, "value": escr, "limit": inp.escr_min,
+                     "p_n": p_n})
+    if not rows:
         raise SizingLoopRefusal(f"P_n must be > 0 for the ESCR check, got {p_n}")
-    escr = _gridspine()[3].escr(inp.sk_mva + inp.gfm_credit * gfm_mva, 0.0, p_n)   # no shunt Mvar here
-    if escr >= inp.escr_min - 1e-9:
-        return _check("escr", True, value=escr, limit=inp.escr_min)
+    r, shown = _worst(rows, lambda r: -r["value"])
+    if r["ok"]:
+        return _check("escr", True, value=r["value"], limit=inp.escr_min, **shown)
     if not gfm:
-        return _check("escr", False, lever="none", value=escr, limit=inp.escr_min,
-                      note="no grid-forming store is offered; the grid alone sets the ESCR")
-    return _check("escr", False, cut={"gfm_mva_min": sc.gfm_mva_min(inp.escr_min, p_n, inp.sk_mva, inp.gfm_credit)},
-                  value=escr, limit=inp.escr_min)
+        return _check("escr", False, lever="none", value=r["value"], limit=inp.escr_min,
+                      note="no grid-forming store is offered; the grid alone sets the ESCR", **shown)
+    return _check("escr", False,
+                  cut={"gfm_mva_min": sc.gfm_mva_min(inp.escr_min, r["p_n"], inp.sk_mva, inp.gfm_credit)},
+                  value=r["value"], limit=inp.escr_min, **shown)
 
 
 def _smoothing_floors(inp) -> tuple[dict, dict]:
