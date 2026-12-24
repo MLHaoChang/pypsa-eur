@@ -29,6 +29,7 @@ from gridspine.static.campus_flow import (
     trafo_groups,
 )
 from gridspine.static.campus_invest import select_assets
+from gridspine.static.campus_joint import select_joint
 from gridspine.static.campus_reactive import ReactiveRequirement, reactive_need
 from gridspine.static.campus_sc import campus_fault_levels
 from gridspine.static.campus_taps import Taps
@@ -407,3 +408,27 @@ def test_a_load_without_a_way_to_the_sources_has_no_island():
     flow = st.flow.set_index("period")
     assert not flow.at[2030, "viable"] and flow.at[2040, "viable"]
     assert "CB1" in flow.at[2030, "reason"] and "from 2040" in flow.at[2030, "reason"]
+
+
+def test_the_joint_choice_has_the_branches_of_each_period(tmp_path):
+    spec = rewound_spec()
+    trafos = spec["campus"]["transformers"]
+    trafos["TR1"]["build_year"], trafos["TR2"]["build_year"] = t(0), t(2040)
+    lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.2e6)])
+    table, sel = dark_hours((2030, 15.0), (2040, 50.0))
+    hours = [(2030, 1), (2040, 1)]
+    out = select_joint(
+        spec,
+        table,
+        hours,
+        hours,
+        lib,
+        ReactiveRequirement(100.0, "band", "assumed"),
+        PROFILE,
+    )
+    # TR1 and the bought unit feed a fault in 2030, TR2 too in 2040
+    fault = out["short_circuit"].set_index(["period", "bus"])["ikss_max_ka"]
+    assert fault[(2030, "MV1")] < 0.9 * fault[(2040, "MV1")]
+    new = out["investment"]
+    new = new[(new["need"] == "transformer TR1+TR2") & (new["status"] == "chosen")]
+    assert list(new["invest_period"]) == [2040]
