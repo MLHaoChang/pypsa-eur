@@ -385,7 +385,9 @@ class PlanDraws:
             return math.ceil(n * (sem / within) ** 2) if within > 0.0 else None
         gap = self._aim - mean
         if self.on_top and self._decide(self.line_h + self._joint_h) == "pass":
-            return n + self.room(n)  # only ``on_top`` holds it: narrower at the next look
+            return n + self.room(
+                n
+            )  # only ``on_top`` holds it: narrower at the next look
         if gap >= 0.0 and self._decide(0.0) == "pass":
             return None  # what the draws don't show holds the pass, not their number
         if self._seen is not None:

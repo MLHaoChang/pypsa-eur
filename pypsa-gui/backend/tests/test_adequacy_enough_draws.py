@@ -856,7 +856,10 @@ def test_what_the_caller_adds_keeps_the_drawing_going():
 
     def draws(on_top, goal=0.1):
         res = E.draw_plan(
-            lambda hub, sides, **kw: mc.mc_adequacy(hub, **kw), plan, goal, on_top=on_top
+            lambda hub, sides, **kw: mc.mc_adequacy(hub, **kw),
+            plan,
+            goal,
+            on_top=on_top,
         )
         assert res["goal"]["verdict"] == "pass"
         assert res["lole_ci"][1] <= goal  # the hours on top are the caller's to add
