@@ -825,10 +825,17 @@ n = _without_technology(T.BUILDERS["eh_datacenter"]())
 def before(data):
     heads = _heads(data)
     heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
+    for label in ("Maximum reactive power", "Minimum reactive power"):  # E2-21: two generator fields added since
+        heads["Generators"].remove(label)
     return heads
+def payload():
+    p = schema_payload("Generator")
+    left = [{**g, "fields": [f for f in g["fields"] if f["key"] not in ("q_max_mvar", "q_min_mvar")]} for g in p["groups"]]
+    assert sum(len(g["fields"]) for g in left) == sum(len(g["fields"]) for g in p["groups"]) - 2
+    return {**p, "groups": left}
 print(json.dumps([_h(before(X.template_bytes())),
                   _h(before(X._write(n, None, template=False))),
-                  _h(schema_payload("Generator"))]))
+                  _h(payload())]))
 """
 
 
