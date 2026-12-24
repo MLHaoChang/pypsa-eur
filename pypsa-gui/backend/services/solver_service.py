@@ -99,6 +99,7 @@ from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import assumptions as _assumptions
+from services.solver import whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
     _wrap_with_ens_cap,
@@ -337,7 +338,7 @@ class SolverConfig:
     # Per-investment-period load scaling. Keyed by period year as str (JSON
     # object keys are always strings), value is a multiplier (1.0 = 100 %,
     # unchanged). Applied transiently in _apply_modelling_assumptions: every
-    # value in n.loads_t.p_set for period P is multiplied by
+    # load, by profile or typed as one number, is multiplied in period P by
     # load_scalers[str(P)] before the LP and reverted after. Models load
     # growth across the horizon (e.g. {"2026": 1.0, "2027": 1.05,
     # "2030": 1.18}). Multi-period only; ignored for flat networks.
@@ -733,7 +734,10 @@ def build_lp_chain(network, config, log_queue):
     # component has a plain extendable generator; write those rows with the status. No-op when none is ramped.
     from services.solver import committable_ramp
 
-    extra_fn = committable_ramp.wrap_lp(network, extra_fn, log_queue)
+    # An island's generators are committed later, around the solve (`full_solve_uc`).
+    extra_fn = committable_ramp.wrap_lp(
+        network, extra_fn, log_queue, island=bool(getattr(config, "island_constraints", False))
+    )
     # Wrap whatever the user wrote (or nothing) with our auto-curtailment-cost
     # callback if any generator carries a non-zero `curtailment_cost`. This
     # mirrors the user's expectation that "set curtailment_cost on a renewable
@@ -1283,7 +1287,12 @@ def run_simulation(
                 merged_solver_options = _resolve_presolve_kwargs(
                     config.solver_name, config.presolve_enabled, config.solver_options
                 )
-                if merged_solver_options != (config.solver_options or {}):
+                pinned = merged_solver_options == (config.solver_options or {})
+                if merged_solver_options.get("presolve", "off") != "off" and whole_numbers.touches(network, config):
+                    phase("Presolve: on, but off wherever decisions are whole numbers (on/off units, modules), because "
+                          "HiGHS can report a wrong optimum with it"
+                          + ("; your solver option for it doesn't change that." if pinned else "."))
+                elif not pinned:
                     phase(f"Presolve: {'on' if config.presolve_enabled else 'off'} "
                           f"(solver={config.solver_name})")
                 # MIP knobs and the process units' planning keywords (`plan_uc`, one

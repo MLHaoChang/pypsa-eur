@@ -264,17 +264,26 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                # Adequacy loops 04 (D3): the goal verdict's numbers.
                "event_h", "settle_draws", "settle_reason",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
-               "fleet_notes")
+               "fleet_notes",
+               # E4-14: the import Links whose site side was assumed.
+               "site_assumed")
 
 FIRM_IMPORT_NOTE = "grid import taken as never failing"
 
 
-def _firm_import_words(loop):
-    """AL-2: the loop's own notes that a grid import was taken as never failing,
-    so the LOLE verdict rests on it; "" when the loop made none."""
+def _assumption_words(loop):
+    """What the loop's LOLE verdict rests on: an import taken as never failing
+    (AL-2) and a site side that the network does not settle (E4-14); "" when
+    it rests on neither."""
+    from services.adequacy.eh_stages import site_step
+
+    rows = (loop.get("site_assumed") if isinstance(loop, dict) else None) or ()
+    site = "; ".join(f"with “{row['site_bus']}” taken as the site, {row['reason']}; if that is wrong, {site_step(row)}"
+                     for row in rows)
     notes = loop.get("fleet_notes") if isinstance(loop, dict) else None
     firm = [n for n in (notes or ()) if isinstance(n, str) and n.startswith(FIRM_IMPORT_NOTE)]
-    return ("the verdict rests on an import taken as firm: " + "; ".join(firm)) if firm else ""
+    taken = ("the verdict rests on an import taken as firm: " + "; ".join(firm)) if firm else ""
+    return "; ".join(filter(None, (site, taken)))
 
 # Adequacy loops 04 (D3, GK A (25)): a loop whose nearest plan sits at or
 # below the goal without confidence, within one more sampled draw of it.
@@ -288,7 +297,7 @@ def _not_confident_words(loop):
     return ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
             "more sampled draw as heavy as the heaviest seen would put it above, so the rule is not evaluated; "
             f"it never counts as met; {settle_text(loop)}"
-            + (f"; {_firm_import_words(loop)}" if _firm_import_words(loop) else ""))
+            + (f"; {_assumption_words(loop)}" if _assumption_words(loop) else ""))
 
 
 def converged(record) -> bool:
@@ -1805,8 +1814,8 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
             result["facts"][0]["rows"] = scored.rows
         if looped is not None:
             result["facts"][0]["loop"] = looped.record
-            if _firm_import_words(looped.record):
-                result["note"] = _firm_import_words(looped.record)
+            if _assumption_words(looped.record):
+                result["note"] = _assumption_words(looped.record)
         if detailed is not None:
             result["facts"][0]["detail"] = list(detailed.detail)
             if detailed.basis:

@@ -18,6 +18,7 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
+from services.solver import candidate_start, committable_ramp, whole_numbers
 from services.solver.cfe_constraint import converters_reach
 
 logger = logging.getLogger(__name__)
@@ -59,18 +60,29 @@ def _cells_wear(n, cfg) -> bool:
     return reaches(n, cfg)
 
 
+def _constant_load_growth(n, cfg) -> bool:
+    """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
+    from services.adequacy.demand import scaled_constant_loads
+
+    return bool(scaled_constant_loads(n, cfg))
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
-#: flat year with no growth, CO2 price, investment budget or limits per period, so of these only the battery wear
-#: reaches them. A new rule that reaches such a year is added there too.
+#: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
+#: the battery wear reaches them. A new rule that reaches such a year is added there too.
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
+    whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
+    committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
+    candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
+    "constant_load_growth": (1, _constant_load_growth),
     "battery_wear": (1, _cells_wear),
 }
 

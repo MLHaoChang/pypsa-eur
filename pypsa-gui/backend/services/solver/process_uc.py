@@ -54,7 +54,8 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import product_role_generators
-from services.solver import inactive_parts
+from services.solver import committable_ramp, inactive_parts
+from services.solver.candidate_start import not_running
 
 inactive_parts.install()
 
@@ -504,8 +505,9 @@ def _tonnes(m, bus, value):
 def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, float]:
     # `include_objective_constant=False`: with every capacity fixed the objective is the
     # operating cost of the window (capex is a constant, not a decision).
+    # The ramp rows are the unit's own, so the check has them as the plan does (E1-32).
     common = dict(snapshots=sns, solver_name=cfg.solver_name, solver_options=solver_options,
-                  include_objective_constant=False, **kw)
+                  include_objective_constant=False, extra_functionality=committable_ramp.wrap_lp(m, None), **kw)
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No
     # single-period retry: it would make every asset active; a failure is "unverified".
@@ -603,6 +605,7 @@ def window_copy(n, period, first: int):
     m = _copy(n)
     if isinstance(n.snapshots, pd.MultiIndex):
         m.snapshots.name = "snapshot"   # PyPSA's copy() drops the MultiIndex name
+    not_running(m)   # E1-38: what the plan built started from standstill, also with its size fixed here
     _fix_capacities(m)
     _start_from_plan(m, n, period, first)
     return m

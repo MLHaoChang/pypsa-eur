@@ -48,7 +48,7 @@ UNITS_ONLY = {
     "handoff/psse_pack.py": {"grid_following"},
     "handoff/test_battery.py": {"check_plant_ratings"},
     "producers/campus.py": {"campus_hourly"},
-    "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve"},
+    "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve", "supplier_rating"},
     "static/frequency.py": {"cold_gensets", "equipment"},
     "static/island_sc.py": {"converter_k", "genset_machine"},
     "static/island_sc_seq.py": {
@@ -266,8 +266,10 @@ def test_a_listed_reader_of_units_never_touches_the_net():
 #: Private and used in another module: the look-ups of one tagged value of the
 #: file, the island net, whose only borrower ``units_from_campus`` refuses, and
 #: the running units, which read unit data and whose borrower
-#: ``island_static_hour`` refuses.
+#: ``island_static_hour`` refuses; and one study of a campus, whose borrower
+#: ``load_pf_cases`` builds that campus through the gate.
 BORROWED = {
+    ("static/campus_invest.py", "_study"),
     ("handoff/campus_bundle.py", "_source"),
     ("static/frequency.py", "_running_campus"),
     ("static/frequency.py", "_running_shares"),

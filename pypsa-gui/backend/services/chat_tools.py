@@ -853,8 +853,11 @@ def _with_freshness(result: Any) -> Any:
     freshness = solve_freshness()
     out = {**result, **freshness}
     if freshness["inputs_changed_since_solve"]:
-        out["freshness_note"] = ("stale: the inputs changed after this solve, so these results "
-                                 "describe the earlier inputs; re-run before relying on them.")
+        out["freshness_note"] = (
+            "stale: the app now solves this project more accurately (no input changed); re-run before "
+            "relying on these results." if freshness.get("only_rules_changed") else
+            "stale: the inputs changed after this solve, so these results "
+            "describe the earlier inputs; re-run before relying on them.")
     elif freshness["inputs_changed_since_solve"] is False and not freshness["results_current"]:
         out["freshness_note"] = ("not current: these are not verified as this session's optimal LP "
                                  "solve of the current inputs (an AC power flow replaced them, the "
@@ -3091,6 +3094,7 @@ def _ic_headlines(report: dict) -> dict:
 
 def _ic_summary(status: dict | None, report: dict | None) -> dict:
     from services.finance.investment_case_runner import changed_words
+    from services.finance.irr_note import stored_notes
 
     st = status or {}
     rep_state = st.get("report") or {}
@@ -3121,11 +3125,11 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
     out["headlines"] = _ic_headlines(report)
     if p.get("lcoe_not_established"):
         out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
-    if p.get("irr_notes"):
+    if notes := stored_notes(p):
         # Out of the headlines, with its note beside it (IRR-NOTE-1).
         out["irrs_with_a_note"] = {
             f"{k}_irr": {"value": out["headlines"].pop(f"{k}_irr", _NE), "note": _cut(v, 400)}
-            for k, v in p["irr_notes"].items()}
+            for k, v in notes.items()}
     if p.get("solve_ppa_status") is not None:
         out["solve_ppa"] = {"status": _cut(p.get("solve_ppa_status"), 120),
                             "price_per_mwh": _ne(p.get("solved_ppa_price"), 4),

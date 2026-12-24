@@ -68,7 +68,7 @@ def _holds_battery(option) -> bool:
 
 #: The solve rules (`solver.solve_rules.RULES`) that can reach a study's option, each with the options it reaches.
 #: A new rule that does is added here; the others reach nothing a study has (one flat year, no growth, CO2 price,
-#: investment budget or limits per period).
+#: investment budget, limits per period or whole-number decision).
 STUDY_RULES: dict[str, Callable[[Any], bool]] = {"battery_wear": _holds_battery}
 
 

@@ -53,6 +53,10 @@ def test_a_draft_writes_the_sites_kind_as_the_templates_and_nothing_else(hub):
     drafted = yaml.safe_load(ce.planned_draft(hub)[0])["campus"]
     (uid,) = _loads(drafted["units"])
     assert drafted["units"][uid].pop("load_kind") == IT
+    assert plain["units"][uid]["pf"] == {"value": 0.95, "source": "assumed"}
+    plain["units"][uid]["pf"]["value"] = (
+        0.98  # the default power factor follows the kind (LOAD-PF-1)
+    )
     assert (
         drafted == plain
     )  # one key more on the load, every other byte is gridspine's draft
@@ -71,7 +75,8 @@ def test_a_load_the_site_does_not_know_is_drafted_without_the_key(hub, loads):
 
 @pytest.mark.parametrize("tid", sorted(_facts.KINDS))
 def test_the_changed_lines_of_each_templates_draft(hub, tid, monkeypatch):
-    """GK M4: one ``load_kind`` per load unit, and no other change. The networks are sized, not solved."""
+    """GK M4: one ``load_kind`` per load unit, and the power factor that follows it (0.98 for an IT load only,
+    LOAD-PF-1). No other change. The networks are sized, not solved."""
     monkeypatch.setattr(ce.cs, "is_solved", lambda n: True)
     d = project_registry.project_dir(hub)
     _facts._sized(_facts.build_for_solve(_facts.T, tid)).export_to_netcdf(
@@ -81,7 +86,14 @@ def test_the_changed_lines_of_each_templates_draft(hub, tid, monkeypatch):
     (d / MARKER_FILE).write_text(json.dumps(_facts._marker(tid)))
     after = yaml.safe_load(ce.planned_draft(hub)[0])["campus"]
     kinds = {u: s.pop("load_kind", None) for u, s in after["units"].items()}
+    pfs = {u: s["pf"] for u, s in _loads(after["units"]).items()}
+    for u in _loads(after["units"]):
+        assert before["units"][u].pop("pf") == {"value": 0.95, "source": "assumed"}
+        del after["units"][u]["pf"]
     assert after == before
+    assert pfs == {
+        u: {"value": 0.98 if kinds[u] == IT else 0.95, "source": "assumed"} for u in pfs
+    }
     assert {
         after["units"][u]["pypsa_name"]: k for u, k in kinds.items() if k is not None
     } == {
@@ -99,6 +111,14 @@ def test_every_part_of_a_split_load_gets_the_kind(hub):
     _site(hub, ("Load", "dc_load", "it"))
     ce.state_load_kinds(hub, units)
     assert [u["load_kind"] for u in units.values()] == [IT, IT]
+
+
+def test_stating_the_kind_never_changes_a_power_factor_somebody_gave(hub):
+    given = {"value": 0.9, "source": "datasheet"}
+    units = {"IT": {"kind": "load", "pypsa_name": "dc_load", "pf": dict(given)}}
+    _site(hub, ("Load", "dc_load", "it"))
+    ce.state_load_kinds(hub, units)
+    assert units["IT"]["pf"] == given
 
 
 def test_drafting_again_replaces_a_kind_the_user_chose_and_the_preview_says_the_same(
@@ -137,7 +157,9 @@ def test_a_refresh_keeps_the_users_kind_and_states_an_added_loads(hub):
 
 
 def test_no_other_stage_of_the_study_reads_the_kind_or_its_source(island):
-    """GK condition 2: the sources of the file's numbers are read by many stages, the kind's by the PSS/E case only."""
+    """GK condition 2: the sources of the file's numbers are read by many stages, the kind's by the PSS/E case only,
+    and by the checks at another load power factor, whose lower value goes by the kind (LOAD-PF-1)."""
+    by_kind = {ce.cs.LOAD_PF_CSV, ce.cs.LOAD_PF_LOADS_CSV}
 
     def tables(run):
         return {p.name: p.read_bytes() for p in run.glob("*.csv")}
@@ -152,7 +174,10 @@ def test_no_other_stage_of_the_study_reads_the_kind_or_its_source(island):
     ce.save_campus(island, yaml.safe_dump(spec, sort_keys=False))
     assert _file(island).read_text().count("source: template") == 1
     stated = tables(_run(island))
-    assert len(plain) > 5 and stated == plain
+    assert by_kind <= set(plain) and set(stated) == set(plain)
+    others = set(plain) - by_kind
+    assert len(others) > 5
+    assert {n: stated[n] for n in others} == {n: plain[n] for n in others}
     assert b"template" not in stated.get("campus_assumptions.csv", b"")
 
 
