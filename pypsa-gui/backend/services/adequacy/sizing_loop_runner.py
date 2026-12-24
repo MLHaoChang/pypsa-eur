@@ -696,6 +696,29 @@ def _inner_uc(n, uc_kwargs: dict, relaxed: bool) -> tuple[dict, str]:
     return uc_kwargs, UC_LINEARISED if uc_kwargs.get("linearized_unit_commitment") else UC_BINARY
 
 
+def _solve_real_starts(n, cfg, solver_options, kw: dict, solver_name: str, info: dict) -> tuple[str, str]:
+    """A round with process units: planned with real starts and stops, as the project's own solve is
+    (`real_starts.solve_plan_of`; E1-30, part 2). How it was made goes on `info`."""
+    from services import solver_service as ss
+    from services.solver import real_starts
+
+    extra = dict(solver_options or {})
+    opts, _proc = ss.plan_uc(n, cfg, dict(extra.pop("solver_options", None) or {}), solver_name=solver_name)
+
+    def solve(process_kwargs, options):
+        with ss.full_solve_uc(n, cfg, process_kwargs) as uc_kwargs:
+            return (*n.optimize(solver_name=solver_name, solver_options=options, **kw, **uc_kwargs, **extra), uc_kwargs)
+
+    plan = real_starts.solve_plan_of(n, cfg, solve, options=opts, phase=logger.info, solver_name=solver_name)
+    info["uc"] = UC_LINEARISED if plan.uc_kwargs.get("linearized_unit_commitment") else (
+        UC_NONE if plan.mode == "plain" else UC_BINARY)
+    gap = plan.gap.relative if plan.gap else None
+    info["plan"] = {"method": plan.method, "why": plan.why, "gap": gap}
+    if gap is not None and gap > _GAP_BINDS:
+        info["mip"] = f"the MIP stopped at gap {gap:.3g}" + (f" ({plan.why})" if plan.why else "")
+    return plan.status, plan.condition
+
+
 def _achieved_gap(n) -> float | None:
     """The MIP's relative gap at its stop, where the solver reports one (HiGHS); else None."""
     try:
@@ -772,6 +795,7 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     n, info = reduce_year(base, config) if reduce else (base.copy(), {"snapshots": len(base.snapshots),
                                                                       "of": len(base.snapshots)})
     info["basis"] = "reduced_year" if reduce and info.get("reduced") else "full_year"
+    from services.solver import process_uc
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the private copy; study harness #42
@@ -795,9 +819,13 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
         if bool(n.links.at[inp.link, "p_nom_extendable"]) and math.isfinite(_set_size(n, inp.link)):
             held.setdefault(inp.link, _set_size(n, inp.link))
         kw = _prepare(n, cfg, undo, held)
-        with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
-                      relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
-            status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
+        speed = inp.uc_inner == "relaxed" and reduce
+        if process_uc.planning_uc_mode(n, cfg) == "binary" and not speed:
+            status, condition = _solve_real_starts(n, cfg, solver_options, kw, solver_name, info)
+        else:
+            with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
+                          relaxed=speed) as (uc_kw, info["uc"]):
+                status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
         watcher.disarm()
         # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does: every
         # round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).

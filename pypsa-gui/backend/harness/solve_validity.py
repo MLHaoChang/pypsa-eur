@@ -111,7 +111,7 @@ FIXED_STARTS = "fixed_starts"
 
 
 def applied_record(
-    solver_name, solver_options, uc_kwargs, process_uc_mode, fixed_starts=None
+    solver_name, solver_options, uc_kwargs, process_uc_mode, plan=None
 ) -> dict:
     """The record `solver_service` seals for one solve: the solver, the options
     dict it passed, whether `linearized_unit_commitment` was passed (process
@@ -122,9 +122,9 @@ def applied_record(
     meta; any other value is named under `"dropped"`, never left out silently.
     A credential-like key's value is stored as `REDACTED`.
 
-    `fixed_starts` is `real_starts.FixedStarts`, the second solve of an integer
-    plan. When it fits, `prices` says so; the gap the first solve reached is
-    recorded either way."""
+    `plan` is `real_starts.Plan`, how a plan with process units was made: its
+    method, why the first solve was not enough, the gap reached (none where it
+    is not known) and whether the second solve gave it prices."""
     options, dropped = {}, []
     for key, value in (solver_options or {}).items():
         kept = _option(value)
@@ -135,11 +135,14 @@ def applied_record(
         else:
             options[key] = kept
     second = {}
-    if fixed_starts is not None:
-        if fixed_starts.ok:
+    if plan is not None:
+        second["plan_method"] = plan.method
+        if plan.why is not None:
+            second["plan_why"] = plan.why
+        if plan.priced:
             second["prices"] = FIXED_STARTS
-        if fixed_starts.gap is not None and _is_gap(fixed_starts.gap.relative):
-            second["reached_gap"] = float(fixed_starts.gap.relative)
+        if plan.gap is not None and _is_gap(plan.gap.relative):
+            second["reached_gap"] = float(plan.gap.relative)
     return {
         **second,
         "v": _RECORD_VERSION,
@@ -206,7 +209,9 @@ def _integer_commitment(n, config) -> bool:
             return False
         mode = rec["process_uc_mode"]
     else:
-        setting = SimpleNamespace(process_uc=_field(config, "process_uc", "auto"))
+        # Before the record, "auto" was the method without real starts.
+        setting = _field(config, "process_uc", "auto") or "auto"
+        setting = SimpleNamespace(process_uc="relaxed" if setting == "auto" else setting)
         mode = planning_uc_mode(n, setting)
         if mode == "linearised":
             return False

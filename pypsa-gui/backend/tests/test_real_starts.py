@@ -210,8 +210,11 @@ def test_the_gap_is_the_first_solves_own():
 def _sealed(n, second):
     from harness import solve_validity as V
 
+    plan = second and RS.Plan(
+        "ok", "optimal", RS.REAL, "binary", {}, second.gap, second
+    )
     n.meta[V.APPLIED_KEY] = V.applied_record(
-        "highs", {"mip_rel_gap": 0.01}, {}, "binary", second
+        "highs", {"mip_rel_gap": 0.01}, {}, "binary", plan
     )
     return V
 

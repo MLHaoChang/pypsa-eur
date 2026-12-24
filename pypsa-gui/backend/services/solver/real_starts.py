@@ -1,5 +1,9 @@
 """
-Prices for a plan with real starts and stops (engine check E1-30, part 2; `.scratch/real-starts/plan.md`).
+Plans with real starts and stops, and their prices (engine check E1-30, part 2; `.scratch/real-starts/plan.md`).
+
+``solve_plan`` is the one path of a plan with process units, for `run_simulation` and the sizing loop: the on/off
+solve, today's sizes with real starts when that solve is stopped far from the best plan or finds none, and the
+relaxed plan only when no plan with real starts is found.
 
 An on/off solve (a MIP) has no marginal prices. ``price_with_fixed_starts`` fixes every on/off and whole-number
 variable at its solved value and solves the same model once more, now an LP: every other row and every size stays as
@@ -15,6 +19,11 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
+
+from services.solver import inactive_parts, process_uc
+from services.solver.assumptions import _MIP_KEYS_BY_SOLVER
+
+inactive_parts.install()
 
 logger = logging.getLogger(__name__)
 
@@ -71,15 +80,16 @@ def whole_variables(m) -> list[str]:
 
 
 def price_with_fixed_starts(
-    n, *, solver_name: str, solver_options: dict | None = None
+    n, *, solver_name: str, solver_options: dict | None = None, gap: Gap | None = None
 ) -> FixedStarts:
-    """Solve ``n.model`` again as an LP with its whole numbers fixed; assign the result to ``n`` when it fits."""
+    """Solve ``n.model`` again as an LP with its whole numbers fixed; assign the result to ``n`` when it fits.
+    ``gap`` is the plan's distance to the best one, where the caller knows it better than the model's last solve."""
     m = n.model
     first = float(m.objective.value)
     names = whole_variables(m)
     if not names:
         return FixedStarts(False, first, reason="no_whole_variables")
-    gap = solved_gap(n)
+    gap = gap or solved_gap(n)
     solved = {name: m.variables[name].solution.copy() for name in m.variables}
     kept = {
         name: (
@@ -124,7 +134,174 @@ def price_with_fixed_starts(
             m.variables[name].solution = was
         m.objective._value = first
         return FixedStarts(False, first, cost, gap, reason)
+    _assign(n)
+    return FixedStarts(True, first, cost, gap)
+
+
+# ── the plan: real starts, today's sizes with real starts, or the relaxed plan ──────────────────
+
+REAL = "real_starts"
+TODAYS_SIZES = "real_starts_on_relaxed_sizes"
+RELAXED = "relaxed"
+#: A plan stopped further than this from the best one is compared with today's sizes run with real starts.
+COMPARE_ABOVE = 0.02
+#: The size variables PyPSA and the LP wraps share by name with the relaxed model.
+_SIZE = ("-p_nom", "-e_nom", "-s_nom")
+
+
+@dataclass
+class Plan:
+    """How the plan on the network was made. ``gap`` is None when the distance to the best plan with real starts is
+    not known; ``why`` says why the first solve was not enough (``time_limit``, ``infeasible``, ...)."""
+
+    status: str
+    condition: str
+    method: str
+    mode: str
+    uc_kwargs: dict
+    gap: Gap | None = None
+    prices: FixedStarts | None = None
+    why: str | None = None
+
+    @property
+    def relaxed(self) -> bool:
+        return self.method == RELAXED
+
+    @property
+    def priced(self) -> bool:
+        return self.prices is not None and self.prices.ok
+
+
+def _assign(n) -> None:
     n.optimize.assign_solution()
     n.optimize.assign_duals(True)
     n.optimize.post_processing()
-    return FixedStarts(True, first, cost, gap)
+
+
+def _found(n, status: str) -> bool:
+    """The model holds a plan: a solve stopped by its time limit is "ok" for linopy with or without one."""
+    value = getattr(n.model.objective, "value", None)
+    return status == "ok" and value is not None and math.isfinite(float(value))
+
+
+def _with_sizes(n, sizes: dict, *, solver_name: str, options: dict) -> bool:
+    """Solve ``n.model``, the on/off model, with its sizes held at ``sizes``; whether a plan was found. The bounds
+    are put back, so a later solve of the model sizes freely again."""
+    m = n.model
+    kept = {}
+    try:
+        for name, at in sizes.items():
+            if name in m.variables:
+                v = m.variables[name]
+                kept[name] = (v.lower.copy(), v.upper.copy())
+                at = at.reindex_like(v.lower).clip(v.lower, v.upper)
+                v.lower, v.upper = at, at
+        status, _condition = m.solve(solver_name=solver_name, **options)
+        return _found(n, status)
+    except Exception:  # noqa: BLE001 - the relaxed plan is still there
+        logger.exception("today's sizes could not be solved with real starts")
+        return False
+    finally:
+        for name, (lower, upper) in kept.items():
+            m.variables[name].lower, m.variables[name].upper = lower, upper
+
+
+def solve_plan_of(n, cfg, solve, *, options: dict, phase, solver_name=None) -> Plan:
+    """`solve_plan` with a project's settings. ``solve(process_uc_kwargs, options)`` runs one solve of ``n`` and
+    returns ``(status, condition, uc_kwargs)``; the relaxed one is built with its own rows and has no time limit."""
+    solver_name = solver_name or cfg.solver_name
+    may = process_uc.may_fall_back(n, cfg)
+    _gap_key, time_key = _MIP_KEYS_BY_SOLVER.get(solver_name.lower(), (None, None))
+    lp = {k: v for k, v in options.items() if k != time_key}
+
+    def attempt(mode):
+        with process_uc.plan_as(mode):
+            undo = process_uc.relax_for_plan(n, cfg)
+            try:
+                return solve(process_uc.planning_uc_kwargs(n, cfg), options if mode == "binary" else lp)
+            finally:
+                undo()
+
+    return solve_plan(n, attempt, relaxed_mode=process_uc.relaxed_uc_mode(n) if may else None,
+                      solver_name=solver_name, options=options, lp_options=lp, phase=phase)
+
+
+def solve_plan(
+    n, attempt, *, relaxed_mode: str | None, solver_name: str, options: dict, lp_options: dict, phase
+) -> Plan:
+    """The plan of a network with process units, on ``n`` when it returns.
+
+    ``attempt(mode)`` solves ``n`` once with one method and returns ``(status, condition, uc_kwargs)``.
+    ``relaxed_mode`` is the method to fall back to, None where falling back is not allowed. ``options`` are the
+    solver options of an on/off solve, ``lp_options`` of the solve for the prices. Costs are in the model's own unit."""
+    status, condition, kwargs = attempt("binary")
+    if kwargs.get("linearized_unit_commitment"):  # the island's own keyword relaxes the whole network
+        return Plan(status, condition, RELAXED, "binary", kwargs)
+    found = _found(n, status)
+    gap = solved_gap(n) if found else None
+    method = REAL
+    why = None if found and condition == "optimal" else str(condition)
+    far = gap is not None and gap.relative > COMPARE_ABOVE
+    if relaxed_mode is not None and status != "aborted" and (not found or far):
+        real, first = n.model, _solution(n) if found else None
+        phase(
+            "Process units: "
+            + (f"the plan is still {gap.relative:.1%} from the best one"
+               if far else f"no plan with real starts was found ({condition})")
+            + "; solving the plan without them for its sizes"
+        )
+        r_status, r_condition, r_kwargs = attempt(relaxed_mode)
+        relaxed_ok = _found(n, r_status)
+        relaxed = n.model
+        if relaxed_ok:
+            floor = float(relaxed.objective.value)
+            sizes = {
+                name: relaxed.variables[name].solution.copy()
+                for name in relaxed.variables
+                if name.endswith(_SIZE)
+            }
+            _use(n, real)
+            phase("Process units: solving those sizes with real starts")
+            second = _with_sizes(n, sizes, solver_name=solver_name, options=options)
+            cost = float(real.objective.value) if second else math.inf
+            bound = max(floor, gap.bound) if gap is not None else floor
+            if found and first[1] <= cost:
+                _restore_solution(real, first)
+                gap = Gap(first[1], bound)
+            elif second:
+                method, found, gap = TODAYS_SIZES, True, Gap(cost, bound)
+            else:
+                _use(n, relaxed)
+                _assign(n)
+                phase("Process units: no plan with real starts was found; this is the plan without them")
+                return Plan(r_status, r_condition, RELAXED, relaxed_mode, r_kwargs, None, None, why)
+        elif found:
+            _use(n, real)
+            _restore_solution(real, first)
+        else:
+            return Plan(r_status, r_condition, RELAXED, relaxed_mode, r_kwargs, None, None, why)
+        _assign(n)
+    if not found:
+        return Plan(status, condition, method, "binary", kwargs, None, None, why)
+    phase("Process units: solving once more with the starts fixed, for the prices")
+    prices = price_with_fixed_starts(n, solver_name=solver_name, solver_options=lp_options, gap=gap)
+    if prices.ok and gap is not None:
+        gap = Gap(prices.cost, min(gap.bound, prices.cost))
+    if not prices.ok:
+        phase(f"WARN: prices are not available for this plan ({prices.reason})")
+    return Plan("ok", "optimal", method, "binary", kwargs, gap, prices, why)
+
+
+def _solution(n) -> tuple[dict, float]:
+    m = n.model
+    return {name: m.variables[name].solution.copy() for name in m.variables}, float(m.objective.value)
+
+
+def _restore_solution(m, was: tuple[dict, float]) -> None:
+    for name, values in was[0].items():
+        m.variables[name].solution = values
+    m.objective._value = was[1]
+
+
+def _use(n, model) -> None:
+    n._model = model

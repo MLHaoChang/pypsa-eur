@@ -1,4 +1,5 @@
 import contextlib
+import dataclasses
 import logging
 import logging.handlers
 import math
@@ -145,6 +146,7 @@ from services.solver import contingency_dispatch as _contingency
 from services.solver import battery_wear as _battery_wear
 from services.solver import co2_cap as _co2_cap
 from services.solver import process_uc as _process_uc
+from services.solver import real_starts as _real_starts
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
 # the LP-terms wrapper, re-exported with the rest of the solver seams.
 from services.commercial.lp_bindings import (  # noqa: F401
@@ -488,14 +490,19 @@ class SolverConfig:
     # `_resolve_mip_kwargs` maps to solver-specific keys, same dispatcher
     # pattern as presolve.
     mip_gap: float = 0.01       # relative MIP gap, decimal
+    # True once somebody set the gap: an untouched one is 0.1 % for a plan with
+    # process units (`process_uc.plan_gap`).
+    mip_gap_chosen: bool = False
     mip_time_limit_s: float = 0  # seconds; 0 = no time limit
     # ── Process-unit commitment (grid-to-process ticket 03) ────────────────
     # How a planning solve commits the committable process units (Links with
-    # eh_process): "linearised" passes PyPSA's network-wide
-    # linearized_unit_commitment; "binary" leaves the MILP; "auto" is
-    # linearised unless another unit is committable (a user's binary gensets
-    # are never relaxed silently). See services/solver/process_uc.py.
-    process_uc: Literal["auto", "linearised", "binary"] = "auto"
+    # eh_process): "auto" and "binary" plan with real starts and stops (a MILP);
+    # only "auto" may fall back to the relaxed method when no such plan is found.
+    # "linearised" passes PyPSA's network-wide linearized_unit_commitment.
+    # See services/solver/process_uc.py and real_starts.py.
+    # "relaxed" is the app's own: the method without real starts, for a solve
+    # that must match a plan made that way.
+    process_uc: Literal["auto", "linearised", "binary", "relaxed"] = "auto"
     # Capacity › sizing off (F1, `services/solver/fixed_sizes.py`): "off" sizes
     # as usual; "capacity_run" / "nameplate" dispatch on that source's sizes.
     fixed_sizes: Literal["off", "capacity_run", "nameplate"] = "off"
@@ -684,12 +691,12 @@ def plan_uc(network, config, solver_options: dict, phase=lambda _msg: None, *,
     if gens or links:
         # MIP knobs: only relevant when a unit is committable (the LP otherwise has no integer variables and the
         # solver ignores mip_gap / time_limit). Same dispatcher pattern as presolve.
-        opts = _resolve_mip_kwargs(solver_name or config.solver_name, getattr(config, "mip_gap", 0.01),
-                                   getattr(config, "mip_time_limit_s", 0), opts)
+        gap = _process_uc.plan_gap(network, config)
+        limit = _process_uc.plan_time_limit(network, config)
+        opts = _resolve_mip_kwargs(solver_name or config.solver_name, gap, limit, opts)
         phase(f"Unit commitment active: {gens} committable generator(s), {links} committable link(s), "
-              f"MIP gap {getattr(config, 'mip_gap', 0.01):.3g}"
-              + (f", time limit {int(getattr(config, 'mip_time_limit_s', 0))}s"
-                 if getattr(config, "mip_time_limit_s", 0) > 0 else ""))
+              f"MIP gap {gap:.3g}"
+              + (f", time limit {int(limit)}s" if limit > 0 else ""))
     # Process units (grid-to-process ticket 03): linearised UC in planning, unless `process_uc` keeps the plan
     # binary. Nothing is written to the network; `{}` without a committable process unit.
     proc = _process_uc.planning_uc_kwargs(network, config)
@@ -822,11 +829,11 @@ def _mip_price_limit(n, config):
     return mip_price_limit(n, config)
 
 
-def _applied_record(solver_name, solver_options, uc_kwargs, process_uc_mode):
+def _applied_record(solver_name, solver_options, uc_kwargs, process_uc_mode, plan=None):
     """`harness/solve_validity.applied_record`, imported lazily (assistant-assurance 18)."""
     from harness.solve_validity import applied_record
 
-    return applied_record(solver_name, solver_options, uc_kwargs, process_uc_mode)
+    return applied_record(solver_name, solver_options, uc_kwargs, process_uc_mode, plan)
 
 
 def _seal_applied(network, record) -> None:
@@ -1444,6 +1451,7 @@ def run_simulation(
                 # The year base plans the process units as a plain LP (`process_uc.relax_for_plan`);
                 # put back before the check and, at the latest, in the finally below.
                 _undo_plain = lambda: None  # noqa: E731
+                _real_plan = None  # how a plan with real starts was made (`real_starts.Plan`)
                 try:
                     _undo_plain = _process_uc.relax_for_plan(network, config)
                     if use_myopic:
@@ -1577,24 +1585,35 @@ def run_simulation(
                         # committed for this solve and restored after it.
                         # The process units' keyword composes with it: both
                         # only set linearized_unit_commitment=True, passed once.
-                        with full_solve_uc(network, config, proc_uc_kwargs, phase) as uc_kwargs:
-                            plan_uc_kwargs = uc_kwargs
-                            status, condition = network.optimize(
-                                solver_name=config.solver_name,
-                                transmission_losses=tl_kwarg,
-                                multi_investment_periods=config.multi_investment_periods,
-                                extra_functionality=extra_fn,
-                                log_fn=str(tmp_log),
-                                solver_options=merged_solver_options,
-                                # Surface ALL constraint duals (not just the
-                                # placeholder set). Without this, line / transformer
-                                # capacity duals (mu_upper / mu_lower) are computed
-                                # but discarded — the /results/line_duals endpoint
-                                # then has nothing to report. ~negligible solver
-                                # cost; just extra DataFrame writes after the solve.
-                                assign_all_duals=True,
-                                **uc_kwargs,
-                            )
+                        def _solve_full(process_kwargs, options):
+                            with full_solve_uc(network, config, process_kwargs, phase) as uc_kwargs:
+                                return (*network.optimize(
+                                    solver_name=config.solver_name,
+                                    transmission_losses=tl_kwarg,
+                                    multi_investment_periods=config.multi_investment_periods,
+                                    extra_functionality=extra_fn,
+                                    log_fn=str(tmp_log),
+                                    solver_options=options,
+                                    # Surface ALL constraint duals (not just the
+                                    # placeholder set). Without this, line / transformer
+                                    # capacity duals (mu_upper / mu_lower) are computed
+                                    # but discarded — the /results/line_duals endpoint
+                                    # then has nothing to report. ~negligible solver
+                                    # cost; just extra DataFrame writes after the solve.
+                                    assign_all_duals=True,
+                                    **uc_kwargs,
+                                ), uc_kwargs)
+
+                        if _uc_mode == "binary":
+                            # Process units with real starts and stops (E1-30, part 2):
+                            # the plan, its prices and the fallback.
+                            _real_plan = _real_starts.solve_plan_of(
+                                network, config, _solve_full, options=merged_solver_options, phase=phase)
+                            status, condition = _real_plan.status, _real_plan.condition
+                            plan_uc_kwargs, _uc_mode = _real_plan.uc_kwargs, _real_plan.mode
+                            _plain = _uc_mode == "plain"
+                        else:
+                            status, condition, plan_uc_kwargs = _solve_full(proc_uc_kwargs, merged_solver_options)
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
                         status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
@@ -1626,7 +1645,10 @@ def run_simulation(
                             and not getattr(network, "_ic_operational", False)):
                         if uc_check:
                             _proc_check = _run_process_uc_check(
-                                network, config, merged_solver_options, phase)
+                                network,
+                                dataclasses.replace(config, process_uc=_process_uc.RELAXED)
+                                if _real_plan is not None and _real_plan.relaxed else config,
+                                merged_solver_options, phase)
                         else:
                             # Never None: that says "nothing to check".
                             _proc_check = _process_uc.unverified_payload(
@@ -1691,7 +1713,7 @@ def run_simulation(
                 # SCLOPF, rolling, myopic) passed `merged_solver_options` and
                 # `plan_uc_kwargs`; `harness/solve_validity` reads this record.
                 _applied = _applied_record(
-                    config.solver_name, merged_solver_options, plan_uc_kwargs, _uc_mode)
+                    config.solver_name, merged_solver_options, plan_uc_kwargs, _uc_mode, _real_plan)
                 if (status in ("ok", "optimal") and config.multi_investment_periods
                         and (_outside := outside_limits(network))):
                     # E1-22: a plan that built past its limits per period is no result.
@@ -1799,7 +1821,8 @@ def run_simulation(
                     # prices are 0.0, not prices. Judged here, with the config
                     # this solve used; only when on, like the keys above.
                     **({"price_limit": _price_limit}
-                       if (_price_limit := _mip_price_limit(network, config)) else {}),
+                       if not (_real_plan is not None and _real_plan.priced)
+                       and (_price_limit := _mip_price_limit(network, config)) else {}),
                 } if status in ("ok", "optimal") else None))
                 _margin_payload = None
                 if not _margin_targets:

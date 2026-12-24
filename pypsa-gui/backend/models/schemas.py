@@ -972,6 +972,7 @@ class SolverConfigSchema(BaseModel):
     # (the LP becomes a MILP). mip_gap is a relative tolerance; 0 = exact;
     # 0.01 = stop within 1 % of optimal. mip_time_limit_s = 0 disables the cap.
     mip_gap: float = 0.01
+    mip_gap_chosen: bool = False
     mip_time_limit_s: float = 0
     # Process-unit commitment (grid-to-process ticket 03): auto | linearised | binary.
     process_uc: Literal["auto", "linearised", "binary"] = "auto"
