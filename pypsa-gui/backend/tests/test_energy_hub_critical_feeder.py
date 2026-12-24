@@ -22,6 +22,7 @@ import pytest
 
 from models.energy_hub import AvailabilityTarget, default_off_grid_pack
 from services.adequacy import eh_study as S
+from services.adequacy.fuel_tank import ENDLESS
 from services.solver_service import SolverConfig
 
 HOURS = 168
@@ -904,6 +905,8 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
     }
     # So are the units whose fuel is taken as endless (E4-43).
     assert sorted(got["payload"].pop("fuel_assumed")) == ["gen_a", "gen_b"]
+    assert got["payload"]["warning"].endswith(f" {ENDLESS}")
+    got["payload"]["warning"] = got["payload"]["warning"].removesuffix(f" {ENDLESS}")
     # So is the line of an outage the 200 draws hold too rarely: each unit's 1e-9
     # of the year, on the upper end alone. Everything else is as it was.
     rare = got["payload"].pop("rare_outages")
