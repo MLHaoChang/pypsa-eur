@@ -109,7 +109,7 @@ def with_the_number(n: Any) -> Any:
         frame = n.static(cls)
         mine = frame[column] == ASSUMED
         frame.loc[mine, column] = [
-            f"{ASSUMED} {float(v)!r}" for v in frame.loc[mine, nom]
+            f"{ASSUMED} {float(v)}" for v in frame.loc[mine, nom]
         ]
     return n
 
@@ -127,7 +127,7 @@ def keep_unchanged(n: Any) -> list[str]:
             for name, text in frame.get(column, {}).items():
                 if not isinstance(text, str) or not text.startswith(f"{ASSUMED} "):
                     continue
-                same = text == f"{ASSUMED} {float(frame.at[name, nom])!r}"
+                same = text == f"{ASSUMED} {float(frame.at[name, nom])}"
                 frame.at[name, column] = ASSUMED if same else "file"
                 if not same and cls == "Transformer" and not frame.at[name, "type"]:
                     changed.append(name)
