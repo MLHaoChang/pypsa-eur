@@ -57,6 +57,12 @@ def test_a_week_counts_for_the_weeks_it_stands_for():
     assert _one(_inputs([], load=DAY[:168])) == pytest.approx(365.0)
 
 
+def test_steps_of_two_hours_count_once_each():
+    """A day of 12 steps, load in one of them, 365 days a year."""
+    x = _inputs([], load=np.repeat([5.0, 10.0, 5.0], [4, 1, 7]), hours=12, weight=730.0)
+    assert _one(replace(x, step_h=np.full(12, 2.0))) == pytest.approx(365.0)
+
+
 def test_against_every_level_one_by_one():
     """Two stretches with weights of their own, against a plain loop."""
     r = np.random.default_rng(3)
