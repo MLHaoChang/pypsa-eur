@@ -16,8 +16,9 @@ of several, any can be the first to run empty. Behind a Link or a feeder a batte
 its power, so there every level up to it counts.
 
 What else changes by the hour is no constant level, so every way it can stand is looked
-at: wind, sun and units of changing size all there, all gone, and each one or each
-shared event's gone alone; maintenance as planned or without its units; each grid area
+at: wind, sun and units of changing size with any of them gone (of more than
+``MAX_CHANGING`` all there, all gone, and each one or each shared event's gone alone,
+which the result says); maintenance as planned or without its units; each grid area
 at its limit, short of supply or gone; and each pocket cut off or not.
 """
 
@@ -31,10 +32,13 @@ from services.adequacy.mc import SHORTFALL_TOL
 from services.adequacy.outage_frequency import ALL_LOAD, CUT_FIRST, CUT_LAST
 from services.adequacy.run_up import stretches_in
 
-__all__ = ["most_by_one_outage"]
+__all__ = ["most_by_one_outage", "too_many_sets"]
 
 #: With more batteries than this each may run empty at any level they reach together.
 MAX_BATTERIES = 3
+
+#: With more changing units than this at one place not every set of them is looked at.
+MAX_CHANGING = 5
 
 
 def _most(x, w, starts, batteries=(), limited=False) -> float:
@@ -103,13 +107,29 @@ def _changing(units) -> dict[int, np.ndarray]:
     return out
 
 
+def _there(each: dict[int, np.ndarray], hours: int, events=()) -> list[np.ndarray]:
+    """MW of the changing units together, in every way they can stand."""
+    mw = sum(each.values(), np.zeros(hours))
+    if len(each) <= MAX_CHANGING:
+        gone = [s for n in range(len(each) + 1) for s in combinations(each, n)]
+    else:
+        gone = [(), tuple(each), *((i,) for i in each)]
+        gone += [[int(i) for i in e.members if int(i) in each] for e in events]
+    return [mw - sum((each[i] for i in out), np.zeros(hours)) for out in gone]
+
+
+def too_many_sets(inputs, areas=()) -> bool:
+    """Whether a place has so many changing units that not every set was looked at."""
+    grids = [a.grid.units for a in areas if a.grid is not None]
+    return any(len(_changing(u)) > MAX_CHANGING for u in (inputs.units, *grids))
+
+
 def _loads(inputs) -> list[np.ndarray]:
     """The load the units of constant size have to carry, in every way the others can
     stand."""
     hours = inputs.residual.size
     residual = np.asarray(inputs.residual, dtype=float)
     each = _changing(inputs.units)
-    mw = sum(each.values(), np.zeros(hours))
     planned = [np.zeros(hours)]
     for state in (inputs.planned_out, *(p for _, p in inputs.planned_states)):
         out = np.zeros(hours)
@@ -118,12 +138,7 @@ def _loads(inputs) -> list[np.ndarray]:
                 out = out + inputs.units[int(i)].capacity_mw * np.asarray(mask)
         if out.any():
             planned.append(out)
-    there = [mw]
-    if each:
-        there += [np.zeros(hours), *(mw - x for x in each.values())]
-    for event in inputs.common_cause:
-        if hit := [each[int(i)] for i in event.members if int(i) in each]:
-            there.append(mw - sum(hit))
+    there = _there(each, hours, inputs.common_cause)
     return [residual - a + b for a, b in product(there, planned)]
 
 
@@ -148,7 +163,7 @@ def _pocket_loads(p, units, hours: int) -> tuple[list, list]:
     load = np.asarray(p.load, dtype=float)
     each = _changing([u for u in units if u.name in p.units])
     own = sum(each.values(), np.zeros(hours))
-    inside = [load, load - own, *(load - own + x for x in each.values())]
+    inside = [load - x for x in _there(each, hours)]
     hub = [np.zeros(hours), own - load]
     if p.feeder_mw:
         room = np.sum([np.asarray(x, dtype=float) for x in p.feeder_mw], axis=0)

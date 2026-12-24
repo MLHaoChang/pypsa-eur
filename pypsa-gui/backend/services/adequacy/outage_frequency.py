@@ -60,6 +60,11 @@ FEEDERS_NOT_GIVEN = (
     "count."
 )
 FEEDERS_LEFT_OUT = "The interruptions of {names} by its feeders are not in the count."
+NOT_EVERY_SET = (
+    "This site has more than five units whose output changes by the hour. For the rare "
+    "outages in the upper end, each of them was taken out alone and all together, not "
+    "every combination."
+)
 NO_CRITICAL = "No load is named critical."
 ORDER_DECIDES = "It depends on whether the critical load is cut last."
 OTHER_ORDERS = (
@@ -296,7 +301,7 @@ def interruptions(
         weighted_range,
     )
     from services.adequacy.run_up import repeated
-    from services.adequacy.unseen_outage import most_by_one_outage
+    from services.adequacy.unseen_outage import most_by_one_outage, too_many_sets
 
     count = Count(critical)
     # A target no run meets: exactly ``draws``.
@@ -381,6 +386,7 @@ def interruptions(
             *lacks,
             *([OTHER_ORDERS] if CUT_FIRST in subjects else []),
             *([AS_THE_YEAR_BEFORE] if carried else []),
+            *([NOT_EVERY_SET] if too_many_sets(inputs, areas) else []),
         ],
         "run": run,
     }

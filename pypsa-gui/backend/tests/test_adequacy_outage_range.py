@@ -266,3 +266,8 @@ def test_less_than_a_year_decides_nothing():
     got = rng.plan_against_goal(short["by_period"], 1.0)
     assert got["state"] == of.NOT_DECIDED
     assert got["periods"]["ALL"]["reasons"] == [of.LESS_THAN_A_YEAR]
+
+
+def test_the_spread_is_measured_from_ten_draws_with_one_on():
+    ten, nine = (rng.weighted_range(np.ones(n), 1.0) for n in (10, 9))
+    assert ten[0] == 1.0 > nine[0]
