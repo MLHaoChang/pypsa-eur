@@ -8,9 +8,12 @@ import pandas as pd
 import pypsa
 
 from gridspine.handoff import raw_writer as RAW
+from gridspine.producers import inactive_parts
 from gridspine.schema.contracts import ContractError
 from gridspine.static import lodf as LODF
 from gridspine.static import series_caps as SC
+
+inactive_parts.install()
 
 # Normalised daily load shape (24 h), peak = 1.0 at hour 19. Ledgered
 # assumption: synthetic shape for the vertical slice; real studies supply
