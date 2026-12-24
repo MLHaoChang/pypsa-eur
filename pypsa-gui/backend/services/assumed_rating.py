@@ -114,6 +114,14 @@ def with_the_number(n: Any) -> Any:
     return n
 
 
+def _same_number(text: str, value: Any) -> bool:
+    """Whether the sheet still holds the number that ``text`` names. A sheet can keep fewer digits than Python."""
+    try:
+        return math.isclose(float(text), float(value), rel_tol=1e-9)
+    except (TypeError, ValueError):
+        return False
+
+
 def keep_unchanged(n: Any) -> list[str]:
     """
     Turn the markers of ``with_the_number`` back: "assumed" where the sheet still has that number, else "file". Returns
@@ -127,7 +135,7 @@ def keep_unchanged(n: Any) -> list[str]:
             for name, text in frame.get(column, {}).items():
                 if not isinstance(text, str) or not text.startswith(f"{ASSUMED} "):
                     continue
-                same = text == f"{ASSUMED} {float(frame.at[name, nom])}"
+                same = _same_number(text.removeprefix(ASSUMED), frame.at[name, nom])
                 frame.at[name, column] = ASSUMED if same else "file"
                 if not same and cls == "Transformer" and not frame.at[name, "type"]:
                     changed.append(name)
@@ -137,6 +145,6 @@ def keep_unchanged(n: Any) -> list[str]:
         f" and {len(changed) - 5} more" if len(changed) > 5 else ""
     )
     return [
-        f"The sheet gives a rating where the app had assumed one: {shown}. Impedances are per unit of the rating, so "
+        f"The sheet changes a rating that the app had assumed: {shown}. Impedances are per unit of the rating, so "
         "check that x and r of these transformers are stated on the new one."
     ]

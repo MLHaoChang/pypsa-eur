@@ -203,13 +203,13 @@ def test_a_rating_typed_into_the_workbook_is_a_stated_one():
     got = _sheet(_network(), "Transformers", "full", {"s_nom": 60.0})
     assert got.network.transformers.at["full", "s_nom"] == 60
     assert got.network.transformers.at["full", "s_nom_source"] == "file"
-    assert [w for w in got.report.warnings if "had assumed one: full. " in w]
+    assert [w for w in got.report.warnings if "the app had assumed: full. " in w]
 
 
 def test_another_cell_leaves_the_rating_assumed():
     got = _sheet(_network(), "Transformers", "full", {"capital_cost": 7.0})
     assert got.network.transformers.at["full", "s_nom_source"] == "assumed"
-    assert not [w for w in got.report.warnings if "had assumed one" in w]
+    assert not [w for w in got.report.warnings if "the app had assumed" in w]
 
 
 def test_writing_the_workbook_leaves_the_network_as_it_is():
@@ -229,4 +229,32 @@ def test_the_marks_of_lines_and_generators_come_back_too():
     got = _sheet(n, "Lines", "l1", {"s_nom": 90.0})
     assert got.network.lines["s_nom_source"].tolist() == ["file", "file"]
     # A line's impedance is in ohms: nothing to check.
-    assert not [w for w in got.report.warnings if "had assumed one" in w]
+    assert not [w for w in got.report.warnings if "the app had assumed" in w]
+
+
+@pytest.mark.parametrize("rating", [400 / 3, 0.1 + 0.2, 123456789.12345679, 250.0])
+def test_a_rating_that_nobody_touched_stays_assumed_with_all_its_digits(rating):
+    """A sheet keeps fewer digits than Python does."""
+    n = _network()
+    n.transformers.loc["full", "s_nom"] = rating
+    got = _sheet(n, "Transformers", "full", {})
+    assert got.network.transformers.at["full", "s_nom"] == pytest.approx(rating, 1e-12)
+    assert got.network.transformers.at["full", "s_nom_source"] == "assumed"
+    assert not [w for w in got.report.warnings if "the app had assumed" in w]
+
+
+@pytest.mark.parametrize("cell", [None, 0, 250.001])
+def test_a_cleared_or_slightly_changed_rating_is_no_longer_the_assumed_one(cell):
+    n = _network()
+    n.transformers.loc["full", "s_nom"] = 250.0
+    got = _sheet(n, "Transformers", "full", {"s_nom": cell})
+    assert got.network.transformers.at["full", "s_nom_source"] == "file"
+    assert [w for w in got.report.warnings if "changes a rating that the app" in w]
+
+
+@pytest.mark.parametrize("mark", ["assumed", "assumed by me", "assumed "])
+def test_a_mark_without_its_number_never_fails_the_import(mark):
+    n = _network()
+    got = _sheet(n, "Transformers", "full", {"s_nom_source": mark})
+    want = "assumed" if mark == "assumed" else "file"
+    assert got.network.transformers.at["full", "s_nom_source"] == want
