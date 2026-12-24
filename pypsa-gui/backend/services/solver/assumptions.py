@@ -42,11 +42,14 @@ from services.adequacy.slack import (
 )
 from services.pypsa_service import PyPSAService
 from services.solver import dc_curtailment as _dc_curtailment
+from services.solver import line_losses as _line_losses
 from services.solver import lost_production as _lost_production
 from services.solver.candidate_start import not_running
 from services.solver.periodized_costs import fill_periodized_cost_defaults, real_rate
 from services.solver.vintage_store import _frozen_vintage_store
 from services.vintage_service import apply_vintage_bounds
+
+_line_losses.install()
 
 
 # ── Load carrier canonicalisation ────────────────────────────────────────────
@@ -300,67 +303,6 @@ def resolve_branch_outages(n, cfg: "SolverConfig") -> "list[tuple[str, str]]":
             seen.add(("Transformer", nm))
 
     return sorted(seen)
-
-
-def _compute_loss_atol(n) -> dict | bool:
-    """
-    Build the `transmission_losses` kwarg for n.optimize() with an `atol`
-    auto-scaled to the network's smallest per-line full-flow loss.
-
-    Why: PyPSA's secant loss approximation places its first breakpoint at
-    `p_1 = 2·sqrt(atol / r_pu_eff)`. When atol (default 1 MW) is much larger
-    than the line's full-flow loss `r_pu_eff · s_nom²`, p_1 overshoots s_nom
-    by orders of magnitude, the loop exits with a single secant, and the
-    resulting lower-bound slope (∝ sqrt(atol · r_pu_eff)) collides with the
-    upper bound `r_pu_eff · s_nom²`. The LP then accepts only |flow| up to
-    ~`r_pu_eff · s_nom² / slope = sqrt(r_pu_eff · s_nom⁴ / atol)` — visibly
-    a constant tiny flow, regardless of dispatch. Surface: "I enabled losses
-    and now bus1-bus2 carries a flat 3.75 MW even though Gas 1 is idle".
-
-    Fix: pick atol = 1% of the smallest meaningful full-flow loss across all
-    passive branches, capped at PyPSA's default (1 MW) so well-conditioned
-    networks aren't slowed down. A floor of 1e-9 prevents pathological
-    sub-microwatt values that just inflate constraint counts.
-
-    Returns the dict PyPSA expects, or True if we couldn't measure a loss
-    (no lossy branches, missing v_nom) — letting PyPSA fall back to its
-    default behaviour.
-    """
-    losses = []
-    # Lines: r_pu_eff = r / v_nom² with v_nom from bus0
-    if not n.lines.empty:
-        bus_vnom = n.buses["v_nom"] if "v_nom" in n.buses.columns else None
-        for name in n.lines.index:
-            r = n.lines.at[name, "r"]
-            s_nom = n.lines.at[name, "s_nom"]
-            bus0 = str(n.lines.at[name, "bus0"])
-            if not (math.isfinite(r) and r > 0):
-                continue
-            if not (math.isfinite(s_nom) and s_nom > 0):
-                continue
-            v_nom = bus_vnom.get(bus0) if bus_vnom is not None else None
-            if v_nom is None or not math.isfinite(v_nom) or v_nom <= 0:
-                continue
-            losses.append((r / v_nom**2) * s_nom**2)
-    # Transformers: r_pu_eff = (r / s_nom) × tap_ratio
-    if not n.transformers.empty:
-        for name in n.transformers.index:
-            r = n.transformers.at[name, "r"]
-            s_nom = n.transformers.at[name, "s_nom"]
-            tap = n.transformers.at[name, "tap_ratio"] \
-                if "tap_ratio" in n.transformers.columns else 1.0
-            if not (math.isfinite(r) and r > 0):
-                continue
-            if not (math.isfinite(s_nom) and s_nom > 0):
-                continue
-            if not math.isfinite(tap) or tap == 0:
-                tap = 1.0
-            losses.append((r * tap / s_nom) * s_nom**2)
-    if not losses:
-        return True
-    min_loss = min(losses)
-    atol = max(1e-9, min(1.0, min_loss * 0.01))
-    return {"mode": "secants", "atol": atol}
 
 
 _PRESOLVE_KEYS_BY_SOLVER = {
