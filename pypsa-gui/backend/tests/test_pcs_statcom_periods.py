@@ -189,7 +189,8 @@ def test_a_statcom_once_bought_stays_and_is_paid_for():
     )
 
 
-def test_no_statcom_before_the_grid_link_stands():
+def _late_grid_link():
+    """The grid Link stands from 2035; a unit on site carries 2030."""
     n = _site({EARLY: [60.0], LATE: [105.0]})
     n.links.loc["trafo", ["build_year", "lifetime"]] = (LATE, 25.0)
     n.add(
@@ -202,6 +203,11 @@ def test_no_statcom_before_the_grid_link_stands():
         marginal_cost=50.0,
     )
     _solve(n)
+    return n
+
+
+def test_no_statcom_before_the_grid_link_stands():
+    n = _late_grid_link()
     assert {p: q for p, (q, _) in _sizes(n).items()} == {
         EARLY: 0.0,
         LATE: pytest.approx(105 * NEED, rel=1e-6),
@@ -449,6 +455,27 @@ def test_a_check_on_the_wrong_period_fails(monkeypatch, attr, mutant, check):
         check()
 
 
+def test_the_checks_skip_the_periods_before_the_grid_link_stands():
+    """2030's load needs 60 x tan(phi) Mvar with nothing at the connection to give it: no shortfall there."""
+    n = _late_grid_link()
+    reactive, _ = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], flat.S_N)
+    strength = slr._escr(n, _inputs(escr_min=1.0), {})
+    assert reactive["ok"] and reactive["value"] == pytest.approx(105 * NEED, rel=1e-3)
+    assert strength["ok"] and strength["value"] == pytest.approx(200 / 105)
+    assert "periods" not in reactive and "periods" not in strength
+    n.links.loc["trafo", ["build_year", "lifetime"]] = (2050, 5.0)
+    assert slr._link_periods(n, "trafo") == [EARLY, LATE]
+
+
+def test_the_strength_check_skips_a_period_without_load():
+    n = _site({EARLY: [0.0], LATE: [105.0]})
+    check = slr._escr(n, _inputs(escr_min=1.0), {})
+    assert check["ok"] and check["value"] == pytest.approx(200 / 105)
+    n.loads_t.p_set["dc"] = 0.0
+    with pytest.raises(slr.SizingLoopRefusal, match="P_n must be > 0"):
+        slr._escr(n, _inputs(), {})
+
+
 def test_one_period_shows_no_period_rows():
     n = flat._hand_case()
     flat._solve(n)
@@ -464,3 +491,11 @@ def test_no_shipped_template_gets_converter_rows():
         n = build()
         assert ps.pcs_statcom_tags(n) == (None, None), tid
         assert ps._wrap_with_pcs_statcom(n, fn) is fn, tid
+
+
+@pytest.mark.parametrize("c, name", [("links", "small charger"), ("stores", "small")])
+def test_a_converter_needs_both_its_battery_and_its_charger(c, name):
+    n = _site({EARLY: [100.0], LATE: [105.0]}, battery=(EARLY, 25.0))
+    assert [ps.store_stands(n, "small", p) for p in (EARLY, LATE)] == [True, True]
+    getattr(n, c).at[name, "lifetime"] = 5.0
+    assert [ps.store_stands(n, "small", p) for p in (EARLY, LATE)] == [True, False]
