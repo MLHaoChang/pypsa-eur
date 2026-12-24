@@ -167,6 +167,20 @@ def _diagnose_infeasibility(network, config, log_queue,
     except Exception:
         pass
 
+    # 2a) Assets whose own years put them in no investment period: the plan has to do without them (E1-47).
+    try:
+        from services.period_utils import assumed_life, left_out
+
+        out = left_out(n, years=assumed_life(n, config)) if getattr(config, "multi_investment_periods", False) else []
+        if out:
+            more = f" and {len(out) - 5} more" if len(out) > 5 else ""
+            emit(f"[INFEASIBLE]   • Not in service in any investment period, by their build year and lifetime: "
+                 f"{', '.join(a['name'] for a in out[:5])}{more}. If the plan needs one of them, change its build "
+                 "year or lifetime.")
+            hints += 1
+    except Exception:
+        pass
+
     # 2b) The firm-capacity standard, when one was enforced. Without this the
     #     user of a PRM-infeasible run gets "check binding capacity bounds,
     #     ramp limits, or a too-tight global constraint" — three wrong places
@@ -1327,10 +1341,29 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
         )
 
 
+def _log_unbuilt_ring_lines_post_solve(network, phase) -> None:
+    """E1-42: name the candidate lines and transformers whose ring the solve kept closed though it built none."""
+    from services.solver.open_branches import named, unbuilt_in_a_ring
+
+    names = unbuilt_in_a_ring(network)
+    if not names:
+        return
+    one = len(names) == 1
+    was, them, rings = (
+        ("was", "it", "its ring") if one else ("were", "them", "their rings")
+    )
+    phase(
+        f"WARN: {named(names)} {was} not built (size 0), but the solve still counted {them} in {rings}. That can "
+        f"hold back the other lines of the {'ring' if one else 'rings'} and make the plan more expensive than "
+        f"needed. To check, delete {them} and run again."
+    )
+
+
 def _emit_core_post_solve_diagnostics(network, sns, current_period, phase) -> None:
     """
-    The SIX per-solve diagnostic loggers shared by the full-horizon and myopic
-    paths: curtailment / storage / line / corridor / capacity / bus-balance.
+    The SEVEN per-solve diagnostic loggers shared by the full-horizon and myopic
+    paths: curtailment / storage / line / corridor / capacity / bus-balance /
+    unbuilt lines in a ring.
 
     Deliberately BARE (no try/except) so each caller keeps its OWN error policy
     — the divergence is intentional, not accidental:
@@ -1353,3 +1386,4 @@ def _emit_core_post_solve_diagnostics(network, sns, current_period, phase) -> No
     _log_corridor_summary_post_solve(network, sns, current_period, phase)
     _log_capacity_summary_post_solve(network, current_period, phase)
     _log_bus_balance_post_solve(network, sns, current_period, phase)
+    _log_unbuilt_ring_lines_post_solve(network, phase)

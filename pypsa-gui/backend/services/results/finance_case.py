@@ -216,7 +216,6 @@ from services.commercial import contracts as _K
 from services.commercial import lp_bindings as _lp
 from services.commercial import participants as P
 from services.commercial.lp_bindings import same_party
-from services.period_utils import in_the_run
 from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
     CONTRACT_CLASS, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
@@ -227,6 +226,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
+from services.period_utils import active_assets, in_the_run, reads_otherwise
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
@@ -2234,18 +2234,25 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
     whose figures it can move. Raise the version when the rule changes.
 
     `switched_off_beside` 1: a switched-off part that is not the owner's no longer changes the case; the owner's own
-    are in `owner_assets_digest`. Never raises (a network it cannot read is version 0); the caller holds the
-    network lock."""
-    try:
+    are in `owner_assets_digest`. `years_in_service` 1: an asset is in service in the periods the solve has it in,
+    also without a build year or a lifetime (E1-47, E1-49). Never raises (what it cannot read is version 0); the
+    caller holds the network lock."""
+    def off() -> bool:
         vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
         entries = vf.get("asset_owners") if isinstance(vf, dict) else None
         owned = {(o.get("component"), o.get("asset_id")) for o in entries or () if isinstance(o, dict)}
-        off = any((comp, str(name)) not in owned
-                  for comp, frame in _BESIDE.items() for df in [getattr(n, frame)]
-                  for name in df.index.difference(in_the_run(df).index))
-        return {"switched_off_beside": 1} if off else {}
-    except Exception:                               # noqa: BLE001 — a key part never raises
-        return {"switched_off_beside": 0}
+        return any((comp, str(name)) not in owned
+                   for comp, frame in _BESIDE.items() for df in [getattr(n, frame)]
+                   for name in df.index.difference(in_the_run(df).index))
+
+    out: dict[str, int] = {}
+    for rule, touches in (("switched_off_beside", off), ("years_in_service", lambda: reads_otherwise(n))):
+        try:
+            if touches():
+                out[rule] = 1
+        except Exception:                           # noqa: BLE001 — a key part never raises
+            out[rule] = 0
+    return out
 
 
 def _build_year(n, comp: str, name: str) -> int | None:
@@ -2768,12 +2775,12 @@ def _built_capacity(n, comp: str, name: str) -> float | None:
 
 
 def _active_periods(n, comp: str, name: str, periods: list) -> list[bool]:
-    """Whether the asset is active in each investment period (PyPSA's own
-    `get_active_assets`: build_year ≤ period < build_year + lifetime, and the
+    """Whether the asset is active in each investment period
+    (`period_utils.active_assets`: build_year ≤ period < build_year + lifetime, and the
     static `active` flag) — the same mask the LP used."""
     out = []
     for p in periods:
-        act = n.components[comp].get_active_assets(int(p))
+        act = active_assets(n, comp, int(p))
         out.append(bool(act.get(name, False)))
     return out
 

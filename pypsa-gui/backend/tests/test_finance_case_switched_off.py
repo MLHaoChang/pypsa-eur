@@ -268,7 +268,7 @@ def test_a_case_with_a_switched_off_part_beside_the_plants_reads_out_of_date():
     assert network_rules(n, commercial, {}) == {}
     n.loads.loc["hall", "active"] = False
     assert network_rules(n, commercial, {}) == SWITCHED
-    assert network_rules(None, commercial, {}) == {"switched_off_beside": 0}
+    assert network_rules(None, commercial, {})["switched_off_beside"] == 0
 
 
 @pytest.mark.parametrize(

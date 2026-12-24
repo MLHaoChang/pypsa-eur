@@ -67,6 +67,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from services.period_utils import active_assets
+
 _CLASS_OF_COMP = {"generators": "Generator", "storage_units": "StorageUnit"}
 _REL = 1e-9
 _ABS = 1e-6
@@ -129,7 +131,7 @@ def active_mask(n, comp: str, period) -> pd.Series:
                 "string block label is 'ALL' (the flat axis); an investment "
                 "period is an int")
         return c.get_active_assets()
-    return c.get_active_assets(int(period))
+    return active_assets(n, comp, int(period))
 
 
 def _finite(v) -> float | None:
@@ -304,7 +306,7 @@ def activity_summary(n, blocks) -> dict:
     statements.
     """
     from services.adequacy.copt import _membership_walk, solved_capacity
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     from services.adequacy.slack import is_slack_carrier, is_slack_name
 
     blocks = tuple(blocks)
@@ -312,7 +314,7 @@ def activity_summary(n, blocks) -> dict:
     rows: list[tuple] = []          # (name, base, caps)
 
     buses = getattr(n, "buses", None)
-    elec = set(electrical_columns(n, list(buses.index))) if buses is not None else set()
+    elec = electric_buses(n) if buses is not None else set()
     gens = getattr(n, "generators", None)
     if gens is not None and not gens.empty:
         gen_ctx = ActivityContext(n, "generators", blocks)

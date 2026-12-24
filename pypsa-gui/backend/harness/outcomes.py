@@ -2051,9 +2051,11 @@ def _matpower_snapshot(live, text: str):
 
 def _in_service(live, at):
     """``live`` with only the rows that exist and are on in the snapshot ``at`` left on."""
+    from services.period_utils import active_assets
+
     copy = live.copy(snapshots=live.snapshots[:0])
     for cls in MATPOWER_CLASSES - {"Bus"}:
-        mask = live.c[cls].get_activity_mask().loc[at]
+        mask = active_assets(live, cls, at[0] if isinstance(at, tuple) else None)
         copy.static(cls)["active"] = mask.reindex(copy.static(cls).index).astype(bool)
     return copy
 

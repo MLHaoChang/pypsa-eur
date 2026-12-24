@@ -308,7 +308,7 @@ def test_view_with_storage_and_both_flows_is_solved():
     n.links_t["p0"] = _p0(n, [P.CHARGE, P.DISCHARGE])
     out = P.view(n)
     assert out["basis"] == "solved"
-    assert out["run_state"] in {"fresh", "out_of_date"}
+    assert out["run_state"] == "not_compared"  # no project: nothing to compare with
 
 
 def test_view_without_storage_needs_served_loads_on_the_snapshots():
@@ -323,4 +323,4 @@ def test_view_without_storage_needs_served_loads_on_the_snapshots():
     n.loads_t["p"] = pd.DataFrame(0.0, index=n.snapshots, columns=cols)
     out = P.view(n)
     assert out["basis"] == "solved"
-    assert out["run_state"] in {"fresh", "out_of_date"}
+    assert out["run_state"] == "not_compared"  # no project: nothing to compare with

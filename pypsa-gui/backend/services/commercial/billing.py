@@ -52,6 +52,7 @@ from models.commercial import CommercialConfig
 from services.commercial import hashing as _H
 from services.commercial import lp_bindings as _lp
 from services.commercial.tariff_engine import RatingResult, rate
+from services.period_utils import active_assets
 
 _KW_PER_MW = 1000.0
 _GAP_H = 24.0  # steps longer than this are gaps between sampled stretches, not the step
@@ -265,7 +266,7 @@ def rate_meter(n, commercial, import_mw, export_mw, *,
         calendar[key] = billing_period
         active = True
         if multi:
-            active = bool(n.get_active_assets("Link", p).reindex([poc]).fillna(False).iloc[0])
+            active = bool(active_assets(n, "Link", p).get(poc, False))
             if cap_periods is not None:
                 # The periods the solve charged (a connection's available_from
                 # moves the PoC's build_year for the solve only; review #1).

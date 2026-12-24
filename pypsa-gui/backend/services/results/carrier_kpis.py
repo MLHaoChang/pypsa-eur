@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 
 from services.period_utils import (
+    assumed_years_view,
     period_years_map,
     years_for_period,
 )
@@ -64,6 +65,12 @@ def _generator_curtailment(n) -> dict:
 
 
 def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
+    """`_carrier_kpis`, with PyPSA's statistics reading the build years as the solve took them (E1-47)."""
+    with assumed_years_view(n) as view:
+        return _carrier_kpis(view, result_df=result_df, price_limit=price_limit)
+
+
+def _carrier_kpis(n, *, result_df, price_limit: str | None = None):
     """
     Per-carrier KPI rows: energy, capacity factor, market value, revenue.
 
