@@ -933,14 +933,28 @@ def test_a_battery_list_of_new_units_alone_goes_with_them(client, opened):
     validate(back)
 
 
-def test_an_undo_with_settings_that_would_not_hold_changes_nothing(client, opened, monkeypatch):  # fmt: skip
+def test_a_setting_that_named_no_unit_before_forgets_the_new_ones_too(opened):
+    _, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    cfg = ctx.solver_state["solver_config"]
+    fin = {**cfg.finance, "cod_by_asset": {**cfg.finance["cod_by_asset"], "g1": "2030-01-01"}}  # fmt: skip
+    ctx.solver_state["solver_config"] = dataclasses.replace(cfg, finance=fin)
+    path = pathlib.Path(ctx.storage_dir)
+    files = {x.name: x.read_bytes() for x in path.iterdir() if x.is_file()}
+    undoing = take.Undoing(ctx, {"new": ["g1"], "gone": [], "config": {}, "island": None})  # fmt: skip
+    undoing.finish(ctx)
+    assert ctx.solver_state["solver_config"] == cfg
+    assert all((path / k).read_bytes() == v for k, v in files.items())
+
+
+@pytest.mark.parametrize("key, field", [("cod_by_asset", "currency"), ("requirements", "requirements")])  # fmt: skip
+def test_an_undo_with_settings_that_would_not_hold_changes_nothing(client, opened, monkeypatch, key, field):  # fmt: skip
     name, *_ = opened("eh_datacenter", TEMPLATES["eh_datacenter"])
     assert use(client, name, listed(client, name)["seen"]).status_code == 200
     taken, real = everything(project(name)), take.put_back
 
     def broken(now, *a, **k):
         out = real(now, *a, **k)
-        return {**out, "discount_rate": "x"} if isinstance(out, dict) and "cod_by_asset" in out else out  # fmt: skip
+        return {**out, field: 1} if isinstance(out, dict) and key in out else out  # fmt: skip
 
     monkeypatch.setattr(take, "put_back", broken)
     r = client.post("/api/network/undo")
