@@ -83,6 +83,17 @@ describe('BatteryNote', () => {
     expect(openParameter).toHaveBeenCalledWith({ entry: { scope: 'Link', model_name: 'outage_rate_value' }, asset: 'tie_2' })
   })
 
+  it('gives the figure of the period the verdict is about in a staged plan', () => {
+    const stage = { period: '2035', years: 10, lole_h_per_year: 4, lole_ci_h_per_year: [3, 5] as [number, number], verdict: 'inconclusive' }
+    const beside = { id: 'battery_help' as const, lole_hours: 25, lole_h_per_year: 1, by_period: { 2030: { lole_hours: 0 }, 2035: { lole_hours: 25 } } }
+    render(<BatteryNote batteries={result({ beside })} unit="h/yr" perYear stage={stage} />)
+    expect(screen.getByTestId('battery-beside').textContent).toBe("With the battery's help in the 2035 period: 2.50 h/yr")
+    cleanup()
+    // Without that period's figure the average would stand for it, so nothing is shown.
+    render(<BatteryNote batteries={result({ beside: { ...beside, by_period: undefined } })} unit="h/yr" perYear stage={stage} />)
+    expect(screen.queryByTestId('battery-beside')).toBeNull()
+  })
+
   it('says that a battery is not counted, not only that it has no control', () => {
     show(result({ uses: [use(), use({ battery: 'bess_2', code: 'no_control', reason: '“bess_2” has no automatic control.' })] }))
     expect(screen.getByText(/^Not counted: no automatic control is stated for “bess_1”\./)).toBeTruthy()

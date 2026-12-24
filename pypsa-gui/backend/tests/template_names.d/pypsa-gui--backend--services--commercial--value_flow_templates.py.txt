@@ -1,0 +1,2 @@
+def _data_centre(commercial: CommercialConfig, site: _Site) -> TemplateResult:
+Template("data_centre", "1", _data_centre),

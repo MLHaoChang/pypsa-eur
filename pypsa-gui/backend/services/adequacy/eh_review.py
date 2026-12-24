@@ -22,6 +22,7 @@ from typing import Any
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
 from services.adequacy.grid_connection import stored_notes
+from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
 _MC_MAX_DRAWS = 2000
@@ -30,7 +31,7 @@ _MC_MAX_DRAWS = 2000
 def _num(v) -> float | None:
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if math.isfinite(f) else None
 
@@ -60,6 +61,31 @@ def _rare_held(cert: dict) -> dict | None:
     need = _num(held.get("draws_needed"))
     return {"text": text, "names": [x for x in names if x],
             "draws_needed": int(need) if need is not None and need >= 1 else None}
+
+
+def _assumed(cert: dict) -> dict | None:
+    """The certification's sentences on assumed failure data (``range_text``), as far as they can be read."""
+    said = cert.get("assumed_ranges")
+    if not isinstance(said, dict):
+        return None
+    notes = said.get("notes")
+
+    def hours(case: str) -> float | None:
+        return _num(said[case].get("lole_h_per_year")) if isinstance(said.get(case), dict) else None
+
+    return {"good_h_per_year": hours("good_case"),
+            "bad_h_per_year": None if said.get("cause") == "no_bad_end" else hours("bad_case"),
+            "text": _stored_text(said.get("text"), 2000) or None, "figure": _stored_text(said.get("figure"), 200),
+            **({"period": hours_period, "good_period": good_period}
+               if (hours_period := _stored_text(said.get("period"), 40))
+               and (good_period := _stored_text(said.get("good_period"), 40)) else {}),
+            "notes": [x for v in (notes[:10] if isinstance(notes, list) else []) if (x := _stored_text(v, 1000))]}
+
+
+def _no_data(cert: dict) -> str:
+    """The certification's sentence on units without failure data; "" without one."""
+    said = cert.get("no_failure_data")
+    return _stored_text(said.get("text"), 2000) if isinstance(said, dict) else ""
 
 
 def _rare_lines(cert: dict) -> list[dict]:
@@ -184,14 +210,40 @@ def review_report(report: dict, record: dict | None = None,
     cert = (sections.get("certification") or {}).get("payload") or {}
     verdict = cert.get("verdict")
     rare_held = _rare_held(cert)
+    assumed, no_data = _assumed(cert), _no_data(cert)
+    data_holds = bool(no_data) and verdict == "inconclusive" and cert["no_failure_data"].get("holds") is True
     lole = _num(report.get("mc_lole_h") if report.get("mc_lole_h") is not None
                 else cert.get("lole_h_per_year"))
     target = _num(cert.get("target_lole_h"))
     ci = cert.get("lole_ci")
+    # E4-11: a staged plan is judged on its worst stage, and so are the words
+    # below; the average over all years stays in ``mc_lole_h_per_year``.
+    read = read_stages(cert)
+    stages, worst = read or ([], None)
+    if read is None:
+        verdict = lole = assumed = None
+        no_data, data_holds = "", False
+        add("certification_unreadable", "high", STAGES_UNREADABLE, {},
+            "The stored result is damaged, so no verdict is given.",
+            [_action("run_eh_study", rerun.with_(), "run the reliability study again")])
+    average = lole
+    if worst is not None:
+        lole = _num(worst.get("lole_h_per_year"))
+    where = f" in the {worst['period']} period" if worst else ""
     ev = {"verdict": verdict, "lole_h_per_year": lole, "target_lole_h": target,
           "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
           "converged": cert.get("converged")}
-    if verdict == "fail":
+    if worst is not None:
+        ev["stages"] = stages
+    if data_holds:
+        add("certification_inconclusive", "medium", "Certification not decided: some supply has no failure data", ev, no_data)
+    elif verdict == "inconclusive" and assumed and assumed["text"]:
+        # The verdict turns on failure data nobody published: more runs do not settle it, entered data does.
+        add("certification_inconclusive", "medium",
+            "Certification not decided: it depends on assumed failure data",
+            {**ev, "assumed_data": assumed},
+            " ".join([assumed["text"], f"Shortfall: {assumed['figure']}.", *assumed["notes"]]))
+    elif verdict == "fail":
         achieved0 = _num(report.get("achieved_ens_permyriad"))
         energy_limited = (achieved0 is not None and pack_ens
                           and achieved0 >= 0.5 * pack_ens)
@@ -199,7 +251,7 @@ def review_report(report: dict, record: dict | None = None,
         if energy_limited:
             tighter = max(round((pack_ens or 10.0) / 4.0, 4), 0.01)
             add("certification_fail", "high",
-                f"Not certified: LOLE {_fmt(lole, 'h/yr')} exceeds the "
+                f"Not certified: LOLE {_fmt(lole, 'h/yr')}{where} exceeds the "
                 f"{_fmt(target, 'h/yr')} target",
                 ev,
                 "The plan sits near its ENS limit, so it sheds energy by design "
@@ -215,7 +267,7 @@ def review_report(report: dict, record: dict | None = None,
             # (unit / import unavailability the deterministic solve never
             # sees). Only the user can choose which firm capacity to add.
             add("certification_fail", "high",
-                f"Not certified: LOLE {_fmt(lole, 'h/yr')} exceeds the "
+                f"Not certified: LOLE {_fmt(lole, 'h/yr')}{where} exceeds the "
                 f"{_fmt(target, 'h/yr')} target — outage-driven",
                 ev,
                 "The deterministic plan already serves the demand "
@@ -243,7 +295,8 @@ def review_report(report: dict, record: dict | None = None,
         # ``feederHeld``): the expected shortfall against the goal first,
         # then each pocket's hours of it the study did not resolve. A pocket
         # with no recorded bound gets no number, never 0.
-        lole = _num(cert.get("mc_lole_h"))
+        if worst is None:
+            lole = average = _num(cert.get("mc_lole_h"))
         goal = _num(fb.get("target_h_per_year"))
         if goal is None:
             goal = _num(cert.get("target_lole_h"))
@@ -256,7 +309,7 @@ def review_report(report: dict, record: dict | None = None,
                     + ("no shortfall expected" if lole < 0.05 else
                        f"about {lole:.1f} h/yr of shortfall expected")
                     + f", {'under' if shown <= goal else 'over'} the "
-                    f"{goal:g} h/yr goal.")
+                    f"{goal:g} h/yr goal{where}.")
 
         def _unresolved(p: dict) -> str:
             pb = _num(p.get("bound_h_per_year"))
@@ -322,6 +375,8 @@ def review_report(report: dict, record: dict | None = None,
         need = cert.get("min_draws")
         years = _num(cert.get("horizon_years")) or 1.0
         floor = (_num(cert.get("resolution_floor_h")) or 0.0) / years
+        if worst is not None:
+            floor = _num(worst.get("resolution_floor_h_per_year")) or 0.0
         # E4-03: on steps other than 1 h a part of a step can count, so the
         # floor is one whole step without supply, not the least it can show.
         clock = cert.get("clock")
@@ -370,20 +425,20 @@ def review_report(report: dict, record: dict | None = None,
                                 "to narrow the confidence interval"))
         add("certification_inconclusive", "medium",
             f"Certification inconclusive: the LOLE interval straddles "
-            f"{_fmt(target, 'h/yr')}",
+            f"{_fmt(target, 'h/yr')}{where}",
             ev,
             "Not a failure: the sample cannot yet tell pass from fail. More MC "
             "draws narrow the interval; a slightly tighter plan moves it clear.",
             acts)
     elif verdict == "pass":
         add("certification_pass", "info",
-            f"Certified: LOLE {_fmt(lole, 'h/yr')} is below the "
+            f"Certified: LOLE {_fmt(lole, 'h/yr')}{f'{where}, the highest,' if worst else ''} is below the "
             f"{_fmt(target, 'h/yr')} target with 95 % confidence", ev,
             "The plan meets the LOLE standard. Check the frontier for whether "
             "a looser (cheaper) ENS target would still pass.")
     elif lole is not None and target is None:
         add("certification_no_target", "info",
-            f"LOLE {_fmt(lole, 'h/yr')} reported but not certified (no target)",
+            f"LOLE {_fmt(lole, 'h/yr')}{where} reported but not certified (no target)",
             ev,
             "Set a LOLE target to get a pass / fail verdict (3 h/yr is a "
             "common planning standard).",
@@ -391,6 +446,14 @@ def review_report(report: dict, record: dict | None = None,
                      rerun.with_(pack={"target_lole_h": 3.0,
                                        "certification_metric": "mc_lole"}),
                      "certify the plan against 3 h/yr")])
+
+    if assumed and not (verdict == "inconclusive" and assumed["text"]):
+        add("certification_assumed_data", "info", "The certification rests on assumed failure data",
+            {"assumed_data": assumed}, " ".join([*([assumed["text"]] if assumed["text"] else []),
+                                                f"Shortfall: {assumed['figure']}.", *assumed["notes"]]))
+    if no_data and not data_holds:
+        add("certification_no_failure_data", "low", "Some supply has no failure data", {},
+            no_data)
 
     # ── ENS target ─────────────────────────────────────────────────────
     achieved = _num(report.get("achieved_ens_permyriad"))
@@ -636,18 +699,22 @@ def review_report(report: dict, record: dict | None = None,
     findings.sort(key=lambda f: SEVERITY_ORDER.get(f["severity"], 9))
     summary = {
         "archetype": report.get("archetype"),
-        "certified": report.get("certified"),
+        "certified": False if read is None else report.get("certified"),
         "verdict": verdict,
         # Why an inconclusive verdict is held (GK A F6'), or None.
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"undecided_by_battery": True} if cert.get("undecided_by_battery") is True else {}),
-        "mc_lole_h_per_year": lole,
         # BATTERY-RELIEF-2: how that figure counts the batteries, and the
         # figure the other way; None without a battery.
         "batteries": (cert.get("batteries")
                       if isinstance(cert.get("batteries"), dict) else None),
+        "mc_lole_h_per_year": average,
+        **({"worst_stage": worst, "stages": stages} if worst else {}),
+        **({"assumed_ranges": assumed} if assumed else {}),
+        **({"no_failure_data": no_data} if no_data else {}),
+        **({"no_failure_data_holds": True} if data_holds else {}),
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,
         "achieved_ens_permyriad": achieved,

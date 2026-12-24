@@ -87,15 +87,16 @@ export function rangeNote(entry: CatalogueEntry, raw: string | undefined, typeNa
 /** An option name longer than this does not fit the half-width column's closed dropdown (#08). */
 const WIDE_OPTION_CHARS = 12
 
+/** What an unset choice says where "unset" would hide what happens then. */
+const BLANK_CHOICE: Record<string, string> = { outage_range: 'Nothing', relief_control: 'Not stated' }
+
 /**
  * A choice. The stored value is always the raw option; the catalogue's plain name is only
  * what the list shows. A stored value that is not an option reads as itself, flagged,
  * never blank or coerced (GK B T3).
  */
-function EnumInput({ spec, label, help, plain, fs, set, badge, empty = 'unset' }: {
+function EnumInput({ spec, label, help, plain, fs, set, badge }: {
   spec: AssetFieldSpec; label: string; help?: string; plain?: string[]; fs: FS; set: SetFS; badge?: ReactNode
-  /** What no choice reads as. */
-  empty?: string
 }) {
   const nameOf = (o: string) => plain?.[spec.options.indexOf(o)] || o
   const wide = spec.options.some(o => nameOf(o).length > WIDE_OPTION_CHARS)
@@ -108,7 +109,7 @@ function EnumInput({ spec, label, help, plain, fs, set, badge, empty = 'unset' }
       </FieldLabel>
       <select value={value} onChange={e => set(p => ({ ...p, [spec.key]: e.target.value }))}
         className="bg-bg border border-border rounded px-1.5 py-0.5 text-[10px] font-mono focus:outline-none focus:border-accent w-full">
-        <option value="">{empty}</option>
+        <option value="">{BLANK_CHOICE[spec.key] ?? 'unset'}</option>
         {unknown && <option value={value}>{value}</option>}
         {spec.options.map(o => <option key={o} value={o}>{nameOf(o)}</option>)}
       </select>
@@ -226,8 +227,7 @@ export function CatalogueField({
         label={entry?.plain_name} badge={entry ? badge : undefined} />
     : k === 'relief_protects' ? <ConnectionsInput label={label} k={k} fs={fs} set={set} badge={badge} />
     : spec.kind === 'text' ? <TxtInput label={label} k={k} fs={fs} set={set} tip={help} badge={entry ? badge : undefined} suggest={suggest} />
-    : spec.kind === 'enum' ? <EnumInput spec={spec} label={label} help={help} plain={entry?.options_plain} fs={fs} set={set} badge={badge}
-        empty={k === 'relief_control' ? 'Not stated' : undefined} />
+    : spec.kind === 'enum' ? <EnumInput spec={spec} label={label} help={help} plain={entry?.options_plain} fs={fs} set={set} badge={badge} />
     : <NumInput label={s ? `Constant ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label} k={k} fs={fs} set={set}
         unit={visibleUnit(spec.unit_display)}
         tip={s ? `${help ?? ''} The constant the ${s.editor} editor starts from; a series set there replaces it.`.trim() : help}

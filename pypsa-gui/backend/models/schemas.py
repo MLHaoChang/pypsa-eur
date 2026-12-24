@@ -8,6 +8,7 @@ from models.commercial import CommercialConfig
 from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H
 from models.envelope_floors import EnvelopeFloors
 from models.process_unit import RELIEF_COLUMNS
+from services.adequacy import assumed_ranges as _ranges
 from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
 from services.adequacy.occurrence import VALID_BASES
 from services.project_settings import POC_XR_MAX
@@ -58,6 +59,35 @@ def _mttr_sentence(v, handler):
 
 
 MttrHours = Annotated[float, Field(ge=0.0, allow_inf_nan=False), WrapValidator(_mttr_sentence)]
+
+
+def _known_range(v):
+    if v is None or isinstance(v, str) and (v.strip() in ("", _ranges.OWN) or v.strip() in _ranges.CLASSES):
+        return v and v.strip()
+    raise ValueError(f"“{v}” is not a machine class the app knows.")
+
+
+_PerYear = Annotated[float, Field(ge=0.0, allow_inf_nan=False)]
+
+
+class _AssumedRange(BaseModel):
+    """What stands in for a missing outage rate (``services/adequacy/assumed_ranges.py``): a machine class, or the
+    user's own good and bad case. Custom columns, like the outage rate itself."""
+
+    outage_range: Annotated[str | None, BeforeValidator(_known_range)] = None
+    failures_per_year_good: _PerYear | None = None
+    repair_hours_good: MttrHours | None = None
+    failures_per_year_bad: _PerYear | None = None
+    repair_hours_bad: MttrHours | None = None
+
+    @model_validator(mode="after")
+    def _bad_at_least_as_bad(self):
+        cases = [(self.failures_per_year_good, self.repair_hours_good),
+                 (self.failures_per_year_bad, self.repair_hours_bad)]
+        ends = [_ranges.End(*c) for c in cases if None not in c]
+        if len(ends) == 2:
+            _ranges.Range(*ends)
+        return self
 
 
 def _blank_basis_is_none(v):
@@ -245,7 +275,7 @@ LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectru
 STORAGE_LAZY_COLUMNS = frozenset(RELIEF_COLUMNS)
 
 
-class LinkCreate(BaseModel):
+class LinkCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -356,7 +386,7 @@ class LinkCreate(BaseModel):
         return self
 
 
-class GeneratorCreate(BaseModel):
+class GeneratorCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -465,7 +495,7 @@ class GeneratorCreate(BaseModel):
         return False if v is None else v
 
 
-class StorageUnitCreate(BaseModel):
+class StorageUnitCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -531,7 +561,7 @@ class StorageUnitCreate(BaseModel):
     relief_source: str | None = None
 
 
-class StoreCreate(BaseModel):
+class StoreCreate(_AssumedRange):
     # extra='allow' lets an attribute the model does not declare survive
     # model_dump(exclude_unset=True). It is whitelisted against PyPSA's catalog
     # at _create_component / _update_component (spec D21) — the two ship
@@ -1009,6 +1039,16 @@ class SolverConfigSchema(BaseModel):
     # Business case 08: owned by `PUT /api/results/business_case/inputs`; an
     # unchanged echo is ignored, a change refused (422 `business_case_via_dedicated_route`).
     business_case: dict[str, Any] | None = None
+    # The goal of the integrated design; `services/integrated_design/goal.py` has its form. Explicit null clears it.
+    design_goal: dict[str, Any] | None = None
+
+    @field_validator("design_goal")
+    @classmethod
+    def _design_goal(cls, v: dict | None) -> dict | None:
+        from services.integrated_design import goal
+
+        return None if v is None else goal.validate(v)
+
     # AS-03: the site-wide envelope floors and backup reserve (services/solver/envelope_floors.py).
     # None = no rows. Changes LP input, so it is in every solve fingerprint.
     envelope_floors: EnvelopeFloors | None = None
@@ -1259,8 +1299,15 @@ class CompareStudy(BaseModel):
     mc_lole_h: float | None = None
     #: How that figure counts the batteries after a failure (BATTERY-RELIEF-2); empty without a battery.
     battery_notes: list[str] = Field(default_factory=list)
-    #: True on a pass verdict, False on a fail, None when no goal was set.
+    #: True on a pass verdict, False on any other, None when no goal was set.
     certified: bool | None = None
+    #: ``pass``, ``fail`` or ``inconclusive`` (not decided), None when no goal was set.
+    verdict: str | None = None
+    #: E4-11: the period of a staged plan the verdict comes from; ``mc_lole_h``
+    #: is then that period's, not the average.
+    worst_period: str | None = None
+    #: A period of the stored study cannot be read: no hours and no verdict.
+    periods_unreadable: bool = False
 
 
 class CompareState(BaseModel):
@@ -1615,6 +1662,8 @@ class CarrierEconomics(BaseModel):
     # dispatch × VOLL × weights.
     lost_load_cost_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     capex_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    # Battery cells' wear the sizing charged by use: in the LCOE, in neither opex nor capex (not a payment).
+    wear_cost_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     dispatch_gwh: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     lcoe_eur_per_mwh: CarrierPeriodValue | None = Field(default_factory=CarrierPeriodValue)
     # Grid-to-process shortfall (ticket 04): Σ shortfall-generator dispatch × its lost-production value × w. Lost

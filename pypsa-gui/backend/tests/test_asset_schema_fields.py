@@ -27,6 +27,8 @@ ROUTE = "/api/network/asset_schema"
 CUSTOM_COLUMNS = {
     "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages",
     "curtailment_cost", "discount_rate", "v_nom_0", "v_nom_1",
+    # ASSUMED-RANGE-1: what stands in for a missing outage rate (services/adequacy/assumed_ranges.py).
+    "outage_range", "failures_per_year_good", "repair_hours_good", "failures_per_year_bad", "repair_hours_bad",
 }
 
 # M5: GUI columns one class's create model declares (models/schemas.py `BusCreate.country`, `CarrierCreate.unit`,

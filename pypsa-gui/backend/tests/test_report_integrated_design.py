@@ -572,6 +572,24 @@ def test_the_design_is_read_again_after_a_change_in_flight(client, designed, ctx
         writer.join()
 
 
+def test_a_write_that_holds_only_its_epoch_is_waited_for_too(designed, ctx_of, monkeypatch):  # fmt: skip
+    from routers import reports
+    from services import network_read, study_chain
+
+    ctx = ctx_of(designed[0])
+    monkeypatch.setattr(reports, "stored_design", lambda *a, **k: ALL["unknown"])
+    monkeypatch.setattr(network_read, "WAIT_S", 0.05)
+    monkeypatch.setattr(study_chain, "_resident", lambda *a: ctx)
+    project = SimpleNamespace(name=designed[0], registry_key=ctx.registry_key)
+    ctx.write_epoch.begin()
+    try:
+        with pytest.raises(network_read.NetworkBusy):
+            reports._design_source(project)
+    finally:
+        ctx.write_epoch.end()
+    assert reports._design_source(project) == ALL["unknown"]
+
+
 def test_a_project_without_a_design_has_no_chapter(client, api_project):
     r = client.post(f"/api/projects/{api_project('bare')}/reports", json={"mode": "evidence_only"})  # fmt: skip
     assert r.status_code == 200, r.text

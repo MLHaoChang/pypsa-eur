@@ -3,10 +3,13 @@
 // establish — from GET /results/eh_review and the report the Expert panel
 // shows. "Show the engineering detail" goes to that panel; "Download report (.docx)" is the Guided way
 // to the document.
+import { AssumedDataLines } from '../../results/AssumedDataLines'
+import { assumedCases, stagesNote } from '../../results/assumedData'
 import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
+import { averageLole, judgedLole } from '../../../utils/stageGoal'
 import { idleElectrolysersNote } from '../../../utils/idleElectrolysers'
 import { BatteryNote } from '../../results/BatteryNote'
 import { figureName } from '../../../utils/figureWords'
@@ -49,7 +52,7 @@ import { Co2LimitRefusal } from '../../results/Co2LimitRefusal'
 import { WhyThisNumber } from './WhyThisNumber'
 import { PlantResult } from './PlantResult'
 import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
-import { correctedBannerText, studyCorrected, studyOutOfDate } from '../../../utils/correctedStudy'
+import { CORRECTED_REASON, correctedBannerText, forStudy, studyCorrected, studyOutOfDate } from '../../../utils/correctedStudy'
 import { WhatWeAssumed } from './AssumptionsBehindResult'
 
 
@@ -203,15 +206,21 @@ export function ResultsCard() {
   const freshnessUnknown = !outOfDate && study?.edited_since_study !== false && !stale
   const reliability = {
     hasResults: studyHasResults(study), running,
-    lole: summary.mc_lole_h_per_year ?? report?.mc_lole_h ?? null,
+    lole: judgedLole(summary.worst_stage, summary.mc_lole_h_per_year ?? averageLole(report)),
+    period: summary.worst_stage?.period ?? null,
+    stages: report ? certificationPayload(report)?.stages : null,
+    worstStage: report ? certificationPayload(report)?.worst_stage : null,
+    stagesNote: report ? stagesNote(certificationPayload(report)) : null,
     target: summary.target_lole_h ?? null,
     horizonYears: horizonYearsOf(report),
     stale,
     earlierSolve,
-    corrected: studyCorrected(study),
+    corrected: studyCorrected(study) ? forStudy(study, CORRECTED_REASON) : null,
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
+    noFailureData: summary.no_failure_data_holds === true,
+    assumed: assumedCases(summary.assumed_ranges, summary.verdict),
     belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,
   } as const
 
@@ -262,7 +271,7 @@ export function ResultsCard() {
       {outOfDate && (
         <p data-testid="hub-results-edited"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {studyCorrected(study) ? correctedBannerText(study?.edited_since_study) : EDITED_TEXT}
+          {studyCorrected(study) ? forStudy(study, correctedBannerText(study?.edited_since_study)) : EDITED_TEXT}
         </p>
       )}
       {freshnessUnknown && (
@@ -296,8 +305,10 @@ export function ResultsCard() {
             <p data-testid="hub-results-verdict" className="text-[14px] font-semibold text-text">
               {headline(review, report)}
             </p>
+            {review.status === 'ok' && <AssumedDataLines said={review.summary?.assumed_ranges}
+              noData={review.summary?.no_failure_data_holds ? null : review.summary?.no_failure_data} testId="hub-results-assumed-data" />}
             <WhyThisNumber figure="verdict" />
-            <BatteryNote batteries={summary.batteries} unit="h/yr" perYear figureName={figureName('expected_shortfall')} />
+            <BatteryNote batteries={summary.batteries} unit="h/yr" perYear stage={summary.worst_stage} figureName={figureName('expected_shortfall')} />
           </>)}
           <WhatWeAssumed testId="hub-results-what-we-assumed" />
           <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />

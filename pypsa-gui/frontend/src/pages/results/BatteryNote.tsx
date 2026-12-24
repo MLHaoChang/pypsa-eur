@@ -1,8 +1,9 @@
 import { openParameter } from '../../catalogue/openParameter'
-import type { BatteryResult, BatteryUse } from '../../api/simulation'
+import type { BatteryResult, BatteryUse, EhStage } from '../../api/simulation'
 import { openSectionInGuided } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
 import { displayName } from '../../utils/displayName'
+import { besideLole, inPeriod } from '../../utils/stageGoal'
 
 const MAX_SHOWN = 5
 
@@ -21,8 +22,8 @@ function besideName(b: BatteryResult): string {
 }
 
 /** A goal that only one of the results with and without the batteries' help meets, or whose other result is missing. */
-export const batteryUndecidedText = (goal: { settle_reason: string | null }): string =>
-  `Not confident${goal.settle_reason ? `: ${goal.settle_reason}` : ''}.`
+export const batteryUndecidedText = (goal: { settle_reason: string | null; worst_stage?: EhStage | null }): string =>
+  `Not confident${inPeriod(goal.worst_stage)}${goal.settle_reason ? `: ${goal.settle_reason}` : ''}.`
 
 /** The batteries of some results that these do not count after a failure, by name; null when they count them all. */
 export function uncountedBatteries(results: (BatteryResult | null | undefined)[]): string[] | null {
@@ -52,11 +53,13 @@ export function BatteryLine({ text }: { text: string | null | undefined }) {
 /**
  * Under a reliability figure (BATTERY-RELIEF-2): the figure the other way where it differs, why a battery is not
  * counted with the field that settles it, and the rule itself folded. The sentences are the engine's own.
- * `unit`: the figure's unit; `perYear`: show the hub study's yearly figure; `figureName`: its name, where the figure
+ * `unit`: the figure's unit; `perYear`: show the hub study's yearly figure, of `stage` alone in a plan
+ * with several periods; `figureName`: its name, where the figure
  * itself does not stand right above.
  */
-export function BatteryNote({ batteries, unit, perYear, figureName }: {
+export function BatteryNote({ batteries, unit, perYear, stage, figureName }: {
   batteries: BatteryResult | null | undefined; unit: string; perYear?: boolean; figureName?: string
+  stage?: EhStage | null
 }) {
   const uiMode = useUIStore(st => st.uiMode)
   // A stored study may hold a damaged record: the figure above stands without this block.
@@ -64,7 +67,7 @@ export function BatteryNote({ batteries, unit, perYear, figureName }: {
     || batteries.notes.some(x => typeof x !== 'string') || batteries.uses.some(u => !u || typeof u !== 'object')) return null
   const { uses, notes, beside } = batteries
   const guided = uiMode === 'guided'
-  const figure = perYear ? beside?.lole_h_per_year : beside?.lole_hours
+  const figure = perYear ? besideLole(batteries, stage) : beside?.lole_hours
   const unknown = !!batteries.connection_unknown?.length
   const noData = (batteries.connection_unknown ?? []).filter(c => c.cause === 'no_outage_data')
     .flatMap(c => c.names).slice(0, MAX_SHOWN)
@@ -81,7 +84,7 @@ export function BatteryNote({ batteries, unit, perYear, figureName }: {
   return (
     <div className="flex flex-col gap-1 text-[10.5px] text-muted" data-testid="battery-note">
       {typeof figure === 'number' && (
-        <p data-testid="battery-beside">{figureName ? `${figureName}, ${lowerFirst(besideName(batteries))}` : besideName(batteries)}: <span className="font-mono">{figure.toFixed(2)} {unit}</span></p>
+        <p data-testid="battery-beside">{figureName ? `${figureName}, ${lowerFirst(besideName(batteries))}` : besideName(batteries)}{perYear ? inPeriod(stage) : ''}: <span className="font-mono">{figure.toFixed(2)} {unit}</span></p>
       )}
       <Lines texts={said.slice(0, MAX_SHOWN)} linkOf={linkOf} lead={lead} warnFirst={unknown} />
       {noData.length > 0 && (

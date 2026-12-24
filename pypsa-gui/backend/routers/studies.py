@@ -1383,7 +1383,8 @@ def _option_case(study_id: str, option_id: str, project: AuthorizedProject,
     # the engine inputs were recorded, a fork written before WP7 or one whose
     # tariff or finance settings were edited since is refused with the plain
     # reason and a re-run offered — never valued on another calculation.
-    if not run_hashes.engine_recorded(hashes, run):
+    if not run_hashes.engine_recorded(hashes, run) or not run_hashes.rules_current(
+            hashes, question, run_hashes.solved_options(findings)):
         raise HTTPException(409, detail={"error_kind": run_hashes.ENGINE_STALE,
                                          "message": run_hashes.EARLIER_VERSION})
     if not study_engine.engine_ready(network):

@@ -6,6 +6,7 @@ import dataclasses
 import time
 
 from services.results.finance_case import short_lived_cells
+from services.solver import battery_wear
 
 
 def _wait(client, url):
@@ -30,8 +31,11 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
     )
     r = client.post("/api/projects/from_template/eh_h2_hub", params={"name": "cells"})
     assert r.status_code in (200, 201), r.text
-    assert client.post("/api/simulation/run").status_code == 200
-    assert _wait(client, "/api/simulation/status")["status"] == "completed"
+    # A result from before the sizing charged the wear of the cells.
+    with monkeypatch.context() as before:
+        before.setattr(battery_wear, "batteries", lambda n, cfg: {})
+        assert client.post("/api/simulation/run").status_code == 200
+        assert _wait(client, "/api/simulation/status")["status"] == "completed"
     assert client.post("/api/results/investment_case", json={}).status_code == 200
     study = _wait(client, "/api/results/investment_case")
     ctx = session_ctx(client)
@@ -47,6 +51,7 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
             "part": "energy",
             "sizing_years": 25.0,
             "finance_years": d.life_years,
+            "sizing_can_count": True,
         }
     ]
     assert study["report"]["stale"] is False
@@ -87,3 +92,32 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
     n.storage_units.loc["bess_new", "p_nom_opt"] = 1.0
     out = client.get("/api/results/investment_case").json()
     assert out["report"]["stale"] is True and "short_lived_cells" not in out
+
+
+def test_a_battery_sized_with_its_wear_is_not_named(client, session_ctx):
+    r = client.post("/api/projects/from_template/eh_microgrid", params={"name": "worn"})
+    assert r.status_code in (200, 201), r.text
+    assert client.post("/api/simulation/run").status_code == 200
+    assert _wait(client, "/api/simulation/status")["status"] == "completed"
+    ctx = session_ctx(client)
+    n, cfg = ctx.network, ctx.solver_state["solver_config"]
+    (wear,) = (w for w in battery_wear.charged(n) if w["asset"] == "bess_new")
+    assert wear["mwh"] > 1 and wear["life_years"] < 20  # built, and worn before 25
+    assert short_lived_cells(n, cfg) == []
+    del n.meta[battery_wear.META_KEY]  # the same result, had the sizing not charged it
+    (named,) = short_lived_cells(n, cfg)
+    # Named from one year apart: up to that it is the finance step's whole years.
+    for apart, count in ((0.9, 0), (1.5, 1)):
+        n.meta[battery_wear.META_KEY] = {
+            "charged": [{**wear, "life_years": named["finance_years"] + apart}]
+        }
+        assert len(short_lived_cells(n, cfg)) == count
+    del n.meta[battery_wear.META_KEY]
+    assert named["sizing_years"] == 25.0
+    assert abs(named["finance_years"] - wear["life_years"]) < 2
+    assert named["sizing_can_count"] is True
+    # Cells with a life but no cost of their own: solving again cannot count their wear.
+    n.storage_units.loc["bess_new", "inv_energy_overnight"] = float("nan")
+    assert battery_wear.not_charged(n, cfg) == ["bess_new"]
+    for c in short_lived_cells(n, cfg):
+        assert c["sizing_can_count"] is False

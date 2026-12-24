@@ -17,6 +17,7 @@ import { canonicaliseCarrier, carrierDisplayName, type ComponentClass } from './
 import { useCarrierFilter, CarrierFilter, bindCarrierFilter } from './results/CarrierFilter'
 import { COST_UNAVAILABLE, UnavailableBlock, UnavailableCell } from './results/shared'
 import { signFirstEuro } from '../utils/format'
+import { STAGES_UNREADABLE } from '../utils/stageGoal'
 import { withheldCell } from './results/sectionWords'
 import { figureBasis, figureName } from '../utils/figureWords'
 
@@ -3045,6 +3046,8 @@ function fmtPermyriad(v: number): string { return `${v.toFixed(2)} ‱` }
 function fmtHours(v: number): string { return `${v.toFixed(1)} h per year` }
 
 function reliabilityWord(s: CompareStudy): string {
+  if (s.periods_unreadable) return STAGES_UNREADABLE
+  if (s.verdict === 'inconclusive') return 'Not decided'
   if (s.certified === true) return 'Pass'
   if (s.certified === false) return 'Fail'
   return 'No goal set'
@@ -3072,16 +3075,18 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
     : npv(sa) ? 'Cost at target (€, NPV)' : 'Cost at target (€ per year)'
   const rows: {
     label: string; v: (s: CompareStudy) => number | null; fmt: (n: number) => string; delta?: boolean
+    period?: (s: CompareStudy) => string | null | undefined
     old?: (s: CompareStudy) => boolean | undefined
   }[] = [
     { label: costLabel, v: s => s.cost_at_target_eur, fmt: n => fmtCurrency(n), delta: sameBasis,
       old: s => s.cost_out_of_date },
     { label: 'Unserved energy', v: s => s.achieved_ens_permyriad, fmt: fmtPermyriad },
-    { label: 'Expected loss of load', v: s => s.mc_lole_h, fmt: fmtHours },
+    { label: 'Expected loss of load', v: s => s.mc_lole_h, fmt: fmtHours, period: s => s.worst_period },
   ]
-  const cell = (s: CompareStudy, v: number | null, fmt: (n: number) => string, old?: boolean) => (
+  const cell = (s: CompareStudy, v: number | null, fmt: (n: number) => string, old?: boolean, period?: string | null) => (
     <td className={`py-1 text-right ${old ? '' : 'font-mono'} ${s.state === 'current' && !old ? 'text-text' : 'text-muted'}`}>
       {old ? 'out of date' : v != null ? fmt(v) : '—'}
+      {!old && v != null && period && <span className="block text-[10px] text-muted">{period}, the worst period</span>}
     </td>
   )
   const stateWord = (s: CompareStudy) => (s.state === 'current' ? 'Current' : 'Out of date')
@@ -3104,8 +3109,8 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
             return (
               <tr key={r.label} className="border-b border-border/40">
                 <td className="py-1 text-text">{r.label}</td>
-                {cell(sa, va, r.fmt, r.old?.(sa))}
-                {cell(sb, vb, r.fmt, r.old?.(sb))}
+                {cell(sa, va, r.fmt, r.old?.(sa), r.period?.(sa))}
+                {cell(sb, vb, r.fmt, r.old?.(sb), r.period?.(sb))}
                 <td className="py-1 text-right font-mono">
                   {comparable && r.delta !== false && va != null && vb != null
                     ? <Delta v={vb - va} fmt={r.fmt} invert />
@@ -3116,8 +3121,8 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
           })}
           <tr className="border-b border-border/40">
             <td className="py-1 text-text">Reliability goal</td>
-            <td className="py-1 text-right text-text">{reliabilityWord(sa)}</td>
-            <td className="py-1 text-right text-text">{reliabilityWord(sb)}</td>
+            <td className="py-1 text-right text-text"><span className="inline-block max-w-[13rem]">{reliabilityWord(sa)}</span></td>
+            <td className="py-1 text-right text-text"><span className="inline-block max-w-[13rem]">{reliabilityWord(sb)}</span></td>
             <td className="py-1" />
           </tr>
         </tbody>

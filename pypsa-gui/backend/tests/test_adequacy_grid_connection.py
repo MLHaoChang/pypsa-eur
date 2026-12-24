@@ -534,7 +534,7 @@ def test_one_physical_connection_moves_the_fingerprint_and_marks_an_older_study(
     plain = network_fingerprint(n)
     n.links["physical_connection"] = ""
     assert network_fingerprint(n) == plain
-    record = {"study": "eh_study", ENGINE_KEY: 2, "report": {"mc_lole_h": 1.0}}
+    record = {"study": "eh_study", ENGINE_KEY: 6, "report": {"mc_lole_h": 1.0}}
     assert outdated(record, n) is False
     n.links["physical_connection"] = "cable 1"
     assert network_fingerprint(n) != plain and outdated(record, n) is True

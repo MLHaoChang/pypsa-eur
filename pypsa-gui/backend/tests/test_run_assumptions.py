@@ -21,7 +21,10 @@ sys.path.insert(0, str(BACKEND / "project_templates"))
 import eh_templates as T  # noqa: E402
 from tests._year_base import build_for_solve  # noqa: E402
 
-from services.adequacy.run_assumptions import run_assumptions  # noqa: E402
+from services.adequacy.run_assumptions import (  # noqa: E402
+    fuel_supply_rows,
+    run_assumptions,
+)
 
 
 def _net() -> pypsa.Network:
@@ -418,7 +421,9 @@ GOAL_KEYS = {"mc_draws", "site_archetype"}
 def test_the_study_record_carries_its_assumptions(client, tmp_projects_dir, tid):
     """E2E-TEMPLATES-1: each template's study, run with its inputs missing,
     records every assumed run input its network has (outage, basis, efficiency)."""
-    expected = _keys(run_assumptions(build_for_solve(T, tid), {}, None)) - GOAL_KEYS
+    n = build_for_solve(T, tid)
+    fuel = _keys(fuel_supply_rows(n))
+    expected = (_keys(run_assumptions(n, {}, None)) | fuel) - GOAL_KEYS
     r = client.post(f"/api/projects/from_template/{tid}", params={"name": "record"})
     assert r.status_code == 200, r.text
     try:
@@ -450,6 +455,112 @@ def _poll_until(client, done, timeout=120.0) -> dict:
             return rec
         time.sleep(0.1)
     raise AssertionError("the study record never carried its assumptions")
+
+
+def _site(*carriers, **over) -> pypsa.Network:
+    n = pypsa.Network()
+    n.add("Bus", "ac", carrier="AC")
+    for i, carrier in enumerate(carriers):
+        n.add("Generator", f"g{i}", bus="ac", carrier=carrier, **{"p_nom": 5.0, **over})
+    return n
+
+
+def test_a_site_with_diesels_names_the_store_the_study_does_not_count():
+    (row,) = fuel_supply_rows(_site("diesel", "solar", "Diesel"))
+    assert set(row) == ROW_KEYS
+    assert (row["key"], row["source"]) == ("fuel_storage_onsite", "not_modelled")
+    assert (row["label"], row["shown"]) == (
+        "Shared fuel store of “g0” and “g2”",
+        "not counted",
+    )
+    assert row["reason"] == (
+        "A failure of the fuel store on site would stop all these units at once. "
+        "The reliability diagram counts it, with 0.05 failures a year of 24 h "
+        "each (assumed). This study does not, so its shortfall can be too low."
+    )
+    # Nothing to set, so no "Edit" on the page.
+    assert not any(row[k] for k in ("section", "component", "entity", "field"))
+
+
+def test_a_site_on_a_gas_line_names_the_line_and_no_store():
+    (row,) = fuel_supply_rows(_site("gas"))
+    assert row["label"] == "Shared gas supply line of “g0”"
+    assert row["reason"] == (
+        "A failure of the gas supply line would stop this unit. The reliability "
+        "diagram counts it, with 0.0014 failures a year of 72 h each (assumed). This "
+        "study does not, so its shortfall can be too low."
+    )
+    both = fuel_supply_rows(_site("gas", "diesel"))
+    assert [r["key"] for r in both] == ["fuel_storage_onsite", "gas_supply_line"]
+
+
+@pytest.mark.parametrize(
+    "n",
+    [
+        _site(),
+        _site("solar", "wind", "hydro"),
+        _site("diesel", p_nom=0.0),
+        _site("gas", active=False),
+    ],
+)
+def test_a_site_without_fuelled_units_names_neither(n):
+    assert fuel_supply_rows(n) == []
+
+
+def test_a_unit_to_size_counts_and_an_unserved_load_unit_does_not():
+    n = _site("diesel", p_nom=0.0, p_nom_extendable=True)
+    n.add("Generator", "__voll_l", bus="ac", carrier="diesel", p_nom=1e6)
+    assert [r["label"] for r in fuel_supply_rows(n)] == ["Shared fuel store of “g0”"]
+
+
+def test_only_five_units_are_named():
+    label = lambda k: fuel_supply_rows(_site(*["gas"] * k))[0]["label"]  # noqa: E731
+    assert label(5).endswith("of “g0”, “g1”, “g2”, “g3” and “g4”")
+    assert label(7).endswith("of “g0”, “g1”, “g2”, “g3”, “g4” and 2 more")
+
+
+@pytest.mark.parametrize("on_site", [True, False])
+def test_a_plant_on_the_grid_side_does_not_share_the_sites_line(on_site):
+    n = _site(*["gas"] * on_site)
+    n.add("Bus", "town", carrier="AC")
+    n.add("Generator", "grid_supply", bus="town", carrier="grid", p_nom=1e3)
+    n.add("Generator", "town_plant", bus="town", carrier="gas", p_nom=300.0)
+    n.add("Load", "site", bus="ac", p_set=3.0)
+    n.add(
+        "Link", "grid_import", bus0="town", bus1="ac", p_nom=10.0, carrier="grid_import"
+    )
+    n.links["eh_role"] = "grid_import"
+    labels = [r["label"] for r in fuel_supply_rows(n)]
+    assert labels == ["Shared gas supply line of “g0”"] * on_site
+
+
+def test_a_gas_plant_beside_a_templates_grid_is_not_on_the_sites_line():
+    n = build_for_solve(T, "eh_datacenter")
+    before = fuel_supply_rows(n)
+    n.add(
+        "Generator",
+        "town_plant",
+        bus=n.generators.at["grid_supply", "bus"],
+        carrier="gas",
+        p_nom=300.0,
+    )
+    assert before and fuel_supply_rows(n) == before
+
+
+def test_readiness_does_not_ask_for_the_fuel_store():
+    assert not {"fuel_storage_onsite", "gas_supply_line"} & _keys(
+        run_assumptions(_site("diesel", "gas"), {}, None)
+    )
+
+
+def test_the_report_names_the_fuel_store():
+    from services.reports import chapters as C
+
+    payload = C.template_ledger_payload(
+        {"ledger": []}, {"recorded": True, "rows": fuel_supply_rows(_site("diesel"))}
+    )
+    (row,) = C.template_ledger_table(payload, "/x").rows
+    assert row[:2] == ["Shared fuel store of “g0”", "not counted"]
 
 
 def test_a_recorder_failure_leaves_the_record_saying_not_recorded():
@@ -882,3 +993,27 @@ def test_unreadable_growth_settings_are_logged_and_said_in_the_report(
         "load growth settings could not be read" in r.message and r.exc_info
         for r in caplog.records
     )
+
+
+def test_an_assumed_range_is_one_row_with_both_cases():
+    n = _net()
+    g = n.generators.index[0]
+    for col in ("outage_rate_value", "mttr_hours"):
+        if col in n.generators.columns:
+            n.generators.loc[g, col] = np.nan
+    n.generators["outage_range"] = ""
+    n.generators.loc[g, "outage_range"] = "own"
+    n.generators.loc[g, ["failures_per_year_good", "repair_hours_good"]] = 1.0, 10.0
+    n.generators.loc[g, ["failures_per_year_bad", "repair_hours_bad"]] = 4.0, 100.0
+    rows = run_assumptions(n, {}, None)
+    row = _row(rows, f"outage_range:Generator:{g}")
+    assert row["shown"] == (
+        "good case 1 failures a year, 10 h to repair each; bad case 4 failures a year, 100 h to repair each"
+    )
+    # The carrier's typical rate and repair time are not used for it.
+    assert not [
+        r
+        for r in rows
+        if r["key"].startswith(("outage_rate:", "mttr:"))
+        and g in r["entity"].split(", ")
+    ]

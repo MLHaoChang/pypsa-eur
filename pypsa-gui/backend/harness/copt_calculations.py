@@ -90,14 +90,14 @@ def _residual(n, cfg):
 
     from services.adequacy.copt import must_take_generators, solved_capacity
     from services.adequacy.demand import demand_frame_for
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_loads
 
     snapshots = n.snapshots
-    electrical = set(electrical_columns(n, list(n.buses.index)))
+    electrical = set(electric_loads(n))
     frame = demand_frame_for(n, cfg, demand_scaled_in_place=False)
     demand = np.zeros(len(snapshots))
     for load in n.loads.index:
-        if str(n.loads.at[load, "bus"]) not in electrical:
+        if str(load) not in electrical:
             continue
         if frame is not None and load in frame.columns:
             demand += known(frame[load].reindex(snapshots).to_numpy(dtype=float))
@@ -126,11 +126,10 @@ def _weights(n):
 def _must_take_varies(n):
     """True when the walk gives any must-take generator a per-period capacity."""
     from services.adequacy.copt import _membership_walk
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
 
-    electrical = set(electrical_columns(n, list(n.buses.index)))
     return any(row["source"] == "missing" and series is not None
-               for _g, _cap, series, row in _membership_walk(n, electrical))
+               for _g, _cap, series, row in _membership_walk(n, electric_buses(n)))
 
 
 REFUSED_BASIS_CAP = 20  # entries a refusal forwards; the rest is only counted
