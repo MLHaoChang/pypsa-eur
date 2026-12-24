@@ -110,13 +110,14 @@ def _solved(n) -> bool:
 
 
 def _solve(n, extra_functionality, **kw):
+    from services.solver.committable_ramp import wrap_lp
     from services.solver.link_ports import ensure_link_port_frames
 
     ensure_link_port_frames(n)  # the private copy; study harness #42
     if isinstance(n.snapshots, pd.MultiIndex):
         kw["multi_investment_periods"] = True
     return n.optimize(
-        solver_name="highs", extra_functionality=extra_functionality, **kw
+        solver_name="highs", extra_functionality=wrap_lp(n, extra_functionality), **kw
     )
 
 

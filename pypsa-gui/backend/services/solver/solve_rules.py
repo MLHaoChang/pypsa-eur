@@ -17,7 +17,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from services.solver import whole_numbers
+from services.solver import committable_ramp, whole_numbers
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
+    committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
 }
 
 
