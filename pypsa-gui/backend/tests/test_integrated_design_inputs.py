@@ -52,6 +52,7 @@ RULE_MODULES = {
     "services.adequacy.lole_verdict",
     "services.adequacy.occurrence",
     "services.adequacy.rare_outages",
+    "services.adequacy.rare_groups",
     "services.adequacy.hub_parts",
     "services.adequacy.run_up",
     "services.adequacy.joint_outages",
