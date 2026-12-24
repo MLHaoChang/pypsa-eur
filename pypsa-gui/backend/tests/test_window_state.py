@@ -106,6 +106,35 @@ def test_a_status_just_below_1_is_on():
     assert n.generators_t.start_up["u0"].tolist()[2:] == [0.0, 0.0]
 
 
+@KINDS
+@pytest.mark.parametrize(
+    "unit, load",
+    [
+        # Dearer than buying: it runs no longer than it must.
+        ({"min_up_time": 4, "marginal_cost": 200.0, "up_time_before": 1}, [8.0] * 6),
+        ({"min_down_time": 3}, [8.0, 8.0, 8.0, 0.0, 8.0, 8.0, 8.0, 8.0, 8.0]),
+    ],
+)
+def test_the_minimum_times_hold_with_a_status_just_below_1(
+    kind, unit, load, monkeypatch
+):
+    """The solver returns 0.9999999999999992 for a unit that is on (E1-61)."""
+    from pypsa.optimization.optimize import OptimizationAccessor as Solve
+
+    clean = _windows(_net(load, unit, kind=kind, modules=1), None)
+    n, plain, seen = _net(load, unit, kind=kind, modules=1), Solve.assign_solution, []
+
+    def assign(self, *args, **kwargs):
+        plain(self, *args, **kwargs)
+        status = _of(n).status
+        status[status > 0.5] = 0.9999999999999992
+        seen.append(status["u0"].max())
+
+    monkeypatch.setattr(Solve, "assign_solution", assign)
+    assert _windows(n, 2) == clean
+    assert len(seen) > 1 and seen[0] == 0.9999999999999992
+
+
 @pytest.mark.parametrize("ramp", [None, 0.3])
 @pytest.mark.parametrize(
     "load, whole, cut",
