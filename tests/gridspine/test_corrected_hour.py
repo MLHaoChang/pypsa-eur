@@ -192,9 +192,11 @@ def test_the_stored_dispatch_is_used_for_its_own_hour_and_dispatch_only(tmp_path
     for args in ((1, 19, rows()), (2, 18, rows()), (1, 18, other), (1, 18, off)):
         held = cs.hour_reactive(tmp_path, *args)
         assert held.setpoints is None and "does not cover this hour" in held.why
-    store(tmp_path, campus_sha256="another campus file")
-    held = cs.hour_reactive(tmp_path, 1, 18, rows())
-    assert held.setpoints is None and "does not cover this hour" in held.why
+    for mine, stored in (("own", "another campus file"), (None, None)):
+        store(tmp_path, campus_sha256=stored)
+        (tmp_path / cs.CAMPUS_MANIFEST).write_text(json.dumps({"campus_sha256": mine}))
+        held = cs.hour_reactive(tmp_path, 1, 18, rows())
+        assert held.setpoints is None and "does not cover this hour" in held.why
     store(tmp_path, converged=False)
     assert "no solution" in cs.hour_reactive(tmp_path, 1, 18, rows()).why
 
