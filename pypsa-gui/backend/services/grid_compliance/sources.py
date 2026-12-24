@@ -55,6 +55,13 @@ BOTH_CHANGED = "Out of date: the campus inputs and the project's grid code chang
 GRID_CODE_UNKNOWN = (
     "Out of date: this campus run could not be compared with the project's grid code."
 )
+#: The run is older than a check the app makes now; none of its inputs need have changed.
+OLDER_THAN = {
+    "chosen_hours": "Out of date: this campus run is from before the app judged every hour.",
+    "links_unchecked": "Out of date: this campus run is from before the app checked whether two links are one "
+    "connection.",
+    "unit_not_built": "Out of date: this campus run counts a unit that the solve did not build.",
+}
 
 
 def judged_against_run(project, tables: list[Table]) -> list[Table] | OutOfDate:
@@ -74,6 +81,7 @@ def judged_against_run(project, tables: list[Table]) -> list[Table] | OutOfDate:
         if inputs
         else ([GRID_CODE_CHANGED] if code else [])
     )
+    reasons += [text for name, text in OLDER_THAN.items() if name in changes]
     if ce.RUN_GRID_CODE_UNKNOWN in changes:
         reasons.append(GRID_CODE_UNKNOWN)
     return OutOfDate(" ".join(reasons), tables)
