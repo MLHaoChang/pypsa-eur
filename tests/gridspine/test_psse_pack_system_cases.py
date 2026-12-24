@@ -1187,10 +1187,11 @@ def test_a_dispatch_point_with_its_own_dyr_record_is_refused(tmp_path):
 
 #: sha256 of the plant pack's manifest.json, which holds every other file's, as
 #: origin/master 7f170830 wrote it under ``_ieee_thevenin``, but for the DEGOV1
-#: droop and K, since then on the machine's MBASE (engine check E3-06)
+#: droop and K, since then on the machine's MBASE (engine check E3-06), and
+#: the governor, since then a published one (E3-05)
 MASTER_MANIFEST = {
-    "gfm": "23ce8eece5036489644d1ba868154b5f47150d7ad52cde0778fabaf718fa3628",
-    "gfl": "e8ddb6e7c400dcfc7da43ae7872d6c005cfee01cee2617e8db5d7d07acfa3f03",
+    "gfm": "8065a92f2b9852e24688400069f4991c4ebe118cd94f357f4c80c0322f9b4b1a",
+    "gfl": "853603d874ce22edeae7e7ec655c9f189598a5357e1de2ef22bca504faf8835c",
 }
 
 
