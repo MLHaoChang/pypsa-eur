@@ -133,6 +133,7 @@ def _outage_rows(n) -> list[dict]:
         _is_set,
         resolve_outage_params,
     )
+    from services.adequacy.rare_outages import quoted
 
     from services.solver.storage_inventory import SPLIT, list_storages
 
@@ -197,8 +198,11 @@ def _outage_rows(n) -> list[dict]:
                         else ". The repair time is the asset's own"
                     )
                 if ignored := [x for x in names if x in unused_basis]:
+                    one = len(ignored) == 1
                     reason += (
-                        f". The rate basis entered on {', '.join(ignored)} is not used"
+                        f". The rate basis entered on {quoted(ignored)} is not used, because "
+                        f"{'it has' if one else 'they have'} no outage rate of "
+                        f"{'its' if one else 'their'} own. To use it, enter a rate too"
                     )
                 out.append(
                     _row(

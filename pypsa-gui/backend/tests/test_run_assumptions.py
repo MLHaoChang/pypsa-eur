@@ -141,7 +141,26 @@ def test_a_library_rate_beside_the_assets_own_repair_time_names_the_rate_alone()
     ]
     row = _row(with_basis, "outage_rate:Generator:gas:own_repair_time")
     assert row["reason"].endswith(
-        ". The repair time is the asset's own. The rate basis entered on gt is not used"
+        ". The repair time is the asset's own. The rate basis entered on “gt” is not used, "
+        "because it has no outage rate of its own. To use it, enter a rate too"
+    )
+
+
+def test_the_assets_whose_basis_is_not_used_are_named_up_to_five():
+    n = _net()
+    for i in range(6):
+        n.add(
+            "Generator",
+            f"b{i}",
+            bus=n.generators.at["gt", "bus"],
+            carrier="gas",
+            p_nom=1.0,
+        )
+    n.generators.loc[[f"b{i}" for i in range(6)], "outage_rate_basis"] = "FOR"
+    row = _row(run_assumptions(n, {}, None), "outage_rate:Generator:gas")
+    assert row["reason"].endswith(
+        ". The rate basis entered on “b0”, “b1”, “b2”, “b3”, “b4” and 1 more is not used, "
+        "because they have no outage rate of their own. To use it, enter a rate too"
     )
 
 

@@ -376,7 +376,7 @@ describe('McPanel', () => {
     await openPanel()
     const chip = await screen.findByTestId('mc-ram-note')
     expect(chip.textContent).toBe('1 library · 1 asset · storage 1 library')
-    expect(chip.getAttribute('title')).toMatch(/lib_gas: carrier_default/)
+    expect(chip.getAttribute('title')).toMatch(/lib_gas: from the library \(NERC/)
     expect(chip.getAttribute('title')).toMatch(/not full RAM\/CMMS/)
   })
 

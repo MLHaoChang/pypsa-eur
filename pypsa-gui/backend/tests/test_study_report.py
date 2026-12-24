@@ -335,9 +335,9 @@ def test_the_outage_data_gaps_read_as_sentences(count):
     assert said == [
         f"{who} an outage rate, rate basis or repair time of {own} own with no recorded "
         "source: every reliability number here rests on them",
-        f"{who} a rate basis or a repair time of {own} own that is not used. The "
-        "outage-data record gives the reason for each asset: most often the outage rate "
-        "is missing beside it.",
+        f"{who} a rate basis or a repair time of {own} own that {'is' if count == 1 else 'are'} not "
+        f"used. To use {'it' if count == 1 else 'them'}, enter an outage rate too, and a repair time "
+        "above 0 h. The studies never use the repair time of a storage.",
         f"{who} a recorded outage rate, rate basis or repair time that is not the value "
         "the study uses",
     ]

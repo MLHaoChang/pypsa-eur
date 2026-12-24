@@ -297,8 +297,14 @@ export function ramChipTitle(
   const lines: string[] = []
   const fmt = (e: RateProvenanceEntry) => {
     const cite = e.library_citation ? ` (${e.library_citation})` : ''
-    const own = e.mttr_source === 'asset' ? ", the asset's own repair time" : ''
-    return `${e.name}: ${e.rate_source}${cite}${own}`
+    if (e.rate_source === 'carrier_default') {
+      return e.mttr_source === 'asset'
+        ? `${e.name}: rate from the library${cite}, repair time from the asset`
+        : `${e.name}: from the library${cite}`
+    }
+    if (e.rate_source === 'asset') return `${e.name}: from the asset${cite}`
+    if (e.rate_source === 'missing') return `${e.name}: no outage rate`
+    return `${e.name}: ${e.rate_source}${cite}`
   }
   const units = p?.units_provenance ?? []
   if (units.length) {
