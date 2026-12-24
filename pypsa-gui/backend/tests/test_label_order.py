@@ -13,7 +13,7 @@ import xarray as xr
 from linopy import expressions
 
 from services.failure_taxonomy import classify_failure
-from services.solver import inactive_parts, label_order, ramp_limits, solve_rules
+from services.solver import label_order, ramp_limits, solve_rules
 from services.solver_service import SolverConfig, run_simulation
 
 #: A cost for the eight hours of the study, as the cost per year that the app takes.
@@ -194,7 +194,6 @@ def test_numbers_and_expressions_go_by_name():
 def test_installed_once_and_everywhere():
     before = expressions.merge
     label_order.install()
-    inactive_parts.install()
     assert expressions.merge is before
     from pypsa.optimization import constraints, global_constraints, optimize
 
