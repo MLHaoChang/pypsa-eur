@@ -168,9 +168,23 @@ describe('TakeDesign', () => {
     show()
     const d = await ask()
     await d.findByText(lists.eh_datacenter.headline)
+    let answer: () => void = () => {}
+    const before = http.get.getMockImplementation()!
+    http.get.mockImplementation(async (url: string) => {
+      if (url === `${URL}/take`) await new Promise<void>(r => { answer = r })
+      return before(url)
+    })
     list = { ...lists.eh_datacenter, headline: 'The design adds 4 units for € 20 m.', seen: 'another' }
+    // As a real click does, and the button is off a moment later.
+    lastOf(d).focus()
     fireEvent.click(lastOf(d))
     await d.findByText('The project has changed since this list was made.')
+    // The old list is gone before the new one is there: nobody can agree to it.
+    await d.findByText('Reading what changes…')
+    expect(d.queryByText(lists.eh_datacenter.headline)).toBeNull()
+    expect(lastOf(d).disabled).toBe(true)
+    http.get.mockImplementation(before)
+    answer()
     expect(document.activeElement).toBe(d.getByRole('button', { name: 'Cancel' }))
     await d.findByText('The design adds 4 units for € 20 m.')
     expect(actions.saveProjectQuietly).not.toHaveBeenCalled()
