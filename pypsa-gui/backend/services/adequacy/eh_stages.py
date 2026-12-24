@@ -94,6 +94,8 @@ class FixedPlanSnapshot:
     # the screening's fidelity note (profiled units beyond K_EXACT netted).
     screening_units: list = field(default_factory=list)
     copt_fidelity_note: str | None = None
+    # What the screening counts (``scope_statements``), None without one.
+    copt_scope: dict | None = None
     # Composed and bounded critical pockets (``critical_feeders.Pocket``), per snapshot;
     # the certification adds their loss of supply to the MC LOLE.
     critical_pockets: list = field(default_factory=list)
@@ -125,9 +127,15 @@ class ImportLinkModel:
     basis: str | None = None
     source: str = "missing"
     reason: str | None = None  # why firm_block when data exists but is unusable
+    # The Link whose unit samples this one too: both are one cable or
+    # transformer (``physical_connection``).
+    drawn_with: str | None = None
 
     def as_payload(self) -> dict:
-        return dataclasses.asdict(self)
+        out = dataclasses.asdict(self)
+        if self.drawn_with is None:
+            del out["drawn_with"]
+        return out
 
 
 @dataclass
@@ -754,6 +762,8 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             f"outage rate outside [0, 1) on import Link(s): {', '.join(bad)}. "
             "An outage rate is a probability-like unavailability; fix the "
             "value (or clear it) before certifying the hub.")
+    import_units = _one_unit_per_connection(n, models, import_units, link_grid,
+                                            common_mode)
     scope = FleetScope(mode="hub_side", note="", import_links=list(links),
                        excluded_buses=excluded, excluded_units=sorted(units),
                        import_firm_mw=firm, import_cap_mw=cap_total,
@@ -767,6 +777,65 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                            "are modelled on identified import Links only"))
     scope.note = _scope_note(scope)
     return scope
+
+
+def _one_unit_per_connection(n, models, units, link_grid, common_mode) -> list:
+    """``units`` with the Links of one ``physical_connection`` as one unit, in
+    the first one's place: they are one cable or transformer, so they fail
+    together and their sizes add per hour. Two different statements about one
+    connection are refused by name. A Link without a size stays out of it, and
+    a site without the column keeps every unit."""
+    from services.adequacy.grid_connection import connection_groups
+    from services.adequacy.occurrence import OutageRateError
+
+    texts = connection_groups(n, [m.name for m in models if m.model != "islanded"])
+    if len(set(texts.values())) == len(texts):
+        return units
+    by_unit = {u.name: u for u in units}
+    first: dict = {}
+    for m in models:
+        text = texts.get(m.name)
+        if text is None:
+            continue
+        lead = first.setdefault(text, m)
+        if lead is m:
+            continue
+        if lead.model == m.model != "sampled_unit":
+            continue  # nothing is drawn for either
+        entered = (f"The links “{lead.name}” and “{m.name}” are entered as one "
+                   f"connection (“{text}”), but ")
+        side = [link_grid.get(x.name, {}).get("comp") for x in (lead, m)]
+        if None not in side and side[0] != side[1]:
+            raise OutageRateError(
+                f"{entered}they do not join the same two buses. Correct their "
+                "buses, or give each a different text in “Physical connection”.")
+        if ((lead.model, lead.q, lead.mttr_hours, lead.basis)
+                != (m.model, m.q, m.mttr_hours, m.basis)):
+            raise OutageRateError(
+                f"{entered}their outage data differ. Enter the same outage data "
+                "on both, or give each a different text in “Physical "
+                "connection”.")
+        events = [[(e["rate"], e["mttr_hours"]) for e in common_mode
+                   if e["link"] == x.name] for x in (lead, m)]
+        if events[0] != events[1]:
+            raise OutageRateError(
+                f"{entered}their outage data for failures together with the grid "
+                "differ. Enter the same data on both, or give each a different "
+                "text in “Physical connection”.")
+        a, b = by_unit[f"link:{lead.name}"], by_unit.pop(f"link:{m.name}")
+        size = [u.capacity_mw if u.capacity_series is None else u.capacity_series
+                for u in (a, b)]
+        total = size[0] + size[1]
+        by_unit[a.name] = dataclasses.replace(
+            a, capacity_mw=float(np.max(total)),
+            capacity_series=None if np.ndim(total) == 0 else total)
+        m.drawn_with = lead.name
+        for e in common_mode:
+            if e["link"] == m.name and any(
+                    x["link"] == lead.name and x["applied"] for x in common_mode):
+                e["applied"] = False
+                e["reason"] = f"the same connection as {lead.name}, whose event counts"
+    return [by_unit[u.name] for u in units if u.name in by_unit]
 
 
 def _link_value(ldf, lk: str, col: str):
@@ -1084,9 +1153,10 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
             common_mode=tuple(area_cm),
             grid=grid,
             import_idx=tuple(unit_pos[f"link:{lk}"] for lk in links
-                             if lk in sampled_links),
+                             if f"link:{lk}" in unit_pos),
             firm_import_mw=np.ascontiguousarray(firm),
             delivery_ratio=np.ascontiguousarray(ratio),
+            firm_links=tuple(lk for lk in links if lk not in sampled_links),
             stream=k))
         entry = {"area": k, "links": links, "buses": sorted(keep),
                  "sampled": grid is not None and bool(grid.units), "reason": why,
@@ -1355,6 +1425,56 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     return {**base_analysis, "metrics": metrics, "rows": rows}, base_units, note
 
 
+def something_fails(zonal) -> bool:
+    """Whether a grid area holds an outage to draw; one that is only limited
+    in size does not."""
+    return zonal is not None and any(
+        a.common_mode or (a.grid is not None and a.grid.units) for a in zonal.areas)
+
+
+def scope_fleet(network, scope: FleetScope, *, cfg=None,
+               import_model: str = "auto"):
+    """
+    The site as ``scope`` sees it → ``(inputs, zonal)``: the hub's fleet and
+    residual, and the two-area inputs when the grid behind a Link can be
+    sampled (else ``None``). The one way the screening reads a network,
+    behind both ``freeze_fixed_plan`` and ``/results/copt``. Call under the
+    PyPSAService lock.
+    """
+    from services.adequacy.link_supply import assemble_fleet
+
+    # Adequacy loops 01 (Q1 = a): the loops' own assembly of units, residual
+    # and notes, on the caller's scope.
+    inputs = assemble_fleet(network, scope, cfg=cfg)
+    zonal, why = None, None
+    if scope.mode == "hub_side":
+        if import_model == "auto":
+            zonal, why = _grid_areas(network, cfg, scope, inputs)
+        # Review of WP4 (B1): only the "auto" path builds the chains.
+        for e in scope.common_mode:
+            if e["applied"] and e["area"] is None:
+                e["applied"] = False
+                e["reason"] = (
+                    f"import_model={import_model}: common-mode events "
+                    "are modelled only on the default 'auto' path")
+        # AFTER the loop: the note states import_firmness, which
+        # reads the `applied` flags the loop may just have cleared.
+        scope.note = _scope_note(scope, why)
+    return inputs, zonal
+
+
+def exact_headline(metrics: dict, exact: dict) -> dict:
+    """The screening's ``metrics`` with the totals of ``exact``
+    (``mc_zonal.exact_import_metrics``): behind a sampled grid the screening
+    itself holds the grid at its average surplus, which only ranks. Its own
+    totals stay as ``ranking_totals``."""
+    keys = ("lole_hours", "eue_mwh", "lolp_max", "by_period")
+    return {**{k: v for k, v in metrics.items() if k != "lolp_max_is_upper_bound"},
+            **{k: exact[k] for k in keys},
+            "ranking_totals": {k: metrics[k] for k in keys},
+            "import_exact": exact}
+
+
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                       import_model: str = "auto",
                       boundary: dict | None = None) -> FixedPlanSnapshot:
@@ -1380,7 +1500,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
     """
-    from services.adequacy.link_supply import assemble_fleet
+    from services.adequacy.scope_statements import scope_statements, with_rounding
 
     if import_model not in ("auto", "sampled_unit", "firm_block"):
         raise ValueError(f"unknown import_model {import_model!r}")
@@ -1393,25 +1513,8 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                      if overlay is not None
                      else FleetScope(mode="whole_network",
                                      note="no import overlay given"))
-            # Adequacy loops 01 (Q1 = a): the loops' own assembly of units,
-            # residual and notes, on this route's scope (pack overlay and
-            # carrier fallback).
-            inputs = assemble_fleet(network, scope, cfg=cfg)
-            if scope.mode == "hub_side":
-                why = None
-                if import_model == "auto":
-                    snap.zonal_inputs, why = _grid_areas(network, cfg, scope,
-                                                         inputs)
-                # Review of WP4 (B1): only the "auto" path builds the chains.
-                for e in scope.common_mode:
-                    if e["applied"] and e["area"] is None:
-                        e["applied"] = False
-                        e["reason"] = (
-                            f"import_model={import_model}: common-mode events "
-                            "are modelled only on the default 'auto' path")
-                # AFTER the loop: the note states import_firmness, which
-                # reads the `applied` flags the loop may just have cleared.
-                scope.note = _scope_note(scope, why)
+            inputs, snap.zonal_inputs = scope_fleet(
+                network, scope, cfg=cfg, import_model=import_model)
             snap.critical_pockets = _critical_pockets(network, scope, inputs,
                                                       cfg=cfg)
             from services.adequacy import critical_feeders as cf
@@ -1421,10 +1524,11 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
             return snap
+        said = scope_statements(
+            network, scope, snap.zonal_inputs,
+            cf.left_out_feeders(scope.critical_feeders, snap.critical_pockets, inputs))
     snap.scope = scope.as_payload()
-    if not inputs.units and snap.zonal_inputs is not None and any(
-            a.common_mode or (a.grid is not None and a.grid.units)
-            for a in snap.zonal_inputs.areas):
+    if not inputs.units and something_fails(snap.zonal_inputs):
         # Nothing sampled on the hub side, but the grid behind a firm Link
         # is: the two-area MC can still certify; the COPT has no unit to rank.
         snap.mc_inputs = inputs
@@ -1455,13 +1559,15 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         if snap.zonal_inputs is not None:
             from services.adequacy.mc_zonal import exact_import_metrics
             try:
-                snap.copt_metrics["import_exact"] = exact_import_metrics(
-                    snap.zonal_inputs)
+                exact = exact_import_metrics(snap.zonal_inputs)
+                snap.copt_metrics = exact_headline(snap.copt_metrics, exact)
+                said = with_rounding(said, exact)
             except Exception as exc:  # noqa: BLE001 — disclosed, not fatal
                 logger.exception("EH exact import metric failed")
                 snap.copt_metrics["import_exact"] = {
                     "lole_hours": None, "eue_mwh": None,
                     "note": f"exact import metric not computed: {exc}"}
+        snap.copt_scope = {"mode": scope.mode, "statements": said}
     except Exception as exc:  # noqa: BLE001
         logger.exception("EH fixed-plan COPT screening failed")
         snap.copt_error = f"COPT screening failed: {exc}"

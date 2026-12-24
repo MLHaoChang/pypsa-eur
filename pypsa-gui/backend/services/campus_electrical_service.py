@@ -2989,6 +2989,8 @@ def run_island_study(project, scenarios=None) -> dict:
         real = dataclasses.replace(cfg, discount_rate=rates_in_force(cfg).real(), inflation_rate=0.0)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
+    if line_losses.solve_kwargs(cfg) and (names := line_losses.without_a_largest_size(n)):
+        raise HTTPException(status_code=422, detail=line_losses.largest_size_message(names))
     try:
         out = island_study(n, island, scenarios=scenarios, solve=lambda net, rows, **kw: _default_solve(
             net, battery_wear.wrap_lp(net, rows, real), **line_losses.solve_kwargs(cfg), **kw))

@@ -5,8 +5,9 @@ Design: spec §§3.1, 3.3, 5.3; plan 2026-08-28-fmea-phase2-copt.md. This is
 the classical Billinton–Allan construction with the review's corrections
 baked in:
 
-* **Thermal-only, storage-excluded, network-free.** StorageUnits, Stores,
-  Links and imports never enter — a SCREENING number
+* **Storage-excluded, no line or link limits inside the fleet it is given.**
+  StorageUnits and Stores never enter; a grid Link enters as a unit when the
+  caller's scope reads it so (``link_supply``) — a SCREENING number
   (fidelity="analytic_convolution"), never comparable to a statutory
   standard. Its divergence from the storage-aware LP proxy is the product:
   a large gap means storage/network carry the adequacy, which is exactly

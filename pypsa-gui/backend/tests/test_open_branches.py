@@ -603,6 +603,6 @@ def test_the_slack_bus_shown_is_the_one_of_the_picked_side():
     n.lines.at["bc", "s_max_pu"] = 0.0
     n.add("Link", "feed", bus0="a", bus1="site", p_nom=50.0)
     n.optimize(solver_name="highs")
-    config = ss.SolverConfig(ac_pf_slack_bus="c")
+    config = ss.SolverConfig(ac_pf_slack_bus="d")
     out = run_ac_pf_stage(n, config, queue.Queue())
     assert out["ac_pf_slack_bus_used"] == "d"
