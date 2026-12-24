@@ -12,12 +12,10 @@ import numpy as np
 import pytest
 
 from services.adequacy.mc import MCInputs, ReliefControl, StorageSpec, simulate
-from tests.test_adequacy_pocket_send_back import (  # noqa: F401  (a fixture)
-    H,
-    _pocket,
-    _unit,
-    out_hours,
-)
+from tests import test_adequacy_pocket_send_back as send_back
+from tests.test_adequacy_pocket_send_back import H, _pocket, _unit
+
+out_hours = send_back.out_hours  # the fixture
 
 STEPS = pytest.mark.parametrize("step", [None, 1.0])
 CONTROL = ReliefControl(protects=("a", "b"), response_s=1.0, failure_on_demand=0.0)
@@ -45,7 +43,7 @@ def _hours(spec, load, units, stores, step=None, soc=1.0):
 
 
 @STEPS
-def test_a_surplus_that_never_gets_out_is_no_failure(out_hours, step):  # noqa: F811
+def test_a_surplus_that_never_gets_out_is_no_failure(out_hours, step):
     """Nothing is out. The bus has 5 MW to spare behind a one-way feeder, so the hub lacks 12 - 10 = 2 MW as planned,
     and its battery gives them. Without the feeder's limit in the plan the 2 MW would look like a failure."""
     out_hours()
@@ -58,7 +56,7 @@ def test_a_surplus_that_never_gets_out_is_no_failure(out_hours, step):  # noqa: 
 
 
 @STEPS
-def test_the_plan_counts_only_the_surplus_that_leaves(out_hours, step):  # noqa: F811
+def test_the_plan_counts_only_the_surplus_that_leaves(out_hours, step):
     """The bus has 5 MW to spare and 2 may leave. With both connections in, 15 - 2 - 12 = 1 MW is planned; one out,
     7 are missing. Its battery gives the 1 and 6 are held."""
     out_hours(a=range(2))
@@ -73,7 +71,7 @@ def test_the_plan_counts_only_the_surplus_that_leaves(out_hours, step):  # noqa:
 @pytest.mark.parametrize("eff, mwh", [(1.0, 8.0), (0.5, 11.0)])
 def test_two_batteries_of_which_one_is_held_share_one_way_back(
     out_hours, step, eff, mwh
-):  # noqa: F811
+):
     """24 MW of load, two connections of 10, one out: 4 planned, 14 missing. Both batteries serve the 4, only the one
     with a control the other 10, and together they send 6 MW, not 6 for each part."""
     out_hours(a=range(2))
@@ -88,7 +86,7 @@ def test_two_batteries_of_which_one_is_held_share_one_way_back(
 
 
 @STEPS
-def test_a_unit_behind_the_feeder_that_fails_is_one(out_hours, step):  # noqa: F811
+def test_a_unit_behind_the_feeder_that_fails_is_one(out_hours, step):
     """It sent 5 MW, which arrived as 4. Out for 3 h, the bus takes 3 MW instead: 15 - 10 = 5 MW are missing against 1
     planned (15 - 3 - 4 - 10 is below 0: none). Held, all 5 are missing."""
     out_hours(own=range(3))
@@ -116,7 +114,7 @@ def test_a_unit_behind_the_feeder_that_fails_is_one(out_hours, step):  # noqa: F
 )
 def test_the_way_back_limits_a_battery_with_and_without_a_control(
     out_hours, step, eff, control, mwh
-):  # noqa: F811
+):
     out_hours(a=range(2))
     spec = _pocket(0.0, 20.0, [6.0], stores=("bat",), back_eff=(np.full(H, eff),))
     units = [_unit("a", 10.0, 0.1), _unit("b", 10.0, 0.1)]
@@ -181,7 +179,7 @@ def _reference(up, own, load, into, back, residual, link, bat, control, soc):
 @pytest.mark.parametrize("case", range(40))
 def test_against_an_hourly_dispatch_written_for_this_test(
     out_hours, case, control, step
-):  # noqa: F811
+):
     rng = np.random.default_rng(1000 + case)
     names = ("f", "away", "own", "a", "b")
     gone = {x: np.flatnonzero(rng.random(H) < 0.3) for x in names}
