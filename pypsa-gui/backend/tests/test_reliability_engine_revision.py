@@ -111,6 +111,15 @@ def test_the_battery_rule_marks_a_study_of_revision_2(net, marked):
     assert R.outdated(_record(**{R.ENGINE_KEY: 2}), net()) is marked
 
 
+@pytest.mark.parametrize("made_with, marked", [(6, True), (7, False), (8, False)])
+def test_a_later_revision_leaves_the_battery_rules_studies_alone(
+    monkeypatch, made_with, marked
+):
+    """Revision 7 is the battery rule: once a higher one exists, a study made with 7 or 8 has it."""
+    monkeypatch.setattr(R, "ENGINE_REVISION", 9)
+    assert R.outdated(_record(**{R.ENGINE_KEY: made_with}), _battery_net()) is marked
+
+
 def test_the_battery_rule_marks_a_study_the_first_correction_spares():
     """A site with a grid supply but no import link: only the unknown connection can change its figures."""
     n = _battery_net(tie=None)
