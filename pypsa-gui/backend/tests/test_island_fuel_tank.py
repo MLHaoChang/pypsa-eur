@@ -268,6 +268,7 @@ def test_only_an_entered_tank_reaches_the_solve(source, mw):
     n = _net(("g0", "diesel", 0.0, 0.4))
     n.generators.loc["g0", ["p_nom_extendable", "capital_cost"]] = [True, 1.0]
     island = _island(n, fuel_tank_mwh=600.0, tank_source=source)
+    island["units"]["g0"]["values"]["unit_mw"] = 5.0
     assert n.optimize(
         solver_name="highs", extra_functionality=I.island_extra_functionality(island)
     ) == ("ok", "optimal")
