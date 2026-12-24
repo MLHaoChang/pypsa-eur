@@ -220,7 +220,11 @@ def import_hours(n, links) -> dict[str, tuple[np.ndarray, str | None, np.ndarray
                 else [f"no open connection leads from “{site}” to a load"]
             ),
         ]
-        out[name] = (fed & on, " and ".join(why) or None, fed & ~on & charges[str(site)])
+        out[name] = (
+            fed & on,
+            " and ".join(why) or None,
+            fed & ~on & charges[str(site)],
+        )
     return out
 
 
