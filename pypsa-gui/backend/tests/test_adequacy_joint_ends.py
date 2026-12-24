@@ -51,7 +51,7 @@ def test_the_bad_end_is_the_one_with_more_hours_short(load, bad):
     assert good < mean < worst
 
 
-def _check(goal, inputs, stop=None):
+def _check(goal, inputs, average=False):
     ranged = joint_ends.ranged_plants([inputs])
 
     def at(ends):
@@ -73,6 +73,7 @@ def _check(goal, inputs, stop=None):
         goal_of=goal_of,
         inputs=inputs,
         stop_event=threading.Event(),
+        shown=at({}) if average else None,
     )
 
 
@@ -103,6 +104,86 @@ def test_reached_has_to_survive_the_bad_end():
         "emergency diesel engines" in x and "independently" in x for x in said["notes"]
     )
     assert _check(low * 0.8, inputs)[1]["verdict"] == "miss"
+
+
+def test_the_hours_shown_are_the_averages_and_the_ends_decide():
+    inputs = _inputs(30.0)
+    ends = joint_ends.plant_ends(inputs)["plant"]
+    low, mean, high = (
+        joint_ends._hours_short(
+            inputs, joint_ends.fleet_with(inputs, {("plants", "plant"): e}).units
+        )
+        for e in (ends.good, "mean", ends.bad)
+    )
+    between = (mean + high) / 2  # the average reaches this goal, the bad end does not
+    plain = _check(between, inputs)
+    metrics, goal, said = _check(between, inputs, average=True)
+    assert goal["verdict"] == plain[1]["verdict"] == "not_confident"
+    assert metrics["lole_hours"] == pytest.approx(mean, rel=0.05)
+    assert plain[0]["lole_hours"] == pytest.approx(high, rel=0.05)
+    assert metrics["lole_ci"][0] <= low <= high <= metrics["lole_ci"][1]
+    assert said["average_case"]["lole_h_per_year"] == metrics["lole_hours"]
+    good, bad = (said[k]["lole_h_per_year"] for k in ("good_case", "bad_case"))
+    assert said["figure"] == (
+        f"{mean_words(metrics['lole_hours'])} h a year ({mean_words(good)} in the good case, "
+        f"{mean_words(bad)} in the bad case)"
+    )
+    assert said["notes"][0] == (
+        "Other figures of this study, such as the unserved energy, are for the average of the figures for failures of "
+        "several units at the same time."
+    )
+
+
+mean_words = range_text._hours
+
+
+def test_a_staged_plan_shows_the_averages_hours_in_each_period():
+    def stages(*hours, verdict):
+        rows = [
+            {
+                "period": str(p),
+                "verdict": verdict,
+                "lole_h_per_year": h,
+                "lole_ci_h_per_year": [h - 1, h + 1],
+            }
+            for p, h in zip((2030, 2040), hours)
+        ]
+        return {"stages": rows, "worst_stage": rows[1]}
+
+    judged = stages(5.0, 9.0, verdict="inconclusive")
+    out = range_certificate._hours_of(judged, stages(3.0, 6.0, verdict="pass"))
+    assert [s["lole_h_per_year"] for s in out["stages"]] == [3.0, 6.0]
+    assert [s["lole_ci_h_per_year"] for s in out["stages"]] == [[2, 6], [5, 10]]
+    assert {s["verdict"] for s in out["stages"]} == {"inconclusive"}
+    assert out["worst_stage"] == out["stages"][1]
+    assert range_certificate._hours_of({"verdict": "pass"}, None) == {"verdict": "pass"}
+
+
+def test_the_study_shows_the_average_and_both_ends():
+    from tests.test_adequacy_range_certificate import _certificate, _hub
+
+    n = _hub()
+    n.generators.loc["local0", ["outage_rate_value", "mttr_hours"]] = [0.05, 50.0]
+    n.generators.loc["local0", "outage_rate_basis"] = "FOR"
+    plain = _certificate(n)
+    n.generators["p_nom_mod"] = 0.0
+    n.generators.loc["local0", "p_nom_mod"] = n.generators.at["local0", "p_nom"] / 4
+    payload = _certificate(n)
+    said = payload["assumed_ranges"]
+    years = payload["horizon_years"]
+    assert "assumed_ranges" not in plain
+    assert payload["lole_h_per_horizon"] / years == pytest.approx(
+        said["average_case"]["lole_h_per_year"]
+    )
+    assert (
+        said["good_case"]["lole_h_per_year"]
+        <= said["average_case"]["lole_h_per_year"]
+        <= said["bad_case"]["lole_h_per_year"]
+    )
+    assert said["plants"] == [
+        {"name": "local0", "units": 4, "good": "low", "bad": "high"}
+    ]
+    assert "_note" not in payload
 
 
 def test_more_units_than_the_survey_knows_are_said():

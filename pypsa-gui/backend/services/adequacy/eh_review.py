@@ -74,6 +74,7 @@ def _assumed(cert: dict) -> dict | None:
 
     return {"good_h_per_year": hours("good_case"),
             "bad_h_per_year": None if said.get("cause") == "no_bad_end" else hours("bad_case"),
+            **({"average_h_per_year": average} if (average := hours("average_case")) is not None else {}),
             "text": _stored_text(said.get("text"), 2000) or None, "figure": _stored_text(said.get("figure"), 200),
             **({"period": hours_period, "good_period": good_period}
                if (hours_period := _stored_text(said.get("period"), 40))

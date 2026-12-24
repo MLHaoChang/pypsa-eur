@@ -34,7 +34,7 @@ def test_the_result_names_the_plant_that_counts_as_one_unit():
         _net(big={}, split={"p_nom_mod": 10.0}, safe={"outage_rate_value": 0.0})
     )["one_unit"]
     assert found == {
-        "rows": [{"name": "big", "mw": 40.0, "units": 1}],
+        "rows": [{"name": "big", "mw": 40.0, "units": 1, "sizes": ""}],
         "text": ", if the 40 MW of “big” are one unit (assumed)",
     }
 
@@ -62,7 +62,10 @@ def test_a_size_that_was_entered_says_nothing():
 def test_several_plants_are_named_up_to_a_few(count, text):
     assert (
         assumed_text(
-            [{"name": "abcde"[i], "mw": i + 1.0, "units": 1} for i in range(count)]
+            [
+                {"name": "abcde"[i], "mw": i + 1.0, "units": 1, "sizes": ""}
+                for i in range(count)
+            ]
         )
         == text
     )
@@ -72,7 +75,7 @@ def test_a_size_the_app_assumed_itself_is_said_as_it_is():
     n = _net(big={}, sized={"p_nom": 36.67})
     island = {"units": {"sized": {"unit_mw": {"value": 10.0, "source": "assumed"}}}}
     assert _result(n, island=island)["one_unit"]["text"] == (
-        ", if the 40 MW of “big” are one unit and the 36.67 MW of “sized” are 4 units (assumed)"
+        ", if the 40 MW of “big” are one unit and the 36.67 MW of “sized” are 4 units, 3 x 10 MW and 6.67 MW (assumed)"
     )
     rows = [
         r

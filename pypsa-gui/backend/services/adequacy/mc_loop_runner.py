@@ -386,13 +386,15 @@ def start_mc(
                         case)
 
                 # The run above has the average joint failures of a plant's
-                # units, which the capacity credits start from.
-                bad = {k: r.bad or r.good for k, (r, _key) in ranged.items()}
-                if any(c == range_certificate.PLANTS for c, _name in ranged):
-                    metrics = at(bad)
+                # units, which the capacity credits start from; its hours are
+                # shown, the bad end decides.
+                plants = any(c == range_certificate.PLANTS for c, _name in ranged)
+                shown = metrics if plants else None
+                if plants:
+                    metrics = at({k: r.bad or r.good for k, (r, _key) in ranged.items()})
                 metrics, goal, assumed = range_certificate.check(
                     metrics, at, ranged, alike=alike, goal_of=goal_of,
-                    inputs=inputs, stop_event=stop_event)
+                    inputs=inputs, stop_event=stop_event, shown=shown)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             write_if_current(
                 study_ctx, KEY, record,

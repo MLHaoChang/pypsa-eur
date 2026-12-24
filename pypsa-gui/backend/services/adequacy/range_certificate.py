@@ -37,6 +37,16 @@ _REASONS = (
 )
 
 
+#: What of a certificate the ends decide, whichever case's hours it shows.
+_JUDGED = (
+    "verdict",
+    "confident",
+    "assumed_ranges",
+    "stages",
+    "worst_stage",
+)
+
+
 def ranged_units(n) -> dict[tuple[str, str], tuple[ranges.Range, str]]:
     """``{(component, name): (range, class key)}`` of the units that take their outage data from a range."""
     from services.adequacy.occurrence import (
@@ -195,9 +205,53 @@ def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):
 _KEEP = object()
 
 
-def check(bad: dict, run, units: dict, *, alike: dict, goal_of, inputs, stop_event):
+def _widened(shown: dict, found: dict) -> dict:
+    """``shown`` with its ranges widened to those over every case."""
+    out = dict(shown)
+    for key in ("lole_ci", "eue_ci"):
+        both = [x[key] for x in (shown, found) if x.get(key)]
+        if both:
+            out[key] = [min(x[0] for x in both), max(x[1] for x in both)]
+    return out
+
+
+def _hours_of(judged: dict | None, shown: dict | None) -> dict | None:
+    """``judged`` with the hours of each period taken from ``shown``: the ends decide, the average is shown."""
+    rows = {s["period"]: s for s in (shown or {}).get("stages") or ()}
+    if not judged or not judged.get("stages") or not rows:
+        return judged
+
+    def at(s):
+        mine = rows[s["period"]]
+        cis = s["lole_ci_h_per_year"], mine["lole_ci_h_per_year"]
+        return {
+            **s,
+            "lole_h_per_year": mine["lole_h_per_year"],
+            "lole_ci_h_per_year": [min(c[0] for c in cis), max(c[1] for c in cis)],
+        }
+
+    return {
+        **judged,
+        "stages": [at(s) for s in judged["stages"]],
+        "worst_stage": at(judged["worst_stage"]),
+    }
+
+
+def check(
+    bad: dict,
+    run,
+    units: dict,
+    *,
+    alike: dict,
+    goal_of,
+    inputs,
+    stop_event,
+    shown: dict | None = None,
+):
     """``(metrics, goal, said)`` of the reliability check. ``bad``: its metrics with every unit at the bad end;
-    ``run(ends)`` the same at other ends; ``goal_of(metrics)`` the project's goal block, None without a goal."""
+    ``run(ends)`` the same at other ends; ``goal_of(metrics)`` the project's goal block, None without a goal.
+    ``shown``: the metrics whose hours are shown when they are not the bad end's, those at the average of the joint
+    failures of a plant's units (E4-56)."""
     from services.adequacy.rare_outages import _stores_alike
 
     turns = iter(range(2 * MAX_TURNED))
@@ -254,6 +308,14 @@ def check(bad: dict, run, units: dict, *, alike: dict, goal_of, inputs, stop_eve
             _good_period(at_good, goal),
         ),
         _figures(bad["lole_hours"], bad["lole_ci"], years, at_bad, _period(goal)),
+        average=shown
+        and _figures(
+            shown["lole_hours"],
+            shown["lole_ci"],
+            years,
+            goal_of(shown),
+            _period(goal),
+        ),
         period=_period(goal),
         good_period=_good_period(at_good, goal),
         verdict={"pass": "pass", "miss": "fail"}.get(goal["verdict"], "inconclusive")
@@ -261,7 +323,9 @@ def check(bad: dict, run, units: dict, *, alike: dict, goal_of, inputs, stop_eve
         else None,
         shared=bool(inputs.common_cause),
     )
-    return found.result, goal, said
+    if shown is None:
+        return found.result, goal, said
+    return _widened(shown, found.result), _hours_of(goal, goal_of(shown)), said
 
 
 def certify(st, once, fixed_plan) -> None:
@@ -362,6 +426,12 @@ def _certify(st, once, fixed_plan) -> None:
             turn_all=not _stores_alike(_stores(hub, areas)),
             time_left=lambda: next(turns, None) is not None,
         )
+        # The hours shown are those at the average of a plant's joint failures; the ends decide.
+        shown = None
+        if any(c == PLANTS for c, _name in units):
+            shown = run(
+                {k: r.bad or r.good for k, (r, _key) in units.items() if k[0] != PLANTS}
+            )
     except _NoFigure:
         case, *section = halted[-1]
         st.aborted = case.aborted
@@ -405,6 +475,14 @@ def _certify(st, once, fixed_plan) -> None:
                 at_bad,
                 _period(judged),
             ),
+            average=shown
+            and _figures(
+                shown["lole_h_per_horizon"],
+                shown["lole_ci"],
+                years,
+                shown,
+                _period(judged),
+            ),
             period=_period(judged),
             good_period=good_period,
             verdict=verdict,
@@ -412,6 +490,10 @@ def _certify(st, once, fixed_plan) -> None:
             shared=False,
         ),
     )
+    if shown is not None:
+        decided = {k: payload[k] for k in (*_JUDGED, *_REASONS) if k in payload}
+        hours = {k: v for k, v in shown.items() if k not in ("_note", *_REASONS)}
+        payload = _hours_of({**_widened(hours, payload), **decided}, shown)
     st.mc_lole_h = payload["mc_lole_h"]
     st.certified = (verdict == "pass") if verdict is not None else None
     st.sections["certification"] = ("ok", payload, note)
@@ -475,6 +557,7 @@ def _said(
     *,
     verdict,
     shared: bool,
+    average: dict | None = None,
     period=None,
     good_period=None,
 ) -> dict:
@@ -492,6 +575,7 @@ def _said(
         ],
         "good_case": good,
         "bad_case": bad,
+        **({"average_case": average} if average else {}),
         "cause": found.cause,
         "deciding": [
             [name for c, name in group if c != PLANTS] for group in found.deciding

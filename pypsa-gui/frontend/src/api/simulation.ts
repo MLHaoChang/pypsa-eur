@@ -948,6 +948,8 @@ export interface EhAssumedRanges {
   /** The shortfall of each case; no bad one where none is published or entered. The study's review gives them. */
   good_h_per_year?: number | null
   bad_h_per_year?: number | null
+  /** The hours at the average of how often a plant's units fail together: shown, while the two cases decide. */
+  average_h_per_year?: number | null
   /** The periods the two cases are for, only where both miss the goal in different ones (the review gives them). */
   period?: string
   good_period?: string

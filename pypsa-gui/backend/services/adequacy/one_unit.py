@@ -7,6 +7,7 @@ Most count as one unit. A few get a size the app assumed itself (the island sett
 from __future__ import annotations
 
 from collections.abc import Iterable
+from itertools import groupby
 
 #: Plants named beside a verdict; the rest are a number.
 MOST = 3
@@ -19,10 +20,20 @@ def assumed_rows(units: Iterable) -> list[dict]:
             "name": u.name.removeprefix("link:"),
             "mw": float(u.capacity_mw),
             "units": max(len(u.shares), 1),
+            "sizes": _sizes(u),
         }
         for u in units
         if u.size_assumed and u.q > 0.0 and u.capacity_mw > 0.0
     ]
+
+
+def _sizes(u) -> str:
+    """The MW of a split plant's units: "3 x 10 MW and 6.67 MW"; "" for one unit."""
+    parts = []
+    for mw, same in groupby(f"{x * u.capacity_mw:.4g}" for x in u.shares):
+        count = len(list(same))
+        parts.append(f"{count} x {mw} MW" if count > 1 else f"{mw} MW")
+    return " and ".join(parts)
 
 
 def _which(rows: list[dict]) -> str:
@@ -36,11 +47,12 @@ def _which(rows: list[dict]) -> str:
 def assumed_text(rows: list[dict]) -> str:
     """What stands right after the verdict: ", if the 40 MW of “plant” are one unit (assumed)"; "" without any."""
     parts = []
-    for count in sorted({r["units"] for r in rows}):
-        same = [r for r in rows if r["units"] == count]
+    for count, sizes in sorted({(r["units"], r["sizes"]) for r in rows}):
+        same = [r for r in rows if (r["units"], r["sizes"]) == (count, sizes)]
         each = " each" if len(same) > 1 else ""
         parts.append(
             f"{_which(same)} are {'one unit' if count == 1 else f'{count} units'}{each}"
+            + (f", {sizes}" if sizes else "")
         )
     return f", if {' and '.join(parts)} (assumed)" if parts else ""
 

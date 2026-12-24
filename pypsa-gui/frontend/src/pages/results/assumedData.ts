@@ -7,6 +7,8 @@ const field = (v: unknown, k: string): unknown => (v && typeof v === 'object' ? 
  *  is published or entered. Null without assumed failure data. */
 export interface AssumedCases {
   good: number; bad: number | null; verdict: string | null
+  /** The figure to show when it is neither case's: the average of a plant's joint failures (E4-56). */
+  average?: number
   /** Both cases miss the goal, in these two periods: the good case's first. */
   missedIn?: [string, string]
 }
@@ -14,12 +16,13 @@ export function assumedCases(said: EhAssumedRanges | null | undefined, verdict: 
   const good = said?.good_h_per_year
   const bad = said?.bad_h_per_year
   if (typeof good !== 'number') return null
+  const average = typeof said?.average_h_per_year === 'number' ? { average: said.average_h_per_year } : {}
   if (typeof bad === 'number') {
-    return { good, bad, verdict: verdict ?? null,
+    return { good, bad, verdict: verdict ?? null, ...average,
       ...(said?.good_period && said.period ? { missedIn: [said.good_period, said.period] as [string, string] } : {}) }
   }
   // A reached goal always has a bad case: without one it cannot be read, and the single figure stands.
-  return verdict === 'pass' ? null : { good, bad: null, verdict: verdict ?? null }
+  return verdict === 'pass' ? null : { good, bad: null, verdict: verdict ?? null, ...average }
 }
 /** The case the verdict goes by: the bad one when the goal is reached, the good one when it is missed, none when undecided. */
 export function decidingCase(c: AssumedCases): number | null {

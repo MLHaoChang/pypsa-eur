@@ -35,10 +35,7 @@ def figure(verdict: str | None, said: dict) -> str:
 
 def stages_note(said: dict) -> str:
     """Which case the hours in the list of a staged plan's periods are for (UX (68))."""
-    out = (
-        "These hours are for the bad case of the assumed failure data. The ranges in brackets run from the good case "
-        "to the bad case."
-    )
+    out = f"These hours are for {_shown_case(said, 'bad')}. The ranges in brackets run from the good case to the bad case."
     if any(u["bad"] is None for u in said["units"]):
         out += " Where there is no bad case, the good case is used."
     return out
@@ -46,6 +43,9 @@ def stages_note(said: dict) -> str:
 
 def _cases(verdict: str | None, said: dict) -> str:
     good, bad = (_hours(said[k]["lole_h_per_year"]) for k in ("good_case", "bad_case"))
+    if average := said.get("average_case"):
+        ends = "" if said["cause"] == "no_bad_end" else f", {bad} in the bad case"
+        return f"{_hours(average['lole_h_per_year'])} h a year ({good} in the good case{ends})"
     if said["cause"] == "no_bad_end":
         return f"{good} h a year in the good case"
     if verdict == "pass":
@@ -53,6 +53,17 @@ def _cases(verdict: str | None, said: dict) -> str:
     if verdict == "fail":
         return f"{good} h a year even in the good case"
     return f"{good} h a year in the good case, {bad} in the bad case"
+
+
+def _shown_case(said: dict, case: str) -> str:
+    """Whose hours a result shows: one case of the assumed failure data, the average of a plant's joint failures."""
+    data = f"the {case} case of the assumed failure data"
+    if not said.get("average_case"):
+        return data
+    average = (
+        "the average of the figures for failures of several units at the same time"
+    )
+    return f"{data} and {average}" if said["units"] else average
 
 
 def _enter(names: list[str]) -> str:
@@ -85,7 +96,8 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
     if verdict == "pass":
         return f"Reached even in the bad case. This rests on {_basis(said)}."
     if verdict == "fail":
-        return "Not reached, even in the good case of the assumed failure data."
+        of = " of the assumed failure data" if names else ""
+        return f"Not reached, even in the good case{of}."
     named = [x for group in said["deciding"] for x in group]
     if said["cause"] == "units":
         joint = said.get("deciding_plants") or []
@@ -130,7 +142,9 @@ def notes(verdict: str | None, said: dict, *, shared: bool) -> list[str]:
     """What the simulation leaves out about these units. ``shared``: failures of several units at once are counted."""
     case = "good" if said["cause"] == "no_bad_end" else "bad"
     out = [
-        f"Other figures of this study, such as the unserved energy, are those of the {case} case."
+        f"Other figures of this study, such as the unserved energy, are for {_shown_case(said, case)}."
+        if said.get("average_case")
+        else f"Other figures of this study, such as the unserved energy, are those of the {case} case."
     ]
     if verdict is None or said["cause"] == "draws":
         out.append(f"This rests on {_basis(said)}.")
