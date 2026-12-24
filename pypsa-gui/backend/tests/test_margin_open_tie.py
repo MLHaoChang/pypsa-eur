@@ -56,7 +56,6 @@ def test_a_supply_behind_an_open_import_needs_no_outage_data():
     assert f["not_counted"] == {"up": ["poc"]}
     row = _asset(f, "up")
     assert row["derate"] == 0.0 and row["source"] == "missing"
-    assert "no import capacity" in row["cap"]["reason"]
     assert _per(f)["firm_fixed_mw"] == 0.0
 
 

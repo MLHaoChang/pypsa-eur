@@ -153,27 +153,6 @@ def unjudged(state, names) -> str:
     return f"Not judged: switch{'es' if many else ''} {named(names)} {_UNJUDGED[state][many]}."
 
 
-def one_side(net) -> dict:
-    """
-    ``{contact: buses}``: for every closed contact with supply and no other
-    closed way beside it, the buses joined on one side of it, not the side of
-    the grid connection. What they draw is the contact's power (``switch_flow``).
-    """
-    dead, pcc = dead_buses(net), int(net.ext_grid["bus"].iloc[0])
-    sw = net.switch[(net.switch["et"] == "b") & net.switch["closed"].astype(bool)]
-    ends = {
-        str(r["name"]): (int(r["bus"]), int(r["element"])) for _, r in sw.iterrows()
-    }
-    found = {}
-    for contact, (a, b) in ends.items():
-        group = _groups(net, [pair for name, pair in ends.items() if name != contact])
-        if a in dead or group[a] == group[b]:
-            continue
-        side = group[b] if group[a] == group[pcc] else group[a]
-        found[contact] = frozenset(bus for bus, g in group.items() if g == side)
-    return found
-
-
 def switch_flow(net, ratings) -> pd.DataFrame:
     """
     One row per contact of the bus-bus switches of a solved ``net``: its

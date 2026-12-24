@@ -22,7 +22,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi, simulationApi } from '../../api/simulation'
 import type { ReserveMarginPayload } from '../../api/simulation'
-import { ReserveMarginPanel, basisLabel, derateNetText, forOptimisticNote, maxAchievableText, netWindowSentence, peakHoursCell, reachText, scopeSentence } from './ReserveMarginPanel'
+import { ReserveMarginPanel, basisLabel, derateNetText, forOptimisticNote, maxAchievableText, netWindowSentence, peakHoursCell, reachText, supplyIsShared, decidingHourText, heldBackText, marginPriceText, scopeSentence } from './ReserveMarginPanel'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -287,10 +287,82 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     expect(screen.queryByTestId('rm-asset-reach-peaker-ALL')).toBeNull()
     expect(screen.queryByTestId('rm-asset-reach-wind-ALL')).toBeNull()
     expect(reachText({ peak_hours_reached: 0 }, 1)).toBe('cannot reach the site in the peak hour')
-    expect(reachText({ peak_hours_reached: 0, over_other_carrier: true }, 24))
-      .toBe('not counted: its way crosses another carrier and then a grid import')
-    expect(reachText({ peak_hours_reached: 6, over_other_carrier: true }, 24))
-      .toBe('counted in 6 of the 24 peak hours: its way crosses another carrier and then a grid import')
+  })
+
+  it('names the hour that decides, why, the next cause and the price of the last MW', async () => {
+    const [row] = PAYLOAD.by_period
+    const deciding = {
+      hour: '2030-01-07 18:00:00', load_mw: 50, arrives_mw: 40, buses: ['site'], reaches_mw: 49.5, needs_mw: 66, hours_short: 1,
+      shut: ['cable'], at_limit: [], uncounted: [],
+      next: { hour: '2030-01-08 17:00', firm_mw: 89.1, shut: [], at_limit: ['poc'] },
+    }
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({
+      ...PAYLOAD,
+      by_period: [
+        { ...row, n_peak_hours: 24, period: '2030', peak_mw: 60, firm_mw: 48, deciding, price_eur_per_mw: 71234.4, price_covers: 'horizon' },
+        { ...row, n_peak_hours: 24, period: '2035' },
+      ],
+      imports_without_data: ['poc'],
+      warning: 'The margin can be too high.',
+      judged_by_average: true,
+    })
+    renderPanel()
+    await screen.findByTestId('rm-deciding-2030')
+    expect(text('rm-warning')).toBe('The margin can be too high.')
+    expect(text('rm-judged-by-average')).toContain('judged by the average over the peak hours')
+    expect(text('rm-deciding-2030')).toBe(
+      '2030: The hour 2030-01-07 18:00 decides: of the 24 peak hours, it is covered least. '
+      + '49.5 MW can reach the load at “site” then, and with the margin it needs 66.0 MW. On the way, “cable” is shut. '
+      + 'There is too little in 1 of the 24 peak hours. In that hour 40.0 MW can arrive, for a load of 50.0 MW: '
+      + '0.800 times the load. Times the peak of 60.0 MW, that is the firm capacity of 48.0 MW. '
+      + 'The lowest hour with another cause is 2030-01-08 17:00, with a firm capacity of 89.1 MW: “poc” is at its limit. '
+      + 'The last MW of this margin costs EUR 71,234 over all periods of the plan. '
+      + 'That is the price of one MW more or less, not the total cost of the margin.')
+    expect(screen.queryByTestId('rm-deciding-2035')).toBeNull()
+    expect(text('rm-weather-note')).toContain('The number of peak hours changes this average.')
+    expect(text('rm-weather-note')).not.toContain('prm_peak_hours')
+    expect(text('rm-imports-without-data')).toBe('Counted as always available, because no outage data was entered: “poc”.')
+    const flat = { n_peak_hours: 24, peak_mw: 50, firm_mw: 40 }
+    const dark = { ...deciding, reaches_mw: 0, next: null, shut: [], hours_short: 24 }
+    expect(decidingHourText({ ...flat, deciding: dark })).toBe(
+      'The hour 2030-01-07 18:00 decides: of the 24 peak hours, it is covered least. '
+      + 'Nothing feeds the load at “site” then. There is too little in all 24 peak hours.')
+    expect(decidingHourText({ ...flat, deciding: { ...dark, uncounted: ['tank'] } }))
+      .toContain("Only supply that the margin doesn't count feeds the load at “site” then: “tank”.")
+    const one = decidingHourText({ ...flat, n_peak_hours: 1, deciding: { ...dark, hours_short: 1, buses: ['a', 'b'] } })
+    expect(one).toBe('The peak hour 2030-01-07 18:00 decides. Nothing feeds the loads at “a” and “b” then. '
+      + 'There is too little in the peak hour.')
+    const ring = { ...deciding, next: null, shut: [], load_mw: 50, at_limit: ['ab'], split_by: ['ab'] }
+    expect(decidingHourText({ ...flat, deciding: { ...ring, resized: ['ab'] } })).toContain(
+      'On the way, “ab” is at its limit, where it holds back the connections beside it. In a ring, power splits by '
+      + "impedance and can't choose its way. There is too little in 1 of the 24 peak hours. “ab” was built at another "
+      + 'size than it has today. That changes how power splits, and the solve did not count this, '
+      + 'so the margin is missed although the solve met it. A higher margin or more supply near the load can close '
+      + 'the gap; run again to see.')
+    const next = { hour: '2030-01-08 18:00', firm_mw: 20, shut: [], at_limit: ['cd'], split_by: ['cd'] }
+    const twice = decidingHourText({ ...flat, deciding: { ...ring, next } })!
+    expect(twice.split("can't choose its way")).toHaveLength(2)
+    expect(twice).toMatch(/“cd” is at its limit, where it holds back the connections beside it\.$/)
+    expect(decidingHourText({ ...flat, deciding: { ...ring, split_by: [], next } })).toMatch(/can't choose its way\.$/)
+    expect(decidingHourText({ ...flat, deciding: { ...ring, at_limit: ['ab', 'cd', 'poc'], split_by: ['ab', 'cd'], resized: ['ab', 'cd'] } }))
+      .toMatch(/are at their limits, where “ab” and “cd” hold back the connections beside them\. .* were built at another size than they have today/)
+    expect(marginPriceText({ price_eur_per_mw: null })).toBeNull()
+    expect(marginPriceText({ price_eur_per_mw: 0 })).toBe('The margin adds no cost: the plan has this capacity anyway.')
+    expect(marginPriceText({ price_eur_per_mw: 1000 })).toContain('EUR 1,000 a year.')
+    expect(heldBackText({ capacity_mw: 500, derate: 1, firm_mw: 39.3 })).toBe('only part arrives')
+    expect(heldBackText({ capacity_mw: 500, derate: 1, firm_mw: 0 })).toBe('nothing arrives')
+    expect(heldBackText({ capacity_mw: 10, derate: 0.97, firm_mw: 9.7 })).toBeNull()
+  })
+
+  it('says that the split of a shared limit follows the order, only where a connection holds supply back', async () => {
+    const [first, ...rest] = PAYLOAD.assets
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({
+      ...PAYLOAD, assets: [{ ...first, capacity_mw: 100, derate: 0.9, firm_mw: 40 }, ...rest],
+    })
+    renderPanel()
+    await screen.findByTestId('rm-split-note')
+    expect(text('rm-split-note')).toContain('only their total describes the site')
+    expect(supplyIsShared([{ capacity_mw: 100, derate: 0.9, firm_mw: 90 }, { capacity_mw: 0, derate: 1, firm_mw: 0 }])).toBe(false)
   })
 
   it('flags the energy-limited row (a reservoir takes full POWER credit while '

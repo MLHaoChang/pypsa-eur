@@ -144,6 +144,7 @@ from services.solver import scuc as _scuc
 from services.solver import contingency_dispatch as _contingency
 from services.solver import battery_wear as _battery_wear
 from services.solver import co2_cap as _co2_cap
+from services.solver import open_branches as _open_branches
 from services.solver import process_uc as _process_uc
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
 # the LP-terms wrapper, re-exported with the rest of the solver seams.
@@ -941,6 +942,7 @@ def run_simulation(
             )
 
             _check_stop(stop_event, phase, "before validation")
+            controls = network.generators["control"].copy()  # the solve marks a slack in each island
             phase("Running pre-flight validation...")
             issues = validate_for_run(network, config)
             if issues:
@@ -1441,6 +1443,8 @@ def run_simulation(
                 # After modelling assumptions so VOLL slacks / vintage rows are
                 # included; before the solve so the user sees it up front.
                 _log_objective_conditioning(network, log_queue)
+                if opening := _open_branches.opening_text(network, network.snapshots):
+                    phase(opening)
                 _check_stop(stop_event, phase, "before LP solve")
                 _abort_watcher.arm()
                 _heartbeat.begin("Optimising")
@@ -2001,7 +2005,7 @@ def run_simulation(
                     from services.workflow_tools import hold_solve_inputs
                     release_ac_pf = hold_solve_inputs(network, lock)
                     try:
-                        ac_pf_out = run_ac_pf_stage(network, config, log_queue)
+                        ac_pf_out = run_ac_pf_stage(network, config, log_queue, controls)
                     finally:
                         release_ac_pf()
                     try:

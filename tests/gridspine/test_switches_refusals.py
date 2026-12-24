@@ -49,7 +49,6 @@ KNOWS = {
         "solve_cases",
         "trafo_groups",
     },
-    "static/campus_hours.py": {"solve_hours"},
     "static/campus_invest.py": {"taps_dispatch"},
     "static/campus_reactive.py": {"compensation_bus", "reactive_need"},
     "static/campus_taps.py": {"voltage_bands"},
@@ -91,8 +90,6 @@ METHODS = {
 #: The methods that hand a campus net to a net function: ``_Problem`` builds
 #: its campus from the file, behind the gate.
 NET_METHODS = {"static/campus_milp.py:_Problem.evaluate"}
-#: The full-year search leaves out the buses without supply.
-NET_METHODS |= {"static/campus_hours.py:_Flow.__init__"}
 #: The taps know switches.
 NET_METHODS |= {
     f"static/campus_taps.py:Taps.{f}" for f in ("__init__", "_vm", "settle")
@@ -160,7 +157,10 @@ NETS = {
         {"machine_records"},
         ("export_campus_bundle",),
     ),
-    "handoff/emt_pack.py:write_emt_pack": ({"export_note", "network_texts"}, "itself"),
+    "handoff/emt_pack.py:write_emt_pack": (
+        {"export_note", "network_tables", "network_texts"},
+        "itself",
+    ),
     "handoff/psse_pack.py:_no_record": ({"machine_records"}, ("write_psse_pack",)),
     "handoff/psse_pack.py:_incomplete": ({"machine_records"}, ("write_psse_pack",)),
     "handoff/psse_pack.py:_contingency_set": (
@@ -334,13 +334,14 @@ def _net_calls():
         for _, f in FUNCTIONS
         if not f.name.startswith("_") and _args(f) & {"net", "base", "work"}
     }
+    # copy_net keeps the switches as they are
     known = {
-        "apply_setpoints",
         "dead_buses",
         "joined",
         "no_supply",
-        "one_side",
         "switch_flow",
+        "apply_setpoints",
+        "copy_net",
     }
     out = {}
     for module, f in FUNCTIONS:
