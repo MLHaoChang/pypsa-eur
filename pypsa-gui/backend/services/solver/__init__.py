@@ -13,14 +13,16 @@ becomes two half-migrated ones.
 Modules here never import from `solver_service`. Dependencies run one way, and
 `tests/test_solver_facade_surface.py` enforces it.
 
-It does set three things for every solve of the process: HiGHS leaves its presolve out where a model has
+It does set four things for every solve of the process: HiGHS leaves its presolve out where a model has
 whole-number decisions (`whole_numbers`, E1-39), the rows of a model keep to the names of the assets
-(`label_order`, E1-54), and a solve that stops at a limit is a plan only with a valid point in hand
+(`label_order`, E1-54), an asset that is always on counts as running in the hour before a window or a stage
+(`always_on`, E1-57), and a solve that stops at a limit is a plan only with a valid point in hand
 (`stopped_solves`, E1-56).
 """
 
-from services.solver import label_order, stopped_solves, whole_numbers
+from services.solver import always_on, label_order, stopped_solves, whole_numbers
 
 label_order.install()
+always_on.install()
 whole_numbers.install()
 stopped_solves.install()

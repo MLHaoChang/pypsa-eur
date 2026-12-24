@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from services.solver import (
+    always_on,
     candidate_start,
     committable_ramp,
     ramp_limits,
@@ -90,6 +91,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
     ramp_limits.RULE: (ramp_limits.VERSION, ramp_limits.touches),
+    always_on.RULE: (always_on.VERSION, always_on.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
