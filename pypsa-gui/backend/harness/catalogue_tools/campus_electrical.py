@@ -123,7 +123,10 @@ TOOLS = [
         "(null until campus_run_island_study has run with this config: "
         "variants with each objective, cost_of_island_capability per scenario, "
         "cost_of_seamless, the binding island rows with their hours and duals, "
-        "and the model)}. Every result is a screening on the hub LP, not a "
+        "and the model; a variant with status not_checked says in reason why "
+        "the study checked nothing: that is never a pass and has no cost), "
+        "study_refusal (why the study does not run on this project: it is "
+        "staged; else null)}. Every result is a screening on the hub LP, not a "
         "certificate; say so, and say which values are assumed. 409 for a "
         "project of another kind. Safety: read.",
         {"project_id": {"type": "string"}},
@@ -142,7 +145,8 @@ TOOLS = [
         "rapid voltage change from the AI-training envelope (before UPS/BESS "
         "smoothing), reactive range, frequency support and the profile's "
         "dynamic requirements (always unknown: an EMT study is needed), grid "
-        "former, island ride-through per scenario, LOLE against the goal. "
+        "former, island ride-through per scenario, fuel on site when the island "
+        "requirements ask for hours of fuel, LOLE against the goal. "
         "With an AI-training load and a committed battery/UPS, the ramp, "
         "oscillation and voltage-change rows also carry after_battery {value, "
         "verdict, units, note}: the value after the battery/UPS smooths, judged "
@@ -194,8 +198,11 @@ TOOLS = [
         "against the baseline), cost_of_seamless (seamless minus ups_bridged, "
         "or null), binding rows with hours and duals, model} and stores it for "
         "campus_island_config. scenarios may name one the config does not "
-        "ship, to compare it. 422 when the project has no island config or a "
-        "scenario is refused. Safety: write.",
+        "ship, to compare it. A variant with status not_checked was not checked "
+        "against the island limits: give its reason, never call it a pass or "
+        "a zero cost. 422 when the project has no island config, a scenario is "
+        "refused, or the project is staged "
+        "(island_study_multi_period_unsupported). Safety: write.",
         {
             "project_id": {"type": "string"},
             "scenarios": {
