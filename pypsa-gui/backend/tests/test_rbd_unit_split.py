@@ -62,6 +62,12 @@ def test_a_rest_is_the_last_unit_and_an_unknown_size_stays_one_unit():
     assert "unit_sizes" not in _model(n).assumptions
 
 
+def test_two_units_are_split_too():
+    m = _model(_one_plant(p_nom=20.0), _units(g2=10.0))
+    assert _names(m)[:2] == ["g2, unit 1", "g2, unit 2"]
+    assert rbd.availability(m.root) == pytest.approx(0.81)
+
+
 def test_a_lower_availability_limit_lowers_every_unit():
     n = _one_plant()
     n.generators.loc["g2", "p_max_pu"] = 0.5
@@ -621,3 +627,115 @@ def test_a_bus_with_needs_of_its_own_agrees_in_every_way_of_counting():
     cuts = {frozenset(c) for c in fmeca.minimal_cut_sets(root, 2)}
     pairs = {frozenset(p) for p in (("e1", "e2"), ("e1", "e3"), ("e2", "e3"))}
     assert pairs | {frozenset({"import"}), frozenset({"feeder"})} == cuts
+
+
+def test_the_lowest_hour_of_the_link_itself_counts():
+    """20 MW, but half of it in one hour: two engines of 20 MW behind it give 10 MW, not 20."""
+    n = _engines_only(10.0)
+    n.links.loc["import", "p_nom"] = 20.0
+    n.generators.loc[["e1", "e2"], "p_nom"] = 20.0
+    n.links_t.p_max_pu["import"] = [1.0] * (len(n.snapshots) - 1) + [0.5]
+    m = _model(n)
+    assert rbd.capacity_mw(m.root.children[0].children[0]) == pytest.approx(10.0)
+    assert rbd.availability(m.root) == pytest.approx(0.99 * 0.99)
+    assert (
+        _said(m, "import")[0]
+        == "its lowest hourly limit decides, not its size: 10 of 20 MW"
+    )
+    n.loads_t.p_set["servers"] = 10.1
+    assert rbd.availability(_model(n).root) == 0.0
+
+
+def test_the_links_limit_is_named_only_where_it_decides():
+    """The engines have 20 MW and the link still carries 24 of its 30."""
+    n = _engines_only(20.0)
+    n.links.loc["import", ["p_nom", "p_max_pu"]] = [30.0, 0.8]
+    m = _model(n)
+    assert rbd.availability(m.root) == pytest.approx(0.99 * 0.81)
+    assert _said(m, "import") == []
+
+
+def test_a_link_drawn_the_other_way_brings_what_it_can_run_backwards():
+    n = _engines_only(10.0)
+    n.links.loc["import", ["bus0", "bus1", "p_nom"]] = ["mv", "grid", 20.0]
+    with pytest.raises(rbd.NoDiagram):
+        _model(n)  # it only runs away from the site
+    n.links.loc["import", "p_min_pu"] = -1.0
+    n.links_t.p_min_pu["import"] = [-1.0] * (len(n.snapshots) - 1) + [-0.5]
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.99)
+    n.loads_t.p_set["servers"] = 10.1
+    assert rbd.availability(_model(n).root) == 0.0
+
+
+def test_a_link_out_of_service_or_shut_in_one_hour_brings_nothing():
+    n = _engines_only(10.0)
+    n.links_t.p_max_pu["import"] = [1.0] * (len(n.snapshots) - 1) + [0.0]
+    with pytest.raises(rbd.NoDiagram):
+        _model(n)
+    n.links_t.p_max_pu = n.links_t.p_max_pu.drop(columns="import")
+    n.links.loc["import", "active"] = False
+    with pytest.raises(rbd.NoDiagram):
+        _model(n)
+
+
+def test_a_link_shut_in_one_hour_is_no_other_branch():
+    """The second import carries nothing sure, and takes nothing from the first: it leads to the site too."""
+    n = _engines_only(20.0)
+    n.links.loc["import", "p_nom"] = 20.0
+    _second_link(n)
+    n.links_t.p_max_pu["import 2"] = [1.0] * (len(n.snapshots) - 1) + [0.0]
+    m = _model(n)
+    assert rbd.availability(m.root) == pytest.approx(0.99 * 0.81)
+    assert _said(m, "grid") == []
+
+
+def test_a_link_that_can_run_backwards_out_of_the_far_bus_takes_its_share():
+    n = _engines_only(8.0)
+    n.add("Bus", "next site", v_nom=11.0, carrier="AC")
+    n.add("Link", "tie", bus0="next site", bus1="grid", p_nom=12.0)
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.99)
+    n.links.loc["tie", "p_min_pu"] = -1.0
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.81)
+
+
+def test_a_plain_group_of_units_stays_all_or_nothing_inside_a_shared_path():
+    """Two of two for 20 MW: one of them running gives nothing, not 10."""
+    units = tuple(rbd.Component(x, 0.1, 24.0, 10.0, "entered") for x in "ab")
+    both = rbd.KofN("both", units, k=2, capacity_mw=20.0)
+    one = rbd.Component("c", 0.1, 24.0, 10.0, "entered")
+    root = rbd.KofN("site", (both, one), threshold_mw=10.0)
+    assert rbd.availability(root) == pytest.approx(1 - 0.1 * (1 - 0.81))
+    part = rbd.shared_path("part", units, 20.0)
+    any_one = rbd.KofN("one path", (part, one), k=1)
+    assert rbd.availability(any_one) == pytest.approx(1 - 0.1 * (1 - 0.81))
+
+
+def test_a_shared_path_without_its_mw_is_refused():
+    units = tuple(rbd.Component(x, 0.1, 24.0, 10.0, "entered") for x in "ab")
+    with pytest.raises(ValueError, match="needs a threshold and a capacity"):
+        rbd.validate(rbd.KofN("p", units, k=1, capacity_mw=10.0, partial=True))
+
+
+def test_wind_alone_behind_its_transformer_gives_no_block():
+    n = _engines_only(8.0)
+    n.add("Bus", "park", v_nom=0.69, carrier="AC")
+    n.add("Transformer", "park tr", bus0="park", bus1="mv", s_nom=10.0, x=0.06)
+    n.add("Generator", "wind", bus="park", p_nom=10.0, carrier="wind")
+    n.generators_t.p_max_pu["wind"] = [1.0] * (len(n.snapshots) - 1) + [0.9]
+    m = _model(n)
+    assert m.assumptions["explicit_step_ups"] == []
+    assert rbd.availability(m.root) == pytest.approx(0.99 * 0.99)
+
+
+def test_only_the_years_in_which_the_link_is_there_count():
+    """4 MW in 2030, before the link is built, are not its limit. Once it is there in 2030 too, they are."""
+    n = _site({2030: 10.0, 2035: 10.0})
+    n.remove("Generator", ["old", "g2", "grid_supply"])
+    _engine(n, "e1", "grid")
+    _engine(n, "e2", "grid")
+    before = n.snapshots.get_level_values(0) == 2030
+    n.links.loc["import", ["p_nom", "build_year", "lifetime"]] = [20.0, 2035, 30.0]
+    n.links_t.p_max_pu["import"] = [0.2 if b else 1.0 for b in before]
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.99)
+    n.links.loc["import", "build_year"] = 2030
+    assert rbd.availability(_model(n).root) == 0.0

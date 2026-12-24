@@ -47,6 +47,7 @@ from __future__ import annotations
 import math
 import operator
 from dataclasses import dataclass, field, replace
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -620,6 +621,65 @@ def _critical_peak(n, critical: set) -> float:
     return float(critical_load.load_mw(n, at).max(initial=0.0))
 
 
+class _WayIn(NamedTuple):
+    """A grid import link into the source bus, from the bus ``far``."""
+
+    name: str
+    far: str
+    nominal_mw: float
+    lowest_pu: float
+    efficiency: float
+
+    @property
+    def full_mw(self) -> float:
+        return self.nominal_mw * self.efficiency
+
+    @property
+    def carries_mw(self) -> float:
+        """MW it can bring in every hour it is in service."""
+        return self.full_mw * self.lowest_pu
+
+
+def _worst(n, link: str, attr: str, worst, default: float) -> float:
+    """The link's ``attr`` in its worst hour of the periods it is in service."""
+    from services.adequacy.activity import active_mask, period_blocks
+    from services.solver.adequacy import _link_value
+
+    snaps = n.snapshots
+    if isinstance(snaps, pd.MultiIndex):
+        there = [
+            b[0]
+            for b in period_blocks(snaps)
+            if active_mask(n, "links", b[0]).get(link, False)
+        ]
+        snaps = snaps[snaps.get_level_values(0).isin(there)]
+    return _link_value(n, link, attr, snaps, worst, default)[0]
+
+
+def _way_in(n, link: str, src: str) -> _WayIn | None:
+    """How ``link`` brings power to ``src``, or None when it ends elsewhere."""
+    from services.adequacy.copt import solved_capacity
+
+    row = n.links.loc[link]
+    if src not in (row.bus0, row.bus1) or not row.get("active", True):
+        return None
+    forward = row.bus1 == src
+    pu = (
+        _worst(n, link, "p_max_pu", min, 1.0)
+        if forward
+        else -_worst(n, link, "p_min_pu", max, 0.0)
+    )
+    if not forward and pu <= 0.0:
+        return None  # it can't run that way in every hour
+    return _WayIn(
+        name=link,
+        far=str(row.bus0 if forward else row.bus1),
+        nominal_mw=solved_capacity(row),
+        lowest_pu=min(1.0, max(0.0, pu)),
+        efficiency=_worst(n, link, "efficiency", min, 1.0),
+    )
+
+
 def _needed_at(n, bus: str, links_in) -> tuple[float, float]:
     """MW that the units on ``bus`` serve before the site: the bus's own load at
     its peak, and what its other branches can carry away. The site is not told
@@ -629,8 +689,11 @@ def _needed_at(n, bus: str, links_in) -> tuple[float, float]:
 
     loads = critical_load.load_mw(n, n.loads.index[n.loads["bus"] == bus])
     away = 0.0
-    for name, row in n.links[n.links["bus0"] == bus].iterrows():
-        if name not in links_in and row.get("active", True):
+    for name, row in n.links[n.links[["bus0", "bus1"]].eq(bus).any(axis=1)].iterrows():
+        if name in links_in or not row.get("active", True):
+            continue
+        out = _worst(n, name, "p_min_pu", min, 0.0) < 0.0
+        if row.bus0 == bus or out:
             away += solved_capacity(row)
     for comp in ("lines", "transformers"):
         for _, row in getattr(n, comp).iterrows():
@@ -961,14 +1024,13 @@ def template_rbd(n, *, balance_of_plant: bool = True, units=None) -> RBDModel:
     elec = set(electrical_columns(n, list(n.buses.index)))
     # The links into the source bus by the bus they come from: links from one
     # bus share its units, so no MW is counted twice.
-    ways_in: dict[str, list[tuple[str, float]]] = {}
+    ways_in: dict[str, list[_WayIn]] = {}
     for name in _grid_imports(n, elec) or []:
-        row = n.links.loc[name]
-        cap = solved_capacity(row) * float(row.get("efficiency", 1.0))
-        if row.bus1 == src and cap > 0.0:
-            ways_in.setdefault(str(row.bus0), []).append((name, cap))
+        way = _way_in(n, name, src)
+        if way is not None:
+            ways_in.setdefault(way.far, []).append(way)
     for far, links_in in ways_in.items():
-        names = [name for name, _ in links_in]
+        names = [w.name for w in links_in]
         upstream = [
             u for g, gr in gens[gens.bus == far].iterrows() for u in firm_units(g, gr)
         ]
@@ -977,7 +1039,7 @@ def template_rbd(n, *, balance_of_plant: bool = True, units=None) -> RBDModel:
         # The interface gives what the firm units behind it can, at most the
         # links' MW and less what their bus needs first: in series with the
         # links, never all upstream units in series.
-        eff = min(float(n.links.at[x, "efficiency"]) for x in names)
+        eff = min(w.efficiency for w in links_in)
         own, elsewhere = _needed_at(n, far, names)
         first = (own + elsewhere) * eff
         left = sum(c.capacity_mw for c in upstream) * eff - first
@@ -991,17 +1053,32 @@ def template_rbd(n, *, balance_of_plant: bool = True, units=None) -> RBDModel:
                     f"{elsewhere:g} MW that can leave by other branches (the lower figure for the site)",
                 )
             )
-        if left <= 0.0:
+        most = min(sum(w.carries_mw for w in links_in), left)
+        if min(sum(w.full_mw for w in links_in), left) > most:
+            for w in links_in:
+                if w.carries_mw < w.full_mw:
+                    not_credited.append(
+                        _not_credited(
+                            w.name,
+                            "Link",
+                            w.nominal_mw * (1.0 - w.lowest_pu),
+                            f"its lowest hourly limit decides, not its size: {w.lowest_pu * w.nominal_mw:g} of "
+                            f"{w.nominal_mw:g} MW",
+                        )
+                    )
+        if most <= 0.0:
             continue
-        carry = sum(cap for _, cap in links_in)
-        most = min(carry, left)
         label = ", ".join(names)
         if len(upstream) == 1 and not first:
             pool = upstream[0]
         else:
             sent = [replace(u, capacity_mw=u.capacity_mw * eff) for u in upstream]
             pool = shared_path(f"Upstream of {label}", sent, most, first)
-        across = [_component(name, params["links"], cap) for name, cap in links_in]
+        across = [
+            _component(w.name, params["links"], w.carries_mw)
+            for w in links_in
+            if w.carries_mw > 0.0
+        ]
         path = (
             across[0]
             if len(across) == 1
@@ -1016,7 +1093,10 @@ def template_rbd(n, *, balance_of_plant: bool = True, units=None) -> RBDModel:
     # Units behind their own explicit step-up branch (issue 14, GK C1): the
     # branch is in series with them, as the grid interface's link is.
     explicit_step_ups: list[str] = []
-    imports_upstream = {n.links.at[g, "bus0"] for g in (_grid_imports(n, elec) or [])}
+    imports_upstream = {
+        n.links.at[g, "bus1" if n.links.at[g, "bus0"] == src else "bus0"]
+        for g in (_grid_imports(n, elec) or [])
+    }
     step_ups, refused = _step_up_branches(n, src, crit, imports_upstream)
     for g, row in gens[gens.bus.isin(set(refused))].iterrows():
         not_credited.append(
