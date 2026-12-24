@@ -69,6 +69,16 @@ def test_an_outage_takes_its_repair_and_the_restart_as_in_process_loss(store, mi
     assert lost["undelivered_t"] * 33.33 == pytest.approx(missed, abs=1e-3)
 
 
+def test_an_outage_heeds_neither_the_ramp_nor_the_least_running_time():
+    """The unit fails at full load, and again 8 hours after its restart: it stops at once both times."""
+    n = _site(ramp_limit_down=0.1)
+    account = _run(n, {UNIT: _out(480, (100, 124), (140, 150))}, 480)
+    np.testing.assert_array_equal(
+        account.loads[UNIT] < 1e-6, _out(480, (100, 132), (140, 158))
+    )
+    assert _hours_lost(account) == pytest.approx(32 + 18, abs=1e-3)
+
+
 def test_an_outage_of_its_supply_costs_the_restart_too():
     """The hours to the restart count from the return of the supply, not from the stop."""
     account = _run(_site(), {"link:cable": _out(1200, (100, 124))})
