@@ -869,9 +869,11 @@ def hub_boundary_copy(n, pack: ArchetypePack):
     from services.adequacy.demand import loads_in_service
     from services.adequacy.metrics import electrical_columns
     beyond = far & set(electrical_columns(mc, buses))
-    info.setdefault("loads_left_out", []).extend(
-        f"Load “{load}” on bus “{mc.loads.at[load, 'bus']}” is on the grid side of the connection and isn't counted."
-        for load in loads_in_service(mc) if str(mc.loads.at[load, "bus"]) in beyond and _draws(mc, load))
+    if theirs := [load for load in loads_in_service(mc)
+                  if str(mc.loads.at[load, "bus"]) in beyond and _draws(mc, load)]:
+        info["loads_left_out"] = info.get("loads_left_out", []) + [
+            f"Load “{x}” on bus “{mc.loads.at[x, 'bus']}” is on the grid side of the connection and isn't counted."
+            for x in theirs]
 
     # Import units (Q7) — computed on the pack-applied network, before removal.
     params = resolve_outage_params(mc, "links") if links else None
