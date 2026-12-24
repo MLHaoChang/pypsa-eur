@@ -43,7 +43,7 @@ def years_text(years) -> str:
     end = "" if life == float("inf") else f"{build + life:g}"
     if not build:
         return f"until {end}" if end else "always"
-    return f"{build} to {end}" if end else f"from {build}"
+    return f"{build:g} to {end}" if end else f"from {build:g}"
 
 
 def at_period(campus, period):
@@ -77,6 +77,29 @@ def per_period(campus, periods) -> dict:
 def differs(campus, periods) -> bool:
     """Whether a period of ``periods`` leaves a branch out."""
     return any(outside(campus, p) for p in periods)
+
+
+def withhold(table, differences, columns=("status_as_is", "status_with_measures")):
+    """
+    ``table`` with every pass in ``columns`` turned into ``unknown`` while the
+    study has a branch in a period in which the project does not
+    (``producers.campus.branch_year_differences``). A fail stays a fail.
+    """
+    if not differences.get("later"):
+        return table
+    out = table.copy()
+    said = "; ".join(f"{b} in {', '.join(map(str, p))}" for b, p in differences["later"].items())
+    note = f"Not judged, because the campus file gives no build year for a branch the project does not have yet or any more: {said}."
+    for col in columns:
+        hit = out[col] == "pass"
+        out.loc[hit, col] = "unknown"
+        withheld = f"detail_{col.removeprefix('status_')}"
+        detail = withheld if withheld in out else "detail"
+        out.loc[hit, detail] = [
+            d if note in str(d) else f"{d.rstrip('.')}. {note}" if isinstance(d, str) and d else note
+            for d in out.loc[hit, detail]
+        ]
+    return out
 
 
 def states(campus, periods) -> list:

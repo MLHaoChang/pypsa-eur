@@ -82,7 +82,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
+from gridspine.ingest.campus import BUILD_YEAR, LIFETIME, LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, stated_demands
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
@@ -95,6 +95,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import ffr_sizing, preset_block
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.sources import ASSUMED, CALCULATED, PROJECT, RESULT
+from gridspine.static.branch_years import in_service, years_text
 from gridspine.static.campus_sc import default_lv_rating
 
 #: Power factor a transformer is sized at, from the MW the expansion chose.
@@ -546,6 +547,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, s
     (owner C4)."""
     kv = float(n.buses.at[tree.mv, "v_nom"])
     mv_id = bus_ids[tree.mv]
+    years = _years(n, n.links, tree.feeder)               # the unit tree stands while the feeder it replaces does
     bus_taken = set(bus_ids.values())
     peaks = {}
     for src, lname in tree.loads.items():
@@ -564,7 +566,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, s
         spec.setdefault("cables", {})[_claim(f"{u_}_FDR", taken, "the feeder")] = {
             "from_bus": mv_id, "to_bus": ub, "length_km": _t(layout["feeder_km"]),
             "r_ohm_per_km": _t(FEEDER_R), "x_ohm_per_km": _t(FEEDER_X), "c_nf_per_km": _t(FEEDER_C),
-            "max_i_ka": _t(group / (math.sqrt(3) * kv), CALCULATED)}
+            "max_i_ka": _t(group / (math.sqrt(3) * kv), CALCULATED), **years}
         for cls, c in classes.items():
             tag = LAYOUT_CLASS_TAG[cls]
             _, vkr = _trafo_class(c["mva"])
@@ -577,7 +579,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, s
                 spec["transformers"][_claim(f"{lb}_T", taken, "the transformer")] = {
                     "hv_bus": ub, "lv_bus": lb, "sn_mva": _t(c["mva"]), "vn_hv_kv": _t(kv),
                     "vn_lv_kv": _t(c["lv_kv"]), "vk_percent": _t(c["z_pct"]), "vkr_percent": _t(vkr),
-                    "pfe_kw": _t(PFE_KW_PER_MVA * c["mva"]), "i0_percent": _t(I0_PERCENT)}
+                    "pfe_kw": _t(PFE_KW_PER_MVA * c["mva"]), "i0_percent": _t(I0_PERCENT), **years}
                 stem = f"{u_}{tag}{k}"
                 for src, frac in c["loads"].items():
                     share = frac / c["count"]
@@ -784,10 +786,44 @@ def _years(n, table, name) -> dict:
                    for c, d in (("build_year", 0.0), ("lifetime", math.inf)))
     if not build > 0:
         build = min(int(p) for p in n.investment_periods) if math.isfinite(life) else 0
-    out = {"build_year": _t(int(build), PROJECT)}
+    out = {"build_year": {"value": int(build), "source": PROJECT}}
     if math.isfinite(life) and life > 0:
         out["lifetime"] = _t(life, PROJECT)
     return out
+
+
+def branch_year_differences(n, campus) -> dict:
+    """Where the campus file ``campus`` and the project ``n`` have a transformer or cable in different periods:
+    ``{"later": {branch: [periods]}, "notes": [text]}``, {} where there is none. ``later``: the file gives no
+    build year, so the study has the branch in every period, the project not in these. A file that states
+    years counts, and a note says what the project has."""
+    c, periods = campus["campus"], _periods(n)
+    later, notes = {}, []
+    for block in ("transformers", "cables"):
+        for name, spec in (c.get(block) or {}).items():
+            table = next((t for t in (n.links, n.lines) if spec.get("pypsa_name") in t.index), None)
+            stated = {} if table is None else _years(n, table, spec["pypsa_name"])
+            if not stated:
+                continue
+            here, there = _year_pair(spec), _year_pair(stated)
+            differ = [p for p, _ in periods if in_service(here, p) != in_service(there, p)]
+            if not differ:
+                continue
+            if BUILD_YEAR in spec:
+                notes.append(f"{name}: in service {years_text(here)} in the campus file, {years_text(there)} in the "
+                             "project. The study follows the campus file.")
+            else:
+                later[name] = differ
+                notes.append(f"{name}: in service {years_text(there)} in the project. The campus file gives it no "
+                             f"build year, so the study has it in every period. Not judged in "
+                             f"{', '.join(map(str, differ))}: enter its build year in the campus file.")
+    return {"later": later, "notes": notes} if notes else {}
+
+
+def _year_pair(spec) -> tuple:
+    """``(build year, years of life or inf)`` of a branch of the campus file; one without a build year always stands."""
+    build, life = spec.get(BUILD_YEAR), spec.get(LIFETIME)
+    return (0 if build is None else build["value"]), (math.inf if life is None else life["value"])
 
 
 def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:

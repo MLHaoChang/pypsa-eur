@@ -970,6 +970,12 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
           {state.grid_code_changed && GRID_CODE_CHANGED}
         </p>
       )}
+      {(r.branch_years ?? []).length > 0 && (
+        <div data-testid="campus-branch-years" role="status"
+             className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
+          {(r.branch_years ?? []).map(note => <p key={note}>{note}</p>)}
+        </div>
+      )}
       {design && <CampusInvestmentSection state={state} />}
       {!design && r.investment_out_of_date && (
         <p data-testid="grid-code-out-of-date" role="status"

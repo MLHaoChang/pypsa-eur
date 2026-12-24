@@ -681,6 +681,21 @@ describe('CampusElectricalPanel', () => {
     expect(screen.getAllByText(/Grid code changed since/)).toHaveLength(1)
   })
 
+  it('says which transformers and cables the campus file and the project have in different years', async () => {
+    const note = 'NEW: in service 2030 to 2080 in the campus file, 2040 to 2090 in the project. The study follows the campus file.'
+    const run = sized()
+    api.state.mockResolvedValue({ ...run, results: { ...run.results!, branch_years: [note] } })
+    renderPanel()
+    expect((await screen.findByTestId('campus-branch-years')).textContent).toBe(note)
+  })
+
+  it('says nothing about years when the campus file and the project agree', async () => {
+    api.state.mockResolvedValue(sized())
+    renderPanel()
+    await screen.findByTestId('compliance-pcc_reactive')
+    expect(screen.queryByTestId('campus-branch-years')).toBeNull()
+  })
+
   it('shows the harmonic scan after the PCC compliance, and an empty state for a run without one', async () => {
     api.state.mockResolvedValue(sized())
     renderPanel()

@@ -52,10 +52,20 @@ def staged_lines():
 
 @pytest.fixture
 def run(tmp_path):
+    return prepared(tmp_path)
+
+
+def prepared(tmp_path, **new):
+    """A ranked run; ``new`` replaces the years of line NEW in the campus file, None takes one out."""
     path = tmp_path / "network.nc"
     staged_lines().export_to_netcdf(str(path))
     run = tmp_path / "run"
     spec = D.draft_from_project(path).spec
+    for field, year in new.items():
+        cable = spec["campus"]["cables"]["NEW"]
+        cable.pop(field)
+        if year is not None:
+            cable[field] = {"value": year, "source": "user"}
     spec["campus"]["units"]["L"]["pf"] = {"value": 0.98, "source": "user"}
     D.prepare_campus(run, spec, path)
     D.rank_campus(run)
@@ -220,3 +230,53 @@ def test_the_chart_of_the_connection_point_is_the_worst_of_the_periods():
     assert list(out["status"]) == ["pass", "fail", "not converged"]
     assert list(out["detail"]) == ["in 2040: d", "in 2040: d", "in 2030: d"]
     assert worst_chart([("", one)]) is one
+
+
+NOT_BUILT = "Not judged in 2030: enter its build year in the campus file."
+
+
+def test_a_file_without_the_build_year_is_not_a_full_pass(tmp_path):
+    run = prepared(tmp_path, build_year=None, lifetime=None)
+    found = D.branch_differences(run)
+    assert found["later"] == {"NEW": [2030]}
+    assert found["notes"] == [
+        "NEW: in service 2040 to 2090 in the project. The campus file gives it no build year, "
+        "so the study has it in every period. " + NOT_BUILT
+    ]
+    D.size_campus(run)
+    table = pd.read_csv(run / D.COMPLIANCE_CSV)
+    assert "pass" not in set(table["status_as_is"]) | set(table["status_with_measures"])
+    loading = table.set_index("check").loc["campus_voltage"]
+    assert loading["status_as_is"] == "unknown"
+    assert "gives no build year" in loading["detail"] and "NEW in 2030" in loading["detail"]
+    planning = D.planning_campus(run)
+    assert planning["verdict"] != "pass" and found["notes"][0] in planning["notes"]
+
+
+def test_the_exports_say_what_the_file_does_not(tmp_path):
+    run = prepared(tmp_path, build_year=None, lifetime=None)
+    (bundle,) = D.psse_campus(run, hours=[(2030, 0)])
+    assert NOT_BUILT in (bundle.path / "README.md").read_text()
+    (out,) = D.powerfactory_campus(run, hours=[(2030, 0)])
+    assert NOT_BUILT in json.loads((out / "manifest.json").read_text())["notes"][-1]
+
+
+def test_a_file_that_states_another_year_counts_and_the_study_says_so(tmp_path):
+    run = prepared(tmp_path, build_year=2030)
+    assert D.branch_differences(run) == {
+        "later": {},
+        "notes": [
+            "NEW: in service 2030 to 2080 in the campus file, 2040 to 2090 in the project. "
+            "The study follows the campus file."
+        ],
+    }
+    D.size_campus(run)
+    lines = pd.read_csv(run / D.LF_LINE_CSV)
+    here = lines[(lines["period"] == 2030) & (lines["case"] == "intact")]
+    assert set(here.loc[here["i_ka"] > 0, "cable"]) == {"OLD", "OLD2", "NEW"}
+    assert "pass" in set(pd.read_csv(run / D.COMPLIANCE_CSV)["status_as_is"])
+
+
+def test_a_file_that_agrees_writes_nothing(run):
+    assert D.branch_differences(run) == {}
+    assert not (run / D.BRANCH_YEARS_JSON).exists()

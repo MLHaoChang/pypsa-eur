@@ -279,6 +279,7 @@ def _grid_code(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
     if res.get("investment_out_of_date"):
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
+    d.notes += [f"{run.name}: {note}" for note in res.get("branch_years") or ()]
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp
                           for f in ("status_as_is", "status_with_measures")}):
@@ -327,6 +328,7 @@ def _electrical_design(run, project) -> ViewData | None:
         d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
     if res.get("investment_out_of_date"):
         d.notes.append(f"{run.name}: {PURCHASES_OUT_OF_DATE}")
+    d.notes += [f"{run.name}: {note}" for note in res.get("branch_years") or ()]
     cost = res.get("cost") or []
     if cost:
         d.notes += [f"{run.name}: {m}" for m in campus_cost.marks(

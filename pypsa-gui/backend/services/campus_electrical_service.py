@@ -1255,6 +1255,8 @@ def _results(run: Path):
         "compensation": _read_csv(run / cs.SIZING_COMP_CSV),
         "short_circuit": _read_csv(run / cs.SHORT_CIRCUIT_CSV),
         "compliance": _read_csv(run / cs.COMPLIANCE_CSV),
+        # Where the campus file and the project have a transformer or cable in different periods, in words.
+        "branch_years": cs.branch_differences(run).get("notes", []),
         "unsolved": _unsolved(run),
         "reactive": _read_csv(run / cs.REACTIVE_CSV),
         # DC 15: each IBR unit against the grid code's per-unit reactive capability curve; None when the grid
@@ -1519,6 +1521,23 @@ def _grid_code_changed(project, d: Path) -> bool:
         Pin("grid_code", used.get("sha256"), lambda: profile_fingerprint(project, used["profile"]))])
 
 
+@functools.lru_cache(maxsize=32)
+def _read_later_branches(nc_key: tuple, campus_key: tuple) -> bool:
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    return bool(cs.branch_year_differences(n, load_yaml(Path(campus_key[0]).read_bytes())).get("later"))
+
+
+def _later_branches(nc: Path, campus: Path) -> bool:
+    """Whether the project has a transformer or cable of the campus file in some periods only. Never fails the
+    state: a file that cannot be read is said elsewhere."""
+    try:
+        return _read_later_branches(_file_key(nc), _file_key(campus))
+    except Exception:                                          # noqa: BLE001 - logged
+        logger.warning("campus build years not compared for %s", campus, exc_info=True)
+        return False
+
+
 def _stale(project, d: Path) -> bool:
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
@@ -1534,6 +1553,8 @@ def _stale(project, d: Path) -> bool:
         text = yaml.safe_dump(load_yaml(campus.read_bytes()), sort_keys=False)
     except yaml.YAMLError:
         return True                             # a file that cannot be read is not the one the run took
+    if not m.get(cs.BRANCH_YEARS_KEY) and _later_branches(nc, campus):
+        return True                             # studied before build years were read, with every branch in every period
     return pin_stale(f"campus_study:{d}", [
         Pin("campus", m.get("campus_sha256"), lambda: hashlib.sha256(text.encode()).hexdigest()),
         Pin("network", m.get("network_sha256"), lambda: _file_digest(nc)),

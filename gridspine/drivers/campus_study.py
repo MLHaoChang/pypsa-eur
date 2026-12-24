@@ -194,6 +194,7 @@ from gridspine.ingest.campus import Campus, build_campus
 from gridspine.ingest.load_pf import stated_demands
 from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_pypsa_name maps through here)
+    branch_year_differences,
     CampusDraft, campus_hourly, draft_campus, is_solved, period_weightings, unit_id_by_pypsa_name,
     units_by_pypsa_name,
 )
@@ -206,7 +207,7 @@ from gridspine.schema.refusal import load_yaml
 from gridspine.schema.sources import is_assumed
 from gridspine.schema.switches import refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
-from gridspine.static.branch_years import at_period, one_state, per_period, states
+from gridspine.static.branch_years import at_period, one_state, per_period, states, withhold
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
     SizingCriteria,
@@ -275,6 +276,11 @@ COMPLIANCE_CSV = "campus_compliance.csv"
 LOAD_DEMANDS_CSV = "campus_load_demands.csv"
 #: In the manifest of a run whose ``prepare_campus`` wrote that table.
 LOAD_DEMANDS_KEY = "load_demands"
+#: Where the campus file and the project have a branch in different periods (``branch_year_differences``);
+#: written only when they do.
+BRANCH_YEARS_JSON = "campus_branch_years.json"
+#: In the manifest of a run whose ``prepare_campus`` compared them.
+BRANCH_YEARS_KEY = "branch_years"
 #: IEEE 2800's IBR reactive capability, when the profile states it.
 IBR_CAPABILITY_CSV = "campus_ibr_capability.csv"
 IBR_Q_CURVE_CSV = "campus_ibr_q_curve.csv"
@@ -406,6 +412,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
         "period_years": {str(p): w for p, w in spans.items()},
         "period_years_source": {str(p): src for p, src in span_source.items()},
         LOAD_DEMANDS_KEY: True,
+        BRANCH_YEARS_KEY: True,
     }
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -415,6 +422,11 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     _write_text_atomic(run_dir / CAMPUS_MANIFEST, json.dumps(manifest, indent=2))
     # always written, only the header when no load states a demand: a table that is missing is then a mistake
     _write_text_atomic(run_dir / LOAD_DEMANDS_CSV, demand_table(campus, stated_demands(n)).to_csv(index=False))
+    differences = branch_year_differences(n, campus)
+    if differences:
+        _write_text_atomic(run_dir / BRANCH_YEARS_JSON, json.dumps(differences, indent=2))
+    else:
+        (run_dir / BRANCH_YEARS_JSON).unlink(missing_ok=True)
     # The island tables (plan I3a) belong to the solve the run was prepared
     # from; whoever writes them does so after this, so an earlier run's go.
     from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV
@@ -874,7 +886,7 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
             if rows.empty:
                 raise ContractError(f"the run has no hour {hour} in period {period}")
             bundles.append(export_campus_bundle(stage, at_period(campus, int(period)), rows.reset_index(drop=True), f"p{period}_h{hour}",
-                                                ledger=LEDGER, plant=plant, model_set=model_set, variant=variant,
+                                                ledger=(*LEDGER, *branch_differences(run_dir).get("notes", [])), plant=plant, model_set=model_set, variant=variant,
                                                 ratings=ratings, filter_branches=filter_branches,
                                                 load_kinds=load_kinds))
         if bundles:
@@ -1042,6 +1054,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         supply=supply,
     )
     compliance = withhold_leading(compliance, _load_demands(run_dir))
+    compliance = withhold(compliance, branch_differences(run_dir))
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
     # the IBR capability, and the requirements no steady-state check can show.
@@ -1201,7 +1214,8 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
-    out["compliance"] = withhold_leading(out["compliance"], _load_demands(run_dir))
+    out["compliance"] = withhold(withhold_leading(out["compliance"], _load_demands(run_dir)),
+                                 branch_differences(run_dir))
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))
@@ -1217,6 +1231,12 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
 
 LOAD_PF_CSV = "campus_load_pf.csv"
 LOAD_PF_LOADS_CSV = "campus_load_pf_loads.csv"
+
+
+def branch_differences(run_dir) -> dict:
+    """The run's ``BRANCH_YEARS_JSON``, {} where the campus file and the project agree."""
+    path = Path(run_dir) / BRANCH_YEARS_JSON
+    return json.loads(path.read_text()) if path.is_file() else {}
 
 
 def _load_demands(run_dir):
@@ -1254,6 +1274,7 @@ def load_pf_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile
     out = load_pf_cases(spec, hourly, pd.read_csv(_require(run_dir, METRICS_CSV)), selected_hours(run_dir), req, code,
                         criteria, k=k, pcc_tap_control=pcc_tap_control, active_front_ends=frozenset(map(str, fronts)),
                         project_kinds=now, demands=_load_demands(run_dir))
+    out["checks"] = withhold(out["checks"], branch_differences(run_dir), ("status",))
     _write_text_atomic(run_dir / LOAD_PF_CSV, out["checks"].to_csv(index=False))
     _write_text_atomic(run_dir / LOAD_PF_LOADS_CSV, out["loads"].to_csv(index=False))
     return out
@@ -2524,6 +2545,10 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         verdict = "incomplete"
     else:
         verdict = "pass"
+    later = branch_differences(run_dir)
+    if later.get("later") and verdict == "pass":
+        verdict = "incomplete"
+    notes += later.get("notes", [])
     if not any(f.emergency for f in ran.values()):
         notes.append(NO_EMERGENCY_NOTE)
     notes.append(UNIT_Q_NOTE)
@@ -2950,8 +2975,9 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
                     "no_spectrum": sorted(sources.loc[sources["status"] != "spectrum", "pp_name"]),
                     "not_written": _json_ready(exp.not_written[list(NOT_WRITTEN_COLUMNS)].to_dict("records")),
                     "pending_verification": [PENDING_VERIFICATION]}
-        if exp.notes:  # only then, so a case without one keeps its bytes
-            manifest["notes"] = list(exp.notes)
+        exp_notes = [*exp.notes, *branch_differences(run_dir).get("notes", [])]
+        if exp_notes:  # only then, so a case without one keeps its bytes
+            manifest["notes"] = exp_notes
         if filter_branches:  # likewise only with a chosen set
             manifest["harmonic_filter"] = [b.name for b in filter_branches]
         _write_text_atomic(out / "manifest.json", json.dumps(manifest, indent=2) + "\n")
