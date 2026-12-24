@@ -37,14 +37,18 @@ class Normal:
     solved: object = None
 
 
-def dispatch(n, cfg, folder) -> Normal:
-    """The dispatch of ``n``, whose sizes are all fixed. ``n`` is changed."""
+def dispatch(n, cfg, folder, *, island: bool = False) -> Normal:
+    """The dispatch of ``n``, whose sizes are all fixed. ``n`` is changed. ``island``: held to the project's rule for
+    running without the grid, when it has one; its settings are in ``folder``."""
     from services.adequacy.front import _objective_years
     from services.adequacy.sweep import _solve_once
     from services.pypsa_service import PyPSAService
 
     own = dataclasses.replace(
-        cfg, run_ac_pf_after_lopf=False, island_constraints=False, design_goal=None
+        cfg,
+        run_ac_pf_after_lopf=False,
+        island_constraints=island and cfg.island_constraints,
+        design_goal=None,
     )
     ctx = PyPSAService.build_context()
     ctx.storage_dir, ctx.network = str(folder), n

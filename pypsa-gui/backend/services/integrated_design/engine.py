@@ -26,6 +26,7 @@ from services.adequacy.board_faults import LayoutError
 from services.integrated_design import candidates as offers
 from services.integrated_design import contracts as C
 from services.integrated_design import (
+    grid_checks,
     input_values,
     inputs,
     job,
@@ -41,7 +42,6 @@ BUDGET_S = 8 * 3600
 #: More sets than this are never simulated, however fast they are.
 MOST_SETS = 5_000
 #: The project's campus model, in its folder.
-CAMPUS_FILE = "campus_electrical/campus_input.yaml"
 #: The figures of the outages of all load, by the name of the simulated one.
 _FIGURES = {"lole": "hours", "eens": "energy", "eens_share": "energy"}
 
@@ -93,7 +93,10 @@ class _Site:
     facts: C.Site
     loads_mwh: Mapping[str, float]
     outside: frozenset[str]
-    island: Mapping | None
+    island: (
+        Mapping | None
+    )  # its settings for running without the grid, where they are a rule
+    settings_without_grid: Mapping | None  # the same, whether or not they are a rule
     batteries: Mapping[str, bool]  # each battery of the site, and whether it is a UPS
     no_data: Mapping[str, str]  # each unit without failure data, and the words
     held_back: tuple[C.LeftOut, ...]
@@ -385,7 +388,9 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
     seconds[C.UPGRADE] = time.monotonic() - began
 
     run.begin(C.COMPLIANCE)
-    compliance = _compliance(site, up)
+    began = time.monotonic()
+    compliance = _compliance(site, judge, up, taken, run)
+    seconds[C.COMPLIANCE] = time.monotonic() - began
     result = C.Result(
         site_version=site.version,
         site=site.facts,
@@ -397,10 +402,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
         steps=_steps(up, compliance, seconds),
         verdict=C.Verdict(
             C.NOT_VALIDATED,
-            (
-                "No load flow of the outage states was made",
-                f"The grid checks were not made: {compliance.reason}",
-            ),
+            _reasons(compliance),
         ),
         left_out=site.left_out
         if judge.baseline.solved
@@ -411,7 +413,8 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
         limits=site.limits,
         inputs=input_values.of(taken.network),
     )
-    return job.Finished(result, {C.COMPLIANCE: compliance.reason})
+    not_run = compliance.status == C.NOT_RUN
+    return job.Finished(result, {C.COMPLIANCE: compliance.reason} if not_run else {})
 
 
 def refuse(n, goal: C.Goal) -> None:
@@ -456,8 +459,9 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         raise job.Refused(
             "The app cannot tell how this site is connected to the grid. Say it at the grid connection, and start again."
         )
-    if not (folder / CAMPUS_FILE).is_file():
-        absent = C.Absent("electrical_model", "the project has no campus model yet")
+    if not grid_checks.available():
+        why = "this build of the app has no campus study"
+        absent = C.Absent("electrical_model", why)
         facts = dataclasses.replace(facts, absent=(*facts.absent, absent))
 
     offered = offers.offer(n, cfg, island)
@@ -522,6 +526,7 @@ def read_site(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.
         loads_mwh=loads,
         outside=outside,
         island=island if cfg.island_constraints else None,
+        settings_without_grid=island,
         batteries=_batteries(n, offered, outside),
         no_data=no_data,
         held_back=tuple(held_back),
@@ -710,14 +715,41 @@ def _baseline(site: _Site, judge: Judge, first: C.Evaluated) -> C.Baseline:
     )
 
 
-def _compliance(site: _Site, up: C.Upgrade) -> C.Compliance:
-    absent = {a.part: a.reason for a in site.facts.absent}
-    if "electrical_model" in absent:
-        cause, why = C.MODEL_ABSENT, "the project has no campus model yet"
-    else:
-        cause = C.MODEL_OUTDATED
-        why = "the campus model of the project was not made for this design"
-    return C.Compliance(up.row.design, C.NOT_RUN, (), reason=why, cause=cause)
+def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -> C.Compliance:  # fmt: skip
+    from services import campus_electrical_service as ce
+
+    design, units = up.row.design, up.row.units
+    if "electrical_model" in {a.part for a in site.facts.absent}:
+        why = "this build of the app has no campus study"
+        return C.Compliance(design, C.NOT_RUN, (), reason=why, cause=C.MODEL_ABSENT)
+    island = site.settings_without_grid
+    if island is not None:
+        island = normal_operation.island_of(island, site.offered.members, units)
+    code = None if site.facts.grid == C.GRID_ABSENT else taken.grid_code
+    try:
+        return grid_checks.run(
+            judge._built(units),
+            site.config,
+            island,
+            site.folder,
+            code,
+            taken.pins[inputs.GRID_CODE],
+            design,
+            stopped=run.stopped,
+        )
+    except ce.CampusRunAborted as exc:
+        raise S.Stopped from exc
+
+
+def _reasons(compliance: C.Compliance) -> tuple[str, ...]:
+    """Why this design is not validated."""
+    told = {
+        C.FAIL: "At least one grid check fails",
+        C.OPEN: "Not every grid check is decided",
+        C.NOT_RUN: f"The grid checks were not made: {compliance.reason}",
+    }.get(compliance.status)
+    flow = "No load flow of the outage states was made"
+    return (flow, told) if told else (flow,)
 
 
 def _steps(up: C.Upgrade, compliance: C.Compliance, seconds) -> tuple[C.Step, ...]:
@@ -735,7 +767,12 @@ def _steps(up: C.Upgrade, compliance: C.Compliance, seconds) -> tuple[C.Step, ..
             "load flow",
             reason="this version makes no load flow of the outage states",
         ),
-        step(C.COMPLIANCE, "campus study", reason=compliance.reason),
+        step(
+            C.COMPLIANCE,
+            grid_checks.NAME,
+            told=f"{len(compliance.checks)} checks",
+            reason=compliance.reason if compliance.status == C.NOT_RUN else None,
+        ),
     )
 
 

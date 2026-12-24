@@ -19,7 +19,13 @@ from services.adequacy import ram_inputs
 from services.adequacy.island_config import load_island_config
 from services.integrated_design import candidates, engine, inputs, job, store, words
 from services.integrated_design import contracts as C
-from services.integrated_design import input_values, known_effects, normal_operation
+from services.integrated_design import (
+    grid_checks,
+    input_values,
+    known_effects,
+    normal_operation,
+    search,
+)
 from services.integrated_design.store import Now
 from services.solver_service import SolverConfig
 
@@ -92,6 +98,7 @@ def design(folder, n, *targets, cfg=None, run=None):
     taken = types.SimpleNamespace(
         network=n,
         solver_config=cfg,
+        grid_code={"id": "a_code", "profile": {}},
         network_fingerprint="net",
         files=inputs.files(folder),
         pins={
@@ -103,6 +110,25 @@ def design(folder, n, *targets, cfg=None, run=None):
     )
     goal = C.Goal(C.CAPEX, targets or (hours(150.0),))
     return engine.design(taken, folder, goal, run or Run())
+
+
+#: What the grid checks were asked for, a call each. The study itself has its own tests.
+ASKED = []
+
+
+def checked(n, cfg, island, folder, code, pin, of, *, stopped):
+    ASKED.append(types.SimpleNamespace(network=n, code=code, island=island))
+    rule = C.Pinned("a test", "x")
+    passed = C.Check("one", "One", C.PASS, "", "a test", ASSUMED, assumed=())
+    grid_code = C.Pinned(code["id"], pin) if code else None
+    return C.Compliance(of, C.PASS, (passed,), grid_code, rule)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def no_study():
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(grid_checks, "run", checked)
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -149,8 +175,52 @@ def test_the_run_goes_through_its_steps(plain):
     done, run = plain
     assert run.steps == [C.UPGRADE, C.COMPLIANCE]
     assert run.told[-1] == (3, 3)
-    assert done.left_out == {C.COMPLIANCE: "the project has no campus model yet"}
-    assert [s.status for s in done.result.steps] == [C.DONE, C.DONE, C.NOT_RUN, C.NOT_RUN]  # fmt: skip
+    assert done.left_out == {}
+    assert [s.status for s in done.result.steps] == [C.DONE, C.DONE, C.NOT_RUN, C.DONE]
+    assert done.result.compliance.status == C.PASS
+    assert done.result.compliance.grid_code == C.Pinned("a_code", "g")
+    assert done.result.verdict.reasons == ("No load flow of the outage states was made",)  # fmt: skip
+
+
+def test_the_grid_checks_are_of_exactly_the_chosen_set(tmp_path):
+    for limit in (150.0, 2000.0):
+        row = design(tmp_path, site(), hours(limit)).result.upgrade.row
+        there = [x for x in ASKED[-1].network.generators.index if "spare" in x]
+        assert len(there) == row.units.counts.get("spare", 0) == (limit == 150.0)
+    assert ASKED[-1].island is None
+
+
+@pytest.mark.parametrize(
+    "status,reason",
+    [(C.FAIL, "At least one grid check fails"), (C.OPEN, "Not every grid check")],
+)
+def test_a_check_that_does_not_pass_is_a_reason(tmp_path, monkeypatch, status, reason):
+    def found(*a, **k):
+        x = dataclasses.replace(checked(*a, **k).checks[0], status=status, detail="why")
+        return dataclasses.replace(checked(*a, **k), status=status, checks=(x,))
+
+    monkeypatch.setattr(grid_checks, "run", found)
+    r = design(tmp_path, site()).result
+    assert r.compliance.status == status and reason in r.verdict.reasons[1]
+
+
+def test_a_stop_during_the_grid_checks_ends_the_run(tmp_path, monkeypatch):
+    from services import campus_electrical_service as ce
+
+    def aborted(*a, **k):
+        raise ce.CampusRunAborted("aborted before size")
+
+    monkeypatch.setattr(grid_checks, "run", aborted)
+    with pytest.raises(search.Stopped):
+        design(tmp_path, site())
+
+
+def test_a_build_without_the_study_says_that_the_checks_were_not_made(tmp_path, monkeypatch):  # fmt: skip
+    monkeypatch.setattr(grid_checks, "available", lambda: False)
+    done = design(tmp_path, site())
+    why = "this build of the app has no campus study"
+    assert done.left_out == {C.COMPLIANCE: why}
+    assert done.result.compliance.cause == C.MODEL_ABSENT
 
 
 def test_the_faults_that_are_not_simulated_are_on_the_bad_end_only(plain):
