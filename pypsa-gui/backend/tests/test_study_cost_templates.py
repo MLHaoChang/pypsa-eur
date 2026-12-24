@@ -12,7 +12,12 @@ from services import study_solve
 from tests.test_energy_hub_templates_e2e import _poll
 
 STAGES = ["apply_pack", "ens_solve", "assemble"]
-PRODUCT_SITES = ["eh_h2_hub", "eh_h2_hub_staged", "eh_ammonia_staged", "eh_concentrator_staged"]
+PRODUCT_SITES = [
+    "eh_h2_hub",
+    "eh_h2_hub_staged",
+    "eh_ammonia_staged",
+    "eh_concentrator_staged",
+]
 
 
 def _study(client, tid: str, edit=None) -> dict:

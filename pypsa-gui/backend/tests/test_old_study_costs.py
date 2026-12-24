@@ -107,7 +107,10 @@ def saved(client, api_project, project_storage_dir, session_state):
         raw = pickle.loads(path.read_bytes())
         assert raw[O.BASIS_KEY] == O.BASIS
         if not old:
-            for r in (raw["data"]["eh_reference_design_report"], raw["data"]["eh_study_record"]["report"]):
+            for r in (
+                raw["data"]["eh_reference_design_report"],
+                raw["data"]["eh_study_record"]["report"],
+            ):
                 r["tea"]["electricity_only"] = True
         else:
             del raw[O.BASIS_KEY]
@@ -308,7 +311,9 @@ def test_an_old_cost_goes_also_where_the_target_has_no_periods():
 
 
 def _tables(report: dict) -> dict:
-    report["sections"]["sizing"] = _section({"product_slacks": [{"name": "b", "energy": 9.0}]})
+    report["sections"]["sizing"] = _section(
+        {"product_slacks": [{"name": "b", "energy": 9.0}]}
+    )
     state = {
         "eh_reference_design_report": report,
         "eh_lever_comparison": {"options": [_option(5.0)]},
@@ -324,7 +329,9 @@ def test_a_corrected_study_keeps_its_costs_and_loses_what_was_still_wrong():
     assert report["cost_at_target_eur"] == 1e6
     assert report["sections"]["cost"]["status"] == "ok"
     assert state["eh_lever_comparison"]["options"][0]["cost_at_target_eur"] == 900.0
-    assert report["sections"]["sizing"]["payload"]["product_slacks"][0]["energy"] is None
+    assert (
+        report["sections"]["sizing"]["payload"]["product_slacks"][0]["energy"] is None
+    )
     assert state["eh_front"]["points"][0]["point"]["total_eur_per_yr"] is None
 
 
@@ -333,7 +340,11 @@ def test_a_corrected_study_solved_in_parts_loses_its_costs(periods):
     """Its cost covers the last window only, also where nothing was unserved."""
     from services.adequacy.eh_report import WINDOWED_SOLVE_NOTE
 
-    tea = {"electricity_only": True, "lcoe_eur_per_mwh": None, "lcoe_note": WINDOWED_SOLVE_NOTE}
+    tea = {
+        "electricity_only": True,
+        "lcoe_eur_per_mwh": None,
+        "lcoe_note": WINDOWED_SOLVE_NOTE,
+    }
     state = _tables(_report(periods=periods, ens=0.0, tea=tea))
     report = state["eh_reference_design_report"]
     assert report["cost_at_target_eur"] is None
@@ -344,7 +355,10 @@ def test_a_corrected_study_solved_in_parts_loses_its_costs(periods):
 
 
 def test_an_adequacy_report_whose_capture_holds_the_charged_shed_keeps_its_cost():
-    state = {"adequacy_report": _adequacy(), "last_lost_load": {"lost_load_objective_eur": 1.0}}
+    state = {
+        "adequacy_report": _adequacy(),
+        "last_lost_load": {"lost_load_objective_eur": 1.0},
+    }
     O.withhold(state)
     assert state["adequacy_report"]["cost"]["total_system_cost_eur"] == 1e6
 

@@ -158,7 +158,10 @@ def test_a_solve_without_multi_investment_counts_each_period_once():
     n.meta[SOLVE_DISCOUNT_META] = None
     n.meta[SOLVE_MULTI_META] = False
     n._objective = 95_484_000.0  # 7,884,000 of plant and 87,600,000 of shed
-    assert SB.study_cost(n, _capture(n, 87_600_000.0)) == (pytest.approx(7_884_000.0), None)
+    assert SB.study_cost(n, _capture(n, 87_600_000.0)) == (
+        pytest.approx(7_884_000.0),
+        None,
+    )
     assert SB.shed_electricity_mwh(n, _capture(n)) == pytest.approx(17_520.0)
 
 
@@ -353,7 +356,10 @@ def test_the_report_chapter_says_why_a_figure_is_missing():
     head = dict(tables["headline"].rows)
     assert MYOPIC_WORDS in head["Cost at target"]
     assert "covers only the last window" in head["Cost per MWh served (study)"]
-    assert "covers only the last window" in dict(tables["tea"].rows)["Cost per MWh served (study)"]
+    assert (
+        "covers only the last window"
+        in dict(tables["tea"].rows)["Cost per MWh served (study)"]
+    )
     assert MYOPIC_WORDS in tables["frontier"].rows[2][2]
     assert dict(tables["levers"].rows)["Cost not established"] == SB.reason_text(
         SB.MYOPIC

@@ -122,7 +122,9 @@ def study_cost(n, captured: dict | None) -> tuple[float | None, str | None]:
         return None, OLD_BASIS
     captured = captured or {}
     # As the objective holds it (E1-28); a single-period capture may name it by the years only.
-    shed_cost = captured.get("lost_load_objective_eur", captured.get("lost_load_cost_eur"))
+    shed_cost = captured.get(
+        "lost_load_objective_eur", captured.get("lost_load_cost_eur")
+    )
     return objective - float(shed_cost or 0.0), None
 
 
@@ -138,8 +140,11 @@ def product_loads(n) -> list[str]:
     A switched-off Load asks for nothing."""
     from services.adequacy.site_peak import electric_bus
 
-    products = [x for x in n.loads.index
-                if _is_on(n, x) and not electric_bus(n, n.loads.at[x, "bus"])]
+    products = [
+        x
+        for x in n.loads.index
+        if _is_on(n, x) and not electric_bus(n, n.loads.at[x, "bus"])
+    ]
     if not products:
         return []
     demand = n.get_switchable_as_dense("Load", "p_set")[products]

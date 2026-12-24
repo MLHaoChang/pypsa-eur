@@ -112,7 +112,8 @@ def test_the_products_left_short_go_with_the_multi_energy_section(monkeypatch, c
     read = capture or {}
     short = [{"product": "H2"}]
     monkeypatch.setattr(
-        S.report_mod, "served_electricity_mwh",
+        S.report_mod,
+        "served_electricity_mwh",
         lambda n, cfg, *, captured: (1.0 if captured == read else None, None),
     )
     monkeypatch.setattr(SB, "unmet_products", lambda n, c: short if c == read else [])
