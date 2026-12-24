@@ -31,7 +31,14 @@ def _hub(link_data: bool, link_mw=80.0, **bess):
     n.snapshot_weightings.loc[:, :] = 8760.0 / HOURS
     n.add("Carrier", ["gas", "AC", "battery"])
     n.add("Bus", ["grid", "site"], carrier="AC")
-    n.add("Generator", "supply", bus="grid", carrier="AC", p_nom=500.0, marginal_cost=100.0)
+    n.add(
+        "Generator",
+        "supply",
+        bus="grid",
+        carrier="AC",
+        p_nom=500.0,
+        marginal_cost=100.0,
+    )
     n.add("Load", "load", bus="site", p_set=60.0)
     data = {"outage_rate_basis": "FOR", "mttr_hours": 8.0}
     n.add("Generator", "genset", bus="site", carrier="gas", p_nom=62.0, marginal_cost=10.0,
@@ -281,9 +288,7 @@ def test_the_simulations_goal_reads_both_results_in_each_period():
 
     # 3.6 and 2.4 h/yr in 2035 are 36 and 24 h, both under the 45 h of the whole horizon.
     out = run(3.6, 2.4)
-    assert (
-        out["verdict"] == "not_confident" and out["worst_stage"]["period"] == "2035"
-    )
+    assert out["verdict"] == "not_confident" and out["worst_stage"]["period"] == "2035"
     assert "only one of the two results" in out["settle_reason"]
     assert run(3.6, 3.2)["verdict"] == "miss" and run(2.0, 1.0)["verdict"] == "pass"
     assert run(3.6, 2.4, unknown=False)["verdict"] == "miss"
