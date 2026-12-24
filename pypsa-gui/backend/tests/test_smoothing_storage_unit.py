@@ -1,0 +1,484 @@
+"""E6-18: a smoothing battery kept as a StorageUnit counts against the load swing and flicker as a split Store does,
+and a limit no marked battery can meet is named instead of handed on as a cut that leaves the next round without a
+plan."""
+
+from __future__ import annotations
+
+import logging
+import math
+import pathlib
+
+import pytest
+
+from project_templates import eh_templates as T
+from services.adequacy.sizing_loop_runner import SizingInputs, run_sizing
+from services.dc_load_profile import dynamic_envelope
+from services.solver import envelope_floors as EF
+from services.solver.pcs_statcom import tag_pq_link
+from services.solver.split_storage import (
+    _wrap_with_split_storage,
+    add_split_storage,
+)
+from services.solver_service import SolverConfig
+from tests.test_envelope_floors import _flat, _peaks, _sol
+
+#: cos(atan 4): what one MW of residual swing adds to the voltage-form step at X/R 4.
+COS_PSI = 1 / math.sqrt(17)
+
+
+@pytest.fixture(autouse=True)
+def _quiet():
+    logging.disable(logging.WARNING)
+    yield
+    logging.disable(logging.NOTSET)
+
+
+# ── the rows ────────────────────────────────────────────────────────────────
+
+
+def _unit(n, name="fast", role="both", mark=True, **kw):
+    n.add(
+        "StorageUnit",
+        name,
+        bus="ac",
+        carrier="battery",
+        **{
+            "p_nom_extendable": True,
+            "max_hours": 1.0,
+            "efficiency_store": 0.95,
+            "efficiency_dispatch": 0.9,
+            "cyclic_state_of_charge": True,
+            "capital_cost": 70.0,
+            **kw,
+        },
+    )
+    n.storage_units.loc[name, "eh_bess_role"] = role
+    n.storage_units.loc[name, "smoothing_tier"] = float(mark)
+
+
+def _solve(n, **floors):
+    from types import SimpleNamespace
+
+    from services.solver.bess_roles import _wrap_with_bess_roles
+
+    fn = _wrap_with_bess_roles(n, _wrap_with_split_storage(n, None))
+    fn = EF._wrap_with_envelope_floors(n, fn, SimpleNamespace(envelope_floors=floors))
+    status, cond = n.optimize(solver_name="highs", extra_functionality=fn)
+    assert status == "ok", cond
+    return n
+
+
+@pytest.mark.parametrize("site", [_flat, _peaks])
+@pytest.mark.parametrize(
+    "floors",
+    [{"power_floor_mw": 40.0}, {"power_floor_mw": 10.0, "energy_floor_mwh": 25.0}],
+)
+def test_a_storage_unit_smooths_as_the_same_battery_in_a_split_store(site, floors):
+    unit, split = site(), site()
+    _unit(unit, p_nom_max=60.0)
+    add_split_storage(
+        split,
+        "fast",
+        "ac",
+        "high_c_bess",
+        hours=(1.0, 1.0),
+        p_nom_max=60.0,
+        power_capital_cost=70.0,
+        efficiency_charge=0.95,
+        efficiency_discharge=0.9,
+        carrier="battery",
+    )
+    EF.tag_store(split, "fast", smoothing_tier=True)
+    _solve(unit, **floors)
+    _solve(split, **floors)
+    assert unit.objective == pytest.approx(split.objective, rel=1e-9)
+    assert unit.storage_units.at["fast", "p_nom_opt"] == pytest.approx(
+        split.links.at["fast charger", "p_nom_opt"], rel=1e-6
+    )
+    for var, floor in (
+        ("EnvelopeFloor-p_smooth", "power_floor_mw"),
+        ("EnvelopeFloor-e_smooth", "energy_floor_mwh"),
+    ):
+        if floor in floors:
+            assert _sol(unit, var) >= floors[floor] - 1e-6
+            assert _sol(split, var) >= floors[floor] - 1e-6
+
+
+def test_the_smoothing_slice_is_never_sold_and_reads_no_efficiency():
+    n = _peaks()
+    _unit(n, p_nom_extendable=False, p_nom=60.0, max_hours=2.0)
+    _solve(n, power_floor_mw=40.0, energy_floor_mwh=30.0)
+    # 60 MW less the 40 MW slice, at the bus, both ways.
+    assert n.storage_units_t.p_dispatch["fast"].max() == pytest.approx(20.0)
+    assert n.storage_units_t.p_store["fast"].max() == pytest.approx(20.0)
+    soc = n.storage_units_t.state_of_charge["fast"]
+    assert soc.min() >= 15.0 - 1e-6 and soc.max() <= 120.0 - 15.0 + 1e-6
+
+
+def test_both_layouts_share_one_floor():
+    n = _flat()
+    _unit(n, p_nom_extendable=False, p_nom=25.0)
+    add_split_storage(n, "split", "ac", "high_c_bess", power_capital_cost=50.0)
+    EF.tag_store(n, "split", smoothing_tier=True)
+    _solve(n, power_floor_mw=40.0)
+    assert n.links.at["split charger", "p_nom_opt"] == pytest.approx(15.0)
+
+
+def test_a_load_side_battery_still_shifts_no_energy():
+    n = _peaks()
+    _unit(n, role="load_side")
+    _solve(n, power_floor_mw=40.0)
+    assert n.storage_units.at["fast", "p_nom_opt"] == pytest.approx(40.0)
+    assert n.storage_units_t.p["fast"].abs().max() == pytest.approx(0.0, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    "role, kw, said",
+    [
+        ("generation_side", {}, "takes no smoothing"),
+        ("", {}, "takes no smoothing"),
+        ("load_side", {"standing_loss": 0.001}, "standing loss"),
+        ("load_side", {"cyclic_state_of_charge": False}, "starts at 0 MWh"),
+        (
+            "load_side",
+            {
+                "cyclic_state_of_charge": False,
+                "p_nom_max": 40.0,
+                "state_of_charge_initial": 40.0,
+            },
+            "starts at 40 MWh",
+        ),
+    ],
+)
+def test_what_a_marked_battery_cannot_hold_is_refused_by_name(role, kw, said):
+    n = _flat()
+    _unit(n, role=role, **kw)
+    with pytest.raises(EF.EnvelopeFloorsError, match=f"“fast”.*{said}"):
+        _solve(n, power_floor_mw=40.0)
+    _solve(n)  # an ordinary solve asks for no smoothing and is not refused
+
+
+def test_an_energy_floor_or_a_flicker_cut_alone_asks_for_smoothing():
+    from services.solver.sizing_cuts import tag_cuts
+
+    refused = {"standing_loss": 0.001}
+    n = _flat()
+    _unit(n, role="load_side", **refused)
+    with pytest.raises(EF.EnvelopeFloorsError, match="standing loss"):
+        _solve(n, energy_floor_mwh=5.0)
+    n.add("Link", "poc", bus0="ac", bus1="ac")
+    tag_cuts(n, "poc", {"pst_rhs_mva": 1.752})
+    with pytest.raises(EF.EnvelopeFloorsError, match="standing loss"):
+        _solve(n)
+
+
+def test_an_empty_flicker_cut_asks_for_no_smoothing():
+    n = _flat()
+    _unit(n, role="grid_side")
+    n.add("Link", "poc", bus0="ac", bus1="ac")
+    n.links["cut_pst_rhs_mva"] = math.nan
+    assert not EF._asks_smoothing(n, {}) and EF.refusals(n, {}) == []
+    n.links["cut_pst_rhs_mva"] = 1.0
+    assert EF._asks_smoothing(n, {})
+
+
+def test_a_marked_battery_leaves_a_solve_that_asks_for_no_smoothing_as_it_was():
+    """The solve gets its own extra function back, not one more that adds nothing; a limit does get
+    its rows."""
+    n = _flat()
+    _unit(n)
+    n.add("Bus", "far")
+    n.add("Link", "tie", bus0="ac", bus1="far")
+
+    def user(n, snapshots):
+        pass
+
+    assert EF._wrap_with_envelope_floors(n, user, SolverConfig()) is user
+    n.links["cut_pst_rhs_mva"] = math.nan
+    assert EF._wrap_with_envelope_floors(n, user, SolverConfig()) is user
+    n.links.loc["tie", "cut_pst_rhs_mva"] = 5.0
+    assert EF._wrap_with_envelope_floors(n, user, SolverConfig()) is not user
+    n.storage_units["smoothing_tier"] = False
+    assert EF._wrap_with_envelope_floors(n, user, SolverConfig()) is user
+
+
+@pytest.mark.parametrize("floor", ["power_floor_mw", "energy_floor_mwh"])
+def test_either_floor_alone_needs_a_marked_battery_that_is_in_service(floor):
+    n = _flat()
+    _unit(n, mark=False)
+    (said,) = EF.refusals(n, {floor: 5.0})
+    assert "no battery is marked" in said
+    n = _flat()
+    _unit(n, active=False)
+    with pytest.raises(
+        EF.EnvelopeFloorsError, match="no smoothing_tier battery is active"
+    ):
+        _solve(n, **{floor: 5.0})
+
+
+def test_a_marked_store_without_its_charger_adds_no_reach():
+    n = _flat()
+    n.add("Store", "bare", bus="ac", e_nom=10.0)
+    EF.tag_store(n, "bare", smoothing_tier=True)
+    assert EF.smoothing_reach(n) == (0.0, 0.0)
+
+
+def test_a_start_level_inside_the_band_and_a_loss_on_a_battery_that_may_recharge_are_fine():
+    n = _flat()
+    _unit(
+        n,
+        role="load_side",
+        cyclic_state_of_charge=False,
+        p_nom_max=40.0,
+        state_of_charge_initial=20.0,
+    )
+    _solve(n, power_floor_mw=40.0, energy_floor_mwh=30.0)
+    assert EF.smoothing_reach(n) == (40.0, 40.0)
+    n = _flat()
+    _unit(n, role="both", standing_loss=0.001)
+    _solve(n, power_floor_mw=40.0, energy_floor_mwh=30.0)
+
+
+def test_the_batterys_hours_count_in_its_size_its_band_and_its_reach():
+    """Two hours: 60 MWh of smoothing needs 30 MW, and a start level of 50 of 80 MWh leaves 60."""
+    n = _flat()
+    _unit(n, max_hours=2.0)
+    _solve(n, energy_floor_mwh=60.0)
+    assert n.storage_units.at["fast", "p_nom_opt"] == pytest.approx(30.0)
+    n = _flat()
+    start = {"cyclic_state_of_charge": False, "state_of_charge_initial": 50.0}
+    _unit(n, role="load_side", max_hours=2.0, p_nom_max=40.0, **start)
+    assert EF.smoothing_reach(n) == (40.0, 60.0)
+    _solve(n, power_floor_mw=40.0, energy_floor_mwh=60.0)
+    n = _flat()
+    add_split_storage(n, "split", "ac", "high_c_bess", p_nom_max=10.0, hours=(0.5, 0.5))
+    EF.tag_store(n, "split", smoothing_tier=True)
+    assert EF.smoothing_reach(n) == pytest.approx((10.0, 5.0))
+
+
+def test_a_battery_that_may_recharge_starts_where_it_likes():
+    n = _flat()
+    _unit(n, role="both", cyclic_state_of_charge=False)
+    _solve(n, power_floor_mw=40.0, energy_floor_mwh=30.0)
+    assert EF.smoothing_reach(n) == (math.inf, math.inf)
+
+
+def test_the_reach_is_the_largest_size_of_every_marked_battery():
+    n = _flat()
+    assert EF.smoothing_reach(n) == (0.0, 0.0)
+    _unit(n, "new", p_nom_max=19.0)
+    _unit(n, "there", p_nom_extendable=False, p_nom=5.0, max_hours=2.0)
+    _unit(n, "ups", mark=False, p_nom_extendable=False, p_nom=40.0)
+    assert EF.smoothing_reach(n) == (24.0, 29.0)
+    n.storage_units.at["new", "p_nom_set"] = 7.0
+    assert EF.smoothing_reach(n) == (12.0, 17.0)
+    n.storage_units.at["there", "p_nom_set"] = 9.0  # read only where the size is open
+    assert EF.smoothing_reach(n) == (12.0, 17.0)
+    add_split_storage(n, "split", "ac", "high_c_bess", p_nom_max=10.0, hours=(0.5, 1.0))
+    EF.tag_store(n, "split", smoothing_tier=True)
+    n.stores.loc["split", ["e_min_pu", "e_max_pu"]] = [0.1, 0.9]
+    assert EF.smoothing_reach(n) == pytest.approx((22.0, 25.0))
+    _unit(n, "open")
+    assert EF.smoothing_reach(n) == (math.inf, math.inf)
+
+
+def test_the_mark_enters_the_fingerprint_only_when_set():
+    from tests.test_sizing_loop_runner import _fingerprints
+
+    n = _flat()
+    _unit(n, mark=False)
+    del n.storage_units["smoothing_tier"]
+    before = _fingerprints(n, SolverConfig())
+    n.storage_units["smoothing_tier"] = 0.0
+    assert _fingerprints(n, SolverConfig()) == before
+    n.storage_units.at["fast", "smoothing_tier"] = 1.0
+    after = _fingerprints(n, SolverConfig())
+    assert all(a != b for a, b in zip(after, before))
+
+
+def test_the_mark_goes_with_a_battery_that_is_split():
+    from services.solver.split_storage import migrate_storage_unit
+
+    n = _flat()
+    _unit(n, p_nom_max=60.0)
+    migrate_storage_unit(n, "fast")
+    assert EF.smoothing_units(n) == [] and EF.has_smoothing_battery(n)
+    _solve(n, power_floor_mw=40.0)
+    assert _sol(n, "EnvelopeFloor-p_smooth") == pytest.approx(40.0)
+
+
+# ── the data centre template ────────────────────────────────────────────────
+
+
+def _template(**battery):
+    """The template with its own training load, as the integrated run gives it to the sizing."""
+    from routers.projects import _solver_config_from_dict
+
+    spec, _ = T.dc_load_create("eh_datacenter", {})
+    n = T.BUILDERS["eh_datacenter"](load_spec=spec)
+    for col, v in battery.items():
+        n.storage_units.at["bess_smoothing_new", col] = v
+    tag_pq_link(
+        n,
+        "grid_import",
+        x_pu=0.12,
+        pf=0.95,
+        s_n_mva=40.0,
+        p_cap_mw=40.0,
+        pf_req=0.95,
+        statcom_capital_cost=10_000.0,
+    )
+    cfg = _solver_config_from_dict(T.solver_config("eh_datacenter"))
+    inp = SizingInputs(
+        link="grid_import",
+        envelope=dynamic_envelope(spec),
+        ramp_mw_per_min=4.0,
+        sk_mva=250.0,
+        pst_limit=1.0,
+        transformer_library_mva=(40.0, 63.0, 80.0),
+        xr=4.0,
+        reduce=False,
+    )
+    return n, cfg, inp
+
+
+def _size(**battery):
+    """The sizing with the template's own files, as a project made from it has them."""
+    return run_sizing(
+        *_template(**battery),
+        storage_dir=pathlib.Path(T.__file__).parent / "eh_datacenter",
+    )
+
+
+def _check(out, name, k=-1):
+    return next(c for c in out["rounds"][k]["checks"] if c["name"] == name)
+
+
+def test_the_template_marks_its_smoothing_battery_and_never_the_ups():
+    for tid in ("eh_datacenter", "eh_datacenter_staged"):
+        n = T.BUILDERS[tid]()
+        assert EF.smoothing_units(n) == ["bess_smoothing_new"]
+
+
+def test_the_template_buys_the_battery_its_load_swing_needs():
+    """Swing 23.4 + 3.6 = 27 MW. Pst 1.0 at 60 changes a minute and 250 / 1.1 MVA allows a step of 1.752 MVA."""
+    out = _size()
+    assert out["status"] == "converged", out["verdict"]
+    first = _check(out, "pst", 0)
+    assert first["cut"]["pst_rhs_mva"] == pytest.approx(1.752, abs=5e-4)
+    assert first["value"] > 1.0
+    assert out["final"]["sizes"]["p_sm"] == pytest.approx(27.0, abs=1e-6)
+    assert _check(out, "pst")["value"] <= 1.0 + 1e-6
+    # The battery alone does not pass: 2.7 Mvar of reactive swing is left. The plan buys dynamic
+    # reactive power (the STATCOM slice) for it: 2.7 - 1.752 / sin(atan 4) = 0.894 Mvar or more.
+    q_dyn = out["final"]["sizes"]["q_dyn"]
+    assert 2.7 - 1.7519 / (4 * COS_PSI) == pytest.approx(0.894, abs=1e-3)
+    assert q_dyn >= 0.894 - 1e-3
+    # What did not judge is named: the project has no campus model.
+    assert out["not_run"] == [
+        "campus_flow",
+        "campus_reactive",
+        "grid_readiness",
+        "gfm_tuning",
+    ]
+    assert all(name in out["verdict"] for name in out["not_run"])
+
+
+def test_an_unmarked_battery_is_named_and_no_cut_is_handed_on():
+    out = _size(smoothing_tier=0.0)
+    assert out["status"] == "unresolved" and len(out["rounds"]) == 1
+    pst = _check(out, "pst")
+    assert pst["lever"] == "none" and not pst.get("cut")
+    # Not met, never "not judged": it fails with its figure and the limit.
+    assert not pst["ok"] and "pst" in out["failing"] and "pst" not in out["not_run"]
+    assert pst["value"] == pytest.approx(5.23, abs=0.01) and pst["limit"] == 1.0
+    assert "swings against the load" in pst["note"] and "is not counted" in pst["note"]
+    assert f"{27 * COS_PSI:.4g} MVA" in pst["note"] and "1.752 MVA" in pst["note"]
+    for text in (pst["note"], _check(out, "smoothing")["note"], out["verdict"]):
+        assert "“bess_smoothing_new”" in text and "not marked" in text
+
+
+@pytest.mark.parametrize("largest, reaches", [(19.0, False), (21.0, True)])
+def test_flicker_hands_on_a_cut_only_when_the_batteries_can_reach_it(largest, reaches):
+    """27 - 1.752 x sqrt(17) = 19.78 MW, with the reactive swing covered in full."""
+    assert 19.0 < 27 - 1.7519 / COS_PSI < 21.0
+    out = _size(p_nom_max=largest)
+    pst = _check(out, "pst", 0)
+    assert bool(pst.get("cut")) is reaches
+    assert (pst["lever"] == "none") is not reaches
+    # The smoothing floor needs all 27 MW, which neither reaches.
+    smoothing = _check(out, "smoothing", 0)
+    assert smoothing["lever"] == "none"
+    assert (
+        f"27 MW are needed, but the smoothing batteries reach {largest:g} MW"
+        in smoothing["note"]
+    )
+    assert out["status"] == "unresolved"
+
+
+def test_an_energy_floor_out_of_reach_is_named_too():
+    out = _size(max_hours=0.01)
+    assert out["status"] == "unresolved"
+    assert "MWh are needed" in _check(out, "smoothing", 0)["note"]
+
+
+def test_the_control_sheet_lists_the_battery():
+    from services.control_settings import tiers_from_solved
+
+    n = _flat()
+    _unit(n, role="load_side", max_hours=2.0)
+    _solve(n, power_floor_mw=40.0, energy_floor_mwh=30.0)
+    (tier,) = tiers_from_solved(n)
+    assert tier["name"] == "fast" and tier["tier"] and not tier["backup"]
+    assert (tier["p_mw"], tier["e_mwh"]) == pytest.approx((40.0, 80.0))
+    assert tier["p_sm_mw"] == pytest.approx(40.0)
+    assert tier["e_sm_mwh"] >= 30.0 - 1e-6
+    assert tier["latency_s"] > 0
+
+
+@pytest.mark.parametrize("mark", [0.0, math.nan, None])
+def test_an_unmarked_battery_is_split_without_a_mark(mark):
+    from services.solver.split_storage import migrate_storage_unit
+
+    n = _flat()
+    _unit(n, p_nom_max=60.0, mark=False)
+    if mark is None:
+        del n.storage_units["smoothing_tier"]
+    else:
+        n.storage_units.loc["fast", "smoothing_tier"] = mark
+    migrate_storage_unit(n, "fast")
+    assert "fast" in n.stores.index and not EF.has_smoothing_battery(n)
+
+
+def test_the_control_sheet_names_a_battery_the_solve_did_not_size():
+    from services.control_settings import ControlSettingsError, tiers_from_solved
+
+    n = _flat()
+    _unit(n)
+    with pytest.raises(
+        ControlSettingsError, match="^StorageUnit 'fast' .* no solved model"
+    ):
+        tiers_from_solved(n)
+    _solve(n, power_floor_mw=40.0)
+    _unit(n, "later")
+    with pytest.raises(
+        ControlSettingsError, match="^StorageUnit 'later' .* the model has no"
+    ):
+        tiers_from_solved(n)
+
+
+def test_a_storage_units_power_flow_type_is_not_read_as_a_converter_control():
+    from services.adequacy.spectrum import store_latency
+
+    n = _flat()
+    _unit(n, control="PV")
+    alone = store_latency(n, "fast")
+    assert alone[1].endswith("assumed for a battery")
+    add_split_storage(n, "split", "ac", technology="high_c_bess")
+    n.stores["control"] = ""
+    assert store_latency(n, "fast") == alone
+    n.stores.loc["split", "control"] = "grid_forming"
+    assert store_latency(n, "split")[1].endswith(
+        "from the store's control grid_forming"
+    )
+    assert store_latency(n, "fast") == alone

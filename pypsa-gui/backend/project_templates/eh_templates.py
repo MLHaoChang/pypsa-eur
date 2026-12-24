@@ -839,6 +839,10 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.storage_units["eh_bess_role"] = ""
     n.storage_units.loc[["ups_battery", "bess_smoothing_new"], "eh_bess_role"] = "load_side"
     n.storage_units.at["bess_new", "eh_bess_role"] = "generation_side"
+    # The battery the sizing counts against the load swing and flicker (E6-18). Never the UPS: it is load side too,
+    # but its energy is for ride-through.
+    n.storage_units["smoothing_tier"] = 0.0
+    n.storage_units.at["bess_smoothing_new", "smoothing_tier"] = 1.0
     n.buses.at["grid", "eh_poc"] = True
     # SCR gate input at the PoC: a 250 MVA fault level. The inverter-based
     # capacity is not stated: the SCR gate derives it from the converter-coupled
@@ -3015,6 +3019,13 @@ _RAMP_ONLY_SITE = {
 }
 
 
+#: Said of the data centre's fault level (E6-18): it decides the flicker result.
+_FAULT_LEVEL_NOTE = dict.fromkeys(("eh_datacenter", "eh_datacenter_staged"), (
+    ". Very weak for 132 kV, and below the 3,000 MVA the app assumes at this voltage when no value is given. "
+    "The flicker result rests on it, and a low value is the safe side only there: for the switchgear a high one is. "
+    "Ask the grid operator for the minimum and the maximum fault level"))
+
+
 def grid_readiness_ledger(template_id: str) -> list[dict]:
     """The template's grid-readiness ledger rows (only the ramp row for a ``_RAMP_ONLY_SITE`` template)."""
     if template_id in _RAMP_ONLY_SITE:
@@ -3035,7 +3046,8 @@ def grid_readiness_ledger(template_id: str) -> list[dict]:
     if sk is not None:
         rows.append(_gr_row("fault_level", "Fault level at the connection point", sk, "MVA",
                             f"assumed: short-circuit power at the PoC ({bus}); the SCR and "
-                            "rapid-voltage-change screenings read it", "connection", "Bus", bus,
+                            "rapid-voltage-change screenings read it" + _FAULT_LEVEL_NOTE.get(template_id, ""),
+                            "connection", "Bus", bus,
                             "eh_sk_mva"))
     if lole is not None:
         rows.append(lole_goal_row(lole))

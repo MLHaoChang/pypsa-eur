@@ -148,6 +148,12 @@ def _why(result) -> str:
     return result.get("condition") or result.get("status") or "unknown"
 
 
+def _unresolved_text(row: dict) -> str:
+    """The checks no size can meet, each with its reason, for the verdict."""
+    return ", ".join(c["name"] + (f" ({c['note']})" if c.get("note") else "")
+                     for c in row["checks"] if c["name"] in row["unresolved"])
+
+
 def _evaluate(result: dict, checks: list[dict]) -> dict:
     """The row fields a forward pass gives: what fails, what has no lever, the filter cost, the total."""
     for c in checks:
@@ -297,7 +303,7 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
         if not row["failing"]:
             break
         if row["unresolved"]:
-            return done("unresolved", f"{UNRESOLVED_COPY}: {", ".join(row['unresolved'])}", row)
+            return done("unresolved", f"{UNRESOLVED_COPY}: {_unresolved_text(row)}", row)
         if prev is not None:
             dc = abs(row["total_cost_eur"] - prev["total_cost_eur"]) / max(abs(prev["total_cost_eur"]), 1e-9)
             move = _capacity_move(prev["sizes"], row["sizes"], frozen)
@@ -358,7 +364,7 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
     if on_iteration is not None:
         on_iteration(row)
     if row["unresolved"]:
-        return done("unresolved", f"{UNRESOLVED_COPY}: {", ".join(row['unresolved'])}", row)
+        return done("unresolved", f"{UNRESOLVED_COPY}: {_unresolved_text(row)}", row)
     if row["failing"]:
         passed = ("reduced-year rounds passed, full year failed" if basis == "full_year"
                   else f"the rounds passed, {what} failed")

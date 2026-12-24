@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import pypsa
 import pytest
 
 from models.load_smoothing import SmoothingSettings
@@ -534,8 +535,28 @@ def _row(state, **kw):
 
 
 def _n(flagged=True):
-    return SimpleNamespace(
-        stores=pd.DataFrame({"smoothing_tier": [1.0 if flagged else 0.0]}, index=["s"])
+    """A split battery that can grow without limit, marked as the smoothing one or not."""
+    n = pypsa.Network()
+    n.add("Bus", ["ac", "dc"])
+    n.add("Store", "s", bus="dc", e_nom_extendable=True)
+    n.add("Link", "s charger", bus0="ac", bus1="dc", p_nom_extendable=True)
+    n.stores["charger"] = "s charger"
+    n.stores["smoothing_tier"] = 1.0 if flagged else 0.0
+    return n
+
+
+def test_a_shaped_band_no_battery_can_reach_is_not_cut():
+    n = _n()
+    n.links.loc["s charger", ["p_nom_max"]] = 6.0
+    t = SimpleNamespace(torsional=_cur(_row("pass_shaped")))
+    c = slr._torsional(n, t, {"p_sm": 5.0})
+    assert (c["ok"], c["lever"], c["cut"]) == (False, "none", {})
+    assert c["note"] == (
+        "8 MW are needed, but the smoothing batteries reach 6 MW at most"
+    )
+    assert (
+        _check(_cur(_row("pass_shaped")), flagged=False)["note"]
+        == "no battery is marked as a smoothing battery"
     )
 
 

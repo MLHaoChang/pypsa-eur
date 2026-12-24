@@ -356,8 +356,6 @@ LOOP_REFUSES_THOUGH_NOT_LP: dict[str, str] = {
     "grid_cfe_share_ref": "post-solve CFE score input",
     "power_factor": "per-kVA-year bill items only",
     "provenance": "document-value metadata",
-    "reference_purchases": "the investment case's counterfactual",
-    "co2_price": "the valuation path (K0 derives the dispatch price from it)",
 }
 
 

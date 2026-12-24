@@ -62,7 +62,7 @@ from services.adequacy import sizing_loop as sl
 from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
-from services.solver.envelope_floors import _flagged, floors_from_envelope
+from services.solver.envelope_floors import (_flagged, floors_from_envelope, has_smoothing_battery, smoothing_reach)
 from services.solver import inactive_parts
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import pcs_statcom_tags, solution
@@ -98,10 +98,12 @@ BASIS_NOTE = ("the loop's LP matches the project solve's: the same extra_functio
 
 
 #: The only `commercial` keys with no effect on a solve's LP: the PoC link and timezone are read by the
-#: connection agreement and the price adders, the site party by contract checks, and the value flows
-#: only after the solve (participants, results, finance case). An allowlist: any other truthy key
+#: connection agreement and the price adders, the site party by contract checks, and the value flows,
+#: the CO2 price path and the purchases a product is compared with only after the solve (participants, results,
+#: finance case); `test_sizing_loop_commercial` holds the last two against the project's solve. An allowlist: any other truthy key
 #: (a contract, connection, price ref, a key added later) refuses (GK A, #1711).
-COMMERCIAL_NO_LP_KEYS = frozenset({"poc_link", "site_party", "timezone", "value_flows"})
+COMMERCIAL_NO_LP_KEYS = frozenset({"co2_price", "poc_link", "reference_purchases", "site_party", "timezone",
+                                   "value_flows"})
 #: The `commercial` keys the loop applies itself, per solve, as the project solve does (AS-20): the import tariff,
 #: admitted while its LP terms are per-hour energy adders (`_tariff_refusals`).
 COMMERCIAL_APPLIED_KEYS = frozenset({"import_tariff", "import_tariff_id", "import_tariff_ref"})
@@ -968,6 +970,29 @@ def _smoothing_floors(inp) -> tuple[dict, dict]:
     return closed, floors_with_smoothing(closed, inp.simulated_floors)
 
 
+def _no_smoothing_battery(n) -> str:
+    """Why no battery counts as smoothing, naming the load-side ones that are not marked (never guessed)."""
+    from services.solver import bess_roles
+
+    unmarked = [f"“{u}”" for u in n.storage_units.index if bess_roles.role_of(n.storage_units, u) == "load_side"]
+    if not unmarked:
+        return "no battery is marked as a smoothing battery"
+    return ("no battery is marked as a smoothing battery; "
+            + (f"{unmarked[0]} is on the load side but not marked" if len(unmarked) == 1
+               else f"{', '.join(unmarked)} are on the load side but not marked"))
+
+
+def _out_of_reach(n, need_mw: float, need_mwh: float = 0.0) -> str | None:
+    """Why no size of the marked smoothing batteries meets the need, or None: a cut for it would only leave the
+    next round without a plan (E6-18)."""
+    if not has_smoothing_battery(n):
+        return _no_smoothing_battery(n)
+    mw, mwh = smoothing_reach(n)
+    short = [f"{need:.4g} {unit} are needed, but the smoothing batteries reach {have:.4g} {unit} at most"
+             for need, have, unit in ((need_mw, mw, "MW"), (need_mwh, mwh, "MWh")) if need > have * (1 + 1e-9) + 1e-6]
+    return "; ".join(short) or None
+
+
 def _smoothing(n, inp, sizes) -> dict:
     closed, floors = _smoothing_floors(inp)
     p_floor, e_floor = floors["power_floor_mw"], floors["energy_floor_mwh"]
@@ -977,9 +1002,9 @@ def _smoothing(n, inp, sizes) -> dict:
     ok = sizes["p_sm"] >= p_floor - 1e-6 and sizes["e_sm"] >= e_floor - 1e-6
     if ok:
         return _check("smoothing", True, value=sizes["p_sm"], limit=p_floor, **shown)
-    if not _flagged(n.stores, "smoothing_tier"):
-        return _check("smoothing", False, lever="none", value=sizes["p_sm"], limit=p_floor,
-                      note="no store is flagged smoothing_tier", **shown)
+    why = _out_of_reach(n, p_floor, e_floor)
+    if why is not None:
+        return _check("smoothing", False, lever="none", value=sizes["p_sm"], limit=p_floor, note=why, **shown)
     return _check("smoothing", False, cut={"p_floor_mw": p_floor, "e_floor_mwh": e_floor}, value=sizes["p_sm"],
                   limit=p_floor, **shown)
 
@@ -999,10 +1024,22 @@ def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
         return _check("pst", True, value=pst, limit=inp.pst_limit, note=xr_note(inp))
     rhs0 = sc.pst_rhs_mva(inp.pst_limit, r, inp.sk_mva)
     d_lim_pct = rhs0 / sk_min * 100.0
+    # The least step any plan can reach: every marked battery at its largest size, and dynamic reactive power, which
+    # the plan may buy without limit, for the whole reactive swing. Above the limit no cut can help (E6-18). The row
+    # holds Q_res >= 0, so a STATCOM swinging against the active power is not counted; the note says so.
+    reach = smoothing_reach(n)[0] if has_smoothing_battery(n) else 0.0
+    least = sc.pst_step_mva(swing, reach, math.inf, tan_phi, inp.xr)
+    if least > rhs0 * (1 + 1e-6):
+        batteries = (f"the smoothing batteries reach {reach:.4g} MW at most" if has_smoothing_battery(n)
+                     else _no_smoothing_battery(n))
+        return _check("pst", False, lever="none", value=pst, limit=inp.pst_limit,
+                      note=f"the load's swing of {swing:.4g} MW leaves a step of {least:.4g} MVA or more, the limit allows "
+                           f"{rhs0:.4g} MVA; {batteries}; reactive power that swings against the load to "
+                           "cancel the voltage step is not counted here")
     step_lp = sc.pst_step_mva(swing, sizes["p_sm"], sizes["q_dyn"], tan_phi, inp.xr)
     rhs = sc.tightened_pst_rhs(state["cuts"].get("pst_rhs_mva", rhs0), step_lp_mva=step_lp, d_pct=d_pct,
                                d_lim_pct=d_lim_pct, sk_min_mva=sk_min)
-    return _check("pst", False, cut={"pst_rhs_mva": max(rhs, 0.0)}, value=pst, limit=inp.pst_limit,
+    return _check("pst", False, cut={"pst_rhs_mva": max(rhs, least)}, value=pst, limit=inp.pst_limit,
                   note=xr_note(inp))
 
 
@@ -1051,9 +1088,10 @@ def _torsional(n, inp, sizes) -> dict | None:
     shaped = by["pass_shaped"]
     need = float(t["power_floor_mw"]) if shaped else 0.0
     if shaped and sizes["p_sm"] < need - 1e-6:
-        if not _flagged(n.stores, "smoothing_tier"):
-            return _check("torsional", False, lever="none", verdict="fail", value=sizes["p_sm"], limit=need,
-                          note="no store is flagged smoothing_tier", **shown)
+        why = _out_of_reach(n, need)
+        if why is not None:
+            return _check("torsional", False, lever="none", verdict="fail", value=sizes["p_sm"], limit=need, note=why,
+                          **shown)
         source = (f"{TORSIONAL_SOURCE}, band(s) " + ", ".join(_band_name(r) for r in shaped)
                   + (f"; {assumed}" if assumed else ""))
         return _check("torsional", False, cut={"p_floor_mw": need}, value=sizes["p_sm"], limit=need,

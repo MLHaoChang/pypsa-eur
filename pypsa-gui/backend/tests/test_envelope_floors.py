@@ -242,7 +242,7 @@ def test_a_flagged_store_without_the_split_links_is_refused_before_the_solve():
 
 
 def test_a_floor_with_no_flagged_store_is_refused():
-    with pytest.raises(EF.EnvelopeFloorsError, match="no Store is flagged smoothing_tier"):
+    with pytest.raises(EF.EnvelopeFloorsError, match="no battery is marked as a smoothing battery"):
         EF._wrap_with_envelope_floors(_flat(), None, SimpleNamespace(envelope_floors={"power_floor_mw": 40.0}))
     with pytest.raises(EF.EnvelopeFloorsError, match="no Store is flagged backup_reserve"):
         EF._wrap_with_envelope_floors(_flat(), None, SimpleNamespace(envelope_floors={"backup_mwh": 320.0}))

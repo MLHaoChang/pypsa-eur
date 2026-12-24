@@ -240,21 +240,22 @@ def build_sheet(*, envelope: dict, ramp_mw_per_min: float, tiers: list[dict], ba
 
 
 def tiers_from_solved(n) -> list[dict]:
-    """The flagged smoothing_tier and backup_reserve stores of a solved network as `build_sheet` tiers:
-    name, p_mw (charger p_nom), e_mwh, p_sm_mw, e_sm_mwh (the LP's smoothing slice), e_min_pu, e_max_pu (the
+    """The flagged smoothing_tier and backup_reserve stores, and the StorageUnits flagged smoothing_tier, of a solved
+    network as `build_sheet` tiers: name, p_mw (charger p_nom, or the unit's own), e_mwh, p_sm_mw, e_sm_mwh (the LP's smoothing slice), e_min_pu, e_max_pu (the
     store's tightest window), eta_dis, backup, tier, control (the `control` column or None), latency_s and
     latency_basis (`spectrum.store_latency`, the one reading AS-09's tier split uses)."""
     names = dict.fromkeys(EF._flagged(n.stores, "smoothing_tier") + EF._flagged(n.stores, "backup_reserve"))
-    tier, backup = set(EF._flagged(n.stores, "smoothing_tier")), set(EF._flagged(n.stores, "backup_reserve"))
+    units = EF.smoothing_units(n)
+    tier, backup = {*EF._flagged(n.stores, "smoothing_tier"), *units}, set(EF._flagged(n.stores, "backup_reserve"))
     model = getattr(n, "model", None)
 
     def slice_of(var: str, name: str) -> float:
         if name not in tier:
             return 0.0                       # a backup-only store has no smoothing slice
         if model is None:
-            raise ControlSettingsError(f"Store '{name}' is a smoothing tier but the network has no solved model")
+            raise ControlSettingsError(f"{'StorageUnit' if name in units else 'Store'} '{name}' is a smoothing tier but the network has no solved model")
         if var not in model.variables or name not in model.variables[var].indexes["name"]:
-            raise ControlSettingsError(f"Store '{name}' is a smoothing tier but the model has no {var} for it")
+            raise ControlSettingsError(f"{'StorageUnit' if name in units else 'Store'} '{name}' is a smoothing tier but the model has no {var} for it")
         return float(model.variables[var].solution.sel(name=name).sum())
 
     def nominal(frame, attr, name):
@@ -276,6 +277,15 @@ def tiers_from_solved(n) -> list[dict]:
             "eta_dis": float(n.links.at[dis, "efficiency"]) if dis else 1.0,
             "control": n.stores.at[name, "control"] if "control" in n.stores.columns else None})
         out[-1]["latency_s"], out[-1]["latency_basis"] = store_latency(n, name)
+    for name in units:
+        su = n.storage_units.loc[name]
+        p = nominal(n.storage_units, "p_nom", name)
+        latency, basis = store_latency(n, name)
+        out.append({
+            "name": name, "tier": True, "backup": False, "p_mw": p, "e_mwh": float(su["max_hours"]) * p,
+            "p_sm_mw": slice_of("EnvelopeFloor-p_smooth", name), "e_sm_mwh": slice_of("EnvelopeFloor-e_smooth", name),
+            "e_min_pu": 0.0, "e_max_pu": 1.0, "eta_dis": float(su["efficiency_dispatch"]), "control": None,
+            "latency_s": latency, "latency_basis": basis})
     return out
 
 

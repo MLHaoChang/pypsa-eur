@@ -23,7 +23,16 @@ slice P_k^sm (MW) and E_k^sm (MWh, usable), new LP variables, and:
                    each Generator with a `run_hours_cap` active in that period.
 
 The floors are the max over the envelope's phases: P^sm and E^sm are single size variables per store, so the
-largest phase governs every period. The site-wide values (`power_floor_mw`, `energy_floor_mwh`, `backup_mwh`)
+largest phase governs every period.
+
+A smoothing battery may also be a `StorageUnit` flagged `smoothing_tier` (E6-18), with a role that smooths
+(`bess_roles`: load side or both). It takes the same slice of the same two variables, so every row that sums them
+(the floors, the sizing loop's Pst row) counts both layouts once. Its power is already on the bus side, so its
+headroom rows are p_dispatch(t) + P_k^sm <= P_k and p_store(t) + P_k^sm <= P_k with no efficiency, and its band is
+E_k^sm / 2 <= soc_k(t) <= max_hours x P_k - E_k^sm / 2. A load-side unit keeps its schedule row, so it still shifts
+no energy; its level then cannot move, and a standing loss or a start level outside the band is refused by name
+(`refusals`), never left to an infeasible solve. A solve that asks for no smoothing (no floor, no Pst cut) builds
+nothing for it, so marking a battery changes no ordinary plan. The site-wide values (`power_floor_mw`, `energy_floor_mwh`, `backup_mwh`)
 come from `SolverConfig.envelope_floors`; the per-asset flags are custom columns, float 1/0 so a `.nc`
 round-trip keeps them (`STORE_COLUMNS`, `GENERATOR_COLUMNS`). All limits are generic engineering, "assumed"
 (SAGC-1).
@@ -49,6 +58,8 @@ if TYPE_CHECKING:
 
 #: Custom `Store` flags (1 = on): a fast-tier smoothing store, a store that holds the backup reserve.
 STORE_COLUMNS = ("smoothing_tier", "backup_reserve")
+#: Custom `StorageUnit` flag: this battery smooths the load (the template's smoothing battery, never its UPS).
+UNIT_COLUMNS = ("smoothing_tier",)
 #: Custom `Generator` column: the annual run-hour cap in h (AS-01's `run_hours_cap` bound key).
 GENERATOR_COLUMNS = ("run_hours_cap",)
 #: The `SolverConfig.envelope_floors` keys; a missing or None value adds no row.
@@ -99,6 +110,93 @@ def tag_store(n: pypsa.Network, name: str, *, smoothing_tier: bool | None = None
         if col not in n.stores.columns:
             n.stores[col] = pd.Series(np.nan, index=n.stores.index, dtype=float)
         n.stores.loc[name, col] = 1.0 if value else 0.0
+
+
+def smoothing_units(n: pypsa.Network) -> list[str]:
+    """The StorageUnits flagged as smoothing batteries."""
+    return _flagged(n.storage_units, "smoothing_tier")
+
+
+def _asks_smoothing(n: pypsa.Network, floors: dict[str, float]) -> bool:
+    """Whether a row of this solve reads the smoothing slice: a floor, or the sizing loop's Pst cut."""
+    return bool(floors.get("power_floor_mw", 0) > 0 or floors.get("energy_floor_mwh", 0) > 0
+                or ("cut_pst_rhs_mva" in n.links.columns and n.links["cut_pst_rhs_mva"].notna().any()))
+
+
+def has_smoothing_battery(n: pypsa.Network) -> bool:
+    """Whether a battery of either layout is flagged as a smoothing battery."""
+    return bool(_flagged(n.stores, "smoothing_tier") or smoothing_units(n))
+
+
+def _upper(frame: pd.DataFrame, attr: str, name: str) -> float:
+    """The largest size the plan can give the asset: its maximum when extendable, else what is there; a size the
+    user set (`p_nom_set`) is that size."""
+    fixed = float(frame.at[name, f"{attr}_set"]) if f"{attr}_set" in frame.columns else math.nan
+    if math.isfinite(fixed) and bool(frame.at[name, f"{attr}_extendable"]):
+        return fixed
+    return float(frame.at[name, f"{attr}_max" if bool(frame.at[name, f"{attr}_extendable"]) else attr])
+
+
+def smoothing_reach(n: pypsa.Network) -> tuple[float, float]:
+    """(MW, MWh usable) of smoothing the flagged batteries can reach, existing and still to be bought, at their
+    largest sizes; infinite where one has no maximum. A limit beyond it is out of reach of any plan."""
+    power = energy = 0.0
+    for s in _flagged(n.stores, "smoothing_tier"):
+        charger = _link(n, s, "charger")
+        if charger is None:
+            continue
+        p = _upper(n.links, "p_nom", charger)
+        window = float((n.get_switchable_as_dense("Store", "e_max_pu")[s]
+                        - n.get_switchable_as_dense("Store", "e_min_pu")[s]).min())
+        hours = math.nan
+        if "max_hours" in n.stores.columns:
+            hours = pd.to_numeric(n.stores["max_hours"], errors="coerce").get(s, math.nan)
+        held = _upper(n.stores, "e_nom", s)
+        power += p
+        energy += max(0.0, window) * (held if math.isnan(hours) else min(held, hours * p))
+    for u in smoothing_units(n):
+        p = _upper(n.storage_units, "p_nom", u)
+        full, level = float(n.storage_units.at[u, "max_hours"]) * p, _start_level(n, u)
+        power += p
+        energy += full if level is None else 2.0 * max(0.0, min(level, full - level))
+    return power, energy
+
+
+def _start_level(n: pypsa.Network, unit: str) -> float | None:
+    """The level a load-side unit holds all year when it does not start and end the year alike, else None."""
+    from services.solver import bess_roles
+
+    su = n.storage_units.loc[unit]
+    if bool(su["cyclic_state_of_charge"]) or unit not in bess_roles.scheduled(n):
+        return None
+    return float(su["state_of_charge_initial"])
+
+
+def _unit_refusals(n: pypsa.Network) -> list[str]:
+    from services.solver import bess_roles
+
+    out = []
+    for u in smoothing_units(n):
+        su, role = n.storage_units.loc[u], bess_roles.role_of(n.storage_units, u)
+        if u in n.stores.index:
+            out.append(f"The smoothing battery “{u}” has the same name as a store; rename one of them.")
+        if bess_roles.SMOOTHING not in bess_roles.constraint_sets(role):
+            out.append(f"“{u}” is marked as a smoothing battery, but its battery role takes no smoothing. Set the role "
+                       "to load side or both, or remove the mark.")
+            continue
+        if u not in bess_roles.scheduled(n):
+            continue
+        if float(su["standing_loss"]) > 0:
+            out.append(f"The load-side smoothing battery “{u}” has a standing loss ({float(su['standing_loss']):g} per "
+                       "hour). It shifts no energy, so nothing could make up for the loss. Set the standing loss to 0.")
+        level = _start_level(n, u)
+        if level is not None:
+            full = float(su["max_hours"]) * _upper(n.storage_units, "p_nom", u)
+            if not 0.0 < level < full:
+                out.append(f"The load-side smoothing battery “{u}” starts at {level:g} MWh and keeps that level all "
+                           f"year. Of its {full:g} MWh, that leaves no room to smooth both ways. Let it start and end "
+                           "the year at the same level, or enter a start level in between.")
+    return out
 
 
 def set_run_hours_cap(n: pypsa.Network, name: str, hours: float | None) -> None:
@@ -153,8 +251,10 @@ def refusals(n: pypsa.Network, floors: dict[str, float]) -> list[str]:
     for s in backup:
         if _link(n, s, "discharger") is None:
             out.append(f"Store '{s}' is flagged backup_reserve but has no AS-02 discharger Link")
-    if (floors.get("power_floor_mw", 0) > 0 or floors.get("energy_floor_mwh", 0) > 0) and not tier:
-        out.append("envelope_floors sets a power or energy floor, but no Store is flagged smoothing_tier")
+    if _asks_smoothing(n, floors):
+        out += _unit_refusals(n)
+    if (floors.get("power_floor_mw", 0) > 0 or floors.get("energy_floor_mwh", 0) > 0) and not has_smoothing_battery(n):
+        out.append("envelope_floors sets a power or energy floor, but no battery is marked as a smoothing battery")
     if floors.get("backup_mwh", 0) > 0 and not backup:
         out.append("envelope_floors sets backup_mwh, but no Store is flagged backup_reserve")
     return out
@@ -164,7 +264,8 @@ def _wrap_with_envelope_floors(network: pypsa.Network, user_fn, cfg, log_queue=N
     """Chain the envelope rows after `user_fn`; `user_fn` unchanged when nothing asks for them. Raises
     `EnvelopeFloorsError` before the solve when the flagged assets cannot carry them."""
     floors = _floors(cfg)
-    if not (floors or _flagged(network.stores, "smoothing_tier") or _flagged(network.stores, "backup_reserve")
+    if not (floors or _flagged(network.stores, "smoothing_tier")
+            or (smoothing_units(network) and _asks_smoothing(network, floors)) or _flagged(network.stores, "backup_reserve")
             or _capped(network)):
         return user_fn
     why = refusals(network, floors)
@@ -213,6 +314,12 @@ def _headroom(m, ctx) -> int:
     n, added = ctx["n"], 0
     for k, t in ctx["tier"].items():
         psm = ctx["p_sm"].sel(name=k)
+        if t["unit"]:                                 # bus-side power: no efficiency
+            for way in ("dispatch", "store"):
+                m.add_constraints(m[f"StorageUnit-p_{way}"].sel(name=k) + psm - t["P"] <= 0,
+                                  name=f"envelope_floors_headroom_{way[:3]}-{k}")
+            added += 2
+            continue
         dis, ch = m["Link-p"].sel(name=t["discharger"]), m["Link-p"].sel(name=t["charger"])
         eta = float(n.links.at[t["discharger"], "efficiency"])
         m.add_constraints(eta * dis + psm - t["P"] <= 0, name=f"envelope_floors_headroom_dis-{k}")
@@ -224,8 +331,9 @@ def _headroom(m, ctx) -> int:
 def _soc_band(m, ctx) -> int:
     n, added = ctx["n"], 0
     for k, t in ctx["tier"].items():
-        e, esm = m["Store-e"].sel(name=k), ctx["e_sm"].sel(name=k)
-        lo, hi = _pu(n, "e_min_pu", k, e), _pu(n, "e_max_pu", k, e)
+        esm = ctx["e_sm"].sel(name=k)
+        e = m["StorageUnit-state_of_charge" if t["unit"] else "Store-e"].sel(name=k)
+        lo, hi = (0.0, 1.0) if t["unit"] else (_pu(n, "e_min_pu", k, e), _pu(n, "e_max_pu", k, e))
         m.add_constraints(e - lo * t["E"] - 0.5 * esm >= 0, name=f"envelope_floors_soc_low-{k}")
         m.add_constraints(e + 0.5 * esm - hi * t["E"] <= 0, name=f"envelope_floors_soc_high-{k}")
         added += 2
@@ -241,7 +349,7 @@ def _backup(m, ctx) -> int:
         e = m["Store-e"].sel(name=b)
         eta = float(n.links.at[_link(n, b, "discharger"), "efficiency"])
         part = e - _pu(n, "e_min_pu", b, e) * ctx["E"](b)
-        if b in ctx["tier"]:
+        if b in ctx["tier"] and not ctx["tier"][b]["unit"]:
             part = part - 0.5 * ctx["e_sm"].sel(name=b)
         lhs = lhs + eta * part
     m.add_constraints(lhs >= need, name="envelope_floors_backup")
@@ -294,7 +402,13 @@ def _add_rows(n, snapshots, floors: dict[str, float], emit) -> None:
         if P is None or E is None:
             emit(f"{k}: not active in any period; no smoothing rows")
             continue
-        tier[k] = {"P": P, "E": E, "charger": _link(n, k, "charger"), "discharger": _link(n, k, "discharger")}
+        tier[k] = {"P": P, "E": E, "unit": False, "charger": _link(n, k, "charger"), "discharger": _link(n, k, "discharger")}
+    for k in smoothing_units(n) if _asks_smoothing(n, floors) else ():
+        P = _nominal(n, "StorageUnit", "p_nom", k)
+        if P is None:
+            emit(f"{k}: not active in any period; no smoothing rows")
+            continue
+        tier[k] = {"P": P, "E": float(n.storage_units.at[k, "max_hours"]) * P, "unit": True}
     ctx = {"n": n, "floors": floors, "tier": tier,
            "backup": [b for b in _flagged(n.stores, "backup_reserve") if b in m["Store-e"].indexes["name"]],
            "E": lambda s: _nominal(n, "Store", "e_nom", s) or 0.0}
@@ -303,11 +417,11 @@ def _add_rows(n, snapshots, floors: dict[str, float], emit) -> None:
         ctx["p_sm"] = m.add_variables(lower=0, coords=coords, name="EnvelopeFloor-p_smooth")
         ctx["e_sm"] = m.add_variables(lower=0, coords=coords, name="EnvelopeFloor-e_smooth")
     elif floors.get("power_floor_mw", 0) > 0 or floors.get("energy_floor_mwh", 0) > 0:
-        raise EnvelopeFloorsError("a power or energy floor is set, but no smoothing_tier Store is active")
+        raise EnvelopeFloorsError("a power or energy floor is set, but no smoothing_tier battery is active")
     added = {}
     for kind, fn in ROWS.items():
         if kind in ("power_floor", "energy_floor", "headroom", "soc_band") and not tier:
             continue
         added[kind] = fn(m, ctx)
     emit(f"{sum(added.values())} envelope rows ({', '.join(f'{k} {v}' for k, v in added.items() if v)}) on "
-         f"{len(tier)} smoothing store(s)")
+         f"{len(tier)} smoothing batter{'y' if len(tier) == 1 else 'ies'}")
