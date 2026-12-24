@@ -17,6 +17,8 @@ function besideName(b: BatteryResult): string {
   return b.uses.filter(u => u.use !== 'not_counted').length > 1 ? "With the batteries' help" : "With the battery's help"
 }
 
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
+
 /** One muted line about how a result counts the batteries, for results that keep their help without a control. */
 export function BatteryLine({ text }: { text: string | null | undefined }) {
   return text ? <p className="text-[10.5px] text-muted" data-testid="battery-line">{text}</p> : null
@@ -25,10 +27,11 @@ export function BatteryLine({ text }: { text: string | null | undefined }) {
 /**
  * Under a reliability figure (BATTERY-RELIEF-2): the figure the other way where it differs, why a battery is not
  * counted with the field that settles it, and the rule itself folded. The sentences are the engine's own.
- * `unit`: the figure's unit; `perYear`: show the hub study's yearly figure.
+ * `unit`: the figure's unit; `perYear`: show the hub study's yearly figure; `figureName`: its name, where the figure
+ * itself does not stand right above.
  */
-export function BatteryNote({ batteries, unit, perYear }: {
-  batteries: BatteryResult | null | undefined; unit: string; perYear?: boolean
+export function BatteryNote({ batteries, unit, perYear, figureName }: {
+  batteries: BatteryResult | null | undefined; unit: string; perYear?: boolean; figureName?: string
 }) {
   // A stored study may hold a damaged record: the figure above stands without this block.
   if (!batteries || !Array.isArray(batteries.uses) || !Array.isArray(batteries.notes) || !batteries.notes.length
@@ -36,6 +39,8 @@ export function BatteryNote({ batteries, unit, perYear }: {
   const { uses, notes, beside } = batteries
   const figure = perYear ? beside?.lole_h_per_year : beside?.lole_hours
   const unknown = !!batteries.connection_unknown?.length
+  const noData = (batteries.connection_unknown ?? []).filter(c => c.cause === 'no_outage_data')
+    .flatMap(c => c.names).slice(0, MAX_SHOWN)
   const rule = notes.slice(0, batteries.rule_notes ?? 0)
   const said = notes.slice(rule.length)
   const linkOf = (text: string) => {
@@ -46,9 +51,19 @@ export function BatteryNote({ batteries, unit, perYear }: {
   return (
     <div className="flex flex-col gap-1 text-[10.5px] text-muted" data-testid="battery-note">
       {typeof figure === 'number' && (
-        <p data-testid="battery-beside">{besideName(batteries)}: <span className="font-mono">{figure.toFixed(2)} {unit}</span></p>
+        <p data-testid="battery-beside">{figureName ? `${figureName}, ${lowerFirst(besideName(batteries))}` : besideName(batteries)}: <span className="font-mono">{figure.toFixed(2)} {unit}</span></p>
       )}
       <Lines texts={said.slice(0, MAX_SHOWN)} linkOf={linkOf} warnFirst={unknown} />
+      {noData.length > 0 && (
+        <p className="flex flex-wrap gap-x-3">
+          {noData.map(link => (
+            <button key={link} type="button" className="text-accent underline"
+              onClick={() => openParameter({ entry: { scope: 'Link', model_name: 'outage_rate_value' }, asset: link })}>
+              Enter the outage data of {link} ›
+            </button>
+          ))}
+        </p>
+      )}
       {said.length > MAX_SHOWN && (
         <details>
           <summary className="cursor-pointer hover:text-accent">{said.length - MAX_SHOWN} more on the batteries</summary>
@@ -74,7 +89,7 @@ function Lines({ texts, linkOf, warnFirst }: {
       {texts.map((text, i) => {
         const link = linkOf(text)
         return (
-          <p key={text} className={warnFirst && i === 0 ? 'text-warn' : undefined}>
+          <p key={i} className={warnFirst && i === 0 ? 'text-warn' : undefined}>
             {text}
             {link && (
               <>{' '}<button type="button" className="text-accent underline" aria-label={`${link.words.replace(' ›', '')} for ${link.battery}`}

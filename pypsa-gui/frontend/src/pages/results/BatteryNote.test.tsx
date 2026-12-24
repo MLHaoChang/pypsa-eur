@@ -69,6 +69,19 @@ describe('BatteryNote', () => {
     expect(screen.getByText('Draw the grid connection.').className).not.toContain('text-warn')
   })
 
+  it('names the figure where it does not stand right above', () => {
+    render(<BatteryNote batteries={result({ beside: { id: 'battery_help', lole_hours: 5 } })} unit="h" figureName="Expected shortfall" />)
+    expect(screen.getByTestId('battery-beside').textContent).toBe("Expected shortfall, with the battery's help: 5.00 h")
+  })
+
+  it('leads to the outage data that is missing', async () => {
+    show(result({ rule_notes: 0, notes: ['It is not known.'], connection_unknown: [
+      { cause: 'no_outage_data', names: ['tie', 'tie_2'] }, { cause: 'carrier_only', names: ['x'] }] }))
+    expect(screen.getAllByRole('button')).toHaveLength(2)
+    await userEvent.click(screen.getByRole('button', { name: 'Enter the outage data of tie_2 ›' }))
+    expect(openParameter).toHaveBeenCalledWith({ entry: { scope: 'Link', model_name: 'outage_rate_value' }, asset: 'tie_2' })
+  })
+
   it('shows five sentences and folds the rest', () => {
     const uses = Array.from({ length: 7 }, (_, i) => use({ battery: `b${i}`, reason: `reason ${i}` }))
     show(result({ uses }))
