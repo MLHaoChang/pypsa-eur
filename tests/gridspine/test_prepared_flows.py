@@ -135,3 +135,34 @@ def test_a_switch_that_moves_gets_its_own_tables():
     assert not at_one["intact"].bus["vm_pu"].equals(at_two["intact"].bus["vm_pu"])
     net.switch["closed"] = [True, False]
     same(solve_cases(campus, rows(), flows=flows), at_one)
+
+
+def test_a_tap_that_moves_gets_its_own_tables():
+    campus, flows = site(), PreparedFlows()
+    trafo = campus.net.trafo
+    trafo["tap_side"], trafo["tap_step_percent"], trafo["tap_neutral"] = "hv", 1.5, 0
+    trafo["tap_changer_type"], trafo["tap_step_degree"] = "Ratio", 0.0
+    trafo["tap_pos"] = 0
+    middle = solve_cases(campus, rows(), flows=flows)
+    trafo["tap_pos"] = -4
+    raised = solve_cases(campus, rows(), flows=flows)
+    same(solve_cases(campus, rows()), raised)
+    assert (
+        raised["intact"].bus["vm_pu"].max()
+        > middle["intact"].bus["vm_pu"].max() + 0.005
+    )
+
+
+def test_an_hour_the_prepared_tables_do_not_solve_is_solved_from_nothing(monkeypatch):
+    campus, whole, failed = site(), pp.runpp, []
+
+    def no_shortcut(net, **o):
+        if "recycle" in o:
+            failed.append(1)
+            raise pp.LoadflowNotConverged
+        return whole(net, **o)
+
+    plain = solve_cases(campus, rows())
+    monkeypatch.setattr(pp, "runpp", no_shortcut)
+    same(plain, solve_cases(campus, rows(), flows=PreparedFlows()))
+    assert len(failed) == len(plain) and plain["intact"].converged
