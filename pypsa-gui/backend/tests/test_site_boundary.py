@@ -226,3 +226,46 @@ def test_a_switched_off_load_behind_the_meter_marks_a_plan_with_a_target():
     n.add("Load", "idle", bus="site", p_set=50.0, active=False)
     cfg = SolverConfig(commercial=COMMERCIAL, min_cfe_share=F)
     assert "site_boundary" in solve_rules.touching(n, cfg)
+
+
+@pytest.mark.parametrize(
+    "carrier, plant, moved",
+    [
+        ("AC", None, False),
+        ("AC", ("fuel", "far"), True),
+        ("AC", ("fuel", "site"), False),
+        ("heat", ("fuel", "far"), False),
+        ("heat", ("grid", "far"), True),
+    ],
+    ids=[
+        "nothing there",
+        "plant there",
+        "plant at the site",
+        "boiler",
+        "heat pump from the grid",
+    ],
+)
+def test_a_plant_that_burns_fuel_behind_the_feeder_moves_the_boundary_too(
+    carrier, plant, moved
+):
+    n = _site()
+    n.add("Carrier", "heat")
+    n.add("Bus", "far", carrier=carrier)
+    n.add("Bus", "fuel", carrier="gas")
+    n.add("Link", "feeder", bus0="site", bus1="far", p_nom=200.0, active=False)
+    if plant:
+        n.add("Link", "plant", bus0=plant[0], bus1=plant[1], p_nom=50.0)
+    assert lp.boundary_moved(n, PARSED) is moved
+
+
+def test_a_plant_whose_fuel_is_partly_made_at_the_site_is_unknown_only_where_it_delivers_to_the_site():
+    n = _staged()
+    n.add("Bus", "fuel", carrier="gas")
+    n.add("Generator", "supply", bus="fuel", carrier="gas", p_nom=100.0)
+    n.add("Link", "electrolyser", bus0="site", bus1="fuel", p_nom=10.0)
+    n.add("Link", "chp", bus0="fuel", bus1="far", p_nom=50.0, efficiency=0.4)
+    made = pd.DataFrame({"chp": 0.0}, index=n.snapshots)
+    made.loc[[(2030, n.snapshots[0][1]), (2035, n.snapshots[0][1])], "chp"] = -10.0
+    out = lp.site_link_generation(n, PARSED, lambda k: made)["chp"]
+    assert out.loc[2030].eq(0.0).all()
+    assert out.loc[2035].isna().tolist() == [True] + [False] * (HOURS - 1)
