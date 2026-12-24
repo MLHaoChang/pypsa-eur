@@ -290,6 +290,31 @@ def test_a_must_stay_on_bus_by_hand():
     assert (hours, mwh) == pytest.approx((2.4, 24 * 0.1 * 2.3))
 
 
+def test_the_units_of_a_must_stay_on_bus_do_not_carry_the_hub():
+    """Two hub units of 5 MW for 10 MW of load, each out 10 % of the time: short with either out. The 5 MW at the bus
+    never fail; they carry its own load, but nothing says that they reach the hub."""
+    pocket = PocketSpec("crit", (("f", 0.0, 8.0),), np.full(24, 5.0), ("genset",))
+    units = [_unit("a", 5.0, 0.1), _unit("b", 5.0, 0.1), _unit("genset", 5.0, 0.0)]
+    [(hours, mwh)] = J.figures(_site(units, 10.0, 24, pockets=(pocket,)))
+    assert (hours, mwh) == pytest.approx((24 * 0.19, 24 * 1.0))
+
+
+def test_a_feeder_carries_no_more_than_its_size():
+    """The bus needs 5 MW: 2 over its feeder and 3 from its genset, each out 10 % of the time. Short by 2 MW, by 3, or
+    with both out by 5."""
+    pocket = PocketSpec(
+        "crit",
+        (("f", 0.1, 8.0),),
+        np.full(24, 5.0),
+        ("genset",),
+        feeder_mw=(np.full(24, 2.0),),
+    )
+    units = [_unit("big", 100.0, 0.0), _unit("genset", 3.0, 0.1)]
+    [(hours, mwh)] = J.figures(_site(units, 5.0, 24, pockets=(pocket,)))
+    short = 0.09 * 2.0 + 0.09 * 3.0 + 0.01 * 5.0
+    assert (hours, mwh) == pytest.approx((24 * 0.19, 24 * short))
+
+
 def _area(**kw):
     kw = {"grid": None, "import_idx": (0,), "common_mode": (), **kw}
     nothing, whole = np.zeros(24), np.ones(24)
@@ -433,6 +458,30 @@ def test_the_line_goes_by_the_error_it_is_asked_for():
         for x in (None, usual, usual / 10)
     ]
     assert least[0] == least[1] < least[2]
+
+
+def test_several_periods_share_the_error():
+    units = [_unit(x, 10.0, 0.05, 2.0) for x in "ab"]
+    five = _site(
+        units, hours=1000, periods=tuple((k, 200 * k, 200 * k + 200) for k in range(5))
+    )
+    asked = {"years": 200, "error": 0.025}
+    [alone] = J.figures(
+        _site(units, hours=200), counts=[0], **(asked | {"error": 0.005})
+    )
+    assert (alone < J.figures(_site(units, hours=200))[0]).all()  # the draws decide it
+    for period in J.figures(five, counts=[0] * 5, **asked):
+        assert period == pytest.approx(alone)
+
+
+def test_the_worst_start_of_a_chain_that_mostly_turns_round():
+    # Up fails with 0.42 and out is repaired with 0.98 in a step.
+    q, left = 0.3, -0.4
+    step = np.array([[1 - q * (1 - left), q * (1 - left)],
+                     [(1 - q) * (1 - left), 1 - (1 - q) * (1 - left)]])  # fmt: skip
+    for lag in range(5):
+        worst = np.linalg.matrix_power(step, lag)[:, 1].max()
+        assert J._Chain(q, left).out(lag) == pytest.approx(worst)
 
 
 def test_the_worst_start_is_not_exceeded_by_the_simulation():
@@ -642,6 +691,39 @@ def test_a_result_without_counts_or_with_enough_short_years_has_no_line():
     )
     assert rare_outages.joint_line({**res, "lole_ci": None}, site) is None
     assert rare_outages.joint_line({**res, "n_samples": 0}, site) is None
+
+
+def test_one_period_with_few_short_draws_is_enough_to_count_them():
+    # Short with either unit out in the first period, with both in the second.
+    site = _site(
+        [_unit(x, 10.0, 0.1, 5.0) for x in "ab"],
+        np.repeat([15.0, 5.0], 48),
+        96,
+        periods=(("many", 0, 48), ("few", 48, 96)),
+    )
+    res = mc.mc_adequacy(site, draws=100, max_draws=100, seed=0)
+    many, few = res["short_draws"]["per_period"]
+    assert many > rare_outages.FADED > few
+
+
+@pytest.mark.parametrize("short, left_out", [([0], True), ([30], False)])
+def test_a_point_of_the_front_says_that_the_line_is_missing(
+    monkeypatch, short, left_out
+):
+    from types import SimpleNamespace
+
+    from services.adequacy import eh_stages, front
+    from tests.test_adequacy_front import _cfg
+
+    frozen = SimpleNamespace(mc_inputs=_two(), zonal_inputs=None, mc_error=None)
+    monkeypatch.setattr(eh_stages, "freeze_fixed_plan", lambda *a, **k: frozen)
+    drawn = {"per_period": short, "looks": 1}
+    runs = (mc.mc_adequacy(_two(), draws=200, max_draws=200, seed=k) for k in range(50))
+    res = next(r for r in runs if r["lole_ci"][1] == 0.0)  # it saw nothing
+    res = {**res, "short_draws": drawn}
+    monkeypatch.setattr(mc, "mc_adequacy", lambda *a, **k: res)
+    rec, err = front._mc_point("WORK", _cfg(), None, None, 7, 3)
+    assert err is None and rec.get("rare_outages_left_out", False) is left_out
 
 
 def test_a_small_estimate_does_not_pass_below_the_figure():
