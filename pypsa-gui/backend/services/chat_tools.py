@@ -4621,8 +4621,9 @@ def get_adequacy_results(kind: str) -> Any:
     a lookup dict, a 400 on an unknown kind, and one path outlier.
     """
     handler = _resolve_adequacy_handler(kind)
-    result = handler()
-    return _adequacy_payload(kind, result)
+    from services.adequacy.grid_connection import shortened
+
+    return shortened(_adequacy_payload(kind, handler()))
 
 
 def adequacy_path_for(kind: str) -> str:

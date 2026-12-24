@@ -131,6 +131,7 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
+    from gridspine.static.every_hour import out_of_date
     from gridspine.static.frequency import RUNNING_RULE
     from gridspine.static.parallel import Stopped
 
@@ -141,7 +142,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = out_of_date = clip = load_yaml = RUNNING_RULE = None
     SWITCH_BLOCKS = UNSOLVED = None
 
     class ContractError(Exception):
@@ -917,6 +918,12 @@ FILTER_DESIGN_FAILED = "no harmonic filter exported: the filter design did not c
 FILTER_EXPORT_STALE = "harmonic filter: these bundles were written with another filter design; run the study again"
 
 
+def filter_known_only(design: dict) -> str | None:
+    """The note of a design sized while harmonic sources had no inputs (``hf.KNOWN_ONLY`` or ``hf.NONE_KNOWN``, and their names)."""
+    parts = (p for r in design["rows"] for p in str(r.get("note") or "").split("; "))
+    return next((p for p in parts if p.startswith((hf.KNOWN_ONLY, hf.NONE_KNOWN))), None)
+
+
 def harmonic_filter_export_note(run: Path, written: dict | None = None, missing: str | None = None) -> str | None:
     """The note of a run's bundles on its filter design. ``written`` is what the bundle step recorded under
     ``FILTER_STATUS_KEY`` (``{"branches", "record_sha256"}``), None for bundles from before the filter was
@@ -936,7 +943,7 @@ def harmonic_filter_export_note(run: Path, written: dict | None = None, missing:
     if written is not None and written.get("record_sha256") != design["record_sha256"]:
         return FILTER_EXPORT_STALE
     if design["state"] != "chosen":
-        return FILTER_NONE_EXPORTED.format(why=design["state"])
+        return FILTER_NONE_EXPORTED.format(why=filter_known_only(design) or design["state"])
     try:  # the set as the bundle steps read it; one that does not read is not known (GK A (61) P1)
         q = [b.q_mvar for b in hfe.chosen_branches(design["rows"], design["branches"])]
     except ContractError:
@@ -1239,6 +1246,12 @@ def _unsolved(run: Path) -> dict | None:
     return {"out": out, "older": older} if out or older else None
 
 
+def _reactive(run: Path) -> list[dict] | None:
+    table = pd.read_csv(run / cs.REACTIVE_CSV)
+    study = cs.study_hours(run)[["period", "hour"]]
+    return _records(table.merge(study, on=["period", "hour"]))
+
+
 def _results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1253,7 +1266,10 @@ def _results(run: Path):
         "short_circuit": _read_csv(run / cs.SHORT_CIRCUIT_CSV),
         "compliance": _read_csv(run / cs.COMPLIANCE_CSV),
         "unsolved": _unsolved(run),
-        "reactive": _read_csv(run / cs.REACTIVE_CSV),
+        # The hours the sizing judged and what its tables leave out (E9-01), and its reactive table at the hours
+        # studied further; the file holds every hour.
+        "hours": json.loads((run / cs.HOURS_JSON).read_text()) if (run / cs.HOURS_JSON).is_file() else None,
+        "reactive": _reactive(run),
         # DC 15: each IBR unit against the grid code's per-unit reactive capability curve; None when the grid
         # code has no curve or the campus no IBR unit, and for a run from before the table was kept.
         "ibr_q_curve": _read_csv(run / cs.IBR_Q_CURVE_CSV),
@@ -1556,6 +1572,47 @@ def _counted_unbuilt(run: Path) -> bool:
     return all(f.is_file() for f in files) and _unbuilt_in_run(run, *map(_file_digest, files))
 
 
+class RunUnreadable(RuntimeError):
+    """Whether the campus run still matches the project cannot be told: a file it is compared with is missing."""
+
+
+# What `run_changes` names: the campus run's inputs moved, the project's grid code moved, or the run kept no
+# readable record of the grid code it was held to.
+RUN_INPUTS_CHANGED = "inputs"
+RUN_GRID_CODE_CHANGED = "grid_code"
+RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
+
+
+def run_files_present(project) -> bool:
+    """Whether every file ``_stale`` compares is there. It reads "fresh" when one is missing, so a reader that
+    must not take unknown for current asks this first."""
+    d = campus_dir(project)
+    return all(p.is_file() for p in (d / "run" / cs.CAMPUS_MANIFEST, d / CAMPUS_FILE,
+                                     project_registry.project_dir(project) / NETWORK_FILE))
+
+
+def run_changes(project) -> tuple[str, ...]:
+    """What moved since the campus run (the ``RUN_*`` names above), () when it still matches the project. Raises
+    ``RunUnreadable`` when a file the check reads is missing."""
+    if not run_files_present(project):
+        raise RunUnreadable("the campus run's manifest, the campus file or the network is missing")
+    d = campus_dir(project)
+    out = [RUN_INPUTS_CHANGED] if _stale(project, d) else []
+    if _profile_used(d / "run") is None:
+        out.append(RUN_GRID_CODE_UNKNOWN)
+    elif _grid_code_changed(project, d):
+        out.append(RUN_GRID_CODE_CHANGED)
+    return tuple(out)
+
+
+def _judged_chosen_hours_only(d: Path) -> bool:
+    """The study's run is from before the sizing judged every hour (E9-01)."""
+    run = d / "run"
+    if not (run / cs.COMPLIANCE_CSV).is_file():
+        return False
+    return not (run / cs.HOURS_JSON).is_file() or out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
+
+
 def _stale(project, d: Path) -> bool:
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
@@ -1566,7 +1623,9 @@ def _stale(project, d: Path) -> bool:
         nc = solved_network(project) or nc      # the run the campus reads now (DC coherence 04)
     except HTTPException:
         return True                             # the study's run is served but its file is not readable
-    m = json.loads(manifest.read_text())
+    m = json.loads(manifest.read_text())        # first: a run whose manifest cannot be read is not just out of date
+    if _judged_chosen_hours_only(d):
+        return True
     try:
         text = yaml.safe_dump(load_yaml(campus.read_bytes()), sort_keys=False)
     except yaml.YAMLError:
@@ -1577,12 +1636,27 @@ def _stale(project, d: Path) -> bool:
         *_library_pins(project, d),
         *_background_pins(project, d),
         *_contingency_pins(project, d),
+        *_harmonic_rule_pins(d / "run"),
         *_planning_pins(d),
         _layout_pin(project, d),
         Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
             lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
         *_running_rule_pins(d / "run"),
     ]) or unstated_not_recorded(manifest.parent) or _counted_unbuilt(manifest.parent)
+
+
+def _harmonic_rule_pins(run: Path) -> list[Pin]:
+    """How the run's emission screen picked its harmonic sources, against the way applied now
+    (``cs.HARMONIC_RULE``): stale when its record names another way or none, or cannot be read. No pin
+    without the screen."""
+    path = run / HARMONIC_EMISSION_META
+    if not path.is_file():
+        return []
+    try:
+        stored = json.loads(path.read_text()).get("harmonic_rule")
+    except (OSError, ValueError, AttributeError):
+        stored = None
+    return [Pin("harmonic_rule", stored, lambda: cs.HARMONIC_RULE)]
 
 
 def _running_rule_pins(run: Path) -> list[Pin]:
@@ -1740,6 +1814,7 @@ def get_state(project) -> dict:
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
         "results": results,
         "stale": stale,
+        "chosen_hours_only": bool(results) and _judged_chosen_hours_only(d),
         # SCORECARD-STALE-1: the run's grid-code profile was published again with other content since.
         "grid_code_changed": bool(results) and _grid_code_changed(project, d),
         "hub_cost": cost,
@@ -1765,8 +1840,8 @@ INVESTMENT_NOTES = (
     "compensation cannot shrink is reported unresolved with the reason (range exhausted, or no on-load tap data); "
     "the PCC voltage is the grid's set-point and never a campus measure: it is reported at once, with nothing "
     "bought for it. taps lists every position used.",
-    "A steady-state study at the critical hours, with an asset bought from the first period that needs it; "
-    "unresolved needs are priced but not summed.",
+    "A steady-state study at the critical hours and the worst hours of the sizing, with an asset bought from the "
+    "first period that needs it; unresolved needs are priced but not summed.",
     "An asset whose life ends inside the study horizon (the project's investment-period weightings, in "
     "scope.horizon; a single-period study spans one year) is bought again like for like: renew rows, one per "
     "purchase, linked by lineage and replaces. An existing asset is renewed from its commissioning year, or "
@@ -2081,9 +2156,9 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     """The body of ``GET /api/campus-electrical/{name}/owner-assets``:
     ``{"assets": extra_owner_assets, "source_hash": campus_study_hash or None,
     "stale": bool, "study_method": "milp" | "least_cost" | None}``. ``stale`` is
-    the stale flag of the run the assets come from: the results-stale flag of
-    get_state for the least-cost run (a joint optimisation is used only when it
-    is fresh, so it is False then). ``study_method`` is the run's method, None
+    True when the project's grid code changed after the run, whichever run the
+    assets come from, or, for the least-cost run, when get_state's results-stale
+    flag is (a joint optimisation is used only when that flag is clear). ``study_method`` is the run's method, None
     when there are no assets. The assets of a stale study are still listed,
     flagged: the IC refuses to build a case on them. ``replacements`` is
     ``extra_owner_assets``'s (plan C14; off by default, so the IC route gets
@@ -2099,7 +2174,9 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     d = campus_dir(project)
     method, run_dir = _owner_source(project)
     assets = _owner_assets(method, run_dir, replacements=replacements)
-    stale = False if method == "milp" else bool(_results(d / "run")) and _stale(project, d)
+    # A joint optimisation is held to the grid code of the least-cost run it starts from.
+    stale = (method != "milp" and bool(_results(d / "run")) and _stale(project, d)) \
+        or _grid_code_changed(project, d)
     return {"assets": assets, "source_hash": _study_hash(method, run_dir), "stale": stale,
             "study_method": method if assets else None, "unresolved": _owner_unresolved(run_dir)}
 
@@ -3109,11 +3186,19 @@ def _psse_bundles(run_dir: Path, project, load_kinds: dict | ContractError | Non
     ``"model_set_note"`` saying why), beside ``bundles`` or ``error``. A campus
     that declares none is passed as before, and its status is too.
 
+    A data-centre project's packs also carry its load playback, and those of a
+    project with a study chain the record they are tied to (``emt_playback.read``,
+    DC 50), read once for all bundles; the status says what they carry
+    (``emt_playback``, ``chain_record``) or why not, and nothing of it when the bundles were refused.
+
     ``load_kinds`` (``{unit id: kind}``) gives the kind of a load whose
     campus file does not state it; an error in its place
     (``_run_load_kinds``) is recorded as this stage's own."""
+    from services import emt_playback
+
     path = run_dir / PSSE_STATUS_FILE
     status = {}
+    emt = emt_playback.EMPTY
     try:
         hours = cs.island_hours(run_dir)
         if not hours:
@@ -3123,18 +3208,20 @@ def _psse_bundles(run_dir: Path, project, load_kinds: dict | ContractError | Non
         else:
             plant = cs.load_run_campus(run_dir).plant
             branches, record = _filter_export_branches(run_dir)  # DC review 08: the RAW's fixed shunts
+            emt = emt_playback.read(project, run_dir)
             if plant is None:
                 status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours, filter_branches=branches,
-                                                                          load_kinds=load_kinds)]}
+                                                                          load_kinds=load_kinds, **emt.kwargs)]}
             else:
                 ms, variant, note = _psse_citation(run_dir, project)
                 status = {"plant": plant.unit_id, "model_set": None if ms is None else ms.model_set_id}
                 if note is not None:
                     status["model_set_note"] = note
                 bundles = cs.psse_campus(run_dir, hours, plant=plant, model_set=ms, variant=variant,
-                                         filter_branches=branches, load_kinds=load_kinds)
+                                         filter_branches=branches, load_kinds=load_kinds, **emt.kwargs)
                 status = {"bundles": [b.path.name for b in bundles], **status}
             status.update(_filter_status(branches, record))
+            status.update(emt.status)  # what the packs carry, so only beside packs that were written
     except (ContractError, OSError) as exc:
         logger.warning("campus PSS/E bundles not written: %s", exc)
         status = {"error": str(exc), **status}  # a declared plant's citation stays beside the error
@@ -3236,11 +3323,12 @@ def _publish_run(work: Path, published: Path, settings: dict) -> None:
     _remove_tree(backup)
 
 
-def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
+def run(project, settings: dict, *, progress=None, should_stop=None, hour_progress=None) -> dict:
     """Prepare, rank and size the campus, then buy the electrical assets from
     the library (``invest``, default on); returns ``get_state``.
 
-    ``progress(stage, done, total)`` is told before each of ``RUN_STAGES``;
+    ``progress(stage, done, total)`` is told before each of ``RUN_STAGES``, and
+    ``hour_progress(done, total)`` after each hour of a stage that runs hour by hour;
     ``should_stop()`` is asked there too, and a True ends the run with
     ``CampusRunAborted`` (the queue job's abort). The run is a solve-queue
     job (``enqueue_run``); this is its body, and what tests call directly.
@@ -3298,7 +3386,9 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 if frequency:
                     _run_cuts(work, should_stop)
                 stage("size")
-                cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs)
+                with _aborted_on_stop("size"):
+                    cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs,
+                                   workers=parallel.workers(), should_stop=should_stop, progress=hour_progress)
                 # DC review 09: switchgear and cable ratings chosen from this sizing
                 # ... from a copy of the library kept with the run, so the schedule prices on that one basis
                 from services.equipment_schedule import RATINGS_LIBRARY_FILE
@@ -3422,12 +3512,16 @@ def run_queued(job, progress, stop_event) -> None:
             _RUN_PROGRESS[str(job.id)] = {"stage": stage, "done": done, "total": total, "at": time.time()}
         progress(stage, done, total)
 
+    def hours(done, total):
+        with _RUN_PROGRESS_LOCK:
+            _RUN_PROGRESS[str(job.id)].update(hours_done=done, hours_total=total)
+
     if settings.get("action") == "gfm_settings":       # recommended GFM settings (GFM-b)
         from services import campus_island_tuning as cit
 
         cit.run_queued(project, settings, progress=report, should_stop=stop_event.is_set)
         return
-    run(project, settings, progress=report, should_stop=stop_event.is_set)
+    run(project, settings, progress=report, should_stop=stop_event.is_set, hour_progress=hours)
 
 
 def run_job_state(project):
@@ -3443,7 +3537,8 @@ def run_job_state(project):
     job = max(jobs, key=lambda j: j.get("enqueued_at") or 0.0)
     with _RUN_PROGRESS_LOCK:
         stage = dict(_RUN_PROGRESS.get(job["id"]) or {})
-    return {**job, "stage": stage.get("stage"), "stage_done": stage.get("done"), "stage_total": stage.get("total")}
+    return {**job, "stage": stage.get("stage"), "stage_done": stage.get("done"), "stage_total": stage.get("total"),
+            "hours_done": stage.get("hours_done"), "hours_total": stage.get("hours_total")}
 
 
 # ── the joint optimisation (MILP) as a background job (plan C12) ────────────
@@ -4431,7 +4526,8 @@ def _harmonic_emission(project, run: Path, profile: str, profile_dirs) -> None:
         if background["status"] == "unusable":
             out = _unknown_background_rows(out, background["reason"])
             atomic_write_text(run / cs.HARMONICS_CSV, out.to_csv(index=False))
-        meta = {"background": {k: v for k, v in background.items() if k != "record_sha256"}, "label": hm.LABEL}
+        meta = {"background": {k: v for k, v in background.items() if k != "record_sha256"}, "label": hm.LABEL,
+                "harmonic_rule": cs.HARMONIC_RULE}
         atomic_write_text(run / HARMONIC_EMISSION_META, json.dumps(meta))
     except Exception as exc:  # noqa: BLE001 - a screen failure is shown with the results, never a failed run
         if not isinstance(exc, ContractError):

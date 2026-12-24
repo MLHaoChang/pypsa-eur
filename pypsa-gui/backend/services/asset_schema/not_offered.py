@@ -11,10 +11,12 @@ A reason opens with its kind:
 - `engine-internal`: PyPSA's own bookkeeping, never a planner's input;
 - `time series`: set through a profile, not as one value on the asset;
 - `unsupported`: an engine feature no workflow in the tool offers;
-- `pending`: an input an engine reads that the catalogue should offer (none today).
+- `pending`: an input an engine reads that the catalogue should offer.
 """
 
 from __future__ import annotations
+
+from models.process_unit import RELIEF_COLUMNS
 
 _INTERNAL_SIGN = "engine-internal: the sign convention PyPSA applies to the flow."
 _SET = "engine-internal: a fixed-size override for PyPSA's iterative solve; the tool sizes through the size and its bounds."
@@ -33,6 +35,11 @@ _PERIOD = (
 )
 _V_ANG = "unsupported: voltage angle limits for the linear power flow are not offered."
 _TERRAIN = "unsupported: the terrain cost factor is folded into the per-km cost."
+
+_RELIEF = {
+    column: "pending: the battery's stated control at the grid connection; its form follows in the next change."
+    for column in RELIEF_COLUMNS
+}
 
 NOT_OFFERED: dict[str, dict[str, str]] = {
     "Bus": {
@@ -93,6 +100,7 @@ NOT_OFFERED: dict[str, dict[str, str]] = {
         "sign": _INTERNAL_SIGN,
     },
     "StorageUnit": {
+        **_RELIEF,
         "active": _ACTIVE,
         "control": "engine-internal: the load-flow control type PyPSA derives from the bus.",
         "cyclic_state_of_charge_per_period": _PERIOD,
@@ -114,6 +122,7 @@ NOT_OFFERED: dict[str, dict[str, str]] = {
         "type": _TYPE_TAG,
     },
     "Store": {
+        **_RELIEF,
         "active": _ACTIVE,
         "delivery_interval_h": "engine-internal: set by the process-unit builder from the delivery plan, never in a form.",
         "e_cyclic_per_period": _PERIOD,

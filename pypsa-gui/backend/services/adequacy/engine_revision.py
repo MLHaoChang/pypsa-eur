@@ -39,6 +39,12 @@ Revision 6 (E4-11): a staged plan reaches its goal in every stage, not on the
 average year. An older "pass" is marked when its study has more than one stage,
 or does not say how many.
 
+Revision 7 (BATTERY-RELIEF-2): while a grid connection is in service a battery
+relieves it only through a stated automatic control. A record from before it is
+spared where the network has no battery that serves hours, or shows no grid
+connection with a size, unless several of its Links are one physical connection:
+those fail together from this revision on.
+
 Revision 8 (E4-56): a generator or Link counts as the units it stands for, not
 as one machine. The hours themselves change, so an older study is marked,
 whatever it says, when in its network and settings a plant that can fail has a
@@ -68,6 +74,11 @@ RANGE_TEXT = "An app update changed the assumed failure data that this study use
 
 #: Added to it where the average of several periods may have passed.
 STAGES_TEXT = "The goal now has to be met in every period."
+
+#: Added to it where the battery rule is a cause.
+BATTERY_TEXT = (
+    "A battery now counts at the grid connection only with a stated automatic control."
+)
 
 _MC_STAGES = ("mc_certify", "front")
 
@@ -124,7 +135,17 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
         return True
     if made < 5 and _firm_grid_may_bind(record["report"], n):
         return True
+    if made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)):
+        return True
     return made < 2 and not _unaffected(n)
+
+
+def battery_cause(record, n) -> str:
+    """The battery rule's own sentence for a study that ``outdated`` marks, where it is a cause on network ``n``; else
+    "". Beside ``cause_text``: it is about the network's batteries as they are now."""
+    if n is None or _made_with(record) >= 7 or not _battery_rule_may_matter(n):
+        return ""
+    return BATTERY_TEXT
 
 
 def _loads_read_differently(n) -> bool:
@@ -162,11 +183,61 @@ def _plants_split(n, ctx) -> bool:
     return False
 
 
+def battery_note_field(n, text: str) -> dict:
+    """``{"battery_note": text}`` for a result on ``n`` that counts the batteries another way than the reliability
+    simulation; ``{}`` where that rule changes nothing (no battery, or no connection)."""
+    return (
+        {"battery_note": text} if n is not None and _battery_rule_may_matter(n) else {}
+    )
+
+
 def corrected_fields(payload) -> dict:
     """The keys ``study_state.corrected_since_field`` put on ``payload`` (a
     study's wire record), for a payload built from it; ``{}`` without them."""
     keys = ("corrected_since_study", "corrected_since_text")
     return {k: payload[k] for k in keys if k in (payload or {})}
+
+
+def _battery_rule_may_matter(n) -> bool:
+    if n is None:
+        return True
+    try:
+        return _counts_a_battery(n) and _has_a_connection(n)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
+
+
+def _joins_links(n) -> bool:
+    """Whether several Links are one connection, which fail together from revision 7 on."""
+    from services.adequacy.grid_connection import connection_groups
+
+    groups = connection_groups(n, n.links.index)
+    return len(set(groups.values())) < len(groups)
+
+
+def _counts_a_battery(n) -> bool:
+    from services.solver import bess_roles
+    from services.solver.storage_inventory import SPLIT, list_storages
+
+    n.storage_units, n.stores  # noqa: B018  an unreadable network raises here
+    return any(
+        bess_roles.hourly_credit(
+            bess_roles.store_role(n.stores, e.name)
+            if e.layout == SPLIT
+            else bess_roles.role_of(n.storage_units, e.name)
+        )
+        for e in list_storages(n)
+    )
+
+
+def _has_a_connection(n) -> bool:
+    from services.adequacy.grid_connection import unknown_causes
+    from services.adequacy.link_supply import loop_scope
+
+    scope = loop_scope(n)
+    return bool(unknown_causes(n, scope)) or any(
+        m.cap_mw_max > 0.0 for m in scope.link_models
+    )
 
 
 def _has_mc_figures(report) -> bool:

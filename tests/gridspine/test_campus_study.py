@@ -139,7 +139,7 @@ def test_ranking_before_preparing_is_refused(tmp_path):
         rank_campus(tmp_path)
 
 
-def test_sizing_a_ranked_run_solves_every_selected_hour_and_sizes_each_transformer(tmp_path, project):
+def test_sizing_a_ranked_run_solves_every_hour_and_sizes_each_transformer(tmp_path, project):
     import pandas as pd
     run = tmp_path / "run"
     prepare_campus(run, draft_from_project(project).spec, project)
@@ -148,7 +148,8 @@ def test_sizing_a_ranked_run_solves_every_selected_hour_and_sizes_each_transform
     sizing = out["transformers"]
     pcc = pd.read_csv(run / "campus_lf_pcc.csv")
     intact = pcc[pcc["case"] == "intact"]
-    assert sorted(map(tuple, intact[["period", "hour"]].values.tolist())) == sorted(map(tuple, sel[["period", "hour"]].values.tolist()))
+    every = pd.read_csv(run / "campus_pcc.csv")
+    assert intact[["period", "hour"]].values.tolist() == every[["period", "hour"]].values.tolist() and len(every) > len(sel)
     assert intact["converged"].all()
     assert len(sizing) == 1 and sizing.iloc[0]["group"] == "GRID_IMPORT"
     assert sizing.iloc[0]["recommended_unit_mva"] >= sizing.iloc[0]["required_unit_mva"]

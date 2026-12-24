@@ -23,7 +23,7 @@ import pypsa
 import pytest
 
 from services import ac_pf_service
-from services.solver import inactive_parts
+from services.solver import inactive_parts, open_branches
 from services.solver.assumptions import resolve_branch_outages
 from services.solver.diagnostics import _log_sclopf_post_solve
 from services.solver.pf_seed import run_pf
@@ -423,10 +423,12 @@ SOLVE_FUNCTIONS = {
     ("services/solver/inactive_parts.py", "pypsa_topology"),
     ("services/solver/island.py", "_default_solve"),
     ("services/solver/myopic.py", "_run_myopic_foresight"),
+    ("services/solver/open_branches.py", "define_voltage_law"),
     ("services/solver/operational.py", "run_windows"),
     ("services/solver/operational_gap.py", "reference"),
     ("services/solver/pf_parts.py", "_parts"),
     ("services/solver/pf_seed.py", "_seeded_pf"),
+    ("services/solver/pf_seed.py", "_supplied"),
     ("services/solver/process_uc.py", "_solve_window"),
     ("services/solver_service.py", "run_simulation"),
     ("services/validation_service.py", "_check_sclopf"),
@@ -479,7 +481,9 @@ def test_every_solve_function_is_listed_and_its_module_installs():
     found = _solve_functions([*_app_sources(), *templates])
     assert found == SOLVE_FUNCTIONS
     modules = {rel.removesuffix(".py").replace("/", ".") for rel, _ in found}
-    assert modules - {inactive_parts.__name__} <= set(SOLVE_SITES)
+    # The two that hold the replacement functions; the others install them.
+    own = {inactive_parts.__name__, open_branches.__name__}
+    assert modules - own <= set(SOLVE_SITES)
 
 
 # ── the power flow (issue 02) ─────────────────────────────────────

@@ -723,6 +723,7 @@ def _mc_record(res: dict, cov_target: float) -> dict:
         "time_basis": res.get("time_basis"),
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
+        **({"batteries": res["batteries"]} if "batteries" in res else {}),
     }
 
 

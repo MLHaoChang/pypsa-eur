@@ -21,6 +21,7 @@ import math
 from typing import Any
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
+from services.adequacy.grid_connection import stored_notes
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
@@ -415,6 +416,13 @@ def review_report(report: dict, record: dict | None = None,
             {**ev, "resolution_floor_h": cert.get("resolution_floor_h"),
              "min_draws": need},
             why, acts)
+    elif verdict == "inconclusive" and cert.get("undecided_by_battery") is True:
+        # BATTERY-RELIEF-2 (B5): the connection's data settles it, not draws.
+        notes = stored_notes(cert.get("batteries"))
+        add("certification_inconclusive", "medium",
+            "Certification inconclusive: the goal is met by only one of the two "
+            "results, with and without the batteries' help",
+            ev, f"Not a failure: {' '.join(notes)}" if notes else "Not a failure.")
     elif verdict == "inconclusive":
         draws = int(cert.get("draws") or 500)
         more = min(_MC_MAX_DRAWS, max(draws * 2, draws + 1))
@@ -705,6 +713,10 @@ def review_report(report: dict, record: dict | None = None,
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        # BATTERY-RELIEF-2: how that figure counts the batteries, and the
+        # figure the other way; None without a battery.
+        "batteries": (cert.get("batteries")
+                      if isinstance(cert.get("batteries"), dict) else None),
         "mc_lole_h_per_year": average,
         **({"worst_stage": worst, "stages": stages} if worst else {}),
         **({"assumed_ranges": assumed} if assumed else {}),
