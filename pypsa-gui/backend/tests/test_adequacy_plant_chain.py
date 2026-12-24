@@ -157,9 +157,7 @@ def test_the_largest_plants_take_no_noticeable_time(monkeypatch):
 
     calls = []
     once = P._binomial
-    monkeypatch.setattr(
-        P, "_binomial", lambda n, p: calls.append(n) or once(n, p)
-    )
+    monkeypatch.setattr(P, "_binomial", lambda n, p: calls.append(n) or once(n, p))
     law = P._law_of(0.05, 47.0, "mean", MAX_UNITS, None)
     down = law.stationary
     assert len(calls) == 2 * (MAX_UNITS + 1)
