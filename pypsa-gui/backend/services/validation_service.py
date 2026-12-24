@@ -1895,7 +1895,11 @@ def _check_nonfinite_inputs(n) -> list[Issue]:
 # 12f's names, kept: the three solver checkpoints and both loop guards import
 # them, and through the alias they now cover the whole input set.
 _nonfinite_bound_hits = _nonfinite_input_hits
-_check_nonfinite_bounds = _check_nonfinite_inputs
+
+
+def _check_nonfinite_bounds(n) -> list[Issue]:
+    """What stops a solve that is under way: the refusals alone, without the parts that are switched off."""
+    return [i for i in _notes_for_parts_that_are_off(n, _check_nonfinite_inputs(n)) if i.severity == "error"]
 
 
 def _zero_cost_generators(n) -> list[str]:
@@ -2853,8 +2857,37 @@ def _check_outage_params(n) -> list[Issue]:
     return issues
 
 
+#: Faults that stop the run although the part is switched off: PyPSA checks every part's buses before it builds the
+#: model.
+STOPS_WHEN_OFF = frozenset({"bus_ref_missing", "bus_ref_unknown"})
+
+
+def _notes_for_parts_that_are_off(n, issues: list[Issue]) -> list[Issue]:
+    """A fault of a switched-off part does not stop the run: it takes no part in it, so its refusals become notes
+    (E1-48)."""
+    off = {}
+
+    def is_off(cls: str, name: str) -> bool:
+        if cls not in off:
+            c = n.c[cls] if cls in n.all_components else None
+            off[cls] = frozenset() if c is None or "active" not in c.static.columns else frozenset(
+                c.static.index[~c.static["active"].astype(bool)].astype(str))
+        return name in off[cls]
+
+    return [
+        Issue("warning", i.code, i.component_class, i.name,
+              f"It is switched off, so this does not stop the run. Correct it before you switch it on: {i.message}")
+        if i.severity == "error" and i.code not in STOPS_WHEN_OFF and is_off(i.component_class, i.name) else i
+        for i in issues
+    ]
+
+
 def validate_for_run(n, solver_config) -> list[Issue]:
     """Return all issues. Empty list = ready to run."""
+    return _notes_for_parts_that_are_off(n, _all_issues(n, solver_config))
+
+
+def _all_issues(n, solver_config) -> list[Issue]:
     issues: list[Issue] = []
     issues += _check_network_level(n)
     # Stop early if the network is degenerate — the rest assumes buses exist.
