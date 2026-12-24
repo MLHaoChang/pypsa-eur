@@ -423,6 +423,7 @@ def evaluate(
             stop_event,
             queue.SimpleQueue(),
             state_update=lambda **kw: sink.update(kw),
+            uc_check=False,
         )
     if stop_event.is_set():
         raise StepAborted()
