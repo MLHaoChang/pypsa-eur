@@ -13,7 +13,9 @@ batteries. They burn fuel for what is still missing then, and, with
   burnt orders the next one.
 * With the tank empty its units give nothing until then.
 * Units that run share the load in proportion to their size, each at one
-  efficiency at any load.
+  efficiency at any load. Between places the hub's units run before those of a
+  pocket without ``charges``, and stand back first for a surplus with it; with
+  different efficiencies that changes the fuel burnt a little.
 * In steps of one hour the fuel limits the hour's energy; longer steps are
   followed to the moment the tank runs empty or is filled (``mc._follow_step``).
 
@@ -165,22 +167,31 @@ class TankRun:
         out = [p[h] - x for p, x in zip(self.power, self.offer)]
         if self.tank.charges:
             return out
+        # What the hub needs without them. A pocket draws from it what its
+        # feeders carry; of its surplus only what arrives there counts.
         need = deficit + sum(p[h] for p in self.power)
         used = [np.zeros_like(need) for _ in self.offer]
-        back = []
+        ways = []
         for k, x in enumerate(self.offer[1:]):
-            gap, carried, room = run.alone_without(k, h, self.power[k + 1][h])
+            gap, carried, back, arrives = run.alone_without(k, h, self.power[k + 1][h])
             alone = np.maximum(gap - carried, 0.0)
             used[k + 1] = np.minimum(alone, x)
-            need = need - alone
-            back.append(room)
+            spare = np.maximum(-gap, 0.0)
+            sent = np.minimum(spare, back)
+            need = need - alone + spare - sent * arrives
+            ways.append((np.maximum(gap, 0.0) - alone, back - sent, arrives))
         need = np.maximum(need, 0.0)
-        for k, x in enumerate(self.offer):
-            more = np.minimum(x - used[k], need)
-            if k:
-                more = np.minimum(more, back[k - 1])
-            used[k] = used[k] + more
-            need = need - more
+        used[0] = np.minimum(self.offer[0], need)
+        need = need - used[0]
+        for k, (drawn, back, arrives) in enumerate(ways, 1):
+            # In place of what the pocket draws, then out of it.
+            own = np.minimum(np.minimum(self.offer[k] - used[k], drawn), need)
+            need = need - own
+            out_of = np.minimum(
+                np.minimum(self.offer[k] - used[k] - own, back), need / arrives
+            )
+            need = need - out_of * arrives
+            used[k] = used[k] + own + out_of
         self.offer = used
         return [p[h] - x for p, x in zip(self.power, used)]
 

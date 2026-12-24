@@ -1759,9 +1759,9 @@ class _PocketRun:
 
     def alone_without(self, k: int, h: int, mw) -> tuple:
         """MW the pocket needs without ``mw`` of its units, what its feeders
-        deliver, and what can leave it."""
+        deliver, what can leave it and the share of that which arrives."""
         gap = float(self.pockets[k].load[h]) - (self.own_t[k][h] - mw)
-        return gap, self._carried(k, h), self._back(k, h)[0]
+        return gap, self._carried(k, h), *self._back(k, h)
 
     def room_left(self, k: int):
         """MW the pocket could still take from the hub instead of what its own

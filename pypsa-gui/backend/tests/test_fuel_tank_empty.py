@@ -311,6 +311,75 @@ def test_gensets_that_do_not_charge_send_the_hub_what_the_way_out_carries():
     assert _zonal(inputs, draws=1, initial_soc_frac=0.0)[1][0] == eue[0]
 
 
+@pytest.mark.parametrize(
+    ("back", "arrives"), [(0.0, 1.0), (3.0, 1.0), (20.0, 0.5), (20.0, 1.0)]
+)
+def test_a_surplus_that_cannot_leave_its_pocket_feeds_nobody_at_the_hub(back, arrives):
+    # The pocket has 7 MW too much; the hub's 10 MW have a genset and 24 h of fuel.
+    H = 24  # noqa: N806
+    pocket = mc.PocketSpec(
+        "critical",
+        (("feeder", 0.0, 50.0),),
+        np.full(H, 5.0),
+        units=(GRID,),
+        feeder_mw=(np.zeros(H),),
+        back_mw=(np.full(H, back),),
+        back_eff=(np.full(H, arrives),),
+    )
+    inputs = _site(
+        H=H,
+        load=15.0,
+        units=(_unit(GRID, 12.0), _unit(GENSET, 10.0)),
+        tank=_tank(charges=False),
+        pockets=(pocket,),
+    )
+    _, eue = _both(inputs)
+    assert eue[0] == pytest.approx(0.0, abs=1e-9)
+    # With half the fuel: 300 MWh give 120 MWh, and what arrives from the pocket.
+    _, eue = _both(dataclasses.replace(inputs, tank=_tank(300.0, charges=False)))
+    lacks = 24 * (10.0 - min(back, 7.0) * arrives)
+    assert eue[0] == pytest.approx(max(0.0, lacks - 120.0))
+
+
+@pytest.mark.parametrize("lossless", [True, False])
+def test_without_a_battery_it_does_not_matter_whether_gensets_charge(lossless):
+    # Gensets at the hub and in the pocket, feeders and ways back of every size. With
+    # losses on the way back the two burn differently, so the tank is a large one.
+    rng = np.random.default_rng(5)
+    H = 200  # noqa: N806
+    short = 0
+    for _ in range(25):
+        load = rng.uniform(2.0, 8.0)
+        pocket = mc.PocketSpec(
+            "critical",
+            (("feeder", 0.05, 20.0),),
+            np.full(H, load),
+            units=("wind", "own"),
+            feeder_mw=(np.full(H, rng.choice([0.0, 3.0, 30.0])),),
+            back_mw=(np.full(H, rng.choice([0.0, 3.0, 30.0])),),
+            back_eff=(np.full(H, 1.0 if lossless else rng.uniform(0.3, 0.9)),),
+        )
+        inputs = _site(
+            H=H,
+            load=load + rng.uniform(4.0, 12.0),
+            units=(
+                _unit(GRID, 8.0, q=0.3, mttr=30.0),
+                _unit("wind", rng.uniform(2.0, 14.0), q=0.5, mttr=10.0),
+                _unit(GENSET, rng.uniform(0.0, 9.0), q=0.05),
+                _unit("own", rng.uniform(1.0, 9.0), q=0.05),
+            ),
+            tank=_tank(400.0 if lossless else 1e9, units=((GENSET, 0.4), ("own", 0.4))),
+            pockets=(pocket,),
+        )
+        kept = dataclasses.replace(
+            inputs, tank=dataclasses.replace(inputs.tank, charges=False)
+        )
+        for one, other in zip(_both(inputs, draws=20), _both(kept, draws=20)):
+            np.testing.assert_allclose(one, other, atol=1e-6)
+            short += one.sum()
+    assert short > 0
+
+
 def test_what_the_pocket_s_battery_takes_from_the_feeder_its_units_must_give():
     # For 24 h the feeder brings 5 MW, all for the battery (a tenth is kept: 12 MWh),
     # so the genset carries the 4 MW: 240 of 480 MWh of fuel. Then no feeder: 24 h
