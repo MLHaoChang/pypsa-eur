@@ -17,13 +17,13 @@
 | #3155, then #3200, then #3217 | repeated weeks; sources, switchgear line; assumed machines | #3111, #3119 |
 | #3059 | the feedback loop as a job | its own merge |
 | #3228, then #3245 | pages: words, answer | #3119, #3200 |
-| #3101, #3144 | sourced failure data; site facts (pages (5)), then #3322 (G1 1b: products, proposed goals), then the small PR that connects the goal page #3313 | #3144: #3121. #3127 (110/33 kV) is on master |
+| #3144, #3322, #3313, #3345 | site facts; products and proposed goals; goal page; the page reads the facts (pages (5), in this order). #3101 (failure data) is on master | #3144: #3121. #3127 (110/33 kV) is on master |
 
 ## 2. Packages
 
 | Order | Package | State | Waits for |
 |---|---|---|---|
-| 1 | **01, P0's PR 2:** the run on the data centre | next | #3059, #3126, section 1's records |
+| 1 | **01, P0's PR 2:** the run on the data centre | being built on batch 28 (`claude/batch-1222-69`) | #3059, #3126, section 1's records |
 | 2 | **37, board in two sections** (BOARD-SPLIT-1, owner) | plan has all three GOs | code: 01's PR 2 |
 | beside | 16 part 1, lost product | plan has its GO, code drafted | #3111, #3136, #3211; hybrid plant also #3120 |
 | beside | 34, rare outages as groups | ready | #3136, the grid connection's PR |
@@ -56,6 +56,7 @@
 - **E1-42** (a sized line or transformer keeps today's impedance): before a second transformer beside the first is judged by a load flow or sized by the solve (37, 38, 09). The hours don't depend on it.
 - **E1-39** (HiGHS can report a wrong optimum with on/off units, #3311): before any baseline with on/off units is compared by cost (15, 39).
 - **E4-42, E4-43** (gas supply, fuel tank): 38.
+- **E4-56** (a new unit of 36.67 MW counts as one unit in the reliability study): before hours of a solved plan are judged (01, 37, 38).
 - **E4-54** (critical load of the data centres without its cooling): before any goal on critical load or number of outages is judged there (01, 04, 18, 38).
 
 **None of the nine templates completes the integrated run as shipped** (E6-18). In order: one-year data centre and microgrid with E6-18's two PRs; one-year hydrogen with 40 PR 1, its product goal with 41; the staged ones with 39; the hybrid plant last, with 40 PR 2 and 41.
