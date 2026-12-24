@@ -59,6 +59,7 @@ class Progress:
     step: str
     done: int | None = None
     of: int | None = None
+    storing: bool = False  # the result is made and being stored: too late to stop
 
 
 class Run:
@@ -82,6 +83,11 @@ class Run:
 
     def progress(self, done: int, of: int) -> None:
         self._told(Progress(self.begun[-1], done, of))
+
+    def store(self) -> None:
+        """The engine is done. A stop that comes later finds nothing to stop."""
+        self._told(Progress(self.begun[-1], storing=True))
+        self.check()
 
     def stopped(self) -> bool:
         return self._stop.is_set()
@@ -133,6 +139,7 @@ def execute(
     try:
         if not may_write():
             raise Refused(NO_WRITE)
+        _forget(project_dir)
         run.begin(R.DESIGN.stages[0])
         with tempfile.TemporaryDirectory(prefix="pypsa-design-") as into:
             taken = inputs.take(open_project(), project_dir, pathlib.Path(into))
@@ -140,7 +147,7 @@ def execute(
             refuse(goal)
             limits = _limits(project_dir)
             done = engine(taken, pathlib.Path(into), goal, run)
-        run.check()
+        run.store()
         if not may_write():
             raise Refused(NO_WRITE)
         _keep(project_dir, done, taken, limits)
@@ -192,9 +199,25 @@ def _keep(project_dir, done: Finished, taken: inputs.Taken, limits: Mapping) -> 
     store.store_result(project_dir, done.result, records)
 
 
+def stopped_while_waiting(project_dir) -> None:
+    """A run that was stopped before it began says so, instead of how the one before it ended."""
+    if _there(project_dir):
+        _forget(project_dir)
+        store.mark_attempt(project_dir, R.DESIGN.stages[0], R.FAILED, reason=STOPPED)
+
+
+def _forget(project_dir) -> None:
+    """How the run before this one ended is told no longer."""
+    attempts = store.read(project_dir).attempts
+    if attempts:
+        _write_attempts(project_dir, lambda _now: {})
+
+
 def _end(run: Run, project_dir, status: str, reason: str) -> str:
     """The reason on every step begun. A run that ends before its first step leaves it there."""
     if _there(project_dir):
+        if not run.begun:
+            _forget(project_dir)
         for step in run.begun or R.DESIGN.stages[:1]:
             store.mark_attempt(project_dir, step, R.FAILED, reason=reason)
     return status
@@ -217,12 +240,19 @@ def _cut_off(project_dir, left: Mapping[str, Mapping]) -> None:
     """Mark the steps ``left`` failed, where they are still as they were read: a run that has started or ended since
     keeps its own."""
 
+    failed = R.build_attempt(R.FAILED, reason=CUT_OFF)
+    _write_attempts(
+        project_dir,
+        lambda now: {s: failed if left.get(s) == a else a for s, a in now.items()},
+    )
+
+
+def _write_attempts(project_dir, change: Callable[[dict], dict]) -> None:
     def write(stored):
         _, now, problem = study_chain._parse_part(stored, R.DESIGN)
         if problem:
             return stored
-        failed = R.build_attempt(R.FAILED, reason=CUT_OFF)
-        now = {s: failed if left.get(s) == a else a for s, a in now.items()}
+        now = change(now)
         part = {**study_chain._part(stored, R.DESIGN), "attempts": now}
         return {**stored, study_chain.DESIGN_KEY: part}
 

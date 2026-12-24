@@ -181,7 +181,9 @@ def test_the_money_of_a_set(tmp_path):
 
 def test_a_goal_on_the_share_of_the_demand(tmp_path):
     """438 of 87,600 MWh are half a percent."""
-    r = design(tmp_path, site(), share(0.01)).result
+    n = site()
+    n.add("Load", "a neighbour's", bus="far", p_set=5.0)
+    r = design(tmp_path, n, share(0.01)).result
     i = figure(r.upgrade.confirmed, "eens_share")
     assert r.upgrade.row.units == SPARE
     assert i.value == pytest.approx(0.005, rel=0.1)
@@ -202,6 +204,21 @@ def test_a_machine_without_failure_data_leaves_the_answer_open(tmp_path):
     assert r.baseline.no_outage_data == ("old",)
     assert "old" in ids(r.baseline.result)
     assert r.upgrade.outcome != C.PROVEN
+
+
+def test_an_engine_on_offer_without_failure_data_leaves_its_sets_open(tmp_path):
+    n = site(outage_rate_value=float("nan"), mttr_hours=float("nan"))
+    r = design(tmp_path, n).result
+    rows = {x.units: x for x in r.upgrade.simulated}
+    assert "spare" in ids(rows[SPARE]) and "spare" not in ids(rows[C.UnitSet()])
+    assert rows[SPARE].goal_state == C.NOT_DECIDED
+
+
+def test_failure_data_that_nobody_entered_is_told_as_assumed(tmp_path):
+    n = site()
+    n.add("Generator", "old", bus="main", p_nom=0.5, carrier="OCGT")
+    r = design(tmp_path, n).result
+    assert figure(r.baseline.result).assumed == ("failure data of old",)
 
 
 def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
@@ -235,6 +252,12 @@ def test_what_the_project_states_and_the_run_does_not_count(tmp_path, monkeypatc
     assert key in ids(r.upgrade.row) and r.upgrade.outcome != C.PROVEN
 
 
+def test_maintenance_windows_are_dates_of_the_modelled_year(tmp_path, monkeypatch):
+    assert design(tmp_path, site()).result.time.same_all_year
+    monkeypatch.setattr(ram_inputs, "maintenance_note", lambda folder: "3 stored")
+    assert not design(tmp_path, site()).result.time.same_all_year
+
+
 def test_a_battery_of_the_site_is_named_with_its_best_help_beside(tmp_path):
     n = site()
     n.add("StorageUnit", "pack", bus="main", p_nom=10.0, max_hours=4, carrier="battery")
@@ -264,19 +287,21 @@ def test_more_sets_than_there_is_time_for(tmp_path, monkeypatch):
     assert "at most 8 hours and 2 sets" in up.limit.reason
 
 
-def test_a_site_without_a_grid_counts_its_battery(tmp_path):
-    """One engine of 10 MW that is out a tenth of the time, and a battery for 4 h: under 876 h, and no second figure."""
+@pytest.mark.parametrize("out,least,most", [(0.0, 500, 700), (0.9, 800, 960)])
+def test_a_site_without_a_grid_counts_its_battery(tmp_path, out, least, most):
+    """One engine of 10 MW that is out a tenth of the time, and a battery for 4 h, or one that is seldom there: under
+    876 h, and no second figure."""
     n = site(outage_rate_value=0.1, mttr_hours=12.0)
     n.links.loc["tie", ["p_nom", "p_max_pu"]] = 0.0
     own = dict(outage_rate_value=0.1, mttr_hours=12.0, outage_rate_basis="FOR")
     n.add("Generator", "main", bus="main", p_nom=10.0, carrier="e", **own)
-    pack = dict(p_nom=20.0, max_hours=2, outage_rate_value=0.0, mttr_hours=1.0)
+    pack = dict(p_nom=100.0, max_hours=0.4, outage_rate_value=out, mttr_hours=1.0)
     n.add("StorageUnit", "pack", bus="main", carrier="battery", **pack)
     r = design(tmp_path, n).result
     base, i = r.baseline.result, figure(r.baseline.result)
     assert r.site.grid == C.GRID_ABSENT
     assert [b.use for b in base.batteries] == [C.BATTERY_OFF_GRID]
-    assert 400 < i.value < 800 and i.beside == () and not i.battery_matters
+    assert least < i.value < most and i.beside == () and not i.battery_matters
     assert "battery_failures" in {x.id for x in r.left_out}
 
 

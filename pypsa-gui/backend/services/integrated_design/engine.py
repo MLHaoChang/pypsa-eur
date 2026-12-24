@@ -582,13 +582,17 @@ def _limit(site: _Site, judge: Judge) -> C.SearchLimit | None:
     largest = C.UnitSet({c.id: c.max_units for c in site.offered.candidates})
     began = time.monotonic()
     judge.look(largest, 1)
-    each = max(time.monotonic() - began, 1e-3)
+    first = time.monotonic()
+    judge.look(largest, 2)
+    # The later looks draw again and solve nothing again.
+    each = first - began + (S.LOOKS - 1) * (time.monotonic() - first)
+    each = max(each, 1e-3)
     sets = max(1, min(MOST_SETS, int(BUDGET_S / each)))
     if of <= sets:
         return None
     return C.SearchLimit(
         sets,
-        f"the largest set took {each:.1f} s, and a run takes at most {BUDGET_S / 3600:g} hours and {MOST_SETS:,} sets",
+        f"the largest set takes up to {each:.0f} s, and a run takes at most {BUDGET_S / 3600:g} hours and {MOST_SETS:,} sets",
     )
 
 
@@ -655,9 +659,8 @@ def _time_basis(site: _Site, judge: Judge) -> C.TimeBasis:
     from services.adequacy import ram_inputs
 
     solved = judge.baseline.solved
-    windows = 0
-    if ram_inputs.maintenance_note(site.folder):
-        windows = 1
+    # Whether there are any is what counts. Windows that cannot be read count as some.
+    windows = int(ram_inputs.maintenance_note(site.folder) is not None)
     try:
         return year_basis.read(
             site.network if solved is None else solved,

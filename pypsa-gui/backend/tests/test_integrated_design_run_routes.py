@@ -125,17 +125,78 @@ def test_a_run_that_waits_in_the_queue_can_be_stopped(client, api_project, pause
     name = api_project("id-wait")
     got = client.post(url(name)).json()
     assert (got["state"], states(got)) == (run.QUEUED, ["waiting"] * 3)
-    assert client.post(url(name, "/abort")).json()["state"] == run.IDLE
+    assert got["started_at"] is got["ended_in"] is None
+    got = client.post(url(name, "/abort")).json()
+    assert (got["state"], got["reason"]) == (run.STOPPED, job.STOPPED)
+    assert (got["ended_in"], states(got)) == ("baseline", ["failed", "waiting", "waiting"])  # fmt: skip
 
 
-def test_another_run_of_the_project_refuses_the_start(
-    client, api_project, paused, registry_key_for
+def test_a_run_forgets_how_the_one_before_it_ended(
+    client, api_project, paused, project_storage_dir
 ):
-    name = api_project("id-busy")
-    paused.enqueue_unique(name, project_key=registry_key_for(name), kind="solve")
+    name = api_project("id-old")
+    for step in ("baseline", "upgrade"):
+        S.mark_attempt(project_storage_dir(name), step, "failed", reason="old")
+    assert client.get(url(name)).json()["ended_in"] == "upgrade"
+    client.post(url(name))
+    got = client.post(url(name, "/abort")).json()
+    assert (got["reason"], got["ended_in"]) == (job.STOPPED, "baseline")
+    assert states(got) == ["failed", "waiting", "waiting"]
+
+
+def test_other_runs_of_the_project_go_on_beside_the_design(
+    client, api_project, engine, registry_key_for
+):
+    """The owner's decision DESIGN-QUEUE-1: a lane of its own, one design at a time."""
+    name, second = api_project("id-beside"), api_project("id-second")
+    q = solve_queue.solve_queue
+    client.post(url(name))
+    assert engine.there.wait(60)
+    assert client.get(url(name)).json()["started_at"]
     r = client.post(url(name))
     assert refusal(r) == (409, run.BUSY)
-    assert "Another run" in r.json()["detail"]["message"]
+    other, new = q.enqueue_unique(
+        name, project_key=registry_key_for(name), kind="solve"
+    )
+    assert new and ended(str(other.id))["status"] in ("completed", "failed")
+    got = client.post(url(second)).json()
+    assert got["state"] == run.QUEUED
+    assert (
+        q.get_job(uuid.UUID(got["job_id"]))["position"] == 2
+    )  # the one that runs is 1
+    assert client.get(url(name)).json()["state"] == run.RUNNING
+
+
+def test_it_starts_and_stops_while_the_open_project_solves(
+    client, api_project, paused, monkeypatch
+):
+    from routers import simulation
+
+    name = api_project("id-solving")
+    monkeypatch.setattr(simulation, "_solver_in_flight", lambda: True)
+    assert client.post(url(name)).status_code == 202
+    assert client.post(url(name, "/abort")).status_code == 200
+
+
+def test_a_result_that_is_being_stored_is_not_stopped(
+    client, api_project, engine, monkeypatch
+):
+    storing, go, keep = threading.Event(), threading.Event(), job._keep
+
+    def slow(*args):
+        storing.set()
+        go.wait(60)
+        keep(*args)
+
+    monkeypatch.setattr(job, "_keep", slow)
+    engine.go.set()
+    name = api_project("id-storing")
+    client.post(url(name))
+    assert storing.wait(60)
+    at = client.get(url(name)).json()["job_id"]
+    assert refusal(client.post(url(name, "/abort"))) == (409, run.NOT_RUNNING)
+    go.set()
+    assert ended(at)["status"] == "completed"
 
 
 def _edit_network(ctx):
@@ -272,6 +333,16 @@ def test_who_lost_the_right_to_change_the_project_stores_no_result(
     got = editor.get(url(name)).json()
     assert (got["state"], got["reason"]) == (run.FAILED, job.NO_WRITE)
     assert editor.get(url(name)[:-4]).json()["answer"] is None
+
+
+def test_who_loses_the_right_while_the_run_waits_sees_why(world, as_user, paused):
+    name, editor = world["project"], as_user(world["editor"])
+    at = editor.post(url(name)).json()["job_id"]
+    gate._set_role(world["session_local"], name, world["editor"], "viewer")
+    paused.resume()
+    assert ended(at)["error"] == job.NO_WRITE
+    got = editor.get(url(name)).json()
+    assert (got["state"], got["reason"]) == (run.FAILED, job.NO_WRITE)
 
 
 # ── how a run can end ────────────────────────────────────────────────────────

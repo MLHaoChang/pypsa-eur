@@ -3941,10 +3941,11 @@ def _queue_solve_running(registry_id: str | None) -> bool:
     """
     if registry_id is None:
         return False
-    from services.solve_queue import solve_queue
+    from services.solve_queue import has_own_lane, solve_queue
 
     return any(
         j.get("project_key") == registry_id and j.get("status") == "running"
+        and not has_own_lane(j.get("kind"))
         for j in solve_queue.list_jobs()
     )
 
@@ -4273,10 +4274,11 @@ def activate_project(
     # `_active`) is unsafe to switch away from → 409 only in THAT case.
     from routers.simulation import _solver_in_flight
     if _solver_in_flight():
-        from services.solve_queue import solve_queue
+        from services.solve_queue import has_own_lane, solve_queue
         active_id = PyPSAService.get_active_id()
         queue_solving_active = active_id is not None and any(
             j.get("project_key") == active_id and j.get("status") == "running"
+            and not has_own_lane(j.get("kind"))
             for j in solve_queue.list_jobs()
         )
         if not queue_solving_active:

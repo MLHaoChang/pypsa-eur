@@ -202,6 +202,9 @@ def abort_integrated_design_run(
     user: User | None = Depends(optional_user),
 ) -> dict:
     _may_change(db, proj, user)
-    if not run.abort(proj.registry_key):
-        raise _refused(run.NOT_RUNNING, "No design is running for this project.")
+    if not run.abort(proj.directory, proj.registry_key):
+        raise _refused(
+            run.NOT_RUNNING,
+            "No design is running for this project, or its result is being stored.",
+        )
     return run.view(proj.directory, proj.registry_key)

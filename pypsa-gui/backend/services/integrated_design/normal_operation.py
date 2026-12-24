@@ -70,8 +70,7 @@ def dispatch(n, cfg, folder) -> Normal:
         return Normal(
             C.NOT_SERVED, f"{shed:,.0f} MWh of load are not served when nothing fails."
         )
-    paid = float(n.objective) - float(lost.get("lost_load_objective_eur") or 0.0)
-    return Normal(C.SERVED, None, paid / _objective_years(n), n)
+    return Normal(C.SERVED, None, float(n.objective) / _objective_years(n), n)
 
 
 def island_of(island: Mapping, members: Mapping[str, tuple[str, ...]], units: C.UnitSet) -> dict:  # fmt: skip
