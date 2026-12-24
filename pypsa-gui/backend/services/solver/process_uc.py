@@ -112,20 +112,26 @@ def process_mask(links: pd.DataFrame) -> pd.Series:
     return flag_column(links, "eh_process")
 
 
+def _committed(n, comp: str) -> pd.Series:
+    """Which units of ``comp`` the solve commits: committable, and in service at some time in the study."""
+    c = n.c[comp]
+    return committable_mask(c.static) & ~c.static.index.isin(c.inactive_assets)
+
+
 def committable_counts(n) -> tuple[int, int]:
-    """(committable Generators, committable Links)."""
-    return int(committable_mask(n.generators).sum()), int(committable_mask(n.links).sum())
+    """(committable Generators, committable Links) in service."""
+    return int(_committed(n, "Generator").sum()), int(_committed(n, "Link").sum())
 
 
 def process_committable(n) -> pd.Index:
-    """The committable process units."""
-    return n.links.index[committable_mask(n.links) & process_mask(n.links)]
+    """The committable process units in service."""
+    return n.links.index[_committed(n, "Link") & process_mask(n.links)]
 
 
 def other_committable(n) -> tuple[int, int]:
-    """(committable Generators, committable non-process Links)."""
-    links = committable_mask(n.links) & ~process_mask(n.links)
-    return int(committable_mask(n.generators).sum()), int(links.sum())
+    """(committable Generators, committable non-process Links) in service."""
+    links = _committed(n, "Link") & ~process_mask(n.links)
+    return int(_committed(n, "Generator").sum()), int(links.sum())
 
 
 def _setting(cfg) -> str:
@@ -332,7 +338,7 @@ def weighted_start_cost_units(n) -> list[tuple[str, str, str, float]]:
         return []
     out = []
     for comp, df in (("Generator", n.generators), ("Link", n.links)):
-        cmt = committable_mask(df)
+        cmt = _committed(n, comp)
         for attr in ("start_up_cost", "shut_down_cost"):
             if attr not in df.columns:
                 continue

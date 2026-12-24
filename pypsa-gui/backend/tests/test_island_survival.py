@@ -846,3 +846,26 @@ def test_the_rows_stay_skipped_by_default_on_a_dispatch_only_solve(solved):
         "skipped": "dispatch-only: nothing the rows can size is extendable"
     }
     assert c._island_facts == facts
+
+
+def test_a_switched_off_on_off_genset_changes_neither_solve(solved):
+    """E3-12: it stopped the plan with the island rows and the check with a KeyError."""
+    n = T.BUILDERS["eh_microgrid"]()
+    n.add(
+        "Generator",
+        "g off",
+        bus=n.generators.at["diesel_1", "bus"],
+        p_nom=5.0,
+        marginal_cost=1.0,
+        committable=True,
+        p_min_pu=0.3,
+        ramp_limit_up=0.2,
+        active=False,
+    )
+    _own_solve(n, "eh_microgrid")
+    without = solved["eh_microgrid"]
+    assert n.objective == pytest.approx(without.objective)
+    kept = ("state", "reason", "shortfalls", "binding")
+    island = _island("eh_microgrid")
+    results = [S.survival(x, island) for x in (n, without)]
+    assert [results[0][k] for k in kept] == [results[1][k] for k in kept]

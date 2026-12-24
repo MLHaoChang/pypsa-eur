@@ -125,14 +125,15 @@ def _modules(g: pd.DataFrame) -> pd.Series:
 
 
 def units(n, comp: str = "Generator") -> pd.Index:
-    """The committable units of ``comp`` with a ramp limit set, but those sized without modules: the ones this
-    module covers."""
+    """The committable units of ``comp`` with a ramp limit set, but those sized without modules and those never
+    in service, which the model leaves out: the ones this module covers."""
     c = n.c[comp]
     g = c.static
     if g.empty or "committable" not in g.columns:
         return pd.Index([], name="name")
     limited = _has(c, _UP_LIMITS) | _has(c, _DOWN_LIMITS)
-    return g.index[_flag(g["committable"]) & ~_sized(g) & limited]
+    idle = g.index.isin(c.inactive_assets)
+    return g.index[_flag(g["committable"]) & ~_sized(g) & limited & ~idle]
 
 
 def _own_values(c, attr, names) -> pd.DataFrame:
@@ -288,6 +289,9 @@ def _component_rows(n, sns, comp: str) -> int:
         names = names.union(
             relaxed.difference(sized).intersection(_timed(c)), sort=False
         )
+    # A solve of one stage has no rows for a unit built in a later one.
+    here = c.da.active.sel(snapshot=sns, name=names).any("snapshot")
+    names = names[here.values]
     if names.empty:
         return 0
     _check_rows(m, names, c)
