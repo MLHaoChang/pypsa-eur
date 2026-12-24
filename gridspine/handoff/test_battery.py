@@ -112,6 +112,7 @@ from types import MappingProxyType
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static.voltage_factor import c_factor
 
 #: IEC 60909-0 Table 1 voltage factor c_max.
@@ -986,6 +987,7 @@ def plant_ratings(campus, campus_data_hash: str) -> PackRatings | None:
     source, bound to ``campus_data_hash``. None when the campus declares no
     plant: its ratings are then the caller's to state.
     """
+    refuse_built(campus)
     if getattr(campus, "plant", None) is None:
         return None
     (mw, mw_src), (mva, mva_src) = (_plant_rating(campus, f) for f in ("p_mw", "s_mva"))

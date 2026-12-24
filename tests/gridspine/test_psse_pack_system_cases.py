@@ -111,6 +111,7 @@ def exported(tmp_path_factory):
         system_cases=CASES,
         dispatch_rows={"peak": rows(), "night": night_rows()},
         chain_fingerprint=CHAIN,
+        chain_stage="planning",
     )
     pack = b.path / PP.SUBDIR
     return b, pack, json.loads((pack / "manifest.json").read_text())
@@ -374,7 +375,7 @@ def test_the_manifest_binds_case_raw_and_playback(exported):
     new |= {f"run_{c.case_id}.py" for c in CASES}
     assert new < set(m["files"]) and len(m["files"]) == len(sha) - 1
     assert all(m["files"][f] == sha[f] for f in m["files"])
-    assert m["chain_fingerprint"] == CHAIN
+    assert (m["chain_fingerprint"], m["chain_stage"]) == (CHAIN, "planning")
     assert list(m["system_cases"]) == [c.case_id for c in CASES]
     assert {p: (v["raw"], v["sha256"]) for p, v in m["dispatch_points"].items()} == {
         p: (f"dp_{p}.raw", sha[f"dp_{p}.raw"]) for p in ("peak", "night")
@@ -431,7 +432,7 @@ def test_an_angle_channel_has_no_base_to_verify(tmp_path, direct):
 def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     _b, pack, m = exported
     text = (pack / "README.md").read_text()
-    assert f"- fingerprint: `{CHAIN}`" in text
+    assert f"- record: the planning stage's\n- fingerprint: `{CHAIN}`" in text
     for c in CASES:
         assert f"| `run_{c.case_id}.py` | {c.kind} | `{c.raw}` |" in text
     assert "| `dp_peak.raw` | (3, '1') | none |" in text  # unit_trip: no parameters
@@ -473,8 +474,9 @@ def test_a_readme_without_a_playback_does_not_describe_one(tmp_path, direct):
 # --- what the RAW fills but the dispatch point does not hold --------------------------------
 
 
-def _held(camp):
-    return {(n["element"].split(" (")[0], n["field"]): n for n in not_held(camp)}
+def _held(camp, xdpp=None):
+    held = not_held(camp, {GEN: 0.15} if xdpp is None else xdpp)
+    return {(n["element"].split(" (")[0], n["field"]): n for n in held}
 
 
 def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
@@ -489,7 +491,8 @@ def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
         ("PV1", "QG"),
         ("PV1", "VS"),
         ("GEN1", "QG"),
-        *((name, "ZR, ZX") for name in ("GRID", "BESS1", "PV1", "GEN1")),
+        *((name, "ZR, ZX") for name in ("GRID", "BESS1", "PV1")),
+        ("GEN1", "ZR"),
     }
     solved = {k for k, n in held.items() if n["handling"] == "starting value, solved"}
     assert held["GRID", "ZR, ZX"]["handling"] == "replaced by each script"
@@ -507,26 +510,31 @@ def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
 
 
 def test_the_source_impedance_is_assumed_against_what_the_campus_states(tmp_path):
-    s = _gfl_bess()
-    s["campus"]["units"]["GEN1"]["xd_pp"]["value"] = 0.22
-    camp = campus_at(s=s)
-    write_raw(camp.net, tmp_path / "x.raw", version=35)
+    camp = campus_at()
+    write_raw(camp.net, tmp_path / "x.raw", version=35, xdpp={GEN: 0.22})
     records = _section((tmp_path / "x.raw").read_text(), "GENERATOR")
-    assert {(float(f[10]), float(f[11])) for f in records} == {(0.0, 0.15)}
+    zx = {(int(f[0]), f[1]): (float(f[10]), float(f[11])) for f in records}
+    assert zx.pop(GEN) == (0.0, 0.22) and set(zx.values()) == {(0.0, 0.15)}
     mbase = {(int(f[0]), f[1]): float(f[9]) for f in records}
-    held = {k[0]: n for k, n in _held(camp).items() if k[1] == "ZR, ZX"}
-    assert held.pop("GRID") == {
+    held = {k: n for k, n in _held(camp, {GEN: 0.22}).items() if k[1][:2] == "ZR"}
+    assert held.pop(("GRID", "ZR, ZX")) == {
         "element": "GRID (bus 1, id '1')",
         "field": "ZR, ZX",
         "handling": "replaced by each script",
         "reason": "0 and 0.15 pu; see the grid of each case",
     }
     assert {n["handling"] for n in held.values()} == {"assumed"}
-    one = "pu on {:g} MVA, the RAW's one value for every machine"
-    assert held["GEN1"]["reason"] == (
-        f"assumed 0 and 0.15 {one.format(mbase[GEN])}; its X''d in the .dyr is 0.22 pu"
+    assert held["GEN1", "ZR"]["reason"] == (  # rx_sc 0.07 x 0.22
+        "assumed 0; the pack's .seq has R = rx_sc X''d = 0.0154 pu for this machine"
     )
-    assert held["PV1"]["reason"] == f"assumed 0 and 0.15 {one.format(mbase[PV])}"
+    none = "it has no X''d in the .dyr"
+    assert held["PV1", "ZR, ZX"]["reason"] == (
+        f"assumed 0 and 0.15 pu on {mbase[PV]:g} MVA: {none}"
+    )
+    # a genset with no record keeps the assumed value, and says so
+    assert _held(camp, {})["GEN1", "ZR, ZX"]["reason"] == (
+        f"assumed 0 and 0.15 pu on {mbase[GEN]:g} MVA: {none}"
+    )
 
 
 def test_a_pv_generator_regulates_to_its_own_setpoint():
@@ -549,10 +557,11 @@ def test_a_machine_out_of_service_assumes_nothing(exported):
     peak = m["system_cases"]["sys_load_step"]["assumed"]
     night = m["system_cases"]["sys_load_playback"]["assumed"]
     z = ["GRID", "BESS1", "PV1", "GEN1"]
-    for got, q, zs in ((peak, z[1:], z[1:]), (night, z[1:3], z[1:3])):
+    for got, q, zs in ((peak, z[1:], ["GEN1"]), (night, z[1:3], [])):
         assert [a.split(" ")[0] for a in got if " QG: " in a] == q
-        assert [a.split(" ")[0] for a in got if " ZR, ZX: " in a] == zs
-        assert len(got) == len(q) + len(zs)
+        assert [a.split(" ")[0] for a in got if " ZR, ZX: " in a] == z[1:3]
+        assert [a.split(" ")[0] for a in got if " ZR: " in a] == zs
+        assert len(got) == len(q) + 2 + len(zs)
     assert "BESS1" not in {name for name, _f in _held(_dead_bus_campus())}
 
 
@@ -830,6 +839,7 @@ def test_the_bundle_names_a_dispatch_point_it_cannot_apply(
     "kw, why",
     [
         (dict(chain_fingerprint="abc"), "chain_fingerprint 'abc'"),
+        (dict(chain_fingerprint=CHAIN), "chain_stage together, or neither"),
         (dict(system_cases=[sys_case()]), "together, or neither"),
         (dict(cases=[sys_case(target=PV)]), "target: machine"),
         (
@@ -1186,11 +1196,14 @@ def test_a_dispatch_point_with_its_own_dyr_record_is_refused(tmp_path):
 # --- without the new arguments, and the read-back --------------------------------------------
 
 #: sha256 of the plant pack's manifest.json, which holds every other file's, as
-#: origin/master 7f170830 wrote it under ``_ieee_thevenin`` (computed there and on
-#: this branch)
+#: origin/master 7f170830 wrote it under ``_ieee_thevenin``, but for the DEGOV1
+#: droop and K, since then on the machine's MBASE (engine check E3-06), and
+#: the governor, since then a published one (E3-05). DC 47, issue 83: the manifest
+#: lists the genset's ZX and the README explains it; the RAW is unchanged, since
+#: this genset's X''d is 0.15 pu
 MASTER_MANIFEST = {
-    "gfm": "defb557ea6626e3b7fc511dc26c8d40948cce87717ca400a2902346a331e8d08",
-    "gfl": "e495d2b5ae588c23597fb4fde90d3cec52845b713f5339531fcace2f1e07fd8c",
+    "gfm": "97a995846c9f9ac98250b3da7813adee25c7f70f0268be605e7fa08bf10cf06e",
+    "gfl": "5caf39c25e4e2e82be579c51e9eb6e0e4f18f732874ea63bf85d9f1d4edd76e8",
 }
 
 
@@ -1263,6 +1276,33 @@ def _edit(pack, change):
     m = json.loads((pack / "manifest.json").read_text())
     change(m)
     (pack / "manifest.json").write_text(json.dumps(m))
+
+
+def test_a_pack_from_before_the_stage_was_cited_still_reads(fresh):
+    """DC 47 wrote the fingerprint alone; a stage alone was never written, so it is refused."""
+    path = fresh / "system_cases.json"
+    written = json.loads(path.read_text())
+    del written["chain_stage"]
+    path.write_text(json.dumps(written))
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    _edit(
+        fresh,
+        lambda m: [m.pop("chain_stage"), m["files"].update({path.name: sha})],
+    )
+    assert read_manifest(fresh)["chain_fingerprint"] == CHAIN
+    del written["chain_fingerprint"]
+    path.write_text(json.dumps({**written, "chain_stage": "ram"}))
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    _edit(
+        fresh,
+        lambda m: [
+            m.pop("chain_fingerprint"),
+            m.update(chain_stage="ram"),
+            m["files"].update({path.name: sha}),
+        ],
+    )
+    with pytest.raises(ContractError, match="chain_stage without a chain_fingerprint"):
+        read_manifest(fresh)
 
 
 def test_the_read_back_accepts_the_pack_and_lists_its_system_results(fresh):
@@ -1378,6 +1418,9 @@ PLAY = ("system_cases", "sys_load_playback")
         (_set("chain_fingerprint", to=CHAIN + "0"), "is not 64 lower-case hex"),
         (_set("chain_fingerprint", to="junk"), "chain_fingerprint 'junk' is not 64"),
         (_set("chain_fingerprint", to=None), "chain_fingerprint None is not 64"),
+        (_set("chain_stage", to="dispatch"), "chain_stage differs from"),
+        (lambda m: m.pop("chain_stage"), "chain_stage differs from"),
+        (_set("chain_stage", to="Planning "), "chain_stage 'Planning ' is not a stage"),
     ],
 )
 def test_a_changed_manifest_entry_is_refused_by_name(fresh, change, why):

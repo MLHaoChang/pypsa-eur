@@ -17,7 +17,7 @@ from gridspine.handoff.emt_pack import stage_reference
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static import motor_fault as MF
-from gridspine.static.campus_compliance import NO_CURRENT
+from gridspine.static.campus_sc import NO_CURRENT
 from gridspine.static.campus_milp import _duty
 from gridspine.static.campus_sc import campus_fault_levels, judge_range
 from gridspine.static.island_sc import island_fault_levels, machine_net, relay_check

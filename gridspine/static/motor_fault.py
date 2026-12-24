@@ -29,6 +29,7 @@ import math
 
 import pandapower as pp
 
+from gridspine.schema.switches import refuse_built
 from gridspine.static.motor_start import (
     ETA_PF_RATED,
     METHOD_NAMES,
@@ -237,8 +238,10 @@ def motor_sources(campus, high=False, built=None) -> tuple[dict, dict]:
     ``({bus index: MVA}, {bus index: kA})``, complex: what the motors of
     ``add_motors`` take at nominal voltage as an impedance, and the current ``c``
     times that voltage drives through it. For the solves pandapower does not
-    do: ``island_sc.current_source_fault`` and ``island_sc_seq``.
+    do: ``island_sc.current_source_fault`` and ``island_sc_seq``. They know no
+    switches, so a campus with some is refused.
     """
+    refuse_built(campus)
     shunts, currents = {}, {}
     for uid, motor, k in _entries(campus, high, built):
         bus, kv = _bus(campus.net, uid)

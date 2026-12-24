@@ -58,7 +58,7 @@
   },
   "mw_horizon_not_hourly": {
    "surface": "inline",
-   "why": "POST /results/mc with stored windows: the network's snapshots are not contiguous hours, so the windows' hours cannot be placed on them; nothing ran. The model says the windows need an hourly horizon."
+   "why": "POST /results/mc with stored windows: the network's snapshots have no dates, or a stage that stands for the year is made of several stretches, so the windows cannot be placed on them; nothing ran. The model says to model a full year or one stretch."
   },
   "mw_stress_invalid": {
    "surface": "inline",

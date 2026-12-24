@@ -34,6 +34,7 @@ from pandas._libs.parsers import STR_NA_VALUES
 
 from gridspine.ingest import excel_layout as L
 from gridspine.ingest import xlsx_safe as X
+from gridspine.ingest.frequency import set_frequency
 from gridspine.ingest.import_result import Assumed, ImportReport, ImportResult, Unmapped
 
 logger = logging.getLogger(__name__)
@@ -387,10 +388,7 @@ class _Reader:
         rows = self.s.rows[sheet]
         width = max((len(r) for r in rows), default=0)
         allowed = set(
-            defaults.index[
-                defaults["static"]
-                & defaults["status"].astype(str).str.startswith("Input")
-            ]
+            defaults.index[defaults["static"] & L.is_input(defaults["status"])]
         )
         allowed |= self.custom.get(cls, set())
         out: list[tuple[int, str, str, float]] = []
@@ -637,6 +635,10 @@ class _Reader:
                                 f"“{str(v)[:20]}” is not one of {', '.join(L.SNAPSHOT_KINDS)}"
                             )
                         solver[key] = v
+                    elif key == "f_hz":
+                        solver[key] = _convert(v, float, scale=1.0)
+                    elif key == "f_hz_assumed":
+                        solver[key] = _convert(v, bool, scale=1.0)
                 except _Bad as exc:
                     unread.add(key)
                     self.unmapped(shown, str(exc))
@@ -992,6 +994,11 @@ def _read_input_workbook(
     rd.load_exact()
     solver = rd.horizon()
     kind = solver.pop("snapshot_kind", "dates")
+    warning = set_frequency(
+        rd.n, solver.pop("f_hz", None), assumed=solver.pop("f_hz_assumed", False)
+    )
+    if warning:
+        report.warnings.append(warning)
     known = {L.ABOUT, L.TIME_SERIES, L.HORIZON, L.LISTS, L.UPLOADED, L.EXACT} | set(
         L.CLASS_OF_SHEET
     )
@@ -1062,7 +1069,7 @@ def unescape_formula(value: Any) -> Any:
 def _static_inputs(n: pypsa.Network, cls: str, custom: Mapping[str, set]) -> set[str]:
     """The columns a file may set on `cls` (E1): its static input attributes and the caller's allow-list."""
     d = n.components[L.LIST_NAME[cls]].defaults
-    inputs = d.index[d["static"] & d["status"].astype(str).str.startswith("Input")]
+    inputs = d.index[d["static"] & L.is_input(d["status"])]
     return set(inputs) | set(custom.get(cls, ()))
 
 

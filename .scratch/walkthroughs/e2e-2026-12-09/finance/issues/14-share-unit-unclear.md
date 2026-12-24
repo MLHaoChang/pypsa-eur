@@ -1,6 +1,6 @@
 # Business-case 'Share' of all capital cost does not say fraction or percent
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22 on f11b1555: still there, by reading)
 Severity: polish
 Area: finance (e2e walkthrough 2026-12-09)
 

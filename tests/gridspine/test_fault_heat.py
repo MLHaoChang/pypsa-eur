@@ -8,6 +8,8 @@ The minimum fault current with the cables as hot as the fault leaves them (E2-07
     θ = (90 + 234.5) exp((I / (226 S))² t) − 234.5,   S = 17.241 / R20
 """
 
+import copy
+import dataclasses
 import math
 
 import pandapower as pp
@@ -178,6 +180,15 @@ def test_a_relay_between_the_two_temperatures_keeps_its_verdict():
     assert _relay((hot + cold) / 2 / 1.5)["verdict"] == "sees the fault"
 
 
+def test_a_blind_relay_also_gives_its_current_at_its_own_clearing_time():
+    """Blind at 1.5 and not at 1.2: the current that decides at either is the one before the cable heats up."""
+    sees = _relay(0.1)["relay_ka"]
+    r = _relay(sees / 1.35)
+    assert r["verdict"] == "protection blind in island"
+    assert r["cleared_ka"] == pytest.approx(sees, rel=1e-9)
+    assert r["relay_ka"] < 0.95 * r["cleared_ka"]
+
+
 @pytest.mark.parametrize(
     "timing, t_min, s",
     [
@@ -271,6 +282,26 @@ def test_an_earth_relay_that_is_blind_leaves_its_cables_at_the_limit():
     z = 2 * _zg(0.15) + _zg(0.06) + 2 * (2 * z1 + z0)
     assert blind["relay_e_ka"] == pytest.approx(SQ3 * 20.0 / abs(z), rel=1e-9)
     assert sees["relay_e_ka"] > 1.01 * blind["relay_e_ka"]
+
+
+def test_the_grid_figure_of_an_earth_relay_is_of_the_site_as_built():
+    """One of two gensets is not there: the island figure falls, the grid-connected one stays."""
+    from gridspine.ingest.campus import build_campus
+    from tests.gridspine.test_island_earth import e_relay, genset_feeder
+
+    spec = genset_feeder([e_relay("RE", "F2", "C", 0.1)])
+    units = spec["campus"]["units"]
+    units["SECOND"] = copy.deepcopy(units["G"])
+    built = build_campus(spec)
+    one = dataclasses.replace(built, units=built.units.drop("SECOND"))
+
+    def row(campus, **kw):
+        return SEQ.earth_fault_relay_check(campus, **kw).iloc[0]
+
+    now, full = row(one, as_built=built), row(built)
+    assert now["grid_e_ka"] == pytest.approx(full["grid_e_ka"], rel=1e-9)
+    assert row(one)["grid_e_ka"] < 0.99 * full["grid_e_ka"]
+    assert now["relay_e_ka"] < 0.99 * full["relay_e_ka"]
 
 
 # ── the voltage factor (E2-08) ──────────────────────────────────────────────
