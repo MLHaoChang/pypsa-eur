@@ -25,7 +25,6 @@ from fastapi import HTTPException
 from services import campus_electrical_service as ce
 from services import campus_island_cuts as cic
 from gridspine.drivers import campus_study as D
-from gridspine.schema.island import ISLAND_HOURLY_COLUMNS, ISLAND_HOURLY_CSV
 from gridspine.static import frequency as F
 from services import project_registry
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
@@ -52,14 +51,14 @@ def _event(event="E1", hour=0, period=2030, scenario="seamless", ok=False, i_max
             "block": 1 if event == "E4" else None, "pickup_complete": True if event == "E4" else None}
 
 
-def _propose(project, rows, events=None, bridge=(), planned=(), sweep=(), losses=(), tie_open=(), crossing=(),  # noqa: F811
-             exporting=(), ups=(), blocks=(5.0,), fill=True):
+def _propose(project, rows, events=None, bridge=(), planned=(), losses=(), tie_open=(), ups=(),  # noqa: F811
+             blocks=(5.0,), fill=True, left_out=0, reserve_short=()):
     """A campus run's cuts with the frequency tables they come from, as the
     driver writes them: each cut has its failing event, an event that passes
-    is always there, and (``fill``) every island hour has a result in every
-    scenario studied. ``crossing``: the hours power crosses the PCC in,
-    ``exporting`` out;
-    ``blocks``: the pickup blocks of the campus file the run used."""
+    is always there, and (``fill``) every hour has a result in every
+    scenario studied. ``blocks``: the pickup blocks of the campus file the
+    run used; ``left_out``: how many hours the summary says it could not judge;
+    ``reserve_short``: what the plan held too little of (E3-10)."""
     run = ce.campus_dir(project) / "run"
     run.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows, columns=list(cic.CUT_COLUMNS)).to_csv(run / cic.FREQ_CUTS_CSV, index=False)
@@ -70,35 +69,32 @@ def _propose(project, rows, events=None, bridge=(), planned=(), sweep=(), losses
                          if (r["period"], r["hour"], r["scenario"], r["event"]) not in given)]
     bridge = [{"period": 2030, "scenario": "ups_bridged", "unit": "UPS1", "kind": "ups", "e_mwh": 1.0, **b} for b in bridge]
     planned = [{"period": 2030, "scenario": "planned", **r} for r in planned]
-    sweep = [{"period": 2030, "scenario": "seamless", "event": "E1", "direction": "import", **r} for r in sweep]
     losses = [{"period": 2030, **r} for r in losses]
     ups = [{"period": 2030, "scenario": "seamless", "event": "E2", "ups": "UPS1", **r} for r in ups]
     judged = [*events, *bridge, *planned]
-    scenarios = {r["scenario"] for r in judged} | ({"seamless"} if sweep or not judged else set())
+    scenarios = {r["scenario"] for r in judged} | (set() if judged else {"seamless"})
     hours = sorted({(r["period"], r["hour"]) for r in (*judged, *losses)})
     for period, hour in hours if fill else ():
         for scenario in sorted(scenarios - {"planned"}):
-            if not any((r["period"], r["hour"], r["scenario"]) == (period, hour, scenario) for r in events):
-                events.append(_event("E4" if scenario == "ups_bridged" else "E1", hour, period, scenario, ok=True))
+            event = "E4" if scenario == "ups_bridged" else "E1"
+            if not any((r["period"], r["hour"], r["scenario"], r["event"]) == (period, hour, scenario, event) for r in events):
+                events.append(_event(event, hour, period, scenario, ok=True))
         if "planned" in scenarios and (period, hour) not in {(r["period"], r["hour"]) for r in planned}:
             planned.append({"period": period, "hour": hour, "scenario": "planned", "feasible": True})
         if (period, hour) not in {(r["period"], r["hour"]) for r in losses}:
             losses.append({"period": period, "hour": hour, "i4_viable": True})
-    steps = [{"period": 2030, "hour": h, "scenario": "seamless", "dp_up_mw": 2.0, "dp_down_mw": 0.0} for h in crossing]
-    steps += [{"period": 2030, "hour": h, "scenario": "seamless", "dp_up_mw": 0.0, "dp_down_mw": 2.0} for h in exporting]
     pcc = [{"period": p, "hour": h, "tie_open": h in tie_open} for p, h in hours]
     for name, table, columns in ((D.FREQ_EVENTS_CSV, events, F.EVENT_COLUMNS),
-                                 (D.FREQ_E1_HOURLY_CSV, sweep, F.E1_HOURLY_COLUMNS),
                                  (D.FREQ_BRIDGE_CSV, bridge, F.BRIDGE_COLUMNS),
                                  (D.FREQ_PLANNED_CSV, planned, F.PLANNED_COLUMNS),
                                  (D.FREQ_LOSSES_CSV, losses, F.LOSSES_COLUMNS),
                                  (D.FREQ_UPS_CSV, ups, F.UPS_COLUMNS),
-                                 (ISLAND_HOURLY_CSV, steps, ISLAND_HOURLY_COLUMNS),
                                  (D.PCC_CSV, pcc, ("period", "hour", "tie_open"))):
         pd.DataFrame(table, columns=list(columns)).to_csv(run / name, index=False)
     (run / D.FREQ_SUMMARY_JSON).write_text(json.dumps({
-        "scenarios": sorted(scenarios), "island_hours": hours, "running_rule": F.RUNNING_RULE,
-        "event_rule": F.EVENT_RULE}))
+        "scenarios": sorted(scenarios), "island_hours": hours[:1], "running_rule": F.RUNNING_RULE, "event_rule": F.EVENT_RULE,
+        "hours_rule": F.every_hour.HOURS_RULE,
+        "hours_judged": len(hours) - left_out, "hours_total": len(hours), "reserve_short": list(reserve_short)}))
     (run / D.CAMPUS_YAML).write_text(json.dumps({"campus": {"island": {      # JSON is YAML
         "pickup_blocks": {"value": list(blocks), "source": "template"}}}}))
 
@@ -290,8 +286,8 @@ def _after(saved, **tables):
     return trial["verdict"], out["stopped"]
 
 
-def test_an_every_hour_failure_without_a_cut_fails(saved):
-    assert _after(saved, sweep=[{"hour": 7, "ok": False}]) == (
+def test_a_lost_import_without_a_cut_fails(saved):
+    assert _after(saved, events=[_event("E1", hour=7)]) == (
         "fails in 1 hour. No new cut is proposed for: grid opens (E1) at hour 7 of 2030", NO_CUT_PROPOSED)
 
 
@@ -321,7 +317,7 @@ def test_without_the_grid_connections_table_a_missing_load_flow_does_not_pass(sa
 
 def test_an_hour_that_fails_twice_is_one_hour(saved):
     verdict, _ = _after(saved, events=[_event("E1", hour=5), _event("E4", hour=5, scenario="ups_bridged")],
-                        sweep=[{"hour": 5, "ok": False}], planned=[{"hour": 5, "feasible": False}])
+                        planned=[{"hour": 5, "feasible": False}])
     assert verdict.startswith("fails in 1 hour. No new cut is proposed for: grid opens (E1) at hour 5 of 2030 · start from")
 
 
@@ -443,7 +439,7 @@ def test_a_last_block_that_never_settles_fails_without_a_ups(saved):
 # ── a run made under an earlier rule ────────────────────────────────────────
 
 
-RULES = [("running_rule", "which gensets count"), ("event_rule", "how an event is judged")]
+RULES = ["running_rule", "event_rule", "hours_rule"]
 
 
 def _under_an_earlier_rule(project, rule="running_rule"):
@@ -451,26 +447,26 @@ def _under_an_earlier_rule(project, rule="running_rule"):
     path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != rule}))
 
 
-@pytest.mark.parametrize("rule, words", RULES)
-def test_a_run_of_an_earlier_rule_is_never_a_pass(saved, rule, words):
+@pytest.mark.parametrize("rule", RULES)
+def test_a_run_of_an_earlier_rule_is_never_a_pass(saved, rule):
     _propose(saved, [_row()])
     script = After(saved)
     real = script.rerun
     script.rerun = lambda project: (real(project), _under_an_earlier_rule(project, rule)) and None
     out = _loop(saved, script)
-    why = f"his campus run was judged under an earlier rule for {words}"
-    assert (out["trials"][0]["verdict"], out["stopped"]) == (f"not judged. T{why}", f"t{why}")
+    why = "n app update changed how the island is checked after this run"
+    assert (out["trials"][0]["verdict"], out["stopped"]) == (f"not judged. A{why}", f"a{why}")
 
 
-@pytest.mark.parametrize("rule, words", RULES)
-def test_the_cuts_of_an_earlier_rule_are_not_applied(saved, rule, words):
+@pytest.mark.parametrize("rule", RULES)
+def test_the_cuts_of_an_earlier_rule_are_not_applied(saved, rule):
     _propose(saved, [_row()])
     _under_an_earlier_rule(saved, rule)
     with pytest.raises(HTTPException) as exc:
         cic._cuts_to_apply(saved, [])
     assert exc.value.status_code == 422 and exc.value.detail == {
         "error_kind": "campus_cuts_out_of_date",
-        "message": f"The proposed cuts are out of date: this campus run was judged under an earlier rule for {words}. "
+        "message": "The proposed cuts are out of date: an app update changed how the island is checked after this run. "
                    "Run the campus study again."}
 
 
@@ -548,7 +544,7 @@ def test_a_summary_that_is_no_record_says_nothing_of_the_rule(saved):
     (run / D.FREQ_SUMMARY_JSON).write_text("[]")
     from services import campus_island_verdict
 
-    assert campus_island_verdict.old_rule(run) is None
+    assert campus_island_verdict.old_rule(run) is False
 
 
 def test_a_new_genset_that_does_not_run_counts_as_enlarged_from_zero(saved, monkeypatch):
@@ -604,8 +600,8 @@ units = s["campus"]["units"]
 units["GEN1"].update(p_mw=t(10.0), s_mva=t(12.5))
 units["BESS1"].update(p_mw=t(6.0), s_mva=t(6.6))
 units["BESS1"]["island"]["droop_pct"] = t(5.0)
-run = driver_run(Path(sys.argv[1]), s, rows_(load=5.0, pv=0.0, gen=2.0, bess=3.0))
-D.island_frequency_campus(run, every_hour=False)
+run = driver_run(Path(sys.argv[1]), s, rows_(load=5.0, pv=0.0, gen=2.0, bess=3.0), hours=(0,))
+D.island_frequency_campus(run)
 D.cuts_campus(run)
 """
 
@@ -693,14 +689,6 @@ def test_a_failing_converter_current_rerun_does_not_hide_a_ups_that_runs_empty(s
     verdict, _ = _after(saved, events=[_event("E2", hour=5, ok=True), _event("E2", hour=5, i_max_pu=1.1)],
                         ups=[_ups(energy=2.0, hour=5)])
     assert verdict.startswith("fails in 1 hour. No new cut is proposed for: UPS “UPS1” runs empty during load step (E2)")
-
-
-def test_a_failure_of_the_every_hour_check_does_not_hide_a_ups_that_runs_empty(saved):
-    """That check is another run (it can be the export lost), so the UPS did not follow from it."""
-    verdict, _ = _after(saved, events=[_event("E1", hour=5, ok=True)], ups=[_ups(energy=2.0, hour=5, event="E1")],
-                        sweep=[{"hour": 5, "ok": False, "direction": "export"}])
-    assert verdict == ("fails in 1 hour. No new cut is proposed for: grid opens (E1) at hour 5 of 2030 · "
-                       "UPS “UPS1” runs empty during grid opens (E1) at hour 5 of 2030")
 
 
 # ── E3-03, E3-08: a UPS that cannot carry its load, or runs out, is never "all pass" ──
@@ -800,6 +788,17 @@ def test_an_event_that_is_not_judged_is_named_and_no_failure(saved):
     assert verdict == f"everything judged passes. {left}" and stopped == f"everything judged passes. {left}"
 
 
+@pytest.mark.parametrize("ok", [True, False])
+def test_a_plan_that_held_too_little_is_no_pass(saved, ok):
+    """E3-10: what was judged may pass, but on losses the plan never held."""
+    text = "the island's losses reach 0.03 MW, the plan held 0.02 MW: enter 0.03 MW and solve again"
+    verdict, stopped = _after(saved, events=[_event("E2", ok=ok), _event("E3", ok=True)],
+                              reserve_short=[{"what": "island_loss_mw", "text": text}])
+    for said in (verdict, stopped) if ok else (verdict,):  # a failure stops the loop on its own words
+        assert f"he plan reserves too little: {text}" in said
+        assert "all pass" not in said and "everything judged passes" not in said
+
+
 def test_an_ok_that_is_neither_true_nor_false_is_not_judged(saved):
     verdict, _ = _after(saved, events=[_event("E2", ok="n/a"), _event("E3", ok=True)])
     assert verdict == "everything judged passes. Load step (E2) not judged at hour 0 of 2030"
@@ -846,6 +845,12 @@ def test_a_ups_in_a_load_step_with_two_values_is_not_judged_whatever_it_did(save
                          ups=[_ups(energy=energy, online=online, hour=0, autonomy_ok=None), _ups(hour=0, event="E3")])
     assert verdict == (f"everything judged passes. Load step (E2) not judged at hour 0 of 2030 because {DIFFER}. "
                        f"UPS “UPS1” during load step (E2) not judged at hour 0 of 2030 because {DIFFER}")
+    # gridspine's count of the hours reads the same tables the same way
+    run = ce.campus_dir(saved) / "run"
+    study = SimpleNamespace(**{k: pd.read_csv(run / name) for k, name in (
+        ("events", D.FREQ_EVENTS_CSV), ("ups", D.FREQ_UPS_CSV))}, **dict.fromkeys(("bridge", "planned", "losses"), pd.DataFrame()))
+    fails, left_open = F.hour_verdicts(study, {(2030, 0)}, ["seamless"], set())
+    assert not any(fails.values()) and left_open == {(2030, 0): f"{F.NOT_JUDGED}: {DIFFER}"}
 
 
 def test_a_ups_that_runs_empty_still_fails_where_only_a_limit_has_two_values(saved):
@@ -894,10 +899,9 @@ def test_a_scenario_only_one_file_holds_is_never_a_pass(saved, ok, start):
 def test_the_tie_open_is_said_once_for_all_its_hours(saved):
     na = [{**_event("E1", hour=h, ok=None), "binding": F.TIE_OPEN_NA} for h in (1, 2)]
     verdict, stopped = _after(saved, events=[*na, _event("E2", hour=1, ok=True), _event("E2", hour=2, ok=True)],
-                              sweep=[{"hour": h, "ok": None, "binding": F.TIE_OPEN_NA} for h in (2, 3)],
-                              tie_open=(1, 2, 3), crossing=(2, 3))
+                              tie_open=(1, 2))
     assert verdict == stopped == (
-        "everything judged passes. Grid opens (E1) and stored energy not judged in 3 hours, because the tie is already "
+        "everything judged passes. Grid opens (E1) and stored energy not judged in 2 hours, because the tie is already "
         "open")
 
 
@@ -910,7 +914,7 @@ def test_a_run_that_judged_no_event_does_not_pass(saved, events):
 def _broken(saved, breaks):
     """``_after`` a passing rerun of all scenarios whose run directory ``breaks`` changed."""
     _propose(saved, [_row()])
-    script = After(saved, sweep=[{"hour": 9, "ok": True}], bridge=[{"hour": 9, "ok": True}],
+    script = After(saved, events=[_event("E1", hour=9, ok=True)], bridge=[{"hour": 9, "ok": True}],
                    planned=[{"hour": 9, "feasible": True}])
     real = script.rerun
     script.rerun = lambda project: (real(project), breaks(ce.campus_dir(project) / "run")) and None
@@ -924,14 +928,12 @@ def test_the_unbroken_run_passes(saved):
 
 @pytest.mark.parametrize("name, title", [
     (D.FREQ_EVENTS_CSV, "the table of events"),
-    (D.FREQ_E1_HOURLY_CSV, "the every-hour check of the grid opening"),
     (D.FREQ_BRIDGE_CSV, "the stored-energy check"),
     (D.FREQ_PLANNED_CSV, "the planned-islanding check"),
     (D.FREQ_LOSSES_CSV, "the island load flow"),
     (D.FREQ_UPS_CSV, "the table of what each UPS did"),
     (D.CAMPUS_YAML, "the list of pickup blocks in the run's campus file"),
     (D.FREQ_SUMMARY_JSON, "the summary of the frequency check"),
-    (ISLAND_HOURLY_CSV, "the hourly island table of the solve"),
 ])
 @pytest.mark.parametrize("content", [None, "", "other\n1\n", "period,hour\n2030,0\n"])
 def test_a_table_that_is_missing_or_unreadable_does_not_pass(saved, name, title, content):
@@ -942,6 +944,16 @@ def test_a_table_that_is_missing_or_unreadable_does_not_pass(saved, name, title,
     assert _broken(saved, breaks) == (f"not judged. {why[0].upper()}{why[1:]}", why)
 
 
+@pytest.mark.parametrize("content", [None, "", "other\n1\n"])
+def test_without_the_plans_hours_it_does_not_pass(saved, content):
+    """A grid connection's table without ``tie_open`` is one whose tie is closed, so only its hours are needed."""
+    def breaks(run):
+        (run / D.PCC_CSV).unlink() if content is None else (run / D.PCC_CSV).write_text(content)
+
+    why = "the hourly table of the grid connection is missing or cannot be read"
+    assert _broken(saved, breaks) == (f"not judged. {why[0].upper()}{why[1:]}", why)
+
+
 def test_a_table_of_a_scenario_that_is_not_studied_is_no_gap(saved):
     _propose(saved, [_row()])
     script = After(saved, events=[_event("E4", scenario="ups_bridged", ok=True)])
@@ -949,8 +961,7 @@ def test_a_table_of_a_scenario_that_is_not_studied_is_no_gap(saved):
 
     def rerun(project):
         real(project)
-        for name in (D.FREQ_PLANNED_CSV, D.FREQ_E1_HOURLY_CSV, D.FREQ_UPS_CSV,
-                     ISLAND_HOURLY_CSV):
+        for name in (D.FREQ_PLANNED_CSV, D.FREQ_UPS_CSV):
             (ce.campus_dir(project) / "run" / name).unlink()
 
     script.rerun = rerun
@@ -1004,8 +1015,8 @@ def test_an_island_load_flow_without_a_verdict_is_not_judged(saved):
     assert verdict.startswith("everything judged passes. ") and "not judged at hour 5 of 2030" in verdict
 
 
-def test_an_island_hour_without_a_load_flow_row_does_not_pass(saved):
-    """gridspine writes a row for every island hour; an hour left out was not checked."""
+def test_an_hour_without_a_load_flow_row_does_not_pass(saved):
+    """gridspine writes a row for every hour; an hour left out was not checked."""
     _propose(saved, [], events=[_event("E2", hour=h, ok=True) for h in (5, 6)])
     run = ce.campus_dir(saved) / "run"
     pd.DataFrame([{"period": 2030, "hour": 5, "i4_viable": True}], columns=list(F.LOSSES_COLUMNS)).to_csv(
@@ -1031,35 +1042,44 @@ def test_a_failure_marked_as_not_run_for_the_open_tie_still_fails(saved):
     assert _after(saved, events=[row])[0] == "fails in 1 hour. No new cut is proposed for: grid opens (E1) at hour 5 of 2030"
 
 
-def test_a_skipped_check_of_a_lost_export_does_not_pass(saved):
-    """Power leaves the site at that hour, and only the lost import was run."""
-    verdict, _ = _after(saved, exporting=(3,), sweep=[{"hour": 3, "direction": "import", "ok": True}])
-    assert verdict == "not judged. Grid opens (E1) was not run in 1 hour where power crosses the grid connection"
-
-
-def test_a_skipped_every_hour_check_does_not_pass(saved):
-    why = "grid opens (E1) was not run in 2 hours where power crosses the grid connection"
-    assert _after(saved, crossing=(3, 4)) == (f"not judged. {why[0].upper()}{why[1:]}", why)
-
-
-def test_with_nothing_crossing_the_pcc_an_empty_every_hour_table_is_no_gap(saved):
-    assert _after(saved) == ("pass", "all pass")
-
-
-def test_an_every_hour_check_that_ran_one_way_only_does_not_pass(saved):
-    verdict, _ = _after(saved, crossing=(3,), sweep=[{"hour": 3, "direction": "export", "ok": True}])
-    assert verdict == ("not judged. Grid opens (E1) was not run in 1 hour where power crosses the grid connection")
-
-
-def test_a_scenario_without_a_result_at_an_island_hour_does_not_pass(saved):
+def test_a_scenario_without_a_result_at_an_hour_does_not_pass(saved):
     verdict, _ = _after(saved, events=[_event("E1", ok=True)], bridge=[{"hour": 0, "ok": True}], fill=False)
     assert verdict == ("not judged. The island load flow has no result at hour 0 of 2030. The UPS-bridged scenario has "
                        "no result at hour 0 of 2030")
 
 
-def test_a_run_without_an_island_hour_does_not_pass(saved):
-    verdict, _ = _after(saved, events=[], sweep=[{"hour": 3, "ok": True}])
-    assert verdict == ("not judged. The campus run has no island hour, so only the opening of the grid (E1) was judged")
+def test_an_hour_where_the_opening_of_the_grid_was_not_run_does_not_pass(saved):
+    """The load step alone does not cover the hour."""
+    _propose(saved, [], events=[_event("E2", hour=h, ok=True) for h in (5, 6)])
+    path = ce.campus_dir(saved) / "run" / D.FREQ_EVENTS_CSV
+    events = pd.read_csv(path)
+    events[(events["event"] != "E1") | (events["hour"] != 6)].to_csv(path, index=False)
+    assert cic._judge(saved, [], []).verdict == "not judged. Grid opens (E1) has no result at hour 6 of 2030"
+
+
+def test_a_run_that_could_not_judge_every_hour_does_not_pass(saved):
+    verdict, stopped = _after(saved, events=[_event("E2", hour=h, ok=True) for h in range(3)], left_out=1)
+    assert verdict == "everything judged passes. 2 of 3 hours judged" and stopped != "all pass"
+
+
+@pytest.mark.parametrize("odd", [
+    {"scenarios": []}, {"scenarios": ["other"]}, {"scenarios": "seamless"}, {"scenarios": [["seamless"]]},
+    {"hours_total": float("inf")}, {"hours_judged": 0, "hours_total": 0}, {"hours_judged": 2.5}])
+def test_an_odd_value_in_the_summary_does_not_pass(saved, odd):
+    """An imported project can hold any value there."""
+    _propose(saved, [], events=[_event("E2", hour=5, ok=True)])
+    path = ce.campus_dir(saved) / "run" / D.FREQ_SUMMARY_JSON
+    assert cic._judge(saved, [], []).passes
+    path.write_text(json.dumps({**json.loads(path.read_text()), **odd}))
+    assert not cic._judge(saved, [], []).passes
+
+
+def test_an_hour_of_the_plan_that_no_table_has_does_not_pass(saved):
+    """The plan's hours are the grid connection's table, whatever the check says it ran."""
+    _propose(saved, [], events=[_event("E2", hour=5, ok=True)])
+    path = ce.campus_dir(saved) / "run" / D.PCC_CSV
+    path.write_text(path.read_text() + "2030,6,False\n")
+    assert cic._judge(saved, [], []).verdict.startswith("not judged. The island load flow has no result at hour 6 of 2030")
 
 
 # ── an hour whose island load flow does not hold ──────────────────────────
@@ -1108,7 +1128,7 @@ def test_a_load_flow_without_a_result_fails_under_its_own_words(saved, note, why
     {"planned": [{"hour": 5, "feasible": True}]},
     {"events": [_event("E4", hour=5, scenario="ups_bridged", ok=True)], "bridge": [{"hour": 5, "ok": True}]}])
 def test_the_island_load_flow_counts_in_every_scenario(saved, tables):
-    """gridspine writes it at every island hour; without the ride-through nothing else in the tables shows it."""
+    """gridspine writes it at every hour; without the ride-through nothing else in the tables shows it."""
     flow = [{"hour": 5, "i4_viable": False, "i4_reason": "overload: T1"}]
     tables = {"events": [], **tables, "losses": flow}
     assert _after(saved, tie_open=(5,), **tables) == (
@@ -1257,8 +1277,8 @@ def test_the_refusal_with_nothing_to_apply_names_what_no_cut_fixes(saved):
      ", and nothing fails. With a converter current limit of 1.1 p.u.: grid opens (E1) fails at hour 5 of 2030."),
     ({"events": [_event("E1", ok=True), _event("E2", ok=None)]},
      ". Everything judged passes. Load step (E2) not judged at hour 0 of 2030."),
-    ({"crossing": (3,)}, ". It was not judged. Grid opens (E1) was not run in 1 hour where power crosses the grid "
-     "connection. Run the campus study again.")])
+    ({"events": [_event("E2", ok=True)], "fill": False}, ". It was not judged. The island load flow has no result at "
+     "hour 0 of 2030. Grid opens (E1) has no result at hour 0 of 2030. Run the campus study again.")])
 def test_the_refusal_says_why_and_what_to_do_next(saved, tables, why):
     _propose(saved, [], **tables)
     with pytest.raises(HTTPException) as exc:
@@ -1291,8 +1311,8 @@ def test_gridspines_own_ups_bridged_failure_is_not_all_pass(saved):
     assert cic.get_cuts(saved)["proposed"] == []
     assert out["stopped"] == NO_CUT_PROPOSED
     assert out["trials"][0]["verdict"] == (
-        "fails in 1 hour. No new cut is proposed for: UPS “UPS1” is rated 8 MW, below its IT load of 20 MW at hour 0 of 2030 · "
-        "stored energy of “UPS1”, for the stated bridge time at hour 0 of 2030")
+        "fails in 3 hours. No new cut is proposed for: UPS “UPS1” is rated 8 MW, below its IT load of 20 MW at hours 0, 1 and 2 "
+        "of 2030 · stored energy of “UPS1”, for the stated bridge time at hours 0, 1 and 2 of 2030")
 
 
 def test_with_nothing_to_apply_the_loop_is_refused_before_any_solve(saved):

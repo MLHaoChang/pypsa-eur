@@ -55,7 +55,7 @@ def test_a_block_with_only_the_lp_free_keys_is_admitted():
         ("group_contract", {"id": "g"}),
         ("group_cap_mw", 10.0),
         ("demand_items", [{"id": "d"}]),
-        ("co2_price", {"id": "c"}),
+        ("power_factor", 0.9),
         ("a_key_added_later", 1),
     ],
 )
@@ -66,7 +66,9 @@ def test_any_other_truthy_key_refuses(key, value):
 
 def test_the_allowlist_is_exactly_the_keys_without_an_lp_effect_and_the_tariff_the_loop_applies():
     assert COMMERCIAL_NO_LP_KEYS == {
+        "co2_price",
         "poc_link",
+        "reference_purchases",
         "site_party",
         "timezone",
         "value_flows",

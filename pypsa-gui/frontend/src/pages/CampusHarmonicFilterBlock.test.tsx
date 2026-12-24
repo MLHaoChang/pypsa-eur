@@ -93,6 +93,14 @@ describe('CampusHarmonicFilterBlock', () => {
     expect(screen.queryByTestId('filter-branches')).toBeNull()
   })
 
+  it('links that may be one connection: says no filter is designed, and leaves the reason to the scan above', () => {
+    render(<CampusHarmonicFilterBlock filter={filter({
+      state: 'not evaluated', rows: [row({ verdict: 'not evaluated', kind: null })], branches: [], scan: [], envelope: [],
+      open_links: [['a', 'b'], ['c', 'd']],
+    })} />)
+    expect(screen.getByTestId('filter-line').textContent).toBe('Not judged: two links may be one connection, so no filter is designed.')
+  })
+
   it.each([['highest', FILTER_NO_SK_MAX], ['lowest', FILTER_NO_SK_MIN], ['lowest and highest', FILTER_NO_SK_BOTH]])('asks by name for a missing %s fault level where the filter is chosen, wherever an answer can change the result', (_, note) => {
     for (const [state, verdict] of [['indicative', 'unknown'], ['not evaluated', 'not evaluated']] as const) {
       render(<CampusHarmonicFilterBlock filter={filter({ state, branches: [], scan: [], envelope: [], rows: [row({ verdict, note })] })} />)

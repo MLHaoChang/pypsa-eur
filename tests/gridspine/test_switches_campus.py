@@ -350,8 +350,10 @@ def _calls(tree, *names):
 RAW = {
     "gridspine/drivers/campus_study.py": {
         "_compliance_not_judged",
+        "invest_campus",
         "rate_campus",
         "size_campus",
+        "split_buses",  # the ends of links, for their bays
     },
     "gridspine/handoff/emt_workbook.py": {"workbook"},  # names of its sheets
     "gridspine/ingest/aggregate.py": {
@@ -382,8 +384,10 @@ RAW = {
     },  # library
     # the name of a result table; and a draft made now, which writes no switches
     "pypsa-gui/backend/services/campus_electrical_service.py": {
+        "_links_reason",  # rows of a result table
         "_read_site_values",
         "_run_results",
+        "start_milp_job",  # "cables" is the name of an argument: the usable current
     },
     "pypsa-gui/backend/services/equipment_schedule.py": {
         "_bays",

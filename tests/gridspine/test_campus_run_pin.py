@@ -21,7 +21,9 @@ their cost are still the ones of a812e21e.
 
 Issue 24 gave the switchgear row a sentence in place of a Python list. The
 hash is taken with that one sentence put back, so everything else in the
-compliance files is still held to master's pins.
+compliance files is still held to master's pins. The same holds for the
+reason of a cable need that no library cable meets, which now names the
+equipment schedule's checks (engine check E2-10).
 
 Changed since: ``campus_short_circuit.csv`` (E2-08) has the minimum at the end
 temperature (``ikss_min_end_ka``), and the cable's own minimum is a little lower.
@@ -38,11 +40,14 @@ import pandas as pd
 import pytest
 import yaml
 
+_CABLE_CHECKS = ", at 80% of its rated current as laid, within the voltage drop and the short-circuit withstand"
+
 #: Files a run gains with the ratings work and with the sizing of every hour; everything else is pinned.
 NEW_FILES = {
     "campus_lf_line.csv",
     "campus_hours.json",
     "campus_load_demands.csv",
+    "campus_reactive_dispatch.json",
     "campus_study_hours.csv",
     "campus_workers.json",
 }
@@ -71,6 +76,10 @@ def content_hash(path: Path) -> str:
         df = pd.read_csv(path)
         if path.name.startswith("campus_compliance"):
             df = df.map(_before_issue_24)
+        if path.name == "campus_investment.csv":
+            df = df.map(
+                lambda x: x.replace(_CABLE_CHECKS, "") if isinstance(x, str) else x
+            )
         text = df.to_csv(index=False, float_format="%.6g")
     elif path.suffix in (".json", ".yaml"):
         data = (json.loads if path.suffix == ".json" else yaml.safe_load)(

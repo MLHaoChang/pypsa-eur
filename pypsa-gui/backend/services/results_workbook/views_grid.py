@@ -287,6 +287,9 @@ def _grid_code(run, project) -> ViewData | None:
         inv = res.get("compliance_invested") or []
         d.keys.append(Key("Checks fail with the assets (AC re-solved)", "count",
                           {HORIZON: _count(inv, "status_with_measures", "fail")}))
+        unknown = _count(inv, "status_with_measures", "unknown")
+        if unknown:
+            d.keys.append(Key("Checks unknown with the assets (AC re-solved)", "count", {HORIZON: unknown}))
     req = res.get("requirement") or {}
     d.keys.append(Key("PCC reactive band (±)", "Mvar", {HORIZON: req.get("q_limit_mvar")}))
     d.keys.append(Key("P_ref", "MW", {HORIZON: req.get("p_ref_mw")}))
@@ -338,6 +341,13 @@ def _electrical_design(run, project) -> ViewData | None:
             by[HORIZON] = (_sum_or_none(per.values())
                            if unit == "EUR" and whole else None)
             d.keys.append(Key(label, unit, by if _periods(n) else {HORIZON: by[HORIZON]}))
+        open_ = [u["need"] for u in res.get("unresolved") or [] if u.get("not_judged")]
+        if open_:
+            d.notes.append(f"{run.name}: the electrical costs leave out {', '.join(open_)}: not judged, because two "
+                           "links may be one connection.")
+        if any(r.get("bays_as_drawn") for r in res.get("investment") or []):
+            d.notes.append(f"{run.name}: the electrical costs count the switchgear bays for the links as drawn; there can "
+                           "be fewer, because two links may be one connection.")
     elif res.get("purchases"):
         d.notes.append(f"{run.name}: the purchases are not calculated, so no cost is shown.")
     elif res.get("investment") is None:

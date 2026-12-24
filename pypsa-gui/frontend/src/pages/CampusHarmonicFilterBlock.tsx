@@ -10,7 +10,7 @@ import { useUIStore } from '../store/uiStore'
 import { TableScroll } from './CampusInvestmentSection'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
 import {
-  FILTER_FAILED, FILTER_NO_BACKGROUND, freshnessLine, kindWords, lacksBackground, notEvaluatedWords, notJudgedReasons, passFailWords, rowNoteWords, scanVerdictWords,
+  FILTER_FAILED, FILTER_NO_BACKGROUND, freshnessLine, kindWords, lacksBackground, notEvaluatedWords, notJudgedReasons, FILTER_OPEN_CONNECTION, passFailWords, rowNoteWords, scanVerdictWords,
 } from './harmonicFilterWords'
 
 const fig = (v: number | null | undefined, digits = 3): string =>
@@ -176,7 +176,7 @@ function stateLine(f: HarmonicFilterResults, chosen: HarmonicFilterRow | undefin
         + `${chosen?.sk_min_mva != null && chosen?.sk_max_mva != null ? judgedAt(chosen.sk_min_mva, chosen.sk_max_mva) : ''}.`
     }
     case 'no filter needed': return 'No filter needed: IEEE 519, the harmonic voltage limits and the resonance scan pass at every fault level.'
-    case 'not evaluated': return `Not evaluated: ${notEvaluatedWords(status?.note)}.`
+    case 'not evaluated': return f.open_links?.length ? FILTER_OPEN_CONNECTION : `Not evaluated: ${notEvaluatedWords(status?.note)}.`
     case 'no passing set': return 'No passing set: no candidate clears IEEE 519, the harmonic voltage limits, the resonance clearance and the capacitor duty at every fault level.'
     case 'indicative': return 'Indicative only: not a passing design. Nothing reaches the equipment schedule or the exports.'
     default: return FILTER_FAILED
