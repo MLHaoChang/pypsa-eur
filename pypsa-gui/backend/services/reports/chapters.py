@@ -137,6 +137,16 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
     }
 
 
+_PAYBACK_COLLECTED = "Payback (years)"
+
+
+def investment_table_for_display(table):
+    """The investment table with the payback named as on the pages: from the financial close."""
+    name = f"{FW.name('payback_years')} (years)"
+    return table.model_copy(update={"rows": [[name, *r[1:]] if r[0] == _PAYBACK_COLLECTED else r
+                                             for r in table.rows]})
+
+
 def investment_table(payload: dict, source_path: str):
     from services.reports.evidence import EvidenceTable
 
@@ -147,7 +157,9 @@ def investment_table(payload: dict, source_path: str):
         (FW.name("project_npv_pre_tax"), F.fmt_number(payload.get("project_pre_tax_npv_eur"), unit=cur)),
         ("Project IRR before tax", F.fmt_number(payload.get("project_irr_pre_tax_pct"), unit="%", digits=1)),
         ("Project IRR after tax", F.fmt_number(payload.get("project_irr_post_tax_pct"), unit="%", digits=1)),
-        ("Payback (years)", F.fmt_number(payload.get("payback_years"), digits=1)),
+        # As collected: the evidence hash of every stored report holds this label. The reader's words
+        # (`FW.name("payback_years")`) are put in at assembly (`investment_table_for_display`).
+        (_PAYBACK_COLLECTED, F.fmt_number(payload.get("payback_years"), digits=1)),
         # `lcoe_eur_per_mwh` is the finance-consistent NOMINAL figure (`_investment_payload`).
         (FW.name("lcoe_nominal"),
          F.fmt_number(payload.get("lcoe_eur_per_mwh"),
@@ -172,8 +184,8 @@ def investment_table(payload: dict, source_path: str):
 def investment_disclosures(payload: dict) -> list[str]:
     out = []
     if payload.get("stale"):
-        out.append("Investment case — the inputs changed since the case ran; its figures are the "
-                   "last run's.")
+        out.append("Investment case — out of date: its inputs or the app's calculation changed since "
+                   "the case ran. Its figures are the last run's. Run the investment case again.")
     if payload.get("compared_with"):
         out.append(f"Investment case — the incremental figures are {payload['compared_with']}.")
     elif payload.get("no_counterfactual"):

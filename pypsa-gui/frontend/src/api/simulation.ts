@@ -1,5 +1,6 @@
 import client from './client'
 import type { SiteParams } from '../pages/hubDesign/genericSite'
+import type { StepClock } from '../pages/results/StepClockNote'
 import type { SolverConfig, SimulationStatus, PreflightResult, ProcessView, GridRiskProduction } from './types'
 
 export const simulationApi = {
@@ -256,6 +257,10 @@ export interface McMetrics {
    */
   resolution_floor_h: number | null
   warning?: string
+  /** E4-03: the time steps' length; absent when every step is one hour. */
+  clock?: StepClock | null
+  /** What outages the draws hardly hold add to the upper ends above; absent without any. */
+  rare_outages?: { name: string }[]
 }
 
 /** One ELCC row — nine keys, always all present (spec §3, [v1.2]). */
@@ -491,6 +496,8 @@ export type CouplingLoopStatus =
 
 export interface CouplingLoopPayload {
   study: 'coupling_loop'
+  /** E4-03: the time steps' length; absent when every step is one hour. */
+  clock?: StepClock | null
   status: CouplingLoopStatus
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
@@ -598,6 +605,8 @@ export type MarginLoopStatus = CouplingLoopStatus
 
 export interface MarginLoopPayload {
   study: 'margin_loop'
+  /** E4-03: the time steps' length; absent when every step is one hour. */
+  clock?: StepClock | null
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
   /** ★ THE DISCRIMINATOR (spec §3). The solver-config FIELD this study
@@ -763,6 +772,8 @@ export interface EhTeaBlock {
   lcoa_eur_per_t?: number | null
   lcoa_status?: EhSectionStatus | null
   lcoa_note?: string | null
+  /** The two costs above are withheld: they counted plants for years they are not in service. */
+  unit_costs_out_of_date?: boolean
   /** Currency of the cost figures, as the engine reports it (absent in older reports). */
   currency?: string | null
 }
@@ -866,6 +877,9 @@ export interface EhCriticalFeeder {
   eue_mwh?: number | null
 }
 
+/** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
+export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number | null }
+
 /** Why a pass was withheld by pockets the certification cannot simulate
  *  (GK A F6'); null when it was not. */
 export interface EhFeederBound {
@@ -905,6 +919,8 @@ export interface EhFleetScope {
 
 /** `sections.certification.payload` from the mc_certify stage. */
 export interface EhCertificationPayload {
+  /** E4-03: the time steps' length; absent when every step is one hour. */
+  clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
   critical_feeders?: EhCriticalFeeder[]
@@ -913,6 +929,7 @@ export interface EhCertificationPayload {
   critical_pocket_bound_h_per_year?: number | null
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
+  rare_outages_held?: EhRareOutagesHeld | null
   metric?: string
   target_lole_h?: number | null
   /** LOLE per YEAR (the report headline). */
@@ -995,6 +1012,8 @@ export interface EhReferenceDesignReport {
   stale?: boolean
   /** Export route only: the study record's `edited_since_study`. */
   edited_since_study?: boolean | null
+  /** Export route only: the study record's own. */
+  corrected_since_study?: boolean
   pack_hash: string
   assumptions_hash: string
   ens_cap_permyriad?: number | null
@@ -1176,6 +1195,7 @@ export type EhReview =
         certified?: boolean | null
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
+        rare_outages_held?: EhRareOutagesHeld | null
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null
@@ -1247,6 +1267,8 @@ export interface EhStudyPayload {
   /** P33b: true when the network was edited since the study started; null
    *  while running or for a record that cannot say (Unavailable). */
   edited_since_study?: boolean | null
+  /** True when an app update corrected the Monte Carlo since; absent otherwise. */
+  corrected_since_study?: boolean
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }
@@ -1297,6 +1319,8 @@ export interface EhLeverTable {
   skipped_kinds?: string[]
   honesty_notes?: string[]
   aborted?: boolean
+  /** True when a later solve cleared the stored table and this is the kept study report's copy. */
+  stale?: boolean
   /** The base design's cost at the same target, on the same basis as each
    *  option's `cost_at_target_eur` (template-e2e 22 S3). */
   base_cost_eur?: number | null
@@ -1619,6 +1643,8 @@ export const resultsApi = {
       // The name predates FOM and is API; `fom_eur_per_year` is the O&M share.
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       h2_produced_mwh: number
@@ -1630,6 +1656,8 @@ export const resultsApi = {
       h2_produced_mwh: number
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       lcoh_eur_per_mwh_h2: number
