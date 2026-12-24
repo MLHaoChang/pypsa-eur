@@ -259,7 +259,7 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
                 raise HTTPException(
                     422,
                     f"Column '{col}' must be a finite number in "
-                    f"[0, 1); got {value!r}. {_RATES[col]}, not a percentage or "
+                    f"[0, 1); got {value}. {_RATES[col]}, not a percentage or "
                     "count. Send null to unset it (the default then applies).")
             if not math.isfinite(coerced[col]) and (
                     col in _FINITE_DEFAULT_BOUNDS
@@ -573,7 +573,7 @@ def apply_bulk_update(body: dict) -> dict:
                         raise HTTPException(
                             422,
                             f"Column '{col}' must be a finite number in "
-                            f"[0, 1); got {value!r}. {_RATES[col]}, not a percentage or "
+                            f"[0, 1); got {value}. {_RATES[col]}, not a percentage or "
                             "count. Send null to unset it (the default then applies).")
                     if not math.isfinite(coerced[col]) and (
                             col in _FINITE_DEFAULT_BOUNDS
