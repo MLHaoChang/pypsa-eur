@@ -1,26 +1,26 @@
 {
  "mix": {
-  "eue_mwh_per_year": 1813.0133200164082,
-  "lole_hours_per_year": 48.29331080947721,
+  "eue_mwh_per_year": 847.5458454396374,
+  "lole_hours_per_year": 22.576113747872032,
   "meets_target": false,
   "metric": "critical_load_availability",
   "note": "no maintenance inputs: operational equals inherent",
   "reason": null,
   "target": 0.999,
-  "value": 0.9944870649760871,
-  "value_pct": 99.44870649760871
+  "value": 0.9974228180653114,
+  "value_pct": 99.74228180653114
  },
  "ram": {
   "check": {
-   "availability": 0.9944870649760871,
+   "availability": 0.9974228180653114,
    "critical_load_mw": 37.54170690779431,
-   "downtime_minutes_per_year": 2897.5986485686326,
+   "downtime_minutes_per_year": 1354.566824872322,
    "eue_basis": "whole critical load lost while the system block is down (conservative upper bound, not an adequacy-engine EUE)",
-   "eue_mwh_per_year": 1813.0133200164082,
-   "inherent_availability": 0.9944870649760871,
+   "eue_mwh_per_year": 847.5458454396374,
+   "inherent_availability": 0.9974228180653114,
    "label": "Critical-load availability",
    "lever": "firm_cover_mw",
-   "lole_hours_per_year": 48.29331080947721,
+   "lole_hours_per_year": 22.576113747872032,
    "lole_label": "Expected shortfall (h/yr)",
    "meets_target": false,
    "metric": "critical_load_availability",
@@ -28,7 +28,7 @@
    "target": 0.999,
    "target_pct": 99.9,
    "unit": "%",
-   "value_pct": 99.44870649760871
+   "value_pct": 99.74228180653114
   },
   "derates": {
    "genset_1": 0.969758222008789,
