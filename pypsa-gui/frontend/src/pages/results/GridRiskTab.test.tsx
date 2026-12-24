@@ -221,9 +221,9 @@ describe('Grid risk to production (G2P-13)', () => {
     })
     render(<GridRiskBody data={data([n1])} mode="expert" />)
     expect(screen.getByTestId('grid-risk-row-n_1-trafo_a').children[5].textContent?.replace(/\u00a0/g, ' '))
-      .toBe('all output lost: 1.25 kt/yr; if every outage lasted the repair time exactly: 0 t/yr; '
+      .toBe('all output lost: 1.25 kt/yr · if every outage lasted the repair time exactly: 0 t/yr; '
         + 'a tank ends the period at another level than it starts from, though the period is taken to repeat')
-    expect(besideWords(cell(70, 7000) as unknown as Record<string, unknown>)).toEqual([])
+    expect(besideWords(cell(70, 7000) as unknown as Record<string, unknown>)).toBe('')
   })
   it('a lower-bound line says that some units are not known, in Expert and in Guided', () => {
     render(<GridRiskBody data={data([line('ride_through', { status: 'partial', flags: ['lower_bound'] })])} mode="expert" />)

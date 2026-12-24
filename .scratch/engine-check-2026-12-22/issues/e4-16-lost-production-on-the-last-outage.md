@@ -22,6 +22,6 @@ Paths are under `pypsa-gui/backend/services/adequacy/` unless they start elsewhe
 
 **Line at fault.** `sweep.py` `_process_loss_rows`: `if restored is False`. Every app caller passes `restore_base=False` (`fmea_sweep_runner.py:121`, `eh_study.py:1108`), for which `restored` is None.
 
-**Fix.** Take the base dispatch once, after the sweep's own base solve and before the first outage, and price from that. Treat None as not restored.
+**Fix.** Take the base dispatch once, after the sweep's own base solve and before the first outage, and price from that. (As built, the closing solve no longer matters, so there is no "not restored" case left.)
 
 **Test.** The table above with `restore_base=False`; the order of the links does not matter.

@@ -17,6 +17,10 @@ Area: E4
 So the figure is too low for a site without spare capacity, by at most the output lost that the tank covered. That
 output is shown beside the figure as "all output lost".
 
+A second simplification sits in the same place and errs the other way: a tank with a standing loss loses less while it is
+below its plan, and that is not credited. Such a figure is flagged as conservative. The shipped templates have no such
+product tank.
+
 **What to build.** Each unit's spare capacity in the hours after the outage refills the tank; what is still missing when
 the plan next needs the full level is not delivered. The solved dispatch and the units' limits give both.
 

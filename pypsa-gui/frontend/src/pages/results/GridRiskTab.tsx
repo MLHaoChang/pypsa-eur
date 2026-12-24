@@ -52,6 +52,7 @@ const FLAG_WORDS: Record<string, string> = {
   lost_production_value_missing: 'no lost-production value',
   several_shortfall_products: 'several products, so the EUR cannot be given one value',
   feedstock_inventory_not_credited: 'feedstock tanks are not credited',
+  tank_standing_loss_counted: "the tank's standing loss is counted in full, so this is conservative",
   tank_level_not_repeating: 'a tank ends the period at another level than it starts from, though the period is taken to repeat',
   mttr_missing: 'no mean time to repair',
   lost_production_capture_stale: 'the network changed since the solve',
@@ -222,10 +223,10 @@ function stampWords(stamp: Record<string, string>): string {
 }
 
 /** What stands beside an N-1 row's tonnes, in the report's words (`chapters.GRID_RISK_BESIDE_WORDS`). */
-export function besideWords(cell: Record<string, unknown> | undefined): string[] {
+export function besideWords(cell: Record<string, unknown> | undefined): string {
   return ([['gross_t_per_year', 'all output lost'],
     ['t_per_year_at_mean_length', 'if every outage lasted the repair time exactly']] as const)
-    .flatMap(([k, words]) => typeof cell?.[k] === 'number' ? [`${words}: ${fmtTonnesYear(cell[k])}`] : [])
+    .flatMap(([k, words]) => typeof cell?.[k] === 'number' ? [`${words}: ${fmtTonnesYear(cell[k])}`] : []).join(' · ')
 }
 
 function ExpertTable({ lines, period }: { lines: GridRiskLine[]; period: string }) {
@@ -263,8 +264,8 @@ function ExpertTable({ lines, period }: { lines: GridRiskLine[]; period: string 
                 <td className={`${td} tabular-nums whitespace-nowrap`}>{eur}</td>
                 <td className={td}>{sub ? '' : statusWords(line)}</td>
                 <td className={`${td} max-w-[22rem] text-muted`}>{sub ? '' : (line.basis || line.missing.join('; '))}</td>
-                <td className={`${td} text-muted`}>{[...(sub ? besideWords(cell as Record<string, unknown> | undefined) : []),
-                  ...flags.filter(f => f !== 'stale').map(flagWords)].join('; ')}</td>
+                <td className={`${td} text-muted`}>{[sub ? besideWords(cell as Record<string, unknown> | undefined) : '',
+                  ...flags.filter(f => f !== 'stale').map(flagWords)].filter(Boolean).join('; ')}</td>
                 <td className={`${td} text-muted`}>
                   {sub ? '' : <>{line.source_files.join(', ')}{Object.keys(line.stamp).length > 0 &&
                     <span className="block">{stampWords(line.stamp)}</span>}</>}

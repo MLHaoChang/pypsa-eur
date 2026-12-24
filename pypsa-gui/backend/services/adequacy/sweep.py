@@ -674,22 +674,24 @@ _UNSIZED_WORDS = {
 
 
 def _unsized(n, name) -> str | None:
-    """Why Link ``name`` has no size to take out, or None. A Link the solve sizes is "not built" only once a solve
-    has run it (E4-17)."""
+    """Why Link ``name`` has no size to take out, or None. A Link the solve sizes is "not built" only once the network
+    holds a solve (E4-17). It reads any dispatch, as a saved network drops the columns that are 0 throughout."""
     from services.adequacy.copt import _is_extendable, solved_capacity
     from services.adequacy.process_loss import BUILT
+    from services.dispatch_status import network_has_dispatch
 
     row = n.links.loc[name]
     if not _is_extendable(row):
         return None if solved_capacity(row) > 0 else NO_CAPACITY
     if solved_capacity(row) > BUILT:
         return None
-    return NOT_BUILT if name in n.links_t.p0.columns else SIZE_NOT_KNOWN
+    return NOT_BUILT if network_has_dispatch(n) else SIZE_NOT_KNOWN
 
 
 def class_b_unsized(n) -> list[dict]:
-    """The Links with outage data that no class-B row covers because they have no size: ``{name, code, reason}``."""
-    from services.adequacy.occurrence import basis_refusal, resolve_outage_params
+    """The Links with outage data that no class-B row covers because they have no size: ``{name, code, reason}``. A
+    Link that also has a refused basis is here, as the scan looks at the size first."""
+    from services.adequacy.occurrence import resolve_outage_params
 
     if getattr(n, "links", None) is None or n.links.empty:
         return []
@@ -697,7 +699,7 @@ def class_b_unsized(n) -> list[dict]:
     out = []
     for name in n.links.index:
         row = params.loc[name]
-        if row["source"] == "missing" or basis_refusal(row) is not None:
+        if row["source"] == "missing":
             continue
         code = _unsized(n, name)
         if code is not None:
@@ -707,7 +709,7 @@ def class_b_unsized(n) -> list[dict]:
 
 def unsized_text(entries) -> str:
     """The Links of ``class_b_unsized`` in one phrase."""
-    return "not tested: " + "; ".join(f"{e['name']} ({e['reason']})" for e in entries)
+    return "not tested: " + " · ".join(f"{e['name']} ({e['reason']})" for e in entries)
 
 
 def _process_losses(network, contingencies, stop_event=None) -> dict[str, dict]:

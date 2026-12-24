@@ -15,7 +15,7 @@ Per unit, by its criticality tier (``models.process_unit.CRITICALITY_TIERS``):
 * ``deferrable``: 0 t. It shifts within the day.
 * no tier: as ``process_critical``, flagged ``tier_unset:<unit>``.
 
-``gross_t`` is what the unit would have made while down: its solved output in those snapshots.
+``gross_t`` is what the unit would have made while down: its solved output over those hours.
 
 Per product (the units' output bus) the rest is priced on UNDELIVERED tonnes, since the lost-production value is
 the offtake's shortfall penalty (gatekeeper). The tank lags behind its planned level by the output lost so far; what
@@ -26,6 +26,8 @@ the lag cannot take, because the planned level is lower, is not delivered (``_La
 * The planned level is that of the product's Stores in the solved dispatch over the whole time, above
   e_min_pu(t)·e_nom_opt. PyPSA's e(t) is end-of-snapshot, wrapped cyclically within the period. Units still running
   and a buy-in deliver as planned.
+* A product that a stopped unit would have taken is not missed: its draw comes off the output lost. Only what the
+  product's Loads miss counts, never more than their whole demand.
 * Units sharing a tank are capped together.
 * Left out: what the units catch up later. Once they are back nothing more is counted, although the tank is still
   below its plan. ``gross_t`` beside it is all the output lost.
@@ -44,7 +46,8 @@ same in every hour (E4-16; assumed, as nobody enters the spread). A tank of one 
 cover every outage. The event of exactly the mean length stands beside it.
 
 Flags (the module's constants): ``tier_unset:<unit>`` (``TIER_UNSET``), ``mttr_missing`` (``MTTR_MISSING``: no
-per-year figure), ``tank_level_not_repeating`` (``TANK_NOT_REPEATING``: a tank does not end the period at the level it
+per-year figure), ``tank_standing_loss_counted`` (``TANK_LOSES``: a tank below its plan loses less than planned,
+which is not credited, conservative), ``tank_level_not_repeating`` (``TANK_NOT_REPEATING``: a tank does not end the period at the level it
 starts from, though the period is taken to repeat) and
 ``feedstock_inventory_not_credited`` (``FEEDSTOCK_INVENTORY_NOT_CREDITED``: a unit stops on a feedstock whose tank
 is not counted, conservative). Imports no router.
@@ -57,12 +60,14 @@ import numpy as np
 import pandas as pd
 
 from models.process_unit import CRITICALITY_TIERS
+from services.adequacy.demand import loads_in_service
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services import process_products as PP
 from services.solver.process_uc import process_mask
 
 #: The flags this module raises (module docstring).
 TANK_NOT_REPEATING = "tank_level_not_repeating"
+TANK_LOSES = "tank_standing_loss_counted"
 MTTR_MISSING = "mttr_missing"
 TIER_UNSET = "tier_unset"
 FEEDSTOCK_INVENTORY_NOT_CREDITED = "feedstock_inventory_not_credited"
@@ -97,6 +102,24 @@ def _output(n, unit: str, sns) -> np.ndarray:
     return np.clip(-n.links_t.p1[unit].reindex(sns).fillna(0.0).to_numpy(dtype=float), 0.0, None)
 
 
+def _drawn(n, unit: str, bus: str, sns) -> np.ndarray:
+    """What the unit takes from ``bus`` per snapshot (bus units per hour)."""
+    total = np.zeros(len(sns))
+    for col in n.links.columns:
+        if col.startswith("bus") and col[3:].isdigit() and col != "bus1" and str(n.links.at[unit, col]) == bus:
+            p = getattr(n.links_t, f"p{col[3:]}", None)
+            if p is not None and unit in p.columns:
+                total += np.clip(p[unit].reindex(sns).fillna(0.0).to_numpy(dtype=float), 0.0, None)
+    return total
+
+
+def _demand(n, bus: str, sns) -> np.ndarray:
+    """What the product's Loads take in the plan. `loads_t.p` keeps a value for a load that is switched off."""
+    on = n.loads.loc[loads_in_service(n)]
+    loads = on.index[on.bus.astype(str) == bus]
+    return n.loads_t.p.reindex(columns=loads).reindex(sns).fillna(0.0).sum(axis=1).to_numpy(dtype=float)
+
+
 def _usable_level(n, bus: str, sns) -> np.ndarray:
     """The product's Stores' usable level at the end of each snapshot (bus units)."""
     total = np.zeros(len(sns))
@@ -125,26 +148,33 @@ def _repeats(n, bus: str, sns) -> bool:
 class _Lag:
     """How far a product's tank falls behind its plan while units are down, and what is not delivered then (module
     docstring). ``output``: each unit's planned output per hour and snapshot; ``restart``: the snapshots each stays
-    down after the outage; ``level``: the usable level at each snapshot's end. The period repeats."""
+    down after the outage; ``level``: the usable level at each snapshot's end; ``taken``: the same units' planned draw
+    of this product; ``demand``: what its Loads take. The period repeats."""
 
     #: Outage lengths looked at in one mean repair time, at least: between two of them the loss is taken as a straight
     #: line, at most 1 / (8 × 192²) of one mean repair time's output off.
     PIECES = 192
 
-    def __init__(self, output, restart, level, w):
+    def __init__(self, output, restart, level, w, taken=None, demand=None):
         self.output, self.restart = np.atleast_2d(np.asarray(output, dtype=float)), list(restart)
         self.level, self.w = np.asarray(level, dtype=float), np.asarray(w, dtype=float)
+        self.net = self.output - (0.0 if taken is None else np.asarray(taken, dtype=float))
+        self.demand = np.full(len(self.w), np.inf) if demand is None else np.asarray(demand, dtype=float)
 
     def _roll_out(self, start: int, cycles: int) -> None:
         """The plan from snapshot ``start`` on: the hours of its snapshots' edges, and at each the output of every unit
-        so far and the level."""
+        so far, the same less its draw, the demand so far and the level."""
         T = len(self.w)
         at = (start + np.arange(cycles * T)) % T
         self.edges = np.concatenate([[0.0], np.cumsum(self.w[at])])
-        made = np.cumsum(self.output[:, at] * self.w[at], axis=1)
-        self.made = np.pad(made, ((0, 0), (1, 0)))
+
+        def so_far(rate):
+            return np.pad(np.cumsum(rate[..., at] * self.w[at], axis=-1), [(0, 0)] * (rate.ndim - 1) + [(1, 0)])
+
+        self.made, self.short = so_far(self.output), so_far(self.net)
+        self.wanted = None if np.isinf(self.demand).any() else so_far(self.demand)
         self.planned = self.level[np.concatenate([[(start - 1) % T], at])]
-        self.ahead = np.maximum.accumulate(np.maximum(self.made.sum(axis=0) - self.planned, 0.0))
+        self.ahead = np.maximum.accumulate(np.maximum(self.short.sum(axis=0) - self.planned, 0.0))
 
     def _losses(self, hours: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """(undelivered, output lost) of outages of these lengths."""
@@ -154,8 +184,8 @@ class _Lag:
         first, latest = back.min(axis=0), back.max(axis=0)
 
         def lag(until):
-            """The output lost by then, less the planned level."""
-            lost = sum(np.interp(np.minimum(until, b), edges, m) for b, m in zip(back, self.made))
+            """The product missing by then, less the planned level."""
+            lost = sum(np.interp(np.minimum(until, b), edges, m) for b, m in zip(back, self.short))
             return lost - np.interp(until, edges, self.planned)
 
         # Until the first unit is back all are down: the largest lag so far is known at every edge.
@@ -168,6 +198,8 @@ class _Lag:
             found = np.where(more, np.maximum(found, lag(np.minimum(edges[np.minimum(edge + step, last)], latest))), found)
             step += 1
         gross = sum(np.interp(b, edges, m) for b, m in zip(back, self.made))
+        if self.wanted is not None:
+            found = np.minimum(found, np.interp(latest, edges, self.wanted))
         return np.maximum(found, 0.0), gross
 
     def _cycles(self, hours: float) -> int:
@@ -183,10 +215,12 @@ class _Lag:
     def mean(self, start: int, mttr: float) -> tuple[float, float]:
         """The same for outages of ``mttr`` hours on average, with the same chance of a repair in every hour."""
         T, span = len(self.w), float(self.w.sum())
-        per_cycle = float((self.output * self.w).sum())
+        per_cycle = float((self.net * self.w).sum())
         # Once the tank has fallen as far behind as it can, each further period loses its whole output. Longer than
         # 40 mean repair times lasts no outage.
         until_empty = 1 if per_cycle <= 0.0 else max(1, math.ceil(float(self.level.max()) / per_cycle))
+        if per_cycle > float((self.demand * self.w).sum()) * (1.0 + 1e-9):
+            until_empty = math.inf  # the demand caps it at some point: look at every length
         cycles = min(until_empty + 1, math.ceil(40.0 * mttr / span))
         self._roll_out(start, self._cycles(cycles * span))
         last = min(cycles * T, int(np.searchsorted(self.edges, 40.0 * mttr)))
@@ -195,7 +229,7 @@ class _Lag:
         hours = np.concatenate([[0.0], np.cumsum(widths)])
         # The chance that the outage still lasts; the mean is the loss at 0 plus its rise times that chance.
         lasts = np.exp(-hours / mttr)
-        weight = mttr * -np.diff(lasts) / widths
+        weight = np.divide(mttr * -np.diff(lasts), widths, out=np.zeros_like(widths), where=widths > 0)
         out = []
         for value in self._losses(hours):
             rise = np.diff(value) * weight
@@ -230,8 +264,15 @@ def _lags(n, sns, restarts: dict[str, int]) -> dict[str, _Lag]:
     products: dict[str, list[str]] = {}
     for u in restarts:
         products.setdefault(str(n.links.at[u, "bus1"]), []).append(u)
-    return {bus: _Lag([_output(n, u, sns) for u in units], [restarts[u] for u in units],
-                      _usable_level(n, bus, sns), _weights(n, sns)) for bus, units in sorted(products.items())}
+    lags = {}
+    for bus, makers in sorted(products.items()):
+        taken = {u: _drawn(n, u, bus, sns) for u in restarts}
+        units = [u for u in restarts if u in makers or taken[u].any()]
+        nothing = np.zeros(len(sns))
+        lags[bus] = _Lag([_output(n, u, sns) if u in makers else nothing for u in units],
+                         [restarts[u] for u in units], _usable_level(n, bus, sns), _weights(n, sns),
+                         [taken[u] for u in units], _demand(n, bus, sns))
+    return lags
 
 
 def _value(n, bus: str, tpu: float, lost_load) -> float | None:
@@ -458,6 +499,8 @@ def expected_outage_loss(n, link: str, mttr_hours: float, q: float, lost_load=No
                 continue
             if not _repeats(n, bus, sns) and TANK_NOT_REPEATING not in flags:
                 flags.append(TANK_NOT_REPEATING)
+            if (n.stores.loc[n.stores.bus.astype(str) == bus, "standing_loss"] > 0).any() and TANK_LOSES not in flags:
+                flags.append(TANK_LOSES)
             at = [(share[k], lag.mean(k, mttr), lag.of(k, mttr)) for k in range(len(sns)) if share[k] > 0]
             event = float(sum(x * spread[0] for x, spread, _ in at)) * tpu
             row.update(undelivered_t_per_event=event, lost_t_per_year=occ * event,

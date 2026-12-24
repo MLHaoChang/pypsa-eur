@@ -483,7 +483,7 @@ def test_the_sweep_record_and_the_worksheet_name_a_link_without_a_size(solved):
     from services.solver_service import SolverConfig
 
     n = _with_unbuilt(_sweep_net({"good": "FOR"}))
-    n.links_t.p0 = pd.DataFrame(0.0, index=n.snapshots, columns=n.links.index)
+    n.generators_t.p = pd.DataFrame(7.0, index=n.snapshots, columns=n.generators.index)
     PyPSAService.set_network(n)
     _state.pop("fmea_sweep", None)
     _state["solver_config"] = SolverConfig(voll=VOLL)
@@ -515,7 +515,7 @@ def test_the_sweep_record_and_the_worksheet_name_a_link_without_a_size(solved):
 @pytest.mark.parametrize("fixed", [{"good": "FOR"}, {}])
 def test_an_eh_report_names_a_link_without_a_size(stage, fixed):
     n = _with_unbuilt(_sweep_net(fixed))
-    n.links_t.p0 = pd.DataFrame(0.0, index=n.snapshots, columns=n.links.index)
+    n.generators_t.p = pd.DataFrame(7.0, index=n.snapshots, columns=n.generators.index)
     st = _FakeStudy(n)
     stage._stage_fmea_top(st)
     status, payload, note = st.sections["fmea_top"]
@@ -525,25 +525,23 @@ def test_an_eh_report_names_a_link_without_a_size(stage, fixed):
     assert "no Link carries occurrence data" not in note
 
 
-def test_the_readiness_estimate_counts_a_link_that_no_solve_has_sized_yet():
+def test_the_readiness_estimate_counts_a_link_that_has_no_size_yet():
     """The study solves before it ranks, so such a Link can still get its own solve: at most base + 1 + 1."""
     from services.adequacy.eh_readiness import _stage_estimate
 
-    def estimate(k, unsized):
+    def estimate(k, code):
+        unsized = [{"name": "spare", "code": code, "reason": "why"}]
         ctx = {"voll_ok": True, "class_b": {"k": k, "error": None, "unsized": unsized}}
         return _stage_estimate("fmea_top", None, None, ctx)
 
-    open_ = {
-        "name": "spare",
-        "code": "size_not_known",
-        "reason": "its size is not known",
-    }
-    assert estimate(1, [open_]) == (3, "upper_bound", None)
-    assert estimate(1, [UNBUILT]) == (2, "exact", None)
-    assert estimate(0, [UNBUILT]) == (
+    assert estimate(1, "size_not_known") == estimate(1, "not_built")
+    assert estimate(1, "not_built") == (3, "upper_bound", None)
+    assert estimate(0, "not_built") == (2, "upper_bound", None)
+    assert estimate(1, "no_capacity") == (2, "exact", None)
+    assert estimate(0, "no_capacity") == (
         0,
         "exact",
-        "no Class-B Link evaluated; not tested: spare (the last solve did not build it)",
+        "no Class-B Link evaluated; not tested: spare (why)",
     )
 
 

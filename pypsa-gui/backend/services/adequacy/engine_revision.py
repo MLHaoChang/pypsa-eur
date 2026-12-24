@@ -47,7 +47,8 @@ those fail together from this revision on.
 
 Revision 14 (E4-17): the ranking of link outages has a row for a Link that the
 solve sized. An older study with a ranking is marked when its network has such a
-Link with outage data and no size typed in; its hours stand.
+Link with outage data and no size typed in; its hours stand. (8 to 13 belong to
+changes that land separately.)
 """
 
 from __future__ import annotations
@@ -83,8 +84,8 @@ _MC_STAGES = ("mc_certify", "front")
 
 
 def outdated(record, n=None) -> bool:
-    """Whether the energy-hub study ``record`` holds Monte Carlo figures that a
-    later correction may change. ``n`` is the network the study read
+    """Whether the energy-hub study ``record`` holds Monte Carlo figures, or a
+    ranking of link outages, that a later correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
     not at hand, which proves nothing."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":

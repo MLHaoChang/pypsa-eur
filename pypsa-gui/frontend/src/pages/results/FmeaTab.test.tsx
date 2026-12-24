@@ -306,7 +306,19 @@ it('names the links the sweep did not test, with the reason', async () => {
       { name: 'cable 3', code: 'no_capacity', reason: 'its capacity is 0 MW' }] })
   renderTab()
   expect((await screen.findByTestId('sweep-unsized')).textContent)
-    .toBe('Not tested: cable 2 (the last solve did not build it); cable 3 (its capacity is 0 MW).')
+    .toBe('Not tested: cable 2 (the last solve did not build it) · cable 3 (its capacity is 0 MW)')
+  cleanup()
+
+  // Folds after five (UX #1332).
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+    per_mode: [COMPUTED], sweep_status: 'done', sweep_error: null,
+    sweep_unsized: Array.from({ length: 7 }, (_, i) => ({ name: `c${i}`, code: 'not_built', reason: 'not built' })) })
+  renderTab()
+  const list = await screen.findByTestId('sweep-unsized')
+  expect(list.textContent).toContain('c4')
+  expect(list.textContent).not.toContain('c5')
+  fireEvent.click(screen.getByText('(2 more) Show all'))
+  expect(list.textContent).toContain('c6')
 })
 
 // template-e2e 59 (GK A (53) @15a43dfb ask 1): the sweep runs on a private

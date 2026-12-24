@@ -84,11 +84,11 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
 
             return 0, "exact", "no Class-B Link evaluated; " + refused_list_text(
                 ctx["class_b"]["basis_refused"])
-        from services.adequacy.sweep import SIZE_NOT_KNOWN, unsized_text
+        from services.adequacy.sweep import NO_CAPACITY, unsized_text
 
         unsized = ctx["class_b"].get("unsized") or []
-        # The study solves before it ranks, so a Link that no solve has sized yet can still get its own solve.
-        open_ = sum(1 for e in unsized if e["code"] == SIZE_NOT_KNOWN)
+        # The study solves before it ranks, so a Link that has no size yet can still get one, and its own solve.
+        open_ = sum(1 for e in unsized if e["code"] != NO_CAPACITY)
         if open_:
             return S.fmea_solve_cost(k + open_), "upper_bound", None
         if not k and unsized:

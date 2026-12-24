@@ -426,8 +426,52 @@ def test_a_very_short_repair_works():
     assert _event(_units_net({"hb": 0}, tank=0.0), mttr=0.02)[0] == pytest.approx(0.1, rel=1e-5)
 
 
+def _chain(h2_load=0.0, h2_tank=0.0, restart=0):
+    """The ammonia unit makes 10 t/h from 10 t/h of H2 that an electrolyser behind the same import makes, which also
+    delivers `h2_load` t/h of H2."""
+    n = _units_net({"hb": restart}, tank=0.0, deliver=10.0)
+    n.links_t.p1["hb"] = -10.0
+    n.add("Bus", "h2", carrier="H2", unit="t")
+    n.add("Link", "ely", bus0="hub", bus1="h2", p_nom=10.0)
+    n.links.loc["ely", ["eh_process", "criticality_tier"]] = [True, "process_flexible"]
+    n.links.loc["hb", ["bus2", "efficiency2"]] = ["h2", -1.0]
+    n.links_t.p1["ely"] = -(10.0 + h2_load)
+    n.links_t.p2["hb"] = pd.Series(10.0, index=n.snapshots)
+    n.add("Load", "h2_sold", bus="h2", p_set=h2_load)
+    n.loads_t.p["h2_sold"] = h2_load
+    n.add("Store", "h2_tank", bus="h2", e_nom=1000.0)
+    n.stores_t.e["h2_tank"] = h2_tank
+    out = expected_outage_loss(n, "imp", 24.0, 0.01)["by_period"]["_"]
+    return {p["product"]: p["undelivered_t_per_event"] for p in out["products"]}
+
+
+def test_a_product_that_feeds_the_next_unit_is_not_counted_twice():
+    """All the H2 goes into the ammonia unit, which stops too: only the ammonia is missed, 24 h x 10 t/h."""
+    assert _chain() == {"h2": 0.0, "nh3": pytest.approx(240.0)}
+    assert _chain(restart=8) == {"h2": 0.0, "nh3": pytest.approx(320.0)}
+
+
+def test_only_what_the_loads_miss_of_a_product_in_between_counts():
+    """2 t/h of the H2 are sold: 48 t, and a tank of 48 t (24 h of it) leaves 48 x exp(-1)."""
+    assert _chain(h2_load=2.0)["h2"] == pytest.approx(48.0)
+    assert _chain(h2_load=2.0, h2_tank=48.0)["h2"] == pytest.approx(48.0 * np.exp(-1.0), rel=1e-5)
+
+
+@pytest.mark.parametrize("mttr", [5.0, 60.0])
+def test_the_loads_demand_caps_the_loss_however_long_the_outage(mttr):
+    """A unit that makes 5 t/h of which the loads take 1 t/h (the rest leaves on another way): 1 t/h is missed."""
+    lost, at_mean, gross = _event(_units_net({"hb": 0}, tank=0.0, deliver=1.0), mttr=mttr)
+    assert (lost, at_mean, gross) == (pytest.approx(mttr), pytest.approx(mttr), pytest.approx(5 * mttr))
+
+
+def test_a_snapshot_without_weight_adds_nothing():
+    n = _units_net({"hb": 0}, tank=120.0)
+    n.snapshot_weightings.loc[n.snapshots[7], "stores"] = 0.0
+    assert _event(n)[0] == pytest.approx(120.0 * np.exp(-1.0), rel=1e-5)
+
+
 def test_a_tank_that_does_not_end_where_it_starts_is_named():
-    from services.adequacy.process_loss import TANK_NOT_REPEATING
+    from services.adequacy.process_loss import TANK_LOSES, TANK_NOT_REPEATING
 
     n = _units_net({"hb": 0}, tank=120.0)
     def flags():
@@ -440,7 +484,7 @@ def test_a_tank_that_does_not_end_where_it_starts_is_named():
     # 1 % an hour is lost and made up for: it starts from 120 t as well.
     n.stores.loc["tank", "standing_loss"] = 0.01
     n.stores_t.p["tank"] = -1.2
-    assert flags() == []
+    assert flags() == [TANK_LOSES]          # what it loses less once it is lower is not credited
 
 
 def test_a_link_the_solver_left_a_trace_of_is_no_path():

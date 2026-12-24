@@ -427,7 +427,7 @@ def _study_fmea_modes(
             # rows must keep the worksheet polling and its abort control,
             # which read ``sweep_status``.
             **_sweep_fields(sweep),
-            # LG-13c: the Links the study's own class-B sweep did not evaluate.
+            # LG-13c, E4-17: the Links the study's own class-B sweep did not evaluate.
             **{f"study_{k}": payload[k] for k in ("basis_refused", "unsized") if payload.get(k)},
             # E7-02: what the class-A rows count (a study from before has none).
             **({"scope": counted} if (counted := (payload.get("class_a") or {}).get("scope")) else {}),

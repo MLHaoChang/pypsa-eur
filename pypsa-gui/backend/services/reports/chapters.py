@@ -637,6 +637,7 @@ GRID_RISK_FLAG_WORDS = {
     "lost_production_value_missing": "no lost-production value",
     "several_shortfall_products": "several products, so the EUR cannot be given one value",
     "feedstock_inventory_not_credited": "feedstock tanks are not credited",
+    "tank_standing_loss_counted": "the tank's standing loss is counted in full, so this is conservative",
     "tank_level_not_repeating": "a tank ends the period at another level than it starts from, though the period is "
                                 "taken to repeat",
     "mttr_missing": "no mean time to repair",
@@ -734,9 +735,9 @@ GRID_RISK_BESIDE_WORDS = {"gross_t_per_year": "all output lost",
                           "t_per_year_at_mean_length": "if every outage lasted the repair time exactly"}
 
 
-def grid_risk_beside(cell: dict | None) -> list[str]:
-    return [f"{words}: {fmt_tonnes_year(cell[k])}" for k, words in GRID_RISK_BESIDE_WORDS.items()
-            if (cell or {}).get(k) is not None]
+def grid_risk_beside(cell: dict | None) -> str:
+    return " · ".join(f"{words}: {fmt_tonnes_year(cell[k])}" for k, words in GRID_RISK_BESIDE_WORDS.items()
+                      if (cell or {}).get(k) is not None)
 
 
 #: The lines whose rows the table lists under them (the island's two, one per N-1 site transformer).
@@ -835,7 +836,7 @@ def grid_risk_table(payload: dict, source_path: str):
                     rt, reur = _grid_risk_values(rc)
                     rflags = dict.fromkeys([*r["flags"], *((rc or {}).get("flags") or [])])
                     rows.append([*lead, f"– {r['label']}", rt, reur, "",
-                                 "; ".join([*grid_risk_beside(rc), *(grid_risk_flag_words(f) for f in rflags)]), ""])
+                                 "; ".join(x for x in (grid_risk_beside(rc), *(grid_risk_flag_words(f) for f in rflags)) if x), ""])
         tt, teur = _grid_risk_values(payload["total"]["by_period"].get(p))
         status = "upper bound" + (", incomplete" if payload["total"]["incomplete"] else "")
         rows.append([*lead, "Total", tt, teur, status, "the lines may overlap", ""])

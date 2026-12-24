@@ -195,12 +195,17 @@ def test_a_link_with_no_size_is_named_with_its_reason():
         n.links.at["empty", col] = n.links.at["tie", col]
     codes = lambda: {e["name"]: e["code"] for e in S.class_b_unsized(n)}  # noqa: E731
     assert codes() == {"tie2": S.SIZE_NOT_KNOWN, "empty": S.NO_CAPACITY}
-    n.links_t.p0 = pd.DataFrame(0.0, index=n.snapshots, columns=n.links.index)
+    # Solved, saved and opened again: the file drops the columns that are 0 throughout.
+    n.generators_t.p = pd.DataFrame(50.0, index=n.snapshots, columns=["big_cheap"])
+    n.links_t.p0 = pd.DataFrame(50.0, index=n.snapshots, columns=["tie"])
     n.links.at["tie2", "p_nom_opt"] = 1e-6       # what a frozen solve may leave on it
     assert codes() == {"tie2": S.NOT_BUILT, "empty": S.NO_CAPACITY}
     assert [c["meta"]["name"] for c in S.class_b_contingencies(n)] == ["tie"]
     assert S.unsized_text(S.class_b_unsized(n)) == (
-        "not tested: tie2 (the last solve did not build it); empty (its capacity is 0 MW)")
+        "not tested: tie2 (the last solve did not build it) · empty (its capacity is 0 MW)")
+    # With a basis no study reads as well: named for its size, never nowhere.
+    n.links.at["empty", "outage_rate_basis"] = "EAF"
+    assert codes()["empty"] == S.NO_CAPACITY and S.class_b_scan(n)[1] == []
     n.links.at["tie2", "p_nom_opt"] = 40.0
     assert codes() == {"empty": S.NO_CAPACITY}
     assert [c["meta"]["name"] for c in S.class_b_contingencies(n)] == ["tie", "tie2"]

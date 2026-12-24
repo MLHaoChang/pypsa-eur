@@ -177,6 +177,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
     (modes as ModesPayload | null | undefined)?.sweep_status === 'running' ||
     sweep.isPending
   const unsized = (modes as ModesPayload | null | undefined)?.[studyRows ? 'study_unsized' : 'sweep_unsized'] ?? []
+  const [allUnsized, setAllUnsized] = useState(false)
   type SortK = 'name' | 'occurrence_per_year' | 'severity_eur' | 'criticality_eur_per_year'
   const { rows: filtered, search, setSearch, sortKey, sortDir, onSortClick } =
     useFilterableTable<WorksheetRow, SortK>({
@@ -336,7 +337,11 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         )}
         {unsized.length > 0 && (
           <span className="text-[10px] text-warn" data-testid="sweep-unsized">
-            Not tested: {unsized.map(l => `${l.name} (${l.reason})`).join('; ')}.
+            Not tested: {(allUnsized ? unsized : unsized.slice(0, 5)).map(l => `${l.name} (${l.reason})`).join(' · ')}
+            {unsized.length > 5 && (
+              <button type="button" onClick={() => setAllUnsized(v => !v)} aria-expanded={allUnsized}
+                className="ml-1 underline">{allUnsized ? 'Show fewer' : `(${unsized.length - 5} more) Show all`}</button>
+            )}
           </span>
         )}
         <button onClick={exportCsv}

@@ -313,7 +313,7 @@ def test_the_n_1_rows_say_what_stands_beside_their_tonnes(monkeypatch):
     rows = {r[0]: r for r in ev.tables[C.GRID_RISK].rows}
     notes = rows["– site_trafo out of service"][4].replace("\u00a0", " ")
     assert notes.startswith(
-        "all output lost: 1.25 kt/yr; if every outage lasted the repair time exactly: 0 t/yr; "
+        "all output lost: 1.25 kt/yr · if every outage lasted the repair time exactly: 0 t/yr; "
     )
     assert notes.endswith("though the period is taken to repeat")
     assert "output lost" not in rows["– site_trafo_b out of service"][4]
@@ -333,8 +333,7 @@ def test_a_lower_bound_from_unknown_units_still_says_so():
     )
 
 
-def test_a_lower_bound_line_without_that_reason_keeps_the_generic_words(net, tmp_path):
-    """GK A N28-4: only an outage longer than the period on the same line drops the generic words."""
+def test_a_lower_bound_line_says_that_some_units_are_not_known(net, tmp_path):
     sec = _section(net, _write_campus(tmp_path / "run"))
     ride = next(ln for ln in sec["lines"] if ln["key"] == "ride_through")
     ride["flags"], ride["status"] = ["lower_bound"], "partial"
