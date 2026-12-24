@@ -270,6 +270,7 @@ describe('investment: unresolved needs and history', () => {
     expect(screen.getByTestId('invest-switchgear GRID').textContent).toContain('Bays are counted for the links as drawn.')
     expect(screen.getByTestId('invest-switchgear GRID').textContent).not.toContain(why)
     const line = screen.getByTestId('invest-cable A')
+    expect(line.textContent).not.toContain('0')
     expect(line.textContent).toMatch(/——no\s*not judged$/)
     expect(line.className).not.toMatch(/danger/)
   })
