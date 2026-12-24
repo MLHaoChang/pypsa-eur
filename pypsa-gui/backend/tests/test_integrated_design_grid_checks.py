@@ -359,7 +359,7 @@ def by_hand():
 def test_only_values_with_a_stated_source_are_taken_over(tmp_path):
     theirs(tmp_path, by_hand())
     typed = G.Typed.of(tmp_path)
-    assert (typed.f_hz, set(typed.pcc), set(typed.pf)) == (60, {"sk_min_mva"}, {"it_load"})  # fmt: skip
+    assert (typed.f_hz, set(typed.pcc), set(typed.power_factors)) == (60, {"sk_min_mva"}, {"it_load"})  # fmt: skip
     assert G.Typed.of(tmp_path / "none") == G.Typed()
 
 
