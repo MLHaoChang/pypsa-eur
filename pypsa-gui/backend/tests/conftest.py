@@ -100,6 +100,7 @@ from services.project_context import STUDY_KEYS
 from services.pypsa_service import PyPSAService
 from services.solve_queue import solve_queue
 from services.solver_service import SolverConfig
+from tests import netcdf_guard
 
 
 _RESULTS_DIR = _BACKEND / "test-results"  # uploaded as the shard artifact in CI
@@ -297,6 +298,19 @@ def _drop_undeclared_state_keys() -> list[str]:
             stray.add(str(key))
             del ctx.solver_state[key]
     return sorted(stray)
+
+
+netcdf_guard.install()
+
+
+@pytest.fixture(autouse=True)
+def netcdf_under_the_lock():
+    """Fail the test whose app code used a netCDF file without the lock."""
+    yield
+    unlocked = netcdf_guard.take()
+    assert not unlocked, (
+        f"netCDF used without PyPSAService.get_netcdf_io_lock(): {unlocked}. HDF5 is "
+        "not thread-safe: two threads in it at once end the server without a log line.")
 
 
 @pytest.fixture(autouse=True)
