@@ -3,6 +3,7 @@
   "state": "none",
   "text": "No integrated design has been run for this project yet.",
   "stored_at": null,
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -14,6 +15,7 @@
   "state": "unreadable",
   "text": "The stored result cannot be read. A new run replaces it.",
   "stored_at": null,
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -25,6 +27,7 @@
   "state": "other_version",
   "text": "The stored result comes from another version of the app and cannot be read. A new run replaces it.",
   "stored_at": null,
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -36,6 +39,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -488,6 +492,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -931,6 +936,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -1370,6 +1376,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -1830,6 +1837,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -2380,6 +2388,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -2871,6 +2880,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -3389,6 +3399,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -3632,6 +3643,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -3898,6 +3910,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -4393,6 +4406,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -4659,6 +4673,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -5148,6 +5163,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -5746,6 +5762,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -6426,6 +6443,7 @@
   "state": "out_of_date",
   "text": "This result is out of date: the project has changed since the run. Run the integrated design again.",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [
@@ -6884,6 +6902,7 @@
   "state": "out_of_date",
   "text": "This result is out of date: an app update changed the calculation since the run. Run the integrated design again.",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [
    "the app’s own calculation"
   ],
@@ -7338,6 +7357,7 @@
   "state": "unknown",
   "text": "It cannot be checked whether this result still fits the project. Run the integrated design again to be sure.",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -7790,6 +7810,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
@@ -8341,6 +8362,7 @@
   "state": "current",
   "text": "",
   "stored_at": "2026-12-23T00:00:00+00:00",
+  "taken_at": null,
   "because": [],
   "changed": {
    "rows": [],
