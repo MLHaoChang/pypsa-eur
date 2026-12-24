@@ -11,3 +11,4 @@
 * Feat(pypsa-gui): Where one machine's assumed failure data decide a goal, the result says whether that machine's own data can settle it, or which other machines matter too.
 
 * Change(pypsa-gui): The note on a sun or wind unit that has both an availability over time and failure data is written in plain words. It says when applying both is right, and Guided shows it as a hint with a link to the asset, no longer as a point to check.
+* Fix(pypsa-gui): The reserve margin search no longer says that a goal is out of reach without trying the largest margin the site can have. This happened when its first step went past 500 %.

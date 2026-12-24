@@ -510,11 +510,17 @@ def test_no_typed_rate_would_change_the_shipped_microgrids_margin(template):
 def test_the_margin_loop_runs_on_the_shipped_microgrid(client, install_network):
     from project_templates import eh_templates as T
 
-    _loop_setup(client, install_network, T.BUILDERS["eh_microgrid"]())
-    r = client.post(
-        "/api/results/margin_loop",
-        json={"target_lole_h": 3.0, "draws": 50, "seed": 1, "max_solves": 2},
-    )
+    n = T.BUILDERS["eh_microgrid"]()
+    ask = {"target_lole_h": 3.0, "draws": 50, "seed": 1, "max_solves": 2}
+    _loop_setup(client, install_network, n)
+    # E4-49: as shipped, the hospital's feeder is on assumed data whose bad case alone
+    # misses the goal. The loop starts once the user enters the feeder's own data.
+    r = client.post("/api/results/margin_loop", json=ask)
+    assert r.status_code == 422 and "hospital_feeder" in r.json()["detail"], r.text
+    n.links.loc["hospital_feeder", ["outage_rate_value", "mttr_hours"]] = [0.0001, 10.0]
+    n.links.at["hospital_feeder", "outage_rate_basis"] = "FOR"
+    _loop_setup(client, install_network, n)
+    r = client.post("/api/results/margin_loop", json=ask)
     assert r.status_code in (200, 202), r.text
     body = _poll(client)
     assert body["status"] == "met", body
