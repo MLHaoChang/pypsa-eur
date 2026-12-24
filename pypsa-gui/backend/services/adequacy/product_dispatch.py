@@ -42,7 +42,8 @@ from services.adequacy.product_system import (
 )
 from services.adequacy.product_units import State, Units
 
-# Every module that solves loads it: it sets HiGHS for whole-number decisions (E1-39). The plan here has none.
+# Every module that solves loads it: it sets HiGHS for whole-number decisions (E1-39). It doesn't reach the solver used
+# here, and its own switch logs a line for every solve, so ``solve_whole`` sets the same option itself.
 from services.solver import whole_numbers  # noqa: F401
 
 __all__ = [
