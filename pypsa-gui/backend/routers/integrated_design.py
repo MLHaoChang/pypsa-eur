@@ -31,8 +31,8 @@ router = APIRouter()
 MOST_FILE_BYTES = 20_000_000
 
 
-def stored_design(proj: AuthorizedProject) -> dict:
-    """The body of the read, for the report and the assistant too."""
+def stored_design(proj: AuthorizedProject, most_inputs: int = words.MOST_ROWS) -> dict:
+    """The body of the read, for the report and the assistant too. ``most_inputs``: how many assumed inputs it lists."""
     try:
         path = project_meta.meta_path(proj.directory)
         if path.exists() and path.stat().st_size > MOST_FILE_BYTES:
@@ -40,7 +40,7 @@ def stored_design(proj: AuthorizedProject) -> dict:
             return words.CANNOT_BE_READ
         ctx = study_chain._resident(proj.name, proj.registry_key)
         now = inputs.now(proj.directory, ctx)
-        out = words.view(store.read(proj.directory, now))
+        out = words.view(store.read(proj.directory, now), most_inputs)
         # What cannot be written as JSON would fail after this function, where nothing catches it.
         json.dumps(out, allow_nan=False, ensure_ascii=False).encode()
         return out

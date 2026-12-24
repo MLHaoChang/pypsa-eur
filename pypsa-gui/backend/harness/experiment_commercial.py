@@ -81,7 +81,8 @@ def _finite(value):
 def _validate(record, data):
     try:
         if (
-            set(data) != set(_new(record))
+            set(data) - {"irr_note"} != set(_new(record))
+            or not isinstance(data.get("irr_note", ""), str)
             or type(data["version"]) is not int
             or data["version"] != 1
             or data["adapter"] != ex.COMMERCIAL_STEP_ADAPTER
@@ -325,6 +326,10 @@ def _observe(record, ledger):
             else None,
             last_error=None,
         )
+        # The step's warning on an IRR that hangs on its early income (`ic_sensitivity.run_queued`).
+        for text in manifest.get("warnings") or []:
+            if str(text).startswith("IRR: "):
+                data["irr_note"] = str(text)[len("IRR: ") :]
     except (
         ValueError,
         KeyError,
@@ -379,6 +384,7 @@ def _view(record, data):
         out.update(
             npv=data["npv"],
             irr=data["irr"],
+            **{k: data[k] for k in ("irr_note",) if k in data},
             currency=data["currency"],
             evidence_kind=EVIDENCE_KIND,
             metric_basis="absolute",
@@ -614,6 +620,7 @@ def comparison_case(root, record, out):
                     npv=data["npv"],
                     irr=data["irr"],
                     currency=data["currency"],
+                    **{k: data[k] for k in ("irr_note",) if k in data},
                 )
                 basis = {
                     "evidence_kind": EVIDENCE_KIND,
@@ -626,7 +633,7 @@ def comparison_case(root, record, out):
             result_available=False,
             last_error="experiment_source_unavailable",
         )
-        for key in ("key", "npv", "irr", "currency"):
+        for key in ("key", "npv", "irr", "irr_note", "currency"):
             out.pop(key, None)
     return out, basis
 

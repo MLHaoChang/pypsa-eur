@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react'
+import { ResultsFilterProvider } from './filterContext'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
@@ -178,11 +179,13 @@ beforeEach(() => {
   vi.mocked(networkApi.getInvestmentPeriods).mockReset().mockResolvedValue({ periods: [], weightings: [] })
 })
 
-function renderPage() {
+function renderPage(selectedPeriod: number | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <Dispatch />
+      <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod }}>
+        <Dispatch />
+      </ResultsFilterProvider>
     </QueryClientProvider>,
   )
 }
@@ -450,4 +453,20 @@ it('a 500 still toasts and shows the unavailable state (UX 31)', async () => {
   } finally {
     vi.mocked((await import('../../api/displayedResults')).displayedResultsApi.dispatch).mockReset()
   }
+})
+
+it('the electrolyser heatmap shows links that make hydrogen, not a fuel cell that draws it', async () => {
+  const link = (name: string, bus0: string, bus1: string) => ({ name, bus0, bus1, carrier: 'H2' })
+  vi.mocked(networkApi.getBuses).mockResolvedValue([{ name: 'el', carrier: 'AC' }, { name: 'h2', carrier: 'H2' }] as never)
+  vi.mocked(resultsApi.getLinkResults).mockResolvedValue({
+    index: ['2030-01-01T00:00:00', '2030-01-01T01:00:00'], columns: ['ely', 'cell'], data: [[5, 3], [4, 2]], periods: [2030, 2030] } as never)
+  vi.mocked(networkApi.getLinks).mockResolvedValue([link('ely', 'el', 'h2'), link('cell', 'h2', 'el')] as never)
+  renderPage(2030)
+  await screen.findByText(/Electrolyzer heatmap/)
+  cleanup()
+  vi.mocked(networkApi.getLinks).mockResolvedValue([link('cell', 'h2', 'el')] as never)
+  renderPage(2030)
+  await vi.waitFor(() => expect(networkApi.getLinks).toHaveBeenCalledTimes(2))
+  await new Promise(r => setTimeout(r, 300))
+  expect(screen.queryByText(/Electrolyzer heatmap/)).toBeNull()
 })

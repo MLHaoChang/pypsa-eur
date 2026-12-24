@@ -182,6 +182,15 @@ export interface ModelAssignmentRow {
   records: string
   status: string
   note: string
+  /** A load only, from the case's manifest: its kind (gridspine `LOAD_KINDS`; null: not stated) and who said so
+   *  (`user` or `template`: the campus file; `site_facts`: the project; null: nobody was asked; `not_recorded`: an
+   *  older case, which has no `load_kind` field when it does not hold the kind either). */
+  load_kind?: string | null
+  kind_source?: string | null
+  /** The template's kind in the campus file and the project's kind today, when they differ: neither was used. */
+  contradicts?: { campus_file: string; site_facts: string }
+  /** An IT load: the assumed electronic share of its load model (`Fel`). */
+  assumed_fel?: number
 }
 
 export interface PsseBundle {
@@ -192,7 +201,18 @@ export interface PsseBundle {
   size: number
   /** PSS/E cases only: the per-unit model assignment; null when the case has none (an older run). */
   assignment?: ModelAssignmentRow[] | null
+  /** PSS/E cases only: false when the case was written before load kinds, so every load in it has data-centre
+   *  load parameters; null when it has no load to say it of. */
+  load_kinds_known?: boolean | null
+  /** PSS/E cases only: the gensets that lack a governor or any dynamic model; null when none does. */
+  incomplete?: PackIncomplete | null
+  /** PSS/E cases only: whether the case holds the campus's capacitor banks and shunt reactors. `left_out`: written
+   *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
+  shunts?: 'written' | 'left_out' | 'none' | 'unknown'
 }
+
+/** Why a PSS/E pack gives no frequency result: gensets written without a governor, and without any dynamic model. */
+export interface PackIncomplete { no_governor?: string[]; no_dynamics?: string[]; why?: string }
 
 /** `GET /psse`: the latest campus run's PSS/E bundles. `skipped` and `error` say why a run wrote none. */
 export interface PsseBundles {
@@ -250,8 +270,9 @@ export interface EmtJudgment {
   run_stale?: boolean
   cases?: EmtJudgmentCase[]
   status_counts?: Record<string, number>
-  /** The read-back header; `plant_ratings` (GC-28) is set only for a pack written with plant ratings. */
-  header?: { plant_ratings?: string | null } | null
+  /** The read-back header; `plant_ratings` (GC-28) is set only for a pack written with plant ratings, `incomplete`
+   *  only for a pack in which a genset has no governor or no dynamic model. */
+  header?: { plant_ratings?: string | null; incomplete?: PackIncomplete | null } | null
 }
 
 /** One value a PowerFactory (DGS) case could not carry, from the case's manifest. */
@@ -726,9 +747,26 @@ export interface CampusMilp {
   stale: boolean
 }
 
+/** What the campus file holds differently from the island settings, or why an edit did not reach it. */
+export interface IslandNote {
+  /** The unit's name, or "requirements". */
+  unit: string | null
+  /** The setting; null for a unit's whole control block. */
+  field?: string | null
+  settings?: number | string | boolean | (number | string)[] | null
+  campus?: number | string | boolean | (number | string)[] | null
+  /** Instead of a setting: why nothing was carried over. */
+  reason?: string
+}
+
 export interface CampusState {
   campus_yaml: string | null
+  /** `{element name: load kind}`: what the project knows of a load whose campus file does not state its kind. */
+  site_load_kinds?: Record<string, string>
   skipped: string[]
+  island_notes?: IslandNote[]
+  /** Why the run does not describe the island settings of now; null when it does. */
+  island_out_of_date?: string | null
   profiles: Record<string, string>
   settings: CampusSettings | null
   results: CampusResults | null
@@ -947,6 +985,8 @@ export interface IslandTable {
    *  shown as the whole line; present only when a cable has `r_basis`
    *  (LG-05, GK A R3). */
   cable_r_basis?: string
+  /** A sentence on how to read the table, shown above it (below a summary). */
+  note?: string
 }
 
 export interface IslandReport { caveat: string; tables: IslandTable[]; missing: string[] }
@@ -1009,6 +1049,8 @@ export interface CutTrial {
   objective: number | null
   refreshed?: RefreshedRating[]
   verdict: string
+  /** What the verdict was read from; absent on an older trial, whose stored "pass" only meant that no cut was proposed. */
+  judged?: { passes?: boolean; results: number; not_judged: string[] }
 }
 
 /** One GFM converter's settings (gridspine `gfm_tuning._settings_of`). */
@@ -1978,6 +2020,12 @@ export function isNoAnswer(err: unknown): boolean {
 export function isOtherKind(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 409
 }
+
+/** The campus routes refuse a project that is not a hub with this kind (409); any other refusal, a campus run
+ *  that moved while a bound view was read among them, is said as it is (A5.2 S6c, S6d). */
+export const isWrongProjectKind = (e: unknown) => isOtherKind(e)
+  && (e as { response?: { data?: { detail?: { error_kind?: string } } } }).response?.data?.detail?.error_kind
+    === 'campus_wrong_project_kind'
 
 /** The island sidecar changed since it was read: a 409 whose
  *  `detail.error_kind` is `island_config_changed` (PATCH or PUT with a stale

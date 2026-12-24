@@ -999,7 +999,16 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
             golden["payload"][key][1], abs=2e-3
         )
         got["payload"][key] = golden["payload"][key]
+    # What a verdict on one period needs (E4-11). With one period there is no list
+    # and no worst period, and the period's own figures are the plan's.
+    assert got["payload"].pop("stages") is None
+    assert got["payload"].pop("worst_stage") is None
     for label, row in got["payload"]["by_period"].items():
+        assert row.pop("years") == pytest.approx(got["payload"]["horizon_years"])
+        assert row.pop("resolution_floor_h") == got["payload"]["resolution_floor_h"]
+        assert {x["name"] for x in row.pop("rare_outages")} == {"gen_a", "gen_b"}
+        assert row.pop("drawn_lole_ci")[0] == row["lole_ci"][0]
+        assert row.pop("event_h") > 0.0
         for key in ("lole_ci", "eue_ci"):
             pinned = golden["payload"]["by_period"][label][key]
             assert row[key] == pytest.approx(pinned, abs=2e-3)

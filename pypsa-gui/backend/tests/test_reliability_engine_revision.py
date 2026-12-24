@@ -118,12 +118,23 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
 
 
 @pytest.mark.parametrize(
-    "made_with, old", [(None, True), (3, True), (4, True), (5, False)]
+    "made_with, by_period, old",
+    [
+        (None, {"ALL": {}}, True),
+        (3, {"ALL": {}}, True),
+        (4, {"ALL": {}}, True),
+        (5, {"ALL": {}}, False),
+        (5, {"2030": {}, "2035": {}}, True),
+        (5, None, True),
+        (6, {"2030": {}, "2035": {}}, False),
+    ],
 )
-def test_an_older_pass_is_old_on_any_network(made_with, old):
+def test_an_older_pass_is_old_on_any_network(made_with, by_period, old):
     # Revision 3: a pass may rest on an outage the runs hardly held. Revision 5: on supply without failure data.
+    # Revision 6: on the average of several periods, or of an unknown number of them.
     def rec(verdict):
-        sections = {"certification": {"payload": {"verdict": verdict}}}
+        payload = {"verdict": verdict, "by_period": by_period}
+        sections = {"certification": {"payload": payload}}
         report = {"mc_lole_h": 1.0, "sections": sections}
         return _record(report=report, **{R.ENGINE_KEY: made_with})
 
@@ -400,6 +411,56 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
 
 
+def test_every_revision_has_its_rule():
+    """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
+    without a study that it alone marks is a rule lost on the way. Add yours here."""
+
+    def passed(*periods):
+        payload = {"verdict": "pass", "by_period": {p: {} for p in periods}}
+        sections = {"certification": {"payload": payload}}
+        return {"mc_lole_h": 1.0, "sections": sections}
+
+    fed = {
+        "certification": {
+            "payload": {"verdict": "fail", "critical_feeders": [{"name": "f"}]}
+        }
+    }
+    marked_by = {
+        2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
+        4: ({**passed("ALL"), "sections": fed}, _net()),
+        5: (passed("ALL"), _net()),
+        6: (passed("2030", "2035"), _net()),
+    }
+    # 3 marked every "pass", as 5 does, so no study is marked by it alone any more.
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3}
+    for revision, (report, net) in marked_by.items():
+        for made_with, old in ((revision - 1, True), (revision, False)):
+            rec = _record(report=report, **{R.ENGINE_KEY: made_with})
+            assert R.outdated(rec, net) is old, (revision, made_with)
+
+
+def test_a_staged_pass_names_the_rule_as_the_cause():
+    sections = {
+        "certification": {
+            "payload": {"verdict": "pass", "by_period": {"2030": {}, "2035": {}}}
+        }
+    }
+    staged = {"report": {"mc_lole_h": 1.0, "sections": sections}}
+    assert R.cause_text(staged) == f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}"
+    assert R.cause_text({"report": {"mc_lole_h": 1.0}}) == R.CORRECTED_TEXT
+
+
+@pytest.mark.parametrize(
+    "by_period, named",
+    [({"ALL": {}}, False), ({}, True), ([1], True), (None, True)],
+)
+def test_only_a_pass_of_several_or_unknown_periods_names_the_rule(by_period, named):
+    payload = {"verdict": "pass", "by_period": by_period}
+    sections = {"certification": {"payload": payload}}
+    record = {"report": {"mc_lole_h": 1.0, "sections": sections}}
+    assert (R.STAGES_TEXT in R.cause_text(record)) is named
+
+
 # ── a changed end of an assumed range ─────────────────────────────────────
 
 
@@ -455,7 +516,8 @@ def test_a_study_that_only_a_changed_range_marks_says_so(open_project, monkeypat
         "Out of date: an app update changed the assumed failure data that this study used. Run the study again to "
         "refresh."
     )
-    passed = {"sections": {"certification": {"payload": {"verdict": "pass"}}}}
+    payload = {"verdict": "pass", "by_period": {"ALL": {}}}
+    passed = {"sections": {"certification": {"payload": payload}}}
     older = {**rec, R.ENGINE_KEY: 3, "report": {**rec["report"], **passed}}
     assert R.cause_text(older) == R.CORRECTED_TEXT
 

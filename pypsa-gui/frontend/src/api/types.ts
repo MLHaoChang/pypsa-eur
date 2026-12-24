@@ -900,16 +900,21 @@ export interface CompareStudy {
   state: 'current' | 'out_of_date'
   // EUR, excluding shed load; per year when period_basis is single_period.
   cost_at_target_eur: number | null
+  // The cost is withheld: an older rule worked it out.
+  cost_out_of_date?: boolean
   period_basis: string | null
   // Unserved energy reached and allowed, ‱ of demand.
   achieved_ens_permyriad: number | null
   ens_cap_permyriad: number | null
-  // Expected loss of load, h per year.
+  // Expected loss of load, h per year; the worst period's on a staged plan.
   mc_lole_h: number | null
   // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
   // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
   verdict?: string | null
+  worst_period?: string | null
+  // A period of the stored study cannot be read: no hours, no verdict.
+  periods_unreadable?: boolean
 }
 
 // ── Results-Summary types (Compare Scenarios v2) ─────────────────────────────
@@ -1025,6 +1030,8 @@ export interface EmissionsComparison {
   total_kt: CarrierPeriodValue
   by_carrier_kt: Record<string, CarrierPeriodValue>
   intensity_kg_per_mwh: CarrierPeriodValue
+  /** Set while a fuel unit states no efficiency, so the figures are too low (E5-34). */
+  efficiency_note?: string | null
 }
 
 export interface CarrierEconomics {
@@ -1155,6 +1162,8 @@ export interface ResultsSummary {
   is_multi_period: boolean
   periods: number[]
   has_solve: boolean
+  /** The stored solve is from before a corrected solve rule that reaches this project. */
+  solve_outdated?: boolean
   capacity: CapacityComparison | null
   dispatch: DispatchComparison | null
   loading: LoadingComparison | null
@@ -1168,6 +1177,10 @@ export interface ResultsSummary {
 export interface SaveResult {
   saved: string; path: string
   ts_columns_saved: number; bus_count: number; snapshot_count: number
+  /** Set when the save could not copy the source project's side files. */
+  side_files_warning?: string
+  /** Save As / Save a Copy only: why the copy has no grid study, a sentence for the user. */
+  grid_study_warning?: string
 }
 export interface BundleImportResult {
   imported: string; summary: ImportSummary
@@ -1436,6 +1449,8 @@ export interface InvestmentCaseReport {
   case_id: string
   reference_design_id?: string | null
   assumptions_hash: string
+  /** When the run stored this report (epoch seconds); absent on one stored before the field. */
+  created_at?: number | null
   packs?: Record<string, string>
   cost_at_target_eur?: number | null
   excludes_shed_cost?: true

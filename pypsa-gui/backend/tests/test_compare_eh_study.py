@@ -87,6 +87,27 @@ def test_an_unchanged_child_shows_the_bases_numbers(client, studied):
     assert _listed(client)["Tool What If"]["study_finished"] is True
 
 
+def test_an_older_study_with_unserved_energy_withholds_its_cost(
+    client, studied, monkeypatch
+):
+    """Over several periods it took too much off for unserved energy (E1-28)."""
+    from routers import compare
+
+    record = {
+        "status": "done",
+        "report": REPORT | {"period_basis": "npv_multi_period"},
+    }
+    monkeypatch.setattr(
+        compare, "_saved_results_state", lambda _d: {"eh_study_record": record}
+    )
+    study = _study(client, "Tool Baseline")
+    assert (study["cost_at_target_eur"], study["cost_out_of_date"]) == (None, True)
+    record["report"]["tea"] = {"electricity_only": True}
+    study = _study(client, "Tool Baseline")
+    assert study["cost_at_target_eur"] == REPORT["cost_at_target_eur"]
+    assert study["cost_out_of_date"] is False
+
+
 def test_a_child_edited_after_the_study_reads_out_of_date(client, studied):
     from services import project_registry
     from services import chat_tools
@@ -128,6 +149,18 @@ def test_the_studys_own_verdict_is_passed_on(client, eh_base, verdict):
     assert _study(client, "Tool Baseline")["verdict"] == verdict
 
 
+@pytest.mark.parametrize("stored", ["certified", 1, ["pass"]])
+def test_a_verdict_the_app_does_not_know_is_not_passed_on(client, eh_base, stored):
+    report = {
+        **REPORT,
+        "certified": False,
+        "sections": {"certification": {"payload": {"verdict": stored}}},
+    }
+    eh_base.ctx.solver_state["eh_study"] = {"status": "done", "report": report}
+    assert client.post("/api/projects/Tool Baseline").status_code == 200
+    assert _study(client, "Tool Baseline")["verdict"] is None
+
+
 def test_a_project_without_a_study_has_none(client, eh_base):
     assert client.post("/api/projects/Tool Baseline").status_code == 200
     assert _study(client, "Tool Baseline") is None
@@ -147,3 +180,50 @@ def test_a_child_reads_out_of_date_when_its_parents_template_changed(client, stu
     os.utime(marker, (later, later))
     assert _study(client, "Tool What If")["state"] == "out_of_date"
     assert _study(client, "Tool Baseline")["state"] == "current"  # its own marker
+
+
+def _stage(period, years, hours, verdict):
+    return {
+        "period": period,
+        "years": years,
+        "lole_h_per_year": hours,
+        "lole_ci_h_per_year": [hours, hours],
+        "verdict": verdict,
+    }
+
+
+@pytest.mark.parametrize("damaged", [None, "years", "name"])
+def test_a_staged_study_shows_its_worst_period_beside_the_verdict(
+    client, eh_base, damaged
+):
+    """E4-11: 2.92 h per year on average, 4.38 in 2035, goal 3: the figure beside "Fail" is 2035's. A
+    study whose periods cannot be read has neither hours nor a verdict, whatever word it stores."""
+    stages = [_stage("2030", 5.0, 0.0, "pass"), _stage("2035", 10.0, 4.38, "fail")]
+    payload = {"stages": stages, "worst_stage": stages[1]}
+    if damaged == "years":
+        stages[0]["years"] = None
+    if damaged == "name":  # half a surrogate pair: no answer could carry it
+        stages[1]["period"] = "2035\ud800"
+    ctx = eh_base.ctx
+    ctx.solver_state["eh_study"] = {
+        "status": "done",
+        "report": {
+            **REPORT,
+            "mc_lole_h": 2.92,
+            "certified": damaged is not None,
+            "sections": {"certification": {"payload": payload}},
+        },
+        "network_revision": int(ctx.network_revision or 0),
+        "finished_at": time.time(),
+    }
+    assert client.post("/api/projects/Tool Baseline").status_code == 200
+    study = _study(client, "Tool Baseline")
+    seen = (
+        study["mc_lole_h"],
+        study["certified"],
+        study["worst_period"],
+        study["periods_unreadable"],
+    )
+    assert seen == (
+        (None, None, None, True) if damaged else (4.38, False, "2035", False)
+    )
