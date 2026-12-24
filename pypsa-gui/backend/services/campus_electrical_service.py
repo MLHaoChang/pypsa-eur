@@ -667,6 +667,36 @@ def _tie_open(run: Path) -> bool:
     return pcc.get("tie_normally_open") is True
 
 
+#: The note of an outage check from before an open connection was left unjudged, and of a run whose campus file
+#: does not say whether the connection is open.
+OPEN_TIE_NOT_RECORDED = ("The connection to the grid is normally open, and this campus run is from before the outage "
+                         "check took that into account: rerun the campus study.")
+CAMPUS_UNREADABLE = "The campus file of this run cannot be read: rerun the campus study."
+
+
+def planning_not_judged(run: Path, meta: dict) -> str | None:
+    """Why the outage check ``meta`` of ``run`` is no result: its connection is normally open (the run's own
+    campus file) and the check does not say so, or that file cannot be read. None when it counts."""
+    try:
+        open_ = (cs._run_campus_spec(run)["campus"].get("pcc") or {}).get("tie_normally_open", False)
+    except (ContractError, OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError):
+        return CAMPUS_UNREADABLE
+    if not isinstance(open_, bool):
+        return CAMPUS_UNREADABLE
+    reason = meta.get("not_judged_reason")
+    return OPEN_TIE_NOT_RECORDED if open_ and not (isinstance(reason, str) and reason.strip()) else None
+
+
+def _planning_results(run: Path) -> dict | None:
+    """The outage check for ``get_state`` (``_gc03_results``); one that is no result (``planning_not_judged``)
+    reads "unknown" with the reason, without its figures."""
+    out = _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV})
+    if out is None or out["verdict"] == "error":
+        return out
+    why = planning_not_judged(run, out)
+    return {"verdict": "unknown", "not_judged_reason": why, "rows": []} if why else out
+
+
 def _strength(run: Path, profile: str, profile_dirs) -> None:
     """SCR, ESCR and WSCR per PoC and stage, intact and worst outage (``campus_study.strength_campus``):
     the CSVs and the summary in ``STRENGTH_META``, or the reason in ``STRENGTH_ERROR``. A normally open
@@ -1348,7 +1378,7 @@ def _results(run: Path):
         # GC-08: the SSTI UIF screen and the sub-synchronous scan (``_ssti_screens_results``).
         "ssti_screens": _ssti_screens_results(run),
         # GC-03: the planning-criteria screen (TRGC 15) and SCR/ESCR/WSCR per PoC and stage.
-        "planning": _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV}),
+        "planning": _planning_results(run),
         "strength": _gc03_results(run, STRENGTH_META, STRENGTH_ERROR,
                                   {"rows": cs.STRENGTH_CSV, "groups": cs.STRENGTH_GROUPS_CSV}),
         # LOAD-PF-1: the checks again at a lower load power factor and at 1.0; no rows when every load's was given.
