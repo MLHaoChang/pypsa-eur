@@ -22,6 +22,7 @@ from services.solver import (
     candidate_start,
     committable_ramp,
     ramp_limits,
+    stopped_solves,
     whole_numbers,
 )
 from services.solver.cfe_constraint import converters_reach
@@ -94,6 +95,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
     "converter_period_weights": (1, _converter_period_weights),
+    stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
 }
 
 
