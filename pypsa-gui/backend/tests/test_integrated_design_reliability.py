@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import pypsa
 import pytest
 
 import project_templates.eh_templates as T
@@ -224,6 +225,19 @@ def test_a_stopped_run_gives_no_figure():
         fleet(stopped=lambda: True).look(NONE, 1)
 
 
+def test_the_true_hours_are_seldom_outside_the_range():
+    """A generator behind a feeder, 300 seeds with some ten short weeks each: at most 5 % miss on either side."""
+    own = behind(("f", 0.01, 24.0), units=("g2",))
+    units = [G1, unit("g2", 0.05, mw=4.0)]
+    true, above, below = 8760 * 0.01 * 0.05, 0, 0
+    for seed in range(300):
+        f = fleet(units, pockets=[own], seed=2 * seed, confirming=1000)
+        got = f.confirm(NONE).hours.held
+        above += true > got.high
+        below += true < got.low
+    assert above <= 15 and below <= 15
+
+
 # --- from a network -------------------------------------------------------------------------------------------------
 
 
@@ -282,3 +296,36 @@ def test_the_best_help_is_that_of_batteries_that_never_fail(fail):
     kw = dict(demand_mwh=1.0, batteries_fail=fail)
     f = R.fleet_of(got.network, SolverConfig(), got.members, **kw)
     assert f.inputs.storage and any(s.q > 0 for s in f.inputs.storage) is fail
+
+
+@pytest.mark.parametrize("feeder_mw", [20.0, 2.0])
+def test_a_park_on_offer_behind_a_feeder_against_the_exact_hours(feeder_mw):
+    """A bus of 4 MW behind a feeder that is out a twentieth of the time, and a park there that covers it in every
+    second hour. The site's one machine never fails. A feeder of 2 MW never carries the bus alone."""
+    n = pypsa.Network()
+    n.set_snapshots(range(24))
+    n.snapshot_weightings.loc[:] = 365.0
+    for bus in ("main", "stays_on"):
+        n.add("Bus", bus, carrier="AC")
+    n.buses["eh_critical"] = n.buses.index == "stays_on"
+    data = dict(mttr_hours=24.0, outage_rate_basis="FOR")
+    n.add("Generator", "g", bus="main", p_nom=50.0, carrier="e", outage_rate_value=0.0, **data)  # fmt: skip
+    n.add("Link", "feeder", bus0="main", bus1="stays_on", p_nom=feeder_mw, outage_rate_value=0.05, **data)  # fmt: skip
+    n.add("Load", "rest", bus="main", p_set=6.0)
+    n.add("Load", "must_run", bus="stays_on", p_set=4.0)
+    n.add("Generator", "park", bus="stays_on", p_nom=4.0, carrier="solar", p_max_pu=[0.0, 1.0] * 12)  # fmt: skip
+    f = R.fleet_of(n, SolverConfig(), {"park": ("park",)}, demand_mwh=87_600, batteries_fail=True)  # fmt: skip
+    share = 0.05 if feeder_mw > 4 else 1.0
+    for units, dark in ((NONE, 8760), (C.UnitSet({"park": 1}), 4380)):
+        got = f.look(units, 1).hours.held
+        assert got.low <= share * dark <= got.high
+        assert got.value == pytest.approx(share * dark, rel=0.08)
+
+
+def test_a_park_that_gives_more_than_its_bus_takes_is_refused_by_name():
+    n = T.BUILDERS["eh_datacenter"]()
+    got = offer(n, SolverConfig())
+    w = got.network
+    w.add("Generator", "park", bus="it_bus", p_nom=500.0, carrier="solar")
+    with pytest.raises(R.NotSupported, match="park can give more than .* takes"):
+        R.fleet_of(w, SolverConfig(), got.members, demand_mwh=1.0, batteries_fail=True)

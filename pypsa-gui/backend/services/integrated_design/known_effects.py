@@ -17,7 +17,7 @@ from services.adequacy import board_faults as B
 from services.adequacy.bop import BOP_LIBRARY
 from services.integrated_design import contracts as C
 
-TRIP, NOT_CLEARED = "protection_trip", "fault_not_cleared"
+TRIP, NOT_CLEARED, COOLING = "protection_trip", "fault_not_cleared", "cooling"
 
 #: The bad end of the values: a fault of a board per breaker on it, a trip without a fault once in 15 years for 4 h, and
 #: a breaker that alone feeds a load once in 210 years for 168 h (``.scratch/integrated-design/issues/
@@ -26,6 +26,8 @@ BAD_END = B.Rates(B.BUS_YEARS_BAD, trip_hours=4 / 15, load_breaker_hours=168 / 2
 #: A fault that its breaker does not clear: the electrical faults of one branch in a year, the share not cleared at its
 #: bad end, and the hours to restore the board.
 FAULTS_A_BRANCH, NOT_CLEARED_SHARE = 0.02, 0.06
+#: Hours a year of a cooling plant whose load needs two of its three units (the same condition).
+COOLING_H = 0.2
 RESTORE_H = BOP_LIBRARY["protection_restore"].mttr_hours
 
 
@@ -83,6 +85,15 @@ def of(n, *, outside: Collection[str], loads_mwh: Mapping[str, float]) -> dict[s
             not_cleared * every / C.HOURS_A_YEAR,
             f"{FAULTS_A_BRANCH:g} faults a year on each branch, {NOT_CLEARED_SHARE:.0%} of them not cleared, "
             f"{RESTORE_H:g} h to restore the board",
+        ),
+        (
+            # No load of a network says whether it stops without cooling, so every site has this line.
+            COOLING,
+            "Failure of the cooling: the project does not say whether a load stops without it. A fault that stops all "
+            "chillers at once is not counted, as no published figure was found",
+            COOLING_H,
+            COOLING_H * every / C.HOURS_A_YEAR,
+            f"{COOLING_H:g} h a year where two of three cooling units are needed",
         ),
     )
     out = {"lole": [], "eens": []}

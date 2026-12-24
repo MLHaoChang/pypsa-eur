@@ -1546,6 +1546,8 @@ NOTE_CALLERS = {
     ("services/study_chain/bundle_chain.py", "maintenance_note"),
     ("services/study_chain/bundle_chain.py", "mw_note_field"),
     ("services/results_workbook/views_adequacy.py", "maintenance_note"),
+    # The integrated design: the note keeps every figure undecided.
+    ("services/integrated_design/engine.py", "maintenance_note"),
 }
 
 

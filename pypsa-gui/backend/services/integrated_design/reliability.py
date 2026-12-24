@@ -135,7 +135,10 @@ class Fleet:
         stopped: Callable[[], bool] = lambda: False,
         a_look: int = S.DRAWS_A_LOOK,
         confirming: int = S.CONFIRMING_DRAWS,
+        behind: Mapping[str, str] | None = None,
     ):
+        """``behind``: the must-stay-on bus (the name of its pocket) that each park behind a feeder stands at."""
+        self.behind = dict(behind or {})
         self.inputs, self.members = inputs, dict(members)
         self.seed, self.stopped = seed, stopped
         self.a_look, self.confirming = a_look, confirming
@@ -211,7 +214,7 @@ class Fleet:
                 inputs,
                 # What a park gives is taken off the load beforehand, so one that is not there gives it back.
                 residual=np.sum([inputs.residual, *parks], axis=0),
-                pockets=tuple(_without(p, out) for p in inputs.pockets),
+                pockets=tuple(self._without(p, out) for p in inputs.pockets),
             ),
             draws=size,
             # Made anew for every call: the sampler spawns from it, so a kept one would give other draws.
@@ -220,15 +223,20 @@ class Fleet:
             exclude_storage=out & self._stores,
         )
 
-
-def _without(p: mc.PocketSpec, out: frozenset[str]) -> mc.PocketSpec:
-    """The pocket without the feeders in ``out``."""
-    there = [k for k, f in enumerate(p.feeders) if f[0] not in out]
-    return dataclasses.replace(
-        p,
-        feeders=tuple(p.feeders[k] for k in there),
-        feeder_mw=tuple(p.feeder_mw[k] for k in there) if p.feeder_mw else (),
-    )
+    def _without(self, p: mc.PocketSpec, out: frozenset[str]) -> mc.PocketSpec:
+        """The pocket without the feeders in ``out``, and with the load that the parks in ``out`` would have covered."""
+        there = [k for k, f in enumerate(p.feeders) if f[0] not in out]
+        parks = [
+            self.inputs.vre_profiles[x]
+            for x, name in self.behind.items()
+            if name == p.name and x in out
+        ]
+        return dataclasses.replace(
+            p,
+            load=np.sum([p.load, *parks], axis=0),
+            feeders=tuple(p.feeders[k] for k in there),
+            feeder_mw=tuple(p.feeder_mw[k] for k in there) if p.feeder_mw else (),
+        )
 
 
 def fleet_of(
@@ -252,15 +260,16 @@ def fleet_of(
     scope = loop_scope(n)
     side = fleet_side(n, scope)
     offered = {x for names in members.values() for x in names}
-    parks = [x for x in must_take_generators(side) if x in offered]
+    parks = must_take_generators(side)
     inputs = assemble_fleet(n, scope, side=side, vre_assets=parks, cfg=cfg)
     if not inputs.nyears > 0:
         raise NotSupported("The modelled hours have no length, so there is no year.")
     if not batteries_fail:
         whole = tuple(dataclasses.replace(s, q=0.0) for s in inputs.storage)
         inputs = dataclasses.replace(inputs, storage=whole)
-    inputs = dataclasses.replace(inputs, pockets=_pockets(n, scope, inputs, cfg))
-    fleet = Fleet(inputs, members, demand_mwh=demand_mwh, **options)
+    pockets, behind = _pockets(n, scope, inputs, cfg)
+    inputs = dataclasses.replace(inputs, pockets=pockets)
+    fleet = Fleet(inputs, members, demand_mwh=demand_mwh, behind=behind, **options)
     feeders = {f[0] for p in inputs.pockets for f in p.feeders}
     known = {*fleet._unit, *fleet._stores, *inputs.vre_profiles, *feeders}
     if lost := offered - known:
@@ -270,9 +279,9 @@ def fleet_of(
     return fleet
 
 
-def _pockets(n, scope, inputs, cfg) -> tuple[mc.PocketSpec, ...]:
-    """Every must-stay-on bus behind feeders, with their outages drawn. The certificate adds those with nothing of their
-    own by a formula; here they are drawn too, so that a set with and one without a battery there compare."""
+def _pockets(n, scope, inputs, cfg) -> tuple[tuple[mc.PocketSpec, ...], dict[str, str]]:  # fmt: skip
+    """Every must-stay-on bus behind feeders, with their outages drawn, and the pocket of each park at one. The certificate
+    adds those with nothing of their own by a formula; here they are drawn too, so that a set with and one without a battery there compare."""
     from services.adequacy.eh_stages import _critical_pockets
 
     rows = {str(r["name"]): r for r in scope.critical_feeders}
@@ -286,7 +295,8 @@ def _pockets(n, scope, inputs, cfg) -> tuple[mc.PocketSpec, ...]:
         s.name: s
         for s in cf.mc_pocket_specs(n, scope.critical_feeders, pockets, inputs)
     }
-    out = []
+    out, behind = [], {}
+    names = {u.name for u in inputs.units}, {s.name for s in inputs.storage}
     for p in pockets:
         name = cf.mc_pocket_name(p)
         if name in specs:
@@ -294,7 +304,17 @@ def _pockets(n, scope, inputs, cfg) -> tuple[mc.PocketSpec, ...]:
             continue
         live = [f for f in p.feeders if rows[f]["model"] != cf.NO_CAPACITY]
         unknown = [f for f in live if rows[f].get("q") is None]
-        if p.bound or unknown:
+        units, stores, missing = cf._carried_supply(n, p, *names)
+        load = np.asarray(p.load, dtype=float)
+        parks = [x for x in missing if x in inputs.vre_profiles]
+        # What a park gives is off the load of the whole site beforehand, so it is off the load of its bus too.
+        left = load - np.sum([np.zeros_like(load), *(inputs.vre_profiles[x] for x in parks)], axis=0)  # fmt: skip
+        if parks and not unknown and (left < 0).any():
+            raise NotSupported(
+                f"{', '.join(parks)} can give more than {name} takes. What it sends out through {', '.join(p.feeders)} "
+                "cannot be simulated yet."
+            )
+        if unknown or set(missing) - set(parks) or (p.bound and not missing):
             why = (
                 f"{', '.join(unknown)} has no failure data"
                 if unknown
@@ -303,7 +323,7 @@ def _pockets(n, scope, inputs, cfg) -> tuple[mc.PocketSpec, ...]:
             raise NotSupported(
                 f"The outages of {', '.join(p.feeders)}, in front of {name}, cannot be drawn: {why}."
             )
-        load = np.asarray(p.load, dtype=float)
+        behind |= dict.fromkeys(parks, name)
         out.append(
             mc.PocketSpec(
                 name,
@@ -312,10 +332,12 @@ def _pockets(n, scope, inputs, cfg) -> tuple[mc.PocketSpec, ...]:
                 )
                 # Without one that carries anything the bus is on its own in every hour.
                 or ((p.feeders[0], 0.0, 1.0),),
-                load,
+                left,
+                units=tuple(units),
+                stores=tuple(stores),
                 feeder_mw=tuple(p.feeder_mw[f] for f in live or p.feeders[:1])
                 if p.feeder_mw
                 else (),
             )
         )
-    return tuple(out)
+    return tuple(out), behind

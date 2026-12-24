@@ -999,7 +999,8 @@ def _missing(t: _Told) -> list[dict]:
         them = "it" if len(names) == 1 else "them"
         out.append(
             _line(
-                f"No failure data for {_quoted(names)}. The run takes {them} as never failing, so {t.worse}",
+                f"No failure data for {_quoted(names)}. The run takes {them} as never failing, so {t.worse}. "
+                f"Enter {'its' if len(names) == 1 else 'their'} failure rate and repair time",
                 "assets",
             )
         )

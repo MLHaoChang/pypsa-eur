@@ -1192,11 +1192,12 @@ class Evaluated:
     makes it negative, and the lifetime cost too. ``controls``: the automatic controls its figures count, which the
     design needs. ``batteries``: how each of its batteries is treated. A lifetime cost says whether it counts the cost of outages
     (``OUTAGE_COSTS``); one that does has a range, as has any other with something drawn in it. ``unpriced`` names the units without a price, by candidate: with one, every cost
-    of this set is only the part that is known, and the set costs more than that."""
+    of this set is only the part that is known, and the set costs more than that. A set whose yearly cost is not known,
+    because it or the site without upgrades is not served, has none and no parts."""
 
     design: DesignVersion
     capex_eur: float
-    annual_cost_eur: float
+    annual_cost_eur: float | None
     annual_parts: Mapping[str, float]
     indices: tuple[Index, ...]
     target_states: tuple[str, ...]
@@ -1215,8 +1216,12 @@ class Evaluated:
 
     def __post_init__(self):
         _number(self.capex_eur, "a set's capex")
-        _finite(self.annual_cost_eur, "a set's annual cost")
-        _need(bool(self.annual_parts), "a yearly cost says what it contains")
+        if self.annual_cost_eur is not None:
+            _finite(self.annual_cost_eur, "a set's annual cost")
+        _need(
+            bool(self.annual_parts) == (self.annual_cost_eur is not None),
+            "a yearly cost says what it contains",
+        )
         for part, amount in self.annual_parts.items():
             _one_of(part, COST_PARTS, "a part of a yearly cost")
             _finite(amount, f"the {part} part of a yearly cost")
@@ -1225,7 +1230,8 @@ class Evaluated:
                 f"the {part} part of a yearly cost is not negative",
             )
         _need(
-            _same(math.fsum(self.annual_parts.values()), self.annual_cost_eur),
+            self.annual_cost_eur is None
+            or _same(math.fsum(self.annual_parts.values()), self.annual_cost_eur),
             "the parts of a yearly cost add up to it",
         )
         _one_of(self.annual_of, ANNUAL_OF, "whose yearly cost it is")
@@ -1411,17 +1417,18 @@ def evaluated(
     site: Site,
     goal: Goal,
     capex_eur: float,
-    annual_parts: Mapping[str, float],
+    annual_parts: Mapping[str, float] | None,
     indices: Iterable[Index],
     **more: Any,
 ) -> Evaluated:
+    """``annual_parts``: None where the yearly cost is not known."""
     rows = tuple(indices)
     states = target_states(goal, rows, site.periods)
     return Evaluated(
         design,
         capex_eur,
-        math.fsum(annual_parts.values()),
-        annual_parts,
+        None if annual_parts is None else math.fsum(annual_parts.values()),
+        annual_parts or {},
         rows,
         states,
         _worst(states) if states else NO_GOAL,
@@ -2016,8 +2023,10 @@ class Result:
                     f"the contract of {product.id} is the one of the site's first period",
                 )
         rows = self._rows()
+        priced = [r for r in rows if r.annual_cost_eur is not None]
         _need(
-            len({(r.annual_of, frozenset(r.annual_parts)) for r in rows}) == 1,
+            len({r.annual_of for r in rows}) == 1
+            and len({frozenset(r.annual_parts) for r in priced}) <= 1,
             "the yearly cost contains the same parts in every row",
         )
         living = [r for r in rows if r.lifetime_cost_eur is not None]
@@ -2030,7 +2039,7 @@ class Result:
             first_row is None
             or first_row.annual_of == OF_SITE
             or (
-                _same(first_row.annual_cost_eur, 0)
+                _same(first_row.annual_cost_eur or 0, 0)
                 and all(
                     _same(x or 0, 0)
                     for x in (

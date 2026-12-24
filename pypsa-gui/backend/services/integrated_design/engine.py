@@ -50,6 +50,23 @@ _HELD = (
     "The project does not say that it starts by itself when something fails, so its help is not counted. The range "
     "reaches to what it could do at the best"
 )
+NO_DATA = "{name} has no failure data and is taken as never failing. Enter its failure rate and repair time"
+_FULL_STORES = C.LeftOut(
+    "full_stores",
+    "Every modelled period starts with full batteries, so their help at its start is too good",
+    C.WORSE,
+)
+_SMALLER_BATTERY = C.LeftOut(
+    "battery_failures",
+    "A battery that can fail is simulated as a smaller one that never fails",
+    C.EITHER,
+)
+_NO_RUNNING_COST = C.LeftOut(
+    "running_cost",
+    "The yearly cost is not known, because the site without upgrades does not serve its load and there is nothing to "
+    "compare with",
+    C.EITHER,
+)
 _UPS = "It bridges seconds to minutes and serves no hours"
 
 
@@ -140,55 +157,56 @@ class Judge:
             limits = (normal_operation.holds_island(normal, island),)
         offered = {c.id: c for c in s.offered.candidates}
         chosen = [(offered[c], k) for c, k in units.counts.items()]
-        running = 0.0
+        # Without a dispatch of the set and of the site without upgrades there is no difference to tell.
+        yearly = None
         if None not in (normal.running_eur, self.baseline.running_eur):
-            running = normal.running_eur - self.baseline.running_eur
+            yearly = {
+                C.CAPITAL: math.fsum(k * (c.annual_cost_eur or 0.0) for c, k in chosen),
+                C.OPERATION: normal.running_eur - self.baseline.running_eur,
+            }
+        built = self._built(units)
+        held_back = [
+            *s.held_back,
+            *(
+                C.LeftOut(c.id, NO_DATA.format(name=c.label), C.WORSE)
+                for c, _ in chosen
+                if c.repair_h is None
+            ),
+        ]
         try:
-            sized = known_effects.of(
-                self._built(units), outside=s.outside, loads_mwh=s.loads_mwh
-            )
-            unsized = ()
+            sized = known_effects.of(built, outside=s.outside, loads_mwh=s.loads_mwh)
         except LayoutError as exc:
             sized = {}
-            unsized = (
-                C.LeftOut(
-                    C.SWITCHGEAR,
-                    f"The faults of the switchboards could not be sized: {exc}",
-                    C.WORSE,
-                ),
-            )
-        no_data = [
-            C.LeftOut(c.id, f"{c.label} has no failure data", C.WORSE)
-            for c, _ in chosen
-            if c.repair_h is None
+            text = f"The faults of the switchboards could not be sized: {exc}"
+            held_back.append(C.LeftOut(C.SWITCHGEAR, text, C.WORSE))
+        if groups := _alike(built, s):
+            text = f"Machines of one kind can fail together, which is not counted yet: {'; '.join(groups)}"
+            held_back.append(C.LeftOut("alike", text, C.WORSE))
+        assumed = [
+            *s.assumed,
+            *(
+                c.label
+                for c, _ in chosen
+                if c.repair_h is not None
+                and c.sources["repair_h"].kind != "user"
+                and (c.kind != "storage" or s.facts.grid == C.GRID_ABSENT)
+            ),
         ]
-        batteries = {**s.batteries, **{c.id: False for c, _ in chosen if c.kind == "storage"}}  # fmt: skip
+        if assumed:
+            text = (
+                f"The failure data of {', '.join(assumed)} are assumed, and which range they can have is not counted "
+                "yet. Enter their failure rate and repair time"
+            )
+            held_back.append(C.LeftOut("assumed_data", text, C.EITHER))
+        batteries = dict(s.batteries)
+        batteries |= {c.id: False for c, _ in chosen if c.kind == "storage"}
         self._fixed[units] = dict(
             sized=sized,
-            held_back=(*s.held_back, *no_data, *unsized),
-            assumed=tuple(
-                dict.fromkeys(
-                    (
-                        *s.assumed,
-                        *(
-                            f"failure data of {c.label}"
-                            for c, _ in chosen
-                            if c.repair_h is not None
-                            and c.sources["repair_h"].kind != "user"
-                        ),
-                    )
-                )
-            ),
+            held_back=tuple(held_back),
+            assumed=tuple(f"failure data of {x}" for x in assumed),
             row=dict(
-                capex_eur=math.fsum(
-                    k * (c.capex_eur or 0.0) for c, k in chosen
-                ),  # fmt: skip
-                annual_parts={
-                    C.CAPITAL: math.fsum(
-                        k * (c.annual_cost_eur or 0.0) for c, k in chosen
-                    ),  # fmt: skip
-                    C.OPERATION: running,
-                },
+                capex_eur=math.fsum(k * (c.capex_eur or 0.0) for c, k in chosen),
+                annual_parts=yearly,
                 annual_of=C.OF_DIFFERENCE,
                 dispatch=normal.state,
                 dispatch_reason=normal.reason,
@@ -286,7 +304,10 @@ class Judge:
             share_of=share,
             draws=drawn.draws,
             counted=s.counted,
-            held_back=fixed["held_back"],
+            # Where a battery counts, what its simulation leaves out keeps the answer open.
+            held_back=(*fixed["held_back"], _FULL_STORES, _SMALLER_BATTERY)
+            if off_grid and figure.matters
+            else fixed["held_back"],
             assumed=fixed["assumed"],
             reference=C.Amount(s.demand_mwh, "MWh/yr")
             if share == C.OF_DEMAND
@@ -351,7 +372,9 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
                 f"The grid checks were not made: {compliance.reason}",
             ),
         ),
-        left_out=site.left_out,
+        left_out=site.left_out
+        if judge.baseline.solved
+        else (*site.left_out, _NO_RUNNING_COST),
         not_modelled=_not_modelled(site),
         time=_time_basis(site, judge),
         money_year=_money_year(taken.solver_config),
@@ -538,21 +561,49 @@ def _without_data(n, offered, outside, scope) -> dict[str, str]:
         if not (available[name] > 0).any():
             continue
         if offers._outage(offered.network, "generators", name)[1] is None:
-            out[str(name)] = f"{name} has no failure data and is taken as never failing"
+            out[str(name)] = NO_DATA.format(name=name)
     for m in scope.link_models:
         if m.model == "firm_block":
-            out[str(m.name)] = f"{m.name} has no failure data and is taken as never failing"  # fmt: skip
+            out[str(m.name)] = NO_DATA.format(name=m.name)  # fmt: skip
     return out
 
 
 def _assumed(fleet: reliability.Fleet, offered: offers.Offered) -> tuple[str, ...]:
+    """The site's own machines whose failure data nobody entered. A battery whose help is not counted is none of them."""
     new = {x for names in offered.members.values() for x in names}
-    machines = (*fleet.inputs.units, *fleet.inputs.storage)
-    return tuple(
-        f"failure data of {u.name}"
-        for u in machines
-        if u.source == "carrier_default" and u.name not in new
-    )
+    machines = (*fleet.inputs.units, *(s for s in fleet.inputs.storage if s.q > 0))
+    out = [
+        u.name.removeprefix("link:") for u in machines if u.source == "carrier_default"
+    ]
+    for feeder in (f[0] for p in fleet.inputs.pockets for f in p.feeders):
+        if offers._outage(offered.network, "links", feeder)[2].kind != "user":
+            out.append(feeder)
+    return tuple(x for x in dict.fromkeys(out) if x not in new)
+
+
+def _alike(built, site: _Site) -> list[str]:
+    """The machines of ``built`` with failure data that one cause can take out together (E4-40 will count it):
+    generators of one technology, transformers and cables side by side, and batteries where they count."""
+    groups: dict[tuple, list[str]] = {}
+    tables = [("generators", ["carrier"]), ("links", ["bus0", "bus1"])]
+    if site.facts.grid == C.GRID_ABSENT:
+        tables.append(("storage_units", ["carrier"]))
+    for df, by in tables:
+        table = getattr(built, df)
+        there = table[table["active"].astype(bool) & (table["p_nom"].astype(float) > 0)]
+        can = built.get_switchable_as_dense(built.components[df].name, "p_max_pu").max()
+        for name, row in there[can[there.index] > 0].iterrows():
+            ends = [str(row[x]) for x in ("bus", "bus0", "bus1") if x in there]
+            if any(x in site.outside for x in ends) and df != "links":
+                continue
+            if offers._outage(built, df, name)[1] is not None:
+                key = tuple(sorted(str(row[x]) for x in by))
+                groups.setdefault((df, key), []).append(str(name))
+    return [
+        ", ".join(x) if len(x) < 4 else f"{x[0]}, {x[1]} and {len(x) - 2} more"
+        for x in groups.values()
+        if len(x) > 1
+    ]
 
 
 def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
@@ -563,14 +614,11 @@ def _left_out(offered, fleet, scope, off_grid: bool) -> tuple[C.LeftOut, ...]:
         C.LeftOut("grid_behind", "The grid connection fails as one unit. What fails in the grid behind it is not simulated on its own", C.EITHER),
         *offered.left_out,
     ]  # fmt: skip
+    if any(not u.name.startswith("link:") for u in fleet.inputs.units):
+        text = "Every generator starts when it is needed. One that fails to start is not counted yet"
+        out.append(C.LeftOut("starts", text, C.WORSE))
     if fleet.inputs.storage:
-        text = "Every modelled period starts with full batteries, so their help at its start is too good"
-        out.append(C.LeftOut("full_stores", text, C.WORSE))
-        if off_grid:
-            text = (
-                "A battery that can fail is simulated as a smaller one that never fails"
-            )
-            out.append(C.LeftOut("battery_failures", text, C.EITHER))
+        out += [_FULL_STORES, _SMALLER_BATTERY] if off_grid else [_FULL_STORES]
     notes = [x for x in fleet.inputs.fleet_notes if x != scope.loop_note]
     out += [C.LeftOut(f"note:{k}", x, C.EITHER) for k, x in enumerate(notes)]
     return tuple(out)
