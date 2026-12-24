@@ -667,12 +667,13 @@ def _mc_point(
             hub, rec["n_samples"], areas=areas, states=res.get("pocket_states_drawn")
         ):
             rec["rare_outages_left_out"] = True
-        from services.adequacy.range_certificate import fleet_ranges
+        from services.adequacy.range_certificate import PLANTS, fleet_ranges
 
         ranged = {
             name: r.bad is not None
             for side in (hub, *(a.grid for a in areas))
-            for (_c, name), (r, _key) in fleet_ranges(work, side)[0].items()
+            for (c, name), (r, _key) in fleet_ranges(work, side)[0].items()
+            if c != PLANTS  # a cost comparison takes their average
         }
         if ranged:
             rec["assumed_failure_data"] = ranged

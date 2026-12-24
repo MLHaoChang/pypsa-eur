@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+How often several units of one plant fail at the same time, as an assumption with a good and a bad case (E4-56).
+
+The survey behind ``joint_unit_failures`` gives a mean and the two ends of a 90 % range. A fleet is built with the
+mean. A verdict has to hold at both ends (``range_certificate``), and the loops that size a plan use the bad one.
+
+Which end is the bad one depends on the plant: with a spare unit, more joint failures cost hours; where every unit is
+needed, they bunch the outages and leave fewer hours short. The outage table says which (``plant_ends``). A verdict
+does not lean on that alone: it takes both ends.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+#: The component name of a plant's joint failures among the units on a range.
+PLANTS = "plants"
+#: The largest plant the survey has figures for.
+SURVEYED = 8
+
+
+@dataclass(frozen=True)
+class JointEnds:
+    """The good and the bad case, "low" or "high" (``CoptUnit.joint``); ``units`` in the plant."""
+
+    good: str
+    bad: str
+    units: int
+
+
+def _hours_short(inputs, units) -> float:
+    """The hours short by the outage table, stores left out: only to tell two ends apart."""
+    from services.adequacy import copt
+
+    H = len(inputs.residual)  # noqa: N806
+    flat = [
+        u
+        if u.capacity_series is None
+        else replace(
+            u, capacity_series=None, profile=copt._availability_mw(u, H) / u.capacity_mw
+        )
+        for u in units
+        if u.capacity_mw > 0.0
+    ]
+    split = copt.split_fleet(flat)
+    left = np.asarray(inputs.residual, dtype=float) - (
+        copt.netted_expectation(split.netted, H)
+        + copt.deterministic_output(split.deterministic, H)
+    )
+    chance, _mwh = copt.mixture_hourly(
+        copt.build_copt(list(split.table)), left, split.mixed
+    )
+    return float(chance @ np.asarray(inputs.weights, dtype=float))
+
+
+def plant_ends(inputs) -> dict[str, JointEnds]:
+    """``{unit name: its two ends}`` for the plants of several units in ``inputs``."""
+    out = {}
+    for i, u in enumerate(inputs.units):
+        if not u.joint:
+            continue
+        low, high = (
+            _hours_short(
+                inputs,
+                [
+                    replace(x, joint=end) if j == i else x
+                    for j, x in enumerate(inputs.units)
+                ],
+            )
+            for end in ("low", "high")
+        )
+        out[u.name] = JointEnds(
+            *(("low", "high") if high >= low else ("high", "low")), len(u.shares)
+        )
+    return out
+
+
+def ranged_plants(sides: Iterable) -> dict[tuple[str, str], tuple[JointEnds, str]]:
+    """The plants of the fleets ``sides`` as ``range_certificate.ranged_units`` gives the units on a range."""
+    return {
+        (PLANTS, name): (ends, "joint")
+        for side in sides
+        for name, ends in plant_ends(side).items()
+    }
+
+
+def fleet_with(inputs, ends: dict[tuple[str, str], str]):
+    """``inputs`` with the plants of ``ends`` at those ends; other keys are left alone."""
+    if inputs is None:
+        return None
+    return replace(
+        inputs,
+        units=tuple(
+            replace(u, joint=ends.get((PLANTS, u.name), u.joint)) for u in inputs.units
+        ),
+    )
+
+
+def frozen_with(frozen, ends: dict[tuple[str, str], str]):
+    """The same for the study's frozen plan, both sides of its grid Link included."""
+    zonal = frozen.zonal_inputs
+    if zonal is not None:
+        zonal = replace(
+            zonal,
+            hub=fleet_with(zonal.hub, ends),
+            areas=tuple(replace(a, grid=fleet_with(a.grid, ends)) for a in zonal.areas),
+        )
+    return replace(
+        frozen, mc_inputs=fleet_with(frozen.mc_inputs, ends), zonal_inputs=zonal
+    )
+
+
+def at_bad_ends(inputs):
+    """The fleet a loop sizes a plan on."""
+    return fleet_with(
+        inputs, {key: ends.bad for key, (ends, _k) in ranged_plants([inputs]).items()}
+    )

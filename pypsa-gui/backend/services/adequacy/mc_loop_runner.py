@@ -385,6 +385,11 @@ def start_mc(
                                     cov_target=cov_target, stop_event=stop_event),
                         case)
 
+                # The run above has the average joint failures of a plant's
+                # units, which the capacity credits start from.
+                bad = {k: r.bad or r.good for k, (r, _key) in ranged.items()}
+                if any(c == range_certificate.PLANTS for c, _name in ranged):
+                    metrics = at(bad)
                 metrics, goal, assumed = range_certificate.check(
                     metrics, at, ranged, alike=alike, goal_of=goal_of,
                     inputs=inputs, stop_event=stop_event)

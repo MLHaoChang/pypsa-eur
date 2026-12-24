@@ -17,7 +17,8 @@ from dataclasses import fields, replace
 import numpy as np
 
 from services.adequacy import assumed_ranges as ranges
-from services.adequacy import range_text
+from services.adequacy import joint_ends, range_text
+from services.adequacy.joint_ends import PLANTS
 from services.adequacy.lole_verdict import stages_at_both_ends, undecided_stages
 
 #: Kinds of units turned alone at most; each costs two certificates. Past it no unit is named.
@@ -65,6 +66,8 @@ def network_at(n, ends: dict[tuple[str, str], ranges.End | None]):
     """A copy of ``n`` whose units in ``ends`` have that end typed in as their outage rate and repair time."""
     out = n.copy()
     for (component, name), end in ends.items():
+        if component == PLANTS:
+            continue  # not a network field: ``joint_ends`` sets it on the fleet
         df = getattr(out, component)
         never = end is None or end.out <= 0.0
         for col, value in (
@@ -94,7 +97,16 @@ def _drawn(frozen) -> set[str]:
 
 
 #: What tells two units of a fleet apart without changing what the simulation makes of them.
-_NOT_SHAPE = {"name", "q", "mttr_hours", "basis", "source", "library_citation"}
+_NOT_SHAPE = {
+    "name",
+    "q",
+    "mttr_hours",
+    "basis",
+    "source",
+    "library_citation",
+    "size_source",
+    "size_assumed",
+}
 
 
 def _shape(x) -> tuple:
@@ -134,10 +146,12 @@ def _alike(n, units, sides):
 
 
 def fleet_ranges(n, inputs) -> tuple[dict, dict]:
-    """``(units, alike)`` of the units and stores of ``inputs`` that are on a range; read under the network's lock."""
+    """``(units, alike)`` of the units and stores of ``inputs`` that are on a range, and of its plants of several units;
+    read under the network's lock."""
     names = {str(u.name).removeprefix("link:") for u in inputs.units}
     names |= {str(s.name) for s in inputs.storage}
     units = {k: v for k, v in ranged_units(n).items() if k[1] in names}
+    units |= joint_ends.ranged_plants([inputs])
     key = _alike(n, units, [inputs])
     return units, {u: key(u) for u in units}
 
@@ -158,7 +172,7 @@ def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):
         return replace(x, q=0.0 if end is None else end.out, **more)
 
     return replace(
-        inputs,
+        joint_ends.fleet_with(inputs, ends),
         units=tuple(
             at(
                 u,
@@ -169,7 +183,7 @@ def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):
             )
             if (e := units.get(str(u.name), _KEEP)) is not _KEEP
             else u
-            for u in inputs.units
+            for u in joint_ends.fleet_with(inputs, ends).units
         ),
         storage=tuple(
             at(s, e) if (e := stores.get(str(s.name), _KEEP)) is not _KEEP else s
@@ -303,30 +317,32 @@ def hold_check(goal: dict | None, said: dict | None, missing: dict | None):
 def _certify(st, once, fixed_plan) -> None:
     """``once(st)`` when no simulated unit is on a range; else every case, and one section from them all.
     ``fixed_plan(st)`` gives the hub's boundary and its frozen inputs."""
-    units = ranged_units(st.network)
-    if units:
-        try:
-            _boundary, frozen = fixed_plan(st)
-        except Exception:  # noqa: BLE001 — the stage itself reports it
-            units = {}
-        else:
-            drawn = _drawn(frozen)
-            units = {k: v for k, v in units.items() if k[1] in drawn}
+    try:
+        _boundary, frozen = fixed_plan(st)
+    except Exception:  # noqa: BLE001 — the stage itself reports it
+        return once(st)
+    hub = (
+        frozen.zonal_inputs.hub if frozen.zonal_inputs is not None else frozen.mc_inputs
+    )
+    areas = tuple(getattr(frozen.zonal_inputs, "areas", None) or ())
+    sides = [x for x in (hub, *(a.grid for a in areas)) if x is not None]
+    drawn = _drawn(frozen)
+    units = {k: v for k, v in ranged_units(st.network).items() if k[1] in drawn}
+    units |= joint_ends.ranged_plants(sides)
     if not units:
         return once(st)
 
     from services.adequacy.rare_outages import _stores, _stores_alike
 
-    hub = (
-        frozen.zonal_inputs.hub if frozen.zonal_inputs is not None else frozen.mc_inputs
-    )
-    areas = tuple(getattr(frozen.zonal_inputs, "areas", None) or ())
     halted: list = []
 
     def run(ends) -> dict:
         case = copy.copy(st)
         case.sections = {}
         case.network, case.fixed_plan = network_at(st.network, ends), None
+        if any(c == PLANTS for c, _name in ends):
+            boundary, plan = fixed_plan(case)
+            case.fixed_plan = (boundary, joint_ends.frozen_with(plan, ends))
         once(case)
         status, payload, note = case.sections["certification"]
         if status != "ok":
@@ -342,9 +358,7 @@ def _certify(st, once, fixed_plan) -> None:
             judge=lambda payload: payload["verdict"] or "none",
             # Everything this simulation lets fail is supply, a feeder or a store.
             failing_helps=dict.fromkeys(units, False),
-            alike=_alike(
-                st.network, units, [hub, *(a.grid for a in areas if a.grid is not None)]
-            ),
+            alike=_alike(st.network, units, sides),
             turn_all=not _stores_alike(_stores(hub, areas)),
             time_left=lambda: next(turns, None) is not None,
         )
@@ -467,12 +481,24 @@ def _said(
     """What a result says of its assumed ranges, beside the verdict."""
     said = {
         "units": [
-            _unit(name, comp, r, key) for (comp, name), (r, key) in units.items()
+            _unit(name, comp, r, key)
+            for (comp, name), (r, key) in units.items()
+            if comp != PLANTS
+        ],
+        "plants": [
+            {"name": _shown(name), "units": r.units, "good": r.good, "bad": r.bad}
+            for (comp, name), (r, _key) in units.items()
+            if comp == PLANTS
         ],
         "good_case": good,
         "bad_case": bad,
         "cause": found.cause,
-        "deciding": [[name for _c, name in group] for group in found.deciding],
+        "deciding": [
+            [name for c, name in group if c != PLANTS] for group in found.deciding
+        ],
+        "deciding_plants": [
+            _shown(name) for group in found.deciding for c, name in group if c == PLANTS
+        ],
         "every_mix": found.proven,
         **({"period": period} if period else {}),
         **({"good_period": good_period} if good_period != period else {}),
@@ -484,6 +510,10 @@ def _said(
         "notes": range_text.notes(verdict, said, shared=shared),
         **({"stages_note": range_text.stages_note(said)} if period else {}),
     }
+
+
+def _shown(name: str) -> str:
+    return name.removeprefix("link:")
 
 
 def _unit(name: str, component: str, found: ranges.Range, key: str) -> dict:
