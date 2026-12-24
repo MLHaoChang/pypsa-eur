@@ -1,6 +1,6 @@
 ## What it means
 
-The units, batteries or grid links whose sudden loss the rest of the site must cover, each one on its own. Leave it empty to cover the largest committable unit, the largest battery that can respond, and each grid import link. A name that is not a unit, battery or link of the network stops the run with a message.
+The units, batteries or grid links whose sudden loss the rest of the site must cover, each one on its own. Leave it empty to cover every unit with on/off decisions, every battery that can respond, and each grid import link. A unit made of several modules counts as one loss. The results name the units and batteries that are not covered, such as a generator without on/off decisions. A name that is not a unit, battery or link of the network stops the run with a message.
 
 ## Example
 

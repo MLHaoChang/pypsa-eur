@@ -129,6 +129,19 @@ describe('Cover the loss of a unit card', () => {
     expect(text(card)).not.toContain('Not run yet')
   })
 
+  it('names what the run does not cover, five at first', async () => {
+    const not_covered = ['PV', 'Wind', 'GT 1', 'GT 2', 'GT 3', 'GT 4', 'GT 5'].map(name => ({ kind: 'Unit', name }))
+    api.get.mockResolvedValue(payload({ not_covered }))
+    renderIt()
+    const line = text(await screen.findByTestId('scuc-not-covered'))
+    expect(line).toContain('Not covered: Unit PV, Unit Wind, Unit GT 1, Unit GT 2, Unit GT 3 and 2 more.')
+    cleanup()
+    api.get.mockResolvedValue(payload({ not_covered: [] }))
+    renderIt()
+    await screen.findByTestId('scuc-losses')
+    expect(screen.queryByTestId('scuc-not-covered')).toBeNull()
+  })
+
   it('says so when there was nothing to cover', async () => {
     api.get.mockResolvedValue(payload({ losses: [] }))
     renderIt()

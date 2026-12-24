@@ -22,6 +22,8 @@ export interface ScucPayload {
   response_min?: number
   /** `kind` is a plain noun: Unit, Battery or Grid link. */
   losses?: { kind: string; name: string }[]
+  /** Units and batteries whose loss the run does not cover; empty when the losses were picked by name. */
+  not_covered?: { kind: string; name: string }[]
   windows?: ScucWindow[]
   rows?: number
   /** Totals over every window; null when any part is missing. */

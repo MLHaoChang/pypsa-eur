@@ -18,7 +18,7 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
-from services.solver import candidate_start, committable_ramp, whole_numbers
+from services.solver import candidate_start, committable_ramp, scuc, whole_numbers
 from services.solver.cfe_constraint import converters_reach
 
 logger = logging.getLogger(__name__)
@@ -88,6 +88,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
     "converter_period_weights": (1, _converter_period_weights),
+    # E1-52: only the loss of the largest unit and battery was covered, also where it stayed off.
+    "unit_loss_cover": (1, scuc.cover_grew),
 }
 
 

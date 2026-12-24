@@ -32,12 +32,16 @@ fast variable in `operating_reserve`) is bounded by its response here, ``fast_j 
 frames frequency containment, used here generically). The contingency list ``scuc_contingencies`` is editable:
 component names (Generator, StorageUnit or Link). Empty means the automatic list:
 
-- the largest committable Generator(s) by size: ``p_nom_max`` when extendable and finite, else ``p_nom``; every
-  unit tied at the largest size is listed;
-- the largest responding battery StorageUnit (carrier names a battery or BESS) by the same size rule;
+- every committable Generator, and every responding battery StorageUnit (carrier names a battery or BESS), that has
+  or can get a size: the largest one may stay off, or stand in another period, and then says nothing about the loss
+  of those that run (E1-52);
 - every grid-import Link (``eh_role == "grid_import"``).
 
-A part that is switched off is on neither list: its loss is no loss. One that the user named gets a note.
+A loss is the whole output of one row of the network: a unit made of several modules is one loss, a string of single
+units one loss each. In a plan over several periods a part has its rows in the periods it is in service.
+
+``not_covered`` names what the automatic list leaves out: generators without on/off decisions and batteries that hold
+no reserve. A part that is switched off is on neither list: its loss is no loss. One that the user named gets a note.
 
 A name that is not exactly one Generator, StorageUnit or Link, or a response time that is not a positive finite
 number, is refused before any build (`issues`, `ValidationRefused`). Each LP build appends a record to
@@ -54,10 +58,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from services.adequacy.slack import is_slack_name
 from services.solver.bess_roles import is_battery
 from services.solver.operating_reserve import (
     FAST_RAMPED,
     FAST_STORAGE,
+    _active,
     _avail,
     _dense,
     _load_mw,
@@ -76,6 +82,7 @@ DEFAULT_RESPONSE_MIN = 10.0
 _AUX_G = "SCUC-response-generator"
 _AUX_S = "SCUC-response-storage"
 _AUX_L = "SCUC-import-loss"
+_AUX_T = "SCUC-spare"
 # How a refusal names each component: words, never class names.
 _WORDS = {"Generator": "a unit", "StorageUnit": "a battery", "Link": "a grid link"}
 _COMPONENTS = (
@@ -114,24 +121,37 @@ def _largest(df, names) -> list[str]:
     return sorted(x for x in names if sizes[x] == top and top > 0)
 
 
+def _can_run(df, name) -> bool:
+    """Whether the part has a size, or can get one."""
+    col = "p_nom_max" if bool(df.at[name, "p_nom_extendable"]) else "p_nom"
+    return float(df.at[name, col]) > 0
+
+
 def _in_service(n, comp: str) -> pd.DataFrame:
     """The rows of ``comp`` that are not switched off."""
     c = n.c[comp]
     return c.static[~c.static.index.isin(c.inactive_assets)]
 
 
+def _batteries(n, units) -> list[str]:
+    return [str(s) for s in units.index if is_battery(units.at[s, "carrier"])]
+
+
 def auto_contingencies(n) -> list[tuple[str, str]]:
     """``(component, name)`` of the automatic list (module docstring)."""
     gens = _in_service(n, "Generator")
-    committable = [str(g) for g in gens.index[gens["committable"].astype(bool)]]
-    out = [("Generator", g) for g in _largest(gens, committable)]
-    units = _in_service(n, "StorageUnit")
-    batteries = [
-        s
-        for s in assets(n)["storage_units"]
-        if s in units.index and is_battery(units.at[s, "carrier"])
+    out = [
+        ("Generator", str(g))
+        for g in sorted(gens.index[gens["committable"].astype(bool)])
+        if _can_run(gens, g)
     ]
-    out += [("StorageUnit", s) for s in _largest(units, batteries)]
+    units = _in_service(n, "StorageUnit")
+    responding = set(assets(n)["storage_units"])
+    out += [
+        ("StorageUnit", s)
+        for s in sorted(_batteries(n, units))
+        if s in responding and _can_run(units, s)
+    ]
     links = _in_service(n, "Link")
     if "eh_role" in links.columns:
         out += [
@@ -140,6 +160,50 @@ def auto_contingencies(n) -> list[tuple[str, str]]:
             if str(links.at[i, "eh_role"]) == "grid_import"
         ]
     return out
+
+
+def not_covered(n) -> list[tuple[str, str]]:
+    """``(component, name)`` of the units and batteries whose loss the automatic list leaves out (module docstring).
+    A supply behind a grid import is not one of them: the import is on the list."""
+    gens, units, links = (
+        _in_service(n, c) for c in ("Generator", "StorageUnit", "Link")
+    )
+    sel = assets(n)
+    behind = (
+        set(
+            links.loc[links["eh_role"].astype(str) == "grid_import", "bus0"].astype(str)
+        )
+        if "eh_role" in links.columns
+        else set()
+    )
+    listed = set(auto_contingencies(n))
+    out = [
+        ("Generator", g)
+        for g in sorted({*sel["dispatchable"], *sel["pv"], *sel["wind"]})
+        if g in gens.index
+        and not is_slack_name(g)
+        and str(gens.at[g, "bus"]) not in behind
+        and _can_run(gens, g)
+    ]
+    out += [
+        ("StorageUnit", s) for s in sorted(_batteries(n, units)) if _can_run(units, s)
+    ]
+    return [x for x in out if x not in listed]
+
+
+def cover_grew(n, cfg) -> bool:
+    """Whether the automatic list held less before every on/off unit and battery was on it (`solve_rules`): it was
+    `_largest` of each."""
+    if not enabled(cfg) or _get(cfg, "scuc_contingencies", None):
+        return False
+    listed = auto_contingencies(n)
+    now = {
+        comp: [x for c, x in listed if c == comp]
+        for comp in ("Generator", "StorageUnit")
+    }
+    return any(
+        _largest(n.c[comp].static, names) != names for comp, names in now.items()
+    )
 
 
 def issues(n, cfg) -> list[tuple[str, str, str, str]]:
@@ -272,6 +336,10 @@ def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
         # operating reserve off; recorded so the run states what it used.
         "spinning_duration_min": duration_h * 60.0,
         "contingencies": [{"component": c, "name": x} for c, x in listed],
+        # Only where the run chose the list itself: a named list is the user's own choice.
+        "not_covered": []
+        if _get(cfg, "scuc_contingencies", None)
+        else [{"component": c, "name": x} for c, x in not_covered(network)],
         "builds": [],
     }
 
@@ -551,21 +619,33 @@ def add_rows(
                 term = share * gvar.sel(name=group).sum("name")
                 req_var = term if req_var is None else req_var + term
 
-    total = None
+    # What the whole fleet can still add beyond R_op, as one variable: each loss's row then has three terms, however
+    # many units there are.
+    spare = m.add_variables(coords=[sns], name=_AUX_T)
+    held = spare
     for v in responders.values():
-        total = v if total is None else total + v
+        held = held - v
+    if req_var is not None:
+        held = held + req_var
+    m.add_constraints(held == -series(req_const), name=_AUX_T)
 
     added = 0
     for i, (comp, name) in enumerate(listed):
+        on = _active(n, comp, sns, [name])[name] > 0
+        if not on.any():
+            continue  # in no period of this build: no loss
         loss = _loss(n, comp, name, gvar, svar, lvar, sns, da)
-        lhs = total
-        if (comp, name) in responders:  # responders is not empty, so lhs is not None
+        lhs = spare
+        if (comp, name) in responders:
             lhs = lhs - responders[(comp, name)]
-        expr = -loss if lhs is None else lhs - loss
-        if req_var is not None:
-            expr = expr - req_var
-        m.add_constraints(expr >= series(req_const), name=f"{ROW}-{i}")
-        added += len(sns)
+        m.add_constraints(
+            lhs - loss >= 0,
+            name=f"{ROW}-{i}",
+            mask=xr.DataArray(
+                on.to_numpy(), dims=["snapshot"], coords={"snapshot": coord}
+            ),
+        )
+        added += int(on.sum())
     _safe_log(
         log_queue,
         f"{LABEL} (rows {ROW}-*, one per contingency and snapshot): {len(listed)} contingency(ies) "

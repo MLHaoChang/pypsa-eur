@@ -67,6 +67,7 @@ export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload;
   const [allLosses, setAllLosses] = useState(false)
   const [perWindow, setPerWindow] = useState(false)
   const losses = payload.losses ?? []
+  const notCovered = payload.not_covered ?? []
   const windows = payload.windows ?? []
   const shown = allLosses ? losses : losses.slice(0, SHOWN_AT_FIRST)
   const more = losses.length - SHOWN_AT_FIRST
@@ -95,6 +96,14 @@ export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload;
           {more > 0 && (
             <Fold open={allLosses} onToggle={() => setAllLosses(a => !a)}
               closed={`(${more} more) Show all`} testId="scuc-losses-more" />
+          )}
+          {notCovered.length > 0 && (
+            <p className="text-[11px] text-muted" data-testid="scuc-not-covered">
+              Not covered: {notCovered.slice(0, SHOWN_AT_FIRST).map(l => `${l.kind} ${l.name}`).join(', ')}
+              {notCovered.length > SHOWN_AT_FIRST ? ` and ${notCovered.length - SHOWN_AT_FIRST} more` : ''}.
+              The run has no on/off decision for them, or they hold no reserve. To cover one, pick it under
+              Losses to cover.
+            </p>
           )}
           <p className="text-[11px] text-muted" data-testid="scuc-runtime">
             Runtime: {seconds(payload.build_s)} to set up the cover

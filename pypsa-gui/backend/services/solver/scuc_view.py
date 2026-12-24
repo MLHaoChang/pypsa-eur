@@ -50,6 +50,14 @@ def _total(values: list[float | None]) -> float | None:
     return round(sum(values), 6)
 
 
+def _named(parts: Any) -> list[dict[str, str]]:
+    return [
+        {"kind": KIND.get(str(c.get("component")), OTHER), "name": str(c.get("name"))}
+        for c in (parts if isinstance(parts, list) else [])
+        if isinstance(c, dict)
+    ]
+
+
 def read(n) -> dict[str, Any]:
     """The SCUC result of the network's last solve. ``on`` is False when that solve did not run SCUC."""
     meta = getattr(n, "meta", None)
@@ -71,14 +79,8 @@ def read(n) -> dict[str, Any]:
         "title": TITLE,
         "on": True,
         "response_min": rec.get("response_min"),
-        "losses": [
-            {
-                "kind": KIND.get(str(c.get("component")), OTHER),
-                "name": str(c.get("name")),
-            }
-            for c in rec.get("contingencies") or []
-            if isinstance(c, dict)
-        ],
+        "losses": _named(rec.get("contingencies")),
+        "not_covered": _named(rec.get("not_covered")),
         "windows": windows,
         "rows": sum(w["rows"] for w in windows),
         "build_s": _total([w["build_s"] for w in windows]),

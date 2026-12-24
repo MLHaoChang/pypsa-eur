@@ -26,8 +26,9 @@ export const SCUC_WORDS = {
 export const DEFAULT_RESPONSE_MIN = 10
 /** Pickable losses shown before "(N more) Show all" folds the rest. */
 export const SHOWN_AT_FIRST = 8
-/** The engine's automatic list (`scuc.auto_contingencies`): tied largest units, the largest battery, every grid import. */
-export const NONE_PICKED = 'None picked: the largest unit, the largest battery and every grid import are covered.'
+/** The engine's automatic list (`scuc.auto_contingencies`): every on/off unit, battery and grid import. */
+export const NONE_PICKED = 
+  'None picked: every unit with on/off decisions, every battery and every grid import are covered, one at a time.'
 export const OFF_REASON = `Turn on ${SCUC_WORDS.title} to set these.`
 export const RESPONSE_REFUSAL = `${SCUC_WORDS.response}: enter a number of minutes above 0.`
 
