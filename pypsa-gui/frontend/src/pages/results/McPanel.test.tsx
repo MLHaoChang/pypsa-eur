@@ -1062,6 +1062,17 @@ describe('McPanel — edited since the study (LC-41)', () => {
     expect(screen.queryByText('The backend sentence.')).toBeNull()
   })
 
+  it('a run that is out of date for its own reason says that reason, not the solve sentence', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE, edited_since_study: true, out_of_date_note: 'The server reason.',
+      solve_match: 'unknown', solve_note: 'The backend sentence.' } as never)
+    vi.mocked(resultsApi.getCopt).mockResolvedValue(COPT as never)
+    await openPanel()
+    await waitFor(() => expect(screen.getByTestId('cmp-row-mc').textContent).toContain('(state not recorded)'))
+    await waitFor(() => expect(screen.getByTestId('mc-edited').textContent).toBe('Out of date: The server reason.'))
+    expect(screen.queryByText('The backend sentence.')).toBeNull()
+  })
+
   // Nor beside the "earlier state" sentence: the study may have run again since that run.
   it.each([[null, undefined, true], [COPT, undefined, false], [null, 'Run it again.', false]])('names what the run leaves out only when nothing above does (%#)',
     async (copt, stale_note, shown) => {
