@@ -42,12 +42,14 @@ interface Row {
   edit: { label: string, run: () => void } | null
 }
 
-/** Ledger rows marked assumed first (as the report orders them), then what the study run assumed. */
+/** What the study leaves out first, so the fold never hides it; then the ledger rows marked assumed (as the report
+ *  orders them) and what the study run assumed. */
 export function assumptionRows(
   ledger: { item: string, label?: string, value: string | number, unit?: string, source: string, note?: string }[] | undefined,
   run: EhStudyAssumption[] | undefined,
 ): Row[] {
   const out: Row[] = []
+  const notCounted: Row[] = []
   for (const r of ledger ?? []) {
     if (r.source !== 'assumed') continue
     out.push({ key: `ledger/${r.item}`, label: r.label || paramLabel(r.item),
@@ -56,9 +58,10 @@ export function assumptionRows(
   for (const r of run ?? []) {
     // Same unit rule as "Why this number": a single named entity is the unit whose field opens.
     const edit = editFor(r, r.entity && !r.entity.includes(', ') ? r.entity : null)
-    out.push({ key: `run/${r.key}`, label: r.label, shown: r.shown, source: r.reason, note: null, edit })
+    const to = r.source === 'not_modelled' ? notCounted : out
+    to.push({ key: `run/${r.key}`, label: r.label, shown: r.shown, source: r.reason, note: null, edit })
   }
-  return out
+  return [...notCounted, ...out]
 }
 
 /** True while the data stands on a synthetic load shape: the library's `LoadProfileInfo.synthetic` for the

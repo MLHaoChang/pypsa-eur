@@ -40,6 +40,12 @@ def staged_lines(new=2040):
         )
     n.generators_t.p = pd.DataFrame({"g": 40.0}, index=n.snapshots)
     n.loads_t.p = pd.DataFrame({"l": 40.0}, index=n.snapshots)
+    # the two lines of 2030 carry 20 MW each; one built in 2040 takes its third
+    n.lines_t.p0 = pd.DataFrame(
+        {name: 40 / 3 for name in ("old", "old2", "new")}, index=n.snapshots
+    )
+    if new > 2030:
+        n.lines_t.p0.loc[2030] = [20.0, 20.0, 0.0]
     return n
 
 

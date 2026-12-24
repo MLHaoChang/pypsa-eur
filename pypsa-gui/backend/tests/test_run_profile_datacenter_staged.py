@@ -710,6 +710,18 @@ def test_purchases_checked_at_the_selected_hours_only_are_no_evidence(hub):
     assert "at the critical hours only" in result["reason"]
 
 
+def test_a_study_from_before_the_look_for_split_connections_is_no_evidence(
+    hub, monkeypatch
+):
+    """Two links that may be one connection, and a run that does not say so: its passes do not count (issue 24)."""
+    _, step = _campus(hub)
+    assert _contingency(hub, step)["verdict"] == "pass"
+    monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: True)
+    result = _contingency(hub, step)
+    assert result["verdict"] == "not_evaluated"
+    assert "rerun the campus study" in result["reason"]
+
+
 @pytest.mark.parametrize("check", run_actions.CONTINGENCY_CHECKS)
 def test_a_missing_row_is_no_evidence(hub, check):
     """CT-4."""

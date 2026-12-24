@@ -12,8 +12,12 @@ issues 01 and 02):
 - ``pf`` and ``lpf`` read the admittance of every shunt, the ``control`` of
   every generator and the ``p_set`` of every link. ``without_inactive`` hides
   the switched-off ones for one call.
+- ``optimize`` builds the energy balance of the stores when there is a store,
+  switched on or not, and raises ``IndexError`` when none is on (issue 30).
+  ``install`` leaves that step out then.
 
-The canary in ``tests/test_inactive_parts.py`` fails once PyPSA fixes the loops.
+The canaries in ``tests/test_inactive_parts.py`` and ``tests/test_all_stores_off.py``
+fail once PyPSA fixes the loops and the stores.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ import pandas as pd
 import pypsa
 from pypsa.common import as_index
 from pypsa.network.power_flow import find_cycles
+from pypsa.optimization import optimize as pypsa_optimize
 from scipy.sparse import csgraph
 
 #: Least output (MW, Mvar) of a switched-off slack unit that counts as serving
@@ -36,7 +41,8 @@ SOURCELESS_TOL = 1e-3
 
 
 def install() -> None:
-    """Wrap ``pypsa.Network.determine_network_topology``, once per process.
+    """Wrap ``pypsa.Network.determine_network_topology`` and the stores' energy
+    balance of ``optimize``, once per process.
 
     Call it at import from every module that solves or reads the topology and
     does not import one that does. Not from ``services/__init__``: the
@@ -64,6 +70,22 @@ def install() -> None:
     determine_network_topology.hides_inactive_parts = True
     determine_network_topology.pypsa_original = original
     pypsa.Network.determine_network_topology = determine_network_topology
+    pypsa_optimize.define_store_constraints = _store_constraints(
+        pypsa_optimize.define_store_constraints
+    )
+
+
+def _store_constraints(original):
+    if getattr(original, "leaves_out_stores_that_are_off", False):
+        return original
+
+    @functools.wraps(original)
+    def define_store_constraints(n, sns):
+        if not n.c.stores.active_assets.empty:
+            original(n, sns)
+
+    define_store_constraints.leaves_out_stores_that_are_off = True
+    return define_store_constraints
 
 
 def pypsa_topology(n) -> None:

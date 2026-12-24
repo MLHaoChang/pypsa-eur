@@ -48,6 +48,10 @@ def staged_lines():
         )
     n.generators_t.p = pd.DataFrame({"g": 40.0}, index=n.snapshots)
     n.loads_t.p = pd.DataFrame({"l": 40.0}, index=n.snapshots)
+    n.lines_t.p0 = pd.DataFrame(
+        {"old": [20.0, 40 / 3], "old2": [20.0, 40 / 3], "new": [0.0, 40 / 3]},
+        index=n.snapshots,
+    )
     return n
 
 

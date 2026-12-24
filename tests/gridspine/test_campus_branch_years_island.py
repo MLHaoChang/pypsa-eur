@@ -230,6 +230,8 @@ def one_period():
             one.add(c, name, **row)
     one.generators_t.p = pd.DataFrame({"g": 40.0}, index=one.snapshots)
     one.loads_t.p = pd.DataFrame({"l": 40.0}, index=one.snapshots)
+    each = dict.fromkeys(one.lines.index, 40 / 3)
+    one.lines_t.p0 = pd.DataFrame(each, index=one.snapshots)
     return one
 
 
