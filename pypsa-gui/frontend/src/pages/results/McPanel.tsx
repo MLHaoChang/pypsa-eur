@@ -533,7 +533,8 @@ export function McPanel() {
       >
         <Dices size={11} /> Sequential Monte Carlo {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} marksChanged={!!payload?.sites_marked?.length}
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note}
+        marksChanged={!!payload?.sites_marked?.length}
         testId="mc-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">

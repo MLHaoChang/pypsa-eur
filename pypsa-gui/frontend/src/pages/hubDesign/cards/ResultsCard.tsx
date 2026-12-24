@@ -269,7 +269,9 @@ export function ResultsCard() {
       {outOfDate && (
         <p data-testid="hub-results-edited"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {studyCorrected(study) ? forStudy(study, correctedBannerText(study?.edited_since_study)) : EDITED_TEXT}
+          {/* One cause: the correction first. A second app update also reads as edited, so it can't say "edited since". */}
+          {studyCorrected(study) ? forStudy(study, correctedBannerText(study?.out_of_date_note ? null : study?.edited_since_study))
+            : study?.out_of_date_note ? `Out of date: ${study.out_of_date_note}` : EDITED_TEXT}
         </p>
       )}
       {freshnessUnknown && (

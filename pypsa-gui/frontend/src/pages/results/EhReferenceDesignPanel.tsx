@@ -1851,6 +1851,7 @@ export function EhReferenceDesignPanel() {
                     className={`text-[10px] ${studyOutOfDate(exportMeta) ? 'text-warn' : 'text-muted'}`}>
                     {studyCorrected(exportMeta)
                       ? forStudy(exportMeta, CORRECTED_EXPORT_TEXT)
+                      : exportMeta.out_of_date_note ? `Out of date. ${exportMeta.out_of_date_note}`
                       : exportMeta.edited_since_study
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}
