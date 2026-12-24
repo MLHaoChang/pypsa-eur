@@ -90,6 +90,8 @@ export interface CostBreakdown {
   // component class. Optional because a response cached from a backend older
   // than this field has no opinion; read it as `!== false`, never `=== true`.
   capex_lifetime_available?: boolean
+  /** What the plan counts for lines it sized in a ring (E1-42), one text each. */
+  ring_notes?: string[]
   // Σ curtailment_t × curtailment_cost over renewables that opted in.
   // Already weighting-aware (snapshot × period years). Zero unless the
   // user set curtailment_cost > 0 on a renewable generator.
@@ -1623,8 +1625,6 @@ export interface DecidingHour {
   at_limit: string[]
   /** Those at their limit that hold back their ring, because power splits by impedance there. */
   split_by?: string[]
-  /** Lines of rings that were built at another size, where the margin is missed. */
-  resized?: string[]
   uncounted: string[]
   /** The lowest hour with another cause. */
   next: { hour: string; firm_mw: number; shut: string[]; at_limit: string[]; split_by?: string[] } | null
@@ -1689,8 +1689,6 @@ export interface ReserveMarginPayload {
   imports_without_data?: string[]
   /** Judged by an older rule: the average over the peak hours, not the lowest one. */
   judged_by_average?: boolean
-  /** What the figure can't show: lines in a ring can make it too high. */
-  warning?: string | null
 }
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */
