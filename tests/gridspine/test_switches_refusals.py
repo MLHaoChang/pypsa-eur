@@ -94,6 +94,13 @@ NET_METHODS = {"static/campus_milp.py:_Problem.evaluate"}
 NET_METHODS |= {
     f"static/campus_taps.py:Taps.{f}" for f in ("__init__", "_vm", "settle")
 }
+#: The harmonic filter's site holds the run's campus, read behind the gate
+#: (``campus_study._filter_site``).
+NET_METHODS |= {
+    f"static/filter_range.py:SiteImpedance.{f}" for f in ("__init__", "terms")
+}
+#: No net at all: its own ``share`` has the name of a function that takes one.
+NET_METHODS |= {"static/fault_range.py:Terms.voltage"}
 #: Those that work on the grid net, which may hold switches of its own.
 GRID_METHODS = {
     "ingest/contingency_list.py:_NetIndex.__init__",
