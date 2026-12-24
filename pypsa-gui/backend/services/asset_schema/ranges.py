@@ -32,6 +32,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from services import assumed_rating
+
 logger = logging.getLogger(__name__)
 
 ERROR_KIND = "value_out_of_range"
@@ -216,7 +218,7 @@ def _extra_problem(
     component_class: str, key: str, value: Any, row: Mapping[str, Any] | None
 ) -> str | None:
     """Refusals that a min/max range cannot say: a nonzero reactance, whole counts,
-    the tap side, the voltage band's order and a line type PyPSA knows (expert-catalogue 10).
+    the tap side, the voltage band's order, a line type PyPSA knows and a transformer's circuit (expert-catalogue 10).
     A non-finite number is left to ``problem``'s own finite check."""
     if key == "type" and component_class == "Line":
         if value is None or (isinstance(value, float) and math.isnan(value)):
@@ -228,6 +230,9 @@ def _extra_problem(
                 f"got \u201c{name}\u201d."
             )
         return None
+    if key == "model" and component_class == "Transformer" and value not in ("t", "pi"):
+        # PyPSA power_flow.py: every text but "t" is calculated as a pi circuit.
+        return f"Equivalent circuit must be “t” or “pi”; got “{value}”."
     v = _as_number(value)
     if v is None or math.isnan(v) or math.isinf(v):
         return None
@@ -348,6 +353,8 @@ def check(
         if stored is not None and key in stored and same_value(value, stored[key]):
             continue
         message = problem(component_class, key, value, row)
+        if message is None:
+            message = assumed_rating.no_rating_problem(component_class, key, value, row)
         if message is not None:
             raise refuse(component_class, key, value, message)
 

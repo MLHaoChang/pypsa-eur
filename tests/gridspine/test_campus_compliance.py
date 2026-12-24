@@ -119,6 +119,29 @@ def test_voltages_inside_the_campus_are_a_design_limit_and_the_worst_case_is_fou
     assert row["status_with_measures"] == "not_rechecked"
 
 
+@pytest.mark.parametrize("compensate, resize, after", [
+    (True, False, "not_rechecked"), (False, True, "not_rechecked"), (False, False, "fail")])
+def test_either_measure_alone_leaves_the_voltage_to_be_checked_again(compensate, resize, after):
+    comp, sizing = inputs()["compensation"], inputs()["sizing"]
+    comp["recommended_mvar"] = [4.0 if compensate else 0.0, 0.0]
+    sizing["adequate"] = not resize
+    assert report(compensation=comp, sizing=sizing).at["campus_voltage", "status_with_measures"] == after
+
+
+def test_a_campus_of_the_connection_point_alone_has_no_bus_inside_which_is_not_a_missing_result():
+    bus = inputs()["bus"]
+    row = report(bus=bus[bus["bus"] == "PCC"]).loc["campus_voltage"]
+    assert "no bus of this kind" in row["detail"] and "load flow result" not in row["detail"]
+
+
+@pytest.mark.parametrize("sized, held", [(True, frozenset()), (False, frozenset({"TIE"}))])
+def test_a_transformer_without_any_result_is_unknown_and_not_missing(sized, held):
+    base = inputs()
+    r = report(trafo=base["trafo"][:0], sizing=base["sizing"] if sized else base["sizing"][:0], held=held)
+    assert r.at["transformer_loading", "status_as_is"] == "unknown"
+    assert not r["detail"].str.contains("no transformer between").any()
+
+
 def test_an_internal_bus_at_a_code_voltage_is_still_held_to_a_design_limit():
     bus = pd.DataFrame([
         {"period": 2030, "hour": 1, "case": "intact", "bus": "PCC", "vm_pu": 1.0},
@@ -145,6 +168,18 @@ def test_switchgear_with_a_rating_is_judged_and_without_one_is_not_rated():
     assert row["status_as_is"] == "fail" and "MV1" in row["detail"]
     # the same judgement read back from CSV (strings) gives the same answer
     assert report(short_circuit=sc.assign(adequate=["True", "False"])).loc["switchgear", "status_as_is"] == "fail"
+
+
+def test_switchgear_without_a_rating_names_its_buses():
+    """The buses as the app writes names; the verdict and the figures do not depend on the sentence."""
+    row = report().loc["switchgear"]
+    assert row["detail"] == "No rating for bus “MV1”"
+    assert row["status_as_is"] == row["status_with_measures"] == "not_rated"
+    sc = inputs()["short_circuit"]
+    assert row["value"] == sc["ikss_max_ka"].max() and row["unit"] == "kA"
+    both = report(short_circuit=sc.assign(rated_ka=float("nan"))).loc["switchgear"]
+    assert both["detail"] == "No rating for buses “MV1” and “PCC”" and both["status_as_is"] == "not_rated"
+    assert both["value"] == row["value"]
 
 
 def test_a_row_without_a_limit_never_reads_pass():
@@ -240,7 +275,8 @@ def test_every_row_names_the_case_of_its_worst_reading():
     assert r.at["pcc_reactive", "worst_case"] is None and r.at["switchgear", "worst_case"] is None
     assert list(campus_compliance(**inputs()).columns) == [
         "check", "status_as_is", "status_with_measures", "value", "limit", "unit", "worst_period", "worst_hour",
-        "clause", "source", "detail", "worst_case", "limit_min", "limit_max"]   # the new columns last
+        "clause", "source", "detail", "worst_case", "limit_min", "limit_max",
+        "hours_judged", "hours_failing", "hours_unsolved"]   # the new columns last
 
 
 def test_a_pass_that_relies_on_the_solver_tolerance_says_so():
@@ -493,9 +529,9 @@ def test_which_unsolved_cases_each_check_reads_is_pinned():
     assert READS == {
         "pcc_reactive": "pcc", "pcc_q_band": "pcc", "pcc_power_factor": "pcc",
         "pcc_voltage": "any", "campus_voltage": "any", "transformer_loading": "any", "cable_loading": "any",
-        "switchgear": None,
+        "switchgear": None, "switch_loading": "any", "switch_fault_level": None, "switch_over": None,
     }
-    assert set(READS) == {*CHECKS, "cable_loading"}
+    assert set(READS) == {*CHECKS, "cable_loading", "switch_loading", "switch_fault_level", "switch_over"}
 
 
 @pytest.mark.parametrize("case, unknown", [
@@ -563,7 +599,7 @@ def test_a_study_without_any_solved_hour_is_refused_by_its_hours():
     s["pcc"] = s["pcc"].assign(converged=False)
     with pytest.raises(ContractError) as exc:
         campus_compliance(**inputs(**s))
-    assert "period 2030 hour 1, period 2030 hour 2" in str(exc.value) and "no selected hour" in str(exc.value)
+    assert "period 2030 hour 1, period 2030 hour 2" in str(exc.value) and "no hour has" in str(exc.value)
 
 
 def test_only_the_first_unsolved_cases_are_named():
@@ -575,7 +611,8 @@ def test_only_the_first_unsolved_cases_are_named():
 
 
 def test_a_solved_campus_reads_byte_for_byte_as_before():
-    """The table of a fully solved campus, pinned from master f11b1555 (before issue 06)."""
+    """The table of a fully solved campus, pinned from master f11b1555 (before issue 06), with the words of issue 24; the three
+    columns that count the hours (E9-01) were added after its last one."""
     for name, given in (("measures", inputs()), ("passes", inputs(**solved()))):
         want = (Path(__file__).parent / "fixtures" / "campus_compliance_solved" / f"{name}.csv").read_text()
         assert campus_compliance(**given).to_csv(index=False, lineterminator="\n") == want

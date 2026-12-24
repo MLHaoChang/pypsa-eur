@@ -619,9 +619,9 @@ Two design rules:
   *contradict* the ledger — and a ledger nothing can contradict is decoration,
   not provenance.
 - **`provenance_report` is the reconciliation**, and it is where the value is:
-  `unsourced` (a rate that overrides the carrier library with no recorded
-  source — the finding to lead with), `drifted` (the measurement no longer
-  matches what the engines will read), `orphaned`, `sourced`.
+  `unsourced` (a rate, basis or repair time of the asset's own with no recorded
+  source — the finding to lead with), `drifted` (a recorded value is not what
+  the engines read), `orphaned`, `sourced`.
 
 `get_asset_health` returns `provenance: null` with a note when the named
 project is not the one in the foreground. Reconciling an on-disk ledger

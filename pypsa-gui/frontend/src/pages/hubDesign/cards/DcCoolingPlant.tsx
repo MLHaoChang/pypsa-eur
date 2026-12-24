@@ -11,7 +11,7 @@ import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../../compone
 import { CHART_HEIGHT, ChartFrame, ChartSourceProvider } from '../../../components/charts/chartTheme'
 import { Btn, PageSection, Seg, StatCard } from '../../../components/PageKit'
 import ResultsOutOfDate, { OUT_OF_DATE_ACTION } from '../../../components/ResultsOutOfDate'
-import { useStaleRunKinds } from '../../../hooks/useStaleRunKinds'
+import { uncheckedKindsSentence, useStaleRunKinds } from '../../../hooks/useStaleRunKinds'
 import { useUIStore } from '../../../store/uiStore'
 import { openCoolingPlantInExpert } from '../../../layout/flowNavigation'
 import { usePanelSectionScroll } from '../../usePanelSectionScroll'
@@ -161,6 +161,9 @@ export function DcCoolingPlantResults() {
     <div data-testid="cooling-results" data-run-state={view.run_state} className="flex flex-col gap-2 text-xs">
       <p className="font-medium text-text">{FROM_LAST_SOLVE}</p>
       {outOfDate && <ResultsOutOfDate figures />}
+      {view.run_state === 'not_compared' && (
+        <p data-testid="cooling-results-not-checked" className="text-muted">{uncheckedKindsSentence(['Optimisation'])}</p>
+      )}
       {periods.map(([label, p]) => (
         <div key={label} data-testid={`cooling-tiles-${label}`} className="grid grid-cols-3 gap-2">
           <StatCard eyebrow={many ? `Annual PUE · ${label}` : 'Annual PUE'} value={<span data-testid="cooling-tile-pue">{fmtPue(p.pue)}</span>} />

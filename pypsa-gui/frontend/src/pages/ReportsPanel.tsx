@@ -103,6 +103,7 @@ function ReportsList({ project }: { project: string }) {
   // profile). It clears on its own after PLAIN_NOTE_MS, when an LLM-written
   // report finishes, and with the panel (coming back from Settings remounts it).
   const [plainNote, setPlainNote] = useState(false)
+  const [modelProblem, setModelProblem] = useState<string | null>(null)
   useEffect(() => {
     if (!plainNote) return
     const t = window.setTimeout(() => setPlainNote(false), PLAIN_NOTE_MS)
@@ -255,7 +256,13 @@ function ReportsList({ project }: { project: string }) {
         }
       >
         <div role="status" data-testid="reports-plain-note">
-          {plainNote && (
+          {plainNote && modelProblem && (
+            <p className="mb-3 text-[12px] text-warn">
+              Plain report built from the stored results, without a written summary.{' '}
+              {modelProblem}. Choose another model in Settings for a written report.
+            </p>
+          )}
+          {plainNote && !modelProblem && (
             <p className="mb-3 text-[12px] text-muted">
               Plain report built from the stored results: no LLM key needed.{' '}
               For a written report: <AddLlmProfileLink testId="reports-plain-note-link" />
@@ -337,6 +344,7 @@ function ReportsList({ project }: { project: string }) {
         onGenerate={async (opts) => {
           const out = await job.start(opts)
           setPlainNote(out.mode === 'plain')
+          setModelProblem(out.model_problem ?? null)
           return out
         }}
         sectionChoices={sectionChoices}

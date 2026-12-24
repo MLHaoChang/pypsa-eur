@@ -99,6 +99,8 @@ def real_rate(nominal: float, inflation: float) -> float:
 class UnusableRealRate(ValueError):
     """The inflation leaves no usable real rate; the message names both inputs."""
 
+    code = "real_rate_unusable"
+
 
 @dataclass(frozen=True)
 class Rates:

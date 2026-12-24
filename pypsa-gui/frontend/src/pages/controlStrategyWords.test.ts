@@ -89,6 +89,13 @@ describe('controlStrategyStateWords', () => {
     expect(controlStrategyStateWords({ state: 'unknown', cause: null, missing: [] }, true))
       .toBe('Not yet available: the last campus run kept no record of its inputs. Run the grid checks again.')
   })
+  it('a project without the grid is told that this does not apply, not to run a study', () => {
+    for (const cause of ['no_connection', 'open_connection'] as const) {
+      expect(controlStrategyStateWords({ state: 'not_run', cause, missing: [] })).toMatch(/^Does not apply: .+ no grid strength/)
+    }
+    expect(controlStrategyStateWords({ state: 'not_run', cause: 'unmarked_connection', missing: [] }))
+      .toBe('Not yet available: no bus is marked as the point of connection to the grid. Mark it, then run the campus study.')
+  })
   it('the page and the server say the same sentence per cause', async () => {
     const { readFileSync } = await import('node:fs')
     const { resolve } = await import('node:path')
@@ -128,6 +135,11 @@ describe('cutOffWords', () => {
     expect(cutOffWords(at(6))).toMatch(/L5 cuts bus B5 off from the grid, and 1 more bus is cut off by an outage\. These/)
     expect(cutOffWords(at(8))).toMatch(/, and 3 more buses are cut off by an outage\. These/)
     expect(cutOffWords([])).toBeNull()
+  })
+  it('names the open question when the grid strength was not judged, not the missing fault level', () => {
+    const why = 'the project does not say whether the links “a” and “b” are one connection.'
+    expect(controlStrategyStateWords({ state: 'incomplete', cause: null, missing: ['MV1'], not_judged: why }))
+      .toBe(`Not judged: ${why}`)
   })
 })
 
