@@ -513,6 +513,17 @@ def test_an_older_ranking_that_lacks_a_link_the_solve_sized_is_marked(net, marke
     assert R.outdated(_record(report=RANKED, **{R.ENGINE_KEY: 26}), net()) is False
 
 
+def test_a_missing_link_is_the_calculation_also_beside_changed_ranges():
+    """A study with simulated figures too; the calculation goes first where the assumed ranges changed as well."""
+    from services.adequacy.assumed_ranges import RECORD_KEY
+
+    kw = {R.ENGINE_KEY: 25, RECORD_KEY: {"gone": []}}
+    rec = _record(report={**RANKED, "mc_lole_h": 1.0}, **kw)
+    assert R.cause_text(rec, _sized_link_net()) == R.CORRECTED_TEXT
+    assert R.cause_text(rec, _net()) == R.RANGE_TEXT
+    assert R.outdated({**rec, RECORD_KEY: None}, _sized_link_net()) is True
+
+
 @pytest.mark.parametrize("report", [None, {}, {"sections": None}, {"sections": {}}])
 def test_a_study_without_a_ranking_lacks_no_link(report):
     rec = _record(report=report, **{R.ENGINE_KEY: 25})
