@@ -170,7 +170,7 @@ function GuideButton({ entry }: { entry: CatalogueEntry }) {
 }
 
 /** What a battery's automatic control must state before the battery counts (`grid_connection._statement`). */
-const RELIEF_NEEDED: ReadonlySet<string> = new Set(['relief_protects', 'relief_response_s', 'relief_failure_on_demand'])
+const RELIEF_NEEDED: readonly string[] = ['relief_protects', 'relief_response_s', 'relief_failure_on_demand']
 
 /** Kinds whose chip sits on a row of its own when the field has no catalogue entry (as before). */
 const LABEL_ONLY_KINDS: ReadonlySet<string> = new Set(['text', 'bus', 'carrier'])
@@ -244,9 +244,9 @@ export function CatalogueField({
           {range.text}
         </div>
       )}
-      {RELIEF_NEEDED.has(k) && (fs[k] ?? '').trim() === '' && (
+      {RELIEF_NEEDED.includes(k) && (fs[k] ?? '').trim() === '' && (
         <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`asset-relief-needed-${k}`}>
-          Needed before the battery counts at the grid connection.</div>
+          Needed</div>
       )}
       {builtIn !== null && (
         <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`param-${entry?.id}-built-in`}>
@@ -254,6 +254,10 @@ export function CatalogueField({
       )}
       {showHelp && (
         <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`param-${entry?.id}-help`}>{entry?.short_help}</div>
+      )}
+      {k === 'relief_control' && fs[k] === 'automatic' && RELIEF_NEEDED.some(x => (fs[x] ?? '').trim() === '') && (
+        <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid="asset-relief-needed">
+          Needed before the battery counts at the grid connection:</div>
       )}
     </>
   )
