@@ -49,6 +49,7 @@ logger = logging.getLogger(__name__)
 try:
     from gridspine.drivers import campus_study as gcd
     from gridspine.schema import island as island_schema
+    from gridspine.schema.sources import is_assumed
     from gridspine.producers import campus as campus_draft
     from gridspine.static import control_strategy as gcs
     from gridspine.static.strength_outages import FULL_N1
@@ -272,6 +273,16 @@ def _strength(run, buses):
     return out, missing, no_row, lines, cut_off
 
 
+def _not_judged(run):
+    """Why the strength study judged no bus: two links that may be one connection
+    (``strength_campus``); "" when it did, or the run does not say."""
+    try:
+        said = json.loads((run / ce.STRENGTH_META).read_text()).get(ce.cs.UNSTATED)
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return str(said.get("reason") or "") if isinstance(said, dict) else ""
+
+
 def _profile(project, pid):
     """12a's ``Profile`` from the grid-code profile: its Q(V) slope as the droop when it states
     one. No Q mode: R8 keeps the Q control of a moderate or strong bus's units as it is."""
@@ -302,7 +313,7 @@ def _units(spec):
         # every unit propose() may credit as GFM: a BESS (R5/R6) or any island GFM unit (R7)
         gfm_able = u["kind"] == "bess" or block.get("control") in GFM_MODES
         if gfm_able and (
-            k is None or (isinstance(k, dict) and k.get("source") == "assumed")
+            k is None or (isinstance(k, dict) and is_assumed(k.get("source")))
         ):
             assumed.append((uid, 1.0 if k is None else float(_value(k))))
         units.append(
@@ -500,7 +511,8 @@ def proposal(project) -> dict:
     run has no manifest, so its freshness cannot be told), ``stale`` (the campus
     file, network, library or profile changed since that run), ``not_evaluated`` (the run has no
     strength table: ``cause`` is why, a key of ``NO_STRENGTH``, from the run's record), ``incomplete`` (a converter bus or
-    the PoC has no finite worst-case S_k'': ``missing`` names them), or ``ready``."""
+    the PoC has no finite worst-case S_k'': ``missing`` names them, and ``not_judged`` is there
+    with the reason when two links may be one connection), or ``ready``."""
     ce.require_capacity_expansion(project)
     out = {
         "state": "not_run",
@@ -593,12 +605,17 @@ def proposal(project) -> dict:
             missing.remove(pcc)
             lines.append(LINE_POC.format(bus=pcc, sk=float(sk)))
     if missing:
+        why = _not_judged(run)
         out.update(
             state="incomplete",
             missing=missing,
-            reason=f"No finite worst-case fault level at {', '.join(missing)}: the strength study "
+            reason=f"Grid strength not judged: {why}"
+            if why
+            else f"No finite worst-case fault level at {', '.join(missing)}: the strength study "
             "did not judge these buses, so their control cannot be proposed",
         )
+        if why:
+            out["not_judged"] = why
         return out
     profile, _ = _profile(project, used["profile"])
     lines.append(LINE_NO_SERVICES)

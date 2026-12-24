@@ -170,6 +170,7 @@ link.must_start_and_stop_unit_commitment
 link.name
 link.outage_rate_basis
 link.overnight_cost
+link.physical_connection
 link.port_2_bus
 link.port_2_efficiency
 link.port_3_bus
@@ -252,6 +253,8 @@ storage_unit.fixed_o_and_m_total
 storage_unit.forced_outage_rate
 storage_unit.good_case_failures_a_year
 storage_unit.good_case_hours_to_repair
+storage_unit.harmonic_source
+storage_unit.harmonic_spectrum
 storage_unit.inflow
 storage_unit.initial_state_of_charge
 storage_unit.largest_size
@@ -264,6 +267,7 @@ storage_unit.power
 storage_unit.power_part_fixed_o_and_m
 storage_unit.power_part_lifetime
 storage_unit.power_part_overnight_cost
+storage_unit.rated_apparent_power
 storage_unit.running_cost
 storage_unit.smallest_size
 storage_unit.standing_loss
