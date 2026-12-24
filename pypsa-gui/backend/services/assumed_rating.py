@@ -14,6 +14,8 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
+import pandas as pd
+
 try:
     from gridspine.ingest.ratings import assumed_rating_mva, total_load_mva
 except ImportError:  # a build without gridspine: the same rule, held equal by a test
@@ -132,8 +134,15 @@ def keep_unchanged(n: Any) -> list[str]:
     for cls, markers in MARKERS.items():
         frame = n.static(cls)
         for nom, column in markers.items():
-            for name, text in frame.get(column, {}).items():
-                if not isinstance(text, str) or not text.startswith(f"{ASSUMED} "):
+            if column not in frame:
+                continue
+            # One kind of value in the column: the network file cannot hold text beside numbers.
+            frame[column] = [
+                v if isinstance(v, str) else "" if pd.isna(v) else str(v)
+                for v in frame[column]
+            ]
+            for name, text in frame[column].items():
+                if not text.startswith(f"{ASSUMED} "):
                     continue
                 same = _same_number(text.removeprefix(ASSUMED), frame.at[name, nom])
                 frame.at[name, column] = ASSUMED if same else "file"

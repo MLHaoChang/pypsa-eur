@@ -13,6 +13,7 @@ import pytest
 from gridspine.ingest import excel_layout as L
 from services import excel_workbook
 from services.pypsa_service import PyPSAService
+from tests.test_excel_workbook_routes import _import, _preview
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -179,8 +180,8 @@ def test_every_field_of_a_transformer_comes_back(
     )
 
 
-def _sheet(n, tab: str, name: str, edits: dict) -> excel_workbook.Prepared:
-    """The project's input workbook with cells changed as a person would, read back."""
+def _changed(n, tab: str, name: str, edits: dict) -> bytes:
+    """The project's input workbook with cells changed as a person would."""
     data = excel_workbook._write(
         n, {"solver_config.json": {"discount_rate": 0.08}}, template=False
     )
@@ -196,7 +197,13 @@ def _sheet(n, tab: str, name: str, edits: dict) -> excel_workbook.Prepared:
         sheet.cell(row, keys[key]).value = value
     out = io.BytesIO()
     book.save(out)
-    return excel_workbook.prepare(out.getvalue(), "n.xlsx", new_project=True)
+    return out.getvalue()
+
+
+def _sheet(n, tab: str, name: str, edits: dict) -> excel_workbook.Prepared:
+    """The changed workbook, read back."""
+    data = _changed(n, tab, name, edits)
+    return excel_workbook.prepare(data, "n.xlsx", new_project=True)
 
 
 def test_a_rating_typed_into_the_workbook_is_a_stated_one():
@@ -258,3 +265,84 @@ def test_a_mark_without_its_number_never_fails_the_import(mark):
     got = _sheet(n, "Transformers", "full", {"s_nom_source": mark})
     want = "assumed" if mark == "assumed" else "file"
     assert got.network.transformers.at["full", "s_nom_source"] == want
+
+
+def _marked() -> pypsa.Network:
+    n = _network()
+    n.add("Line", ["l1", "l2"], bus0="HV", bus1="HV", x=1.0, s_nom=[250.5, 80.0])
+    n.lines["s_nom_source"] = ["assumed", "file"]
+    n.add("Generator", "second", bus="LV", p_nom=5.0)
+    n.generators["p_nom_source"] = ["assumed", "file"]
+    return n
+
+
+@pytest.mark.parametrize("cell", [5, 2.5, True])
+@pytest.mark.parametrize(
+    "tab, name, column, attr",
+    [
+        ("Transformers", "full", "s_nom_source", "transformers"),
+        ("Lines", "l1", "s_nom_source", "lines"),
+        ("Generators", "grid", "p_nom_source", "generators"),
+    ],
+)
+def test_a_mark_that_is_no_text_is_read_as_a_stated_rating(
+    client, session_ctx, tab, name, column, attr, cell
+):
+    """Through both routes: the project's file holds one kind of value in a column."""
+    data = _changed(_marked(), tab, name, {column: cell})
+    seen = _preview(client, data)
+    assert seen.status_code == 200, seen.text
+    made = _import(client, data)
+    assert made.status_code in (200, 201), made.text
+    got = excel_workbook.prepare(data, "n.xlsx", new_project=True).network
+    marks = getattr(got, attr)[column]
+    assert all(isinstance(v, str) for v in marks) and marks[name] != "assumed"
+
+
+def test_the_blank_template_does_not_offer_the_mark():
+    book = openpyxl.load_workbook(io.BytesIO(excel_workbook.template_bytes()))
+    for tab in ("Transformers", "Lines", "Generators"):
+        keys = [c.value for c in book[tab][L.ROW_KEY]]
+        assert "name" in keys
+        assert not {"s_nom_source", "p_nom_source"} & set(keys)
+
+
+@pytest.mark.parametrize("cell, want", [("T", "t"), (" PI ", "pi"), (None, "t")])
+def test_the_circuit_in_a_sheet_is_read_as_meant(cell, want):
+    got = _sheet(_network(), "Transformers", "full", {"model": cell})
+    assert got.network.transformers.at["full", "model"] == want
+
+
+@pytest.mark.parametrize("cell", ["zz", "pi-model", 5])
+def test_another_circuit_in_a_sheet_is_refused_by_name(client, cell):
+    data = _changed(_network(), "Transformers", "full", {"model": cell})
+    for got in (_preview(client, data), _import(client, data)):
+        assert got.status_code == 422, got.text
+        message = got.json()["detail"]["message"]
+        assert "Transformers · model: “full”: " in message
+        assert "must be t or pi; got “" in message
+        assert message.endswith("Nothing was imported.")
+
+
+@pytest.mark.parametrize("cell", ["zz", "T", ""])
+def test_another_circuit_is_refused_in_an_edit_and_a_bulk_edit(
+    client, install_network, session_ctx, cell
+):
+    """PyPSA calculates every text but "t" as a pi circuit."""
+    install_network(_network())
+    row = {"name": "full", "bus0": "HV", "bus1": "LV"}
+    url = "/api/network/transformers/full"
+    got = client.put(url, json={**row, "model": cell})
+    assert got.status_code == 422, got.text
+    assert "must be t or pi" in got.text
+    body = {"component_class": "Transformer"}
+    for part in (
+        {"names": ["full", "plain"], "updates": {"model": cell}},
+        {"rows": [{"name": "plain", "updates": {"model": cell}}]},
+    ):
+        got = client.patch("/api/network/_bulk", json={**body, **part})
+        assert got.status_code == 422, got.text
+        assert "must be t or pi" in got.text
+    assert client.put(url, json={**row, "model": "t"}).status_code == 200
+    n = session_ctx(client).network
+    assert n.transformers["model"].tolist() == ["t", "t", "t"]
