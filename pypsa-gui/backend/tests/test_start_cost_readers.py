@@ -177,7 +177,10 @@ def test_only_a_network_with_weighted_starts_or_running_costs_changes_the_case_k
     assert network_rules(n) == COUNTED
     n.generators.drop("g", inplace=True)
     assert network_rules(n) == {}
-    assert network_rules(None) == {"running_costs": 0}
+    assert network_rules(None) == {
+        "switched_off_beside": 0,
+        "running_costs": 0,
+    }
 
     base = dict(finance=None, commercial=None, dispatch="d", packs={})
     assert assumptions_digest(**base) == assumptions_digest(**base, network_rules={})
