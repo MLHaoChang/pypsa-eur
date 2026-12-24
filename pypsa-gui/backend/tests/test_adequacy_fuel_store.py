@@ -62,7 +62,7 @@ def test_diesels_alone_lose_the_hours_the_store_is_out():
     )
 
 
-@pytest.mark.parametrize("carrier", ["gas", "CCGT", "biogas", "solar", "hydro", "coal"])
+@pytest.mark.parametrize("carrier", ["gas", "CCGT", "biogas", "solar", "Hydro"])
 def test_a_site_without_fuel_on_site_is_left_as_it_is(carrier):
     fleet = _fleet(_unit("A", 0.02), _unit("B", 0.02))
     got, notes = cc.with_fuel_store(fleet, dict.fromkeys("AB", carrier))
@@ -172,11 +172,27 @@ def test_an_entered_group_with_the_stores_name_is_not_the_store():
     assert [e.name for e in got.common_cause] == [name, name] and len(notes) == 1
 
 
-def test_a_unit_without_a_carrier_is_named():
+@pytest.mark.parametrize(
+    "blank", [{}, {"B": None, "C": float("nan")}, {"B": "", "C": " "}]
+)
+def test_a_unit_without_a_carrier_is_named(blank):
     fleet = _fleet(_unit("A"), _unit("B"), _unit("C"))
     with pytest.raises(cc.CommonCauseError, match="No carrier given for B, C:") as err:
-        cc.with_fuel_store(fleet, {"A": "diesel"})
+        cc.with_fuel_store(fleet, {"A": "diesel", **blank})
     assert err.value.kind == "cc_unit_without_carrier"
+
+
+def test_a_carrier_the_library_does_not_know_is_named():
+    fleet = _fleet(_unit("A"), _unit("B"), _unit("C"))
+    said = (
+        "B: whether a unit with the carrier “Biomass” needs fuel stored on site is not "
+        "known, so it is taken as not on the store."
+    )
+    carriers = {"A": "diesel", "B": " Biomass", "C": "solar"}
+    got, notes = cc.with_fuel_store(fleet, carriers)
+    assert got.common_cause[0].members == (0,) and notes[1:] == (said,)
+    # also where no unit is on the store
+    assert cc.with_fuel_store(fleet, {**carriers, "A": "gas"}) == (fleet, (said,))
 
 
 def test_a_unit_with_its_outages_in_its_profile_goes_down_with_the_store():

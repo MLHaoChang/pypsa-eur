@@ -344,7 +344,8 @@ def with_fuel_store(inputs: mc.MCInputs, carriers: Mapping) -> tuple:
     """``(inputs, notes)``: the fleet with the site's fuel store as one more
     event, and what a reader has to know about it. ``carriers`` gives the
     carrier of every unit by name; a unit runs on the store where
-    ``bop.fuel_kind`` says so. No such unit: ``inputs`` as given, no note.
+    ``bop.fuel_kind`` says so. No such unit: ``inputs`` as given. A carrier the
+    diagram's library does not know is taken as not on the store, and named.
 
     The store fails on its own, so its units keep their own failure rate, and
     one alone is a member too. The event comes last: the entered groups keep
@@ -361,32 +362,45 @@ def with_fuel_store(inputs: mc.MCInputs, carriers: Mapping) -> tuple:
             "cc_already_applied",
             "these inputs already carry the site's fuel store; add it once",
         )
-    unknown = [u.name for u in inputs.units if u.name not in carriers]
-    if unknown:
+    stated = {
+        u.name: str(c).strip()
+        for u in inputs.units
+        if not ((c := carriers.get(u.name)) is None or c != c)
+    }
+    missing = [u.name for u in inputs.units if not stated.get(u.name)]
+    if missing:
         raise CommonCauseError(
             "cc_unit_without_carrier",
-            f"No carrier given for {', '.join(map(str, unknown))}: whether it runs "
+            f"No carrier given for {', '.join(map(str, missing))}: whether it runs "
             "on the site's fuel store is unknown.",
         )
     fuels = {
-        i: str(carriers[u.name]).strip()
+        i: stated[u.name]
         for i, u in enumerate(inputs.units)
-        if bop.fuel_kind(carriers[u.name]) == FUEL_STORE
+        if bop.fuel_kind(stated[u.name]) == FUEL_STORE
     }
+    notes = [
+        f"{u.name}: whether a unit with the carrier “{stated[u.name]}” needs fuel "
+        "stored on site is not known, so it is taken as not on the store."
+        for u in inputs.units
+        if bop.fuel_kind(stated[u.name]) is None
+        and stated[u.name].lower() not in bop.NO_FUEL_CARRIERS
+    ]
     if not fuels:
-        return inputs, ()
+        return inputs, tuple(notes)
     row = bop.bop_component(FUEL_STORE, bop.BOP_LIBRARY[FUEL_STORE].label)
     event = SharedEvent(row.name, row.q, row.mttr_hours, tuple(fuels), FUEL_STORE)
 
     def names(members) -> str:
         return ", ".join(str(inputs.units[int(i)].name) for i in members)
 
-    notes = [
+    notes.insert(
+        0,
         f"One fuel store on site is counted for {names(fuels)}: while it is out, "
         f"all of them are. {row.name}: "
         f"{bop.BOP_LIBRARY[FUEL_STORE].failure_rate_per_year:g} failures a year, "
-        f"{row.mttr_hours:g} h each (assumed)."
-    ]
+        f"{row.mttr_hours:g} h each (assumed).",
+    )
     kinds = sorted({f.lower() for f in fuels.values()})
     if len(kinds) > 1:
         notes.append(
