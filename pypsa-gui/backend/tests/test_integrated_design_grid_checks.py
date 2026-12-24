@@ -111,7 +111,7 @@ def test_a_check_names_only_the_assumed_values_it_reads():
     guess, said = {"value": 1, "source": "assumed"}, {"value": 1, "source": "project"}
     campus = {
         "pcc": {"bus": "g", "sk_min_mva": guess, "vm_pu": said},
-        "transformers": {"T1": {"pypsa_name": "main (1)", "vk": guess}, "T2": {"vk": said}},
+        "transformers": {"T1": {"pypsa_name": "main (1)", "vk": guess}, "T2": {"vk": said}, "T3": {"pypsa_name": "spare", "s": {"value": 1, "source": "calculated"}}},
         "units": {
             "G1": {"kind": "genset", "s_mva": said, "island": {"H_s": guess}},
             "G2": {"kind": "genset", "xd_pp": guess},
@@ -119,15 +119,16 @@ def test_a_check_names_only_the_assumed_values_it_reads():
         },
     }  # fmt: skip
     of = {k: G._assumed(campus, v) for k, v in {"flow": G._FLOW, "fault": G._FAULT, "alone": G._ALONE}.items()}  # fmt: skip
-    trafo, press = "electrical data of main (1)", "electrical data of press"
-    assert of["flow"] == (trafo, press)
+    trafo = ("electrical data of main (1)", "electrical data of spare")
+    press = "electrical data of press"
+    assert of["flow"] == (*trafo, press)
     assert of["fault"] == (
         "data of the grid connection",
-        trafo,
+        *trafo,
         "electrical data of G2",
     )
     assert of["alone"] == (
-        trafo,
+        *trafo,
         "electrical data of G1",
         "electrical data of G2",
         press,
@@ -212,6 +213,7 @@ def test_a_screen_with_a_problem_stays_visible_beside_checks_that_pass():
     }
     screens = G._screens(study)
     line = G._overall([check(row())], screens)
+    assert line.startswith(f"Passed: {check(row()).label}. ")
     assert line.endswith("6 screens do not count here; 1 of them shows a problem: system strength")  # fmt: skip
     told = {x.text for x in G.not_covered(screens)}
     assert any("System strength is only screened" in x and "shows a problem" in x for x in told)  # fmt: skip

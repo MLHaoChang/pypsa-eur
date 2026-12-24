@@ -259,7 +259,10 @@ def _assumed(campus: Mapping, reads: Mapping) -> tuple[str, ...]:
 
 def _any_assumed(x) -> bool:
     if isinstance(x, Mapping):
-        return x.get("source") == "assumed" or any(map(_any_assumed, x.values()))
+        # "calculated" has an assumed factor in it (gridspine.schema.sources).
+        return x.get("source") in ("assumed", "calculated") or any(
+            map(_any_assumed, x.values())
+        )
     return isinstance(x, list) and any(map(_any_assumed, x))
 
 
@@ -490,14 +493,11 @@ def not_covered(screens: Mapping[str, tuple[bool | None, str]]) -> tuple[C.LeftO
 
 def _overall(checks: list[C.Check], screens: Mapping) -> str:
     """One line for all of it, which never says that the checks pass while a screen shows a problem."""
-    words = {C.PASS: "pass", C.FAIL: "fail", C.OPEN: "are not decided"}
     parts = []
-    for status in (C.FAIL, C.OPEN, C.PASS):
+    for status, word in ((C.FAIL, "Failed"), (C.OPEN, "Not decided"), (C.PASS, "Passed")):  # fmt: skip
         names = [x.label for x in checks if x.status == status]
         if names:
-            word = words[status]
-            word = {"pass": "passes", "fail": "fails", "are not decided": "is not decided"}[word] if len(names) == 1 else word  # fmt: skip
-            parts.append(f"{', '.join(names)}: {word}")
+            parts.append(f"{word}: {', '.join(names)}")
     bad = [name for name, (problem, _) in screens.items() if problem]
     text = f"{len(screens)} screens do not count here"
     if bad:

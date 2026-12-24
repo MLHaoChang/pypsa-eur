@@ -1,1 +1,1 @@
-* Feat(pypsa-gui): An integrated design can be calculated: every set of units on offer is simulated, and the cheapest one that reaches the reliability goal is the answer. It runs beside the other jobs of the solve queue (not visible yet; the page follows).
+* Feat(pypsa-gui): An integrated design can be calculated: every set of units on offer is simulated, and the cheapest one that reaches the reliability goal is the answer. The electrical checks of the campus study are made on it. It runs beside the other jobs of the solve queue (not visible yet; the page follows).

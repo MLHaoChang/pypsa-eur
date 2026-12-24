@@ -76,7 +76,7 @@ _OTHERS_FIRST = C.LeftOut(
 )
 #: MW. A generator that gives no more than this stands still.
 _STILL_MW = 1e-3
-_UPS = "It bridges seconds to minutes and serves no hours"
+_BRIDGES = "It bridges seconds to minutes and serves no hours"
 
 
 @dataclass(frozen=True)
@@ -97,7 +97,9 @@ class _Site:
         Mapping | None
     )  # its settings for running without the grid, where they are a rule
     settings_without_grid: Mapping | None  # the same, whether or not they are a rule
-    batteries: Mapping[str, bool]  # each battery of the site, and whether it is a UPS
+    batteries: Mapping[
+        str, bool
+    ]  # each battery of the site, and whether it only bridges
     no_data: Mapping[str, str]  # each unit without failure data, and the words
     held_back: tuple[C.LeftOut, ...]
     assumed: tuple[str, ...]
@@ -242,14 +244,17 @@ class Judge:
                 dispatch_reason=normal.reason,
                 limits=limits,
                 unpriced=tuple(c.id for c, _ in chosen if c.capex_eur is None),
-                batteries=tuple(self._use(b, ups) for b, ups in batteries.items()),
+                batteries=tuple(
+                    self._use(b, bridges) for b, bridges in batteries.items()
+                ),
             ),
         )
         return self._fixed[units]
 
-    def _use(self, battery: str, ups: bool) -> C.BatteryUse:
-        if ups:
-            return C.BatteryUse(battery, C.BATTERY_NOT_COUNTED, "ups", _UPS)
+    def _use(self, battery: str, bridges: bool) -> C.BatteryUse:
+        if bridges:
+            (why,) = C.BATTERY_CODES[C.BATTERY_NOT_COUNTED]
+            return C.BatteryUse(battery, C.BATTERY_NOT_COUNTED, why, _BRIDGES)
         if self.site.facts.grid == C.GRID_ABSENT:
             return C.BatteryUse(battery, C.BATTERY_OFF_GRID)
         return C.BatteryUse(battery, C.BATTERY_HELD, "no_control_stated", _HELD)
