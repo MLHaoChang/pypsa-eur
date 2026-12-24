@@ -1799,6 +1799,9 @@ def run_simulation(
                     # this solve used; only when on, like the keys above.
                     **({"price_limit": _price_limit}
                        if (_price_limit := _mip_price_limit(network, config)) else {}),
+                    # E1-39: whether the second solve could be compared, as the log says it; "Not checked" above all.
+                    **({"second_solve": _second_said}
+                       if (_second_said := second_solve.said(second_solve.begun())) else {}),
                 } if status in ("ok", "optimal") else None))
                 _margin_payload = None
                 if not _margin_targets:

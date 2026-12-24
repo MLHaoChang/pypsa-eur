@@ -74,6 +74,8 @@ export interface ObjectiveDecomposition {
   cost_before_shortfall_eur?: number | null
   /** That cost is withheld: the solve is from an older version of the app. */
   cost_before_shortfall_out_of_date?: boolean
+  /** What the second solve without presolve found (E1-39); null for a run without whole-number decisions. */
+  second_solve?: string | null
   /** Which solve answered (template-e2e 58): 'study' when the backend served the Guided study's own solve
    *  (`X-Results-Source: study`), 'live' for the project's own solve. Set by the client, not the payload. */
   served_from?: 'study' | 'live'

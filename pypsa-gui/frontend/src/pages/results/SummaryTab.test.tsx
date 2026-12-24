@@ -781,6 +781,19 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     expect(screen.queryByTestId('summary-study-cost')).toBeNull()
   })
 
+  it('says whether the second solve could be compared, for a run that had one', async () => {
+    const said = 'Not checked: the second solve without presolve gave nothing to compare this plan with.'
+    api.getStatus.mockResolvedValue({ status: 'completed', condition: 'optimal', objective: 1.2e7, solve_time: 3.4 })
+    api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 1.2e7, served_from: 'live', second_solve: said })
+    renderTab()
+    expect((await screen.findByTestId('summary-second-solve')).textContent).toBe(said)
+    cleanup()
+    api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 1.2e7, served_from: 'live', second_solve: null })
+    renderTab()
+    await screen.findByTestId('summary-status')
+    expect(screen.queryByTestId('summary-second-solve')).toBeNull()
+  })
+
   it('the out-of-date state keeps the stale solve named', async () => {
     for (const f of [api.getCostBreakdown, api.getEmissions, api.getStatistics, api.getLostLoad]) f.mockResolvedValue(null)
     api.getStatus.mockResolvedValue({ status: 'completed', condition: 'optimal', objective: 1.2e7, solve_time: 3.4,

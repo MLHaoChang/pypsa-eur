@@ -636,6 +636,8 @@ def get_objective_decomposition():
     captured = None if run is None else run.state.get("last_lost_load")
     out["cost_before_shortfall_eur"] = None if run is None else cost_before_shortfall(n, captured)
     out["cost_before_shortfall_out_of_date"] = old_shortfall_capture(n, captured)
+    # E1-39: what the second solve without presolve found, for a run with whole-number decisions.
+    out["second_solve"] = None if run is None else (run.state.get("last_solve_settings") or {}).get("second_solve")
     return out
 
 

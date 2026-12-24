@@ -357,6 +357,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               {objectiveWords.map(w => ` · ${w}`).join('')}
             </span>
           )}
+          {decompositionRead?.second_solve && <span data-testid="summary-second-solve">{decompositionRead.second_solve}</span>}
           <span>Showing the {scope}</span>
         </div>
       )}

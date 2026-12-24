@@ -12,6 +12,7 @@ import linopy
 import pypsa
 import pytest
 from gridspine import second_solve
+from routers import results
 from services.failure_taxonomy import classify_failure
 from services.solver import solve_rules, whole_numbers
 from services.solver_service import SolverConfig, run_simulation
@@ -74,7 +75,9 @@ def test_the_step_that_the_message_names_leads_to_a_result(tmp_path):
     assert h.getModelStatus() == highspy.HighsModelStatus.kInfeasible
     with pytest.raises(second_solve.SolvesContradict) as stop:
         second_solve.check(h)
-    assert "says that no plan exists" in str(stop.value) and "22,000.00" in str(stop.value)
+    assert "says that no plan exists" in str(stop.value) and "22,000.00" in str(
+        stop.value
+    )
     assert "switch “Presolve” off" in str(stop.value)
 
     h = _loaded(name, 30, tmp_path)
@@ -180,6 +183,33 @@ def test_the_solve_log_says_so_before_and_after(unit, options, twice):
     assert "proven" not in text
 
 
+@pytest.mark.parametrize("found", ["compared", "nothing"])
+def test_the_result_says_whether_it_was_compared(found, monkeypatch):
+    """A second solve that ends without plan and bound leaves the first plan, and is no check of it."""
+    plain = second_solve._answer
+    seen = []
+
+    def answer(h):
+        seen.append(h)
+        nothing = found == "nothing" and len(seen) == 2
+        return second_solve.Answer(finished=False) if nothing else plain(h)
+
+    monkeypatch.setattr(second_solve, "_answer", answer)
+    state = {}
+    ended = run_simulation(
+        SolverConfig(), _plant(**ON_OFF), threading.Lock(), threading.Event(), queue.SimpleQueue(),
+        state_update=lambda **kw: state.update(kw),
+    )  # fmt: skip
+    assert ended[0] == "ok"
+    said = state["last_solve_settings"]["second_solve"]
+    assert said.startswith("Not checked") is (found == "nothing")
+    assert ("no contradiction" in said) is (found == "compared")
+    monkeypatch.setitem(
+        results._state, "last_solve_settings", state["last_solve_settings"]
+    )
+    assert results._solved_settings()["second_solve"] == said
+
+
 def test_a_contradiction_stops_the_run_and_says_what_to_do(monkeypatch):
     plain = second_solve._answer
     seen = []
@@ -189,7 +219,11 @@ def test_a_contradiction_stops_the_run_and_says_what_to_do(monkeypatch):
         got = plain(h)
         # As the fault did: the first solve calls a plan the cheapest that costs too much.
         too_much = 2.0 * got.cost
-        return dataclasses.replace(got, cost=too_much, bound=too_much) if len(seen) == 1 else got
+        return (
+            dataclasses.replace(got, cost=too_much, bound=too_much)
+            if len(seen) == 1
+            else got
+        )
 
     monkeypatch.setattr(second_solve, "_answer", answer)
     (status, condition), text = _run_with_log(ON_OFF)
