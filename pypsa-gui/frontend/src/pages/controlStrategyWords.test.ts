@@ -121,7 +121,7 @@ describe('controlStrategyStateWords', () => {
 describe('cutOffWords', () => {
   const at = (n: number) => Array.from({ length: n }, (_, i) => ({ bus: `B${i + 1}`, outages: [`L${i + 1}`] }))
   const END = 'This loss is not judged, because of X. Apply them, then run the campus study again.'
-  const verdict = { verdict: 'not_judged' as const, cause: 'settings', reason: END }
+  const verdict = { verdict: 'not_judged' as const, cause: 'settings' as const, reason: END }
   const loss = { ...verdict, outages: ['L1'], current: verdict }
   it('one sentence per bus, and once what the island check says of the loss (UX (68))', () => {
     expect(cutOffWords([{ bus: 'HUB', outages: ['GRID-HUB-1'] }], loss))
@@ -144,7 +144,7 @@ describe('cutOffWords', () => {
   })
   it('says when the settings that fail were applied and how it was before (UX (68))', () => {
     const at_ = new Date(2026, 11, 24, 12).getTime() / 1000
-    const said = (verdict: 'passes' | 'fails' | 'not_judged') => appliedWords({ at: at_, before: { verdict, cause: '' }, rows: [] })
+    const said = (verdict: 'passes' | 'fails' | 'not_judged') => appliedWords({ at: at_, before: { verdict, cause: 'gaps' }, rows: [] })
     expect(said('passes')).toBe('The island screening fails with the settings applied on 24 December. Before, it passed. The values before were:')
     expect(said('fails')).toContain('Before, it failed too.')
     expect(said('not_judged')).toContain('Before, it was not judged.')

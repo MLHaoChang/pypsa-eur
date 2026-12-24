@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { ControlStrategyRow, ControlStrategyState } from '../api/campusElectrical'
+import type { ControlStrategyRow, ControlStrategyState, LossVerdict } from '../api/campusElectrical'
 import { useUIStore } from '../store/uiStore'
 import CampusControlStrategySection, { PREVIEW_STALE } from './CampusControlStrategySection'
 import { CAMPUS_KEY } from './CampusElectricalPanel'
@@ -143,7 +143,7 @@ describe('CampusControlStrategySection ready', () => {
   })
 
   const CUT = [{ bus: 'HUB', outages: ['GRID-HUB-1'] }]
-  const lossOf = (verdict: 'passes' | 'fails' | 'not_judged', cause: string, reason: string): ControlStrategyState['loss'] =>
+  const lossOf = (verdict: LossVerdict['verdict'], cause: LossVerdict['cause'], reason: string): ControlStrategyState['loss'] =>
     ({ verdict, cause, reason, outages: ['GRID-HUB-1'], current: { verdict, cause, reason } })
 
   it.each(['guided', 'expert'] as const)('%s: a bus that an outage cuts off is named with the verdict on it', async uiMode => {
