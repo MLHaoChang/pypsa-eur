@@ -36,6 +36,7 @@ Not here yet: the range of the count and outages too rare for the draws.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -52,8 +53,8 @@ SHORT_NOT_JUDGED = (
     "outages of whole steps only."
 )
 NOT_IN_IT = (
-    "Not worked out yet: the range of the count and outages too rare for the "
-    "simulated years."
+    "Not worked out yet: outages too rare for the simulated years, and faults of "
+    "switchgear, protection and cooling."
 )
 FEEDERS_NOT_GIVEN = (
     "Outages of the feeders of a bus that is not simulated on its own are not in the "
@@ -242,17 +243,13 @@ class Count:
         return dict(zip(self.subjects, rows))
 
 
-def against_goal(period: dict, goal: float) -> dict:
-    """The critical load of one period of ``interruptions`` against at most
-    ``goal`` a year, on the counts alone, without their range. A site has one
-    order of load shedding and nobody stated it: reached when every count
-    reaches the goal, missed when none does, else not decided."""
-    met = [period[s]["per_year"] <= goal for s in period["critical"]["counts"]]
-    if all(met):
-        return {"state": REACHED}
-    if not any(met):
-        return {"state": MISSED}
-    return {"state": NOT_DECIDED, "reason": ORDER_DECIDES}
+def critical_names(n, dtc=None) -> set[str]:
+    """The loads of ``n`` that are critical: every load at a bus marked so
+    (``eh_critical``) and what ``dtc``, a ``DtcConfig``, names."""
+    from services.adequacy.dtc import _critical_loads
+
+    nothing = SimpleNamespace(critical_load_ids=(), critical_bus_ids=())
+    return _critical_loads(n, dtc or nothing)
 
 
 def interruptions(
@@ -265,12 +262,18 @@ def interruptions(
     left_out=(),
     critical: CriticalLoad | None = None,
     cut_last: bool = False,
+    first: int | None = None,
     stop_event=None,
 ) -> dict:
     """Interruptions a year of ``inputs`` (``mc.MCInputs``), per period and
     subject, on ``draws`` simulated years: always that many, so the count does
     not stop where it looks steady. The hours beside it are those of
     ``mc.mc_adequacy`` on the same draws, whose result is under ``run``.
+    ``first``: the draws of its first batch, those of the study to have the same
+    ones; None for all in one, which takes more memory.
+
+    ``range``: 95 % (``outage_range``), with ``few_draws`` where the estimate does
+    not stand alone. ``upper_end_lacks``: what the upper end does not hold yet.
 
     ``critical``: ``{"does_not_apply": reason}`` without one, else the
     ``counts`` a goal is held against. ``cut_last``: the project states that the
@@ -286,12 +289,17 @@ def interruptions(
     from services.adequacy.feeder_interruptions import per_period
     from services.adequacy.mc import mc_adequacy
     from services.adequacy.mc_zonal import ZonalInputs, zonal_mc_adequacy
+    from services.adequacy.outage_range import (
+        FEW_DRAWS,
+        MIN_DRAWS_WITH_ONE,
+        weighted_range,
+    )
     from services.adequacy.run_up import repeated
 
     count = Count(critical)
-    # A target no run meets, and a cap at the first batch: exactly ``draws``.
+    # A target no run meets: exactly ``draws``.
     kw = {
-        "draws": int(draws),
+        "draws": min(int(first or draws), int(draws)),
         "max_draws": int(draws),
         "seed": seed,
         "cov_target": -1.0,
@@ -309,6 +317,11 @@ def interruptions(
     exact = per_period(inputs, feeders) if feeders else {}
     subjects = [s for s in count.subjects if not (cut_last and s == CUT_FIRST)]
     w = np.asarray(inputs.weights, dtype=float)
+    lacks = [
+        NOT_IN_IT,
+        *([FEEDERS_NOT_GIVEN] if feeders is None else []),
+        *(FEEDERS_LEFT_OUT.format(names=x) for x in left_out),
+    ]
     out: dict = {}
     for label, a, b in inputs.periods:
         total = float(w[a:b].sum())
@@ -328,11 +341,19 @@ def interruptions(
                 if s == ALL_LOAD
                 else float(hours[s].mean())
             )
+            low, high = weighted_range(events[s], total / 24.0)
+            # An interruption by the feeders while the hub is short as well, or the
+            # other way round, is no new one: the lower end leaves those out.
+            low = low * (1.0 - short / total) + more * (1.0 - mine / total)
+            with_one = int(np.count_nonzero(events[s]))
             rows[s] = {
                 "per_year": (float(events[s].mean()) + more) / years,
                 "hours_per_year": _union(mine, short, total) / years,
-                "draws_with_one": int(np.count_nonzero(events[s])),
+                "range": [low / years, (high + more) / years],
+                "draws_with_one": with_one,
             }
+            if with_one < MIN_DRAWS_WITH_ONE:
+                rows[s]["few_draws"] = FEW_DRAWS
             if feeders:
                 rows[s]["per_year_feeders"] = more / years
             if carried:
@@ -342,6 +363,7 @@ def interruptions(
         counts = [s for s in subjects if s != ALL_LOAD]
         out[label] = {
             **rows,
+            "upper_end_lacks": lacks,
             "critical": {"counts": counts}
             if counts
             else {"does_not_apply": NO_CRITICAL},
@@ -351,9 +373,7 @@ def interruptions(
         "n_samples": run["n_samples"],
         "short_interruptions": {"not_judged": SHORT_NOT_JUDGED},
         "notes": [
-            NOT_IN_IT,
-            *([FEEDERS_NOT_GIVEN] if feeders is None else []),
-            *(FEEDERS_LEFT_OUT.format(names=x) for x in left_out),
+            *lacks,
             *([OTHER_ORDERS] if CUT_FIRST in subjects else []),
             *([AS_THE_YEAR_BEFORE] if carried else []),
         ],

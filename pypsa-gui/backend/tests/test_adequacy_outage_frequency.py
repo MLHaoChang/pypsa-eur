@@ -480,7 +480,8 @@ def test_critical_load_cut_last_is_short_once_the_other_load_is_off():
     """4 MW missing of 10, 4 MW is other load: only the every-shortfall count."""
     x = _inputs([_unit("base", 6.0), replace(_outage((10, 20)), capacity_mw=4.0)])
     got = _count(x, critical=_critical(6.0, 4.0))
-    assert got[of.CUT_LAST] == {"per_year": 0, "hours_per_year": 0, "draws_with_one": 0}
+    assert (got[of.CUT_LAST]["per_year"], got[of.CUT_LAST]["draws_with_one"]) == (0, 0)
+    assert got[of.CUT_LAST]["hours_per_year"] == 0
     assert got[of.CUT_FIRST]["per_year"] == pytest.approx(WEEK_W)
     assert got[of.CUT_FIRST]["hours_per_year"] == pytest.approx(10 * WEEK_W)
     assert got["critical"] == {"counts": [of.CUT_LAST, of.CUT_FIRST]}
@@ -495,14 +496,6 @@ def test_either_of_the_two_counts_can_be_the_larger_one():
     got = _count(x, critical=_critical(load - 5.0, 5.0))
     assert got[of.CUT_FIRST]["per_year"] == pytest.approx(WEEK_W)
     assert got[of.CUT_LAST]["per_year"] == pytest.approx(2 * WEEK_W)
-    assert of.against_goal(got, WEEK_W) == {
-        "state": of.NOT_DECIDED,
-        "reason": of.ORDER_DECIDES,
-    }
-    assert of.against_goal(got, 2.01 * WEEK_W) == {"state": of.REACHED}
-    assert of.against_goal(got, 0.99 * WEEK_W) == {"state": of.MISSED}
-    # Exactly the goal reaches it.
-    assert of.against_goal(got, got[of.CUT_LAST]["per_year"]) == {"state": of.REACHED}
 
 
 def test_a_stated_order_leaves_one_count():
@@ -515,7 +508,6 @@ def test_a_stated_order_leaves_one_count():
     row = got["by_period"]["ALL"]
     assert of.CUT_FIRST not in row
     assert row["critical"] == {"counts": [of.CUT_LAST]}
-    assert of.against_goal(row, WEEK_W) == {"state": of.MISSED}
 
 
 def _cut(hours=((10, 20),), load=5.0, hub=10.0, **kw):

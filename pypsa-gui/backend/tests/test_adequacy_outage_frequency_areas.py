@@ -200,7 +200,8 @@ def test_an_area_without_a_grid_of_its_own_has_no_battery():
     )
     got = of.interruptions(hub, areas=(area,), draws=1)
     row = got["by_period"]["ALL"][of.ALL_LOAD]
-    assert row == {"per_year": 1, "hours_per_year": 15, "draws_with_one": 1}
+    assert (row["per_year"], row["hours_per_year"]) == (1, 15)
+    assert "hours_per_year_carried" not in row
     assert of.AS_THE_YEAR_BEFORE not in got["notes"]
 
 
