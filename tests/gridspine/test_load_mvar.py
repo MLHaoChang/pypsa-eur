@@ -103,6 +103,11 @@ def test_a_split_load_adds_its_units_up_and_is_assumed_unless_all_are_typed():
     assert table.at[0, "source"] == DEFAULT
 
 
+def test_a_typed_power_factor_of_one_counts():
+    file = campus_load_pf(spec(unit("a", 10, 1, "user")))
+    assert file.loc["a", ["pf", "typed"]].tolist() == [1.0, True]
+
+
 def test_a_zero_counts_only_with_a_proof():
     n = net(
         typed={"p_set": 1.0},

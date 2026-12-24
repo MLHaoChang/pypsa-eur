@@ -231,6 +231,8 @@ def test_the_numbers_that_do_not_count_are_kept_beside_the_one_that_does():
     assert (row["pf_campus_file"], row["file_zero"]) == (0.82, True) and math.isnan(row["pf_load"])
     row, _ = basis(net(a={"p_set": 10.0, "q_set": 1.0, "load_pf": 0.9}))
     assert (row["pf_load"], row["file_zero"]) == (0.9, False)
+    row, _ = basis(net(a={"p_set": 10.0, "load_pf": 0.9}))
+    assert not row["file_zero"]  # a 0 nobody stated
     row, q = basis(net(a={"p_set": 10.0, "load_pf": 0.9}), None, ["a"], card=False)
     assert (row["source"], row["pf"], q) == ("project", 1.0, [0.0] * 3)
 
