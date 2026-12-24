@@ -147,7 +147,9 @@ def apply(n, inputs, scope):
         for u in inputs.units
         if _on_tank(n, u.name)
     )
-    if size_assumed:
+    # Off the grid the gensets run all year: there the load decides the size, not
+    # their rating, and the stored one counts (GK A2).
+    if size_assumed and connected(scope, inputs.periods):
         size = max(size, ASSUMED_H * full_burn(inputs, on_tank))
     tank = Tank(
         NAME,

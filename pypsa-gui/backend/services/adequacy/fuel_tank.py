@@ -84,6 +84,10 @@ ASSUMED_SIZE = (
     f"Nobody entered the tank's size, so it holds at least what all gensets on it burn in "
     f"{ASSUMED_H:g} h at full power, those the plan adds included. The cost has no tank in it."
 )
+NEVER_EMPTY = (
+    "With this size and this delivery time, both assumed, the fuel never runs out. Enter your "
+    "own values to check it."
+)
 #: How a tank is followed, for the result.
 RULES = (
     "The tank starts full. The first fuel burnt from a full tank orders a delivery, "
@@ -125,7 +129,9 @@ def full_burn(inputs, on_tank) -> float:
 
 def lasts(inputs) -> bool:
     """Whether the tank can never run empty: it holds the fuel that all its units
-    burn at full power until the delivery that the first of it ordered."""
+    burn at full power until the delivery that the first of it ordered. That comes
+    at the end of an hour; a longer step is followed to the moment it comes. The
+    tank starts full, also in a run-up, and every delivery fills it."""
     tank = inputs.tank
     need = full_burn(inputs, tank.units) * math.ceil(tank.delivery_h)
     return need <= tank.fuel_mwh * (1.0 + 1e-9)
@@ -225,8 +231,11 @@ def with_fuel(warning: str, inputs) -> str:
         said.append(
             f"It follows the site's fuel tank: {_tank_words(tank)}. {' '.join(RULES)}"
         )
-        if tank.size_assumed:
+        grown = ASSUMED_H * full_burn(inputs, tank.units) <= tank.fuel_mwh * (1 + 1e-9)
+        if tank.size_assumed and grown:
             said.append(ASSUMED_SIZE)
+        if tank.size_assumed and tank.delivery_assumed and lasts(inputs):
+            said.append(NEVER_EMPTY)
         if tank.charges and inputs.storage:
             said.append("The gensets also run to charge the batteries.")
     if endless(inputs):

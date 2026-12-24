@@ -1081,6 +1081,7 @@ def test_rare_outages_are_not_judged_all_at_once_with_a_tank():
         ([(10, 110)], 96.0, 24.0),
         # Two of 48 h, 10 h apart, no refill in between.
         ([(10, 58), (68, 116)], 120.0, 24.0),
+        ([(10, 58), (68, 116)], 94.0, 12.0),
         ([(10, 58), (68, 116)], 72.0, 0.0),
     ],
 )
@@ -1090,6 +1091,27 @@ def test_a_tank_for_72_h_at_full_power(out, delivery, short):
     inputs = _site(out=out, tank=_tank(72.0 * 10.0 / 0.4, delivery=delivery))
     assert lasts(inputs) is (delivery == 72.0)
     assert mc.simulate(inputs, draws=1, seed=0)[0].sum() == short
+
+
+@pytest.mark.parametrize("step_h, delivery", [(1.0, 72.0), (3.0, 72.0), (5.0, 71.5)])
+def test_a_tank_that_lasts_is_never_empty_with_every_genset_at_full_power(
+    step_h, delivery
+):
+    """GK A2: at the limit, for 100 days without the grid, with a run-up and without."""
+    from services.adequacy.fuel_tank import lasts
+
+    H = int(2400 / step_h)  # noqa: N806
+    inputs = _site(
+        H=H,
+        load=30.0,
+        units=(_unit(GENSET, 10.0), _unit("built", 20.0)),
+        tank=_tank(72.0 * 75.0, ((GENSET, 0.4), ("built", 0.4)), delivery),
+        step_h=np.full(H, step_h),
+    )
+    assert lasts(inputs)
+    assert mc.simulate(inputs, draws=20, seed=0)[0].max() == 0.0
+    week = dataclasses.replace(inputs, weights=np.full(H, 5.0))
+    assert mc.simulate(week, draws=20, seed=0)[0].max() == 0.0
 
 
 def test_a_tank_that_cannot_run_empty_leaves_the_upper_bound_alone():

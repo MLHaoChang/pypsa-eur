@@ -172,6 +172,23 @@ def test_an_assumed_tank_holds_72_h_at_full_power_of_every_genset_on_it(
     assert "at full power" not in fuel_tank.with_fuel("", own)
 
 
+def test_off_the_grid_an_assumed_size_stays_as_it_is(tmp_path):
+    project = _project(tmp_path, fuel_delivery_h=(72.0, OWN))
+    inputs = _applied(_site(tie=0.0), project)[0]
+    assert (inputs.tank.fuel_mwh, inputs.tank.size_assumed) == (570.0, True)
+    assert "at full power" not in fuel_tank.with_fuel("", inputs)
+
+
+def test_a_result_says_that_an_assumed_tank_never_runs_out(tmp_path):
+    def said(delivery):
+        project = _project(tmp_path, fuel_delivery_h=delivery)
+        inputs = _applied(_site(), project)[0]
+        return "the fuel never runs out" in fuel_tank.with_fuel("", inputs)
+
+    assert said(None)
+    assert not said((72.0, OWN)) and not said((90.0, "assumed"))
+
+
 def test_a_larger_assumed_size_stays(tmp_path):
     project = _project(tmp_path, fuel_tank_mwh=(9999.0, "assumed"))
     assert _applied(_site(), project)[0].tank.fuel_mwh == 9999.0
@@ -295,7 +312,7 @@ def test_the_loops_record_the_tank_they_followed(
     fuel = L._poll(client)["fuel"]
     if said:
         assert (fuel["tank_mwh"], fuel["tank_assumed"], fuel["delivery_h"]) == (
-            pytest.approx(72.0 * n.generators.p_nom.sum() / 0.4),
+            100.0,
             True,
             72.0,
         )
