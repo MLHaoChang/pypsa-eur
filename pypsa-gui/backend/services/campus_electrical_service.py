@@ -4188,7 +4188,8 @@ def _read_sized_at_pf_one(pdir: Path, link: str, _network_sha256: str, links_onl
 
     from services import load_reactive
 
-    n = pypsa.Network(pdir / NETWORK_FILE)
+    with _netcdf_lock():        # the caller holds it already
+        n = pypsa.Network(pdir / NETWORK_FILE)
     # a Link's tag has a third entry
     return any(not links_only or len(tag) == 3 for tag in load_reactive.solve_tags(n, link, pdir))
 

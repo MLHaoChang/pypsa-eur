@@ -88,7 +88,7 @@ def test_saved_content_blocks(tmp_path):
     assert "PR #1 merged" in lines[0]
 
 
-def test_context_over_300k_is_flagged_rotate(tmp_path):
+def test_a_long_context_is_shown_and_not_flagged(tmp_path):
     payload = {"data": [
         {"id": "session_01AAAAAAAAbig001", "status": "running", "title": "Big",
          "context_usage": {"used_tokens": 412_000}},
@@ -97,9 +97,8 @@ def test_context_over_300k_is_flagged_rotate(tmp_path):
         {"id": "session_01AAAAAAAAnone003", "status": "running", "title": "None"},
     ]}
     big, small, none = run(tmp_path, json.dumps(payload))
-    assert "412k ROTATE" in big
-    assert "120k" in small and "ROTATE" not in small
-    assert "ROTATE" not in none
+    assert "412k" in big and "120k" in small
+    assert not any("ROTATE" in row for row in (big, small, none))
 
 
 def test_blocked_over_filters_by_age(tmp_path):
