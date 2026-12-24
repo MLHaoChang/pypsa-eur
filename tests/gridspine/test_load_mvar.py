@@ -18,6 +18,7 @@ from gridspine.ingest.load_pf import (
     stated_loads,
 )
 from gridspine.producers.campus import campus_hourly, draft_campus
+from gridspine.schema.contracts import ContractError
 from tests.gridspine.test_campus_hourly import solved_hub
 from tests.gridspine.test_load_pf_stated import net
 
@@ -204,3 +205,12 @@ def test_a_link_that_draws_power_into_another_carrier_is_named():
     assert links_at_pf_one(n) == ["electrolyser", "charger"]
     n.stores["charger"] = "charger"                                       # a marked storage: a converter, not a load
     assert links_at_pf_one(n) == ["electrolyser"]
+
+
+@pytest.mark.parametrize("pf", [math.nan, 0, -0.9, 1.01, True, "0.9", None])
+def test_a_typed_power_factor_no_load_can_have_is_refused_by_name(pf):
+    unit = {"kind": "load", "pypsa_name": "cooling", "p_mw": {"value": 5.0}, "pf": {"value": pf, "source": "user"}}
+    with pytest.raises(ContractError, match="power factor of load cooling in the campus file must be above 0"):
+        campus_load_pf({"campus": {"units": {"C": unit}}})
+    unit["pf"]["source"] = "assumed"  # the draft's own number is not used
+    assert campus_load_pf({"campus": {"units": {"C": unit}}}).empty
