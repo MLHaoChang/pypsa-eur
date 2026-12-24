@@ -3122,6 +3122,8 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         out["refusal"] = {"code": _cut(refusal.get("code"), 120),
                           "detail": _cut(refusal.get("detail"), 300)}
     out["headlines"] = _ic_headlines(report)
+    if p.get("lcoe_not_established"):
+        out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
     if p.get("solve_ppa_status") is not None:
         out["solve_ppa"] = {"status": _cut(p.get("solve_ppa_status"), 120),
                             "price_per_mwh": _ne(p.get("solved_ppa_price"), 4),
@@ -6245,11 +6247,10 @@ def export_excel() -> dict:
     )
 
 
-def export_matpower() -> dict:
-    from routers.io import _export_matpower_text
-    return _save_agent_export(
-        _export_matpower_text().encode("utf-8"), "network.m", "text/plain",
-    )
+def export_matpower(snapshot: str | None = None, period: int | None = None) -> dict:
+    from routers.io import _export_matpower
+    text, _, hour = _export_matpower(snapshot, period)
+    return {**_save_agent_export(text.encode("utf-8"), "network.m", "text/plain"), "exported_snapshot": hour}
 
 
 # ── Audit / Undo (4) ────────────────────────────────────────────────────────
@@ -8644,8 +8645,8 @@ def get_asset_health(name: str) -> dict:
     """
     The provenance ledger for `name`, reconciled against the LIVE network.
 
-    The reconciliation is the point — which asset-level rates have no source,
-    which have drifted away from what was measured — but it is only meaningful
+    The reconciliation is the point — which asset-level rates, bases and
+    repair times have no source, which are not what was recorded — but it is only meaningful
     when `name` is the project currently loaded in the foreground. When it is
     not, the ledger is still served and `provenance` is null with a note
     saying why: silently reporting drift computed against a DIFFERENT

@@ -43,6 +43,7 @@ from services.adequacy.slack import (
 from services.pypsa_service import PyPSAService
 from services.solver import dc_curtailment as _dc_curtailment
 from services.solver import lost_production as _lost_production
+from services.solver.candidate_start import not_running
 from services.solver.periodized_costs import fill_periodized_cost_defaults, real_rate
 from services.solver.vintage_store import _frozen_vintage_store
 from services.vintage_service import apply_vintage_bounds
@@ -766,6 +767,9 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
     # fail the solve, it just must not fail it with a corrupted network.
     try:
 
+        # E1-38: an on/off unit that is not built yet starts from standstill.
+        undo_actions.extend(not_running(n))
+
         # 2) CO2 price. Adds emissions × price / efficiency to fossil generators.
         #    We index by carrier so any generator on a non-zero-CO2 carrier gets
         #    the bump; efficiency=0 is a model error elsewhere — skip silently.
@@ -1224,6 +1228,12 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                                 captured["lost_load_t"] = sub
                                 captured["lost_load_total_mwh"] = totals["total_mwh"]
                                 captured["lost_load_cost_eur"] = totals["cost_eur"]
+                                # The same cost as the objective holds it: by the period weights in force
+                                # here (discounted when the solve discounts), not by the years.
+                                from services.solver.process_uc import objective_weight
+                                captured["lost_load_objective_eur"] = lost_load_totals(
+                                    sub, energy_weights=w_energy,
+                                    cost_weights=objective_weight(n, sub.index), voll=float(voll))["cost_eur"]
                                 # Solve-time achieved values for the adequacy
                                 # report: per-Load and per-bus per-period weighted
                                 # MWh, and electrical shed-hours (spec §5.1).
@@ -1510,6 +1520,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                 apply_vintage_bounds(n, undo_actions, phase)
             except Exception as exc:
                 phase(f"Vintage expansion failed: {exc}. Continuing without per-period bounds.")
+            # E1-38: a stage is not built yet either, though it copied the state of a plant that stands.
+            undo_actions.extend(not_running(n))
 
         # 8) CO2 limit goal (DC template review 02): one PyPSA CO2 cap row per
         #    period, written last so its constant reads the final snapshots and

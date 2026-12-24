@@ -218,6 +218,23 @@ def test_an_asset_added_since_the_solve_is_not_fixed_at_zero(solved):
         S.fix_design(n)
 
 
+def test_the_check_starts_what_the_plan_built_from_standstill(solved):
+    """E1-38: a genset the plan built was not running before the study, also once its size is fixed."""
+    from services.study.findings import copy_network
+
+    n = copy_network(solved["eh_microgrid"])
+    n.generators.loc["diesel_new", ["committable", "up_time_before"]] = [True, 1]
+    seen = {}
+
+    def solve(c, extra_functionality, **kw):
+        seen["before"] = c.generators.at["diesel_new", "up_time_before"]
+        return "warning", "infeasible"
+
+    S.survival(n, _island("eh_microgrid"), solve=solve)
+    assert seen["before"] == 0
+    assert n.generators.at["diesel_new", "up_time_before"] == 1
+
+
 def test_the_check_commits_only_the_gensets_the_own_solve_committed(solved):
     """I2: with linearised unit commitment on, a genset the own solve sized is not committed by the check."""
     raw = {**T.ISLAND_CONFIG["eh_microgrid"]}
@@ -279,9 +296,9 @@ def test_an_event_row_short_of_its_step_fails_with_the_shortfall_in_words(
 
     out = S.survival(solved["eh_microgrid"], _island("eh_microgrid"), solve=solve)
     sentence = (
-        "the largest load step is 7.50 MW, but the grid formers can pick up at most 3.50 MW at the "
-        "instant (GFM storage at its rating 2.00 MW, the online gensets' load step 1.50 MW): "
-        "4.00 MW is missing."
+        "the largest load step is 7.50 MW, but the units that can form the island can pick up at most 3.50 MW at "
+        "once: grid-forming batteries 2.00 MW (from full charging to full output), running gensets 1.50 MW. 4.00 MW "
+        "is missing."
     )
     assert out["state"] == S.FAILS and out["shortfalls"] == [
         {"row": "Island-e2-up", "sentence": sentence}

@@ -10,7 +10,9 @@ A process unit is a Link with ``eh_process=True``. When one is committable:
   relaxes them and the phase line says so. This module writes nothing to the network: the units
   are committable in the data. The island path (``solver/island.py:linearised_uc``) stays the
   only writer and restorer of ``committable``; ``merge_uc_kwargs`` passes the keyword once.
-* **The binary operational check** (``binary_check``) is mandatory after a linearised plan: the
+* **The binary operational check** (``binary_check``) runs after every linearised plan whose result
+  somebody can read; only a study's trial solves, whose results are thrown away, leave it out
+  (``run_simulation(uc_check=False)``). The
   relaxation lets a unit sit "half on" below its minimum load, so it understates restarts and
   the shortfall. Per period it solves the first ``CHECK_WINDOW`` snapshots on a copy with every
   capacity fixed at the plan, once linearised and once binary, and flags the period above
@@ -53,6 +55,7 @@ import pandas as pd
 
 from models.process_unit import product_role_generators
 from services.solver import committable_ramp
+from services.solver.candidate_start import not_running
 
 #: Snapshots per period the binary check solves: one representative week at 1 h.
 CHECK_WINDOW = 168
@@ -71,6 +74,8 @@ FLAG_PCT = 0.02
 SHORTFALL_TOL_REL = 1e-6
 SHORTFALL_TOL_ABS = 1e-6
 FLAG_MESSAGE = "linearised UC understates restarts"
+#: The reason on a trial solve's payload (``run_simulation(uc_check=False)``).
+NOT_RUN = "not run, because this trial solve's own results are not kept"
 _LIN = {"linearized_unit_commitment": True}
 
 
@@ -598,6 +603,7 @@ def window_copy(n, period, first: int):
     m = _copy(n)
     if isinstance(n.snapshots, pd.MultiIndex):
         m.snapshots.name = "snapshot"   # PyPSA's copy() drops the MultiIndex name
+    not_running(m)   # E1-38: what the plan built started from standstill, also with its size fixed here
     _fix_capacities(m)
     _start_from_plan(m, n, period, first)
     return m

@@ -787,6 +787,13 @@ def matching_input_fingerprint(ctx, recorded, *, exact=False):
     return recorded if recorded is not None and recorded in digests else current
 
 
+def only_rules_changed(ctx) -> bool:
+    """Whether the stored solve is out of date only because the app's solve rules changed."""
+    from services.provenance_graph import runs
+
+    return runs.only_rules_changed(ctx)
+
+
 def solve_is_current(ctx, *, exact=False) -> bool | None:
     """Whether the last solve's figures are those of today's inputs AND of the solve rules the app has today
     (`solve_rules`); None when no solve recorded its inputs. A reader that judges a stored solve asks this one

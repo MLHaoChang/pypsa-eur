@@ -151,6 +151,7 @@ def survival(n, island, *, solve=None) -> dict:
     ``(status, condition)``; HiGHS by default."""
     from services.adequacy.energization import apply_energization
     from services.solver import island as rows
+    from services.solver.candidate_start import not_running
 
     req = island["requirements"]
     out = {
@@ -173,6 +174,8 @@ def survival(n, island, *, solve=None) -> dict:
         c = copy_network(n)
         if isinstance(n.snapshots, pd.MultiIndex):
             c.snapshots.name = "snapshot"  # PyPSA's copy() drops the MultiIndex name
+        # E1-38: what the plan built started from standstill, also with its size fixed here.
+        not_running(c)
         out["fixed"] = fix_design(c)
         # A fixed-size run: the linearised unit commitment still commits (#448 §3.1),
         # but only the gensets the own solve committed (it never commits one it sizes).
@@ -218,9 +221,11 @@ def survival(n, island, *, solve=None) -> dict:
     out.update(
         _facts(facts), solver={"status": str(status), "condition": str(condition)}
     )
+    # a row the storage holds only while it charges is short where the solve failed, never on its own
+    infeasible = str(condition) in _INFEASIBLE
     short = [
         {"row": sh["row"], "sentence": rows.shortfall_sentence(sh)}
-        for sh in rows.island_shortfalls(facts)
+        for sh in rows.island_shortfalls(facts, idle=infeasible)
     ]
     if status == "ok" and str(condition) == "optimal" and not short:
         if (facts or {}).get("skipped") or not facts:
@@ -230,7 +235,7 @@ def survival(n, island, *, solve=None) -> dict:
                 "reason": "the island rows were not added to the solve",
             }
         return {**out, "state": SURVIVES, "binding": rows.binding_rows(c)}
-    if short or str(condition) in _INFEASIBLE:
+    if short or infeasible:
         return {
             **out,
             "state": FAILS,
