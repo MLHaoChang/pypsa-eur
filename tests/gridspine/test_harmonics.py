@@ -220,3 +220,17 @@ def test_spectrum_parses():
 def test_unknown_topology_is_refused():
     with pytest.raises(ContractError, match="^Harmonic source: '24-pulse' is not one of linear, 6-pulse"):
         _one("24-pulse")
+
+
+def test_a_list_of_names_shows_five_and_counts_the_rest():
+    assert hm.name_list([]) == "" and hm.name_list(["a", 2]) == "a, 2"
+    assert hm.name_list("abcde") == "a, b, c, d, e"
+    assert hm.name_list("abcdefg") == "a, b, c, d, e and 2 more"
+    assert hm.name_list(["y" * 60, "z" * 61]) == "y" * 60 + ", " + "z" * 60 + "…"
+
+
+@pytest.mark.parametrize("text", ["9" * 900, "x" * 900 + ":1", "9" * 900 + ":1", "-" + "9" * 900 + ":1", "5:" + "x" * 900])
+def test_a_refusal_repeats_no_more_than_the_start_of_a_long_value(text):
+    with pytest.raises(ContractError) as e:
+        hm.parse_spectrum(text)
+    assert len(str(e.value)) < 200 and "…" in str(e.value)
