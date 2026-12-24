@@ -38,6 +38,9 @@ def _delivered(n) -> pd.Series:
     if links.empty:
         return total
     p0 = n.get_switchable_as_dense("Link", "p_set")[links.index]
+    # A link that runs in reverse delivers to its bus0.
+    reverse = (-p0).clip(lower=0.0).sum().groupby(links["bus0"].astype(str)).sum()
+    total = total.add(reverse.reindex(total.index, fill_value=0.0))
     for port in [c[3:] for c in links.columns if c.startswith("bus") and c != "bus0"]:
         attr = "efficiency" if port == "1" else f"efficiency{port}"
         arrives = (p0 * n.get_switchable_as_dense("Link", attr)[links.index]).clip(

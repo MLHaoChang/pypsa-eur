@@ -330,6 +330,15 @@ def test_a_link_fed_site_flows_alike_with_its_own_unit_off_or_deleted():
     assert off[0] == 1 and off[2] == [("site", 2)]
 
 
+def test_a_site_fed_by_a_link_in_reverse_flows_alike_with_its_own_unit_off_or_deleted():
+    n = _fed_by_a_link([60])
+    n.links.loc["poc", ["bus0", "bus1", "p_min_pu"]] = ["site", "grid", -1.0]
+    n.add("Generator", "backup", bus="site", p_nom=50, marginal_cost=5)
+    off, deleted = _off_and_deleted(n, "Generator", "backup")
+    assert _comparable(off) == deleted
+    assert off[0] == 1 and off[2] == [("site", 2)]
+
+
 @pytest.mark.parametrize("cls", ["StorageUnit", "Store"])
 def test_a_storage_fed_part_flows_alike_with_its_own_unit_off_or_deleted(cls):
     n = _two_buses(60)
