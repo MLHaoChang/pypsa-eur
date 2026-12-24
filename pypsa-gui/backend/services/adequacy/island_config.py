@@ -109,8 +109,16 @@ def load_island_config(path: str | pathlib.Path) -> dict | None:
 
 
 def project_island(project_dir) -> dict | None:
-    """The island settings of the project in ``project_dir``; None without a folder or a sidecar."""
-    return load_island_config(pathlib.Path(project_dir) / SIDECAR_NAME) if project_dir else None
+    """The island settings of the project in ``project_dir``; None without a folder or a sidecar. Whatever keeps
+    them from being read is a ``ContractError``."""
+    if not project_dir:
+        return None
+    try:
+        return load_island_config(pathlib.Path(project_dir) / SIDECAR_NAME)
+    except ContractError:
+        raise
+    except Exception as exc:  # noqa: BLE001  no text, no permission, nested too deep, ...: the readers handle one kind
+        raise ContractError(f"{SIDECAR_NAME} cannot be read ({type(exc).__name__})") from exc
 
 
 def island_warnings(cfg: dict) -> list[dict]:

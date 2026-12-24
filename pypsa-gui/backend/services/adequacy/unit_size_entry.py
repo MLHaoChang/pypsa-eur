@@ -17,8 +17,9 @@ _NAMED = (*CLASSES.values(), "storage_units")
 
 
 def stored(cfg) -> dict:
-    """The sizes entered so far, by asset name."""
-    return dict(getattr(cfg, FIELD, None) or {})
+    """The sizes entered so far, by asset name; none when the settings hold something else there."""
+    sizes = getattr(cfg, FIELD, None)
+    return dict(sizes) if isinstance(sizes, Mapping) else {}
 
 
 def counted(n, component: str, name: str) -> bool:
@@ -79,6 +80,20 @@ def entry(n, component: str, name: str, cfg, island: Mapping | None) -> dict:
         "source": split.source,
         "assumed": split.assumed,
     }
+
+
+def check(n, component: str, name: str, unit_mw: float) -> None:
+    """Refuse a size that this plant cannot have (``UnitSizeError``), before it is stored."""
+    from services.adequacy.copt import solved_capacity
+    from services.adequacy.unit_sizes import check_size
+
+    row = getattr(n, CLASSES[component]).loc[name]
+    check_size(
+        name,
+        solved_capacity(row),
+        unit_mw,
+        sized_by_solve=bool(row["p_nom_extendable"]),
+    )
 
 
 def with_size(cfg, name: str, unit_mw: float | None) -> dict:
