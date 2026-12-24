@@ -83,7 +83,7 @@ def _equipment_cost(n):
 
 def check_a_retired_converter():
     """100 MW then 105 MW; the battery stands in 2030 only. 2030: 24.807 - 6.633 = 18.174 Mvar of STATCOM; 2035:
-    all 26.047 Mvar."""
+    all 26.048 Mvar."""
     n = _site({EARLY: [100.0], LATE: [105.0]}, battery=(EARLY, 5.0))
     _solve(n)
     got = _sizes(n)
@@ -107,7 +107,7 @@ def check_a_retired_converter():
 
 
 def check_a_converter_bought_later():
-    """60 MW then 105 MW; the battery stands from 2035. 2030: all 14.884 Mvar; 2035: 26.047 - 6.633 = 19.414."""
+    """60 MW then 105 MW; the battery stands from 2035. 2030: all 14.884 Mvar; 2035: 26.048 - 6.633 = 19.415."""
     n = _site({EARLY: [60.0], LATE: [105.0]}, battery=(LATE, 25.0))
     _solve(n)
     got = _sizes(n)
