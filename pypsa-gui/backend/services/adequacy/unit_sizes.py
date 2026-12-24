@@ -1,0 +1,146 @@
+"""The units an asset is made of: one source for the plan, the reliability diagram, the adequacy simulation and its
+outage table (E6-23, E4-56).
+
+A generator of 36.67 MW may be one machine or four, and the difference decides how much can fail at once. The size of
+one unit comes from the first of these that names it:
+
+1. the solver settings (``firm_power_unit_mw``),
+2. the asset's own build step (``p_nom_mod``),
+3. the island settings (``unit_mw`` of a genset),
+4. none: the asset counts as one unit, and ``assumed`` says so.
+
+A size the app assumed (the island settings carry a ``source``) gives way to one that was entered. Two entered sizes
+that differ are refused, naming both places. This module reads the network and the settings only, never a solve, so a
+stored study can be read again."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping
+from typing import NamedTuple
+
+#: A rest up to this share of a unit is the solver's rounding, not a unit of its own.
+ROUNDING = 1e-3
+#: More units than this from one asset is a mistyped size, not a plant.
+MAX_UNITS = 1000
+
+SETTINGS, BUILD_STEP, ISLAND = (
+    "the solver settings",
+    "the asset's build step (p_nom_mod)",
+    "the island settings",
+)
+ONE_UNIT = "no unit size entered: counted as one unit"
+
+_FRAMES = {"Generator": "generators", "Link": "links", "StorageUnit": "storage_units"}
+
+
+class UnitSizeError(ValueError):
+    """A unit size that cannot be used."""
+
+
+class UnitSizeConflict(UnitSizeError):
+    """Two places name different unit sizes for one asset."""
+
+
+class UnitSplit(NamedTuple):
+    """The MW of each unit, where the size comes from, and whether it is only assumed."""
+
+    sizes_mw: tuple[float, ...]
+    source: str
+    assumed: bool
+
+
+def _entered(name: str, value) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not (math.isfinite(value) and value > 0)
+    ):
+        raise UnitSizeError(
+            f"The unit size of “{name}” in {SETTINGS} must be a number of MW above 0, got {value}."
+        )
+    return float(value)
+
+
+def _known(
+    n, component: str, name: str, overrides: Mapping, island: Mapping | None
+) -> list[tuple[str, float, bool]]:
+    """``(place, MW, assumed)`` of every place that names a size, in the module's order."""
+    out = []
+    if name in overrides:
+        out.append((SETTINGS, _entered(name, overrides[name]), False))
+    frame = getattr(n, _FRAMES[component])
+    step = float(frame.at[name, "p_nom_mod"]) if "p_nom_mod" in frame.columns else 0.0
+    if math.isfinite(step) and step > 0:
+        out.append((BUILD_STEP, step, False))
+    if component != "StorageUnit":
+        cell = (((island or {}).get("units") or {}).get(name) or {}).get("unit_mw")
+        value, source = (
+            (cell.get("value"), cell.get("source"))
+            if isinstance(cell, Mapping)
+            else (cell, None)
+        )
+        size = float(value or 0.0)
+        if math.isfinite(size) and size > 0:
+            out.append((ISLAND, size, source == "assumed"))
+    return out
+
+
+def _split(name: str, mw: float, unit: float) -> tuple[float, ...]:
+    if mw <= ROUNDING * unit:
+        return ()
+    whole = max(1, math.floor(mw / unit + 1e-9))
+    rest = mw - whole * unit
+    count = whole + (rest > ROUNDING * unit)
+    if count > MAX_UNITS:
+        raise UnitSizeError(
+            f"“{name}”: {mw:g} MW in units of {unit:g} MW gives {count} units, more than {MAX_UNITS}. "
+            "Check the unit size."
+        )
+    if count == whole:
+        return (unit,) * (whole - 1) + (mw - (whole - 1) * unit,)
+    return (unit,) * whole + (rest,)
+
+
+def unit_sizes(
+    n,
+    component: str,
+    names: Iterable[str],
+    capacity_mw: Mapping[str, float],
+    cfg,
+    island: Mapping | None = None,
+) -> dict[str, UnitSplit]:
+    """``{name: UnitSplit}``: ``capacity_mw`` of each asset, solved or planned, in units of its size.
+
+    Whole units and the rest as the last one, so the sum is the capacity and no unit is larger than its size but for
+    rounding. No capacity gives no unit; an unknown one (NaN) stays one unknown unit. ``cfg`` is the solver settings,
+    ``island`` the island settings as a dict, or None."""
+    overrides = getattr(cfg, "firm_power_unit_mw", None) or {}
+    out = {}
+    for name in names:
+        mw = float(capacity_mw[name])
+        known = _known(n, component, name, overrides, island)
+        entered = [k for k in known if not k[2]]
+        for place, size, _ in entered[1:]:
+            if not math.isclose(size, entered[0][1], rel_tol=ROUNDING):
+                raise UnitSizeConflict(
+                    f"The unit size of “{name}” is {entered[0][1]:g} MW in {entered[0][0]} and "
+                    f"{size:g} MW in {place}. Make them equal, or remove one."
+                )
+        if math.isnan(mw):
+            out[name] = UnitSplit((mw,), "the capacity is not known", True)
+        elif not known:
+            out[name] = UnitSplit((mw,) if mw > 0 else (), ONE_UNIT, True)
+        else:
+            place, size, assumed = (entered or known)[0]
+            source = f"{size:g} MW from {place}" + (", assumed" if assumed else "")
+            if aside := [
+                k
+                for k in known
+                if k[2] and entered and not math.isclose(k[1], size, rel_tol=ROUNDING)
+            ]:
+                source += (
+                    f"; the {aside[0][1]:g} MW assumed in {aside[0][0]} are not used"
+                )
+            out[name] = UnitSplit(_split(name, mw, size), source, assumed)
+    return out
