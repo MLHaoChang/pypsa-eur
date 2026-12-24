@@ -481,7 +481,7 @@ def test_the_results_of_a_run_hold_no_old_result_of_an_open_connection(tmp_path)
     """What the page, the run and the chat get, not only the helper."""
     _planning(tmp_path, verdict="fail", failures=2, tie_open=True)
     run = tmp_path / "campus_electrical" / "run"
-    (run / ce.cs.COMPLIANCE_CSV).write_text("check,verdict\n")
+    (run / ce.cs.COMPLIANCE_CSV).write_text("check,verdict,detail\n")
     (run / ce.cs.SELECTED_CSV).write_text("period,hour,reasons\n2030,1,peak\n")
     (run / ce.cs.REQUIREMENT_JSON).write_text("{}")
     assert ce._results(run)["planning"] == {
