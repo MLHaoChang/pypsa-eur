@@ -90,7 +90,7 @@ NOTE_SHARED = (
     "that one is tried at another end, the others are out more or less often too, so the range can be too narrow."
 )
 
-NOTE_NOT_SHARED = "The common cause “{}” is not counted: not all of its members are there with failure data."
+NOTE_NOT_SHARED = "The common cause “{}” is not counted: this simulation lets not all of its members fail here."
 
 
 def _shared(machines: Sequence[Machine], groups) -> list:
@@ -100,16 +100,20 @@ def _shared(machines: Sequence[Machine], groups) -> list:
     return [g for g in groups if names.issuperset(g.members)]
 
 
-def _check_members(systems, groups) -> None:
-    """Refuses a group with a member that no period knows."""
+def _check_members(systems, groups, diagram_names) -> None:
+    """Refuses a group with a member that is no longer in the network, as ``ram_inputs.apply_to_fleet`` does. One that
+    is there and never fails here, such as a transformer or a battery, leaves its group out (``_shared``)."""
     from services.adequacy.common_cause import CommonCauseError
 
-    names = {m.name for system in systems for m in system.machines}
+    names = set(diagram_names)
+    for system in systems:
+        names |= {m.name for m in system.machines}
+        names |= {s.reduced_by.name for s in system.stores if s.reduced_by}
     for g in groups:
         if missing := [m for m in g.members if m not in names]:
             raise CommonCauseError(
                 "cc_member_not_in_diagram",
-                f"Members: group “{g.name}” names {', '.join(f'“{m}”' for m in missing)}, which is not in the design.",
+                f"Members: group “{g.name}” names {', '.join(f'“{m}”' for m in missing)}, no longer in the network.",
             )
 
 
@@ -349,6 +353,7 @@ def product_reliability(
     terms: Sequence[ProductTerms] = (),
     priority: Sequence[str] = (),
     groups=(),
+    diagram_names=frozenset(),
     cfg=None,
     lock=None,
     stop_event=None,
@@ -359,6 +364,9 @@ def product_reliability(
     ``looks``: the numbers of years at which the result is judged, as from ``lole_verdict.looks``. ``decided`` gets the
     result of each look; the first one it is true for is the last. One look is a fixed number of years. A run that
     confirms a plan chosen by these figures needs a ``seed`` of its own.
+
+    ``groups``: the project's common causes; ``diagram_names``: what else they may name, as in
+    ``ram_inputs.apply_to_fleet``.
 
     ``lock``: the network's, held while it is read and not longer. ``workers``: how many cores share the work, all but
     one if None; the result does not depend on it. Periods use the same draws, so what differs between them is the
@@ -388,7 +396,7 @@ def product_reliability(
             )
             for label in labels
         }
-    _check_members(systems.values(), groups)
+    _check_members(systems.values(), groups, diagram_names)
     result = None
     known: dict = {label: {} for label in systems}
     try:

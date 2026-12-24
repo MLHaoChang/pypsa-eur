@@ -305,6 +305,7 @@ def test_a_battery_is_smaller_at_its_bad_end(runs):
     found = _study(n, 2)["periods"]["ALL"]
     assert found["assumed"] == ["battery:battery"]
     assert {x["battery:battery"] for x in runs} == {GOOD.out, BAD.out}
+    assert R.NOTE_TURNED_ALONE not in found["notes"]  # there is only one to turn
 
 
 def test_a_machine_without_a_bad_end_is_named(runs):
@@ -312,6 +313,8 @@ def test_a_machine_without_a_bad_end_is_named(runs):
     _assume(n, "links", "electrolyser", bad=None)
     found = _study(n, 2)["periods"]["ALL"]
     assert found["without_a_bad_end"] == ["link:electrolyser"]
+    # What is shown is the end there is, not a machine that never fails.
+    assert found["products"]["h2"]["in_time"]["share"] == pytest.approx(1 - GOOD.out)
 
 
 def test_one_connection_has_one_range():
@@ -454,10 +457,23 @@ def test_a_common_cause_with_an_unknown_member_is_refused():
     group = CommonCauseGroup(
         "room", "shared_switchgear", ("link:electrolyser", "link:gone"), 0.5
     )
-    with pytest.raises(
-        CommonCauseError, match="“link:gone”, which is not in the design"
-    ):
+    with pytest.raises(CommonCauseError, match="“link:gone”, no longer in the network"):
         _study(_staged_pair(), 3, groups=[group])
+
+
+def test_a_common_cause_with_what_never_fails_here_is_not_counted():
+    """A battery is reduced instead of drawn, and a transformer is no machine of this simulation. Both exist."""
+    n = _failing()
+    n.add("StorageUnit", "bess", bus="hub", p_nom=5.0, max_hours=2.0)
+    groups = [
+        CommonCauseGroup(x, "shared_switchgear", ("link:electrolyser", x), 0.5)
+        for x in ("battery:bess", "transformer:main")
+    ]
+    with pytest.raises(CommonCauseError, match="“transformer:main”"):
+        _study(n, 2, groups=groups)
+    found = _study(n, 2, groups=groups, diagram_names={"transformer:main"})
+    notes = found["periods"]["ALL"]["notes"]
+    assert all(R.NOTE_NOT_SHARED.format(g.name) in notes for g in groups)
 
 
 def test_a_battery_without_failure_data_is_named():
