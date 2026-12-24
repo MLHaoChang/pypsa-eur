@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { campusApi, type CampusState, type ComplianceRow, type InvestedComplianceRow } from '../../api/campusElectrical'
 import { useUIStore } from '../../store/uiStore'
-import { CHECK_LABEL, CONNECTION_WORDS, GENERIC_CHECK_LABEL, STATUS_TEXT } from './gridConnectionWords'
+import { CHECK_LABEL, CONNECTION_WORDS, GENERIC_CHECK_LABEL, statusText } from './gridConnectionWords'
 
 const CAMPUS_STATE_KEY = (name: string) => ['campusElectrical', 'state', name] as const
 
@@ -51,10 +51,12 @@ export function AfterRunChecks({ count }: { count: { after_run: { state: string 
         <ul className="mt-1 flex flex-col gap-0.5">
           {rows.map(r => {
             const status = r.status_with_measures
+            const said = r.on_assumed_with_measures
             return (
-              <li key={r.check} data-testid={`gr-after-run-${r.check}`} className="flex gap-2 text-[11.5px]">
+              <li key={r.check} data-testid={`gr-after-run-${r.check}`} className="flex flex-wrap gap-2 text-[11.5px]">
                 <span className="flex-1 text-text">{CHECK_LABEL[r.check] ?? GENERIC_CHECK_LABEL}</span>
-                <span data-status={status} className="text-muted">{STATUS_TEXT[status]}</span>
+                <span data-status={status} className="text-muted">{statusText(status, said)}</span>
+                {said && <span className="basis-full text-[11px] text-muted">{said}</span>}
               </li>
             )
           })}

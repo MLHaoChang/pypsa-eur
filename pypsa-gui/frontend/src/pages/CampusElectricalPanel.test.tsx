@@ -1167,3 +1167,23 @@ describe('campus panel_section', () => {
     expect(scrolled).toEqual([])
   })
 })
+
+describe('a switchgear pass on an assumed highest fault level (E6-24)', () => {
+  const SAID = 'The highest grid fault level is assumed (3000 MVA). This rating holds up to 4100 MVA.'
+
+  it('never reads as a bare pass, in the scorecard or the short-circuit table', async () => {
+    const st = sized()
+    st.results!.compliance = [{ check: 'switchgear', status_as_is: 'pass', status_with_measures: 'pass', value: 23.4,
+      limit: 25, unit: 'kA', worst_period: 2030, worst_hour: null, clause: 'equipment rating', source: 'assumed',
+      detail: `${SAID} every rated bus within its rating`, on_assumed: SAID, on_assumed_with_measures: SAID }]
+    st.results!.short_circuit = [{ ...st.results!.short_circuit[0], on_assumed: SAID }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    const row = await screen.findByTestId('compliance-switchgear')
+    expect(row.textContent!.match(/pass, on 1 assumed value/g)).toHaveLength(2)
+    expect(row.textContent).toContain(SAID)
+    expect(screen.getByTestId('fault-IT_BUS-2030').querySelector('td:last-child')!.textContent)
+      .toBe('within rating, on 1 assumed value')
+    expect(screen.getByTestId('fault-assumed').textContent).toContain(`IT_BUS: ${SAID}`)
+  })
+})

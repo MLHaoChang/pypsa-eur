@@ -1,0 +1,1 @@
+* Fix(gridspine, pypsa-gui): a switchgear rating that passes on an assumed highest grid fault level says so, with the level up to which it holds (engine check E6-24). Affected campus runs read out of date.

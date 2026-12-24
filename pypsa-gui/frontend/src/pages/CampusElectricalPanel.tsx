@@ -57,7 +57,7 @@ import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageK
 import EmptyState from '../components/EmptyState'
 import { displayedResultsApi, type ShownPart } from '../api/displayedResults'
 import ResultState from '../components/ResultState'
-import { CHECK_LABEL, STATUS_TEXT } from '../components/gridReadiness/gridConnectionWords'
+import { CHECK_LABEL, statusText } from '../components/gridReadiness/gridConnectionWords'
 import { GridConnectionCard } from '../components/gridReadiness/GridConnectionCard'
 import { ConnectionLimits } from '../components/gridReadiness/ConnectionLimits'
 import { SiteConnectionEditor } from './economics/SiteConnectionLink'
@@ -944,9 +944,9 @@ function HoursNote({ text }: { text: string | null }) {
   return text ? <span className="block text-[11px] text-muted whitespace-nowrap tabular-nums mt-0.5">{text}</span> : null
 }
 
-function StatusTag({ s, detail }: { s: CheckStatus; detail?: string | null }) {
+function StatusTag({ s, detail, onAssumed }: { s: CheckStatus; detail?: string | null; onAssumed?: string | null }) {
   // unknown is "no limit" only when the profile sets none; a missing input is "not checked", its detail says which
-  const text = s === 'unknown' && detail === NO_LIMIT_DETAIL ? 'no limit' : STATUS_TEXT[s]
+  const text = s === 'unknown' && detail === NO_LIMIT_DETAIL ? 'no limit' : statusText(s, onAssumed)
   return <Tag tone={STATUS_TONE[s]}>{text}</Tag>
 }
 
@@ -1029,14 +1029,16 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                 return (
                   <tr key={c.check} data-testid={`compliance-${c.check}`} className="border-t border-border">
                     <td className="py-1 pr-3 whitespace-nowrap align-top">{CHECK_LABEL[c.check] ?? c.check}</td>
-                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(now.status_as_is, now.limit, now.limit_min, now.limit_max)} detail={now.detail} />
+                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(now.status_as_is, now.limit, now.limit_min, now.limit_max)} detail={now.detail}
+                      onAssumed={now.on_assumed} />
                       <HoursNote text={hoursText(now.hours_judged, now.hours_failing, now.hours_unsolved)} />
                       {/* the Worst and Limit columns are the re-solved ones: the as-is value stands with its own verdict */}
                       {invested && now.value != null && (
                         <HoursNote text={`Worst ${num(now.value, 3)} ${now.unit ?? ''}`.trim()
                           + (now.limit != null && now.limit !== limit ? `, limit ${num(now.limit, 3)}` : '')} />
                       )}</td>
-                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} />
+                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail}
+                      onAssumed={c.on_assumed_with_measures} />
                       {invested && <HoursNote text={hoursText(w.hours_judged_with_measures, w.hours_failing_with_measures, w.hours_unsolved_with_measures, r.hours?.hours_total)} />}</td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
                       {num(value, 3)} {c.unit} <span className="block text-muted">{at}</span>
@@ -1187,12 +1189,19 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
                   <td>{f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
+                    : f.adequate && f.on_assumed ? <Tag tone="warn">within rating, on 1 assumed value</Tag>
                     : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </TableScroll>
+        {r.short_circuit.some(f => f.on_assumed) && (
+          <ul data-testid="fault-assumed" className="mt-1 text-[11px] text-muted">
+            {[...new Map(r.short_circuit.filter(f => f.on_assumed).map(f => [f.bus, f.on_assumed])).entries()]
+              .map(([bus, said]) => <li key={bus}>{bus}: {said}</li>)}
+          </ul>
+        )}
         <SwitchgearRatingTable shown={schedule} />
       </PageSection>
 

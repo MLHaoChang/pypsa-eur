@@ -36,6 +36,9 @@ export interface ComplianceRow {
    *  the row's own figures. The whole reason is `CampusResults.links_reason`. */
   links_note?: string
   as_drawn?: string
+  /** A switchgear pass that rests on an assumed highest fault level: the condition in words, per side (E6-24). */
+  on_assumed?: string | null
+  on_assumed_with_measures?: string | null
   check: 'pcc_reactive' | 'pcc_voltage' | 'campus_voltage' | 'transformer_loading' | 'switchgear' | 'cable_loading'
     | 'pcc_q_band' | 'pcc_power_factor'
   status_as_is: CheckStatus
@@ -105,6 +108,8 @@ export interface FaultLevel {
   rating_source: string | null
   adequate: boolean | null
   detail: string
+  /** The pass rests on an assumed highest fault level: the condition in words (E6-24). */
+  on_assumed?: string | null
 }
 
 export interface SelectedHour { period: number; hour: number; reasons: string[] }
@@ -1562,7 +1567,7 @@ export interface DcArchitectureCompare {
 
 /** One row of the equipment schedule (GET /campus-electrical/{name}/equipment-schedule). */
 export type EquipmentFlag = 'declared_below_chosen' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
-  | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated'
+  | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated' | 'fault_level_assumed'
 export interface EquipmentScheduleRow {
   kind: string; kind_label: string; asset: string; location: string | null
   rating: number | null; unit: string | null; quantity: number | null
