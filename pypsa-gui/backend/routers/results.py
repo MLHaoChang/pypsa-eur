@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from db.models import User
 from deps import optional_user, require_user
 
+from services import load_reactive
 from services.dispatch_status import dispatch_status as _dispatch_status
 from services.pypsa_service import PyPSAService
 from services.adequacy.coupling_loop_runner import (  # noqa: F401
@@ -929,6 +930,7 @@ def get_ac_pf_status():
         if why is None:
             return {"available": False}
         return {"available": False, "failed": why, "failed_internally": why == INTERNAL_ERROR}
+    ctx = PyPSAService.get_active_context()
     return {
         "available": True,
         "slack_bus_used": s.get("ac_pf_slack_bus_used"),
@@ -936,6 +938,14 @@ def get_ac_pf_status():
         # DGS-SEED-1: non-empty when the flow was seeded by lpf() because
         # these transformers shift phase.
         "seeded_by": s.get("ac_pf_seeded_by") or [],
+        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file, links}; null for a flow from before it.
+        "load_mvar": s.get("ac_pf_load_mvar"),
+        # Loads whose campus file power factor changed since the run, and those an older run took at power factor 1.
+        "load_pf_changed": load_reactive.campus_changed(ctx, s),
+        "load_pf_assumed": load_reactive.assumed_line(s),
+        "load_pf_outdated": load_reactive.outdated(ctx, s) is not None,
+        "load_pf_defaults": load_reactive.defaults(),
+        "loads_at_pf_one": load_reactive.counted_at_one(ctx, s),
         # Null for a flow run before these notes existed, and for stored notes that can't be read.
         "notes": stored_flow.notes(s.get("ac_pf_notes")),
         # `converged_per_snapshot` is the legacy `{iso: bool}` dict; on
@@ -1930,6 +1940,18 @@ def post_frontier(body: FrontierRequest | None = None):
     )
 
 
+def _sites_marked(out: dict) -> list[str]:
+    """The grid Links whose site the study assumed and that a bus marked as
+    critical since then settles (E4-14)."""
+    from services.adequacy.eh_stages import sites_marked_since
+
+    if out["edited_since_study"] is not True:
+        return []
+    metrics = (out.get("result") or {}).get("metrics") or {}
+    rows = out.get("site_assumed") or metrics.get("site_assumed")
+    return sites_marked_since(rows, PyPSAService.get_network())
+
+
 @results_router.get("/mc")
 def get_mc():
     """
@@ -1948,6 +1970,7 @@ def get_mc():
     out = run_evidence.wire_record(st)
     out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
     out.update(_study_state.out_of_date_field(st))
+    out["sites_marked"] = _sites_marked(out)
     return out
 
 
@@ -2083,6 +2106,7 @@ def get_coupling_loop():
         out = run_evidence.wire_record(st)
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-41b, as /margin_loop
         out.update(_study_state.out_of_date_field(st))
+        out["sites_marked"] = _sites_marked(out)
         return out
 
 
@@ -2177,6 +2201,7 @@ def get_margin_loop():
         out = run_evidence.wire_record(st)
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
         out.update(_study_state.out_of_date_field(st))
+        out["sites_marked"] = _sites_marked(out)
         return out
 
 
@@ -2239,8 +2264,8 @@ def get_copt():
     Screening adequacy + the class-A FMECA ranking from the COPT engine
     (adequacy plan Phase 2), computed ON DEMAND from the current network —
     no solve required, zero LP solves involved. fidelity =
-    "analytic_convolution": thermal-only, storage-excluded, network-free;
-    NOT comparable to a statutory standard, and its divergence from the
+    "analytic_convolution": storage-excluded, the grid held to its marked
+    link, no other line or link limit; NOT comparable to a statutory standard, and its divergence from the
     LP proxy is the diagnostic (spec §5.3).
 
     204 = nothing to convolve: no electrical generator carries resolvable
@@ -4008,6 +4033,11 @@ WORKBOOK_STALE_MESSAGE = "Run again to export the workbook: the inputs changed s
 # "Export the last run" button. One true cause each: the inputs changed, or no fingerprint was recorded.
 _LAST_RUN_AS_IT_IS = " Run again to export current figures, or export the last run as it is."
 WORKBOOK_OUT_OF_DATE_MESSAGE = "Out of date: the inputs changed after the last run." + _LAST_RUN_AS_IT_IS
+# The same two when no input changed and only the app's solve rules did (`runs.only_rules_changed`).
+WORKBOOK_RULES_STALE_MESSAGE = ("Run again to export the workbook: the app now solves this project more "
+                                "accurately.")
+WORKBOOK_RULES_CHANGED_MESSAGE = ("Out of date: the app now solves this project more accurately."
+                                  + _LAST_RUN_AS_IT_IS)
 WORKBOOK_UNCONFIRMED_MESSAGE = ("Not confirmed current: the last run recorded no input fingerprint, so it "
                                 "cannot be shown to match the current inputs." + _LAST_RUN_AS_IT_IS)
 
@@ -4089,7 +4119,7 @@ def _get_results_workbook_views(n, user: User):
     stored_export = kept and _kept_run_export(n) is not None
     if stored_export:
         from_study = _study_workbook_views(n, user, stored=True)
-    blocked = (WORKBOOK_OUT_OF_DATE_MESSAGE if stored_export else WORKBOOK_STALE_MESSAGE) if kept else None
+    blocked = _workbook_stale_message(stored_export) if kept else None
     previous = chat_tools.acting_user_id()
     chat_tools.set_acting_user(str(user.id))  # the probes read through the chat tools
     try:
@@ -4113,6 +4143,15 @@ def _get_results_workbook_views(n, user: User):
         **({"stored_export": True} if stored_export else {})}
 
 
+def _workbook_stale_message(stored_export: bool) -> str:
+    """Why the workbook of a stale run is refused: with the last run to export instead, or without."""
+    from services.provenance_graph import runs
+
+    if runs.only_rules_changed():
+        return WORKBOOK_RULES_CHANGED_MESSAGE if stored_export else WORKBOOK_RULES_STALE_MESSAGE
+    return WORKBOOK_OUT_OF_DATE_MESSAGE if stored_export else WORKBOOK_STALE_MESSAGE
+
+
 def _kept_run_out_of_date(n) -> bool:
     """With no dispatch to export and no study solve: whether a run was solved and is now out of date
     (kept after an edit, or its dispatch no longer fits the network), rather than never run."""
@@ -4124,6 +4163,14 @@ def _kept_run_out_of_date(n) -> bool:
 # Studies the user runs on a solved network, stored in its solver state: one run after the edit studied the
 # edited inputs, and none records which run it studied, so a kept run's export withholds them (GK B S1).
 _KEPT_RUN_WITHHELD_STUDIES = ("fmea_sweep", "eh_study", "eh_reference_design_report")
+
+
+def _kept_run_freshness() -> dict:
+    """`solve_freshness` for a kept run that is out of date."""
+    from services.provenance_graph import runs
+
+    return {"inputs_changed_since_solve": True, "results_current": False,
+            **({"only_rules_changed": True} if runs.only_rules_changed() else {})}
 
 
 def _kept_run_export(n) -> dict | None:
@@ -4253,7 +4300,7 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
             if kept is None:
                 raise HTTPException(409, {
                     "error_kind": "results_workbook_stale",
-                    "message": WORKBOOK_STALE_MESSAGE})
+                    "message": _workbook_stale_message(False)})
             study = kept
         n = study["network"]
         if kept is None:
@@ -4262,10 +4309,11 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     if run_id is not None:
         _refuse_other_run(run_id, latest, user)
     freshness = (solve_freshness() if study is None
-                 else {"inputs_changed_since_solve": True, "results_current": False} if kept
+                 else _kept_run_freshness() if kept
                  else {"inputs_changed_since_solve": False, "results_current": True})
     if not freshness.get("results_current") and not stored:
-        message = (WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")
+        message = (WORKBOOK_RULES_CHANGED_MESSAGE if freshness.get("only_rules_changed")
+                   else WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")
                    else WORKBOOK_UNCONFIRMED_MESSAGE)
         # `stored_export`: the one stale refusal `stored=true` lifts, so the picker offers the stored run
         # (reports 09); the in-flight, kept-run and past-run refusals stand with stored=true too.

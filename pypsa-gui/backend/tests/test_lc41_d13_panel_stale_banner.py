@@ -5,6 +5,7 @@ guard keeps the manifest row honest from the backend side: each panel reads the 
 `edited_since_study` and `out_of_date_note` through the shared banner, and its vitest file
 asserts the banner.
 """
+import re
 from pathlib import Path
 
 import pytest
@@ -22,8 +23,11 @@ PANELS = {
 def test_the_panel_renders_the_shared_banner_from_its_route_flag(panel):
     source = (RESULTS / f'{panel}.tsx').read_text(encoding='utf-8')
     assert 'EditedSinceStudyBanner' in source
-    assert ('edited={payload?.edited_since_study} note={payload?.out_of_date_note} '
-            f'testId="{PANELS[panel]}"') in source
+    # One element holds both, on one line or several, with other props between them.
+    assert re.search(
+        rf'<EditedSinceStudyBanner\s+edited=\{{payload\?\.edited_since_study\}}\s+note=\{{payload\?\.out_of_date_note\}}\s[^<>]*testId="{PANELS[panel]}"\s*/>',
+        source,
+    )
 
 
 @pytest.mark.parametrize('panel', PANELS)

@@ -375,6 +375,106 @@ def test_a_stored_business_case_takes_its_notes_from_its_own_rows():
         add_irr_notes(broken)
 
 
+def test_no_stored_report_stops_a_project_from_opening():
+    """An odd number costs the report its note, and every other stored result stays."""
+    from routers.projects import _unwrap_results_state
+
+    line = {"amount": 1.0, "provenance": {"source": "capex"}}
+    for lines in (
+        [line | {"year": 10**400}],
+        [line | {"year": float("inf")}],
+        [line | {"year": 2030, "amount": 10**400}],
+    ):
+        stored = _stored() | {"cashflow_lines": lines}
+        read = _unwrap_results_state({"investment_case_report": stored, "other": 1})
+        assert read["other"] == 1
+        assert "irr_notes" not in _payload_of(read["investment_case_report"])
+    huge = {
+        "pnl": {
+            "rows": {
+                "project_post_tax": [-1.0, 10**400],
+                "capex": [1.0, 0.0],
+                "stage_capex": [0.0, 0.0],
+            }
+        },
+        "kpis": {"project_irr": {"value": 10**400, "status": "ok", "reason": None}},
+    }
+    assert _unwrap_results_state({"business_case_report": huge, "other": 1})["other"]
+
+
+def _payload_of(report):
+    return report["sections"]["project"]["payload"]
+
+
+def test_a_stored_report_with_thousands_of_years_gets_no_note():
+    from services.finance.irr_note import MAX_YEARS, early_income_irr
+
+    cash, investment, value = _year_one({0: 2, 4: 60}, 8)
+    assert early_income_irr(cash, investment, value)
+    more = np.zeros(MAX_YEARS)
+    assert (
+        early_income_irr(np.append(cash, more), np.append(investment, more), value)
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        "a text",
+        ["project_post_tax"],
+        {"project_post_tax": 3, "another": "a note", 7: "a note"},
+        {"project_post_tax": "half a pair \ud800"},
+        {"project_post_tax": " "},
+    ],
+)
+def test_a_stored_note_that_is_no_text_is_not_there(kept):
+    import json
+
+    from routers.projects import _unwrap_results_state
+    from services.finance.irr_note import note_of, stored_notes
+
+    assert stored_notes({"irr_notes": kept}) == {}
+    assert note_of({"irr_notes": kept}, "project_post_tax") is None
+    # On opening, the case's own figures give the note again, and what can't be read is gone.
+    read = _unwrap_results_state({"investment_case_report": _stored(irr_notes=kept)})
+    notes = _payload_of(read["investment_case_report"])["irr_notes"]
+    assert set(notes) == {"project_pre_tax", "equity_pre_tax"}
+    json.dumps(notes, ensure_ascii=False).encode()
+
+
+def test_a_stored_note_is_cut_to_a_few_hundred_characters():
+    from services.finance.irr_note import MAX_NOTE, stored_notes
+
+    kept = {"project_post_tax": "x" * 5000, "equity_post_tax": "its own"}
+    assert stored_notes({"irr_notes": kept}) == {
+        "project_post_tax": "x" * MAX_NOTE,
+        "equity_post_tax": "its own",
+    }
+
+
+def test_the_readers_of_a_stored_note_take_only_text():
+    """The chat's summary, the report's chapter and its hash, with a note of the wrong kind."""
+    from services import chat_tools
+    from services.reports.evidence import collect_evidence, evidence_hash
+
+    def read(**payload):
+        project = {"currency": "EUR", "project_post_tax_irr": 0.2, **payload}
+        case = {"sections": {"project": {"payload": project}}}
+        kw = dict(study_report=None, eh_report=None, worksheet=None)
+        evidence = collect_evidence(
+            **kw, template_ledger={"ledger": []}, ic_report=case
+        )
+        return chat_tools._ic_summary({}, case), evidence_hash(evidence)
+
+    plain = read()
+    assert "irrs_with_a_note" not in plain[0]
+    for odd in ("a text", ["x"], {"project_post_tax": 3}):
+        assert read(irr_notes=odd) == plain
+    said, _ = read(irr_notes={"project_post_tax": "why"})
+    assert said["irrs_with_a_note"]["project_post_tax_irr"]["note"] == "why"
+
+
 def test_a_note_makes_no_report_an_older_study():
     """The note says what the case's figures already say, so a report from before it still fits its study."""
     from services.reports.evidence import collect_evidence, evidence_hash
