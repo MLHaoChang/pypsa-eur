@@ -135,7 +135,7 @@ def test_every_euro_between_the_two_steps_has_a_name(runs):
         # Open (issue 08): construction timing and contingency are not in the sizing.
         "40 % paid a year earlier": -0.4 * (paid_2028 - paid_2029),
         "contingency": -0.05 * (0.4 * paid_2028 + 0.6 * paid_2029),
-        # Open: the battery's sales fade as wind and PV do.
+        # The battery's cash follows its remaining capacity (E5-23); the sizing doesn't count that.
         "sales fade": pv(
             sum(free.op.lines[k] - none.op.lines.get(k, 0.0) for k in trade)
             - [
