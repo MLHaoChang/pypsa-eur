@@ -490,6 +490,21 @@ def test_the_run_up_carries_the_tank_into_the_counted_hours():
     np.testing.assert_allclose(zonal, mc.simulate(week, draws=4000, seed=3)[0])
 
 
+@pytest.mark.parametrize("step", [1.0, 2.0])
+def test_a_genset_that_always_runs_forgets_when_its_run_up_began(step):
+    # 48 h of fuel, full again every 72 h: short a third of the time, whichever
+    # hours of the cycle the week falls on and however long the run-up is.
+    H = int(168 / step)  # noqa: N806
+    week = _site(H=H, units=(_unit(GENSET, 10.0),), tank=_tank(1200.0),
+                 weights=8736 / H, step_h=None if step == 1.0 else np.full(H, step))
+    for repeats in (2, 3):
+        longer = run_up.extend(week, repeats)
+        hours = mc._run_blocks(longer, draws=4000, seed=1)["ALL"][0]
+        assert hours.mean() == pytest.approx(8736 / 3, rel=0.02)
+        assert hours.std() > 0
+    assert _both(week, draws=4000)[0].mean() == pytest.approx(8736 / 3, rel=0.02)
+
+
 def test_each_period_starts_with_a_full_tank():
     # The first period ends 30 h into an outage, 6 h after its fuel; the second
     # begins with one of 24 h.

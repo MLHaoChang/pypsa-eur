@@ -513,6 +513,9 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                      for s in all_stores)
 
     by_time = hub.step_h is not None  # as ``mc._simulate_blocks``
+    begins = {first for first, _ in hub.run_up}
+    if tank is not None:
+        phases = tank.phases(ss, draws)
     out: dict = {}
     for label, first, last in hub.periods:
         n_store, p_nom, e_nom, eff_s, eff_d = block_store_arrays(
@@ -543,7 +546,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                     a.start_block(first, last,
                                   None if start is None else start[place][k + 1])
                 if tank is not None:
-                    tank.fill()
+                    tank.fill(phases() if h in begins else None)
             for a in areas:
                 a.track = trace is not None and bool(is_counted[h])
             offers = [a.offer(h) for a in areas]

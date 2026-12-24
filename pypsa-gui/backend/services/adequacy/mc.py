@@ -2107,6 +2107,9 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
     # E4-03: with steps of one hour a short step counts whole; otherwise only
     # its time without supply does (GK A2).
     by_time = inputs.step_h is not None
+    begins = {first for first, _ in inputs.run_up}
+    if tank is not None:
+        phases = tank.phases(seed, draws)
 
     def _store_arrays(start: int, end: int):
         return block_store_arrays(all_stores, start, end, any_series=any_series)
@@ -2141,7 +2144,7 @@ def _run_blocks(inputs: MCInputs, *, draws: int, seed, exclude=frozenset(),
                 soc = np.repeat(level[:, None], draws,
                                 axis=1) if n_store else np.zeros((0, draws))
                 if tank is not None:
-                    tank.fill()
+                    tank.fill(phases() if h in begins else None)
             deficit = full = residual[h] - cap_t[h] - firm
             if not by_time or tank is None:
                 deficit = without_fuel(h, full, run, tank, dt=1.0)

@@ -11,6 +11,10 @@ batteries. They burn fuel for what is still missing then, and, with
 * The tank starts full. The first fuel burnt from a full tank orders a delivery;
   ``delivery_h`` later it is full again, whatever its size, and the next fuel
   burnt orders the next one.
+* Before hours that are repeated to stand for a year, the run-up starts with a
+  delivery on its way, due at a random time: units that run nearly every hour
+  would otherwise meet the same part of the delivery cycle in every draw. The
+  run-up is longer than a delivery, so the tank's first level is forgotten.
 * With the tank empty its units give nothing until then.
 * Units that run share the load in proportion to their size, each at one
   efficiency at any load. Between places the hub's units run before those of a
@@ -57,6 +61,9 @@ class Tank:
                     "at most 1"
                 )
 
+
+#: The spawn key of the stream ``TankRun.phases`` draws from.
+_PHASE_KEY = 0x0FEED43
 
 #: What a result says while fuel is taken as endless, and which way it errs.
 ENDLESS = (
@@ -144,10 +151,33 @@ class TankRun:
             burn[k] += mw / eta
         return cls(tank, power, burn)
 
-    def fill(self) -> None:
+    def fill(self, phase=None) -> None:
+        """Full. ``phase`` (the start of a run-up): with a delivery already on its
+        way, that share of the delivery time from now."""
         self.level[:] = self.size[0]
         self.due[:] = 0.0
         self.waiting[:] = False
+        if phase is not None:
+            self.due[0] = np.maximum(np.ceil(phase * self.wait[0]), 1.0)
+            self.waiting[:] = True
+
+    @staticmethod
+    def phases(seed, draws: int):
+        """A function that gives each draw's ``phase``, always the same ones for
+        ``seed``, on a stream of its own: no outage changes."""
+        base = (
+            seed
+            if isinstance(seed, np.random.SeedSequence)
+            else np.random.SeedSequence(seed)
+        )
+        rng = np.random.default_rng(
+            np.random.SeedSequence(
+                base.entropy,
+                spawn_key=(*base.spawn_key, _PHASE_KEY),
+                pool_size=base.pool_size,
+            )
+        )
+        return lambda: rng.random(draws)
 
     def _share(self, h: int, dt: float | None) -> np.ndarray:
         """The share of its units' power the fuel allows: over ``dt`` hours, or at
