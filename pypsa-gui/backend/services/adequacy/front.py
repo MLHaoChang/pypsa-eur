@@ -744,8 +744,13 @@ def mark_dominance(points: list[dict], basis: str) -> None:
             p["on_front"] = None
             continue
         # A cost difference within the plans' own gaps decides nothing: such a point stays.
-        by = [j for j, o in objs.items() if j != i and _dominates(o, objs[i])
-              and not too_close(points[j]["point"], p["point"], "total_eur_per_yr")]
+        by = [
+            j
+            for j, o in objs.items()
+            if j != i
+            and _dominates(o, objs[i])
+            and not too_close(points[j]["point"], p["point"], "total_eur_per_yr")
+        ]
         p["dominated_by"] = by
         p["on_front"] = not by
 

@@ -471,7 +471,9 @@ def test_every_file_that_reads_prices_asks_the_gate():
 
     root = pathlib.Path(__file__).resolve().parents[1]
     reads = re.compile(r"marginal_price|corrected_marginal_prices")
-    asks = re.compile(r"price_limit|has_fixed_start_prices|DUALS_NOT_MARGINAL|classify\(|not_kept")
+    asks = re.compile(
+        r"price_limit|has_fixed_start_prices|DUALS_NOT_MARGINAL|classify\(|not_kept"
+    )
     without = set()
     for top in ("services", "routers", "harness"):
         for path in (root / top).rglob("*.py"):

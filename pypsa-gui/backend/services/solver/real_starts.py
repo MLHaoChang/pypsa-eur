@@ -175,7 +175,9 @@ class Plan:
 
 
 def _assign(n) -> None:
-    ensure_link_port_frames(n)  # the caller did so already; it adds only what is missing
+    ensure_link_port_frames(
+        n
+    )  # the caller did so already; it adds only what is missing
     n.optimize.assign_solution()
     n.optimize.assign_duals(True)
     n.optimize.post_processing()
@@ -245,15 +247,21 @@ def is_relaxed(n) -> bool:
 def _planned_as(rec: dict) -> str | None:
     """The mode a record's plan was made with; the island's own keyword relaxes a plan that asked for "binary"."""
     mode = rec.get("process_uc_mode")
-    return "linearised" if mode == "binary" and rec.get("linearized_unit_commitment") else mode
+    return (
+        "linearised"
+        if mode == "binary" and rec.get("linearized_unit_commitment")
+        else mode
+    )
 
 
 class MethodUnknown(ValueError):
     """The plan on the network does not say how its process units were planned, so nothing can be compared with it."""
 
     def __init__(self):
-        super().__init__("this plan does not record whether its process units run with real starts and stops, so "
-                         "nothing can be compared with it: run the simulation again")
+        super().__init__(
+            "this plan does not record whether its process units run with real starts and stops, so "
+            "nothing can be compared with it: run the simulation again"
+        )
 
 
 def with_the_plans_method(n, cfg, *, ranked: bool = False):
@@ -278,7 +286,9 @@ def is_exact(n, cfg) -> bool:
     mode = _planned_as(plan_record(n))
     if mode is not None:
         return mode == "binary"
-    return process_uc.planning_uc_mode(n, cfg) == "binary" and not process_uc.may_fall_back(n, cfg)
+    return process_uc.planning_uc_mode(
+        n, cfg
+    ) == "binary" and not process_uc.may_fall_back(n, cfg)
 
 
 def one_method(cfg):
@@ -302,13 +312,20 @@ def reached_gap(n) -> float | None:
     rec = plan_record(n)
     if _planned_as(rec) != "binary" or rec.get("plan_method") is None:
         return None
-    return float(rec.get("reached_gap", process_uc.RANKED_GAP if rec.get("plan_why") is None else UNKNOWN_GAP))
+    return float(
+        rec.get(
+            "reached_gap",
+            process_uc.RANKED_GAP if rec.get("plan_why") is None else UNKNOWN_GAP,
+        )
+    )
 
 
 def too_close(a: dict, b: dict, cost: str = "cost_at_target_eur") -> bool:
     """The costs of two compared options differ by no more than their plans' own gaps (``reached_gap`` on the row), so
     which is cheaper is open."""
-    reach = sum(float(r.get("reached_gap") or 0.0) * abs(float(r[cost])) for r in (a, b))
+    reach = sum(
+        float(r.get("reached_gap") or 0.0) * abs(float(r[cost])) for r in (a, b)
+    )
     return reach > 0 and abs(float(a[cost]) - float(b[cost])) <= reach
 
 
@@ -338,17 +355,36 @@ def solve_plan_of(n, cfg, solve, *, options: dict, phase, solver_name=None) -> P
         with process_uc.plan_as(mode):
             undo = process_uc.relax_for_plan(n, cfg)
             try:
-                return solve(process_uc.planning_uc_kwargs(n, cfg), options if mode == "binary" else lp)
+                return solve(
+                    process_uc.planning_uc_kwargs(n, cfg),
+                    options if mode == "binary" else lp,
+                )
             finally:
                 undo()
 
-    return solve_plan(n, attempt, relaxed_mode=process_uc.relaxed_uc_mode(n) if may else None,
-                      relaxed_is_a_plan=getattr(cfg, "process_uc", "auto") not in (process_uc.REAL_ONLY, process_uc.RANKED),
-                      solver_name=solver_name, options=options, lp_options=lp, phase=phase)
+    return solve_plan(
+        n,
+        attempt,
+        relaxed_mode=process_uc.relaxed_uc_mode(n) if may else None,
+        relaxed_is_a_plan=getattr(cfg, "process_uc", "auto")
+        not in (process_uc.REAL_ONLY, process_uc.RANKED),
+        solver_name=solver_name,
+        options=options,
+        lp_options=lp,
+        phase=phase,
+    )
 
 
 def solve_plan(
-    n, attempt, *, relaxed_mode: str | None, relaxed_is_a_plan: bool = True, solver_name: str, options: dict, lp_options: dict, phase
+    n,
+    attempt,
+    *,
+    relaxed_mode: str | None,
+    relaxed_is_a_plan: bool = True,
+    solver_name: str,
+    options: dict,
+    lp_options: dict,
+    phase,
 ) -> Plan:
     """The plan of a network with process units, on ``n`` when it returns.
 
@@ -357,7 +393,9 @@ def solve_plan(
     ``relaxed_is_a_plan`` only its sizes are used and the solve fails when they can't run either. ``options`` are the
     solver options of an on/off solve, ``lp_options`` of the solve for the prices. Costs are in the model's own unit."""
     status, condition, kwargs = attempt("binary")
-    if kwargs.get("linearized_unit_commitment"):  # the island's own keyword relaxes the whole network
+    if kwargs.get(
+        "linearized_unit_commitment"
+    ):  # the island's own keyword relaxes the whole network
         return Plan(status, condition, RELAXED, "binary", kwargs)
     found = _found(n, status)
     gap = solved_gap(n) if found else None
@@ -369,8 +407,13 @@ def solve_plan(
         real, first = n.model, _solution(n) if found else None
         phase(
             "Process units: "
-            + (f"the plan is still {gap.relative:.1%} from the best one" if far and gap is not None
-               else "how far the plan is from the best one is not known" if far else f"no plan with real starts was found ({condition})")
+            + (
+                f"the plan is still {gap.relative:.1%} from the best one"
+                if far and gap is not None
+                else "how far the plan is from the best one is not known"
+                if far
+                else f"no plan with real starts was found ({condition})"
+            )
             + "; solving the plan without them for its sizes"
         )
         r_status, r_condition, r_kwargs = attempt(relaxed_mode)
@@ -399,18 +442,33 @@ def solve_plan(
             else:
                 _use(n, relaxed)
                 _assign(n)
-                phase("Process units: no plan with real starts was found; this is the plan without them")
-                return Plan(r_status, r_condition, RELAXED, relaxed_mode, r_kwargs, None, None, why)
+                phase(
+                    "Process units: no plan with real starts was found; this is the plan without them"
+                )
+                return Plan(
+                    r_status,
+                    r_condition,
+                    RELAXED,
+                    relaxed_mode,
+                    r_kwargs,
+                    None,
+                    None,
+                    why,
+                )
         elif found:
             _use(n, real)
             _restore_solution(real, first)
         else:
-            return Plan(r_status, r_condition, RELAXED, relaxed_mode, r_kwargs, None, None, why)
+            return Plan(
+                r_status, r_condition, RELAXED, relaxed_mode, r_kwargs, None, None, why
+            )
         _assign(n)
     if not found:
         return Plan(status, condition, method, "binary", kwargs, None, None, why)
     phase("Process units: solving once more with the starts fixed, for the prices")
-    prices = price_with_fixed_starts(n, solver_name=solver_name, solver_options=lp_options, gap=gap)
+    prices = price_with_fixed_starts(
+        n, solver_name=solver_name, solver_options=lp_options, gap=gap
+    )
     if prices.ok and gap is not None:
         gap = Gap(prices.cost, min(gap.bound, prices.cost))
     if not prices.ok:
@@ -420,7 +478,9 @@ def solve_plan(
 
 def _solution(n) -> tuple[dict, float]:
     m = n.model
-    return {name: m.variables[name].solution.copy() for name in m.variables}, float(m.objective.value)
+    return {name: m.variables[name].solution.copy() for name in m.variables}, float(
+        m.objective.value
+    )
 
 
 def _restore_solution(m, was: tuple[dict, float]) -> None:

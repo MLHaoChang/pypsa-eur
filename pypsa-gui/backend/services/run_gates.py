@@ -886,7 +886,7 @@ def _binary_check(env):
     the process units with binaries: that plan is exact. Results that predate
     the inputs are no evidence whatever the payload."""
     from harness.calculations import solve_matches_inputs
-    from services.solver import process_uc, real_starts
+    from services.solver import real_starts
 
     def read(ctx):
         if not solve_matches_inputs(ctx):

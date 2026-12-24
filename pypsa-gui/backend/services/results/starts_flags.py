@@ -57,7 +57,11 @@ def idle_flags(site, plan) -> list[str]:
         for period, hours in here.items():
             if hours or not there.get(period):
                 continue
-            code = IDLE_LOAD if exact and asked.get(period, math.inf) < least else IDLE_COST
+            code = (
+                IDLE_LOAD
+                if exact and asked.get(period, math.inf) < least
+                else IDLE_COST
+            )
             out.append(f"{code}:{unit}|{period}")
     return out
 
@@ -68,7 +72,13 @@ def check_flags(check: dict | None) -> list[str]:
     if not check:
         return []
     # A flag stands also where part of the check found no answer.
-    found = "flagged" if check.get("flagged") else "ok" if check.get("status") == "ok" else "unverified"
+    found = (
+        "flagged"
+        if check.get("flagged")
+        else "ok"
+        if check.get("status") == "ok"
+        else "unverified"
+    )
     return [f"{SITE_CHECK}:{found}"]
 
 
@@ -77,7 +87,11 @@ def flags(n, baseline) -> list[str]:
     if baseline is None or not len(process_uc.process_committable(n)):
         return []
     if real_starts.is_relaxed(n):
-        return [RELAXED, *check_flags(baseline.starts_check), *idle_flags(baseline.network, n)]
+        return [
+            RELAXED,
+            *check_flags(baseline.starts_check),
+            *idle_flags(baseline.network, n),
+        ]
     gaps = [real_starts.gap_eur(n), real_starts.gap_eur(baseline.network)]
     said = [PRECISION_UNKNOWN] if None in gaps else [f"{PRECISION}:{sum(gaps):.0f}"]
     return said + idle_flags(baseline.network, n)

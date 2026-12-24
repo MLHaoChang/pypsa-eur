@@ -14,7 +14,11 @@ def _plan(mode="binary", *, gap=None, method=None, why=None, cost=126.5e6):
     rec = V.applied_record(
         "highs", {}, {"linearized_unit_commitment": mode == "linearised"}, mode
     )
-    for key, value in (("reached_gap", gap), ("plan_method", method), ("plan_why", why)):
+    for key, value in (
+        ("reached_gap", gap),
+        ("plan_method", method),
+        ("plan_why", why),
+    ):
         if value is not None:
             rec[key] = value
     n.meta[V.APPLIED_KEY] = rec
@@ -22,19 +26,39 @@ def _plan(mode="binary", *, gap=None, method=None, why=None, cost=126.5e6):
 
 
 def _row(period=2027, status="ok", flagged=False, delta=0.0, t=None):
-    extra = {} if t is None else {"nh3": {"value": t, "unit": "t", "t": t, "above_tolerance": True}}
-    return {"period": period, "status": status, "flagged": flagged, "delta": delta, "extra_shortfall": extra}
+    extra = (
+        {}
+        if t is None
+        else {"nh3": {"value": t, "unit": "t", "t": t, "above_tolerance": True}}
+    )
+    return {
+        "period": period,
+        "status": status,
+        "flagged": flagged,
+        "delta": delta,
+        "extra_shortfall": extra,
+    }
 
 
 def _check(*rows, status="ok"):
-    return {"status": status, "flagged": any(r["flagged"] for r in rows), "periods": list(rows)}
+    return {
+        "status": status,
+        "flagged": any(r["flagged"] for r in rows),
+        "periods": list(rows),
+    }
 
 
 def test_real_starts_say_their_precision_in_percent_and_eur():
     got = P.summary(_plan(gap=8e-4), None)
-    assert (got["state"], got["gap"], got["gap_eur"]) == (P.REAL, 8e-4, pytest.approx(101200))
-    assert got["text"] == ("Process units are planned with real starts and stops. The plan costs at most 0.08 % "
-                           "(101,200 EUR) more than the best possible one.")
+    assert (got["state"], got["gap"], got["gap_eur"]) == (
+        P.REAL,
+        8e-4,
+        pytest.approx(101200),
+    )
+    assert got["text"] == (
+        "Process units are planned with real starts and stops. The plan costs at most 0.08 % "
+        "(101,200 EUR) more than the best possible one."
+    )
     assert P.report_notes(got, compared=True) == []
 
 
@@ -44,15 +68,23 @@ def test_an_unknown_precision_is_said_and_never_a_zero():
 
 
 def test_sizes_from_the_relaxed_plan_are_said():
-    assert "Its first sizes come from" in P.summary(_plan(gap=1e-3, method=RS.RELAXED_SIZES), None)["text"]
+    assert (
+        "Its first sizes come from"
+        in P.summary(_plan(gap=1e-3, method=RS.RELAXED_SIZES), None)["text"]
+    )
 
 
 def test_a_flag_names_the_period_with_eur_and_tonnes_first():
     n = _plan("linearised", why="time_limit")
-    got = P.summary(n, _check(_row(2027, flagged=True, delta=1.25e6, t=340.0), _row(2030)))
+    got = P.summary(
+        n, _check(_row(2027, flagged=True, delta=1.25e6, t=340.0), _row(2030))
+    )
     assert got["state"] == P.FLAGGED and got["gap"] is None
     assert "within the time limit" in got["text"] and "is not known" in got["text"]
-    assert "In 2027, real starts and stops add 1.25 million EUR and 340 t less product" in got["text"]
+    assert (
+        "In 2027, real starts and stops add 1.25 million EUR and 340 t less product"
+        in got["text"]
+    )
     assert "%" not in got["text"] and "2030" not in got["text"]
     assert P.report_notes(got, compared=True) == [got["text"], P.UNCHECKED_TABLES]
     assert P.report_notes(got, compared=False) == [got["text"]]
@@ -80,9 +112,15 @@ def test_a_passed_check_and_a_plan_with_sample_weeks_only():
 
 
 def test_a_flag_with_a_period_that_could_not_be_checked_says_both():
-    check = _check(_row(flagged=True, delta=5e4), _row(2030, status="unverified"), status="unverified")
+    check = _check(
+        _row(flagged=True, delta=5e4),
+        _row(2030, status="unverified"),
+        status="unverified",
+    )
     got = P.summary(_plan("linearised"), check)
-    assert got["state"] == P.FLAGGED and got["text"].endswith("Other periods could not be checked.")
+    assert got["state"] == P.FLAGGED and got["text"].endswith(
+        "Other periods could not be checked."
+    )
 
 
 def test_no_process_unit_leaves_the_report_as_it_was():

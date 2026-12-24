@@ -47,12 +47,14 @@ def test_no_process_unit_and_no_comparison_say_nothing():
 
 
 @pytest.mark.parametrize(
-    "load, code", [(1.0, F.IDLE_LOAD), (4.0, F.IDLE_COST)]
+    "load, code", [(1.0, F.IDLE_LOAD), (2.0, F.IDLE_COST), (3.0, F.IDLE_COST)]
 )  # it makes 2 at its minimum load
 def test_a_plant_the_site_never_runs_is_named_with_the_reason(load, code):
     site = _solved(1e6, on=0.0, load=load)
     assert F.idle_flags(site, _solved(1e6)) == [f"{code}:hb|0"]
-    assert F.idle_flags(site, _solved(1e6, on=0.0)) == []  # the plan does not run it either
+    assert (
+        F.idle_flags(site, _solved(1e6, on=0.0)) == []
+    )  # the plan does not run it either
 
 
 def test_the_words():
@@ -60,11 +62,14 @@ def test_the_words():
     precise, plant = starts_notes(flags, 5e6, "EUR")
     assert "about 20,000 EUR" in precise and "at most" not in precise
     assert "does not decide" not in precise
-    assert plant.startswith("The site as it stands does not run hb in 2027: on average the delivery")
+    assert plant.startswith(
+        "The site as it stands does not run hb in 2027: on average the delivery"
+    )
     for near_zero in (15000.0, -15000.0):
-        assert "does not decide whether the project pays" in starts_notes(
-            flags[:1], near_zero, "EUR"
-        )[0]
+        assert (
+            "does not decide whether the project pays"
+            in starts_notes(flags[:1], near_zero, "EUR")[0]
+        )
     assert "does not decide" not in starts_notes(flags[:1], None, "EUR")[0]
     assert "is not known" in starts_notes([F.RELAXED], 1.0, "EUR")[0]
 
@@ -87,8 +92,33 @@ def test_the_check_of_a_site_solved_without_real_starts_is_said(check, found, wo
 def test_an_idle_unit_is_named_beside_a_relaxed_plan_too_without_blaming_the_delivery():
     """A plan without real starts could run it below its minimum load, so that is no reason there."""
     site = _Site(_solved(1e6, None, "linearised", on=0.0, load=1.0))
-    assert F.flags(_solved(1e6, None, "linearised"), site) == [F.RELAXED, f"{F.IDLE_COST}:hb|0"]
+    assert F.flags(_solved(1e6, None, "linearised"), site) == [
+        F.RELAXED,
+        f"{F.IDLE_COST}:hb|0",
+    ]
 
 
 def test_an_unknown_precision_is_said():
     assert "not known" in starts_notes([F.PRECISION_UNKNOWN], 1.0, "EUR")[0]
+
+
+def test_the_period_a_unit_stands_still_in_is_the_one_named():
+    """Only 2040 is idle there, and its delivery (1) is too small; 2030 asks for 4 and runs."""
+    import pandas as pd
+
+    def staged(on):
+        n = _process_net()
+        n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], n.snapshots[:4]]))
+        n.investment_periods = [2030, 2040]
+        n.loads_t.p_set["offtake"] = [4.0] * 4 + [1.0] * 4
+        n.links_t.p0 = pd.DataFrame({"hb": on}, index=n.snapshots)
+        return n
+
+    plan, site = staged([5.0] * 8), staged([5.0] * 4 + [0.0] * 4)
+    assert F.idle_flags(site, plan) == [f"{F.IDLE_LOAD}:hb|2040"]
+
+
+def test_a_unit_the_plan_does_not_have_is_not_named():
+    plan = _solved(1e6)
+    plan.remove("Link", "hb")
+    assert F.idle_flags(_solved(1e6, on=0.0), plan) == []

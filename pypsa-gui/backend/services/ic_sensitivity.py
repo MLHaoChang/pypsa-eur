@@ -378,7 +378,9 @@ def evaluate(
     delta = S.signed_step(key)
     n = n0.copy()
     try:
-        cfg = copy.deepcopy(with_the_plans_method(n0, cfg0))  # a step is compared with the case it varies
+        cfg = copy.deepcopy(
+            with_the_plans_method(n0, cfg0)
+        )  # a step is compared with the case it varies
     except MethodUnknown as exc:
         raise S.StepRefused("plan_method_unknown", str(exc)) from exc
     detail: dict = {}

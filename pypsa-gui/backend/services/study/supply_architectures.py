@@ -564,10 +564,17 @@ def best_of(rows: list[dict]) -> str | None:
 def undecided_with(rows: list[dict]) -> list[str]:
     """The architectures whose cost differs from the cheapest one's by less than the precision of their plans."""
     best = best_of(rows)
-    priced = [r for r in rows if r["status"] == "ok" and r["total_cost_eur_per_year"] is not None]
+    priced = [
+        r
+        for r in rows
+        if r["status"] == "ok" and r["total_cost_eur_per_year"] is not None
+    ]
     first = next((r for r in priced if r["architecture_id"] == best), None)
-    return [r["architecture_id"] for r in priced
-            if r is not first and too_close(r, first, "total_cost_eur_per_year")]
+    return [
+        r["architecture_id"]
+        for r in priced
+        if r is not first and too_close(r, first, "total_cost_eur_per_year")
+    ]
 
 
 def select(n, architecture_ids: list[str] | None = None) -> list[SupplyArchitecture]:

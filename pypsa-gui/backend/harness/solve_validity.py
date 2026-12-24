@@ -217,7 +217,9 @@ def _integer_commitment(n, config) -> bool:
     else:
         # Before the record, "auto" was the method without real starts.
         setting = _field(config, "process_uc", "auto") or "auto"
-        setting = SimpleNamespace(process_uc="relaxed" if setting == "auto" else setting)
+        setting = SimpleNamespace(
+            process_uc="relaxed" if setting == "auto" else setting
+        )
         mode = planning_uc_mode(n, setting)
         if mode == "linearised":
             return False

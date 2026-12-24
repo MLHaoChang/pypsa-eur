@@ -53,9 +53,7 @@ def test_a_unit_below_its_minimum_stays_off_and_the_relaxed_method_is_a_setting(
     n, (status, _), state, _ = _run(half_on.copy(), process_uc="linearised")
     assert status == "ok" and n.links_t.p0["hb"].max() > 1
     assert n.objective < real and _record(n)["process_uc_mode"] == "linearised"
-    assert "plan_method" not in _record(n) and state["last_process_uc_check"][
-        "flagged"
-    ]
+    assert "plan_method" not in _record(n) and state["last_process_uc_check"]["flagged"]
 
 
 def _first_solve(monkeypatch, *answers):
@@ -146,13 +144,13 @@ def test_a_plan_far_from_the_best_one_is_compared_with_todays_sizes(
     rec = _record(n)
     assert status == "ok" and n.objective == pytest.approx(best, rel=2e-3)
     assert rec["prices"] == V.FIXED_STARTS and rec["process_uc_mode"] == "binary"
-    assert (
-        rec["reached_gap"] < 0.1
-    )  # the relaxed plan's cost is the better lower limit
+    assert rec["reached_gap"] < 0.1  # the relaxed plan's cost is the better lower limit
     assert any("still 10.0% from the best one" in ln for ln in lines)
 
 
-def test_a_stopped_plan_at_an_unknown_distance_is_compared_too(reset_backend, monkeypatch):
+def test_a_stopped_plan_at_an_unknown_distance_is_compared_too(
+    reset_backend, monkeypatch
+):
     plain, solved = RS._found, []
     monkeypatch.setattr(RS, "solved_gap", lambda n: None)
     whole = RS.solve_plan
@@ -161,7 +159,11 @@ def test_a_stopped_plan_at_an_unknown_distance_is_compared_too(reset_backend, mo
         def once(mode):
             status, condition, kwargs = attempt(mode)
             solved.append(mode)
-            return (status, "time_limit", kwargs) if mode == "binary" else (status, condition, kwargs)
+            return (
+                (status, "time_limit", kwargs)
+                if mode == "binary"
+                else (status, condition, kwargs)
+            )
 
         return whole(n, once, **kw)
 
@@ -321,9 +323,7 @@ def test_the_units_own_data_come_through_every_way_a_plan_is_made(
     _first_solve(monkeypatch, *[("ok", "time_limit")] * fails)
     n, (status, _), _, _ = _run(n)
     assert status == "ok"
-    assert (
-        _record(n)["plan_method"] == (RS.REAL, RS.RELAXED_SIZES, RS.RELAXED)[fails]
-    )
+    assert _record(n)["plan_method"] == (RS.REAL, RS.RELAXED_SIZES, RS.RELAXED)[fails]
     assert _record(n)["process_uc_mode"] == (
         "binary" if fails < 2 else "plain" if window else "linearised"
     )
@@ -338,7 +338,10 @@ def test_only_plans_with_process_units_read_out_of_date():
     assert "real_starts" in R.outdated(n, SolverConfig())
     R.record(n, SolverConfig())
     assert "real_starts" not in R.outdated(n, SolverConfig())
-    for other in (SolverConfig(process_uc="linearised"), SolverConfig(process_uc="binary")):
+    for other in (
+        SolverConfig(process_uc="linearised"),
+        SolverConfig(process_uc="binary"),
+    ):
         assert "real_starts" not in R.touching(n, other)
     n.links["eh_process"] = False
     assert "real_starts" not in R.touching(n, SolverConfig())
@@ -354,7 +357,9 @@ def test_the_switch_in_solver_settings_keeps_the_method_of_the_horizon(client):
         put = client.put(url, json={"process_uc": value})
         assert put.status_code == 200, put.text
         assert client.get(url).json()["process_uc"] == value
-    assert client.put(url, json={"process_uc": "real_only"}).status_code == 422  # the app's own
+    assert (
+        client.put(url, json={"process_uc": "real_only"}).status_code == 422
+    )  # the app's own
     n = T.BUILDERS["eh_concentrator_staged"]()
     assert PU.planning_uc_mode(n, SolverConfig()) == "binary"
     assert PU.planning_uc_mode(n, SolverConfig(process_uc="relaxed")) == "plain"
