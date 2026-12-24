@@ -816,6 +816,12 @@ def test_a_ups_in_a_load_step_with_two_values_is_not_judged_whatever_it_did(save
                          ups=[_ups(energy=energy, online=online, hour=0, autonomy_ok=None), _ups(hour=0, event="E3")])
     assert verdict == (f"everything judged passes. Load step (E2) not judged at hour 0 of 2030 because {DIFFER}. "
                        f"UPS “UPS1” during load step (E2) not judged at hour 0 of 2030 because {DIFFER}")
+    # gridspine's count of the hours reads the same tables the same way
+    run = ce.campus_dir(saved) / "run"
+    study = SimpleNamespace(**{k: pd.read_csv(run / name) for k, name in (
+        ("events", D.FREQ_EVENTS_CSV), ("ups", D.FREQ_UPS_CSV))}, **dict.fromkeys(("bridge", "planned", "losses"), pd.DataFrame()))
+    fails, left_open = F.hour_verdicts(study, {(2030, 0)}, ["seamless"], set())
+    assert not any(fails.values()) and left_open == {(2030, 0): f"{F.NOT_JUDGED}: {DIFFER}"}
 
 
 def test_a_ups_that_runs_empty_still_fails_where_only_a_limit_has_two_values(saved):

@@ -100,6 +100,10 @@ def test_each_table_can_fail_the_hour(tables, kind):
             {"ups": [{**UPS, "autonomy_ok": False}]},
             "U1 is still on battery at the end of the simulated time",
         ),
+        (
+            {"ups": [{**UPS, "event": "E2", "energy_mwh": 1.2, "autonomy_ok": None}]},
+            "what U1 did has no result",
+        ),
         ({"events": []}, "the scenario seamless has no result"),
     ],
 )
