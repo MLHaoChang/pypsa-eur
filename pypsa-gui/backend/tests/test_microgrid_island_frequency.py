@@ -20,8 +20,8 @@ none failing, and the summary says they were not evaluated.
 
 OFFGRID-DIESEL-1 (2026-12-22): a diesel that stands still no longer counts.
 The passes above rested on such diesels. Since E3-09 the check judges every
-island hour, not the critical ones only: 18 results in 16 of 168 hours fail in
-``eh_microgrid`` and 48 in 48 of 504 in ``eh_microgrid_staged``, exactly those
+island hour, not the critical ones only: 18 results in 15 of 168 hours fail in
+``eh_microgrid`` and 27 in 27 of 504 in ``eh_microgrid_staged``, exactly those
 in ``FAILS`` (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
 templates pass again, is
 ``.scratch/offgrid-running-diesels/issues/04-microgrid-templates-fail-their-own-frequency-check.md``.
@@ -45,39 +45,13 @@ MICROGRIDS = ("eh_microgrid", "eh_microgrid_staged")
 #: ``{(event, period): hours}`` of every result that fails today; empty once issue 04 is done.
 FAILS = {
     "eh_microgrid": {
-        ("E2", 2030): [44, 68, 141, 165],
-        ("E3", 2030): [11, 12, 13, 14, 15, 37, 44, 68, 107, 108, 109, 110, 111, 132],
+        ("E2", 2030): [43, 45, 69],
+        ("E3", 2030): [11, 12, 13, 14, 15, 37, 43, 45, 69, 107, 108, 109, 110, 111, 134],
     },
     "eh_microgrid_staged": {
-        ("E5", 2027): [15, 39, 159],
-        ("E5", 2030): [15, 38, 39, 110, 112, 133, 136, 157, 158],
-        ("E5", 2035): [
-            15,
-            16,
-            36,
-            37,
-            38,
-            39,
-            40,
-            60,
-            61,
-            62,
-            85,
-            87,
-            88,
-            110,
-            111,
-            112,
-            132,
-            133,
-            134,
-            135,
-            136,
-            156,
-            157,
-            158,
-            159,
-        ],
+        ("E5", 2027): [40, 136, 158, 159],
+        ("E5", 2030): [36, 38, 39, 40, 61, 136, 157, 158, 159],
+        ("E5", 2035): [37, 38, 39, 40, 60, 61, 62, 133, 134, 135, 136, 157, 158, 159],
     },
 }
 
