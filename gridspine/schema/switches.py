@@ -59,9 +59,9 @@ from itertools import combinations, product
 from typing import NamedTuple
 
 from gridspine.schema.contracts import ContractError
-from gridspine.static.branch_years import needs_period
 from gridspine.schema.island import GFM_CONTROLS, SOURCES
 from gridspine.schema.network import MAX_NAME_LEN, NAME_CHARSET
+from gridspine.static.branch_years import needs_period
 
 TWO_ENDED = ("bus_coupler", "tie")
 TRANSFER = "transfer_switch"

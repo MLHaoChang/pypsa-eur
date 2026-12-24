@@ -530,7 +530,10 @@ def worst_chart(charts: list) -> pd.DataFrame:
     if len(charts) == 1:
         return charts[0][1]
     rows = pd.concat(
-        [c.assign(detail=f"{state}: " + c["detail"].astype(str)) for state, c in charts],
+        [
+            c.assign(detail=f"{state}: " + c["detail"].astype(str))
+            for state, c in charts
+        ],
         ignore_index=True,
     )
     worst = {"not converged": 0, "fail": 1}

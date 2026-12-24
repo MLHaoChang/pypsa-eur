@@ -129,7 +129,9 @@ def no_supply(net, tol_mw, absent=None) -> str:
     if opened:
         text = f"{text} Open: {_named(opened)}."
     missing = _absent_beside(net, dead, absent or {})
-    return f"{text} Not in service in this period: {_named(missing)}." if missing else text
+    return (
+        f"{text} Not in service in this period: {_named(missing)}." if missing else text
+    )
 
 
 def standing(campus, rows):

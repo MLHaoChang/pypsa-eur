@@ -248,7 +248,10 @@ def test_a_file_without_the_build_year_is_not_a_full_pass(tmp_path):
     assert "pass" not in set(table["status_as_is"]) | set(table["status_with_measures"])
     loading = table.set_index("check").loc["campus_voltage"]
     assert loading["status_as_is"] == "unknown"
-    assert "gives no build year" in loading["detail"] and "NEW in 2030" in loading["detail"]
+    assert (
+        "gives no build year" in loading["detail"]
+        and "NEW in 2030" in loading["detail"]
+    )
     planning = D.planning_campus(run)
     assert planning["verdict"] != "pass" and found["notes"][0] in planning["notes"]
 

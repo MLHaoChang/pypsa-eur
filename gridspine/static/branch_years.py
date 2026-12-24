@@ -88,7 +88,9 @@ def withhold(table, differences, columns=("status_as_is", "status_with_measures"
     if not differences.get("later"):
         return table
     out = table.copy()
-    said = "; ".join(f"{b} in {', '.join(map(str, p))}" for b, p in differences["later"].items())
+    said = "; ".join(
+        f"{b} in {', '.join(map(str, p))}" for b, p in differences["later"].items()
+    )
     note = f"Not judged, because the campus file gives no build year for a branch the project does not have yet or any more: {said}."
     for col in columns:
         hit = out[col] == "pass"
@@ -96,7 +98,11 @@ def withhold(table, differences, columns=("status_as_is", "status_with_measures"
         withheld = f"detail_{col.removeprefix('status_')}"
         detail = withheld if withheld in out else "detail"
         out.loc[hit, detail] = [
-            d if note in str(d) else f"{d.rstrip('.')}. {note}" if isinstance(d, str) and d else note
+            d
+            if note in str(d)
+            else f"{d.rstrip('.')}. {note}"
+            if isinstance(d, str) and d
+            else note
             for d in out.loc[hit, detail]
         ]
     return out
@@ -115,7 +121,15 @@ def states(campus, periods) -> list:
     if len(first) < 2:
         return [("", at_period(campus, next(iter(first.values()), None)))]
     return [
-        (f"in {p}, " + (f"without {', '.join(sorted(out))}" if out else "all branches in service"), at_period(campus, p))
+        (
+            f"in {p}, "
+            + (
+                f"without {', '.join(sorted(out))}"
+                if out
+                else "all branches in service"
+            ),
+            at_period(campus, p),
+        )
         for out, p in first.items()
     ]
 
