@@ -3,7 +3,7 @@ The frequency cuts of a hub project (campus island plan I7; owner Q6:
 manual, with a preview).
 
 The campus Run proposes the cuts: gridspine's ``cuts_campus`` turns each
-I6 failure at an island hour into the 0⁺ quantity that passes
+I6 failure, at any hour, into the 0⁺ quantity that passes
 (``campus_freq_cuts.csv``, ``CUT_COLUMNS``): inertia M (MW·s), headroom
 either way (MW) or the droop gain ΣK (MW/Hz). Here they are:
 
@@ -187,10 +187,10 @@ def _cuts_to_apply(project, applied) -> list[dict]:
     from services import campus_island_verdict
     from services.campus_electrical_service import campus_dir
 
-    if old := campus_island_verdict.old_rule(campus_dir(project) / "run"):
+    if campus_island_verdict.old_rule(campus_dir(project) / "run"):
         raise HTTPException(status_code=422, detail={
             "error_kind": "campus_cuts_out_of_date",
-            "message": f"The proposed cuts are out of date: {old}. Run the campus study "
+            "message": f"The proposed cuts are out of date: {campus_island_verdict.OLD_RULE}. Run the campus study "
                        "again."})
     proposed = _proposed_rows(project)
     new = _new_cuts(proposed, applied)
@@ -577,7 +577,7 @@ def start_apply_job(project, user_id) -> dict:
     settings_path = ce.campus_dir(project) / ce.SETTINGS_FILE
     if not settings_path.is_file():
         raise HTTPException(status_code=422, detail="run the campus study first: the cuts come from its "
-                                                    "island hours, and each trial reruns it")
+                                                    "island check, and each trial reruns it")
     settings = json.loads(settings_path.read_text())
     # GRID-04 (GK A): each trial reruns the campus study with these settings, which a changed grid code
     # would refuse mid-job; refuse here instead, before anything starts, naming both codes.
