@@ -468,14 +468,16 @@ def extend(inputs, repeats: int, *, earlier=None, alone: float = 0.0):
     )
 
 
-def extend_area(area, inputs, repeats: int):
+def extend_area(area, inputs, repeats: int, alone: float = 0.0):
     """A ``GridArea`` of the hub ``inputs`` on the steps of ``extend``."""
-    index, _, _ = _steps(inputs, repeats)
+    index = behind(inputs, repeats, alone)
     return replace(
         area,
         grid=None
         if area.grid is None
-        else extend(replace(area.grid, stretches=inputs.stretches), repeats),
+        else extend(
+            replace(area.grid, stretches=inputs.stretches), repeats, alone=alone
+        ),
         firm_import_mw=_series(area.firm_import_mw, index),
         delivery_ratio=_series(area.delivery_ratio, index),
     )

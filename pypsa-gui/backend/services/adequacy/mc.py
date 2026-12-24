@@ -1965,14 +1965,26 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
             return _run_blocks(runs[0][1], **kw, **more)
         return _mixed_blocks(runs, **kw, **more)
 
+    stores = bool(_active_storage(inputs, storage_enabled, exclude_storage))
+    return _counted_blocks(inputs, run, plan, count, stores=stores, draws=draws,
+                           seed=seed, pocket_drawn=pocket_drawn)
+
+
+def _counted_blocks(inputs, run, plan, count, *, stores: bool, draws: int, seed,
+                    pocket_drawn) -> dict:
+    """``run(repeats, alone, seed=, pocket_drawn=, count=)``, a simulation of the
+    hub ``inputs`` after its run-up ``plan``, once, or for a ``count`` that needs
+    other hours before it than the figures have, twice. ``stores``: whether any
+    store dispatches."""
+    from services.adequacy import run_up
+
     repeats = 0 if plan is None else plan.repeats
     if count is None:
         return run(repeats, seed=seed, pocket_drawn=pocket_drawn)
     # Issue 04: whether the first counted step begins an interruption takes the
     # step before it, also without a store and before a period on its own.
     again = _same_streams(seed)
-    alone, apart = run_up.before_alone(
-        inputs, stores=bool(_active_storage(inputs, storage_enabled, exclude_storage)))
+    alone, apart = run_up.before_alone(inputs, stores=stores)
     # Without a store the copies of a week are told apart for the count alone.
     apart = apart or bool(inputs.planned_states and plan is None)
     before = max(repeats, 1)

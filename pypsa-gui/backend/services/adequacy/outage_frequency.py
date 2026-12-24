@@ -25,9 +25,12 @@ Subjects:
   ``critical_cut_first`` (every shortfall of the hub reaches it). Either can be
   the larger one, so a goal needs both (``against_goal``).
 
-Not here yet: grid areas (``mc_zonal`` has no counter), feeders in closed form,
-the range of the count, and outages too rare for the draws. ``NOT_IN_IT`` says
-what the figure of ``interruptions`` leaves out.
+Grid areas count the same way (``mc_zonal``). A bus behind feeders without supply
+of its own is not simulated; its interruptions are worked out
+(``feeder_interruptions``) and added.
+
+Not here yet: the range of the count and outages too rare for the draws.
+``NOT_IN_IT`` says what the figure of ``interruptions`` leaves out.
 """
 
 from __future__ import annotations
@@ -49,9 +52,14 @@ SHORT_NOT_JUDGED = (
     "outages of whole steps only."
 )
 NOT_IN_IT = (
-    "Not worked out yet: the range of the count, outages too rare for the simulated "
-    "years, and outages of the feeders of a bus that is not simulated on its own."
+    "Not worked out yet: the range of the count and outages too rare for the "
+    "simulated years."
 )
+FEEDERS_NOT_GIVEN = (
+    "Outages of the feeders of a bus that is not simulated on its own are not in the "
+    "count."
+)
+FEEDERS_LEFT_OUT = "The interruptions of {names} by its feeders are not in the count."
 NO_CRITICAL = "No load is named critical."
 ORDER_DECIDES = "It depends on whether the critical load is cut last."
 OTHER_ORDERS = (
@@ -80,19 +88,33 @@ class CriticalLoad:
     hub_other: np.ndarray
     pockets: dict = field(default_factory=dict)
     pockets_other: dict = field(default_factory=dict)
+    #: Of the critical load in the hub what stands at each bus that is not
+    #: simulated on its own (``feeder_interruptions``), by the same names.
+    behind_feeders: dict = field(default_factory=dict)
 
 
 def critical_load(
-    n, names, *, cfg=None, demand_scaled_in_place: bool = False, pocket_buses=None
+    n,
+    names,
+    *,
+    cfg=None,
+    demand_scaled_in_place: bool = False,
+    buses=None,
+    pocket_buses=None,
+    feeder_buses=None,
 ) -> CriticalLoad | None:
     """``CriticalLoad`` of the network ``n`` with the loads ``names`` critical;
     None when none of them is in service. ``pocket_buses``: per simulated pocket
-    (``critical_feeders.mc_pocket_name``) the buses in it. Only loads the
-    simulation serves count (``copt.fleet_and_residual``)."""
+    (``critical_feeders.mc_pocket_name``) the buses in it; ``feeder_buses``: the
+    same for the pockets worked out from their feeders. Only loads the simulation
+    serves count (``copt.fleet_and_residual``); ``buses``: only those here, the
+    hub's where ``n`` holds a grid area too."""
     from services.adequacy.demand import load_by_bus, loads_in_service
     from services.adequacy.metrics import electrical_columns
 
     served = set(electrical_columns(n, list(n.buses.index)))
+    if buses is not None:
+        served &= {str(b) for b in buses}
     names = {str(x) for x in names}
     if unknown := sorted(names - {str(x) for x in n.loads.index}):
         raise ValueError(f"critical load not in the network: {', '.join(unknown)}")
@@ -119,6 +141,7 @@ def critical_load(
         hub_other=mw(other, hub),
         pockets={k: mw(mine, v) for k, v in pocket_buses.items()},
         pockets_other={k: mw(other, v) for k, v in pocket_buses.items()},
+        behind_feeders={k: mw(mine, v) for k, v in (feeder_buses or {}).items()},
     )
 
 
@@ -231,6 +254,9 @@ def interruptions(
     *,
     draws: int,
     seed=0,
+    areas=(),
+    feeders=None,
+    left_out=(),
     critical: CriticalLoad | None = None,
     cut_last: bool = False,
     stop_event=None,
@@ -244,53 +270,69 @@ def interruptions(
     ``counts`` a goal is held against. ``cut_last``: the project states that the
     critical load is cut last, so only that count stands.
 
+    ``areas``: the grid areas of ``mc_zonal``. ``feeders`` and ``left_out``:
+    ``feeder_interruptions.closed_form``'s; their interruptions are added
+    (``per_year_feeders``) and their hours joined as the study joins them.
+
     ``hours_per_year_carried``: where the hours start with full stores and the
     count does not, the hours of the count's own run."""
+    from services.adequacy.critical_feeders import _union
+    from services.adequacy.feeder_interruptions import per_period
     from services.adequacy.mc import mc_adequacy
+    from services.adequacy.mc_zonal import ZonalInputs, zonal_mc_adequacy
     from services.adequacy.run_up import before_alone
 
     count = Count(critical)
     # A target no run meets, and a cap at the first batch: exactly ``draws``.
-    run = mc_adequacy(
-        inputs,
-        draws=int(draws),
-        max_draws=int(draws),
-        seed=seed,
-        cov_target=-1.0,
-        stop_event=stop_event,
-        count=count,
+    kw = {
+        "draws": int(draws),
+        "max_draws": int(draws),
+        "seed": seed,
+        "cov_target": -1.0,
+        "stop_event": stop_event,
+        "count": count,
+    }
+    if areas:
+        run = zonal_mc_adequacy(ZonalInputs(hub=inputs, areas=tuple(areas)), **kw)
+    else:
+        run = mc_adequacy(inputs, **kw)
+    stores = bool(inputs.storage) or any(
+        a.grid is not None and a.grid.storage for a in areas
     )
-    _, carried = before_alone(inputs, stores=bool(inputs.storage))
+    _, carried = before_alone(inputs, stores=stores)
+    exact = per_period(inputs, feeders) if feeders else {}
     subjects = [s for s in count.subjects if not (cut_last and s == CUT_FIRST)]
     w = np.asarray(inputs.weights, dtype=float)
     out: dict = {}
     for label, a, b in inputs.periods:
-        years = float(w[a:b].sum()) / HOURS_PER_YEAR
+        total = float(w[a:b].sum())
+        years = total / HOURS_PER_YEAR
         if years < 1.0 - NYEARS_TOLERANCE:
             out[label] = {"not_judged": LESS_THAN_A_YEAR}
             continue
         events, hours, own = (
             count.draws(label, x) for x in ("events", "hours", "carried")
         )
-        rows = {
-            s: {
-                "per_year": float(events[s].mean()) / years,
-                # Of all load those of the run itself, to the last digit.
-                "hours_per_year": (
-                    run["by_period"][label]["lole_hours"]
-                    if s == ALL_LOAD
-                    else float(hours[s].mean())
-                )
-                / years,
-                **(
-                    {"hours_per_year_carried": float(own[s].mean()) / years}
-                    if carried
-                    else {}
-                ),
+        rows = {}
+        for s in subjects:
+            more, short = exact.get(label, {}).get(s, (0.0, 0.0))
+            # Of all load the hours of the run itself, to the last digit.
+            mine = (
+                run["by_period"][label]["lole_hours"]
+                if s == ALL_LOAD
+                else float(hours[s].mean())
+            )
+            rows[s] = {
+                "per_year": (float(events[s].mean()) + more) / years,
+                "hours_per_year": _union(mine, short, total) / years,
                 "draws_with_one": int(np.count_nonzero(events[s])),
             }
-            for s in subjects
-        }
+            if feeders:
+                rows[s]["per_year_feeders"] = more / years
+            if carried:
+                rows[s]["hours_per_year_carried"] = (
+                    _union(float(own[s].mean()), short, total) / years
+                )
         counts = [s for s in subjects if s != ALL_LOAD]
         out[label] = {
             **rows,
@@ -304,6 +346,8 @@ def interruptions(
         "short_interruptions": {"not_judged": SHORT_NOT_JUDGED},
         "notes": [
             NOT_IN_IT,
+            *([FEEDERS_NOT_GIVEN] if feeders is None else []),
+            *(FEEDERS_LEFT_OUT.format(names=x) for x in left_out),
             *([OTHER_ORDERS] if CUT_FIRST in subjects else []),
             *([AS_THE_YEAR_BEFORE] if carried else []),
         ],

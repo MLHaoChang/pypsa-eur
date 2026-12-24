@@ -55,6 +55,7 @@ from services.adequacy.mc import (
     MCInputs,
     _active_storage,
     _check_stop,
+    _counted_blocks,
     _dispatch,
     _follow_step,
     _fullest_first,
@@ -381,7 +382,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                           initial_soc_frac: float | None = None,
                           trace: dict | None = None,
                           pocket_drawn: dict | None = None,
-                          stop_event=None) -> dict:
+                          stop_event=None, count=None) -> dict:
     """
     Per-period per-draw ``(lole_h, eue_mwh)`` — ``_simulate_blocks``'s shape,
     for the hub, with each area's import bounded by that area's surplus.
@@ -402,7 +403,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     entry per area, ``{"own_mwh", "support_mwh", "charge_mwh"}`` — grid-side
     MWh summed over draws and MODELLED hours (unweighted) for step 1, step 4
     and step 5 (charge = SoC gained). It never changes the result.
-    ``pocket_drawn`` (DC COH 29b) and ``stop_event``: as
+    ``pocket_drawn`` (DC COH 29b), ``stop_event`` and ``count``: as
     ``mc._simulate_blocks``'s, and so are the run-up and ``initial_soc_frac``.
     """
     from services.adequacy import run_up
@@ -410,14 +411,26 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     kw = {"storage_enabled": storage_enabled,
           "grid_storage_enabled": grid_storage_enabled}
     plan = run_up_plan(z, from_level=initial_soc_frac, stop_event=stop_event, **kw)
-    if plan is not None:
-        z = ZonalInputs(
-            hub=run_up.extend(z.hub, plan.repeats),
-            areas=tuple(run_up.extend_area(a, z.hub, plan.repeats) for a in z.areas))
-    return _run_zonal(
-        z, draws=draws, seed=seed, trace=trace, pocket_drawn=pocket_drawn,
-        stop_event=stop_event, start=None if plan is None else plan.start,
-        initial_soc_frac=1.0 if initial_soc_frac is None else initial_soc_frac, **kw)
+
+    def run(repeats, alone=0.0, **more):
+        x = z if not repeats else ZonalInputs(
+            hub=run_up.extend(z.hub, repeats, alone=alone),
+            areas=tuple(run_up.extend_area(a, z.hub, repeats, alone) for a in z.areas))
+        return _run_zonal(
+            x, draws=draws, trace=trace, stop_event=stop_event,
+            start=None if plan is None else plan.start,
+            initial_soc_frac=1.0 if initial_soc_frac is None else initial_soc_frac,
+            **kw, **more)
+
+    return _counted_blocks(z.hub, run, plan, count, stores=_any_store(z, **kw),
+                           draws=draws, seed=seed, pocket_drawn=pocket_drawn)
+
+
+def _any_store(z: ZonalInputs, *, storage_enabled: bool,
+               grid_storage_enabled: bool) -> bool:
+    return bool(_active_storage(z.hub, storage_enabled, ()) or (
+        grid_storage_enabled
+        and any(a.grid is not None and a.grid.storage for a in z.areas)))
 
 
 def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True,
@@ -432,9 +445,8 @@ def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True
                           grid_storage_enabled=grid_storage_enabled,
                           stop_event=stop_event)
 
-    if not (_active_storage(z.hub, storage_enabled, ()) or (
-            grid_storage_enabled
-            and any(a.grid is not None and a.grid.storage for a in z.areas))):
+    if not _any_store(z, storage_enabled=storage_enabled,
+                      grid_storage_enabled=grid_storage_enabled):
         return None
     # On the hub: each caller wraps the same hub and areas in a ``ZonalInputs``
     # of its own. The areas are kept with the plan, so their ids stay theirs.
@@ -447,7 +459,7 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                grid_storage_enabled: bool = True, initial_soc_frac: float = 1.0,
                trace: dict | None = None, pocket_drawn: dict | None = None,
                stop_event=None, start: dict | None = None, end: dict | None = None,
-               sizes: dict | None = None) -> dict:
+               sizes: dict | None = None, count=None) -> dict:
     """``simulate_zonal_blocks`` on the steps as they are; ``start``, ``end``
     and ``sizes``: as ``mc._run_blocks``'s, the hub first, then each area."""
     from services.adequacy.run_up import counted, stretches_in
@@ -534,6 +546,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 for k, a in enumerate(areas):
                     a.start_block(first, last,
                                   None if start is None else start[place][k + 1])
+                if count is not None:
+                    count.begin(draws)
             for a in areas:
                 a.track = trace is not None and bool(is_counted[h])
             offers = [a.offer(h) for a in areas]
@@ -548,7 +562,10 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 deficit = run.split(h, deficit)
             w_h = weights[h]
             if by_time:
+                now = None
+
                 def flows(busy):
+                    nonlocal now
                     if run is None:
                         rest, slope = _fullest_first(
                             deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d, busy)
@@ -560,10 +577,14 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                     for a, (o, i) in zip(areas, offers):
                         rest, slope = a.flow(h, rest, o, i, busy)
                         slopes.append(slope)
-                    return (own + np.maximum(rest, 0.0),
-                            short | (rest > SHORTFALL_TOL), slopes)
+                    short = short | (rest > SHORTFALL_TOL)
+                    if count is not None:
+                        now = count.short(h, short, rest, run)
+                    return own + np.maximum(rest, 0.0), short, slopes
 
                 def tally(span):
+                    if count is not None:
+                        count.see(label, now, w_h, dt, span)
                     for a in areas:
                         a.tally(span)
 
@@ -590,6 +611,8 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
             short = deficit > SHORTFALL_TOL
             if run is not None:
                 short = run.account(short, eue, w_h)
+            if count is not None:
+                count.see(label, count.short(h, short, deficit, run), w_h)
             lole += w_h * short
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
