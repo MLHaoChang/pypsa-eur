@@ -242,7 +242,13 @@ def test_a_size_the_plant_cannot_have_is_refused_before_it_is_stored(site, saved
 
 
 def test_a_plant_the_solve_still_sizes_can_have_a_unit_above_its_size_today(site, ctx):
-    ctx.network.generators.loc["plant", ["p_nom", "p_nom_extendable"]] = [0.01, True]
+    row = ["p_nom", "p_nom_extendable", "p_nom_opt"]
+    ctx.network.generators.loc["plant", row] = [0.0, True, 0.01]
+    assert _put(site, 20.0).status_code == 200
+
+
+def test_a_plant_of_no_capacity_yet_can_have_a_unit_size(site, ctx):
+    ctx.network.generators.loc["plant", "p_nom"] = 0.0
     assert _put(site, 20.0).status_code == 200
 
 
