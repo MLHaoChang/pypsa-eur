@@ -130,6 +130,34 @@ def test_label_skip_drops_only_cancelled_runs():
     )
 
 
+def raw_backend_name():
+    """test.yaml's name for the check, as GitHub shows it unevaluated."""
+    text = (COORD.parents[1] / ".github/workflows/test.yaml").read_text()
+    block = text.split("\n  gui-backend:\n")[1].split("needs:")[0]
+    return " ".join(block.split("${{")[1].split("}}")[0].split())
+
+
+def test_the_raw_name_in_test_yaml_is_read_as_the_backend_check():
+    raw = raw_backend_name()
+    assert ci.check_name(raw) == "GUI backend"
+    assert ci.check_name(ci.NOT_NEEDED) == ci.NOT_NEEDED
+
+
+def rows(*checks, start=1):
+    return [("completed", c, n, str(i)) for i, (c, n) in enumerate(checks, start)]
+
+
+@pytest.mark.parametrize("gone", [None, "GUI frontend", *SUITE[:1], *SUITE[-2:]])
+def test_only_a_later_full_run_clears_a_cut_one(gone):
+    # A name no later run has, so only the full-run rule can clear it.
+    cut = rows(("cancelled", "GUI backend shard ${{ matrix.shard }}/8"))
+    skip = rows(("skipped", "Changes"), start=2)
+    names = ["Changes", "GUI frontend", *SUITE]
+    later = rows(*[("success", n) for n in names if n != gone], start=10)
+    dropped, untested = ci.label_skip([*cut, *skip, *later])
+    assert (dropped, untested) == ({1}, gone is not None)
+
+
 def test_cli_reads_tsv():
     out = subprocess.run(
         ["python3", str(COORD / "ci_required.py")],

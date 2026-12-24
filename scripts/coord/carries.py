@@ -39,11 +39,11 @@ BATCH_NAME = re.compile(r"claude/batch-[\w./-]*\w")
 PLAIN_FILE = {"100644", "000000"}  # no symlink, submodule or executable
 
 
-def git(cwd, *args, ok=(0,)):
+def git(cwd, *args):
     done = subprocess.run(
         ["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace"
     )
-    if done.returncode not in ok:
+    if done.returncode:
         raise RuntimeError(f"git {args[0]}: {done.stderr.strip()[:200]}")
     return done.stdout
 
@@ -65,11 +65,23 @@ def only_notes(cwd, parent, commit):
 
 
 def merge_tree(cwd, a, b):
-    """(tree of the automatic merge, conflicted paths)."""
-    out = git(cwd, "merge-tree", "--write-tree", "--name-only", a, b, ok=(0, 1))
-    lines = out.split("\n")
+    """
+    (tree of the automatic merge, conflicted paths, whether git found none).
+
+    The exit status decides: a "directory rename split" conflict lists no path.
+    """
+    done = subprocess.run(
+        ["git", "merge-tree", "--write-tree", "--name-only", a, b],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    if done.returncode not in (0, 1):
+        raise RuntimeError(f"git merge-tree: {done.stderr.strip()[:200]}")
+    lines = done.stdout.split("\n")
     end = lines.index("", 1) if "" in lines[1:] else len(lines)
-    return lines[0], lines[1:end]
+    return lines[0], lines[1:end], done.returncode == 0
 
 
 def is_ancestor(cwd, a, b):
@@ -157,9 +169,9 @@ def carries(ok, head, base, base_name="master", batches=None, cwd=None):
             why.append("its first parent is not the version before it")
         elif len(parents) == 2:
             first, second = parents
-            tree, conflicts = merge_tree(cwd, first, second)
+            tree, conflicts, clean = merge_tree(cwd, first, second)
             own = git(cwd, "rev-parse", f"{commit}^{{tree}}").strip()
-            if conflicts or tree != own:
+            if not clean or tree != own:
                 hand = sorted({*conflicts, *changed(cwd, tree, own)})
                 why.append("hand-merged: " + " ".join(hand))
             if is_ancestor(cwd, second, base):
@@ -185,9 +197,9 @@ def carries(ok, head, base, base_name="master", batches=None, cwd=None):
     if not broke:
         return True, ", ".join(kinds)
     # Equal content alone: a lost batch commit is stale all the same.
-    tree, conflicts = merge_tree(cwd, ok, base)
+    tree, _, clean = merge_tree(cwd, ok, base)
     own = git(cwd, "rev-parse", f"{head}^{{tree}}").strip()
-    if not (unheld or conflicts) and tree == own:
+    if clean and not unheld and tree == own:
         return True, f"same tree as the approved commit merged with {base_name}"
     return False, "\n".join(broke)
 

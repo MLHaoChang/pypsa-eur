@@ -287,6 +287,29 @@ def test_runs_the_label_skipped_are_not_ok(rows, state):
     assert ci_state(runs(*rows)) == state
 
 
+RAW_BACKEND = (
+    "needs.changes.outputs.gui_backend == 'true' && 'GUI backend' || "
+    "'GUI backend (not run: changes unknown)'"
+)
+CUT = [("cancelled", "Changes"), ("cancelled", RAW_BACKEND)]
+RAW_SKIPPED = [("skipped", "Changes"), ("skipped", RAW_BACKEND)]
+
+
+@pytest.mark.parametrize(
+    "rows, state",
+    [
+        (RAW_SKIPPED, UNTESTED),
+        ([*CUT, *RAW_SKIPPED], UNTESTED),
+        ([("failure", "Unit"), *RAW_SKIPPED], "failed: Unit"),
+        ([("failure", "GUI backend"), *RAW_SKIPPED], "failed: GUI backend"),
+        ([*CUT, *RAW_SKIPPED, *RAN], "ok"),
+    ],
+    ids=["label-only", "cut", "red-unit", "red-backend", "label-off"],
+)
+def test_raw_check_names_read_as_the_backend_check(rows, state):
+    assert ci_state(runs(*rows)) == state
+
+
 def test_untested_is_one_line_under_needs():
     assert needs(ENGINE, ALL_OK, UNTESTED) == [UNTESTED]
 

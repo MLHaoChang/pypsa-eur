@@ -430,6 +430,24 @@ verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
   carry_why=$(python3 "$script_dir/carries.py" "$1" "$head" "$master" "$base_branch" "$batches")
 }
 
+# The wait for a merged batch depends on the head, not on any OK. A batch PR (its
+# own branch is claude/batch-*, as GitHub names it) brings batches in by design.
+branch=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .head.ref 2>/dev/null) || branch=
+if [[ $branch != claude/batch-* ]]; then
+  if ((batches_read)) && waits=$(python3 "$script_dir/carries.py" --waits "$head" "$master" "$base_branch" "$batches"); then
+    while IFS= read -r line; do
+      [[ -n $line ]] || continue
+      echo "$line: blocks"
+      fail=1
+      reasons+=("$line")
+    done <<<"$waits"
+  else
+    echo "batch wait: not checked: blocks"
+    fail=1
+    reasons+=("batch wait: not checked")
+  fi
+fi
+
 if verdicts=$(command -v gh >/dev/null &&
   gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' \
     | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 "$(dirname "$0")/verdicts.py"); then
@@ -485,24 +503,6 @@ else
   reasons+=("verdicts: not read")
 fi
 
-# The wait for a merged batch depends on the head, not on any OK. A batch PR (its
-# own branch is claude/batch-*, as GitHub names it) brings batches in by design.
-branch=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .head.ref 2>/dev/null) || branch=
-if [[ $branch != claude/batch-* ]]; then
-  if ((batches_read)) && waits=$(python3 "$script_dir/carries.py" --waits "$head" "$master" "$base_branch" "$batches"); then
-    while IFS= read -r line; do
-      [[ -n $line ]] || continue
-      echo "$line: blocks"
-      fail=1
-      reasons+=("$line")
-    done <<<"$waits"
-  else
-    echo "batch wait: not checked: blocks"
-    fail=1
-    reasons+=("batch wait: not checked")
-  fi
-fi
-
 # A GK-gated PR lists its mutant survivors (scripts/coord/mutants.py) in the body.
 # Missing is reported, not blocking.
 if [[ -n ${needs_gk:-} ]]; then
@@ -553,7 +553,7 @@ if runs=$(command -v gh >/dev/null &&
     fi
     fail=1
     reasons+=("checks: none yet")
-  elif [[ -z $bad && -n $(python3 "$script_dir/ci_required.py" <<<"$runs") ]]; then
+  elif ! grep -qx untested <<<"$label" && [[ -z $bad && -n $(python3 "$script_dir/ci_required.py" <<<"$runs") ]]; then
     # Quick checks green, but the main Test workflow has not created its check runs.
     echo "  not created yet: $(python3 "$script_dir/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
     fail=1

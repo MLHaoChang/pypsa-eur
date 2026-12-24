@@ -497,12 +497,35 @@ def test_a_run_not_success_or_skipped_blocks_and_is_named(repos, row):
     assert "RESULT: blocked" in res.stdout
 
 
+# What GitHub shows for a skipped or cut-off job: test.yaml's name expressions.
+RAW_BACKEND = (
+    "needs.changes.outputs.gui_backend == 'true' && 'GUI backend' || "
+    "needs.changes.outputs.gui_backend == 'false' && "
+    "'GUI backend (not run: no file in its filter changed)' || "
+    "'GUI backend (not run: changes unknown)'"
+)
+RAW_SHARD = "GUI backend shard ${{ matrix.shard }}/8"
 UNTESTED = "own tests skipped, needs the batch's full test"
 # A run the label `lands-in-batch` skipped: the check API's rows have growing ids.
 SKIPPED_RUN = [
     ("completed", "skipped", "Changes", "91"),
-    ("completed", "skipped", "GUI backend", "92"),
+    ("completed", "skipped", RAW_BACKEND, "92"),
     ("completed", "skipped", "GUI frontend", "93"),
+    ("completed", "skipped", RAW_SHARD, "94"),
+]
+# The label ends a push's run: during "Changes", or once the jobs have started.
+CUT_EARLY = [
+    ("completed", "cancelled", "Changes", "11"),
+    ("completed", "cancelled", "Unit", "12"),
+    ("completed", "cancelled", RAW_SHARD, "13"),
+    ("completed", "cancelled", RAW_BACKEND, "14"),
+]
+CUT_LATE = [
+    ("completed", "success", "Changes", "11"),
+    ("completed", "cancelled", "GUI frontend", "12"),
+    ("completed", "cancelled", "GUI backend shard 1/1", "13"),
+    ("completed", "cancelled", "GUI backend pilot gate and QA drivers", "14"),
+    ("completed", "cancelled", RAW_BACKEND, "15"),
 ]
 
 
@@ -526,6 +549,24 @@ def judge(repos, rows):
 def test_only_skipped_is_not_a_pass(repos):
     code, out = judge(repos, [("completed", "success", "lint", "1"), *SKIPPED_RUN])
     assert code == 1 and UNTESTED in out and "all success" not in out
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [[], CUT_EARLY, CUT_LATE],
+    ids=["label-only", "cut-during-changes", "cut-later"],
+)
+def test_a_labelled_head_is_untested_not_missing_checks(repos, rows):
+    lint = ("completed", "success", "lint", "1")
+    code, out = judge(repos, [lint, *rows, *SKIPPED_RUN])
+    assert code == 1 and UNTESTED in out
+    assert "not created yet" not in out and "cancelled" not in out, out
+
+
+@pytest.mark.parametrize("cut", [CUT_EARLY, CUT_LATE], ids=["early", "late"])
+def test_taking_the_label_off_clears_a_cut_run(repos, cut):
+    code, out = judge(repos, [*cut, *SKIPPED_RUN, *real_run("success", 101)])
+    assert code == 0 and UNTESTED not in out, out
 
 
 def test_red_then_skipped_stays_red(repos):
@@ -1162,6 +1203,90 @@ def test_a_note_that_is_no_plain_file_is_named(repos, mode):
         note.chmod(0o755)
     sha = publish_pr(remote, {}, "odd note")
     assert sha[:7] in refused(clone, old)
+
+
+def test_a_directory_rename_split_is_no_clean_merge(repos):
+    """git exits 1 and lists no path for it."""
+    remote, clone = repos
+    commit(remote, {f"d/f{i}": f"{i}\n" * 9 for i in range(1, 5)}, "d")
+    git(remote, "branch", "-f", "pr", "master")
+    git(remote, "checkout", "-q", "pr")
+    (remote / "a").mkdir()
+    (remote / "b").mkdir()
+    for name, to in (("f1", "a"), ("f2", "a"), ("f3", "b"), ("f4", "b")):
+        git(remote, "mv", f"d/{name}", f"{to}/{name}")
+    old = publish_pr(remote, {}, "split d")
+    commit(remote, {"d/f5": "5\n"}, "f5")
+    git(remote, "checkout", "-q", "pr")
+    subprocess.run(
+        ["git", "merge", "-q", "--no-ff", "--no-commit", "master"],
+        cwd=remote,
+        capture_output=True,
+    )
+    head = commit(remote, {}, "merge as it stands")  # a checkout would end the merge
+    assert len(git(remote, "rev-list", "--parents", "-n1", head).split()) == 3
+    git(remote, "update-ref", "refs/pull/7/head", head)
+    git(remote, "checkout", "-q", "master")
+    commit(remote, {"m.py": "m\n"}, "m")
+    assert "hand-merged" in refused(clone, old)
+
+
+def test_a_scratch_name_that_only_starts_like_a_note_is_named(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    sha = publish_pr(remote, {".scratch/x.md.py": "print()\n"}, "script")
+    assert sha[:7] in refused(clone, old)
+
+
+def test_a_gate_file_moved_away_still_makes_a_gate_file_pr(repos):
+    remote, clone = repos
+    commit(remote, {"scripts/coord/x.sh": "x\n"}, "gate file")
+    git(remote, "branch", "-f", "pr", "master")
+    git(remote, "checkout", "-q", "pr")
+    git(remote, "mv", "scripts/coord/x.sh", "x.sh")
+    old = publish_pr(remote, {}, "move it out")
+    publish_pr(remote, NOTES, "notes")
+    assert "gate-file PR" in refused(clone, old)
+
+
+def test_a_merge_of_two_batches_at_once_is_named(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    batch_of(remote, "claude/batch-a", {"a2.py": "o\n"})
+    batch_of(remote, "claude/batch-b", {"b2.py": "o\n"})
+    git(remote, "checkout", "-q", "pr")
+    git(remote, "merge", "-q", "--no-ff", "claude/batch-a", "claude/batch-b")
+    git(remote, "update-ref", "refs/pull/7/head", "HEAD")
+    git(remote, "checkout", "-q", "master")
+    assert "merge of more than two parents" in refused(clone, old)
+
+
+def test_a_merge_whose_first_parent_is_not_the_approved_line_is_named(repos):
+    """master takes the approved commit and the PR is moved onto that merge."""
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    git(remote, "branch", "claude/batch-a", old)
+    git(remote, "checkout", "-q", "-b", "side", "master")
+    git(remote, "merge", "-q", "--no-ff", "-m", "other way round", "pr")
+    git(remote, "update-ref", "refs/pull/7/head", "HEAD")
+    git(remote, "checkout", "-q", "master")
+    commit(remote, {"m.py": "m\n"}, "m")  # or the content alone would carry
+    assert "first parent is not" in refused(clone, old)
+
+
+def test_premerge_carries_nothing_when_git_cannot_answer(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    publish_pr(remote, NOTES, "notes")
+    broken = clone.parent / "bin" / "git"  # only carries.py walks with --reverse
+    broken.parent.mkdir()
+    broken.write_text(
+        f'#!/bin/sh\ncase "$*" in *--reverse*) exit 128;; esac\n'
+        f'exec {shutil.which("git")} "$@"\n'
+    )
+    broken.chmod(0o755)
+    out = refused(clone, old)
+    assert "not decided: git rev-list" in out
 
 
 def test_a_newer_not_ok_blocks_even_when_the_ok_carries(repos):

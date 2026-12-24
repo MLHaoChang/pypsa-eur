@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 from carries import GATE, batch_waits, carries
-from ci_required import label_skip, missing
+from ci_required import check_name, label_skip, missing
 from verdicts import verdicts
 
 REPO = "{{REPO}}"
@@ -62,6 +62,7 @@ def ci_state(runs):
     drop, untested = label_skip(runs)
     latest = {}
     for status, conclusion, name, run_id in sorted(runs, key=lambda r: r[3]):
+        name = check_name(name)
         # A skipped run never stands in for one that ran.
         if run_id not in drop and (
             conclusion != "skipped" or latest.get(name, ("", "skipped"))[1] == "skipped"

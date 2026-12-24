@@ -89,12 +89,13 @@ check() {
     && !($2 == "cancelled" && $3 == "Integration (macos)") { print $3, $2; exit }' <<<"$runs")
   if [[ -n $fail ]]; then hit="FAIL $pr $fail"; return 0; fi
   pending=$(awk -F'\t' '$1 != "completed" { print $3 }' <<<"$runs")
+  # Skipped by the label `lands-in-batch`: nothing to call ready. Before "missing":
+  # a run the label skipped never gets the checks a full run has.
+  if [[ -z $pending ]] && grep -qx untested <<<"$label"; then hit="UNTESTED $pr $sha"; return 0; fi
   # The Test workflow adds its check runs in stages: until "Changes" and the GUI
   # checks exist, "none pending" is not ready (ci_required.py).
   missing=$(python3 "$(dirname "${BASH_SOURCE[0]}")/ci_required.py" <<<"$runs" | tr '\n' ' ')
   [[ -z $pending && -n $missing ]] && return 0
-  # Skipped by the label `lands-in-batch`: nothing to call ready.
-  if [[ -z $pending ]] && grep -qx untested <<<"$label"; then hit="UNTESTED $pr $sha"; return 0; fi
   if [[ -z $pending ]]; then hit="READY $pr $sha"; return 0; fi
   if [[ $pending == "Integration (macos)" ]]; then
     IFS=$'\t' read -r since mid < <(awk -F'\t' '$3 == "Integration (macos)" { print $4 "\t" $5; exit }' <<<"$runs")
