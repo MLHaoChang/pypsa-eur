@@ -560,7 +560,7 @@ def test_an_hour_without_supply_is_not_named_as_one_without_solution():
         assert "period 2030 hour 1 intact" in detail and "hour 0 intact" not in detail
     report(campus, cut, lost)  # a cut hour says what to change, so it stands
     # without a cut hour a study without any solution is refused, as before
-    with pytest.raises(ContractError, match="no selected hour has a load-flow"):
+    with pytest.raises(ContractError, match="no hour has a load-flow"):
         report(campus, lost)
 
 
