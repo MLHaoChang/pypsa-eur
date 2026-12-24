@@ -1616,7 +1616,7 @@ def _undrawn_connection() -> pypsa.Network:
 
 
 def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(
-    client, install_network, monkeypatch
+    client, install_network, monkeypatch, no_groups
 ):
     """The real simulation on every plan: the line of the outage reaches the plan's range, its verdict and the text.
     A merge that drops any of the three would say "met" again (second pass (18))."""

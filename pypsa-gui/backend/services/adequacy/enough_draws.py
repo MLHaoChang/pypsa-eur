@@ -136,11 +136,12 @@ class PlanDraws:
     ``short``: the draws with a shortfall that "reached" needs before the last look. ``cut_off``: per period the
     hours in which feeders counted in closed form are out. ``target_h`` None: no goal, ``cov_target`` stops it.
     ``also(n, looks)``: a second check at each look, as ``interruption_draws``; the drawing ends when both are clear,
-    and the first clear answer of either stands."""
+    and the first clear answer of either stands. ``on_top``: hours the caller adds to the upper end afterwards."""
 
     def __init__(self, inputs, target_h, *, areas=(), first=500, run=None, progress=None,
-                 limit=MAX_LOOP_DRAWS, stop_event=None, short=ro.FADED, cut_off=None, cov_target=0.05, also=None):  # fmt: skip
-        self.also = also
+                 limit=MAX_LOOP_DRAWS, stop_event=None, short=ro.FADED, cut_off=None, cov_target=0.05, also=None,
+                 on_top=0.0):  # fmt: skip
+        self.also, self.on_top = also, float(on_top)
         self.inputs, self.areas = inputs, areas
         self.target = None if target_h is None else float(target_h)
         self.short, self.cov_target = int(short), float(cov_target)
@@ -298,6 +299,13 @@ class PlanDraws:
         if self.verdict == "pass" or (self.verdict is None and n >= self.limit):
             self._joint_h = self._joint(hours)
             self.verdict = self._decide(self.line_h + self._joint_h)
+        if (
+            self.verdict == "pass"
+            and n < self.limit
+            and mean + self.on_top <= self._aim
+            and self._decide(self.line_h + self._joint_h + self.on_top) != "pass"
+        ):
+            self.verdict = None  # narrower, the range has room for ``on_top`` too
         return self.verdict is not None
 
     @property
@@ -376,6 +384,10 @@ class PlanDraws:
             within = self.cov_target * (mean + self._fixed) if mean > 0.0 else 0.0
             return math.ceil(n * (sem / within) ** 2) if within > 0.0 else None
         gap = self._aim - mean
+        if self.on_top and self._decide(self.line_h + self._joint_h) == "pass":
+            return n + self.room(n)  # only ``on_top`` holds it: narrower at the next look
+        if gap >= 0.0 and self._decide(0.0) == "pass":
+            return None  # what the draws don't show holds the pass, not their number
         if self._seen is not None:
             beside = self.line_h + self._joint_h
             aim = self._aim - beside if self._aim - beside > mean else self._aim
@@ -383,7 +395,7 @@ class PlanDraws:
             return None if more is None else max(self.need, more)
         if gap < 0.0:
             return math.ceil(n * (self.width * sem / gap) ** 2)
-        if gap == 0.0 or self._decide(0.0) == "pass":
+        if gap == 0.0:
             return None
         beside = self.line_h + self._joint_h
         gap = gap - beside if gap > beside else gap
@@ -479,7 +491,7 @@ def study_seed(seed: int) -> np.random.SeedSequence:
 
 def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_event=None, progress=None,
               seeded=loop_seed, closed=(), bound=None, keep_stopped=False, cov_target=0.05,
-              limit=None, also=None) -> dict:  # fmt: skip
+              limit=None, also=None, on_top=0.0) -> dict:  # fmt: skip
     """One plan's Monte Carlo result with its ``goal`` block. ``simulate(inputs, areas, **sampling)`` is
     ``mc.mc_adequacy`` or its two-area form. ``lole_ci`` is the range that decided the plan
     (``lole_verdict.deciding_range``). ``limit``: the most draws, ``MAX_LOOP_DRAWS`` if None. ``seeded``: whose random numbers (``loop_seed``, ``study_seed``).
@@ -495,7 +507,10 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     draws missed on its upper end; ``precise`` says whether the mean's error is within ``cov_target``.
 
     ``also``: an ``interruption_draws.InterruptionDraws``, counted and decided on the same draws; the result holds
-    its own under ``interruptions``."""
+    its own under ``interruptions``.
+
+    ``on_top``: hours that the caller adds to the upper end afterwards. A plan that would pass with them on more draws
+    is drawn on; they are not in the result."""
     from services.adequacy import critical_feeders as cf
     from services.adequacy.mc import BatchStopped
 
@@ -516,7 +531,8 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     cut_off = [cf.pocket_terms(list(closed), np.asarray(inputs.weights, dtype=float), slice(s, e))[0]
                for _lab, s, e in inputs.periods] if closed else None  # fmt: skip
     plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress, stop_event=stop_event,
-                     cut_off=cut_off, cov_target=cov_target, limit=limit or MAX_LOOP_DRAWS, also=also)  # fmt: skip
+                     cut_off=cut_off, cov_target=cov_target, limit=limit or MAX_LOOP_DRAWS, also=also,
+                     on_top=on_top)  # fmt: skip
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=seeded(seed),
                    until=plan, batch=_batch(inputs), stop_event=stop_event,
                    **({} if also is None else {"count": also.count}))  # fmt: skip

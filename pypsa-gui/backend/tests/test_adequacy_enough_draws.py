@@ -847,3 +847,22 @@ def test_each_combination_of_feeders_that_leaves_a_load_short_has_a_line():
     ) == pytest.approx(0.02 * 168 * 5.0)
     whole = {r.name: r for r in E._pocket_lines(hub)}
     assert set(whole) == {"a and b"}
+
+
+def test_what_the_caller_adds_keeps_the_drawing_going():
+    """A plan that never falls short passes at once. With hours on top that its range has no room for yet, but its
+    mean has, it is drawn on until it has; with hours that no draws make room for, it stops as without them."""
+    plan = _plan(units=((10.0, 1e-9),), feeders=())
+
+    def draws(on_top, goal=0.1):
+        res = E.draw_plan(
+            lambda hub, sides, **kw: mc.mc_adequacy(hub, **kw), plan, goal, on_top=on_top
+        )
+        assert res["goal"]["verdict"] == "pass"
+        assert res["lole_ci"][1] <= goal  # the hours on top are the caller's to add
+        return res["n_samples"], res["lole_ci"][1]
+
+    n, high = draws(0.0)
+    more, narrower = draws(0.1 - high / 2.0)
+    assert more > n and narrower <= high / 2.0
+    assert draws(0.2)[0] == n

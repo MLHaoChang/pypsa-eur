@@ -647,7 +647,8 @@ def _stage_mc_certify(st: _Study) -> None:
             seed=st.mc_seed, seeded=study_seed, stop_event=st.stop_event,
             closed=[p for p in pockets if not p.bound and not p.sampled],
             bound=_missed if mc_pockets else None, keep_stopped=True,
-            cov_target=st.mc_cov_target, progress=getattr(st, "on_drawing", None))
+            cov_target=st.mc_cov_target, progress=getattr(st, "on_drawing", None),
+            on_top=cf.bound_hours(pockets, inputs.weights) or 0.0)
         _missed(res, feeders)
     except mc_mod.BatchStopped:
         return _stopped()

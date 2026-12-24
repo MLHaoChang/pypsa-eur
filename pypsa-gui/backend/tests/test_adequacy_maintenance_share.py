@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from services.adequacy import maintenance as M
-from services.adequacy import mc, rare_outages
+from services.adequacy import mc, rare_groups, rare_outages
 from services.adequacy import ram_inputs as R
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import (
@@ -201,7 +201,7 @@ def test_the_battery_runs_on_the_steps_of_each_copy():
     assert eue == pytest.approx([50.0, 50.0])
 
 
-def test_a_rare_outage_during_the_window_is_on_the_upper_end():
+def test_a_rare_outage_during_the_window_is_on_the_upper_end(monkeypatch):
     """Unit "a" never fails but is out 336 h; "b" fails 1e-4 of the time, so 0.0336 h
     a year. 200 draws see none of it."""
     units = [_unit("a", q=1e-12), _unit("b", q=1e-4, mttr=100.0)]
@@ -210,6 +210,11 @@ def test_a_rare_outage_during_the_window_is_on_the_upper_end():
     def run(inputs, _areas, draws):
         return mc_adequacy(inputs, draws=draws, max_draws=draws, seed=1)
 
+    # With draws of its own the outage gives its 336 h x 1e-4.
+    own = run(got, (), 2_000)
+    assert own["lole_hours"] == pytest.approx(336 * 1e-4, rel=0.1)
+    assert own["lole_ci"][0] <= 336 * 1e-4 <= own["lole_ci"][1]
+    monkeypatch.setattr(rare_groups, "rare_chains", lambda *_a, **_k: ())
     base = run(got, (), 200)
     assert base["lole_ci"] == (0.0, 0.0)
     upper = rare_outages.with_rare_outages(base, got, run)["lole_ci"][1]
