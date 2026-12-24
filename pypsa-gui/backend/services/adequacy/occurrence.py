@@ -439,7 +439,7 @@ def refuse_missing_repair_time(names, what: str) -> None:
             "The simulation needs how long one outage lasts. Without it, outages would last one hour, "
             "which a battery bridges, and the result would be too good. Enter a repair time in hours. "
             "If you clear the outage rate instead, the library's values apply where it has the "
-            "carrier; otherwise the asset never fails.")
+            "carrier; without them its outages are not simulated.")
 
 
 def refused_basis_text(name, basis) -> str:
