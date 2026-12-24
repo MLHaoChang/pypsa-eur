@@ -392,7 +392,8 @@ def test_2027_with_every_candidate_off_loses_concentrate_and_a_bess_lowers_it(re
 @pytest.mark.live_solve
 def test_2027_with_every_candidate_at_pack_price(reset_backend):
     """(iii) Every candidate on at the pack's price: what the plan builds and what it loses, pinned. At pack price
-    a 4 h BESS does not pay against 150-h events (GK A: a finding, not a price to tune)."""
+    a 4 h BESS hardly pays against 150-h events (GK A: a finding, not a price to tune). A plan of 2027 alone does
+    without the third mill and the flotation built in 2035."""
     n, _, _ = _plan("2027-all", years=(2027,))
     built = {
         "pv_mw": float(n.generators.at["pv_new_2027", "p_nom_opt"]),
@@ -400,10 +401,10 @@ def test_2027_with_every_candidate_at_pack_price(reset_backend):
         "pile_t": float(n.stores.at["coarse_ore_stockpile_new_2027", "e_nom_opt"]),
         "lost_t": float(_lost(n)[2027]),
     }
-    # The plan meets the curtailment with PV: no BESS, no pile extension, and (within the LP's tolerance) no
-    # concentrate lost. Measured: 40 MW PV (the cap), 0 BESS, 0 t pile, about 0 t lost.
+    # The plan meets the curtailment with PV and a small BESS: no pile extension, and (within the LP's tolerance)
+    # no concentrate lost. Measured: 40 MW PV (the cap), 1.69 MW BESS, 0 t pile, about 0 t lost.
     assert built["pv_mw"] == pytest.approx(C.PV_MAX_MW, rel=1e-3)          # at its cap
-    assert built["bess_mw"] == pytest.approx(0.0, abs=1e-3)
+    assert built["bess_mw"] == pytest.approx(1.69, abs=0.02)
     assert built["pile_t"] == pytest.approx(0.0, abs=1e-3)
     assert built["lost_t"] < 1.0
 
