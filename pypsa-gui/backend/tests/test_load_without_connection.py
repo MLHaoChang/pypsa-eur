@@ -121,7 +121,9 @@ def test_the_reliability_tab_keeps_the_load_and_never_calls_it_met():
     """Condition 5: the same network in both. The tab counts the load, and says that nothing joins it."""
     fleet = sampled_fleet(_with_camp())
     assert float(fleet.demand[0]) == 105.0
-    assert fleet.hidden is not None and "camp" in fleet.hidden.phrase
+    ((kind, said),) = fleet.reach
+    assert kind == "apart"
+    assert "No open connection joins “hub_load” with “camp”" in said
     bare = simulate(sampled_fleet(_cert_network(units=6)), draws=200, seed=1)[1].mean()
     assert simulate(fleet, draws=200, seed=1)[1].mean() >= bare
 
