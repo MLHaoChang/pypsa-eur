@@ -1,0 +1,316 @@
+"""
+Every solve with whole-number decisions is checked by a second one (E1-39).
+
+HiGHS can report a wrong optimum at gap 0 for such a model, or "infeasible" for one that has a plan: its presolve
+makes the fault when it runs again after the search restarts (1.14.0: 18 of 10,200 random runs; 1.16.1: none, and
+none without presolve). So the model is solved once more without presolve, in a HiGHS object of its own, from the
+first plan where there is one: that saves time and hides nothing, since the second solve still looks for a cheaper
+plan and gives a lower bound of its own.
+
+The two contradict each other if one's plan costs less than the other says a plan must cost, or if only one says that
+no plan exists. Two different costs within the allowed gap don't. That they agree proves nothing: the text to the user
+says only that no contradiction was found.
+
+linopy builds every HiGHS model here, PyPSA's too, so ``install`` wraps its one solve, once per process.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import dataclasses
+import functools
+import logging
+import math
+
+import highspy
+import numpy as np
+from linopy import solvers
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "Answer",
+    "Check",
+    "begin",
+    "begun",
+    "SolvesContradict",
+    "check",
+    "collected",
+    "contradiction",
+    "install",
+    "said",
+]
+
+#: Both solves together, in seconds, where the user set no limit.
+MOST_TIME = 86_400.0
+#: Of the cost: what rounding and HiGHS's own tolerances can move it by.
+REL_TOL = 1e-6
+_MARK = "_second_solve"
+
+
+class SolvesContradict(RuntimeError):
+    """The solves of one model contradict each other: no result of it is used."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Answer:
+    """
+    What one solve says: the ``cost`` of its plan (None: it has none), the ``bound`` no plan can be cheaper than,
+    or that ``none`` exists. Costs of a model that is maximised are turned round.
+    """
+
+    cost: float | None = None
+    bound: float = -math.inf
+    none: bool = False
+    finished: bool = True
+
+
+@dataclasses.dataclass(frozen=True)
+class Check:
+    first: Answer
+    second: Answer | None
+    finished: bool
+
+
+_collected: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "second_solves", default=None
+)
+
+
+@contextlib.contextmanager
+def collected():
+    """The checks of the solves inside, as they come."""
+    checks: list[Check] = []
+    token = _collected.set(checks)
+    try:
+        yield checks
+    finally:
+        _collected.reset(token)
+
+
+def begin() -> None:
+    """From here on in this thread, ``begun`` gives the checks of its solves."""
+    _collected.set([])
+
+
+def begun() -> list[Check]:
+    return list(_collected.get() or ())
+
+
+def said(checks) -> str | None:
+    """What a result may say about them: never that its plan is proven."""
+    if not checks:
+        return None
+    if all(c.finished for c in checks):
+        return "A second solve without presolve found no contradiction to this plan."
+    open_ = sum(not c.finished for c in checks)
+    return (
+        "The second solve without presolve did not finish in the time allowed"
+        + (f" ({open_} of {len(checks)} solves)" if len(checks) > 1 else "")
+        + ", so this plan was not fully compared with it. It found no contradiction so far."
+    )
+
+
+def tolerance(*answers: Answer) -> float:
+    costs = [abs(a.cost) for a in answers if a.cost is not None]
+    return REL_TOL * max([1.0, *costs])
+
+
+def contradiction(first: Answer, second: Answer, tol: float) -> str | None:
+    if second.cost is not None:
+        if first.none:
+            return "first_none"
+        if second.cost < first.bound - tol:
+            return "second_cheaper"
+    if first.cost is not None:
+        if second.none:
+            return "second_none"
+        if first.cost < second.bound - tol:
+            return "first_cheaper"
+    return None
+
+
+def has_whole_numbers(h: highspy.Highs, model=None) -> bool:
+    """Of the model loaded in ``h``; ``model`` is linopy's own, where there is one, and spares a copy of the rows."""
+    if model is not None:
+        return bool(
+            len(model.binaries)
+            + len(model.integers)
+            + len(list(model.variables.semi_continuous))
+        )
+    continuous = highspy.HighsVarType.kContinuous
+    return any(kind != continuous for kind in h.getLp().integrality_)
+
+
+def broken_row(h: highspy.Highs, plan) -> float | None:
+    """By how much ``plan`` breaks the row, size or whole number of the model it breaks most, or None."""
+    lp = h.getLp()
+    x = np.asarray(plan, dtype=float)
+    a = lp.a_matrix_
+    start, index = np.asarray(a.start_), np.asarray(a.index_)
+    value = np.asarray(a.value_, dtype=float)
+    by_column = a.format_ == highspy.MatrixFormat.kColwise
+    major = np.repeat(np.arange(start.size - 1), np.diff(start))
+    row, col = (index, major) if by_column else (major, index)
+    parts = value * x[col]
+    total = np.bincount(row, parts, lp.num_row_)
+    size = np.bincount(row, np.abs(parts), lp.num_row_)
+    kinds = np.array([int(k) for k in lp.integrality_] or [0] * x.size)
+    low, high = np.asarray(lp.col_lower_), np.asarray(lp.col_upper_)
+    # A size that is nothing or within its bounds may be nothing.
+    off = np.isin(kinds, (2, 3)) & (np.abs(x) <= 1e-6)
+    over = [
+        *_over(total, np.asarray(lp.row_lower_), np.asarray(lp.row_upper_), size),
+        *_over(np.where(off, np.maximum(x, low), x), low, high, np.abs(x)),
+        *_over(x, np.round(x), np.round(x), 0.0)[np.isin(kinds, (1, 3, 4))],
+    ]
+    most = max(over, default=0.0)
+    return float(most) if most > 0.0 else None
+
+
+def _over(value, low, high, size):
+    by = np.maximum(np.maximum(low - value, value - high), 0.0)
+    return np.where(by > 1e-5 * (1.0 + size), by, 0.0)
+
+
+def check(h: highspy.Highs, *, first: Answer | None = None, plan=None) -> Check:
+    """Solve the model of ``h``, which has been solved, a second time. Raises ``SolvesContradict``."""
+    first = _answer(h) if first is None else first
+    if first.cost is not None:
+        plan = list(h.getSolution().col_value) if plan is None else plan
+        by = broken_row(h, plan)
+        if by is not None:
+            raise SolvesContradict(
+                f"solves_contradict: The plan breaks a limit of the model by {by:g}, so its result is not used. {_NEXT}"
+            )
+    limit = min(h.getOptionValue("time_limit")[1], MOST_TIME)
+    left = limit - _time_of(h)
+    other = _solved(h, left, plan if first.cost is not None else None)
+    if other is None:
+        logger.info("No time was left for the second solve without presolve")
+        return Check(first, None, False)
+    second = _answer(other)
+    why = contradiction(first, second, tolerance(first, second))
+    # Only a plan that holds every limit speaks against the other solve.
+    if why in ("first_none", "second_cheaper"):
+        by = broken_row(h, other.getSolution().col_value)
+        if by is not None:
+            raise SolvesContradict(
+                f"solves_contradict: The plan of the second solve breaks a limit of the model by {by:g}, so no result is used. {_NEXT}"
+            )
+    if why is None:
+        logger.info("Second solve without presolve: no contradiction")
+        return Check(first, second, second.finished)
+    third = _solved(h, left - _time_of(other), None, seed=1)
+    raise SolvesContradict(
+        _message(h, first, second, None if third is None else _answer(third))
+    )
+
+
+_NEXT = (
+    "What you can do: run it again with another random seed (solver option “random_seed”) or, if you have one, with "
+    "another solver. Keep a copy of the project: it shows a fault of the solver, not of your inputs."
+)
+
+
+def _message(h, first, second, third) -> str:
+    turn = -1.0 if _maximised(h) else 1.0
+
+    def says(a: Answer | None) -> str:
+        if a is None:
+            return "no time was left for it"
+        if a.none:
+            return "says that no plan exists"
+        bound = (
+            f"no plan can cost less than {turn * a.bound:,.2f}"
+            if math.isfinite(a.bound)
+            else "it gives no lower limit of the cost"
+        )
+        if a.cost is None:
+            return f"found no plan in its time; {bound}"
+        return f"a plan at {turn * a.cost:,.2f}; {bound}"
+
+    return (
+        "solves_contradict: The solver gave answers to this model that contradict each other, so no result is stored. "
+        f"First solve: {says(first)}. Second solve, without presolve: {says(second)}. "
+        f"Third solve, with another random seed: {says(third)}. {_NEXT}"
+    )
+
+
+def _solved(h, time_left: float, start, seed: int = 0) -> highspy.Highs | None:
+    if time_left <= 0.0:
+        return None
+    other = highspy.Highs()
+    other.passOptions(h.getOptions())
+    # Without presolve already: only another seed makes it a second opinion.
+    seed += h.getOptionValue("presolve")[1] == "off"
+    seed += h.getOptionValue("random_seed")[1]
+    for key, value in {
+        "output_flag": False,
+        "log_file": "",
+        "presolve": "off",
+        "time_limit": float(time_left),
+        "random_seed": seed,
+    }.items():
+        other.setOptionValue(key, value)
+    if other.getOptionValue("presolve")[1] != "off":
+        raise RuntimeError("HiGHS did not switch presolve off for the second solve.")
+    if other.passModel(h.getLp()) == highspy.HighsStatus.kError:
+        raise RuntimeError("HiGHS did not take the model for the second solve.")
+    if start is not None:
+        solution = highspy.HighsSolution()
+        solution.col_value = list(start)
+        other.setSolution(solution)
+    logger.info("Whole-number decisions: solving once more without presolve")
+    _run(other)
+    return other
+
+
+def _run(h) -> None:
+    solvers._run_highs_with_keyboard_interrupt(h)
+
+
+def _time_of(h) -> float:
+    return float(h.getRunTime())
+
+
+def _maximised(h) -> bool:
+    return h.getLp().sense_ == highspy.ObjSense.kMaximize
+
+
+def _answer(h) -> Answer:
+    status, info = h.getModelStatus(), h.getInfo()
+    known = highspy.HighsModelStatus
+    if status == known.kInfeasible:
+        return Answer(none=True)
+    turn = -1.0 if _maximised(h) else 1.0
+    has_plan = (
+        info.primal_solution_status == highspy.SolutionStatus.kSolutionStatusFeasible
+    )
+    bound = turn * info.mip_dual_bound
+    return Answer(
+        turn * info.objective_function_value if has_plan else None,
+        bound if math.isfinite(bound) else -math.inf,
+        finished=status == known.kOptimal,
+    )
+
+
+def install() -> None:
+    plain = solvers.Highs._solve
+    if getattr(plain, _MARK, False):
+        return
+
+    @functools.wraps(plain)
+    def solve(self, h, *args, **kwargs):
+        whole = has_whole_numbers(h, getattr(self, "model", None))
+        result = plain(self, h, *args, **kwargs)
+        if whole and h.getModelStatus() != highspy.HighsModelStatus.kInterrupt:
+            found = check(h)
+            checks = _collected.get()
+            if checks is not None:
+                checks.append(found)
+        return result
+
+    setattr(solve, _MARK, True)
+    solvers.Highs._solve = solve

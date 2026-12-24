@@ -1,18 +1,18 @@
 """E1-39: HiGHS 1.14.0 can report a wrong optimum, or "infeasible", for a model with whole-number decisions."""
 
 import ast
+import dataclasses
 import gzip
-import inspect
 import queue
 import threading
-import types
 from pathlib import Path
 
 import highspy
 import linopy
 import pypsa
 import pytest
-from linopy import solvers
+from gridspine import second_solve
+from services.failure_taxonomy import classify_failure
 from services.solver import solve_rules, whole_numbers
 from services.solver_service import SolverConfig, run_simulation
 
@@ -45,11 +45,6 @@ def _loaded(name: str, seed: int, tmp_path) -> highspy.Highs:
     return h
 
 
-def _run(self, h, *_a, **_k):
-    h.run()
-    return h.getModelStatus(), h.getInfo().objective_function_value
-
-
 def _right(answer, name) -> bool:
     status, cost = answer
     optimal = status == highspy.HighsModelStatus.kOptimal
@@ -57,18 +52,18 @@ def _right(answer, name) -> bool:
 
 
 @pytest.mark.parametrize("name", KNOWN)
-def test_twenty_random_seeds_all_give_the_lowest_cost(name, monkeypatch, tmp_path):
-    monkeypatch.setattr(solvers.Highs, "_solve", _run)
-    bare = types.SimpleNamespace(model=None)
-    before = [
-        solvers.Highs._solve(bare, _loaded(name, seed, tmp_path)) for seed in range(20)
-    ]
-    # Or the seeds would prove nothing: with presolve some of them are wrong.
-    assert not all(_right(x, name) for x in before)
-    whole_numbers.install()
+def test_no_wrong_answer_gets_through(name, tmp_path):
+    """Twenty random seeds: the lowest cost, or a run that stops."""
     for seed in range(20):
-        answer = solvers.Highs._solve(bare, _loaded(name, seed, tmp_path))
-        assert _right(answer, name), (seed, answer)
+        h = _loaded(name, seed, tmp_path)
+        h.run()
+        right = _right((h.getModelStatus(), h.getInfo().objective_function_value), name)
+        try:
+            second_solve.check(h)
+            stopped = False
+        except second_solve.SolvesContradict:
+            stopped = True
+        assert stopped is not right, seed
 
 
 def _plant(**unit) -> pypsa.Network:
@@ -80,8 +75,8 @@ def _plant(**unit) -> pypsa.Network:
     return n
 
 
-def _presolve_at_the_solve(n, monkeypatch, **kw) -> str:
-    """The setting HiGHS runs with, read just before it runs."""
+def _presolve_of_each_solve(n, monkeypatch, **kw) -> list:
+    """The settings HiGHS runs with, read just before it runs."""
     seen = []
     plain = highspy.Highs.run
 
@@ -91,8 +86,7 @@ def _presolve_at_the_solve(n, monkeypatch, **kw) -> str:
 
     monkeypatch.setattr(highspy.Highs, "run", run)
     assert n.optimize(solver_name="highs", **kw)[1] == "optimal"
-    assert len(set(seen)) == 1
-    return seen[0]
+    return seen
 
 
 ON_OFF = dict(committable=True, p_min_pu=0.4)
@@ -102,21 +96,22 @@ MODULES = dict(p_nom_extendable=True, p_nom_mod=5.0, p_nom_max=20.0, capital_cos
 @pytest.mark.parametrize("unit", [ON_OFF, MODULES], ids=["on/off", "modules"])
 @pytest.mark.parametrize("asked", [{}, {"presolve": "on"}, {"presolve": "choose"}])
 @pytest.mark.parametrize("io_api", ["direct", "lp", "mps"])
-def test_whole_numbers_solve_without_presolve(unit, asked, io_api, monkeypatch):
+def test_whole_numbers_are_solved_twice(unit, asked, io_api, monkeypatch):
     n = _plant(**unit)
     options = {"solver_options": asked, "io_api": io_api}
-    assert _presolve_at_the_solve(n, monkeypatch, **options) == "off"
+    first = asked.get("presolve", "choose")
+    assert _presolve_of_each_solve(n, monkeypatch, **options) == [first, "off"]
 
 
 @pytest.mark.parametrize("asked", ["choose", "on", "off"])
 @pytest.mark.parametrize("io_api", ["direct", "lp"])
-def test_a_solve_without_them_keeps_its_presolve(asked, io_api, monkeypatch):
+def test_a_solve_without_them_runs_once(asked, io_api, monkeypatch):
     for kw in ({}, {"linearized_unit_commitment": True}):
         n = _plant(**(ON_OFF if kw else {}))
-        got = _presolve_at_the_solve(
+        got = _presolve_of_each_solve(
             n, monkeypatch, solver_options={"presolve": asked}, io_api=io_api, **kw
         )
-        assert got == asked
+        assert got == [asked]
         monkeypatch.undo()
 
 
@@ -131,7 +126,7 @@ def test_whole_numbers_are_read_from_the_loaded_model_too():
         h = highspy.Highs()
         h.addVars(1, [0.0], [5.0])
         h.changeColIntegrality(0, kind)
-        assert whole_numbers.has_whole_numbers(h) is whole
+        assert second_solve.has_whole_numbers(h) is whole
 
 
 def test_a_size_that_is_nothing_or_within_bounds_is_a_whole_number_decision():
@@ -139,49 +134,50 @@ def test_a_size_that_is_nothing_or_within_bounds_is_a_whole_number_decision():
     x = m.add_variables(lower=2.0, upper=5.0, semi_continuous=True, name="x")
     m.add_constraints(x >= 1.0)
     m.add_objective(1.0 * x)
-    assert whole_numbers.has_whole_numbers(None, m)
+    assert second_solve.has_whole_numbers(None, m)
 
 
-def test_a_setting_that_does_not_hold_stops_the_solve():
-    class Deaf:
-        def setOptionValue(self, *_a):
-            pass
-
-        def getOptionValue(self, _key):
-            return None, "choose"
-
-    with pytest.raises(RuntimeError, match="did not switch presolve off"):
-        whole_numbers.switch_presolve_off(Deaf())
-
-
-def test_the_setting_is_wrapped_once():
-    now = solvers.Highs._solve
-    whole_numbers.install()
-    assert solvers.Highs._solve is now
-    assert getattr(now, whole_numbers.RULE)
-    assert list(inspect.signature(now).parameters)[:2] == ["self", "h"]
-
-
-@pytest.mark.parametrize(
-    "unit, options, said, pinned",
-    [
-        (ON_OFF, {}, True, False),
-        (ON_OFF, {"solver_options": {"presolve": "on"}}, True, True),
-        (ON_OFF, {"presolve_enabled": False}, False, False),
-        ({}, {}, False, False),
-    ],
-)
-def test_the_solve_log_says_so(unit, options, said, pinned):
+def _run_with_log(unit, options=()) -> tuple[tuple, str]:
     log = queue.SimpleQueue()
-    config = SolverConfig(**options)
-    run_simulation(config, _plant(**unit), threading.Lock(), threading.Event(), log)
+    config = SolverConfig(**dict(options))
+    ended = run_simulation(
+        config, _plant(**unit), threading.Lock(), threading.Event(), log
+    )
     lines = []
     while not log.empty():
         lines.append(str(log.get()))
-    text = "\n".join(lines)
-    assert ("off wherever decisions are whole numbers" in text) is said
-    assert text.count("Presolve: ") == 1
-    assert ("your solver option for it doesn't change that" in text) is pinned
+    return ended, "\n".join(lines)
+
+
+@pytest.mark.parametrize(
+    "unit, options, twice",
+    [(ON_OFF, {}, True), (ON_OFF, {"presolve_enabled": False}, True), ({}, {}, False)],
+)
+def test_the_solve_log_says_so_before_and_after(unit, options, twice):
+    _ended, text = _run_with_log(unit, options)
+    assert ("solved a second time without presolve" in text) is twice
+    assert ("found no contradiction to this plan" in text) is twice
+    assert text.count("[PHASE] Presolve: ") == 1
+    assert "proven" not in text
+
+
+def test_a_contradiction_stops_the_run_and_says_what_to_do(monkeypatch):
+    plain = second_solve._answer
+    seen = []
+
+    def answer(h):
+        seen.append(h)
+        got = plain(h)
+        return dataclasses.replace(got, cost=9.0, bound=9.0) if len(seen) == 2 else got
+
+    monkeypatch.setattr(second_solve, "_answer", answer)
+    (status, condition), text = _run_with_log(ON_OFF)
+    assert status == "error" and condition.startswith("solves_contradict: ")
+    assert "Third solve" in condition and "random_seed" in condition
+    card = classify_failure(status, condition)
+    assert card["category"] == "solves_contradict"
+    assert "no result is stored" in card["hint"]
+    assert "found no contradiction" not in text
 
 
 def _solves(tree: ast.AST) -> bool:
@@ -206,7 +202,7 @@ def _imports_the_package(tree: ast.AST) -> bool:
 
 
 def test_every_module_that_solves_has_the_setting():
-    """A new place that solves must import ``services.solver``, or it solves with presolve."""
+    """A new place that solves must import ``services.solver``, or nothing checks its plan."""
     found, without = [], []
     for path in sorted(BACKEND.rglob("*.py")):
         rel = path.relative_to(BACKEND)

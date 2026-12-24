@@ -13,10 +13,10 @@ becomes two half-migrated ones.
 Modules here never import from `solver_service`. Dependencies run one way, and
 `tests/test_solver_facade_surface.py` enforces it.
 
-It does set one thing for every solve of the process: HiGHS leaves its presolve out where a model has
-whole-number decisions (`whole_numbers`, E1-39).
+It does set one thing for every solve of the process: a model with whole-number decisions is solved a second time
+without presolve, and the two are compared (`gridspine.second_solve`, E1-39).
 """
 
-from services.solver import whole_numbers
+from gridspine import second_solve
 
-whole_numbers.install()
+second_solve.install()

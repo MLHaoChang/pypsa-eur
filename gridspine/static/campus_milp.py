@@ -206,6 +206,7 @@ from pandapower.pypower.dSbus_dV import dSbus_dV
 from scipy.sparse import hstack, vstack
 from scipy.sparse.linalg import spsolve
 
+from gridspine import second_solve
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
@@ -220,6 +221,8 @@ from gridspine.static.campus_sc import PEAK_FACTOR, campus_fault_levels
 from gridspine.static.campus_taps import Taps, tap_table
 from gridspine.templates.campus_assets import value
 from gridspine.templates.grid_codes import band_for
+
+second_solve.install()  # every joint optimisation, twice (E1-39)
 
 POLYGON_SIDES = 8
 BETA0, BETA_GROW, BETA_DECAY, BETA_MAX, BETA_MIN = 1.0, 1.5, 0.7, 8.0, 0.25
@@ -1039,9 +1042,8 @@ def _solve_milp(prob, lin, point, backoff, delta, penalty, cuts=(), free_switch=
         obj.append((xr.DataArray(coef, dims=["r", "q"]) * w).sum())
     obj.append(penalty * sig.sum())
     m.add_objective(sum(obj[1:], obj[0]))
-    # E1-39: with presolve HiGHS 1.14.0 can report a wrong optimum where decisions are whole numbers.
     status, cond = m.solve(solver_name="highs", io_api="direct", output_flag=False, mip_rel_gap=1e-9,
-                           mip_abs_gap=1e-6, presolve="off")
+                           mip_abs_gap=1e-6)
     if status != "ok":
         raise ContractError(f"the MILP did not solve: {status}, {cond}")
     xs = np.round(x.solution.values).astype(int)

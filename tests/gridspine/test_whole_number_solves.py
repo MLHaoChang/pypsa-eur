@@ -1,4 +1,4 @@
-"""E1-39: with presolve HiGHS 1.14.0 can report a wrong optimum where decisions are whole numbers."""
+"""E1-39: where decisions are whole numbers, each solve is checked by a second one."""
 
 import ast
 from pathlib import Path
@@ -24,10 +24,8 @@ def _net(committable: bool, comp: str = "Generator") -> pypsa.Network:
 
 @pytest.mark.parametrize("comp", ["Generator", "Link"])
 @pytest.mark.parametrize("rolling", [False, True])
-@pytest.mark.parametrize("committable, presolve", [(True, "off"), (False, "choose")])
-def test_only_on_off_units_solve_without_presolve(
-    committable, presolve, rolling, comp, monkeypatch
-):
+@pytest.mark.parametrize("committable", [True, False])
+def test_only_on_off_units_are_solved_twice(committable, rolling, comp, monkeypatch):
     seen = []
     plain = highspy.Highs.run
 
@@ -41,20 +39,21 @@ def test_only_on_off_units_solve_without_presolve(
         pypsa_nodal.run_uc_rolling(n, window=24, overlap=0)
     else:
         pypsa_nodal.run_uc(n)
-    assert set(seen) == {presolve}
+    once = ["choose", "off"] if committable else ["choose"]
+    assert seen == once * (2 if rolling else 1)
 
 
-def test_every_solve_of_the_package_says_what_its_presolve_does():
-    """A new solve must pass ``presolve="off"`` or go through ``_uc_options``."""
+def test_every_module_of_the_package_that_solves_switches_the_check_on():
     found = []
     for path in sorted(Path(gridspine.__file__).parent.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        text = path.read_text(encoding="utf-8")
+        for node in ast.walk(ast.parse(text)):
             if not (
                 isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
             ):
                 continue
             if "solver_name" in {k.arg for k in node.keywords}:
-                text = ast.unparse(node)
                 found.append(path.name)
-                assert "presolve='off'" in text or "_uc_options(" in text, text
+                assert "second_solve.install()" in text, path.name
+                assert "presolve" not in ast.unparse(node), path.name
     assert sorted(found) == ["campus_milp.py", "pypsa_nodal.py", "pypsa_nodal.py"]

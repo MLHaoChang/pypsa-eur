@@ -38,6 +38,14 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "with the lines below.",
     ),
     (
+        ("solves_contradict",),
+        "solves_contradict",
+        "Two solves of the same model contradict each other",
+        "The solver gave two answers that can't both be right, so no result is stored. "
+        "This is a fault of the solver, not of your inputs. Run it again with another "
+        "random seed (solver option random_seed), or with another solver if you have one.",
+    ),
+    (
         ("site_location_missing",),
         "site_location_missing",
         "The site has no location",

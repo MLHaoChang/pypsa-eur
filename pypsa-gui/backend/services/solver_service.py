@@ -99,6 +99,7 @@ from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import assumptions as _assumptions
+from gridspine import second_solve
 from services.solver import whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
@@ -1284,11 +1285,12 @@ def run_simulation(
                     config.solver_name, config.presolve_enabled, config.solver_options
                 )
                 pinned = merged_solver_options == (config.solver_options or {})
-                if merged_solver_options.get("presolve", "off") != "off" and whole_numbers.touches(network, config):
-                    phase("Presolve: on, but off wherever decisions are whole numbers (on/off units, modules), because "
-                          "HiGHS can report a wrong optimum with it"
-                          + ("; your solver option for it doesn't change that." if pinned else "."))
-                elif not pinned:
+                if whole_numbers.touches(network, config):
+                    phase("Whole-number decisions (on/off units, modules): the plan is solved a second time without "
+                          "presolve and compared, within the same time limit. That can take as long as the first "
+                          "solve, or longer.")
+                second_solve.begin()
+                if not pinned:
                     phase(f"Presolve: {'on' if config.presolve_enabled else 'off'} "
                           f"(solver={config.solver_name})")
                 # MIP knobs and the process units' planning keywords (`plan_uc`, one
@@ -1696,6 +1698,8 @@ def run_simulation(
                 # produced a dispatch (re-review #5: no rows mixing one run's
                 # prices with another run's dispatch).
                 if status in ("ok", "optimal"):
+                    if _second := second_solve.said(second_solve.begun()):
+                        phase(_second)
                     # AS-12: the PCS/STATCOM sizes live only in n.model; keep them on the network.
                     # Rolling and myopic rebuild the rows per LP; keep the largest size over them (AS-14).
                     for _warning in _persist_pcs_statcom(
