@@ -15,23 +15,23 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
 | 28 | 71 | 876567d1 | #3313 #3332 #3220 | #3370: all green, waits for master's run |
-| 29 | 73 | 8f27a5d9 | #3325 #3298 #3321 | nothing |
-| 30 | 74 | 9c3882aa | #3213 #3340 #3341 #3348 #3257 | nothing |
-| 31 | 75 | 7d39b23c | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | one fix for Security on #3174 |
+| 29 | 73 | 46d3e4f9 | #3325 #3298 #3321 #3380 | nothing |
+| 30 | 74 | 0cef9af5 | #3213 #3340 #3341 #3348 #3257 | nothing |
+| 31 | 75 | 1c55750b | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | one fix for Security on #3174 |
 
 ## Planned, in this order
 
 A PR goes into the next batch as soon as its reviews are in on its last version; one that is late moves back.
 
-1. Batch 32 = claude/batch-1222-77 @2f2e09a4 (join-a: #3185 #3211)
-2. Batch 33 = claude/batch-1222-76 @6695452e (join-b: #3264 #3326 #3164 #3337)
-3. Batch 34 = claude/batch-1222-78 @d73c8636 (#3198 #3064)
-4. Batch 35 = claude/batch-1222-79 @942752f8 (#3108 #3187)
-4. Batch 36 = claude/batch-1222-80 @5a4dedb8 (#3280 #3308 #3319)
-4. Batch 37 = claude/batch-1222-81 @5b13b9d2 (#3126 #3305)
-4. Batch 38 = claude/batch-1222-82 @ae65172e (#3361 #3248 #3346)
-4. Batch 39 = claude/batch-1222-83 @dae7eec1 (#3345 #3333 #3362 #3358), complete
-4. Batch 40 = claude/batch-1222-84 @440cf713, being built (#3363 #3360; next #3371 #3373 #3218 #3309 #3372 #3323 #3354 #3375 #3342 when approved)
+1. Batch 32 = claude/batch-1222-77 @921ebbdd (join-a: #3185 #3211)
+2. Batch 33 = claude/batch-1222-76 @cf2543b8 (join-b: #3264 #3326 #3164 #3337)
+3. Batch 34 = claude/batch-1222-78 @d86b755e (#3198 #3064)
+4. Batch 35 = claude/batch-1222-79 @40e905e7 (#3108 #3187)
+4. Batch 36 = claude/batch-1222-80 @567fd9ae (#3280 #3308 #3319)
+4. Batch 37 = claude/batch-1222-81 @ec65ac00 (#3126 #3305)
+4. Batch 38 = claude/batch-1222-82 @4bebd592 (#3361 #3248 #3346)
+4. Batch 39 = claude/batch-1222-83 @7f17526c (#3345 #3333 #3362 #3358), complete
+4. Batch 40 = claude/batch-1222-84 @e7c00d51, being built (#3363 #3360; next #3371 #3373 #3218 #3309 #3372 #3323 #3354 #3375 #3342 when approved)
 4. Then: #3177 #3294 #3310 · #3158 #3239 #3115 #3243 #3276 · finance #3099 #3131 #3133 #3159
 4. Island chain #3215 (#3197 #3199 #3212 #3204 #3142), then #3219
 4. #3323, #3309 → #3273 (both join batch 34 first), #3158 → #3239 → #3115 → #3243 → #3276
