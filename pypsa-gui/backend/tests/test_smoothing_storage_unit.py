@@ -981,3 +981,24 @@ def test_the_log_says_when_the_swinging_load_is_not_known(hall, floor, said):
     )
     assert done == ("ok", "optimal")
     assert (EF.SWING_UNKNOWN in " ".join(map(str, log.queue))) is said
+
+
+def test_a_plan_of_one_period_has_nothing_to_say_about_the_swinging_load():
+    n = T.BUILDERS["eh_datacenter"]()
+    n.remove("Load", "it_load")
+    assert EF.swing_note(n) == ""
+
+
+@pytest.mark.parametrize("floor", [40.0, 0.0])
+def test_a_floor_never_drops_out_of_the_model_without_a_word(monkeypatch, floor):
+    """The refusals come first; should one ever miss a period without a battery, building the rows stops as well."""
+    n = _staged(2027, 2035)
+    n.generators["p_nom"] = n.generators["p_nom"].clip(lower=500.0)
+    EF.set_run_hours_cap(n, n.generators.index[0], 8760.0)
+    _candidate(n, "late", False, 2035)
+    monkeypatch.setattr(EF, "refusals", lambda *_: [])
+    if floor:
+        with pytest.raises(EF.EnvelopeFloorsError, match="in service in 2027"):
+            _solve_staged(n, power_floor_mw=floor)
+    else:
+        _solve_staged(n, power_floor_mw=floor)
