@@ -396,3 +396,37 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert front._mc_record({**res, "clock": CLOCK}, 0.1)["clock"] == CLOCK
     assert "Steps of 3 h." not in str(evidence._t_certification({}))
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
+
+
+# ── a changed end of an assumed range ─────────────────────────────────────
+
+
+def _ranged(key="battery"):
+    from services.adequacy import assumed_ranges as A
+
+    n = _net()
+    n.generators["outage_range"] = [key, ""]
+    return _record(**{R.ENGINE_KEY: R.ENGINE_REVISION, A.RECORD_KEY: A.ends_used(n)})
+
+
+def test_only_a_study_that_used_a_changed_end_is_out_of_date(monkeypatch):
+    from services.adequacy import assumed_ranges as A
+
+    used, other = _ranged(), _ranged("grinding_mill")
+    assert used[A.RECORD_KEY] == {"battery": [2.0, 5.0, 8.0, 126.0]}
+    assert not R.outdated(used) and not R.outdated(other)
+    battery = A.CLASSES["battery"]
+    changed = A.MachineClass("Battery", A.Range(battery.range.good, None), "p. 1")
+    monkeypatch.setitem(A.CLASSES, "battery", changed)
+    assert R.outdated(used, _net()) and not R.outdated(other, _net())
+    monkeypatch.delitem(A.CLASSES, "battery")
+    assert R.outdated(used)
+    assert not R.outdated({**used, "report": {"mc_lole_h": None}})  # nothing to correct
+
+
+def test_an_unreadable_note_of_the_ends_marks_the_study():
+    from services.adequacy import assumed_ranges as A
+
+    for note in ("x", ["battery"], {"battery": None}, {"no such class": [1]}):
+        assert R.outdated({**_ranged(), A.RECORD_KEY: note}), note
+    assert not R.outdated({**_ranged(), A.RECORD_KEY: None})

@@ -1,6 +1,7 @@
 // The Guided Results headline (guided-results 01): reliability, NPV and LCOE
 // with their own state, never 0 for a missing figure; one number in one place;
 // one line when the figures do not all describe the current design (GK B G1).
+import { assumedCases } from '../../results/assumedData'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -329,6 +330,28 @@ describe('ReliabilityBullet', () => {
     expect(ticks.textContent).not.toMatch(/3\.6/)
     // The axis names its unit (UX #1342).
     expect(ticks.textContent).toBe('0 h/yrGoal 3 h/yr')
+  })
+  it.each([
+    ['pass', 50, 'Expected shortfall 41 h/yr, goal 50 h/yr', 'Within goal', 'bg-success'],
+    ['fail', 2, 'Expected shortfall 3.2 h/yr, goal 2 h/yr', 'Above goal', 'bg-danger'],
+    ['inconclusive', 25, 'Expected shortfall 3.2 h/yr to 41 h/yr, goal 25 h/yr', 'Verdict not decided', 'bg-muted'],
+  ])('assumed failure data, %s: the case that decides, never a colour the verdict does not carry', (verdict, target, title, pill, tone) => {
+    render(<ReliabilityBullet lole={41} target={target} ci={[30, 45]} stale={false} assumed={{ good: 3.2, bad: 41, verdict }} />)
+    expect(screen.getByTestId('hub-results-reliability-chart').textContent!.replace(/41\.0/g, '41')).toContain(title)
+    expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe(pill)
+    expect(screen.getByTestId('hub-results-reliability-bar').className).toContain(tone)
+    expect(screen.getByTestId('hub-results-reliability-ci-words').textContent).toMatch(/from the good case .* to the bad case/)
+  })
+  it('assumed failure data without a bad case: under the goal is not a reached goal', () => {
+    const assumed = assumedCases({ text: null, figure: '3.2 h a year in the good case', notes: [], good_h_per_year: 3.2, bad_h_per_year: null }, 'inconclusive')
+    render(<ReliabilityBullet lole={3.2} target={25} ci={null} stale={false} assumed={assumed} />)
+    expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe('Verdict not decided')
+    expect(screen.getByTestId('hub-results-reliability-bar').className).toContain('bg-muted')
+    expect(screen.getByTestId('hub-results-reliability-good-only').textContent).toBe('This is the good case. There is no bad case.')
+    expect(screen.queryByTestId('hub-results-reliability-ci')).toBeNull()
+  })
+  it('the good case alone never stands for a reached goal', () => {
+    expect(assumedCases({ text: null, figure: '3.2 h a year in the good case', notes: [], good_h_per_year: 3.2, bad_h_per_year: null }, 'pass')).toBeNull()
   })
   it('a goal close to zero drops the 0 tick rather than overlap it', () => {
     render(<ReliabilityBullet lole={40} target={3} ci={null} stale={false} />)

@@ -795,6 +795,9 @@ def _stage_mc_certify(st: _Study) -> None:
                                     inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
+    from services.adequacy.range_text import without_data
+    no_data = without_data(st.network, buses=set(boundary["hub_buses"]),
+                           storage=inputs.storage)
     payload = {
         "metric": "mc_lole",
         "certification_metric": pack.availability.certification_metric,
@@ -842,6 +845,7 @@ def _stage_mc_certify(st: _Study) -> None:
         # hold back a pass, why (read by the review and the headlines).
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"no_failure_data": no_data} if no_data else {}),
         "critical_feeders": feeders,
         "critical_feeder_note": cf.certification_note(feeders),
         # Why a pass was withheld (F6'), or None: read by the review and the
@@ -867,6 +871,13 @@ def _stage_mc_certify(st: _Study) -> None:
     st.sections["certification"] = ("ok", payload, note)
     st.mark("mc_certify", "run", solves_charged=0,
             note=f"verdict {verdict}" if verdict else note)
+
+
+def _stage_mc_certify_ranges(st: _Study) -> None:
+    """The certificate, at both ends of every assumed range the plan's units take (``range_certificate``)."""
+    from services.adequacy.range_certificate import certify
+
+    certify(st, _stage_mc_certify, _fixed_plan)
 
 
 def _private_copy(network):
@@ -1524,7 +1535,7 @@ _STAGE_HANDLERS = {
     "ens_solve": _stage_ens_solve,
     "frontier": _stage_frontier,
     "front": _stage_front,
-    "mc_certify": _stage_mc_certify,
+    "mc_certify": _stage_mc_certify_ranges,
     "fmea_top": _stage_fmea_top,
     "redundancy": _stage_redundancy,
     "levers": _stage_levers,
