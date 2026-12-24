@@ -21,16 +21,29 @@ from services.solver_service import SolverConfig
 DESIGN = C.design_version(
     C.site_version(dict.fromkeys(C.SITE_INPUTS, "x")), C.FIRST_DIMENSIONED, C.UnitSet(), (), C.NONE
 )  # fmt: skip
-NO_LIMIT = "The grid code sets no limit for this."
 
 
 def row(check="pcc_reactive", status="pass", helped="pass", value=1.0, limit=2.0, **more):  # fmt: skip
     return dict(check=check, status_as_is=status, status_with_measures=helped, value=value, limit=limit, unit="Mvar", detail="as told", **more)  # fmt: skip
 
 
-def check(x, connected=True, bare=()):
+CODE = {"id": "a_code", "profile": {}}
+#: Two transformers side by side from the main board to a hall, a third one to the grid, and one of each unit.
+CAMPUS = {
+    "pcc": {"bus": "GRID"},
+    "buses": {"GRID": {}, "MAIN": {}, "HALL": {}},
+    "transformers": {
+        "T0": {"hv_bus": "GRID", "lv_bus": "MAIN", "pypsa_name": "import"},
+        "T1": {"hv_bus": "MAIN", "lv_bus": "HALL", "pypsa_name": "hall 1"},
+        "T2": {"hv_bus": "MAIN", "lv_bus": "HALL", "pypsa_name": "hall 2"},
+    },
+    "units": {"G1": {"kind": "genset", "pypsa_name": "engine"}, "L1": {"kind": "load", "pypsa_name": "press"}},
+}  # fmt: skip
+
+
+def check(x, code=CODE, bare=()):
     study = {"short_circuit": [{"bus": b, "rated_ka": None} for b in bare] + [{"bus": "ok", "rated_ka": 40.0}]}  # fmt: skip
-    return G._check(x, study, ("a",), connected)
+    return G._check(x, study, CAMPUS, code)
 
 
 def test_a_check_keeps_the_answer_of_the_study_and_its_limits():
@@ -43,13 +56,16 @@ def test_a_check_keeps_the_answer_of_the_study_and_its_limits():
     )
     band = check(row("pcc_voltage", value=0.95, limit=0.9, limit_min=0.9, limit_max=1.1))  # fmt: skip
     assert (band.status, band.low_limit, band.high_limit) == (C.PASS, 0.9, 1.1)
-    assert got.remedy is None and got.assumed == ("a",)
+    assert got.remedy is None and got.assumed == ()
 
 
-def test_a_failed_check_names_what_would_help_when_something_does():
-    assert check(row(status="fail", value=3.0)).remedy == "as told"
+def test_a_failed_check_names_what_would_help_as_a_proposal():
+    helped = check(row(status="fail", value=3.0)).remedy
+    assert helped == "Proposal, not in the design's cost: as told"
     got = check(row(status="fail", helped="fail", value=3.0))
-    assert (got.status, got.remedy) == (C.FAIL, None)
+    assert (got.status, got.remedy, got.detail) == (C.FAIL, None, "as told")
+    open_ = check(row(status="fail", helped="not_rechecked", value=3.0))
+    assert open_.remedy is None and "equipment would help was not judged" in open_.detail  # fmt: skip
 
 
 @pytest.mark.parametrize("status", ["not_rated", "unknown", "not_rechecked", "new"])
@@ -57,9 +73,13 @@ def test_what_the_study_does_not_decide_is_open(status):
     assert check(row(status=status, value=None, limit=None)).status == C.OPEN
 
 
-def test_no_limit_in_the_grid_code_is_no_open_question():
-    x = {**row(status="unknown", value=None, limit=None), "detail": NO_LIMIT}
-    assert check(x).status == C.DOES_NOT_APPLY
+@pytest.mark.parametrize("detail", ["The grid code sets no limit for this.", "Other words"])  # fmt: skip
+def test_a_question_without_a_limit_is_told_by_the_row_and_not_by_its_words(detail):
+    none = {**row(status="unknown", value=None, limit=None), "detail": detail}
+    assert G._no_limit(none) and G._no_limit({**none, "limit": float("nan")})
+    assert not G._no_limit({**none, "limit": 2.0})
+    assert not G._no_limit({**none, "value": 1.0})
+    assert not G._no_limit({**none, "status_as_is": "not_rated"})
 
 
 def test_switchgear_without_a_rating_is_named():
@@ -73,8 +93,8 @@ def test_an_answer_that_its_own_limits_contradict_is_not_a_pass():
 
 
 def test_a_site_without_a_grid_has_no_check_at_the_connection():
-    assert check(row(), connected=False).status == C.DOES_NOT_APPLY
-    assert check(row("campus_voltage"), connected=False).status == C.PASS
+    assert check(row(), code=None).status == C.DOES_NOT_APPLY
+    assert check(row("campus_voltage"), code=None).status == C.PASS
 
 
 def test_the_step_is_as_good_as_its_worst_check():
@@ -87,21 +107,178 @@ def test_the_step_is_as_good_as_its_worst_check():
     assert G._worst([]) == C.OPEN
 
 
-def test_every_element_with_a_value_nobody_entered_is_named():
-    said = {"value": 1.0, "source": "project"}
+def test_a_check_names_only_the_assumed_values_it_reads():
+    guess, said = {"value": 1, "source": "assumed"}, {"value": 1, "source": "project"}
     campus = {
-        "pcc": {"bus": "g", "rx_min": {"value": 0.1, "source": "assumed"}},
-        "transformers": {
-            "T1": {"pypsa_name": "main (1)", "vk": {"value": 9, "source": "assumed"}},
-            "T2": {"pypsa_name": "main (2)", "vk": said},
+        "pcc": {"bus": "g", "sk_min_mva": guess, "vm_pu": said},
+        "transformers": {"T1": {"pypsa_name": "main (1)", "vk": guess}, "T2": {"vk": said}},
+        "units": {
+            "G1": {"kind": "genset", "s_mva": said, "island": {"H_s": guess}},
+            "G2": {"kind": "genset", "xd_pp": guess},
+            "L1": {"kind": "load", "pypsa_name": "press", "pf": guess},
         },
-        "units": {"G1": {"island": {"H_s": {"value": 1, "source": "assumed"}}}},
-    }
-    assert G._assumed(campus) == (
+    }  # fmt: skip
+    of = {k: G._assumed(campus, v) for k, v in {"flow": G._FLOW, "fault": G._FAULT, "alone": G._ALONE}.items()}  # fmt: skip
+    trafo, press = "electrical data of main (1)", "electrical data of press"
+    assert of["flow"] == (trafo, press)
+    assert of["fault"] == (
         "data of the grid connection",
-        "electrical data of main (1)",
-        "electrical data of G1",
+        trafo,
+        "electrical data of G2",
     )
+    assert of["alone"] == (
+        trafo,
+        "electrical data of G1",
+        "electrical data of G2",
+        press,
+    )
+
+
+# --- the loss of one unit or branch ---
+
+
+def case(lost="G1", verdict="pass", islanded=False, converged=True, pct=80.0, **more):
+    return dict(
+        contingency_id=lost, hour=7, verdict=verdict, islanded=islanded, converged=converged, load_lost_mw=0.0,
+        stage1_loading_pct=pct, stage2_loading_pct=pct, stage1_branch="GRID-MAIN-1", stage2_branch="GRID-MAIN-1", note="", **more,
+    )  # fmt: skip
+
+
+def n_1(*cases, alone=None, **more):
+    return G._n_1({"rows": list(cases), **more}, CAMPUS, alone)
+
+
+def test_a_unit_whose_loss_overloads_the_import_fails_with_case_element_and_hour():
+    got = n_1(case(), case(verdict="fail", pct=104.34))
+    assert (got.status, got.value, got.high_limit) == (C.FAIL, 104.34, 100)
+    assert "Loss of engine at hour 7: import at 104 % of its rating" in got.detail
+    assert G.CHOSEN_HOURS in got.detail
+
+
+GRID_LOST = case("GRID-MAIN-1", "fail", islanded=True, converged=False, pct=None)
+
+
+@pytest.mark.parametrize(
+    "alone,status", [(None, C.OPEN), (C.OPEN, C.OPEN), (C.PASS, C.PASS), (C.FAIL, C.PASS)]
+)  # fmt: skip
+def test_the_loss_of_the_only_connection_is_the_question_of_running_alone(alone, status):  # fmt: skip
+    """Where the site was judged on its own that check answers it; elsewhere nobody has."""
+    judged = alone and check(row(status={C.PASS: "pass", C.FAIL: "fail"}.get(alone, "unknown"), value=None, limit=2.0))  # fmt: skip
+    if alone == C.PASS:
+        judged = check(row())
+    got = n_1(case(), GRID_LOST, alone=judged)
+    assert got.status == status
+    assert ("is not judged" in got.detail) == (status == C.OPEN)
+
+
+def test_a_branch_whose_loss_cuts_off_load_fails():
+    cut = {**case("MAIN-HALL-2", "fail", islanded=True, converged=False, pct=None), "load_lost_mw": 2.0}  # fmt: skip
+    got = n_1(cut, alone=check(row()))
+    assert got.status == C.FAIL
+    assert "Loss of hall 2 at hour 7: 2.0 MW of load are cut off" in got.detail
+
+
+def test_a_case_without_a_solution_is_not_decided():
+    got = n_1(case(), case(verdict="fail", converged=False, pct=None))
+    assert got.status == C.OPEN and "the load flow has no solution" in got.detail
+
+
+@pytest.mark.parametrize("planning", [None, {}, {"error": "why not", "verdict": "error"}, {"rows": []}])  # fmt: skip
+def test_a_stage_without_a_result_is_not_decided(planning):
+    got = G._n_1(planning, CAMPUS, None)
+    assert got.status == C.OPEN and "gave no result" in got.detail
+
+
+def test_a_case_that_was_left_out_is_named():
+    assert "SPARE was not judged" in n_1(case(), unscreened=["SPARE"]).detail
+
+
+# --- the screens ---
+
+QUIET = {
+    "voltage_stability": {"rows": [{"verdict": "solved", "nose_below_planned": False}]},
+    "ssti_screens": {"uif": {"verdict": "clear", "island_verdict": "clear"}, "subsync": {"verdict": "clear"}},
+    "strength": {"rows": [{"band_worst": "strong"}], "groups": [{"band_worst": "moderate"}]},
+    "harmonic_scan": {"resonance": [{"verdict": "clear"}]},
+    "harmonic_emission": {"rows": [{"verdict": "pass"}]},
+    "dips_restart": {"dip_trips": [{"verdict": "pass"}], "restart": [{"start_verdict": "pass"}]},
+}  # fmt: skip
+
+
+def test_a_screen_with_a_problem_stays_visible_beside_checks_that_pass():
+    study = {
+        **QUIET,
+        "strength": {"rows": [{"band_worst": "strong"}, {"band_worst": "very_weak"}]},
+    }
+    screens = G._screens(study)
+    line = G._overall([check(row())], screens)
+    assert line.endswith("6 screens do not count here; 1 of them shows a problem: system strength")  # fmt: skip
+    told = {x.text for x in G.not_covered(screens)}
+    assert any("System strength is only screened" in x and "shows a problem" in x for x in told)  # fmt: skip
+    assert sum("shows no problem. A dynamic study" in x for x in told) == 5
+
+
+def test_a_screen_without_an_answer_does_not_read_as_no_problem():
+    assert {told for _, told in G._screens({}).values()} == {"gave no answer"}
+    part = {**QUIET, "ssti_screens": {"uif": {"verdict": "clear"}, "subsync": {"verdict": "not evaluated"}}}  # fmt: skip
+    problem, told = G._screens(part)["Torsional interaction with converters"]
+    assert problem is None and "could not judge all" in told
+
+
+def test_the_moment_the_grid_is_lost_is_named_as_not_covered():
+    assert "grid_loss" in {x.id for x in G.not_covered({})}
+
+
+# --- what the project's own campus file gives ---
+
+
+def theirs(folder, text):
+    path = folder / G.CAMPUS_FILE
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text if isinstance(text, str) else yaml.safe_dump({"campus": text}))
+
+
+def by_hand():
+    said = {"value": 480.0, "source": "datasheet"}
+    return {
+        "f_hz": 60,
+        "pcc": {"bus": "X", "sk_min_mva": said, "sk_max_mva": {"value": 9.0, "source": "assumed"}, "vm_pu": {"value": 1.0, "source": "project"}},
+        "units": {
+            "A": {"kind": "load", "pypsa_name": "it_load", "pf": {"value": 0.91, "source": "measured"}},
+            "B": {"kind": "load", "pypsa_name": "cooling", "pf": {"value": 0.5, "source": "assumed"}},
+            "C": {"kind": "genset", "pypsa_name": "genset_1", "pf": said},
+        },
+    }  # fmt: skip
+
+
+def test_only_values_with_a_stated_source_are_taken_over(tmp_path):
+    theirs(tmp_path, by_hand())
+    typed = G.Typed.of(tmp_path)
+    assert (typed.f_hz, set(typed.pcc), set(typed.pf)) == (60, {"sk_min_mva"}, {"it_load"})  # fmt: skip
+    assert G.Typed.of(tmp_path / "none") == G.Typed()
+
+
+@pytest.mark.parametrize(
+    "stated,low,high",
+    [({"sk_min_mva": 480}, 480, 800), ({"sk_max_mva": 100}, 60, 100), ({"sk_max_mva": 300}, 150, 300),
+     ({"sk_min_mva": 9, "sk_max_mva": 5}, 9, 5)],
+)  # fmt: skip
+def test_an_assumed_fault_level_gives_way_to_the_stated_one(stated, low, high):
+    def of(value, source):
+        return {"value": value, "source": source}
+
+    campus = {"pcc": {"sk_min_mva": of(150, "assumed"), "sk_max_mva": of(250, "assumed")}, "units": {}}  # fmt: skip
+    G.Typed(pcc={k: of(v, "datasheet") for k, v in stated.items()}).into(campus)
+    pcc = campus["pcc"]
+    assert (pcc["sk_min_mva"]["value"], pcc["sk_max_mva"]["value"]) == pytest.approx((low, high))  # fmt: skip
+    assert {k for k, v in pcc.items() if v["source"] == "datasheet"} == set(stated)
+
+
+@pytest.mark.parametrize("text", ["not a campus file", "campus: {pcc: 3", "campus: {}", ""])  # fmt: skip
+def test_a_campus_file_that_cannot_be_read_is_said(tmp_path, text):
+    theirs(tmp_path, text)
+    with pytest.raises(G.Unreadable):
+        G.Typed.of(tmp_path)
 
 
 @pytest.fixture
@@ -135,30 +312,46 @@ def run(project, units, code, stopped=lambda: False):
 FOUR = C.UnitSet({"genset_new": 4, "site_transformer (2)": 1})
 
 
-def test_the_whole_study_on_exactly_the_units_of_the_design(project):
+def test_the_whole_study_on_exactly_the_units_of_the_design(project, monkeypatch):
     folder = project[3]
-    theirs = folder / "campus_electrical"
-    theirs.mkdir()
-    (theirs / "campus_input.yaml").write_text("not a campus file")
+    theirs(folder, by_hand())
     before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
-    got = run(project, FOUR, I.grid_code(folder))
+    used = {}
+    study = ce.run
+
+    def kept(own, *a, **k):
+        used.update(yaml.safe_load((pathlib.Path(own.storage_path) / G.CAMPUS_FILE).read_text())["campus"])  # fmt: skip
+        return study(own, *a, **k)
+
+    monkeypatch.setattr(ce, "run", kept)
+    got, left_out = run(project, FOUR, I.grid_code(folder))
     found = {x.id: x for x in got.checks}
+    assert found, got.reason
     assert {"pcc_reactive", "pcc_voltage", "transformer_loading", G.ISLAND} <= set(
         found
     )
     assert found["transformer_loading"].status == C.PASS
-    named = [x for x in found["switchgear"].assumed if "genset_new" in x]
+    named = [x for x in found[G.ISLAND].assumed if "genset_new" in x]
     assert len(named) == 4
+    # An engine that trips leaves more to the import than its transformer carries, in some hour.
+    assert "of its rating" in found[G.N_1].detail and found[G.N_1].status == C.FAIL
+    assert "only connection" not in found[G.N_1].detail
     assert got.grid_code == C.Pinned("eu_rfg_dcc_ce", "pin")
-    assert got.reason == G.OWN_FILE
-    # Nothing of the project was read or written.
+    assert "No limit in the grid code eu_rfg_dcc_ce: Reactive power band" in got.reason
+    assert len(left_out) == 7
+    # What the operator gave is in the model, and what nobody entered is the draft's.
+    assert used["f_hz"] == 60 and used["pcc"]["sk_min_mva"]["value"] == 480
+    assert used["pcc"]["sk_max_mva"]["value"] != 9
+    pf = {u["pypsa_name"]: u["pf"]["value"] for u in used["units"].values() if u["kind"] == "load"}  # fmt: skip
+    assert pf["it_load"] == 0.91 and pf["cooling"] != 0.5
+    # Nothing of the project was written.
     assert before == {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
 
 
 def test_a_set_without_a_dispatch_is_not_decided(project, monkeypatch):
     broken = normal_operation.Normal(C.NOT_SERVED, "Some load is not served.")
     monkeypatch.setattr(normal_operation, "dispatch", lambda *a, **k: broken)
-    got = run(project, FOUR, None)
+    got, _ = run(project, FOUR, None)
     assert got.status == C.OPEN and "Some load is not served" in got.reason
 
 
@@ -181,17 +374,17 @@ def test_the_grid_code_of_the_project_is_the_one_read_for_the_run(project, monke
         return {"results": {"compliance": [], "short_circuit": []}}
 
     monkeypatch.setattr(ce, "run", study)
-    got = run(project, FOUR, code)
+    got, _ = run(project, FOUR, code)
     assert seen["settings"] == {"invest": False, "profile": "ours"}
     assert seen["title"] == "Our own" and seen["known"]["ours"] == "Our own"
     assert got.grid_code.name == "ours"
 
 
 def test_a_model_that_cannot_be_drafted_says_why(project, monkeypatch):
-    def refuse(own):
+    def refuse(own, **_):
         raise ce.HTTPException(422, "the network has no bus voltage")
 
     monkeypatch.setattr(ce, "draft", refuse)
-    got = run(project, FOUR, None)
+    got, _ = run(project, FOUR, None)
     assert (got.status, got.checks) == (C.OPEN, ())
     assert "has no bus voltage" in got.reason

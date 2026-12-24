@@ -367,6 +367,12 @@ def not_judged(t: C.Target) -> str | None:
 def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run) -> job.Finished:  # fmt: skip
     """``job.Engine``."""
     refuse(taken.network, goal)
+    try:
+        found = input_values.of(taken.network, folder)
+    except grid_checks.Unreadable as exc:
+        raise job.Refused(
+            f"{exc}. Correct it in the electrical study, and start again."
+        ) from exc
     began = time.monotonic()
     site = read_site(taken, folder, goal, run)
     judge = Judge(site)
@@ -389,7 +395,7 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
 
     run.begin(C.COMPLIANCE)
     began = time.monotonic()
-    compliance = _compliance(site, judge, up, taken, run)
+    compliance, not_covered = _compliance(site, judge, up, taken, run)
     seconds[C.COMPLIANCE] = time.monotonic() - began
     result = C.Result(
         site_version=site.version,
@@ -404,14 +410,16 @@ def design(taken: inputs.Taken, folder: pathlib.Path, goal: C.Goal, run: job.Run
             C.NOT_VALIDATED,
             _reasons(compliance),
         ),
-        left_out=site.left_out
-        if judge.baseline.solved
-        else (*site.left_out, _NO_RUNNING_COST),
+        left_out=(
+            *site.left_out,
+            *([] if judge.baseline.solved else [_NO_RUNNING_COST]),
+            *not_covered,
+        ),
         not_modelled=_not_modelled(site),
         time=_time_basis(site, judge),
         money_year=_money_year(taken.solver_config),
         limits=site.limits,
-        inputs=input_values.of(taken.network),
+        inputs=found,
     )
     not_run = compliance.status == C.NOT_RUN
     return job.Finished(result, {C.COMPLIANCE: compliance.reason} if not_run else {})
@@ -715,13 +723,13 @@ def _baseline(site: _Site, judge: Judge, first: C.Evaluated) -> C.Baseline:
     )
 
 
-def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -> C.Compliance:  # fmt: skip
+def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -> tuple[C.Compliance, tuple[C.LeftOut, ...]]:  # fmt: skip
     from services import campus_electrical_service as ce
 
     design, units = up.row.design, up.row.units
     if "electrical_model" in {a.part for a in site.facts.absent}:
         why = "this build of the app has no campus study"
-        return C.Compliance(design, C.NOT_RUN, (), reason=why, cause=C.MODEL_ABSENT)
+        return C.Compliance(design, C.NOT_RUN, (), reason=why, cause=C.MODEL_ABSENT), ()
     island = site.settings_without_grid
     if island is not None:
         island = normal_operation.island_of(island, site.offered.members, units)

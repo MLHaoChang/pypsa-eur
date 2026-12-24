@@ -11,14 +11,18 @@ import logging
 
 from services.integrated_design import candidates as offers
 from services.integrated_design import contracts as C
+from services.integrated_design import grid_checks
 
 logger = logging.getLogger(__name__)
 
+#: A value that a user entered in the campus file.
+_FROM_FILE = "user"
 _TABLES = ("generators", "storage_units", "links")
 
 
-def of(n) -> tuple[C.InputValue, ...]:
-    out = []
+def of(n, folder) -> tuple[C.InputValue, ...]:
+    """``folder``: the one with the project's files. Raises ``grid_checks.Unreadable``."""
+    out = _of_grid(grid_checks.Typed.of(folder))
     for df in _TABLES:
         table = getattr(n, df)
         for name in table.index[table["active"].astype(bool)]:
@@ -41,12 +45,26 @@ def of(n) -> tuple[C.InputValue, ...]:
     return tuple(out)
 
 
-def now(ctx) -> tuple[C.InputValue, ...] | None:
+def _of_grid(typed: grid_checks.Typed) -> list[C.InputValue]:
+    """What the grid checks take from the project's own campus file."""
+    source = C.Source(_FROM_FILE, "campus file of the project")
+    out = []
+    if typed.f_hz is not None:
+        out.append(C.InputValue("campus:f_hz", "frequency", typed.f_hz, "Hz", source=source))  # fmt: skip
+    for key, (label, unit) in grid_checks.FROM_THE_OPERATOR.items():
+        if key in typed.pcc:
+            out.append(C.InputValue(f"campus:pcc:{key}", f"grid connection: {label}", typed.pcc[key]["value"], unit, source=source))  # fmt: skip
+    for name, pf in typed.pf.items():
+        out.append(C.InputValue(f"campus:pf:{name}", f"{name}: power factor", pf["value"], source=source))  # fmt: skip
+    return out
+
+
+def now(ctx, folder) -> tuple[C.InputValue, ...] | None:
     """Those of an open project, None when they cannot be read."""
     if ctx is None:
         return None
     try:
-        return of(ctx.network)
+        return of(ctx.network, folder)
     except Exception:  # noqa: BLE001 - a table in the middle of a change must not fail the read
         logger.warning("integrated design: the inputs cannot be read", exc_info=True)
         return None

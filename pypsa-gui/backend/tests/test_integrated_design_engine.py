@@ -121,7 +121,8 @@ def checked(n, cfg, island, folder, code, pin, of, *, stopped):
     rule = C.Pinned("a test", "x")
     passed = C.Check("one", "One", C.PASS, "", "a test", ASSUMED, assumed=())
     grid_code = C.Pinned(code["id"], pin) if code else None
-    return C.Compliance(of, C.PASS, (passed,), grid_code, rule)
+    left = C.LeftOut("screen", "A screen", C.WORSE)
+    return C.Compliance(of, C.PASS, (passed,), grid_code, rule), (left,)
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -178,6 +179,7 @@ def test_the_run_goes_through_its_steps(plain):
     assert done.left_out == {}
     assert [s.status for s in done.result.steps] == [C.DONE, C.DONE, C.NOT_RUN, C.DONE]
     assert done.result.compliance.status == C.PASS
+    assert "screen" in {x.id for x in done.result.left_out}
     assert done.result.compliance.grid_code == C.Pinned("a_code", "g")
     assert done.result.verdict.reasons == ("No load flow of the outage states was made",)  # fmt: skip
 
@@ -196,8 +198,9 @@ def test_the_grid_checks_are_of_exactly_the_chosen_set(tmp_path):
 )
 def test_a_check_that_does_not_pass_is_a_reason(tmp_path, monkeypatch, status, reason):
     def found(*a, **k):
-        x = dataclasses.replace(checked(*a, **k).checks[0], status=status, detail="why")
-        return dataclasses.replace(checked(*a, **k), status=status, checks=(x,))
+        all_, left = checked(*a, **k)
+        x = dataclasses.replace(all_.checks[0], status=status, detail="why")
+        return dataclasses.replace(all_, status=status, checks=(x,)), left
 
     monkeypatch.setattr(grid_checks, "run", found)
     r = design(tmp_path, site()).result
@@ -533,10 +536,10 @@ def test_a_grid_connection_that_cannot_be_told_is_refused(tmp_path):
 # --- the inputs ------------------------------------------------------------------------------------------------------
 
 
-def test_the_inputs_say_what_changed_since(plain):
+def test_the_inputs_say_what_changed_since(plain, tmp_path):
     r = plain[0].result
     n = site(q=0.2)
-    changed = store._changed(r, Now(inputs=input_values.of(n)))
+    changed = store._changed(r, Now(inputs=input_values.of(n, tmp_path)))
     (one,) = changed
     assert (one.id, one.before, one.now, one.unit) == (
         "links:tie:rate",
@@ -544,7 +547,7 @@ def test_the_inputs_say_what_changed_since(plain):
         20.0,
         "%",
     )
-    assert store._changed(r, Now(inputs=input_values.of(site()))) == ()
+    assert store._changed(r, Now(inputs=input_values.of(site(), tmp_path))) == ()
 
 
 # --- without the grid -----------------------------------------------------------------------------------------------

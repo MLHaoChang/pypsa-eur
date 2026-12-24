@@ -73,7 +73,8 @@ def stored_design(proj: AuthorizedProject, most_inputs: int = words.MOST_ROWS) -
             return words.CANNOT_BE_READ
         ctx = study_chain._resident(proj.name, proj.registry_key)
         now = dataclasses.replace(
-            inputs.now(proj.directory, ctx), inputs=input_values.now(ctx)
+            inputs.now(proj.directory, ctx),
+            inputs=input_values.now(ctx, proj.directory),
         )
         out = words.view(store.read(proj.directory, now), most_inputs)
         # What cannot be written as JSON would fail after this function, where nothing catches it.
