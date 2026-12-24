@@ -201,6 +201,7 @@ def test_the_grid_checks_get_the_settings_without_the_grid_as_they_were_written(
     engine_, load = theirs["units"]["genset_1"], theirs["units"]["cooling"]
     needs = theirs["requirements"]
     del needs["ride_through_storage"]
+    needs["genset_redundancy_n"]["value"] = 0
     written = {"units": {"spare": engine_, "plant": load}, "requirements": needs}
     (tmp_path / SIDECAR_NAME).write_text(json.dumps(written))
     r = design(tmp_path, site(), hours(150.0)).result
