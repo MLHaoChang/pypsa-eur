@@ -314,6 +314,23 @@ def supply_reach_rows(lines) -> list[dict]:
     ]
 
 
+def loss_rows(lines) -> list[dict]:
+    """A row per sentence on what the site's cables and transformers lose
+    (E4-41)."""
+    return [
+        _row(
+            "site_losses" + (f"/{k}" if k else ""),
+            "Losses inside the site",
+            None,
+            note,
+            "derived",
+            "read from the efficiency and resistance of the connections",
+            ASSET_SECTION,
+        )
+        for k, note in enumerate(lines)
+    ]
+
+
 def common_cause_row(note: str) -> dict:
     """The row a surface that does not model the project's stored
     common-cause groups carries (DC chain 72 PR 1b): ``note`` is

@@ -5,6 +5,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.adequacy.copt import CoptUnit, _availability_mw
 from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.mc import _simulate_blocks
 
@@ -121,3 +122,111 @@ def test_the_result_says_that_the_plan_did_not_count_resistance():
     n.add("Line", "cable", bus0="mv", bus1="it", s_nom=30.0, r=0.5, x=0.1)
     said = " ".join(sampled_fleet(n).fleet_notes)
     assert "sized without these losses" in said and sampled_fleet(n).parts
+
+
+def _table(n):
+    import contextlib
+
+    from services.adequacy.copt_endpoint import build_copt_payload
+
+    out = build_copt_payload(n, None, get_lock=contextlib.nullcontext)
+    return out["metrics"]["lole_hours"], out["assumptions"]
+
+
+def _rate(n, name, q):
+    n.generators.loc[name, "outage_rate_value"] = q
+
+
+def test_the_table_and_the_simulation_agree_on_a_feeder_of_five_percent():
+    """19 MW behind 95 % need 20 MW: a set of 20 is short only while it is out."""
+    from services.adequacy.mc import exactly, mc_adequacy
+
+    n = _site(hub=20.0)
+    n.loads["p_set"] = 19.0
+    _rate(n, "hub", 0.1)
+    short, said = _table(n)
+    assert short == pytest.approx(0.1 * HOURS)
+    assert any("high end" in r["shown"] for r in said)
+    drawn = mc_adequacy(sampled_fleet(n), **exactly(4000), seed=0)
+    assert drawn["lole_hours"] == pytest.approx(0.1 * HOURS, rel=0.15)
+    n.generators.loc["hub", "p_nom"] = 19.0
+    assert _table(n)[0] == pytest.approx(HOURS)
+    assert _short(n)[1] == HOURS
+
+
+def test_a_set_behind_the_feeder_saves_its_loss_in_the_table_too():
+    # 19 MW less 9.5 of its own leave 10 MW for the hub, 20 while the own set is out.
+    n = _site(hub=10.0, own=9.5)
+    n.loads["p_set"] = 19.0
+    _rate(n, "hub", 0.1)
+    _rate(n, "own", 0.2)
+    assert _table(n)[0] == pytest.approx((1 - 0.9 * 0.8) * HOURS)
+
+
+def test_the_table_is_never_below_the_truth():
+    """Every state of random sites, counted out, against the table's fleet."""
+    from itertools import product
+
+    from services.adequacy.lossy_run import LossyPart, in_reference
+
+    rng = np.random.default_rng(1)
+    for _ in range(60):
+        load = rng.integers(-5, 20, size=(2, 6)).astype(float)
+        into, back = rng.uniform(0.8, 1.0, (2, 6)), rng.uniform(0.0, 1.0, (2, 6))
+        parts = [
+            LossyPart(str(k), load[k], (f"{k}a", f"{k}b"), (), into[k], back[k])
+            for k in (0, 1)
+        ]
+        units = [
+            CoptUnit(
+                name=f"{k}{x}",
+                capacity_mw=float(rng.integers(1, 15)),
+                q=0.1,
+                mttr_hours=24.0,
+            )
+            for k in "01"
+            for x in "ab"
+        ]
+        table, need = in_reference(units, load.sum(axis=0) + 3.0, parts)
+        for up in product((0, 1), repeat=4):
+            true = np.full(6, 3.0)
+            for k in (0, 1):
+                net = load[k] - sum(
+                    s * u.capacity_mw for s, u in zip(up, units) if u.name[0] == str(k)
+                )
+                true += np.where(net > 0, net / into[k], net * back[k])
+            says = need - sum(s * _availability_mw(u, 6) for s, u in zip(up, table))
+            assert np.all(says >= true - 1e-9)
+            if all(up):
+                assert np.allclose(says, true)
+
+
+@pytest.mark.parametrize("hub, short", [(6.33, 0), (6.30, HOURS)])
+def test_a_simulated_grid_that_ends_behind_the_feeder_saves_its_loss(hub, short):
+    """12 MW at the load, 6 of them from a grid of its own: 6 / 0.95 = 6.316 for the hub."""
+    import threading
+
+    from models.energy_hub import default_strong_grid_pack
+    from services.adequacy import eh_stages, mc_zonal
+    from services.solver_service import SolverConfig
+
+    n = _site(hub=hub)
+    n.loads["p_set"] = 12.0
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Generator", "far", bus="grid", p_nom=50.0, carrier="gas",
+          outage_rate_value=1e-9, outage_rate_basis="FOR", mttr_hours=24.0, start_failure_rate=0.0)  # fmt: skip
+    n.add("Link", "poc", bus0="grid", bus1="it", p_nom=6.0, carrier="AC")
+    n.links["outage_rate_value"] = [float("nan"), 1e-9]
+    n.links["outage_rate_basis"] = ["", "FOR"]
+    n.links["mttr_hours"] = [float("nan"), 24.0]
+    n.links["eh_role"] = ["", "grid_import"]
+    frozen = eh_stages.freeze_fixed_plan(
+        n,
+        SolverConfig(voll=1e4),
+        threading.Lock(),
+        overlay=default_strong_grid_pack().import_overlay,
+    )
+    z = frozen.zonal_inputs
+    assert z is not None and [p.buses for p in z.hub.parts] == [{"it"}]
+    res = mc_zonal.zonal_mc_adequacy(z, draws=20, seed=0)
+    assert res["lole_hours"] == short

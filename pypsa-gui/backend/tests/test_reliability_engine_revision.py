@@ -470,3 +470,17 @@ def test_an_older_study_with_a_set_that_has_to_start_is_old(made_with, old):
     assert R.outdated(rec, n) is old
     n.generators["start_failure_rate"] = 0.0
     assert R.outdated(rec, n) is False
+
+
+@pytest.mark.parametrize("made_with, old", [(None, True), (19, True), (20, False)])
+def test_an_older_study_with_a_loss_inside_the_site_is_old(made_with, old):
+    # Revision 20 (E4-41): a feeder of 98 %.
+    n = _net()
+    n.generators["start_failure_rate"] = 0.0
+    rec = _record(**{R.ENGINE_KEY: made_with})
+    n.add("Bus", "ward", carrier="AC", v_nom=10.0)
+    n.add("Load", "ward", bus="ward", p_set=1.0)
+    n.add("Link", "feeder", bus0=n.buses.index[0], bus1="ward", p_nom=5.0)
+    assert made_with is None or R.outdated(rec, n) is False
+    n.links["efficiency"] = 0.98
+    assert R.outdated(rec, n) is old

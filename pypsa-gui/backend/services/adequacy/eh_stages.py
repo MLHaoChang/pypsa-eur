@@ -1088,12 +1088,15 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     import pandas as pd
 
     from services.adequacy.copt import screening_analysis
+    from services.adequacy.lossy_run import in_reference
     from services.adequacy.mc_zonal import _area_common_mode_q
 
     weights = pd.Series(inputs.weights, index=index)
 
     def run(down):
         units, res = _screening_fleet(inputs, zonal, scope, down=down)
+        if inputs.parts:
+            units, res = in_reference(units, res, inputs.parts)
         return screening_analysis(units, pd.Series(res, index=index),
                                   weights=weights, voll=voll,
                                   delta_mw=1.0), units

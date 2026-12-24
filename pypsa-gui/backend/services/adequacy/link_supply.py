@@ -111,6 +111,27 @@ def fleet_side(n, scope):
     return _hub_side_copy(n, scope.excluded_buses)
 
 
+def losses_matter(n) -> bool:
+    """Whether some connection inside the site of ``n`` loses power (E4-41): only
+    then do a study's figures from before that rule differ. An import Link's
+    loss has always been counted."""
+    from services.adequacy.losses import branch_shares
+    from services.adequacy.metrics import electrical_columns
+
+    scope = loop_scope(n)
+    split = scope.mode == "hub_side"
+    away = set(scope.excluded_buses) if split else set()
+    imports = {str(x) for x in scope.import_links} if split else set()
+    inside = {str(b) for b in electrical_columns(n, list(n.buses.index))} - away
+    shares = branch_shares(n, inside, lambda *_: float("inf"))
+    return any(
+        ((s > 0.0) & (s < 1.0)).any()
+        for (comp, name), ways in shares.items()
+        if not (comp == "links" and name in imports)
+        for s in ways.values()
+    )
+
+
 def reach_matters(n) -> bool:
     """Whether some supply of ``n`` has no open path to a load in some hour, or
     loads lie apart, on either side of its import Links (E4-38): only then do a

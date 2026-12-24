@@ -32,7 +32,14 @@ from services.adequacy.mc import (
     _within_room,
 )
 
-__all__ = ["LossyPart", "PartRun", "site_parts", "with_part_pockets"]
+__all__ = [
+    "LossyPart",
+    "PartRun",
+    "in_reference",
+    "site_parts",
+    "with_part_pockets",
+    "worst_ways",
+]
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -80,8 +87,8 @@ class LossyPart:
 
 def site_parts(n, inputs, seen, netted_mw, beside, firm=(), cfg=None) -> tuple:
     """``(parts, notes)``: the parts of the site ``n`` behind a loss, for
-    ``inputs`` (``MCInputs``), and what the result says about them. ``seen``: ``connected``'s; ``netted_mw``: MW per step of the
-    must-take generators; ``beside``: ``(name, bus, MW)`` of the Links that
+    ``inputs`` (``MCInputs``), and what the result says about them. ``seen``:
+    ``connected``'s; ``netted_mw``: MW per step of the must-take generators; ``beside``: ``(name, bus, MW)`` of the Links that
     supply the site, and which of them never fail (``firm``)."""
     from services.adequacy.losses import site_losses
     from services.adequacy.metrics import electrical_columns
@@ -182,6 +189,68 @@ def loss_notes(found, cfg) -> list[str]:
             "“transmission losses” to size for them."
         )
     return out
+
+
+def in_reference(units, residual, parts) -> tuple:
+    """``(units, residual)`` for the table of outage states, which adds up MW and
+    knows no parts: all in MW at the reference, at the bad end.
+
+    What the sets of a part save the reference grows more slowly the more of
+    them run: 1/into per MW up to the part's own need, then ``back``. Each set
+    counts with the average over all of them, which is never above what it saves
+    together with fewer. A share that changes with the hour is a profile, and
+    where the table has no room for another one, the lowest share of any hour."""
+    from services.adequacy.copt import K_EXACT, _availability_mw, rate_is_zero
+
+    units, residual = list(units), np.array(residual, dtype=np.float64)
+    steps = residual.size
+    room = K_EXACT - sum(u.profile is not None and not rate_is_zero(u) for u in units)
+
+    def cost(net, into, back):
+        # No open way in: nothing outside can help, so the need stays.
+        return np.where(net > 0.0, net / np.where(into > 0.0, into, 1.0), net * back)
+
+    shares: dict = {}
+    for part in parts:
+        into, back = part.worst or (part.into, part.back)
+        need = cost(part.load, into, back)
+        residual += need - part.load
+        mine = [i for i, u in enumerate(units) if u.name in part.units]
+        if not mine:
+            continue
+        most = np.sum([_availability_mw(units[i], steps) for i in mine], axis=0)
+        saved = need - cost(part.load - most, into, back)
+        share = np.divide(saved, most, out=np.zeros(steps), where=most > 0.0)
+        shares.update({i: (share, most > 0.0) for i in mine})
+    # The largest get the profiles.
+    for i in sorted(shares, key=lambda i: (-units[i].capacity_mw, units[i].name)):
+        u, (share, on) = units[i], shares[i]
+        if not on.any():
+            continue
+        low = float(share[on].min())
+        if float(share[on].max()) - low <= 1e-9:
+            least = low
+        elif u.profile is not None or rate_is_zero(u) or room > 0:
+            room -= u.profile is None and not rate_is_zero(u)
+            base = np.ones(steps) if u.profile is None else np.asarray(u.profile, float)
+            units[i] = dataclasses.replace(u, profile=base * share)
+            continue
+        else:
+            least = low
+        units[i] = dataclasses.replace(
+            u,
+            capacity_mw=u.capacity_mw * least,
+            capacity_series=None
+            if u.capacity_series is None
+            else np.asarray(u.capacity_series, float) * least,
+        )
+    return units, residual
+
+
+SCREENING = (
+    "What cables, transformers and converters lose is counted at its high end here, so the outage hours are rather too "
+    "high than too low. The simulation counts it hour by hour."
+)
 
 
 def with_losses_in_limits(n, inputs, seen):

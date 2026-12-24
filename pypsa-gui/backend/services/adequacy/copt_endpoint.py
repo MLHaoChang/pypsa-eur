@@ -7,12 +7,14 @@ imports ``routers.*``. Pure engines stay in ``services/adequacy/copt.py``.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, Callable
 
 from services.adequacy.demand import refuse_no_load
 from services.adequacy.run_assumptions import (
     common_cause_row,
     loads_off_rows,
+    loss_rows,
     maintenance_row,
     voll_is_set,
     supply_reach_rows,
@@ -62,6 +64,7 @@ def build_copt_payload(
         rate_is_zero as _rate_is_zero,
         screening_analysis,
     )
+    from services.adequacy.lossy_run import SCREENING, in_reference, site_parts
 
     # Phase 12c-0: under the mutation lock, like /mc — a solve scales the
     # load frame IN PLACE for its duration, and a bare read mid-solve saw a
@@ -76,6 +79,14 @@ def build_copt_payload(
         netted: dict = {}
         units, residual, w = fleet_and_residual(n, cfg=cfg, seen=seen, netted_mw=netted)
         spare = spare_supply(n, seen, units, netted)[0]
+        parts, lost = site_parts(n, SimpleNamespace(units=units, storage=()), seen,
+                                 netted, (), cfg=cfg)  # fmt: skip
+        if parts:
+            table, mw = in_reference(units, residual, parts)
+            residual = residual * 0.0 + mw
+            lost = [SCREENING, *lost]
+        else:
+            table = units
         reach = reach_lines(n, seen, units, spare and spare.hidden())
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
@@ -92,7 +103,7 @@ def build_copt_payload(
     priced = voll_is_set(cfg)
     # Phase 12c-pre: split, net the remainder, table, mixture, attribution —
     # one call so this route and the engine tests see the same arithmetic.
-    analysis = screening_analysis(units, residual, weights=w, voll=voll,
+    analysis = screening_analysis(table, residual, weights=w, voll=voll,
                                   delta_mw=1.0)
     metrics = analysis["metrics"]
     rows = analysis["rows"]
@@ -132,7 +143,7 @@ def build_copt_payload(
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
         "assumptions": ([] if priced else [voll_missing_row()]) + off_rows + _cc_rows(project_dir)
-        + supply_reach_rows(reach),
+        + supply_reach_rows(reach) + loss_rows(lost),
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,
