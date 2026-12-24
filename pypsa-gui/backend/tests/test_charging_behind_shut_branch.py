@@ -235,7 +235,17 @@ def test_an_import_that_lands_next_door_charges_the_battery_too(model):
     ), fleet.fleet_notes
 
 
-def _by_the_study(grid_mw, *, town=0.0, out=1e-9, store=0.0, model="sampled", weak=False, by_time=False, second=None):
+def _by_the_study(
+    grid_mw,
+    *,
+    town=0.0,
+    out=1e-9,
+    store=0.0,
+    model="sampled",
+    weak=False,
+    by_time=False,
+    second=None,
+):
     """MWh short per draw when an import from ``grid_mw`` of supply, there in the middle only, charges the battery."""
     import threading
 
@@ -285,7 +295,9 @@ def test_an_import_charges_only_with_what_its_grid_has_left(model, by_time):
     assert _by_the_study(1.0, weak=True, **kw) == pytest.approx(116.52 - 12.0)  # fmt: skip
     # The town takes 29 of 30. The grid's own battery, empty by then, takes the last one for 12 h.
     assert _by_the_study(30.0, town=29.0, **kw) == pytest.approx(one)
-    assert _by_the_study(30.0, town=29.0, store=1.0, **kw) == pytest.approx(116.52 - 12.0)
+    assert _by_the_study(30.0, town=29.0, store=1.0, **kw) == pytest.approx(
+        116.52 - 12.0
+    )
     # Two Links share what the grid has; one that leads to the site is offered 30 of 31 first.
     assert _by_the_study(1.0, second="next door", **kw) == pytest.approx(one)
     assert _by_the_study(31.0, second="site", **kw) == pytest.approx(one)
@@ -294,7 +306,9 @@ def test_an_import_charges_only_with_what_its_grid_has_left(model, by_time):
 def test_a_grid_that_is_out_half_the_time_charges_half_the_time():
     lacks = _by_the_study(30.0, out=0.5)
     assert 0.0 < lacks.mean() < 116.52
-    assert lacks.min() == pytest.approx(0.0, abs=1e-6) and lacks.max() == pytest.approx(116.52)
+    assert lacks.min() == pytest.approx(0.0, abs=1e-6) and lacks.max() == pytest.approx(
+        116.52
+    )
 
 
 def test_an_outage_that_only_stops_the_charging_is_no_rare_one_to_leave_out():
@@ -360,7 +374,9 @@ def _two_batteries(kind):
     """A second battery beside the first, unlike it in one thing."""
     n = _site()
     kw = dict(p_nom=5.0, max_hours=4.2, carrier="battery") | RATED | {"outage_rate_value": 0.02}  # fmt: skip
-    if kind == "charged in other hours":  # GK A2's case: behind a way that is open to the loads only
+    if (
+        kind == "charged in other hours"
+    ):  # GK A2's case: behind a way that is open to the loads only
         n = _net(H, ["site"])
         n.add("Load", "load", bus="site", p_set=10.0)
         n.add("Generator", "set", bus="site", p_nom=15.0, carrier="gas", **UP)
