@@ -1896,17 +1896,15 @@ class _PocketRun:
 
     def planned(self, h: int, whole: float):
         """What would be missing at the hub without a failure (B1): ``whole``
-        with what the pockets' ways back hold back or lose (E4-28), or, where
-        it is smaller, that with the pockets now on their own taking only what
-        their feeders carry, not their load less their units as built."""
-        nets = [self._as_built(k, h) for k in range(len(self.pockets))]
-        for k, net in enumerate(nets):
-            gap = float(self.pockets[k].load[h]) - float(self.own_full[k][h])
-            whole = whole + (net - gap)
-        on_own = whole
-        for k, net in enumerate(nets):
-            on_own = on_own + np.where(self.alone[k], self.carried[k] - net, 0.0)
-        return np.minimum(whole, on_own)
+        with what the pockets' ways back hold back or lose (E4-28), each pocket
+        that is on its own taking what its feeders carry where that is less.
+        Each for itself: one that takes more now hides none that takes less."""
+        for k, p in enumerate(self.pockets):
+            net = self._as_built(k, h)
+            gap = float(p.load[h]) - float(self.own_full[k][h])
+            whole = whole + (net - gap) + np.where(
+                self.alone[k], np.minimum(self.carried[k] - net, 0.0), 0.0)
+        return whole
 
     def _mine(self) -> list:
         """Per pocket, ``(S, draws)`` bool: its stores, where it lacks
