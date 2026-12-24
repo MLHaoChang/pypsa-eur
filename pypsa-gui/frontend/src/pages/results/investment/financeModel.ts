@@ -1008,7 +1008,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   },
   extra_asset_may_double_count: v => `${assetLabel(v)} may duplicate a transformer or cable already costed in the network.`,
   not_built: v => `${assetLabel(v)} was sized to zero in a later period and is not bought.`,
-  switched_off: v => `${sentenceStart(assetLabel(v))} is switched off, so the case leaves out its costs.`,
+  switched_off: v => `${sentenceStart(assetLabel(v))} is switched off, so the case leaves out its costs. A lease you pay for it still counts.`,
   template_annualised: v => `The sampled operating cash is scaled to a full year by a factor of ${v}.`,
   generation_not_established: v => `Generation is not established for ${assetLabel(v)}.`,
   monthly_item_months_missing: v => {
