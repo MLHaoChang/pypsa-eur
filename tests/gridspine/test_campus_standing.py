@@ -629,3 +629,19 @@ def test_a_transformer_or_cable_named_by_a_number_is_read():
     assert {"1", "2"} <= set(standing_feeders(spec, "B", BUILT))
     assert added_bays(spec, spec, "B", {"1": 3, "2": 3}, ENTRY, BUILT)["1"] == 0
     assert not_said(spec, "B", BUILT) == ["U"]
+
+
+@pytest.mark.parametrize("solve", [select_assets, select_assets_milp])
+@pytest.mark.parametrize("rated, marked", [(31.5, None), (None, True)])
+def test_a_library_without_any_board_at_the_voltage_still_names_the_added_bays(
+    tmp_path, solve, rated, marked
+):
+    """A rating or a mark is enough for the board to have its rows."""
+    spec = site(rated=rated, marked=marked, units_stand=False)
+    kinds = {"switchgear": [sg("SG110", 110.0, 31.5, BAY)]}
+    board, add = rows(run(tmp_path, spec, solve=solve, kinds=kinds), spec).to_dict(
+        "records"
+    )
+    assert board["status"] == ("kept" if marked else "not_costed")
+    assert (add["status"], add["library_id"]) == ("not_costed", None)
+    assert add["units"] >= 1 and no_cost(add)
