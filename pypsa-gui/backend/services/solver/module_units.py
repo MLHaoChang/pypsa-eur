@@ -136,7 +136,8 @@ def add(
 ) -> None:
     """The rows of the modules of the plants ``number`` (plant: its most modules), on the sums ``p``, ``status`` and
     ``start_up``. ``before`` is (output, modules on) the hour before, None without a known output; ``limits`` holds
-    least, most, up, down, start, shut in p.u. of a module and the masks of the ramp rows, all by hour and plant;
+    least, most, up, down, start, shut in p.u. of a module, whether the plant is in service, and the masks of the
+    ramp rows, all by hour and plant;
     ``times`` the minimum up and down time in time steps."""
     names = pd.Index(number.index, name="name")
     sns = p.indexes["snapshot"]
@@ -147,7 +148,9 @@ def add(
     at = {"name": names}
     size = size.sel(**at)
     x = {k: v.sel(**at) for k, v in limits.items()}
-    coords, each = [sns, names, module], there.expand_dims(snapshot=sns)
+    # Only while the plant is in service: with several investment periods it may be built later or retire.
+    here = limits["active"].sel(**at)
+    coords, each = [sns, names, module], (here & there).transpose(..., "name", "module")
     label = f"module_units_{{}}_{comp}".format
     out = m.add_variables(lower=0, coords=coords, mask=each, name=label("p"))
     on = m.add_variables(binary=True, coords=coords, mask=each, name=label("status"))
@@ -158,9 +161,9 @@ def add(
     def rows(name, row, mask=each):
         m.add_constraints(row, name=f"{comp}-module-units-{name}", mask=mask)
 
-    rows("output", out.sum("module") - p.sel(**at) == 0, None)
-    rows("on", on.sum("module") - status.sel(**at) == 0, None)
-    rows("starts", begun.sum("module") - start_up.sel(**at) == 0, None)
+    rows("output", out.sum("module") - p.sel(**at) == 0, here)
+    rows("on", on.sum("module") - status.sel(**at) == 0, here)
+    rows("starts", begun.sum("module") - start_up.sel(**at) == 0, here)
     rows("least", out - x["least"] * size * on >= 0)
     rows("most", out - x["most"] * size * on <= 0)
 
@@ -183,7 +186,7 @@ def add(
     # down time in `_stay` and "on-is-built" are not needed for the right cost: they help the solver.
     rows("start-was-off", begun + was_on <= 1)
     rows("stop", ended >= 0)
-    rows("stops", ended.sum("module") - m[f"{comp}-shut_down"].sel(**at) <= 0, None)
+    rows("stops", ended.sum("module") - m[f"{comp}-shut_down"].sel(**at) <= 0, here)
     ramp = out - was_out
     rows(
         "ramp-up",
@@ -196,7 +199,7 @@ def add(
         ramp + x["down"] * size * kept + x["shut"] * size * ended >= 0,
         x["mask_down"] & each,
     )
-    _stay(rows, names, times, on, begun, ended, there)
+    _stay(rows, names, times, on, begun, ended, each)
     built = None
     chosen = names[sized.loc[names].to_numpy()]
     if len(chosen):
@@ -219,7 +222,7 @@ def add(
     _order(rows, on, built, chosen, there, ran)
 
 
-def _stay(rows, names, times, on, begun, ended, there) -> None:
+def _stay(rows, names, times, on, begun, ended, each) -> None:
     """The minimum up and down time of each module, in PyPSA's form: from the second hour on, over the hours of the
     solve."""
     if on.sizes["snapshot"] < 2:
@@ -231,7 +234,7 @@ def _stay(rows, names, times, on, begun, ended, there) -> None:
             if steps > 1:
                 last = (1 * moved.sel(name=u)).rolling(snapshot=steps).sum()
                 row = (last - rest.sel(name=u)).isel(**later)
-                rows(f"{word}-time-{u}", row <= 0, there.sel(name=u))
+                rows(f"{word}-time-{u}", row <= 0, each.sel(name=u).isel(**later))
 
 
 def _order(rows, on, built, chosen, there, ran) -> None:

@@ -422,6 +422,7 @@ def _component_rows(n, sns, comp: str) -> int:
             "mask_up": mask_up,
             "mask_down": mask_down,
             "mask_off": everywhere & ~no_up,
+            "active": everywhere,
         },
         size,
         p,

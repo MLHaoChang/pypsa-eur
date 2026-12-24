@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 
+import pandas as pd
 import pypsa
 import pytest
 
@@ -14,10 +15,17 @@ P = 10.0
 BUY = 100.0
 
 
-def _net(load, unit, *, kind="Generator", modules=2, plant=None, power=None):
+def _net(
+    load, unit, *, kind="Generator", modules=2, plant=None, power=None, periods=False
+):
     """Modules of 10 MW at cost 1 beside bought power at 100: as units of their own, or as one ``plant`` of a fixed
-    size ("fixed") or one that the solve builds at 2 per MW ("built")."""
+    size ("fixed") or one that the solve builds at 2 per MW ("built"). With ``periods`` the load is half of 2030 and
+    half of 2040."""
     n = pypsa.Network(snapshots=range(len(load)))
+    if periods:
+        hours = range(len(load) // 2)
+        n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], hours]))
+        n.investment_periods = [2030, 2040]
     n.add("Bus", ["b", "fuel"])
     n.add("Load", "l", bus="b", p_set=list(load))
     n.add("Generator", "buy", bus="b", p_nom=1000.0, marginal_cost=BUY)
@@ -279,6 +287,49 @@ def test_what_ran_the_hour_before_is_held_to_the_limit_of_that_hour():
     unit = {"ramp_limit_up": 0.8, "ramp_limit_down": 0.8}
     cost, plan = _solve(_net([10.0, 5.0], unit, power=[1.0, 0.5], plant="fixed"))
     assert (cost, plan) == (pytest.approx(15.0), [10.0, 5.0])
+
+
+#: In service in both periods, only in 2030, only from 2040.
+STAYS = {"build_year": 2020, "lifetime": 50.0}
+RETIRES = {"build_year": 2020, "lifetime": 15.0}
+LATER = {"build_year": 2040, "lifetime": 50.0}
+
+
+@pytest.mark.parametrize("plant", ["fixed", "built"])
+@pytest.mark.parametrize(
+    "life, fixed, bought", [(STAYS, 116.0, 0), (RETIRES, 6056.0, 60), (LATER, 0, 56)]
+)
+def test_with_two_periods_the_plant_runs_while_it_is_in_service(
+    life, fixed, bought, plant
+):
+    """The second pass on #3333: the solve failed, and a plant that retires had to stop before its last hour."""
+    load = [12.0, 14.0, 16.0, 14.0, 12.0, 14.0, 16.0, 18.0]
+    unit = {"ramp_limit_up": 0.2, "ramp_limit_down": 0.2, **life}
+    unit |= {"ramp_limit_start_up": 0.6, "ramp_limit_shut_down": 0.6}
+    kw = {"multi_investment_periods": True}
+    n = _net(load, unit, plant=plant, periods=True)
+    cost, plan = _solve(n, **kw)
+    apart = _solve(_net(load, unit, plant=_apart(plant), periods=True), **kw)[0]
+    assert cost == pytest.approx(apart)
+    if plant == "fixed" and fixed:
+        assert cost == pytest.approx(fixed)
+    assert n.generators_t.p["buy"].sum() == pytest.approx(bought)
+
+
+@pytest.mark.parametrize("plant", ["fixed", "built"])
+@pytest.mark.parametrize("life", [STAYS, RETIRES, LATER])
+@pytest.mark.parametrize("seed", range(4))
+def test_with_two_periods_a_plant_costs_what_its_modules_cost_apart(seed, life, plant):
+    load, unit, how = _random_case(seed)
+    how |= {"periods": True}
+    apart, whole = (
+        _solve(
+            _net(load, {**unit, **life}, plant=built, **how),
+            multi_investment_periods=True,
+        )[0]
+        for built in (_apart(plant), plant)
+    )
+    assert whole == pytest.approx(apart, abs=1e-3)
 
 
 @pytest.mark.parametrize("seed", range(4))
