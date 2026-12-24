@@ -188,3 +188,48 @@ def test_two_buses_behind_one_transformer_help_each_other_past_it(hub):
                 else:
                     nets[p.parent] += here
             assert max(left, 0.0) == pytest.approx(short, abs=1e-3)
+
+
+def _two_ways(kind, *, rate):
+    """From "mv" to "it" without a loss, and beside it a Link of 90 %."""
+    n = _site(("poor", "mv", "it", {"efficiency": 0.9}))
+    if kind == "link":
+        n.add(
+            "Link",
+            "good",
+            bus0="mv",
+            bus1="it",
+            p_nom=30.0,
+            p_min_pu=-1.0,
+            carrier="AC",
+        )
+        n.links["outage_rate_value"] = [float("nan"), rate]
+        n.links["mttr_hours"] = 8.0
+    else:
+        n.add("Line", "good", bus0="mv", bus1="it", s_nom=30.0, x=0.1, r=0.0)
+    return n
+
+
+def test_a_way_without_loss_that_can_fail_does_not_hide_the_poorer_one():
+    """GK A2 (14)."""
+    [part] = _losses(_two_ways("link", rate=0.01)).parts
+    assert np.allclose(part.into, 1.0) and np.allclose(part.worst[0], 0.9)
+    # What can't fail in the study joins its ends.
+    assert _losses(_two_ways("link", rate=0.0)) is None
+    assert _losses(_two_ways("link", rate=float("nan"))) is None
+    assert _losses(_two_ways("line", rate=None)) is None
+    # As a feeder of a section that must stay on it counts as out without data.
+    n = _two_ways("link", rate=float("nan"))
+    n.buses["eh_critical"] = n.buses.index == "it"
+    assert _losses(n).parts[0].worst is not None
+
+
+def test_a_way_without_loss_that_can_fail_joins_where_no_poorer_one_stands_beside_it():
+    n = _site(("feeder", "mv", "it", {"efficiency": 0.95}))
+    n.add("Bus", "far", carrier="AC")
+    n.add(
+        "Link", "good", bus0="it", bus1="far", p_nom=30.0, p_min_pu=-1.0, carrier="AC"
+    )
+    n.links["outage_rate_value"], n.links["mttr_hours"] = [float("nan"), 0.01], 8.0
+    [part] = _losses(n).parts
+    assert part.buses == {"it", "far"} and part.worst is None

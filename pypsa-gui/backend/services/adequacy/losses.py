@@ -24,6 +24,9 @@ electrolyser) are demand, not losses.
 **The reference** is the part joined without any loss that holds the most
 supply, the same for the whole study.
 
+A way without a loss joins its ends, but not where it can fail and a poorer way
+stands beside it: then it is one of several ways.
+
 **Several ways.** Which of them carries the power changes with the outages. The
 share is that of the way that loses least; ``Part.worst`` has that of the open
 way that loses most, for the upper end of a result. In a loop of more than
@@ -255,7 +258,7 @@ def site_losses(
     plain = branch_shares(n, set(buses), lambda *_: float("inf"))
     if not any(loses(s) for w in plain.values() for s in w.values()):
         return None
-    node = _joined(buses, plain)
+    node = _joined(buses, plain, _beside_a_loss(n, buses, plain, loses))
     groups: dict = {}
     for b in buses:
         groups.setdefault(node[b], []).append(b)
@@ -347,12 +350,56 @@ def site_losses(
     return Losses(frozenset(groups[reference]), parts, resistive, tuple(sorted(meshes)))
 
 
-def _joined(buses, shares) -> dict:
+def _may_fail(n) -> set:
+    """The Links that can be out in a study: by their outage data, and without
+    any as well where a bus must stay on, since a feeder counts as out then."""
+    from services.adequacy.occurrence import resolve_outage_params
+
+    if n.links.empty:
+        return set()
+    found = resolve_outage_params(n, "links")
+    known = found["source"] != "missing"
+    out = known & ~(found["rate"] == 0.0)
+    marks = n.buses.get("eh_critical")
+    if marks is not None and any(str(x).lower() in ("true", "1", "1.0") for x in marks):
+        out |= ~known
+    return {str(x) for x in found.index[out]}
+
+
+def _beside_a_loss(n, buses, shares, loses) -> set:
+    """The branches without a loss that can fail and have a poorer way beside
+    them: they join nothing."""
+    import networkx as nx
+
+    may = _may_fail(n)
+    fails = {x for x in shares if x[0] == "links" and x[1] in may}
+    fails = {x for x in fails if not any(loses(s) for s in shares[x].values())}
+    if not fails:
+        return set()
+    node = _joined(buses, shares, fails)
+    graph = nx.Graph()
+    here: dict = {}
+    for branch, ways in shares.items():
+        for (a, b), share in ways.items():
+            if node[a] != node[b]:
+                pair = frozenset((node[a], node[b]))
+                graph.add_edge(node[a], node[b])
+                here.setdefault(pair, set()).add((branch, loses(share)))
+    out = set()
+    for block in nx.biconnected_components(graph):
+        inside = set().union(*(x for pair, x in here.items() if pair <= block))
+        if any(lossy for _branch, lossy in inside):
+            out |= {branch for branch, _lossy in inside} & fails
+    return out
+
+
+def _joined(buses, shares, apart=frozenset()) -> dict:
     """``{bus: the first of the buses it is joined to}`` without a loss in every
-    step, both ways."""
+    step, both ways, by a branch that is not in ``apart``."""
     free = {
         way
-        for ways in shares.values()
+        for branch, ways in shares.items()
+        if branch not in apart
         for way, share in ways.items()
         if (share == 1.0).all()
     }

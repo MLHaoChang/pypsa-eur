@@ -637,3 +637,35 @@ def test_a_cut_off_section_over_two_boards_lowers_no_loss_outside(ohm):
     n.links.loc["crit_feeder", ["bus0", "p_min_pu"]] = ["board", -1.0]
     got = _certified(n)
     assert 60.0 < got["mc_lole_h"] < 120.0 and got["verdict"] == "fail"
+
+
+@pytest.mark.parametrize("ohm, short", [(0.306, True), (0.19, False)])
+def test_what_a_cut_off_section_loses_counts_in_its_expected_hours(ohm, short):
+    """GK A2 (14): 9.8 MW behind a cable of 97 % and a set of 10 MW, feeder out 1 % of the year: 0.1 MW short then.
+    With 98.1 %: enough."""
+    n = _section_with_a_set(hub=100.0, town=50.0, ohm=ohm)
+    n.generators.at["own", "p_nom"] = 10.0
+    n.loads.at["hospital", "p_set"] = 9.8
+    hours = _certified(n)["mc_lole_h"]
+    assert 60.0 < hours < 120.0 if short else hours == 0.0
+
+
+@pytest.mark.parametrize("over", ["feeder", "line and feeder"])
+def test_a_feeder_without_loss_that_fails_leaves_the_poorer_one(over):
+    """GK A2 (14): 60 MW of load, sets of 60.5 MW. While the good feeder is out, the one of 90 % needs 61.11 MW."""
+    from tests.test_adequacy_feeder_sizes import _second
+    from tests.test_energy_hub_critical_feeder import _hub_with_one_critical_feeder
+
+    n = _hub_with_one_critical_feeder()
+    n.generators["p_nom"] = 30.25
+    n.links.loc["import_poc", "p_nom"] = 0.001
+    n.links["p_min_pu"] = [0.0, -1.0]
+    _second(n, efficiency=0.9)
+    if over != "feeder":
+        n.add("Bus", "mid", carrier="AC")
+        n.buses["eh_critical"] = n.buses.index == "crit"
+        n.buses["v_nom"] = 10.0
+        n.add("Line", "joint", bus0="island", bus1="mid", s_nom=100.0, x=0.1, r=0.0)
+        n.links.at["crit_feeder", "bus0"] = "mid"
+    got = _certified(n)
+    assert got["verdict"] != "pass" and got["lole_ci"][1] >= 87.6

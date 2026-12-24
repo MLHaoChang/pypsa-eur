@@ -484,3 +484,18 @@ def test_plans_that_differ_only_in_their_starts_share_no_stored_result(cache):
     never, some, more = (read(_site(units, load, p)) for p in (0.0, 0.01, 0.02))
     assert len({never, some, more}) == 3
     assert some == read(_site(units, load, 0.01))
+
+
+@pytest.mark.parametrize("feeder, chance", [(0.0, 0.3), (1000.0, 0.0)])
+def test_a_cut_off_section_does_not_stand_in_for_sets_of_the_site(feeder, chance):
+    """GK A2 (14): the section's set of 20 MW has 10 left that can't leave, so the site needs both of its own for
+    30 MW, and each may fail to start. With the feeder in, one of them stands by."""
+    units = [_set("own", 20.0), _set("a", 20.0), _set("b", 20.0)]
+    one = np.array([0.0, 0.0, 1.0])
+    site = _site(units, 40.0 * one, [1e-12, 0.3, 0.3])
+    pocket = PocketSpec(
+        "ward", (("f", 0.0, 1.0),), 10.0 * one, units=("own",),
+        feeder_mw=(np.full(3, feeder),), back_mw=(np.full(3, feeder),),
+    )  # fmt: skip
+    lole, _ = simulate(replace(site, pockets=(pocket,)), draws=20000, seed=1)
+    _near(lole, 1 - 0.7**2 if chance else 0.3**2)

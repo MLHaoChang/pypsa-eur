@@ -1974,10 +1974,14 @@ class _PocketRun:
         ``plain``: its load less its own units (``lossy_run``)."""
         return plain
 
+    def asks(self, k: int, h: int) -> float:
+        """The pocket's load with the most its own cables lose."""
+        p = self.pockets[k]
+        return float((p.load if p.lossy_load is None else p.lossy_load)[h])
+
     def lacks(self, k: int, h: int):
         """MW the pocket's units have to give at least for its own load."""
-        p = self.pockets[k]
-        return (float(p.needs[h]) - self._carried(k, h)
+        return (self.asks(k, h) - self._carried(k, h)
                 - self.own_t[k][h].astype(np.float64))
 
     def _mine(self) -> list:

@@ -667,15 +667,29 @@ class PartRun(_PocketRun):
         )
         return deficit + lost
 
-    def lost_without(self, h: int, mw):
+    def lost_without(self, h: int, mw, apart, of_sections):
         """MW lost in step ``h`` when the units give ``mw[j]`` less in each part:
-        what the generators that still have to start must cover as well."""
+        what the generators that still have to start must cover as well.
+        ``apart``: ``starts.Run._apart``'s; ``of_sections``: ``mw`` of the
+        sections in several parts, as in ``section_t``."""
         self.into = [float(p.into[h]) for p in self.parts]
         self.back = [float(p.back[h]) for p in self.parts]
         nets = [
             float(p.load[h]) - self.part_t[j][h] + less - self.arrives.get(j, 0.0)
             for j, (p, less) in enumerate(zip(self.parts, mw))
         ]
+        for k, (held, net, plain) in apart.items():
+            for j, i, x in self.split_up.get(k, ()):
+                piece = self._piece(i, x, h) + of_sections[i]
+                nets[j] = nets[j] - np.where(held, piece, 0.0)
+            for j, here in enumerate(self.holds):
+                if k in here:
+                    nets[j] = nets[j] - np.where(held, plain, 0.0)
+            at = self.top.get(
+                k, next((j for j, x in enumerate(self.holds) if k in x), None)
+            )
+            if at is not None:
+                nets[at] = nets[at] + np.where(held, net, 0.0)
         return self._through(h, nets)[1]
 
     def _allowed(self, j: int, deficit, lack: bool):

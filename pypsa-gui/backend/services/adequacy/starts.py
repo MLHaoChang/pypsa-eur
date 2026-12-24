@@ -422,15 +422,25 @@ class Run:
         mw = self.mw[:, h, None]
         here = self.up[h] & self.here[:, None] & (mw > 0.0)
         need = deficit + (mw * here).sum(axis=0)
-        if self.of_part:
-            less = [(mw * here)[mine].sum(axis=0) for mine in self.of_part]
-            need = need + self.pockets.lost_without(h, less)
         now = np.zeros_like(here)
         for k, mine in enumerate(self.of_pocket):
             if mine.size:
                 lacks = self.pockets.lacks(k, h) + (mw * here)[mine].sum(axis=0)
                 self._cover(mine, lacks, h, here, now, call)
-        self._cover(range(self.p.size), need, h, here, now, call)
+        less = [(mw * here)[mine].sum(axis=0) for mine in self.of_part]
+        of_sections = [(mw * here)[mine].sum(axis=0) for mine in self.of_section]
+        while True:
+            # What a section on its own needs or can't send is not the site's.
+            apart = self._apart(h, mw, here, now)
+            asked = need
+            for held, net, plain in apart.values():
+                asked = asked + np.where(held, net - plain, 0.0)
+            if self.of_part:
+                asked = asked + self.pockets.lost_without(h, less, apart, of_sections)
+            before = now.copy()
+            self._cover(range(self.p.size), asked, h, here, now, call)
+            if not apart or (now == before).all():
+                break
         away = self.struck | self.blocked
         lost = mw * (here & away & ~now)
         if self.pockets is not None:
@@ -452,6 +462,23 @@ class Run:
         if self.groups:
             self._shared_repairs(h)
         return deficit + out
+
+    def _apart(self, h: int, mw, here, now) -> dict:
+        """Per pocket that the site can't feed in full, or whose surplus can't
+        all leave with the sets that run ``now``: ``(in which draws, MW it takes
+        from the site, MW that adding its load and supply up counts instead)``."""
+        out = {}
+        for k, mine in enumerate(self.of_pocket):
+            pocket = self.pockets
+            own = pocket.own_t[k][h] - (mw * (here & ~now))[mine].sum(axis=0)
+            net = np.minimum(
+                np.maximum(pocket.asks(k, h) - own, -pocket._back(k, h)[0]),
+                pocket._carried(k, h),
+            )
+            held = net != pocket.asks(k, h) - own
+            if held.any():
+                out[k] = held, net, float(pocket.pockets[k].load[h]) - own
+        return out
 
     def _shared_repairs(self, h: int) -> None:
         rng = self.shared if self.counted[h] else self.shared_before
