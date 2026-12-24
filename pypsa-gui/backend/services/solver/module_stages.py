@@ -86,9 +86,14 @@ def plan_caveat(n) -> str | None:
     left = (getattr(n, "meta", None) or {}).get(META_KEY)
     if not left:
         return None
+    from services.adequacy.rare_outages import quoted
+
+    share = f"{left['gap']:.1%}"
+    much = "is less than 0.1%" if share == "0.0%" else f"may be up to {share}"
     return (
-        f"The search ran out of time: the best plan may be up to {left['gap']:.1%} cheaper than this one "
-        f"({left['plants']}, planned module by module). A longer time limit for the solve may find it."
+        f"The search ran out of time: the best plan {much} cheaper than this one. The modules of "
+        f"{quoted(left['plants'])} are planned one by one, which takes long. A longer time limit for the solve may "
+        "find a better plan."
     )
 
 
@@ -116,8 +121,7 @@ class _Stages:
         self._say(cost, bound)
         proven = False
         if self._left() > 1.0 or not np.isfinite(cost):
-            searched = self._one_by_one(counts)
-            proven = searched[1] == "optimal"
+            searched, proven = self._one_by_one(counts)
             if self._cost(searched) <= cost:
                 status, cost = searched, self._cost(searched)
             else:
@@ -134,7 +138,7 @@ class _Stages:
         # With every whole number given there is none to look for: a linear problem, for which presolve is right.
         for k in fixed:
             self.m.variables[k].relax()
-        options = {k: v for k, v in self.options.items() if k != self.time_key}
+        options = self._untimed()
         if self.solver == "highs":
             options["presolve"] = "choose"
         try:
@@ -149,25 +153,43 @@ class _Stages:
                 self.m.variables[k].unrelax()
             self._hold(free)
 
-    def _one_by_one(self, counts) -> tuple[str, str]:
-        """Stage 3. Again with more modules where a plant without a size limit takes all that it has here."""
+    def _one_by_one(self, counts) -> tuple[tuple[str, str], bool]:
+        """Stage 3; also whether its plan is the best one. A plant of a fixed size has all its modules here: with a
+        minimum down time they take turns, so a plan can need many more than ever run at once. One that the solve
+        sizes gets more where it takes all that it has, or where there is no plan."""
+        for x, c in zip(self.plants, counts, strict=True):
+            c["number"] = c["number"].where(x.sized, x.limit).astype(int)
+        kept = None
         while True:
+            self._write(counts)
             status = self.run(**self._options())
-            if not self._has_plan(status):
-                return status
-            more = False
+            if kept is not None and self._cost(status) > kept[0]:
+                # Out of time with more modules: the plan with fewer.
+                for c, number in zip(counts, kept[1], strict=True):
+                    c["number"] = number
+                self._write(counts)
+                free = self._hold(self._given(kept[2]))
+                status = self.run(**self._untimed())
+                self._hold(free)
+                return status, False
+            found, more = self._has_plan(status), False
+            if found:
+                numbers = [c["number"] for c in counts]
+                kept = self._cost(status), numbers, self._whole_numbers()
             for x, c in zip(self.plants, counts, strict=True):
                 if not x.sized.any():
                     continue
-                built = self._read(f"{x.comp}-n_mod").reindex(c["number"].index)
-                full = x.sized & (built > c["number"] - 0.5) & (c["number"] < x.limit)
-                c["number"] = c["number"].where(
-                    ~full, np.minimum(2 * c["number"], x.limit)
-                )
+                if found:
+                    built = self._read(f"{x.comp}-n_mod").reindex(c["number"].index)
+                    full = built > c["number"] - 0.5
+                else:
+                    full = c["number"] < c["enough"]
+                full &= x.sized & (c["number"] < x.limit)
+                twice = np.minimum(2 * c["number"], x.limit)
+                c["number"] = c["number"].where(~full, twice).astype(int)
                 more |= bool(full.any())
             if not more or self._left() < 1.0:
-                return status
-            self._write(counts)
+                return status, status[1] == "optimal" and not more
 
     # ── the plan of stage 1 ───────────────────────────────────────────────────
 
@@ -190,7 +212,11 @@ class _Stages:
             sized = names[x.sized.to_numpy()]
             built = self._read(f"{x.comp}-n_mod").reindex(sized).reindex(names)
             built = built.fillna(0.0).round().astype(int)
-        used = pd.concat([on.max(), built, before], axis=1).max(axis=1)
+        # A module that stopped is not there for a start until its minimum down time is over.
+        last = {u: max(int(x.rows["times"]["down"][u]), 1) for u in names}
+        held = {u: stopped[u].rolling(last[u], min_periods=1).sum() for u in names}
+        busy = (on + pd.DataFrame(held)).max()
+        used = pd.concat([busy, built, before], axis=1).max(axis=1)
         # Some to spare: modules planned one by one may need more than the plant as a whole.
         number = np.minimum(x.limit, np.maximum(used + 2, np.ceil(1.5 * used)))
         return {
@@ -201,6 +227,8 @@ class _Stages:
             "before": before,
             "built": built,
             "number": number.astype(int),
+            # With a module for every start, no minimum down time stands in the way of a plan.
+            "enough": before + started.sum() + 2,
         }
 
     def _write(self, counts) -> None:
@@ -217,12 +245,7 @@ class _Stages:
 
     def _fixed(self, whole, counts) -> dict[str, tuple[Any, Any]]:
         """Both bounds of every whole-number decision, for stage 2."""
-        found = {}
-        for k, value in whole.items():
-            v = self.m.variables[k]
-            held = value.reindex_like(v.lower)
-            known = held.notnull()
-            found[k] = v.lower.where(~known, held), v.upper.where(~known, held)
+        found = self._given(whole)
         for x, c in zip(self.plants, counts, strict=True):
             on, begun = _by_module(c, x)
             for k, value in (("status", on), ("start_up", begun)):
@@ -251,6 +274,16 @@ class _Stages:
                 found[name] = (v.lower.copy(data=held.astype(float)),) * 2
         return found
 
+    def _given(self, whole) -> dict[str, tuple[Any, Any]]:
+        """Both bounds that hold each of these decisions at its value."""
+        found = {}
+        for k, value in whole.items():
+            v = self.m.variables[k]
+            held = value.reindex_like(v.lower)
+            known = held.notnull()
+            found[k] = v.lower.where(~known, held), v.upper.where(~known, held)
+        return found
+
     def _hold(self, bounds) -> dict[str, tuple[Any, Any]]:
         """Set these bounds; the ones they had."""
         had = {}
@@ -265,6 +298,9 @@ class _Stages:
     def _options(self) -> dict[str, Any]:
         left = max(1.0, self._left())
         return self.options | ({self.time_key: left} if self.time_key else {})
+
+    def _untimed(self) -> dict[str, Any]:
+        return {k: v for k, v in self.options.items() if k != self.time_key}
 
     def _left(self) -> float:
         return self.ends - time.monotonic()
@@ -295,14 +331,14 @@ class _Stages:
 
     # ── what the user reads ───────────────────────────────────────────────────
 
-    def _names(self) -> str:
-        return ", ".join(str(u) for x in self.plants for u in x.limit.index)
+    def _names(self) -> list[str]:
+        return [str(u) for x in self.plants for u in x.limit.index]
 
     def _say(self, cost, bound) -> None:
         logger.warning(
             "%s: the modules are now planned one by one, which can take long for many hours. A plan that they can run "
             "is found%s; a time limit for the solve ends the search and keeps the best plan",
-            self._names(),
+            ", ".join(self._names()),
             f", and the best one may be up to {_share(cost, bound):.2%} cheaper"
             if np.isfinite(cost)
             else " only so",

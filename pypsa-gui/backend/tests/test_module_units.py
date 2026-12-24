@@ -61,7 +61,7 @@ def _solve(n, **kw):
     p = (
         n.links_t.p0
         if len(n.links)
-        else n.generators_t.p.filter(like="u").drop(columns="buy")
+        else n.generators_t.p.filter(like="u").drop(columns="buy", errors="ignore")
     )
     return n.objective, p.sum(axis=1).round(6).tolist()
 
@@ -380,6 +380,54 @@ def _searches(monkeypatch) -> list:
 HARD = 6
 
 
+#: One module's load, every second hour. A module that stopped is not back for the next load, so the modules take turns.
+TURNS = [10.0, 0.0] * 8
+TURNING = {"ramp_limit_up": 0.2, "ramp_limit_down": 0.2, "min_down_time": 8}
+
+
+@pytest.mark.parametrize("buys", [True, False])
+@pytest.mark.parametrize("plant", ["fixed", "built"])
+def test_modules_that_take_turns_are_all_there(plant, buys):
+    """Eight loads of 10 MWh at 1: 80, from five of the six modules. One module ran at a time, and the plant got only
+    three: 2,060, or no plan without bought power (the second pass on #3333)."""
+    found = []
+    for how in (plant, _apart(plant)):
+        n = _net(TURNS, TURNING, plant=how, modules=6)
+        if not buys:
+            n.remove("Generator", "buy")
+        found.append(_solve(n)[0])
+    assert found[0] == pytest.approx(found[1])
+    if plant == "fixed":
+        assert found[0] == pytest.approx(80.0)
+
+
+def _turning_case(seed):
+    """5 to 7 modules that stay off for long: more of them are needed than ever run at once."""
+    pick = random.Random(seed).choice
+    modules, hours = pick([5, 6, 7]), pick([8, 10, 12])
+    load = [float(pick([0, 0, 4, 10, 10, 14, 20])) for _ in range(hours)]
+    unit = {"p_min_pu": pick([0.3, 0.4]), "min_down_time": pick([4, 6, 8, 10])}
+    unit["min_up_time"] = pick([0, 0, 2])
+    unit["start_up_cost"] = pick([0, 0, 5])
+    for key in ("ramp_limit_up", "ramp_limit_down"):
+        unit[key] = pick([0.1, 0.2, 0.3])
+    for key in ("ramp_limit_start_up", "ramp_limit_shut_down"):
+        unit[key] = pick([0.7, 1.0])
+    return load, unit, modules
+
+
+#: With too few modules, 58 of the first 150 plants of a fixed size cost too much, these three among them.
+@pytest.mark.parametrize("plant", ["fixed", "built"])
+@pytest.mark.parametrize("seed", [0, 1, 3, 62, 122])
+def test_many_modules_with_a_long_down_time_cost_what_separate_units_do(seed, plant):
+    load, unit, modules = _turning_case(seed)
+    found = [
+        _solve(_net(load, unit, plant=how, modules=modules))[0]
+        for how in (plant, _apart(plant))
+    ]
+    assert found[0] == pytest.approx(found[1])
+
+
 def test_the_modules_are_searched_only_where_the_first_plan_does_not_suit_them(
     monkeypatch,
 ):
@@ -403,7 +451,7 @@ def test_out_of_time_the_modules_can_run_the_plan_and_the_user_reads_how_far_it_
     n = _net(load, unit, plant=plant, **how)
     cost, plan = _solve(n)
     left = n.meta[module_stages.META_KEY]
-    assert left["plants"] == "u" and best < cost
+    assert left["plants"] == ["u"] and best < cost
     assert cost * (1 - left["gap"]) <= best + 1e-6
     assert f"up to {left['gap']:.1%} cheaper" in module_stages.plan_caveat(n)
     # Units of their own can run it: the same output of all, the same cost.
@@ -439,18 +487,55 @@ def test_a_plant_without_a_size_limit_costs_what_its_modules_cost_apart(seed):
     assert cost == pytest.approx(apart, abs=1e-3)
 
 
-def test_a_plant_that_needs_more_modules_than_the_first_plan_gets_them(monkeypatch):
-    plain = module_stages._Stages._counts
+def _with_one_module(monkeypatch) -> list:
+    """Each plant starts with one module, too few for its plan; one entry for each run of the search."""
+    counts, options = module_stages._Stages._counts, module_stages._Stages._options
+    runs = []
 
     def one(self, x):
-        found = plain(self, x)
-        found["number"][:] = 1
+        found = counts(self, x)
+        found["number"][:] = found["built"][:] = 1
         return found
 
+    def counted(self):
+        runs.append(1)
+        return options(self)
+
     monkeypatch.setattr(module_stages._Stages, "_counts", one)
-    load, unit = [20.0, 20.0, 20.0], {"ramp_limit_up": 0.2}
-    n = _net(load, {**unit, "p_min_pu": 1.0}, plant="built")
-    assert _solve(n) == (pytest.approx(60.0 + 40.0), load)
+    monkeypatch.setattr(module_stages._Stages, "_options", counted)
+    return runs
+
+
+SLOWLY = {"ramp_limit_up": 0.2, "ramp_limit_down": 0.2}
+
+
+def test_a_plant_that_needs_more_modules_than_the_first_plan_gets_them(monkeypatch):
+    runs = _with_one_module(monkeypatch)
+    n = _net([20.0] * 3, SLOWLY, plant="built")
+    assert _solve(n) == (pytest.approx(60.0 + 40.0), [20.0] * 3)
+    assert len(runs) == 2
+
+
+def test_also_without_a_plan_a_plant_gets_more_modules(monkeypatch):
+    runs = _with_one_module(monkeypatch)
+    n = _net([20.0] * 3, SLOWLY, plant="built")
+    n.remove("Generator", "buy")
+    assert _solve(n)[0] == pytest.approx(60.0 + 40.0) and len(runs) == 2
+
+
+def test_out_of_time_with_more_modules_the_plan_with_fewer_is_kept(monkeypatch):
+    """One module: 30 for its power, 20 to build it and 30 MWh bought. The time ends in the search with two."""
+    runs = _with_one_module(monkeypatch)
+    counted = module_stages._Stages._options
+
+    def options(self):
+        return counted(self) | ({"time_limit": 0.0} if len(runs) == 2 else {})
+
+    monkeypatch.setattr(module_stages._Stages, "_options", options)
+    n = _net([20.0] * 3, SLOWLY, plant="built")
+    assert _solve(n) == (pytest.approx(3050.0), [10.0] * 3) and len(runs) == 2
+    assert n.generators.p_nom_opt["u"] == 10.0
+    assert module_stages.plan_caveat(n) is not None
 
 
 def test_without_a_plan_for_the_given_starts_the_modules_are_searched(monkeypatch):

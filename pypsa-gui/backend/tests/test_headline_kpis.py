@@ -1373,6 +1373,13 @@ def test_the_cost_says_when_the_search_for_its_plan_ran_out_of_time(windy, clien
 
     solve(windy)
     assert not cards(client)[1]["system_cost"].get("caveat")
-    windy.network.meta[module_stages.META_KEY] = {"plants": "chp", "gap": 0.034}
+    windy.network.meta[module_stages.META_KEY] = {"plants": ["chp"], "gap": 0.034}
+    assert cards(client)[1]["system_cost"]["caveat"] == (
+        "The search ran out of time: the best plan may be up to 3.4% cheaper than this one. The modules of “chp” are "
+        "planned one by one, which takes long. A longer time limit for the solve may find a better plan."
+    )
+    left = {"plants": [f"chp {k}" for k in range(1, 8)], "gap": 0.0004}
+    windy.network.meta[module_stages.META_KEY] = left
     said = cards(client)[1]["system_cost"]["caveat"]
-    assert "up to 3.4% cheaper" in said and "chp" in said
+    assert "the best plan is less than 0.1% cheaper than this one." in said
+    assert "“chp 4”, “chp 5” and 2 more are planned" in said and "chp 6" not in said
