@@ -1750,15 +1750,19 @@ def _project_ctx(record):
     )
 
 
-def _pilot(goal_host, session, site, monkeypatch, left=None):
+def _pilot(goal_host, session, site, monkeypatch, left=None, tank_mwh=100_000.0):
     import uuid
 
     from services import run_handover
+    from services.adequacy import site_fuel
     from tests.test_harness_run_report_handoff import runner as run_runner
     from tests.test_harness_runner import Clicks, mail
     from tests.test_run_intake_grant import _new_task
 
     mail(monkeypatch)
+    # The user's entries for the tank, which the template leaves empty (E4-43).
+    said = {"fuel_tank_mwh": (tank_mwh, False), "fuel_delivery_h": (24.0, False)}
+    monkeypatch.setattr(site_fuel, "entered", lambda d: said if tank_mwh else {})
     name = f"Pilot {uuid.uuid4().hex[:6]}"
     view = start(
         request_id=f"v4-{uuid.uuid4().hex[:6]}",
@@ -1793,6 +1797,23 @@ def _pilot(goal_host, session, site, monkeypatch, left=None):
         with open(os.environ["V4_DUMP"], "w") as f:
             f.write(json.dumps({"record": record, "audit": audit}, default=str))
     return path, record, audit, clicks
+
+
+def test_a_pilot_with_no_tank_entered_stops_and_says_so(
+    goal_host, session, site, fake_report, monkeypatch
+):
+    """E4-43: the loop met its goal with fuel that never ends, so the run asks."""
+    _, record, _, _ = _pilot(goal_host, session, site, monkeypatch, tank_mwh=None)
+    run = record["run"]
+    assert (run["status"], run["stage"]) == ("needs_user", "result_gate")
+    (held,) = [
+        r
+        for r in run["stages"]["result_gate"]["gate"]["rules"]
+        if r["verdict"] != "pass" and r["severity"] == "block"
+    ]
+    assert held["reason"].startswith(
+        "the goal is met only if the fuel lasts through every outage. No tank size"
+    )
 
 
 def test_pilot_on_v4_runs_the_case_and_hands_off_its_figures(
