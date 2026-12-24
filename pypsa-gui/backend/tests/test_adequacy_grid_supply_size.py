@@ -253,16 +253,25 @@ def test_a_study_with_such_a_grid_is_out_of_date_and_one_without_stays(
 
 
 def test_what_the_report_itself_proves_needs_no_network():
+    """The grid's size alone is no cause here; what a battery does (revision 7) still needs the network."""
+
+    def grid_may_bind(record):
+        assert R.outdated(record) is True
+        return R._firm_grid_may_bind(record["report"], None)
+
+    assert grid_may_bind(_record(None, fleet_scope=_old_scope(_site(10.0)))) is True
+    assert grid_may_bind(_record(None, fleet_scope={"mode": "whole_network"})) is False
+    shut = _site(500.0)
+    shut.links.loc["tie", "p_max_pu"] = 0.0
+    assert grid_may_bind(_record(shut)) is False
+    # A grid with outage data was always counted at its size.
+    assert grid_may_bind(_record(_site(10.0, rate=0.1))) is False
     # The network at hand, whose own grid is too small, only shows that no storage is there (revision 10, E4-35).
     small = _site(10.0)
     whole = {"mode": "whole_network"}
     assert R.outdated(_record(None, fleet_scope=whole), small) is False
-    shut = _site(500.0)
-    shut.links.loc["tie", "p_max_pu"] = 0.0
     assert R.outdated(_record(shut), small) is False
-    # A grid with outage data was always counted at its size.
     assert R.outdated(_record(_site(10.0, rate=0.1)), small) is False
-    assert R.outdated(_record(shut)) is True
 
 
 @pytest.mark.parametrize("scope", ["text", 3, [1], {}, {"mode": "hub_side"},

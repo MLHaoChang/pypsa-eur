@@ -494,6 +494,7 @@ def with_rare_outages(
 
     1. With several of them, once with an outage of every one in every draw. Where one more outage never shortens a
        shortfall (``_stores_alike``), the chance x its upper end bounds each line, whichever others are out as well.
+       Not where the battery rule applies: an outage of the grid connection lets the batteries help.
     2. With each one alone, largest line first. That run hardly holds the others, so the lines of those still to come
        go on its upper end; a draw with two of them counts in the line of the first.
 
@@ -501,7 +502,7 @@ def with_rare_outages(
 
     ``stop_event``: set, no further run starts. A run that raises ``BatchStopped`` or comes back with fewer draws is
     thrown away. The lines it would have lowered stay as they are."""
-    from services.adequacy.mc import BatchStopped
+    from services.adequacy.mc import BatchStopped, rule_applies
 
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
@@ -530,7 +531,8 @@ def with_rare_outages(
         return (again, lines) if int(again["n_samples"]) >= draws else None
 
     runs_left = MAX_EXTRA_RUNS
-    if len(rare) > 1 and _stores_alike(_stores(inputs, areas)) and not settled(rare):
+    alike = _stores_alike(_stores(inputs, areas)) and not rule_applies(inputs)
+    if len(rare) > 1 and alike and not settled(rare):
         together = simulated(*_all_certain(inputs, areas, rare), rare)
         if together is None:
             return raise_upper_end(res, rare, inputs)
