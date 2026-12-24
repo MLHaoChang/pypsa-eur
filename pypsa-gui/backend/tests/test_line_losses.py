@@ -206,6 +206,21 @@ def _solved(n):
     return n
 
 
+@pytest.mark.parametrize("today, true", [(0.0, 0.40), (20.0, 0.10), (80.0, 0.40)])
+def test_one_line_for_80_mw_whatever_its_size_today(today, true):
+    """3 Ohm as entered. From 0 MW that is its resistance at any size; from 20 MW it is a quarter once built."""
+    n = _net(
+        load=80.0,
+        s_nom=today,
+        s_nom_extendable=True,
+        s_nom_max=300.0,
+        capital_cost=50.0,
+    )
+    _solve(n)
+    assert n.lines.at["ab", "s_nom_opt"] == pytest.approx(80.0 + true, abs=0.1)
+    assert _loss(n).tolist() == pytest.approx([true, true], abs=0.01)
+
+
 def test_a_line_of_size_0_keeps_its_typed_resistance():
     n = _sized(s_nom=0.0, capital_cost=1.0)
     _solve(n)
