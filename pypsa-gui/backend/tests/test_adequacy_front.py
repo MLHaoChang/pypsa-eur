@@ -1168,6 +1168,10 @@ def test_the_front_names_the_points_whose_range_leaves_an_outage_out(monkeypatch
     )
 
 
+#: The project's island settings, which hold the unit sizes (E4-56).
+ISLAND = {"generators": {}}
+
+
 def test_the_mc_takes_the_pack_boundary_and_the_zonal_engine(monkeypatch):
     import types
 
@@ -1182,8 +1186,9 @@ def test_the_mc_takes_the_pack_boundary_and_the_zonal_engine(monkeypatch):
         seen["pack"] = pack
         return None, BOUNDARY
 
-    def freeze(work, cfg, lock, overlay=None, boundary=None):
+    def freeze(work, cfg, lock, overlay=None, boundary=None, island=None):
         seen["freeze"] = (overlay, boundary)
+        seen["island"] = island
         return types.SimpleNamespace(mc_inputs=hub, zonal_inputs=Z, mc_error=None)
 
     def zonal(inputs, **kw):
@@ -1198,9 +1203,10 @@ def test_the_mc_takes_the_pack_boundary_and_the_zonal_engine(monkeypatch):
     monkeypatch.setattr(mc_zonal, "zonal_mc_adequacy", zonal)
     monkeypatch.setattr(mc, "mc_adequacy", single)
     pack = types.SimpleNamespace(import_overlay="OVERLAY")
-    out, err = fr._mc_point(_hand(), _cfg(), None, pack, 40, 3)
+    out, err = fr._mc_point(_hand(), _cfg(), None, pack, 40, 3, island=ISLAND)
     assert err is None
     assert seen["pack"] is pack and seen["freeze"] == ("OVERLAY", BOUNDARY)
+    assert seen["island"] is ISLAND
     assert seen["zonal"] == (
         Z,
         {"draws": 40, "max_draws": 40, "batch": 40, "seed": 3, "cov_target": 0.05},
@@ -1219,7 +1225,8 @@ def test_the_mc_without_a_pack_uses_the_single_area_engine(monkeypatch):
 
     def freeze(work, cfg, lock, **kw):
         # E7-02: the site's own side of a marked grid link, no carrier guess.
-        assert set(kw) == {"overlay"} and kw["overlay"].import_carriers == []
+        assert set(kw) == {"overlay", "island"}
+        assert kw["overlay"].import_carriers == [] and kw["island"] is ISLAND
         return types.SimpleNamespace(mc_inputs=hub, zonal_inputs=None, mc_error=None)
 
     monkeypatch.setattr(eh_stages, "freeze_fixed_plan", freeze)
@@ -1230,7 +1237,7 @@ def test_the_mc_without_a_pack_uses_the_single_area_engine(monkeypatch):
         return _mc_result(0.5)
 
     monkeypatch.setattr(mc, "mc_adequacy", single)
-    out, err = fr._mc_point(_hand(), _cfg(), None, None, 40, 3)
+    out, err = fr._mc_point(_hand(), _cfg(), None, None, 40, 3, island=ISLAND)
     assert err is None and out["below_floor"] is False
     assert seen["single"] == (
         hub,
