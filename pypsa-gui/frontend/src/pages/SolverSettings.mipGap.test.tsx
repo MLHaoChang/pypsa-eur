@@ -1,0 +1,30 @@
+// The precision of a plan with on/off units (E1-30): 0.1 % with process units until somebody sets it.
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import type { SolverConfig } from '../api/types'
+import { UnitCommitment } from './SolverSettings'
+
+const draft = (over: Partial<SolverConfig> = {}) => ({ mip_gap: 0.01, mip_time_limit_s: 0, ...over }) as SolverConfig
+
+describe('Solver settings: the MIP gap', () => {
+  it('marks a typed gap as chosen, also the default itself', () => {
+    const patch = vi.fn()
+    render(<UnitCommitment draft={draft({ mip_gap: 0.02 })} patch={patch} />)
+    fireEvent.change(screen.getByLabelText('MIP gap'), { target: { value: '0.01' } })
+    expect(patch).toHaveBeenCalledWith({ mip_gap: 0.01, mip_gap_chosen: true })
+  })
+
+  it('offers the way back only once a gap is chosen', () => {
+    const patch = vi.fn()
+    const view = render(<UnitCommitment draft={draft()} patch={patch} />)
+    expect(screen.queryByRole('button', { name: 'Use automatic' })).toBeNull()
+    view.rerender(<UnitCommitment draft={draft({ mip_gap: 0.005, mip_gap_chosen: true })} patch={patch} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Use automatic' }))
+    expect(patch).toHaveBeenCalledWith({ mip_gap: 0.01, mip_gap_chosen: false })
+  })
+
+  it('says how process units are planned', () => {
+    render(<UnitCommitment draft={draft()} patch={vi.fn()} />)
+    expect(screen.getByTestId('process-units-precision').textContent).toMatch(/real starts and stops, to 0\.1 %/)
+  })
+})
