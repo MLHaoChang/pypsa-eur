@@ -174,7 +174,7 @@ def test_a_load_on_any_bus_behind_the_connection_counts(folder):
     q, rows, _ = load_reactive.behind(n, "trafo")
     assert [r["load"] for r in rows] == ["dc", "it_load"] and q.tolist() == [32.0, 20.0]
     assert load_reactive.solve_tags(n, "trafo", folder)[0][0] == "it_load"
-    assert _note(n) is None
+    assert "between the connection and “it_load” draw" in _note(n)
 
 
 def test_a_link_that_draws_power_behind_the_connection_is_named(folder):
@@ -217,6 +217,50 @@ def test_a_grown_year_is_sized_for_its_own_mvar():
     assert grown == pytest.approx(size([50.0, 100.0]), rel=1e-6) and grown > size(
         [50.0, 50.0]
     )
+
+
+@pytest.mark.parametrize("static", [False, True])
+def test_a_stated_reactive_demand_grows_with_the_mw(static):
+    """GK's example: 50 MW and 20 Mvar that double are sized as 100 MW and 40 Mvar typed."""
+    from services.solver_service import SolverConfig
+
+    def size(mw, mvar, **kw):
+        n = _periodic(mw, [2030, 2035])
+        if static:
+            n.loads_t.q_set = n.loads_t.q_set.drop(columns="dc")
+            n.loads.at["dc", "q_set"] = mvar[0]
+        else:
+            n.loads_t.q_set["dc"] = mvar
+        before = n.loads_t.q_set.copy()
+        config = SolverConfig(
+            solve_strategy="myopic", multi_investment_periods=True, **kw
+        )
+        _run(n, config)
+        pd.testing.assert_frame_equal(n.loads_t.q_set, before)
+        return n.links.at["trafo", "statcom_q_ss_opt"]
+
+    grown = size([50.0, 50.0], [20.0, 20.0], load_scalers={"2030": 1.0, "2035": 2.0})
+    assert grown == pytest.approx(25.3, abs=0.1)
+    if not static:
+        assert size([50.0, 100.0], [20.0, 40.0]) == pytest.approx(grown, rel=1e-6)
+
+
+def test_growth_of_a_stated_demand_enters_the_fingerprint(folder):
+    def digest(q, scalers):
+        n = _periodic([50.0, 50.0], [2030, 2035])
+        n.loads_t.q_set["dc"] = q
+        config = {"multi_investment_periods": True, "load_scalers": scalers}
+        assert bool(load_reactive.grown_tags(n, config)) == bool(q and scalers)
+        ctx = SimpleNamespace(
+            network=n,
+            solver_state={"solver_config": config},
+            user_ts={},
+            storage_dir=folder,
+        )
+        return wt._network_input_fingerprint(ctx)
+
+    assert digest(20.0, {"2035": 2.0}) != digest(20.0, {})
+    digest(0.0, {"2035": 2.0})
 
 
 def test_the_comparison_has_no_grown_year(folder):
@@ -269,3 +313,14 @@ def test_another_grid_connection_does_not_lead_into_the_grid(folder, role):
     assert q.tolist() == pytest.approx([30.0, 18.0])
     assert "town" not in [r["load"] for r in rows]
     assert _note(n) is None
+
+
+def test_the_note_names_what_lies_between_the_connection_and_a_load(folder):
+    n = _it_hall()
+    assert _note(n) == (
+        "the reactive power that the transformers and cables between the connection and “it” draw is not counted, "
+        "so the converters and the STATCOM can be too small"
+    )
+    for k in range(6):
+        n.add("Load", f"h{k}", bus="it", p_set=1.0, q_set=0.1)
+    assert "“it”, “h0”, “h1”, “h2”, “h3” and 2 more draw" in _note(n)

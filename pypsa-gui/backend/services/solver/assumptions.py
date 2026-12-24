@@ -1062,6 +1062,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         # drift (the fifteenth finding). The gate and the per-(period, carrier,
         # column) rule are that module's, applied here in place with the same
         # snapshot-and-restore as before.
+        from services import load_reactive
         from services.adequacy.demand import load_scale_factors
         _factors = load_scale_factors(n, cfg)
         if _factors:
@@ -1074,9 +1075,10 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                 p_set.loc[_masks[period], col] = p_set.loc[_masks[period], col] * factor
                 applied.append(f"{period}/{carrier_key}/{col}×{factor:g}")
             if original_p_set is not None:
-                def _restore_p_set(orig=original_p_set):
-                    n.loads_t["p_set"] = orig
+                def _restore_p_set(orig=original_p_set, orig_q=n.loads_t["q_set"]):
+                    n.loads_t["p_set"], n.loads_t["q_set"] = orig, orig_q
                 undo_actions.append(("call", _restore_p_set))
+                n.loads_t["q_set"] = load_reactive.grown_q_set(n, _factors)
                 # Summarise — listing every (period, carrier, col) explosion in the
                 # log would be noisy on networks with many loads; collapse to
                 # unique (period, carrier) factor combos.

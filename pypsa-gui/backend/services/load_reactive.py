@@ -13,6 +13,7 @@ import functools
 import json
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 
@@ -30,6 +31,8 @@ logger = logging.getLogger(__name__)
 RESULT_KEY, CAMPUS_KEY = "ac_pf_load_mvar", "ac_pf_campus_pf"
 #: `campus_electrical_service`'s SUBDIR and CAMPUS_FILE; that module is too heavy to import for a solve's input hash.
 CAMPUS_PATH = ("campus_electrical", "campus_input.yaml")
+#: So many loads a sentence names.
+NAMED = 5
 NO_RULE = "this build has no rule for loads without reactive power, so they count as power factor 1"
 
 
@@ -238,6 +241,37 @@ def mark_imported(n, project_dir) -> None:
     n.loads[gl.Q_SET_SOURCE] = column.where(~n.loads.index.isin(names), gl.FROM_FILE)
 
 
+def grown_q_set(n, factors) -> pd.DataFrame:
+    """``loads_t.q_set`` with the Mvar the project states grown as the MW are (``factors``: `load_scale_factors`), so
+    that a load keeps its power factor. The sizing's rows read it; a new frame, ``n`` is not changed."""
+    q = n.loads_t["q_set"]
+    static = n.loads["q_set"]
+    names = {col for _, col, *_ in factors if col in n.loads.index}
+    fixed = [x for x in names if x not in q and static[x]]
+    q = q.reindex(columns=[*q.columns, *fixed]).astype(float)
+    q[fixed] = static[fixed].to_numpy(dtype=float)
+    period = q.index.get_level_values(0)
+    for at, col, _, factor in factors:
+        if col in q:
+            q.loc[period == at, col] *= factor
+    return q
+
+
+def grown_tags(n, config) -> list[list]:
+    """The growth factors that `grown_q_set` applies to Mvar the project states, for the solve's fingerprint."""
+    from services.adequacy.demand import load_scale_factors
+
+    if isinstance(config, dict):
+        config = SimpleNamespace(**config)
+    q = n.get_switchable_as_dense("Load", "q_set").fillna(0.0)
+    has = set(q.columns[(q != 0.0).any()])
+    return [
+        [str(at), col, factor]
+        for at, col, _, factor in load_scale_factors(n, config)
+        if col in has
+    ]
+
+
 def _solve_folder() -> Path | None:
     from services.pypsa_service import PyPSAService
 
@@ -307,6 +341,19 @@ def sizing_note(n, link: str, rows: list[dict], error: str | None) -> str | None
             f"connection is assumed ({each})"
         )
     buses = _buses_behind(n, link)
+    far = [
+        r["load"]
+        for r in rows
+        if n.loads.at[r["load"], "bus"] != n.links.at[link, "bus1"]
+    ]
+    if far:
+        shown = ", ".join(f"“{x}”" for x in far[:NAMED]) + (
+            f" and {len(far) - NAMED} more" if len(far) > NAMED else ""
+        )
+        said.append(
+            f"the reactive power that the transformers and cables between the connection and {shown} draw is not "
+            "counted, so the converters and the STATCOM can be too small"
+        )
     links = [x for x in gl.links_off_ac(n) if n.links.at[x, "bus0"] in buses]
     if links:
         each = ", ".join(f"“{x}”" for x in links)
