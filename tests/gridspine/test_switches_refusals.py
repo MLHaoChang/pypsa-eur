@@ -62,7 +62,8 @@ UNITS_ONLY = {
     "ingest/load_pf.py": {
         "load_mvar",
         "demand_sources",
-    },  # the loads' power factors, a table
+        "link_pf",
+    },  # the loads' and Links' power factors, a table
     "producers/campus.py": {"campus_hourly"},
     "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve", "supplier_rating"},
     "static/frequency.py": {"cold_gensets", "equipment"},
