@@ -11,8 +11,9 @@ board is ``kept``.
 
 The bays a design adds are its bays (``campus_bays``) less the bays that stand, never below 0. A bay stands for
 
-- a transformer, a cable or a compensation entry that the file marks as existing (compensation also when it names its
-  library entry, the rule ``campus_invest`` renews it by);
+- a transformer or a cable that the file marks as existing;
+- a compensation entry that names its library entry (the rule ``campus_invest`` renews it by) or the year it went into
+  service: the file has no other mark for one;
 - the part ``p_existing_mw`` of a unit;
 - the grid connection.
 
@@ -72,7 +73,7 @@ def standing_feeders(campus: dict, bus: str, built) -> dict:
             if part:
                 out[f] = (part * rated[f], part >= 1.0 - SHARE_TOL)
         elif f in comp:
-            if comp[f].get("existing") or comp[f].get("library_id"):
+            if comp[f].get("library_id") or comp[f].get("commissioning_year"):
                 out[f] = (rated[f], True)
         elif f in trafos:
             if trafos[f].get("existing"):
@@ -117,8 +118,6 @@ def not_said(campus: dict, bus: str, built) -> list:
     said = {str(k) for k, u in campus["units"].items() if P_EXISTING in u}
     for kind in ("transformers", "cables"):
         said |= {k for k, x in (campus.get(kind) or {}).items() if "existing" in x}
-    comp = campus.get("compensation") or []
-    said |= {str(x["name"]) for x in comp if "existing" in x}
     known = standing_feeders(campus, bus, built)
     return [f for f in feeders(campus, bus, built) if f not in known and f not in said]
 

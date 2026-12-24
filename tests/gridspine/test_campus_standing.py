@@ -12,8 +12,15 @@ import pytest
 
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
+from gridspine.static.campus_bays import MOST_NAMES
 from gridspine.static.campus_invest import COST_COLUMNS, select_assets
 from gridspine.static.campus_milp import select_assets_milp
+from gridspine.static.campus_standing import (
+    added_bays,
+    added_note,
+    not_said,
+    standing_feeders,
+)
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_campus_invest import (
     H7,
@@ -176,9 +183,10 @@ def test_the_bay_added_to_a_board_without_a_rating_withstands_the_fault_level(tm
     assert rows(out, spec).iloc[1]["library_id"] == "SG31"
 
 
-def test_added_bays_without_a_price_in_the_library_say_so(tmp_path):
+@pytest.mark.parametrize("solve", [select_assets, select_assets_milp])
+def test_added_bays_without_a_price_in_the_library_say_so(tmp_path, solve):
     spec = site(rated=40.0, marked=True, units_stand=False)
-    out = run(tmp_path, spec)
+    out = run(tmp_path, spec, solve=solve)
     add = rows(out, spec).iloc[1]
     assert (add["status"], add["kind"]) == ("not_costed", "switchgear")
     assert add["units"] >= 1 and no_cost(add)
@@ -388,3 +396,206 @@ def test_the_bay_of_a_second_bank_decides_the_joint_choice(tmp_path):
     # the load's board neither stands nor has a rating: it is bought whole, with the bays of the cable and the load
     want = 1.5e6 * (crf(0.05, 40) + 0.01) + bank(large) + (1 + 2) * bay
     assert out["summary"]["milp_cost"] == pytest.approx(want)
+
+
+# --------------------------------------------------------------------------
+# a board that the design itself makes too weak: larger transformers raise the fault level
+# --------------------------------------------------------------------------
+
+
+def _highest_ka(out, spec):
+    sc = out["short_circuit"]
+    return float(sc[sc["bus"] == _bus(spec)]["ikss_max_ka"].max())
+
+
+def _between(tmp_path):
+    """A rating between the 20 kV fault level as it is and the one with the larger transformers, and the two levels."""
+    spec = site(marked=True, units_stand=False)
+    before, after = (
+        _highest_ka(run(tmp_path, spec, hours=(h,), kinds={"switchgear": []}), spec)
+        for h in (LIGHT, HEAVY)
+    )
+    assert before * 1.02 < after
+    return (before + after) / 2
+
+
+@pytest.mark.parametrize("solve", [select_assets, select_assets_milp])
+def test_a_bay_too_weak_for_the_final_design_is_not_added(tmp_path, solve):
+    """The board has no rating, so the bay itself must withstand the level that the new transformers bring."""
+    weak = _between(tmp_path)
+    boards = [sg("WEAK", 20.0, weak, 1e3), sg("SG40", 20.0, 40.0, BAY)]
+    spec = site(marked=True, units_stand=False)
+    out = run(tmp_path, spec, hours=(HEAVY,), solve=solve, kinds={"switchgear": boards})
+    board, add = rows(out, spec).to_dict("records")
+    assert (board["status"], add["action"], add["library_id"]) == (
+        "kept",
+        "add",
+        "SG40",
+    )
+    assert "Rests on a grid fault level" in add["reason"]
+    steps = out["history"]
+    said = steps[steps["need"] == f"switchgear {_bus(spec)}"]["detail"].iloc[0]
+    assert f"against the {weak:g} kA of the added bays" in said
+
+
+@pytest.mark.parametrize("solve", [select_assets, select_assets_milp])
+@pytest.mark.parametrize("marked, action", [(True, "replace"), (None, "buy")])
+def test_a_board_that_the_new_transformers_outgrow_is_bought_whole(
+    tmp_path, solve, marked, action
+):
+    spec = site(rated=_between(tmp_path), marked=marked)
+    boards = [sg("SG40", 20.0, 40.0, BAY)]
+    out = run(tmp_path, spec, hours=(HEAVY,), solve=solve, kinds={"switchgear": boards})
+    (r,) = rows(out, spec).to_dict("records")
+    assert (r["library_id"], r["action"], r["status"]) == ("SG40", action, "chosen")
+    assert r["units"] > 2  # every feeder, not only what is new
+    assert ("replaces the board that stands" in r["reason"]) == bool(marked)
+
+
+def test_a_new_board_is_bought_and_replaces_nothing(tmp_path):
+    spec = site()
+    (r,) = rows(run(tmp_path, spec), spec).to_dict("records")
+    assert (r["action"], r["status"]) == ("buy", "chosen")
+    assert "replaces" not in r["reason"]
+
+
+def test_the_grid_sentence_is_said_once_with_the_board_that_stays(tmp_path):
+    spec = site(rated=31.5, marked=True, units_stand=False)
+    board, add = rows(run(tmp_path, spec), spec).to_dict("records")
+    assert "Rests on a grid fault level" in board["reason"]
+    assert "Rests on a grid fault level" not in add["reason"]
+
+
+def test_the_levels_in_the_ups_sentence_are_the_studys_with_a_statcom_too(tmp_path):
+    spec = with_ups(site())
+    spec["campus"]["compensation"] = [
+        {
+            "name": "ST1",
+            "bus": _bus(spec),
+            "kind": "statcom",
+            "q_mvar": t(20.0),
+        }
+    ]
+    out = run(tmp_path, spec, hours=(UPS_IDLE,), kinds={"switchgear": []})
+    level = _highest_ka(out, spec)
+    boards = [sg("SGA", 20.0, level + 0.5, 1e3)]
+    out = run(tmp_path, spec, hours=(UPS_IDLE,), kinds={"switchgear": boards})
+    said = f"Assumes that the UPS feeds no fault current ({level:.1f} kA"
+    assert said in rows(out, spec).iloc[0]["reason"]
+
+
+# --------------------------------------------------------------------------
+# what stands, by hand at a 20 kV board
+# --------------------------------------------------------------------------
+
+BY_HAND = {
+    "pcc": {"bus": "PCC", "vn_kv": 110.0},
+    "buses": {"B": {"vn_kv": 20.0}, "C": {"vn_kv": 20.0}},
+    "units": {
+        "PV": {
+            "bus": "B",
+            "kind": "pv",
+            "p_mw": t(36.0),
+            "s_mva": t(40.0),
+            "p_existing_mw": t(9.0),
+        }
+    },
+    "transformers": {
+        "T1": {"hv_bus": "PCC", "lv_bus": "B", "sn_mva": t(40.0), "existing": True}
+    },
+    "cables": {
+        "K1": {
+            "from_bus": "B",
+            "to_bus": "C",
+            "max_i_ka": t(0.7),
+            "parallel": 2,
+            "existing": True,
+        }
+    },
+    "compensation": [
+        {
+            "name": "A",
+            "bus": "B",
+            "kind": "capacitor_bank",
+            "q_mvar": t(4.0),
+            "commissioning_year": t(2015),
+        },
+        {
+            "name": "L",
+            "bus": "B",
+            "kind": "capacitor_bank",
+            "q_mvar": t(4.0),
+            "library_id": "CAP",
+        },
+        {"name": "U", "bus": "B", "kind": "capacitor_bank", "q_mvar": t(4.0)},
+    ],
+}
+BUILT = frozenset({"PV"})
+ROOT3_20 = 3**0.5 * 20.0
+ENTRY = {"id": "SG", "i_rated_ka": t(0.5)}
+
+
+def test_what_stands_at_a_board_by_hand():
+    """
+    A quarter of the PV plant stands; a cable stands with all its runs; a bank stands when the file says so or
+    names its library entry.
+    """
+    got = standing_feeders(BY_HAND, "B", BUILT)
+    want = {
+        "PV": (0.25 * 40.0 / ROOT3_20, False),
+        "T1": (40.0 / ROOT3_20, True),
+        "K1": (1.4, True),
+        "A": (4.0 / ROOT3_20, True),
+        "L": (4.0 / ROOT3_20, True),
+    }
+    assert {f: ka for f, (ka, _) in got.items()} == pytest.approx(
+        {f: ka for f, (ka, _) in want.items()}
+    )
+    assert {f: whole for f, (_, whole) in got.items()} == {
+        f: whole for f, (_, whole) in want.items()
+    }
+    assert not_said(BY_HAND, "B", BUILT) == ["U"]
+
+
+def test_a_unit_that_grows_pays_the_bays_beyond_those_that_stand():
+    """0.29 kA stand and take one bay of 0.5 kA; the whole plant, 1.15 kA, takes three."""
+    bays = {"PV": 3, "T1": 5, "K1": 3, "A": 1, "L": 1, "U": 1}
+    got = added_bays(BY_HAND, BY_HAND, "B", bays, ENTRY, BUILT)
+    assert got == {"PV": 2, "T1": 0, "K1": 0, "A": 0, "L": 0, "U": 1}
+
+
+@pytest.mark.parametrize(
+    "gone, says",
+    [
+        ("A", "1 bay of replaced equipment is used again"),
+        ("K1", "3 bays of replaced equipment are used again"),
+    ],
+)
+def test_the_bays_of_what_goes_are_used_again(gone, says):
+    now = copy.deepcopy(BY_HAND)
+    now["compensation"] = [x for x in now["compensation"] if x["name"] != gone]
+    now["cables"].pop(gone, None)
+    bays = {f: 1 for f in ("PV", "T1", "K1", "A", "L", "U", "NEW") if f != gone}
+    got = added_bays(BY_HAND, now, "B", bays, ENTRY, BUILT)
+    assert got[gone] == (-1 if gone == "A" else -3)
+    assert says in added_note(BY_HAND, "B", got, BUILT)
+
+
+def test_a_note_without_freed_bays_says_nothing_of_them():
+    note = added_note(BY_HAND, "B", {"NEW": 1, "T1": 0}, BUILT)
+    assert note == "Only the bays the design adds are counted: for “NEW”"
+
+
+def test_a_note_names_as_many_feeders_as_it_may_and_counts_the_rest():
+    names = [f"N{k}" for k in range(MOST_NAMES)]
+    assert "more" not in added_note(BY_HAND, "B", dict.fromkeys(names, 1), BUILT)
+    assert "and 1 more" in added_note(
+        BY_HAND, "B", dict.fromkeys([*names, "X"], 1), BUILT
+    )
+
+
+def test_a_campus_file_with_units_alone_is_read():
+    bare = {k: BY_HAND[k] for k in ("pcc", "buses", "units")}
+    assert list(standing_feeders(bare, "B", BUILT)) == ["PV"]
+    assert not_said(bare, "B", BUILT) == []
+    assert added_bays(bare, bare, "B", {"PV": 1}, ENTRY, BUILT) == {"PV": 0}
