@@ -146,12 +146,43 @@ def test_each_dispatch_file_counts(out, tmp_path):
     assert fr.read_record(out)[0]["sources"]["from_dispatch"].keys() == {
         "dispatch.csv",
         "loads.csv",
+        fr.BALANCE_JSON,
     }
     (src / "loads.csv").write_text("other")
     assert _judge(out, cfg) == ("stale", ["from_dispatch"], None)
     (src / "loads.csv").unlink()
     freshness, changed, reason = _judge(out, cfg)
     assert (freshness, changed) == ("unknown", []) and "from_dispatch" in reason
+
+
+def test_the_balance_record_of_a_reused_run_counts(out, tmp_path):
+    src = tmp_path / "base"
+    src.mkdir()
+    for n in ("dispatch.csv", "loads.csv"):
+        (src / n).write_text(n)
+    cfg = _cfg(out, from_dispatch=src)
+    fr.write_record(out, cfg)
+    assert _judge(out, cfg) == ("current", [], None)  # none then, none now
+    (src / fr.BALANCE_JSON).write_text("a")
+    assert _judge(out, cfg) == ("stale", ["from_dispatch"], None)
+    fr.write_record(out, cfg)
+    assert _judge(out, cfg) == ("current", [], None)
+    (src / fr.BALANCE_JSON).write_text("b")
+    assert _judge(out, cfg) == ("stale", ["from_dispatch"], None)
+
+
+def test_a_record_from_before_the_balance_counted_reads_as_none_seen(out, tmp_path):
+    src = tmp_path / "base"
+    src.mkdir()
+    for n in ("dispatch.csv", "loads.csv"):
+        (src / n).write_text(n)
+    cfg = _cfg(out, from_dispatch=src)
+    old = fr.run_inputs(cfg)
+    del old["sources"]["from_dispatch"][fr.BALANCE_JSON]
+    fr.write_record(out, cfg, old)
+    assert _judge(out, cfg) == ("current", [], None)
+    (src / fr.BALANCE_JSON).write_text("a")
+    assert _judge(out, cfg) == ("stale", ["from_dispatch"], None)
 
 
 def test_a_stale_value_outranks_an_unreadable_source(out, tmp_path):
@@ -235,3 +266,23 @@ def test_a_failed_write_leaves_the_previous_record_and_no_part_file(out, monkeyp
     monkeypatch.undo()
     assert (out / fr.INPUTS_RECORD).read_text() == before
     assert not list(out.glob(".*part"))
+
+
+@pytest.mark.parametrize("screen", [True, False])
+def test_a_run_of_an_earlier_judging_rule_reads_stale(out, screen):
+    """
+    Loading at one end only (E2-09): the stored verdicts could change, and
+    without a screen the hours the ranking picks by the outage severity.
+    """
+    cfg = _cfg(out, screen=screen)
+    fr.write_record(out, cfg)
+    path = out / fr.INPUTS_RECORD
+    record = json.loads(path.read_text())
+    assert record["rules"] == fr.JUDGING_RULES
+    for old in (
+        {k: v for k, v in record.items() if k != "rules"},
+        {**record, "rules": 1},
+        {**record, "rules": 2},
+    ):
+        path.write_text(json.dumps(old))
+        assert _judge(out, cfg) == ("stale", ["rules"], None)

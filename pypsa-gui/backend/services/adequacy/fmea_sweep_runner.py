@@ -85,6 +85,8 @@ def start_fmea_sweep(
     if cfg is None or float(getattr(cfg, "voll", 0.0) or 0.0) <= 0:
         raise HTTPException(422, voll_refusal("the contingency sweep"))
     lock = PyPSAService.get_lock()
+    from services.adequacy.engine_revision import battery_note_field
+    from services.adequacy.grid_connection import SWEEP_NOTE
 
     scenarios = list(getattr(body, "scenarios", None) or [])
 
@@ -94,7 +96,7 @@ def start_fmea_sweep(
                     "network_revision": preflight_revision,
                     "solve_source": solve_source,
                     "started_at": time.time(), "thread": None,
-                    "stop_event": stop_event}
+                    "stop_event": stop_event, **battery_note_field(n, SWEEP_NOTE)}
 
     def worker():
         import contextlib
@@ -285,7 +287,7 @@ def build_fmeca_payload(
     Raises ``ValueError`` when the network has no RBD (no critical bus): the
     route's 422."""
     from services.adequacy import common_cause, fmeca, rbd
-    from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
+    from services.adequacy.run_assumptions import loads_off_rows, voll_is_set, voll_missing_row
 
     try:
         model = rbd.template_rbd(n)
@@ -331,7 +333,7 @@ def build_fmeca_payload(
         "not_credited": [dict(nc) for nc in model.not_credited],
         # DC chain 18: the Expert RBD table, from the same model and the same refusal.
         "rbd_rows": rbd.rbd_table(model),
-        "assumptions": [] if priced else [voll_missing_row()],
+        "assumptions": ([] if priced else [voll_missing_row()]) + loads_off_rows(n),
         **({"maintenance": calendar} if calendar is not None else {}),
     }
 

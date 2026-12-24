@@ -13,7 +13,8 @@ So the schedule is stored in MW, `links_t["eh_energization_mw"]`, and turned
 into `p_max_pu` only for a solve (`apply_energization`, called by
 `run_simulation` and undone after it): p_max_pu(t) = min(the Link's own
 p_max_pu(t), E(t) / p_nom). A rewritten fixed `p_nom` then composes as
-min(E, cap). The MC's sampled import unit composes hour by hour in MW
+min(E, cap). A Link the solve sizes is held by a row in MW instead
+(`schedule_rows`, chained by `solver_service.build_lp_chain`). The MC's sampled import unit composes hour by hour in MW
 (`capped_mw`); the two-state boundary credit takes the horizon minimum and
 discloses the minimum per period (`energized_mw_by_period`).
 """
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import xarray as xr
 
 ATTR = "eh_energization_mw"
 
@@ -83,6 +85,13 @@ def energized_mw_by_period(n, link: str) -> dict[str, float] | None:
     return {"all": float(np.nanmin(e))}
 
 
+def has_flat_schedule(n) -> bool:
+    """Whether ``n`` has one period and a connection schedule with a value: a stored availability of such a network
+    says that it counted the schedule (`study_chain.record.SCHEDULE_KEY`)."""
+    return not isinstance(n.snapshots, pd.MultiIndex) and any(
+        energized_mw_by_period(n, link) for link in energized_links(n))
+
+
 def _base_pu(n, link: str) -> np.ndarray:
     ts = n.links_t.p_max_pu
     if link in ts.columns:
@@ -90,22 +99,36 @@ def _base_pu(n, link: str) -> np.ndarray:
     return np.full(len(n.snapshots), float(n.links.at[link, "p_max_pu"]))
 
 
-def apply_energization(n):
-    """Write p_max_pu = min(own p_max_pu, E/p_nom) on every scheduled Link,
-    for one solve. Returns the undo (idempotent). A Link whose p_nom is not
-    positive is left alone; an hour without a schedule value keeps its own
-    p_max_pu.
+def _steps(n, link: str) -> list[str]:
+    """The links `link` is split into for a solve when it has size bounds per period, one per period it may be built
+    in (``<link>@<period>``, `vintage_service.apply_vintage_bounds`). Outside the solve there are none."""
+    periods = getattr(n, "investment_periods", ())
+    return [f"{link}@{p}" for p in periods if f"{link}@{p}" in n.links.index] if built_in_steps(n, link) else []
 
-    E/p_nom uses the STATIC p_nom: it composes with a rewritten fixed p_nom
-    (the import_cap lever, the pack overlay, a firm agreement without a fee).
-    An extendable import Link (a firm agreement with a connection fee makes
-    the PoC extendable) is capped at E/p_nom of its static p_nom, not of its
-    solved size: not yet supported, see slice P5c."""
+
+def built_in_steps(n, link: str) -> bool:
+    """Whether the solve splits `link` into steps."""
+    from services.vintage_service import get_all_bounds
+
+    return isinstance(n.snapshots, pd.MultiIndex) and bool(get_all_bounds(n).get("Link", {}).get(link))
+
+
+def apply_energization(n):
+    """Write p_max_pu = min(own p_max_pu, E/p_nom) on every scheduled Link of
+    a fixed size, for one solve. Returns the undo (idempotent). A Link whose
+    p_nom is not positive is left alone; an hour without a schedule value
+    keeps its own p_max_pu.
+
+    E/p_nom composes with a rewritten fixed p_nom (the import_cap lever, the
+    pack overlay, a firm agreement without a fee). A Link the solve sizes has
+    no p_nom to divide by yet: `schedule_rows` limits it in MW (E8-12), and so
+    it does the steps of a Link with size bounds per period, which would
+    otherwise copy this per-unit limit from it."""
     saved: dict[str, pd.Series | None] = {}
     for link in energized_links(n):
         e = energization_mw(n, link)
         p_nom = float(n.links.at[link, "p_nom"])
-        if e is None or not p_nom > 0:
+        if e is None or not p_nom > 0 or bool(n.links.at[link, "p_nom_extendable"]) or built_in_steps(n, link):
             continue
         ts = n.links_t.p_max_pu
         saved[link] = ts[link].copy() if link in ts.columns else None
@@ -127,6 +150,77 @@ def apply_energization(n):
         done["v"] = True
 
     return undo
+
+
+#: The LP rows of `schedule_rows`, one block per Link: ``Energization-<link>``.
+ROW = "Energization"
+
+
+def scheduled_groups(n, snapshots) -> list[tuple[str, list[str], pd.Series]]:
+    """``(link, members, E)`` of every schedule the LP must hold as a row: the Link and its steps, and E in MW on
+    the ``snapshots`` that have a value. Read from the network as the LP is built, after the agreement, the frozen
+    sizes and the split into steps. Left out where `apply_energization` already holds it: a fixed Link whose own
+    limit is within E. A Link that became fixed since (a myopic run's earlier period) is held here."""
+    out = []
+    for link in energized_links(n):
+        e = pd.Series(energization_mw(n, link), index=n.snapshots).reindex(snapshots).dropna().clip(lower=0.0)
+        if e.empty:
+            continue
+        members = [link, *_steps(n, link)]
+        if not n.links.loc[members, "p_nom_extendable"].astype(bool).any():
+            own = sum(pd.Series(_base_pu(n, m), index=n.snapshots) * float(n.links.at[m, "p_nom"]) for m in members)
+            if (own.reindex(e.index) <= e * (1 + 1e-9) + 1e-9).all():
+                continue
+        out.append((link, members, e))
+    return out
+
+
+def schedule_rows(n, snapshots) -> None:
+    """Hold each Link the solve sizes to its schedule: the flow into it, summed over its steps, is at most E(t) MW
+    in every hour with a value (E8-12). PyPSA's own limit, p_max_pu x size, stays beside it. The schedule is an
+    import limit: a reverse flow is not limited by it, as on a fixed Link."""
+    for link, members, e in scheduled_groups(n, snapshots):
+        var = n.model.variables["Link-p"]
+        # PyPSA leaves a Link out of service out of the model.
+        members = [m for m in members if m in var.indexes["name"]]
+        if not members:
+            continue
+        at = np.flatnonzero(pd.Index(var.indexes["snapshot"]).isin(e.index))
+        flow = var.sel(name=members).isel(snapshot=at)
+        limit = xr.DataArray(e.to_numpy(dtype=float), dims=["snapshot"], coords={"snapshot": flow.coords["snapshot"]})
+        n.model.add_constraints(flow.sum("name") <= limit, name=f"{ROW}-{link}")
+
+
+def add_schedule_duals(n) -> None:
+    """Add the schedule rows' shadow prices of the solve just run to ``links_t.mu_upper``, so an hour the schedule
+    limits reads as binding on a sized Link as it does on a fixed one, whose schedule is in PyPSA's own limit.
+    Before any rescale of the duals. No-op without rows or duals (a mixed-integer solve has none). Not for a run
+    solved in windows: only its last window's model is left, and a fixed Link has no price there either."""
+    m = getattr(n, "model", None) if energized_links(n) else None
+    if m is None:
+        return
+    for link in energized_links(n):
+        name = f"{ROW}-{link}"
+        if name not in m.constraints or "dual" not in m.constraints[name]:
+            continue
+        dual = m.constraints[name].dual.to_series()
+        # On the Link alone: its steps' outputs are summed onto it when they are merged back.
+        mu = n.links_t.mu_upper
+        old = mu[link] if link in mu.columns else pd.Series(0.0, index=n.snapshots)
+        n.links_t.mu_upper[link] = old.reindex(n.snapshots).add(dual.reindex(n.snapshots), fill_value=0.0)
+
+
+def wrap_lp(network, user_fn):
+    """Compose ``extra_functionality`` with `schedule_rows`; ``user_fn`` itself when no Link has a schedule."""
+    if not energized_links(network):
+        return user_fn
+
+    def wrapper(n, snapshots):
+        if user_fn is not None:
+            user_fn(n, snapshots)
+        schedule_rows(n, snapshots)
+
+    return wrapper
 
 
 # ── One period's MW (template-e2e 02b) ─────────────────────────────────────

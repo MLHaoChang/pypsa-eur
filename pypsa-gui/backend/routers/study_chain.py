@@ -2,7 +2,7 @@
 The study chain's read route (DC chain 01): ``GET /api/projects/{name}/study-chain``,
 and the study basis's two writes (DC chain 40b, at the end of the file).
 
-The read is read only. It returns every stage of the data-centre study chain with its
+The read is read only. It returns every stage of the site study chain with its
 stored record, its effective status and its freshness, "out of date" worked
 out from exact fingerprint compares (``services.study_chain.chain_state``).
 The network is compared only on this project's own resident context and takes
@@ -24,9 +24,11 @@ from sqlalchemy.orm import Session as DBSession
 from db.models import User
 from db.session import get_db
 from deps import optional_user
-from routers import scenario_bundle
+from routers import chain_feedback, scenario_bundle
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import study_chain
+from services.adequacy.island_config import project_island
+from services.study_chain import feedback_run, marking
 from services.upload_guard import read_capped
 
 logger = logging.getLogger(__name__)
@@ -35,12 +37,70 @@ router = APIRouter()
 # The scenario bundle (DC chain 31) mounts here, under the same prefix and
 # guard, so it needs no line of its own in `main.py`.
 router.include_router(scenario_bundle.router)
+# The chain feedback loop's durable task (DC 32 PR2), the same way.
+router.include_router(chain_feedback.router)
 
 
 @router.get("/{name}/study-chain")
 def get_study_chain(proj: AuthorizedProject = ProjectAccessDep) -> dict:
+    try:
+        # A feedback run whose worker is gone, or a copied project's: its planning attempt is not running.
+        feedback_run.settle(proj.directory, wait=False)
+    except study_chain.StudyChainStoreError:
+        pass  # the state below names what cannot be read
     probe = study_chain.network_probe(proj.name, proj.registry_key)
-    return study_chain.chain_state(proj.directory, probe)
+    out = study_chain.chain_state(proj.directory, probe)
+    diagram = draws_diagram(proj)
+    stages = [
+        {
+            **s,
+            "marking": None
+            if s["status"] == study_chain.R.DONE
+            else marking.of(proj.directory, s["stage"], diagram),
+        }
+        for s in out["stages"]
+    ]
+    # These two first: a long answer reaches the assistant as its beginning only.
+    return {
+        "data_centre_load": _data_centre_load(proj),
+        "cannot_be_finished_here": [
+            {"stage": s["label"], "reason": s["marking"]["reason"]}
+            for s in stages
+            if s["marking"] and s["marking"]["reason"]
+        ],
+        **out,
+        "stages": stages,
+    }
+
+
+def _data_centre_load(proj: AuthorizedProject) -> bool | None:
+    """Whether the site has a data-centre load (``site_facts``): None also while the project is busy."""
+    from services import site_facts
+
+    return _of_open_network(
+        proj,
+        lambda n: site_facts.project_has_data_centre(proj.directory, n),
+        lambda: site_facts.project_has_data_centre(proj.directory, None),
+    )
+
+
+def draws_diagram(proj: AuthorizedProject) -> bool | None:
+    """``marking.draws_diagram`` of the open project; None while it is not open or busy."""
+    return _of_open_network(proj, marking.draws_diagram, lambda: None)
+
+
+def _of_open_network(proj: AuthorizedProject, read, closed):
+    """``read(network)``; ``closed()`` for a project that is not open; None while it is busy, so that the chain's read
+    is never refused for it."""
+    from routers.campus_electrical import _quiet_read
+
+    ctx = study_chain._resident(proj.name, proj.registry_key)
+    if getattr(ctx, "network", None) is None:
+        return closed()
+    try:
+        return _quiet_read(ctx, lambda n, _tz: read(n))
+    except HTTPException:
+        return None
 
 
 @router.get("/{name}/study-chain/assumptions")
@@ -76,7 +136,9 @@ def assumptions_payload(proj: AuthorizedProject) -> dict:
                 continue
             try:
                 template = read_template(proj.directory)
-                rows = run_assumptions(ctx.network, cfg, template)
+                rows = run_assumptions(
+                    ctx.network, cfg, template, project_island(proj.directory)
+                )
                 links = frozenset(
                     flow_service._connection(ctx.network, cfg, template)[1]
                 )
@@ -144,6 +206,7 @@ def _pq_refusals() -> tuple[type[Exception], ...]:
 
     return (
         pq_view.NotADataCentre,
+        pq_view.DataCentreNotKnown,
         pq_view.SettingsUnreadable,
         pq_view.BasisUnreadable,
         CoolingPlantUnreadable,
@@ -162,6 +225,8 @@ def _pq_read(ctx, read):
         return _quiet_read(ctx, read)
     except pq_view.NotADataCentre as err:
         detail = {"error_kind": "pq_not_dc", "message": str(err), "field": None}
+    except pq_view.DataCentreNotKnown as err:
+        detail = {"error_kind": "pq_dc_not_known", "message": str(err), "field": None}
     except pq_view.SettingsUnreadable as err:
         detail = {
             "error_kind": "pq_settings_unreadable",

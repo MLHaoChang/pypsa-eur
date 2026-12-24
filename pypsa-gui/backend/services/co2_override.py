@@ -89,3 +89,29 @@ def intensity_series(
     varying = t_per_mwh_series(n, name, t_per_mwh_fuel, index)
     ovr = override_series(n, name, flat if varying is None else varying, index)
     return varying if ovr is None else ovr
+
+
+def co2_price_applies(n, cfg) -> tuple[bool, bool]:
+    """(a CO2 price is on in this solve, it comes per period): the per-period dict counts
+    on a multi-period network only. The solve and the input fingerprint read it here."""
+    per_period = bool(getattr(cfg, "co2_price_per_period", None)) and isinstance(
+        n.snapshots, pd.MultiIndex
+    )
+    return (getattr(cfg, "co2_price", 0.0) or 0.0) > 0 or per_period, per_period
+
+
+def priced_by_hourly_efficiency(n, cfg) -> list[str]:
+    """The emitters a CO2 price in ``cfg`` charges by their hourly efficiency. Solves
+    from before E1-06 charged them by the single value, so the input fingerprint
+    marks a network that has one."""
+    if not co2_price_applies(n, cfg)[0]:
+        return []
+    if "co2_emissions" not in n.carriers.columns:
+        return []
+    fuel_t = n.carriers["co2_emissions"]
+    return [
+        str(g)
+        for g, carrier in n.generators["carrier"].items()
+        if carrier in fuel_t.index
+        and t_per_mwh_series(n, g, float(fuel_t[carrier])) is not None
+    ]

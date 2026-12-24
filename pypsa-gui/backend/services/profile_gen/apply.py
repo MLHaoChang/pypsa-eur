@@ -67,6 +67,7 @@ from services.user_timeseries import (
     NETWORK_NATIVE,
     _reapply_user_ts_to_network,
     _user_ts_lock,
+    carried_series,
 )
 
 # ---------------------------------------------------------------------------
@@ -1353,7 +1354,7 @@ def prepare_profile(
     if family.guard is not None:
         family.guard(ctx, component_type, component, meta)
     if meta.get("source") == "current":
-        stored = ctx.user_ts.get((component_type, attribute, component))
+        stored, _ = carried_series(ctx, (component_type, attribute, component))
         if stored is None or current_digest(stored) != meta.get("based_on_current"):
             raise CurrentChangedError(
                 f"{component!r}'s {attribute} series changed after this one was "

@@ -68,7 +68,10 @@ RE_FLEET_SCALE = 1.75
 
 #: Existing hub assets: the fuel cell and the H2 offtake are gone, the H2 tank is a candidate now, and the
 #: Haber-Bosch loop is the client's flowsheet, in service from the first period.
-EXISTING = ("wind_farm", "solar_park", "site_battery", "electrolyser", "haber_bosch")
+EXISTING = ("wind_farm", "solar_park", "site_battery", "electrolyser", "haber_bosch", "nh3_tank_existing")
+#: The NH3 tank the site already has (t, assumed): one day of the 2027 delivery. Without one the site as it stands
+#: could not run its Haber-Bosch loop in 2027: 2.67 t/h at minimum load, 2.08 t/h delivered.
+EXISTING_NH3_TANK_T = 50.0
 #: Upper bound of each extendable tank (MWh; the validator wants a finite one): about 10 days of the 2035
 #: Haber-Bosch H2 draw, and about 8 days of the 2035 delivery. The week cannot use more.
 TANK_E_NOM_MAX = {"h2_storage": 10000.0, "nh3_tank": 6000.0}
@@ -182,7 +185,9 @@ def build_eh_ammonia_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
                                      ("nh3_tank", "nh3", "NH3", "nh3-tank")):
         n.add("Store", name, bus=bus, carrier=carrier, e_nom=0.0, e_nom_extendable=True,
               e_nom_max=TANK_E_NOM_MAX[name], build_year=years[0], e_cyclic=True)
-        price_from_pack(n, "stores", name, tech, version=pv)
+        price_from_pack(n, "stores", name, tech, version=pv, inflation=T.INFLATION)
+    n.add("Store", "nh3_tank_existing", bus="nh3", carrier="NH3", e_nom=EXISTING_NH3_TANK_T * MWH_PER_T,
+          e_nom_extendable=False, build_year=years[0], e_cyclic=True)
     n.stores["e_cyclic_per_period"] = True
 
     # Delivery and its two slacks, scaled per period like the other staged loads.
@@ -212,6 +217,9 @@ def build_eh_ammonia_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
 
     # Existing: the Haber-Bosch loop is sunk and in service in every period.
     n.links.loc["haber_bosch", ["overnight_cost", "discount_rate", "lifetime"]] = \
+        [0.0, DISCOUNT_RATE, float("inf")]
+    # So is the tank: no cost to charge.
+    n.stores.loc["nh3_tank_existing", ["overnight_cost", "discount_rate", "lifetime"]] = \
         [0.0, DISCOUNT_RATE, float("inf")]
     n.name = "Green Ammonia Hub (staged growth)"
     # Links without a port 2 read NaN in a fresh process and 1.0 once any network has used one (issue 226).
@@ -272,6 +280,12 @@ def _ledger(plan) -> list[dict]:
          "note": f"technology-data v0.14.0 'hydrogen storage tank type 1 including compressor', pack "
                  f"{AMMONIA_PACK_VERSION} (h2-tank); extendable from 0 (the hub's 2000 MWh tank "
                  f"is replaced), one row built in {years[0]}"},
+        {"item": "existing NH3 tank", "value": f"{EXISTING_NH3_TANK_T:g} t "
+                                               f"({EXISTING_NH3_TANK_T * MWH_PER_T:.0f} MWh_NH3)",
+         "source": "assumed",
+         "note": "about one day of the first delivery; already there, so no cost. The loop makes at least "
+                 f"{HB_TPD * HB_P_MIN_PU / 24:.2f} t/h and stays off for at least {HB_MIN_DOWN_H} h, so it "
+                 "needs a tank to run while the delivery is smaller; replace with the site's own tank"},
         {"item": "tank size limits", "value": "H2 tank up to 10,000 MWh, NH3 tank up to 6,000 MWh_NH3 "
                                               "(about 1,160 t)", "source": "assumed",
          "note": "finite upper bounds the solver needs; about 10 days of the 2035 H2 draw and 8 days of "
@@ -300,11 +314,11 @@ def _ledger(plan) -> list[dict]:
          "source": "assumed",
          "note": H._measured(
                  "the relaxation understates restarts, so the binary operational check runs after "
-                 "the plan and reports its per-period gap. Measured on this plan (electrolysis priced "
-                 "per MW of electrical input, RE fleet 1.75x, GS-2b ticket 03, 2026-10-22): in 2027 the "
-                 "loop is on 101 of 168 h (stops of 32 h and 8 h, runs of 31 h and 25 h), no grey NH3 is "
-                 "bought and the binary check equals the linearised one (0.39 M EUR); gaps 2027 / 2030 / "
-                 "2035: 0.0 % / 2.57 % / 0.008 % (0.0 M / 3.43 M / 0.43 M EUR)", plan)},
+                 "the plan and reports its per-period gap. Measured on this plan (sized at the real rate, "
+                 "RE fleet 1.75x, 2026-12-22): in 2027 the loop runs in 130 of 168 h (stops of 28 h and "
+                 "10 h), no grey NH3 is bought and the binary check equals the linearised one (0.39 M "
+                 "EUR); gaps 2027 / 2030 / 2035: 0.0 M / 3.49 M / 0.25 M EUR a year. The 2030 gap is "
+                 "about four times that period's small running cost (0.9 M EUR), the 2035 gap 0.4 %", plan)},
         {"item": "grey NH3 buy-in (__buy_nh3)", "value": f"{BUY_EUR_PER_MWH:g} EUR/MWh_NH3 "
                                                          f"(about {BUY_EUR_PER_MWH * MWH_PER_T:.0f} EUR/t)",
          "source": "sourced",
@@ -331,8 +345,9 @@ def _ledger(plan) -> list[dict]:
          "note": "sized so the 2027 loop cycles at the honest electrolyser price: 2027 delivers 10.8 MW_NH3, "
                  "below the loop's 13.8 MW minimum load, so it must run and stop, and that pays only when "
                  "electricity is cheap (below about 66 EUR/MWh; else the whole 94,280 MWh of grey NH3 is "
-                 "bought, 41 M EUR). Measured: 1.5x keeps the loop off for the week (grey NH3 bought), 1.75x "
-                 "cycles. Sunk and priced at 0 (no capital or fixed cost), so only the free energy "
+                 "bought, 41 M EUR). Measured: 1.75x cycles; at 1.5x the loop stayed off in the check (grey NH3 "
+                 "bought) when the plan was sized at 7 % real, and cycles at the real rate (2026-12-22). Sunk and "
+                 "priced at 0 (no capital or fixed cost), so only the free energy "
                  "changes. The H2 hub keeps 120 MW / 80 MW"},
     {"item": "prices, process load", "value": "as the H2 hub", "source": "synthetic",
          "note": "eh_templates.build_eh_h2_hub"},

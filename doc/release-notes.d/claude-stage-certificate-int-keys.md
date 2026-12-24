@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): On a staged project, the reliability certificate now gives each stage the hours a must-stay-on bus loses when its feeder is out. Every stage read 0 h while the total was right. A stored certificate keeps its old stage figures: run the study again to correct them.

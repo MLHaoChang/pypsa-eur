@@ -3,7 +3,7 @@
 
 # Report text: "; " chains, engine terms and "not established — …"
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present in part (read in code))
 Review: UX
 Size: S
 Source: UX 2 (1) on #2535 (seen in the PDF shot `reports/shots/report-caveat-lines.small.png`)

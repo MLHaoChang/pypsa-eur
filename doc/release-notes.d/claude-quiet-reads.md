@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Opening a project no longer pops up "The network is being changed; try again." A read the app sends by itself is tried again while the project is busy. If it still cannot be read, its card says so and offers "Try again".

@@ -1,0 +1,5 @@
+cs.FREQ_UPS_CSV,
+seamless or "ups_bridged" in scenarios,
+cs.FREQ_UPS_CSV, "the table of what each UPS did", F.UPS_COLUMNS, seamless
+blocks = _pickup_blocks(run, gaps) if "ups_bridged" in scenarios else None
+name, during = f"UPS “{row['ups']}”", f"during {EVENT_WORDS.get(event, event)}"

@@ -187,11 +187,11 @@ def test_a_missing_guide_file_is_a_404_not_a_blank_page(monkeypatch):
 
 
 def test_data_hall_ports_follow_the_class_it_is_drawn_from(client):
-    hall = next(t for t in client.get(ROUTE).json()["asset_types"] if t["id"] == "load")
-    assert {(p["component"], p["model_name"]) for p in hall["ports"]} == {
-        ("Link", "bus0"),
-        ("Load", "bus"),
-    }
+    types = {t["id"]: t for t in client.get(ROUTE).json()["asset_types"]}
+    ports = {(p["component"], p["model_name"]) for p in types["dataHall"]["ports"]}
+    assert ports == {("Link", "bus0"), ("Load", "bus")}
+    # A plain load is only ever a Load, so its one port names no class.
+    assert [p["model_name"] for p in types["load"]["ports"]] == ["bus"]
 
 
 def test_a_function_filter_keeps_only_the_types_that_serve_it(client):

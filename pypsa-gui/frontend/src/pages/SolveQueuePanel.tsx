@@ -11,12 +11,14 @@ import { readOnlyMessage } from '../utils/mutationGuard'
 import { nk } from '../utils/queryKeys'
 import { projectsApi } from '../api/projects'
 import { solveQueueApi, isActive, isTerminal, type SolveJob, type SolveJobStatus, type ResultsBundle } from '../api/solveQueue'
+import { LIVE_LOG_ENDED } from '../api/simulation'
 import {
   useSolveQueue, useEnqueueSolve, useAbortJob, useClearFinished,
   usePauseQueue, useResumeQueue, useCancelQueued, useRequeueJob, useDismissJob,
 } from '../hooks/useSolveQueue'
 import { useAuth } from '../auth/AuthProvider'
 import { signFirstEuro } from '../utils/format'
+import { RUN_FROM_STUDY, isStudyStep } from '../utils/runStatus'
 
 const STATUS_META: Record<SolveJobStatus, { label: string; cls: string; Icon: typeof Clock }> = {
   queued:      { label: 'Queued',      cls: 'text-muted bg-panel border-border',                Icon: Clock },
@@ -80,7 +82,7 @@ function generationMix(b: ResultsBundle): Array<{ carrier: string; total: number
     .sort((a, b2) => b2.total - a.total)
 }
 
-function JobResultsPreview({ name }: { name: string }) {
+export function JobResultsPreview({ name }: { name: string }) {
   const { data, isLoading, isError } = useQuery({
     // Keyed by the QUEUED job's project name (not the active project) — each
     // queue row previews its OWN on-disk results. `nk(name, …)` yields
@@ -94,7 +96,7 @@ function JobResultsPreview({ name }: { name: string }) {
     return <div className="px-3 py-2 text-[11px] text-muted flex items-center gap-1.5"><Loader size={12} className="animate-spin" /> Loading results…</div>
   }
   if (isError) return <div className="px-3 py-2 text-[11px] text-danger">Couldn't read results.</div>
-  if (!data || !data.available) return <div className="px-3 py-2 text-[11px] text-muted">No dispatch on disk for this project.</div>
+  if (!data || !data.available) return <div className="px-3 py-2 text-[11px] text-muted">{data?.unsolved_reason ?? 'No dispatch on disk for this project.'}</div>
 
   const mix = generationMix(data)
   const max = mix.reduce((m, e) => Math.max(m, Math.abs(e.total)), 0) || 1
@@ -185,10 +187,12 @@ export function canExpandJob(job: SolveJob): boolean {
 function JobLogPanel({ jobId, live }: { jobId: string; live: boolean }) {
   const [lines, setLines] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [closed, setClosed] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     setError(null)
+    setClosed(false)
 
     if (!live) {
       // Terminal row: the retained log is a fixed snapshot. One REST read,
@@ -248,6 +252,14 @@ function JobLogPanel({ jobId, live }: { jobId: string; live: boolean }) {
       ))
     }
     es.addEventListener('done', () => { doneReceived = true; es.close() })
+    // The server ended the stream itself: no reconnect, and no banner.
+    es.addEventListener('closed', () => {
+      doneReceived = true
+      es.close()
+      if (cancelled) return
+      setError(null)
+      setClosed(true)
+    })
     es.onerror = () => {
       if (cancelled || doneReceived) return
       if (es.readyState === EventSource.CLOSED) {
@@ -298,8 +310,9 @@ function JobLogPanel({ jobId, live }: { jobId: string; live: boolean }) {
   return (
     <>
       {error && <div className="px-3 py-2 text-[11px] text-danger">{error}</div>}
+      {closed && <div role="status" className="px-3 py-2 text-[11px] text-muted">{LIVE_LOG_ENDED}</div>}
       {lines.length === 0 ? (
-        <div className="px-3 py-2 text-[11px] text-muted">No log lines for this job.</div>
+        !closed && <div className="px-3 py-2 text-[11px] text-muted">No log lines for this job.</div>
       ) : (
         <details className="border-t border-border" data-testid="job-log-details">
           <summary className="px-3 py-1.5 text-[11px] text-muted cursor-pointer hover:text-text">Details ({lines.length} log lines)</summary>
@@ -342,6 +355,7 @@ function JobRow({ job, viewOnly, onAbort, onRequeue, onDismiss }: {
   const [expanded, setExpanded] = useState(false)
   const canAbort = job.status === 'queued' || job.status === 'running'
   const canRequeue = canRequeueJob(job)
+  const studyStep = isStudyStep(job)
   // Straight from the server, never derived from the status. Dismissal is
   // owner-gated on `enqueued_by_user_id`, which the payload deliberately does
   // not carry, so `isTerminal(job)` would render an enabled control on every
@@ -398,6 +412,7 @@ function JobRow({ job, viewOnly, onAbort, onRequeue, onDismiss }: {
             {job.status === 'interrupted' && (
               <span>Did not finish — stopped by a restart, not by you</span>
             )}
+            {canRequeue && studyStep && <span>{RUN_FROM_STUDY}</span>}
           </div>
         </div>
         <StatusBadge status={job.status} />
@@ -405,9 +420,9 @@ function JobRow({ job, viewOnly, onAbort, onRequeue, onDismiss }: {
           <button
             onClick={() => onRequeue(job.id)}
             aria-label="Run again"
-            disabled={viewOnly}
+            disabled={viewOnly || studyStep}
             className="p-1 rounded text-muted hover:text-accent hover:bg-accent/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-            title={viewOnly ? readOnlyMessage('viewer') ?? undefined : 'Queue this project to solve again, with the same solver settings this run used'}
+            title={viewOnly ? readOnlyMessage('viewer') ?? undefined : studyStep ? RUN_FROM_STUDY : 'Queue this run again, with the same settings it used'}
           >
             <RotateCcw size={14} />
           </button>
@@ -605,7 +620,7 @@ export default function SolveQueuePanel() {
           toast.success('That project is already in the queue — kept its existing job')
           return
         }
-        toast.success(`Queued “${res.project_id ?? 'the project'}” to solve again`)
+        toast.success(`Queued “${res.project_id ?? 'the project'}” to run again`)
       },
       onError: (e) => {
         const status = statusOf(e)

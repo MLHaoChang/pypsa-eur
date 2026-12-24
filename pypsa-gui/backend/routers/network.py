@@ -10,6 +10,8 @@ from models.schemas import (
     GENERATOR_LAZY_COLUMNS,
     LINK_LAZY_COLUMNS,
     LOAD_LAZY_COLUMNS,
+    STORAGE_LAZY_COLUMNS,
+    STORAGE_UNIT_LAZY_COLUMNS,
     BusCreate,
     CarrierCreate,
     GeneratorCreate,
@@ -28,6 +30,7 @@ from db.models import Session as SessionRow
 from db.session import get_db
 from deps import current_session, optional_user
 from services import active_project, attribute_catalog, provenance_graph
+from services.adequacy import assumed_ranges
 from services.asset_schema import fields as asset_fields
 from services.asset_schema.schema import CLASS_ATTR
 from services.transient_rows import filter_transient_names
@@ -447,7 +450,8 @@ def get_storage_units():
 
 @router.post("/storage_units", status_code=201)
 def create_storage_unit(su: StorageUnitCreate, cost_basis: CostBasisHeader = None):
-    return _create_component("StorageUnit", "storage_units", su.name, su.model_dump(exclude={"name"}), cost_basis)
+    unset_lazy = STORAGE_UNIT_LAZY_COLUMNS - su.model_fields_set
+    return _create_component("StorageUnit", "storage_units", su.name, su.model_dump(exclude={"name"} | unset_lazy), cost_basis)
 
 
 @router.put("/storage_units/{name}")
@@ -469,7 +473,7 @@ def get_stores():
 
 @router.post("/stores", status_code=201)
 def create_store(store: StoreCreate, cost_basis: CostBasisHeader = None):
-    return _create_component("Store", "stores", store.name, store.model_dump(exclude={"name"}), cost_basis)
+    return _create_component("Store", "stores", store.name, store.model_dump(exclude={"name"} | (STORAGE_LAZY_COLUMNS - store.model_fields_set)), cost_basis)
 
 
 @router.put("/stores/{name}")
@@ -831,6 +835,13 @@ def get_asset_schema(component: str) -> dict:
         )
 
 
+@router.get("/assumed_ranges")
+def get_assumed_ranges() -> dict:
+    """The machine classes that can stand in for a missing outage rate: each with its good and its bad case and what
+    they rest on (services/adequacy/assumed_ranges.py). The same for every project."""
+    return {"classes": assumed_ranges.class_rows()}
+
+
 @router.get("/asset_schema/{component}/units/{name}")
 def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
     """The fields whose unit follows this asset's bus (t/h, t and per-tonne costs on a tonne bus); the rest keep
@@ -864,13 +875,13 @@ def get_table_units(component: str) -> dict:
 def get_asset_costs() -> dict:
     """Every investable asset's upfront parts and annual costs, for the Economics panel's Asset costs tab
     (plan 2026-10-14-economics-in-expert.md). Read-only: an asset is priced on its own card. A part priced only
-    through a typed annual `capital_cost` is back-calculated at the global discount rate and flagged."""
+    through a typed annual `capital_cost` is back-calculated at the global discount rate, made real, and flagged."""
     from services.asset_schema.access import asset_cost_rows
-    from services.network_crud import _global_discount_rate
+    from services.network_crud import _global_discount_rate, _project_rates
 
     n = PyPSAService.get_network()
     rate = _global_discount_rate()
-    rows = asset_cost_rows(n, discount_rate=rate, keep=filter_transient_names)
+    rows = asset_cost_rows(n, discount_rate=_project_rates(), keep=filter_transient_names)
     for row in rows:
         # The provenance graph's verdict on each money field (provenance-graph 02), not a comparison of our own.
         row["provenance"] = provenance_graph.stale_entries(n, row["component"], row["name"])

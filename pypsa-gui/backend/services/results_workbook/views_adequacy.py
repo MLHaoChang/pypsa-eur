@@ -132,6 +132,8 @@ def _adequacy(run) -> ViewData | None:
              "lp_proxy: a deterministic proxy, not comparable to a statutory standard). "
              "ENS per period sums to the horizon; MW and the margin are per period only.",
              _horizon_note(run.network)]
+    if margin.get("warning"):
+        notes.append(str(margin["warning"]))
     if cost.get("total_system_cost_reason"):
         # AA 21: the cell reads not established; the note says why, never 0.
         notes.append("System cost excluding shed is not established: the solve recorded "
@@ -257,6 +259,7 @@ def _fmea(run) -> ViewData | None:
     from services import study_solve
     from services.adequacy.copt_endpoint import (
         build_fmea_modes_payload, study_fmea_args, study_rows_missing)
+    from services.adequacy.scope_statements import statement_texts
     if run.context is None:
         from services.pypsa_service import PyPSAService
         get_lock = PyPSAService.get_lock
@@ -268,6 +271,7 @@ def _fmea(run) -> ViewData | None:
     p = build_fmea_modes_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
                                  get_lock=get_lock, study_rows_missing=study_rows_missing(state),
                                  sweep_other_solve=study_solve.sweep_of_another_solve(state),
+                                 project_dir=_run_project_dir(run),
                                  **study_fmea_args(state))
     fmeca_table, fmeca_note = _fmeca(run, state, get_lock)
     if p is None:  # the route's 204: no failure mode from any source
@@ -308,12 +312,16 @@ def _fmea(run) -> ViewData | None:
         notes.append("Rows are the last Energy Hub study's fmea_top ranking, as the report "
                      "lists them (class B, then class A, each ranked within its class)"
                      + (" — the network was edited since that study, so they are out of date"
-                        if p.get("edited_since_study") else "")
+                        if p.get("edited_since_study") and not p.get("out_of_date_note") else "")
                      + "; a contingency sweep run after the study replaces them.")
+        if p.get("out_of_date_note"):
+            notes.append(f"Out of date. {p['out_of_date_note']}")
     if p.get("study_rows_missing"):
         notes.append(p["study_rows_missing"])
     if p.get("sweep_set_aside"):
         notes.append(p["sweep_set_aside"])
+    if said := statement_texts(p.get("scope")):  # E7-02
+        notes.append("Class A rows, COPT screening: " + " ".join(said))
     if p.get("sweep_status"):
         notes.append(f"Contingency sweep: {p['sweep_status']}.")
     if p.get("sweep_error"):

@@ -39,6 +39,7 @@ from gridspine.ingest.campus import _UNIT_FIELDS
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import _CONTROL_FIELDS
 from gridspine.schema.island import CONVERTER_KINDS as _ISLAND_CONVERTERS
+from gridspine.schema.switches import refuse_built
 
 #: The unit of each field, fixed by the campus schema's field name.
 PARAM_UNITS = {
@@ -133,6 +134,20 @@ PARAM_UNITS = {
     "va_degree": "deg",
     "step": "-",
     "max_step": "-",
+    # DC 50: the load playback (emt_playback)
+    "time_s": "s",
+    "load_mw": "MW",
+    "poc_mw": "MW",
+    "bess_mw": "MW",
+    "resolution_s": "s",
+    "samples": "-",
+    "max_step_load_mw": "MW",
+    "max_step_poc_mw": "MW",
+    "max_step_bess_mw": "MW",
+    "focus_start_s": "s",
+    "focus_end_s": "s",
+    "window_mean_load_mw": "MW",
+    "dispatch_load_mw": "MW",
 }
 
 #: The provenance of a value the campus holds without a tag.
@@ -362,6 +377,7 @@ def _schema(fields) -> dict:
 
 def workbook(campus) -> tuple:
     """``({sheet: frame}, to_be_supplied frame)`` for the campus."""
+    refuse_built(campus)
     held = _held(campus)
     net = campus.net
     blocks = campus.island["units"]

@@ -1,6 +1,6 @@
 # Compress and cache the frontend files
 
-Status: needs-triage
+Status: done (#3088)
 Type: task
 
 The server sends no compression and no `Cache-Control` for the built frontend (`pypsa-gui/backend/main.py:1736,1831,1845,1863`). The main script is 5.88 MB, or 1.69 MB with gzip.
@@ -31,3 +31,20 @@ API responses would shrink too: the largest goes from 1.92 MB to 0.45 MB for 10 
 Size: S.
 
 Source: `.scratch/performance-2026-12-22/README.md`.
+
+## Comments
+
+Built 2026-12-22.
+
+Median of 7 loads of the project list, before and after in turn on one machine:
+
+| | Before | After |
+| --- | --- | --- |
+| Bytes, first load | 6.06 MB | 1.83 MB |
+| First load, 20 Mbit/s and 40 ms | 3.06 s | 1.24 s |
+| First load, same machine | 0.51 s | 0.49 s |
+| Repeat load, 20 Mbit/s and 40 ms | 0.50 s | 0.56 s |
+
+- The repeat load is slower because the page and `/brand.css` are now fetched every time. Before, a browser could keep both after an update.
+- `/brand.css` is `no-store`: with `no-cache`, the back button paired an updated page with the old styles (seen in Chromium). The built pages also ask for it with a hash of its content, so a copy kept from before this change is not used.
+- A window left open across an update still fails to load a script it had not opened yet, as before. Fonts, images and 3D models have no hash, so it can get a newer one of those (issue 14).
