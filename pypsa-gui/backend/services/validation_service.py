@@ -1438,6 +1438,25 @@ def _check_storage_cyclic_initial(n) -> list[Issue]:
     return out
 
 
+def _check_battery_own_running_cost(n, solver_config) -> list[Issue]:
+    """A battery whose cell wear the sizing charges, with a running cost of its own that may stand for the same wear
+    (projects made from older examples, owner decision WEAR-OLD-1). Named with a button, never changed unasked."""
+    from services.solver.battery_wear import batteries, out_of_range, unreadable
+
+    out = [_warn("battery_wear_not_counted", "StorageUnit", name,
+                 f"Sizing can't count the wear of the cells of “{name}”: {found['rule']}.")
+           for name, found in out_of_range(n, solver_config).items()]
+    if unreadable(n):
+        out.append(_warn("battery_wear_unreadable", "", "",
+                         "The saved record of battery wear can't be read, so the results leave the wear out. "
+                         "Solve again to count it."))
+    return out + [_warn("battery_wear_counted_twice", "StorageUnit", name,
+                  f"“{name}” has a running cost of {b['own_cost']:g} EUR/MWh. Sizing already counts the wear of its "
+                  "cells. If this cost stands for wear, wear is counted twice: set it to 0. If it stands for "
+                  "something else, keep it.")
+            for name, b in batteries(n, solver_config).items() if b["own_cost"] > 0]
+
+
 def _check_p_max_pu_bounds(n) -> list[Issue]:
     """
     p_max_pu values should lie in [0, 1] — values above 1 mean "dispatch
@@ -1993,6 +2012,7 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += _check_snapshot_weights_nyears(n)
     out += _check_loss_magnitude(n, solver_config)
     out += _check_storage_cyclic_initial(n)
+    out += _check_battery_own_running_cost(n, solver_config)
     out += _check_inventory_cadence(n)
     out += _check_heat_levels(n)
     out += _check_p_max_pu_bounds(n)

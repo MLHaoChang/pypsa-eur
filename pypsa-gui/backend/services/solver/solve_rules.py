@@ -53,6 +53,13 @@ def _co2_hourly_efficiency(n, cfg) -> bool:
     return bool(priced_by_hourly_efficiency(n, cfg))
 
 
+def _cells_wear(n, cfg) -> bool:
+    """The solve charges a battery's cells for the wear of their use (`battery_wear`)."""
+    from services.solver.battery_wear import reaches
+
+    return reaches(n, cfg)
+
+
 def _constant_load_growth(n, cfg) -> bool:
     """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
     from services.adequacy.demand import scaled_constant_loads
@@ -71,9 +78,9 @@ def _converter_period_weights(n, cfg) -> bool:
     )
 
 
-#: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
-#: budget, limits per period or whole-number decision, which no rule reaches today. The first rule that reaches such a
-#: year brings that check with it (E1-23).
+#: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
+#: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
+#: the battery wear reaches them. A new rule that reaches such a year is added there too.
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
@@ -88,6 +95,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
     "converter_period_weights": (1, _converter_period_weights),
+    "battery_wear": (1, _cells_wear),
 }
 
 

@@ -485,6 +485,13 @@ def cost_before_shortfall(n, captured: dict | None) -> float | None:
     return objective - shed_cost if math.isfinite(objective) else None
 
 
+def battery_wear_eur(n) -> float | None:
+    """The part of `cost_before_shortfall` that is the wear of battery cells, which nobody pays; None without any."""
+    from services.solver.battery_wear import charged
+
+    return sum(w["objective_eur"] for w in charged(n)) or None
+
+
 def build_adequacy_report(n, cfg, targets: dict, captured: dict,
                           margin_payload: dict | None = None,
                           status: str = "ok") -> dict:
@@ -621,6 +628,7 @@ def build_adequacy_report(n, cfg, targets: dict, captured: dict,
         cost=CostBlock(
             total_system_cost_eur=total_system_cost,
             total_system_cost_reason=total_system_cost_reason,
+            battery_wear_eur=None if total_system_cost is None else battery_wear_eur(n),
             period_basis="npv_multi_period" if multi else "single_period",
             valued_to_year=_valued_to_year(n) if multi else None,
         ),
