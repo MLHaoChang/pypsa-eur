@@ -65,6 +65,33 @@ def test_the_draws_are_shared_out_by_a_rule_that_never_takes_any_back(m):
         before = sizes
 
 
+@pytest.mark.parametrize("m", range(1, 13))
+@pytest.mark.parametrize("uneven", [False, True])
+def test_no_group_shrinks_at_any_number_of_draws(m, uneven):
+    """Several rare groups can step up at the same total; a batch may hold fewer draws than that."""
+    chances = np.array([[0.09 / (1 + 3 * j) if uneven else 1e-4] for j in range(m)])
+    groups = rg.Groups((None,) * m, rg._weights(chances))
+    sizes = np.array([groups.sizes(n) for n in range(2001)])
+    assert (sizes.sum(axis=1) == np.arange(2001)).all()
+    assert (np.diff(sizes, axis=0) >= 0).all()
+    # The rare groups are never behind their share, nor behind the 30 draws they get at first.
+    n = 2 * m * rg.LEAST
+    assert sizes[n][1:].min() >= rg.LEAST
+    before = 0
+    for size in (749, 1, 2, 500, 3, 745):
+        assert len(groups.of_batch(before, size)) == size
+        before += size
+
+
+@pytest.mark.parametrize("draws", [749, 1749])
+def test_a_run_with_many_rare_units_takes_any_number_of_draws(draws):
+    units = [_unit(f"u{i}", 1.0, 0.5 + 0.1 * i, 100.0) for i in range(5)]
+    got = mc.mc_adequacy(
+        _site(units, load=4.0), draws=draws, max_draws=2000, cov_target=-1.0, seed=1
+    )
+    assert got["n_samples"] == 2000 and len(got["rare_groups"]) == 5
+
+
 def test_only_a_chain_below_one_in_ten_is_rare():
     # 48 h out at a time: a chance of about 8,760 q / 48 a year.
     rare, often = _unit("rare", 1.0, 2.0, 48.0), _unit("often", 1.0, 20.0, 48.0)

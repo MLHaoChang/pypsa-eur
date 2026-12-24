@@ -153,13 +153,28 @@ class Groups:
     repeats: int = 0
 
     def sizes(self, n: int) -> np.ndarray:
-        """The draws of each group among the first ``n``. Never falls as ``n`` rises."""
+        """The draws of each group among the first ``n``. None ever falls as ``n`` rises.
+
+        Several rare groups can be due a draw at the same total. Group 0 would have to give some back then, so it takes
+        only what no later total asks of it, and the rare draws that are due next come early."""
         m = len(self.chains)
         share = np.maximum(self.weights[1:].max(axis=1), SHARE / m)
         share *= min(1.0, 0.5 / share.sum())
-        rare = np.maximum(
-            np.floor(share * n + 1e-9).astype(int), min(LEAST, n // (2 * m))
+        # Once every group has its LEAST, they take half of the draws and one each by rounding: 2 m totals ahead are enough.
+        totals = np.arange(n, max(n, 2 * m * LEAST) + 2 * m + 1)
+        due = np.maximum(
+            np.floor(np.outer(totals, share) + 1e-9).astype(int),
+            np.minimum(LEAST, totals // (2 * m))[:, None],
         )
+        left = totals - due.sum(axis=1)
+        early = int(left[0] - left.min())
+        rare = due[0]
+        for step in np.diff(due, axis=0):
+            if not early:
+                break
+            taken = np.clip(early - (np.cumsum(step) - step), 0, step)
+            rare = rare + taken
+            early -= int(taken.sum())
         return np.concatenate([[n - int(rare.sum())], rare])
 
     def of_batch(self, before: int, size: int) -> np.ndarray:
