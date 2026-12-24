@@ -113,6 +113,16 @@ def test_maintenance_changes_the_level():
     assert _one(state) == pytest.approx(3 * WEEK_W)
 
 
+def test_maintenance_adds_the_size_of_the_unit():
+    """4 MW with 9 in three hours of maintenance, then 6 MW with three peaks of 10: a
+    level between 6 and 9 is crossed six times."""
+    load, out = np.repeat([4.0, 6.0], 84), np.zeros(168, dtype=bool)
+    out[[20, 40, 60]] = True
+    load[[100, 120, 140]] = 10.0
+    x = _inputs([_unit("a", 5.0)], load=load)
+    assert _one(replace(x, planned_out=((0, out),))) == pytest.approx(6 * WEEK_W)
+
+
 def test_a_grid_area_short_of_supply_brings_its_own_load():
     day = DAY[:168]
     hub, areas = _behind_a_grid([_unit("plant", 30.0)])
@@ -149,6 +159,17 @@ def test_the_critical_load_has_a_number_of_its_own():
     flat = _inputs([])
     got = most_by_one_outage(flat, critical=_critical(night, 10.0 - night))["ALL"]
     assert got[of.ALL_LOAD] == pytest.approx(WEEK_W)
+    assert got[of.CUT_FIRST] == got[of.CUT_LAST] == pytest.approx(365.0)
+
+
+def test_hours_without_critical_load_are_none_of_its_interruptions():
+    """On by night alone; the two peaks of the other load by day are not its own."""
+    hour = np.arange(168) % 24
+    night = np.where(hour < 6, 3.0, 0.0)
+    other = np.where((hour == 10) | (hour == 15), 9.0, 1.0)
+    x = _inputs([], load=night + other)
+    got = most_by_one_outage(x, critical=_critical(night, other))["ALL"]
+    assert got[of.ALL_LOAD] == pytest.approx(3 * 365.0)
     assert got[of.CUT_FIRST] == got[of.CUT_LAST] == pytest.approx(365.0)
 
 
