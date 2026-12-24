@@ -59,7 +59,9 @@ OWN = "datasheet"
 
 def test_the_entered_tank_is_simulated(tmp_path):
     n = _site(tie=2.0)
-    project = _project(tmp_path, fuel_tank_mwh=(100.0, OWN), fuel_delivery_h=(48.0, OWN))
+    project = _project(
+        tmp_path, fuel_tank_mwh=(100.0, OWN), fuel_delivery_h=(48.0, OWN)
+    )
     inputs, why = _applied(n, project)
     assert not why
     tank = inputs.tank
@@ -72,10 +74,16 @@ def test_the_entered_tank_is_simulated(tmp_path):
     assert b > a
 
 
-def test_with_a_grid_connection_a_delivery_takes_72_hours_until_one_is_entered(tmp_path):
+def test_with_a_grid_connection_a_delivery_takes_72_hours_until_one_is_entered(
+    tmp_path,
+):
     project = _project(tmp_path, fuel_tank_mwh=(100.0, OWN))
     tank = _applied(_site(), project)[0].tank
-    assert (tank.delivery_h, tank.delivery_assumed, tank.size_assumed) == (72.0, True, False)
+    assert (tank.delivery_h, tank.delivery_assumed, tank.size_assumed) == (
+        72.0,
+        True,
+        False,
+    )
     # The microgrid's cable is not built, so a delivery time has to be entered.
     inputs, why = _applied(_site(tie=0.0), project)
     assert (inputs.tank, why) == (None, site_fuel.NO_DELIVERY)
@@ -83,8 +91,12 @@ def test_with_a_grid_connection_a_delivery_takes_72_hours_until_one_is_entered(t
 
 
 def test_a_connection_that_comes_later_leaves_the_years_before_it_off_the_grid():
-    links = SimpleNamespace(import_firm_mw=None, import_units=[
-        CoptUnit("link:tie", 20.0, 0.01, capacity_series=np.repeat([0.0, 20.0], 24))])
+    links = SimpleNamespace(
+        import_firm_mw=None,
+        import_units=[
+            CoptUnit("link:tie", 20.0, 0.01, capacity_series=np.repeat([0.0, 20.0], 24))
+        ],
+    )
     assert not site_fuel.connected(links, ((2027, 0, 24), (2030, 24, 48)))
     assert site_fuel.connected(links, ((2030, 24, 48),))
     firm = SimpleNamespace(import_units=[], import_firm_mw=np.repeat([5.0, 0.0], 24))
@@ -101,11 +113,43 @@ def test_a_genset_that_never_fails_can_still_run_out_of_fuel(tmp_path):
     n.add("Load", "l", bus="hub", p_set=10.0)
     n.add("Generator", "d", bus="hub", carrier="diesel", p_nom=10.0, efficiency=0.4)
     assert must_take_generators(n) == ["d"]
-    project = _project(tmp_path, fuel_tank_mwh=(1200.0, OWN), fuel_delivery_h=(72.0, OWN))
+    project = _project(
+        tmp_path, fuel_tank_mwh=(1200.0, OWN), fuel_delivery_h=(72.0, OWN)
+    )
     inputs, why = _applied(n, project)
     assert not why and fuel_tank.endless(inputs) == []
+    [unit] = inputs.units
+    assert (unit.name, unit.q) == ("d", 0.0)
     hours = mc.simulate(inputs, draws=2000, seed=1)[0].mean()
     assert hours == pytest.approx(8736 / 3, rel=0.02)
+
+
+def test_only_the_gensets_on_the_tank_burn_from_it(tmp_path):
+    n = _site()
+    n.generators.loc["diesel_2", "carrier"] = "gas"
+    # Fuel that comes within the hour comes at the end of it.
+    project = _project(tmp_path, fuel_tank_mwh=(100.0, OWN), fuel_delivery_h=(0.5, OWN))
+    inputs, _ = _applied(n, project)
+    assert [g for g, _ in inputs.tank.units] == ["diesel_1", "diesel_3"]
+    assert fuel_tank.endless(inputs) == ["diesel_2"]
+    assert inputs.tank.delivery_h == 1.0
+
+
+def test_a_genset_drawn_for_the_tank_is_no_longer_netted_out_of_the_load(tmp_path):
+    n = _site()
+    n.generators.loc["diesel_2", ["outage_rate_value", "outage_rate_basis"]] = (
+        np.nan,
+        "",
+    )
+    n.generators.loc["diesel_2", "carrier"] = "diesel"
+    assert "diesel_2" in must_take_generators(n)
+    project = _project(tmp_path, fuel_tank_mwh=(100.0, OWN))
+    ctx = SimpleNamespace(storage_dir=project)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(PyPSAService, "solve_target_context", classmethod(lambda cls: ctx))
+        inputs = assemble_fleet(n, loop_scope(n), vre_assets=["diesel_2"])
+    assert "diesel_2" in [u.name for u in inputs.units]
+    assert "diesel_2" not in inputs.vre_profiles
 
 
 def test_the_template_s_own_size_is_assumed(tmp_path):
@@ -163,3 +207,26 @@ def test_a_loop_that_met_its_goal_without_a_tank_is_no_evidence():
     assert reading("met", fuel={"tank_mwh": 570.0}).value is True
     assert reading("met").value is True
     assert reading("unreachable", **none).value is False
+
+
+@pytest.mark.parametrize("hours, verdict", [(12.0, "not_confident"), (1.0, "miss")])
+def test_the_simulation_s_own_goal_waits_for_the_size_of_an_assumed_tank(
+    client, install_network, monkeypatch, hours, verdict
+):
+    from tests.test_adequacy_mc_endpoint import _network, _poll, _set_goal
+
+    n = _network()  # 24 h; short for about 4.6 h with endless fuel
+    n.generators["carrier"], n.generators["efficiency"] = "diesel", 0.4
+    install_network(n)
+    said = {"fuel_tank_mwh": (100.0, True), "fuel_delivery_h": (72.0, False)}
+    monkeypatch.setattr(site_fuel, "entered", lambda project_dir: said)
+    _set_goal(target_lole_h=hours * 365.0)
+    r = client.post(
+        "/api/results/mc", json={"draws": 200, "seed": 7, "cov_target": 1.0}
+    )
+    assert r.status_code == 200, r.text
+    result = _poll(client)["result"]
+    assert result["metrics"]["lole_hours"] > 20.0
+    assert result["goal"]["verdict"] == verdict
+    held = "Enter the size of your tank" in result["goal"].get("held", "")
+    assert held == (verdict == "not_confident")

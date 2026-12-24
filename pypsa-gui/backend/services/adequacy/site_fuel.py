@@ -26,9 +26,7 @@ NAME = "fuel tank"
 DELIVERY_H = 72.0
 
 NO_SIZE = "No tank size is entered."
-NO_DELIVERY = (
-    "The site has no grid connection in every modelled year, so enter how long a fuel delivery takes."
-)
+NO_DELIVERY = "The site has no grid connection in every modelled year, so enter how long a fuel delivery takes."
 
 
 def connected(scope, periods) -> bool:
@@ -38,7 +36,10 @@ def connected(scope, periods) -> bool:
 
     firm = scope.import_firm_mw
     return all(
-        any(block_capacity(u.capacity_mw, u.capacity_series, a, b) > 0.0 for u in scope.import_units)
+        any(
+            block_capacity(u.capacity_mw, u.capacity_series, a, b) > 0.0
+            for u in scope.import_units
+        )
         or (firm is not None and float(np.max(np.asarray(firm)[a:b])) > 0.0)
         for _, a, b in periods
     )
@@ -58,7 +59,7 @@ def entered(project_dir) -> dict | None:
     req = cfg.get("requirements") or {}
     values, sources = req.get("values") or {}, req.get("sources") or {}
     return {
-        f: (float(values[f]), sources.get(f, "assumed") == "assumed")
+        f: (float(values[f]), sources[f] == "assumed")
         for f in ("fuel_tank_mwh", "fuel_delivery_h")
         if values.get(f)
     }
