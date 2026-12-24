@@ -761,6 +761,8 @@ def _stage_mc_certify(st: _Study) -> None:
             res, inputs, _again,
             areas=tuple(zonal.areas) if zonal is not None else (),
             passes=_passes, stop_event=st.stop_event, whole=_whole)
+    except mc_mod.BatchStopped:
+        return _stopped()
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("the rare outages' upper end failed")
         return _not_established(f"MC certification failed: {exc}",
@@ -780,7 +782,7 @@ def _stage_mc_certify(st: _Study) -> None:
         n_samples=res.get("n_samples"), ens_met=st.ens_met,
         horizon_years=horizon_years)
     rare_held = None
-    worst = res.get("worst_starts")
+    worst, ways = res.get("worst_starts"), res.get("worst_ways")
     if worst:
         # E4-40: the range with the worst chance of a failed start, before
         # what is too rare for the draws.
@@ -810,13 +812,15 @@ def _stage_mc_certify(st: _Study) -> None:
         rows=feeders, weights=inputs.weights, target_h=target_h,
         years=horizon_years, short=scope.get("critical_parts"))
     undecided = None
-    if worst and verdict == "inconclusive" and not (rare_held or is_below or feeder_bound):
+    if (worst or ways) and verdict == "inconclusive" and not (rare_held or is_below or feeder_bound):
         from services.adequacy.start_range import undecided_note, undecided_text
 
         note = undecided_note(float(target))
         undecided = undecided_text(
             *(x / horizon_years for x in (lole, lo, hi)), float(target),
-            draws=int(res["n_samples"]), most=mc_mod.MAX_DRAWS)
+            draws=int(res["n_samples"]), most=mc_mod.MAX_DRAWS,
+            covers=[*(["the worst chance measured that a generator fails to start"] if worst else []),
+                    *(["the cable or transformer that loses most, where power has several ways"] if ways else [])])
     if verdict != "pass" and confident:
         confident = False
     pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),
@@ -874,6 +878,7 @@ def _stage_mc_certify(st: _Study) -> None:
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"worst_starts": worst} if worst else {}),
+        **({"worst_ways": ways} if ways else {}),  # E4-41
         # Why it stayed undecided and what helps, in the user's words.
         **({"undecided": undecided} if undecided else {}),
         **({"store_order": STORE_ORDER} if store_order else {}),

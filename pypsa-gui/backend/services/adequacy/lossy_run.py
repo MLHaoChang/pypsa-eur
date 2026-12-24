@@ -52,6 +52,8 @@ class LossyPart:
     buses: frozenset = frozenset()
     #: Its must-take supply, already taken off ``load``, by name.
     netted: tuple[str, ...] = ()
+    #: ``losses.Part``'s: the shares over the open way that loses most, or None.
+    worst: tuple | None = None
 
     def __post_init__(self):
         for x in (self.into, self.back):
@@ -68,13 +70,17 @@ class LossyPart:
     def at(self, index) -> LossyPart:
         """The same on the steps ``index`` (``run_up.extend``)."""
         return dataclasses.replace(
-            self, load=self.load[index], into=self.into[index], back=self.back[index]
+            self,
+            load=self.load[index],
+            into=self.into[index],
+            back=self.back[index],
+            worst=self.worst and tuple(x[index] for x in self.worst),
         )
 
 
-def site_parts(n, inputs, seen, netted_mw, beside, firm=()) -> tuple:
-    """The parts of the site ``n`` behind a loss, for ``inputs``
-    (``MCInputs``). ``seen``: ``connected``'s; ``netted_mw``: MW per step of the
+def site_parts(n, inputs, seen, netted_mw, beside, firm=(), cfg=None) -> tuple:
+    """``(parts, notes)``: the parts of the site ``n`` behind a loss, for
+    ``inputs`` (``MCInputs``), and what the result says about them. ``seen``: ``connected``'s; ``netted_mw``: MW per step of the
     must-take generators; ``beside``: ``(name, bus, MW)`` of the Links that
     supply the site, and which of them never fail (``firm``)."""
     from services.adequacy.losses import site_losses
@@ -82,7 +88,7 @@ def site_parts(n, inputs, seen, netted_mw, beside, firm=()) -> tuple:
     from services.solver.storage_inventory import list_storages
 
     if seen is None:
-        return ()
+        return (), []
     steps = len(n.snapshots)
     load: dict = {}
     for _name, bus, mw in seen.wants:
@@ -117,7 +123,7 @@ def site_parts(n, inputs, seen, netted_mw, beside, firm=()) -> tuple:
     electric = electrical_columns(n, list(n.buses.index))
     found = site_losses(n, [str(b) for b in electric], supply, peaks, stores)
     if found is None:
-        return ()
+        return (), []
     out = []
     for p in found.parts:
         mine = [name for name, (bus, _mw) in taken.items() if bus in p.buses]
@@ -134,9 +140,48 @@ def site_parts(n, inputs, seen, netted_mw, beside, firm=()) -> tuple:
                 back=p.back,
                 buses=p.buses,
                 netted=tuple(mine),
+                worst=p.worst,
             )
         )
-    return tuple(out)
+    return tuple(out), loss_notes(found, cfg)
+
+
+def worst_ways(inputs):
+    """``inputs`` with all power on the open way that loses most, or None where
+    that is no other than the one that loses least."""
+    if not any(p.worst for p in inputs.parts):
+        return None
+    parts = tuple(
+        dataclasses.replace(p, into=p.worst[0], back=p.worst[1], worst=None)
+        if p.worst
+        else p
+        for p in inputs.parts
+    )
+    return dataclasses.replace(inputs, parts=parts)
+
+
+def worst_ways_text(per_year: float) -> str:
+    return (
+        "Power can reach some loads over more than one cable or transformer, and which one carries it changes with the "
+        f"outages. If it always took the one that loses most, {per_year:.3g} h/yr would be expected. The upper end of "
+        "the range covers that."
+    )
+
+
+def loss_notes(found, cfg) -> list[str]:
+    """What a result says about the losses it counts. ``found``: ``losses.Losses``."""
+    out = []
+    if found.meshes:
+        grids = " and ".join(f"a grid of {k} buses" for k in found.meshes)
+        out.append(
+            f"The losses inside {grids} are not counted, so the hours short can be higher than shown."
+        )
+    if found.resistive and not getattr(cfg, "transmission_losses", 0):
+        out.append(
+            "The study counts what cables and transformers lose, but the plan was sized without these losses. Switch on "
+            "“transmission losses” to size for them."
+        )
+    return out
 
 
 def with_losses_in_limits(n, inputs, seen):

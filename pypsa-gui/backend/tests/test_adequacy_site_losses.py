@@ -93,3 +93,31 @@ def test_a_battery_that_reaches_one_load_may_give_that_loads_loss_too():
     [store] = sampled_fleet(n).storage
     [most] = [mw for group, mw in store.limits if group.startswith("reach")]
     assert np.allclose(most, 10 / 0.95)
+
+
+def test_two_ways_in_give_the_result_two_ends():
+    """10.20 MW over the good feeder, 11.11 over the poor one: 10.5 MW may or may not do."""
+    from services.adequacy.mc import exactly, mc_adequacy
+    from services.adequacy.rare_outages import with_rare_outages
+
+    n = _site(0.98, hub=10.5)
+    n.add("Link", "poor", bus0="mv", bus1="it", p_nom=30.0, efficiency=0.9)
+    x = sampled_fleet(n)
+
+    def run(inputs, _areas, draws):
+        return mc_adequacy(inputs, **exactly(draws), seed=0)
+
+    res = with_rare_outages(run(x, (), 20), x, run)
+    assert res["lole_hours"] == 0.0 and res["lole_ci"] == [0.0, HOURS]
+    assert "loses most" in res["worst_ways"]["text"]
+    n.generators.loc["hub", "p_nom"] = 11.2
+    x = sampled_fleet(n)
+    assert with_rare_outages(run(x, (), 20), x, run)["lole_ci"] == [0.0, 0.0]
+
+
+def test_the_result_says_that_the_plan_did_not_count_resistance():
+    n = _site(1.0)
+    n.remove("Link", "feeder")
+    n.add("Line", "cable", bus0="mv", bus1="it", s_nom=30.0, r=0.5, x=0.1)
+    said = " ".join(sampled_fleet(n).fleet_notes)
+    assert "sized without these losses" in said and sampled_fleet(n).parts

@@ -328,8 +328,9 @@ def assemble_fleet(
     inputs = dataclasses.replace(inputs, starts=starts_of(side, inputs.units))
     never_fail = {m.name for m in scope.link_models if m.model == "firm_block"}
     all_units = (*inputs.units, *import_units, *firm_units)
-    parts = site_parts(side, dataclasses.replace(inputs, units=all_units), seen, netted,
-                       beside, never_fail)  # fmt: skip
+    parts, lost = site_parts(side, dataclasses.replace(inputs, units=all_units), seen,
+                             netted, beside, never_fail, cfg)  # fmt: skip
+    notes += lost
     inputs = with_losses_in_limits(side, dataclasses.replace(inputs, parts=parts), seen)
     if firm is None and not candidates and not firm_cands and not notes:
         return inputs  # AL-5: byte-equal but for the sets that must start (E4-40)

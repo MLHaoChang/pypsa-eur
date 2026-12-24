@@ -621,6 +621,7 @@ def with_rare_outages(
     thrown away. The lines it would have lowered stay as they are."""
     # A result without an interval has no upper end; ``lole_verdict`` never passes it by one.
     n = int(res.get("n_samples") or 0) if res.get("lole_ci") else 0
+    res, inputs = _at_worst_ways(res, inputs, run, areas, n, whole)
     res, inputs, held = _at_worst_starts(res, inputs, run, areas, stop_event, n, whole)
     rare = rare_outages(inputs, n, areas=areas) + held
     if not rare:
@@ -629,6 +630,30 @@ def with_rare_outages(
         res, rare, inputs, run, areas=areas, passes=passes, stop_event=stop_event
     )
     return raise_upper_end(res, rare, inputs)
+
+
+def _at_worst_ways(res: dict, inputs, run, areas, n: int, whole=None) -> tuple:
+    """``(res, inputs)`` whose upper end holds whichever way the power takes to a load (E4-41). Stopped before that is
+    known, there is no upper end: ``BatchStopped``."""
+    from services.adequacy.lossy_run import worst_ways, worst_ways_text
+    from services.adequacy.mc import BatchStopped
+    from services.adequacy.start_range import ends_of
+
+    worst = worst_ways(inputs) if n else None
+    if worst is None:
+        return res, inputs
+    there = run(worst, areas, n)
+    if int(there["n_samples"]) < n:
+        raise BatchStopped
+    there = whole(there) if whole else there
+    hours = float(there["lole_hours"]) / (float(inputs.nyears) or 1.0)
+    out = ends_of(res, there)
+    out["worst_ways"] = {
+        "lole_h_per_year": hours,
+        "range_h": out["lole_ci"],
+        "text": worst_ways_text(hours),
+    }
+    return out, worst
 
 
 def _at_worst_starts(

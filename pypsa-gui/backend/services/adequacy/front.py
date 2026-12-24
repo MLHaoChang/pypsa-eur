@@ -664,10 +664,13 @@ def _mc_point(
             for x in (hub, *(a.grid for a in areas))
         ):
             rec["loads_apart"] = True
+        from services.adequacy.lossy_run import worst_ways
         from services.adequacy.start_range import worst
 
         if worst(hub) is not None:
             rec["worst_starts_left_out"] = True
+        if worst_ways(hub) is not None:
+            rec["worst_ways_left_out"] = True
         return rec, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
         logger.exception("front: MC result unreadable")
@@ -1300,6 +1303,21 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
                 result.get("range_note"),
                 f"The simulated ranges of {', '.join(starts)} use the assumed chance that a generator fails to start, "
                 "not the worst one measured, so their upper ends can be too low.",
+            )
+            if x
+        )
+    ways = [
+        f"#{p['index'] + 1}"
+        for p in ok
+        if (p.get("mc") or {}).get("worst_ways_left_out")
+    ]
+    if ways:
+        result["range_note"] = " ".join(
+            x
+            for x in (
+                result.get("range_note"),
+                f"The simulated ranges of {', '.join(ways)} count the losses of the way that loses least, where power "
+                "has several, so their upper ends can be too low.",
             )
             if x
         )

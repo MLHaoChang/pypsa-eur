@@ -346,20 +346,9 @@ def unknown(inputs):
 
 
 def raised_by(res: dict, other: dict, inputs) -> dict:
-    """``res`` with its upper ends at least those of ``other``, the same study
-    at the worst values, whose hours go out as ``worst_starts``."""
-    out = dict(res)
-    periods = {k: dict(v) for k, v in (res.get("by_period") or {}).items()}
-    for ci in ("lole_ci", "eue_ci"):
-        if res.get(ci) is None or other.get(ci) is None:
-            continue
-        low, high = (float(x) for x in res[ci])
-        out[ci] = [low, max(high, float(other[ci][1]))]
-        for lab, block in periods.items():
-            low, high = (float(x) for x in block[ci])
-            block[ci] = [low, max(high, float(other["by_period"][lab][ci][1]))]
-    if periods:
-        out["by_period"] = periods
+    """``ends_of`` the same study at the worst values, whose hours go out as
+    ``worst_starts``."""
+    out = ends_of(res, other)
     years = float(inputs.nyears) or 1.0
     out["worst_starts"] = {
         "lole_hours": float(other["lole_hours"]),
@@ -373,6 +362,23 @@ def raised_by(res: dict, other: dict, inputs) -> dict:
             apart=_below(other, res),
         ),
     }
+    return out
+
+
+def ends_of(res: dict, other: dict) -> dict:
+    """``res`` with its upper ends at least those of ``other``."""
+    out = dict(res)
+    periods = {k: dict(v) for k, v in (res.get("by_period") or {}).items()}
+    for ci in ("lole_ci", "eue_ci"):
+        if res.get(ci) is None or other.get(ci) is None:
+            continue
+        low, high = (float(x) for x in res[ci])
+        out[ci] = [low, max(high, float(other[ci][1]))]
+        for lab, block in periods.items():
+            low, high = (float(x) for x in block[ci])
+            block[ci] = [low, max(high, float(other["by_period"][lab][ci][1]))]
+    if periods:
+        out["by_period"] = periods
     return out
 
 
@@ -442,11 +448,13 @@ def undecided_note(goal: float) -> str:
 
 
 def undecided_text(
-    hours: float, low: float, high: float, goal: float, *, draws: int, most: int
+    hours: float, low: float, high: float, goal: float, *, draws: int, most: int, covers=()
 ) -> str:
-    """Why a study with such generators is not decided, and what helps; all hours per year."""
+    """Why a study with such generators is not decided, and what helps; all hours per year. ``covers``: what the upper
+    end covers besides chance, else the worst starts."""
+    covers = covers or ("the worst chance measured that a generator fails to start",)
     return (
         f"Not decided: about {hours:.3g} h/yr are expected, and {undecided_note(goal)}, {low:.3g} to {high:.3g} h/yr. "
-        f"The upper end also covers the worst chance measured that a generator fails to start. "
+        f"The upper end also covers {' and '.join(covers)}. "
         f"{_way_on(draws, most, chance=False)}"
     )

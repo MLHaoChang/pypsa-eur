@@ -27,6 +27,7 @@ import numpy as np
 from services.adequacy import lole_verdict as lv
 from services.adequacy import rare_outages as ro
 from services.adequacy import start_range
+from services.adequacy.lossy_run import worst_ways
 
 __all__ = ["LOOP_STREAM", "MAX_LOOP_DRAWS", "PlanDraws", "draw_plan", "loop_seed"]
 
@@ -272,7 +273,9 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
         return simulate(hub, sides, **exactly(draws), seed=loop_seed(seed),
                         stop_event=stop_event)  # fmt: skip
 
-    usual, inputs = inputs, start_range.worst(inputs) or inputs
+    # The losses on the way that loses most (E4-41), in both.
+    usual = worst_ways(inputs) or inputs
+    inputs = start_range.worst(usual) or usual
     plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress,
                      stop_event=stop_event)  # fmt: skip
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=loop_seed(seed),
