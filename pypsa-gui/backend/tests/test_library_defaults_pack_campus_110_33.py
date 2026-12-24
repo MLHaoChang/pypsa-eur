@@ -7,7 +7,6 @@ the same conversion. The pack carries no loss and no impedance; `tests/gridspine
 
 from __future__ import annotations
 
-import hashlib
 import json
 import pathlib
 
@@ -87,9 +86,10 @@ def test_the_manifest_changes_only_the_version_the_campus_pin_and_records_why():
     seed, old_seed = cur.pop("seeded_from"), old.pop("seeded_from")
     assert seed["from"] == PREV and "110/33 kV" in seed["why"]
     pin, old_pin = seed["campus_equipment"], old_seed["campus_equipment"]
+    # The library as 2026-12-22 shipped it, a literal: 2026-12-24 pins the live file (33/11 kV prices).
     assert (
         pin.pop("sha256")
-        == hashlib.sha256(CAMPUS_YAML.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        == "3a24632a91f3f37a59a27c0c2edc2dea132884654490722974b4ab50baa04ca2"
     )
     old_pin.pop("sha256")
     assert pin.pop("entries") == 93 == old_pin.pop("entries") + len(UNITS)

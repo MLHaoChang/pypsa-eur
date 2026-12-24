@@ -1211,7 +1211,8 @@ def load_inputs(study, base_dir, db, base_uuid: str) -> StudyInputs:
         raise FindingsRefused(409, "intake_changed_since_run", (
             "the study's answers (site, load, tariff or PV) changed after the run; "
             "re-run the study (the options were built from the old ones)"))
-    if not run_hashes.engine_recorded(hashes, run):
+    if not run_hashes.engine_recorded(hashes, run) or not run_hashes.rules_current(
+            hashes, question, run_hashes.solved_options(faux)):
         raise FindingsRefused(409, run_hashes.ENGINE_STALE, run_hashes.EARLIER_VERSION)
     _refuse_unavailable_finance(run, question)
     try:
@@ -1463,7 +1464,8 @@ def assemble_findings(study, base_dir, db, base_uuid: str, *,
                               base_network_hash=base_hash,
                               option_network_hashes=hashes.get("option_network_hashes") or {},
                               compiled_hash=hashes.get("compiled_hash"),
-                              option_compiled_hashes=hashes.get("option_compiled_hashes") or {}),
+                              option_compiled_hashes=hashes.get("option_compiled_hashes") or {},
+                              solve_rules=hashes.get("solve_rules") or {}),
         baseline=BaselineResult.model_validate(faux["baseline"]),
         verdict=v, robustness=robustness, explain=explained,
         battery_attribution=attributions, value_streams=streams,
