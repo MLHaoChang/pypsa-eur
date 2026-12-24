@@ -43,6 +43,7 @@ import pandas as pd
 
 from services import process_products as PP
 from services.adequacy import process_loss as PL
+from services.carrier_kind import ELECTRICITY, bus_kind
 from services.solver.process_uc import process_mask
 from datetime import UTC
 
@@ -60,7 +61,6 @@ LABELS = {
 DIP_TRIPS_CSV = "campus_dip_trips.csv"
 RESTART_CSV = "campus_restart.csv"
 NETWORK_FILE = "network.nc"
-ELECTRIC_CARRIERS = ("AC", "DC")
 
 LPV_MISSING = "lost_production_value_missing"
 SEVERAL_PRODUCTS = "several_shortfall_products"
@@ -505,20 +505,12 @@ def _site_transformers(n) -> list[str]:
         return []
     imports = set(_import_link_all(n))
     proc = process_mask(links)
-    carrier = (
-        n.buses["carrier"].astype(str)
-        if "carrier" in n.buses.columns
-        else pd.Series(dtype=str)
-    )
     out = []
     for name in links.index:
         if str(name) in imports or bool(proc.get(name, False)):
             continue
         b0, b1 = str(links.at[name, "bus0"]), str(links.at[name, "bus1"])
-        if (
-            carrier.get(b0) in ELECTRIC_CARRIERS
-            and carrier.get(b1) in ELECTRIC_CARRIERS
-        ):
+        if bus_kind(n, b0) == bus_kind(n, b1) == ELECTRICITY:
             out.append(str(name))
     return out
 

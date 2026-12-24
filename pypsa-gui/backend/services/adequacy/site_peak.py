@@ -56,6 +56,8 @@ from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
+from services.carrier_kind import ELECTRICITY, bus_kind
+
 
 def import_links(n) -> list[str]:
     """The import Links, by the EH study's own selector (``eh_role`` →
@@ -411,37 +413,24 @@ def _shave(short: np.ndarray, spare: np.ndarray, rt: dict, reserve: float, hours
     return out
 
 
-#: Bus carriers that are energy carriers other than electricity: a Load on
-#: one is an offtake, not electric load. Matched on the carrier's first word,
-#: and any carrier naming heat ("urban central heat"). Every other carrier,
-#: unknown ones included ("low voltage", "LV", "MV"), counts as electric, so
-#: the check errs towards counting load rather than loosening the refusal.
-NON_ELECTRIC_CARRIERS = ("H2", "gas", "biogas", "heat", "CO2", "co2", "oil", "methanol", "biomass",
-                         "diesel", "coal", "lignite", "NH3")
-
-
-def _non_electric(carrier: str) -> bool:
-    words = carrier.split()
-    return bool(words) and (words[0] in NON_ELECTRIC_CARRIERS or "heat" in carrier.lower())
-
-
 def bus_carrier(n, bus) -> str:
     return str(n.buses.at[bus, "carrier"]) if bus in n.buses.index and "carrier" in n.buses.columns else ""
 
 
 def electric_bus(n, bus) -> bool:
     """A bus whose power is electric MW: not a product bus
-    (``process_products.is_product_bus``) nor a non-electric energy carrier
-    (``NON_ELECTRIC_CARRIERS``)."""
+    (``process_products.is_product_bus``) nor a carrier known as another energy
+    (``carrier_kind``). A name the app doesn't know counts as electric, so the
+    check errs towards counting load; the run check names it to the user."""
     from services.process_products import is_product_bus
 
-    return not (is_product_bus(n, bus) or _non_electric(bus_carrier(n, bus)))
+    return not is_product_bus(n, bus) and bus_kind(n, bus) in (ELECTRICITY, None)
 
 
 def load_split(n) -> tuple[list[str], list[tuple[str, str, str]]]:
     """(electric Loads, left out as ``(load, bus, carrier)``): every Load
     counts except one on a product bus (``process_products.is_product_bus``)
-    or on a non-electric energy carrier (``NON_ELECTRIC_CARRIERS``)."""
+    or on a carrier known as another energy (``carrier_kind``)."""
     electric, out = [], []
     for load in n.loads.index:
         bus = n.loads.at[load, "bus"]

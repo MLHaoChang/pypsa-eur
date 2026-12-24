@@ -32,6 +32,7 @@ from typing import Any
 import pandas as pd
 
 from models.business_case import LinkedOutputMissing, UnitNotAllowed
+from services.carrier_kind import HYDROGEN, bus_kind
 from services.run_actions import _display_name
 
 CATALOGUE_VERSION = "1"
@@ -47,7 +48,6 @@ _KW_PER_MW = 1000.0
 _KG_PER_T = 1000.0
 _MONTHS_PER_YEAR = 12.0
 _NAME = re.compile(r"[A-Za-z0-9_.\-]+")
-_H2_CARRIER = "H2"
 _CAPACITY_COMPONENTS = {
     "Generator": "generators",
     "Link": "links",
@@ -230,14 +230,6 @@ def _offerable(name) -> bool:
     return bool(_NAME.fullmatch(str(name)))
 
 
-def _bus_carrier(n, bus) -> str:
-    return (
-        str(n.buses.at[bus, "carrier"])
-        if bus in n.buses.index and "carrier" in n.buses.columns
-        else ""
-    )
-
-
 def _loads_on(n, bus) -> list[str]:
     return [str(load) for load in n.loads.index[n.loads["bus"].astype(str) == str(bus)]]
 
@@ -369,7 +361,7 @@ def _electrolysers(n) -> list[str]:
     return [
         link
         for link in fleet(n)
-        if _bus_carrier(n, n.links.at[link, "bus1"]) == _H2_CARRIER
+        if bus_kind(n, n.links.at[link, "bus1"]) == HYDROGEN
     ]
 
 
@@ -609,7 +601,7 @@ def catalogue(n, solve: LinkedSolve | None = None) -> list[OutputSpec]:
                 out.append(
                     OutputSpec(f"shipped.{load}", f"Product shipped by {load}", ("t",))
                 )
-        elif _bus_carrier(n, bus) == _H2_CARRIER:
+        elif bus_kind(n, bus) == HYDROGEN:
             out.append(
                 OutputSpec(
                     f"served_h2.{load}",

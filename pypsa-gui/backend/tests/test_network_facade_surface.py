@@ -53,8 +53,6 @@ _MOVED: dict[str, str] = {
 
     # ── synthetic profile shapes + carrier classification ────────────────────
     "_ELEC_CARRIERS": "services.profile_shapes",
-    "_H2_CARRIERS_LOAD": "services.profile_shapes",
-    "_HEAT_CARRIERS": "services.profile_shapes",
     "_load_section": "services.profile_shapes",
     "_h2_load_profile": "services.profile_shapes",
     "_heat_load_profile": "services.profile_shapes",
@@ -69,7 +67,6 @@ _MOVED: dict[str, str] = {
     "_solar_cf_profile": "services.profile_shapes",
     "_wind_cf_profile": "services.profile_shapes",
     "_flat_cf_profile": "services.profile_shapes",
-    "_H2_CARRIERS": "services.profile_shapes",
     "_link_category": "services.profile_shapes",
 
     # ── the snapshot MultiIndex builder ──────────────────────────────────────

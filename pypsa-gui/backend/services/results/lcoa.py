@@ -18,6 +18,7 @@ output's unit) answers `not_established` naming that part, never a lower figure.
 
 from __future__ import annotations
 
+from services.carrier_kind import HYDROGEN, carrier_kind
 from services.period_utils import (
     active_period_years,
     is_multi_period,
@@ -84,12 +85,12 @@ def ammonia_synthesis_links(n) -> list[str]:
             out.append(name)
             continue
         bus1 = links.at[name, "bus1"] if "bus1" in links.columns else None
-        if _carrier(n.buses, bus1).upper() != "NH3":
+        if carrier_kind(_carrier(n.buses, bus1)) != "ammonia":
             continue
         # The H2 input is bus0 (a two-bus H2 -> NH3 Link) or a further input bus (GK B2 (7) L2).
         bus0 = links.at[name, "bus0"] if "bus0" in links.columns else None
         inputs = [bus0] + [bus for bus, _ in _input_buses(links, name)]
-        if any(_carrier(n.buses, bus).upper() == "H2" for bus in inputs):
+        if any(carrier_kind(_carrier(n.buses, bus)) == HYDROGEN for bus in inputs):
             out.append(name)
     return out
 

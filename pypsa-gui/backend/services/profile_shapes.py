@@ -16,21 +16,13 @@ import numpy as np
 import pandas as pd
 from fastapi import HTTPException
 
+from services.carrier_kind import ELECTRICITY, HYDROGEN, bus_kind
+
 
 # Carrier-keyword sets used to classify loads into energy-vector sections.
 _ELEC_CARRIERS = {
     "ac", "dc", "electricity", "elec", "low voltage", "medium voltage",
     "high voltage", "lv", "mv", "hv", "ehv",
-}
-
-
-_H2_CARRIERS_LOAD = {"h2", "hydrogen", "h2 pipeline"}
-
-
-_HEAT_CARRIERS = {
-    "heat", "low temperature heat", "urban heat", "rural heat",
-    "space heat", "water tank", "central heat", "district heat",
-    "low-t heat", "low t heat",
 }
 
 
@@ -43,18 +35,10 @@ def _load_section(n, load_name: str) -> str:
     """
     try:
         bus = str(n.loads.at[load_name, "bus"]) if "bus" in n.loads.columns else ""
-        carrier = str(n.buses.at[bus, "carrier"]).lower().strip() if bus in n.buses.index else ""
+        kind = bus_kind(n, bus) if bus in n.buses.index else ELECTRICITY
     except Exception:
-        carrier = ""
-    if not carrier:
-        return "electricity"
-    if carrier in _H2_CARRIERS_LOAD or "hydrogen" in carrier:
-        return "hydrogen"
-    if carrier in _HEAT_CARRIERS or "heat" in carrier or "water tank" in carrier:
-        return "heat"
-    if carrier in _ELEC_CARRIERS:
-        return "electricity"
-    return "other"
+        kind = ELECTRICITY
+    return kind if kind in (ELECTRICITY, HYDROGEN, "heat") else "other"
 
 
 def _h2_load_profile(
@@ -355,18 +339,13 @@ def _flat_cf_profile(snapshots: pd.DatetimeIndex, noise_seed: int, base: float =
     return np.round(np.clip(base * (1.0 + noise), 0.0, 1.0), 3)
 
 
-_H2_CARRIERS = {'h2', 'hydrogen', 'h2 pipeline', 'h2pipeline', 'h2_pipeline'}
-
-
 def _link_category(n, link_name: str) -> str:
     """Return 'electrolyzer' | 'fuel_cell' | 'other' based on bus carriers."""
     try:
         bus0 = str(n.links.at[link_name, 'bus0']) if 'bus0' in n.links.columns else ''
         bus1 = str(n.links.at[link_name, 'bus1']) if 'bus1' in n.links.columns else ''
-        c0 = str(n.buses.at[bus0, 'carrier']).lower() if bus0 in n.buses.index else ''
-        c1 = str(n.buses.at[bus1, 'carrier']).lower() if bus1 in n.buses.index else ''
-        if c1 in _H2_CARRIERS:   return 'electrolyzer'
-        if c0 in _H2_CARRIERS:   return 'fuel_cell'
+        if bus_kind(n, bus1) == HYDROGEN:   return 'electrolyzer'
+        if bus_kind(n, bus0) == HYDROGEN:   return 'fuel_cell'
     except Exception:
         pass
     return 'other'

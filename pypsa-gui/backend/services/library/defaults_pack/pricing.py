@@ -36,6 +36,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from services.carrier_kind import ELECTRICITY, carrier_kind
 from services.library.defaults_pack.loader import (
     LegacyPackVersion, load_defaults_pack, typed_successor)
 
@@ -62,10 +63,8 @@ class CapacityBasisMismatch(ValueError):
     unambiguously to what the row's capacity measures."""
 
 
-#: Bus carriers that are electricity (a bus with any other carrier, e.g. "low voltage", is refused,
-#: which errs safe: a refusal, never a misprice), and the carrier of a product-priced technology's
-#: output.
-ELECTRIC_CARRIERS = frozenset({"AC", "DC", "electricity"})
+#: The carrier of a product-priced technology's output. A bus whose carrier the app doesn't know, or
+#: that has none, is refused, which errs safe: a refusal, never a misprice.
 PRODUCT_CARRIER = {"haber-bosch": "NH3",
                    # Electrified heat (refinery gap 2): priced per MW of heat output.
                    "electric-boiler-steam": "heat", "industrial-heat-pump-ht": "heat",
@@ -108,6 +107,11 @@ def _rule_basis(capacity_basis: str) -> str:
 
 def _carrier(n, bus) -> str:
     return str(n.buses.at[bus, "carrier"]) if bus in n.buses.index else ""
+
+
+def _kind(carrier: str | None) -> str | None:
+    """`carrier_kind`, with an empty carrier unknown here: the price would rest on a guess."""
+    return carrier_kind(carrier) if carrier and carrier.strip() else None
 
 
 def _link_outputs(n, df, name) -> list[tuple[str, float, str]]:
@@ -173,19 +177,19 @@ def _scale_input(n, component: str, name: str, technology: str | None,
         return "dc_ac_ratio", _dc_ac_ratio(df, name, refuse)
     product = PRODUCT_CARRIER.get(technology)
     if rule == "unit_on_product_bus":
-        if product is None or _carrier(n, df.at[name, "bus"]) != product:
+        if product is None or _kind(_carrier(n, df.at[name, "bus"])) != _kind(product):
             refuse(f"its bus does not carry the product {product!r}")
         return None, 1.0
     if rule == "link_input_electric":
-        if _carrier(n, df.at[name, "bus0"]) not in ELECTRIC_CARRIERS:
+        if _kind(_carrier(n, df.at[name, "bus0"])) != ELECTRICITY:
             refuse("bus0 is not an electricity bus, so p_nom is not the electrical input")
         return None, 1.0
-    wanted = ELECTRIC_CARRIERS if rule == "link_output_electric" else {product}
+    wanted = ELECTRICITY if rule == "link_output_electric" else _kind(product)
     if rule == "link_output_product" and product is None:
         refuse("the pack names no product carrier for this technology")
-    hits = [(col, eff) for carrier, eff, col in _link_outputs(n, df, name) if carrier in wanted]
+    hits = [(col, eff) for carrier, eff, col in _link_outputs(n, df, name) if _kind(carrier) == wanted]
     if len(hits) != 1:
-        refuse(f"{len(hits)} of its output buses carry {sorted(wanted)}; exactly one must")
+        refuse(f"{len(hits)} of its output buses carry {wanted}; exactly one must")
     return hits[0]
 
 

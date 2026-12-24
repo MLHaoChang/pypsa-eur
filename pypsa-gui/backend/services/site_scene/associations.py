@@ -35,6 +35,7 @@ import uuid
 from typing import Any
 
 from services import component_identity, dirty_state
+from services.carrier_kind import ELECTRICITY, carrier_kind
 from services.provenance_graph import Pin, pin_stale
 from services.site_scene import frames
 from services.site_scene.contract import SceneError, quantity
@@ -43,7 +44,6 @@ ROLES = {"Load": "load", "Link": "process_unit", "Store": "inventory", "StorageU
          "Generator": "equipment"}
 KIND_WORDS = {"Load": "load", "Link": "link", "Store": "store", "StorageUnit": "storage unit",
               "Generator": "generator", "Bus": "bus", "Line": "line", "Transformer": "transformer"}
-ELECTRIC_CARRIERS = {"ac", "dc", "electricity", "low voltage", "lv", "mv", "hv"}
 MAX_ASSOCIATIONS = 2000
 MAX_GROUPS = 500
 MAX_MEMBERS = 2000
@@ -305,7 +305,7 @@ def _resolve(n, target: Any) -> tuple[str, str | None, str | None]:
 
 
 def _electric(carrier: str | None) -> bool:
-    return (carrier or "").lower() in ELECTRIC_CARRIERS
+    return bool(carrier) and carrier_kind(carrier) == ELECTRICITY
 
 
 def _findings(n, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 
+from services.carrier_kind import ELECTRICITY, HYDROGEN, carrier_kind, quoted
 from services.period_utils import (
     active_period_years,
     is_multi_period,
@@ -25,15 +26,7 @@ from services.results.load_frames import corrected_marginal_prices
 #: MWh / this = kg. The one factor `compute_lcoh` and the headline's kg/h card use.
 MWH_PER_KG_H2 = 0.03333
 
-
-
-# Carrier names, for telling an electrolyser by the buses it joins. `busCarriers.ts` holds the same
-# patterns (`test_lcoh_idle_plant.py` compares them).
-_HYDROGEN = r"(h2|h₂)(?!o)|hydrogen"
-_ELECTRIC = r"^(ac|dc|el|power|electric(al|ity)?( (grid|network|distribution))?|[elmh]?hv|[lm]v|(low|medium|high) voltage)?$"
-_ELECTROLYSIS = r"electroly"
-#: Known, and neither hydrogen nor electricity.
-_OTHER = r"gas|methan|ch4|ammonia|nh3|biomass|waste|wood|oil|diesel|fuel|coal|lignite|heat|steam|cool|water|co2"
+_ELECTROLYSIS = re.compile(r"electroly", re.I)
 
 
 def _sort_links(n) -> tuple[list[str], list[str]]:
@@ -51,20 +44,17 @@ def _sort_links(n) -> tuple[list[str], list[str]]:
         value = frame.at[name, "carrier"] if "carrier" in frame.columns and name in frame.index else None
         return value.strip() if isinstance(value, str) else ""
 
-    def has(pattern, text) -> bool:
-        return re.search(pattern, text, re.I) is not None
-
     sure, unsure = [], []
     for name in links.index:
         own = carrier(links, name)
-        feed, out = (carrier(n.buses, links.at[name, bus]) for bus in ("bus0", "bus1"))
-        if has(_HYDROGEN, feed):
+        feed, out = (carrier_kind(carrier(n.buses, links.at[name, bus])) for bus in ("bus0", "bus1"))
+        if feed == HYDROGEN:
             continue
-        named, to_h2 = has(_ELECTROLYSIS, own), has(_HYDROGEN, out)
-        if (to_h2 or not has(_OTHER, out)) if named else (to_h2 and has(_ELECTRIC, feed)):
+        named, to_h2 = _ELECTROLYSIS.search(own), out == HYDROGEN
+        if (to_h2 or out in (ELECTRICITY, None)) if named else (to_h2 and feed == ELECTRICITY):
             sure.append(name)
-        elif (not has(_OTHER, feed) if to_h2
-              else has(_HYDROGEN, own) and has(_ELECTRIC, feed) and has(_ELECTRIC, out)):
+        elif (feed is None if to_h2
+              else carrier_kind(own) == HYDROGEN and feed == out == ELECTRICITY):
             unsure.append(name)
     return sure, unsure
 
@@ -79,9 +69,13 @@ def unsure_electrolysers(n) -> list[str]:
     return _sort_links(n)[1]
 
 
-#: Before the names of `unsure_electrolysers`; `idleElectrolysers.ts` has the same words.
-UNSURE_ELECTROLYSERS = ("Left out of the cost of hydrogen, because the carriers of the buses don't say whether it "
-                        "makes hydrogen from electricity (set them, for example AC and H2): ")
+def unsure_note(names: list[str]) -> str:
+    """The sentence that names them (UX, 24 December 2026), for the page and the study."""
+    if len(names) == 1:
+        return (f"{quoted(names)} is not in the cost of hydrogen, because the carriers of its buses don't say whether "
+                "it makes hydrogen from electricity. If it does, set them, for example AC and H2.")
+    return (f"{quoted(names)} are not in the cost of hydrogen, because the carriers of their buses don't say whether "
+            "they make hydrogen from electricity. If they do, set them, for example AC and H2.")
 
 
 #: A plant that makes less than this share of what its size could make is idle: the flow is a
@@ -115,7 +109,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
 
     links_df = n.links
     candidate_names, unsure = _sort_links(n)
-    left_out = {"unsure_links": unsure} if unsure else {}
+    left_out = {"unsure_note": unsure_note(unsure)} if unsure else {}
     if not candidate_names:
         return {"rows": [], "total": None, "currency": "EUR", **left_out}
 

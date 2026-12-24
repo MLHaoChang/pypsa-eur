@@ -252,6 +252,20 @@ def _check_bus_v_nom(n) -> list[Issue]:
     return out
 
 
+def _check_bus_carriers(n) -> list[Issue]:
+    """A bus carrier the app doesn't know (`carrier_kind`): its loads count as electric, said by name."""
+    from services.carrier_kind import quoted, unknown_bus_carriers
+
+    out = []
+    for carrier, buses in unknown_bus_carriers(n).items():
+        one = len(buses) == 1
+        out.append(_warn("bus_carrier_unknown", "Bus", buses[0],
+            f"The app doesn't know the carrier “{carrier}” of {'bus' if one else 'buses'} {quoted(buses)}, so it "
+            f"counts the loads there in the site's electric peak. If {'it carries' if one else 'they carry'} electricity, "
+            "set the carrier to AC; if not, for example to H2, heat or gas."))
+    return out
+
+
 def _check_bus_references(n) -> list[Issue]:
     """Every component bus reference must point at an existing bus."""
     out: list[Issue] = []
@@ -2853,6 +2867,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     if any(i.code in ("snapshots_empty", "buses_empty") for i in issues):
         return issues
     issues += _check_bus_v_nom(n)
+    issues += _check_bus_carriers(n)
     issues += _check_bus_references(n)
     # Ungated on purpose — see _check_carrier_emissions docstring. Not
     # conditioned on co2_price or a global constraint, unlike the

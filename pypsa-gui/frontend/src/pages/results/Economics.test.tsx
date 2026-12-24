@@ -317,14 +317,14 @@ it('names for a chosen period the electrolysers that stand in it and make nothin
 })
 
 it('names the links whose buses do not say whether they make hydrogen, with and without a figure', async () => {
-  const note = "Left out of the cost of hydrogen, because the carriers of the buses don't say whether it makes hydrogen from electricity (set them, for example AC and H2): stack."
-  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ currency: 'EUR', total: null, rows: [], unsure_links: ['stack'] })
+  const note = "“stack” is not in the cost of hydrogen, because the carriers of its buses don't say whether it makes hydrogen."
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ currency: 'EUR', total: null, rows: [], unsure_note: note })
   renderPage()
   expect((await screen.findByTestId('economics-lcoh-unsure')).textContent).toBe(note)
   cleanup()
   const row = { h2_produced_mwh: 100, capex_eur_per_year: 1000, capex_eur: 1000, vom_cost_eur: 0, electricity_cost_eur: 0,
     lcoh_eur_per_mwh_h2: 10, lcoh_eur_per_kg_h2: 0.33, carrier: 'electrolysis', p_nom_opt_mw: 5, efficiency: 0.7 }
-  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ currency: 'EUR', total: row, rows: [{ ...row, name: 'runs' }], unsure_links: ['stack'] })
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue({ currency: 'EUR', total: row, rows: [{ ...row, name: 'runs' }], unsure_note: note })
   renderPage()
   await screen.findByText('Fleet LCOH')
   expect(screen.getByTestId('economics-lcoh-unsure').textContent).toBe(note)

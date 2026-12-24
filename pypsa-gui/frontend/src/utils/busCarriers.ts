@@ -18,12 +18,25 @@ export const ELEC_BUS_RE = /^(ac|dc|electricity|)$/i
 export const H2_CARRIER_RE = /^(h2|hydrogen|h₂)([ _].*)?$/i
 export const isH2Carrier = (carrier: string): boolean => H2_CARRIER_RE.test(carrier ?? '')
 
-// Carrier names, for telling an electrolyser by the buses it joins: the same patterns as in `lcoh.py`.
-const HYDROGEN_RE = /(h2|h₂)(?!o)|hydrogen/i
-const ELECTRIC_RE = /^(ac|dc|el|power|electric(al|ity)?( (grid|network|distribution))?|[elmh]?hv|[lm]v|(low|medium|high) voltage)?$/i
+/** What a carrier's name says it carries: the same patterns, in the same order, as `carrier_kind.py`. */
+const KINDS: [string, RegExp][] = [
+  ['hydrogen', /(h2|h₂)(?!o|s\b)|hydrogen/],
+  ['ammonia', /ammonia|nh3|nh₃/],
+  ['heat', /heat|steam|thermal|hot water|water tank/],
+  ['cooling', /cool|chill|cold/],
+  ['electricity', /^(ac|dc|el|elec|power|([a-z]+ )*electric(al|ity)?( (grid|network|distribution))*|[elmh]?hv|[lm]v|(low|medium|high) voltage|((home|ev|li ion) )?battery)?$/],
+  ['co2', /co2|co₂/],
+  ['water', /water|h2o|h₂o/],
+  ['fuel', /gas|methan|ch4|lng|lpg|biomass|waste|wood|oil|diesel|fuel|coal|lignite|kerosene|naphtha|uranium/],
+  ['material', /\bore\b|slurry|concentrate/],
+]
 const ELECTROLYSIS_RE = /electroly/i
-/** Known, and neither hydrogen nor electricity. */
-const OTHER_RE = /gas|methan|ch4|ammonia|nh3|biomass|waste|wood|oil|diesel|fuel|coal|lignite|heat|steam|cool|water|co2/i
+
+/** `carrier_kind.py::carrier_kind`: case and blanks don't count, an empty name is electricity, undefined is unknown. */
+export function carrierKind(name: string | null | undefined): string | undefined {
+  const text = (name ?? '').replace(/[\s_-]+/g, ' ').trim().toLowerCase()
+  return KINDS.find(([, pattern]) => pattern.test(text === 'nan' ? '' : text))?.[0]
+}
 
 /** A link that makes hydrogen from electricity, by the buses it joins and not by its name: a fuel cell, a hydrogen
  *  turbine and a pipeline often carry "H2" too. A feed the app doesn't know is not enough, unless the link's carrier
@@ -31,11 +44,11 @@ const OTHER_RE = /gas|methan|ch4|ammonia|nh3|biomass|waste|wood|oil|diesel|fuel|
  *  other product. The same rule as
  *  `lcoh.py::electrolyser_links`. */
 export function isElectrolyser(linkCarrier: string | null | undefined, bus0: string | undefined, bus1: string | undefined): boolean {
-  const feed = (bus0 ?? '').trim()
-  const out = (bus1 ?? '').trim()
-  if (HYDROGEN_RE.test(feed)) return false
-  const toHydrogen = HYDROGEN_RE.test(out)
-  return ELECTROLYSIS_RE.test(linkCarrier ?? '') ? toHydrogen || !OTHER_RE.test(out) : toHydrogen && ELECTRIC_RE.test(feed)
+  const feed = carrierKind(bus0)
+  const out = carrierKind(bus1)
+  if (feed === 'hydrogen') return false
+  return ELECTROLYSIS_RE.test(linkCarrier ?? '') ? [undefined, 'hydrogen', 'electricity'].includes(out)
+    : out === 'hydrogen' && feed === 'electricity'
 }
 
 export type BusFilter = 'h2' | 'non-h2' | 'electricity' | 'heat' | 'gas'

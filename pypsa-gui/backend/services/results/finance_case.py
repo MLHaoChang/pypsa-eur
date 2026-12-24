@@ -197,7 +197,6 @@ import hashlib
 import json
 import logging
 import math
-import re
 from collections.abc import Collection, Sequence
 from datetime import date
 
@@ -715,9 +714,6 @@ def _generation(n, result_df, names, mask) -> dict[str, float | None]:
     return out
 
 
-#: Words in a carrier's name that say it is not electricity, beside `site_peak.NON_ELECTRIC_CARRIERS`.
-_NOT_ELECTRICITY = frozenset({
-    "steam", "hydrogen", "ammonia", "methane", "biomethane", "lng", "lpg", "fuel", "cooling", "cold", "ore"})
 #: Bus units that count a quantity, not energy.
 _MASS_OR_VOLUME = frozenset({"t", "t/h", "kt", "kg", "kg/h", "m3", "m3/h", "nm3", "nm3/h", "l", "l/h"})
 
@@ -726,11 +722,10 @@ def _makes_electricity(n, parsed, bus: str) -> bool | None:
     """Whether what a unit feeds into `bus` is electricity; None when the app does not know the
     bus's carrier or unit. A product bus or a carrier that names another energy is not
     (`site_peak.electric_bus`); a known electric carrier or the site bus's own is."""
-    from services.adequacy.site_peak import NON_ELECTRIC_CARRIERS, bus_carrier, electric_bus
+    from services.adequacy.site_peak import electric_bus
     from services.results.energy_flows import _is_energy_unit
 
-    words = set(re.split(r"[^a-z0-9]+", bus_carrier(n, bus).casefold()))
-    if not electric_bus(n, bus) or words & (_NOT_ELECTRICITY | {c.casefold() for c in NON_ELECTRIC_CARRIERS}):
+    if not electric_bus(n, bus):
         return False
     unit = n.buses.at[bus, "unit"] if "unit" in n.buses.columns else ""
     unit = "" if pd.isna(unit) else str(unit).strip()

@@ -26,7 +26,7 @@ import { displayedResultsApi, type EconomicsParts } from '../../api/displayedRes
 import type { PartState } from '../../utils/resultsSource'
 import { withheldCell, withheldTotalNote } from './sectionWords'
 import { figureBasis, figureName, figureTag } from '../../utils/figureWords'
-import { idleElectrolysers, idleElectrolysersNote, UNSURE_ELECTROLYSERS } from '../../utils/idleElectrolysers'
+import { idleElectrolysers, idleElectrolysersNote } from '../../utils/idleElectrolysers'
 
 // ── Economics tab ──────────────────────────────────────────────────────────
 // Per-asset profitability view. Each row is one Generator / StorageUnit /
@@ -1322,8 +1322,8 @@ function LcohSection({ lcoh, state }: { lcoh: EconomicsParts['lcoh']; state?: Pa
     )
   }
   // Links whose buses don't say whether they make hydrogen: without a word the figure would just be missing.
-  const unsure = lcoh?.unsure_links?.length ? (
-    <p data-testid="economics-lcoh-unsure" className="text-[11px] text-muted mb-2.5">{UNSURE_ELECTROLYSERS}{lcoh.unsure_links.join(', ')}.</p>
+  const unsure = lcoh?.unsure_note ? (
+    <p data-testid="economics-lcoh-unsure" className="text-[11px] text-muted mb-2.5">{lcoh.unsure_note}</p>
   ) : null
   if (!lcoh || lcoh.rows.length === 0) return unsure
 

@@ -1681,8 +1681,8 @@ export const resultsApi = {
       by_period?: Array<LcohPeriodEntry>
     }
     currency: string
-    /** Links left out because the carriers of their buses don't say what they make. Only when there are any. */
-    unsure_links?: string[]
+    /** Names the links left out because the carriers of their buses don't say what they make. Only when there are any. */
+    unsure_note?: string
   }>('/results/lcoh').then(r => r.status === 204 ? null : r.data),
   // The cost per tonne of ammonia (guided-results 10): the Energy Hub report's figure
   // (`eh_report._fill_lcoa`), read from the served run. `total.buses` names the product bus it

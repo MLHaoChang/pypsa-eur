@@ -82,7 +82,6 @@ def test_the_app_and_the_study_say_it_in_the_same_words(hub):
     note = R.compute_tea(cost_eur=1.0, served_energy_mwh=1.0, network=hub).lcoh_note
     page = (FRONTEND / "utils/idleElectrolysers.ts").read_text(encoding="utf-8")
     assert page.split("IDLE_ELECTROLYSERS = '")[1].split("'")[0] + "spare" in note
-    assert f'UNSURE_ELECTROLYSERS = "{L.UNSURE_ELECTROLYSERS}"' in page
 
 
 FIXTURE = Path(__file__).parent / "fixtures/electrolyser_links.json"
@@ -103,12 +102,6 @@ def test_an_electrolyser_is_what_makes_hydrogen_from_electricity(
     assert R.has_electrolyser_links(n) is (makes == "yes")
 
 
-def test_the_app_tells_an_electrolyser_by_the_same_patterns():
-    page = (FRONTEND / "utils/busCarriers.ts").read_text(encoding="utf-8")
-    for name in ("HYDROGEN", "ELECTRIC", "ELECTROLYSIS", "OTHER"):
-        assert f"const {name}_RE = /{getattr(L, f'_{name}')}/i\n" in page
-
-
 def test_a_link_with_undecided_buses_is_named(hub):
     """An electrolyser between buses left on the default carrier is left out, and said."""
     n = pypsa.Network()
@@ -116,8 +109,11 @@ def test_a_link_with_undecided_buses_is_named(hub):
     n.add("Link", "stack", bus0="a", bus1="b", carrier="H2", p_nom=1.0)
     tea = R.compute_tea(cost_eur=1.0, served_energy_mwh=1.0, network=n)
     assert tea.lcoh_status == "not_established"
-    assert tea.lcoh_note == L.UNSURE_ELECTROLYSERS + "stack"
-    assert L.compute_lcoh(n, None, result_df=None)["unsure_links"] == ["stack"]
+    assert tea.lcoh_note == (
+        "“stack” is not in the cost of hydrogen, because the carriers of its buses don't say whether it makes "
+        "hydrogen from electricity. If it does, set them, for example AC and H2."
+    )
+    assert L.compute_lcoh(n, None, result_df=None)["unsure_note"] == tea.lcoh_note
 
     # Beside an electrolyser with a figure, the note stands behind it.
     hub.model.solver_model = None  # a solved network can only be copied without it
@@ -126,7 +122,10 @@ def test_a_link_with_undecided_buses_is_named(hub):
     n.add("Link", "stack", bus0="el", bus1="c", carrier="H2", p_nom=1.0)
     tea = R.compute_tea(cost_eur=1.0, served_energy_mwh=1.0, network=n)
     assert tea.lcoh_status == "ok"
-    assert tea.lcoh_note.endswith(L.UNSURE_ELECTROLYSERS + "stack")
+    assert tea.lcoh_note.endswith("never run: spare. " + L.unsure_note(["stack"]))
+    assert L.unsure_note(list("abcdefg")).startswith(
+        "“a”, “b”, “c”, “d”, “e” and 2 more are not in the cost of hydrogen"
+    )
 
 
 def test_a_solvers_rounding_is_no_run(hub):
@@ -150,6 +149,15 @@ def test_a_solvers_rounding_is_no_run(hub):
     assert idle_electrolysers(compute_lcoh(n, SolverConfig(), result_df=_read)) == [
         "spare"
     ]
+    # A period is judged by its own hours: a run too short for the horizon can be one in its period.
+    p0 = n.links_t.p0["spare"]
+    n.links_t.p0["spare"] = p0.where(p0.index.get_level_values(0) != 2040, MW * 1.2e-5) * (
+        p0.index.get_level_values(0) == 2040
+    )
+    rows = compute_lcoh(n, SolverConfig(), result_df=_read)["rows"]
+    spare = next(r for r in rows if r["name"] == "spare")
+    assert spare["lcoh_eur_per_kg_h2"] is None
+    assert [e["lcoh_eur_per_kg_h2"] is None for e in spare["by_period"]] == [True, False]
     # A plant that runs an hour a year at full output is no idle one.
     n.links_t.p0["spare"] = MW / 8760
     rows = compute_lcoh(n, SolverConfig(), result_df=_read)["rows"]
