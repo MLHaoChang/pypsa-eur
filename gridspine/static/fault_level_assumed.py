@@ -34,7 +34,7 @@ IDEAL_MVA = 1e9
 #: The level is bisected until its two sides are this close; the figure shown is the passing side.
 RTOL = 2e-4
 
-ENTER = "Enter your grid operator's figure under “Maximum short-circuit power (MVA)”."
+ENTER = "Enter your grid operator's figure in “Maximum short-circuit power (MVA)”."
 ANY_LEVEL = "holds at any grid fault level"
 UNSETTLED = (
     "No figure for how high it holds: the short-circuit calculation did not settle."

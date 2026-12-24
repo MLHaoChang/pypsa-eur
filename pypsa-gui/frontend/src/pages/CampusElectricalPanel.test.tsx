@@ -1169,7 +1169,10 @@ describe('campus panel_section', () => {
 })
 
 describe('a switchgear pass on an assumed highest fault level (E6-24)', () => {
-  const SAID = 'The highest grid fault level is assumed (3000 MVA). This rating holds up to 4100 MVA.'
+  const ASSUMED = 'The highest grid fault level is assumed (3000 MVA). Enter your grid operator\'s figure in '
+    + '“Maximum short-circuit power (MVA)”.'
+  const HOLDS = 'This rating holds up to 4100 MVA.'
+  const SAID = `${ASSUMED} ${HOLDS}`
 
   it('never reads as a bare pass, in the scorecard or the short-circuit table', async () => {
     const st = sized()
@@ -1183,7 +1186,17 @@ describe('a switchgear pass on an assumed highest fault level (E6-24)', () => {
     expect(row.textContent!.match(/pass, on 1 assumed value/g)).toHaveLength(2)
     expect(row.textContent).toContain(SAID)
     expect(screen.getByTestId('fault-IT_BUS-2030').querySelector('td:last-child')!.textContent)
-      .toBe('within rating, on 1 assumed value')
-    expect(screen.getByTestId('fault-assumed').textContent).toContain(`IT_BUS: ${SAID}`)
+      .toBe(`within rating at the assumed level${HOLDS}`)
+    expect(screen.getByTestId('fault-assumed').textContent).toBe(ASSUMED)
+  })
+
+  it('keeps a failing rating failing, and says it is at the assumed level', async () => {
+    const st = sized()
+    st.results!.requirement = { ...st.results!.requirement, assumed_fault_rule: 'assumed-fault-level-1' }
+    st.results!.short_circuit = [{ ...st.results!.short_circuit[0], adequate: false, on_assumed: null }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    const row = await screen.findByTestId('fault-IT_BUS-2030')
+    expect(row.querySelector('td:last-child')!.textContent).toBe('over rating at the assumed level')
   })
 })

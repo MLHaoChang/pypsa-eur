@@ -122,6 +122,8 @@ export interface Requirement {
   pf: number | null
   p_ref_mw: number
   p_ref_from: string
+  /** Set when the highest grid fault level was assumed (E6-24). */
+  assumed_fault_rule?: string
 }
 
 // ── the investment step (plan C9) ───────────────────────────────────────────

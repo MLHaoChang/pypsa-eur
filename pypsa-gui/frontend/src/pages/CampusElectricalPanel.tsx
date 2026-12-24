@@ -944,6 +944,13 @@ function HoursNote({ text }: { text: string | null }) {
   return text ? <span className="block text-[11px] text-muted whitespace-nowrap tabular-nums mt-0.5">{text}</span> : null
 }
 
+/** A rating's condition as `fault_level_assumed` writes it, split after the field's name: the assumption, the same
+ *  on every row and shown once below the table, and how high this row's rating holds. */
+function splitAssumed(said: string): [string, string] {
+  const at = said.indexOf('”. ')
+  return at < 0 ? [said, ''] : [said.slice(0, at + 2), said.slice(at + 3)]
+}
+
 function StatusTag({ s, detail, onAssumed }: { s: CheckStatus; detail?: string | null; onAssumed?: string | null }) {
   // unknown is "no limit" only when the profile sets none; a missing input is "not checked", its detail says which
   const text = s === 'unknown' && detail === NO_LIMIT_DETAIL ? 'no limit' : statusText(s, onAssumed)
@@ -1189,18 +1196,19 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
                   <td>{f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
-                    : f.adequate && f.on_assumed ? <Tag tone="warn">within rating, on 1 assumed value</Tag>
-                    : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
+                    : f.adequate && f.on_assumed ? <><Tag tone="warn">within rating at the assumed level</Tag>
+                      <span className="block text-[11px] text-muted">{splitAssumed(f.on_assumed)[1]}</span></>
+                    : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating'
+                      : r.requirement.assumed_fault_rule ? 'over rating at the assumed level' : 'over rating'}</Tag>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </TableScroll>
         {r.short_circuit.some(f => f.on_assumed) && (
-          <ul data-testid="fault-assumed" className="mt-1 text-[11px] text-muted">
-            {[...new Map(r.short_circuit.filter(f => f.on_assumed).map(f => [f.bus, f.on_assumed])).entries()]
-              .map(([bus, said]) => <li key={bus}>{bus}: {said}</li>)}
-          </ul>
+          <p data-testid="fault-assumed" className="mt-1 text-[11px] text-muted">
+            {splitAssumed(r.short_circuit.find(f => f.on_assumed)!.on_assumed!)[0]}
+          </p>
         )}
         <SwitchgearRatingTable shown={schedule} />
       </PageSection>

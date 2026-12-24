@@ -12,3 +12,6 @@ tests/test_campus_draft_lists_all_route.py  PASS  3p 0f  10s
 tests/test_campus_du_draft.py  PASS  39p 0f  55s
 tests/test_campus_electrical_file_digest.py  PASS  16p 0f  60s
 tests/test_campus_background_harmonics.py  PASS  36p 0f  831s
+tests/test_campus_electrical_ic_source.py  PASS  20p 0f  275s
+tests/test_campus_electrical_router.py  PASS  34p 0f  21s
+tests/test_campus_electrical_milp_job.py  PASS  32p 0f  429s
