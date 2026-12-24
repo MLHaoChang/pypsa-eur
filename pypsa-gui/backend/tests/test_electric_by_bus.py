@@ -610,3 +610,11 @@ def test_a_lossy_path_to_an_unknown_bus_is_named():
     n = _brine()
     n.add("Link", "long", bus0="site", bus1="well", p_nom=5.0, efficiency=0.5)
     assert dtc._priority_caveats(n, SolverConfig(), exclude=set())[1] == ["long"]
+
+
+@pytest.mark.parametrize("bus", ["heat", "H2", "battery"])
+def test_a_bus_that_says_what_it_carries_gets_no_warning(bus):
+    n = _site(bus, "heat")
+    assert not [
+        i for i in validate_for_run(n, SolverConfig()) if "bus_carrier" in i.code
+    ]
