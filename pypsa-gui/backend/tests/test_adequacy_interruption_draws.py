@@ -149,6 +149,20 @@ def test_a_stop_keeps_the_last_look_and_says_so():
 # -- the ranges of the looks --
 
 
+def test_a_stop_nobody_asked_for_is_not_named():
+    check = _check(OFTEN, 1.02 * TRUE)
+    got = _draw(OFTEN, 1000.0, check, stop_event=threading.Event(), keep_stopped=True)
+    assert not check.done
+    assert "stopped" not in got["interruptions"]["goal"]
+    assert "stopped" not in got["goal"]
+
+
+def test_a_result_before_the_first_look_has_no_answer():
+    check = _check(OFTEN, TRUE)
+    run = _simulate(OFTEN, (), draws=500, max_draws=500, seed=0, count=check.count)
+    assert check.result(run)["goal"] == {"goal_per_year": TRUE}
+
+
 def test_the_looks_and_the_periods_share_the_error():
     x = _inputs(
         [_rare(20.0, 6.0, 24.0)],
