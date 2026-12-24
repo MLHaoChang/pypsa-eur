@@ -902,6 +902,8 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
             "step as 52.1429 h for the batteries, so the two can differ."
         ],
     }
+    # So are the units whose fuel is taken as endless (E4-43).
+    assert sorted(got["payload"].pop("fuel_assumed")) == ["gen_a", "gen_b"]
     # So is the line of an outage the 200 draws hold too rarely: each unit's 1e-9
     # of the year, on the upper end alone. Everything else is as it was.
     rare = got["payload"].pop("rare_outages")

@@ -306,13 +306,14 @@ def test_the_monte_carlo_result_names_them():
 
 def test_the_panels_warning_ends_with_them():
     from services.adequacy.demand import with_loads_off
+    from services.adequacy.fuel_tank import ENDLESS
     from services.adequacy.mc import MC_WARNING_V1, mc_adequacy
 
     said = mc_adequacy(_loop_fleet(off("hourly")), draws=20, seed=1)["warning"]
-    assert said == f"{MC_WARNING_V1} Switched-off loads are not counted: hourly."
+    standing = f"{MC_WARNING_V1} {ENDLESS}"  # the fleet burns gas
+    assert said == f"{standing} Switched-off loads are not counted: hourly."
     assert (
-        mc_adequacy(_loop_fleet(network()), draws=20, seed=1)["warning"]
-        == MC_WARNING_V1
+        mc_adequacy(_loop_fleet(network()), draws=20, seed=1)["warning"] == standing
     )
     assert with_loads_off(None, []) is None
 

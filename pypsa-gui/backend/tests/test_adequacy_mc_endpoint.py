@@ -26,6 +26,7 @@ import pypsa
 import pytest
 
 from services.adequacy.elcc import MAX_ELCC_ASSETS
+from services.adequacy.fuel_tank import ENDLESS
 from services.adequacy.mc import MAX_DRAWS, MC_WARNING_V1
 
 # Small enough that a full ELCC bisection is a couple of seconds, large enough
@@ -275,7 +276,7 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
     res = body["result"]
     assert res["engine"] == "mc"
     assert res["fidelity"] == "sequential_mc"
-    assert res["warning"] == MC_WARNING_V1
+    assert res["warning"] == f"{MC_WARNING_V1} {ENDLESS}"
     assert res["elcc"] == []
 
     m = res["metrics"]
