@@ -350,11 +350,26 @@ def with_part_pockets(parts, pockets) -> tuple:
 
 
 def landing(parts, areas, units) -> list:
-    """Per grid area the part in which its import Links end, or None."""
+    """Per grid area ``{part: (share of its import that ends there, share of
+    its firm import)}``, by the size of its Links; the rest ends at the
+    reference."""
     out = []
     for a in areas:
-        mine = {units[int(i)].name for i in a.import_idx}
-        out.append(next((j for j, p in enumerate(parts) if mine & set(p.units)), None))
+        links = [
+            (units[int(i)].name, float(units[int(i)].capacity_mw)) for i in a.import_idx
+        ]
+        firm = [(str(x), float(mw)) for x, mw in a.firm_links]
+        here = {}
+        for j, p in enumerate(parts):
+            mine = {*p.units, *p.netted}
+            shares = []
+            for found in (links + firm, firm):
+                whole = sum(mw for _x, mw in found)
+                part = sum(mw for x, mw in found if x in mine)
+                shares.append(part / whole if whole > 0.0 else 0.0)
+            if any(shares):
+                here[j] = tuple(shares)
+        out.append(here)
     return out
 
 

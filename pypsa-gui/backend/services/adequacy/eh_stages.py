@@ -939,7 +939,9 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
             firm_import_mw=np.ascontiguousarray(firm),
             delivery_ratio=np.ascontiguousarray(ratio),
             stream=k,
-            aside=tuple(aside)))
+            aside=tuple(aside),
+            firm_links=tuple((lk, float(np.max(scope.link_grid[lk]["delivered"], initial=0.0)))
+                             for lk in links if lk not in sampled_links)))
         entry = {"area": k, "links": links, "buses": sorted(keep),
                  "sampled": grid is not None, "reason": why,
                  "copt_surplus_fraction_min": None}
@@ -1014,10 +1016,15 @@ def _screening_fleet(inputs, zonal, scope: FleetScope, *, down=frozenset()):
     changes nothing, so an unbound grid screens exactly like v1. The MC keeps
     the unprofiled units: profiling them there would count the grid twice.
 
+    With losses inside the hub (E4-41) both are in MW at its reference, and a
+    firm block that comes back does so where it ends.
+
     ``down`` (WP4): the areas whose common-mode event is DOWN in this
     screening state — their Link units leave the fleet and their firm block
     returns to the residual in full (``_screen`` mixes the states).
     """
+    from services.adequacy.lossy_run import in_reference, landing
+
     units = list(inputs.units)
     res = np.array(inputs.residual, dtype=np.float64, copy=True)
     # A Link with an HOURLY cap (time-varying p_max_pu) carries an hourly
@@ -1037,9 +1044,17 @@ def _screening_fleet(inputs, zonal, scope: FleetScope, *, down=frozenset()):
                 else np.asarray(u.profile, dtype=np.float64))
         units[i] = dataclasses.replace(u, capacity_series=None,
                                        profile=base * shape)
+    parts = list(inputs.parts)
     if zonal is None:
-        return units, res
+        return in_reference(units, res, parts) if parts else (units, res)
+    lands = landing(parts, zonal.areas, units)
     drop: set[int] = set()
+
+    def back(k, mw):
+        for j, (_all, firm) in lands[k].items():
+            parts[j] = dataclasses.replace(parts[j], load=parts[j].load + firm * mw)
+        return res + mw
+
     for k, area in enumerate(zonal.areas):
         firm = np.asarray(area.firm_import_mw, dtype=np.float64)
         if k in down:
@@ -1047,7 +1062,7 @@ def _screening_fleet(inputs, zonal, scope: FleetScope, *, down=frozenset()):
             # no Link unit, and the firm block netted out of the residual
             # comes back in full.
             drop.update(int(i) for i in area.import_idx)
-            res = res + firm
+            res = back(k, firm)
             continue
         f = scope.copt_fractions.get(k)
         if f is None or bool(np.all(f >= 1.0)):
@@ -1058,8 +1073,9 @@ def _screening_fleet(inputs, zonal, scope: FleetScope, *, down=frozenset()):
             if prev is not None:
                 prof = prof * np.asarray(prev, dtype=np.float64)
             units[i] = dataclasses.replace(units[i], profile=prof)
-        res = res + firm * (1.0 - f)
-    return [u for i, u in enumerate(units) if i not in drop], res
+        res = back(k, firm * (1.0 - f))
+    units = [u for i, u in enumerate(units) if i not in drop]
+    return in_reference(units, res, parts) if parts else (units, res)
 
 
 #: The screening mixes the event states of at most this many areas that carry
@@ -1088,15 +1104,12 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     import pandas as pd
 
     from services.adequacy.copt import screening_analysis
-    from services.adequacy.lossy_run import in_reference
     from services.adequacy.mc_zonal import _area_common_mode_q
 
     weights = pd.Series(inputs.weights, index=index)
 
     def run(down):
         units, res = _screening_fleet(inputs, zonal, scope, down=down)
-        if inputs.parts:
-            units, res = in_reference(units, res, inputs.parts)
         return screening_analysis(units, pd.Series(res, index=index),
                                   weights=weights, voll=voll,
                                   delta_mw=1.0), units

@@ -102,6 +102,9 @@ class GridArea:
     # E4-38: ((Link, MW delivered per MW withdrawn (H,)), ...), the Links that
     # charge a store behind a shut connection: with what this area has left.
     aside: tuple = ()
+    # E4-41: ((Link, MW at most), ...) of its firm-block Links, to know in
+    # which part of the hub each of them ends.
+    firm_links: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -653,9 +656,9 @@ def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True
                 cap = cap + offers[k][1]
             deficit = residual_raw[h] - cap
             if parts:
-                run.arrives = {j: sum(offers[k][1] - areas[k].firm[h]
-                                      for k, at in enumerate(lands) if at == j)
-                               for j in set(lands) - {None}}
+                run.arrives = {j: sum(offers[k][1] * at[j][0] - areas[k].firm[h] * at[j][1]
+                                      for k, at in enumerate(lands) if j in at)
+                               for j in set().union(*lands)}
             if calls is not None:
                 deficit = calls.step(h, deficit)
                 if starts_seen is not None and is_counted[h]:

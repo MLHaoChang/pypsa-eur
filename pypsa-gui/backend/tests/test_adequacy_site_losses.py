@@ -275,3 +275,43 @@ def test_a_stop_before_the_poorer_way_is_known_leaves_every_hour_open():
 
     res = with_rare_outages(mc_adequacy(x, **exactly(20), seed=0), x, stopped)
     assert res["lole_ci"][1] >= HOURS
+
+
+@pytest.mark.parametrize("firm", [False, True])
+def test_an_import_that_a_shared_event_takes_away_comes_back_with_its_loss(firm):
+    """12 MW behind the feeder, 6 of them from a grid of its own that an event takes down: the hub's 12.5 MW
+    are not enough then, since it needs 12 / 0.95 = 12.63."""
+    from services.adequacy.eh_stages import FleetScope, _screening_fleet
+    from services.adequacy.lossy_run import LossyPart
+    from services.adequacy.mc import MCInputs
+    from services.adequacy.mc_zonal import (
+        CommonMode,
+        GridArea,
+        ZonalInputs,
+        simulate_zonal_blocks,
+    )
+
+    flat = np.ones(6)
+    units = [CoptUnit(name="hub", capacity_mw=12.5, q=0.0, mttr_hours=24.0)]
+    if not firm:
+        units.append(CoptUnit(name="link:poc", capacity_mw=6.0, q=0.0, mttr_hours=24.0))
+    part = LossyPart(
+        "it", (12.0 - 6.0 * firm) * flat, () if firm else ("link:poc",), (),
+        0.95 * flat, 0.0 * flat, netted=("poc",) if firm else (),
+    )  # fmt: skip
+    hub = MCInputs(
+        units=tuple(units), residual=part.load, weights=flat, periods=(("ALL", 0, 6),), parts=(part,)
+    )  # fmt: skip
+    area = GridArea(
+        grid=None, import_idx=() if firm else (1,), firm_import_mw=6.0 * firm * flat, delivery_ratio=flat,
+        common_mode=(CommonMode("poc", 0.5, 1e6, 0),), firm_links=(("poc", 6.0),) if firm else (),
+    )  # fmt: skip
+    z = ZonalInputs(hub=hub, areas=(area,))
+    # A draw has the event the whole time or never.
+    [(lole, eue)] = simulate_zonal_blocks(z, draws=40, seed=0).values()
+    assert set(lole) == {0.0, 6.0}
+    assert np.allclose(eue, lole * (12 / 0.95 - 12.5), rtol=1e-3)
+    scope = FleetScope.__new__(FleetScope)
+    scope.copt_fractions = {}
+    left, need = _screening_fleet(hub, z, scope, down=frozenset({0}))
+    assert [u.name for u in left] == ["hub"] and np.allclose(need, 12 / 0.95)
