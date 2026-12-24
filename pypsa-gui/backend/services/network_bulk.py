@@ -608,7 +608,9 @@ def apply_bulk_update(body: dict) -> dict:
         for _targets, coerced in pending:
             if component_class == "Transformer" and coerced.get("type"):
                 # As on the single edit: a GUI preset's label is dropped, another unknown type refused.
-                coerced["type"] = _sanitise_transformer_type(n, coerced, set(df.loc[_targets, "type"]))["type"]
+                # Each target is compared with its own type; the results differ in blanks or a dropped label only.
+                kept = {_sanitise_transformer_type(n, coerced, [df.at[t, "type"]])["type"] for t in _targets}
+                coerced["type"] = min(kept, key=len)
             for t in _targets:
                 _refuse_reversed_grid_strength(component_class, {**df.loc[t].to_dict(), **coerced}, coerced)
                 # Expert catalogue 10: a pair such as the voltage band is judged on each target's merged row.

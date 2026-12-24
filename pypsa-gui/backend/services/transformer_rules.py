@@ -97,7 +97,8 @@ def _sanitise_transformer_type(n, payload: dict, stored=()) -> dict:
     PyPSA treats `transformer.type` as a foreign key into `n.transformer_types` and crashes at solve time when it
     isn't registered. The GUI's forms send a preset's label there ("380/220 kV", "Custom") after filling in the
     explicit r/x/s_nom values: such a label is dropped. Any other unknown type is refused by name, as a line's is.
-    One of ``stored``, the types before the edit (an imported file can hold any), is no change and passes.
+    The type in ``stored``, what this transformer holds before the edit (an imported file can hold any), is no change
+    and passes as it is stored, also when only the blanks around it differ.
     """
     given = payload.get("type")
     if not given:
@@ -105,9 +106,11 @@ def _sanitise_transformer_type(n, payload: dict, stored=()) -> dict:
     name = str(given).strip()
     if not name:
         return {**payload, "type": ""}
-    if name in stored:
-        return payload
     if name in map(str, n.transformer_types.index):
+        return {**payload, "type": name}
+    if given in stored:
+        return payload
+    if name in stored:
         return {**payload, "type": name}
     if name == "Custom" or name in {p["label"] for p in _TRANSFORMER_PRESETS}:
         return {**payload, "type": ""}

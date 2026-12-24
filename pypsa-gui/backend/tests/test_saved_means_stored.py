@@ -71,6 +71,51 @@ def test_an_imported_unknown_type_does_not_block_another_edit():
     assert _sanitise_transformer_type(n, given, ["from a file"]) == given
 
 
+def _bulk_type(client, name, *names):
+    return client.patch(
+        "/api/network/_bulk",
+        json={
+            "component_class": "Transformer",
+            "names": list(names),
+            "updates": {"type": name},
+        },
+    )
+
+
+def _stored_types(session_ctx, client, **types):
+    """Set types as an older file or an import leaves them: past the app's own check."""
+    n = session_ctx(client).network
+    for name, stored in types.items():
+        n.transformers.loc[name, "type"] = stored
+    return n.transformers["type"]
+
+
+def test_a_bulk_edit_compares_each_transformer_with_its_own_type(grid, session_ctx):
+    for name in ("t1", "t2"):
+        assert grid.post(TYPES, json=_trafo(name)).status_code == 201
+    types = _stored_types(session_ctx, grid, t1="from file")
+    r = _bulk_type(grid, "from file", "t1", "t2")
+    assert r.status_code == 422 and "“from file”" in r.text
+    assert types.to_dict() == {"t1": "from file", "t2": ""}
+    assert _bulk_type(grid, "from file", "t1").status_code == 200
+    assert _row(grid, TYPES, "t1")["type"] == "from file"
+
+
+@pytest.mark.parametrize(
+    ("stored", "sent"), [(" pad ", " pad "), ("from file", " from file ")]
+)
+def test_an_old_type_comes_back_as_it_is_stored(grid, session_ctx, stored, sent):
+    """Blanks around it are neither a change nor a reason to refuse it."""
+    assert grid.post(TYPES, json=_trafo()).status_code == 201
+    _stored_types(session_ctx, grid, t1=stored)
+    for r in (
+        grid.put(f"{TYPES}/t1", json=_trafo(type=sent)),
+        _bulk_type(grid, sent, "t1"),
+    ):
+        assert r.status_code == 200, r.text
+        assert _row(grid, TYPES, "t1")["type"] == stored
+
+
 BATTERY = "/api/network/storage_units"
 
 
