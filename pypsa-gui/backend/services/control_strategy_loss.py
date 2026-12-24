@@ -94,6 +94,8 @@ WORDS = {
         "This loss is not judged, because the last campus study is out of date. Run it again.",
     ),
 }
+#: Not judged whatever the settings: another study after an apply says the same.
+_ANY_SETTINGS = ("no_check", "part", "earthing", "planned_only")
 VERDICT_WORDS = {"passes": "passes", "fails": "fails", "not_judged": "is not judged"}
 NO_UNDO = "This can't be undone with one click. The table shows the values in use now; to go back, enter them again."
 KEPT_FILE = "control_applied.json"
@@ -160,13 +162,14 @@ def judge_loss(run, outages) -> dict:
 
 def loss(run, cut_off, changes_control: bool) -> dict | None:
     """What the proposal says of the losses in ``cut_off``: ``judge_loss`` when it changes no control
-    (``current``, the settings in use), else not judged. None when no outage cuts a converter's bus off."""
+    (``current``, the settings in use), else not judged, for the reason that would still hold after an apply first. None when no outage cuts a converter's bus off."""
     outages = sorted({o for c in cut_off for o in c["outages"]})
     if not outages:
         return None
     current = judge_loss(run, outages)
+    judged_anew = changes_control and current["cause"] not in _ANY_SETTINGS
     return {
-        **(answer("settings") if changes_control else current),
+        **(answer("settings") if judged_anew else current),
         "outages": outages,
         "current": current,
     }

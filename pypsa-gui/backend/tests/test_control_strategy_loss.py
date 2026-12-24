@@ -284,6 +284,16 @@ def test_the_card_names_a_unit_whose_old_state_cannot_be_entered_again():
     assert "B, C have no control mode now" in csl.card_notes(None, [one, two])[0]
 
 
+@pytest.mark.parametrize("cause", ["no_check", "part", "earthing", "planned_only"])
+def test_a_reason_that_an_apply_does_not_change_comes_first(
+    gfl_hub, monkeypatch, cause
+):
+    _cut(gfl_hub)
+    _verdict(monkeypatch, cause)
+    assert cst.proposal(gfl_hub)["loss"]["reason"] == csl.answer(cause)["reason"]
+    assert _notes(gfl_hub)[1] == csl.NO_UNDO
+
+
 def test_settings_that_stay_take_the_verdict_of_the_run(gfl_hub, monkeypatch):
     _cut(gfl_hub)
     cst.apply(gfl_hub)
