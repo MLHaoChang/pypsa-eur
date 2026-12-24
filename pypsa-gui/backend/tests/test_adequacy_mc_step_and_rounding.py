@@ -866,7 +866,9 @@ def _enumerated_lole(caps, q, load, hours=8760):
     ],
 )
 def test_a_fleet_that_exactly_covers_the_load_is_not_short(caps, q, load, draws):
-    res = M.mc_adequacy(sampled_fleet(_fleet_net(caps, q, load)), draws=300,
+    n = _fleet_net(caps, q, load)
+    n.generators["start_failure_rate"] = 0.0  # each unit fails by itself (E4-40)
+    res = M.mc_adequacy(sampled_fleet(n), draws=300,
                         max_draws=draws, cov_target=0.0, seed=1)  # fmt: skip
     lo, hi = res["lole_ci"]
     assert lo <= _enumerated_lole(caps, q, load) <= hi

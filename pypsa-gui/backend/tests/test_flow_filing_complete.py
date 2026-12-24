@@ -303,11 +303,13 @@ def _run_defaults(flow: dict) -> list[str]:
                   if i["source"] == "run_defaults" and i["in_scope"])
 
 
-# The microgrid study's five assumed run inputs (template-e2e 08): the goal's
+# The microgrid study's seven assumed run inputs (template-e2e 08): the goal's
 # two, the batteries' carrier-default rate, and the read-as-FOR basis of the
-# diesels' and the hospital feeder's outage rates.
+# diesels' and the hospital feeder's outage rates, and that a diesel may fail to
+# start, alone or with others (E4-40).
 MICROGRID_RUN_DEFAULTS = sorted([
     "assumed_run_mc_draws", "assumed_run_site_archetype",
+    "assumed_run_shared_failures:Generator:diesel", "assumed_run_start_failure_rate:Generator:diesel",
     "assumed_run_outage_rate:StorageUnit:battery",
     "assumed_run_outage_basis:Generator", "assumed_run_outage_basis:Link"])
 
