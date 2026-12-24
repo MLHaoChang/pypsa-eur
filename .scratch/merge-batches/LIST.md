@@ -23,9 +23,9 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 
 A PR goes into the next batch as soon as its reviews are in on its last version; one that is late moves back.
 
-1. #3187 (ready), #3280 → #3308 → #3319, #3323 (meets #3332 in three files) → #3354
-2. Reliability joins a, b, c (#3185 #3211 · #3264 #3326 #3164 #3337 · #3305)
-3. #3126 (after the joins), then its form PR, then E4-56
+1. #3187 (joins batch 31 first), #3280 → #3308 → #3319, #3323 (meets #3332 in three files) → #3354
+2. Batch 32 = claude/batch-1222-77 @486f4c20 (join-a: #3185 #3211)
+3. Batch 33 = claude/batch-1222-76 @ff817bbc (join-b: #3264 #3326 #3164 #3337), with #3126 once it holds this batch; then join-c (#3305), the form PR of #3126, E4-56
 4. #3198 → #3358 → E6-24, #3108, #3064, #3227, #3345
 5. #3342, #3346 (both need batch 30), #3351 and #3357 (need batch 29)
 6. #3158 → #3239 → #3115 → #3243 → #3276
