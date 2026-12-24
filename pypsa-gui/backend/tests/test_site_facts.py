@@ -1038,6 +1038,11 @@ def test_a_product_keeps_the_unit_of_its_bus():
     assert p.source.text.endswith("name and unit as the project states them")
 
 
+def test_the_first_of_two_rows_for_one_goal_wins():
+    (goal,) = S.proposed_targets(_block(goals=[SHARE, SHARE | {"limit": 0.5}]), _hub())
+    assert goal.limit == 0.99
+
+
 def test_a_product_that_is_left_out_says_why():
     def why(block, n=None):
         n = _hub() if n is None else n
