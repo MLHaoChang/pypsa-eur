@@ -269,6 +269,7 @@ HOW = {
     "gridspine/static/campus_compliance.py": BUILT,
     "gridspine/static/campus_flow.py": BUILT,
     "gridspine/static/campus_invest.py": GATE,
+    "gridspine/static/campus_load_pf.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
     "gridspine/static/campus_ratings.py": BUILT,
     "gridspine/static/campus_reactive.py": BUILT,
@@ -359,8 +360,11 @@ RAW = {
         "assumptions_table",
         "choose_cable",
     },  # library
-    # the name of a result table
-    "pypsa-gui/backend/services/campus_electrical_service.py": {"_results"},
+    # the name of a result table; and a draft made now, which writes no switches
+    "pypsa-gui/backend/services/campus_electrical_service.py": {
+        "_read_site_values",
+        "_results",
+    },
     "pypsa-gui/backend/services/equipment_schedule.py": {
         "_bays",
         "_transformers",
