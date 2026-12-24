@@ -157,7 +157,83 @@ export interface IntegratedDesign {
   answer: DesignAnswer | null
 }
 
+/** The page where the goal is set (`backend/services/integrated_design/goal_page.py`). Rows, sentence, errors and the
+ *  change to store are all made there, for Guided and Expert alike. */
+export interface GoalSource {
+  text: string
+  typed: boolean
+  confirmed: boolean
+  /** The site type decides it. */
+  site_type: boolean
+}
+export interface GoalTarget {
+  id: string
+  name: string
+  hint: string
+  word: string
+  value: string
+  unit: string
+  on: boolean
+  source: GoalSource | null
+  can_confirm: boolean
+  /** For a target that is not ticked: its proposed or typed value. */
+  off_note: string
+  /** Set when it asks for nothing beyond another target. */
+  within: string
+  problem: string
+}
+export interface GoalMakeUp {
+  id: string
+  name: string
+  hint: string
+  value: string
+  unit: string
+  source: GoalSource
+  can_confirm: boolean
+  problem: string
+}
+export type GoalPart = 'reliability' | 'sustainability' | 'limits'
+export interface GoalGroup {
+  id: string
+  title: string
+  part: GoalPart
+  reference: string
+  rows: GoalTarget[]
+  make_up: GoalMakeUp | null
+}
+export type GoalPlaceId = 'solver' | 'cfe' | 'connection'
+export interface GoalPage {
+  sentence: string
+  /** False while the proposals count: nobody has saved a goal yet. */
+  stored: boolean
+  changed: boolean
+  /** Why it cannot be saved; null when it can. */
+  problem: { id: string | null; text: string } | null
+  /** The body for `PUT /simulation/solver_config`; null when there is nothing to store or something is wrong. */
+  patch: Record<string, unknown> | null
+  minimise: { value: string; options: { id: string; name: string; text: string; not_yet: string }[] }
+  every_period: string
+  groups: GoalGroup[]
+  no_reliability: string
+  not_yet: { name: string; why: string }[]
+  elsewhere: { part: GoalPart; name: string; value: string; hint: string; place: { id: GoalPlaceId; name: string } }[]
+  notes: string[]
+}
+/** What the user changed since the page was read. */
+export interface DesignGoalEdits {
+  minimise?: string
+  rows?: Record<string, { on?: boolean; value?: string; confirmed?: boolean }>
+  make_up?: Record<string, { value?: string; confirmed?: boolean }>
+}
+
 export const integratedDesignApi = {
+  goal: (project: string): Promise<GoalPage> =>
+    client.get(`/projects/${encodeURIComponent(project)}/integrated-design/goal`, { skipErrorToast: true } as never)
+      .then(r => r.data),
+  /** The page with the edits on it. It stores nothing. */
+  checkGoal: (project: string, edits: DesignGoalEdits): Promise<GoalPage> =>
+    client.post(`/projects/${encodeURIComponent(project)}/integrated-design/goal/check`, edits, { skipErrorToast: true } as never)
+      .then(r => r.data),
   get: (project: string): Promise<IntegratedDesign> =>
     client.get(`/projects/${encodeURIComponent(project)}/integrated-design`, { skipErrorToast: true } as never)
       .then(r => r.data),
@@ -165,3 +241,5 @@ export const integratedDesignApi = {
 
 /** Under `results`, so that every edit and run that refreshes the results asks again whether this one still fits. */
 export const integratedDesignKey = (project: string | null) => nk(project, 'results', 'integrated_design')
+/** Under the design's own key: a change of the goal or the project reads both again. */
+export const designGoalKey = (project: string | null) => [...integratedDesignKey(project), 'goal'] as const

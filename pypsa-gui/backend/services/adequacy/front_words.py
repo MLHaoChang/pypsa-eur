@@ -175,6 +175,7 @@ def front_rows(record: dict) -> list[dict]:
                 "cost": _num(v.get("total_eur_per_yr")),
                 "capex": _num(v.get("capex_eur_per_yr")),
                 "opex": _num(v.get("opex_eur_per_yr")),
+                "battery_wear": _num(v.get("battery_wear_eur_per_yr")),
                 "reliability": _num(m.get("eue_mwh") if mc else v.get("lp_ens_mwh")),
                 "reliability_ci": m.get("eue_ci") if mc else None,
                 "lole": _num(m.get("lole_hours")),

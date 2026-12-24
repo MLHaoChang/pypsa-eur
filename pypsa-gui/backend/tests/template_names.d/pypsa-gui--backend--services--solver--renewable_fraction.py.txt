@@ -1,0 +1,1 @@
+reason = "the data-centre curtailment of the solve could not be read"

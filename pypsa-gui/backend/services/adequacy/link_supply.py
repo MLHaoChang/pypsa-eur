@@ -185,6 +185,7 @@ def assemble_fleet(
     ``vre_assets`` is ``snapshot_inputs``' (the must-take profiles kept for
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
     it, so the hub side is copied once."""
+    from services.adequacy.eh_stages import SENDS_AWAY, site_assumed_note
     from services.adequacy.demand import loads_off, loads_off_note, refuse_no_load
     from services.adequacy.mc import snapshot_inputs
 
@@ -204,8 +205,11 @@ def assemble_fleet(
         candidates += sorted(str(x) for x in scope.import_links)
         import_units = sorted(scope.import_units, key=lambda u: u.name)
         firm = np.asarray(scope.import_firm_mw, dtype=np.float64)
+        notes += [site_assumed_note(row) for row in scope.site_assumed or ()]
         for m in scope.link_models:
-            if m.model == "firm_block":
+            if m.reason == SENDS_AWAY:
+                notes.append(f"import Link {m.name}: {m.reason}; not counted")
+            elif m.model == "firm_block":
                 notes.append(_never_failing(m))
             elif m.model == "islanded":
                 notes.append(
@@ -228,18 +232,54 @@ def assemble_fleet(
         side, keep_zero_capacity=keep_zero_capacity
     )
     if firm is None and not candidates and not firm_cands and not notes:
-        return inputs  # AL-5: byte-equal
+        return _with_connections(n, scope, side, inputs)  # AL-5: byte-equal
     residual = inputs.residual
     if firm is not None:
         residual = np.ascontiguousarray(residual - firm)
-    return dataclasses.replace(
+    inputs = dataclasses.replace(
         inputs,
         units=tuple(inputs.units) + tuple(import_units) + tuple(firm_units),
         residual=residual,
         fleet_notes=tuple(notes + firm_notes),
         supply_links=tuple(candidates + firm_cands),
+        site_assumed=tuple(scope.site_assumed or ()),
         loads_off=off,
     )
+    return _with_connections(n, scope, side, inputs)
+
+
+def _with_connections(n, scope, side, inputs):
+    """``inputs`` with the site's grid connections, what hides one from the app
+    and each battery's stated control (BATTERY-RELIEF-2); unchanged without a
+    battery."""
+    from services.adequacy.grid_connection import battery_uses, unknown_causes
+    from services.adequacy.mc import connection_names
+
+    names = {u.name for u in scope.import_units}
+    unknown = unknown_causes(n, scope)
+    inputs = dataclasses.replace(
+        inputs,
+        import_idx=tuple(i for i, u in enumerate(inputs.units) if u.name in names),
+        import_firm=tuple(
+            (m.name, scope.link_grid[m.name]["delivered"])
+            for m in scope.link_models
+            if m.model == "firm_block"
+        ),
+        connection_unknown=unknown,
+    )
+    in_use = [
+        name
+        for name, size in zip(
+            connection_names(inputs),
+            [inputs.units[i].capacity_mw for i in inputs.import_idx]
+            + [float(mw.max()) for _name, mw in inputs.import_firm],
+        )
+        if size > 0.0
+    ]
+    storage, uses = battery_uses(
+        n, side, inputs.storage, in_use, [str(x) for x in scope.import_links], unknown
+    )
+    return dataclasses.replace(inputs, storage=storage, battery_uses=uses)
 
 
 def _gen_series(n, name: str, attr: str, default: float) -> np.ndarray:
@@ -391,7 +431,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
     from services.adequacy.copt import CoptUnit
     from services.adequacy.eh_stages import _series
     from services.adequacy.energization import capped_mw
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     from services.adequacy.occurrence import (
         OutageRateError,
         basis_refusal,
@@ -405,7 +445,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
     ldf = getattr(n, "links", None)
     if ldf is None or ldf.empty:
         return [], [], []
-    elec = set(electrical_columns(n, list(n.buses.index)))
+    elec = electric_buses(n)
     split = {x for e in list_storages(n) for x in (e.charger, e.discharger) if x}
     cands: list[str] = []
     for lk in ldf.index:
