@@ -22,6 +22,9 @@ describe('the cause a study is out of date for', () => {
       + 'verdict and expected shortfall may be wrong. Run the study again to refresh.')
     expect(forStudy(s, CORRECTED_GREETING))
       .toBe('An app update changed the assumed failure data that the last study used. Run the study again in Hub design.')
-    for (const t of ALL) expect(forStudy(s, t)).not.toContain('corrected')
+    for (const t of ALL) {
+      expect(forStudy(s, t)).not.toContain('corrected')
+      expect(forStudy(s, t)).not.toContain('off-grid')
+    }
   })
 })
