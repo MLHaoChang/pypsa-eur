@@ -1179,13 +1179,19 @@ class MeterSides:
     meter_links: set[str]
 
 
-def branch_edges(n, exclude=()) -> dict[str, set[str]]:
-    """Bus adjacency over Lines, Transformers and Links (every bus of a
-    multi-output Link), leaving out the Links in `exclude` (the meter)."""
+def branch_edges(n, exclude=(), period=None, *, idle: bool = False) -> dict[str, set[str]]:
+    """Bus adjacency over the Lines, Transformers and Links (every bus of a
+    multi-output Link) in service in `period`, leaving out the Links in
+    `exclude` (the meter). Without a period, those in service in any; `idle`:
+    also the ones that take no part in the plan."""
+    from services.period_utils import active_assets, in_service_ever
+
     edges: dict[str, set[str]] = {}
-    for comp, ends in (("lines", ("bus0", "bus1")), ("transformers", ("bus0", "bus1")),
-                       ("links", ("bus0", "bus1", "bus2", "bus3", "bus4"))):
+    for comp, cls, ends in (("lines", "Line", ("bus0", "bus1")), ("transformers", "Transformer", ("bus0", "bus1")),
+                            ("links", "Link", ("bus0", "bus1", "bus2", "bus3", "bus4"))):
         df = getattr(n, comp)
+        if not idle and not df.empty:
+            df = df[in_service_ever(n, cls) if period is None else active_assets(n, cls, period)]
         cols = [c for c in ends if c in df.columns]
         for name, row in df[cols].iterrows():
             if comp == "links" and name in exclude:

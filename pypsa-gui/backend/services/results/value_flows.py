@@ -316,8 +316,10 @@ def _export_split(n, parsed, sides, bill, export_intervals, flags: list[str]) ->
     keys = [("Generator", g) for g in gens] + [("Link", str(k)) for k in links.columns]
     cols = []
     if gens:
-        cols.append(n.generators_t.p.reindex(index=n.snapshots, columns=gens)
-                    .to_numpy(dtype=float))
+        out_mw = n.generators_t.p.reindex(index=n.snapshots, columns=gens)
+        for g, there in _lp.hours_behind(n, parsed, {g: str(n.generators.at[g, "bus"]) for g in gens}).items():
+            out_mw[g] = out_mw[g].where(there, 0.0)     # behind the meter in some periods only
+        cols.append(out_mw.to_numpy(dtype=float))
     if not links.empty:
         cols.append(links.to_numpy(dtype=float))
     gp = np.hstack(cols) if cols else None

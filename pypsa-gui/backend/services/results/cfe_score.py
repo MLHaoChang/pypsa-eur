@@ -41,11 +41,12 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
+from services.adequacy.demand import loads_in_service
 from services.commercial import lp_bindings as _lp
 from services.commercial import settlement_inputs as _SI
 from services.results.cfe_converters import (
     Converters,
-    converters,
+    converters_per_period,
     drawn,
     left_in_stores,
     returned,
@@ -82,6 +83,13 @@ class Definition:
     notes: list = field(default_factory=list)
     converters: Converters = field(default_factory=Converters)
     left_out: list = field(default_factory=list)   # loads behind the meter that are not electricity
+    # {load or generator: per snapshot} of those that a branch built or retired between the periods puts behind
+    # the meter in some of them only.
+    hours: dict = field(default_factory=dict)
+
+    def at(self, name) -> np.ndarray | bool:
+        """The snapshots in which `name` is behind the meter."""
+        return self.hours.get(name, True)
 
 
 def definition(n, c, *, clean_carriers: list[str] | None = None) -> Definition:
@@ -89,7 +97,7 @@ def definition(n, c, *, clean_carriers: list[str] | None = None) -> Definition:
     flags: list[str] = []
     notes = list(_NOTES)
     site_buses, _ = _lp._meter_sides(n, c)
-    behind = [str(l) for l in n.loads.index if str(n.loads.at[l, "bus"]) in site_buses]
+    behind = [str(l) for l in loads_in_service(n) if str(n.loads.at[l, "bus"]) in site_buses]
     electric = _lp._electric_bus_test(n, c)
     loads = [l for l in behind if electric(str(n.loads.at[l, "bus"]))]
     from services.solver import dc_curtailment as _dc_curt
@@ -159,13 +167,18 @@ def definition(n, c, *, clean_carriers: list[str] | None = None) -> Definition:
     cfe, cfe_flags = _SI.grid_cfe_share(n, c)
     if cfe is None:
         flags += cfe_flags
+    buses = {l: str(n.loads.at[l, "bus"]) for l in behind}
+    buses |= {g: str(n.generators.at[g, "bus"]) for g in onsite}
+    hours = _lp.hours_behind(n, c, buses)
+    hours |= {g: hours[l] for l, g in curtailment.items() if l in hours}
     return Definition(
+        hours=hours,
         site_buses=sorted(site_buses), loads=loads, curtailment=curtailment, clean=clean,
         onsite=list(onsite), onsite_clean=onsite_clean, export_link=c.export_link or None,
         offsite_assets=offsite, offsite_baseload_mw=baseload,
         import_links=list(_lp.import_links(c)),
         grid_cfe=None if cfe is None else cfe.reindex(n.snapshots).astype(float),
-        flags=flags, notes=notes, converters=converters(n, c, site_buses),
+        flags=flags, notes=notes, converters=converters_per_period(n, c, _lp.sites(n, c)),
         left_out=[l for l in behind if l not in loads])
 
 
@@ -252,12 +265,12 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
             col = served[l].reindex(sns).to_numpy(dtype=float)
             if np.isnan(col).any():
                 flags.append(f"load_not_established:{l}")   # never a silent 0 (F12)
-                load_nan |= np.isnan(col)
-            load_mw += np.nan_to_num(col)
+                load_nan |= np.isnan(col) & d.at(l)
+            load_mw += np.where(d.at(l), np.nan_to_num(col), 0.0)
         else:
             ps = _frame(n, "loads_t", "p_set")
-            load_mw += (ps[l].reindex(sns).to_numpy(dtype=float) if ps is not None
-                        and l in ps.columns else float(n.loads.at[l, "p_set"] or 0.0))
+            load_mw += np.where(d.at(l), ps[l].reindex(sns).to_numpy(dtype=float) if ps is not None
+                                and l in ps.columns else float(n.loads.at[l, "p_set"] or 0.0), 0.0)
     # DC-07 S2: curtailed data-centre load was not consumed, so it is not in the CFE base.
     from services.solver import dc_curtailment as _dc_curt
 
@@ -265,7 +278,7 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
     flags.extend(curt_flags)
     for l, mw in by_load.items():
         if l in loads:
-            load_mw -= np.maximum(np.nan_to_num(mw.reindex(sns).to_numpy(dtype=float)), 0.0)
+            load_mw -= np.where(d.at(l), np.maximum(np.nan_to_num(mw.reindex(sns).to_numpy(dtype=float)), 0.0), 0.0)
 
     # What the converters draw, and the electricity behind what they give back.
     conv = d.converters
@@ -291,7 +304,7 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
         out = np.zeros(len(sns))
         for g in names:
             if g in p.columns:
-                out += p[g].reindex(sns).fillna(0.0).to_numpy(dtype=float).clip(min=0.0)
+                out += np.where(d.at(g), p[g].reindex(sns).fillna(0.0).to_numpy(dtype=float).clip(min=0.0), 0.0)
         return out
 
     total_site = gen(onsite)

@@ -127,6 +127,21 @@ def converters_reach(n, cfg) -> bool:
     return bool(d.converters.electric or d.left_out)
 
 
+def boundary_moved(n, cfg) -> bool:
+    """Solve rule `site_boundary`: the target is on, and the rows counted what stands behind a branch that is not in
+    service, or a load that is switched off (E1-55)."""
+    from services.adequacy.demand import loads_off
+    from services.commercial import lp_bindings as _lp
+
+    if target_of(cfg) is None or not getattr(cfg, "commercial", None):
+        return False
+    c = _commercial(cfg)
+    site = _lp._meter_sides(n, c, idle=True)[0]
+    return _lp.boundary_moved(n, c) or any(
+        str(n.loads.at[load, "bus"]) in site for load in loads_off(n)
+    )
+
+
 def _pct(f: float) -> str:
     return f"{f * 100:g} %"  # the app's percent spacing
 
@@ -202,13 +217,22 @@ def _groups(sns, timezone) -> tuple[np.ndarray, list, list]:
     return codes, group_period, periods
 
 
-def _load_mw(n, loads, sns) -> np.ndarray:
-    """The site loads' set points per snapshot, as the LP reads them."""
+def _load_mw(n, d, sns) -> np.ndarray:
+    """The site loads' set points per snapshot, as the LP reads them, in the periods they are behind the meter."""
+    loads = d.loads
     if not loads:
         return np.zeros(len(sns))
     ps = n.get_switchable_as_dense("Load", "p_set", sns)
     # A NaN stays NaN (pandas' sum would skip it): the caller refuses it.
-    return ps[loads].to_numpy(dtype=float).sum(axis=1)
+    return sum(
+        np.where(_at(n, d, l, sns), ps[l].to_numpy(dtype=float), 0.0) for l in loads
+    )
+
+
+def _at(n, d, name, sns):
+    """`Definition.at` on the snapshots ``sns`` of the solve."""
+    there = d.at(name)
+    return there if there is True else there[n.snapshots.get_indexer(sns)]
 
 
 def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
@@ -271,7 +295,7 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
             return None
         k = w if coef_t is None else w * coef_t
         da = xr.DataArray(
-            np.repeat(k[:, None], len(names), axis=1),
+            np.column_stack([np.where(_at(n, d, x, sns), k, 0.0) for x in names]),
             dims=["snapshot", "name"],
             coords={"snapshot": snap_coord, "name": names},
         )
@@ -308,7 +332,7 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
         )
     clean_const = w * d.offsite_baseload_mw
     # Load per snapshot (MWh): the site loads' set points less DC curtailment.
-    load_mw = _load_mw(n, d.loads, sns)
+    load_mw = _load_mw(n, d, sns)
     if np.isnan(load_mw).any():
         # The score reads such a load as not established (None), never as 0.
         raise CfeShareRefusal(
@@ -454,12 +478,13 @@ def max_matched_mwh(n, cfg) -> dict:
         df = n.static(component)
         pmax = n.get_switchable_as_dense(component, "p_max_pu", sns)
         for x in names:
-            if x not in df.index:
+            if x not in df.index or not bool(df.at[x, "active"]):
                 continue
             ext = bool(df.at[x, "p_nom_extendable"])
             cap = float(df.at[x, "p_nom_max"] if ext else df.at[x, "p_nom"])
             pu = pmax[x].clip(lower=0.0).to_numpy(dtype=float)
-            out = out + np.where(pu > 0, pu * cap, 0.0)  # no output: 0, even uncapped
+            # no output: 0, even uncapped
+            out = out + np.where((pu > 0) & d.at(x), pu * cap, 0.0)
         return out
 
     clean = (
@@ -470,7 +495,7 @@ def max_matched_mwh(n, cfg) -> dict:
         clean = clean + np.where(share > 0, cap_mw("Link", d.import_links) * share, 0.0)
     clean_h = np.bincount(codes, weights=w * clean, minlength=len(group_period))
     load_h = np.bincount(
-        codes, weights=w * _load_mw(n, d.loads, sns), minlength=len(group_period)
+        codes, weights=w * _load_mw(n, d, sns), minlength=len(group_period)
     )
     per_h = np.minimum(load_h, clean_h)
     gp = list(group_period)

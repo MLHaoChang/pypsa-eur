@@ -226,7 +226,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
-from services.period_utils import active_assets, in_the_run, reads_otherwise
+from services.period_utils import active_assets, in_the_run, is_multi_period, reads_otherwise
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
@@ -906,7 +906,8 @@ def _new_capacity_share(n, baseline) -> dict[str, float]:
 def _site_generation(n, parsed, result_df, mask) -> float | None:
     """On-site electric generation of the period (MWh): the site's Generators
     and converting Links, the export split's definition; None when unknown."""
-    gens = _lp.site_generators(n, parsed)
+    period = n.snapshots[mask].get_level_values(0)[0] if is_multi_period(n) and mask.any() else None
+    gens = _lp.site_generators(n, parsed, period)
     vals = list(_generation(n, result_df, gens, mask).values())
     if any(v is None for v in vals):
         return None
@@ -2235,8 +2236,9 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
 
     `switched_off_beside` 1: a switched-off part that is not the owner's no longer changes the case; the owner's own
     are in `owner_assets_digest`. `years_in_service` 1: an asset is in service in the periods the solve has it in,
-    also without a build year or a lifetime (E1-47, E1-49). Never raises (what it cannot read is version 0); the
-    caller holds the network lock."""
+    also without a build year or a lifetime (E1-47, E1-49). `site_boundary` 1: what stands behind a branch that is
+    not in service is not the site's (E1-55). Never raises (what it cannot read is version 0); the caller holds the
+    network lock."""
     def off() -> bool:
         vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
         entries = vf.get("asset_owners") if isinstance(vf, dict) else None
@@ -2245,8 +2247,12 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
                    for comp, frame in _BESIDE.items() for df in [getattr(n, frame)]
                    for name in df.index.difference(in_the_run(df).index))
 
+    def moved() -> bool:
+        return bool(commercial) and _lp.boundary_moved(n, _lp._parse(commercial))
+
     out: dict[str, int] = {}
-    for rule, touches in (("switched_off_beside", off), ("years_in_service", lambda: reads_otherwise(n))):
+    for rule, touches in (("switched_off_beside", off), ("years_in_service", lambda: reads_otherwise(n)),
+                          ("site_boundary", moved)):
         try:
             if touches():
                 out[rule] = 1

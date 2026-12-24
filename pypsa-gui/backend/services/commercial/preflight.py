@@ -77,6 +77,7 @@ import pandas as pd
 
 from services.commercial import lp_bindings as _lp
 from services.commercial.contracts import is_financial_ppa
+from services.period_utils import in_service_ever
 
 _SETTLE_H = {"15min": 0.25, "30min": 0.5, "h": 1.0}
 # Steps longer than this are gaps between sampled stretches (representative
@@ -519,12 +520,12 @@ def _returning_buses(n, cfg, site: set[str]) -> set[str]:
             fwd.setdefault(a, set()).add(b)
             back.setdefault(b, set()).add(a)
 
-    for comp in ("lines", "transformers"):
-        df = getattr(n, comp)
+    for comp, cls in (("lines", "Line"), ("transformers", "Transformer")):
+        df = getattr(n, comp)[in_service_ever(n, cls)]
         for b0, b1 in zip(df["bus0"].astype(str), df["bus1"].astype(str)):
             edge(b0, b1)
             edge(b1, b0)
-    links = n.links
+    links = n.links[in_service_ever(n, "Link")]
     for name in links.index:
         if name in meter:
             continue
