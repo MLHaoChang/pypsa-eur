@@ -112,6 +112,7 @@ def test_a_flow_without_drawing_links_is_not_copied(monkeypatch):
     n = _net()
     none = pd.DataFrame(index=n.snapshots)
     assert pf_parts.solve(n, lambda m: m, none) == (n, [])
+    assert pf_parts.solve(n, lambda m: m) == (n, [])
     idle = pd.DataFrame({"b": 0.0}, n.snapshots)
     assert pf_parts.solve(n, lambda m: m, idle)[0] is n
 
@@ -251,3 +252,47 @@ def test_a_link_that_draws_at_two_ports_counts_at_both(folder, low):  # noqa: F8
     two.links_t.p_set = pd.DataFrame({"pump": 10.0}, two.snapshots)
     one = site(p_nom=15.0, p_min_pu=1.0)
     assert _solve(two)["q_ss"] == pytest.approx(_solve(one)["q_ss"], abs=1e-3)
+
+
+def test_a_reversible_fuel_cell_draws_only_while_it_runs_backwards(folder):  # noqa: F811
+    """40 MW of hydrogen at efficiency 0.5: the site gets 20 MW, or gives 20 MW when the cell runs backwards."""
+    n = _site([30.0, 18.0])
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Generator", "h2 grid", bus="h2", p_nom=100.0, p_min_pu=-1.0)
+    at = pd.Series([1.0, -1.0], n.snapshots)
+    n.add("Link", "cell", bus0="h2", bus1="campus", p_nom=40.0, efficiency=0.5)
+    n.links_t.p_set = pd.DataFrame({"cell": 40.0 * at})
+    n.links.at["cell", "p_min_pu"] = -1.0
+    bought = _solve(n)["q_ss"]
+    _, rows, _ = load_reactive.behind(n, "trafo")
+    drew = load_reactive.links_drew(n, "trafo", rows)
+    assert drew.tolist() == pytest.approx([0.0, Q20], abs=1e-3)
+    _write(folder, "cell", 1.0)
+    n.loads_t.q_set["dc"] = [30.0, 18.0 + Q20]
+    assert bought == pytest.approx(_solve(n)["q_ss"], abs=1e-3)
+
+
+def test_a_link_that_stands_in_no_period_draws_nothing(folder):  # noqa: F811
+    from tests.test_pcs_statcom import _periodic
+
+    def site(**link):
+        n = _periodic([50.0, 100.0], [2030, 2035])
+        if link:
+            n.add("Bus", "h2", carrier="H2")
+            n.add("Generator", "h2 grid", bus="h2", p_nom=100.0, p_min_pu=-1.0)
+            n.add("Link", "later", bus0="campus", bus1="h2", p_nom=15.0, **link)
+        return _solve(n, multi_investment_periods=True)["q_ss"]
+
+    assert site(build_year=2050, lifetime=10.0) == pytest.approx(site())
+    assert site(build_year=2035, lifetime=10.0, p_min_pu=1.0) > site() + 3
+
+
+def test_the_flow_counts_a_link_where_each_part_has_its_own_generator(ctx):  # noqa: F811
+    def flow(pf):
+        _campus(ctx, pf, "user", pypsa_name="electrolyser")
+        n = _with_electrolyser(_net(q_set=20.0))
+        n.add("Generator", "backup", bus="h2", p_nom=20.0, marginal_cost=1e4)
+        n.optimize(solver_name="highs", log_to_console=False)
+        return _flow(n)[0]
+
+    _same_flow(flow(0.8), _flow(_as_a_load(15.0))[0])

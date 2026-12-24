@@ -174,7 +174,7 @@ def outdated(ctx, state: dict) -> str | None:
 
 
 def _counted(rows: list[dict]) -> str:
-    """ "5 loads", or "6 loads and links that draw power"."""
+    """How many loads the rows are, and the links with them: "6 loads and links that draw power"."""
     if any(_is_link(r) for r in rows):
         return (
             f"{len(rows)} load{'' if len(rows) == 1 else 's'} and links that draw power"
