@@ -168,6 +168,18 @@ def test_a_month_restricted_item_stays_none_with_annualise(reset_backend):
 
 
 @pytest.mark.live_solve
+def test_an_item_that_lists_all_twelve_months_is_billed_all_year(reset_backend):
+    """It had no figure for a week, so such a stored case reads out of date."""
+    listed = {**DEMAND, "periods": [{"name": "all", "rate": 9.0, "months": list(range(1, 13))}]}
+    n, cfg = _solved("2030-01-07 00:00", items=(TOU, listed, FIXED))
+    case = _case(n, cfg, _fin(annualise=True))
+    assert _lines(case.templates[0])["bill:demand"].amount == pytest.approx(-ACT_YEAR, abs=0.01)
+    assert _marked(n, cfg, annualise=True) and not _marked(n, cfg)
+    n, cfg = _solved("2030-01-07 00:00")
+    assert not _marked(n, cfg, annualise=True)
+
+
+@pytest.mark.live_solve
 def test_twelve_weighted_weeks_one_per_month_change_nothing(reset_backend):
     n, cfg = _solved("M12")
     for fin in (_fin(), _fin(annualise=True)):

@@ -1185,7 +1185,7 @@ def _monthly_items(tariff) -> dict[str, bool]:
     bill)."""
     if tariff is None:
         return {}
-    return {it.id: any(getattr(per, "months", None) for per in it.periods)
+    return {it.id: _lp.month_restricted(it)
             for it in tariff.items
             if it.kind == "demand" or (it.measured_on == "peak_import" and it.kind != "capacity")}
 
@@ -1211,7 +1211,8 @@ def _demand_months_recounted(n, commercial, finance) -> bool:
     """Whether the case's demand charge differs from what it was before it
     shared the twelve months as the solve does (12 / the modelled months each,
     thirteen for a year that touches a thirteenth, and without `annualise` a
-    figure from twelve labels of which one is a month twice): for its staleness key."""
+    figure from twelve labels of which one is a month twice; an item that lists
+    all twelve months had none for a partial year): for its staleness key."""
     from models.finance import FinanceInputs
 
     if finance is None or not _lp.has_import_tariff(commercial):
@@ -1224,6 +1225,8 @@ def _demand_months_recounted(n, commercial, finance) -> bool:
             monthly.pop(it.id, None)  # charges nothing, then as now
     if not monthly:
         return False
+    lists_all = any(monthly.get(it.id) is False and any(per.months for per in it.periods)
+                    for it in parsed.import_tariff.items)
     if not FinanceInputs.model_validate(finance).annualise:
         months = _lp.local_months(n, parsed)
         for p in _periods(n):
@@ -1233,6 +1236,8 @@ def _demand_months_recounted(n, commercial, finance) -> bool:
     shares = _month_shares(n, parsed, FinanceInputs.model_validate(finance))
     for by_month in shares.values():
         full = _lp.all_months(by_month)
+        if lists_all and not full:
+            return True
         before = 1.0 if full else 12.0 / len(by_month)
         if (full or not all(monthly.values())) and any(
                 abs(f - before) > 1e-9 for f in by_month.values()):
