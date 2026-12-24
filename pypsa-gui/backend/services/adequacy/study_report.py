@@ -41,9 +41,8 @@ from services.adequacy.scope_statements import statement_texts, warning_texts
 # prompt that a future edit can quietly drop.
 _SECTION_CAVEATS: dict[str, str] = {
     "copt": (
-        "screening only: an analytic capacity-outage convolution, "
-        "storage-excluded, the grid held to its link where one is marked, no "
-        "other line or link limit, zero LP solves. NOT "
+        "screening only: an outage table, no storage, grid held to its "
+        "marked link, no other limits, no LP solve. NOT "
         "comparable to a statutory standard"
     ),
     "adequacy": (
