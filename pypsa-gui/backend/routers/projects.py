@@ -3052,9 +3052,9 @@ def _carry_sidecars_on_move(
             src_dir = None  # not accessible; the save itself is already on disk
         if src_dir is None:  # or the source project no longer exists
             return (
-                f"{name} was saved, but the chat, uploads, layout and other side files of "
-                "the project it was saved from were not copied, because that project is no "
-                "longer available to you."
+                f"“{name}” was saved, but without the chat, uploads, layout, reports, studies "
+                "and run history, because the project it was saved from is no longer available "
+                "to you."
             )
 
         try:
@@ -4741,7 +4741,13 @@ def load_project(
         # study, during the disk read. Their context stays the registered one.
         # So can someone whose context was registered during the read.
         mark = kept_mark if resident is displaced else fresh_mark
-        if nc_path.stat().st_mtime_ns != read_from or (
+        try:
+            on_disk = nc_path.stat().st_mtime_ns
+        except FileNotFoundError:  # deleted during the read
+            with PyPSAService.get_lock():
+                PyPSAService.reset_network()
+            raise HTTPException(404, f"Project '{name}' not found") from None
+        if on_disk != read_from or (
             resident is not None and mark is not None and _moved_since(resident, mark)
         ):
             with PyPSAService.get_lock():
