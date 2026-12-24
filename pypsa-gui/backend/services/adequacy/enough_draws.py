@@ -110,15 +110,26 @@ class PlanDraws:
     def lines(self) -> list[ro.RareOutage]:
         return [*self.rare, *self.rare_pockets, *self.starts]
 
-    def _starts_line(self, before, run) -> list[ro.RareOutage]:
-        """What failed starts too rare for a run of ``RARE_RUN_DRAWS`` may add. They never ask for more draws: a
-        cause that takes four sets would need as many as the limit on every plan."""
+    def _starts_line(self, before, run, draws=RARE_RUN_DRAWS) -> list[ro.RareOutage]:
+        """What failed starts too rare for a run of ``draws`` may add. They never ask for more draws: a cause that
+        takes four sets would need as many as the limit on every plan."""
         if self.inputs.starts is None:
             return []
         got = start_range.line(
             self.inputs, before, run, areas=self.areas, least=ro.DECIDE_DRAWN,
-            draws=RARE_RUN_DRAWS, stop_event=self._stop)  # fmt: skip
+            draws=draws, stop_event=self._stop)  # fmt: skip
         return [] if got is None else [got]
+
+    def _starts_drawn(self, n: int) -> None:
+        """The draws so far hold more kinds of failed starts often enough than ``RARE_RUN_DRAWS`` would: only the rest
+        may still add hours."""
+        if self.starts and n > RARE_RUN_DRAWS:
+            self._lower_starts(self._starts_line(None, None, n))
+
+    def _lower_starts(self, line: list[ro.RareOutage]) -> None:
+        """Each line is a limit of its own, so the lowest counts."""
+        if not line or sum(line[0].hours) < sum(self.starts[0].hours):
+            self.starts = line
 
     def _decide(self, line_h: float) -> str | None:
         n, mean, sem, event = self._at
@@ -131,6 +142,7 @@ class PlanDraws:
         sem = float(np.std(lole, ddof=1)) / math.sqrt(n)
         event = lv.event_hours(self._weights, n, lole)
         self._at = (n, float(np.mean(lole)), sem, event)
+        self._starts_drawn(n)
         if self._decide(self.line_h) is None and self._decide(0.0) == "pass":
             self._sharpen()
         self.verdict = self._decide(self.line_h)
@@ -145,7 +157,7 @@ class PlanDraws:
             self._progress({"rare_runs": True})
         if self.starts:
             before = self._run(self.inputs, self.areas, RARE_RUN_DRAWS)
-            self.starts = self._starts_line(before, self._run)
+            self._lower_starts(self._starts_line(before, self._run))
         if not self.rare:
             return
         feeders = sum(sum(p.hours) for p in (*self.rare_pockets, *self.starts))

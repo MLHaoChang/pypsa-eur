@@ -353,3 +353,36 @@ def test_a_loop_judges_its_plans_at_the_worst_values():
     assert out["usual_starts"]["lole_hours"] == usual != worst
     own = sampled_fleet(_net(load=16.0, start_failure_rate={"one": 0.0, "two": 0.0}))
     assert "usual_starts" not in draw_plan(judge, own, 1.0, first=500, seed=1)
+
+
+@pytest.mark.parametrize("battery", [False, True])
+def test_what_the_draws_hold_no_longer_counts_as_too_rare(battery):
+    """Five sets share causes that 2,000 draws hardly hold. The allowance for them stayed that high after 256,000
+    draws, so that no loop could settle a plan at half its goal."""
+    from services.adequacy.enough_draws import PlanDraws, draw_plan
+
+    net = _net(tuple("abcde"), load=12.0, mw=5.0, rate=0.03)
+    net.snapshot_weightings.loc[:] = YEAR / HOURS
+    if battery:
+        net.add("StorageUnit", "bat", bus="site", p_nom=2.0, max_hours=2.0)
+    fleet = sampled_fleet(net)
+    seen = []
+
+    def judge(hub, areas, **kw):
+        if isinstance(kw.get("until"), PlanDraws):
+            seen.append(kw["until"])
+        return mc_adequacy(hub, **kw)
+
+    out = draw_plan(judge, fleet, 30.0, first=500, seed=1)
+    assert out["goal"]["verdict"] == "pass" and out["n_samples"] <= 32_000
+    [plan] = seen
+    at_first = sum(plan._starts_line(None, None)[0].hours)
+    left = sum(plan._starts_line(None, None, out["n_samples"])[0].hours)
+    assert plan.line_h == left < 0.1 * at_first
+    # A noisy run never puts back what the draws have settled.
+    plan._sharp, plan._at = False, (2000, 14.0, 2.7, 0.0)
+    plan._sharpen()
+    assert plan.line_h <= left
+    # And the goal it passes at does hold in many more draws.
+    long = mc_adequacy(start_range.worst(fleet), draws=60_000, max_draws=60_000, seed=5)
+    assert long["lole_ci"][1] < 30.0
