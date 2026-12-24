@@ -15,28 +15,28 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 |---|---|---|---|---|
 | 27 | 70 | d564e61a | #3144 #3322 #3300 #3318 #3329 #3303 | nothing |
 | 28 | 71 | be16029b | #3313 #3332 | nothing |
-| 29 | 73 | cb1ce1ef | #3325 #3298 #3321 | Security on #3321, GK on one test line |
+| 29 | 73 | cb1ce1ef | #3325 #3298 #3321 | nothing |
 | 30 | 74 | b27a45de | #3213 #3340 #3341 #3348 #3257 | nothing |
-| 31 | 75 | 3acdff36 | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | Security, second pass |
+| 31 | 75 | 3acdff36 | #3174 with #3118 #3125 #3114 #3123 #3120 #3074 #3075 | one fix for Security, second pass |
 
 ## Planned, in this order
 
 A PR goes into the next batch as soon as its reviews are in on its last version; one that is late moves back.
 
-1. #3187 (joins batch 31 first), #3280 → #3308 → #3319, #3323 (meets #3332 in three files) → #3354
-2. Batch 32 = claude/batch-1222-77 @486f4c20 (join-a: #3185 #3211)
-3. Batch 33 = claude/batch-1222-76 @ff817bbc (join-b: #3264 #3326 #3164 #3337), with #3126 once it holds this batch; then join-c (#3305), the form PR of #3126, E4-56
-4. #3198 → #3358 → E6-24, #3108, #3064, #3227, #3345
-5. #3342, #3346 (both need batch 30), #3351 and #3357 (need batch 29)
-6. #3158 → #3239 → #3115 → #3243 → #3276
-7. #3216 → #3291
-8. #3099 → #3131 → #3133 → #3159 → #3315, #3327, #3248, #3231; #3333
-9. #3177 → #3294 → #3310 → #3312 → #3320; #3334; #3344 → #3353 → #3359
-10. #3270 → #3277 → #3299 → #3324, #3295; after #3277: #3314 → #3328 → #3331 → #3343
-11. #3309 → #3273; #3218 → #3247; #3224 → #3256 → #3272 → #3336
+1. Batch 32 = claude/batch-1222-77 @486f4c20 (join-a: #3185 #3211)
+2. Batch 33 = claude/batch-1222-76 @ff817bbc (join-b: #3264 #3326 #3164 #3337), with #3126 once it holds this batch
+3. Batch 34 = claude/batch-1222-78 @168f7114 (#3198 #3064)
+4. #3323, #3309 → #3273 (both join batch 34 first), #3187 (joins batch 31 first) → #3158 → #3239 → #3115 → #3243 → #3276
+5. #3177 → #3294 → #3310 → #3312 → #3320; #3344 → #3353 → #3359; #3334; #3230
+6. Join-c (#3305) → #3270 → #3277 → #3299 → #3324, #3295; after #3277: #3314 → #3328 → #3331 → #3343; form PR of #3126, E4-56, #3304
+7. #3280 → #3308 → #3319; #3358 → E6-24, #3108, #3227, #3345, #3362
+8. #3342, #3346, #3351, #3357 → #3354
+9. #3216 → #3291; island chain #3215 #3197 #3199 #3212 #3204
+10. #3099 → #3131 → #3133 → #3159 → #3315, #3327, #3248, #3231; #3333
+11. #3218 → #3247; #3224 → #3256 → #3272 → #3336; #3360
 
-Not in a batch: #3044 with #3067 and #3082 (own full test).
-Waiting for the owner's word on the engine gatekeeper's approval: #3230, #3277, #3309, #3312.
+Not in a batch: #3044 with #3067 and #3082 (own full test; Security has one ask).
+Batch 31 waits for one fix in #3174 (Security). #3277 and #3312 wait for the engine gatekeeper's check of their new heads.
 
 ## Engine revision numbers
 
