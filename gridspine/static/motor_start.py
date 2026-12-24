@@ -25,7 +25,7 @@ S_sc, conservative whichever case it is), and the row notes it.
 A unit with no motor rating or no start method is "no input": verdict
 ``unknown``, never pass. Each row: verdict ``pass``/``fail``/``unknown``.
 
-Pure pandas; the IEC 60909 c factor is ``island_sc_seq.c_factor``, as the harmonic scan's.
+Pure pandas; the IEC 60909 c factor is ``voltage_factor.c_factor``, as the harmonic scan's.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static.flicker import NO_SK, _num, _sk_of
-from gridspine.static.island_sc_seq import c_factor
+from gridspine.static.voltage_factor import c_factor
 
 TOLERANCE = 1e-9
 #: Start methods: direct on line, soft starter, variable-speed drive. Equal to the GUI's
@@ -108,7 +108,7 @@ def short_circuit_power(src: Source | None) -> tuple[float | None, float | None,
     sk_min = _sk_of({"": src.sk_min_mva}, "")
     if sk_min is not None:
         vn = _num(src.vn_kv)
-        # c_min is 1.0 above 1 kV and 0.95 at LV; an unknown voltage takes 1.0, the smaller S_sc.
+        # c_min is 1.0 above 1 kV and 0.90 at LV; an unknown voltage takes 1.0, the smaller S_sc.
         c = c_factor(vn if vn is not None else 1e9, "min")
         return sk_min / c, sk_min, "min", c, f"minimum case S_k''min {sk_min:g} MVA / c_min {c:g}"
     sk = _sk_of({"": src.sk_mva}, "")

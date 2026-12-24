@@ -6,8 +6,9 @@ Oracles worked by hand:
   first review's 1.563: it used K_G = 1.0261, which is not the IEC value);
 * behind its own unit transformer it takes K_S instead;
 * an inverter-only island: Σ k·In referred to the fault bus;
-* the converter-aware minimum: the gensets' IEC minimum plus every counted
-  converter at its minimum current, in phase;
+* the converter-aware minimum on the bus they share: the gensets' IEC minimum
+  plus every counted converter at its minimum current, in phase (elsewhere a
+  part flows back into the gensets: ``test_island_one_solve.py``);
 * with the largest source out, the minimum without it.
 """
 import copy
@@ -23,6 +24,7 @@ from gridspine.static import island_sc as ISC
 from gridspine.static.campus_sc import campus_fault_levels
 from tests.gridspine.test_campus import campus_spec, t
 from tests.gridspine.test_island_schema import genset, gfm_bess
+from tests.gridspine.fixed_cable_temperature import cables_at_80_degc  # noqa: F401
 
 
 def a_genset_island(rx=0.07, with_unit_trafo=False, oltc=False):
@@ -142,7 +144,7 @@ def test_with_the_largest_source_out_the_minimum_loses_it():
     assert row.ikss_min_n1_ka == pytest.approx(rest * IN_20, rel=1e-9)
 
 
-def test_a_mixed_island_minimum_is_the_genset_minimum_plus_the_converters_in_phase():
+def test_on_their_shared_bus_the_minimum_is_the_genset_minimum_plus_the_converters_in_phase():
     s = a_genset_island()
     b = gfm_bess()
     s["campus"]["units"]["B"] = {"kind": "bess", "bus": "PCC", "p_mw": t(5.0), "e_mwh": t(5.0), "s_mva": t(6.0),

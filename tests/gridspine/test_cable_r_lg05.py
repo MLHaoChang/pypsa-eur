@@ -33,6 +33,7 @@ from gridspine.static import island_sc_seq as SEQ
 from gridspine.static.campus_ratings import cable_checks
 from gridspine.static.campus_sc import campus_fault_levels
 from gridspine.templates.campus_assets import load_asset_library, value
+from tests.gridspine.fixed_cable_temperature import cables_at_80_degc  # noqa: F401
 from tests.gridspine.test_campus import campus_spec, t
 from tests.gridspine.test_campus_sc import ALL
 from tests.gridspine.test_island_sc_seq import earthed_campus, genset_island

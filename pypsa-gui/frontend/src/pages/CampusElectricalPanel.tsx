@@ -37,8 +37,8 @@ import CampusFileForm from './CampusFileForm'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
-  campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, NO_LIMIT_DETAIL,
-  type CampusRunJob, type CampusSettings, type CampusState, type CheckStatus, type ComplianceRow,
+  campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, isWrongProjectKind, NO_LIMIT_DETAIL,
+  type CampusRunJob, type CampusSettings, type CampusState, type EquipmentSchedule, type CheckStatus, type ComplianceRow,
   type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type TransformerSizing,
 } from '../api/campusElectrical'
 import { solveQueueApi } from '../api/solveQueue'
@@ -52,6 +52,7 @@ import { settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } f
 import { isNotSolvedRefusal, NotSolvedRefusal } from './results/NotSolved'
 import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageKit'
 import EmptyState from '../components/EmptyState'
+import { displayedResultsApi, type ShownPart } from '../api/displayedResults'
 import ResultState from '../components/ResultState'
 import { CHECK_LABEL, STATUS_TEXT } from '../components/gridReadiness/gridConnectionWords'
 import { GridConnectionCard } from '../components/gridReadiness/GridConnectionCard'
@@ -66,7 +67,7 @@ import CampusHarmonicScanSection from './CampusHarmonicScanSection'
 import CampusHarmonicEmissionSection from './CampusHarmonicEmissionSection'
 import CampusUnitQCurveSection from './CampusUnitQCurveSection'
 import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScorecard'
-import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './CampusIslandSection'
+import CampusIslandSection, { ISLAND_REPORT_KEY, islandNoteText, openCampusFile } from './CampusIslandSection'
 import DcArchitectureSection from './DcArchitectureSection'
 import { useIsDcProject } from './useIsDcProject'
 import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
@@ -82,6 +83,8 @@ import { elapsed, failureLine, stageLabel, stepText, useTick } from './campusRun
 export const CAMPUS_KEY = (name: string) => ['campusElectrical', 'state', name] as const
 /** How often the state is re-read while a run goes on without an answer. */
 export const CAMPUS_RUN_POLL_MS = 1500
+/** Electrical design's poll while its bound view answers 204 (nothing run yet; A5.2 S6d). */
+export const CAMPUS_NOT_RUN_POLL_MS = 5000
 
 function sameSettings(a: CampusSettings | null, b: CampusSettings): boolean {
   if (a == null) return false
@@ -356,6 +359,8 @@ function CampusFileSection({ name, state, onChange }: {
   const has = state.campus_yaml != null
   const dirty = has && text !== state.campus_yaml
 
+  const islandNotes = state.island_notes ?? []
+  const islandDiffer = islandNotes.filter(n => n.reason === undefined).map(islandNoteText)
   return (
     <PageSection
       panelSection="campus_file"
@@ -378,6 +383,19 @@ function CampusFileSection({ name, state, onChange }: {
       {state.skipped.length > 0 && (
         <div className="text-[11.5px] text-muted mb-2">
           Left out of the draft: <ul className="list-disc ml-5">{state.skipped.map(s => <li key={s}>{s}</li>)}</ul>
+        </div>
+      )}
+      {islandNotes.length > 0 && (
+        <div data-testid="campus-island-notes" className="text-[11.5px] text-warn mb-2">
+          {islandDiffer.length > 0 && <>
+            The island settings and the campus file hold different values. Set each to the same value in both and run the
+            study again. Until then, a frequency or relay check is not judged where its limit differs:
+            <ul className="list-disc ml-5">
+              {islandDiffer.slice(0, NOTES_SHOWN).map(t => <li key={t}>{t}</li>)}
+              {islandDiffer.length > NOTES_SHOWN && <li>and {islandDiffer.length - NOTES_SHOWN} more</li>}
+            </ul>
+          </>}
+          {islandNotes.filter(n => n.reason !== undefined).map(n => <p key={n.reason}>{n.reason}</p>)}
         </div>
       )}
       {text.trim() !== '' && (
@@ -793,6 +811,8 @@ function PowerFactoryNotWritten({ b }: { b: PowerFactoryBundle }) {
 
 /** How long the download-failed notice stays before it clears. */
 const PF_NOTICE_MS = 8000
+/** Differing island values the campus file's note lists before "and N more". */
+const NOTES_SHOWN = 5
 
 /** Opens the Grid study panel with a Back pill to the results tab the link sits in. */
 function openGridStudyFrom(tab: Exclude<CampusResultsPart, 'all'>) {
@@ -879,7 +899,11 @@ function StatusTag({ s, detail }: { s: CheckStatus; detail?: string | null }) {
  *  compensation, short circuit, critical hours); the Grid study results panel shows both. */
 export type CampusResultsPart = 'all' | 'grid_code' | 'electrical_design'
 
-function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusState; pending: boolean; name: string; show?: CampusResultsPart }) {
+function ResultsSection({ state, pending, name, show = 'all', schedule }: {
+  state: CampusState; pending: boolean; name: string; show?: CampusResultsPart
+  /** The Electrical design tab's bound equipment schedule (A5.2 S6d), for the switchgear table. */
+  schedule?: ShownPart<EquipmentSchedule>
+}) {
   const grid = show !== 'electrical_design'
   const design = show !== 'grid_code'
   const r = state.results!
@@ -902,7 +926,8 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
       )}
       {(state.stale || state.grid_code_changed) && (
         <p data-testid="campus-results-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
-          {state.stale && "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers."}
+          {state.stale && (state.island_out_of_date
+            ?? "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers.")}
           {state.stale && state.grid_code_changed && ' '}
           {state.grid_code_changed && GRID_CODE_CHANGED}
         </p>
@@ -1049,6 +1074,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                 <th className="font-normal pr-3">Period</th><th className="font-normal pr-3">Bus</th>
                 <th className="font-normal pr-3">kV</th><th className="font-normal pr-3">Ik'' max</th>
                 <th className="font-normal pr-3">ip</th><th className="font-normal pr-3">Ik'' min</th>
+                <th className="font-normal pr-3" title="Voltage factors of IEC 60909-0:2016. Voltage tolerance at low voltage: 10 % (assumed). Taken from published descriptions of the standard, not from its text.">Ik'' min, hot cables</th>
                 <th className="font-normal pr-3">Rating</th><th className="font-normal">Verdict</th>
               </tr>
             </thead>
@@ -1060,6 +1086,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                   <td className="pr-3 tabular-nums">{num(f.ikss_max_ka)} kA</td>
                   <td className="pr-3 tabular-nums">{num(f.ip_max_ka)} kA</td>
                   <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
+                  <td className={`pr-3 ${f.ikss_min_end_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.ikss_min_end_ka == null ? 'Not calculated' : `${num(f.ikss_min_end_ka)} kA`}</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
                   <td>{f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
                     : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
@@ -1068,7 +1095,14 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
             </tbody>
           </table>
         </TableScroll>
-        <SwitchgearRatingTable />
+        {r.short_circuit.length > 0 && (
+          <p className="text-[11px] text-muted mt-1" data-testid="fault-minima-note">
+            {r.short_circuit.every(f => f.ikss_min_end_ka == null)
+              ? "This run is from before the change: its Ik'' min has the cables at 80 °C. Run the campus study again to get both minima."
+              : "Ik'' min has the cables at 90 °C, for figures of normal operation. The minimum with hot cables has them as hot as a fault of 1 s leaves them, copper assumed. Relays are judged with hot cables, each with its own clearing time."}
+          </p>
+        )}
+        <SwitchgearRatingTable shown={schedule} />
       </PageSection>
 
       <PageSection title="Critical hours" count={r.selection.length} hint="selected per investment period">
@@ -1089,28 +1123,90 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
  *  results panel reads, one part of it. A project the campus study is not for, or one
  *  without a run, says so; it never shows an empty table. */
 export function CampusResultsTab({ name, part }: { name: string; part: Exclude<CampusResultsPart, 'all'> }) {
+  return part === 'electrical_design' ? <ElectricalDesignBound name={name} /> : <CampusResultsRead name={name} part={part} />
+}
+
+function NotHub() {
+  return (
+    <EmptyState testId="campus-tab-state" title="Not available for this project">
+      The campus electrical study is for capacity-expansion (hub) projects.
+    </EmptyState>
+  )
+}
+
+function NotRunYet({ part }: { part: Exclude<CampusResultsPart, 'all'> }) {
+  return (
+    <EmptyState testId="campus-tab-state" title="Not run yet"
+      action={{ label: 'Run the grid checks in Grid study ›', onClick: () => openGridStudyFrom(part) }}>
+      The grid study has not produced results for this project.
+    </EmptyState>
+  )
+}
+
+const runGoing = (s: CampusState | null | undefined) => s?.run_in_progress === true || isActiveRun(s?.run_job)
+
+/** Electrical design reads the campus state and the equipment schedule as one bound view (A5.2 S6d): the root
+ *  wears its binding, a part that could not be read says so in its own place, never as "Not run yet". */
+function ElectricalDesignBound({ name }: { name: string }) {
+  // Under the campus key, so whatever refreshes the campus state (a run, an apply) refreshes this view.
+  const view = useQuery({
+    queryKey: [...CAMPUS_KEY(name), 'displayed', 'electrical_design'], queryFn: displayedResultsApi.electricalDesign,
+    retry: false,
+    // While a run goes, and while the view answers 204 (not run): a first run that ends then shows its results
+    // without a remount (GK B (112) #3037 ask 3); the 204 carries no run state, so it polls at the idle pace. An
+    // unreadable state keeps the wait, and so does a refused read (a 409 while a run's files moved), first or
+    // later; a project that is not a hub is read once.
+    refetchInterval: q => (runGoing(q.state.data?.data.state) ? CAMPUS_RUN_POLL_MS
+      : (q.state.data !== undefined && q.state.data?.data.state == null)
+        || (isOtherKind(q.state.error) && !isWrongProjectKind(q.state.error)) ? CAMPUS_NOT_RUN_POLL_MS : false),
+  })
+  // A re-read with no data yet goes back to pending and drops its error: the refusal line stays until an answer,
+  // so it does not flicker to "Loading…" on every poll (UX (59) #3037).
+  const refused = useRef<{ name: string; error: unknown } | null>(null)
+  if (view.isError) refused.current = { name, error: view.error }
+  else if (view.isSuccess) refused.current = null
+  const refusal = refused.current?.name === name ? refused.current : null
+  if (refusal && (view.isError || view.isPending)) {
+    return isWrongProjectKind(refusal.error) ? <NotHub />
+      : <p className="text-[12px] text-muted" data-testid="campus-tab-state">{errorText(refusal.error)}</p>
+  }
+  if (view.isPending) return <p className="text-[12px] text-muted" data-testid="campus-tab-state">Loading…</p>
+  // 204: the campus state has no results (the schedule is not rendered under the gate). A state that could not
+  // be read is served, never this gate.
+  const displayed = view.data
+  if (!displayed) return <NotRunYet part="electrical_design" />
+  const b = displayed.binding
+  const state = displayed.data.state
+  const schedule = { data: displayed.data.equipment_schedule, state: b.equipment_schedule_state ?? 'unreadable' }
+  return (
+    <div className="space-y-3" data-result-tab="electrical_design" data-result-binding={JSON.stringify(b)}>
+      {b.state_state === 'shown' && state ? (<>
+        <p className="text-[11px] text-muted" data-testid="campus-tab-from">From the Grid study (latest run).</p>
+        <ResultsSection state={state} pending={runGoing(state)} name={name} show="electrical_design"
+          schedule={schedule} />
+      </>) : (<>
+        <div data-testid="campus-tab-unreadable">
+          <ResultState state="read_failed" reason="The electrical design could not be read. Try again in a moment." />
+        </div>
+        {schedule.state !== 'not_run' && <SwitchgearRatingTable shown={schedule} />}
+      </>)}
+    </div>
+  )
+}
+
+function CampusResultsRead({ name, part }: { name: string; part: Exclude<CampusResultsPart, 'all'> }) {
   const state = useQuery({
     queryKey: CAMPUS_KEY(name), queryFn: () => campusApi.state(name), retry: false,
     refetchInterval: q => (q.state.data?.run_in_progress || isActiveRun(q.state.data?.run_job)
       ? CAMPUS_RUN_POLL_MS : false),
   })
   if (state.isError) {
-    return isOtherKind(state.error)
-      ? <EmptyState testId="campus-tab-state" title="Not available for this project">
-          The campus electrical study is for capacity-expansion (hub) projects.
-        </EmptyState>
+    return isOtherKind(state.error) ? <NotHub />
       : <p className="text-[12px] text-muted" data-testid="campus-tab-state">{errorText(state.error)}</p>
   }
   if (!state.data) return <p className="text-[12px] text-muted" data-testid="campus-tab-state">Loading…</p>
-  if (!state.data.results) {
-    return (
-      <EmptyState testId="campus-tab-state" title="Not run yet"
-        action={{ label: 'Run the grid checks in Grid study ›', onClick: () => openGridStudyFrom(part) }}>
-        The grid study has not produced results for this project.
-      </EmptyState>
-    )
-  }
-  const pending = state.data.run_in_progress === true || isActiveRun(state.data.run_job)
+  if (!state.data.results) return <NotRunYet part={part} />
+  const pending = runGoing(state.data)
   return (
     <div className="space-y-3">
       <p className="text-[11px] text-muted" data-testid="campus-tab-from">From the Grid study (latest run).</p>

@@ -636,6 +636,30 @@ def test_the_emt_inputs_by_hand():
     assert F.emt_inputs(camp, absent)["gfl_share"] == pytest.approx(16.5 / 38.5)
 
 
+def test_an_island_strength_that_is_not_calculated_is_said_and_never_dropped(monkeypatch):
+    """One converter bus without a minimum current makes the whole strength "not calculated" (E2-13): the
+    smaller of the others would read as if it had been judged, whatever the order of the buses."""
+    from gridspine.schema.island import CONVERTER_KINDS
+    from gridspine.static import island_sc
+
+    two = ups_campus_spec()
+    two["campus"]["units"]["PV1"]["bus"] = "MV2"
+    camp, real = build_campus(two), island_sc.island_fault_levels
+    buses = list(dict.fromkeys(camp.units.loc[camp.units["kind"].isin(CONVERTER_KINDS), "bus"]))
+    assert len(buses) > 1
+    for lost in buses:
+        def levels(*a, lost=lost, **kw):
+            lv = real(*a, **kw)
+            lv.loc[lv["bus"] == lost, "ikss_min_ka"] = math.nan
+            return lv
+        monkeypatch.setattr(island_sc, "island_fault_levels", levels)
+        assert math.isnan(F.emt_inputs(camp, ups_rows())["island_scr"]), lost
+    said = "island SCR not calculated, with 60% grid-forming"
+    assert F.emt_flags(m_at(-0.1), lim(), island_scr=math.nan, gfm_share=0.6) == [said]
+    assert F.emt_flags(m_at(-0.1), lim(), island_scr=math.nan, gfm_share=0.5) == []
+    assert F.emt_flags(m_at(-0.1), lim()) == []
+
+
 def test_a_unit_not_built_in_the_period_is_not_in_the_island():
     camp = ups_campus(transfers=False, scenarios=("seamless",))
     h = hourly()
@@ -667,19 +691,19 @@ def island_tables(dp_up=(10.0, 0.0), dp_down=(-10.0, 3.0), online=(1.0, 0.0)):
     return ih, iu
 
 
-def hourly():
-    return pd.concat([ups_rows().assign(period=2030, hour=h) for h in (0, 1)], ignore_index=True)
+def hourly(gen=(5.0, 5.0)):
+    return pd.concat([ups_rows(gen=g).assign(period=2030, hour=h) for h, g in enumerate(gen)], ignore_index=True)
 
 
 def test_e1_at_every_hour_runs_i3a_s_lossless_steps_each_way_on_the_hours_units():
     camp = ups_campus()
     ih, iu = island_tables()
-    out = F.e1_every_hour(camp, hourly(), ih, iu)
+    out = F.e1_every_hour(camp, hourly(gen=(5.0, 0.0)), ih, iu)
     assert list(zip(out["hour"], out["direction"])) == [(0, "import"), (1, "export")]
     assert set(out["dp_source"]) == {"I3a lossless"}
     # hour 0: the genset runs; hour 1: I3a says it is off, so it starts cold; no UPS in either
     for hour, dp, cold in ((0, 10.0, set()), (1, -3.0, {"GEN1"})):
-        units = [u for u in F.units_from_campus(camp, ups_rows(), cold=cold) if u.model != "ups"]
+        units = [u for u in F.units_from_campus(camp, ups_rows(gen=0.0 if cold else 5.0), cold=cold) if u.model != "ups"]
         m = F.metrics(F.simulate(units, F.step(dp), t_end=10.0, dt=5e-3))
         row = out[out["hour"] == hour].iloc[0]
         assert row["dp_mw"] == dp and row["nadir_hz"] == pytest.approx(m.nadir_hz, abs=1e-12)
@@ -765,9 +789,9 @@ def test_the_study_reports_the_gfm_energy_until_the_cold_genset_joins():
     iu = pd.concat([iu, pd.DataFrame({"period": [2030], "hour": [0], "unit_id": ["BESS1"], "soc_start_mwh": [0.01],
                                       "online": [1.0], "headroom_up_mw": [20.0], "headroom_down_mw": [20.0],
                                       "p_ups_it_mw": [math.nan]})], ignore_index=True)
-    st = F.campus_frequency_study(camp, hourly(), [(2030, 0)], island_unit_hourly=iu, t_end=20.0)
+    st = F.campus_frequency_study(camp, hourly(gen=(0.0, 0.0)), [(2030, 0)], island_unit_hourly=iu, t_end=20.0)
     b = st.bridge.set_index("unit").loc["BESS1"]
-    units = F.units_from_campus(camp, ups_rows(), cold={"GEN1"})
+    units = F.units_from_campus(camp, ups_rows(gen=0.0), cold={"GEN1"})
     tr = F.e1_islanding(units, st.losses["dp_ac_mw"].iloc[0], t_end=20.0)
     sel = tr.t <= 15.0 + 1e-12
     p = 0.0 + tr.dp["BESS1"][sel]

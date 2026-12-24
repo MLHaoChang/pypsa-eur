@@ -135,6 +135,76 @@ def test_drafting_again_does_not_overwrite_edits_unless_asked(hub):
     assert ce.draft(hub, overwrite=True)["campus_yaml"]
 
 
+def _with_blocks(hub, **blocks):
+    """The hub's campus file with ``blocks`` added by hand; returns the file and its text."""
+    spec = yaml.safe_load(ce.draft(hub, overwrite=True)["campus_yaml"])
+    spec["campus"].update(blocks)
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    return path, path.read_text()
+
+
+SWITCHES = {"BC-20": {"kind": "bus_coupler", "from_bus": "A", "to_bus": "B", "normal_position": "open"}}
+INTERLOCKS = {"IL": {"members": ["T1", "T2"], "max_closed": 1}}
+
+
+@pytest.mark.parametrize("blocks, named", [
+    ({"switches": SWITCHES}, "switches"), ({"interlocks": INTERLOCKS}, "interlocks"),
+    ({"switches": SWITCHES, "interlocks": INTERLOCKS}, "switches and interlocks")])
+@pytest.mark.parametrize("draft", [ce.draft, ce.planned_draft])
+def test_drafting_again_never_drops_switches_or_interlocks(hub, blocks, named, draft):
+    path, text = _with_blocks(hub, **blocks)
+    with pytest.raises(HTTPException) as exc:
+        draft(hub, overwrite=True)
+    assert exc.value.status_code == 422
+    assert f"The campus file has {named}, which a new draft would delete" in exc.value.detail
+    assert path.read_text() == text
+
+
+@pytest.mark.parametrize("text", ["campus: {switches: null, interlocks: {}}", "campus: [", "- a", "", "campus: null"])
+def test_a_file_without_switches_or_that_cannot_be_read_is_still_replaced(hub, text):
+    path, _ = _with_blocks(hub)
+    path.write_text(text)
+    assert ce.draft(hub, overwrite=True)["campus_yaml"] == path.read_text()
+
+
+@pytest.mark.parametrize("raw", [b"campus:\n  switches: {BC: {kind: tie}\n", b"switches: {BC: 1}\n", b"\xff\nswitches:\n"],
+                         ids=["yaml error", "beside the campus", "not text"])
+def test_a_file_that_is_no_campus_but_names_switches_is_not_replaced(hub, raw):
+    path, _ = _with_blocks(hub)
+    path.write_bytes(raw)
+    with pytest.raises(HTTPException) as exc:
+        ce.draft(hub, overwrite=True)
+    assert exc.value.status_code == 422 and "The campus file has switches" in exc.value.detail
+    assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("blocks, named", [({"switches": SWITCHES}, "switches"), ({"interlocks": INTERLOCKS}, "interlocks")])
+@pytest.mark.parametrize("draft", [ce.draft, ce.planned_draft])
+def test_drafting_again_never_drops_a_block_beside_the_campus(hub, blocks, named, draft):
+    path, text = _with_blocks(hub)
+    path.write_text(text := text + yaml.safe_dump(blocks))
+    with pytest.raises(HTTPException) as exc:
+        draft(hub, overwrite=True)
+    assert exc.value.status_code == 422
+    assert f"The campus file has {named}, which a new draft would delete" in exc.value.detail
+    assert path.read_text() == text
+
+
+@pytest.mark.parametrize("beside", [False, True])
+def test_a_campus_with_switches_is_not_saved_and_not_run(hub, beside):
+    path, text = _with_blocks(hub, **({} if beside else {"switches": SWITCHES}))
+    if beside:
+        path.write_text(text := text + yaml.safe_dump({"switches": SWITCHES}))
+    for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
+        with pytest.raises(HTTPException) as exc:
+            action()
+        assert exc.value.status_code == 422 and "switches are not supported yet" in str(exc.value.detail)
+    assert path.read_text() == text
+    assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).exists()
+    assert ce.get_state(hub)["campus_yaml"] == text
+
+
 def test_a_saved_campus_is_validated_and_a_bad_one_is_refused_with_the_field(hub):
     spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
     spec["campus"]["pcc"]["sk_min_mva"]["value"] = 1e9
@@ -224,6 +294,60 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     spec["campus"]["pcc"]["sk_max_mva"]["value"] = 2500.0
     ce.save_campus(hub, yaml.safe_dump(spec))
     assert ce.get_state(hub)["stale"]
+
+
+def _summary(text):
+    """A run's summary with ``text``'s rule and the other one as it is now; any other ``text`` as it stands."""
+    from gridspine.static.frequency import RUNNING_RULE
+    from gridspine.static.island_sc import FAULT_RULE
+
+    now = {"running_rule": RUNNING_RULE, "fault_rule": FAULT_RULE}
+    if "_rule" not in text:
+        return text
+    return json.dumps({**now, **{k: now[k] if v == "%s" else v for k, v in json.loads(text).items()}})
+
+
+@pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
+@pytest.mark.parametrize("text, stale", [
+    ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / name
+    path.write_text(_summary(text))
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("text, stale", [
+    ('{"fault_rule": "%s"}', False), ('{"fault_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+def test_a_run_whose_island_fault_currents_were_calculated_another_way_is_stale(hub, text, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.ISLAND_STATIC_SUMMARY_JSON
+    path.write_text(_summary(text))
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("kv, old_table, stale", [
+    (0.4, True, True), (1.0, True, True), (20.0, True, False), (0.4, False, False)])
+def test_a_run_with_the_earlier_minimum_at_low_voltage_is_stale(hub, kv, old_table, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    path = ce.campus_dir(hub) / "run" / ce.cs.SHORT_CIRCUIT_CSV
+    table = pd.read_csv(path)
+    assert "ikss_min_end_ka" in table and not ce.get_state(hub)["stale"]
+    table.loc[0, "vn_kv"] = kv
+    (table.drop(columns="ikss_min_end_ka") if old_table else table).to_csv(path, index=False)
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("text", ["", "bus\nA\n", "vn_kv\nlow\n"])
+def test_a_fault_table_that_cannot_be_read_counts_as_the_earlier_minimum(tmp_path, text):
+    assert ce._low_voltage_pins(tmp_path) == []
+    (tmp_path / ce.cs.SHORT_CIRCUIT_CSV).write_text(text)
+    assert ce.pin_stale("low-voltage-test", ce._low_voltage_pins(tmp_path))
 
 
 @pytest.mark.parametrize("settings, match", [

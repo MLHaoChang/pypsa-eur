@@ -50,7 +50,7 @@ S_k'' (IEC 60909, ``island_sc_seq.c_factor``), so V_PoC answers the
 plant's Q. ``"min"`` is the weak grid, S_k''min with c_max (1.1) and
 ``rx_min``: the largest Z, the most voltage per Mvar (the gatekeeper's
 conservative pairing, GC-02 V1). ``"max"`` is the strong grid, S_k''max
-with c_min (1.0, 0.95 at 1 kV and below) and ``rx_max``: the smallest Z. Run both: the loop gain and the limit hits
+with c_min (1.0, 0.90 at 1 kV and below) and ``rx_max``: the smallest Z. Run both: the loop gain and the limit hits
 differ between them. A campus without the PCC's S_k'' is refused, never
 solved against a stiff grid.
 
@@ -88,6 +88,7 @@ import pandas as pd
 from scipy.optimize import brentq
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static.campus_reactive import IBR_KINDS, _circle_q
 from gridspine.static.island_sc_seq import c_factor
 from gridspine.templates.grid_codes import q_band_at
@@ -289,6 +290,7 @@ def ppc_units(net, campus, s_scale: float = 1.0) -> tuple[dict, list]:
     controllable units in service (module docstring), each S times
     ``s_scale`` (the chart's current limit below 1 pu).
     """
+    refuse_built(campus)
     ibr = {str(u) for u, k in campus.units["kind"].items() if k in IBR_KINDS}
     comp = getattr(campus, "compensation", None)
     statcom = (
@@ -353,6 +355,7 @@ def control_case(
     equivalent ``imp`` (module docstring; mutates ``net``, which is left
     solved at the outcome's x).
     """
+    refuse_built(campus)
     pcc = int(net.impedance.at[imp, "to_bus"])
     avail, no_rating = ppc_units(net, campus)
     names = {i: str(net.sgen.at[i, "name"]) for i in avail}
@@ -446,6 +449,7 @@ def poc_pq_chart(
     ``reported`` where the band, its P range, ``p_ref`` or the judged
     voltage range does not reach, ``not converged`` where a flow fails.
     """
+    refuse_built(campus)
     lim = profile.get("q_capability_pq")
     v_range = _band_v_range(profile)
     banks = getattr(campus, "compensation", None)
