@@ -346,10 +346,12 @@ def _least(
                 solver_name="highs", output_flag=False, **limit
             )
         if run_deadline.left() <= 0:
-            raise IslandRefusal(
-                "the time ran out while working out what the batteries have to give in each hour "
+            exc = IslandRefusal(
+                "the time limit was reached while working out what the batteries have to give in each hour "
                 f"({at} of {len(hours.coord)} hours done)"
             )
+            exc.condition = "time_limit"  # no bad input, as if the solver had stopped
+            raise exc
         if status != "ok":
             return None
         for end, v in outputs.items():

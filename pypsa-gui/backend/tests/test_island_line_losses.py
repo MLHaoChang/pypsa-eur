@@ -156,3 +156,7 @@ def test_a_study_from_before_the_site_balance_reads_as_not_checked(project):
     variant = ce.get_island(project)["study"]["variants"]["seamless"]
     assert variant["status"] == "not_checked"
     assert variant["reason"] == ce.ISLAND_SITE_CHANGED
+
+
+def test_a_study_beside_no_saved_network_is_left_as_it_is(tmp_path):
+    assert ce.island_study_outdated(tmp_path, {"variants": {}}) is None

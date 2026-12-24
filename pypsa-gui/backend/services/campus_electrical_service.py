@@ -2573,10 +2573,11 @@ def island_study_outdated(d: Path, study) -> str | None:
         path = d / SOLVER_CONFIG_FILE
         cfg = _solver_config_from_dict(json.loads(path.read_text()) if path.is_file() else {})
         now = bool(line_losses.solve_kwargs(cfg)) and _loses_power(_file_key(d / "network.nc"))
+        old = study.get("site_balance") != island_site.VERSION and _spread_site(_file_key(d / "network.nc"))
     except Exception as exc:  # noqa: BLE001 - what can't be read says nothing about the study
-        logger.info("island: whether the study counts line losses could not be read: %s", exc)
+        logger.info("island: what the study counts could not be compared: %s", exc)
         return None
-    if study.get("site_balance") != island_site.VERSION and _spread_site(_file_key(d / "network.nc")):
+    if old:
         return ISLAND_SITE_CHANGED
     then = study.get("line_losses") is True
     if then == now:

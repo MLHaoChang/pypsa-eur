@@ -197,6 +197,9 @@ def survival(n, island, *, solve=None) -> dict:
                 c, rows.island_extra_functionality(island, check=True), **kw
             )
     except rows.IslandRefusal as exc:
+        if condition := getattr(exc, "condition", None):
+            solver = {"status": "warning", "condition": condition}
+            return {**out, "state": NOT_EVALUATED, "reason": str(exc), "solver": solver}
         short = getattr(exc, "short", None)
         if (
             short is None

@@ -396,7 +396,8 @@ def test_a_check_without_time_left_says_so_and_gives_no_verdict(monkeypatch):
     with run_deadline.one_run(50.0):
         out = island_survival.survival(n, _island())
     assert out["state"] == island_survival.NOT_EVALUATED
-    assert "the time ran out while working out" in out["reason"]
+    assert "the time limit was reached while working out" in out["reason"]
+    assert out["solver"]["condition"] == "time_limit"
 
 
 def test_the_check_loses_the_genset_at_its_own_bus():
