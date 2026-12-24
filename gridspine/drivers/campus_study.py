@@ -197,7 +197,7 @@ from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import load_yaml
-from gridspine.schema.sources import is_assumed
+from gridspine.schema.sources import is_stated
 from gridspine.schema.switches import refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
@@ -1241,12 +1241,7 @@ def _pcc_sk_min(pcc: dict) -> float:
 def _stated_sk_max(pcc: dict) -> float | None:
     """The PCC's highest fault level when someone stated it, the project included. A value the draft had to assume
     is no maximum, whatever its number: it is a copy of the other end, or typical for the voltage."""
-    return float(pcc["sk_max_mva"]["value"]) if _is_stated(pcc.get("sk_max_mva")) else None
-
-
-def _is_stated(value) -> bool:
-    """Whether someone stated this campus value, rather than the draft assuming it (``schema.sources``)."""
-    return isinstance(value, dict) and not is_assumed(value.get("source"))
+    return float(pcc["sk_max_mva"]["value"]) if is_stated(pcc.get("sk_max_mva")) else None
 
 
 def _sk_source(campus: dict, n) -> tuple[str, bool]:
@@ -1266,7 +1261,7 @@ def _sk_source(campus: dict, n) -> tuple[str, bool]:
     if math.isfinite(given) and given > 0:
         if math.isclose(sk, given, rel_tol=1e-9):
             return SK_FROM_NETWORK, False
-    elif not _is_stated(pcc["sk_min_mva"]) and math.isclose(sk, _typical_sk(float(pcc["vn_kv"]))[0], rel_tol=1e-9):
+    elif not is_stated(pcc["sk_min_mva"]) and math.isclose(sk, _typical_sk(float(pcc["vn_kv"]))[0], rel_tol=1e-9):
         return SK_TYPICAL, True
     return SK_CAMPUS, False
 
@@ -1722,7 +1717,7 @@ def _filter_site(run_dir, profile, profile_dirs):
                    basis=(hf.EACH_LEVEL, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
                    background_pct=dict(background["orders_pct"]) if background else {},
                    generation=synchronous_generation(n), sk_max_mva=_stated_sk_max(pcc),
-                   sk_min_stated=_is_stated(pcc["sk_min_mva"]),
+                   sk_min_stated=is_stated(pcc["sk_min_mva"]),
                    limits=hm.limits_from_profile(code)[0])
     return site, code, campus, spec
 

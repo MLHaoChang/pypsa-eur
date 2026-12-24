@@ -29,3 +29,8 @@ WRITTEN_BY_DRAFT = frozenset({ASSUMED, CALCULATED, RESULT, PROJECT})
 def is_assumed(source) -> bool:
     """Whether a value with this source counts as assumed; a missing or unknown word does."""
     return not (isinstance(source, str) and source in _NOT_ASSUMED)
+
+
+def is_stated(value) -> bool:
+    """Whether someone stated this campus value (``{"value", "source"}``), rather than the draft assuming it."""
+    return isinstance(value, dict) and not is_assumed(value.get("source"))
