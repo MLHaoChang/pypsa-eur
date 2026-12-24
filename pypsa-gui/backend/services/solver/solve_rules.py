@@ -53,6 +53,13 @@ def _co2_hourly_efficiency(n, cfg) -> bool:
     return bool(priced_by_hourly_efficiency(n, cfg))
 
 
+def _constant_load_growth(n, cfg) -> bool:
+    """E1-08: load growth scales a load typed as one number too; a solve from before left it out."""
+    from services.adequacy.demand import scaled_constant_loads
+
+    return bool(scaled_constant_loads(n, cfg))
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
 #: budget, limits per period or whole-number decision, which no rule reaches today. The first rule that reaches such a
 #: year brings that check with it (E1-23).
@@ -68,6 +75,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     # The hourly carbon-free target counts what converters draw, not what they make.
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
+    "constant_load_growth": (1, _constant_load_growth),
 }
 
 
