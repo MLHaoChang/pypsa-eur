@@ -2,4 +2,4 @@
 
 * Fix(pypsa-gui): In such a plan, an asset with an upfront cost and no entered lifetime (empty or 0) leaves the plan after the project's default lifetime (25 years unless you change it), the years its yearly cost is worked out over. The run check, the solve log, the Economics tab and the asset's own page name it, the assumed years and the year it ends, and ask for the real lifetime. An asset without an upfront cost still has no end.
 
-* Fix(pypsa-gui): Every result (reliability, costs, comparison, business case, workbook, campus study) has each asset in the same periods as the solve. Stored plans, reliability studies and investment cases with an asset that this moves read out of date.
+* Fix(pypsa-gui): Every result (reliability, costs, comparison, business case, workbook, campus study) has each asset in the same periods as the solve. An investment case now also charges the yearly fixed cost of a plant without a build year; before, it left that cost out where a lifetime was entered. Stored plans, reliability studies and investment cases with an asset that this moves read out of date.

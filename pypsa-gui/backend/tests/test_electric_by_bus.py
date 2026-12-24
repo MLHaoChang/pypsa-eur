@@ -292,8 +292,8 @@ def test_only_a_plan_that_reads_differently_is_out_of_date(bus, load, marked):
     }
     old = {"study": "eh_study", E.ENGINE_KEY: 4, "report": report}
     assert E.outdated(old, n) is marked
-    # Without its network nobody can say that it has no battery (revision 7).
-    assert E.outdated(old) and not E.outdated({**old, E.ENGINE_KEY: 7})
+    # Without its network nobody can say that it has no battery (revision 7) and one period only (24).
+    assert E.outdated(old) and not E.outdated({**old, E.ENGINE_KEY: 24})
     assert not E.outdated({**old, E.ENGINE_KEY: E.ENGINE_REVISION}, n)
 
 
