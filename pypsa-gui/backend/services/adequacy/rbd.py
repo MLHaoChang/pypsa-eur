@@ -121,7 +121,8 @@ class KofN:
     the up children reaches ``threshold_mw``. Exactly one of the two is set.
     ``partial`` (``shared_path``): inside another capacity form the block gives
     the MW of its up children, at most ``capacity_mw``, not all or nothing. Its
-    own availability is still that of its threshold."""
+    own availability is still that of its threshold. ``first_mw`` is what they
+    feed before the block gives anything."""
 
     name: str
     children: tuple
@@ -129,18 +130,26 @@ class KofN:
     threshold_mw: float | None = None
     capacity_mw: float | None = None
     partial: bool = False
+    first_mw: float = 0.0
 
 
-def shared_path(name: str, units, most_mw: float) -> KofN:
+def shared_path(name: str, units, most_mw: float, first_mw: float = 0.0) -> KofN:
     """Units behind one step-up transformer, fuel line or link (in series with
-    it): what runs is supplied, at most ``most_mw`` (E6-23)."""
+    it): what runs is supplied, less ``first_mw`` that is needed on their side
+    of the path, at most ``most_mw`` (E6-23)."""
     return KofN(
         name,
         tuple(units),
-        threshold_mw=most_mw,
+        threshold_mw=most_mw + first_mw,
         capacity_mw=most_mw,
         partial=True,
+        first_mw=first_mw,
     )
+
+
+def given_mw(b, mw):
+    """What a block that ``gives_part`` hands on of its children's ``mw`` (a number or an array)."""
+    return np.clip(mw - getattr(b, "first_mw", 0.0), 0.0, capacity_mw(b))
 
 
 @dataclass(frozen=True)
@@ -371,9 +380,10 @@ def _spread(b, leaf=None) -> dict[float, float]:
             else {math.inf: _availability(c, leaf), 0.0: 1.0 - _availability(c, leaf)}
             for c in b.children
         ]
-    most, out = capacity_mw(b), {}
+    out: dict[float, float] = {}
     for mw, p in _joined(kids, how).items():
-        out[min(mw, most)] = out.get(min(mw, most), 0.0) + p
+        to = float(given_mw(b, mw))
+        out[to] = out.get(to, 0.0) + p
     return out
 
 
@@ -482,7 +492,7 @@ def _mw_paths(b, comp_up: dict, sb_up: dict) -> np.ndarray:
                 for c in b.children
             ]
         )
-    return np.minimum(given, capacity_mw(b))
+    return given_mw(b, given)
 
 
 def component_paths(
@@ -608,6 +618,25 @@ def _critical_peak(n, critical: set) -> float:
 
     at = [x for x, b in n.loads["bus"].items() if b in critical]
     return float(critical_load.load_mw(n, at).max(initial=0.0))
+
+
+def _needed_at(n, bus: str, links_in) -> tuple[float, float]:
+    """MW that the units on ``bus`` serve before the site: the bus's own load at
+    its peak, and what its other branches can carry away. The site is not told
+    how the units are shared, so both count in full, which is the lower figure."""
+    from services.adequacy import critical_load
+    from services.adequacy.copt import solved_capacity
+
+    loads = critical_load.load_mw(n, n.loads.index[n.loads["bus"] == bus])
+    away = 0.0
+    for name, row in n.links[n.links["bus0"] == bus].iterrows():
+        if name not in links_in and row.get("active", True):
+            away += solved_capacity(row)
+    for comp in ("lines", "transformers"):
+        for _, row in getattr(n, comp).iterrows():
+            if bus in (row.bus0, row.bus1) and row.get("active", True):
+                away += float(row.s_nom_opt if row.s_nom_extendable else row.s_nom)
+    return max(0.0, float(loads.max(initial=0.0))), away
 
 
 def _not_credited(name, component: str, cap: float, note: str) -> dict:
@@ -930,34 +959,58 @@ def template_rbd(n, *, balance_of_plant: bool = True, units=None) -> RBDModel:
         ]
 
     elec = set(electrical_columns(n, list(n.buses.index)))
+    # The links into the source bus by the bus they come from: links from one
+    # bus share its units, so no MW is counted twice.
+    ways_in: dict[str, list[tuple[str, float]]] = {}
     for name in _grid_imports(n, elec) or []:
         row = n.links.loc[name]
-        if row.bus1 != src:
-            continue
         cap = solved_capacity(row) * float(row.get("efficiency", 1.0))
-        if cap <= 0.0:
-            continue
+        if row.bus1 == src and cap > 0.0:
+            ways_in.setdefault(str(row.bus0), []).append((name, cap))
+    for far, links_in in ways_in.items():
+        names = [name for name, _ in links_in]
         upstream = [
-            u
-            for g, gr in gens[gens.bus == row.bus0].iterrows()
-            for u in firm_units(g, gr)
+            u for g, gr in gens[gens.bus == far].iterrows() for u in firm_units(g, gr)
         ]
         if not upstream:
             continue  # nothing firm behind the import: no supply through it
         # The interface gives what the firm units behind it can, at most the
-        # link's MW: in series with the link, never all upstream units in series.
-        up_mw = sum(c.capacity_mw for c in upstream)
+        # links' MW and less what their bus needs first: in series with the
+        # links, never all upstream units in series.
+        eff = min(float(n.links.at[x, "efficiency"]) for x in names)
+        if eff < 1.0:
+            upstream = [replace(u, capacity_mw=u.capacity_mw * eff) for u in upstream]
+        own, elsewhere = _needed_at(n, far, names)
+        first = (own + elsewhere) * eff
+        left = sum(c.capacity_mw for c in upstream) - first
+        if first > 0.0:
+            not_credited.append(
+                _not_credited(
+                    far,
+                    "Bus",
+                    own + elsewhere,
+                    f"the units behind {', '.join(names)} serve this first: {own:g} MW of load on their bus, "
+                    f"{elsewhere:g} MW that can leave by other branches (the lower figure for the site)",
+                )
+            )
+        if left <= 0.0:
+            continue
+        carry = sum(cap for _, cap in links_in)
+        most = min(carry, left)
+        label = ", ".join(names)
         pool = (
             upstream[0]
-            if len(upstream) == 1
-            else shared_path(f"Upstream of {name}", upstream, min(cap, up_mw))
+            if len(upstream) == 1 and not first
+            else shared_path(f"Upstream of {label}", upstream, most, first)
+        )
+        across = [_component(name, params["links"], cap) for name, cap in links_in]
+        path = (
+            across[0]
+            if len(across) == 1
+            else shared_path(f"Links from {far}", across, most)
         )
         supply.append(
-            Series(
-                f"Grid interface ({name})",
-                (pool, _component(name, params["links"], cap)),
-                capacity_mw=min(cap, up_mw),
-            )
+            Series(f"Grid interface ({label})", (pool, path), capacity_mw=most)
         )
 
     for g, row in gens[gens.bus == src].iterrows():
@@ -1065,7 +1118,8 @@ def _kind_rule(b) -> tuple[str, str]:
         if b.k is not None:
             return "k-of-n", f"{b.k} of {len(b.children)}"
         if b.partial:
-            return "k-of-n", "gives what its running units can"
+            after = f" after {b.first_mw:.6g} MW on their side" if b.first_mw else ""
+            return "k-of-n", f"gives what its running units can{after}"
         return "k-of-n", f"≥ {b.threshold_mw:.6g} MW of {len(b.children)}"
     return "standby", (
         f"1 + 1 cold standby, changeover fails {b.switch_failure_prob:.6g} per demand"

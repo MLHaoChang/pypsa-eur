@@ -318,7 +318,7 @@ def _mw_without(b, down: frozenset) -> float:
         given = min(_mw_without(c, down) for c in b.children if rbd.gives_part(c))
     else:
         given = sum(_mw_without(c, down) for c in b.children)
-    return min(given, rbd.capacity_mw(b))
+    return float(rbd.given_mw(b, given))
 
 
 def _part_cuts(b, max_order: int, t: _Truncation) -> list[frozenset]:

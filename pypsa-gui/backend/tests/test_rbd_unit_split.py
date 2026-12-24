@@ -483,3 +483,136 @@ def test_a_grid_link_without_units_behind_it_keeps_its_figure():
     root = _model(_site({2030: 20.0})).root
     assert not [b for b in _blocks(root) if b.startswith("Upstream of")]
     assert rbd.availability(root) == pytest.approx(0.9981)
+
+
+def _engines_only(peak):
+    """The site without units of its own: two engines of 10 MW behind the import."""
+    n = _site({2030: peak})
+    n.remove("Generator", ["old", "g2", "grid_supply"])
+    _engine(n, "e1", "grid")
+    _engine(n, "e2", "grid")
+    return n
+
+
+def _second_link(n, to="mv", mw=20.0):
+    same = ["outage_rate_value", "outage_rate_basis", "mttr_hours"]
+    n.add("Link", "import 2", bus0="grid", bus1=to, p_nom=mw)
+    n.links.loc["import 2", same] = n.links.loc["import", same]
+    n.links.loc["import 2", "eh_role"] = "grid_import" if to == "mv" else ""
+
+
+def _said(m, bus):
+    return [r["note"] for r in m.not_credited if r["name"] == bus]
+
+
+def test_the_load_on_the_far_bus_comes_off_first():
+    """5 MW are needed beside the engines: of 20 MW 15 reach the site, of 10 only 5. Both run 81 %, the link 99 %."""
+    n = _engines_only(12.0)
+    n.add("Load", "village", bus="grid", p_set=5.0)
+    m = _model(n)
+    assert rbd.availability(m.root) == pytest.approx(0.99 * 0.81)
+    assert "5 MW of load on their bus" in _said(m, "grid")[0]
+    n.loads.loc["servers", "p_set"] = 0.0
+    n.loads_t.p_set["servers"] = 5.0  # one engine is enough for 5 + 5 MW
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.99)
+    n.loads.loc["village", "p_set"] = 5.1
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.81)
+    n.loads.loc["village", "active"] = False
+    m = _model(n)
+    assert rbd.availability(m.root) == pytest.approx(0.99 * 0.99)
+    assert _said(m, "grid") == []
+
+
+def test_two_links_from_one_bus_share_its_engines():
+    """20 MW of engines and two links of 20 MW give 20 MW, not 40. Both engines (81 %) and one of two links (99.99 %)."""
+    n = _engines_only(20.0)
+    n.links.loc["import", "p_nom"] = 20.0
+    _second_link(n)
+    m = _model(n)
+    assert rbd.capacity_mw(m.root.children[0].children[0]) == pytest.approx(20.0)
+    assert rbd.availability(m.root) == pytest.approx(0.81 * 0.9999)
+    assert _said(m, "grid") == []
+    n.loads_t.p_set["servers"] = 21.0
+    assert rbd.availability(_model(n).root) == 0.0
+
+
+def test_two_links_that_only_together_carry_the_load_are_both_needed():
+    n = _engines_only(20.0)
+    n.links.loc["import", "p_nom"] = 12.0
+    _second_link(n, mw=12.0)
+    assert rbd.availability(_model(n).root) == pytest.approx(0.81 * 0.99**2)
+
+
+@pytest.mark.parametrize("kind", ["Link", "Line"])
+def test_a_branch_to_another_site_takes_its_share_first(kind):
+    """Another branch can carry 12 of the 20 MW away: 8 MW are sure to reach the site, and only with both engines."""
+    n = _engines_only(8.0)
+    n.add("Bus", "next site", v_nom=11.0, carrier="AC")
+    if kind == "Link":
+        _second_link(n, to="next site", mw=12.0)
+        n.links.loc["import 2", ["outage_rate_value", "mttr_hours"]] = [0.01, 24.0]
+    else:
+        n.add("Line", "away", bus0="next site", bus1="grid", x=0.1, s_nom=12.0)
+    m = _model(n)
+    assert rbd.availability(m.root) == pytest.approx(0.99 * 0.81)
+    assert "12 MW that can leave by other branches" in _said(m, "grid")[0]
+    frame = n.links if kind == "Link" else n.lines
+    frame.loc["import 2" if kind == "Link" else "away", "active"] = False
+    m = _model(n)
+    assert rbd.availability(m.root) == pytest.approx(0.99 * 0.99)
+    assert _said(m, "grid") == []
+
+
+def test_nothing_left_for_the_site_is_said_and_gives_no_supply():
+    n = _engines_only(5.0)
+    n.add("Load", "town", bus="grid", p_set=20.0)
+    with pytest.raises(rbd.NoDiagram):
+        _model(n)
+    n.add("Generator", "own", bus="mv", p_nom=10.0, carrier="gas")
+    n.generators.loc[
+        "own", ["outage_rate_value", "outage_rate_basis", "mttr_hours"]
+    ] = [0.1, "FOR", 24.0]
+    m = _model(n)
+    assert rbd.availability(m.root) == pytest.approx(0.9)
+    assert "20 MW of load on their bus" in _said(m, "grid")[0]
+
+
+def test_the_links_losses_come_off_what_the_engines_give():
+    """20 MW at 90 % are 18 MW at the site."""
+    n = _engines_only(18.0)
+    n.links.loc["import", "efficiency"] = 0.9
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.81)
+    n.loads_t.p_set["servers"] = 18.1
+    assert rbd.availability(_model(n).root) == 0.0
+
+
+def test_wind_behind_the_link_gives_nothing_and_a_unit_counts_what_it_has():
+    n = _engines_only(12.0)
+    n.generators.loc["e2", "p_max_pu"] = 0.2  # 10 + 2 MW
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.81)
+    n.generators_t.p_max_pu["e2"] = [1.0] * (len(n.snapshots) - 1) + [0.9]
+    m = _model(n)
+    assert rbd.availability(m.root) == 0.0
+    assert "variable" in _said(m, "e2")[0]
+
+
+def test_a_bus_with_needs_of_its_own_agrees_in_every_way_of_counting():
+    """The table, the frequency, the simulation and the cut sets read the same share."""
+    from services.adequacy import fmeca, ram
+
+    n = _engines_only(12.0)
+    n.add("Load", "village", bus="grid", p_set=5.0)
+    _engine(n, "e3", "grid")  # 30 MW less 5: any two of three carry 12
+    root = _model(n).root
+    a = 0.99 * (0.9**3 + 3 * 0.9**2 * 0.1)
+    assert rbd.availability(root) == pytest.approx(a)
+    assert ram.system_ram(root).inherent == pytest.approx(a)
+    assert rbd.cross_check(root, draws=200, hours=8760, seed=1).agrees
+    rows = {r["name"]: r["rule"] for r in rbd.rbd_table(root)}
+    assert (
+        rows["Upstream of import"]
+        == "gives what its running units can after 5 MW on their side"
+    )
+    cuts = {frozenset(c) for c in fmeca.minimal_cut_sets(root, 2)}
+    pairs = {frozenset(p) for p in (("e1", "e2"), ("e1", "e3"), ("e2", "e3"))}
+    assert pairs | {frozenset({"import"})} == cuts
