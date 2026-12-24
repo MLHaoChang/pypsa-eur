@@ -332,6 +332,11 @@ def apply_redundancy_scenario(n, scenario_id: str, *, cfg=None) -> tuple[Callabl
         return price_from_pack(n, component, name, technology,
                                version=REDUNDANCY_PACK_VERSION, project_rate=project_rate)
 
+    def _pack_efficiency() -> float:
+        from services.library.defaults_pack.loader import load_defaults_pack
+
+        return float(load_defaults_pack(REDUNDANCY_PACK_VERSION).value("gas-genset.investment.efficiency").value)
+
     if kind == "n1_generation":
         bus = _primary_load_bus(n)
         if "eh_spare_gen" not in n.generators.index:
@@ -339,6 +344,7 @@ def apply_redundancy_scenario(n, scenario_id: str, *, cfg=None) -> tuple[Callabl
                 "Generator", "eh_spare_gen", bus=bus, carrier="gas",
                 p_nom=0.0, p_nom_extendable=True,
                 p_nom_max=_PLACEHOLDER_HEADROOM_MW, marginal_cost=180.0,
+                efficiency=_pack_efficiency(),
             )
             pricing = _price("generators", "eh_spare_gen", "gas-genset")
             applied.append({
@@ -404,7 +410,7 @@ def apply_redundancy_scenario(n, scenario_id: str, *, cfg=None) -> tuple[Callabl
                 n.add(
                     "Generator", "eh_n1_conv_feeder", bus="eh_n1_conv_bus",
                     carrier="gas", p_nom=_PLACEHOLDER_HEADROOM_MW,
-                    marginal_cost=180.0,
+                    marginal_cost=180.0, efficiency=_pack_efficiency(),
                 )
             if n.links is None or "eh_spare_conversion" not in getattr(
                     n.links, "index", []):
@@ -626,6 +632,7 @@ def compare_redundancy_scenarios(
             status, condition = run_simulation(
                 cfg_i, nn, lock, stop_event, log_queue,
                 state_update=lambda **kw: sink.update(kw),
+                uc_check=False,
             )
             rep = sink.get("adequacy_report") if isinstance(
                 sink.get("adequacy_report"), dict) else {}

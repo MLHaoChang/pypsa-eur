@@ -179,6 +179,11 @@ class ProjectContext:
     # two orgs owned the same name.
     storage_dir: str | None = None
 
+    # Whether a session may take this context over from the process foreground
+    # outside local mode (`PyPSAService.adopt_process_foreground`). The app
+    # never sets it; the test helpers do, for the network they install.
+    adoptable: bool = False
+
     # Transient LP-scaffolding rows the solver adds for the duration of one solve
     # (vintage clones `parent@<year>`, VOLL slacks `__voll_<bus>` — convention
     # owned by services/adequacy/slack.py) and reverts in
@@ -376,7 +381,7 @@ RESULT_STATE_KEYS = (
     "billing_frames",
     "last_commercial_terms",
     "ac_pf_convergence", "ac_pf_convergence_list",
-    "ac_pf_slack_bus_used", "ac_pf_stripped_voll_slacks", "ac_pf_seeded_by",
+    "ac_pf_slack_bus_used", "ac_pf_stripped_voll_slacks", "ac_pf_seeded_by", "ac_pf_notes", "ac_pf_error",
     "ac_pf_converged_count", "ac_pf_total_snapshots", "ac_pf_unknown_count",
     # W4b: the edit counter the load flow ran at (its freshness, like the EH
     # study's `network_revision`). Persisted beside the counter in metadata.json.
@@ -804,6 +809,8 @@ class ProjectSolverState:
     ac_pf_slack_bus_used: Any = None
     ac_pf_stripped_voll_slacks: Any = None
     ac_pf_seeded_by: Any = None          # list[str]: shifting transformers that seeded the PF (DGS-SEED-1)
+    ac_pf_notes: Any = None              # dict: unserved load, units above their rating, parts without a generator
+    ac_pf_error: Any = None              # str: why the flow the user started on its own gave no result (E7-01)
     ac_pf_converged_count: Any = None
     ac_pf_total_snapshots: Any = None
     ac_pf_unknown_count: Any = None      # int: snapshots with unknown convergence (AA-12)
