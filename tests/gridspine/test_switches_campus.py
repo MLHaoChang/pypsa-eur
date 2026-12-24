@@ -352,6 +352,7 @@ RAW = {
         "_needs",
         "_taken",
         "_trafo_candidates",
+        "drawn_as",  # their names only, switched on or off
         "select_assets",
     },
     "gridspine/static/campus_ratings.py": {
