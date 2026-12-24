@@ -39,7 +39,7 @@ from services.carrier_catalog import ensure_carrier
 from services.component_names import require_valid_name
 from services.pypsa_service import PyPSAService
 from services.serialization import df_to_json
-from services.solver.periodized_costs import discount_rate_problem
+from services.solver.periodized_costs import Rates, basis_in_force, discount_rate_problem
 from services.study_state import refuse_edit_during_live_study
 from services.user_timeseries import (
     _user_ts_delete_asset,
@@ -332,6 +332,16 @@ def _normalise_flag_column(n, attr: str) -> None:
         pass
 
 
+def _project_rates(*, own=None) -> Rates:
+    """The open project's rates for `effective_discount_rate`. With an asset's `own` rate only the inflation is
+    read: a bad project rate must not refuse an asset that never uses it."""
+    cfg = PyPSAService.get_solver_state().get("solver_config")
+    inflation = 0.0
+    if cfg is not None and basis_in_force(cfg) == "real":
+        inflation = float(getattr(cfg, "inflation_rate", None) or 0.0)
+    return Rates(_global_discount_rate() if number(own) is None else 0.0, inflation)
+
+
 def _global_discount_rate() -> float:
     """The rate in force: the open project's, else the `SolverConfig` default. A stored null or unusable rate
     refuses (422) rather than reading as the default (TCU 12)."""
@@ -366,12 +376,15 @@ def _check_investment_parts(component_class: str, parts: dict, *, row: dict, nam
     own = flat.get("discount_rate")
     # The project rate is read only when the row has no rate of its own (a bad project rate must not
     # refuse an asset that never uses it).
-    rate = effective_discount_rate(own, _global_discount_rate() if number(own) is None else 0.0)
     label = f"{class_label(component_class)} “{name}”" if name else class_label(component_class)
 
     def refuse(problem: str):
         return HTTPException(422, {"error_kind": "invalid_edit_value", "message": f"{label}: {problem}."})
 
+    try:
+        rate = effective_discount_rate(own, _project_rates(own=own))
+    except ValueError as exc:      # the inflation leaves no usable real rate
+        raise refuse(str(exc)) from exc
     if why := discount_rate_problem(rate):
         raise refuse(f"its discount rate {rate:g} cannot be used ({why})")
     try:
@@ -431,7 +444,7 @@ def _apply_investment_parts(n, component_class: str, name: str, parts: dict) -> 
     df = getattr(n, CLASS_ATTR[component_class])
     own_rate = df.at[name, "discount_rate"] if "discount_rate" in df.columns else None
     apply_parts(n, component_class, name, parts,
-                discount_rate=effective_discount_rate(own_rate, _global_discount_rate()))
+                discount_rate=effective_discount_rate(own_rate, _project_rates(own=own_rate)))
 
 
 def check_fuel_curve(component_class: str, row: dict, *, n=None, name: str | None = None,
@@ -453,7 +466,7 @@ def _apply_fuel_curve(n, component_class: str, name: str, *, stamp: bool) -> Non
         fuel_curve.apply(n, [name], stamp=stamp)
 
 
-def rederive_scaled_parts(n, component_class: str, name: str, *, global_rate: float | None = None) -> None:
+def rederive_scaled_parts(n, component_class: str, name: str, *, global_rate: Rates | float | None = None) -> None:
     """
     Re-derive a composite asset's cost columns after one of its parts' scales changed outside the edit form
     (a line's `length` rewritten from coordinates or map geometry). A no-op for an asset without priced
@@ -464,24 +477,26 @@ def rederive_scaled_parts(n, component_class: str, name: str, *, global_rate: fl
     if not has_parts(component_class, df.loc[name]):
         return
     own_rate = df.at[name, "discount_rate"] if "discount_rate" in df.columns else None
-    project_rate = _global_discount_rate() if global_rate is None else global_rate
-    rate = effective_discount_rate(own_rate, project_rate)
+    project_rate = _project_rates() if global_rate is None else global_rate
     # A row loaded or imported with a rate or lifetime the annuity cannot take is a typed refusal here too,
     # not a raw ZeroDivisionError / OverflowError (TCU 14).
     if problem := _imported_parts_problem(component_class, df.loc[name], project_rate):
         raise HTTPException(422, {"error_kind": "invalid_edit_value",
                                   "message": f"{class_label(component_class)} “{name}”: {problem}."})
-    apply_parts(n, component_class, name, {}, discount_rate=rate)
+    apply_parts(n, component_class, name, {}, discount_rate=effective_discount_rate(own_rate, project_rate))
 
 
-def _imported_parts_problem(component_class: str, row, global_rate: float) -> str | None:
+def _imported_parts_problem(component_class: str, row, global_rate: Rates | float) -> str | None:
     """Why an imported priced row's parts cannot be derived, in words; None when they can."""
     for spec in composite_parts(component_class):
         for field in spec.fields:
             v = _as_float(row.get(spec.column(field)))
             if v is not None and math.isinf(v):
                 return f"the {spec.name} part's {field.replace('_', ' ')} must be a finite number"
-    rate = effective_discount_rate(row.get("discount_rate"), global_rate)
+    try:
+        rate = effective_discount_rate(row.get("discount_rate"), global_rate)
+    except ValueError as exc:      # the inflation leaves no usable real rate
+        return str(exc)
     # The row's own rate, else the rate in force, held to the rate rule first (GK B 65): at -1 or below
     # (1 + r)^L is zero, negative or complex, which the annuity below would not catch.
     if why := discount_rate_problem(rate):
@@ -504,7 +519,7 @@ def _imported_parts_problem(component_class: str, row, global_rate: float) -> st
     return None
 
 
-def rederive_imported_parts(n, *, global_rate: float | None = None, new_project: bool = False) -> list[str]:
+def rederive_imported_parts(n, *, global_rate: Rates | float | None = None, new_project: bool = False) -> list[str]:
     """An imported network's composite rows (TCU 10, N5). Every priced row is checked first, as the create path
     checks one (`_check_investment_parts`), and also for a non-finite part or scale: the first bad row refuses
     the import (422 `invalid_edit_value`, naming it) before anything is written. Then every priced row is
@@ -515,7 +530,7 @@ def rederive_imported_parts(n, *, global_rate: float | None = None, new_project:
     upload would create a new project (the Excel input workbook), so the refusal says nothing was imported
     rather than that the open network is unchanged."""
     if global_rate is None:
-        global_rate = _global_discount_rate()
+        global_rate = _project_rates()
     priced = []
     for component_class in COMPOSITE:
         df = getattr(n, CLASS_ATTR[component_class])
@@ -740,6 +755,35 @@ def _reattach_component_series(n, attr: str, name: str,
             continue
 
 
+def _table_order(n, attr: str) -> list[tuple[str | None, pd.Index]]:
+    """``(table, its labels in order)`` for the component's row table (None) and every ``n.<attr>_t``
+    table, read before a remove+add."""
+    ts_store = getattr(n, f"{attr}_t", None)
+    out = [(None, getattr(n, attr).index.copy())]
+    for ts_attr in (list(ts_store.keys()) if ts_store is not None else []):
+        out.append((ts_attr, ts_store[ts_attr].columns.copy()))
+    return out
+
+
+def _keep_table_order(n, attr: str, order: list[tuple[str | None, pd.Index]]) -> None:
+    """Put the re-added component back in its place, in its row table and its time-series tables.
+
+    ``n.add`` appends, so an edit moved the asset to the end of its table. The solve's input
+    fingerprint reads the tables in order, and a save writes the profiles back in their old order:
+    an edited project read out of date even after its next solve (engine check E7-03), and so did
+    one whose edit was undone. Labels not in ``order`` go last."""
+    ts_store = getattr(n, f"{attr}_t", None)
+    for ts_attr, labels in order:
+        rows = ts_attr is None
+        df = getattr(n, attr) if rows else ts_store[ts_attr]
+        now = df.index if rows else df.columns
+        if now.equals(labels):
+            continue
+        place = {label: i for i, label in enumerate(labels)}
+        df.sort_index(axis=0 if rows else 1, inplace=True, kind="stable",
+                      key=lambda ix, place=place: pd.Index([place.get(x, len(place)) for x in ix]))
+
+
 def _rename_component_safely(n, component_class: str, old: str, new: str) -> None:
     if component_class == "Bus":
         from services.commercial.settlement_inputs import reserved_bus_name
@@ -884,6 +928,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         saved_series = _detach_component_series(n, attr, name, keep_results=new_name == name)
         # An edit keeps the instance: the remove drops its uid (D06), put back after the add.
         held_uid = component_identity.get(n, component_class, name)
+        order = _table_order(n, attr)
         n.remove(component_class, name)
         # Re-add under the OLD name and rename separately. A rename by
         # remove+add does NOT re-point the components that REFER to this one:
@@ -902,6 +947,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         _apply_investment_parts(n, component_class, name, parts)
         _apply_fuel_curve(n, component_class, name, stamp=True)
         _reattach_component_series(n, attr, name, saved_series)
+        _keep_table_order(n, attr, order)
         if new_name == name:
             from services.dispatch_status import note_edit_kept
 

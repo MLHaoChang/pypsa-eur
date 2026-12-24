@@ -119,6 +119,7 @@ def read_live(expected: dict) -> dict:
                 for k in (
                     "status",
                     "kind",
+                    "ac_pf_error",
                     "ac_pf_converged_count",
                     "ac_pf_total_snapshots",
                 )
@@ -192,6 +193,10 @@ def classify(
     if status == "completed":
         if read.get("kind") != "ac_pf":
             return out("completed")
+        from services.run_grid_pf import flow_failed
+
+        if flow_failed(read):
+            return out("failed")
         counts = _counts(read)
         if counts is None:
             return out("uncertain", "convergence_unknown")

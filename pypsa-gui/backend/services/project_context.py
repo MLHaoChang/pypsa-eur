@@ -179,6 +179,11 @@ class ProjectContext:
     # two orgs owned the same name.
     storage_dir: str | None = None
 
+    # Whether a session may take this context over from the process foreground
+    # outside local mode (`PyPSAService.adopt_process_foreground`). The app
+    # never sets it; the test helpers do, for the network they install.
+    adoptable: bool = False
+
     # Transient LP-scaffolding rows the solver adds for the duration of one solve
     # (vintage clones `parent@<year>`, VOLL slacks `__voll_<bus>` — convention
     # owned by services/adequacy/slack.py) and reverts in
@@ -376,7 +381,7 @@ RESULT_STATE_KEYS = (
     "billing_frames",
     "last_commercial_terms",
     "ac_pf_convergence", "ac_pf_convergence_list",
-    "ac_pf_slack_bus_used", "ac_pf_stripped_voll_slacks", "ac_pf_seeded_by",
+    "ac_pf_slack_bus_used", "ac_pf_stripped_voll_slacks", "ac_pf_seeded_by", "ac_pf_notes", "ac_pf_error",
     "ac_pf_converged_count", "ac_pf_total_snapshots", "ac_pf_unknown_count",
     # W4b: the edit counter the load flow ran at (its freshness, like the EH
     # study's `network_revision`). Persisted beside the counter in metadata.json.
@@ -415,6 +420,16 @@ def cleared_result_state() -> dict[str, None]:
 # describes one project's network, so a project switch or "New" must clear
 # it: every reset path iterates a declared group, and a key in none survives.
 SOLVE_COPY_KEYS = ("solve_snapshot",)
+
+# The solve a finished Guided study holds (`services/study_solve.KEY`). Its own group for the reasons
+# above: no solve resets it, it is not in `results_state.pkl`, and it is no study record. `set_network`
+# clears it with the study records; a swap to another network starts without it.
+HELD_SOLVE_KEYS = ("eh_study_solve",)
+
+# What a session has open in the project beside its results: the adequacy campaign
+# (`services/adequacy/campaign.py`) and a market-pack apply not saved yet (`market_packs.PENDING_KEY`).
+# Neither is saved. Clustering keeps them; a swap to another network starts without them.
+OPEN_WORK_KEYS = ("adequacy_campaign", "pending_market_pack")
 
 # The keys under a project's solver state that hold a long-running STUDY
 # record — the class-B/C sweep, the frontier, the sequential MC, the planning
@@ -794,6 +809,8 @@ class ProjectSolverState:
     ac_pf_slack_bus_used: Any = None
     ac_pf_stripped_voll_slacks: Any = None
     ac_pf_seeded_by: Any = None          # list[str]: shifting transformers that seeded the PF (DGS-SEED-1)
+    ac_pf_notes: Any = None              # dict: unserved load, units above their rating, parts without a generator
+    ac_pf_error: Any = None              # str: why the flow the user started on its own gave no result (E7-01)
     ac_pf_converged_count: Any = None
     ac_pf_total_snapshots: Any = None
     ac_pf_unknown_count: Any = None      # int: snapshots with unknown convergence (AA-12)
@@ -810,6 +827,12 @@ class ProjectSolverState:
     # result state: saved beside `network.nc` as `solve_snapshot.nc`, not in `results_state.pkl`, and
     # replaced by each solve (`solve_snapshot.begin`).
     solve_snapshot: Any = None
+    # HELD_SOLVE_KEYS: the finished Guided study's own solve and the run id it belongs to
+    # (`services/study_solve.keep`). Served only for the study record with that id.
+    eh_study_solve: Any = None
+    # OPEN_WORK_KEYS: None when there is none, like every key here.
+    adequacy_campaign: Any = None
+    pending_market_pack: Any = None
     # ── Study records (STUDY_KEYS) — NOT persisted, NOT lifecycle ────────────
     # Each holds the record of one long-running adequacy study: status, its
     # result, the worker thread the 409 mesh tests for liveness.
@@ -853,3 +876,26 @@ class ProjectSolverState:
     def as_dict(self) -> dict[str, Any]:
         """A plain dict with the same keys/values — the legacy `_state` shape."""
         return {f.name: getattr(self, f.name) for f in _dc_fields(self)}
+
+
+def swapped_solver_state(prev: dict, *, keep_config: bool) -> dict[str, Any]:
+    """The solver state of a context whose network replaces ``prev``'s with a different one (a load,
+    "New", a template, a restore, an import).
+
+    It starts from the default state. Only these are carried over:
+
+    - ``solver_config``, with ``keep_config`` (an import into the open draft keeps its settings);
+    - the lifecycle (LIFECYCLE_KEYS) of a solve still running: its worker owns those fields. An
+      aborted solve whose worker has not stopped yet keeps only the worker's handles;
+    - the record of a study still running: dropping it would read as "nothing runs" while its worker
+      is alive, and admit a second study.
+    """
+    state = _default_solver_state()
+    if keep_config:
+        state["solver_config"] = prev.get("solver_config")
+    if prev.get("status") == "running":
+        state.update({key: prev.get(key) for key in LIFECYCLE_KEYS})
+    elif getattr(prev.get("thread"), "is_alive", bool)():
+        state.update({key: prev.get(key) for key in ("thread", "stop_event", "log_queue", "kind")})
+    state.update({key: prev[key] for key in STUDY_KEYS if record_is_running(prev.get(key))})
+    return state
