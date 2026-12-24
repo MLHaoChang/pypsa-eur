@@ -425,6 +425,33 @@ def test_the_tank_follows_a_critical_load_the_standing_gensets_cannot_carry():
     assert S.fuel_tank_mwh(S.site_params(raw)) == 310.0
 
 
+@pytest.mark.live_solve
+def test_a_tank_that_lasts_asks_for_engines_and_a_small_one_leaves_the_plan_and_reads_missed():
+    """GK A2: with an assumed tank that lasts, the engines alone carry the critical load, as with a real one. The
+    cheaper plan of a tank that is too small is never shown as reached."""
+    from services.adequacy.island_config import validate
+    from services.solver import island as I  # noqa: N812
+
+    p = S.site_params({"site_type": "other"})
+
+    def planned(mwh, source="assumed"):
+        n, island = S.build_eh_site(p), S.island_config(p)
+        if mwh is None:
+            del island["requirements"]["fuel_tank_mwh"]
+        else:
+            island["requirements"]["fuel_tank_mwh"] = {"value": mwh, "source": source}
+        extra = I.island_extra_functionality(validate(island))
+        assert n.optimize(solver_name="highs", multi_investment_periods=True, extra_functionality=extra) == ("ok", "optimal")
+        return n.objective, I.fuel_if_assumed({"fuel": n._island_facts["fuel"]})
+
+    without, small, enough, real = planned(None), planned(1.0), planned(810.0), planned(810.0, "datasheet")
+    assert small[0] == pytest.approx(without[0], rel=1e-7)
+    assert small[1].startswith("Missed, if the tank holds 1 MWh (assumed)")
+    assert enough[0] > small[0] * 1.0005
+    assert enough[0] == pytest.approx(real[0], rel=1e-7)
+    assert enough[1].startswith("Reached, if the tank holds 810 MWh (assumed)")
+
+
 def test_a_site_without_an_island_study_or_without_a_genset_lists_no_tank():
     """Without a UPS there is no island study, and without a genset nothing burns the fuel."""
     def has_row(p):
