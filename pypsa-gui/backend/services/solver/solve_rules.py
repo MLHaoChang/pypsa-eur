@@ -18,6 +18,8 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
+from services.solver import candidate_start, committable_ramp, whole_numbers
+
 logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
@@ -44,14 +46,17 @@ def _limits_per_period(n, cfg) -> bool:
 
 
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
-#: budget or limits per period, which no rule reaches today. The first rule that reaches such a year brings that check
-#: with it (E1-23).
+#: budget, limits per period or whole-number decision, which no rule reaches today. The first rule that reaches such a
+#: year brings that check with it (E1-23).
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
+    whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
+    committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
+    candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
 }
 
 
