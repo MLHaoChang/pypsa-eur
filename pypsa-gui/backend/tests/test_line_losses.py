@@ -206,7 +206,7 @@ def _solved(n):
     return n
 
 
-@pytest.mark.parametrize("today, true", [(0.0, 0.40), (20.0, 0.10), (80.0, 0.40)])
+@pytest.mark.parametrize("today, true", [(0.0, 0.3967), (20.0, 0.0992), (80.0, 0.3967)])
 def test_one_line_for_80_mw_whatever_its_size_today(today, true):
     """3 Ohm as entered. From 0 MW that is its resistance at any size; from 20 MW it is a quarter once built.
     Half the loss is on either side of the flow, and flow plus loss count against the size."""
@@ -218,8 +218,14 @@ def test_one_line_for_80_mw_whatever_its_size_today(today, true):
         capital_cost=50.0,
     )
     _solve(n)
-    assert n.lines.at["ab", "s_nom_opt"] == pytest.approx(80.0 + 1.5 * true, abs=0.03)
-    assert _loss(n).tolist() == pytest.approx([true, true], abs=0.02)
+    loss = _loss(n)[0]
+    assert n.lines.at["ab", "s_nom_opt"] == pytest.approx(80.0 + 1.5 * loss, abs=1e-3)
+    # The segments lie above the curve by 0.64 % at most of the loss at full load: at 300 MW where the resistance stays,
+    # at the built size otherwise.
+    flow = n.lines_t.p0["ab"][0] - loss / 2
+    exact = true * (flow / 80.0) ** 2
+    full = 3 / 220**2 * 300.0**2 if today == 0 else true
+    assert exact * 0.99 <= loss <= exact * 1.01 + 0.0064 * full
 
 
 def test_a_line_of_size_0_keeps_its_typed_resistance():
