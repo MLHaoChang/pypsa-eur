@@ -115,6 +115,14 @@ def test_a_seldom_joint_outage_is_named_and_bounded():
     )
 
 
+def test_a_link_whose_single_units_hardly_fail_is_named_without_a_number():
+    u = dataclasses.replace(_plant(shares=(0.25,) * 4, q=1e-7), name="link:turbine")
+    (line,) = rare_outages(_inputs(u, 35.0), 500)
+    chance, _share = plant_chain.reach_probability(u, 1, 0, H, None)
+    assert line.name == "turbine"
+    assert line.chance == pytest.approx((chance,))
+
+
 def test_the_upper_end_holds_the_exact_hours_behind_a_store():
     """Few draws miss the joint outage; with a store the bound alone would be the whole period."""
     u = _plant(shares=(0.25,) * 4, q=0.004, mttr=60.0)

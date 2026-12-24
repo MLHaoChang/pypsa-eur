@@ -162,6 +162,36 @@ def test_a_staged_plan_shows_the_averages_hours_in_each_period():
     assert {s["verdict"] for s in out["stages"]} == {"inconclusive"}
     assert out["worst_stage"] == out["stages"][1]
     assert range_certificate._hours_of({"verdict": "pass"}, None) == {"verdict": "pass"}
+    # Nothing judged, no periods judged, or none shown: what was judged stands as it is.
+    assert range_certificate._hours_of(None, judged) is None
+    assert range_certificate._hours_of({"verdict": "pass"}, judged) == {
+        "verdict": "pass"
+    }
+    assert range_certificate._hours_of(judged, {}) == judged
+
+
+def test_the_average_shown_has_the_other_units_at_their_bad_end(monkeypatch):
+    from services.adequacy import assumed_ranges
+    from tests import test_adequacy_range_certificate as R
+
+    span = assumed_ranges.Range(R.GOOD, R.BAD)
+    monkeypatch.setattr(
+        assumed_ranges,
+        "CLASSES",
+        {"wide": assumed_ranges.MachineClass("Wide", span, "p. 1", "p. 2")},
+    )
+
+    def average(**by_unit):
+        n = R._hub(**by_unit)
+        n.generators.loc["local0", ["outage_rate_value", "mttr_hours"]] = [0.1, 10.0]
+        n.generators["p_nom_mod"] = 0.0
+        n.generators.loc["local0", "p_nom_mod"] = 25.0
+        if not by_unit:
+            bad = [R.BAD.out, R.BAD.hours_to_repair]
+            n.generators.loc["local1", ["outage_rate_value", "mttr_hours"]] = bad
+        return R._certificate(n)["assumed_ranges"]["average_case"]["lole_h_per_year"]
+
+    assert average(local1="wide") == pytest.approx(average()) and average() > 0
 
 
 def test_the_study_shows_the_average_and_both_ends():
