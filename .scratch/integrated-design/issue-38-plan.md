@@ -18,6 +18,13 @@ The search may add engines of a second type, with their own fuel store, on every
 | Dealing units to board sections | `services/adequacy/board_split.py` (issue 37), already "per kind" | the second type is one more kind |
 | Words, tables, curve, store of the result | `integrated_design/words.py`, `tables.py`, `curve.py`, `store.py` | one new condition, passed through all |
 
+## Added 24 December: the start is the app's own plan
+
+1. **The search starts from the solved plan with the project's settings,** rounded up to whole units, never from the units that stand today.
+2. **Every design keeps the project's own rules.** With the off-grid rules on, a set of engines that breaks one is not offered, and the result says which rule. On the one-year data centre that is every set under 8 engines.
+3. **Batteries bought by the plan can fail,** as the standing ones.
+4. The figures of the designs and what they cost are at the top of issue 38. The hours of the tables here stay right for the designs named.
+
 ## Steps
 
 **1. Type and fuel store are facts of each unit.** Two fields per engine, shown and editable: `engine_type` and `fuel_store`. Empty means: engines of one fuel are one type and share what `fuel_kind` gives. Nothing is asked of a user who does not care. If the user has already entered two types, both are on offer and no third.
@@ -118,6 +125,8 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 - Fuel store: the sentence "This assumes the fuel lasts through every outage." stands at every design that rests on a store, until E4-43. After it: a store too small for the delivery time raises the hours; a very large one gives today's figures.
 - Gas supply, data centre, grid there: one type is short in all of its hours, 4 + 2 in 1.95 % of them, 4 + 1 in 12.8 %. Mutant: it takes one engine only. Changing the country changes the figure; with a contract that lets the supplier cut the gas, gas engines count as absent. Question not answered, country not entered: each sentence is there.
 - A battery that makes a set worse through its breaker is not ruled out wrongly. A set that misses without joint failures and added breakers rules out its smaller sets.
+- One-year data centre: 4 + 2 is not offered (off-grid rule, 76.67 MW). Mutant: rule left out. With the rules off it is offered.
+- One-year microgrid: 5 diesels 2.07 with batteries that never fail, 3.05 with them. Mutant: the new battery never fails.
 - **No plain "Reached":** the finished result goes through every output (page data, tables, curve, report, export, project list, assistant's tool) and each occurrence of the word is one of exactly two texts, the full sentence or the short form, and the short form never stands where it is not allowed. A filter for "Reached" does not return such a design. Mutant: one output writes the word itself.
 - A record without the condition is refused, also when read from a file.
 - Two types on one gas line: the line's outage takes both. Mutant: the line counted per type, by the product.
@@ -156,7 +165,7 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 - **One engine of a second type and a second transformer, both in 2027, count by the rule, with 0.25 h/yr to spare and no feeder cable in it.** So the design on offer is 4 + 1 with those cables counted, or 4 + 2 (GK A2).
 - The gas hours below are checked by GK A2. In B they take the share of A, close enough for the plan; the engine run counts it properly.
 - **The gas supply changes 2027** (0.03 for the circuits included): 4 + 1 half way 2.85 in Germany, 3.6 without a country, so not decided there; 4 + 2 1.8 and 1.9. With one type 6 engines give 3.3 in Germany, over the goal, and 7 give 2.0; without a country none is decided. From 2030 the grid carries the site alone and the gas supply no longer matters.
-- **So 4 + 2 is the design that holds in every country,** and one type needs 7 engines, one more than 4 + 2 (EUR 6.3 million at 633 EUR/kW, before the store).
+- **So 4 + 2 is the design that holds in every country,** and one type needs 7 engines. Over the least-cost plan 4 + 2 costs EUR 6.1 million more, 7 gas engines 13.1 (discounted, before transformer, boards, store).
 - **2027 is the hard stage:** the grid alone never carries the site, so all engines out at once counts all year. From 2030 the grid connection decides, and the type of engine no longer matters.
 - Not in the table: feeder cables, the gas supply, the battery, and 0.03 h/yr for one circuit down while the other's section is lost (issue 38).
 

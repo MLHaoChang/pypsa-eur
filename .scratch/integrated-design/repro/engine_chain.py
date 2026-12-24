@@ -25,18 +25,20 @@ def up_left(kinds, taken, tab):
             for x in range(max(0, j - t), min(j, left) + 1): v[left - x] += pj * math.comb(left, x) * math.comb(t, j - x) / math.comb(m, j)
         out = np.convolve(out, v)
     return out
-def case(net, cap, y, kinds, two, tab=e.HIGH):
+BAD = dict(G=97.7, both=1.65, both_add=.85, trip=4 / 15, rest=.29, C=C); GOOD = dict(G=18.4, both=.08, both_add=.85, trip=.10, rest=.21, C=.103)      # GOOD: the library's normal values; both circuits at once: 5 km x 0.017 or less
+def case(net, cap, y, kinds, two, tab=e.HIGH, v=BAD):
+    C = v['C']
     D = net.loads_t.p_set.sum(axis=1); S = 4 * net.generators_t.p_max_pu['rooftop_pv']
     if y: D, S = D.loc[y], S.loc[y]
     dark = D.to_numpy(float); l = dark - S.to_numpy(float); m = sum(kinds)
     short = lambda taken, grid, need: sum(p * (grid + 10.0 * n < need - 1e-6).mean() for n, p in enumerate(up_left(kinds, taken, tab)))
-    none = [0] * len(kinds); G = 97.7 + (.85 if two else 0); miss = 8760 * (G / 8760) ** 2 + 1.65 if two else G
-    base = miss * short(none, 0, l) + (8760 - miss) * short(none, cap, l) + .20 + .09 + 2 * C; best = 9e9
+    none = [0] * len(kinds); G = v['G'] + (v['both_add'] if two else 0); miss = 8760 * (G / 8760) ** 2 + v['both'] if two else G
+    base = miss * short(none, 0, l) + (8760 - miss) * short(none, cap, l) + v['rest'] + 2 * C; best = 9e9
     for one in itertools.product(*[range(k + 1) for k in kinds]):        # engines per type on section 1, beside the first grid circuit
         k = sum(one); rest = [a - b for a, b in zip(kinds, one)]
         for sun in (1, 2):
             s1 = short(one, cap if two else 0, dark if sun == 1 else l); s2 = short(rest, cap, dark if sun == 2 else l)
-            best = min(best, s1 * ((4 + k + (sun == 1)) * C + 4 / 15) + s2 * ((3 + two + m - k + (sun == 2)) * C + 4 / 15))
+            best = min(best, s1 * ((4 + k + (sun == 1)) * C + v['trip']) + s2 * ((3 + two + m - k + (sun == 2)) * C + v['trip']))
     return base + best
 if __name__ == '__main__':
     d, s = e.T.BUILDERS['eh_datacenter'](), e.T.BUILDERS['eh_datacenter_staged'](); E = s.links_t['eh_energization_mw']['grid_import']

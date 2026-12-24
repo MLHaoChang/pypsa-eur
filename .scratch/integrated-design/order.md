@@ -3,7 +3,7 @@
 
 # Order of the packages
 
-23 December 2026, 11:50Z, master 4b07bcfc, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
+24 December 2026, 01:30Z, master 616a088a (section 1 partly older), states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
 
 **The one thing most work waits for is P0's PR 2** (the run itself, issue 01). It needs #3059 and #3126 on master.
 
@@ -12,7 +12,7 @@
 | PRs | What | Waits for |
 |---|---|---|
 | #3098, #3119 | P0: records, store | batch 8 (#3242), after batches #3171 and #3235 |
-| #3111, then #3136, then #3211 | simulation: step lengths, rare outages, assumed ranges | each for the one before |
+| #3211 | assumed ranges | #3111, #3136 and #3150 are on master |
 | #3120, then #3126 | one connection drawn as two; battery help needs a control (issue 31) | #3126 also for #3111 |
 | #3155, then #3200, then #3217 | repeated weeks; sources, switchgear line; assumed machines | #3111, #3119 |
 | #3059 | the feedback loop as a job | its own merge |
@@ -27,9 +27,14 @@
 | 2 | **37, board in two sections** (BOARD-SPLIT-1, owner) | plan has all three GOs | code: 01's PR 2 |
 | beside | 16 part 1, lost product | plan has its GO, code drafted | #3111, #3136, #3211; hybrid plant also #3120 |
 | beside | 34, rare outages as groups | ready | #3136, the grid connection's PR |
-| beside | 04, number of outages | plan has its GO (`p2a-plan.md`), builder when #3111 is on master | code: #3111, #3136, #3277 (E4-35, start of the week; follows #3270, #3190) |
+| beside | 04, number of outages | builder session_01G7qCumu8HVeYLgwxhyGRNU, stacked on #3277; waits for a machine | code: #3277 (E4-35; follows #3270, #3190) |
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | P0's PR 2 |
 | beside | 30 point 8, outage data for engines | bad end chosen; code open | - |
+| beside, now | **40 PR 1:** hydrogen hubs and ammonia accepted by the integrated run | plan written, small | - |
+| after #3059 | **39, staged plans in the integrated run** (E6-18) | plan written, GK A2 reviews; three PRs | #3059, E6-18's two PRs |
+| after 39 PR 1 | 40 PR 2, contracts and prices | plan written | 40 PR 1 |
+| after 37 | **42, the search for every site** (E4-47; assistant and Guided) | plan written | 01, 37, 02 (G1, G3); full use with 06, 08 |
+| after 16 part 1 | 41, delivery goals in the integrated run (hybrid plant, products) | plan written, GK A2 reviews | 16 part 1, 02, 03, 40 PR 2, #3120 |
 | 2, after 37 | **38, sites that rely on engines:** second kind of engine, records typed in, the reason in the result | decided for now (SECOND-ENGINE-1), plan has all three GOs | 37, 30 point 8 |
 | beside | 30 point 9, bad end for the grid connection | with failure data (5); decides the data centre | - |
 | beside | 03, goal: stored, then page | pages (5), PRs 5a and 5b | #3119 |
@@ -45,3 +50,11 @@
 | 7 | 15 staged, 16 part 2, then 18 to 21 | | 05, 06; 03; 10 |
 
 **What moved back for the board:** 17 part 2 and with it the first full run on the microgrid. Its result would read "not decided" without the board.
+
+## Findings of others that the packages wait for (24 December)
+
+- **E1-42** (a sized line or transformer keeps today's impedance): before a second transformer beside the first is judged by a load flow or sized by the solve (37, 38, 09). The hours don't depend on it.
+- **E1-39** (HiGHS can report a wrong optimum with on/off units, #3311): before any baseline with on/off units is compared by cost (15, 39).
+- **E4-42, E4-43** (gas supply, fuel tank): 38.
+
+**None of the nine templates completes the integrated run as shipped** (E6-18). In order: one-year data centre and microgrid with E6-18's two PRs; one-year hydrogen with 40 PR 1, its product goal with 41; the staged ones with 39; the hybrid plant last, with 40 PR 2 and 41.

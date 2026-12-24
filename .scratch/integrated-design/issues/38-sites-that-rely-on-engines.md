@@ -12,6 +12,35 @@ Blocked by: 37, the chosen bad end for engines, code for several engines failing
 
 **Why:** published records put a diesel or gas engine out of service 0.2 to 12.3 % of the time (`.scratch/assumed-ranges/gensets.md` on `claude/assumed-range-templates`, chosen by GK A2: 12.31 % x 478 h; failed starts are already in it and are not added). At the bad end no design offered today reaches 3 h/yr on the microgrid.
 
+## On the plan of the app, 24 December. This section holds over every design and cost below.
+
+**The tables below compare designs set by hand.** They start neither from the least-cost plan nor from the project's own rules. Solved through the app's routes with each project's settings (prices as in #3275), the start is another one:
+
+| Site | What the least-cost plan buys | What follows |
+|---|---|---|
+| Data centre, one year | 36.67 MW of engines, only for the off-grid rule (`Island-rocof-block`: 5 MW step, 1 Hz/s, H 1.5 s, cos phi 0.8: 66.67 MW plus one spare of 10; step, rate and H are assumed) | **8 engines are needed anyway; 4 + 2 breaks the rule** (no plan with at most 20 MW new) |
+| Data centre, staged | 3.33 / 0.04 / 16.69 MW of engines | one whole engine in 2027, 20 MW in all: 4 + 2 fits, with a little battery |
+| Microgrid, one year | battery 7.52 MW / 30.1 MWh, no diesel | fewer diesels needed than below |
+| Microgrid, staged | solar 30 MW, battery 15.4 MW, no diesel | the same |
+
+Bad end, h/yr, goal 3; second type = half way between A and B; both boards split; "extra" is over the least-cost plan, without boards and transformer:
+
+| Design | h/yr | Extra |
+|---|---|---|
+| Data centre, one year, 8 gas engines, two transformers, Germany | **2.7** | EUR 0.17 million a year |
+| Data centre, staged, 7 gas engines from 2027, two transformers, Germany | **2.0** | 13.1 million, discounted |
+| The same, **4 + 2** | **1.8** | **6.1 million**, then store, filling, dearer engines (about 2.5), unpriced parts |
+| The same, 4 + 1 with its own fuel | 2.85, feeder cables not in it | 2.4 million, then the same extras for one engine |
+| Microgrid, one year, 5 / **6** / 7 diesels | 3.05 / **2.1** / 1.3 | 0.26 / 0.39 / 0.52 million a year |
+| The same, **3 + 2** | **2.15** | 0.26 million a year, then store, filling, unpriced parts |
+| Microgrid, staged, 5 / **6** diesels, worst period | 3.09 / **1.7** | 3.7 / at most 5.5 million, discounted |
+| The same, **3 + 2** | **2.7** | 3.7 million, then the same extras |
+
+- **Both batteries fail too, each 1,008 h/yr, all of it down** (GK A2): `../repro/microgrid_batteries.py`. With batteries that never fail 5 diesels would read 2.07.
+- **Where a second type pays:** staged data centre yes; microgrids perhaps, it saves one diesel; one-year data centre no, as long as the gas supply is good enough. So it is offered, and the search decides by cost.
+- Checked by GK A2: hours of the one-year data centre, the staged one in 2027, the engine part on the one-year microgrid. Not checked: staged microgrid, costs.
+- Good case (library's normal values): every design above 0.3 to 0.7 h/yr. `../repro/on_the_plan.py`.
+
 ## Microgrid at the bad end
 
 12.31 % out, 478 h per repair, several engines failing together at the 95 % end of INL/EXT-21-62940 (p. 387, emergency diesels, fail to run). Both boards in two sections, two hospital feeders, goal 3 h/yr. Whole site, homes included. Calculated: `../repro/engine_measures.py`, 30,000 years; first check, 5 % and nothing shared: 0.31 for the engines, P0 has 0.29.
