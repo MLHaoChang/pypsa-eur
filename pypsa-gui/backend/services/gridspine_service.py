@@ -227,7 +227,8 @@ def _run_checked(config: StudyConfig, gs_dir: Path, progress, stop_event) -> Non
         saved_solve.write_check(run, solve, network)
         judged = solve.network_sha256 if config.from_network is not None else None
     try:
-        run_study(config, progress=progress, stop_event=stop_event, network_sha256=judged)
+        run_study(config, progress=progress, stop_event=stop_event,
+                  project_file=_project_file_behind(config), network_sha256=judged)
     except SourceChanged as exc:
         raise saved_solve.moved("") from exc
 
@@ -296,6 +297,27 @@ def _names_a_network(gs_dir) -> bool:
         return False
 
 
+def _project_file_behind(config: StudyConfig) -> Path | None:
+    """The saved network behind a reused dispatch: the `from_network` of the
+    study that `from_dispatch` names, or of the one that study reuses in turn.
+
+    Every step is a dispatch source stored in a study's own `config.json`, which
+    `set_dispatch_source` wrote after its access check and an import clears.
+    A path in a run's `manifest.json` is a user's text and is never followed.
+    """
+    seen = set()
+    while config.from_dispatch is not None:
+        source = Path(config.from_dispatch).parent
+        if source in seen:
+            return None
+        seen.add(source)
+        try:
+            config = config_for_dir(source)
+        except (HTTPException, ValueError, OSError, TypeError):
+            return None
+    return config.from_network
+
+
 def stage_status_for_dir(gs_dir) -> dict:
     """`stage_status` of the run in `gs_dir`, judged against the study's
     config, overlay and source files as they are NOW (project-io 07): an edit
@@ -306,11 +328,14 @@ def stage_status_for_dir(gs_dir) -> dict:
     `unknown` then — the status itself must still answer.
     """
     gs_dir = Path(gs_dir)
+    project_file = None
     try:
-        inputs = _run_inputs(config_for_dir(gs_dir))
+        config = config_for_dir(gs_dir)
+        inputs = _run_inputs(config)
+        project_file = _project_file_behind(config)
     except (HTTPException, ValueError, OSError, TypeError):
         inputs = None
-    status = _stage_status(gs_dir / "run", inputs=inputs)
+    status = _stage_status(gs_dir / "run", inputs=inputs, project_file=project_file)
     if inputs is None:
         status["freshness"], status["stale_inputs"] = "unknown", []
         status["freshness_reason"] = "the study's configuration does not parse"
