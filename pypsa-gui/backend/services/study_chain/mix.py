@@ -203,7 +203,9 @@ _CANDIDATE_HINT = {
     FC_PV_BESS: "the fuel cell candidate",
 }
 
-_WHERE_CANDIDATES = "in the network (for a data centre, in the data-centre load settings)"
+_WHERE_CANDIDATES = (
+    "in the network (for a data centre, in the data-centre load settings)"
+)
 
 
 def forks_for(raw: Any, have: list[str] | None) -> list[dict]:

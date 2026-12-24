@@ -1109,7 +1109,11 @@ def _states(**kinds):
         (_states(plant="process"), ["plant"], False),
         (_states(plant="process"), ["plant", "hall"], None),  # one load is not stated
         (_states(hall="it"), ["plant", "hall"], True),
-        ({"dc_load": {"spec": {}}}, ["plant"], True),  # its set-up is there, readable or not
+        (
+            {"dc_load": {"spec": {}}},
+            ["plant"],
+            True,
+        ),  # its set-up is there, readable or not
         (
             {"site": {"loads": [], "products": [{"load": "h2"}]}},
             ["h2"],
@@ -1117,5 +1121,7 @@ def _states(**kinds):
         ),
     ],
 )
-def test_a_data_centre_load_is_known_there_known_absent_or_not_known(marker, loads, has):
+def test_a_data_centre_load_is_known_there_known_absent_or_not_known(
+    marker, loads, has
+):
     assert S.has_data_centre(marker, _own(*loads)) is has

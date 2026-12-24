@@ -57,11 +57,14 @@ def test_no_other_module_records_a_study_stage():
                     getattr(call.func, "id", None),
                 ):
                     found.add(str(path.relative_to(BACKEND)))
-    assert found == {
-        "services/integrated_design/store.py",  # the design's own steps, another group of stages
-        "services/study_chain/bundle_chain.py",
-        "services/study_chain/feedback_store.py",
-    }
+    assert (
+        found
+        == {
+            "services/integrated_design/store.py",  # the design's own steps, another group of stages
+            "services/study_chain/bundle_chain.py",
+            "services/study_chain/feedback_store.py",
+        }
+    )
 
 
 @pytest.mark.parametrize(

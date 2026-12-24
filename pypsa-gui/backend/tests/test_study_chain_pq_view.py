@@ -613,7 +613,9 @@ def test_a_build_without_gridspine_is_a_named_refusal_never_a_500(monkeypatch):
         ("not json", P.DataCentreNotKnown, "the app can't tell"),
     ],
 )  # fmt: skip
-def test_no_check_says_whether_there_is_a_data_centre_load(tmp_path, marker, exc, words):
+def test_no_check_says_whether_there_is_a_data_centre_load(
+    tmp_path, marker, exc, words
+):
     import pypsa
 
     n = pypsa.Network()

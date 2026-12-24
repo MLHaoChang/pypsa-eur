@@ -37,7 +37,9 @@ def chain_project():
     from services import template_marker
 
     proj = active_project()
-    if template_marker.read_marker(proj.directory) is None and template_marker.present(proj.directory):
+    if template_marker.read_marker(proj.directory) is None and template_marker.present(
+        proj.directory
+    ):
         raise HTTPException(
             409,
             detail={

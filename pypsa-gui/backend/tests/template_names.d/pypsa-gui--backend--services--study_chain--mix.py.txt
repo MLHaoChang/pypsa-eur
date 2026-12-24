@@ -1,1 +1,1 @@
-_WHERE_CANDIDATES = "in the network (for a data centre, in the data-centre load settings)"
+"in the network (for a data centre, in the data-centre load settings)"

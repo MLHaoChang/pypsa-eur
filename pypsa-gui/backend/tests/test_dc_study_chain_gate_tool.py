@@ -148,7 +148,6 @@ def test_a_user_without_access_is_refused(dc, _auth_db):
     assert _kind(dc, "inputs", user=stranger) == "project_access_denied"
 
 
-
 @pytest.mark.parametrize("status,kind", [(404, "project_not_found"), (403, None)])
 def test_a_missing_project_is_named_and_other_refusals_pass_through(
     monkeypatch, status, kind

@@ -49,8 +49,6 @@ def _tools() -> list[str]:
     return sorted(set(re.findall(r"`([a-z_]+)`", text)) & known - NOT_CALLED)
 
 
-
-
 @pytest.fixture
 def site(client, request, _auth_db, seeded_identity):
     from db.models import Project
@@ -66,7 +64,14 @@ def site(client, request, _auth_db, seeded_identity):
         folder = project_registry.project_dir(row)
     ctx = study_chain._resident(name, key)
     assert ctx is not None, "the new project is not open"
-    return {"id": request.param, "name": name, "client": client, "user": seeded_identity["user_id"], "ctx": ctx, "folder": folder}
+    return {
+        "id": request.param,
+        "name": name,
+        "client": client,
+        "user": seeded_identity["user_id"],
+        "ctx": ctx,
+        "folder": folder,
+    }
 
 
 def _call(site, tool, args):
@@ -94,7 +99,9 @@ def _call(site, tool, args):
 
 ARGS = {
     "study_chain_gate": [{"stage": s} for s in R.STAGES],
-    "set_study_criterion": [{"cid": "thd", "value": 2.0, "note": "the operator's letter"}],  # fmt: skip
+    "set_study_criterion": [
+        {"cid": "thd", "value": 2.0, "note": "the operator's letter"}
+    ],  # fmt: skip
     "set_study_boundary": [
         {
             "poc": None,
@@ -115,7 +122,9 @@ def test_the_workflow_names_the_tools_this_file_calls():
 def test_every_tool_of_the_study_answers_or_refuses_by_name(site):
     bad = []
     for tool in [*_tools(), "set_study_criterion", "set_study_boundary"]:
-        need = {t["name"]: t for t in catalogue.TOOLS}[tool]["input_schema"].get("required", [])
+        need = {t["name"]: t for t in catalogue.TOOLS}[tool]["input_schema"].get(
+            "required", []
+        )
         own = {k: site["name"] for k in ("name", "project_id") if k in need}
         for args in ARGS.get(tool, [own]):
             err, cards, out = _call(site, tool, args)
@@ -139,7 +148,9 @@ def test_the_chain_says_what_the_site_has_and_what_the_app_cannot_mark(site):
     err, _, told = _call(site, "get_study_chain", {})
     assert err is None, err
     # The model reads the beginning of a long answer: both facts are in it, each stage by name.
-    assert f'"data_centre_load": {json.dumps(has[site["id"]])}' in told.replace("\\", "")
+    assert f'"data_centre_load": {json.dumps(has[site["id"]])}' in told.replace(
+        "\\", ""
+    )
     assert all(label in told for label in R.STAGE_LABELS.values())
     err, _, gate = _call(site, "study_chain_gate", {"stage": "inputs"})
     assert err is None and '"passed": false' in gate
@@ -150,7 +161,11 @@ def test_the_chain_says_what_the_site_has_and_what_the_app_cannot_mark(site):
 def test_power_quality_gives_no_figure_without_a_data_centre_set_up(site):
     """The two data-centre templates are made here without their set-up form: that is said, not hidden."""
     r = site["client"].get(f"/api/projects/{site['name']}/study-chain/power-quality")
-    kind = "pq_dc_not_known" if site["id"] in {OWN, GENERIC, *DATA_CENTRES} else "pq_not_dc"
+    kind = (
+        "pq_dc_not_known"
+        if site["id"] in {OWN, GENERIC, *DATA_CENTRES}
+        else "pq_not_dc"
+    )
     assert r.status_code == 409 and r.json()["detail"]["error_kind"] == kind
     said = "its set-up is missing" in r.json()["detail"]["message"]
     assert said is (site["id"] in DATA_CENTRES)
