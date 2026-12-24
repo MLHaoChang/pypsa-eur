@@ -818,13 +818,15 @@ def _here(campus, members, periods) -> dict:
 
 def _with_one_out(study, group, here, criteria) -> float:
     """The largest total the group's survivors carry with a unit out, each
-    period with the units in service then. 0 where no period has two."""
+    period with the units in service then. A period with one unit counts all
+    it carries: a bought pair stands in it too."""
     most = 0.0
     for p, units in here.items():
         flows = {k: v for k, v in study.flows.items() if k[0] == p}
-        if len(units) >= 2 and flows:
+        if flows:
             row = size_transformers(flows, study.campus, criteria).set_index("group").loc[group]
-            most = max(most, float(row["max_s_n1_mva"]) * (len(units) - 1))
+            one_out = float(row["max_s_n1_mva"]) * (len(units) - 1) if len(units) >= 2 else row["max_s_intact_mva"]
+            most = max(most, float(one_out))
     return most
 
 

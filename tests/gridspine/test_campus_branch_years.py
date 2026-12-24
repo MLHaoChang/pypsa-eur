@@ -27,12 +27,21 @@ from gridspine.static.campus_flow import (
     solve_cases,
     trafo_groups,
 )
+from gridspine.static.campus_invest import select_assets
 from gridspine.static.campus_reactive import ReactiveRequirement, reactive_need
 from gridspine.static.campus_sc import campus_fault_levels
 from gridspine.static.campus_taps import Taps
 from gridspine.templates.grid_codes import load_grid_code
 from tests.gridspine.test_campus import campus_spec, t
 from tests.gridspine.test_campus_flow import rows
+from tests.gridspine.test_campus_invest import (
+    dark_hours,
+    existing_campus,
+    existing_lib,
+    library,
+    rewound_spec,
+    tr,
+)
 
 PROFILE = load_grid_code("eu_rfg_dcc_ce")
 REQ = ReactiveRequirement(5.0, "test clause", "assumed", 20.0)
@@ -281,3 +290,76 @@ def test_a_bus_where_nothing_draws_has_no_voltage_and_no_fault_level():
     assert "MV3" not in set(f.bus["bus"])
     levels = campus_fault_levels(campus, {"GEN1"})
     assert set(levels["bus"]) == {"PCC", "MV1", "MV2"}
+
+
+# -- purchases ------------------------------------------------------------------
+
+
+def bought(tmp_path, load_2030, load_2040):
+    """The two existing 40 MVA units, the second from 2040, and what is bought for the loads."""
+    spec = rewound_spec()
+    trafos = spec["campus"]["transformers"]
+    trafos["TR1"]["build_year"] = t(0)
+    trafos["TR2"]["build_year"] = t(2040)
+    lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.2e6)])
+    table, sel = dark_hours((2030, load_2030), (2040, load_2040))
+    return select_assets(
+        spec, table, sel, lib, ReactiveRequirement(100.0, "band", "assumed"), PROFILE
+    )
+
+
+@pytest.mark.parametrize(
+    ("load_2030", "load_2040", "year"),
+    [(50.0, 15.0, 2030), (15.0, 50.0, 2040), (50.0, 50.0, 2030), (15.0, 15.0, None)],
+)
+def test_a_group_is_bought_for_the_first_period_that_needs_it(
+    tmp_path, load_2030, load_2040, year
+):
+    out = bought(tmp_path, load_2030, load_2040)
+    inv = out["investment"]
+    new = inv[(inv["need"] == "transformer TR1+TR2") & (inv["status"] == "chosen")]
+    sizing = out["state"].study.sizing.iloc[0]
+    if year is None:
+        assert new.empty
+    else:
+        # bought once: what is bought for 2030 stands in 2040 too
+        assert list(new["invest_period"]) == [year]
+        assert list(new["library_id"]) == ["T63"]
+    assert bool(sizing["adequate"])
+
+
+@pytest.mark.parametrize(
+    ("life", "want"),
+    [
+        (None, [("keep", 2000, 2040), ("renew", 2040, 2060)]),
+        (45, [("keep", 2000, 2040), ("renew", 2040, 2045)]),
+        (40, [("keep", 2000, 2040)]),
+        (35, [("keep", 2000, 2035)]),
+    ],
+)
+def test_nothing_is_bought_again_after_the_last_year_of_the_file(tmp_path, life, want):
+    """
+    The library's life (40 years) says when a unit is bought again, from its
+    build year; the file's ``lifetime`` says how long the branch stands at all.
+    """
+    spec = existing_campus(None, None, cable_year=1995)
+    for unit in spec["campus"]["transformers"].values():
+        unit["build_year"] = t(2000)
+        if life is not None:
+            unit["lifetime"] = t(life)
+    table, sel = dark_hours((2030, 20.0))
+    out = select_assets(
+        spec,
+        table,
+        sel,
+        existing_lib(tmp_path),
+        ReactiveRequirement(100.0, "band", "assumed"),
+        PROFILE,
+        period_years={2030: 30},
+    )
+    inv = out["investment"]
+    rows_ = inv[inv["need"] == "transformer TR1+TR2"]
+    assert [
+        (a, int(b), int(e))
+        for a, b, e in zip(rows_["action"], rows_["build_year"], rows_["service_to"])
+    ] == want

@@ -79,24 +79,36 @@ def test_the_draft_takes_the_years_of_the_project():
 
 
 @pytest.mark.parametrize(
-    ("life", "want"), [(math.inf, {"build_year": 0}), (25.0, {"build_year": 2030, "lifetime": 25.0})]
+    ("life", "want"),
+    [(math.inf, {"build_year": 0}), (25.0, {"build_year": 2030, "lifetime": 25.0})],
 )
 def test_a_line_without_a_build_year_stands_from_the_first_period(life, want):
     n = staged_lines()
     n.lines.loc["old", ["build_year", "lifetime"]] = [0, life]
     old = draft_campus(n).spec["campus"]["cables"]["OLD"]
-    assert {
-        k: old[k]["value"] for k in ("build_year", "lifetime") if k in old
-    } == want
+    assert {k: old[k]["value"] for k in ("build_year", "lifetime") if k in old} == want
 
 
 def test_a_project_of_one_period_states_no_years():
     n = staged_lines()
     one = pypsa.Network()
     one.set_snapshots([0])
-    for c, table in (("Bus", n.buses), ("Generator", n.generators), ("Load", n.loads), ("Line", n.lines)):
+    for c, table in (
+        ("Bus", n.buses),
+        ("Generator", n.generators),
+        ("Load", n.loads),
+        ("Line", n.lines),
+    ):
         for name, row in table.iterrows():
-            one.add(c, name, **{k: v for k, v in row.items() if k not in ("sub_network", "x_pu_eff", "r_pu_eff")})
+            one.add(
+                c,
+                name,
+                **{
+                    k: v
+                    for k, v in row.items()
+                    if k not in ("sub_network", "x_pu_eff", "r_pu_eff")
+                },
+            )
     for cable in draft_campus(one).spec["campus"]["cables"].values():
         assert not {"build_year", "lifetime"} & set(cable)
 
@@ -181,15 +193,29 @@ def test_the_chart_of_the_connection_point_is_the_worst_of_the_periods():
         blank = dict.fromkeys(CHART_COLUMNS, math.nan)
         return pd.DataFrame(
             [
-                {**blank, "v_poc_pu": 1.0, "p_frac": p, "status": s, "shortfall_mvar": gap,
-                 "q_max_mvar": q, "q_min_mvar": -q, "detail": "d"}
+                {
+                    **blank,
+                    "v_poc_pu": 1.0,
+                    "p_frac": p,
+                    "status": s,
+                    "shortfall_mvar": gap,
+                    "q_max_mvar": q,
+                    "q_min_mvar": -q,
+                    "detail": "d",
+                }
                 for p, s, gap, q in rows
             ],
             columns=list(CHART_COLUMNS),
         )
 
-    one = chart((0.0, "pass", 0.0, 9.0), (0.5, "fail", 1.0, 5.0), (1.0, "not converged", math.nan, math.nan))
-    two = chart((0.0, "pass", 0.0, 8.0), (0.5, "fail", 3.0, 3.0), (1.0, "pass", 0.0, 9.0))
+    one = chart(
+        (0.0, "pass", 0.0, 9.0),
+        (0.5, "fail", 1.0, 5.0),
+        (1.0, "not converged", math.nan, math.nan),
+    )
+    two = chart(
+        (0.0, "pass", 0.0, 8.0), (0.5, "fail", 3.0, 3.0), (1.0, "pass", 0.0, 9.0)
+    )
     out = worst_chart([("in 2030", one), ("in 2040", two)])
     assert list(out["status"]) == ["pass", "fail", "not converged"]
     assert list(out["detail"]) == ["in 2040: d", "in 2040: d", "in 2030: d"]
