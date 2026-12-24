@@ -33,8 +33,10 @@ GOAL_FIELDS = frozenset({"target_lole_h", "mc_draws", "site_archetype"})
 # The load-growth inputs (homer-parity 04a) reach the LP only through the
 # multipliers they derive into `load_scalers_by_carrier`, which is hashed. The
 # template's assumed-value record reaches no solve (WALK-IMPROVE-1 b, GK B2 D2).
+# The integrated design's goal is read by its run alone, which pins every setting itself.
 NOT_LP_FIELDS = frozenset({"business_case", "finance_assumed", "load_growth_pct_per_year",
-                           "load_growth_base_year", "load_scalers_derived"})
+                           "load_growth_base_year", "load_scalers_derived",
+                           "design_goal"})
 
 ARCHETYPES = ("strong_grid", "weak_flexible", "off_grid")
 logger = logging.getLogger("pypsa_gui.reliability_goal")
@@ -51,7 +53,10 @@ STORED, TEMPLATE, DEFAULT, OVERRIDE = "stored", "template", "default", "override
 def _number(v: Any) -> float | None:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
-    v = float(v)
+    try:
+        v = float(v)
+    except OverflowError:  # a whole number too large for a float
+        return None
     return v if math.isfinite(v) else None
 
 
@@ -88,7 +93,9 @@ def invalid_goal_fields(data: dict) -> dict[str, Any]:
     (homer-parity 01a: 1.5 is an always-infeasible LP). A load or bundle
     import drops them to None (the resolver then falls back; the fraction is
     then off) and names them, never refuses the file."""
-    checks = (("target_lole_h", valid_lole), ("mc_draws", valid_draws),
+    from services.integrated_design import goal as design_goal
+
+    checks = (("target_lole_h", valid_lole), (design_goal.FIELD, design_goal.valid), ("mc_draws", valid_draws),
               ("site_archetype", valid_archetype),
               ("min_renewable_fraction", valid_fraction),
               ("min_cfe_share", valid_fraction),
