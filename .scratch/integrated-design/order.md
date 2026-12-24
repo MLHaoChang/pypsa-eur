@@ -17,7 +17,7 @@
 | #3155, then #3200, then #3217 | repeated weeks; sources, switchgear line; assumed machines | #3111, #3119 |
 | #3059 | the feedback loop as a job | its own merge |
 | #3228, then #3245 | pages: words, answer | #3119, #3200 |
-| #3101, #3127, #3144 | sourced failure data; 110/33 kV; site facts | #3144: #3121 |
+| #3101, #3144 | sourced failure data; site facts (pages (5), then G1 1b) | #3144: #3121. #3127 (110/33 kV) is on master |
 
 ## 2. Packages
 
@@ -42,7 +42,7 @@
 | beside | 32, full year | reader is #3155 | GK A2 for the next slices |
 | 3 | 17 part 2, microgrid on P0's run | | 01's PR 2, 37 |
 | 4 | 05, one function for the reliability of a design | | 01, 02 (G4), 04 |
-| 4 | 06, units on offer | small price PR after #3127 | 01, 02 (G4), 30 |
+| 4 | 06, units on offer | price PR (33/11 kV) next | 01, 02 (G4), 30 |
 | 5 | 08, the search | | 05, 06, E6-15 |
 | 5 | 07, load flow in the outage states | | 05, 37, network issue 02 |
 | 5 | 09, grid checks on the chosen design | | 01, the joint choice of electrical assets |

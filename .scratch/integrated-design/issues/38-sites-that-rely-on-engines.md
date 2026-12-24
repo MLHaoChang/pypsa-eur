@@ -38,6 +38,7 @@ Bad end, h/yr, goal 3; second type = half way between A and B; both boards split
 
 - **Both batteries fail too, each 1,008 h/yr, all of it down** (GK A2): `../repro/microgrid_batteries.py`. With batteries that never fail 5 diesels would read 2.07.
 - **Where a second type pays:** staged data centre yes; microgrids perhaps, it saves one diesel; one-year data centre no, as long as the gas supply is good enough. So it is offered, and the search decides by cost.
+- **The data centres' costs are on the old engine price** (581 EUR/kW, 165 EUR/MWh, #3275 @e33ccb90); rerun with ENGINE-PRICE-1 is open. The microgrids' do not change.
 - Checked by GK A2: hours of the one-year data centre, the staged one in 2027, the engine part on the one-year microgrid. Not checked: staged microgrid, costs.
 - Good case (library's normal values): every design above 0.3 to 0.7 h/yr. `../repro/on_the_plan.py`.
 
