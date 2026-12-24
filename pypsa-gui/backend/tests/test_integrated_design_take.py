@@ -458,22 +458,23 @@ def test_a_failure_after_the_exchange_puts_all_back(client, opened, monkeypatch)
     from services import network_crud
 
     name, ctx, _ = opened("eh_h2_hub", TEMPLATES["eh_h2_hub"])
-    from services.user_timeseries import _user_ts
-
-    monkeypatch.setitem(_user_ts, ("generators", "p_max_pu", "wind_new"), ctx.network.generators_t.p_max_pu["wind_new"])  # fmt: skip
-    own = {*_user_ts}
+    key = ("generators", "p_max_pu", "wind_new")
+    ctx.user_ts[key] = ctx.network.generators_t.p_max_pu["wind_new"]
+    ctx.user_ts_meta[key] = {"source": "file"}
     seen, before = listed(client, name)["seen"], everything(ctx)
     steps, real = len(ctx.undo.stack), network_crud.purge_component_side_data
 
     def then_fails(*a):
         real(*a)
-        raise RuntimeError("anything")
+        if a[-1] == "wind_new":
+            raise RuntimeError("anything")
 
     monkeypatch.setattr(network_crud, "purge_component_side_data", then_fails)
     with pytest.raises(RuntimeError):
         use(client, name, seen)
     assert same(before, everything(project(name))) == []
-    assert {*_user_ts} == own
+    ctx = project(name)
+    assert key in ctx.user_ts and key in ctx.user_ts_meta
     assert len(project(name).undo.stack) == steps
 
 

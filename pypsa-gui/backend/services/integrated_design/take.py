@@ -719,11 +719,11 @@ def _exchange(ctx, project_dir, plan: Plan, files: Mapping[str, str | None]) -> 
     """The network, the settings and the file of ``plan``; as they were when one of them fails."""
     from services import network_crud
     from services.pypsa_service import PyPSAService
-    from services.user_timeseries import _user_ts, _user_ts_lock
+    from services.user_timeseries import _user_ts_lock
 
     network, config = ctx.network, ctx.solver_state["solver_config"]
     with _user_ts_lock:
-        series = _user_ts.copy()
+        series = [(x, dict(x)) for x in (ctx.user_ts, ctx.user_ts_meta)]
     n = built(network, plan)
     with _island_lock(project_dir):
         if _files_of(project_dir) != files:
@@ -748,7 +748,8 @@ def _exchange(ctx, project_dir, plan: Plan, files: Mapping[str, str | None]) -> 
             with PyPSAService.get_solver_state_lock():
                 ctx.solver_state["solver_config"] = config
             with _user_ts_lock:
-                _user_ts.update(series)
+                for now, was in series:
+                    now.update(was)
             if plan.island is not None:
                 _write_island(project_dir, island)
             raise
