@@ -648,6 +648,11 @@ SOLVES = {
         "unreachable",
     ): 1,  # the solved model again, its rows still in it
     ("services/ac_pf_service.py", "_flow_and_capture"): 1,  # a power flow
+    # Under every solve above: linopy's own, whose model already holds the schedule's rows.
+    ("services/solver/module_stages.py", "install"): 2,
+    ("services/solver/module_stages.py", "solve"): 1,
+    # Not a network's solve: the dispatch of one simulated outage, over a finished plan.
+    ("services/adequacy/product_dispatch.py", "_in_steps"): 8,
     # Not a network's solve: numpy's, and the runner a fork's stage is given.
     ("services/adequacy/mc.py", "ctmc_stationary"): 1,
     ("services/study_chain/bundle_chain.py", "_run_planning"): 1,
