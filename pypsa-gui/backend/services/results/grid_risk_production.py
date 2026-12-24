@@ -547,6 +547,17 @@ def _fold(products) -> tuple:
     return t, eur if t is not None else None, ef
 
 
+def _beside(products) -> dict:
+    """What stands beside an N-1 row's tonnes: all the output lost, and the tonnes with every outage of exactly the
+    mean length (`process_loss.expected_outage_loss`), None when any product's is."""
+    out = {}
+    for key, field in (("gross_t_per_year", "gross_t_per_year"),
+                       ("t_per_year_at_mean_length", "lost_t_per_year_at_mean_length")):
+        parts = [p.get(field) for p in products]
+        out[key] = None if None in parts else sum(parts)
+    return out
+
+
 def _n_1(n, lost_load, periods) -> dict:
     src = [NETWORK_FILE]
     feeding, rows, flags, skipped, refused = [], [], [], [], []
@@ -575,12 +586,9 @@ def _n_1(n, lost_load, periods) -> dict:
                         "occurrence_per_year": v["occurrence_per_year"],
                         "outage_hours": v["outage_hours"],
                         "products": v["products"],
-                        "flags": [  # a copy: the screen's list is never changed
-                            *v["flags"],
-                            *([LOWER_BOUND] if v.get("bound") == "lower" else []),
-                        ],
-                        **({"bound": v["bound"]} if "bound" in v else {}),
+                        "flags": list(v["flags"]),  # a copy: the screen's list is never changed
                         **_cell(*_fold(v["products"])),
+                        **_beside(v["products"]),
                     }
                     for k, v in res["by_period"].items()
                 },
@@ -610,13 +618,6 @@ def _n_1(n, lost_load, periods) -> dict:
         cells = [r["by_period"].get(k) or {} for r in rows]
         # One fold over every product of every row, in row order: never the sum of the row sums (float order).
         by_period[k] = _cell(*_fold(p for c in cells for p in c.get("products", [])))
-        # The screen bounds a cell only when the outage is longer than the period: the line names that reason.
-        flags += [
-            f
-            for c in cells
-            if c.get("bound") == "lower"
-            for f in (PL.OUTAGE_LONGER_THAN_PERIOD, LOWER_BOUND)
-        ]
     return _line(
         "n_1",
         source_files=src,
@@ -625,7 +626,9 @@ def _n_1(n, lost_load, periods) -> dict:
         rows=rows,
         basis="the process-loss screen's expected outage loss per site transformer: events per year = year "
         "hours × outage rate / repair time, each event the mean undelivered tonnes over every start "
-        "hour of the solved dispatch, with inventory credited"
+        "hour of the solved dispatch, with inventory credited. Assumed: the outages' lengths are spread around the "
+        "repair time, with the same chance of a repair in every hour, and the solved weeks repeat. What the units "
+        "catch up later is not counted"
         + (
             f". It covers only the transformers listed. Not counted: {', '.join(skipped)} (no outage rate, "
             "no repair time or no process unit behind it)"

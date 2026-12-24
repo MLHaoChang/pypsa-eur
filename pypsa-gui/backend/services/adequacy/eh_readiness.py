@@ -84,6 +84,15 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
 
             return 0, "exact", "no Class-B Link evaluated; " + refused_list_text(
                 ctx["class_b"]["basis_refused"])
+        from services.adequacy.sweep import SIZE_NOT_KNOWN, unsized_text
+
+        unsized = ctx["class_b"].get("unsized") or []
+        # The study solves before it ranks, so a Link that no solve has sized yet can still get its own solve.
+        open_ = sum(1 for e in unsized if e["code"] == SIZE_NOT_KNOWN)
+        if open_:
+            return S.fmea_solve_cost(k + open_), "upper_bound", None
+        if not k and unsized:
+            return 0, "exact", f"no Class-B Link evaluated; {unsized_text(unsized)}"
         if not k:
             return 0, "exact", "no Class-B-eligible Links (no outage data)"
         return S.fmea_solve_cost(k), "exact", None
@@ -383,6 +392,8 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
         class_b["k"] = len(contingencies)
         if refused:  # LG-13c: named, the key only when there is one
             class_b["basis_refused"] = refused
+        if unsized := sw.class_b_unsized(fcopy):
+            class_b["unsized"] = unsized
     except sw.SweepBudgetError as exc:
         class_b["error"] = str(exc)
 

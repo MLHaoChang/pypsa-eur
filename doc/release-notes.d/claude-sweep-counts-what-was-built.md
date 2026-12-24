@@ -1,0 +1,5 @@
+* Fix(pypsa-gui): The ranking of link outages includes every link that the solve sized. Until now a link that starts at 0 MW was left out without a word, however large the solve built it. A link that still has no size is named with the reason: not built, not solved yet, or 0 MW. An earlier energy hub study with such a link reads as out of date; run it again to correct it.
+
+* Fix(pypsa-gui): The lost production of a link outage is read from the plan itself. The ranking used to read it from the last outage it had tried, which could double the tonnes of another link.
+
+* Fix(pypsa-gui): Lost production counts that some repairs take longer than the average. A tank as large as one average repair used to cover every outage; now the longer ones lose what comes after the tank is empty. The figure assumes that a repair is equally likely to end in every hour, and the result page and the report show beside it all the output lost and the figure if every outage lasted the repair time exactly. An outage longer than the modelled weeks is counted to its end, and what is bought in during the outage counts as delivered.

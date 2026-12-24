@@ -287,6 +287,7 @@ it('says a stopped sweep is stopped, and says it only then', async () => {
   renderTab()
   await screen.findByText('g1')
   expect(screen.queryByTestId('sweep-aborted')).toBeNull()
+  expect(screen.queryByTestId('sweep-unsized')).toBeNull()
   cleanup()
 
   vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
@@ -295,6 +296,17 @@ it('says a stopped sweep is stopped, and says it only then', async () => {
   const note = (await screen.findByTestId('sweep-aborted')).textContent ?? ''
   expect(note).toMatch(/stopped/i)
   expect(note).toMatch(/absent, not harmless/i)
+})
+
+// E4-17: a link with outage data and no size used to be missing from the table without a word.
+it('names the links the sweep did not test, with the reason', async () => {
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+    per_mode: [COMPUTED], sweep_status: 'done', sweep_error: null,
+    sweep_unsized: [{ name: 'cable 2', code: 'not_built', reason: 'the last solve did not build it' },
+      { name: 'cable 3', code: 'no_capacity', reason: 'its capacity is 0 MW' }] })
+  renderTab()
+  expect((await screen.findByTestId('sweep-unsized')).textContent)
+    .toBe('Not tested: cable 2 (the last solve did not build it); cable 3 (its capacity is 0 MW).')
 })
 
 // template-e2e 59 (GK A (53) @15a43dfb ask 1): the sweep runs on a private

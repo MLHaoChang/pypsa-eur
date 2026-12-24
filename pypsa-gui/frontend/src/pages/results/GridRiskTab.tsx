@@ -51,8 +51,8 @@ const FLAG_WORDS: Record<string, string> = {
   stale: 'out of date',
   lost_production_value_missing: 'no lost-production value',
   several_shortfall_products: 'several products, so the EUR cannot be given one value',
-  outage_longer_than_period: 'the outage is longer than the period, so this is a lower bound',
   feedstock_inventory_not_credited: 'feedstock tanks are not credited',
+  tank_level_not_repeating: 'a tank ends the period at another level than it starts from, though the period is taken to repeat',
   mttr_missing: 'no mean time to repair',
   lost_production_capture_stale: 'the network changed since the solve',
   role_from_name: 'the shortfall is read from its name',
@@ -159,7 +159,7 @@ function LineTile({ line, period, eurTarget, mode }: {
           {line.status === 'partial' && (
             <span className="inline-flex flex-wrap items-baseline gap-1.5">
               <Tag tone="warn">lower bound</Tag>
-              <span className="text-[11px] text-muted">{boundReason(line.flags)}</span>
+              <span className="text-[11px] text-muted">some units are not known</span>
             </span>
           )}
         </>
@@ -221,16 +221,11 @@ function stampWords(stamp: Record<string, string>): string {
   return parts.join(', ')
 }
 
-/** A line's or sub-row's flags, once each. A bound from an outage longer than the period is not one from unknown units, so
- *  the generic lower-bound words are left out beside it (the data keeps both). */
-export function subRowFlags(flags: string[]): string[] {
-  const out = [...new Set(flags)]
-  return out.includes('outage_longer_than_period') ? out.filter(f => f !== 'lower_bound') : out
-}
-
-/** Why a line is a lower bound, in the report's words (`chapters._bound_reason`). */
-export function boundReason(flags: string[]): string {
-  return flags.includes('outage_longer_than_period') ? 'the outage is longer than the period' : 'some units are not known'
+/** What stands beside an N-1 row's tonnes, in the report's words (`chapters.GRID_RISK_BESIDE_WORDS`). */
+export function besideWords(cell: Record<string, unknown> | undefined): string[] {
+  return ([['gross_t_per_year', 'all output lost'],
+    ['t_per_year_at_mean_length', 'if every outage lasted the repair time exactly']] as const)
+    .flatMap(([k, words]) => typeof cell?.[k] === 'number' ? [`${words}: ${fmtTonnesYear(cell[k])}`] : [])
 }
 
 function ExpertTable({ lines, period }: { lines: GridRiskLine[]; period: string }) {
@@ -238,14 +233,14 @@ function ExpertTable({ lines, period }: { lines: GridRiskLine[]; period: string 
   const td = 'px-2 py-1 align-top text-[11px] text-text'
   const rows: Array<{ key: string; line: GridRiskLine; label: string; cell: Partial<GridRiskCell> | undefined; flags: string[]; sub: boolean }> = []
   for (const line of lines) {
-    rows.push({ key: line.key, line, label: line.label, cell: line.by_period[period], flags: subRowFlags(line.flags), sub: false })
+    rows.push({ key: line.key, line, label: line.label, cell: line.by_period[period], flags: [...new Set(line.flags)], sub: false })
     // The island's two rows, and one row per N-1 site transformer, in the backend's order; never under a missing line.
     if ((line.key === 'island' || line.key === 'n_1') && line.status !== 'missing') {
       for (const r of line.rows) {
         const cell = r.by_period[period]
         const periodFlags = Array.isArray(cell?.flags) ? (cell.flags as string[]) : []
         rows.push({ key: `${line.key}-${r.key}`, line, label: r.label, cell: cell as Partial<GridRiskCell> | undefined,
-          flags: subRowFlags([...r.flags, ...periodFlags]), sub: true })
+          flags: [...new Set([...r.flags, ...periodFlags])], sub: true })
       }
     }
   }
@@ -268,7 +263,8 @@ function ExpertTable({ lines, period }: { lines: GridRiskLine[]; period: string 
                 <td className={`${td} tabular-nums whitespace-nowrap`}>{eur}</td>
                 <td className={td}>{sub ? '' : statusWords(line)}</td>
                 <td className={`${td} max-w-[22rem] text-muted`}>{sub ? '' : (line.basis || line.missing.join('; '))}</td>
-                <td className={`${td} text-muted`}>{flags.filter(f => f !== 'stale').map(flagWords).join('; ')}</td>
+                <td className={`${td} text-muted`}>{[...(sub ? besideWords(cell as Record<string, unknown> | undefined) : []),
+                  ...flags.filter(f => f !== 'stale').map(flagWords)].join('; ')}</td>
                 <td className={`${td} text-muted`}>
                   {sub ? '' : <>{line.source_files.join(', ')}{Object.keys(line.stamp).length > 0 &&
                     <span className="block">{stampWords(line.stamp)}</span>}</>}

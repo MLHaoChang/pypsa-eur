@@ -1340,8 +1340,11 @@ def _stage_fmea_top(st: _Study) -> None:
     from services.adequacy.occurrence import refused_list_text
 
     refused_note = f"; {refused_list_text(refused)}" if refused else ""
+    if unsized := sw.class_b_unsized(fcopy):
+        named["unsized"] = unsized
+        refused_note += f"; {sw.unsized_text(unsized)}"
     if k == 0:
-        if refused:
+        if named:
             return _not_established(
                 f"no Class-B Link evaluated{refused_note}", named=named)
         return _not_established(

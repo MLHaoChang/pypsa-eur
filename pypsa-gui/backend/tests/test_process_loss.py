@@ -66,10 +66,12 @@ def test_a_process_critical_stop_loses_the_outage_plus_its_restart_less_the_tank
 
 
 def test_undelivered_tonnes_follow_the_delivery_not_the_production_when_the_tank_fills():
-    """The unit makes more than is delivered (the tank is filling): what the offtake misses is the delivery
-    in the window less the tank, not the production lost (gatekeeper)."""
+    """The unit makes more than is delivered, so the plan fills the tank by the difference: what the offtake misses is
+    the delivery in the window less the tank, not the production lost (gatekeeper)."""
     delivery = 0.75 * RATE_MWH
-    p = _one(outage_loss(_net(delivery=delivery), None, 5, 12.0), "products")
+    n = _net(delivery=delivery)
+    n.stores_t.e["tank"] = 100.0 + 0.25 * RATE_MWH * ((np.arange(H) - 4.0) % H)     # 100 when the outage starts at 5
+    p = _one(outage_loss(n, None, 5, 12.0), "products")
     assert p["undelivered_t"] == pytest.approx((20 * delivery - 100.0) / MWH_PER_T)
     assert p["undelivered_t"] < 20 * RATE_MWH / MWH_PER_T - 100.0 / MWH_PER_T
 
@@ -136,9 +138,9 @@ def test_units_on_one_tank_are_capped_together():
     r = outage_loss(n, None, 5, 12.0)
     (p,) = r["products"]
     assert p["undelivered_t"] == pytest.approx((2 * 20 * RATE_MWH - 200.0) / MWH_PER_T)
-    # Only one stops: the other keeps running and its output counts against the delivery.
+    # Only one stops: the other keeps running and its output still reaches the delivery.
     one = _one(outage_loss(n, None, 5, 12.0, units=["hb"]), "products")
-    assert one["running_t"] == pytest.approx(20 * RATE_MWH / MWH_PER_T)
+    assert one["gross_t"] == pytest.approx(20 * RATE_MWH / MWH_PER_T)
     assert one["undelivered_t"] == pytest.approx((20 * RATE_MWH - 200.0) / MWH_PER_T)
 
 
@@ -299,12 +301,156 @@ def test_the_expected_loss_is_the_mean_event_times_the_occurrence_on_the_years_o
     assert "supplied" not in out["source_set"] and "StorageUnits" in out["source_set"]
 
 
-def test_an_outage_longer_than_the_period_is_one_cycle_and_flagged():
+def test_an_outage_longer_than_the_period_runs_on_into_the_next_one():
+    """100 h on a period of 24 h: the week repeats, so every hour of it counts (E4-16; it was cut to one cycle)."""
     n = _supplied(_period_net(2027))
     p = expected_outage_loss(n, "imp", 100.0, 0.001)["by_period"]["2027"]
-    assert p["outage_hours"] == float(H) and p["flags"] == ["outage_longer_than_period"]
-    assert p["bound"] == "lower"                 # each further cycle loses at least the first's: at least this
-    assert "bound" not in expected_outage_loss(n, "imp", 12.0, 0.001)["by_period"]["2027"]
+    assert p["outage_hours"] == 100.0 and p["flags"] == []
+    (row,) = p["products"]
+    occ = 8760.0 * 0.001 / 100.0
+    fixed = (108 * RATE_MWH - 100.0) / MWH_PER_T                                  # 100 h, then the 8 h restart
+    assert row["lost_t_per_year_at_mean_length"] == pytest.approx(occ * fixed)
+    assert row["gross_t_per_year"] == pytest.approx(occ * 108 * RATE_MWH / MWH_PER_T)
+
+
+# ── the spread of the outage's length over the tank (E4-16) ────────────────
+
+
+def _units_net(units, *, tank, deliver=5.0, buy_in=False):
+    """`units` = {name: its restart in hours}, each making 5 t/h (a product counted in tonnes) behind the import, with
+    a level tank of `tank` tonnes."""
+    n = _supplied(_net(output=5.0, delivery=deliver, level=tank))
+    n.buses.loc["nh3", ["unit", "mwh_per_t"]] = ["t", float("nan")]
+    n.links.loc["hb", ["criticality_tier", "min_down_time"]] = ["process_critical", units.pop("hb")]
+    for u, restart in units.items():
+        n.add("Link", u, bus0="hub", bus1="nh3", p_nom=10.0, min_down_time=restart)
+        n.links.loc[u, ["eh_process", "criticality_tier"]] = [True, "process_critical"]
+        n.links_t.p1[u] = -5.0
+    if buy_in:
+        n.add("Generator", "bought", bus="nh3", p_nom=5.0)
+        n.generators.loc["bought", "process_role"] = "buy_in"
+        n.generators_t.p["bought"] = 5.0
+    return n
+
+
+def _event(n, mttr=24.0):
+    out = expected_outage_loss(n, "imp", mttr, 0.01)
+    (row,) = out["by_period"]["_"]["products"]
+    occ = out["by_period"]["_"]["occurrence_per_year"]
+    return row["undelivered_t_per_event"], row["lost_t_per_year_at_mean_length"] / occ, row["gross_t_per_year"] / occ
+
+
+@pytest.mark.parametrize("restart, spread, fixed", [
+    (0, 120.0 * np.exp(-1.0), 0.0),        # 5 t/h x 24 h x exp(-24 / 24): 44.1 t
+    (6, 120.0 * np.exp(-0.75), 30.0),      # empty after 24 h, so 18 h of outage and the 6 h restart: 56.7 t
+])
+def test_a_tank_of_one_mean_repair_time_does_not_cover_every_outage(restart, spread, fixed):
+    """GK: one unit of 5 t/h, a tank of 120 t, repair time 24 h. The average outage just empties the tank, the longer
+    ones lose what comes after."""
+    lost, at_mean, gross = _event(_units_net({"hb": restart}, tank=120.0))
+    assert lost == pytest.approx(spread, rel=1e-5)
+    assert at_mean == pytest.approx(fixed, abs=1e-9)
+    assert gross == pytest.approx(5.0 * (24.0 + restart))
+
+
+@pytest.mark.parametrize("second, lost", [(12, 240.0), (0, None)])
+def test_units_that_come_back_at_different_times_share_the_tank_until_the_last(second, lost):
+    """GK: two units of 5 t/h, a tank of 60 t. With one back after the repair and one 12 h later, 24 h x 10 t/h + 12 h
+    x 5 t/h less the tank is 240 t. It is the same on average: 12 h at 5 t/h empty the tank after the shortest
+    outage too."""
+    lost_, at_mean, gross = _event(_units_net({"hb": 0, "hb2": second}, tank=60.0, deliver=10.0))
+    if lost is not None:
+        assert (lost_, at_mean, gross) == (pytest.approx(lost), pytest.approx(lost), pytest.approx(300.0))
+    else:                                  # both back at the repair: the tank covers the first 6 h
+        assert lost_ == pytest.approx(240.0 * np.exp(-6.0 / 24.0), rel=1e-5)
+        assert at_mean == pytest.approx(180.0)
+
+
+def test_two_units_that_both_restart_lose_the_restart_of_both():
+    assert _event(_units_net({"hb": 12, "hb2": 12}, tank=60.0, deliver=10.0))[0] == pytest.approx(300.0)
+
+
+def test_what_is_bought_in_still_arrives():
+    """A buy-in on the product delivers 5 of the 10 t/h: the outage loses the unit's own 5 t/h, not the whole."""
+    lost, at_mean, _ = _event(_units_net({"hb": 0}, tank=0.0, deliver=10.0, buy_in=True))
+    assert (lost, at_mean) == (pytest.approx(120.0), pytest.approx(120.0))
+
+
+def _step_by_step(output, restart, level, w, start, hours, dt=0.01):
+    """The tank's lag in small steps, written out without the code's own formula."""
+    T, hour, k, down = len(w), 0.0, 0, []
+    ends = 0.0
+    while ends < hours - 1e-9:
+        ends += w[(start + k) % T]
+        k += 1
+    for r in restart:
+        down.append(hours + sum(w[(start + k + i) % T] for i in range(r)))
+    lag = lost = 0.0
+    at, before = 0, level[(start - 1) % T]
+    while hour < max(down) - 1e-9:
+        width, after = w[(start + at) % T], level[(start + at) % T]
+        for i in range(round(width / dt)):
+            now = hour + (i + 0.5) * dt
+            lag += sum(o[(start + at) % T] * dt for o, d in zip(output, down) if now < d)
+            planned = before + (after - before) * (i + 1) * dt / width
+            if lag > planned and now < max(down):
+                lost, lag = lost + lag - planned, planned
+        hour, before, at = hour + width, after, at + 1
+    return lost
+
+
+def test_the_loss_follows_the_tank_step_by_step_on_an_uneven_plan():
+    from services.adequacy.process_loss import _Lag
+
+    rng = np.random.default_rng(4)
+    w = rng.choice([1.0, 2.0, 3.0], 10)
+    output, level = rng.uniform(0.0, 5.0, (2, 10)), rng.uniform(0.0, 40.0, 10)
+    lag = _Lag(output, [0, 3], level, w)
+    cases = [(s, h) for s in (0, 4, 9) for h in (0.5, 7.0, 26.0, 70.0)]
+    got = [lag.of(s, h)[0] for s, h in cases]
+    assert got == pytest.approx([_step_by_step(output, [0, 3], level, w, s, h) for s, h in cases], abs=0.06)
+    assert min(got) < 10.0 < 100.0 < max(got)
+    # The mean over the lengths, against the lengths themselves at 4,000 even shares of the chance.
+    lengths = -30.0 * np.log1p(-(np.arange(4000) + 0.5) / 4000)
+    for s in (0, 4):
+        assert lag.mean(s, 30.0)[0] == pytest.approx(np.mean([lag.of(s, h)[0] for h in lengths]), rel=2e-3)
+
+
+def test_a_long_repair_beyond_every_cycle_looked_at_is_counted_to_its_end():
+    """Repair 500 h on a day that repeats, a tank of 24 h: 5 t/h x 500 h x exp(-24 / 500)."""
+    lost = _event(_units_net({"hb": 0}, tank=120.0), mttr=500.0)[0]
+    assert lost == pytest.approx(2500.0 * np.exp(-24.0 / 500.0), rel=1e-5)
+
+
+def test_a_very_short_repair_works():
+    assert _event(_units_net({"hb": 0}, tank=0.0), mttr=0.02)[0] == pytest.approx(0.1, rel=1e-5)
+
+
+def test_a_tank_that_does_not_end_where_it_starts_is_named():
+    from services.adequacy.process_loss import TANK_NOT_REPEATING
+
+    n = _units_net({"hb": 0}, tank=120.0)
+    def flags():
+        return expected_outage_loss(n, "imp", 24.0, 0.01)["by_period"]["_"]["flags"]
+
+    assert flags() == []
+    # Filled from 0 to 120 t in the first hour, and 120 t at the end.
+    n.stores_t.p["tank"] = [-120.0] + [0.0] * (H - 1)
+    assert flags() == [TANK_NOT_REPEATING]
+    # 1 % an hour is lost and made up for: it starts from 120 t as well.
+    n.stores.loc["tank", "standing_loss"] = 0.01
+    n.stores_t.p["tank"] = -1.2
+    assert flags() == []
+
+
+def test_a_link_the_solver_left_a_trace_of_is_no_path():
+    """The sweep's frozen solve may put 1e-6 MW on a link that was never built: not a second supply."""
+    n = _supplied(_net())
+    n.add("Link", "imp2", bus0="grid", bus1="hub", p_nom_extendable=True)
+    n.links.loc["imp2", ["eh_process", "criticality_tier", "p_nom_opt"]] = [False, "", 1e-6]
+    assert units_cut_off(n, "imp") == ["hb"]
+    n.links.loc["imp2", "p_nom_opt"] = 1.0
+    assert units_cut_off(n, "imp") == []
 
 
 def test_no_unit_cut_off_gives_no_period_rows():
@@ -321,17 +467,43 @@ def test_a_solves_own_lost_production_per_product():
     assert lost_production_summary(_net(value=None)) == []     # no shortfall, no bus value: nothing to report
 
 
-def test_the_sweep_row_is_not_established_without_the_base_dispatch():
-    from services.adequacy.sweep import _process_loss_rows
+@pytest.mark.live_solve
+@pytest.mark.parametrize("order", [("1", "2"), ("2", "1")])
+def test_the_sweeps_lost_production_reads_the_base_dispatch_whatever_the_order(reset_backend, order):
+    """E4-16: two units of 2.5 t/h, each behind its own transformer (out 1 % of the time), delivery 5 t/h. Either
+    transformer loses its own unit: 0.01 x 8760 h x 2.5 t/h = 219 t/yr at 800 EUR/t. The app sweeps a private copy
+    (`restore_base=False`), so after the sweep the network holds the last outage's dispatch."""
+    import threading
 
-    n = _supplied(_net())
-    rows = [{"failure_mode": {}, "meta": {"name": "imp", "mttr_hours": 12.0, "q": 0.001}},
-            {"failure_mode": None, "meta": {"name": "imp"}}]
-    _process_loss_rows(n, rows, restored=False)
-    assert rows[0]["process_loss"] == {"status": "not_established", "reason": "base_not_restored"}
-    assert "process_loss" not in rows[1]
-    _process_loss_rows(n, rows, restored=True)
-    assert rows[0]["process_loss"]["status"] == "ok" and rows[0]["process_loss"]["stopped_units"] == ["hb"]
+    from services.adequacy.sweep import run_class_b_sweep
+    from services.solver_service import SolverConfig
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2035-01-01", periods=H, freq="h"))
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Bus", "nh3", carrier="NH3", unit="MWh")
+    n.add("Generator", "supply", bus="grid", p_nom=100.0, marginal_cost=50.0)
+    for k in order:
+        n.add("Bus", "hub" + k, carrier="AC")
+        n.add("Link", "xfmr" + k, bus0="grid", bus1="hub" + k, p_nom=20.0)
+    for k in order:
+        n.add("Link", "unit" + k, bus0="hub" + k, bus1="nh3", p_nom=5.0, efficiency=2.5)
+    feeds = n.links.index.str.startswith("xfmr")
+    n.links["outage_rate_value"] = np.where(feeds, 0.01, np.nan)
+    n.links["mttr_hours"] = np.where(feeds, 24.0, np.nan)
+    n.links["eh_process"] = ~feeds
+    n.links["criticality_tier"] = np.where(feeds, "", "process_flexible")
+    n.buses["mwh_per_t"] = [5.0 if b == "nh3" else float("nan") for b in n.buses.index]
+    n.add("Load", "delivery", bus="nh3", p_set=25.0)
+    n.add("Generator", "short", bus="nh3", p_nom=1000.0, marginal_cost=160.0)
+    n.generators["process_role"] = ["", "shortfall"]
+    rows, restore = run_class_b_sweep(n, threading.Lock(), SolverConfig(voll=3000.0), restore_base=False)
+    assert restore["base_restored"] is None
+    got = {r["meta"]["name"]: r["process_loss"]["by_period"]["_"]["products"][0] for r in rows}
+    assert set(got) == {"xfmr1", "xfmr2"}
+    for row in got.values():
+        assert row["lost_t_per_year"] == pytest.approx(219.0, rel=1e-6)
+        assert row["lost_eur_per_year"] == pytest.approx(219.0 * 800.0, rel=1e-6)
 
 
 @pytest.mark.live_solve

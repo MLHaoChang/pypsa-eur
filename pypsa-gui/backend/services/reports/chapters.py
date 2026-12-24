@@ -636,8 +636,9 @@ GRID_RISK_FLAG_WORDS = {
     "stale": "out of date",
     "lost_production_value_missing": "no lost-production value",
     "several_shortfall_products": "several products, so the EUR cannot be given one value",
-    "outage_longer_than_period": "the outage is longer than the period, so this is a lower bound",
     "feedstock_inventory_not_credited": "feedstock tanks are not credited",
+    "tank_level_not_repeating": "a tank ends the period at another level than it starts from, though the period is "
+                                "taken to repeat",
     "mttr_missing": "no mean time to repair",
     "lost_production_capture_stale": "the network changed since the solve",
     "role_from_name": "the shortfall is read from its name",
@@ -719,18 +720,23 @@ def _grid_risk_cell(c: Any) -> dict:
 
 
 def _grid_risk_row_cell(c: Any) -> dict:
-    """A sub-row's cell; an N-1 row also keeps its period's flags (a lower bound is per period)."""
+    """A sub-row's cell; an N-1 row also keeps its period's flags."""
     cell = _grid_risk_cell(c)
     if isinstance(c, dict) and isinstance(c.get("flags"), list):
         cell["flags"] = list(c["flags"])
+    if isinstance(c, dict):
+        cell.update({k: _num(c[k]) for k in GRID_RISK_BESIDE_WORDS if _num(c.get(k)) is not None})
     return cell
 
 
-def _sub_row_flags(flags: list[str]) -> list[str]:
-    """A line's or sub-row's flags to word, once each. A bound from an outage longer than the period is not one from
-    unknown units, so the generic lower-bound words are left out beside it (the tab's `subRowFlags`)."""
-    out = list(dict.fromkeys(flags))
-    return [f for f in out if f != "lower_bound"] if "outage_longer_than_period" in out else out
+#: The figures beside an N-1 row's tonnes, in the tab's words (`besideWords`).
+GRID_RISK_BESIDE_WORDS = {"gross_t_per_year": "all output lost",
+                          "t_per_year_at_mean_length": "if every outage lasted the repair time exactly"}
+
+
+def grid_risk_beside(cell: dict | None) -> list[str]:
+    return [f"{words}: {fmt_tonnes_year(cell[k])}" for k, words in GRID_RISK_BESIDE_WORDS.items()
+            if (cell or {}).get(k) is not None]
 
 
 #: The lines whose rows the table lists under them (the island's two, one per N-1 site transformer).
@@ -821,15 +827,15 @@ def grid_risk_table(payload: dict, source_path: str):
             stamp = _stamp_words(ln["stamp"])
             if stamp:
                 source = f"{source} ({stamp})"
-            notes = "; ".join(grid_risk_flag_words(f) for f in _sub_row_flags(ln["flags"]) if f != "stale")
+            notes = "; ".join(grid_risk_flag_words(f) for f in dict.fromkeys(ln["flags"]) if f != "stale")
             rows.append([*lead, F.fmt_text(ln["label"]), t, eur, _grid_risk_status(ln), notes, source])
             if ln["key"] in GRID_RISK_SUB_ROW_LINES and missing is None:
                 for r in ln["rows"]:
                     rc = r["by_period"].get(p)
                     rt, reur = _grid_risk_values(rc)
-                    rflags = _sub_row_flags([*r["flags"], *((rc or {}).get("flags") or [])])
+                    rflags = dict.fromkeys([*r["flags"], *((rc or {}).get("flags") or [])])
                     rows.append([*lead, f"– {r['label']}", rt, reur, "",
-                                 "; ".join(grid_risk_flag_words(f) for f in rflags), ""])
+                                 "; ".join([*grid_risk_beside(rc), *(grid_risk_flag_words(f) for f in rflags)]), ""])
         tt, teur = _grid_risk_values(payload["total"]["by_period"].get(p))
         status = "upper bound" + (", incomplete" if payload["total"]["incomplete"] else "")
         rows.append([*lead, "Total", tt, teur, status, "the lines may overlap", ""])
@@ -837,12 +843,6 @@ def grid_risk_table(payload: dict, source_path: str):
     return EvidenceTable(table_id=GRID_RISK, columns=columns, rows=rows,
                          caption="Grid risk to production: lost tonnes, then EUR, per year",
                          source_path=f"{source_path}/lines")
-
-
-def _bound_reason(flags: list[str]) -> str:
-    """Why a line is a lower bound, in the tile's words (the tab's `boundReason`)."""
-    return ("the outage is longer than the period" if "outage_longer_than_period" in flags
-            else "some units are not known")
 
 
 def grid_risk_disclosures(payload: dict) -> list[str]:
@@ -856,7 +856,7 @@ def grid_risk_disclosures(payload: dict) -> list[str]:
         out.append(f"{head}: incomplete, {n} {'line is' if n == 1 else 'lines are'} missing ("
                    + "; ".join(f"{ln['label']}: Missing: {', '.join(ln['missing_words'] or ['input'])}"
                                for ln in missing) + "). A missing line is not 0.")
-    partial = [f"{ln['label']} ({_bound_reason(ln['flags'])})" for ln in lines if ln["status"] == "partial"]
+    partial = [f"{ln['label']} (some units are not known)" for ln in lines if ln["status"] == "partial"]
     if partial:
         out.append(f"{head}: lower bound for {' · '.join(partial)}.")
     stale = [ln["label"] for ln in lines if ln["stale"]]

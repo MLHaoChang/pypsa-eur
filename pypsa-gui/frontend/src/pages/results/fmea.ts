@@ -34,6 +34,9 @@ export interface ModesPayload {
    *  sweep started (it runs on a copy, so edits are allowed during it);
    *  null: no finished sweep, or cannot tell. */
   edited_since_sweep?: boolean | null
+  /** The links with outage data that the last sweep, or the study, did not test because they have no size (E4-17). */
+  sweep_unsized?: Array<{ name: string; code: string; reason: string }> | null
+  study_unsized?: Array<{ name: string; code: string; reason: string }> | null
 }
 
 /**

@@ -432,7 +432,8 @@ def _restore_base_guarded(network, lock, cfg, log_queue, final_state_update):
 def run_contingency_sweep(network, lock, cfg, contingencies: list[dict], *,
                           log_queue=None,
                           final_state_update=None, stop_event=None,
-                          restore_base: bool = True) -> dict:
+                          restore_base: bool = True,
+                          on_base: Callable | None = None) -> dict:
     """
     ``contingencies``: ``[{id, mutate(n) -> undo(), meta}, ...]``. Returns
     ``{"base": {eue_mwh, status}, "contingencies": {id: {delta_eue_mwh,
@@ -444,6 +445,9 @@ def run_contingency_sweep(network, lock, cfg, contingencies: list[dict], *,
     ``restore_base=False`` skips the closing re-solve — ONLY for a caller
     that passes a disposable private copy (Energy Hub study, plan P12 / Q4).
     Every HTTP route keeps the default (pinned by a test).
+
+    ``on_base(network)`` is called once, on the base dispatch: after the
+    sweep's own base solve and before the first contingency writes its own.
     """
     if len(contingencies) > MAX_CONTINGENCIES:
         raise SweepBudgetError(
@@ -490,6 +494,8 @@ def run_contingency_sweep(network, lock, cfg, contingencies: list[dict], *,
                            .get("connection") or {})
             if _conn_facts.get("operational_design_mismatch"):
                 results["base"]["commercial_flags"] = ["operational_design_mismatch"]
+            if on_base is not None:
+                on_base(network)
             for c in contingencies:
                 # Phase 12e: checked BETWEEN contingencies and acted on with a
                 # `break`, never an exception — the closing re-solve below sits
@@ -576,7 +582,8 @@ def basis_refused_entry(name, row) -> dict:
 def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     """
     One contingency per Link with resolvable occurrence data (asset value or
-    carrier default) and positive capacity. Lines/Transformers stay with the
+    carrier default) and positive capacity, the solved size where the solve
+    sizes the Link (``class_b_unsized`` names the others). Lines/Transformers stay with the
     already-shipped SCLOPF machinery (spec §6.2) — this driver covers the
     gap SCLOPF leaves: HVDC / power-to-X links.
 
@@ -602,11 +609,7 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
         row = params.loc[name]
         if row["source"] == "missing":
             continue
-        try:
-            cap = float(links.at[name, "p_nom"])
-        except (TypeError, ValueError):
-            continue
-        if not (math.isfinite(cap) and cap > 0):
+        if _unsized(n, name) is not None:
             continue
         if basis_refusal(row) is not None:
             refused.append(basis_refused_entry(name, row))
@@ -653,32 +656,78 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
         })
     if len(out) > MAX_CLASS_B_LINKS:
         raise SweepBudgetError(
-            f"{len(out)} occurrence-bearing links exceed the class-B budget "
-            f"of {MAX_CLASS_B_LINKS} — clear outage data on minor links or "
-            "run per region"
+            f"{len(out)} links have outage data, and this ranking takes at most "
+            f"{MAX_CLASS_B_LINKS}. Clear the outage data of minor links"
         )
     return out, refused
 
 
-def _process_loss_rows(network, rows, *, restored) -> None:
-    """Grid-to-process ticket 08b: each solved row's lost production per year (`process_loss.expected_outage_loss`,
-    a feed-forward on the base dispatch: the units the outage cuts off, priced at the lost-production value), only on
-    a network with process units. Without the base dispatch (not restored) it is not established, never 0."""
+#: Why a Link with outage data has no contingency of its own (``class_b_unsized``).
+SIZE_NOT_KNOWN = "size_not_known"
+NOT_BUILT = "not_built"
+NO_CAPACITY = "no_capacity"
+_UNSIZED_WORDS = {
+    SIZE_NOT_KNOWN: "its size is not known: solve the plan first",
+    NOT_BUILT: "the last solve did not build it",
+    NO_CAPACITY: "its capacity is 0 MW",
+}
+
+
+def _unsized(n, name) -> str | None:
+    """Why Link ``name`` has no size to take out, or None. A Link the solve sizes is "not built" only once a solve
+    has run it (E4-17)."""
+    from services.adequacy.copt import _is_extendable, solved_capacity
+    from services.adequacy.process_loss import BUILT
+
+    row = n.links.loc[name]
+    if not _is_extendable(row):
+        return None if solved_capacity(row) > 0 else NO_CAPACITY
+    if solved_capacity(row) > BUILT:
+        return None
+    return NOT_BUILT if name in n.links_t.p0.columns else SIZE_NOT_KNOWN
+
+
+def class_b_unsized(n) -> list[dict]:
+    """The Links with outage data that no class-B row covers because they have no size: ``{name, code, reason}``."""
+    from services.adequacy.occurrence import basis_refusal, resolve_outage_params
+
+    if getattr(n, "links", None) is None or n.links.empty:
+        return []
+    params = resolve_outage_params(n, "links")
+    out = []
+    for name in n.links.index:
+        row = params.loc[name]
+        if row["source"] == "missing" or basis_refusal(row) is not None:
+            continue
+        code = _unsized(n, name)
+        if code is not None:
+            out.append({"name": str(name), "code": code, "reason": _UNSIZED_WORDS[code]})
+    return out
+
+
+def unsized_text(entries) -> str:
+    """The Links of ``class_b_unsized`` in one phrase."""
+    return "not tested: " + "; ".join(f"{e['name']} ({e['reason']})" for e in entries)
+
+
+def _process_losses(network, contingencies, stop_event=None) -> dict[str, dict]:
+    """Grid-to-process ticket 08b: each contingency's lost production per year (`process_loss.expected_outage_loss`,
+    a feed-forward on the dispatch ``network`` holds, so the base one: the units the outage cuts off, priced at the
+    lost-production value), only on a network with process units."""
     from services.adequacy.process_loss import expected_outage_loss
     from services.solver.process_uc import process_mask
 
     links = getattr(network, "links", None)
     if links is None or links.empty or not process_mask(links).any():
-        return
-    for row in rows:
-        if row["failure_mode"] is None:
-            continue
-        if restored is False:
-            row["process_loss"] = {"status": "not_established", "reason": "base_not_restored"}
-            continue
-        meta = row["meta"]
-        row["process_loss"] = {"status": "ok", **expected_outage_loss(
+        return {}
+    out = {}
+    for c in contingencies:
+        if stop_event is not None and stop_event.is_set():
+            break
+        meta = c["meta"]
+        out[c["id"]] = {"status": "ok", **expected_outage_loss(
             network, meta["name"], meta["mttr_hours"], meta["q"])}
+    return out
 
 
 def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
@@ -702,6 +751,8 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
     # LG-13c: the Links refused by basis ride out on the second return, the
     # key only when there is one (GK A (38): master's bytes otherwise).
     named = {"basis_refused": refused} if refused else {}
+    if unsized := class_b_unsized(network):
+        named["unsized"] = unsized
     if not contingencies:
         # The 2-tuple on EVERY path. This early return kept the bare list when
         # the rest of the function moved to `(rows, restore)`, and the caller
@@ -722,10 +773,13 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
     nyears = horizon_years(network)
     scale, basis = criticality_scale(nyears)
     eue_basis = delta_eue_basis(nyears, annualised=basis == "annualised")
+    process_loss: dict[str, dict] = {}
     swept = run_contingency_sweep(
         network, lock, cfg, contingencies, stop_event=stop_event,
         log_queue=log_queue, final_state_update=final_state_update,
-        restore_base=restore_base)
+        restore_base=restore_base,
+        on_base=lambda n: process_loss.update(
+            _process_losses(n, contingencies, stop_event)))
     rows: list[dict] = []
     for c in contingencies:
         # Phase 12e: an ABORTED sweep carries only the contingencies it got
@@ -795,8 +849,9 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
                     voll=voll),
             },
             "meta": meta,
+            **({"process_loss": process_loss[c["id"]]}
+               if c["id"] in process_loss else {}),
         })
-    _process_loss_rows(network, rows, restored=swept.get("base_restored"))
     rows.sort(key=lambda r: (r["delta_eue_mwh"] or 0.0), reverse=True)
     # Phase 12e (shipped-code review, finding 1): the restore's outcome rides
     # OUT of the engine. It was computed and dropped here, so a sweep whose

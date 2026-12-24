@@ -176,6 +176,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
   const sweepRunning =
     (modes as ModesPayload | null | undefined)?.sweep_status === 'running' ||
     sweep.isPending
+  const unsized = (modes as ModesPayload | null | undefined)?.[studyRows ? 'study_unsized' : 'sweep_unsized'] ?? []
   type SortK = 'name' | 'occurrence_per_year' | 'severity_eur' | 'criticality_eur_per_year'
   const { rows: filtered, search, setSearch, sortKey, sortDir, onSortClick } =
     useFilterableTable<WorksheetRow, SortK>({
@@ -331,6 +332,11 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         {(modes as ModesPayload | null | undefined)?.sweep_error && (
           <span className="text-[10px] text-danger">
             {(modes as ModesPayload).sweep_error}
+          </span>
+        )}
+        {unsized.length > 0 && (
+          <span className="text-[10px] text-warn" data-testid="sweep-unsized">
+            Not tested: {unsized.map(l => `${l.name} (${l.reason})`).join('; ')}.
           </span>
         )}
         <button onClick={exportCsv}

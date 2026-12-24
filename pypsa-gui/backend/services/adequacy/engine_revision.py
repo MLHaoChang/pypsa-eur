@@ -44,6 +44,10 @@ relieves it only through a stated automatic control. A record from before it is
 spared where the network has no battery that serves hours, or shows no grid
 connection with a size, unless several of its Links are one physical connection:
 those fail together from this revision on.
+
+Revision 14 (E4-17): the ranking of link outages has a row for a Link that the
+solve sized. An older study with a ranking is marked when its network has such a
+Link with outage data and no size typed in; its hours stand.
 """
 
 from __future__ import annotations
@@ -52,7 +56,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 7
+ENGINE_REVISION = 14
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -86,7 +90,7 @@ def outdated(record, n=None) -> bool:
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
     if not _has_mc_figures(record.get("report")):
-        return False
+        return _ranking_left_a_link_out(record, n)
     return ends_changed(record) or _calculation_corrected(record, n)
 
 
@@ -115,6 +119,8 @@ def _made_with(record: dict) -> int:
 def _calculation_corrected(record: dict, n) -> bool:
     if _made_with(record) >= ENGINE_REVISION:
         return False
+    if _ranking_left_a_link_out(record, n):
+        return True
     made = _made_with(record)
     if made < 5 and n is not None and _loads_read_differently(n):
         return True
@@ -130,6 +136,27 @@ def _calculation_corrected(record: dict, n) -> bool:
     if made < 7 and (_battery_rule_may_matter(n) or _joins_links(n)):
         return True
     return made < 2 and not _unaffected(n)
+
+
+def _ranking_left_a_link_out(record: dict, n) -> bool:
+    """Whether the study's ranking of link outages may lack a Link that its solve sized."""
+    from services.adequacy.occurrence import basis_refusal, resolve_outage_params
+
+    if _made_with(record) >= 14 or n is None:
+        return False
+    report = record.get("report")
+    sections = report.get("sections") if isinstance(report, dict) else None
+    if not isinstance(sections, dict) or not sections.get("fmea_top"):
+        return False
+    try:
+        params = resolve_outage_params(n, "links")
+        sized = n.links["p_nom_extendable"].astype(bool) & ~(n.links["p_nom"] > 0)
+        return any(
+            row["source"] != "missing" and basis_refusal(row) is None
+            for _, row in params[sized].iterrows()
+        )
+    except Exception:  # noqa: BLE001  unreadable: any doubt marks it
+        return True
 
 
 def battery_cause(record, n) -> str:

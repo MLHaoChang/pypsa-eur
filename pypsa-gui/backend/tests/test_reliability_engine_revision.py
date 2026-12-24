@@ -473,6 +473,52 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
 
 
+#: A study with a ranking of link outages and no Monte Carlo figure.
+RANKED = {
+    "mc_lole_h": None,
+    "sections": {"fmea_top": {"status": "ok", "payload": {"rows": [], "k_links": 1}}},
+}
+
+
+def _sized_link_net(**kw):
+    """`_net` with a Link that has outage data and that the solve sizes."""
+    n = _net()
+    data = {"outage_rate_value": 0.01, "outage_rate_basis": "FOR", "mttr_hours": 5.0}
+    n.add(
+        "Link",
+        "cable",
+        bus0="c",
+        bus1="b",
+        carrier="x",
+        **{"p_nom_extendable": True, **data, **kw},
+    )
+    return n
+
+
+@pytest.mark.parametrize(
+    "net, marked",
+    [
+        (_sized_link_net, True),
+        (lambda: _sized_link_net(p_nom=5.0), False),  # its typed size gave it a row
+        (lambda: _sized_link_net(p_nom_extendable=False), False),  # never one: 0 MW
+        (lambda: _sized_link_net(outage_rate_value=float("nan")), False),
+        (lambda: _sized_link_net(outage_rate_basis="EAF"), False),  # named, no row
+        (_net, False),
+        (lambda: None, False),  # its hours stand; no network, nothing to say
+        (lambda: object(), True),  # unreadable
+    ],
+)
+def test_an_older_ranking_that_lacks_a_link_the_solve_sized_is_marked(net, marked):
+    assert R.outdated(_record(report=RANKED, **{R.ENGINE_KEY: 13}), net()) is marked
+    assert R.outdated(_record(report=RANKED, **{R.ENGINE_KEY: 14}), net()) is False
+
+
+@pytest.mark.parametrize("report", [None, {}, {"sections": None}, {"sections": {}}])
+def test_a_study_without_a_ranking_lacks_no_link(report):
+    rec = _record(report=report, **{R.ENGINE_KEY: 13})
+    assert R.outdated(rec, _sized_link_net()) is False
+
+
 def test_every_revision_has_its_rule(monkeypatch):
     """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
     without a study that it alone marks is a rule lost on the way. Add yours here."""
@@ -493,9 +539,10 @@ def test_every_revision_has_its_rule(monkeypatch):
         5: (passed("ALL"), _net()),
         6: (passed("2030", "2035"), _net()),
         7: ({"mc_lole_h": 1.0}, _battery_net()),
+        14: (RANKED, _sized_link_net()),
     }
-    # 3 marked every "pass", as 5 does, so no study is marked by it alone any more.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3}
+    # 3 marked every "pass", as 5 does, so no study is marked by it alone any more; 8 to 13 come with other changes.
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, *range(8, 14)}
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for revision, (report, net) in marked_by.items():

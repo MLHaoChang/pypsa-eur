@@ -267,7 +267,7 @@ def test_each_n_1_site_transformer_is_a_sub_row_under_the_line_in_the_lines_orde
         monkeypatch,
         {
             "site_trafo": {"_": ([_prod(2.0, 200.0)], None)},
-            "site_trafo_b": {"_": ([_prod(1.0, None)], "lower")},
+            "site_trafo_b": {"_": ([_prod(1.0, None)], G.PL.TANK_NOT_REPEATING)},
         },
     )
     ev = _collect(grid_risk=_section(_two_trafos()))
@@ -285,7 +285,7 @@ def test_each_n_1_site_transformer_is_a_sub_row_under_the_line_in_the_lines_orde
         and b[2] == "Unavailable: no lost-production value"
     )
     assert (
-        "lower bound" in b[4] and "lower bound" not in a[4]
+        "another level" in b[4] and "another level" not in a[4]
     )  # the row's own period flags
     assert a[3] == a[5] == ""  # status and source stay on the line
 
@@ -297,65 +297,26 @@ def test_a_missing_n_1_line_has_no_sub_rows():
     assert not [r for r in table.rows if r[0].endswith("out of service")]
 
 
-def test_a_sub_row_bounded_by_the_outage_length_never_also_says_units_are_unknown(
-    monkeypatch,
-):
+def test_the_n_1_rows_say_what_stands_beside_their_tonnes(monkeypatch):
+    """E4-16: all the output lost and the average outage, then the period's flags in words."""
     from tests.test_grid_risk_production import _fake_loss, _prod, _two_trafos
 
+    prod = {**_prod(2.0, 200.0), "gross_t_per_year": 1250.0, "lost_t_per_year_at_mean_length": 0.0}
     _fake_loss(
         monkeypatch,
         {
-            "site_trafo": {"_": ([_prod(2.0, 200.0)], "lower")},
+            "site_trafo": {"_": ([prod], G.PL.TANK_NOT_REPEATING)},
             "site_trafo_b": {"_": ([_prod(1.0, 1.0)], None)},
         },
     )
-    sec = _section(_two_trafos())
-    n1 = next(ln for ln in sec["lines"] if ln["key"] == "n_1")
-    n1["rows"][0]["by_period"]["_"]["flags"].insert(
-        0, "outage_longer_than_period"
-    )  # the screen's reason
-    ev = _collect(grid_risk=sec)
-    row = next(
-        r for r in ev.tables[C.GRID_RISK].rows if r[0] == "– site_trafo out of service"
+    ev = _collect(grid_risk=_section(_two_trafos()))
+    rows = {r[0]: r for r in ev.tables[C.GRID_RISK].rows}
+    notes = rows["– site_trafo out of service"][4].replace("\u00a0", " ")
+    assert notes.startswith(
+        "all output lost: 1.25 kt/yr; if every outage lasted the repair time exactly: 0 t/yr; "
     )
-    assert "the outage is longer than the period" in row[4]
-    assert "some units are not known" not in row[4]
-    assert C._sub_row_flags(["lower_bound"]) == [
-        "lower_bound"
-    ]  # alone, it is still said
-
-
-def _lower_bound_n_1(monkeypatch):
-    from tests.test_grid_risk_production import _fake_loss, _prod, _two_trafos
-
-    _fake_loss(
-        monkeypatch,
-        {
-            "site_trafo": {"_": ([_prod(2.0, 200.0)], "lower")},
-            "site_trafo_b": {"_": ([_prod(1.0, 1.0)], None)},
-        },
-    )
-    return _section(_two_trafos())
-
-
-def test_the_n_1_line_bounded_by_the_outage_length_says_so_in_its_own_notes(
-    monkeypatch,
-):
-    """G2P-13: the line's Notes and the disclosure give the true reason, never "some units are not known"."""
-    ev = _collect(grid_risk=_lower_bound_n_1(monkeypatch))
-    _, rows = _rows(ev)
-    line = rows[G.LABELS["n_1"]]
-    assert line[3] == "partial"
-    assert line[4] == (
-        "no inventory credit, so it is conservative; "
-        "the outage is longer than the period, so this is a lower bound"
-    )
-    text = " ".join(ev.required_disclosures)
-    assert (
-        f"Grid risk to production: lower bound for {G.LABELS['n_1']} "
-        "(the outage is longer than the period)." in text
-    )
-    assert "some units are not known" not in text
+    assert notes.endswith("though the period is taken to repeat")
+    assert "output lost" not in rows["– site_trafo_b out of service"][4]
 
 
 def test_a_lower_bound_from_unknown_units_still_says_so():
@@ -366,15 +327,9 @@ def test_a_lower_bound_from_unknown_units_still_says_so():
         "flags": ["lower_bound"],
         "by_period": {},
     }
-    n_1 = {
-        **line,
-        "label": "N-1",
-        "flags": ["outage_longer_than_period", "lower_bound"],
-    }
-    out = C.grid_risk_disclosures({"lines": [line, n_1], "periods": ["_"]})
+    out = C.grid_risk_disclosures({"lines": [line], "periods": ["_"]})
     assert out[1] == (
-        "Grid risk to production: lower bound for Ride-through (some units are not known) · "
-        "N-1 (the outage is longer than the period)."
+        "Grid risk to production: lower bound for Ride-through (some units are not known)."
     )
 
 
