@@ -12,7 +12,6 @@ import pytest
 
 from services.solver import open_branches, solve_rules
 from services.solver.adequacy import reserve_margin_facts
-from services.solver.assumptions import _LOAD_ELECTRICAL_ALIASES
 from services.solver_service import SolverConfig
 from tests.test_margin_import_cap import _cfg, _per
 
@@ -44,9 +43,22 @@ def _solve(n, **kw):
 
 
 @pytest.mark.parametrize(
-    "name", ["AC", "electricity", "", "Electricity", *sorted(_LOAD_ELECTRICAL_ALIASES)]
+    "name",
+    [
+        "AC",
+        "ac",
+        "",
+        "electricity",
+        "Electricity",
+        "el",
+        "MV",
+        "HV",
+        "low voltage",
+        "20 kV",
+        "grid",
+    ],
 )
-def test_every_electric_name_splits_by_reactance_as_in_the_load_flow(name):
+def test_every_name_but_direct_current_splits_by_reactance_as_in_the_load_flow(name):
     n = _ring(name)
     assert _solve(n) == pytest.approx(BY_REACTANCE)
     solved = n.lines_t.p0.copy()
@@ -57,11 +69,20 @@ def test_every_electric_name_splits_by_reactance_as_in_the_load_flow(name):
     )
 
 
-def test_direct_current_still_splits_by_resistance():
-    assert _solve(_ring("DC")) == pytest.approx(BY_RESISTANCE)
+@pytest.mark.parametrize("name", ["DC", "dc", "HVDC", "LVDC", "dc bus"])
+def test_direct_current_still_splits_by_resistance(name):
+    assert _solve(_ring(name)) == pytest.approx(BY_RESISTANCE)
 
 
-@pytest.mark.parametrize("carriers", [("electricity", "AC", ""), ("AC", "", "el")])
+@pytest.mark.parametrize(
+    "carriers",
+    [
+        ("electricity", "AC", ""),
+        ("AC", "", "el"),
+        ("AC", "MV", "MV"),
+        ("MV", "AC", "HV"),
+    ],
+)
 def test_a_ring_that_mixes_the_names(carriers):
     assert _solve(_ring(*carriers)) == pytest.approx(BY_REACTANCE)
 
@@ -98,6 +119,7 @@ def test_only_a_plan_with_such_a_ring_reads_out_of_date():
     rule, cfg = "electric_rings_split_by_reactance", SolverConfig()
     assert rule in solve_rules.touching(_ring("electricity"), cfg)
     assert rule in solve_rules.touching(_ring("AC", "AC", ""), cfg)
+    assert rule in solve_rules.touching(_ring("MV"), cfg)
     assert rule not in solve_rules.touching(_ring("AC"), cfg)
     assert rule not in solve_rules.touching(_ring("DC"), cfg)
     n = _ring("electricity")
