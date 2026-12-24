@@ -1,0 +1,2 @@
+if template_id == "eh_microgrid":
+if template_id == "eh_microgrid_staged":
