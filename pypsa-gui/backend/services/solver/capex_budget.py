@@ -225,7 +225,8 @@ def outside_the_periods(n, cfg) -> list[str]:
             # The solve fills it only beside an upfront cost (`fill_periodized_cost_defaults`).
             typed = number(row.get("overnight_cost")) is not None
             life = float(cfg.default_lifetime) if typed else math.inf
-        # In no period at all: the solve moves it to the first one (`apply_modelling_assumptions`).
+        # In no period at all: without a build year it counts from the first one, whose budget covers it; with one
+        # it takes no part (`period_utils.assume_build_years`, `left_out`).
         if any((year or 0) <= p < (year or 0) + life for p in periods):
             out.append(_dated(comp, name, year))
     return out

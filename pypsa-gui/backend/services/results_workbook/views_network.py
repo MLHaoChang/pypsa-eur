@@ -18,7 +18,7 @@ from collections.abc import Callable
 
 import pandas as pd
 
-from services.period_utils import period_years_map, years_for_period
+from services.period_utils import active_assets, period_years_map, years_for_period
 from services.results_workbook.registry import register
 from services.results_workbook.scenarios import run_price_limit
 from services.results_workbook.views import HORIZON, Key, Table, ViewData, write_view
@@ -169,7 +169,7 @@ def _capacity_by_period(n) -> pd.DataFrame | None:
         if static.empty or attr not in static:
             continue
         for p in _periods(n):
-            active = n.components[comp].get_active_assets(p).reindex(static.index).fillna(False)
+            active = active_assets(n, comp, p)
             mw = static.loc[active.astype(bool), attr].groupby(
                 static.loc[active.astype(bool), "carrier"].astype(str)).sum()
             for carrier, v in mw.items():

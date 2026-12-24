@@ -16,6 +16,7 @@ from models.schemas import ExcelImportSummary, ImportSummary, MatpowerImportSumm
 from services import active_project, assumed_rating, change_log_service
 from services.asset_schema import ranges
 from services.network_read import ctx_read
+from services.period_utils import active_assets
 from sqlalchemy.orm import Session as DBSession
 from services.pypsa_service import PyPSAService
 from services.upload_guard import read_capped, safe_extract
@@ -425,7 +426,7 @@ def _matpower_left_out(n) -> dict[str, int]:
 
 def _in_service(n, cls: str, at):
     """Which rows of ``cls`` exist and are on in the snapshot: its investment period counts too."""
-    return n.c[cls].get_activity_mask().loc[at].reindex(n.static(cls).index).astype(bool)
+    return active_assets(n, cls, at[0] if isinstance(at, tuple) else None).reindex(n.static(cls).index).astype(bool)
 
 
 def _without_figure(n, cls: str, at, *attrs: str) -> int:

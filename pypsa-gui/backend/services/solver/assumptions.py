@@ -605,6 +605,17 @@ def _sanitise_transformer_types(n, phase) -> None:
     )
 
 
+def _assumed_years_note(assumed: list[dict]) -> str:
+    """What the solve log says of the assets without a build year."""
+    def one(a: dict) -> str:
+        until = "" if a["until"] is None else f" until {a['until']:.0f}"
+        return f"{a['name']} (from {a['from']}{until})"
+
+    named = ", ".join(one(a) for a in assumed[:5])
+    more = f" and {len(assumed) - 5} more" if len(assumed) > 5 else ""
+    return f"No build year entered, taken as in service from the first period: {named}{more}."
+
+
 def _run_undo_actions(n, undo_actions: list, phase) -> None:
     """Walk `undo_actions` in reverse, reverting every transform.
 
@@ -731,7 +742,6 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
     rebuild the underlying DataFrame, invalidating any stored reference; we
     must re-resolve via getattr(n, attr) at restore time.
     """
-    import numpy as np
 
     # Each undo entry is ("col", attr_name, col_name, idx, original_series)
     # or ("call", callable_to_run). Listed in apply-order; restore walks the
@@ -755,6 +765,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
     #    /results/cost_breakdown can re-apply the same fill at report time
     #    (PyPSA's n.statistics() computes capital_cost via periodized_cost
     #    too, and the revert below would otherwise leave NaN behind).
+    no_life = _period_utils.without_entered_life(n)
     revert_periodized = fill_periodized_cost_defaults(n, cfg)
     undo_actions.append(("call", revert_periodized))
 
@@ -1395,106 +1406,16 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                 "tier stays OFF (it is never applied globally; see preflight)."
             )
 
-        # 6) Multi-period activity guard. In a multi-period run PyPSA only lets an
-        #    asset dispatch in period p when build_year <= p < build_year + lifetime.
-        #    The GUI leaves build_year at its 0 default, and step 1 above may have
-        #    filled lifetime to cfg.default_lifetime (e.g. 25) for overnight_cost
-        #    assets — so an asset's active window can be [0, 25), which excludes
-        #    investment periods like 2026 / 2027 entirely. PyPSA then can't dispatch
-        #    it: the LP sheds load and "curtails" renewables that simply can't run.
-        #    Rebase build_year to the first investment period for any asset that
-        #    would otherwise be inactive in EVERY period, and stretch a too-short
-        #    lifetime to cover the horizon. Transient — reverted in restore().
+        # 6) Build years. In a multi-period run PyPSA has an asset in service in period p when
+        #    build_year <= p < build_year + lifetime. One without an entered build year (the GUI leaves 0) and
+        #    with a lifetime would be in service in no period: it counts from the first one
+        #    (`period_utils.assume_build_years`, the rule every reader of the results uses). One with a build year
+        #    that reaches no period stays out, and the run check names it (E1-47).
         if cfg.multi_investment_periods and isinstance(n.snapshots, pd.MultiIndex):
-            try:
-                mp_periods = sorted(int(p) for p in n.investment_periods)
-            except (TypeError, ValueError):
-                mp_periods = []
-            if mp_periods:
-                first_p, last_p = mp_periods[0], mp_periods[-1]
-                rebased: list[str] = []
-                for comp_attr in ("generators", "storage_units", "stores",
-                                  "links", "lines", "transformers"):
-                    df = getattr(n, comp_attr, None)
-                    if df is None or df.empty or "build_year" not in df.columns:
-                        continue
-                    lifetimes = df["lifetime"] if "lifetime" in df.columns else None
-                    # COLLECT-THEN-APPLY: walk df.index once into a local snapshot
-                    # list, then mutate the frame in a second pass. Pandas tolerates
-                    # `df.at[name, col] = …` during iteration on `df.index`, but a
-                    # collected snapshot is more defensive (e.g. against any future
-                    # refactor that ends up calling n.add() / n.remove() inside the
-                    # loop, which would invalidate the index iterator).
-                    #
-                    # `_safe_isfinite` defends against object-dtype columns that
-                    # hold non-numeric tokens. Bare `np.isfinite(None)` raises
-                    # TypeError; with mixed-dtype columns (rare but possible after
-                    # CSV import of e.g. "auto") `np.isfinite("auto")` also raises.
-                    # Wrapping in try/except + coercing to float first reduces the
-                    # surface to the failure modes we care about (None / strings →
-                    # treated as PyPSA defaults).
-                    def _safe_isfinite(v) -> tuple[bool, float]:
-                        """
-                        Return (is_finite, float_value). Falls back to (False, 0)
-                        for None / non-numeric / NaN / Inf.
-                        """
-                        if v is None:
-                            return False, 0.0
-                        try:
-                            f = float(v)
-                        except (TypeError, ValueError):
-                            return False, 0.0
-                        if not np.isfinite(f):
-                            return False, 0.0
-                        return True, f
-
-                    pending: list[tuple[str, float, object, float | None, object]] = []
-                    # tuple shape: (name, by, raw_by_for_undo, lt_for_resize_or_None, raw_lt_for_undo)
-                    for name in df.index:
-                        raw_by = df.at[name, "build_year"]
-                        finite_by, by = _safe_isfinite(raw_by)
-                        if not finite_by:
-                            by = 0.0
-                        if lifetimes is not None:
-                            raw_lt = lifetimes.at[name]
-                            finite_lt, lt = _safe_isfinite(raw_lt)
-                            if not finite_lt:
-                                lt = float("inf")
-                        else:
-                            raw_lt = None
-                            lt = float("inf")
-                        if any(by <= p < by + lt for p in mp_periods):
-                            continue  # already active in at least one period
-                        # Stretch lifetime only when finite AND too short to cover
-                        # the horizon from the new build_year.
-                        resize_lt: float | None = None
-                        if lifetimes is not None and np.isfinite(lt) and first_p + lt <= last_p:
-                            resize_lt = float(last_p - first_p + 1)
-                        pending.append((name, by, raw_by, resize_lt, raw_lt))
-
-                    # APPLY pass — now safe even if the loop body needed to read
-                    # un-rebased neighbours (none do today, but future-proof).
-                    for name, _by, raw_by, resize_lt, raw_lt in pending:
-                        df.at[name, "build_year"] = first_p
-                        undo_actions.append((
-                            "col", comp_attr, "build_year",
-                            pd.Index([name]), pd.Series({name: raw_by}),
-                        ))
-                        if resize_lt is not None:
-                            df.at[name, "lifetime"] = resize_lt
-                            undo_actions.append((
-                                "col", comp_attr, "lifetime",
-                                pd.Index([name]), pd.Series({name: raw_lt}),
-                            ))
-                        rebased.append(f"{comp_attr[:-1]} '{name}'")
-                if rebased:
-                    preview = ", ".join(rebased[:4]) + ("…" if len(rebased) > 4 else "")
-                    phase(
-                        f"Multi-period activity guard: rebased build_year -> {first_p} "
-                        f"for {len(rebased)} asset(s) inactive in every investment "
-                        f"period ({preview}). Set a build_year on these assets to "
-                        f"control which period they're built in."
-                    )
+            assumed_undo, assumed = _period_utils.assume_build_years(n, no_life)
+            undo_actions.extend(assumed_undo)
+            if assumed:
+                phase(_assumed_years_note(assumed))
 
         # 7) Per-period capacity bounds (vintage expansion). For each asset that
         #    the user assigned `p_nom_min` / `p_nom_max` per investment period via

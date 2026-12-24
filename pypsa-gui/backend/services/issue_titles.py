@@ -77,6 +77,8 @@ ISSUE_TITLES: dict[str, str] = {
     "multi_period_no_periods": "Multi-period planning on, but no periods defined",
     "asset_unbuildable_period": "Asset is built after the last investment period",
     "asset_retired_before_periods": "Asset retires before the first investment period",
+    "asset_between_periods": "Asset is in service in no investment period",
+    "asset_build_year_assumed": "No build year entered: the first period is used",
 
     # Myopic foresight
     "myopic_requires_multi_period": "Myopic foresight needs multi-period planning",

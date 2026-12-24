@@ -71,6 +71,17 @@ def _converter_period_weights(n, cfg) -> bool:
     )
 
 
+def _build_years(n, cfg) -> bool:
+    """E1-47: a staged solve put an asset that is in service in no period into the first one, and ran one without a
+    build year past its lifetime."""
+    from services.period_utils import left_out, retired_within_plan
+
+    if not getattr(cfg, "multi_investment_periods", False):
+        return False
+    periods = getattr(cfg, "investment_periods", None) or None
+    return bool(left_out(n, periods)) or retired_within_plan(n, periods)
+
+
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
 #: budget, limits per period or whole-number decision, which no rule reaches today. The first rule that reaches such a
 #: year brings that check with it (E1-23).
@@ -88,6 +99,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
     "converter_period_weights": (1, _converter_period_weights),
+    "build_years": (1, _build_years),
 }
 
 

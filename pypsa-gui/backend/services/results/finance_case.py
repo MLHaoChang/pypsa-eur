@@ -226,6 +226,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
+from services.period_utils import active_assets
 from services.solver.bess_roles import is_battery
 from services.solver.periodized_costs import basis_in_force
 
@@ -2713,12 +2714,12 @@ def _built_capacity(n, comp: str, name: str) -> float | None:
 
 
 def _active_periods(n, comp: str, name: str, periods: list) -> list[bool]:
-    """Whether the asset is active in each investment period (PyPSA's own
-    `get_active_assets`: build_year ≤ period < build_year + lifetime, and the
+    """Whether the asset is active in each investment period
+    (`period_utils.active_assets`: build_year ≤ period < build_year + lifetime, and the
     static `active` flag) — the same mask the LP used."""
     out = []
     for p in periods:
-        act = n.components[comp].get_active_assets(int(p))
+        act = active_assets(n, comp, int(p))
         out.append(bool(act.get(name, False)))
     return out
 

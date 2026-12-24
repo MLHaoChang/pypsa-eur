@@ -67,7 +67,9 @@ def onsite_firm(n, year: int | None) -> list[dict]:
         carrier = str(g.at[name, "carrier"]) if "carrier" in g.columns else ""
         if is_slack_name(name) or is_slack_carrier(carrier) or carrier in _NOT_FIRM:
             continue
-        if bool(g.at[name, "p_nom_extendable"]) or not in_service(g, name, year):
+        if bool(g.at[name, "p_nom_extendable"]) or not in_service(
+            g, name, year, min(n.investment_periods, default=None)
+        ):
             continue
         if "active" in g.columns and not bool(g.at[name, "active"]):
             continue

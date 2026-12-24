@@ -28,6 +28,8 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from services.period_utils import assume_build_years, static_private_copy, without_entered_life
+
 
 def _annuity(rate: float, lifetime: float) -> float:
     """
@@ -520,29 +522,6 @@ def with_periodized_cost_defaults(
         revert()
 
 
-def _static_private_copy(n):
-    """
-    A copy of `n` whose static (per-asset) frames are its own and whose time
-    series and solver model are `n`'s, shared by reference.
-
-    `copy.deepcopy` with a memo that maps every dynamic frame and `n._model`
-    to itself: those are reused as they are, everything else is copied. A
-    full `n.copy()` also copies every time series, which costs a sizeable
-    fraction of a `n.statistics()` call on a year-long network; this costs
-    only the static frames. The copy must never write a shared frame.
-    """
-    import copy
-
-    memo: dict[int, object] = {}
-    for component in n.components:
-        for frame in component.dynamic.values():
-            memo[id(frame)] = frame
-    model = getattr(n, "_model", None)
-    if model is not None:
-        memo[id(model)] = model
-    return copy.deepcopy(n, memo)
-
-
 @contextmanager
 def periodized_cost_view(
     n, cfg: "SolverConfig", *, for_back_calculation: bool = False,
@@ -559,7 +538,7 @@ def periodized_cost_view(
     report path must read through this view instead (study-harness issue 31).
 
     The copy shares `n`'s time series and solver model (see
-    `_static_private_copy`); the fill and the block must write neither. A view
+    `static_private_copy`); the fill and the block must write neither. A view
     of a network whose costs are already on the per-horizon basis (taken
     inside the solve's own fill, or of another view) inherits that state, so
     the scaling is never applied twice.
@@ -567,7 +546,8 @@ def periodized_cost_view(
     See `fill_periodized_cost_defaults` for what the fill does and what
     ``for_back_calculation`` widens.
     """
-    view = _static_private_copy(n)
+    view = static_private_copy(n)
+    no_life = without_entered_life(view)
     inherited = fom_is_scaled(n)
     if inherited:
         _mark_fom_scaled(view)
@@ -576,6 +556,8 @@ def periodized_cost_view(
             view, cfg, for_back_calculation=for_back_calculation,
         )
         try:
+            # As the solve does after its own fill: PyPSA's statistics on the copy take the assumed years (E1-47).
+            assume_build_years(view, no_life)
             yield view
         finally:
             # Drops the copy's scaling registration along with the fill.

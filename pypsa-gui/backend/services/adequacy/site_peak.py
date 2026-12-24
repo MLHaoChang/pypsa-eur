@@ -202,14 +202,18 @@ def firm_genset_mw(n, island: dict | None, tier: str | None = None, *, period=No
     return best if best else (0.0, "the network has no snapshots")
 
 
-def in_service(df, name: str, year: int | None) -> bool:
-    """A component in service in ``year`` by its build year and lifetime (a
-    build year of 0 is always in service; no year: always)."""
+def in_service(df, name: str, year: int | None, first: int | None = None) -> bool:
+    """A component in service in ``year`` by its build year and lifetime (no
+    year: always). One without a build year is in service before the plan too,
+    and its life counts from ``first``, the plan's first period; without a plan
+    it is always in service."""
     if year is None:
         return True
     built = float(df.at[name, "build_year"]) if "build_year" in df.columns else 0.0
     life = float(df.at[name, "lifetime"]) if "lifetime" in df.columns else float("inf")
-    return built <= 0 or built <= year < built + life
+    if not built > 0:
+        return first is None or not life > 0 or year < first + life
+    return built <= year < built + life
 
 
 def _storages(n) -> dict:
@@ -253,9 +257,10 @@ def committed_storage(n, names, year: int | None = None) -> tuple[list[str], lis
     fixed with a rating; unsized is extendable, sized by the run, which
     counts 0 as an extendable genset does."""
     entries = _storages(n)
+    first = min(n.investment_periods, default=None)
 
     def in_use(e) -> bool:   # a missing ``active`` column means active
-        return all(in_service(df, row, year) and ("active" not in df.columns or bool(df.at[row, "active"]))
+        return all(in_service(df, row, year, first) and ("active" not in df.columns or bool(df.at[row, "active"]))
                    for df, row in _rows(n, e))
 
     live = [u for u in names if u in entries and in_use(entries[u])]

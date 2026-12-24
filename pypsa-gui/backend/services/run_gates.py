@@ -812,6 +812,7 @@ def _electrolyser_utilisation(env, rule):
     period over the Links active in it, each with its verdict against the
     rule's band; the value the period furthest outside it."""
     from harness.calculations import solve_matches_inputs
+    from services.period_utils import active_assets
     lo, hi = rule["value"]
 
     def read(ctx):
@@ -825,7 +826,7 @@ def _electrolyser_utilisation(env, rule):
             return _utilisation(n, fleet, None, n.snapshot_weightings["generators"].reindex(n.snapshots))
 
         def one(mask, w, period):
-            active = n.get_active_assets("Link", period)
+            active = active_assets(n, "Link", period)
             u = _utilisation(n, [link for link in fleet if active.get(link, False)], mask, w)
             if u is None or isinstance(u, NoEvidence):
                 return u

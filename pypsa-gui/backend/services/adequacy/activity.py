@@ -67,6 +67,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from services.period_utils import active_assets
+
 _CLASS_OF_COMP = {"generators": "Generator", "storage_units": "StorageUnit"}
 _REL = 1e-9
 _ABS = 1e-6
@@ -129,7 +131,7 @@ def active_mask(n, comp: str, period) -> pd.Series:
                 "string block label is 'ALL' (the flat axis); an investment "
                 "period is an int")
         return c.get_active_assets()
-    return c.get_active_assets(int(period))
+    return active_assets(n, comp, int(period))
 
 
 def _finite(v) -> float | None:
