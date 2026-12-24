@@ -126,6 +126,27 @@ def test_a_part_switched_off_after_a_run_shows_nothing_after_the_next(mode):
     assert n.generators_t.p["g1"].min() > 40
 
 
+@pytest.mark.parametrize("mode", MODES)
+def test_the_size_a_run_gave_a_part_is_gone_after_the_next(mode):
+    periods, config = MODES[mode]
+    n = _network(periods)
+    sized = [(c, x) for c, x in OFF if c != "Load"]
+    for component, name in sized:
+        c = n.c[component]
+        size = c._operational_attrs["nom"]
+        c.static.loc[
+            name, [f"{size}_extendable", f"{size}_max", "capital_cost", f"{size}_opt"]
+        ] = [True, 100.0, 5.0, 77.0]
+        c.static.loc[name, "active"] = False
+    n.generators.loc["g1", "p_nom_opt"] = 77.0
+    assert _run(n, **config)[0] == "ok"
+    for component, name in sized:
+        c = n.c[component]
+        assert c.static.at[name, c._operational_attrs["nom"] + "_opt"] == 0, component
+        assert c.static.at[name, c._operational_attrs["nom_extendable"]], component
+    assert n.generators.at["g1", "p_nom_opt"] == 300
+
+
 def test_a_failed_run_keeps_the_results_of_the_last_one():
     n = _network()
     assert _run(n)[0] == "ok"
@@ -136,7 +157,7 @@ def test_a_failed_run_keeps_the_results_of_the_last_one():
     pd.testing.assert_series_equal(n.lines_t.p0["l2"], kept)
 
 
-def test_sizes_and_inputs_of_a_switched_off_part_stay():
+def test_fixed_sizes_and_inputs_of_a_switched_off_part_stay():
     n = _network()
     assert _run(n)[0] == "ok"
     n.generators.loc["g2", "active"] = False

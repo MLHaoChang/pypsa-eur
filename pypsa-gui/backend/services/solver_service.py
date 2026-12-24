@@ -1585,6 +1585,8 @@ def run_simulation(
                             )
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
                         status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
+                        if status in ("ok", "optimal"):
+                            _inactive_parts.zero_inactive_results(network)  # before anything below reads them
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         # Reverse user_objective_scale on n.objective + LP duals
                         # so the post-solve diagnostics below (and every
@@ -1596,7 +1598,6 @@ def run_simulation(
                         # `current_period="ALL"` since the LP solved every
                         # period jointly — there's no single iteration period.
                         if status in ("ok", "optimal"):
-                            _inactive_parts.zero_inactive_results(network)  # before the diagnostics read them
                             try:
                                 _emit_core_post_solve_diagnostics(network, network.snapshots, "ALL", phase)
                                 _log_cost_decomposition_post_solve(network, config, network.snapshots, "ALL", phase)

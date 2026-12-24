@@ -198,8 +198,13 @@ def zero_inactive_results(n, snapshots=None) -> None:
 
     PyPSA writes the results of the active parts only, so a part switched off
     since the last solve would keep its old ones, prices and storage levels
-    included. It also writes the demand of a load that is off. Sizes stay.
+    included. It also writes the demand of a load that is off. The size of a part
+    that is off and may be sized is 0, as after a first solve; a fixed one stays.
     """
+    for c in n.components:
+        for sizable in c.static.columns[c.static.columns.str.endswith("_nom_extendable")]:
+            off = _inactive(n, c.name).intersection(c.static.index[c.static[sizable]])
+            c.static.loc[off, sizable.replace("_extendable", "_opt")] = 0.0
     _zero_inactive(
         n,
         snapshots,
