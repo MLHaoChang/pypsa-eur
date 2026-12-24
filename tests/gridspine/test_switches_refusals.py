@@ -214,15 +214,10 @@ NETS = {
         },
         "itself",
     ),
-    "static/island_sc.py:_island_min": (
-        {"current_source_fault"},
-        ("island_fault_levels",),
-    ),
     "static/island_sc.py:island_fault_levels": (
         {"current_source_fault", "series_caps"},
         "itself",
     ),
-    "static/island_sc.py:_relay_current": ({"current_source_fault"}, ("relay_check",)),
     "static/island_sc_seq.py:sequence_net": ({"fault_branches"}, "itself"),
     "static/ssti_uif.py:campus_uif": ({"fault_levels"}, "itself"),
     "static/voltage_control.py:control_case": ({"ppc_units", "share"}, "itself"),
