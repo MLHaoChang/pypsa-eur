@@ -20,7 +20,7 @@ issues 01 and 02):
   (E3-12). ``install`` gives those steps the units in service only.
 
 The canaries in ``tests/test_inactive_parts.py``, ``tests/test_all_stores_off.py`` and
-``tests/test_switched_off_on_off_unit.py`` fail once PyPSA fixes these.
+``tests/test_switched_off_on_off_units.py`` fail once PyPSA fixes these.
 """
 
 from __future__ import annotations
