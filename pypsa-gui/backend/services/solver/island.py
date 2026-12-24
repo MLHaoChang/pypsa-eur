@@ -1073,7 +1073,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     returns (status, condition); HiGHS by default."""
     import copy
 
-    from services.adequacy.energization import apply_energization
+    from services.adequacy.energization import apply_energization, wrap_lp
 
     if isinstance(n.snapshots, pd.MultiIndex):
         # The variants are plain single-period LOPFs of copies (no
@@ -1089,7 +1089,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     # applies it (E2E slice 8); the copies are dropped, nothing to undo.
     base = n.copy()
     apply_energization(base)
-    status, cond = solve(base, None)
+    status, cond = solve(base, wrap_lp(base, None))
     variants["baseline"] = {"status": status, "condition": cond,
                             "objective": float(base.objective) if status == "ok" else None}
 
@@ -1105,7 +1105,7 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
         apply_energization(c)
         try:
             with linearised_uc(c, one) as kw:
-                status, cond = solve(c, island_extra_functionality(one), **kw)
+                status, cond = solve(c, wrap_lp(c, island_extra_functionality(one)), **kw)
         except IslandRefusal as exc:
             variants[sc] = {"status": "refused", "objective": None, "reason": str(exc)}
             continue
@@ -1541,7 +1541,7 @@ def _sort_cuts(cuts, labels, seamless) -> tuple[dict, list]:
 
 
 ESTIMATE_LABEL = ("estimate (primal): the cheapest extendable candidate that meets the cut, "
-                  "times its capital cost; not a solve")
+                  "times its yearly cost (investment and fixed O&M); not a solve")
 
 
 def _cut_coefficients(n, island) -> dict:
@@ -1583,41 +1583,94 @@ def _cut_coefficients(n, island) -> dict:
     return out
 
 
-def cut_estimates(n, island, cuts) -> list[dict]:
+def _yearly_cost(n, costs, comp, name) -> float | None:
+    """What one MW of a unit costs per year as the solve pays it: its
+    investment (typed per year, or its purchase cost annuitised) and its
+    fixed O&M. None when it cannot be worked out: ``periodized_capital_costs``
+    then falls back to the raw ``capital_cost`` column, which is 0 for a unit
+    priced by its purchase cost."""
+    from services.solver.periodized_costs import fom_horizon_factor
+
+    entry = costs.get(_LIST_NAMES[comp], {}).get(str(name))
+    frame = getattr(n, _LIST_NAMES[comp])
+    bought = float(frame.at[name, "overnight_cost"]) if "overnight_cost" in frame.columns else math.nan
+    if entry is None or not math.isfinite(entry["fixed_cost"]) or (bought > 0 and entry["capital_cost"] == 0):
+        return None
+    return entry["fixed_cost"] / fom_horizon_factor(n)      # typed per year, charged per modelled horizon
+
+
+def _no_cost_entered(n, comp, name) -> bool:
+    """Whether a cost of 0 is an empty input: a purchase cost of 0 was typed,
+    an empty one is NaN, and ``capital_cost`` is 0 by default."""
+    frame = getattr(n, _LIST_NAMES[comp])
+    return "overnight_cost" not in frame.columns or math.isnan(float(frame.at[name, "overnight_cost"]))
+
+
+def _beyond_its_limit(n, comp, name, mw) -> str | None:
+    frame = getattr(n, _LIST_NAMES[comp])
+    left = float(frame.at[name, "p_nom_max"]) - float(frame.at[name, "p_nom_opt"])
+    if mw <= left + 1e-6:
+        return None
+    return f"{_named([name])} can only grow by {max(left, 0.0):.3g} MW more, so it can't meet this cut alone."
+
+
+def cut_estimates(n, island, cuts, cfg) -> list[dict]:
     """The primal estimate of each cut (I7, owner Q6): the shortfall
     ``required − current`` met by the cheapest extendable candidate,
-    ``added_mw`` of it at its capital cost; a candidate that is not active
-    in the cut's period cannot meet it. A cut already met costs 0; one
-    no candidate can meet has no estimate, and says why."""
+    ``added_mw`` of it at the yearly cost the solve pays (``cfg`` is the
+    project's solver config, for a unit without its own rate or life). A cut
+    already met costs 0; one no candidate can meet has no estimate. A unit that
+    is not active in the cut's period is no candidate. A unit
+    without a cost, which the solve counts as free, is the candidate only when
+    no other has a cost, and then without an estimate.
+    ``estimate_note`` says what the figure alone does not."""
     from services.adequacy.activity import active_mask
+    from services.solver.periodized_costs import periodized_capital_costs
 
     periods = isinstance(n.snapshots, pd.MultiIndex)
     coefs = _cut_coefficients(n, island)
+    costs = periodized_capital_costs(n, cfg)
     rows = []
     for cut in cuts:
         short = max(float(cut["required"]) - float(cut.get("current") or 0.0), 0.0)
         row = {**cut, "shortfall": short, "candidate": None, "added_mw": None, "estimate": None,
-               "label": ESTIMATE_LABEL}
+               "label": ESTIMATE_LABEL, "estimate_note": ""}
+        rows.append(row)
         if short == 0.0:
             row.update(added_mw=0.0, estimate=0.0)
-        else:
-            best = None
-            candidates = coefs.get(cut["kind"], ())
-            label = int(cut["period"]) if periods else "ALL"
-            for name, comp, coef in candidates:
-                if not bool(active_mask(n, comp, label).get(name, True)):
-                    continue
-                frame = getattr(n, _LIST_NAMES[comp])
-                mw = short / coef
-                cost = mw * float(frame.at[name, "capital_cost"])
-                if best is None or cost < best[2]:
-                    best = (name, mw, cost)
-            if best is None:
-                row["label"] = (f"no estimate: no unit that the solve can enlarge adds {CUT_WORDS[cut['kind']]}"
-                                + (f" in {cut['period']}" if candidates else ""))
-            else:
-                row.update(candidate=best[0], added_mw=best[1], estimate=best[2])
-        rows.append(row)
+            continue
+        known = coefs.get(cut["kind"], ())
+        label = int(cut["period"]) if periods else "ALL"
+        units = [u for u in known if bool(active_mask(n, u[1], label).get(u[0], True))]
+        idle = [name for name, _, coef in units if coef <= 0]
+        price = {name: _yearly_cost(n, costs, comp, name) for name, comp, coef in units if coef > 0}
+        unknown = [name for name, value in price.items() if value is None]
+        priced = [(short / coef * price[name], name, comp, short / coef)
+                  for name, comp, coef in units if price.get(name) is not None]
+        notes = []
+        if unknown:
+            one = len(unknown) == 1
+            notes.append(f"The cost of {_named(unknown)} can't be worked out, so {'it is' if one else 'they are'} left "
+                         f"out. Check {'its' if one else 'their'} cost inputs.")
+        if not priced:
+            if idle:
+                notes.append(f"No estimate: {_named(idle)} add{'s' if len(idle) == 1 else ''} nothing to this cut.")
+            if not notes:
+                notes.append(f"No estimate: no unit that the solve can enlarge adds {CUT_WORDS[cut['kind']]}"
+                             + (f" in {cut['period']}." if known else "."))
+            row["estimate_note"] = " ".join(notes)
+            row["label"] = row["estimate_note"]
+            continue
+        free = [c for c in priced if c[0] == 0.0 and _no_cost_entered(n, c[2], c[1])]
+        cost, name, comp, mw = min([c for c in priced if c not in free] or free, key=lambda c: c[0])
+        row.update(candidate=name, added_mw=mw, estimate=None if len(free) == len(priced) else cost)
+        limit = _beyond_its_limit(n, comp, name, mw)
+        if limit:
+            notes.insert(0, limit)
+        if free:
+            notes.append(f"No cost is entered for {_named([c[1] for c in free])}, so the solve counts "
+                         f"{'it' if len(free) == 1 else 'them'} as free.")
+        row["estimate_note"] = " ".join(notes)
     return rows
 
 

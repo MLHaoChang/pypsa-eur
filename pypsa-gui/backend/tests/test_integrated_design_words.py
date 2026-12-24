@@ -986,6 +986,20 @@ def test_the_time_to_make_up_is_in_days(days, said):
     assert values["Hydrogen delivered: time to make up"] == said
 
 
+def test_the_contract_of_each_period_is_told():
+    """The first period's amount alone would read as that of every year."""
+    p = R(M.H2, contract_by_period={"2027": 9000.0, "2030": 157680.4, "2035": 0.25})
+    r = of_a_product("Hydrogen", 0.985)
+    goal = R(r.goal)
+    object.__setattr__(goal, "products", (p,))
+    object.__setattr__(r, "goal", goal)
+    values = {x["name"]: x["value"] for x in W._assumed(W._Told(r))["rows"]}
+    each = "9,000 t a year in 2027, 157,680 in 2030 and 0.25 in 2035"
+    assert values["Hydrogen: contract"] == W.contract(p) == each
+    many = R(p, contract_by_period={str(2025 + i): 1e6 + i for i in range(20)})
+    assert W.contract(many).endswith(" in 2029 and 15 more")
+
+
 def test_a_product_stands_in_a_sentence_as_the_project_spells_it():
     r = of_a_product("Green H₂", 0.985)
     (_, sold) = (W._Of(t, r) for t in r.goal.targets)

@@ -188,6 +188,52 @@ def keep_lp_tables(n, lopf_results: dict) -> None:
     _restore_result_state(n, snap)
 
 
+def without_staged_flow(n, state: dict, tables_from_flow: bool) -> dict:
+    """What to change in a loaded project's ``state`` whose stored AC power flow ran over investment periods (E3-11):
+    that flow counted every branch in every period, so it is no result, and the run says why. Its tables leave ``n``
+    too: with ``tables_from_flow``, ``n`` holds nothing else and reads as not solved; otherwise the optimisation's
+    own tables stay. Empty when there is nothing to change. The caller holds the network's lock."""
+    from services.dispatch_status import clear_dispatch
+    from services.period_utils import has_stages
+    from services.validation_service import AC_PF_NO_STAGES
+
+    if not has_stages(n) or (state.get("ac_pf_results") is None and n.buses_t.v_mag_pu.columns.empty):
+        return {}
+    flow = {key: None for key in state if str(key).startswith("ac_pf_")}
+    flow |= {"lopf_results": None, "ac_pf_error": AC_PF_NO_STAGES}
+    if tables_from_flow:
+        clear_dispatch(n)
+        return flow | {"status": "idle", "condition": None, "objective": None, "solve_time": None}
+    for key in _PF_ONLY_RESULTS:
+        accessor_name, attr = key.split(".", 1)
+        table = getattr(getattr(n, accessor_name), attr)
+        setattr(getattr(n, accessor_name), attr, table.iloc[:, :0].copy())
+    return flow
+
+
+# metadata.json key of a save whose network.nc holds the LP's tables after an
+# AC power flow (PF-SAVE-1). A save without it predates the restore (GK A 3).
+LP_DISPATCH_SAVED = "lp_dispatch_saved"
+
+
+def saved_from_flow(meta: dict) -> bool:
+    """Whether the tables of a saved ``network.nc`` are those of an AC power flow, by its ``metadata.json``: chained,
+    on its own, or the settings' power flow alone, whose condition is "ok"."""
+    condition = str(meta.get("condition") or "")
+    return meta.get(LP_DISPATCH_SAVED) is not True and ("ac_pf" in condition or condition in ("ok", ""))
+
+
+def drop_saved_staged_flow(n, meta: dict, state: dict) -> dict:
+    """`without_staged_flow` for a saved project that is read without opening it, as opening it would do: ``n`` is
+    read from its ``network.nc``, ``state`` from its ``results_state.pkl``."""
+    lp = state.get("lopf_results")
+    has_lp = isinstance(lp, dict) and bool(lp) and bool(state.get("ac_pf_results"))
+    changes = without_staged_flow(n, state, not has_lp and saved_from_flow(meta))
+    if changes and has_lp:
+        keep_lp_tables(n, lp)
+    return changes
+
+
 def _pick_ac_pf_slack_bus(n, cfg: SolverConfig) -> str:
     """
     Resolve the slack bus for the AC PF.

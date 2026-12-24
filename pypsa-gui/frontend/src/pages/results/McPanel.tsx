@@ -17,6 +17,7 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { BatteryNote, batteryUndecidedText } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { StepClockNote } from './StepClockNote'
 import {
@@ -140,6 +141,7 @@ function stagedGoalText(g: McGoalVerdict, worst: EhStage): string {
  *  01): the loops' words for met and not confident (`NATIVE_OUTCOME_WORDS`).
  *  A goal nobody set is marked beside it with the shared AssumedChip. */
 export function mcGoalText(g: McGoalVerdict): string {
+  if (g.undecided_by_battery) return batteryUndecidedText(g)
   if (g.worst_stage) return stagedGoalText(g, g.worst_stage)
   const goal = `${trim(g.target_lole_h)} h/yr goal`
   if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
@@ -533,7 +535,8 @@ export function McPanel() {
       >
         <Dices size={11} /> Sequential Monte Carlo {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} marksChanged={!!payload?.sites_marked?.length}
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note}
+        marksChanged={!!payload?.sites_marked?.length}
         testId="mc-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
@@ -743,9 +746,9 @@ export function McPanel() {
                 <span data-testid="mc-goal-verdict"
                   className={`text-[11px] self-end ${result.goal.verdict === 'pass' ? 'text-success' : 'text-warn'}`}>
                   {result.assumed_ranges?.text
-                    ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}.` : result.no_failure_data?.holds
-                      ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}.`
-                      : <>{mcGoalText(result.goal)}{siteTakenText(m.site_assumed)}</>}
+                    ? `${result.assumed_ranges.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}${m.one_unit?.text ?? ''}.` : result.no_failure_data?.holds
+                      ? `${result.no_failure_data.text} Goal: ${trim(result.goal.target_lole_h)} h a year${siteTakenText(m.site_assumed)}${m.one_unit?.text ?? ''}.`
+                      : <>{mcGoalText(result.goal)}{siteTakenText(m.site_assumed)}{m.one_unit?.text}</>}
                   {result.goal.target_source === 'default' && (
                     <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId="mc-goal-assumed" /></>
                   )}
@@ -774,6 +777,7 @@ export function McPanel() {
               )}
             </div>
           )}
+          {m && <BatteryNote batteries={m.batteries} unit={basisSuffix(m)} />}
           <SiteAssumedNote rows={m?.site_assumed} settled={payload?.sites_marked} />
 
           <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.holds ? null : result?.no_failure_data?.text} testId="mc-assumed-data" />
