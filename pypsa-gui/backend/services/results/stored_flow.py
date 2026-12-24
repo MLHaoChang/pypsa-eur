@@ -129,7 +129,8 @@ def notes(value) -> dict | None:
     if None in out["single_buses"]:
         return None
     # E2-21: a flow from before the reactive limits were read has none, and its other notes still hold.
-    out["reactive"] = _reactive(value.get("reactive"))
+    if "reactive" in value:
+        out["reactive"] = _reactive(value["reactive"])
     return out
 
 

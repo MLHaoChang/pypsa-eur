@@ -1627,6 +1627,11 @@ export interface AcPfNotes {
   // Snapshots in which the optimisation's record is incomplete; the flow carries the whole load there.
   no_balance: number
   above_rating: Array<{ generator: string; hours: number; worst_mw: number; limit_mw: number }>
+  /** Machines that hold a voltage beyond their reactive limits (E2-21); missing or null on a flow from before. */
+  reactive?: {
+    beyond: Array<{ bus: string; generators: string[]; hours: number; worst_mvar: number; limit_mvar: number; side: 'max' | 'min' }>
+    not_stated: string[]
+  } | null
   // Largest change against the optimisation, per generator that balances the flow.
   balancing: Array<{ generator: string; max_mw: number }>
   // `max_mw` is null when no snapshot has a solution.

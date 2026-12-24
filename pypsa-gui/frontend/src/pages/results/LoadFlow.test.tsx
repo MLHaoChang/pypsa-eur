@@ -424,6 +424,27 @@ describe('AC PF figures that leave something out', () => {
     expect(screen.getByText(/Only links reach “Ward”, “Hall”\. The flow assumes the voltage there/)).toBeTruthy()
   })
 
+  it('names the machines beyond their reactive limits, and those without any', async () => {
+    load(4)
+    const empty = { unserved: null, no_balance: 0, balancing: [], above_rating: [], without_generator: [], single_buses: [] }
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: { ...empty, reactive: {
+      beyond: [
+        { bus: 'North', generators: ['Gen 1'], hours: 2, worst_mvar: 113.004, limit_mvar: 40, side: 'max' },
+        { bus: 'South', generators: ['Gen 2', 'Gen 3'], hours: 1, worst_mvar: -16.5, limit_mvar: -6, side: 'min' },
+      ],
+      not_stated: ['A', 'B', 'C', 'D', 'E', 'F'],
+    } } } as never)
+    renderPage()
+    expect(await screen.findByText("The voltage at “North” can't be held in 2 snapshots: “Gen 1” would have to give 113 Mvar, and its maximum is 40 Mvar. The flow doesn't keep to reactive limits, so the real voltage there is lower than shown.")).toBeTruthy()
+    expect(screen.getByText(/“Gen 2”, “Gen 3” would have to give −16\.5 Mvar, and their minimum is −6 Mvar\. .* higher than shown\./)).toBeTruthy()
+    expect(screen.getByText(/^No full reactive limits are stated for “A”, “B”, “C”, “D”, “E” and 1 more\./)).toBeTruthy()
+    cleanup()
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: { ...empty, no_balance: 2, reactive: null } } as never)
+    renderPage()
+    expect(await screen.findByText(/record is incomplete/)).toBeTruthy()
+    expect(screen.queryByText(/reactive limits/)).toBeNull()
+  })
+
   it('does not advise transmission losses that are already on', async () => {
     load(4)
     vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {

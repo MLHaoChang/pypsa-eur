@@ -70,6 +70,8 @@
     "p_nom_max": "Largest size",
     "p_nom_min": "Smallest size",
     "process_role": "Process role",
+    "q_max_mvar": "Maximum reactive power",
+    "q_min_mvar": "Minimum reactive power",
     "ramp_limit_down": "Ramp-down limit",
     "ramp_limit_up": "Ramp-up limit",
     "rated_mva": "Rated apparent power",

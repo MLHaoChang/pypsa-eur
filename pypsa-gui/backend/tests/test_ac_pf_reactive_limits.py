@@ -30,9 +30,9 @@ def _reactive(n):
 
 
 def test_the_hours_beyond_a_limit_are_counted_with_the_worst_of_them():
-    n = _two_buses([60, 100, 150], 3)
+    n = _two_buses([60, 90, 110], 3)
     n.generators.loc["g", ["q_min_mvar", "q_max_mvar"]] = [-50.0, 40.0]
-    need = [_sent_mvar(p) for p in (60, 100, 150)]
+    need = [_sent_mvar(p) for p in (60, 90, 110)]
     assert need[0] < 40 < need[1] < need[2]
     got = _reactive(n)
     (row,) = got["beyond"]
@@ -58,7 +58,7 @@ def test_below_the_minimum_counts_too():
 
 @pytest.mark.parametrize("stated", [(), ("q_max_mvar",), ("q_min_mvar",)])
 def test_a_limit_that_is_not_stated_is_said_and_not_assumed(stated):
-    n = _two_buses([150], 1)
+    n = _two_buses([100], 1)
     for col in stated:
         n.generators.loc["g", col] = 500.0 if col == "q_max_mvar" else -500.0
     assert _reactive(n) == {"beyond": [], "not_stated": ["g"]}
@@ -66,9 +66,9 @@ def test_a_limit_that_is_not_stated_is_said_and_not_assumed(stated):
 
 def test_two_machines_on_one_bus_are_judged_together():
     """The flow gives the reactive power of both to one of them."""
-    n = _two_buses([150], 1)
+    n = _two_buses([100], 1)
     n.add("Generator", "h", bus="a", p_nom=50, marginal_cost=2, control="PV")
-    need = _sent_mvar(150)
+    need = _sent_mvar(100)
     n.generators["q_min_mvar"], n.generators["q_max_mvar"] = -50.0, 0.6 * need
     assert _reactive(n)["beyond"] == []
     n.generators["q_max_mvar"] = 0.4 * need
@@ -94,12 +94,12 @@ def test_a_machine_that_is_off_or_holds_no_voltage_is_not_named():
 
 
 def test_the_stored_notes_come_back_and_an_older_flow_has_none():
-    n = _two_buses([150], 1)
+    n = _two_buses([100], 1)
     n.generators.loc["g", "q_max_mvar"] = 40.0
     notes = _solve(n)["ac_pf_notes"]
     assert stored_flow.notes(notes)["reactive"] == notes["reactive"]
     old = {k: v for k, v in notes.items() if k != "reactive"}
-    assert stored_flow.notes(old) == stored_flow.notes(notes) | {"reactive": None}
+    assert stored_flow.notes(old) == old
     for damaged in (
         "x",
         {"beyond": []},

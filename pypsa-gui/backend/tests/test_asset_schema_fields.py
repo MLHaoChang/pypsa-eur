@@ -41,7 +41,8 @@ CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value", "lost_produc
                                  "om_cost_per_run_hour", "lifetime_run_hours",
                                  # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                  "rated_mva", "harmonic_source", "harmonic_spectrum",
-                                 "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"},
+                                 "sk_max_mva", "sk_min_mva", "rx_max", "rx_min",
+                                 "q_max_mvar", "q_min_mvar"},
                    "Load": {"rated_mva", "harmonic_source", "harmonic_spectrum"},
                    "StorageUnit": {"rated_mva", "harmonic_source", "harmonic_spectrum"},  # E6-03
                    "GlobalConstraint": {"carrier"},
