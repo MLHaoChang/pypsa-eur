@@ -2305,14 +2305,18 @@ def _storage_p(n, name, sns) -> pd.Series:
 
 
 def _solved_soc_before(n, sns, sns_p, name) -> pd.Series:
-    """e(t−1) over one period, linked as ``_soc_before`` links it in the LP."""
+    """e(t−1) over one period, linked as ``_soc_before`` links it in the LP;
+    NaN where the results hold no stored energy (PyPSA's own default for it:
+    a battery the solve left empty keeps its zeros)."""
     su = n.storage_units
     cyclic = bool(su.at[name, "cyclic_state_of_charge"])
     multi = isinstance(sns, pd.MultiIndex)
     within = multi and bool(su.at[name, "cyclic_state_of_charge_per_period"] if cyclic
                             else su.at[name, "state_of_charge_initial_per_period"])
     init = float(su.at[name, "state_of_charge_initial"])
-    soc = _series(n.storage_units_t.state_of_charge, name, sns, 0.0)
+    soc = _series(n.storage_units_t.state_of_charge, name, sns, math.nan)
+    if soc.isna().all():
+        return soc.loc[sns_p]
     if within or not multi:
         s = soc.loc[sns_p]
         prev = s.shift(1)
@@ -2342,7 +2346,51 @@ UNIT_COLUMN_SPLIT = {
     "headroom_up_mw": "additive",
     "headroom_down_mw": "additive",
     "p_ups_it_mw": "additive",
+    "energy_out_mwh": "additive",
+    "energy_in_mwh": "additive",
 }
+
+
+def _battery_room(n, s, nom, soc, end) -> dict:
+    """What battery ``s`` can deliver to its bus above its floor and take from
+    it until full, MWh, at its own efficiencies (the terms of the
+    grid-forming bridge rows): the less of e(t−1) ``soc`` and e(t) ``end``
+    either way, as an outage can start at any moment of the hour. A floor those rows refuse leaves both
+    empty: gridspine then assumes them and says so."""
+    su, size = n.storage_units.loc[s], nom * float(n.storage_units.at[s, "max_hours"])
+    try:
+        floor = _e_min_pu(n, s)
+    except IslandRefusal:
+        return dict.fromkeys(("energy_out_mwh", "energy_in_mwh"), np.full(len(soc), np.nan))
+    store = float(su["efficiency_store"])
+    return {"energy_out_mwh": np.clip(np.minimum(soc, end) - floor * size, 0.0, None) * float(su["efficiency_dispatch"]),
+            "energy_in_mwh": np.clip(size - np.maximum(soc, end), 0.0, None) / store if store > 0.0 else np.zeros(len(soc))}
+
+
+def _ride_through_row(n, sns, sns_p, req, l_c, gen, out_mw, storage, in_row) -> dict:
+    """The two sides of the ride-through row (a), solved, per hour: what the
+    critical load asks beyond the gensets with ``out_mw`` of them out, in the
+    hour and over ``sustained_h`` from it, and what the grid-forming ``storage`` can
+    deliver at e(t−1) above its floor. The window wraps or stops at the
+    period's end as the row's does, by all the stores ``in_row``. Both empty where the row does not apply
+    (an uneven step, or a window that is no whole number of steps)."""
+    try:
+        dt = _step_hours(sns_p)
+        steps = req["values"]["sustained_h"] / dt
+        if abs(steps - round(steps)) > 1e-9 or round(steps) > len(sns_p):
+            raise IslandRefusal("the ride-through window")
+    except IslandRefusal:
+        return dict.fromkeys(("shortfall_mw", "shortfall_mwh", "ride_through_mwh"), math.nan)
+    held = np.zeros(len(sns_p))
+    for s in storage:
+        soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
+        held = held + _battery_room(n, s, _solved_nom(n, "StorageUnit", s), soc, soc)["energy_out_mwh"]
+    left = sum((g["avail"] * g["nom"] for g in gen.values()), pd.Series(0.0, index=sns_p)) - out_mw
+    lacks = np.clip(l_c.to_numpy(dtype=float) - left.to_numpy(dtype=float), 0.0, None)
+    ahead = np.concatenate([lacks, lacks if all(bool(n.storage_units.at[s, "cyclic_state_of_charge"]) for s in in_row)
+                            else np.zeros(len(lacks))])
+    window = np.array([ahead[i:i + round(steps)].sum() for i in range(len(lacks))]) * dt
+    return {"shortfall_mw": lacks, "shortfall_mwh": window, "ride_through_mwh": held}
 
 
 def island_hourly(n, island, unit_ids=None):
@@ -2361,7 +2409,8 @@ def island_hourly(n, island, unit_ids=None):
     online at 0⁺), and under ``ups_bridged`` the started gensets at N+k;
     ΣK over the GFMs and droop gensets less the k largest genset unit's.
     Per unit: e(t−1), online (u under linearised UC, else the spinning flag),
-    headroom both ways, and a UPS's IT load."""
+    headroom both ways, a UPS's IT load, and what a battery can still give
+    and take (``_battery_room``)."""
     from services.adequacy.activity import active_mask
     from services.adequacy.demand import solved_demand
     # gridspine's contracts, through the guarded seam (a build without it says so).
@@ -2482,13 +2531,16 @@ def island_hourly(n, island, unit_ids=None):
                  - k * max((unit_mw[g] / (spec(g)["droop_pct"] / 100.0 * f0)
                             for g in droop_g), default=0.0))
 
+        ride = _ride_through_row(n, sns, sns_p, req, l_c, gen, k * max(unit_mw.values(), default=0.0),
+                                 [s for s in gfm_p if s in req["ride_through_storage"]],
+                                 [s for s in req["ride_through_storage"] if on("StorageUnit", s)])
         for sc in req["scenarios"]:
             m = m_bridged if sc == "ups_bridged" else m_instant
             hour_rows.append(pd.DataFrame({
                 "period": key, "hour": hours, "scenario": sc,
                 "dp_up_mw": dp_up.to_numpy(dtype=float), "dp_down_mw": dp_down.to_numpy(dtype=float),
                 "inertia_mws": np.broadcast_to(np.asarray(m, dtype=float), len(sns_p)).copy(),
-                "k_mw_per_hz": float(k_sum), "critical_load_mw": l_c.to_numpy(dtype=float)}))
+                "k_mw_per_hz": float(k_sum), "critical_load_mw": l_c.to_numpy(dtype=float), **ride}))
 
         nan = np.full(len(sns_p), np.nan)
         for g in g_p:
@@ -2502,18 +2554,22 @@ def island_hourly(n, island, unit_ids=None):
             unit_rows += unit_frames(key, hours, g, {
                 "soc_start_mwh": nan, "online": d["u"].to_numpy(dtype=float),
                 "headroom_up_mw": up.to_numpy(dtype=float),
-                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan})
+                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan,
+                "energy_out_mwh": nan, "energy_in_mwh": nan})
         for s in [x for x in bess if on("StorageUnit", x)] + ups_p:
             soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
             if s in ups_p:
                 row = {"online": nan, "headroom_up_mw": nan, "headroom_down_mw": nan,
-                       "p_ups_it_mw": it_load(s).to_numpy(dtype=float)}
+                       "p_ups_it_mw": it_load(s).to_numpy(dtype=float),
+                       "energy_out_mwh": soc * float(n.storage_units.at[s, "efficiency_dispatch"]), "energy_in_mwh": nan}
             else:
                 nom = _solved_nom(n, "StorageUnit", s)
                 p_s = _storage_p(n, s, sns_p)
                 row = {"online": np.ones(len(sns_p)),
                        "headroom_up_mw": (nom - p_s).to_numpy(dtype=float),
-                       "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan}
+                       "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan,
+                       **_battery_room(n, s, nom, soc, _series(n.storage_units_t.state_of_charge, s, sns, math.nan)
+                                        .loc[sns_p].to_numpy(dtype=float))}
             unit_rows += unit_frames(key, hours, s, {"soc_start_mwh": soc, **row})
     unit_df = (pd.concat(unit_rows, ignore_index=True) if unit_rows
                else pd.DataFrame(columns=list(ISLAND_UNIT_HOURLY_COLUMNS)))

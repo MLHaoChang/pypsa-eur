@@ -55,10 +55,10 @@ def _sidecar(*, uc=True, spinning=False, scenarios=("seamless", "ups_bridged", "
     return island
 
 
-def _solved(*, cyclic=True, soc_init=25.0, g1_status=(0.5, 0.0), g2_status=(0.0, 1.0)):
+def _solved(*, cyclic=True, soc_init=25.0, g1_status=(0.5, 0.0), g2_status=(0.0, 1.0), freq="h"):
     """Two hours of 2030, with the results a solve would leave, set by hand."""
     n = pypsa.Network()
-    sns = pd.date_range("2030-01-01", periods=2, freq="h")
+    sns = pd.date_range("2030-01-01", periods=2, freq=freq)
     n.set_snapshots(sns)
     for bus in ("grid", "site"):
         n.add("Bus", bus)
@@ -258,9 +258,13 @@ def test_genset_headroom_is_scaled_by_its_availability():
 
 
 def test_a_ups_row_carries_its_it_load_and_no_headroom():
-    unit, _ = island_hourly(_solved(), _sidecar())
+    n = _solved()
+    n.storage_units.at["ups", "efficiency_dispatch"] = 0.9
+    unit, _ = island_hourly(n, _sidecar())
     ups = _row(unit, "ups", 0)
     assert ups["p_ups_it_mw"] == 6.0
+    # what its load can draw from the 3 MWh it holds, after the discharge loss
+    assert ups["energy_out_mwh"] == pytest.approx(2.7) and math.isnan(ups["energy_in_mwh"])
     assert math.isnan(ups["headroom_up_mw"]) and math.isnan(ups["online"])
 
 
@@ -350,9 +354,55 @@ def test_the_data_center_template_gives_complete_tables():
     assert unit.groupby("unit_id").size().eq(len(n.snapshots)).all()
 
 
+def test_a_batterys_energy_above_its_floor_and_until_full():
+    """20 MW x 2 h = 40 MWh, 90 % out and 80 % in, floor 10 % = 4 MWh. Hour 1
+    charges from 30 to 32 MWh: (30 − 4)·0.9 = 23.4 out, 8 / 0.8 = 10 in."""
+    n = _solved()
+    n.storage_units.loc["bess", ["efficiency_dispatch", "efficiency_store"]] = [0.9, 0.8]
+    n.storage_units["e_min_pu"] = [0.1, 0.0]
+    unit, _ = island_hourly(n, _sidecar())
+    r = _row(unit, "bess", 1)
+    assert r["soc_start_mwh"] == pytest.approx(30.0)
+    assert (r["energy_out_mwh"], r["energy_in_mwh"]) == (pytest.approx(23.4), pytest.approx(10.0))
+    assert unit[~unit["unit_id"].isin(["bess", "ups"])][["energy_out_mwh", "energy_in_mwh"]].isna().all().all()
+
+
+def test_a_battery_that_empties_during_the_hour_counts_as_empty_from_its_start():
+    """An outage can start at any moment of the hour, so the less of its start and its end counts (E3-02)."""
+    n = _solved()
+    n.storage_units_t.p["bess"] = [2.0, 30.0]
+    n.storage_units_t.state_of_charge["bess"] = [30.0, 0.0]
+    r = _row(island_hourly(n, _sidecar())[0], "bess", 1)
+    assert r["soc_start_mwh"] == pytest.approx(30.0) and r["energy_out_mwh"] == 0.0
+    assert r["energy_in_mwh"] == pytest.approx(10.0 / n.storage_units.at["bess", "efficiency_store"])
+
+
+def test_a_battery_below_its_floor_gives_nothing_and_an_unreadable_floor_is_left_empty():
+    n = _solved()
+    n.storage_units["e_min_pu"] = [0.9, 0.0]
+    assert _row(island_hourly(n, _sidecar())[0], "bess", 1)["energy_out_mwh"] == 0.0
+    n.storage_units["e_min_pu"] = [1.0, 0.0]
+    r = _row(island_hourly(n, _sidecar())[0], "bess", 1)
+    assert r[["energy_out_mwh", "energy_in_mwh"]].isna().all() and r["soc_start_mwh"] == pytest.approx(30.0)
+
+
+def test_results_without_a_stored_energy_say_so_and_do_not_call_a_battery_empty():
+    """PyPSA's default for the state of charge is NaN; a solve that leaves a battery empty writes zeros."""
+    n = _solved(cyclic=False, soc_init=0.0)
+    n.storage_units_t.state_of_charge = n.storage_units_t.state_of_charge.iloc[:, :0]
+    unit, _ = island_hourly(n, _sidecar())
+    stores = unit[unit["unit_id"].isin(["bess", "ups"])]
+    assert len(stores) == 4
+    assert stores[["soc_start_mwh", "energy_out_mwh", "energy_in_mwh"]].isna().all().all()
+    n.storage_units_t.state_of_charge = pd.DataFrame(0.0, index=n.snapshots, columns=["bess", "ups"])
+    unit, _ = island_hourly(n, _sidecar())
+    stores = unit[unit["unit_id"].isin(["bess", "ups"])]
+    assert (stores[["soc_start_mwh", "energy_out_mwh"]] == 0.0).all().all()
+
+
 # ── DC 14b: an element a deployment-unit layout splits over several units ────
 
-_ADDITIVE = ("soc_start_mwh", "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw")
+_ADDITIVE = ("soc_start_mwh", "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", "energy_out_mwh", "energy_in_mwh")
 _STATE = ("online",)
 
 
@@ -414,3 +464,76 @@ def test_a_plain_unit_id_still_renames_one_unit():
         a = lumped[lumped["unit_id"] == old].drop(columns="unit_id").reset_index(drop=True)
         b = renamed[renamed["unit_id"] == new].drop(columns="unit_id").reset_index(drop=True)
         pd.testing.assert_frame_equal(a, b)
+
+
+# ── the two sides of the ride-through row ──────────────────────────────────
+
+
+@pytest.mark.parametrize("sustained_h, cyclic, lacks", [(1.0, True, [2.0, 0.0]), (2.0, True, [2.0, 2.0]), (2.0, False, [2.0, 0.0])])
+def test_the_shortfall_is_what_the_critical_load_asks_beyond_the_gensets_left_over_the_ride_through_time(
+        sustained_h, cyclic, lacks):
+    """6 + 10 MW, the 10 out: 6 MW are left for 8 and 6 MW, so 2 and 0 are missing. Over two hours the second one looks
+    on to the first where the period wraps, and stops at its end where it does not."""
+    island = _sidecar()
+    island["requirements"]["values"]["sustained_h"] = sustained_h
+    _, hourly = island_hourly(_solved(cyclic=cyclic), island)
+    assert _hrow(hourly, "ups_bridged")["shortfall_mwh"].tolist() == pytest.approx(lacks)
+    assert _hrow(hourly, "ups_bridged")["shortfall_mw"].tolist() == pytest.approx([2.0, 0.0])
+
+
+@pytest.mark.parametrize("sustained_h, lacks", [(2.0, [4.0, 0.0]), (4.0, [4.0, 4.0])])
+def test_the_shortfall_over_two_hour_steps_counts_each_step_twice(sustained_h, lacks):
+    """2 MW missing for a step of two hours is 4 MWh; four hours are two steps."""
+    n, island = _solved(freq="2h"), _sidecar()
+    n.snapshot_weightings.loc[:, :] = 2.0
+    island["requirements"]["values"]["sustained_h"] = sustained_h
+    _, hourly = island_hourly(n, island)
+    assert _hrow(hourly, "ups_bridged")["shortfall_mwh"].tolist() == pytest.approx(lacks)
+
+
+def test_the_window_wraps_only_where_every_store_of_the_row_does():
+    """A second store of the row that is not cyclic, though it cannot form a grid, stops the solve's window, so this one
+    stops as well."""
+    n, island = _solved(), _sidecar()
+    n.add("StorageUnit", "follower", bus="site", p_nom=1.0, max_hours=1.0, cyclic_state_of_charge=False)
+    n.storage_units.at["follower", "p_nom_opt"] = 1.0
+    for table in (n.storage_units_t.p, n.storage_units_t.state_of_charge):
+        table["follower"] = 0.0
+    island["units"]["follower"] = {**island["units"]["bess"], "control": "gfl"}
+    island["requirements"]["ride_through_storage"] = ["bess", "follower"]
+    island["requirements"]["values"]["sustained_h"] = 2.0
+    _, hourly = island_hourly(n, island)
+    assert _hrow(hourly, "ups_bridged")["shortfall_mwh"].tolist() == pytest.approx([2.0, 0.0])
+
+
+def test_a_genset_that_is_half_available_is_counted_with_half():
+    """3 + 5 MW less the 10 out, which the solve's row counts whole: 2 MW more than the 8 and 6 MW are missing."""
+    n = _solved()
+    n.generators.loc[["g1", "g2"], "p_max_pu"] = 0.5
+    _, hourly = island_hourly(n, _sidecar())
+    assert _hrow(hourly, "ups_bridged")["shortfall_mw"].tolist() == pytest.approx([10.0, 8.0])
+
+
+def test_the_ride_through_energy_is_what_the_battery_can_deliver_from_the_hour_before():
+    """32 and 30 MWh before the two hours, times the 0.9 to the bus, above a floor of 10 % of 20 MW x 2 h."""
+    n, island = _solved(), _sidecar()
+    n.storage_units.at["bess", "efficiency_dispatch"] = 0.9
+    _, hourly = island_hourly(n, island)
+    assert _hrow(hourly, "ups_bridged")["ride_through_mwh"].tolist() == pytest.approx([28.8, 27.0])
+    n.storage_units["e_min_pu"] = [0.1, 0.0]
+    _, hourly = island_hourly(n, island)
+    assert _hrow(hourly, "ups_bridged")["ride_through_mwh"].tolist() == pytest.approx([25.2, 23.4])
+
+
+def test_a_battery_outside_the_ride_through_gives_nothing_to_it():
+    island = _sidecar()
+    island["requirements"]["ride_through_storage"] = []
+    _, hourly = island_hourly(_solved(), island)
+    assert _hrow(hourly, "ups_bridged")["ride_through_mwh"].tolist() == [0.0, 0.0]
+
+
+def test_a_ride_through_time_that_is_no_whole_number_of_hours_leaves_both_empty():
+    island = _sidecar()
+    island["requirements"]["values"]["sustained_h"] = 1.5
+    _, hourly = island_hourly(_solved(), island)
+    assert hourly[["shortfall_mwh", "ride_through_mwh"]].isna().all().all()

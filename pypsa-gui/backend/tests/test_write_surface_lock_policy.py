@@ -311,6 +311,9 @@ ROUTE_POLICY: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/api/projects/{name}/intent-comparison"): (NOT_PROJECT_DATA, _R_INTENT_COMPARISON),
     ("POST", "/api/projects/{name}/intent-comparison/abort"): (STOPS_WORK, _R_STOP),
     ("POST", "/api/projects/{name}/studies/preview"): (NOT_PROJECT_DATA, _R_READ_ONLY_PREVIEW),
+    ("POST", "/api/projects/{name}/integrated-design/goal/check"): (NOT_PROJECT_DATA,
+        "a POST only to carry a body (edits not saved yet): it computes the goal page and returns it, "
+        "writes nothing. Saving is `PUT /api/simulation/solver_config`, behind the foreign-lock gate."),
     ("POST", "/api/projects/{name}/sites/{site_id}/scene/exports"): (NOT_PROJECT_DATA, _R_SCENE_EXPORT),
     ("POST", "/api/profiles/estimate"): (NOT_PROJECT_DATA,
         "a POST only to carry a body: it generates a SYNTHETIC preview series "

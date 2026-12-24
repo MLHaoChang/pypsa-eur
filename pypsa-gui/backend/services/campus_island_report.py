@@ -224,6 +224,10 @@ def _hours_text(entries) -> str:
     return "; ".join(" ".join([f"p{e[0]}", f"h{e[1]}", *(str(x) for x in e[2:])]) for e in entries)
 
 
+#: Beside a frequency run's ``hours_note``: this one check is not limited to the chosen hours.
+E1_EVERY_HOUR = "E1 was judged at every hour of the seamless scenario."
+
+
 def _old_rule(rule) -> bool:
     from services.campus_electrical_service import RUNNING_RULE
 
@@ -237,6 +241,18 @@ def _rule_text(rule) -> str:
     return OLD_RULE_TEXT if _old_rule(rule) else (
         "With the tie open, the load step, unit trip and PV loss count only the genset units that run in that hour. "
         "With the tie closed, they count every built unit. The moment the grid opens counts only the running units.")
+
+
+def _event_rule_text(rule) -> str:
+    from services.campus_electrical_service import EVENT_RULE
+
+    return ("The rate of change is the steepest one over the window anywhere in the event. Each event runs until it has "
+            "settled, and fails when a UPS on its battery is rated below its load or runs out of energy. A battery gives and "
+            "takes only what it has stored at the start or the end of the hour, whichever is less. "
+            "The start from a dead bus picks up the critical load of its own hour, in the order of the pickup blocks and with "
+            "the last one cut to what is left, so the first blocks are the larger steps. All genset units left are synchronised "
+            "first, one after the other. A load that rises during a long outage is judged at its own hour." if rule == EVENT_RULE else
+            "This run used an earlier rule for how an event is judged. Run the campus study again.")
 
 
 def _static_rule_text(rule) -> str:
@@ -278,18 +294,20 @@ KEEP_NOTE = "Only this check was run again with these units."
 
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
 _SUMMARY_TEXT = {
-    "frequency": {"running_rule": _rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
+    "frequency": {"running_rule": _rule_text, "event_rule": _event_rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
     "static": {"running_rule": _static_rule_text},
 }
 
 
 def _summary_table(tid, title, summary, keys, group) -> dict:
     """A driver summary as ``(item, value)`` rows: its hour lists as text, its
-    other values as they are, then one row per governor note and per ledger line."""
+    other values as they are, then one row per governor note and per ledger line. A run
+    that judged chosen hours only says so in the table's ``hours_note``."""
     rows = []
     for key in keys:
         # a run from before the rule was recorded names none, which says that it used an earlier one
-        if key in ("label", "ledger", "models", "governor_notes") or key not in summary and key != "running_rule":
+        if key in ("label", "ledger", "models", "governor_notes", "fault_rule", "hours_note") \
+                or key not in summary and key not in ("running_rule", "event_rule"):
             continue
         value = summary.get(key)
         if key in _SUMMARY_TEXT.get(group, ()):
@@ -301,7 +319,10 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
         rows.append([key, value])
     rows += [["governor_notes", line] for line in summary.get("governor_notes", [])]
     rows += [["ledger", line] for line in summary.get("ledger", [])]
-    return _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    table = _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
+    if note := summary.get("hours_note"):
+        table["hours_note"] = f"{note} {E1_EVERY_HOUR}" if summary.get("every_hour_e1") else note
+    return table
 
 
 #: Columns a later contract added, and what a run written before them lacks.
@@ -309,7 +330,14 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
 _LATER_COLUMNS = {
     "trip_s": "trip times",
     "trips": "how much of a genset the unit trip takes out",
+    "note": "what the simulated time does not show",
+    "rating_mw": "the ratings of the UPSs",
+    "it_mw": "the loads of the UPSs",
+    "lasts_min": "how long the batteries last",
     "pickup_complete": "whether the start from a dead bus settled after its last block",
+    "blocks": "how many blocks the hour's load takes",
+    "needed_for": "what sets the time the UPSs have to last",
+    "ikss_min_end_ka": "the minimum fault currents with the cables as hot as the fault leaves them",
 }
 
 
@@ -445,8 +473,8 @@ def _freq_tables(run_dir, missing) -> list:
             # SH 40: a row at an hour whose tie is open was not run (ok empty, never failing, never
             # passing); it is shown, named, and counted apart from the failing rows.
             total = len(df)
-            na = df[_tie_open_rows(df, F)].head(E1_ROWS_SHOWN)
-            n_na = int(_tie_open_rows(df, F).sum())
+            na = df[_not_run_rows(df, F)].head(E1_ROWS_SHOWN)
+            n_na = int(_not_run_rows(df, F).sum())
             two = df[_two_value_rows(df, F)]
             n_two = len(two)
             df = df[df["ok"].map(F.failed)]
@@ -466,7 +494,8 @@ def _freq_tables(run_dir, missing) -> list:
             df = pd.concat([df, na, two.head(E1_ROWS_SHOWN)])
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
-            df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
+            na = _not_run_rows(df, F)
+            df.loc[na, "ok"] = df.loc[na, "binding"]        # ok None shown as what it means
             df.loc[_two_value_rows(df, F), "ok"] = F.NOT_JUDGED
         table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
         if fname == cs.FREQ_WHOLE_GENSET_CSV:
@@ -478,12 +507,13 @@ def _freq_tables(run_dir, missing) -> list:
     return tables
 
 
-def _tie_open_rows(df, F):
-    """The rows not run because the hour's solved tie is open (``ok`` empty,
-    ``binding`` ``frequency.TIE_OPEN_NA``)."""
+def _not_run_rows(df, F):
+    """The rows not run because the event does not apply at the hour: its
+    solved tie is open, say (``ok`` empty, ``binding`` one of
+    ``frequency.NOT_APPLICABLE``)."""
     if "binding" not in df.columns:
         return pd.Series(False, index=df.index)
-    return (df["binding"] == F.TIE_OPEN_NA) & ~df["ok"].map(F.failed) & ~df["ok"].map(F.passed)
+    return df["binding"].isin(F.NOT_APPLICABLE) & ~df["ok"].map(F.failed) & ~df["ok"].map(F.passed)
 
 
 def _two_value_rows(df, F):

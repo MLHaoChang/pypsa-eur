@@ -37,7 +37,7 @@ from services.solver.island import CUTS_FILE, IslandRefusal, campus_f_hz, cut_es
 #: gridspine's frozen contract (``frequency.CUT_COLUMNS``,
 #: ``campus_study.FREQ_CUTS_CSV``).
 CUT_COLUMNS = ("period", "hour", "scenario", "event", "kind", "required", "current", "delta", "unit",
-               "binding", "derivation", "heuristic", "feasible", "note")
+               "binding", "derivation", "heuristic", "feasible", "note", "outcome")
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
 MAX_TRIALS = 3
 LIMIT = ("There are no cuts for a lack of stored energy, a UPS that runs empty, a start from a dead bus or planned "
@@ -77,6 +77,8 @@ def _proposed_rows(project) -> list[dict]:
     if not path.is_file():
         return []
     df = pd.read_csv(path)
+    if list(df.columns) == [c for c in CUT_COLUMNS if c != "outcome"]:
+        df["outcome"] = None                                # a run from before the column
     if list(df.columns) != list(CUT_COLUMNS):
         raise HTTPException(status_code=422, detail=f"{FREQ_CUTS_CSV} does not have the cut "
                                                     f"contract's columns {', '.join(CUT_COLUMNS)}")
@@ -184,10 +186,10 @@ def _cuts_to_apply(project, applied) -> list[dict]:
     from services import campus_island_verdict
     from services.campus_electrical_service import campus_dir
 
-    if campus_island_verdict.old_rule(campus_dir(project) / "run"):
+    if old := campus_island_verdict.old_rule(campus_dir(project) / "run"):
         raise HTTPException(status_code=422, detail={
             "error_kind": "campus_cuts_out_of_date",
-            "message": f"The proposed cuts are out of date: {campus_island_verdict.OLD_RULE}. Run the campus study "
+            "message": f"The proposed cuts are out of date: {old}. Run the campus study "
                        "again."})
     proposed = _proposed_rows(project)
     new = _new_cuts(proposed, applied)
@@ -226,7 +228,7 @@ def _idle_growth(project, cuts, proposed, refreshed) -> dict:
 #: The ratings a trial refreshes from the re-solved hub (owner, 2026-10-14):
 #: the size of each unit. Every other field, and every other part of the
 #: campus file, is the user's and stays.
-RATING_FIELDS = ("p_mw", "s_mva", "e_mwh")
+RATING_FIELDS = ("p_mw", "s_mva", "e_mwh")        # p_mw first: s_mva is worked out from it
 
 
 def _same_split(a: dict, b: dict) -> bool:
@@ -256,13 +258,17 @@ def refresh_ratings(project) -> list[dict]:
     """Bring the campus file's unit sizes up to the re-solved hub: re-draft
     in memory (with the project's DC 14 layout, as ``planned_draft`` does),
     copy each unit's ``RATING_FIELDS`` by ``pypsa_name``, and add the units
-    the solve newly built. An element split over several units is matched
+    the solve newly built. The MVA is the new MW over the rated power factor
+    the campus file holds, so the two agree in that file also while the
+    island settings state another one. An element split over several units is matched
     by campus id, so each split unit gets its own share-sized rating; a
     split the campus file and the layout draw differently is refused (422:
     draft the campus again). Saved (validated) only when something
     changed. Returns what changed: ``{unit, field, from, to}`` per rating,
     ``{unit, added: True}`` per new unit, ``{unit, added: False, reason}``
-    for one that cannot be added."""
+    for one that cannot be added. A unit of the file that this solve does not
+    build is ``{unit, built: False, reason}``: the file keeps it, with what the
+    user entered, and the study counts it out of service (``campus_hourly``)."""
     import yaml
 
     from services import campus_electrical_service as ce
@@ -304,8 +310,12 @@ def refresh_ratings(project) -> list[dict]:
                 if field not in unit:
                     continue
                 old, new = (target.get(field) or {}).get("value"), unit[field]["value"]
+                if field == "s_mva":     # the MW just written over the power factor this file keeps
+                    new = ce.cs.rated_mva(target)
                 if old is None or not math.isclose(float(old), float(new), rel_tol=1e-9, abs_tol=1e-9):
-                    target[field] = dict(unit[field])     # with its source: the new number is the solve's, not the old one's
+                    # with its source: the new number is the solve's, not the old one's, and a derived MVA is never a
+                    # datasheet value
+                    target[field] = {**unit[field], "value": new}
                     changed.append({"unit": tid, "field": field, "from": old, "to": new})
         elif unit.get("bus") not in campus["buses"]:
             changed.append({"unit": uid, "added": False,
@@ -318,6 +328,13 @@ def refresh_ratings(project) -> list[dict]:
         text = yaml.safe_dump(spec, sort_keys=False)
         ce.check_campus_text(text)
         ce._write_campus(project, text)
+    gone = [name for name in mine if name not in drafted]
+    if gone:
+        with ce._netcdf_lock():
+            n = ce.cs.load_solved_network(ce._network(project))
+        changed += [{"unit": uid, "built": False,
+                     "reason": f"this solve does not build {name}, so the study counts it out of service"}
+                    for name in gone if ce.cs.not_built(n, name) for uid in mine[name]]
     return changed
 
 
