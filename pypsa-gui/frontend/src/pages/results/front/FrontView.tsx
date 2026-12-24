@@ -5,6 +5,7 @@
 // both render this view from the same records (Guided/Expert parity).
 import { Fragment, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CORRECTED_TEXT, studyCorrected, studyOutOfDate } from '../../../utils/correctedStudy'
 import {
   CartesianGrid, ErrorBar, ResponsiveContainer, Scatter, ScatterChart, Tooltip as RTooltip, XAxis, YAxis,
 } from 'recharts'
@@ -315,7 +316,7 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
   const notices = frontNotices(record, uiMode)
   // DC COH 11: Guided's island fixes are in Expert; each link names this view on the Back pill.
   const links = guidedBackLabel ? frontGuidedLinks(record, uiMode) : []
-  const edited = record.edited_since_study === true
+  const edited = studyOutOfDate(record)
   const appliedHere = record.applied != null
 
   return (
@@ -355,7 +356,7 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
             <div role="status" data-testid={`${testId}-out-of-date`}
               className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5">
               <StatePill state="stale" />
-              <p className="text-[11px] text-text">{OUT_OF_DATE_TEXT}</p>
+              <p className="text-[11px] text-text">{studyCorrected(record) ? CORRECTED_TEXT : OUT_OF_DATE_TEXT}</p>
               {appliedHere
                 ? <StateAction action={{ label: 'Run the solve', onClick: requestRunSolve }} />
                 : runStudy && <StateAction action={runStudy} />}

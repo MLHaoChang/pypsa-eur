@@ -16,6 +16,10 @@ from typing import Any
 import numpy as np
 
 from models.finance import InvestmentCaseReport, export_investment_case
+from services.finance.irr_note import early_income_irr, flag
+from services.finance.irr_note import notes as irr_notes
+from services.finance.irr_note import stored_notes
+from services.finance.added_energy import not_established_words, without_irr
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
 from services.study_chain.lifecycle_cost import LifecycleCostRefused, from_finance_result
@@ -44,6 +48,40 @@ def ic_report_http_payload(store: dict) -> tuple[dict[str, Any] | None, int]:
     if report is None:
         return None, 204
     return export_investment_case(report), 200
+
+
+def add_irr_notes(stored: Any) -> None:
+    """Notes on a stored report from before IRR-NOTE-1, in place: its yearly cash and capex lines say all
+    that `early_income_irr` reads. No figure changes. A report that lacks them, or has its notes, stays as it is;
+    of its notes only what `stored_notes` accepts is kept. The note is an extra: no report that cannot be read may
+    stop a project from opening, so every error ends here."""
+    try:
+        payload = stored["sections"]["project"]["payload"]
+        if "irr_notes" in payload:
+            if kept := stored_notes(payload):
+                payload["irr_notes"] = kept
+                return
+            del payload["irr_notes"]
+        years = [int(y) for y in payload["years"]]
+        total: dict[tuple[str, int], float] = {}
+        for x in stored["cashflow_lines"]:
+            key = (x["provenance"]["source"], int(x["year"]))
+            total[key] = total.get(key, 0.0) + float(x["amount"])
+
+        def paid(*sources):
+            return [-sum(total.get((source, year), 0.0) for source in sources) for year in years]
+
+        flags = []
+        for series, cash in payload["cash"].items():
+            if cash is None or None in cash or not series.startswith(("project_", "equity_")):
+                continue
+            own = paid("capex", "stage_capex", *(["debt_draws"] if series.startswith("equity_") else []))
+            if found := early_income_irr(cash, own, payload.get(f"{series}_irr")):
+                flags.append(flag(series, found))
+        if said := irr_notes(flags, payload):
+            payload["irr_notes"] = said
+    except Exception:  # noqa: BLE001 — see above
+        return
 
 
 # ── billing frames and commercial terms (review WP0.5 #1) ────────────────────
@@ -311,6 +349,14 @@ def _lifecycle_cost_block(result) -> dict[str, Any]:
         return {"not_established": f"error: {type(e).__name__}: {e}"}
 
 
+def _lcoe_reason(result) -> str | None:
+    """Why there is no LCOE, in words; beside an IRR with a note it names the NPV alone, if there is one."""
+    m, words = result.metrics, not_established_words(result.flags)
+    if marked := irr_notes(result.flags, m):
+        return without_irr(words, npv_established=any(m.get(f"{s}_npv") is not None for s in marked))
+    return words
+
+
 def _project_payload(result, case) -> dict[str, Any]:
     from services.finance.revenue_streams import revenue_by_stream
 
@@ -338,6 +384,8 @@ def _project_payload(result, case) -> dict[str, Any]:
         # Equity returns at the cost of equity; SAM's "project" return is this one.
         "equity_pre_tax_irr": _num(m.get("equity_pre_tax_irr")),
         "equity_post_tax_irr": _num(m.get("equity_post_tax_irr")),
+        # Beside an IRR that hangs on its early income (IRR-NOTE-1); left out where there is none.
+        **({"irr_notes": notes} if (notes := irr_notes(result.flags, m)) else {}),
         "equity_pre_tax_npv": _num(m.get("equity_pre_tax_npv")),
         "equity_post_tax_npv": _num(m.get("equity_post_tax_npv")),
         # The owner's total cash with the investment (C13), always reported.
@@ -345,11 +393,13 @@ def _project_payload(result, case) -> dict[str, Any]:
         "payback_years": _num(m.get("payback_years")),
         "lcoe_nominal_per_mwh": _num(m.get("lcoe_nominal_per_mwh")),
         "lcoe_real_per_mwh": _num(m.get("lcoe_real_per_mwh")),
+        # Why there is no LCOE, in words (E5-02); None with one, and in older reports.
+        "lcoe_not_established": _lcoe_reason(result),
         # Storage LCOS (owner decision 6): the totals and the per-asset block.
         "lcos_nominal_per_mwh": _num(m.get("lcos_nominal_per_mwh")),
         "lcos_real_per_mwh": _num(m.get("lcos_real_per_mwh")),
         "lcos": _lcos_block(result),
-        # The LCOE's per-year generation and value and the inflation its real
+        # The LCOE's per-year (added) electricity and value and the inflation its real
         # figure uses (checked-results S8b); readers use `.get` (reports stored
         # before this lack the key: their LCOE cannot be rebuilt until re-run).
         "lcoe_inputs": _lcoe_inputs_block(result, case),
@@ -918,6 +968,10 @@ def tax_note(reasons) -> str:
     for code in reasons or ():
         if code in _TAX_WORDS:
             words.append(_TAX_WORDS[code])
+        elif code.startswith("tax_input_missing:depreciation_class:"):
+            asset, _, why = code.split(":", 2)[2].partition(":")
+            words.append(f"the tax pack needs a depreciation class for “{asset}”{f' ({why})' if why else ''}: "
+                         "set it in Finance inputs")
         elif code.startswith("tax_input_missing:"):
             name = code.split(":", 1)[1].replace("_", " ")
             words.append(f"the tax pack needs {name}: set it in Finance inputs")

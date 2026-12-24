@@ -182,7 +182,8 @@ function KpiRow({ report }: { report: BusinessCaseReport }) {
           <div key={spec.key} className="border border-border rounded px-2 py-1"
                data-testid={`bc-kpi-${spec.key}`} data-status={kpi?.status ?? 'missing'}>
             <dt className="text-muted">{spec.label}</dt>
-            <dd className={kpi?.status === 'ok' ? 'font-semibold tabular-nums' : 'text-muted'}>{kpiText(kpi, spec.fmt, report.pnl, spec.key)}</dd>
+            <dd className={kpi?.status === 'ok' ? `${kpi.reason ? '' : 'font-semibold '}tabular-nums` : 'text-muted'}>{kpiText(kpi, spec.fmt, report.pnl, spec.key)}</dd>
+            {kpi?.status === 'ok' && kpi.reason && <dd className="text-muted" data-testid={`bc-kpi-note-${spec.key}`}>{kpi.reason}</dd>}
           </div>
         )
       })}

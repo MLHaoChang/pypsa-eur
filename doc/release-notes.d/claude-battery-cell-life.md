@@ -2,7 +2,7 @@
 
 * Feat(pypsa-gui): Under a battery's size, Results say how long its cells last with the solved use and what sizing counted for it. They also say when the battery may be too small because of shallow cycles, when its own running cost may count wear twice, and when its wear could not be counted because the cells have no cost and life of their own.
 
-* Change(pypsa-gui): Saved projects with a battery whose wear sizing can count keep their results, marked out of date, until you solve again. The first solve that counts wear shows the battery's size before. If you made a project from the hybrid plant example earlier, its battery still has a running cost of 2 EUR/MWh for wear. Issues now names such a cost, because wear is then counted twice, and a button sets it to 0; undo brings it back. If the new solve builds no battery, Results still say how large it was before.
+* Change(pypsa-gui): Saved projects with a battery whose wear sizing can count keep their results, marked out of date, until you solve again. A saved decision study with a battery asks to be run again. The first solve that counts wear shows the battery's size before. If you made a project from the hybrid plant example earlier, its battery still has a running cost of 2 EUR/MWh for wear. Issues now names such a cost, because wear is then counted twice, and a button sets it to 0; undo brings it back. If the new solve builds no battery, Results still say how large it was before.
 
 * Fix(pypsa-gui): Only batteries wear by the battery curve. The investment case applied it to tanks and other storage on an electric bus too, so a stored investment case with such storage is marked out of date.
 

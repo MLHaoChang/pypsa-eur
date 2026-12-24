@@ -463,6 +463,10 @@ def test_the_headline_names_the_battery_wear_inside_the_cost():
         study_report=None, eh_report={**_populated(), "battery_wear_eur": 107_455.0}, worksheet=_worksheet())
     (cost,) = [r[1] for r in ev.tables["headline"].rows if "excludes load-shedding cost" in str(r[1])]
     assert "107,455" in cost and "the wear of battery cells, not a payment" in cost
+    # An odd value in a stored report counts as absent, as the cost beside it does.
+    ev = collect_evidence(
+        study_report=None, eh_report={**_populated(), "battery_wear_eur": "a lot"}, worksheet=_worksheet())
+    assert "battery cells" not in str(ev.tables["headline"].rows)
 
 
 # ── a plant with no load (template-e2e 27, TE2E-27-RUN-1) ───────────────

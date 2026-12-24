@@ -39,7 +39,7 @@ import hashlib
 import json
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 import numpy as np
@@ -71,6 +71,9 @@ from services.finance.case import (
 )
 from services.finance.cashflow import _templates_by_year, build_operating
 from services.finance.engine import _net, run_case
+from services.finance.irr_note import early_income_irr
+from services.finance.irr_note import note as irr_note
+from services.finance.irr_note import notes as irr_notes
 from services.finance.metrics import npv
 from services.finance.report import _fallback_hash
 from services.finance.timeline import Timeline, build_timeline
@@ -1235,6 +1238,7 @@ class Kpi:
     #: None unless `status` is "ok"; never inf or NaN (C5).
     value: float | None
     status: str  # "ok", "n/a", "not_established"
+    #: Why there is no value; beside an "ok" IRR its note (`irr_note.notes`).
     reason: str | None = None
     unit: str | None = None
     basis: dict | None = None
@@ -1282,6 +1286,32 @@ KPI_ROW: dict[str, str] = {
     "revenue_per_capacity_gross": "ebitda",
     "revenue_per_capacity_net": "ebitda",
 }
+
+
+def add_irr_notes(stored) -> None:
+    """The IRR notes a business-case report from before IRR-NOTE-1 lacks, in place, from its own yearly rows.
+    The note is an extra: every error ends here, so that no odd report stops a project from opening."""
+    try:
+        rows, k = stored["pnl"]["rows"], stored["kpis"]
+        for owner in ("project", "equity"):
+            irr_kpi, cash = k[f"{owner}_irr"], rows[f"{owner}_post_tax"]
+            if (
+                irr_kpi["status"] != "ok"
+                or irr_kpi.get("reason")
+                or cash is None
+                or None in cash
+            ):
+                continue
+            paid = np.add(rows["capex"], rows["stage_capex"])
+            if owner == "equity":
+                paid = paid - rows["draws"]
+            if found := early_income_irr(cash, paid, irr_kpi["value"]):
+                established = k[f"{owner}_npv"]["status"] == "ok"
+                irr_kpi["reason"] = irr_note(
+                    found, irr_kpi["value"], npv_established=established
+                )
+    except Exception:  # noqa: BLE001 — see above
+        return
 
 
 def kpis(
@@ -1351,6 +1381,7 @@ def kpis(
         no_cash = result.cash.get("project_post_tax") is None
         why = _missing(result, ("operating", "incentives", "tax")) if no_cash else "wacc_nominal_missing"
         out[bare] = Kpi(None, "not_established", why, ccy)
+    marked = irr_notes(result.flags, m)
     for name, series, sections in (
         ("project", "project_post_tax", ("operating", "incentives", "tax")),
         ("equity", "equity_post_tax", ("operating", "incentives", "debt", "tax")),
@@ -1377,6 +1408,8 @@ def kpis(
             "irr_not_established",
         )
         out[f"{name}_irr"] = _ok(irr_v) if irr_v is not None else Kpi(None, "n/a", why)
+        if note := marked.get(series):
+            out[f"{name}_irr"] = replace(out[f"{name}_irr"], reason=note)
     if result.cash.get("equity_post_tax") is None:
         out["payback_years"] = Kpi(
             None,

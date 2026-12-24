@@ -599,7 +599,7 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.getByTestId('eh-report-archetype').textContent).toMatch(/strong_grid/)
     expect(screen.getByTestId('eh-report-ens-cap').textContent).toMatch(/10/)
     expect(screen.getByTestId('eh-report-cost').textContent).toMatch(/€/)
-    expect(screen.getByTestId('eh-report-lcoe').textContent).toMatch(/€.*\/MWh/)
+    expect(screen.getByTestId('eh-report-lcoe').textContent).toMatch(/Cost per MWh served \(study\) €.*\/MWh/)
     expect(screen.getByTestId('eh-section-target').getAttribute('data-status'))
       .toBe('ok')
     expect(screen.getByTestId('eh-section-frontier').getAttribute('data-status'))
@@ -1378,6 +1378,18 @@ describe('P18 — pipeline table and whole-report export', () => {
     expect(note.className).toMatch(/text-warn/)
   })
 
+  it.each([[true, false], [false, false], [true, true]])(
+    'names an app update that corrected the study (solved since: %s, edited: %s)', async (stale, edited) => {
+      done()
+      vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(
+        { ...WITH_PIPE, stale, edited_since_study: edited, corrected_since_study: true } as never)
+      await openPanel()
+      const note = await screen.findByTestId('eh-report-stale')
+      expect(note.textContent).toBe('Out of date: an app update corrected the reliability calculation after the study ran. '
+        + 'Run the study again for a current export. The JSON file notes this too.')
+      expect(note.className).toMatch(/text-warn/)
+    })
+
   it('words the not-edited stale export as muted, without the edit warning', async () => {
     done()
     vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(
@@ -1762,6 +1774,68 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     expect(flag.getAttribute('data-status')).toBe('skipped')
     expect(flag.textContent).toMatch(/no electrolyser/)
     expect(flag.textContent).not.toMatch(/0\.00/)
+  })
+
+  it.each([
+    [undefined, 'not established'],
+    [true, 'out of date: run the study again'],
+  ])('says why there is no cost per MWh (out of date: %s)', async (outOfDate, words) => {
+    const report = {
+      ...REPORT,
+      tea: { lcoe_eur_per_mwh: null, lcoh_eur_per_kg: 2, notes: null, lcoe_note: 'The reason.',
+        lcoe_out_of_date: outOfDate },
+    }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    const flag = await screen.findByTestId('eh-report-lcoe-flag')
+    expect(flag.textContent).toBe(`Cost per MWh served (study) ${words}`)
+    expect(screen.getByTestId('eh-report-cost-reason').textContent).toBe('The reason.')
+  })
+
+  it('says under the headline why each cost of an older study is missing', async () => {
+    const report = {
+      ...REPORT, cost_at_target_eur: null, cost_note: 'The cost reason.',
+      tea: { lcoe_eur_per_mwh: null, lcoh_eur_per_kg: null, notes: null, lcoe_note: 'The other reason.',
+        lcoe_out_of_date: true },
+    }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-cost-flag')).textContent)
+      .toBe('Cost@target out of date: run the study again')
+    expect(screen.queryByTestId('eh-report-cost')).toBeNull()
+    expect(screen.getAllByTestId('eh-report-cost-reason').map(p => p.textContent))
+      .toEqual(['The cost reason.', 'The other reason.'])
+  })
+
+  it('says that the hydrogen cost of an older study is out of date', async () => {
+    const report = {
+      ...REPORT,
+      tea: { lcoe_eur_per_mwh: 42, lcoh_eur_per_kg: null, notes: null, unit_costs_out_of_date: true,
+        lcoh_status: 'not_established' as const, lcoh_note: 'The study counted every plant for all periods.' },
+    }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    const flag = await screen.findByTestId('eh-report-lcoh-flag')
+    expect(flag.textContent).toContain('out of date: run the study again')
+    expect(flag.getAttribute('title')).toBe('The study counted every plant for all periods.')
+    expect(screen.getByTestId('eh-report-cost-reason').textContent).toBe('The study counted every plant for all periods.')
+  })
+
+  it('names the electrolysers that never run beside a cost of hydrogen that includes them', async () => {
+    const report = { ...REPORT, tea: { lcoe_eur_per_mwh: 42, lcoh_eur_per_kg: 1.43, lcoh_status: 'ok' as const, notes: null,
+      idle_electrolysers: ['spare', 'old'] } }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-cost-reason')).textContent)
+      .toBe('The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: spare, old.')
   })
 
   it('shows the not_established certification reason without inventing a LOLE', async () => {

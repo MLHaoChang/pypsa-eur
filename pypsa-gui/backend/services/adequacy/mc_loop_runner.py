@@ -97,6 +97,7 @@ def start_mc(
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
+        BatchStopped,
         mc_adequacy,
         transition_probs,
     )
@@ -226,7 +227,8 @@ def start_mc(
         # (the frozen basis): each on a fleet unit is that unit's planned
         # outage; their bytes join the basis only when the file is there.
         inputs, maintenance_block, ram_inputs_basis = _maintenance(
-            n, inputs, project_dir, ram_inputs_basis)
+            n, inputs, project_dir, ram_inputs_basis,
+            capacity_credit=bool(assets) or want_portfolio)
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -349,6 +351,13 @@ def start_mc(
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
                     cov_target=cov_target, baseline=metrics, baseline_key=key,
                     stop_event=stop_event, grid_side=grid_side)
+            # The rows above replay the simulation's own figures; the goal is
+            # judged, and the range shown, with the outages it drew too rarely
+            # on the upper end.
+            from services.adequacy.rare_outages import against_goal
+
+            metrics = against_goal(metrics, inputs, target_horizon, seed=seed,
+                                   stop_event=stop_event, skip_miss=False)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
@@ -433,6 +442,10 @@ def start_mc(
                     **({"maintenance": maintenance_block}
                        if maintenance_block["summary"] else {}),
                 })
+        except BatchStopped as exc:
+            write_if_current(study_ctx, KEY, record, status="aborted",
+                             result=None, error=str(exc),
+                             finished_at=time.time())
         except Exception as exc:                              # noqa: BLE001
             write_if_current(study_ctx, KEY, record, status="failed",
                              result=None, error=str(exc),
@@ -468,13 +481,14 @@ def _with_maintenance(goal: dict | None, block: dict) -> dict | None:
     return {**goal, "maintenance_modelled": block["summary"]}
 
 
-def _maintenance(n, inputs, project_dir, basis) -> tuple:
+def _maintenance(n, inputs, project_dir, basis, *, capacity_credit=False) -> tuple:
     """``(inputs, block, basis)``: the fleet with the project's maintenance
     windows as planned outages (``ram_inputs.apply_windows_to_fleet``), the
     result's block, and ``basis`` with the windows file's digest when there
     is one (else ``basis`` as given, byte-identical; GK A (55) M4). A file
     that cannot be read, or a window the network refuses, is its kind's
-    409/422: never a run without the windows."""
+    409/422: never a run without the windows. So is ``capacity_credit``
+    on hours that stand for the whole year (E4-10)."""
     from services.adequacy.maintenance import MaintenanceError
     from services.adequacy.ram_inputs import (
         MW_FILE, RamInputError, apply_windows_to_fleet, load_windows)
@@ -485,6 +499,13 @@ def _maintenance(n, inputs, project_dir, basis) -> tuple:
         stored = load_windows(project_dir)
         inputs, block = apply_windows_to_fleet(
             inputs, stored.windows, n.snapshots, _diagram_names(n))
+        if capacity_credit and inputs.planned_states:
+            raise MaintenanceError(
+                "mw_capacity_credit_needs_full_year",
+                "Capacity credit (ELCC) with maintenance windows needs a full "
+                "modelled year. The modelled hours stand for the whole year, so a "
+                "window has no dates in them. Model a full year, or run the study "
+                "without capacity credit.")
     except RamInputError as exc:
         raise HTTPException(exc.status, exc.detail()) from exc
     except MaintenanceError as exc:
@@ -566,7 +587,8 @@ def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
             "target_source": target["source"],
             **lole_verdict(metrics["lole_hours"], metrics.get("lole_ci"),
                            target_horizon, metrics.get("event_h"),
-                           metrics["n_samples"], MAX_DRAWS)}
+                           metrics["n_samples"], MAX_DRAWS,
+                           metrics.get("rare_outages"))}
 
 
 def _installed(n, name: str) -> dict | None:

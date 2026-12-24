@@ -242,7 +242,7 @@ class DataConfig(BaseModel):
         description="JRC IDEES data source configuration.",
     )
     scigrid_gas: _DataSourceConfig = Field(
-        default_factory=lambda: _DataSourceConfig(source="primary"),
+        default_factory=_DataSourceConfig,
         description="SciGRID Gas data source configuration.",
     )
     hera_test_cutout: _DataSourceConfig = Field(
@@ -281,7 +281,7 @@ class DataConfig(BaseModel):
         description="NESO electricity demand data source configuration.",
     )
     copernicus_land_cover: _DataSourceConfig = Field(
-        default_factory=lambda: _DataSourceConfig(source="primary"),
+        default_factory=_DataSourceConfig,
         description="Copernicus land cover data source configuration.",
     )
     ship_raster: _DataSourceConfig = Field(

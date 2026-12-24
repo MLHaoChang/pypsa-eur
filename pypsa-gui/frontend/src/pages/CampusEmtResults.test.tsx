@@ -62,6 +62,31 @@ describe('EMT results of one PSS/E bundle', () => {
     expect(screen.queryByTestId('emt-plant-b1')).toBeNull()
   })
 
+  it('says above the counts that the pack was incomplete', async () => {
+    api.judgment.mockResolvedValue(judged({ header: { incomplete: { no_governor: ['GEN1'], why: 'x' } } }))
+    renderIt()
+    const warning = await screen.findByTestId('emt-incomplete-b1')
+    expect(warning.textContent).toBe('This case was written with no governor for “GEN1”. Checks of active power and frequency that would pass are therefore not judged; a fail stays a fail.')
+    expect(warning.compareDocumentPosition(screen.getByTestId('emt-counts-b1'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    cleanup()
+    api.judgment.mockResolvedValue(judged())
+    renderIt()
+    await screen.findByTestId('emt-counts-b1')
+    expect(screen.queryByTestId('emt-incomplete-b1')).toBeNull()
+  })
+
+  it('says "no result file" only for a case without a judged check', async () => {
+    api.judgment.mockResolvedValue(judged({ cases: [
+      { case_id: 1, kind: 'fault', status: 'unknown', detail: '', rows: [] },
+      { case_id: 2, kind: 'fault', status: 'unknown', detail: '', rows: [{ status: 'pass' }, { status: 'unknown' }] },
+      { case_id: 3, kind: 'fault', status: 'unknown', detail: 'No rated power for the plant.', rows: [{ status: 'unknown' }] },
+    ] }))
+    renderIt()
+    expect((await screen.findByTestId('emt-case-b1-1')).textContent).toContain('No result file for this case.')
+    expect(screen.getByTestId('emt-case-b1-2').textContent).toMatch(/not judgedNot every check of this case could be judged\.$/)
+    expect(screen.getByTestId('emt-case-b1-3').textContent).toMatch(/not judgedNo rated power for the plant\.$/)
+  })
+
   it('reads the counts as "2 pass · 1 fail · 3 not judged"', () => {
     expect(emtCountLine(judged().cases)).toBe('2 pass · 1 fail · 3 not judged')
   })

@@ -45,6 +45,7 @@ from services.atomic_io import (
     atomic_write_text,
     atomic_write_with,
 )
+from services.results import solved_hours
 from services.dispatch_status import network_has_dispatch
 from services.project_context import RESULT_STATE_KEYS
 from services.pypsa_service import PyPSAService
@@ -96,8 +97,8 @@ _BUNDLE_FILES = PC.names(PC.BUNDLE, group=PC.SIDECAR)
 _FORK_SKIPPED_FILES = frozenset(f for f in _BUNDLE_FILES if PC.FORK not in PC.entry(f).carried_by)
 
 # The campus electrical study's files under `campus_electrical/` (plan C9):
-# exported and imported with the bundle, each only when it exists; not copied
-# by Save-As, snapshots or forks.
+# exported and imported with the bundle, each only when it exists. Save-As and
+# a scenario copy the study through `services.campus_copy`; saved snapshots do not.
 _BUNDLE_CAMPUS_FILES = PC.names(PC.BUNDLE, group=PC.CAMPUS)
 
 # Per-project folders every project-to-project transition carries (Save-As,
@@ -591,10 +592,13 @@ def _unwrap_results_state(raw: object) -> dict | None:
     """
     Return the side-results dict from a loaded results_state.pkl payload,
     accepting BOTH the versioned envelope (`{"__schema__": N, "data": {...}}`)
-    and the legacy bare dict (pre-versioning saves). Returns None when the
+    and the legacy bare dict (pre-versioning saves), with the IRR notes an older
+    investment or business case lacks (`add_irr_notes`). Returns None when the
     payload isn't a dict, or carries a schema version this build doesn't
     understand (forward-incompat) — callers skip rather than misread.
     """
+    from services.finance import business_case, report
+
     if not isinstance(raw, dict):
         return None
     if "__schema__" in raw:
@@ -604,9 +608,12 @@ def _unwrap_results_state(raw: object) -> dict | None:
             return None
         if ver != _RESULTS_STATE_SCHEMA:
             return None  # unknown / newer version — skip, don't guess
-        data = raw.get("data")
-        return data if isinstance(data, dict) else None
+        raw = raw.get("data")
+        if not isinstance(raw, dict):
+            return None
     # Legacy bare dict (pre-versioning): the result keys ARE the top level.
+    report.add_irr_notes(raw.get("investment_case_report"))
+    business_case.add_irr_notes(raw.get("business_case_report"))
     return raw
 
 
@@ -2100,17 +2107,22 @@ _TEMPLATE_SIDECARS = PC.names(PC.TEMPLATE)
 
 
 def _eh_templates_module():
-    """``project_templates/eh_templates.py``, or None.
+    """``project_templates/eh_templates.py``, or None."""
+    return _template_code("_eh_templates", "eh_templates.py")
+
+
+def _template_code(module: str, file: str):
+    """A Python file of ``project_templates``, or None.
 
     Loaded by FILE PATH (the directory is shipped as data, not as a
     package), so it works in a checkout and in the frozen app alike.
     """
     import importlib.util
 
-    path = _PROJECT_TEMPLATES_DIR / "eh_templates.py"
+    path = _PROJECT_TEMPLATES_DIR / file
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("_eh_templates", path)
+    spec = importlib.util.spec_from_file_location(module, path)
     if spec is None or spec.loader is None:
         return None
     mod = importlib.util.module_from_spec(spec)
@@ -2118,8 +2130,14 @@ def _eh_templates_module():
     return mod
 
 
-def _eh_template_builder(template_key: str):
-    """The EH template builder for ``template_key``, or None."""
+#: The other templates that this version's code builds; "belgium" is made from a workflow's output, a file only.
+_CLASSIC_BUILDERS = {"3bus": "build_3bus", "ieee14": "build_ieee14", "ieee39": "build_ieee39"}
+
+
+def _template_builder(template_key: str):
+    """The builder of ``template_key`` in this version's code, or None."""
+    if name := _CLASSIC_BUILDERS.get(template_key):
+        return getattr(_template_code("_classic_templates", "_build.py"), name, None)
     mod = _eh_templates_module()
     return None if mod is None else getattr(mod, "BUILDERS", {}).get(template_key)
 
@@ -2461,17 +2479,19 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
     elif params is not None:
         raise HTTPException(422, f"Template '{template_key}' takes no parameters.")
     src_nc = _PROJECT_TEMPLATES_DIR / template_key / "network.nc"
-    eh_builder = None
+    template_network = None
     if site is not None:
-        eh_builder = lambda: site[2]  # noqa: E731 — built above
+        template_network = site[2]
     elif dc is not None:
-        eh_builder = lambda: dc[0]  # noqa: E731 — built above
-    elif not src_nc.exists():
-        # P19: network.nc is a gitignored build artifact (build-macos.sh);
-        # the EH templates are pure builders (no solve), so a fresh checkout
-        # or dev start builds them here instead of refusing.
-        eh_builder = _eh_template_builder(template_key)
-    if not src_nc.exists() and eh_builder is None:
+        template_network = dc[0]
+    elif builder := _template_builder(template_key):
+        # network.nc is a gitignored build artifact, which an update by `git pull` leaves as an older version made
+        # it. The builders are quick and do not solve, so this version's code always wins over that file.
+        try:
+            template_network = builder()
+        except ImportError:  # the 39-bus case needs gridspine, which an installation may lack
+            logger.warning("template %s cannot be built here; its file is used", template_key, exc_info=True)
+    if not src_nc.exists() and template_network is None:
         raise HTTPException(
             404,
             "This template's example network has not been built on this "
@@ -2496,8 +2516,7 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
     dest = project_registry.ensure_project_dir(_created_project)
     # `copy2` opens the destination for writing before it reads the source, so
     # a template that cannot be read leaves a truncated `network.nc` behind.
-    if eh_builder is not None:
-        template_network = eh_builder()
+    if template_network is not None:
         with PyPSAService.get_netcdf_io_lock():
             template_network.export_to_netcdf(str(dest / "network.nc"))
     else:
@@ -2995,6 +3014,8 @@ def _carry_sidecars_on_move(
       only chat and uploads travelled, so Save-As, Save-a-Copy and the Clone
       wizard silently lost `layout.json`.
 
+    The grid study under `campus_electrical/` travels in `_carry_grid_study`.
+
     Callers: `_save_context` only. `create_scenario` copies the bundle tuples
     directly and never calls this.
 
@@ -3041,9 +3062,9 @@ def _carry_sidecars_on_move(
             src_dir = None  # not accessible; the save itself is already on disk
         if src_dir is None:  # or the source project no longer exists
             return (
-                f"{name} was saved, but the chat, uploads, layout and other side files of "
-                "the project it was saved from were not copied, because that project is no "
-                "longer available to you."
+                f"“{name}” was saved, but without the chat, uploads, layout, reports, studies "
+                "and run history, because the project it was saved from is no longer available "
+                "to you."
             )
 
         try:
@@ -3099,6 +3120,41 @@ def _carry_sidecars_on_move(
                 logger.exception("save: sidecar copy %s (%s → %s) failed", fname, loaded, name)
     return None
 
+
+def _carry_grid_study(*, loaded: str | None, name: str, dest: pathlib.Path, db=None, user=None,
+                      source_uuid: str | None = None, replaces: bool = False) -> str | None:
+    """Make the saved project's grid study (`campus_electrical/`) the one of the project the save started from:
+    copied as one set (`services.campus_copy`). When that project is no longer available, or `replaces` says that a
+    network of no project was saved over this one, the study of the replaced project is taken out. Returns a
+    sentence for the user when that failed, else None; the network is on disk before this runs."""
+    from services.campus_copy import (
+        NOT_REMOVED,
+        GridStudyNotCopied,
+        clear_grid_study,
+        copy_grid_study,
+    )
+
+    src_dir = source = None
+    if loaded is not None and loaded != name:
+        try:
+            src_dir = _save_source_dir(loaded, db, user, project_uuid=source_uuid)
+            if db is not None and user is not None:
+                from services import project_registry
+
+                source = (_source_project(source_uuid, db, user) if source_uuid
+                          else project_registry.find_project(db, user, loaded))
+        except HTTPException:
+            src_dir = None  # not accessible; `_carry_sidecars_on_move` tells the user
+    elif not replaces:
+        return None
+    try:
+        if src_dir is None:
+            clear_grid_study(dest, op=PC.SAVE_AS)
+        else:
+            copy_grid_study(src_dir, dest, op=PC.SAVE_AS, source=source)
+    except GridStudyNotCopied as exc:
+        return NOT_REMOVED if src_dir is None else str(exc)
+    return None
 
 
 def _saves_its_own_directory(bound_dir, loaded: str | None, name: str,
@@ -3788,6 +3844,10 @@ def _write_context(
         ctx, loaded=loaded, name=name, rebind=rebind,
         dest=dest, db=db, user=user, force=force, source_uuid=source_uuid,
     )
+    grid_study_warning = _carry_grid_study(
+        loaded=loaded, name=name, dest=dest, db=db, user=user, source_uuid=source_uuid,
+        replaces=loaded is None and force and expect != name,  # as the chat above: the replaced project's own
+    )
 
     # SCU06B-PIN-1: the pin goes last, after the config and every other write, so a
     # failed pin write cannot cut the save short. It is written only for the
@@ -3824,6 +3884,7 @@ def _write_context(
         "snapshot_count": len(n.snapshots),
         **({"market_pack_pin_warning": pin_warning} if pin_warning else {}),
         **({"side_files_warning": side_files_warning} if side_files_warning else {}),
+        **({"grid_study_warning": grid_study_warning} if grid_study_warning else {}),
     }
 
 
@@ -4690,7 +4751,13 @@ def load_project(
         # study, during the disk read. Their context stays the registered one.
         # So can someone whose context was registered during the read.
         mark = kept_mark if resident is displaced else fresh_mark
-        if nc_path.stat().st_mtime_ns != read_from or (
+        try:
+            on_disk = nc_path.stat().st_mtime_ns
+        except FileNotFoundError:  # deleted during the read
+            with PyPSAService.get_lock():
+                PyPSAService.reset_network()
+            raise HTTPException(404, f"Project '{name}' not found") from None
+        if on_disk != read_from or (
             resident is not None and mark is not None and _moved_since(resident, mark)
         ):
             with PyPSAService.get_lock():
@@ -4797,6 +4864,17 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
         _copy_bundle_dirs(base_dir, child_dir)
         from services import gridspine_service
         gridspine_service.clear_dispatch_source_in_dir(child_dir)
+        from services.campus_copy import GridStudyNotCopied, copy_grid_study
+
+        try:
+            copy_grid_study(base_dir, child_dir, op=PC.FORK, source=base_project)
+        except GridStudyNotCopied as exc:
+            raise HTTPException(409, {
+                "error_kind": "grid_study_not_copied",
+                "message": "The scenario was not created: this project's grid study is running or being copied. "
+                           "Create it again when that has finished." if exc.busy else
+                           "The scenario was not created: the project's grid study could not be copied. Try again.",
+            }) from exc
         # The conversation travels with the branch, which is what
         # `SAVE_LINEAGE_SCENARIO_COPY` documents for the legacy path — this
         # one carried the bundle and left the history behind, so a scenario
@@ -5402,6 +5480,8 @@ def get_results_bundle(
                 snap = data.get("ac_pf_results")
                 ac_pf_snap = snap if isinstance(snap, dict) else None
                 ac_pf_convergence_list = data.get("ac_pf_convergence_list")
+                ac_pf_snap = ac_pf_snap and {
+                    key: solved_hours.mask(df, key, data, temp_n.snapshots) for key, df in ac_pf_snap.items()}
         except Exception:  # noqa: BLE001 — corrupt pkl ⇒ treat AC-PF as absent
             ac_pf_snap = None
 

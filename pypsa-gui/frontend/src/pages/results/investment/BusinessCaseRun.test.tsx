@@ -191,6 +191,14 @@ describe('the KPI row (UX 6)', () => {
     expect(at({ value: null, status: 'n/a', reason: 'no_end_value' })).toBeNull()
     expect(at()).toBeNull()
   })
+
+  it('says beside an IRR that it hangs on its early income (IRR-NOTE-1)', () => {
+    mount({ ...DONE, report: { ...REPORT, kpis: { ...REPORT.kpis, project_irr: { value: 0.24, status: 'ok', reason: 'Why.', unit: null, basis: null } } } })
+    expect(screen.getByTestId('bc-kpi-project_irr').textContent).toContain('24.00 %')
+    expect(screen.getByTestId('bc-kpi-note-project_irr').textContent).toBe('Why.')
+    expect(screen.queryByTestId('bc-kpi-note-project_npv')).toBeNull()
+  })
+
   it('reads ok values, and n/a or not established with the reason in words, never 0', () => {
     mount(DONE)
     expect(screen.getByTestId('bc-kpi-project_npv').textContent ?? '').toContain('EUR')

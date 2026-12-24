@@ -10,7 +10,7 @@ import { money } from '../../../utils/money'
 import { InputsLink } from '../../results/commercialResults'
 import { showBusinessCase } from '../../commercial/RevenueModelChoice'
 
-const SHOW = [['project_npv', 'NPV', 'amount'], ['project_npv_without_end_value', 'NPV without end value', 'amount'], ['payback_years', 'Payback', 'years']] as const
+const SHOW = [['project_npv', 'NPV', 'amount'], ['project_npv_without_end_value', 'NPV without end value', 'amount'], ['payback_years', 'Payback from financial close', 'years']] as const
 const OUT_OF_DATE = 'Out of date: the inputs changed after the last run. Run again to see the figures.'
 const FINANCE_REASONS = ['wacc_nominal_missing', 'cost_of_equity_missing']
 const FMT = Object.fromEntries(KPI_ORDER.map(k => [k.key, k.fmt]))
