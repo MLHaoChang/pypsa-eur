@@ -117,7 +117,10 @@ def test_a_text_is_shown_without_marks_and_compared_as_it_is_stored(grid):  # no
     assert edit_card._solver_readback(args, rows)[at] != rows[at]["new"]
 
 
-@pytest.mark.parametrize("goal", [None, {}, {"targets": None}, {"targets": [HOURS]}, {"targets": [share("h2")]}], ids=str)  # fmt: skip
+NULLS = {**HOURS, "limit": None, "source": None, "duration": None}
+
+
+@pytest.mark.parametrize("goal", [None, {}, {"targets": None}, {"targets": [HOURS]}, {"targets": [NULLS, share("h2")]}], ids=str)  # fmt: skip
 def test_a_goal_that_leaves_something_out_is_read_back(grid, goal):  # noqa: F811
     store({"minimise": "lifetime_cost"})
     args, rows = {"partial": {"design_goal": goal}}, card(goal)["rows"]
