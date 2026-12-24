@@ -363,6 +363,17 @@ def _outdated_rules(ctx) -> tuple[str, ...]:
     return solve_rules.outdated_in(ctx)
 
 
+def solve_rules_changed(ctx=None) -> bool:
+    """Whether the last run is from before a corrected solve rule that reaches this project."""
+    from services.pypsa_service import PyPSAService
+    from services.solver import solve_rules
+
+    ctx = ctx or PyPSAService.get_active_context()
+    if not solve_rules.recorded(ctx.network) and not ctx.network.meta.get(_SOLVED):
+        return False  # no solve recorded: nothing the case could have read
+    return bool(solve_rules.outdated_in(ctx))
+
+
 def _is_active(ctx) -> bool:
     from services.pypsa_service import PyPSAService
 

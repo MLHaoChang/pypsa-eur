@@ -944,6 +944,16 @@ def _apply(spec, needs, lib_by_id):
 # the re-check: which checks fail, and which need each maps to
 # --------------------------------------------------------------------------
 
+def drawn_as(spec) -> dict:
+    """``{need: [pypsa_name, ...]}``: the project's elements that the transformers and cables of a need stand for."""
+    c, groups = spec["campus"], {}
+    for name, t in (c.get("transformers") or {}).items():
+        groups.setdefault(frozenset((str(t["hv_bus"]), str(t["lv_bus"]))), {})[str(name)] = t.get("pypsa_name")
+    out = {f"transformer {'+'.join(sorted(g))}": list(g.values()) for g in groups.values()}
+    out |= {f"cable {name}": [cb.get("pypsa_name")] for name, cb in (c.get("cables") or {}).items()}
+    return {need: sorted({str(x) for x in names if x}) for need, names in out.items()}
+
+
 def _excursion(compliance):
     """The worst campus voltage excursion, pu. The PCC's is left out: it is
     the grid's set-point, never escalated (owner, 2026-10-13)."""

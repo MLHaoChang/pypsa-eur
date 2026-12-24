@@ -135,6 +135,14 @@ def test_an_unreadable_campus_file_is_said(ctx):
     )
 
 
+@pytest.mark.parametrize("pf", [float("nan"), 0, True, -0.9])
+def test_a_number_no_load_can_have_makes_the_campus_file_unreadable(ctx, pf):
+    _campus(ctx, pf, "user")
+    out, said = _flow(_net())
+    assert "the campus file could not be read" in out["ac_pf_load_mvar"]["error"]
+    assert _q(out)[0] == pytest.approx(60 * _tan(0.95))
+
+
 def test_a_powerfactory_import_of_before_states_its_zeros(ctx):
     names = [{"component": "Load", "name": "mill"}, {"component": "Bus", "name": "b"}]
     (ctx.storage_dir / "metadata.json").write_text(

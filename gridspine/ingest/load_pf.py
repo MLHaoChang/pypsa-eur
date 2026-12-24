@@ -73,7 +73,8 @@ def campus_load_pf(spec) -> pd.DataFrame:
     """What a campus file says of the power factor of the project's loads, by project name: ``pf``, ``typed`` and
     ``kind``. Only a number someone put into the file counts; the draft's own come from the project or are assumed, and
     then the default of the kind the file names applies. A load split over several units: their MW and Mvar added up,
-    and typed only when every one of them is. A load with neither a typed number nor a kind is left out."""
+    and typed only when every one of them is. A load with neither a typed number nor a kind is left out. A typed
+    number no load can have is refused: the file was changed outside the app."""
     parts = {}
     for u in spec["campus"]["units"].values():
         if u.get("kind") == "load" and u.get("pypsa_name") is not None:
@@ -82,6 +83,9 @@ def campus_load_pf(spec) -> pd.DataFrame:
             typed = not is_assumed(source) and source not in WRITTEN_BY_DRAFT
             if not typed:
                 pf = default_load_pf(kind)
+            elif isinstance(pf, bool) or not (isinstance(pf, (int, float)) and 0 < pf <= 1):
+                raise ContractError(f"the power factor of load {clip(str(u['pypsa_name']))} in the campus file must be "
+                                    "above 0 and up to 1")
             p = float(u["p_mw"]["value"])
             parts.setdefault(str(u["pypsa_name"]), []).append((p, p * math.tan(math.acos(float(pf))), float(pf), typed, kind))
     rows = {}

@@ -232,10 +232,7 @@ def compute_emissions(n, source, *, result_df, goal_cap: dict | None = None):
         comp_df = getattr(n, comp_attr, None)
         if comp_df is None or comp_df.empty:
             continue
-        comp_t = getattr(n, f"{comp_attr}_t", None)
-        if comp_t is None:
-            continue
-        p_t = getattr(comp_t, t_attr, None)
+        p_t = result_df(n, f"{comp_attr}_t", t_attr, src)
         if p_t is None or p_t.empty:
             continue
         p_discharge = p_t.clip(lower=0)

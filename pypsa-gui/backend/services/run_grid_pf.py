@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from services import assumed_rating, load_reactive
+from services.results import stored_flow
 
 NO_PF = (
     "no_ac_pf",
@@ -27,7 +28,53 @@ NO_PF = (
 )
 # The solve job's condition when the LP was optimal and its AC power flow raised
 # (`solver_service`); `run_gates.lp_condition` reads it as optimal.
-AC_PF_FAILED = "optimal; ac_pf_failed: "
+_FAILED = "; ac_pf_failed: "
+AC_PF_FAILED = f"optimal{_FAILED}"
+
+
+#: The reason that names no cause: the pages then point to the log.
+INTERNAL_ERROR = "an internal error; the solver log has the details"
+
+
+def flow_error(exc: BaseException) -> str:
+    """The flow's failure in words for a user. Any other exception's text is code (a KeyError's is the missing key)."""
+    # What UTF-8 can't write (half a surrogate pair in a name) is written out as its code.
+    text = str(exc).encode("utf-8", "backslashreplace").decode("utf-8")
+    if isinstance(exc, (RuntimeError, ValueError)) and text:
+        return text
+    return INTERNAL_ERROR
+
+
+def failure_reason(state: dict) -> str | None:
+    """Why the AC power flow of this run gave no result, or None when it did not fail. A flow that the user started on
+    its own leaves the solve's condition alone; one that followed a solve is named in it."""
+    condition = state.get("condition")
+    chained = condition.partition(_FAILED)[2] if isinstance(condition, str) else ""
+    return _reason(state.get("ac_pf_error")) or _reason(chained)
+
+
+def _reason(stored) -> str | None:
+    """A stored reason. A text that can't be written is still a failure: it names no cause."""
+    if not isinstance(stored, str) or not stored:
+        return None
+    return stored_flow.reason(stored) or INTERNAL_ERROR
+
+
+def lp_solved(state: dict) -> bool:
+    """Whether the solve before the flow was optimal."""
+    condition = state.get("condition")
+    return condition == "optimal" or (
+        isinstance(condition, str) and condition.startswith(AC_PF_FAILED)
+    )
+
+
+def flow_failed(state: dict) -> bool:
+    """Whether the job itself, an AC power flow that the user started on its own, failed."""
+    return (
+        state.get("kind") == "ac_pf" and _reason(state.get("ac_pf_error")) is not None
+    )
+
+
 BRANCHES = (
     ("Line", "lines", "lines_t"),
     ("Transformer", "transformers", "transformers_t"),
@@ -64,14 +111,10 @@ def read(ctx) -> Evidence | Missing:
     state, n = ctx.solver_state, ctx.network
     snap = state.get("ac_pf_results")
     if not isinstance(snap, dict) or not snap:
-        condition = state.get("condition")
-        if isinstance(condition, str) and condition.startswith(AC_PF_FAILED):
+        if why := failure_reason(state) if lp_solved(state) else None:
             # The flow ran and failed (GK B SH-15 (1)): convergence fails on it, and
             # every other PF reading is not evaluated with the failure's own words.
-            return Missing(
-                "ac_pf_failed",
-                f"the AC power flow failed: {condition[len(AC_PF_FAILED) :]}",
-            )
+            return Missing("ac_pf_failed", f"the AC power flow failed: {why}")
         return Missing(*NO_PF)
     if state.get("status") != "completed":
         return Missing(
