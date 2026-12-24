@@ -258,7 +258,7 @@ def test_every_reliability_reader_gives_the_same_answer(bus, load):
     expected = read(_hub("AC", ""))
     assert expected["demand"] == pytest.approx(15.0 * 8760)
     assert expected["consumes"] == dict.fromkeys(["import", "feeder", "feeder2", "turbine"], False) | {"stack": True}
-    assert expected["lossy"][1] == ["feeder", "feeder2", "import"]    # not the electrolyser
+    assert expected["lossy"][1] == ["import"]    # 90 % efficient; the electrolyser is no electric path
     assert expected["scope"]["feeder"] and not expected["scope"]["stack"]
     assert expected["stressed"][0] == {"hall": 15.0, "racks": 7.5}
     assert expected["stressed"][1] == {"wind": [0.1, 0.2, 0.3, 0.4]}
