@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { parse } from 'yaml'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { CampusRunJob, CampusState, InvestmentRow, MilpJobRecord } from '../api/campusElectrical'
 import CampusElectricalPanel from './campusTestParts'
@@ -210,7 +211,7 @@ describe('CampusElectricalPanel', () => {
   })
 
   it('edits the campus file as a form and saves it as YAML text', async () => {
-    const rich = 'campus:\n  pcc:\n    bus: GRID # the grid bus\n    sk_min_mva: {value: 1500, source: datasheet}\n'
+    const rich = 'campus:\n  pcc:\n    bus: GRID # the grid bus\n    sk_min_mva: {value: 1500, source: datasheet}\n  units:\n    HALL: {kind: load, load_kind: {value: it, source: template}}\n'
     api.state.mockResolvedValue({ ...empty, campus_yaml: rich })
     api.save.mockResolvedValue({ campus_yaml: rich })
     renderPanel()
@@ -223,6 +224,25 @@ describe('CampusElectricalPanel', () => {
     expect(saved).toMatch(/value: 1234\b/)
     expect(saved).toMatch(/source: datasheet/)
     expect(saved).toContain('# the grid bus') // a form edit keeps the file's comments
+    expect(saved).toContain('load_kind: { value: it, source: template }') // and does not take the draft's kind for the user's
+  })
+
+  it('a load kind the project supplies is no unsaved edit; only the load the user picks for is written', async () => {
+    const loads = 'campus:\n  units:\n    HALL: {kind: load, pypsa_name: hall}\n    COOL: {kind: load, pypsa_name: cool}\n'
+    api.state.mockResolvedValue({ ...empty, campus_yaml: loads, site_load_kinds: { hall: 'it', cool: 'cooling' } })
+    api.save.mockResolvedValue({ campus_yaml: loads })
+    renderPanel()
+    const [hall] = await screen.findAllByLabelText('Load kind')
+    expect(screen.getAllByText('from the project')).toHaveLength(2)
+    expect((screen.getByRole('button', { name: 'Save campus file' }) as HTMLButtonElement).disabled).toBe(true)
+    await userEvent.selectOptions(hall, 'Not stated')
+    expect(screen.getAllByText('from the project')).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Save campus file' }))
+    await waitFor(() => expect(api.save).toHaveBeenCalled())
+    expect(parse(String(api.save.mock.calls[0][1])).campus.units).toEqual({
+      HALL: { kind: 'load', pypsa_name: 'hall', load_kind: { value: 'not_stated', source: 'user' } },
+      COOL: { kind: 'load', pypsa_name: 'cool' },
+    })
   })
 
   it('drafting again asks before overwriting the edits', async () => {
@@ -481,6 +501,37 @@ describe('CampusElectricalPanel', () => {
     expect(g.textContent).not.toContain('N-1')
   })
 
+  it.each([
+    [true, 2, 'not confirmed', '2 hours without a load-flow solution are left out.'],
+    [true, 1, 'not confirmed', '1 hour without a load-flow solution is left out.'],
+    [false, 1, 'undersized', '1 hour without a load-flow solution is left out.'],
+    [true, 0, 'adequate', null],
+  ])('a rating (adequate %s) with %i unsolved hour(s) reads %s', async (adequate, unconverged_hours, verdict, said) => {
+    const s = sized()
+    s.results!.transformers = [{ ...s.results!.transformers[0], adequate, unconverged_hours }]
+    api.state.mockResolvedValue(s)
+    renderPanel()
+    const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
+    expect(v.textContent).toBe(verdict)
+    const tone = { adequate: 'text-success', 'not confirmed': 'text-warn', undersized: 'text-danger' }[verdict]!
+    expect(v.firstElementChild!.className).toContain(tone)
+    const row = screen.getByTestId('trafo-GRID_IMPORT').textContent
+    if (said) expect(row).toContain(`Not confirmed: ${said}`)
+    else expect(row).not.toMatch(/not confirmed/i)
+  })
+
+  it('does not call the drafted rating of a planned group adequate while an hour is unsolved', async () => {
+    const s = sized()
+    s.results!.transformers = [{ ...s.results!.transformers[0], adequate: true, unconverged_hours: 1 }]
+    s.results!.investment = [{ need: 'transformer GRID_IMPORT', library_id: 'TR_132_33_63', kind: 'transformer', units: 1,
+      length_km: null, invest_period: 2030, capex_eur: 1, opex_eur_per_a: 0, annualised_eur_per_a: 0, existing: false,
+      status: 'chosen', reason: null, action: 'buy', purchase: 1, build_year: 2030 }]
+    api.state.mockResolvedValue(s)
+    renderPanel()
+    const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
+    expect(v.textContent).toContain('drafted rating not confirmed · bought as 1 × TR 132 33 63')
+  })
+
   it('keeps the bare verdict when the run bought nothing', async () => {
     api.state.mockResolvedValue(sized())
     renderPanel()
@@ -534,7 +585,35 @@ describe('CampusElectricalPanel', () => {
   it('warns when the results are stale', async () => {
     api.state.mockResolvedValue({ ...sized(), stale: true })
     renderPanel()
-    expect(await screen.findByText(/changed since this run/i)).toBeTruthy()
+    expect(await screen.findByText(/the project or the app's own checks have changed since this run/)).toBeTruthy()
+  })
+
+  it('names what the island settings and the campus file hold differently, and why a run is out of date', async () => {
+    const why = 'The island settings have changed since this run. Run the study again before using these numbers.'
+    api.state.mockResolvedValue({ ...sized(), stale: true, island_out_of_date: why, island_notes: [
+      { unit: 'bess', field: 'droop_pct', settings: 5, campus: 4 },
+      { unit: 'requirements', field: 'frequency_limits.transition.rocof_hz_per_s', settings: 0.5, campus: 1 },
+      { unit: 'requirements', field: 'pickup_blocks', settings: [2, 2], campus: null },
+      { unit: 'g', field: null, settings: null, campus: null },
+      { unit: 'chp', field: 'droop_pct', settings: 5, campus: 3 },
+      { unit: 'pv', field: 'i_max_pu', settings: 1.2, campus: 1.1 },
+      { unit: null, reason: 'The last change of the island settings did not reach the campus file.' },
+    ] })
+    renderPanel()
+    const box = await screen.findByTestId('campus-island-notes')
+    expect([...box.querySelectorAll('li')].map(li => li.textContent)).toEqual([
+      'BESS, frequency droop (%): 5 in the island settings, 4 in the campus file.',
+      'Island requirements, transition: rate of change (Hz/s): 0.5 in the island settings, 1 in the campus file.',
+      'Island requirements, pickup blocks: 2 / 2 in the island settings, nothing in the campus file.',
+      'G: the campus file keeps its own control block, which was edited by hand.',
+      expect.stringMatching(/: 5 in the island settings, 3 in the campus file\.$/),
+      'and 1 more',
+    ])
+    expect(box.textContent).toContain('Set each to the same value in both and run the study again.')
+    expect([...box.querySelectorAll('p')].map(p => p.textContent)).toEqual([
+      'The last change of the island settings did not reach the campus file.',
+    ])
+    expect(screen.getByTestId('campus-results-stale').textContent).toBe(why)
   })
 
   it('says the grid code changed since the run in the results banner, once', async () => {

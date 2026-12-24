@@ -85,11 +85,12 @@ from starlette.responses import FileResponse
 from db.models import User
 from db.session import get_db
 from deps import optional_user
-from models.report import ReportDocument
+from models.report import FIGURES_FORMAT, ReportDocument
 from routers.deps import AuthorizedProject, ProjectAccessDep
+from routers.integrated_design import stored_design
 from services import project_write_gate
 from services.http_filenames import content_disposition
-from services.reports import pdf, roundtrip_service, store, templates
+from services.reports import integrated_design_chapter, pdf, roundtrip_service, store, templates
 from services.reports.docx_reader import TemplateOutline
 from services.reports.report_job import assistant_strict_active, disclosure_texts, missing_disclosures
 
@@ -345,16 +346,19 @@ def _current_study_report() -> dict | None:
 
 def _render_figures(eh_report: dict | None,
                     project_dir: pathlib.Path | None = None, *,
-                    charts: bool = True) -> dict[str, bytes]:
+                    charts: bool = True, evidence: Evidence | None = None) -> dict[str, bytes]:
     """
     WP4's three PNGs from the EH sections that are established, each may be
     absent; plus the 3D site view's capture (`sites/<id>/thumb.png`, plan 3
     S5) when `project_dir` is given and a site has one. With `charts` and a
     `project_dir`, the result is a `ReportFigures`: the charts the user saved
     from Results (`chart_snapshots`) ride on its `.charts`, and their PNGs sit
-    in the dict. A strict (assistant) report passes `charts=False`.
+    in the dict. A strict (assistant) report passes `charts=False`. With
+    `evidence`, the picture of its integrated design too.
     """
     out = _base_figures(eh_report, project_dir)
+    if evidence is not None and (picture := integrated_design_chapter.png(evidence)):
+        out[integrated_design_chapter.FIGURE_ID] = picture
     if not charts or project_dir is None:
         return out
     from services.reports import chart_snapshots
@@ -597,17 +601,24 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     from types import SimpleNamespace
 
     from routers import results as results_router
+    from services.finance.investment_case_runner import case_source_unrecorded
+    from services.pypsa_service import PyPSAService
 
-    out: dict[str, Any] = {}
+    out: dict[str, Any] = {"figures_format": FIGURES_FORMAT}
     try:
         body = results_router.get_investment_case_report(detail="full")
         if getattr(body, "status_code", None) != 204 and isinstance(body, dict):
             out["ic_report"] = body
+            if case_source_unrecorded(body):
+                out["figures_format"] = None
             status = results_router.get_investment_case()
             out["ic_stale"] = bool(((status or {}).get("report") or {}).get("stale")) \
                 if isinstance(status, dict) else None
     except HTTPException as exc:
         logger.info("reports: no investment case for this project: %s", exc.detail)
+    except (AttributeError, TypeError, ValueError):         # malformed: stated as not established
+        logger.warning("reports: the stored investment case could not be read", exc_info=True)
+        out.update(figures_format=None, ic_report={}, ic_stale=None)
     d = pathlib.Path(project.directory)
     from services.flow_service import read_template
 
@@ -628,8 +639,6 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         # a record from before the list existed, or a stored study report
         # whose record is gone, says "not recorded".
         # The study record is the open project's; another project's is not read.
-        from services.pypsa_service import PyPSAService
-
         try:
             is_open = str(PyPSAService.get_active_context().project_uuid or "") \
                 == str(getattr(project, "uuid", ""))
@@ -705,6 +714,7 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     risk = _grid_risk_source(project, d)
     if risk is not None:
         out["grid_risk"] = risk
+    out["integrated_design"] = _design_source(project)
     from services.network_read import NetworkBusy
     from services.reports import network_chapters
 
@@ -718,6 +728,25 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     if network is not None:
         out["network"] = network
     return out
+
+
+def _design_source(project: AuthorizedProject) -> dict:
+    """The stored integrated design. Its read never waits, and "unknown" can only mean that a change was in flight:
+    then once more after it (``NetworkBusy`` when it does not end)."""
+    from services import study_chain
+    from services.network_read import WAIT_S, NetworkBusy, ctx_read
+
+    most = integrated_design_chapter.MOST_INPUTS
+    found = stored_design(project, most_inputs=most)
+    if found["state"] == "unknown":
+        ctx = study_chain._resident(project.name, project.registry_key)
+        if ctx is not None:
+            if not ctx.mutation_lock.acquire(timeout=WAIT_S):
+                raise NetworkBusy()
+            ctx.mutation_lock.release()
+            ctx_read(ctx, lambda _: None)
+            found = stored_design(project, most_inputs=most)
+    return found
 
 
 def _grid_risk_source(project: AuthorizedProject, d: pathlib.Path) -> dict | None:
@@ -775,6 +804,43 @@ def _current_evidence(project: AuthorizedProject) -> tuple[Evidence, dict | None
     return evidence, eh_report
 
 
+def _open_project_uuid() -> str:
+    from services.pypsa_service import PyPSAService
+
+    try:
+        return str(PyPSAService.get_active_context().project_uuid or "")
+    except Exception:                                       # noqa: BLE001 - no session context
+        return ""
+
+
+def _require_open(
+    project: AuthorizedProject,
+    why: str = "A report is written from the open project",
+    then: str = "create the report",
+) -> None:
+    """409 `project_not_open` unless the session holds this project. A report's
+    evidence, a chart's solve and a job's run record are the session's, so
+    they would cross between this project and the open one, where the members
+    of each read them. `why` and `then` word the refusal for the route."""
+    if _open_project_uuid() != str(project.uuid):
+        raise HTTPException(409, {
+            "error_kind": "project_not_open",
+            "message": f"{why}, and {project.name} is not open here. "
+                       f"Open it, then {then}."})
+
+
+@contextlib.contextmanager
+def open_project_view(project: AuthorizedProject):
+    """The open project's own view while a report's figures are read. A project switch elsewhere does
+    not reach it; one made inside it answers `_require_open`'s 409, before anything is stored."""
+    from services.pypsa_service import PyPSAService
+    from services.workflow_tools import _isolated
+
+    with _isolated(PyPSAService.get_active_context()):
+        yield
+        _require_open(project)
+
+
 @router.post("/{name}/reports")
 def create_report(body: CreateReportBody,
                   project: AuthorizedProject = ProjectAccessDep,
@@ -791,9 +857,12 @@ def create_report(body: CreateReportBody,
                        "generation lands in phase 2. Use mode 'evidence_only'.",
         })
     _check_lock(project, db, user)
+    _require_open(project)
 
-    evidence, eh_report = _current_evidence(project)
-    figure_pngs = _render_figures(eh_report, project.directory, charts=not assistant_strict_active())
+    with open_project_view(project):
+        evidence, eh_report = _current_evidence(project)
+        figure_pngs = _render_figures(eh_report, project.directory, charts=not assistant_strict_active(),
+                                      evidence=evidence)
     return store_evidence_only_report(project, evidence, figure_pngs, body.title)
 
 
@@ -848,18 +917,13 @@ def _refuse_stale(project: AuthorizedProject, doc) -> None:
 
     The process holds one open project per session, so the session's evidence
     is the open project's (single-process reading, GK B N2)."""
-    from services.pypsa_service import PyPSAService
     from services.reports.evidence import evidence_hash
 
     if not doc.evidence_hash:
         raise _stale(doc, "no_evidence_hash",
                      f"Version {doc.version} of this report stored no evidence hash, so it "
                      "cannot be checked against the study.")
-    try:
-        open_uuid = str(PyPSAService.get_active_context().project_uuid or "")
-    except Exception:                                       # noqa: BLE001 - no session context
-        open_uuid = ""
-    if open_uuid != str(project.uuid):
+    if _open_project_uuid() != str(project.uuid):
         raise _stale(doc, "project_not_open",
                      f"Version {doc.version} is checked against the open project's study, "
                      f"and {project.name} is not the open project; open it, then export.")

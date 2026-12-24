@@ -173,6 +173,7 @@ from services.solver_service import (
 )
 from services import study_state as _study_state
 from services.ac_pf_service import run_ac_pf_stage
+from services.solver.periodized_costs import rates_in_force
 from services.validation_service import has_errors, rolling_window_problems, validate_for_run
 from starlette.responses import StreamingResponse
 
@@ -215,6 +216,13 @@ def _state_snapshot() -> dict:
     """
     with PyPSAService.get_solver_state_lock():
         return dict(_state)
+
+
+def settings_not_kept(state) -> bool:
+    """Whether the run state describes no solve, so dispatch in the network came from elsewhere: a file
+    that holds a solve was imported, or an import was undone. A project loaded with
+    dispatch reads "completed"."""
+    return state.get("status") == "idle" and not state.get("last_solve_settings")
 
 
 def _solver_in_flight() -> bool:
@@ -636,6 +644,7 @@ def _gate_user_code(submitted: dict, db, actor) -> None:
         )
 
 
+_RATE_KEYS = frozenset({"discount_rate", "inflation_rate", "annuity_rate_basis"})
 _ROLLING_KEYS = frozenset({"solve_strategy", "rolling_horizon", "rolling_overlap"})
 # `error_kind` literals (the tool-error manifest derives kinds from them): the
 # chat forwards the kind, and the EditCard preview re-raises it before a card.
@@ -818,6 +827,13 @@ def update_solver_config(
             if problems:
                 kind, message = problems[0]
                 raise HTTPException(422, {**_ROLLING_REFUSALS[kind], "message": message})
+        if any(submitted[k] != stored.get(k) for k in _RATE_KEYS & submitted.keys()):
+            # The rate and the inflation refuse alike, whichever of them this PUT sets.
+            try:
+                rates_in_force(merged).real()
+            except ValueError as exc:
+                raise HTTPException(422, {"code": "invalid_discount_rate", "error_kind": "invalid_discount_rate",
+                                          "message": f"{exc}. Nothing was changed."}) from exc
         _state["solver_config"] = SolverConfig(**merged)
         # LC-40 (LC40-COUNTER-1): a solver-config change moves the same edit
         # counter as a network edit, so every stale reader sees it. At the
@@ -2020,7 +2036,10 @@ def run_ac_pf():
             import traceback as _tb
             for _line in _tb.format_exc().rstrip().split("\n"):
                 log_queue.put(f"TRACEBACK: {_line}")
-            _state_update(status="failed", condition=str(exc))
+            # The solve this flow started from stays as it was (E7-01): its
+            # status, condition and results are not the flow's to fail.
+            from services.run_grid_pf import flow_error
+            _state_update(status="completed", condition=_solved_as, ac_pf_error=flow_error(exc))
 
     # Carry the request's context into the worker. Step 0b resolves the active
     # project into a ContextVar, and a bare `threading.Thread` does NOT inherit
@@ -2053,6 +2072,7 @@ def run_ac_pf():
             if _detail is not None:
                 raise HTTPException(400, {**_detail, "message": _refusal[1]})
             raise HTTPException(400, _refusal[1])
+        _solved_as = _state.get("condition")
         # Atomic claim — lifecycle reset + thread handle in one apply, so no
         # window where status="running" but thread is unset.
         _state_update(
@@ -2067,10 +2087,14 @@ def run_ac_pf():
             ac_pf_slack_bus_used=None,
             ac_pf_stripped_voll_slacks=None,
             ac_pf_seeded_by=None,
+            ac_pf_notes=None,
+            ac_pf_error=None,
             ac_pf_converged_count=None,
             ac_pf_total_snapshots=None,
             ac_pf_unknown_count=None,
             ac_pf_network_revision=None,
+            ac_pf_load_mvar=None,
+            ac_pf_campus_pf=None,
             thread=t,
             kind="ac_pf",   # see the `kind` note on the LP claim above
         )
@@ -2101,6 +2125,9 @@ def get_status():
     if dispatch != "none":
         stamp = (getattr(network, "meta", None) or {}).get("assistant_solve_at")
         solved_at = stamp if isinstance(stamp, str) else None
+    # False: the dispatch came with an import or an undone import, so nothing says which standards its
+    # solve had, and the results pages must not read their absence as "solved without".
+    settings_kept = dispatch == "none" or not settings_not_kept(s)
     objective = s["objective"]
     basis_network = network
     if dispatch == "none":
@@ -2129,6 +2156,7 @@ def get_status():
         # 'fresh' | 'stale' | 'none' — see comment above.
         "dispatch": dispatch,
         "solved_at": solved_at,
+        "solve_settings_kept": settings_kept,
     }
 
 
