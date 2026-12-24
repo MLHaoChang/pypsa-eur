@@ -220,6 +220,103 @@ def test_a_plan_that_breaks_a_ramp_limit_is_no_result(kind, monkeypatch):
     assert classify_failure(status, why)["title"] == "Ramp limit not held"
 
 
+def _one(load, step_h=1.0, kind="Generator", **unit):
+    """A bus with one asset, a dear one beside it, and hours of another length."""
+    n = pypsa.Network()
+    n.snapshots = pd.date_range("2030-01-01", periods=len(load), freq=f"{step_h}h")
+    n.snapshot_weightings.loc[:, :] = step_h
+    n.add("Bus", ["b", "far"])
+    n.add("Load", "l", bus="b", p_set=load)
+    n.add("Generator", "dear", bus="b", p_nom=100.0, marginal_cost=500.0)
+    n.add(
+        "Generator",
+        "sink",
+        bus="b",
+        p_nom=100.0,
+        p_min_pu=-1,
+        p_max_pu=0,
+        marginal_cost=-1.0,
+    )
+    if kind == "Link":
+        n.add("Generator", "market", bus="far", p_nom=99.0, p_min_pu=-1)
+        n.add("Link", "unit", bus0="far", bus1="b", **unit)
+    else:
+        n.add("Generator", "unit", bus="b", **unit)
+    return n
+
+
+def test_a_direction_or_an_hour_without_a_limit_has_none():
+    """PyPSA writes no row there; the check took one size per step."""
+    n = _one([10.0, -10.0, 10.0, 10.0], kind="Link", p_nom=10.0, p_min_pu=-1.0)
+    n.links_t.ramp_limit_down["unit"] = [float("nan")] * 3 + [0.5]
+    n.generators.loc["sink", "marginal_cost"] = -50.0  # taking away costs
+    _solved(n)
+    assert n.links_t.p0["unit"].diff().max() == pytest.approx(20.0)
+    n = _one([0.0, 14.0, 14.0], p_nom=10.0, p_max_pu=1.4, ramp_limit_down=0.5)
+    _solved(n)
+    assert n.generators_t.p["unit"].diff().max() == pytest.approx(14.0)
+
+
+@pytest.mark.parametrize("step_h, rises", [(0.5, 16.67), (1.0, 18.33), (2.0, 19.17)])
+def test_a_ramp_per_minute_counts_on_every_step_length(step_h, rises):
+    """The simple-cycle turbine of the data center: 0.3 per minute, 5 minutes to start, modules of 20 MW."""
+    unit = {
+        "p_nom": 20.0,
+        "committable": True,
+        "p_min_pu": 0.4,
+        "marginal_cost": 10.0,
+        "up_time_before": 0,
+        "ramp_limit_up": 1.0,
+        "ramp_limit_down": 1.0,
+        "ramp_limit_start_up": 55 / 60,
+    }
+    n = _one([0.0, 20.0, 20.0, 0.0], step_h, **unit)
+    n.remove("Generator", "sink")  # so that it has to start in the second hour
+    n.generators["eh_ramp_pu_per_min"] = 0.3
+    n.generators["eh_start_time_h"] = 5 / 60
+    n.generators.loc["dear", ["eh_ramp_pu_per_min", "eh_start_time_h"]] = float("nan")
+    _solved(n, mip_gap=0.0)
+    p = n.generators_t.p["unit"]
+    assert p.diff().max() == pytest.approx(rises, abs=0.01)
+    # One that starts faster than this step length allows is still found.
+    n.generators_t.p.loc[n.snapshots[1], "unit"] = rises + 0.1
+    assert "rises" in ramp_limits.steps_above(n)[0]
+
+
+@pytest.mark.parametrize("edges", [{}, {"ramp_limit_start_up": 0.6}])
+def test_an_islands_genset_may_start(edges, monkeypatch):
+    """It is switched on and off for the solve only: after it, the table no longer says so."""
+    from services import solver_service
+    from services.solver import island
+
+    unit = {"p_nom": 12.0, "marginal_cost": 10.0, "p_min_pu": 0.0, **edges}
+    n = _one([0.0, 5.0, 8.0, 8.0], ramp_limit_up=0.3, ramp_limit_down=0.3, **unit)
+    # Something to size: a solve that only dispatches switches nothing.
+    n.add("Generator", "pv", bus="b", p_nom_extendable=True, p_nom_max=1.0)
+    n.generators.loc["pv", "capital_cost"] = 1.0
+    n.generators.loc["pv", "p_max_pu"] = 0.0
+    config = {
+        "requirements": {"linearised_uc": True},
+        "units": {"unit": {"kind": "genset", "values": {"p_min_pu": 0.4}}},
+    }
+    monkeypatch.setattr(island, "load_project_island", lambda: config)
+    monkeypatch.setattr(solver_service, "_wrap_with_island", lambda n, fn, *a, **k: fn)
+    monkeypatch.setattr(island, "dispatch_only", lambda n, island: None)
+    _solved(n, island_constraints=True)
+    assert not n.generators.at["unit", "committable"]
+    assert n.generators_t.p["unit"].diff().max() > 0.3 * 12.0 + 0.1
+
+
+def test_the_solvers_own_count_of_starts_is_not_read():
+    """In the first hour of a window it is free: a unit that stays off, or on, can be marked as started."""
+    unit = {"p_nom": 10.0, "committable": True, "p_min_pu": 0.4, "marginal_cost": 10.0}
+    limits = {"ramp_limit_up": 0.8, "ramp_limit_down": 0.8, "ramp_limit_start_up": 0.4}
+    n = _solved(_one([4.0, 10.0, 10.0, 10.0], **unit, **limits), mip_gap=0.0)
+    assert ramp_limits.steps_above(n) == []
+    n.generators_t.start_up["unit"] = 1.0
+    assert ramp_limits.steps_above(n) == []
+
+
 def test_the_check_knows_starts_stops_periods_and_limits_by_hour():
     unit = {"p_nom": 10.0, "committable": True, "ramp_limit_start_up": 0.6, **SLOW}
     n = _net({"gas": unit, "steam": UNITS["steam"]})

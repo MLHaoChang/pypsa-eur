@@ -1,7 +1,7 @@
 """Rows that keep to the names of the assets, whatever their order (E1-54).
 
-linopy 0.8.0 joins two expressions of the same size, or an expression and numbers, by position: it takes over the
-names of the first and does not look at those of the second. PyPSA 1.1.2 builds the ramp rows from an output in the
+linopy 0.8.0 joins two expressions of the same size by position: it takes over the names of the first and does not
+look at those of the second (numbers it puts in the order of the names itself). PyPSA 1.1.2 builds the ramp rows from an output in the
 order of the asset list and a limit in the order of the alphabet, as soon as one asset of the kind has a size to
 choose. So a ramp limit could land on another generator or link. ``install`` puts the second in the order of the
 first, only where both hold the same names. Anything else is left as it was: PyPSA joins an hour to the hour before
@@ -56,17 +56,6 @@ def install() -> None:
             getattr(module, "merge", None) is original
         ):
             module.merge = merge
-
-    align = expressions.BaseExpression._align_constant
-
-    @functools.wraps(align)
-    def _align_constant(self, other, fill_value=0, join=None):
-        if join is None:
-            other = _in_order_of(self.const, other)
-        return align(self, other, fill_value=fill_value, join=join)
-
-    _align_constant.linopy_original = align
-    expressions.BaseExpression._align_constant = _align_constant
 
 
 def _ordered(expr, first, dim):

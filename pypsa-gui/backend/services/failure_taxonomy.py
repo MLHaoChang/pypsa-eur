@@ -103,8 +103,8 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "ramp_limit_exceeded",
         "Ramp limit not held",
         "The plan changes an asset's output faster than its ramp limit allows, so it is not shown "
-        "as a result. The log names the asset, the step and the limit. Run it again; if it happens "
-        "again, please report it with the log.",
+        "as a result. This is a fault of the app, not of your model. Please report it with the log, "
+        "which names the asset, the step and the limit.",
     ),
     (
         ("validation_failed",),

@@ -1592,6 +1592,8 @@ def run_simulation(
                                 assign_all_duals=True,
                                 **uc_kwargs,
                             )
+                            # Here, where an island's gensets are still marked as switched on and off.
+                            status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
                         status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
@@ -1611,7 +1613,7 @@ def run_simulation(
                                 _log_global_constraint_shadow_prices(network, log_queue)
                             except Exception as exc:
                                 phase(f"Post-solve diagnostic failed: {exc}")
-                    if config.mode == "lopf":
+                    if use_myopic or use_rolling:
                         status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                     # The mandatory binary operational check after a
                     # linearised (or year-base plain) plan with committable process units (design
