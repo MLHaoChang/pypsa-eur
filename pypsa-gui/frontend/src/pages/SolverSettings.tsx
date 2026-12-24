@@ -65,7 +65,8 @@ const COMMON_PARAMS: Record<Solver, ParamSpec[]> = {
     { key: 'parallel',     label: 'Parallel',           kind: 'select',
       options: ['choose', 'on', 'off'] },
     { key: 'presolve',     label: 'Presolve',           kind: 'select',
-      options: ['choose', 'on', 'off'] },
+      options: ['choose', 'on', 'off'],
+      hint: 'Has no effect where decisions are whole numbers.' },
     { key: 'solver',       label: 'LP/MIP solver',      kind: 'select',
       options: ['choose', 'simplex', 'ipm', 'pdlp'] },
     // HiGHS's native objective-scaling option. Takes a base-10 EXPONENT

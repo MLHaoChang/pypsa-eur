@@ -1270,14 +1270,14 @@ def run_simulation(
                 merged_solver_options = _resolve_presolve_kwargs(
                     config.solver_name, config.presolve_enabled, config.solver_options
                 )
-                if merged_solver_options != (config.solver_options or {}):
-                    phase(f"Presolve: {'on' if config.presolve_enabled else 'off'} "
-                          f"(solver={config.solver_name})")
+                pinned = merged_solver_options == (config.solver_options or {})
                 if merged_solver_options.get("presolve", "off") != "off" and whole_numbers.touches(network, config):
-                    pinned = "presolve" in (config.solver_options or {})
-                    phase("Presolve is off wherever decisions are whole numbers (on/off units, modules): "
+                    phase("Presolve: on, but off wherever decisions are whole numbers (on/off units, modules), because "
                           "HiGHS can report a wrong optimum with it"
                           + ("; your solver option for it doesn't change that." if pinned else "."))
+                elif not pinned:
+                    phase(f"Presolve: {'on' if config.presolve_enabled else 'off'} "
+                          f"(solver={config.solver_name})")
                 # MIP knobs and the process units' planning keywords (`plan_uc`, one
                 # construction with the sizing loop's inner solve: DC chain 25). The
                 # UC keywords the plan actually solved with (the full branch adds the

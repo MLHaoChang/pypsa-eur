@@ -179,7 +179,8 @@ def test_the_solve_log_says_so(unit, options, said, pinned):
     while not log.empty():
         lines.append(str(log.get()))
     text = "\n".join(lines)
-    assert ("Presolve is off wherever decisions are whole numbers" in text) is said
+    assert ("off wherever decisions are whole numbers" in text) is said
+    assert text.count("Presolve: ") == 1
     assert ("your solver option for it doesn't change that" in text) is pinned
 
 
