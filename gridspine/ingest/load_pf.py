@@ -93,7 +93,7 @@ def campus_load_pf(spec) -> pd.DataFrame:
 
 
 def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """The Mvar of every load on an AC bus in every hour, and ``MVAR_TABLE`` with where each came from.
+    """The Mvar of every switched-on load on an AC bus in every hour, and ``MVAR_TABLE`` with where each came from.
 
     In this order: what the project states (``stated_loads``), the campus file's typed power factor (``campus``, from
     ``campus_load_pf``), the default of the load's kind (``kinds``, by name). The last two follow the load's MW in each
@@ -103,7 +103,7 @@ def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd
     """
     kinds, stated, own = kinds or {}, stated_loads(n, imported), stated_demands(n, imported)
     carrier = n.loads["bus"].map(n.buses["carrier"]).fillna("").astype(str)
-    names = n.loads.index[carrier.isin(["AC", ""])]
+    names = n.loads.index[carrier.isin(["AC", ""]) & n.loads["active"].astype(bool)]
     p_all = n.get_switchable_as_dense("Load", "p_set").fillna(0.0)
     q_all = n.get_switchable_as_dense("Load", "q_set").fillna(0.0)
     rows, series = [], {}

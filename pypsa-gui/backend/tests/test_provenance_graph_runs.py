@@ -245,6 +245,19 @@ def test_the_load_flow_reads_its_own_counter(solved):
     assert _answers()["loadflow"] == "stale"
 
 
+def test_a_load_flow_whose_loads_changed_power_factor_is_stale(solved, monkeypatch):
+    """LOAD-PF-2: neither the counter nor the dispatch tells; the edge to the loads' power factor does."""
+    from services import load_reactive
+
+    n, ctx = solved
+    _loadflow(n, ctx)
+    monkeypatch.setattr(load_reactive, "outdated", lambda ctx, state: "changed")
+    got = runs.results_verdicts(runs.read())["loadflow"]
+    assert got.state == "stale" and [(b.edge, b.dst) for b in got.broken] == [
+        ("derived_from", "input:load_pf")
+    ]
+
+
 @pytest.mark.parametrize("captured", ["7", True, 1.0])
 def test_a_load_flow_counter_that_is_not_an_int_reads_stale(solved, captured):
     n, ctx = solved
