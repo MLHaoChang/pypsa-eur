@@ -71,7 +71,7 @@ POINTS = (
     Point(55.0, 0.6, "EUR", 1.0, 2021, "RSE for ARERA, June 2021, section 5.2",
           "The source does not say whether the volume is net or gross."),
     Point(500.0, 45.0, "SEK", 8.8503, 2012, "Danish Gas Technology Centre, LNG - Status in Denmark, May 2012, table 25 (Stockholm Gas)",
-          "Without ground works and foundation; net or gross volume not said."),
+          "Without ground works and foundation, with a gas-air mixing plant; net or gross volume not said."),
     Point(1400.0, 11.0, "EUR", 1.0, 2016, "Raahe, Finland, turnkey contract, September 2016", "Net volume."),
     Point(4000.0, 35.0, "USD", 1.1235, 2015, "World Bank, October 2015, p. 58",
           "The source does not say whether the volume is net or gross."),
