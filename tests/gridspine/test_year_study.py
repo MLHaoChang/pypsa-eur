@@ -27,16 +27,18 @@ to measure, not to wait out.
 """
 import json
 
+import numpy as np
+import pandapower as pp
 import pandas as pd
 import pytest
 
 from gridspine.drivers import year_study
 from gridspine.drivers.year_study import run_year_study
-from gridspine.ingest.pandapower_source import RES_LEDGER, load_case39_res
+from gridspine.ingest.pandapower_source import RES_LEDGER, load_case39_res, registry_from_net
 from gridspine.ranking.select import CRITERIA
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.dispatch import validate_dispatch, validate_loads
-from gridspine.static.loadflow import LFResult
+from gridspine.static.loadflow import LFResult, apply_snapshot, run_lf
 from gridspine.templates.unit_params import load_unit_params
 
 HOURS = 336
@@ -153,14 +155,25 @@ def test_max_n1_severity_ranks_on_the_ac_screens_own_number(study):
         rows = study.screening[hour]
         n1 = rows[~rows["contingency_id"].str.contains("--")]
         ok = n1[n1["converged"] & ~n1["islanded"]]
-        assert metrics.at[hour, "n1_severity_ac"] == pytest.approx(float(ok["severity"].max()), rel=1e-9), hour
+        assert metrics.at[hour, "n1_severity_ac"] == pytest.approx(float(ok["severity"].max()), rel=1e-9, nan_ok=True), hour
+        solved = bool(study.selected.set_index("hour").at[hour, "converged"])
+        assert np.isnan(metrics.at[hour, "n1_severity_ac"]) == (not solved), hour
 
 
 def test_manifest_reports_the_ac_year_pass_and_the_dc_proxy_check_over_all_hours(study):
     m = json.loads(study.artifacts["manifest"].read_text())
     p = m["n1_severity_ac_pass"]
     assert p["hours"] == HOURS
-    assert p["hours_not_converged"] == []
+    # hours without a solution with every machine within its reactive limits: named, and none of them has a severity
+    metrics = pd.read_csv(study.artifacts["metrics"]).set_index("hour")
+    unsolved = p["hours_not_converged"]
+    assert unsolved == metrics.index[metrics["n1_severity_ac"].isna()].tolist() and len(unsolved) < HOURS // 5
+    net, registry = load_case39_res(), registry_from_net(load_case39_res())
+    dispatch, loads = pd.read_csv(study.artifacts["dispatch"]), pd.read_csv(study.artifacts["loads"])
+    for hour in unsolved[::8]:
+        apply_snapshot(net, dispatch, loads, hour=hour, registry=registry)
+        pp.runpp(net)                                       # it is the limits: without them it solves
+        assert not run_lf(net).converged, hour
     assert p["seconds"] > 0
     assert -1.0 <= p["spearman_rho_dc_vs_ac"] <= 1.0
     assert 0 <= p["worst_rank_gap_dc_vs_ac"] < HOURS

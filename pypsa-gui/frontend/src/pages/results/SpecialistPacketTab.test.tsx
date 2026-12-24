@@ -15,6 +15,7 @@ vi.mock('../GridspinePanel', () => ({
   STATUS_KEY: (n: string) => ['gridspine', 'status', n], SNAPSHOTS_KEY: (n: string) => ['gridspine', 'snapshots', n],
   LEDGER_KEY: (n: string) => ['gridspine', 'ledger', n], CONFIG_KEY: (n: string) => ['gridspine', 'config', n],
   LedgerSection: () => <div data-testid="ledger-stub" />,
+  UnsolvedHours: () => null,
   SnapshotTable: ({ rows, bundles }: { rows: unknown[]; bundles: Record<string, string> }) =>
     <div data-testid="snapshots-stub">{rows.length} rows, {Object.keys(bundles).length} bundles</div>,
   describeSource: () => 'the solved network of oj-grid',

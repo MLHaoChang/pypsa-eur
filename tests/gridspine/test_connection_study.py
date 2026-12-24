@@ -16,6 +16,8 @@ from gridspine.schema.connection import CHECKS
 from gridspine.schema.contracts import ContractError
 
 HOURS = 2
+#: At full load this dispatch needs more reactive power than the machines may give, and has no solution.
+LOAD_SHARE = 0.82
 
 
 @pytest.fixture(scope="module")
@@ -24,6 +26,7 @@ def run(tmp_path_factory):
     registry = registry_from_net(net)
     src = tmp_path_factory.mktemp("client")
     load_buses = list(net.bus.loc[net.load.bus, "name"].astype(str))
+    net.load[["p_mw", "q_mvar"]] *= LOAD_SHARE
     total_p = float(net.load["p_mw"].sum())
     units = list(registry.index.astype(str))
     pd.DataFrame([

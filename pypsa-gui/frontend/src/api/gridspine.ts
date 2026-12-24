@@ -81,6 +81,8 @@ export interface StageStatus {
   error: StageError | null
   selected_hours: number[]
   converged_hours: number[]
+  /** Hours of the study without a load-flow solution; absent from an older backend. */
+  hours_without_solution?: number[]
   bundles: Record<string, string>
   // `elapsed_s`: seconds since the running stage began, on the running stage
   // only, and only when the run recorded its start (pio/08).
@@ -126,6 +128,8 @@ export interface RankedSnapshot {
   hour: number
   reasons: string[]
   converged: boolean
+  /** What the machines' reactive limits leave open in this hour, or why it has no solution; absent on older runs. */
+  reactive_note?: string
   load_mw: number
   import_mw: number
   inertia_mws: number

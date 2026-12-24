@@ -51,6 +51,7 @@ import pandas as pd
 from gridspine.schema.connection import CHECKS, validate_connection  # noqa: F401 (re-export)
 from gridspine.schema.contingency import validate_contingency_set
 from gridspine.schema.contracts import ContractError
+from gridspine.static import q_limits as QL
 from gridspine.static.capacity import (
     DEFAULT_CRITERIA,
     _branch_ids,
@@ -129,9 +130,7 @@ def _drop(net, *, load=False, onsite=False) -> None:
 
 def _intact(work):
     """(loading, vm) of one AC solve, or None when it does not converge."""
-    try:
-        pp.runpp(work)
-    except pp.LoadflowNotConverged:
+    if QL.solve(work) is None:
         return None
     return solved_loading_pct(work), work.res_bus["vm_pu"].to_numpy(dtype=float)
 
@@ -153,6 +152,34 @@ def _words(breach) -> str:
 def _row(check, status, value, unit, limit, detail, clause, source):
     return {"check": check, "status": status, "value": value, "unit": unit, "limit": limit,
             "detail": detail, "clause": clause, "source": source}
+
+
+def _reported(fac: Facility, profile: dict, sk_min_mva) -> list:
+    """The rows that report a figure and judge nothing: they need no load flow."""
+    rows = []
+    # IEEE 2800's IBR reactive capability: a capability per inverter at rated
+    # P, which needs inverter ratings a Facility does not carry. Reported, so
+    # a profile that states it never reads as covered here.
+    if "q_range_ibr" in profile:
+        ibr = profile["q_range_ibr"]
+        rows.append(_row("q_ibr", "reported", None, "Mvar", None,
+                         f"on-site IBR reactive capability {ibr['value']:g} x rating at rated P: not checked here "
+                         "(needs inverter ratings; see the campus study)", ibr["clause"], ibr["source"]))
+
+    # SCR, reported
+    if sk_min_mva is not None:
+        if fac.onsite_mw > 0 and fac.onsite_converter:
+            v = sk_min_mva / fac.onsite_mw
+            rows.append(_row("scr_onsite", "reported", v, "", None,
+                             f"Sk''min {sk_min_mva:.0f} MVA / on-site converter {fac.onsite_mw:.0f} MVA: {scr_band(v)}",
+                             SCR_CLAUSE, "assumed"))
+        if fac.load_mw > 0:
+            s_load = fac.load_mw / fac.load_pf
+            v = sk_min_mva / s_load
+            rows.append(_row("scr_load", "reported", v, "", None,
+                             f"Sk''min {sk_min_mva:.0f} MVA / load {s_load:.0f} MVA: {scr_band(v)}",
+                             SCR_CLAUSE, "assumed"))
+    return rows
 
 
 def assess_connection(net, fac: Facility, contingencies, profile: dict, criteria=DEFAULT_CRITERIA,
@@ -179,14 +206,22 @@ def assess_connection(net, fac: Facility, contingencies, profile: dict, criteria
     # connection: hour state vs connected state, intact and N-1
     base = _evaluate(copy.deepcopy(net), cset)
     if base is None:
-        raise ContractError("the hour's base case does not converge; nothing to assess against")
+        why = (f"The load flow {QL.NO_SOLUTION} in this hour, even without the site, so there is nothing to compare "
+               "with: check the grid's data and the generators' reactive power limits, or choose another hour")
+        q_rule = profile["q_range_demand"]
+        rows += [_row("connection", "not_judged", None, "violations", None, why, CONNECTION_CLAUSE, poc_band["source"])]
+        rows += [_row(check, "not_judged", None, "%", rvc["value"], why, rvc["clause"], rvc["source"])
+                 for check in ("energisation", "load_trip", "facility_trip")]
+        rows += [_row(check, "not_judged", None, "pu", limit, why, q_rule["clause"], q_rule["source"])
+                 for check, limit in (("q_lead", poc_band["v_max"]), ("q_lag", poc_band["v_min"]))]
+        return validate_connection(pd.DataFrame(rows + _reported(fac, profile, sk_min_mva)))
     connected = copy.deepcopy(net)
     _rebalance(connected, net_import)
     _place(connected, fac)
     trial = _evaluate(copy.deepcopy(connected), cset)
     found = [("ac_divergence", None, None, math.inf, False)] if trial is None else _breaches(base, trial, crit, ids, names)
     worst = max(found, key=lambda x: x[3]) if found else None
-    unsolved, cut = _left_out(base, "without the site")
+    unsolved, cut = _left_out(net, cset, base, "without the site")
     if worst:
         said = [_words(worst), unsolved and f"Not judged: {unsolved}", cut]
     elif unsolved:
@@ -257,26 +292,5 @@ def assess_connection(net, fac: Facility, contingencies, profile: dict, criteria
         rows.append(_row(check, "fail" if breaches else "pass", float(state[1][poc]), "pu", limit,
                          detail, q_frac["clause"], q_frac["source"]))
 
-    # IEEE 2800's IBR reactive capability: a capability per inverter at rated
-    # P, which needs inverter ratings a Facility does not carry. Reported, so
-    # a profile that states it never reads as covered here.
-    if "q_range_ibr" in profile:
-        ibr = profile["q_range_ibr"]
-        rows.append(_row("q_ibr", "reported", None, "Mvar", None,
-                         f"on-site IBR reactive capability {ibr['value']:g} x rating at rated P: not checked here "
-                         "(needs inverter ratings; see the campus study)", ibr["clause"], ibr["source"]))
-
-    # SCR, reported
-    if sk_min_mva is not None:
-        if fac.onsite_mw > 0 and fac.onsite_converter:
-            v = sk_min_mva / fac.onsite_mw
-            rows.append(_row("scr_onsite", "reported", v, "", None,
-                             f"Sk''min {sk_min_mva:.0f} MVA / on-site converter {fac.onsite_mw:.0f} MVA: {scr_band(v)}",
-                             SCR_CLAUSE, "assumed"))
-        if fac.load_mw > 0:
-            s_load = fac.load_mw / fac.load_pf
-            v = sk_min_mva / s_load
-            rows.append(_row("scr_load", "reported", v, "", None,
-                             f"Sk''min {sk_min_mva:.0f} MVA / load {s_load:.0f} MVA: {scr_band(v)}",
-                             SCR_CLAUSE, "assumed"))
+    rows += _reported(fac, profile, sk_min_mva)
     return validate_connection(pd.DataFrame(rows))

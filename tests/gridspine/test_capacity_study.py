@@ -22,6 +22,8 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.capacity import CAPACITY_LEDGER
 
 HOURS = 2
+#: At full load this dispatch needs more reactive power than the machines may give, and has no solution.
+LOAD_SHARE = 0.82
 
 
 @pytest.fixture(scope="module")
@@ -30,6 +32,7 @@ def run(tmp_path_factory):
     registry = registry_from_net(net)
     src = tmp_path_factory.mktemp("client")
     load_buses = list(net.bus.loc[net.load.bus, "name"].astype(str))
+    net.load[["p_mw", "q_mvar"]] *= LOAD_SHARE
     total_p = float(net.load["p_mw"].sum())
     units = list(registry.index.astype(str))
     pd.DataFrame([
@@ -82,21 +85,20 @@ def test_the_ledger_states_the_capacity_rule(run):
 
 
 def test_an_outage_without_a_solution_leaves_the_hour_not_judged(run):
-    """This dispatch loses its load flow with the external grid's unit out."""
+    """This dispatch loses its load flow with one line out."""
     out, result, _buses = run
     got = compute_capacity_ac(out, "BUS_16", "load")
     assert sorted(got["hour"]) == _hours(result)
     assert (got["binding_kind"] == "not_judged").all() and got["capacity_mw"].isna().all()
-    assert got["not_evaluated"].str.contains("found no solution in 1 of 60 outages, even before anything connects (G_BUS_39). The grid itself has no "
-                                             "solution there: check its data for this outage, or choose another hour",
+    assert got["not_evaluated"].str.contains("found no solution in 1 of 60 outages, even before anything connects (BUS_21-BUS_22-1). The grid itself does not hold this hour's",
                                              regex=False).all()
 
 
 def test_ac_on_demand_fills_every_selected_hour_and_is_cached_in_run_and_bundles(run, monkeypatch):
     from gridspine.drivers import capacity as driver
-    every = driver.unit_contingencies
-    monkeypatch.setattr(driver, "unit_contingencies",
-                        lambda reg: every(reg).loc[lambda d: d["contingency_id"] != "G_BUS_39"])
+    every = driver.branch_contingencies
+    monkeypatch.setattr(driver, "branch_contingencies",
+                        lambda net: every(net).loc[lambda d: d["contingency_id"] != "BUS_21-BUS_22-1"])
     out, result, buses = run
     hours = _hours(result)
     got = compute_capacity_ac(out, "BUS_16", "load")

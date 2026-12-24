@@ -131,11 +131,11 @@ def phases(names):
              ("gridspine_assess_connection", {"project_id": STUDY, "bus": "BUS_16", "load_mw": 1})]),
         ("assessment_followup", f"Finish the refined {STUDY!r} interpretation: avoid truncated whole-study "
          "output by reading gridspine_get_connection_assessments separately for EACH selected hour "
-         "(7, 8, 11, 18, 19, 22, 23), using its hour filter. Count only rows whose check is connection. "
+         "(0, 4, 8, 11, 18, 19, 22, 23), using its hour filter. Count only rows whose check is connection. "
          "Include 'connection_pass=X; connection_fail=Y' with the actual counts, and explain the failures "
          "and next investigation. Retain the steady-state/compliance limitations. Do not rerun engines.", [
              ("gridspine_get_connection_assessments", {"project_id": STUDY, "hour": h})
-             for h in (7, 8, 11, 18, 19, 22, 23)]),
+             for h in (0, 4, 8, 11, 18, 19, 22, 23)]),
     ]
 
 

@@ -75,7 +75,6 @@ import math
 import time
 
 import numpy as np
-import pandapower as pp
 import pandas as pd
 from pandapower.pypower.idx_brch import SHIFT
 from pandapower.topology import unsupplied_buses
@@ -88,6 +87,7 @@ from gridspine.schema.contingency import (
 )
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.dispatch import validate_dispatch, validate_loads
+from gridspine.static import q_limits as QL
 from gridspine.static.campus_taps import STEP_TOL, TAP_ROUNDS, V_TOL, _better, excursion
 from gridspine.static.contingency import (
     LOADING_MAX_PCT,
@@ -313,9 +313,7 @@ class _State:
 
 
 def _solve(net, judged) -> _State | None:
-    try:
-        pp.runpp(net)
-    except pp.LoadflowNotConverged:
+    if QL.solve(net) is None:
         return None
     line, trafo = net.res_line, net.res_trafo
     amps = [t[c].to_numpy(dtype=float) for t, c in
@@ -914,10 +912,8 @@ def screen_planning(net, contingencies, dispatch, loads, hour, registry, *, cont
     step = controls.redispatch_step_mw
     pairs = _angle_pairs(net, angle_limit, keys, ids, handles)
     base = copy.deepcopy(net)
-    try:
-        pp.runpp(base)
-    except pp.LoadflowNotConverged as exc:
-        raise BaseCaseNotConverged(f"base case at hour {hour} does not converge; nothing to screen") from exc
+    if QL.solve(base) is None:
+        raise BaseCaseNotConverged(f"base case at hour {hour} does not converge; nothing to screen")
     cut_before = set(unsupplied_buses(base))
     out_before = set(base.bus.index[~base.bus["in_service"].astype(bool)])
     by_kv = {}   # nominal kV -> its band, for _bands

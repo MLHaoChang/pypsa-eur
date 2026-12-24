@@ -49,6 +49,10 @@ def decommitted():
     reg = registry_from_net(net)
     dispatch, loads = _hour_tables(net, reg, curtailed=CURTAILED)
     apply_snapshot(net, dispatch, loads, hour=HOUR, registry=reg)
+    assert not run_lf(net).converged                    # too little reactive power without the two units (E2-21)
+    net.gen["max_q_mvar"] = 1000.0                      # these tests are about which machines are on
+    net.gen["min_q_mvar"] = -1000.0
+    net.ext_grid["max_q_mvar"], net.ext_grid["min_q_mvar"] = 2000.0, -2000.0
     assert run_lf(net).converged
     assert not net.gen.loc[net.gen["name"].isin(CURTAILED), "in_service"].any()
     assert not net.sgen.loc[net.sgen["name"].isin(CURTAILED), "in_service"].any()

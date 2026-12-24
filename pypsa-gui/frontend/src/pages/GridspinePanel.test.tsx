@@ -11,7 +11,7 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { CapacityRow, CapacityTable, ConnectionRow, Ledger, RankedSnapshot, StageStatus, StudyConfig } from '../api/gridspine'
-import GridspinePanel from './GridspinePanel'
+import GridspinePanel, { SnapshotTable, UnsolvedHours } from './GridspinePanel'
 import toast from 'react-hot-toast'
 
 const store = vi.hoisted(() => ({
@@ -26,6 +26,8 @@ vi.mock('../store/uiStore', () => ({
     clearPanelSectionRequest: () => { store.request = null },
   }),
 }))
+
+vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 
 const queue = vi.hoisted(() => ({ activeJob: undefined as { id: string } | undefined }))
 vi.mock('../hooks/useSolveQueue', () => ({
@@ -171,6 +173,34 @@ describe('GridspinePanel', () => {
     expect(screen.getByTestId('snapshot-7').textContent).toContain('min inertia')
     expect(screen.getByTestId('snapshot-7').textContent).toContain('max IBR share')
     expect(screen.getByTestId('snapshot-19').textContent).toContain('peak load')
+  })
+
+  it('says why an hour has no load-flow solution, and what an hour that has one leaves open', async () => {
+    const note = 'The load flow found no solution with every generator within its reactive power limits'
+    const row = { reasons: ['max_load_mw'], load_mw: 1, import_mw: 0, inertia_mws: 1, inertia_excl_equiv_mws: 1,
+      ibr_share: 0, n1_severity_dc: 0, n1_severity_ac: 0 }
+    const table = render(<SnapshotTable name="Study A" bundles={{}} rows={[
+      { ...row, hour: 3, converged: false, reactive_note: note },
+      { ...row, hour: 4, converged: true, reactive_note: 'No reactive power limit is stated for G1' },
+      { ...row, hour: 5, converged: true },
+    ]} />)
+    expect(table.getByTestId('snapshot-3').textContent).toContain(`no solution${note}`)
+    expect(table.getByTestId('snapshot-4').textContent).toContain('checkNo reactive power limit is stated for G1')
+    expect(table.getByTestId('snapshot-5').textContent).toMatch(/ok—$/)
+  })
+
+  it('counts the hours of the year without a solution apart, and says nothing when there are none', () => {
+    const { container, rerender } = render(<UnsolvedHours hours={[3, 27]} />)
+    expect(container.textContent).toContain('not judged 2 hours of this study have no load-flow solution')
+    expect(container.textContent).toContain('reactive power limits: 3, 27. They are left out of the N-1 '
+      + "severity ranking, so a worse hour may be among them. Check the generators' limits in the grid data.")
+    rerender(<UnsolvedHours hours={Array.from({ length: 15 }, (_, i) => i)} />)
+    expect(container.textContent).toContain('11 and 3 more.')
+    rerender(<UnsolvedHours hours={[7]} />)
+    expect(container.textContent).toContain('1 hour of this study has')
+    expect(container.textContent).toContain('It is left out of the N-1 severity ranking, and may be the worst one.')
+    rerender(<UnsolvedHours hours={[]} />)
+    expect(container.textContent).toBe('')
   })
 
   it('shows the ledger provenance counts and the recorded edits with who made them', async () => {
@@ -633,6 +663,29 @@ describe('connection capacity', () => {
     await waitFor(() => expect(api.computeCapacity).toHaveBeenCalledWith('Study A', 'BUS_16', 'load'))
     const row = await within(section).findByText('412.3 MW')
     expect(row.closest('[data-testid="capacity-row-BUS_16"]')?.textContent).toContain('AC')
+  })
+
+  it('says how many hours got a figure, in green only when all did', async () => {
+    const [green, plain] = [vi.mocked(toast.success), vi.mocked(toast)]
+    const at = (hour: number, judged: boolean) => capRow({ hour, method: 'ac', capacity_mw: judged ? 9 : null,
+      binding_kind: judged ? 'thermal_n1' : 'not_judged' })
+    renderPanel()
+    const section = await screen.findByTestId('capacity-section')
+    const press = async (rows: CapacityRow[]) => {
+      green.mockClear(); plain.mockClear()
+      api.computeCapacity.mockResolvedValue({ rows })
+      await userEvent.click(await within(section).findByRole('button', { name: 'Compute AC capacity at BUS_16' }))
+    }
+    await press([at(7, true), at(19, true)])
+    await waitFor(() => expect(green).toHaveBeenCalledWith('AC capacity at BUS_16 (load) computed for every selected hour'))
+    await press([at(7, true), at(19, false)])
+    await waitFor(() => expect(plain).toHaveBeenCalledWith(
+      'AC capacity at BUS_16 (load) computed for 1 of 2 selected hours; the others are not judged. The table says why.'))
+    expect(green).not.toHaveBeenCalled()
+    await press([at(7, false), at(19, false)])
+    await waitFor(() => expect(plain).toHaveBeenCalledWith(
+      'AC capacity at BUS_16 (load): not judged in any of the 2 selected hours. The table says why.'))
+    expect(green).not.toHaveBeenCalled()
   })
 
   it('marks a limit set by an existing overload so it is not read as headroom', async () => {

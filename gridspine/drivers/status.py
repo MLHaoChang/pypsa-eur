@@ -132,7 +132,7 @@ def stage_status(outdir, inputs: dict | None = None) -> dict:
     """Per-stage state, the selection, and the error artifact if there is one.
 
     Returns ``{"status", "resumable", "error", "selected_hours",
-    "converged_hours", "bundles", "stages": {stage: {"state", "done",
+    "converged_hours", "hours_without_solution", "bundles", "stages": {stage: {"state", "done",
     "total"}}}``. `status` is the run's own: `not started`, `running`,
     `completed`, `failed` or `aborted`.
 
@@ -232,6 +232,10 @@ def stage_status(outdir, inputs: dict | None = None) -> dict:
         "error": errors.get(failed) if failed else None,
         "selected_hours": [int(h) for h in manifest.get("selected_hours", _selected_hours(outdir))],
         "converged_hours": [int(h) for h in manifest.get("converged_hours", [])],
+        # Hours of the whole year without a load flow solution: never a pass, and not in the severity ranking.
+        "hours_without_solution": [
+            int(h) for h in (manifest.get("n1_severity_ac_pass") or {}).get("hours_not_converged", [])
+        ],
         "bundles": {str(h): p.name for h, p in _bundles(outdir).items()},
         "stages": stages,
         # Spec stage 6 (increment 6): per bundle hour, whether the engineer's
@@ -308,6 +312,8 @@ def ranked_snapshots(outdir) -> pd.DataFrame:
     sel["reasons"] = [
         [] if not isinstance(r, str) or not r else r.split(REASON_SEP) for r in sel["reasons"]
     ]
+    if "reactive_note" in sel.columns:
+        sel["reactive_note"] = sel["reactive_note"].fillna("")
     met = pd.read_csv(metrics)
     met["hour"] = met["hour"].astype(int)
     return sel.merge(met, on="hour", how="left", validate="one_to_one")
