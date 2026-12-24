@@ -82,6 +82,12 @@ def test_the_values_are_the_engine_sheets():
         "gas-genset.investment.vom"
     ).value == pytest.approx(6 * FACTOR, abs=1e-4)
     rows = {r.key: r for r in load_defaults_pack(NEW).cost_values}
+    # The sheet's own range of the upkeep: 2.6 to 8.5 EUR/MWh.
+    vom = rows["gas-genset.investment.vom"]
+    assert (vom.range.low, vom.range.high) == pytest.approx(
+        (2.6 * FACTOR, 8.5 * FACTOR), abs=1e-4
+    )
+    assert "315 g of methane" in rows["gas-genset.investment.efficiency"].note
     rows = [rows[f"gas-genset.investment.{p}"] for p in PARAMETERS]
     # Note L: 0.443 to 0.616 M EUR/MW observed.
     assert (rows[0].range.low, rows[0].range.high) == pytest.approx(
@@ -163,6 +169,27 @@ def test_the_gas_price_is_shown_as_assumed(name):
     assert "existing gensets" not in typed["note"]
 
 
+@pytest.mark.parametrize("name", ["eh_datacenter", "eh_datacenter_staged"])
+def test_the_methane_left_out_of_the_co2_is_said(name):
+    def row(load_spec=None):
+        ledger = eh_templates.template_meta(name, load_spec=load_spec)["ledger"]
+        (r,) = [r for r in ledger if r["item"] == "methane of the gas gensets"]
+        return r
+
+    # 315 g/GJ x 3.6 GJ/MWh x 28 = 31.752 kg per MWh of gas; at 48 %: 66.15 kg, beside 200 / 0.48 = 416.7 kg of CO2.
+    r = row()
+    assert r["source"] == "assumed"
+    assert r["value"].startswith("not counted: about 66 kg of CO2-equivalent")
+    assert "about 417 kg" in r["note"] and "about 483 kg" in r["note"]
+    # The turbine: 200 / 0.41 = 487.8 kg.
+    assert "about 488 kg" in r["note"]
+    # At a typed heat rate of 2.5: 79.4 kg beside 500 kg.
+    typed = row(_typed(2.5))
+    assert "about 79 kg" in typed["value"] and "about 579 kg" in typed["note"]
+    n = eh_templates.BUILDERS[name]()
+    assert n.carriers.co2_emissions["gas"] == eh_templates.GAS_CO2_T_PER_MWH
+
+
 def test_only_a_site_with_gas_gensets_shows_the_gas_price():
     def items(params):
         p = eh_site.site_params(params)
@@ -170,6 +197,7 @@ def test_only_a_site_with_gas_gensets_shows_the_gas_price():
 
     gas = items({"site_type": "industrial"})
     assert "gas price" in gas and "diesel running cost" not in gas
+    assert "methane of the gas gensets" in gas
     # A site offers no turbine and no combined cycle, so nothing is said about them.
     assert "gas turbine or" not in gas["gas price"]["note"]
     assert gas["gas price"]["note"].endswith("of variable upkeep.")

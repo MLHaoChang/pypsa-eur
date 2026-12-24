@@ -423,7 +423,7 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
         "daf0de9bd8ff682324272b6a1af2615c3a8c31f3a9d23c7c41bb117930fab15f",
     )
     RA.test_b3_without_an_attestation_the_floors_digest_and_fingerprints_are_masters(
-        tmp_path
+        tmp_path, monkeypatch
     )
     import numpy as np
 

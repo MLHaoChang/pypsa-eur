@@ -397,6 +397,28 @@ def gas_price_row(load_spec=None, *, standing: bool = True, other_gas_units: boo
                    "5 to 6 EUR/MWh too expensive beside it." if other_gas_units else "")}
 
 
+#: Methane that a gas engine leaves unburnt, g per GJ of fuel (Danish Energy Agency, sheet 51, "CH4"; a gas turbine
+#: has 1.7, sheet 52), and its warming as CO2 over 100 years (IPCC AR5). In no CO2 figure of the app.
+GENSET_CH4_G_PER_GJ = 315.0
+CH4_CO2_FACTOR = 28.0
+GAS_CO2_T_PER_MWH = 0.20  # of fuel: the "gas" carrier's
+
+
+def genset_methane_row(load_spec=None) -> dict:
+    """The ledger row that says what the CO2 figures leave out for a gas engine."""
+    fuel = 1.0 / _genset_efficiency(load_spec)
+    methane = GENSET_CH4_G_PER_GJ * 3.6 * CH4_CO2_FACTOR / 1e3 * fuel
+    co2 = 1e3 * GAS_CO2_T_PER_MWH * fuel
+    return {
+        "item": "methane of the gas gensets",
+        "value": f"not counted: about {methane:.0f} kg of CO2-equivalent per MWh of electricity",
+        "source": "assumed",
+        "note": f"The CO2 figures count CO2 only: about {co2:.0f} kg per MWh of electricity for the gensets. A gas "
+                "engine also lets some methane through unburnt, 315 g per GJ of fuel (Danish Energy Agency), counted "
+                f"here as 28 times its weight in CO2. Together that is about {co2 + methane:.0f} kg, close to a gas "
+                "turbine at 41 % efficiency (about 488 kg)."}
+
+
 def _ccgt_row(param: str) -> float:
     from services.library.defaults_pack.loader import load_defaults_pack
 
@@ -777,7 +799,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     """
     snaps = _week(planning)
     n = _base("Data Center Energy Hub", snaps)
-    for c, co2 in (("AC", 0.0), ("gas", 0.20), ("solar", 0.0),
+    for c, co2 in (("AC", 0.0), ("gas", GAS_CO2_T_PER_MWH), ("solar", 0.0),
                    ("battery", 0.0), ("grid", 0.35)):
         n.add("Carrier", c, co2_emissions=co2)
     n.add("Bus", "grid", v_nom=132.0, carrier="AC", x=0.0, y=0.0)
@@ -3106,7 +3128,7 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
     if template_id in _META_BUILT:
         _META_BUILT[template_id](meta)
     if template_id in ("eh_datacenter", "eh_datacenter_staged"):
-        meta["ledger"] = [*meta.get("ledger", []), gas_price_row(load_spec)]
+        meta["ledger"] = [*meta.get("ledger", []), gas_price_row(load_spec), genset_methane_row(load_spec)]
     meta["ledger"] = [*meta.get("ledger", []), *outage_ledger(template_id)]
     meta["ledger"] = [*meta.get("ledger", []), *candidate_ledger(template_id, p, load_spec)]
     meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]
