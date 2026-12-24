@@ -264,7 +264,9 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                # Adequacy loops 04 (D3): the goal verdict's numbers.
                "event_h", "settle_draws", "settle_reason",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
-               "fleet_notes")
+               "fleet_notes",
+               # E4-43: the fuel tank it followed, or why none.
+               "fuel")
 
 FIRM_IMPORT_NOTE = "grid import taken as never failing"
 
@@ -281,6 +283,7 @@ def _firm_import_words(loop):
 # Read as not evaluated with words, like the budget cut: never met, never a
 # pass.
 LOOP_NOT_CONFIDENT = "not_confident"
+LOOP_FUEL_NOT_CHECKED = "fuel_not_checked"
 
 
 def _not_confident_words(loop):
@@ -341,6 +344,11 @@ def _loop_converged(env, rule):
             return NoEvidence(LOOP_BUDGET_SPENT, _capped_words(granted, wanted))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
+    fuel = loop.get("fuel")
+    if converged(loop) and isinstance(fuel, dict) and fuel.get("why_not"):
+        # E4-43: met with fuel that is taken as endless, because no tank is entered.
+        from services.adequacy.fuel_tank import IF_LASTS
+        return NoEvidence(LOOP_FUEL_NOT_CHECKED, f"the goal is met only {IF_LASTS}. {str(fuel['why_not'])[:240]}")
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
 
 

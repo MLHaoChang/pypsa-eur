@@ -868,9 +868,9 @@ def outages_of(names) -> str:
     return " and ".join([*of, f"of {SEVERAL}"] if SEVERAL in names else of)
 
 
-def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
+def rare_text(lines: list[dict], n_samples: int, max_draws: int, *, endless: bool = True) -> str:
     """Why a pass is withheld, in the user's words: which outages the runs hardly hold, what they may add, and what
-    settles it (UX (68))."""
+    settles it (UX (68)). ``endless``: some fuel is taken as endless (``fuel_tank.endless``)."""
     from services.adequacy.joint_outages import EVERYTHING
 
     single = [x for x in lines if x["name"] != SEVERAL]
@@ -908,7 +908,7 @@ def rare_text(lines: list[dict], n_samples: int, max_draws: int) -> str:
                 else f"What outages of {quoted(rough)} do can't be worked out exactly, so they count at their worst, "
                 "which can be too much."
             )
-    fuel = ", or more if the fuel runs out during an outage" if joint else ""
+    fuel = ", or more if the fuel runs out during an outage" if joint and endless else ""
     need = max(int(x["draws_needed"]) for x in lines)
     of = quoted(x["name"] for x in single) if single and not joint else "the units"
     settle = (

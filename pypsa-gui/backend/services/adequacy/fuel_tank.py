@@ -185,8 +185,15 @@ def with_endless(warning: str, inputs) -> str:
     return " ".join(filter(None, (warning, ENDLESS, inputs.fuel_why)))
 
 
-def met_only_if(status: str, inputs) -> str:
-    """The sentence a loop adds to the plan that met its goal."""
+def goal_note(status: str, inputs) -> str:
+    """The sentence a loop adds: what a plan that met its goal rests on, or that
+    the fuel may be why none did."""
+    tank = inputs.tank
+    if status == "unreachable" and tank:
+        return (
+            f" The fuel tank ({tank.fuel_mwh:,.0f} MWh, a delivery in {tank.delivery_h:g} h) "
+            "is counted; with a larger tank or faster deliveries the goal may be within reach."
+        )
     rests = only_if(inputs) if status == "met" else ""
     return f" It meets the goal only {rests}." if rests else ""
 

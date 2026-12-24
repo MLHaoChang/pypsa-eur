@@ -940,7 +940,7 @@ def _certified(change=lambda x: x, target=8000.0):
 def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
     from services.adequacy import grid_readiness as G  # noqa: N812
     from services.adequacy.eh_review import review_report
-    from services.adequacy.fuel_tank import IF_LASTS, met_only_if, only_if
+    from services.adequacy.fuel_tank import IF_LASTS, goal_note, only_if
     from services.adequacy.mc_loop_runner import _goal_block
     from services.adequacy.verdict_line import verdict_line
     from services.reports.evidence import _t_certification
@@ -983,7 +983,7 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
             "the grid checklist": G._lole_row(inp)["note"],
             "the report": rows["Verdict"],
             "the Reliability tab": str(_goal_block(metrics, target, 3.0, inputs)),
-            "the loops": met_only_if("met", inputs),
+            "the loops": goal_note("met", inputs),
         }
 
     for where, said in surfaces(cert, inputs).items():
@@ -1005,7 +1005,9 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
         plain, dataclasses.replace(inputs, fuel_units=())
     ).items():
         assert IF_LASTS not in said, where
-    assert met_only_if("not_confident", inputs) == ""
+    assert goal_note("not_confident", inputs) == ""
+    assert goal_note("unreachable", inputs) == ""
+    assert "570 MWh" in goal_note("unreachable", assumed)
     missed = _goal_block(
         {"lole_hours": 9.0, "lole_ci": [8.0, 10.0], "n_samples": 500},
         {"value": 3.0, "source": "stored"},

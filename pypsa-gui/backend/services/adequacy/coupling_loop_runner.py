@@ -19,7 +19,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
-from services.adequacy.fuel_tank import met_only_if, with_endless
+from services.adequacy.fuel_tank import followed, goal_note, with_endless
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -483,6 +483,7 @@ def start_coupling_loop(
         "status": "running",
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **({"fuel": fuel} if (fuel := followed(inputs)) else {}),  # E4-43
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
         **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
@@ -798,7 +799,7 @@ def start_coupling_loop(
                     (res or {}).get("nearest"),
                     base_restored=bool(base_restored),
                 )
-                + met_only_if(status, inputs)
+                + goal_note(status, inputs)
                 + ram_floor_copy(status, record.get("ram")),
                 warning=warning,
                 error=err,

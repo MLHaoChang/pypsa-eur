@@ -144,3 +144,22 @@ def test_a_broken_file_is_not_a_missing_tank(tmp_path):
     (tmp_path / "island_config.json").write_text("{")
     with pytest.raises(ContractError):
         _applied(_site(), tmp_path)
+
+
+def test_a_loop_that_met_its_goal_without_a_tank_is_no_evidence():
+
+    from services import run_gates
+
+    def reading(status, **fuel):
+        loop = {"status": status, "target_lole_h": 3.0, **fuel}
+        step = {"engine": "r1", "status": "done", "result": {"loop": loop}}
+        env = SimpleNamespace(task={"steps": [step]}, project_dir=None)
+        return run_gates._loop_converged(env, {"id": "r1"})
+
+    none = {"fuel": {"why_not": site_fuel.NO_SIZE}}
+    got = reading("met", **none)
+    assert isinstance(got, run_gates.NoEvidence)
+    assert got.value == "fuel_not_checked" and site_fuel.NO_SIZE in got.reason
+    assert reading("met", fuel={"tank_mwh": 570.0}).value is True
+    assert reading("met").value is True
+    assert reading("unreachable", **none).value is False

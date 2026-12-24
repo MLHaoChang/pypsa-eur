@@ -32,13 +32,17 @@ when its network has no storage, or none of its hours stand for others.
 
 Revision 9 (E4-39): outages that rarely come together count in the range. It can
 only take a "pass" away, as revision 3.
+
+Revision 15 (E4-43): the site's fuel tank can run empty, and a "pass" without an
+entered tank is not decided. An older study is spared only when its network has
+no generator that burns from a tank.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 9
+ENGINE_REVISION = 15
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -72,6 +76,7 @@ def outdated(record, n=None) -> bool:
         or (made_with < 9 and _may_have_passed(report))
         or (made_with < 7 and _has_critical_feeders(report))
         or (made_with < 8 and not _proved(_no_run_up, n))
+        or (made_with < 15 and not _proved(_no_tank, n))
     )
 
 
@@ -135,6 +140,12 @@ def _proved(claim, n) -> bool:
 
 def _unaffected(n) -> bool:
     return _step_h(n) is None and _whole_mw(n)
+
+
+def _no_tank(n) -> bool:
+    from services.adequacy.fuel_source import TANK, source_of
+
+    return all(source_of(c) != TANK for c in n.generators.carrier)
 
 
 def _no_run_up(n) -> bool:

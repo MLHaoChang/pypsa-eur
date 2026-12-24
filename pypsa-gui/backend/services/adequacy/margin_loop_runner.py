@@ -19,7 +19,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.demand import with_loads_off
-from services.adequacy.fuel_tank import met_only_if, with_endless
+from services.adequacy.fuel_tank import followed, goal_note, with_endless
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
@@ -718,6 +718,7 @@ def start_margin_loop(
         "goal_sources": goal_sources,
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        **({"fuel": fuel} if (fuel := followed(inputs)) else {}),  # E4-43
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
         **({"loads_off": list(inputs.loads_off)} if inputs.loads_off else {}),
@@ -1060,7 +1061,7 @@ def start_margin_loop(
                 base_restore_status=_restore_word[0],
                 verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
                                       base_restored=bool(base_restored))
-                + met_only_if(status, inputs),
+                + goal_note(status, inputs),
                 warning=warning,
                 error=err,
                 finished_at=time.time(),

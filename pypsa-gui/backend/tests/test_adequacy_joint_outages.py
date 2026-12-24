@@ -607,6 +607,8 @@ def test_the_words():
     )
     assert "Check the outage data of the units" in text
     assert "fuel" not in rare_outages.rare_text([other], 200, 2000)
+    # E4-43: the simulation follows the tank, so the figure holds that already.
+    assert "fuel" not in rare_outages.rare_text([line], 200, 20_000, endless=False)
     whole = {**line, "roughly": [J.EVERYTHING]}
     assert (
         "There are too many combinations of outages to work out exactly, so every "

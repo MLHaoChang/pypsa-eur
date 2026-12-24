@@ -780,7 +780,8 @@ def _stage_mc_certify(st: _Study) -> None:
     if verdict == "inconclusive" and res.get("rare_outages") and _passes(
             {**res, "lole_ci": drawn_ci}):
         held = deciding_outages(res["rare_outages"], hi - target_h)
-        note = rare_text(held, int(res["n_samples"]), mc_mod.MAX_DRAWS)
+        note = rare_text(held, int(res["n_samples"]), mc_mod.MAX_DRAWS,
+                         endless=bool(fuel_tank.endless(inputs)))
         rare_held = {"text": note,
                      "names": [x["name"] for x in held],
                      "draws_needed": max(x["draws_needed"] for x in held)}
