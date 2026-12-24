@@ -230,9 +230,7 @@ def test_a_goal_met_only_after_the_engines_arrive_is_missed():
     n.generators.loc["genset_new_2035", "p_nom_extendable"] = False
     n.generators.loc[[f"genset_{i}" for i in range(1, 5)], "build_year"] = 2035
     n.links_t["eh_energization_mw"]["grid_import"] = 55.0  # from the start
-    down = [
-        (1 - rbd.availability(m.root)) * 8760 for m in rbd.period_rbds(n).values()
-    ]
+    down = [(1 - rbd.availability(m.root)) * 8760 for m in rbd.period_rbds(n).values()]
     assert down == pytest.approx([36.3, 36.3, 21.5], abs=0.05)
     goal = 0.997
     assert rbd.availability(rbd.template_rbd(n).root) > goal
