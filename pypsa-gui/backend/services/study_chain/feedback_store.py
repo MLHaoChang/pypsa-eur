@@ -39,6 +39,8 @@ from services.adequacy.sizing_loop import CUT_DIRECTIONS
 from services.study_chain import record as R
 
 LOG_KEY = "feedback"
+#: The one stage this run records.
+STAGE = "planning"
 RUNNING = "running"
 #: The driver's statuses as the log words them (``aborted`` reads ``stopped``).
 FINAL = {
@@ -75,7 +77,7 @@ SUPERSEDED_NOTE = "; superseded: the planning record changed during the run, so 
 def _planning_of(stored) -> str | None:
     """The fingerprint of the stored planning record, or None when there is none."""
     records = stored.get("records") if isinstance(stored, Mapping) else None
-    rec = records.get("planning") if isinstance(records, Mapping) else None
+    rec = records.get(STAGE) if isinstance(records, Mapping) else None
     return R.record_fingerprint(rec) if isinstance(rec, Mapping) else None
 
 
@@ -206,11 +208,11 @@ def begin_attempt(project_dir, run_id: str, *, lease=None) -> None:
 
     def change(records: dict, attempts: dict, stored: Any) -> None:
         _leased(stored, run_id, lease)
-        attempts["planning"] = attempt
+        attempts[STAGE] = attempt
 
     study_chain._write(
         project_dir,
-        "planning",
+        STAGE,
         change,
         lambda stored, out: {LOG_KEY: {**_log_of(stored), "attempt": attempt}},
     )
@@ -221,8 +223,8 @@ def _ended(stored, log: Mapping, reason: str) -> dict:
     write, so an ended log never leaves its attempt running."""
     base = _base(stored)
     attempts = dict(base.get("attempts") or {})
-    if log.get("attempt") and attempts.get("planning") == log["attempt"]:
-        attempts["planning"] = R.build_attempt(
+    if log.get("attempt") and attempts.get(STAGE) == log["attempt"]:
+        attempts[STAGE] = R.build_attempt(
             R.FAILED, reason=public_text(f"chain feedback {reason}")
         )
         base["attempts"] = attempts
@@ -374,7 +376,7 @@ def finish(
 
     def also(stored, rec):
         ended(_current(stored, run_id))
-        out["record"] = R.record_fingerprint(rec["records"]["planning"])
+        out["record"] = R.record_fingerprint(rec["records"][STAGE])
         return {LOG_KEY: dict(out)}
 
     try:
@@ -389,7 +391,7 @@ def finish(
 def _write_planning(project_dir, run_id, k, last, network_fingerprint, guard, also):
     study_chain.record_stage(
         project_dir,
-        "planning",
+        STAGE,
         network_fingerprint=network_fingerprint,
         artefacts=[
             {

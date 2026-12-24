@@ -153,6 +153,17 @@ def has_data_centre(marker: dict | None, n) -> bool | None:
     return False
 
 
+def project_has_data_centre(project_dir, n) -> bool | None:
+    """``has_data_centre`` of a stored project; not known while its template marker is there and cannot be read, or
+    without its network, unless the marker holds the set-up."""
+    marker = template_marker.read_marker(project_dir)
+    if marker is None and template_marker.present(project_dir):
+        return None
+    if n is None:
+        return True if (marker or {}).get("dc_load") else None
+    return has_data_centre(marker, n)
+
+
 def kinds_by_name(marker: dict | None, n) -> dict[str, str]:
     """``{element name: kind}`` for the loads whose kind the site states. A campus unit names its element without the
     component, so a name that is both a Load and a Link of ``n`` is left out."""

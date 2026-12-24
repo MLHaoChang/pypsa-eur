@@ -27,7 +27,7 @@ from deps import optional_user
 from routers import chain_feedback, scenario_bundle
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import study_chain
-from services.study_chain import feedback_run
+from services.study_chain import feedback_run, marking
 from services.upload_guard import read_capped
 
 logger = logging.getLogger(__name__)
@@ -48,7 +48,32 @@ def get_study_chain(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     except study_chain.StudyChainStoreError:
         pass  # the state below names what cannot be read
     probe = study_chain.network_probe(proj.name, proj.registry_key)
-    return study_chain.chain_state(proj.directory, probe)
+    out = study_chain.chain_state(proj.directory, probe)
+    return {
+        **out,
+        "data_centre_load": _data_centre_load(proj),
+        "stages": [
+            {**s, "marking": marking.of(proj.directory, s["stage"])}
+            for s in out["stages"]
+        ],
+    }
+
+
+def _data_centre_load(proj: AuthorizedProject) -> bool | None:
+    """Whether the site has a data-centre load (``site_facts``): None also while the project is not open or busy."""
+    from routers.campus_electrical import _quiet_read
+    from services import site_facts
+
+    ctx = study_chain._resident(proj.name, proj.registry_key)
+    network = getattr(ctx, "network", None) if ctx is not None else None
+    if network is None:
+        return site_facts.project_has_data_centre(proj.directory, None)
+    try:
+        return _quiet_read(
+            ctx, lambda n, _tz: site_facts.project_has_data_centre(proj.directory, n)
+        )
+    except HTTPException:  # busy: not known now, and never a refusal of the chain
+        return None
 
 
 @router.get("/{name}/study-chain/assumptions")

@@ -184,17 +184,6 @@ def network_emissions(emissions, n) -> tuple[list[dict], dict[str, str]]:
     return out, unreadable
 
 
-def _has_data_centre(project_dir, n) -> bool | None:
-    """``site_facts.has_data_centre``; not known while the template marker is there and cannot be read, or without
-    the network."""
-    from services import site_facts, template_marker
-
-    marker = template_marker.read_marker(project_dir)
-    if n is None or (marker is None and template_marker.present(project_dir)):
-        return None
-    return site_facts.has_data_centre(marker, n)
-
-
 def poc_inputs(project_dir, n) -> dict:
     """The point of connection as ``pq_check.check`` takes it; a value the
     project does not hold is left out, so the check lists it as a gap."""
@@ -228,12 +217,12 @@ def checked(project_dir, n, timezone: str | None) -> tuple[dict, str]:
     ``network_emissions``), its current 06 windows, its study basis and its
     point of connection. Raises ``NotADataCentre``, ``DataCentreNotKnown``, ``SettingsUnreadable`` or
     ``BasisUnreadable`` when an input the check cannot do without is missing."""
-    from services import dc_hires_settings, study_chain
+    from services import dc_hires_settings, site_facts, study_chain
     from services.solver.load_smoothing_view import project_spec
 
     spec = project_spec(project_dir)
     if spec is None:
-        has = _has_data_centre(project_dir, n)
+        has = site_facts.project_has_data_centre(project_dir, n)
         raise (NotADataCentre if has is False else DataCentreNotKnown)(NO_CHECK[has])
     settings = dc_hires_settings.project_settings(project_dir)
     if settings is None:

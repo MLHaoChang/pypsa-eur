@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 def study_chain_gate(stage: str = "") -> dict:
     from services import run_gates, run_profiles
+    from services.study_chain import marking
     from services.study_chain import record as R
 
     if stage not in R.STAGES:
@@ -70,6 +71,9 @@ def study_chain_gate(stage: str = "") -> dict:
             }
             for r in results
         ],
+        "marking": None
+        if row["status"] == R.DONE
+        else marking.of(proj.directory, stage),
         "status": row["status"],
         "freshness": row["freshness"],
         "stale_because": row["stale_because"],
