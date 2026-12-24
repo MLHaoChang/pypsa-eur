@@ -251,7 +251,9 @@ def limits(
     return ramp, start
 
 
-def asked(n, comp: str, names: pd.Index, sns, say: bool = True) -> tuple[DataArray, ...]:
+def asked(
+    n, comp: str, names: pd.Index, sns, say: bool = True
+) -> tuple[DataArray, ...]:
     """What the ramp rows of ``names`` read, per unit of size: the limits up, down, at a start and at a stop, an unset
     one 1, and where no limit is asked for upwards and downwards (no row there). `ramp_limits` checks a plan by it, and does not ``say`` again what the rows warned about."""
     c = n.c[comp]
