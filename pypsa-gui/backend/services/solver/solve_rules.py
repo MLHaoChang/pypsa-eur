@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from services.solver import candidate_start, committable_ramp, whole_numbers
+from services.solver.cfe_constraint import converters_reach
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    # The hourly carbon-free target counts what converters draw, not what they make.
+    "clean_energy_converter": (1, converters_reach),
 }
 
 
