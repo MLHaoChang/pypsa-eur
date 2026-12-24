@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-"""usage: measure.py <backend dir> <out.json> <tid> <draws> <stages csv|rbd>"""
+"""usage: measure.py <backend dir> <out.json> <tid> <draws> <stages csv|rbd>
+
+Not for a table of the templates: it runs with the general cost settings, not the template's own, so the sizes
+differ from the app's. Use .scratch/assumed-ranges/measure.py for that.
+"""
 
 import json
 import logging

@@ -42,6 +42,14 @@ def verdict_line(summary: dict | None) -> str | None:
     )
     lole = _num(summary.get("mc_lole_h_per_year"))
     target = _num(summary.get("target_lole_h"))
+    # The two sentences the study words itself come first, whole, as in `headline.ts`.
+    held = summary.get("no_failure_data")
+    if summary.get("no_failure_data_holds") is True and held:
+        return held
+    assumed = summary.get("assumed_ranges") or {}
+    if assumed.get("text"):
+        goal = f", for a goal of {_g(target)} h a year" if target is not None else ""
+        return f"{assumed['text']} Shortfall: {assumed['figure']}{goal}."
     if verdict == "fail" and lole is not None and target is not None:
         return f"{_word('fail')}: about {lole:.1f} h/yr of shortfall vs a {_g(target)} h/yr goal"
     if verdict == "inconclusive" and target is not None:

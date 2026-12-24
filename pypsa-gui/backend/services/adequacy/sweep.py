@@ -679,10 +679,11 @@ def _process_loss_rows(network, rows, *, restored) -> None:
 
 def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
                       final_state_update=None,
-                      stop_event=None,
+                      stop_event=None, only=None,
                       restore_base: bool = True) -> tuple[list[dict], dict]:
     """
-    Class-B rows: sweep every eligible link outage and price it first-order
+    Class-B rows: sweep every eligible link outage (of the names in ``only``,
+    when given) and price it first-order
     (see the module docstring's severity semantics):
 
         full_outage_eue_mwh = ΔEUE_full-horizon / horizon_years
@@ -695,6 +696,8 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
     and NO failure_mode — a distinct outcome, not a zero.
     """
     contingencies, refused = class_b_scan(network)
+    if only is not None:
+        contingencies = [c for c in contingencies if c["meta"]["name"] in only]
     # LG-13c: the Links refused by basis ride out on the second return, the
     # key only when there is one (GK A (38): master's bytes otherwise).
     named = {"basis_refused": refused} if refused else {}

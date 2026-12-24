@@ -35,6 +35,7 @@ import JSZip from 'jszip'
 import { headerKeepsItsPlaces } from './header-places.mjs'
 import * as L from './template-journeys-lib.mjs'
 import { biggestRiskProblem } from './template-journeys-risk.mjs'
+import { verdictProblem } from './template-journeys-verdict.mjs'
 import { STEP_DECIDE, STEP_EXTRA_JOURNEYS, isShortSkip, shortSkipReason } from './template-journeys-skips.mjs'
 
 const { assert } = L
@@ -540,12 +541,14 @@ async function journey(t) {
     ctx.runSeconds = seconds
     await L.step(ctx, 'results: verdict with hours per year, a cost in euro and a biggest risk with its cost', async () => {
       const verdict = await verdictOf(page).innerText()
-      // The H2 hub template has no goal yet (gap 06): its verdict then says so instead of giving hours per year.
-      assert.match(verdict, /\d+(\.\d+)? h\/yr|No reliability goal is set|No reliability verdict for this site type/, `verdict is neither a goal result nor the no-goal notice: ${verdict.slice(0, 80)}`)
+      const wrong = verdictProblem(t.id, verdict)
+      assert.ok(!wrong, wrong)
+      // The verdict comes from the review; a long plan's report with the risks loads after it.
+      await page.getByTestId('hub-results-risks').or(page.getByTestId('hub-results-no-shortfall')).first().waitFor({ timeout: UI_WAIT_MS }).catch(() => {})
       const text = await panelText(ctx)
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
       const riskProblem = biggestRiskProblem(t.id, text)
-      assert.ok(!riskProblem, riskProblem)
+      assert.ok(!riskProblem, `${riskProblem}: ${text.match(/Biggest risks.{0,400}/)?.[0] ?? 'the card lists no risks'}`)
       if (mode === 'short') assert.ok(seconds <= SHORT_BUDGET_S, `study took ${seconds}s, over the ${SHORT_BUDGET_S}s short budget`)
     })
     await L.step(ctx, 'section 10 (Results & reports) shows the same verdict the run page handed over', async () => {
@@ -597,7 +600,7 @@ async function journey(t) {
         const xml = (await Promise.all(['xl/sharedStrings.xml', 'xl/worksheets/sheet1.xml']
           .map(name => zip.file(name)?.async('string') ?? ''))).join('')
         const strings = [...xml.matchAll(/<t[^>]*>([^<]*)<\/t>/g)]
-          .map(m => m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'))
+          .map(m => m[1].replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code))).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'))
         assert.ok(strings.includes('Verdict'), 'About has no Verdict row')
         const lead = strings.find(t => t.length > 8 && ctx.guidedVerdict.startsWith(t))
         assert.ok(lead, `no About string opens the Guided verdict ${JSON.stringify(ctx.guidedVerdict.slice(0, 80))}`)
@@ -645,7 +648,7 @@ async function journey(t) {
         })
         await runStudy(ctx, 'second run')
         await L.step(ctx, 'hand-off: the new verdict reflects the saved goal', async () => {
-          await page.getByText(/(^|[^\d.])2 h\/yr/).first().waitFor({ timeout: RUN_TIMEOUT_MS })
+          await page.getByText(/(^|[^\d.])2 h\/yr|, for a goal of 2 h a year\./).first().waitFor({ timeout: RUN_TIMEOUT_MS })
         })
       }
       await L.step(ctx, 'Expert: the same project opens with its ten section blocks', async () => {

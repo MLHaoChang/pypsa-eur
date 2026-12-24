@@ -44,7 +44,7 @@ import logging
 
 from fastapi import HTTPException
 
-from services import campus_electrical_service as ce
+from services import campus_electrical_service as ce, campus_island_sync
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +117,7 @@ def _state(project) -> dict:
                 "reason": f"The campus run changed since these settings were recommended; {again}"}
     if ce._stale(project, ce.campus_dir(project)):
         return {"state": "stale", "recommendation": rec,
-                "reason": "The campus file, the network or the library changed since the campus run "
+                "reason": "The campus file, the island settings, the network or the library changed since the campus run "
                           f"these settings come from; run the campus study, then {again}"}
     return {"state": "ready", "reason": "", "recommendation": rec}
 
@@ -478,9 +478,10 @@ def apply_settings(project) -> dict:
     busy = _project_busy(project)
     if busy:
         raise HTTPException(status_code=409, detail=f"{busy}; wait for it before applying GFM settings")
-    plan = _plan_apply(project)
-    write_island_files(plan["sidecar_path"], plan["campus_path"], plan["study_path"], plan["old_sidecar"],
-                       plan["sidecar_text"], plan["campus_text"])
+    with ce.campus_file_lock(project):       # an edit saved meanwhile is not written over
+        plan = _plan_apply(project)
+        write_island_files(plan["sidecar_path"], plan["campus_path"], plan["study_path"], plan["old_sidecar"],
+                           plan["sidecar_text"], plan["campus_text"])
     record = record_applied(project, plan["changes"], from_basis="the recommendation's current value",
                             recommendation_mtime=plan["rec_path"].stat().st_mtime)
     return {"changes": plan["changes"], "hub_resolve_needed": record["hub_resolve_needed"]}
@@ -499,12 +500,16 @@ def write_island_files(sidecar_path: Path, campus_path: Path, study_path: Path, 
         atomic_write_text(campus_path, campus_text)
     except BaseException:
         try:
-            atomic_write_text(sidecar_path, old_sidecar)      # both or neither
+            if old_sidecar is None:
+                sidecar_path.unlink(missing_ok=True)
+            else:
+                atomic_write_text(sidecar_path, old_sidecar)  # both or neither
         except Exception:                                     # noqa: BLE001 - the original error wins
             logger.exception("GFM apply: the campus file write failed and the island sidecar could "
                              "not be restored; the two files may disagree")
         raise
     study_path.unlink(missing_ok=True)                        # made with the old inputs
+    campus_island_sync.follow_apply(campus_path.parent / campus_island_sync.SYNC_FILE, old_sidecar, sidecar_text)
 
 
 def record_applied(project, changes: list, *, ledger=(), **fields) -> dict:

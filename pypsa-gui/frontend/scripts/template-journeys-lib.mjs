@@ -81,7 +81,7 @@ export function errorText(error) {
 /** What the page showed when a move between two steps failed: its address, its first words, the requests still open. */
 export async function pageState(ctx) {
   const words = await ctx.page.locator('body').innerText({ timeout: 2000 }).catch(() => '(no text)')
-  const open = [...ctx.open].map(([request, since]) => `${new URL(request.url()).pathname} ${Date.now() - since} ms`)
+  const open = [...(ctx.open ?? [])].map(([request, since]) => `${new URL(request.url()).pathname} ${Date.now() - since} ms`)
   return `page ${new URL(ctx.page.url()).pathname}, open requests: ${open.slice(0, 8).join(', ') || 'none'}, text: ${words.replace(/\s+/g, ' ').slice(0, 200)}`
 }
 

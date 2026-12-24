@@ -261,6 +261,16 @@ describe('ResultsCard body', () => {
     expect(screen.queryByTestId('hub-results-risks')).toBeNull()
   })
 
+  it('names the machines that the ranking left out for lack of calculation steps', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, sections: { ...REPORT.sections,
+      fmea_top: { status: 'ok', payload: { not_examined: ['crusher', 'mill_1'], rows: [
+        { mode_id: 'B:a', name: 'grid_import', criticality_eur_per_year: 500 },
+      ] } } } }))
+    mount()
+    expect((await screen.findByTestId('hub-results-unexamined')).textContent)
+      .toBe('Not checked, for lack of calculation steps: Crusher, Mill 1. To check them, raise Calculation steps before you run the study.')
+  })
+
   it('the three risks are drawn from the rows that are risks', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, sections: { ...REPORT.sections,
       fmea_top: { status: 'ok', payload: { rows: [

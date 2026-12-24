@@ -6,6 +6,7 @@ and the exports that read the applied modes. GK B plan conditions P1-P7."""
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 import yaml
@@ -88,12 +89,15 @@ def _installed(project):
 
 
 def _manifest(project, run):
-    """The run's manifest as a campus run writes its pins: the campus file and network now."""
+    """The run's manifest as a campus run writes its pins: the campus file, network and island settings now."""
     import hashlib
 
     campus = ce.campus_dir(project) / ce.CAMPUS_FILE
     text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
     nc = project_registry.project_dir(project) / "network.nc"
+    settings = ce._island_paths(project)[0]
+    if settings.is_file():  # a run keeps the island settings it used
+        (run / settings.name).write_text(settings.read_text())
     (run / ce.cs.CAMPUS_MANIFEST).write_text(
         json.dumps(
             {
@@ -225,6 +229,40 @@ def test_a_site_whose_connection_is_not_marked_is_never_called_off_grid(
     build().export_to_netcdf(str(path))
     prop = cst.proposal(hub)
     assert (prop["state"], prop["cause"]) == ("not_run", cause)
+
+
+def test_looking_for_a_grid_connection_reads_the_network_under_the_netcdf_lock(
+    hub, monkeypatch
+):
+    """Every netCDF read of the process takes the one netCDF lock, and frees it again."""
+    import pypsa
+
+    def taken():
+        """Asked from another thread: an RLock lets its own thread in again."""
+        got = []
+
+        def ask():
+            lock = ce._netcdf_lock()
+            free = lock.acquire(blocking=False)
+            if free:
+                lock.release()
+            got.append(not free)
+
+        t = threading.Thread(target=ask)
+        t.start()
+        t.join()
+        return got[0]
+
+    held = []
+
+    def watched(self, *args, _real=pypsa.Network.import_from_netcdf, **kwargs):
+        held.append(taken())
+        return _real(self, *args, **kwargs)
+
+    monkeypatch.setattr(pypsa.Network, "import_from_netcdf", watched)
+    cst.proposal(hub)
+    assert held and all(held)
+    assert not taken()
 
 
 def test_a_network_that_cannot_be_read_still_asks_for_a_run(hub):
@@ -1131,12 +1169,14 @@ def test_a_gfl_fw_unit_on_a_q_of_v_row_keeps_its_frequency_watt_control():
 
 def test_files_that_disagree_on_a_units_control_are_refused(gfl_hub):
     """The sidecar's control differs from the campus file's: refused, nothing written."""
-    _run(gfl_hub)
     side = ce._island_paths(gfl_hub)[0]
     config = json.loads(side.read_text())
     config["units"]["bess"]["control"] = "gfl_pq"
     config["units"]["bess"].pop("qu_points")
     side.write_text(json.dumps(config))
+    _run(
+        gfl_hub
+    )  # the run of these files, so the refusal is not the run being out of date
     before = side.read_bytes(), (ce.campus_dir(gfl_hub) / ce.CAMPUS_FILE).read_bytes()
     with pytest.raises(HTTPException) as exc:
         cst.apply(gfl_hub)
@@ -1326,8 +1366,8 @@ def test_an_unknown_mode_or_q_mode_is_a_422(row, detail):
 
 
 def test_apply_without_an_island_sidecar_is_a_422(hub):
-    _run(hub)
     ce._island_paths(hub)[0].unlink()
+    _run(hub)
     with pytest.raises(HTTPException) as exc:
         cst.apply(hub)
     assert exc.value.status_code == 422 and "no island sidecar" in exc.value.detail

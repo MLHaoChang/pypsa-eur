@@ -272,7 +272,7 @@ def _diagnose_infeasibility(network, config, log_queue,
                  "or raise the candidates' p_nom_max.")
             hints += 1
         from services.solver.island import island_shortfalls, shortfall_line
-        for sh in island_shortfalls(getattr(n, "_island_facts", None)):
+        for sh in island_shortfalls(getattr(n, "_island_facts", None), idle=True):
             emit(f"[INFEASIBLE]   • {shortfall_line(sh)}")
             hints += 1
     except Exception:

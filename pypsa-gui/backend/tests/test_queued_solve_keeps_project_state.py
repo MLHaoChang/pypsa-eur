@@ -650,6 +650,7 @@ NOT_CARRIED_NOT_READ = frozenset(
         "settings.json",
         "gfm_applied.json",
         "market_prices.json",
+        "island_differences.json",
     }
 )
 
