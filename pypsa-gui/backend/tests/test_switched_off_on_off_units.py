@@ -339,14 +339,16 @@ def test_a_switched_off_unit_makes_no_stored_plan_out_of_date():
 
 def test_pypsa_alone_still_needs_this(monkeypatch):
     """Fails once PyPSA leaves such units out itself: then take the two wrappers out."""
+    from inspect import unwrap
+
     from pypsa.components.components import Components
     from pypsa.optimization import optimize
 
     monkeypatch.setattr(
-        Components, "committables", property(Components.committables.fget.__wrapped__)
+        Components, "committables", property(unwrap(Components.committables.fget))
     )
     step = optimize.define_ramp_limit_constraints
-    monkeypatch.setattr(optimize, "define_ramp_limit_constraints", step.__wrapped__)
+    monkeypatch.setattr(optimize, "define_ramp_limit_constraints", unwrap(step))
     with pytest.raises(KeyError):
         _sized(None, {"committable": True}).optimize(
             solver_name="highs", log_to_console=False
