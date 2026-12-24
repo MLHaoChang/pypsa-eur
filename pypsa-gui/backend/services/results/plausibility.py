@@ -46,7 +46,10 @@ def _stands(n, table):
     if not isinstance(n.snapshots, pd.MultiIndex) or "build_year" not in table.columns:
         return {str(p): {} for p, _ in _groups(n)}
     periods = n.snapshots.get_level_values(0).unique()
-    return {str(p): in_service(table, int(p), int(min(periods)), assumed_life(n)) for p in periods}
+    return {
+        str(p): in_service(table, int(p), int(min(periods)), assumed_life(n))
+        for p in periods
+    }
 
 
 def _valid(frame):
