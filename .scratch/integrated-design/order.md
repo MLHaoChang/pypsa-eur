@@ -56,5 +56,6 @@
 - **E1-42** (a sized line or transformer keeps today's impedance): before a second transformer beside the first is judged by a load flow or sized by the solve (37, 38, 09). The hours don't depend on it.
 - **E1-39** (HiGHS can report a wrong optimum with on/off units, #3311): before any baseline with on/off units is compared by cost (15, 39).
 - **E4-42, E4-43** (gas supply, fuel tank): 38.
+- **E4-54** (critical load of the data centres without its cooling): before any goal on critical load or number of outages is judged there (01, 04, 18, 38).
 
 **None of the nine templates completes the integrated run as shipped** (E6-18). In order: one-year data centre and microgrid with E6-18's two PRs; one-year hydrogen with 40 PR 1, its product goal with 41; the staged ones with 39; the hybrid plant last, with 40 PR 2 and 41.
