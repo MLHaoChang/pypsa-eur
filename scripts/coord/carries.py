@@ -72,7 +72,9 @@ def is_ancestor(cwd, a, b):
         ["git", "merge-base", "--is-ancestor", a, b], cwd=cwd, capture_output=True
     )
     if done.returncode not in (0, 1):
-        raise RuntimeError(f"git merge-base: {done.stderr.decode(errors='replace')[:200]}")
+        raise RuntimeError(
+            f"git merge-base: {done.stderr.decode(errors='replace')[:200]}"
+        )
     return done.returncode == 0
 
 

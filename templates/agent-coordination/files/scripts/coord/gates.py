@@ -106,8 +106,11 @@ def fetch_targets(base):
 
 
 def carried(states, markers, files, number, head, base):
-    """``states`` with each "old ok" that ``carries.py`` holds as "carried ok",
-    and the "waits for batch ..." lines of those."""
+    """
+    ``states`` with each "old ok" that ``carries.py`` holds as "carried ok".
+
+    Also returns the "waits for batch ..." lines of those.
+    """
     last = {who: sha for who, _, sha in markers}
     old = {who: last[who] for who, state in states.items() if state == "old ok"}
     if not old or any(GATE.match(f) for f in files) or not fetch_targets(base):
