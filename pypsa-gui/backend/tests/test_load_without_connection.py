@@ -140,7 +140,7 @@ def test_an_older_study_of_such_a_site_reads_out_of_date():
     assert R.outdated(record, _with_camp()) is True
     assert R.outdated(record, _cert_network()) is False
     assert R.outdated(record, None) is True
-    assert R.outdated(record | {R.ENGINE_KEY: 17}, _with_camp()) is False
+    assert R.outdated(record | {R.ENGINE_KEY: 18}, _with_camp()) is False
 
 
 def test_without_a_certification_there_is_nothing_to_refuse():
