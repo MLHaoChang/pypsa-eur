@@ -103,8 +103,8 @@ Title and tag every session per owner decision NAMING: pass `title` as "<Team> Â
 | Package | Model |
 |---|---|
 | Probes, key checks, link checks, summaries of logs or lists | `claude-haiku-5-5` |
-| Frontend-only fixes, template data, CI and infra scripts, docs, walkthrough audits, landing stale PRs | `claude-sonnet-5-6` |
-| Gridspine, investment/finance, adequacy and IC engine code; security; design-first features; gatekeeper review | `claude-opus-5-6` |
+| Every build package: engines, frontend, data, CI and infra scripts, docs, walkthrough audits, landing stale PRs | `claude-sonnet-5-6` |
+| Every review, planning, the merge lead; a build package only with a named reason: an engine method that is not settled yet, or a PR two review rounds in a row turned down for a wrong result | `claude-opus-5-6` |
 
 Use only the models in this table, for sessions, subagents and scheduled tasks alike. Fable is never used (owner decision FABLE-NEVER-1). Engine (GK A) and security reviewers start with `effort: high` (owner decision REVIEW-EFFORT-1); every other session keeps the default.
 

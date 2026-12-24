@@ -482,3 +482,6 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Sessions handed over at 300k after 5 to 30 minutes of work.** Each successor needed a new brief, a place on a full platform and new ids in every message; on one day about half of all sessions opened were successors.
   - Fix: a session stays open for its package and compacts by itself. It keeps a notes file and checks it against GitHub before any push or verdict. The context-guard hook now asks for the notes file, not a hand-off.
   - Lives in: steward "Compaction", coordinator "Sweep" step 2, `.claude/hooks/context-guard.sh`, `sessions.py`, `brief.py`, `session-brief.md`.
+- **Every builder ran on the largest model, so tokens went into work a smaller one can do.**
+  - Fix: builders start on the mid-size model and reviewers stay on the largest one. A builder gets the largest model only with a named reason. A builder at work finishes its PR first, because a switch in mid-package costs more than it saves.
+  - Lives in: coordinator "Opening a session", model table.

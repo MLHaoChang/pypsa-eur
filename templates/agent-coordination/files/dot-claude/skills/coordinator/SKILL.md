@@ -134,8 +134,8 @@ Title and tag every session the way the owner's naming decision says (for exampl
 | Package | Model |
 |---|---|
 | Probes, key checks, link checks, summaries of logs or lists | `claude-haiku-5-5` |
-| Frontend-only fixes, data, CI and infra scripts, docs, walkthrough audits | `claude-sonnet-5-6` |
-| {{GATED_AREAS}}; design-first features; gatekeeper review | `claude-opus-5-6` |
+| Every build package: engines, frontend, data, CI and infra scripts, docs, walkthrough audits, landing stale PRs | `claude-sonnet-5-6` |
+| Every review, planning, the merge lead; a build package only with a named reason: an engine method that is not settled yet, or a PR two review rounds in a row turned down for a wrong result | `claude-opus-5-6` |
 
 Use only the models in this table, for sessions, subagents and scheduled tasks alike. List here any model the owner has ruled out. Reviewers of high-risk code (engine, security) can start with `effort: high` if the owner asks; every other session keeps the default.
 
