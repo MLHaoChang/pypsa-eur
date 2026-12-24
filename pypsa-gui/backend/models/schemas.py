@@ -229,7 +229,8 @@ LINK_LAZY_COLUMNS = frozenset({"eh_process", "criticality_tier", "throughput_uni
                                "rated_mva", "harmonic_source", "harmonic_spectrum", "spectrum_post_filter",
                                "flicker_step_mva", "flicker_changes_per_min",
                                "single_phase_share", "motor_kw", "start_method", "i_start_pu",
-                               "ride_through_curve", "restart_time_h", "max_supply_temp_c", "max_pressure_bar"})
+                               "ride_through_curve", "restart_time_h", "max_supply_temp_c", "max_pressure_bar",
+                               "physical_connection"})
 BUS_LAZY_COLUMNS = frozenset({"mwh_per_t", "product_value", "lost_production_value", "temperature_c",
                               "pressure_bar"})
 # The fuel curve (homer-parity 02a, `services.fuel_curve`) is written only when sent: a generator without one
@@ -332,6 +333,8 @@ class LinkCreate(BaseModel):
     # A heat or steam device's reach (issue 15), lazy the same way: °C and barg.
     max_supply_temp_c: float | None = None
     max_pressure_bar: float | None = None
+    # Links with the same text are one cable or transformer (integrated design issue 24), lazy the same way.
+    physical_connection: str | None = None
 
     @model_validator(mode="after")
     def _process_unit_ports_state_their_efficiency(self):
