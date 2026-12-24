@@ -280,9 +280,7 @@ def test_another_projects_queue_job_is_never_shown(client, held, owned):
     epoch, head = owned.progress_epoch(), owned.progress_cursor()
     SQ.solve_queue.abort(uuid.UUID(foreign))
     frames = _frames(_get(client, owned, f"{epoch}:{head}").text)
-    assert [(f[1], f[2]["job_id"], f[2]["job"]) for f in frames] == [
-        ("job_terminal", foreign, None)
-    ]
+    assert frames == []
 
 
 def test_a_project_switch_hides_the_queue_jobs_of_the_project_left(
