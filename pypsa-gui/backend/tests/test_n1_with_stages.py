@@ -96,6 +96,13 @@ def test_period_by_period_keeps_to_the_limits_of_each_period(sized, years):
     }
 
 
+def test_a_period_builds_what_its_limits_ask_for():
+    n = grid(sized=(2030,))
+    n.remove("Generator", "dear")
+    _solve(n, solve_strategy="myopic")
+    assert n.generators.at["new_2030", "p_nom_opt"] == pytest.approx(10.0)
+
+
 def test_a_failed_secured_solve_is_not_repeated_without_the_limits(monkeypatch):
     """With nothing to size a plain solve that fails is tried once more in another form; that form has no limits."""
     from pypsa.optimization.abstract import OptimizationAbstractMixin as Solves
@@ -149,6 +156,9 @@ def test_a_line_that_retires_counts_no_longer():
 def test_one_solve_is_refused_when_the_grid_changes(change):
     assert _refusals(grid(**change)) == ["sclopf_grid_changes"]
     assert _refusals(grid(**change), sclopf=False) == []
+    assert "sclopf_grid_changes" not in _refusals(
+        grid(**change), multi_investment_periods=False
+    )
 
 
 def test_looking_ahead_is_refused_when_the_grid_changes():
@@ -196,6 +206,12 @@ def test_a_switched_off_line_does_not_change_the_grid():
             False,
         ),
         ({}, {"sclopf": False}, False),
+        ({}, {"multi_investment_periods": False}, False),
+        (
+            {"third": 2030, "sized": (2030, 2040)},
+            {"solve_strategy": "myopic", "lf_aggregate_future": True},
+            False,
+        ),
     ],
 )
 def test_which_stored_plans_read_out_of_date(network, config, outdated):
