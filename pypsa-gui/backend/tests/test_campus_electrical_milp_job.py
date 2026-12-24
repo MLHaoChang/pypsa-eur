@@ -291,6 +291,7 @@ def test_the_job_writes_into_run_milp_and_never_touches_the_least_cost_files(hub
     kw = engine.calls[0]
     assert kw["pf"] == 0.95 and kw["profile"] == "eu_rfg_dcc_ce" and kw["pcc_switchgear"] is True
     assert kw["pcc_tap_control"] == "campus"
+    assert kw["cables"].derating == 0.8
     assert kw["criteria"].margin == 0.2 and kw["criteria"].n_minus_1 is True
     assert engine.netcdf_free is True                         # the thread never holds the NetCDF lock
 
@@ -306,9 +307,10 @@ def test_the_operator_owned_pcc_switchgear_setting_reaches_the_milp(hub, monkeyp
 def test_who_moves_the_pcc_taps_reaches_the_milp(hub, monkeypatch):
     engine = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine)
-    ce.start_milp_job(hub, {**SETTINGS, "pcc_tap_control": "grid_operator"})
+    ce.start_milp_job(hub, {**SETTINGS, "pcc_tap_control": "grid_operator", "cable_derating": 0.7})
     finish(hub, engine)
     assert engine.calls[0]["pcc_tap_control"] == "grid_operator"
+    assert engine.calls[0]["cables"].derating == 0.7
 
 
 # ── cancel ──────────────────────────────────────────────────────────────────

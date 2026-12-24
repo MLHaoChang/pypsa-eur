@@ -27,11 +27,15 @@ export interface CampusSettings {
   /** Who moves the PCC transformer's on-load taps (plan C15); absent in a run
    *  saved before it existed, which means the campus. */
   pcc_tap_control: PccTapControl
+  /** Share of its rated current a library cable may carry as laid; absent in a run saved before it existed. */
+  cable_derating?: number
 }
 
 export type PccTapControl = 'campus' | 'grid_operator'
 
 export interface ComplianceRow {
+  /** Why the check is not judged although it ran: two links may be one connection. */
+  not_judged?: string
   /** On a check that rests on two links that may be one connection: what that means for its two verdicts, and
    *  the row's own figures. The whole reason is `CampusResults.links_reason`. */
   links_note?: string
@@ -65,7 +69,10 @@ export interface TransformerSizing {
   max_s_n1_mva: number
   required_unit_mva: number
   recommended_unit_mva: number | null
-  adequate: boolean
+  /** Empty while the group's transformers may be parts of one connection; `not_judged` says why. */
+  adequate: boolean | null
+  not_judged?: string
+  note?: string
   worst_period: number | null
   worst_hour: number | null
   unconverged_hours: number
@@ -132,6 +139,10 @@ export interface InvestmentRow {
   existing: boolean
   status: InvestStatus
   reason: string | null
+  /** Why nothing is bought for the need: two links may be one connection. */
+  not_judged?: string
+  /** Switchgear with a bay for each link as drawn: the short note, shown in place of `reason`. */
+  bays_as_drawn?: string
   action?: InvestAction | '' | null
   // Plan C14, one row per purchase; absent in a run from before it.
   /** 0 for a kept existing asset, 1 for the first buy, k for later ones. */
@@ -221,6 +232,9 @@ export interface ControlSettingsSheet {
   chosen: boolean
   error: string | null
   state: 'fresh' | 'stale' | 'unknown'
+  /** Why it is stale or unknown: the run's network or grid code differs, or the compared costs left out the
+   *  transformer (`unknown`: cannot be told). */
+  state_reason?: 'inputs' | 'transformer_cost' | null
   intent: string | null
   outcome: string | null
   sheet_ok: boolean | null
@@ -238,6 +252,8 @@ export interface EmtJudgmentCase {
   kind: string
   status: string
   detail?: string | null
+  /** One row per check; empty when no check could be read, for instance without a result file. */
+  rows?: { status: string }[]
 }
 
 /** `GET /judgment` and the answer of an EMT results upload: the latest run's stored pack judgment. */
@@ -275,7 +291,8 @@ export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles' | 'cont
 }
 
 export interface HistoryRow { iteration: number; need: string; from: string; to: string; check: string; detail: string }
-export interface UnresolvedNeed { need: string; reason: string }
+/** `not_judged`: open because two links may be one connection, not because the library has no answer. */
+export interface UnresolvedNeed { need: string; reason: string; not_judged?: string }
 
 /** A tolerance of the parallel rules, tagged as every engine figure is. */
 export interface TaggedRule { value: number; source: string; note?: string }
@@ -331,6 +348,8 @@ export interface HubCost {
 export interface CostBasis {
   discount_rate: number
   discount_rate_from: 'project solver config' | 'asset library'
+  /** The inflation taken out of the project's rate to give `discount_rate`; absent when none was. */
+  inflation_rate?: number
   price_year: number
   price_year_from: 'project finance inputs' | 'asset library'
   library_price_year: number
@@ -499,8 +518,9 @@ export interface HarmonicResonance {
   order_set: string
   margin_h: number
   limit_h: number
-  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts. */
-  verdict: 'clear' | 'flag'
+  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts;
+   *  `not evaluated` in place of `clear` while two links may be one connection (`note` says so). */
+  verdict: 'clear' | 'flag' | 'not evaluated'
   assumed: boolean
   note: string | null
 }
@@ -586,6 +606,8 @@ export type HarmonicFilterFreshness = 'fresh' | 'stale' | 'unknown'
 
 /** `results.harmonic_filter`: the design, its freshness against today's inputs, and the record it was read with. */
 export interface HarmonicFilterResults {
+  /** The pairs of links that may be one connection, when no filter is designed because of them. */
+  open_links?: [string, string][]
   state: HarmonicFilterState
   label?: string | null
   /** The stored reason of a design that could not run (`state: error`). */
@@ -725,9 +747,24 @@ export interface CampusMilp {
   stale: boolean
 }
 
+/** What the campus file holds differently from the island settings, or why an edit did not reach it. */
+export interface IslandNote {
+  /** The unit's name, or "requirements". */
+  unit: string | null
+  /** The setting; null for a unit's whole control block. */
+  field?: string | null
+  settings?: number | string | boolean | (number | string)[] | null
+  campus?: number | string | boolean | (number | string)[] | null
+  /** Instead of a setting: why nothing was carried over. */
+  reason?: string
+}
+
 export interface CampusState {
   campus_yaml: string | null
   skipped: string[]
+  island_notes?: IslandNote[]
+  /** Why the run does not describe the island settings of now; null when it does. */
+  island_out_of_date?: string | null
   profiles: Record<string, string>
   settings: CampusSettings | null
   results: CampusResults | null
@@ -746,6 +783,8 @@ export interface CampusState {
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
+  /** Those of them that are not judged, because two links may be one connection. */
+  owner_assets_not_judged?: number
   /** The joint optimisation's job and results (plan C12). */
   milp?: CampusMilp
   /** A study run is going on in the backend now (its own request, another
@@ -946,6 +985,8 @@ export interface IslandTable {
    *  shown as the whole line; present only when a cable has `r_basis`
    *  (LG-05, GK A R3). */
   cable_r_basis?: string
+  /** A sentence on how to read the table, shown above it (below a summary). */
+  note?: string
 }
 
 export interface IslandReport { caveat: string; tables: IslandTable[]; missing: string[] }
@@ -1008,6 +1049,8 @@ export interface CutTrial {
   objective: number | null
   refreshed?: RefreshedRating[]
   verdict: string
+  /** What the verdict was read from; absent on an older trial, whose stored "pass" only meant that no cut was proposed. */
+  judged?: { passes?: boolean; results: number; not_judged: string[] }
 }
 
 /** One GFM converter's settings (gridspine `gfm_tuning._settings_of`). */
@@ -1100,8 +1143,10 @@ export interface ControlStrategyPoc {
 
 /** `GET …/island/control-strategy` (DC 12 slice 12b): the proposal from the last campus run's grid strength. */
 export interface ControlStrategyState {
-  state: 'not_run' | 'stale' | 'unknown' | 'incomplete' | 'ready'
+  state: 'not_run' | 'stale' | 'unknown' | 'not_evaluated' | 'incomplete' | 'ready'
   reason: string
+  /** Why the last run has no grid-strength result (state `not_evaluated`), else null. */
+  cause: 'no_connection' | 'unmarked_connection' | 'open_connection' | 'no_converter' | 'failed' | 'no_results' | null
   label: string
   rows: ControlStrategyRow[]
   poc: ControlStrategyPoc | null
@@ -1114,6 +1159,8 @@ export interface ControlStrategyState {
   /** Why the grid strength was not judged at all: links that may be one connection (state `incomplete`). */
   not_judged?: string
   k_gfm_assumed: string[]
+  /** The buses that an outage cuts off from the grid: their settings are not checked for island operation. */
+  cut_off: { bus: string; outages: string[] }[]
   basis?: unknown
 }
 
@@ -1301,6 +1348,10 @@ export interface DcBackupProof {
   on_grid_unserved_mwh: number | null
   /** The genset MW this proof dispatched (the fleet its cost leg prices). */
   genset_fleet_mw?: number
+  /** The spare gensets this proof took out, and the MW left running (E4-20). */
+  gensets_out?: { name: string; mw: number; units: number }[]
+  genset_in_service_mw?: number
+  gensets_out_notes?: string[]
 }
 
 export interface DcBackupWindow { first: string; hours: number; snapshots: number; energy_mwh: number }
@@ -1389,7 +1440,7 @@ export interface DcArchitectureCompare {
 
 /** One row of the equipment schedule (GET /campus-electrical/{name}/equipment-schedule). */
 export type EquipmentFlag = 'declared_below_chosen' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
-  | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated'
+  | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated' | 'not_judged'
 export interface EquipmentScheduleRow {
   kind: string; kind_label: string; asset: string; location: string | null
   rating: number | null; unit: string | null; quantity: number | null
@@ -1403,6 +1454,11 @@ export interface EquipmentScheduleRow {
   capex_eur: number | null
   /** Switchgear only: the rated peak (ip) of the chosen rating, kA. */
   rated_peak_ka?: number | null
+  /** Switchgear only: the quantity counts two links that may be one connection. */
+  bays_as_drawn?: boolean
+  /** Two links may be one connection: the row's short text in place of `governing`, and the reason, shown once. */
+  links_note?: string
+  links_reason?: string
 }
 export interface EquipmentScheduleAssumption {
   applies_to: string; name: string; label: string; value: unknown; unit: string; source: string
@@ -1971,6 +2027,12 @@ export function isNoAnswer(err: unknown): boolean {
 export function isOtherKind(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 409
 }
+
+/** The campus routes refuse a project that is not a hub with this kind (409); any other refusal, a campus run
+ *  that moved while a bound view was read among them, is said as it is (A5.2 S6c, S6d). */
+export const isWrongProjectKind = (e: unknown) => isOtherKind(e)
+  && (e as { response?: { data?: { detail?: { error_kind?: string } } } }).response?.data?.detail?.error_kind
+    === 'campus_wrong_project_kind'
 
 /** The island sidecar changed since it was read: a 409 whose
  *  `detail.error_kind` is `island_config_changed` (PATCH or PUT with a stale

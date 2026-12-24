@@ -7,7 +7,10 @@ issue 24). The plant has no load: 60 MW of wind at one hour, a 20 MW import
 and a 70 MW export link on the one cable to the grid.
 """
 
+import copy
 import json
+import re
+import time
 
 import numpy as np
 import pandas as pd
@@ -334,6 +337,160 @@ def test_cables_without_a_project_name_are_known_by_their_buses():
     check_connections(plant(), spec)
 
 
+def by_hand(n, *named_buses, pcc=True):
+    """
+    The draft of ``n`` without project names on its cables, transformers and, but for ``named_buses``, its buses.
+    ``pcc``: the connection point keeps its name, without which no run can read the project's flows.
+    """
+    campus = draft_campus(n).spec["campus"]
+    for section in ("cables", "transformers"):
+        for e in campus.get(section, {}).values():
+            e.pop("pypsa_name")
+    for bus in campus["buses"].values():
+        if bus.get("pypsa_name") not in named_buses:
+            bus.pop("pypsa_name", None)
+    if not pcc:
+        campus["pcc"].pop("pypsa_name")
+    return {"campus": campus}
+
+
+@pytest.mark.parametrize("named", [(), ("poi",)])
+@pytest.mark.parametrize("kv", [110.0, 20.0])
+def test_no_check_passes_on_two_halves_of_a_file_without_any_name(tmp_path, kv, named):
+    n = import_plant(None, kv)
+    drawn = run(tmp_path / "names", n)
+    out = run(tmp_path / "none", n, spec=by_hand(n, *named))
+    assert run_unstated(out) == run_unstated(drawn) != {}
+    assert planning_campus(out)["not_judged"] == planning_campus(drawn)["not_judged"]
+    assert verdicts(out) == verdicts(drawn) and "pass" not in str(verdicts(out))
+    assert strength_campus(out)["unstated_connections"]
+    status = [
+        pd.read_csv(x / COMPLIANCE_CSV).set_index("check")["status_as_is"]
+        for x in (out, drawn)
+    ]
+    pd.testing.assert_series_equal(*status)
+
+
+@pytest.mark.parametrize("kept", ["grid_import", "grid_export"])
+@pytest.mark.parametrize("named", [(), ("poi",)])
+@pytest.mark.parametrize("kv", [110.0, 20.0])
+def test_a_named_half_beside_a_nameless_one_is_a_pair(tmp_path, kv, named, kept):
+    """One link drawn with its project name, the other by hand between the same two campus buses."""
+    n = import_plant(None, kv)
+    section = "cables" if kv == 110.0 else "transformers"
+    whole = draft_campus(n).spec["campus"][section]
+    name = next(eid for eid, e in whole.items() if e["pypsa_name"] == kept)
+
+    def half(texts=None):
+        spec = by_hand(import_plant(texts, kv), *named)
+        spec["campus"][section][name]["pypsa_name"] = kept
+        return spec
+
+    pair = ["grid_export", "grid_import"]
+    assert unstated_connections(n, half()) == dict.fromkeys(whole, pair)
+    out = run(tmp_path, n, spec=half())
+    assert run_unstated(out) == dict.fromkeys(whole, pair)
+    assert planning_campus(out)["not_judged"] and "pass" not in str(verdicts(out))
+    two = import_plant(("a", "b"), kv)
+    assert unstated_connections(two, half(("a", "b"))) == {}
+    check_connections(two, half(("a", "b")))
+    with pytest.raises(ContractError, match="draws them as separate connections"):
+        check_connections(import_plant((ONE, ONE), kv), half())
+
+
+def test_a_nameless_cable_beside_a_named_one_stands_for_links_between_the_same_buses_only():
+    n = plant(texts=None)
+    spec = by_hand(n)
+    first = next(iter(spec["campus"]["cables"]))
+    spec["campus"]["cables"][first]["pypsa_name"] = "grid_import"
+    n.add("Bus", "far", v_nom=110.0)
+    n.links.loc["grid_export", "bus0"] = "far"  # the export now starts elsewhere
+    n.links.loc["grid_export", "bus1"] = "grid"
+    assert unstated_connections(n, spec) == {}
+    # two cables that both draw power in are no pair
+    n = plant(texts=None)
+    n.links.loc["grid_export", ["bus0", "bus1"]] = n.links.loc[
+        "grid_import", ["bus0", "bus1"]
+    ].tolist()
+    assert unstated_connections(n, spec) == {}
+
+
+@pytest.mark.parametrize("kv", [110.0, 20.0])
+def test_a_file_without_any_name_is_held_against_the_texts(tmp_path, kv):
+    n = import_plant(("a", "b"), kv)
+    out = run(tmp_path, n, spec=by_hand(n))
+    assert run_unstated(out) == {} and "not_judged" not in planning_campus(out)
+    strength_campus(out)
+    with pytest.raises(ContractError, match="draws them as separate connections"):
+        check_connections(import_plant((ONE, ONE), kv), by_hand(n))
+
+
+def test_links_no_element_names_are_sought_only_where_a_pair_can_be():
+    n = plant(texts=None)
+    ids = set(draft_campus(n).spec["campus"]["cables"])
+    assert set(unstated_connections(n, by_hand(n))) == ids
+    assert set(unstated_connections(n, by_hand(n, pcc=False))) == ids
+    # one cable alone is one connection, whatever links the project has
+    alone = by_hand(n)
+    alone["campus"]["cables"].popitem()
+    assert unstated_connections(n, alone) == {}
+    # neither is a pair of cables to two different buses
+    fork = by_hand(n)
+    fork["campus"]["buses"]["FAR"] = {"vn_kv": 110.0}
+    list(fork["campus"]["cables"].values())[1]["to_bus"] = "FAR"
+    list(fork["campus"]["cables"].values())[1]["from_bus"] = "GRID"
+    assert unstated_connections(n, fork) == {}
+    # a cable that names a link the project does not have is as good as nameless
+    old = by_hand(n)
+    for cable in old["campus"]["cables"].values():
+        cable["pypsa_name"] = "renamed since"
+    assert set(unstated_connections(n, old)) == ids
+    # links another element names, links in one direction, switched off, never built, or to another carrier are no pair
+    hand = by_hand(n, pcc=False)
+    named = plant(texts=None)
+    for column, value in (("active", False), ("p_nom", 0.0)):
+        off = plant(texts=None)
+        off.links["active"] = True
+        off.links.loc["grid_import", column] = value
+        assert unstated_connections(off, hand) == {}
+    named.links.loc["grid_export", ["bus0", "bus1"]] = ["grid", "poi"]
+    assert unstated_connections(named, hand) == {}
+    h2 = plant(texts=None)
+    h2.remove("Link", ["grid_import", "grid_export"])
+    h2.add("Bus", "h2", carrier="H2")
+    h2.add("Link", "ely", bus0="poi", bus1="h2", p_nom=5.0)
+    h2.add("Link", "fuel_cell", bus0="h2", bus1="poi", p_nom=5.0)
+    assert unstated_connections(h2, hand) == {}
+    # neither are links to a bus the project does not have
+    lost = plant(texts=None)
+    lost.links["bus0"] = lost.links["bus0"].replace("grid", "gone")
+    lost.links["bus1"] = lost.links["bus1"].replace("grid", "gone")
+    assert unstated_connections(lost, hand) == {}
+    # the connection point's name counts wherever the file gives it: these links do not touch it
+    entry = by_hand(n, pcc=False)
+    entry["campus"]["buses"]["GRID"] = {"vn_kv": 110.0, "pypsa_name": "wind_bus"}
+    beside = plant(texts=None)
+    beside.add("Bus", "wind_bus", v_nom=110.0)
+    assert unstated_connections(beside, entry) == {}
+    # a named bus rules out the links that do not touch it
+    far = plant(texts=None)
+    far.add("Bus", "far", v_nom=110.0)
+    far.links["bus1"] = far.links["bus1"].replace("grid", "far")
+    far.links["bus0"] = far.links["bus0"].replace("grid", "far")
+    assert unstated_connections(far, by_hand(n)) == {}
+    assert unstated_connections(far, by_hand(n, "poi", pcc=False))
+    # two cables drawn beside the named pair, between other buses
+    both = draft_campus(n).spec
+    both["campus"]["buses"] |= {"X": {"vn_kv": 110.0}, "Y": {"vn_kv": 110.0}}
+    spare = nameless(copy.deepcopy(both))["campus"]["cables"]
+    for i, cable in enumerate(spare.values()):
+        both["campus"]["cables"][f"SPARE{i}"] = cable | {"from_bus": "X", "to_bus": "Y"}
+    assert set(unstated_connections(n, both)) == ids
+    # a bus without a carrier is an electrical one, as in the draft
+    n.buses["carrier"] = None
+    assert set(unstated_connections(n, by_hand(n, pcc=False))) == ids
+
+
 def test_a_file_without_project_names_judges_cables_between_different_buses(tmp_path):
     drawn = plant(texts=None)
     out = run(tmp_path / "same", drawn, spec=nameless(draft_campus(drawn).spec))
@@ -408,6 +565,62 @@ def test_a_malformed_list_of_links_is_refused(bad):
     spec["campus"]["cables"]["GRID_CONNECT"]["pypsa_names"] = bad
     with pytest.raises(ContractError, match="pypsa_names must list"):
         build_campus(spec)
+
+
+@pytest.mark.parametrize("bad", [["x"], {"a": 1}, 7])
+@pytest.mark.parametrize("where", ["pcc", "buses", "transformers", "cables"])
+def test_a_project_name_that_is_no_text_is_refused_by_its_field(where, bad):
+    spec = draft_campus(plant(site_kv=20.0 if where == "transformers" else 110.0)).spec
+    element, name = spec["campus"][where], where
+    if where != "pcc":
+        eid, element = next(iter(element.items()))
+        name = f"{where}.{eid}"
+    element.pop("pypsa_names", None)
+    element["pypsa_name"] = bad
+    with pytest.raises(
+        ContractError, match=f"{re.escape(name)}.pypsa_name must be text"
+    ):
+        build_campus(spec)
+
+
+def test_a_thousand_cables_without_a_name_are_searched_in_seconds():
+    n = plant((None, None))
+    n.add(
+        "Link", [f"out {i}" for i in range(1000)], bus0="site", bus1="grid", p_nom=1.0
+    )
+    n.add("Link", [f"in {i}" for i in range(1000)], bus0="grid", bus1="site", p_nom=1.0)
+    c = {"pcc": {"bus": "PCC", "pypsa_name": "grid"}, "buses": {"HUB": {"pypsa_name": "site"}},
+         "cables": {f"C{i}": {"from_bus": "PCC", "to_bus": "HUB"} for i in range(1000)}}  # fmt: skip
+    began = time.perf_counter()
+    check_connections(n, {"campus": c})
+    found = unstated_connections(n, {"campus": c})
+    assert time.perf_counter() - began < 10.0  # comparing all with all takes hours
+    assert len(found) == 1000
+
+
+def test_a_refusal_shortens_long_names_and_counts_many():
+    long = "x" * 100_000
+    n = plant((long, long))
+    for i in range(20):
+        n.add("Link", f"{i} {long}", bus0="site", bus1="grid", p_nom=1.0)
+    n.links["physical_connection"] = long
+    n.add("Bus", "elsewhere", v_nom=110.0)
+    n.add(
+        "Link",
+        "far",
+        bus0="grid",
+        bus1="elsewhere",
+        p_nom=1.0,
+        physical_connection=long,
+    )
+    with pytest.raises(ContractError, match="and 18 more have the same") as exc:
+        draft_campus(n)
+    assert len(str(exc.value)) < 1000
+    spec = draft_campus(plant()).spec
+    spec["campus"]["cables"]["GRID_CONNECT"]["pypsa_names"] = [10**5000, long]
+    with pytest.raises(ContractError, match="pypsa_names must list") as exc:
+        build_campus(spec)
+    assert len(str(exc.value)) < 1000
 
 
 @pytest.mark.parametrize(("kv", "section"), [(110.0, "cables"), (20.0, "transformers")])
@@ -639,9 +852,33 @@ def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(
         and "Physical connection" in row["detail_with_measures"]
     )
     assert rest.at["pcc_voltage", "status_with_measures"] == "pass"
-    assert "pass" not in set(
-        rest.loc[rest.index.intersection(SPLIT_CHECKS), "status_with_measures"]
-    )
+    # no cable is a possible half here, so the cables are judged
+    assert rest.at["cable_loading", "status_with_measures"] == "pass"
+    rests = rest.index.intersection(SPLIT_CHECKS).drop("cable_loading")
+    assert "pass" not in set(rest.loc[rests, "status_with_measures"])
+
+
+def test_the_loading_is_unknown_with_transformers_named_by_numbers(tmp_path):
+    """YAML reads the names ``1:`` and ``2:`` as numbers."""
+    n = import_plant(None, 20.0)
+    spec = yaml.safe_load(yaml.safe_dump(draft_campus(n).spec))
+    trafos = spec["campus"]["transformers"]
+    spec["campus"]["transformers"] = dict(enumerate(trafos.values(), 1))
+    assert set(spec["campus"]["transformers"]) == {1, 2}
+    row = loading(run(tmp_path, n, spec))[0]
+    assert row["status_as_is"] == row["status_with_measures"] == "unknown"
+    assert row["detail"].startswith(campus_study.UNJUDGED_NOTE)
+
+
+def test_a_project_changed_since_the_run_names_no_pair(tmp_path):
+    """The run is out of date then, and the stages that need the project refuse by themselves."""
+    out = run(tmp_path, plant(None))
+    m = json.loads((out / CAMPUS_MANIFEST).read_text())
+    m.pop("unstated_connections")
+    (out / CAMPUS_MANIFEST).write_text(json.dumps(m))
+    assert run_unstated(out)
+    (tmp_path / "network.nc").write_bytes(b"edited since")
+    assert run_unstated(out) == {}
 
 
 def test_an_overload_of_a_possible_half_stays_a_fail_with_the_reason(tmp_path):

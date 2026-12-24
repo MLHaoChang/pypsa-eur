@@ -66,6 +66,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from collections.abc import Iterator
 from typing import Any
 from collections.abc import Callable, Generator
 
@@ -101,10 +102,11 @@ from harness.history import (  # noqa: E402, F401 — moved (issue 08); re-expor
     append_turn,
     flush_to_disk,
     _rotate_chat_jsonl_unlocked,
-    SAVE_LINEAGE_REBIND_MOVE,
+    SAVE_LINEAGE_REBIND,
     SAVE_LINEAGE_COPY,
     SAVE_LINEAGE_SCENARIO_COPY,
     _project_chat_paths,
+    discard_overwritten_chat,
     handle_save_lineage,
     handle_rename_lineage,
     handle_snapshot_lineage,
@@ -1230,6 +1232,22 @@ def _refuse_user_input(
         raise ValueError(reason)
 
 
+def _profile_unusable_frames(detail: str) -> Iterator[tuple[str, dict[str, Any]]]:
+    """The turn is refused, not run on another profile: two frames, nothing
+    touched, as for `unknown_profile_id`."""
+    yield (
+        "error",
+        {
+            "error_kind": "active_profile_unusable",
+            "message": (
+                f"{detail}. Your message was not sent. "
+                "Choose another model from the model menu and send it again."
+            ),
+        },
+    )
+    yield "session_done", {"reason": "active_profile_unusable"}
+
+
 def run_turn(
     session: ChatSession,
     message: str,
@@ -1241,6 +1259,7 @@ def run_turn(
     ui_context: dict[str, Any] | None = None,
     wire_conflict: bool = False,
     unknown_profile_id: str | None = None,
+    profile_unusable: str | None = None,
     strict_assurance: bool = False,
     utterance_id: str | None = None,
     generation: int | None = None,
@@ -1321,17 +1340,16 @@ def run_turn(
     # silent substitution sends the user's prompt to a different provider,
     # wire and model while every frame reports success — the exact
     # "unresolvable renders as success" shape ADR-0001 exists to forbid.
+    if profile_unusable is not None:
+        yield from _profile_unusable_frames(profile_unusable)
+        return
+
     if unknown_profile_id is not None:
         yield (
             "error",
             {
                 "error_kind": "unknown_profile_id",
-                "message": (
-                    "the model profile this chat asked for is no longer "
-                    "configured, so the message was not sent — it would "
-                    "otherwise have gone to a different provider. Pick a "
-                    "profile from the model menu and try again."
-                ),
+                "message": llm_config_module().unusable_profile_message(unknown_profile_id),
             },
         )
         yield "session_done", {"reason": "unknown_profile_id"}
@@ -1352,12 +1370,6 @@ def run_turn(
         )
         yield "session_done", {"reason": "profile_switch_requires_new_chat"}
         return
-
-    # Clear any aborted state from a previous turn so /abort is one-shot
-    # rather than session-wide. Without this, every subsequent turn on the
-    # same session_id exits immediately with session_done reason='aborted'
-    # and the panel appears frozen (E2E QA: INT-004).
-    session.abort_event.clear()
 
     # Issue 02 / C-I1 — optional shared utterance admission. Both fields must
     # be present; omitting either preserves the pre-admission path (#19 alone).
@@ -1431,6 +1443,13 @@ def run_turn(
             yield "session_done", {"reason": "turn_already_in_flight"}
             return
         session._turn_in_flight = True
+        # Clear any aborted state from a previous turn so /abort is one-shot
+        # rather than session-wide. Without this, every subsequent turn on the
+        # same session_id exits immediately with session_done reason='aborted'
+        # and the panel appears frozen (E2E QA: INT-004). Only the turn that
+        # claimed the slot clears it: a send refused above must not un-stop
+        # the turn the user just stopped.
+        session.abort_event.clear()
         session.reset_turn_undo()
 
     _metric_incr("turns")
@@ -1792,6 +1811,7 @@ def run_turn(
             ui_context=ui_context,
             wire_conflict=wire_conflict,
             unknown_profile_id=unknown_profile_id,
+            profile_unusable=profile_unusable,
             strict_assurance=strict_assurance,
             utterance_id=_drain_utt.utterance_id,
             generation=_drain_utt.generation,
@@ -2059,16 +2079,15 @@ def _run_turn_body(
     # `internal_error` with the profile id echoed back.
     try:
         profile = _resolve_turn_profile(session)
+    except llm_config_module().ActiveProfileUnusableError as exc:
+        yield from _profile_unusable_frames(exc.detail)
+        return
     except llm_config_module().ProfileNotConfiguredError:
         yield (
             "error",
             {
                 "error_kind": "unknown_profile_id",
-                "message": (
-                    "the model profile this chat was using is no longer "
-                    "configured, so the message was not sent. Pick a profile "
-                    "from the model menu and try again."
-                ),
+                "message": llm_config_module().unusable_profile_message(session.profile_id),
             },
         )
         yield "session_done", {"reason": "unknown_profile_id"}

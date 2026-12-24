@@ -309,6 +309,7 @@
     "grid_code_profile": "Grid code"
   },
   "grid_study": {
+    "cable_derating": "Usable cable current",
     "control": "Control mode",
     "scenarios": "Island scenarios"
   },

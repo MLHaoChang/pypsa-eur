@@ -171,12 +171,13 @@ MILP_LABELS = {
     "invest": "Buy assets from the library (least cost, AC-checked)",
     "pcc_switchgear_by_operator": "PCC switchgear owned by the grid operator (not costed)",
     "pcc_tap_control": "PCC transformer taps held by",
+    "cable_derating": "Usable cable current, of rated",
 }
 
 
 def _milp_words(key: str, value) -> str:
     """A setting's value as the run panel shows it."""
-    if key == "margin" and isinstance(value, (int, float)):
+    if key in ("margin", "cable_derating") and isinstance(value, (int, float)):
         return f"{round(value * 100, 6):g}%"
     if key == "pf" and value is None:
         return "the grid code's widest range"

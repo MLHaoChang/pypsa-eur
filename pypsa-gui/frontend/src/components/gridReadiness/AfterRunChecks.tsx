@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { campusApi, type CampusState, type ComplianceRow, type InvestedComplianceRow } from '../../api/campusElectrical'
 import { useUIStore } from '../../store/uiStore'
+import { sentence } from '../series/SeriesKit'
 import { CHECK_LABEL, CONNECTION_WORDS, GENERIC_CHECK_LABEL, STATUS_TEXT } from './gridConnectionWords'
 
 const CAMPUS_STATE_KEY = (name: string) => ['campusElectrical', 'state', name] as const
@@ -31,6 +32,7 @@ export function AfterRunChecks({ count }: { count: { after_run: { state: string 
     enabled: !!project && count.after_run.state !== 'not_run', retry: false,
   })
   const rows = afterRunRows(q.data)
+  const reasons = [...new Set(rows.map(r => r.not_judged).filter(r => r != null))]
   return (
     <section data-testid="gr-after-run" aria-label={CONNECTION_WORDS.afterRun} className="border-t border-border px-4 py-2">
       <h4 className="text-[11px] font-semibold text-text">{CONNECTION_WORDS.afterRun}</h4>
@@ -48,17 +50,21 @@ export function AfterRunChecks({ count }: { count: { after_run: { state: string 
           <p data-testid="gr-after-run-stale" className="text-[11px] text-warn">
             Out of date: the network changed since these checks ran. Run the campus study again.</p>
         )}
+        <p data-testid="gr-after-run-basis" className="text-[11px] text-muted">
+          {q.data?.results?.compliance_invested ? 'With the purchased assets, re-solved.' : 'With the recommended measures.'}</p>
         <ul className="mt-1 flex flex-col gap-0.5">
           {rows.map(r => {
             const status = r.status_with_measures
             return (
-              <li key={r.check} data-testid={`gr-after-run-${r.check}`} className="flex gap-2 text-[11.5px]">
+              <li key={r.check} data-testid={`gr-after-run-${r.check}`} className="flex flex-wrap gap-x-2 text-[11.5px]">
                 <span className="flex-1 text-text">{CHECK_LABEL[r.check] ?? GENERIC_CHECK_LABEL}</span>
                 <span data-status={status} className="text-muted">{STATUS_TEXT[status]}</span>
+                {r.not_judged && <span data-testid={`gr-after-run-reason-${r.check}`} className="w-full text-[11px] text-muted">Two links may be one connection.</span>}
               </li>
             )
           })}
         </ul>
+        {reasons.map(r => <p key={r} data-testid="gr-after-run-why" className="mt-1 text-[11px] text-muted">{sentence(r)}</p>)}
         </>
       )}
     </section>

@@ -16,6 +16,9 @@ its capex:
 
 A declared rating below the chosen one is reported as ``declared_rating``
 with ``flag = "declared_below_chosen"``; the campus file is never changed.
+A transformer group or cable that may be part of one connection with another
+(``cs.UNSTATED``) is listed without a rating or a price, ``flag =
+"not_judged"`` and the reason in ``governing``.
 Capex is the library price of the chosen rating times the quantity; a
 rating the library does not price has capex None, never zero.
 
@@ -127,18 +130,32 @@ ASSUMPTION_LABELS = {
     "n": "Thermal heat factor",
     "tk_s": "Fault duration",
     "tkr_s": "Rated short-time duration",
-    "derating": "Derating",
+    "derating": "Usable cable current",
     "vd_limit_pct": "Voltage drop limit",
     "pf": "Power factor",
     "t_clear_s": "Clearing time",
     "conductor": "Conductor",
     "k": "Conductor heat constant",
     "design_cases": "Design cases",
-    "margin": "Margin",
+    "margin": "Design margin",
     "bays": "Switchgear bays",
     "filter_price": "Harmonic filter price per Mvar",
     "cable_r_basis": "Cable resistance for voltage drop",
 }
+
+
+#: Shares shown in percent, as the study settings take them, with their unit.
+PERCENT_ASSUMPTIONS = {"derating": "% of rated", "margin": "%"}
+
+
+def _in_percent(a: dict) -> dict:
+    """The value and unit of an assumption the study settings hold in percent."""
+    unit, share = PERCENT_ASSUMPTIONS.get(a.get("name")), _num(a.get("value"))
+    return (
+        {}
+        if unit is None or share is None
+        else {"value": round(100 * share, 1), "unit": unit}
+    )
 
 
 #: The label of an assumption the word map does not know: never its engine name.
@@ -349,6 +366,7 @@ def _transformers(run: Path, spec: dict, lib: dict) -> list:
             "worst_period",
             "worst_hour",
             "recommended_unit_mva",
+            "unconverged_hours",
             "units",
             "unit_rating_mva",
         ),
@@ -375,6 +393,14 @@ def _transformers(run: Path, spec: dict, lib: dict) -> list:
             f"{flow} + {_fmt(r.margin, '.0%')} margin = {_fmt(r.required_unit_mva, '.1f', ' MVA')} per unit, "
             f"period {_fmt(r.worst_period, '.0f')} hour {_fmt(r.worst_hour, '.0f')}"
         )
+        unsolved = _num(r.unconverged_hours)
+        if unsolved:
+            left_out = (
+                "1 hour without a load-flow solution is"
+                if unsolved == 1
+                else (f"{unsolved:.0f} hours without a load-flow solution are")
+            )
+            governing += f". Not confirmed: {left_out} left out."
         rated, units = _num(r.recommended_unit_mva), _num(r.units)
         units = int(units) if units is not None else None
         hit = [
@@ -776,6 +802,68 @@ def _filters(run: Path) -> tuple[list, list]:
     return out, [assumption]
 
 
+def _say_links(r: dict, before: str, note: str, unstated: dict) -> None:
+    """``governing`` with ``note`` and the reason, and ``links_note`` without it."""
+    r["governing"] = f"{before}{note}{cs.unstated_reason(unstated)}"
+    r["links_note"] = before + (
+        "Not judged: two links may be one connection."
+        if note == cs.UNJUDGED_NOTE
+        else f"{note.rstrip(': ')}."
+    )
+
+
+def _not_judged(run: Path, spec: dict, rows: list) -> list:
+    """``rows`` with no rating or price on a transformer group or cable that
+    may be part of one connection, as the run recorded it (``cs.UNSTATED``;
+    a run from before it was recorded reads out of date). Compensation of
+    0 Mvar is not judged either: "none needed" rests on the flow over the
+    two; a size above 0 stays, with the reason. So does the switchgear at the
+    ends of the pair, whose bays count both links (``bays_as_drawn``). Each
+    such row has ``links_note``, its ``governing`` without the reason, which
+    the app shows once below the table; the Excel file keeps ``governing``."""
+    path = run / cs.CAMPUS_MANIFEST
+    unstated = json.loads(path.read_text()).get(cs.UNSTATED) if path.is_file() else None
+    ends = {f"{b} switchgear" for b in cs.split_buses(spec, unstated or {})}
+    for r in rows if unstated else ():
+        if r["asset"] in ends and r["kind"] == "switchgear" and r["rating"] is not None:
+            r["bays_as_drawn"] = True  # JSON only
+            _say_links(
+                r,
+                f"{r['governing']} The normal current of a bay is not checked. ",
+                cs.SPLIT_BAYS_NOTE,
+                unstated,
+            )
+        # a group is its transformers' names joined by "+"
+        pair = {x: unstated[x] for x in str(r["asset"]).split("+") if x in unstated}
+        if r["kind"] == "reactive" and r["rating"] is not None:
+            if r["rating"] > 0:
+                _say_links(r, f"{r['governing']}. ", cs.SPLIT_SIZE_NOTE, unstated)
+            else:
+                r.update(
+                    rating=None,
+                    quantity=None,
+                    source="not sized",
+                    flag="not_judged",
+                )
+                _say_links(r, "", cs.UNJUDGED_NOTE, unstated)
+        if r["kind"] in ("transformer", "cable") and pair:
+            r.update(
+                rating=None,
+                quantity=None,
+                library_id=None,
+                capex_eur=None,
+                source="not sized",
+                flag="not_judged",
+            )
+            _say_links(r, "", cs.UNJUDGED_NOTE, pair)
+        if r["kind"] == "filter" and str(r["governing"]).startswith(cs.UNJUDGED_NOTE):
+            r.update(quantity=None, flag="not_judged")
+            _say_links(r, "", cs.UNJUDGED_NOTE, unstated)
+        if "links_note" in r:
+            r["links_reason"] = cs.unstated_reason(unstated)
+    return rows
+
+
 def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     """The schedule of the study in ``run_dir`` (module docstring). A run
     from before ratings existed has no switchgear or cable rows; its
@@ -785,7 +873,9 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     from services.dc_layout import LAYOUT_USED_FILE
 
     run = Path(run_dir)
-    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"]
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    cs.refuse_switches(spec, __name__)
+    spec = spec["campus"]
     kept = run / RATINGS_LIBRARY_FILE
     lib = load_asset_library(kept if kept.is_file() else library_path)
     filters, filter_assumptions = _filters(run)
@@ -797,7 +887,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
         rows += _switchgear(run, spec) + _cables(run)
     else:
         missing.append("switchgear and cable ratings: run the DC Grid study again")
-    rows += _units(spec)
+    rows = _not_judged(run, spec, rows) + _units(spec)
     if not expand and (run / LAYOUT_USED_FILE).is_file():
         rows = _fold(rows)
     for r in rows:
@@ -816,6 +906,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
                 if isinstance(a.get("unit"), str)
                 else {}
             ),
+            **_in_percent(a),
         }
         for a in assumptions
     ]

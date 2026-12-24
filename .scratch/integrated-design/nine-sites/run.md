@@ -29,6 +29,17 @@ Written 22 December 2026 for the next builder. Branch `claude/one-connection-che
 | Concentrator, staged (solved at a gap of 0.5 %) | 6 of 36 fail, unchanged | incomplete at SITE, unchanged | pass | pass |
 | Hybrid plant | **error, now 2 of 8 fail**: the loss of its one cable, at maximum import and at maximum export | **not_run, now incomplete at POI** (single connection, issue 23) | pass (issue 26) | no transformer |
 
+**Hybrid plant, cable loading** (own solve of master 05ac647b and of both branches, 15:50, studied with the investment step; all ratings are assumed):
+
+| | Master | Both PRs |
+|---|---|---|
+| Cables | GRID_IMPORT 0.110 kA, GRID_EXPORT 0.387 kA | one, 0.387 kA |
+| Cable loading | fail: GRID_IMPORT 166 %, intact, 2030 hour 52 | pass: 95 % in the same hour |
+| Purchase for the cable | unresolved: no library cable at 110 kV for 0.184 kA | none needed |
+| Switchgear bays, GRID and POI | 3 and 5, €2.75 M | 2 and 4, €2.06 M |
+
+Half of the export flowed through the import cable, which is rated for the import. The library still has no fitting 110 kV cable for the one connection either (issue 27).
+
 The session on issue 23 got the same "before" on plain master 05ac647b, solved on its own (concentrator at 0.2 %).
 
 ## State, 22 December, 15:20 UTC (read this first; it replaces what differs below)

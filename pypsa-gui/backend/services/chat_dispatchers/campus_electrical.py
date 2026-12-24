@@ -66,6 +66,7 @@ def campus_run_study(
     invest: bool | None = None,
     pcc_switchgear_by_operator: bool | None = None,
     pcc_tap_control: str | None = None,
+    cable_derating: float | None = None,
 ) -> dict:
     from services.campus_electrical_service import enqueue_run as _h
 
@@ -79,6 +80,7 @@ def campus_run_study(
             ("invest", invest),
             ("pcc_switchgear_by_operator", pcc_switchgear_by_operator),
             ("pcc_tap_control", pcc_tap_control),
+            ("cable_derating", cable_derating),
         )
         if v is not None
     }

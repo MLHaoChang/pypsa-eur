@@ -8,6 +8,7 @@ import pandas as pd
 import pypsa
 
 from gridspine.handoff import raw_writer as RAW
+from gridspine.netcdf_lock import netcdf_lock
 from gridspine.schema.contracts import ContractError
 from gridspine.static import lodf as LODF
 from gridspine.static import series_caps as SC
@@ -229,6 +230,47 @@ def to_pypsa(net, snapshots=24, load_shape=None, res_cf=None) -> pypsa.Network:
             p_max_pu=pd.Series(cf, index=n.snapshots),
         )
     return n
+
+
+def add_ac_data(n, net) -> None:
+    """Give a network of ``to_pypsa`` what an AC power flow reads and a dispatch does not: which machines hold the
+    voltage and at what value, the loads' Mvar, line charging and transformer taps.
+
+    Separate from ``to_pypsa``, so the planning study's network stays as it is: a tap also shifts the flows of a
+    linear dispatch a little. The Mvar follow each load's own MW shape. Known edges: a machine that the dispatch
+    switched off still holds its voltage, and no reactive limit is kept, as PyPSA's flow has neither.
+
+    What it cannot give is refused by name: a machine or a load on a bus that ``n`` does not have (a closed switch
+    merged it into another), a shunt, and a transformer that shifts the phase.
+    """
+    name = net.bus["name"]
+    used = pd.concat([t["bus"] for t in (net.gen, net.ext_grid, net.load)]).drop_duplicates()
+    left_out = [
+        f"bus {b} (not in the PyPSA network)" for b in name[used] if b not in n.buses.index
+    ]
+    left_out += [f"shunt at bus {name.at[b]}" for b in net.shunt.loc[net.shunt["in_service"], "bus"]]
+    shift = net.trafo["shift_degree"].fillna(0.0) != 0
+    left_out += [f"phase shift of transformer T_{i:02d}" for i in net.trafo.index[shift]]
+    if left_out:
+        raise ContractError(f"no AC power flow data for: {', '.join(map(str, left_out))}")
+    for table, control in ((net.gen, "PV"), (net.ext_grid, "Slack")):
+        for _, g in table.iterrows():
+            n.generators.at[g["name"], "control"] = control
+            n.buses.at[name.at[g["bus"]], "v_mag_pu_set"] = float(g["vm_pu"])
+    for bus, load in net.load.groupby("bus")[["p_mw", "q_mvar"]].sum().iterrows():
+        unit = f"LD_{name.at[bus]}"
+        if load["p_mw"]:
+            n.loads_t.q_set[unit] = n.loads_t.p_set[unit] * load["q_mvar"] / load["p_mw"]
+        else:
+            n.loads.at[unit, "q_set"] = float(load["q_mvar"])
+    for i, ln in net.line.iterrows():
+        farad = ln["c_nf_per_km"] * 1e-9 * ln["length_km"] * ln["parallel"]
+        n.lines.at[f"L_{i:02d}", "b"] = 2 * np.pi * net.f_hz * farad
+    for i, tr in net.trafo.iterrows():
+        if np.isfinite(tr["tap_pos"]) and np.isfinite(tr["tap_step_percent"]):
+            steps = tr["tap_pos"] - tr["tap_neutral"]
+            n.transformers.at[f"T_{i:02d}", "tap_ratio"] = 1.0 + steps * tr["tap_step_percent"] / 100.0
+            n.transformers.at[f"T_{i:02d}", "tap_side"] = 1 if tr["tap_side"] == "lv" else 0
 
 
 def _series_caps(net):
@@ -604,7 +646,8 @@ def load_solved_network(path) -> pypsa.Network:
         raise ContractError(
             f"dispatch source network not found: {path} (expected a saved network.nc)"
         )
-    return pypsa.Network(str(path))
+    with netcdf_lock():
+        return pypsa.Network(str(path))
 
 
 def tables_from_network(n: pypsa.Network, net, registry):
