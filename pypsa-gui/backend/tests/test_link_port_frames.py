@@ -214,10 +214,37 @@ _SOLVE_CALLS = {
 #: network under its lock before any of them runs (a copy taken there carries the frames).
 _REACHED_THROUGH_RUN_SIMULATION = {
     ("services/solver/myopic.py", "_run_myopic_foresight"),
+    # a part of the function above, which calls it once per period
+    ("services/solver/myopic.py", "secured_solve"),
     ("services/solver/operational.py", "run_windows"),
     ("services/solver/operational_gap.py", "reference"),
     ("services/solver/process_uc.py", "_solve_window"),
 }
+
+
+def solve_refs(fn, names) -> list:
+    """The references to the solve methods ``names`` in the function ``fn``, called or
+    not: ``opt = n.optimize`` then ``opt()`` (or ``getattr(n, "optimize")``) solves
+    without a call on the attribute."""
+    import ast
+
+    return [
+        node
+        for node in ast.walk(fn)
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr in names
+            # ``pypsa.options.params.optimize`` is a settings namespace, not a solve.
+            and getattr(node.value, "attr", None) != "params"
+        )
+        or (
+            isinstance(node, ast.Call)
+            and getattr(node.func, "id", None) == "getattr"
+            and len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant)
+            and node.args[1].value in names
+        )
+    ]
 
 
 def unrepaired_solve_sites(sources) -> list[str]:
@@ -238,26 +265,7 @@ def unrepaired_solve_sites(sources) -> list[str]:
                 if getattr(c.func, "id", getattr(c.func, "attr", None))
                 == "ensure_link_port_frames"
             ]
-            # A solve is any reference to a solve method, called or not: ``opt = n.optimize``
-            # then ``opt()`` (or ``getattr(n, "optimize")``) solves without a call on the attribute.
-            refs = [
-                node
-                for node in ast.walk(fn)
-                if (
-                    isinstance(node, ast.Attribute)
-                    and node.attr in _SOLVE_CALLS
-                    # ``pypsa.options.params.optimize`` is a settings namespace, not a solve.
-                    and getattr(node.value, "attr", None) != "params"
-                )
-                or (
-                    isinstance(node, ast.Call)
-                    and getattr(node.func, "id", None) == "getattr"
-                    and len(node.args) >= 2
-                    and isinstance(node.args[1], ast.Constant)
-                    and node.args[1].value in _SOLVE_CALLS
-                )
-            ]
-            for c in refs:
+            for c in solve_refs(fn, _SOLVE_CALLS):
                 if (rel, fn.name) in _REACHED_THROUGH_RUN_SIMULATION:
                     continue
                 if any(line < c.lineno for line in repaired):

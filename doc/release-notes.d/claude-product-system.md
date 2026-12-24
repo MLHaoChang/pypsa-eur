@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The reliability engine can read which machines, stores and contracts stand behind each product of a site. This is the first part of the simulation of a product's delivery while machines are out. No page shows a result of it yet.

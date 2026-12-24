@@ -134,6 +134,7 @@ def start_margin_loop(
         to_margin,
         to_x,
     )
+    from services.adequacy.grid_connection import battery_field, plan_batteries_field
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
@@ -737,6 +738,7 @@ def start_margin_loop(
         **fleet_disclosures(inputs),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
+        **battery_field(inputs),
         # The frontend discriminator (spec §3): the column header, the badge
         # suffix and `restoreSentence`'s CONFIG FIELD NAME all come off these,
         # so a margin run can never tell the user to set the cap's field.
@@ -1073,6 +1075,7 @@ def start_margin_loop(
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields(nearest_out, final_out),
+                **plan_batteries_field(record, nearest_out, final_out),
                 lever_star=m_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],
