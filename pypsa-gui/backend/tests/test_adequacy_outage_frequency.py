@@ -17,7 +17,7 @@ import pytest
 
 from services.adequacy import mc, run_up
 from services.adequacy import outage_frequency as of
-from services.adequacy.battery_relief import Split
+from services.adequacy.battery_relief import ReliefControl, Split
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, mc_adequacy
 
@@ -772,6 +772,32 @@ def test_no_critical_load_does_not_apply():
 def test_less_than_a_year_on_its_own_has_no_yearly_figure():
     got = _count(_inputs([_outage((1, 2))], weight=1.0))
     assert got == {"not_judged": of.LESS_THAN_A_YEAR}
+
+
+@pytest.mark.parametrize(
+    "controls, grid, judged",
+    [
+        ((True, False), {"import_idx": (0,)}, False),
+        ((True, True), {"import_idx": (0,)}, False),  # one of them can fail to start
+        ((True, False), {"import_firm": (("cable", np.ones(168)),)}, False),
+        ((False, False), {"import_idx": (0,)}, True),
+        ((True,), {"import_idx": (0,)}, True),
+        ((True, False), {}, True),  # off the grid
+        # Without knowing the connection all are held.
+        ((True, False), {"import_idx": (0,), "connection_unknown": ("x",)}, True),
+    ],
+)
+def test_batteries_that_can_take_turns_are_not_judged(controls, grid, judged):
+    """Two level batteries, of which one may serve what a failure leaves missing,
+    trade places all the time: one outage would count as dozens of interruptions."""
+    control = ReliefControl(("cable",), 1.0, 0.1)
+    stores = [
+        replace(_battery(2, 5.0), name=f"b{i}", control=control if c else None)
+        for i, c in enumerate(controls)
+    ]
+    x = _inputs([_unit("cable", 5.0), _rare(3.0, 12, 24)], stores, load=6.0, **grid)
+    got = _count(x)
+    assert (got == {"not_judged": of.BATTERIES_TAKE_TURNS}) is not judged
 
 
 def test_short_interruptions_are_not_judged_never_zero():
