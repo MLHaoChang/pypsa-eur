@@ -234,3 +234,20 @@ def test_a_stored_row_of_another_component_is_no_row(ctx):  # noqa: F811
     assert stored_flow.load_table(table) == table
     table["rows"][1]["component"] = "Store"
     assert stored_flow.load_table(table) is None
+
+
+@pytest.mark.parametrize("low", [0.0, -1.0])
+def test_a_link_that_draws_at_two_ports_counts_at_both(folder, low):  # noqa: F811
+    """A heat pump whose auxiliaries take 0.5 MW per MW from the same site: 15 MW in all."""
+
+    def site(**kw):
+        n = _site([30.0, 18.0])
+        n.add("Bus", "h2", carrier="H2")
+        n.add("Generator", "h2 grid", bus="h2", p_nom=100.0, p_min_pu=-1.0)
+        n.add("Link", "pump", bus0="campus", bus1="h2", p_max_pu=1.0, **kw)
+        return n
+
+    two = site(p_nom=10.0, bus2="campus", efficiency2=-0.5, p_min_pu=low)
+    two.links_t.p_set = pd.DataFrame({"pump": 10.0}, two.snapshots)
+    one = site(p_nom=15.0, p_min_pu=1.0)
+    assert _solve(two)["q_ss"] == pytest.approx(_solve(one)["q_ss"], abs=1e-3)

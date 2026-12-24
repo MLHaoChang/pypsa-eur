@@ -391,25 +391,36 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
 
 
 def _drawn_by_links(n, snapshots, terms: list) -> list:
-    """The Mvar that each of `load_reactive.link_terms` draws per hour, as terms of the LP. A Link that can run both
-    ways draws max(0, per_mw x p): a variable that nothing in the LP gains from raising above that, and that is 0 in
-    an hour where the Link feeds in, so feeding in never counts as Mvar supplied."""
+    """The Mvar that `load_reactive.link_terms` draw per hour, as terms of the LP. A Link that can run both ways draws
+    max(0, per_mw x p): a variable that nothing in the LP gains from raising above that, and that is 0 in an hour
+    where the Link feeds in, so feeding in never counts as Mvar supplied."""
     import xarray as xr
-    m, out = n.model, []
-    p_all = m.variables["Link-p"]
+    p_all = n.model.variables["Link-p"]
     low, high = (n.get_switchable_as_dense("Link", c) for c in ("p_min_pu", "p_max_pu"))
-    for i, (name, per_mw) in enumerate(terms):
+    one_way, layers = {}, []            # {Link: Mvar per MW}; a second port of a Link needs a second layer
+    for name, per_mw in terms:
         if name not in p_all.indexes["name"]:       # stands in none of the periods
             continue
-        rate = per_mw.loc[snapshots].to_numpy(dtype=float)
-        ends = np.array([rate * low.loc[snapshots, name].to_numpy(), rate * high.loc[snapshots, name].to_numpy()])
-        p = p_all.sel(name=name)
-        q = xr.DataArray(rate, dims=["snapshot"], coords={"snapshot": p.coords["snapshot"]}) * p
-        if (ends < 0).any():
-            both_ways = m.add_variables(lower=0, coords=[snapshots], name=f"PQ-link_q-{i}")
-            m.add_constraints(both_ways - q >= 0, name=f"PQ-link_draws-{i}")
-            q = 1 * both_ways
-        out.append(q)
+        if min((per_mw * low[name]).min(), (per_mw * high[name]).min()) >= 0:
+            one_way[name] = one_way.get(name, 0.0) + per_mw
+            continue
+        layer = next((x for x in layers if name not in x), None)
+        if layer is None:
+            layers.append(layer := {})
+        layer[name] = per_mw
+
+    def mvar(rates: dict):
+        names = pd.Index(rates, name="name")
+        rate = np.column_stack([r.loc[snapshots].to_numpy(dtype=float) for r in rates.values()])
+        coords = {"snapshot": p_all.coords["snapshot"], "name": names}
+        return xr.DataArray(rate, dims=["snapshot", "name"], coords=coords) * p_all.sel(name=names), names
+
+    out = [mvar(one_way)[0].sum("name")] if one_way else []
+    for i, layer in enumerate(layers):
+        q, names = mvar(layer)
+        drawn = n.model.add_variables(lower=0, coords=[snapshots, names], name=f"PQ-link_q-{i}")
+        n.model.add_constraints(drawn - q >= 0, name=f"PQ-link_draws-{i}")
+        out.append(drawn.sum("name"))
     return out
 
 
