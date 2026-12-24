@@ -66,8 +66,10 @@ _OTHER_WAYS = (
     ("solver", "ipm", "choose"),
 )
 _TOL = 1e-6
-#: Plans kept for use again; past it the store of plans starts afresh.
-MAX_PLANS = 100_000
+#: Memory for plans kept for use again, in bytes; past it the store of plans starts afresh. Every core has its own.
+PLAN_MEMORY = 100_000_000
+#: What a plan's key and its place take, besides the plan itself.
+_KEY_BYTES = 2_500
 
 
 @dataclass
@@ -353,6 +355,7 @@ class Dispatch:
         self.models: dict[int, _Model] = {}
         self.plans: dict = {}
         self.solves = 0
+        self.most_plans = PLAN_MEMORY // (8 * self.step * self.columns + _KEY_BYTES)
 
     def cost(self, hours: int) -> np.ndarray:
         """What each column costs per unit of value in the first and the last step, hour by hour of the window."""
@@ -409,7 +412,7 @@ class Dispatch:
         m.solver.changeRowsBounds(m.all_rows.size, m.all_rows, at, to)
         plan = self._in_steps(m, any(still))[: self.step].copy()
         self.solves += 1
-        if len(self.plans) >= MAX_PLANS:
+        if len(self.plans) >= self.most_plans:
             self.plans.clear()
         self.plans[key] = plan
         return plan

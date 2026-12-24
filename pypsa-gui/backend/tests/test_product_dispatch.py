@@ -793,8 +793,10 @@ def test_a_full_memory_changes_nothing(monkeypatch):
     dispatch = P.Dispatch(system)
     whole = dispatch.run(down, hours).short["h2"]
     assert 2 < len(dispatch.plans) == dispatch.solves < 1200 / 24
-    monkeypatch.setattr(P, "MAX_PLANS", 2)
+    a_plan = 8 * dispatch.step * dispatch.columns + P._KEY_BYTES
+    monkeypatch.setattr(P, "PLAN_MEMORY", 2 * a_plan + 1)
     small = P.Dispatch(system)
+    assert small.most_plans == 2
     np.testing.assert_array_equal(small.run(down, hours).short["h2"], whole)
     assert len(small.plans) <= 2
 
