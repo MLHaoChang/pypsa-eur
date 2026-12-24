@@ -15,8 +15,16 @@ from tests.test_product_system import _hub
 
 from services.adequacy import product_workers as W
 from services.adequacy.mc import BatchStopped
+from services.adequacy.product_range import worst_years
 from services.adequacy.product_reliability import product_reliability
 from services.adequacy.product_system import read_system
+
+
+@pytest.fixture(autouse=True)
+def few_worst_years(monkeypatch):
+    """The years begun in the worst state take most of a small study's time, and ``test_product_range`` tests them."""
+    monkeypatch.setitem(worst_years.__kwdefaults__, "starts", 3)
+    monkeypatch.setitem(worst_years.__kwdefaults__, "runs", 3)
 
 
 def _name(dispatch, task) -> tuple:

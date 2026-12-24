@@ -86,8 +86,8 @@ NOTE_TURNED_ALONE = (
 
 
 NOTE_SHARED = (
-    "The common cause “{}” takes the mean failure rate of its members, and some of them have assumed values. While one "
-    "of them is tried at another end, the others' share of time out moves a little too."
+    "The common cause “{}” takes the mean failure rate of its members, and at least one of them has assumed values. While "
+    "that one is tried at another end, the others are out more or less often too, so the range can be too narrow."
 )
 
 NOTE_NOT_SHARED = "The common cause “{}” is not counted: not all of its members are there with failure data."
@@ -288,7 +288,7 @@ def _period(
     for g in groups:
         if g not in shared:
             notes.append(NOTE_NOT_SHARED.format(g.name))
-        elif len(ranges) > 1 and ranges.keys() & set(g.members):
+        elif ranges.keys() & set(g.members):
             notes.append(NOTE_SHARED.format(g.name))
     rare: dict = {}  # over all runs, as each of them can widen the range
     for _products, found in done.values():

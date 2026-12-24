@@ -23,6 +23,7 @@ from services.adequacy.assumed_ranges import (
 )
 from services.adequacy.common_cause import CommonCauseError, CommonCauseGroup
 from services.adequacy.mc import BatchStopped
+from services.adequacy.product_range import worst_years
 from services.adequacy.product_workers import Crew
 from services.adequacy.product_system import (
     Machine,
@@ -32,6 +33,13 @@ from services.adequacy.product_system import (
     ranges_of,
     read_system,
 )
+
+
+@pytest.fixture(autouse=True)
+def few_worst_years(monkeypatch):
+    """The years begun in the worst state take most of a small study's time, and ``test_product_range`` tests them."""
+    monkeypatch.setitem(worst_years.__kwdefaults__, "starts", 3)
+    monkeypatch.setitem(worst_years.__kwdefaults__, "runs", 3)
 
 
 def _failing(q: float = 0.01, mttr: float = 24.0, **kw):
@@ -55,7 +63,7 @@ def test_a_rate_goes_in_and_comes_out():
     share = found["products"]["h2"]
     low, high = share["in_time"]["share_ci"]
     # The unfavourable end is a year begun in the worst state: another day of 24 h without the machine.
-    assert low < 0.99 < high and high - low < 0.02
+    assert low < 0.99 < high and high - low < 0.04
     assert share["contract"] == pytest.approx(CONTRACT * YEAR)
     assert share["missed"] == pytest.approx(
         (1 - share["in_time"]["share"]) * CONTRACT * YEAR
@@ -184,8 +192,8 @@ def test_an_outage_too_rare_to_be_drawn_has_its_own_line():
     # Out at first, or failing in one of two years and 720 h: 18,240 h x 1e-5 / 500 h, and 1e-5.
     assert rare["chance"] == pytest.approx(18_240 * 1e-5 / 500 + 1e-5, rel=0.01)
     low, high = found["products"]["h2"]["in_time"]["share_ci"]
-    # 500 h of 8,760 are 5.7 %; its upper end from 20 runs is up to four times that.
-    assert high == 1.0 and 0.057 < (1.0 - low) / rare["chance"] < 0.23
+    # 500 h of 8,760 are 5.7 %; its upper end from the few runs of these tests is up to five times that.
+    assert high == 1.0 and 0.057 < (1.0 - low) / rare["chance"] < 0.29
 
 
 # ── assumed failure values ────────────────────────────────────────────────
@@ -457,3 +465,17 @@ def test_a_battery_without_failure_data_is_named():
     n.add("StorageUnit", "bess", bus="hub", p_nom=5.0, max_hours=2.0)
     (found,) = _study(n, 2)["periods"].values()
     assert "battery:bess" in found["without_failure_data"]
+
+
+def test_a_common_cause_with_assumed_values_is_named_as_a_limit():
+    """It takes the mean of its members' rates: one of them at another end moves the others too."""
+    n, pair = _staged_pair(), ("link:electrolyser", "link:second")
+    groups = [CommonCauseGroup("room", "shared_switchgear", pair, 0.5)]
+
+    def notes() -> list:
+        periods = _study(n, 2, groups=groups)["periods"].values()
+        return [R.NOTE_SHARED.format("room") in x["notes"] for x in periods]
+
+    assert notes() == [False, False]
+    _assume(n, "links", "second")
+    assert notes() == [False, True]  # the second one is not there in the first period
