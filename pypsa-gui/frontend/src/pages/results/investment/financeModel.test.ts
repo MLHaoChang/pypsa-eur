@@ -103,6 +103,27 @@ describe('the report', () => {
     expect(ratios(headlines({ sections: {} })).map(h => h.notApplicable)).toEqual(Array(4).fill(undefined))
   })
 
+  it('an LCOE that is not established says why, in the report’s own words (E5-02)', () => {
+    const why = 'the investment adds almost no electricity'
+    const rows = headlines({ lcoe_finance_consistent_eur_per_mwh: null, sections: { project: { status: 'ok', payload: {
+      lcoe_nominal_per_mwh: null, lcoe_real_per_mwh: null, lcoe_not_established: why } } } })
+    expect(rows.filter(h => h.id.startsWith('lcoe')).map(h => h.note)).toEqual([why, 'for the same reason as above'])
+    const shown = headlines({ lcoe_finance_consistent_eur_per_mwh: 87.8, sections: { project: { status: 'ok', payload: {
+      lcoe_not_established: null } } } })
+    expect(shown.find(h => h.id === 'lcoe')!.note).toBeNull()
+    const flags = ['lcoe_not_established:investment_adds_almost_no_energy']
+    const report = (p: object) => ({ sections: { project: { status: 'ok' as const, payload: { flags, ...p } } } })
+    expect(projectFlagWords(flags, statedFlags(report({ lcoe_not_established: why })))).toEqual([])
+    expect(projectFlagWords(flags, statedFlags(report({})))).toEqual(['The LCOE is not established.'])
+  })
+
+  it('the question under the LCOE names the added output only with a comparison site (E5-02)', () => {
+    const asks = (p: Record<string, unknown>) => headlines({ sections: { project: { status: 'ok', payload: p } } }).find(h => h.id === 'lcoe')!.asks
+    expect(asks({ lcoe_not_established: null, has_counterfactual: true })).toMatch(/^Break-even for the added output: .*adds over the comparison site/)
+    expect(asks({ lcoe_not_established: null, has_counterfactual: false })).toMatch(/^Break-even for all output/)
+    expect(asks({ has_counterfactual: true })).toMatch(/^Break-even for all output/)   // a report from before
+  })
+
   it('the storage LCOS shows only with storage, a null one with its reason', () => {
     const none = headlines({ sections: { project: { status: 'ok', payload: {
       lcos_nominal_per_mwh: null, lcos: { assets: {}, reasons: ['no_storage'] } } } } })
@@ -407,6 +428,30 @@ const siteToday = { sections: { project: { status: 'ok', payload: {
   flags: DC_FLAGS, counterfactual: { basis: 'compared with the site as it stands today', counterfactual_basis: 'site_today',
     notes: ['The site as it stands cannot meet the island requirements without the new builds, so it is compared without them.'] } } } } } as never
 
+it('says which write-off a later purchase takes when its own is closed (E5-07)', () => {
+  expect(projectFlagWords([
+    'depreciation_class_closed:campus:tr#1:2039:afa_20', 'depreciation_class_closed:bess:2039,2051:cca_43.1',
+    'depreciation_class_closed:bess:2025-03-01:afa_20',
+    'first_year_allowance_closed:bess:2031,2032,2033,2034,2035,2036,2037',
+  ])).toEqual([
+    expect.stringMatching(/^The tax write-off set for “.+” is not available for purchases in 2039: straight-line over 20 years is used instead\.$/),
+    'The tax write-off set for “bess” is not available for purchases in 2039 and 2051: Class 43.1 is used instead.',
+    'The tax write-off set for “bess” is not available for a purchase on 1 March 2025: straight-line over 20 years is used instead.',
+    'The first-year tax allowance is not available for “bess” in 2031, 2032, 2033, 2034, 2035 and 2 more: the ordinary half-year rule is used instead.',
+  ])
+})
+
+it('says that the German declining balance was taken as a default, and how to change it', () => {
+  const said = (names: string[]) => projectFlagWords(names.map(n => `degressive_afa_elected:${n}`))
+  expect(said(['rooftop_pv'])).toEqual(['“rooftop pv” has no depreciation class of its own, so it is written off on the German '
+    + 'declining balance, because its acquisition date falls in a period that allows it. '
+    + 'To use straight-line instead, set its depreciation class in the finance inputs.'])
+  const [many, ...rest] = said(['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+  expect(rest).toEqual([])
+  expect(many).toMatch(/^“a”, “b”, “c”, “d”, “e” and 2 more have no .+ set their depreciation classes in the finance inputs\.$/i)
+  expect(projectFlagWords(['degressive_afa_elected'])[0]).toMatch(/^An asset has no depreciation class of its own/)
+})
+
 describe('the data-centre case flags in plain words (IBA-02)', () => {
   it('words every flag the data-centre case emits, with no raw code left', () => {
     const out = projectFlagWords(DC_FLAGS, statedFlags(siteToday))
@@ -417,7 +462,7 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       'The bill effect of generator degradation is a first-order estimate.',
       'The bill effect of generator degradation covers only the bill items priced by volume.',
       'The island capability carries a mean critical load of 32.161 MW.',
-      'The LCOE is computed on the incremental cash against the comparison site.',
+      'The LCOE divides the cost the investment adds by the electricity it adds over the comparison site.',
       'Levelised storage cost is not established: bess new does not discharge in the solved dispatch.',
       'Grid import is a meter link with no cost of its own, so it is not counted as an investment.',
       'Trade tax (GewSt): the tax value not yet depreciated is deducted in the last year of the case.',

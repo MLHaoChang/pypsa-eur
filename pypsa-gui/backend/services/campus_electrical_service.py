@@ -110,6 +110,7 @@ try:
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.drivers.freshness import JUDGING_RULES
     from gridspine.schema.contracts import ContractError
+    from gridspine.schema.switches import BLOCKS as SWITCH_BLOCKS
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
     from gridspine.handoff import harmonic_filter_export as hfe
@@ -132,7 +133,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = SWITCH_BLOCKS = None
     RUNNING_RULE = EVENT_RULE = rule_changed = None
 
     class ContractError(Exception):
@@ -1986,6 +1987,28 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
     return text, skipped
 
 
+def _refuse_dropping_switches(path: Path) -> None:
+    """Refuse a new draft over a campus file with switches or interlocks: the
+    draft writes neither, so they would be lost without a word. A file that
+    is no campus is searched for the two words instead."""
+    if not path.is_file():
+        return
+    raw = path.read_bytes()
+    try:
+        spec = yaml.safe_load(raw)
+    except (yaml.YAMLError, ValueError):
+        spec = None
+    campus = spec.get("campus") if isinstance(spec, dict) else None
+    if isinstance(campus, dict):
+        found = [key for key in SWITCH_BLOCKS if campus.get(key) or spec.get(key)]
+    else:
+        found = [key for key in SWITCH_BLOCKS if key.encode() in raw]
+    if found:
+        raise HTTPException(status_code=422, detail=f"The campus file has {' and '.join(found)}, which a new draft would "
+                            "delete. Copy them if you need them later, take them out of the file and save it, "
+                            "then select “Draft again”.")
+
+
 def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     """``planned_draft`` plus the layout it drafted from (None: lumped)."""
     from services import dc_layout
@@ -1997,6 +2020,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     d = project_registry.project_dir(project) / SUBDIR
     if (d / CAMPUS_FILE).is_file() and not overwrite:
         raise HTTPException(status_code=409, detail="a campus file already exists; draft again with overwrite to replace your edits")
+    _refuse_dropping_switches(d / CAMPUS_FILE)
     with _netcdf_lock():
         try:
             island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
@@ -2834,9 +2858,12 @@ def _recover_run(published: Path) -> None:
         _remove_tree(backup)
 
 
-def _publish_run(work: Path, published: Path) -> None:
-    """Replace ``published`` with ``work``. Both are in one directory, so each
-    rename is atomic. The previous study stays in place until this returns."""
+def _publish_run(work: Path, published: Path, settings: dict) -> None:
+    """Replace ``published`` with ``work`` and save the settings it was made
+    with, both or neither. Both folders are in one directory, so each rename
+    is atomic. The previous study stays in place until this returns."""
+    from services import atomic_io
+
     backup = published.with_name(_RUN_BACKUP)
     _remove_tree(backup)
     moved = False
@@ -2845,8 +2872,10 @@ def _publish_run(work: Path, published: Path) -> None:
         moved = True
     try:
         work.rename(published)
+        atomic_io.atomic_write_text(published.with_name(SETTINGS_FILE), json.dumps(settings))
     except BaseException:
-        if moved and not published.exists() and backup.exists():
+        _remove_tree(published)
+        if moved:
             backup.rename(published)
         raise
     _remove_tree(backup)
@@ -2865,7 +2894,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     after sizing. An abort or a refusal before that leaves the previous study
     byte for byte, so its critical hours are never shown with another run's
     sizing or purchases. A refusal while investing still publishes the new
-    sizing and clears the purchases (``_clear_investment``)."""
+    sizing with its settings and clears the purchases (``_clear_investment``)."""
     require_capacity_expansion(project)
     d = campus_dir(project)
     campus = d / CAMPUS_FILE
@@ -2942,7 +2971,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 _strength(work, s["profile"], profile_dirs)
             except ContractError as exc:
                 raise _unprocessable(exc)
-            _publish_run(work, published)
+            _publish_run(work, published, s)
             # The earlier run's purchases belong to its sizing, not this one's.
             _clear_investment(published)
             if s["invest"]:
@@ -2965,7 +2994,6 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 except BaseException:
                     _clear_investment(published)
                     raise
-            (d / SETTINGS_FILE).write_text(json.dumps(s))
         finally:
             # A failure here must not hide the abort or the refusal.
             if work.exists() or work.is_symlink():

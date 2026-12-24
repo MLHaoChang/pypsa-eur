@@ -532,6 +532,8 @@ def _eh_record(env):
     from services import dirty_state, study_state
     if study_state.edited_since(record, revision=dirty_state.revision(env.ctx), ctx=env.ctx) is not False:
         return NoEvidence("inputs_changed", "the network was edited after the run's EH study, or the study recorded no revision")
+    if study_state.corrected_since(record, ctx=env.ctx):
+        return NoEvidence("inputs_changed", "an app update corrected the reliability calculation after the run's EH study")
     return record
 
 

@@ -205,6 +205,8 @@ interface HeadlineSpec {
   /** Shown only when the report has storage (an LCOS block with assets). */
   storage?: boolean
   asks?: string
+  /** `asks` of a case with a comparison site. */
+  asksAdded?: string
 }
 
 /** The storage LCOS block of the project payload (owner decision 6), or null. */
@@ -241,7 +243,8 @@ export const HEADLINES: HeadlineSpec[] = [
   { id: 'lcoe', label: figureName('lcoe_nominal'), kind: 'price',
     top: 'lcoe_finance_consistent_eur_per_mwh', section: 'project', keys: ['lcoe_nominal_per_mwh'],
     // WALK-IMPROVE-1 (a): the two break-even prices answer different questions.
-    asks: 'Break-even for all output: one price for every MWh generated that repays every cost at the case’s finance terms, with no other revenue.' },
+    asks: 'Break-even for all output: one price for every MWh generated that repays every cost at the case’s finance terms, with no other revenue.',
+    asksAdded: 'Break-even for the added output: one price for every MWh the investment adds over the comparison site that repays the cost it adds, at the case’s finance terms.' },
   { id: 'lcoe_real', label: figureName('lcoe_real'), kind: 'price', section: 'project',
     keys: ['lcoe_real_per_mwh'], optional: true },
   { id: 'lcos', label: 'Storage LCOS (charging included, nominal)', kind: 'price', section: 'project',
@@ -252,6 +255,11 @@ export const HEADLINES: HeadlineSpec[] = [
     top: 'ppa_price_for_target_irr_eur_per_mwh', section: 'project', keys: ['solved_ppa_price'],
     asks: 'Break-even for the PPA alone: the PPA’s price that reaches the target equity IRR, with the market sales and other revenue kept as they are.' },
 ]
+
+/** The LCOE divides by the added electricity (E5-02): a report with the reason's key and a comparison site. */
+function dividesAdded(payload: Obj): boolean {
+  return 'lcoe_not_established' in payload && payload.has_counterfactual === true
+}
 
 export function headlines(report: InvestmentCaseReportPayload): Headline[] {
   const top = report as Obj
@@ -272,6 +280,8 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
       const sec = h.section ? sectionOf(report, h.section) : null
       note = (isObj(raw) && typeof raw.reason === 'string' ? raw.reason : null)
         ?? (h.id === 'ppa_price' && typeof payload.solve_ppa_status === 'string' ? solvePpaStatusWords(payload.solve_ppa_status) : null)
+        ?? (h.id.startsWith('lcoe') && typeof payload.lcoe_not_established === 'string'
+          ? h.id === 'lcoe_real' ? 'for the same reason as above' : payload.lcoe_not_established : null)
         ?? (h.storage ? lcosReason(payload, h.id === 'lcos_real', lcosReasonWords) : null)
         ?? (sec && sec.status !== 'ok' ? sec.note ?? `the ${h.section} section is ${sec.status.replace(/_/g, ' ')}` : null)
     }
@@ -282,7 +292,7 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
     // No PPA price was asked for (the engine solves one only when the finance inputs ask): nothing to establish.
     const noPpaSolve = value === null && h.id === 'ppa_price' && 'solve_ppa_status' in payload && payload.solve_ppa_status == null
     out.push({ id: h.id, label: h.label, kind: h.kind, value, note, ...(noteCode ? { noteCode } : {}),
-      ...(h.asks ? { asks: h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : noPpaSolve ? { notApplicable: PPA_NOT_ASKED } : {}) })
+      ...(h.asks ? { asks: h.asksAdded && dividesAdded(payload) ? h.asksAdded : h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : noPpaSolve ? { notApplicable: PPA_NOT_ASKED } : {}) })
   }
   // H2e: "of which avoided CO2 cost" beside the NPV, when the case prices CO2
   // (gatekeeper Q1: lenders ask). Undiscounted over the horizon; a priced but
@@ -757,6 +767,10 @@ const STALE_PART_LABELS: Record<string, string> = {
   // Which run the case read (DC coherence 04): the study's solve or the project's own.
   run_source: 'the run it reads',
   owner_assets: "the owner assets' investment columns",
+  // The app's own rules, not an input (`services/solver/solve_rules.py`).
+  solve_rules: 'how the app solves this project',
+  // The app's own rules, not an input (`case_rules` in investment_case_runner.py).
+  case_rules: 'how the app works out this case',
 }
 
 /** A `changed` part of the report's staleness block, in words. */
@@ -915,6 +929,13 @@ function exportTargetWords(v: string): string {
   return kind === 'bill' ? `the ${assetLabel(id)} bill item` : kind === 'export_price' ? 'the export price' : assetLabel(id)
 }
 
+/** "2039", "2039 and 2051"; at most five years, then "and N more". */
+function yearsWords(when: string): string {
+  const years = when.split(',')
+  if (years.length > 5) return `${years.slice(0, 5).join(', ')} and ${years.length - 5} more`
+  return years.length > 1 ? `${years.slice(0, -1).join(', ')} and ${years[years.length - 1]}` : when
+}
+
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   project_pre_tax: STREAM_FLAG('project cash flow before tax'),
   project_post_tax: STREAM_FLAG('project cash flow after tax'),
@@ -992,9 +1013,27 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   },
   solve_ppa_irr_multiple_sign_changes: () => 'The cash flow behind the solved PPA price changes sign more than once, '
     + 'so the price that reaches the target IRR is not unique.',
-  lcoe_on_incremental_value: () => 'The LCOE is computed on the incremental cash against the comparison site.',
+  lcoe_on_incremental_value: () => 'The LCOE divides the cost the investment adds by the electricity it adds over the comparison site.',
+  lcoe_not_established: () => 'The LCOE is not established.',
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
+  degressive_afa_elected: v => decliningBalanceWords(v ? [v] : []),
+  // A write-off closed for a purchase (backend tax_layers.write_off_words says the same).
+  depreciation_class_closed: v => {
+    const segs = v.split(':')      // an asset name may contain ':'
+    const cls = segs.pop() ?? '', when = segs.pop() ?? ''
+    const tail = cls.slice(cls.indexOf('_') + 1)
+    const bought = when.includes('-')
+      ? `a purchase on ${new Date(when).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`
+      : `purchases in ${yearsWords(when)}`
+    return `The tax write-off set for “${assetLabel(segs.join(':'))}” is not available for ${bought}: `
+      + `${cls.startsWith('afa_') ? `straight-line over ${tail} years` : `Class ${tail}`} is used instead.`
+  },
+  first_year_allowance_closed: v => {
+    const at = v.lastIndexOf(':')
+    return `The first-year tax allowance is not available for “${assetLabel(v.slice(0, at))}” in ${yearsWords(v.slice(at + 1))}: `
+      + 'the ordinary half-year rule is used instead.'
+  },
   remaining_basis_written_off: v => `${taxLayerLabel(v)}: the tax value not yet depreciated is deducted in the last year of the case.`,
 }
 
@@ -1007,6 +1046,21 @@ function taxLayerLabel(layer: string): string {
 }
 
 const LIFETIME_UNKNOWN = 'asset_lifetime_unknown:'
+const DECLINING_BALANCE = 'degressive_afa_elected:'
+
+/** “a”, “b” and “c”; after five names, "and N more". */
+function namedAssets(names: string[]): string {
+  const said = names.slice(0, 5).map(n => `“${assetLabel(n)}”`)
+  return listWords(names.length > 5 ? [...said, `${names.length - 5} more`] : said)
+}
+
+/** The German declining balance taken as a default, in one sentence for all its assets (none named in an older report). */
+function decliningBalanceWords(names: string[]): string {
+  const many = names.length > 1
+  return `${names.length ? namedAssets(names) : 'An asset'} ${many ? 'have no depreciation class of their own, so they are' : 'has no depreciation class of its own, so it is'} `
+    + `written off on the German declining balance, because ${many ? 'their' : 'its'} acquisition date falls in a period that allows it. `
+    + `To use straight-line instead, set ${many ? 'their depreciation classes' : 'its depreciation class'} in the finance inputs.`
+}
 
 /** Every flag key the list words, folds or leaves to another block; `projectFlagKeys.json`
  *  lists the same set for the template smoke (IBA-02). */
@@ -1026,11 +1080,15 @@ const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
  *    sentence is that no-load one (`no_load_basis`);
  *  - `baseline_island_rows_relaxed`, when the counterfactual notes are served: report.py words
  *    every case flag through `baseline_text.flag_text` into them, and this one always has words
- *    (a backend contract test pins it). */
+ *    (a backend contract test pins it);
+ *  - `lcoe_not_established:*`, when its reason stands beside the LCOE. */
 export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<string> {
   const cf = counterfactualBasis(report)
-  const raw = payloadOf(report, 'project').counterfactual
+  const project = payloadOf(report, 'project')
+  const raw = project.counterfactual
+  const flags = Array.isArray(project.flags) ? project.flags as string[] : []
   return new Set([
+    ...(typeof project.lcoe_not_established === 'string' ? flags.filter(f => f.startsWith('lcoe_not_established:')) : []),
     ...(cf?.basis === 'site_today' ? ['counterfactual_basis:site_today'] : []),
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
     ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
@@ -1046,13 +1104,20 @@ export function projectFlagWords(flags: string[], stated: ReadonlySet<string> = 
   return projectFlagLines(flags, stated).map(line => line.text)
 }
 
+/** The lines on a write-off that is not open to a purchase, for a page that shows no other flag (the business case). */
+export function writeOffLines(flags: unknown): string[] {
+  return (Array.isArray(flags) ? flags as string[] : [])
+    .filter(f => /^(depreciation_class|first_year_allowance)_closed:/.test(f)).flatMap(f => projectFlagWords([f]))
+}
+
 /** `projectFlagWords` with each line's code for its title: a line short of words keeps its code, never shown as text. */
 export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = new Set()):
   { text: string; code: string | null }[] {
   const lifeEnds = flags.filter(f => f.startsWith(LIFE_ENDS))
     .map(f => f.slice(LIFE_ENDS.length).split(':').slice(0, -2).join(':'))
   const noLifetime = flags.filter(f => f.startsWith(LIFETIME_UNKNOWN)).map(f => assetLabel(f.slice(LIFETIME_UNKNOWN.length)))
-  let lifetimeSaid = false
+  const declining = [...new Set(flags.filter(f => f.startsWith(DECLINING_BALANCE)).map(f => f.slice(DECLINING_BALANCE.length)))]
+  let lifetimeSaid = false, decliningSaid = false
   const line = (text: string, code: string) =>
     ({ text, code: text === UNDESCRIBED_FLAG || text.includes(UNDESCRIBED_REASON) ? code : null })
   return flags.flatMap(f => {
@@ -1064,6 +1129,11 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
       const many = noLifetime.length > 1
       return [line(`No lifetime is stated for ${listWords(noLifetime)}: the case does not check whether ${many ? 'they need' : 'it needs'} `
         + 'replacing inside its horizon.', f)]
+    }
+    if (f.startsWith(DECLINING_BALANCE)) {
+      if (decliningSaid) return []
+      decliningSaid = true
+      return [line(decliningBalanceWords(declining), f)]
     }
     if (f.startsWith(NOT_REPLACED)) {
       const segs = f.slice(NOT_REPLACED.length).split(':')      // an asset name may contain ':'
