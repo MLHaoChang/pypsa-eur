@@ -180,6 +180,13 @@ def _margin_rings(n, cfg) -> bool:
     return ring_changes_the_margin(n, cfg)
 
 
+def _margin_battery_control(n, cfg) -> bool:
+    """BATTERY-RELIEF: the reserve margin counted a battery in full, also without an automatic control."""
+    from services.solver.adequacy import batteries_change_the_margin
+
+    return batteries_change_the_margin(n, cfg)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
 #: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -211,6 +218,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
     "margin_rings": (1, _margin_rings),
+    "margin_battery_control": (1, _margin_battery_control),
 }
 
 
