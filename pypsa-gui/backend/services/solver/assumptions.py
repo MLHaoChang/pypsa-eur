@@ -1224,6 +1224,12 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                                 captured["lost_load_t"] = sub
                                 captured["lost_load_total_mwh"] = totals["total_mwh"]
                                 captured["lost_load_cost_eur"] = totals["cost_eur"]
+                                # The same cost as the objective holds it: by the period weights in force
+                                # here (discounted when the solve discounts), not by the years.
+                                from services.solver.process_uc import objective_weight
+                                captured["lost_load_objective_eur"] = lost_load_totals(
+                                    sub, energy_weights=w_energy,
+                                    cost_weights=objective_weight(n, sub.index), voll=float(voll))["cost_eur"]
                                 # Solve-time achieved values for the adequacy
                                 # report: per-Load and per-bus per-period weighted
                                 # MWh, and electrical shed-hours (spec §5.1).

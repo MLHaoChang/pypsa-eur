@@ -28,8 +28,11 @@ def _unsolved(n):
 
 def _sink(n, literal: float) -> dict:
     """The side-results one solve publishes, every figure a distinct literal."""
+    lost = _capture(n, mw=literal, voll=literal * 10)
+    # As the objective holds it: discounted, so less than over the years.
+    lost["lost_load_objective_eur"] = 0.5 * lost["lost_load_cost_eur"]
     return {
-        "last_lost_load": _capture(n, mw=literal, voll=literal * 10),
+        "last_lost_load": lost,
         "adequacy_report": {"target": {"system": {"achieved_ens_mwh": literal}}},
         "last_solve_settings": {
             "voll_eur_per_mwh": literal * 10,
