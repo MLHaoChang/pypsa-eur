@@ -432,3 +432,24 @@ def test_the_joint_choice_has_the_branches_of_each_period(tmp_path):
     new = out["investment"]
     new = new[(new["need"] == "transformer TR1+TR2") & (new["status"] == "chosen")]
     assert list(new["invest_period"]) == [2040]
+
+
+def test_the_words_for_names_and_years():
+    assert BY.named(list("ab")) == "“a” and “b”"
+    assert BY.named(list("abcde")) == "“a”, “b”, “c”, “d” and “e”"
+    assert BY.named(list("abcdef")) == "“a”, “b”, “c”, “d”, “e” and 1 more"
+    assert BY.years_text((0, math.inf)) == "always"
+    assert BY.years_text((0, 2035)) == "until 2035"
+    assert BY.years_text((2030, math.inf)) == "from 2030"
+    assert BY.years_text((2030, 5)) == "from 2030 until 2035"
+
+
+def test_what_needs_one_network_gets_it_where_the_periods_have_the_same():
+    campus = build_campus(years(campus_spec(), "CB1", 2040))
+    assert BY.not_there(campus) == {}
+    assert BY.states(campus, [2040, 2050])[0][0] == ""
+    assert BY.one_state(campus, [2040, 2050], "This").period == 2040
+    with pytest.raises(ContractError, match="here they change"):
+        BY.one_state(campus, [2030, 2040], "This")
+    plain = build_campus(campus_spec())
+    assert BY.one_state(plain, [2030, 2040], "This") is plain

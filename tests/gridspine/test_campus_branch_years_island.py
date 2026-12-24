@@ -27,8 +27,10 @@ WHY = "the campus file gives no build year for “NEWC”, which the project has
 
 
 def feeder_run(tmp_path, stated, dp_up=(2.0, 2.0, 40.0), **kw):
-    """The battery behind NEWC. ``stated``: the campus file has its build year; else the run knows that the project
-    has it later, as ``prepare_campus`` writes it."""
+    """
+    The battery behind NEWC. ``stated``: the campus file has its build year; else the run knows that the project
+    has it later, as ``prepare_campus`` writes it.
+    """
     s = campus_spec()
     c = s["campus"]
     c["buses"]["MV3"] = {"vn_kv": 20.0}

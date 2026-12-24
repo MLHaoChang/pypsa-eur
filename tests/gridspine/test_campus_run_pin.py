@@ -47,7 +47,14 @@ NEW_FILES = {
     "campus_study_hours.csv",
     "campus_workers.json",
 }
-_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256", "load_demands", "branch_years")}
+_VOLATILE = {
+    "campus_manifest.json": (
+        "network_path",
+        "network_sha256",
+        "load_demands",
+        "branch_years",
+    )
+}
 
 
 def _canon(x):
@@ -116,7 +123,10 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     # The draft's load power factor when the hashes were made. The pin is of the study, not of that default.
     spec["campus"]["units"]["DC_LOAD"]["pf"] = _v(0.98)
     # So had the draft no build years then; every branch here stands from the first period (E3-14).
-    for branch in (*spec["campus"]["transformers"].values(), *spec["campus"].get("cables", {}).values()):
+    for branch in (
+        *spec["campus"]["transformers"].values(),
+        *spec["campus"].get("cables", {}).values(),
+    ):
         assert branch.pop("build_year") == _v(0)
     if cabled:
         c = spec["campus"]

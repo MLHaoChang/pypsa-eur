@@ -171,8 +171,10 @@ ONE_PERIOD = (
 
 
 def one_state(campus, periods, what, differences=()):
-    """The campus of ``periods`` for ``what`` (a sentence's start), which needs one network; refused where the
-    periods differ, also when only the project says so (``differences``)."""
+    """
+    The campus of ``periods`` for ``what`` (a sentence's start), which needs one network; refused where the
+    periods differ, also when only the project says so (``differences``).
+    """
     if why := no_year(dict(differences)):
         raise ContractError(
             f"{what} needs the same transformers and cables in every period, and {why}. "
