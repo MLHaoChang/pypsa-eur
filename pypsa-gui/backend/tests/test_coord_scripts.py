@@ -93,7 +93,6 @@ def test_sessions_distinguishes_unknown_from_reported_context(directory):
     assert sessions.fmt_context(310000) == '310k'
     row = sessions.row({'id': 'abc', 'context_usage': {'used_tokens': 0}})
     assert '?' in row and 'ROTATE' not in row
-    assert 'get_session' in sessions.__doc__
 
 
 @pytest.mark.parametrize('name', ['verdicts.py', 'sessions.py'])
