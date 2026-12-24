@@ -398,6 +398,50 @@ export interface IbrQCurveRow {
   basis: string
 }
 
+/** One check at another load power factor: `lower`, or `unity` for the hours where the loads feed in or draw least. */
+export interface LoadPfCaseRow {
+  case: 'lower' | 'unity'
+  check: string
+  side: string | null
+  status: CheckStatus
+  value: number | null
+  limit: number | null
+  unit: string | null
+  worst_period: number | null
+  worst_hour: number | null
+  worst_case: string | null
+  source: string | null
+  detail: string | null
+  /** The cases of this check without a load-flow solution, and the first of them. */
+  unsolved: number
+  unsolved_period: number | null
+  unsolved_hour: number | null
+  unsolved_case: string | null
+  /** What a pass takes from the site's own units: Mvar, "inverters" or "generators", and their rating with its source. */
+  own_mvar: number | null
+  own_units: string | null
+  own_rating: string | null
+}
+/** A load the case moved: its power factor in the study (`pf`) and in the case (`pf_case`). */
+export interface LoadPfLoadRow {
+  case: 'lower' | 'unity'
+  unit: string
+  load_kind: string | null
+  project_kind: string | null
+  pf: number
+  pf_case: number
+  basis: 'assumed' | 'simulated' | 'stated'
+}
+/** A load whose reactive demand the project states: the file's power factor and the project's (negative: leading). */
+export interface LoadPfDemandRow { unit: string; load: string; pf: number; source: string; pf_project: number; q_leading_mvar: number }
+export interface LoadPfResults {
+  error?: string
+  equipment?: 'bought' | 'as described'
+  rows?: LoadPfCaseRow[]
+  loads?: LoadPfLoadRow[]
+  demands?: LoadPfDemandRow[]
+}
+
 export interface CampusResults {
   selection: SelectedHour[]
   transformers: TransformerSizing[]
@@ -407,6 +451,8 @@ export interface CampusResults {
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]
+  /** The checks again at other load power factors (LOAD-PF-1); null for a run from before they were a stage. */
+  load_pf?: LoadPfResults | null
   /** The harmonic impedance scan from the PCC (DC-SURFACE-1); null for a run from before it was a stage. */
   harmonic_scan?: HarmonicScan | null
   harmonic_emission?: HarmonicEmission | null
