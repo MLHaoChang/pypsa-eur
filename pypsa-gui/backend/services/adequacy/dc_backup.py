@@ -584,6 +584,7 @@ COST_NOTES: tuple[str, ...] = (
     "hybrid keeps the committed genset fleet (its proof's) and adds the strings, "
     "against the all-genset fleet",
     "fade and augmentation are the backup spec's (the pack's degradation rows are blank)",
+    "the gensets' variable upkeep per MWh is not charged",
 )
 
 

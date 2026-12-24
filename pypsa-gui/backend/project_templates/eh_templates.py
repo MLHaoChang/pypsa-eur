@@ -266,9 +266,10 @@ def _genset_vom() -> float:
     return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value("gas-genset.investment.vom").value)
 
 
-def gas_price_row(load_spec=None, *, standing: bool = True) -> dict:
+def gas_price_row(load_spec=None, *, standing: bool = True, other_gas_units: bool = True) -> dict:
     """The ledger row that says where the gas price comes from and what the gensets run at. ``standing``: the site
-    has gensets that stand already, whose efficiency is a new engine's unless the load spec types a heat rate."""
+    has gensets that stand already, whose efficiency is a new engine's unless the load spec types a heat rate.
+    ``other_gas_units``: the template offers a gas turbine or a combined cycle too."""
     typed = bool(getattr(load_spec, "gensets", None))
     of = ("the heat rate you entered" if typed else
           f"the {_genset_efficiency(load_spec):.0%} efficiency of a new gas engine (defaults pack "
@@ -284,8 +285,9 @@ def gas_price_row(load_spec=None, *, standing: bool = True) -> dict:
                 "Gas bills are often per MWh on the higher heating value: convert the price first. The running "
                 f"cost is this price at {of}"
                 + (", assumed for the gensets that already stand too" if standing and not typed else "")
-                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep. An offered gas turbine or combined cycle "
-                  "does not carry its upkeep yet, so the gensets look 5 to 6 EUR/MWh too expensive beside it"}
+                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep"
+                + (". An offered gas turbine or combined cycle does not carry its upkeep yet, so the gensets look "
+                   "5 to 6 EUR/MWh too expensive beside it" if other_gas_units else "")}
 
 
 def _ccgt_row(param: str) -> float:
@@ -365,7 +367,7 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
         row("ccgt_unit_mw", "CCGT module size", CCGT_UNIT_MW, "MW", "p_nom_mod",
             "a small combined cycle for a campus of this size; the candidate is built as 0 or 1 module"),
         row("ccgt_fuel_price", "CCGT gas price", round(ccgt_fuel_price(), 4), "EUR/MWh fuel", "fuel_price",
-            "the one gas price of every gas unit here, not a published one (see the gas price row); enter your own "
+            "the one gas price of every gas unit here, not a published one (see the gas price row). Enter your own "
             "contract price in this field"),
         row("ccgt_heat_rate", "CCGT two-segment heat rate", f"{no_load:.4f} + {slope:.4f}",
             "MWh fuel per MW on + per MWh", "fuel_curve_slope",
@@ -497,7 +499,7 @@ def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
             "an aeroderivative unit (the cited sheet gives 20-100 MW for these); built as 0 or 1 module"),
         row("scgt_fuel_price", "Gas turbine (simple cycle) gas price", round(ccgt_fuel_price(), 4),
             "EUR/MWh fuel", "fuel_price", "the one gas price of every gas unit here, not a published one (see the gas "
-            "price row); enter your own contract price in this field"),
+            "price row). Enter your own contract price in this field"),
         row("scgt_heat_rate", "Gas turbine (simple cycle) two-segment heat rate", f"{no_load:.4f} + {slope:.4f}",
             "MWh fuel per MW on + per MWh", "fuel_curve_slope",
             f"through the {pack} full-load efficiency and the efficiency at minimum stable load"),

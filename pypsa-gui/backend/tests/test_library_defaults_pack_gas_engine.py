@@ -166,10 +166,25 @@ def test_the_gas_price_is_shown_as_assumed(name):
 def test_only_a_site_with_gas_gensets_shows_the_gas_price():
     def items(params):
         p = eh_site.site_params(params)
-        return [r["item"] for r in eh_site.template_meta(p)["ledger"]]
+        return {r["item"]: r for r in eh_site.template_meta(p)["ledger"]}
 
-    assert "gas price" in items({"site_type": "industrial"})
-    assert "gas price" not in items({"site_type": "hospital"})
+    gas = items({"site_type": "industrial"})
+    assert "gas price" in gas and "diesel running cost" not in gas
+    # A site offers no turbine and no combined cycle, so nothing is said about them.
+    assert "gas turbine or" not in gas["gas price"]["note"]
+    assert gas["gas price"]["note"].endswith("of variable upkeep")
+    diesel = items({"site_type": "hospital"})
+    assert "gas price" not in diesel
+    assert (
+        "260 EUR/MWh of electricity (fuel and variable upkeep)"
+        in diesel["diesel running cost"]["value"]
+    )
+
+
+def test_the_backup_study_says_that_the_variable_upkeep_is_left_out():
+    from services.adequacy.dc_backup import COST_NOTES
+
+    assert any("variable upkeep per MWh is not charged" in x for x in COST_NOTES)
 
 
 def test_no_regional_pack_rests_on_an_engine_while_its_gas_genset_is_a_turbine():

@@ -1323,6 +1323,10 @@ def test_a_no_curve_dc_backup_assessment_matches_master(monkeypatch):
 
     before_the_engine(monkeypatch)  # E5-31 moved the gas gensets alone
     out, _ = _dc_assess(_dc_network())
+    # The one note since: E5-31 says what the cost has always left out.
+    said = "the gensets' variable upkeep per MWh is not charged"
+    assert out["cost"]["notes"].count(said) == 1
+    out["cost"]["notes"].remove(said)
     got = json.loads(
         json.dumps(
             {"cost": out["cost"], "notes": out["notes"], "verdict": out["verdict"]},
