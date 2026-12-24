@@ -138,9 +138,11 @@ def _shown(level: float) -> float:
 def annotate_short_circuit(
     campus, installed: dict, short_circuit: pd.DataFrame, kind: str = "bus"
 ) -> pd.DataFrame:
-    """The fault table (``kind`` "bus" or "switch") with ``on_assumed`` (the sentence) and ``holds_to_mva`` on
+    """
+    The fault table (``kind`` "bus" or "switch") with ``on_assumed`` (the sentence) and ``holds_to_mva`` on
     every declared rating that passes; unchanged when the highest level is stated. ``installed``:
-    ``{period: unit ids}``."""
+    ``{period: unit ids}``.
+    """
     a = assumed_sk_max(campus)
     if a is None:
         return short_circuit
@@ -182,8 +184,10 @@ def annotate_ratings(
     margin: float,
     sa: SwitchgearAssumptions = SwitchgearAssumptions(),
 ) -> pd.DataFrame:
-    """``choose_switchgear`` rows with ``on_assumed``, ``holds_to_mva`` (the chosen rating's own check, no margin)
-    and ``chosen_to_mva`` (up to where it is still the one chosen with ``margin``)."""
+    """
+    ``choose_switchgear`` rows with ``on_assumed``, ``holds_to_mva`` (the chosen rating's own check, no margin)
+    and ``chosen_to_mva`` (up to where it is still the one chosen with ``margin``).
+    """
     a = assumed_sk_max(campus)
     if a is None:
         return switchgear
@@ -241,9 +245,11 @@ def mark_compliance(
     detail: str = "detail",
     column: str = "on_assumed",
 ) -> pd.DataFrame:
-    """``table`` with each switchgear pass in ``status`` carrying its condition in ``column`` and first in
+    """
+    ``table`` with each switchgear pass in ``status`` carrying its condition in ``column`` and first in
     ``detail``. The status stays ``pass``; a fail and ``not_rated`` are left alone. In a run that did not invest,
-    "with measures" is the as-is row, and takes the same condition."""
+    "with measures" is the as-is row, and takes the same condition.
+    """
     out = table
     for check, ratings, kind in (
         ("switchgear", buses, "bus"),
