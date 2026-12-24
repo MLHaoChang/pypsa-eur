@@ -24,6 +24,8 @@ import numpy as np
 import pandas as pd
 from xarray import DataArray
 
+from services.solver import window_state
+
 #: The solve rule (`solve_rules`) that makes a plan from before E1-33, E1-40 and E1-44 read out of date.
 RULE, VERSION = "module_units", 1
 
@@ -147,13 +149,27 @@ def remove(m, comp: str) -> None:
 
 
 def add(
-    m, comp, number, sized, size, *, p, status, start_up, before, limits, times
+    m,
+    comp,
+    number,
+    sized,
+    size,
+    *,
+    p,
+    status,
+    start_up,
+    before,
+    limits,
+    times,
+    carried,
+    initial=None,
 ) -> None:
     """The rows of the modules of the plants ``number`` (plant: its most modules), on the sums ``p``, ``status`` and
     ``start_up``. ``before`` is (output, modules on) the hour before, None without a known output; ``limits`` holds
     least, most, up, down, start, shut in p.u. of a module, whether the plant is in service, and the masks of the
     ramp rows, all by hour and plant;
-    ``times`` the minimum up and down time in time steps."""
+    ``times`` the minimum up and down time in time steps, ``carried`` each module's state the hour before a later
+    window by plant (`window_state.Carried`)."""
     names = pd.Index(number.index, name="name")
     sns = p.indexes["snapshot"]
     module = pd.RangeIndex(1, int(number.max()) + 1, name="module")
@@ -187,14 +203,24 @@ def add(
     first = DataArray([1.0] + [0.0] * (len(sns) - 1), coords=[sns])
     p_before, on_before = (v.sel(**at) for v in before)
     ran = (DataArray(module.to_numpy(), coords=[module]) <= on_before) & there
+    ran = ran.transpose("name", "module")
+    given = DataArray(np.nan, coords=[names, module])  # the output of each before
+    hours = DataArray(window_state.LONG, coords=[names, module])
+    for u, state in carried.items():
+        its = {"name": u, "module": slice(1, int(number[u]))}
+        was, gave, long = state.modules(int(number[u]))
+        ran.loc[its], hours.loc[its] = was, long
+        if gave is not None:
+            given.loc[its] = gave
+    known = given.notnull()
     held = m.add_variables(
-        lower=0,
-        upper=(size * ran).transpose("name", "module"),
+        lower=given.fillna(0.0),
+        upper=given.where(known, (size * ran).transpose("name", "module")),
         coords=[names, module],
         mask=there,
         name=name_of("p_before"),
     )
-    rows("output-before", held.sum("module") == p_before, None)
+    rows("output-before", held.sum("module") == p_before, ~known.any("module"))
     was_on = on.shift(snapshot=1) + ran.astype(float) * first
     was_out = out.shift(snapshot=1) + held * first
     kept, ended = on - begun, begun - on + was_on
@@ -217,6 +243,17 @@ def add(
         x["mask_down"] & each,
     )
     _stay(rows, names, times, on, begun, ended, each)
+    left = {
+        word: DataArray(times[word].loc[names].to_numpy(), coords=[names]) - hours
+        for word in ("up", "down")
+    }
+    hour = DataArray(np.arange(len(sns)), coords=[sns])
+    stays_on = ran & (hour < left["up"])
+    stays_off = ~ran & (hour < left["down"])
+    if bool(stays_on.any()):
+        rows("stays-on", on >= 1, (stays_on & each).transpose(*each.dims))
+    if bool(stays_off.any()):
+        rows("stays-off", on <= 0, (stays_off & each).transpose(*each.dims))
     built = None
     chosen = names[sized.loc[names].to_numpy()]
     if len(chosen):
@@ -236,7 +273,7 @@ def add(
             on.sel(name=chosen) - built <= 0,
             each.sel(name=chosen),
         )
-    _order(rows, on, built, chosen, there, ran)
+    _order(rows, on, built, chosen, there, ran | (left["down"] > 0))
 
 
 def _stay(rows, names, times, on, begun, ended, each) -> None:
@@ -254,13 +291,13 @@ def _stay(rows, names, times, on, begun, ended, each) -> None:
                 rows(f"{word}-time-{u}", row <= 0, each.sel(name=u).isel(**later))
 
 
-def _order(rows, on, built, chosen, there, ran) -> None:
+def _order(rows, on, built, chosen, there, moved) -> None:
     """Of two equal modules the earlier is built first and runs at least as many hours. Those that ran before the
-    solve are not equal to the others, nor to each other once they ramp."""
+    solve are not equal to the others, nor to each other once they ramp; those that must stay off neither."""
     pair = (there & there.shift(module=-1, fill_value=False)).isel(
         module=slice(None, -1)
     )
-    idle = (~ran).isel(module=slice(None, -1))
+    idle = (~moved).isel(module=slice(None, -1))
     if not pair.sizes["module"]:
         return
     head = {"module": slice(None, -1)}

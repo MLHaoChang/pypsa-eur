@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from services.solver import module_units
+from services.solver import module_units, window_state
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,45 @@ class _Plants:
     limit: pd.Series
     sized: pd.Series
     rows: dict[str, Any]
+
+
+#: The modules of the plants by hour, as the last window left them: (network, {(component, plant): (their hours,
+#: each module on, its output, its hours on or off)}) by the network's id. Not kept on the network: it would go into
+#: its file.
+_states: dict[int, tuple[weakref.ref, dict]] = {}
+
+
+def forget(n) -> None:
+    _states.pop(id(n), None)
+
+
+def _kept(n) -> dict:
+    ref, held = _states.get(id(n), (None, None))
+    if ref is None or ref() is not n:
+        held = {}
+        _states[id(n)] = (
+            weakref.ref(n, lambda _r, k=id(n): _states.pop(k, None)),
+            held,
+        )
+    return held
+
+
+def carried(n, comp, attr, on, status) -> dict[str, window_state.Carried]:
+    """Each module of the plants ``on`` (plant: its modules on) the hour before the window of ``status``. From the
+    window before where that planned them one by one, else from the number of modules on in the hours before."""
+    i = n.snapshots.get_loc(status.indexes["snapshot"][0]) - 1
+    hour, held, found = n.snapshots[i], _kept(n), {}
+    c = n.c[comp]
+    for u in on.index:
+        if (comp, u) in held:
+            hours, runs, p, moved = held[comp, u]
+            if hour in hours and runs[at := hours.get_loc(hour)].sum() == on[u]:
+                down = int(c.static.at[u, "min_down_time"])
+                found[u] = window_state.Carried.of(runs[at], p[at], moved[at], down)
+    rest = on.index.difference(found, sort=False)
+    if len(rest):
+        found |= window_state.modules_before(n, c, attr, rest, i)
+    return found
 
 
 _later: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
@@ -108,6 +147,12 @@ class _Stages:
         self.ends = time.monotonic() + (self.asked or LONGEST)
 
     def solve(self) -> tuple[str, str]:
+        status = self._plan()
+        if self._has_plan(status):
+            self._keep()
+        return status
+
+    def _plan(self) -> tuple[str, str]:
         status = self.run(**self.options)
         if not self._has_plan(status):
             return status
@@ -216,7 +261,9 @@ class _Stages:
         last = {u: max(int(x.rows["times"]["down"][u]), 1) for u in names}
         held = {u: stopped[u].rolling(last[u], min_periods=1).sum() for u in names}
         busy = (on + pd.DataFrame(held)).max()
-        used = pd.concat([busy, built, before], axis=1).max(axis=1)
+        off = {u: s.held for u, s in x.rows["carried"].items()}
+        away = pd.Series(off, dtype=int).reindex(names).fillna(0).astype(int)
+        used = pd.concat([busy + away, built, before + away], axis=1).max(axis=1)
         # Some to spare: modules planned one by one may need more than the plant as a whole.
         number = np.minimum(x.limit, np.maximum(used + 2, np.ceil(1.5 * used)))
         return {
@@ -261,7 +308,7 @@ class _Stages:
             stops = begun.sum(axis=2) - np.diff(running, axis=0)
             for bound in found[f"{x.comp}-shut_down"]:
                 known = bound.sel(**ours).transpose("snapshot", "name")
-                # In the first hour of a window PyPSA may not know of the module that stops.
+                # The plant as a whole may count a stop more, with a start in its place.
                 bound.loc[ours] = known.where(known.isnull() | (known > stops), stops)
             name = module_units.label(x.comp, "built")
             if name in self.m.variables:
@@ -326,6 +373,40 @@ class _Stages:
             cost - bound <= max(self.gap * abs(cost), 1e-6)
         )
 
+    def _keep(self) -> None:
+        """Each module by hour, for the window that starts after one of these hours."""
+        n = self.plants[0].network()
+        if n is None:
+            return
+        kept = _kept(n)
+        for x in self.plants:
+            on, p = (
+                self.m.variables[module_units.label(x.comp, k)]
+                .solution.transpose("snapshot", "name", "module")
+                .fillna(0.0)
+                for k in ("status", "p")
+            )
+            hours = on.indexes["snapshot"]
+            for u in x.limit.index:
+                runs = on.sel(name=u).to_numpy() > 0.5
+                number = runs.shape[1]
+                state = x.rows["carried"].get(u)
+                if state is None:
+                    up, down = x.rows["initial"].loc[u].astype(int)
+                    was = np.arange(number) < (up > 0)
+                    since = np.where(
+                        was, up, down if up <= 0 and down > 0 else window_state.LONG
+                    )
+                else:
+                    was, _p, since = state.modules(number)
+                moved = np.empty(runs.shape, dtype=np.int64)
+                for t in range(len(hours)):
+                    since = np.where(
+                        runs[t] == was, np.minimum(since + 1, window_state.LONG), 1
+                    )
+                    was, moved[t] = runs[t], since
+                kept[x.comp, u] = hours, runs, p.sel(name=u).to_numpy(), moved
+
     # ── what the user reads ───────────────────────────────────────────────────
 
     def _names(self) -> list[str]:
@@ -369,6 +450,11 @@ def _by_module(c, x) -> tuple[np.ndarray, np.ndarray]:
         ran = min(int(c["before"][u]), have)
         runs = np.arange(have) < ran
         since = np.full(have, -np.inf)  # the hour of its last start or stop
+        state = x.rows.get("carried", {}).get(u)
+        if state is not None:
+            runs, _p, hours = state.modules(have)
+            since = np.where(hours < window_state.LONG, -1.0 * hours, -np.inf)
+            ran += state.held
         wanted = c["on"][u].to_numpy()
         starts, stops = c["started"][u].to_numpy(), c["stopped"][u].to_numpy()
         here = c["here"][u].to_numpy()

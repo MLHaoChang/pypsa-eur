@@ -13,6 +13,8 @@ the starts and stops of the hours before the window in them.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 from xarray import DataArray
@@ -51,12 +53,65 @@ def on_and_output(c, attr, names, hours: slice) -> tuple[pd.DataFrame, pd.DataFr
     whole = (p >= np.maximum(least * (1 - 1e-6), 1e-6 * size)) | (
         (least <= 0) & (said >= 1)
     )
-    count = np.maximum(
-        said.fillna(0.0), np.ceil(p / module.where(module > 0) - 1e-6)
-    )
+    count = np.maximum(said.fillna(0.0), np.ceil(p / module.where(module > 0) - 1e-6))
     on = whole.astype(float)
     on.loc[:, (module > 0).to_numpy()] = count.loc[:, (module > 0).to_numpy()]
     return on, p.where(on > 0, 0.0)
+
+
+#: The hours of a module that has not moved as far back as anyone looks.
+LONG = 10**9
+
+
+@dataclass
+class Carried:
+    """Each module of a plant the hour before a window: whether it runs, its output (None if only the plant's is
+    known) and for how many hours it has run or stood. Those that run come first, then those that must stay off."""
+
+    on: np.ndarray
+    p: np.ndarray | None
+    hours: np.ndarray
+    held: int  # how many must stay off
+
+    @classmethod
+    def of(cls, on, p, hours, down: int) -> Carried:
+        off = ~on & (hours < down)
+        order = np.lexsort((-hours, ~off, ~on))
+        return cls(
+            on[order], None if p is None else p[order], hours[order], int(off.sum())
+        )
+
+    def modules(self, number: int) -> tuple[np.ndarray, np.ndarray | None, np.ndarray]:
+        """The same for ``number`` modules: more have stood for long, and only such are left out."""
+        more = max(number - len(self.on), 0)
+        return tuple(
+            None if x is None else np.append(x, np.full(more, new, x.dtype))[:number]
+            for x, new in ((self.on, False), (self.p, 0.0), (self.hours, LONG))
+        )
+
+
+def modules_before(n, c, attr, names, i: int) -> dict[str, Carried]:
+    """The modules of these plants after hour ``i``, from the number of them on: the one that ran longest stops, the
+    one that stood longest starts, as in `module_stages._by_module`."""
+    g = c.static.loc[names]
+    down = pd.to_numeric(g["min_down_time"]).fillna(0).astype(int)
+    back = max(int(g[["min_up_time", "min_down_time"]].max(axis=None)), 1)
+    now = on_and_output(c, attr, names, slice(i, i + 1))[0].iloc[0]
+    starts, stops = _moves(n, c, attr, names, i, back)
+    found = {}
+    for u in names:
+        ran = int(now[u] - starts[u].sum() + stops[u].sum())
+        on = np.arange(max(ran, 0) + int(starts[u].sum())) < ran
+        hours = np.full(len(on), LONG)
+        for t in range(back):
+            up, off = int(starts[u][t]), int(stops[u][t])
+            order = np.argsort(-hours, kind="stable")
+            begin, end = order[~on[order]][:up], order[on[order]][:off]
+            on[begin], on[end] = True, False
+            hours[begin] = hours[end] = 0
+            hours = np.minimum(hours + 1, LONG)
+        found[u] = Carried.of(on, None, hours, down[u])
+    return found
 
 
 def _moves(n, c, attr, names, i: int, back: int) -> tuple[pd.DataFrame, pd.DataFrame]:

@@ -52,7 +52,6 @@ Chained in every solve path by ``solver_service.build_lp_chain`` (`wrap_lp`).
 from __future__ import annotations
 
 import logging
-import weakref
 
 import numpy as np
 import pandas as pd
@@ -94,13 +93,6 @@ _UP_LIMITS, _DOWN_LIMITS = (
 RATE, START_H = "eh_ramp_pu_per_min", "eh_start_time_h"
 #: The warning a clamped start-up ramp logs (`limits`).
 START_CLAMPED = "ramp_start_up_clamped"
-#: The warning of a later window for plants of several modules with a minimum time.
-OVER_THE_BORDER = (
-    "%s: a module's minimum up and down time is not carried over from the window before, so a module may start or "
-    "stop again too early just after the border"
-)
-#: The networks whose run has `OVER_THE_BORDER` in its log. Not kept on the network: it would go into its file.
-_said: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
 
 
 class RampRowsMissing(RuntimeError):
@@ -453,10 +445,10 @@ def _modules_apart(
     number = module_units.counts(g, _modules(g))
     if number.empty:
         return
-    held = number.index[(g[["min_up_time", "min_down_time"]] > 1).any(axis=1)]
-    if window and len(held) and _said.get(id(n)) is not n:
-        _said[id(n)] = n  # once a run, not once a window
-        logger.warning(OVER_THE_BORDER, ", ".join(map(str, held)))
+    on = before[1].sel(name=number.index).to_series()
+    carried = (
+        module_stages.carried(n, comp, COMPONENTS[comp], on, status) if window else {}
+    )
     module_stages.later(
         n,
         m,
@@ -470,6 +462,8 @@ def _modules_apart(
         before=before,
         limits=limits,
         times={"up": g["min_up_time"], "down": g["min_down_time"]},
+        initial=g[["up_time_before", "down_time_before"]],
+        carried=carried,
     )
 
 
@@ -546,9 +540,7 @@ def _relaxed_rows(
 
 def _hour_before(c, names, i) -> tuple[DataArray, DataArray]:
     """The output and the units on in snapshot ``i``, the hour before a window (`window_state`)."""
-    on, p = window_state.on_and_output(
-        c, COMPONENTS[c.name], names, slice(i, i + 1)
-    )
+    on, p = window_state.on_and_output(c, COMPONENTS[c.name], names, slice(i, i + 1))
     return tuple(DataArray(x.iloc[0].to_numpy(), coords=[names]) for x in (p, on))
 
 
@@ -594,7 +586,7 @@ def wrap_lp(network, user_fn, log_queue=None, *, island=False):
     the solve commits an island's generators after this call, so the rows are chained whatever the network says
     now. A unit with a ramp limit on a network with scenarios raises `ScenariosNotCovered`."""
     network.meta.pop(module_stages.META_KEY, None)
-    _said.pop(id(network), None)
+    module_stages.forget(network)
     if not _refuse_scenarios(network) and not island:
         return user_fn
 
