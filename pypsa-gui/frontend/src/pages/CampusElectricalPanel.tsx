@@ -34,6 +34,7 @@ import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { parseDocument } from 'yaml'
 import CampusFileForm from './CampusFileForm'
+import { setInDocument } from './campusFileForm'
 import { num } from './campusNumbers'
 import { LoadPfLines, LoadPfSummary } from './LoadPfChecks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -406,8 +407,8 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands}
-          onSet={(path, value) => editDoc(d => d.setIn(path, value))}
+        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteValues={state.site_values} siteMissing={state.site_missing}
+          onSet={(path, value) => editDoc(d => setInDocument(d, path, value))}
           onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (
         <textarea

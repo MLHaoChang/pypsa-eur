@@ -238,6 +238,7 @@ from gridspine.schema.island import (
 )
 from gridspine.schema.network import validate_canonical
 from gridspine.schema.refusal import is_finite_number, load_yaml, short, text_name
+from gridspine.schema.sources import SOURCES
 from gridspine.schema.switches import (
     BLOCKS,
     INTERRUPTION_FIELDS,
@@ -252,11 +253,6 @@ from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import check_basis, operating_r
 from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
-SOURCES = frozenset({"measured", "datasheet", "assumed"})
-#: Fields that also take ``STATED_SOURCES``, neither of which names a document (SOURCE-FLAG-1): ``project``, worked out
-#: from the project's own demand when the file was drafted, and ``user``, entered in the campus file.
-USER_FIELDS = frozenset({"pf"})
-STATED_SOURCES = frozenset({"project", "user"})
 UNIT_KINDS = ("load", "bess", "pv", "wind", "fuel_cell", "genset", "ups")
 #: What a load can be (``load_kind``). The app's site facts use the same list.
 LOAD_KIND = "load_kind"
@@ -609,9 +605,8 @@ def _tagged(where, field, spec, rows):
     entry = spec[field]
     if not isinstance(entry, dict) or "value" not in entry or "source" not in entry:
         raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {short(entry)}")
-    allowed = SOURCES | STATED_SOURCES if field in USER_FIELDS else SOURCES
-    if not isinstance(entry["source"], str) or entry["source"] not in allowed:
-        raise ContractError(f"{where}.{field} has unknown source {short(entry['source'])}; allowed {sorted(allowed)}")
+    if not isinstance(entry["source"], str) or entry["source"] not in SOURCES:
+        raise ContractError(f"{where}.{field} has unknown source {short(entry['source'])}; allowed {sorted(SOURCES)}")
     v = entry["value"]
     if not is_finite_number(v):
         raise ContractError(f"{where}.{field} value must be a finite number, got {short(v)}")

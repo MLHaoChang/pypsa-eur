@@ -76,6 +76,7 @@ from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMM
 from gridspine.handoff.raw_writer import raw_elements, shunts_manifest, shunts_readme, write_raw
 from gridspine.ingest.campus import IT_LOAD, LoadKind, check_load_kind
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.sources import ASSUMED, CALCULATED
 from gridspine.schema.switches import refuse_built
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
 from gridspine.static import governor
@@ -680,7 +681,7 @@ def model_assignment(campus, net, drafted, gfm, omitted, kinds) -> pd.DataFrame:
 
 
 def _placeholder(source) -> bool:
-    return is_placeholder(source) or str(source).endswith("(assumed)")
+    return is_placeholder(source) or str(source).endswith((f"({ASSUMED})", f"({CALCULATED})"))
 
 
 def _refusal(model) -> str:

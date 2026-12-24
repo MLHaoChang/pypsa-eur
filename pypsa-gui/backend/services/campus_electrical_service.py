@@ -112,6 +112,7 @@ try:
     from gridspine.drivers.freshness import JUDGING_RULES
     from gridspine.schema.contracts import ContractError
     from gridspine.schema.refusal import clip, load_yaml
+    from gridspine.schema.sources import CALCULATED, PROJECT, RESULT
     from gridspine.schema.switches import BLOCKS as SWITCH_BLOCKS
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS, DC_LOAD_CSV
@@ -1636,6 +1637,8 @@ def get_state(project) -> dict:
         "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
         # The reactive demand the project states on a load now, for the form: {name: {pf, p_mw, q_mvar, q_leading_mvar}}.
         "site_load_demands": _site_demands_or_none(project) if campus.is_file() else {},
+        "site_values": _site_values_or_none(project) if campus.is_file() else {},
+        "site_missing": _site_missing_or_none(project, campus) if campus.is_file() else {},
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "island_notes": campus_island_sync.notes(project),
         # Why the run does not describe the island settings of now, in words; None when it does.
@@ -2037,6 +2040,26 @@ def state_load_kinds(project, units: dict) -> None:
     state_default_load_pf(units)
 
 
+@functools.lru_cache(maxsize=32)
+def _read_stated_f_hz(_campus_key: tuple, project_dir: Path) -> float | None:
+    """``get_state`` is polled, so one version of a campus file (``_file_key``) is read once."""
+    from services.solver.island import campus_f_hz
+
+    stated = load_yaml((project_dir / SUBDIR / CAMPUS_FILE).read_bytes())["campus"]["f_hz"]
+    return campus_f_hz(project_dir) if stated is not None else None
+
+
+def _stated_f_hz(project) -> float | None:
+    """The frequency the campus file states; None without one, and a draft then finds it as a first draft does."""
+    from services.solver.island import IslandRefusal
+
+    d = project_registry.project_dir(project)
+    try:
+        return _read_stated_f_hz(_file_key(d / SUBDIR / CAMPUS_FILE), d)
+    except (OSError, yaml.YAMLError, KeyError, TypeError, IslandRefusal):
+        return None
+
+
 def _refuse_dropping_switches(path: Path) -> None:
     """Refuse a new draft over a campus file with switches or interlocks: the
     draft writes neither, so they would be lost without a word. A file that
@@ -2063,7 +2086,6 @@ def _refuse_dropping_switches(path: Path) -> None:
 def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     """``planned_draft`` plus the layout it drafted from (None: lumped)."""
     from services import dc_layout
-    from services.solver.island import IslandRefusal, campus_f_hz
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
     require_capacity_expansion(project)
@@ -2075,13 +2097,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     with _netcdf_lock():
         try:
             island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
-            f_hz = None
-            if (d / CAMPUS_FILE).is_file():
-                try:
-                    stated = load_yaml((d / CAMPUS_FILE).read_bytes())["campus"]["f_hz"]
-                    f_hz = campus_f_hz(project_registry.project_dir(project)) if stated is not None else None
-                except (yaml.YAMLError, KeyError, TypeError, IslandRefusal):
-                    pass                      # no stated frequency: draft as a first draft
+            f_hz = _stated_f_hz(project)
             layout = project_layout(project)
             result = cs.draft_from_project(nc, island=island, f_hz=f_hz, layout=layout)
         except (ContractError, dc_layout.DcLayoutError) as exc:
@@ -2500,9 +2516,9 @@ def _check_base(sidecar: Path, base: str | None) -> None:
 #: block) and the island requirements (section 8's card).
 ISLAND_PATCH_KEYS = ("units", "requirements")
 #: The source a user's own edit of a tagged number takes ({value, source}); the
-#: client never sends a source (GK B3 K2). gridspine's sources are measured,
-#: datasheet and assumed: an entered value is no longer assumed.
-EDITED_SOURCE = "datasheet"
+#: client never sends a source (GK B3 K2). Until E7-07 this was "datasheet",
+#: which nobody had named: a "datasheet" in an older file can be such an edit.
+EDITED_SOURCE = "user"
 
 
 def _bad_patch(where: str, why: str) -> HTTPException:
@@ -2844,6 +2860,77 @@ def _site_demands_or_none(project) -> dict:
         return _read_site_demands(_file_key(_network(project)))
     except Exception:                                          # noqa: BLE001 - logged; the run itself refuses by name
         logger.warning("campus load demands not read for %s", project.name, exc_info=True)
+        return {}
+
+
+@functools.lru_cache(maxsize=32)
+def _read_site_values(nc_key: tuple, f_hz: float | None) -> dict:
+    with _netcdf_lock():
+        spec = cs.draft_from_project(nc_key[0], f_hz=f_hz).spec["campus"]
+    out = {}
+    for section, items in (*((s, spec.get(s) or {}) for s in ("units", "transformers", "cables")), ("pcc", {"": spec["pcc"]})):
+        for item in items.values():
+            # the power factor has its own note (``site_load_demands``), which knows the Mvar behind it
+            values = {f: v for f, v in item.items()
+                      if f != "pf" and isinstance(v, dict) and v.get("source") in (RESULT, PROJECT, CALCULATED)
+                      and _as_json(v.get("value"))}
+            if values and item.get("pypsa_name"):
+                out.setdefault(section, {})[item["pypsa_name"]] = values
+    return out
+
+
+def _site_values_or_none(project) -> dict:
+    """What a draft made now would take over from the project and its solve, ``{section: {project name: {field:
+    {value, source}}}}``, so that the form can say where the file is behind. Never fails the state."""
+    try:
+        return _read_site_values(_file_key(_network(project)), _stated_f_hz(project))
+    except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
+        logger.warning("campus values not read from the project %s", project.name, exc_info=True)
+        return {}
+
+
+@functools.lru_cache(maxsize=32)
+def _read_site_names(nc_key: tuple) -> tuple[frozenset, frozenset]:
+    """Every element's name in the project, and the units its last solve sized to nothing (none without a solve)."""
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    names, unbuilt, solved = set(), set(), cs.is_solved(n)
+    for table in ("generators", "storage_units", "links", "loads"):
+        df = getattr(n, table)
+        names |= set(df.index)
+        if solved and "p_nom_extendable" in df:
+            unbuilt |= set(df.index[df["p_nom_extendable"].astype(bool) & (df["p_nom_opt"].fillna(0.0) <= 1e-6)])
+    return frozenset(names), frozenset(unbuilt)
+
+
+def _changed_since_solve(project) -> bool:
+    """The app knows that the open project was edited after its last solve. The file cannot tell: a unit added since
+    reads there as solved, at 0 MW."""
+    from services.pypsa_service import PyPSAService
+    from services.workflow_tools import solve_freshness
+
+    ctx = PyPSAService.get_context(project_registry.registry_key(project))
+    return ctx is not None and solve_freshness(ctx)["inputs_changed_since_solve"] is True
+
+
+@functools.lru_cache(maxsize=32)
+def _read_campus_names(campus_key: tuple) -> frozenset:
+    """The project names of the campus file's units."""
+    units = load_yaml(Path(campus_key[0]).read_bytes())["campus"]["units"]
+    return frozenset(str(u["pypsa_name"]) for u in units.values() if isinstance(u, dict) and u.get("pypsa_name"))
+
+
+def _site_missing_or_none(project, campus_path: Path) -> dict:
+    """The units of the campus file the project no longer has (``removed``) or its last solve no longer builds
+    (``unbuilt``), by project name. Never fails the state."""
+    try:
+        names, unbuilt = _read_site_names(_file_key(_network(project)))
+        mine = _read_campus_names(_file_key(campus_path))
+        if mine & unbuilt and _changed_since_solve(project):
+            unbuilt = frozenset()
+        return {x: "unbuilt" if x in names else "removed" for x in sorted(mine) if x not in names or x in unbuilt}
+    except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
+        logger.warning("campus units not compared with the project %s", project.name, exc_info=True)
         return {}
 
 

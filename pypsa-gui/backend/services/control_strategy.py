@@ -49,6 +49,7 @@ logger = logging.getLogger(__name__)
 try:
     from gridspine.drivers import campus_study as gcd
     from gridspine.schema import island as island_schema
+    from gridspine.schema.sources import is_assumed
     from gridspine.producers import campus as campus_draft
     from gridspine.static import control_strategy as gcs
     from gridspine.static.strength_outages import FULL_N1
@@ -302,7 +303,7 @@ def _units(spec):
         # every unit propose() may credit as GFM: a BESS (R5/R6) or any island GFM unit (R7)
         gfm_able = u["kind"] == "bess" or block.get("control") in GFM_MODES
         if gfm_able and (
-            k is None or (isinstance(k, dict) and k.get("source") == "assumed")
+            k is None or (isinstance(k, dict) and is_assumed(k.get("source")))
         ):
             assumed.append((uid, 1.0 if k is None else float(_value(k))))
         units.append(

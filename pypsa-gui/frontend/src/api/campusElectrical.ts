@@ -811,6 +811,10 @@ export interface CampusState {
   site_load_kinds?: Record<string, string>
   /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
   site_load_demands?: Record<string, SiteLoadDemand>
+  /** What a draft made now would take from the project and its solve, by section, element name and field. */
+  site_values?: SiteValues
+  /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
+  site_missing?: SiteMissing
   skipped: string[]
   island_notes?: IslandNote[]
   /** Why the run does not describe the island settings of now; null when it does. */
@@ -844,6 +848,8 @@ export interface CampusState {
   run_job?: CampusRunJob | null
 }
 
+export type SiteMissing = Record<string, 'removed' | 'unbuilt'>
+export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' | 'calculated' }>>>
 export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
@@ -1001,7 +1007,7 @@ export interface GridCodeDraft {
 
 export type IslandScenario = 'ups_bridged' | 'seamless' | 'planned'
 export const ISLAND_SCENARIOS: IslandScenario[] = ['ups_bridged', 'seamless', 'planned']
-export type IslandSource = 'measured' | 'datasheet' | 'assumed'
+export type IslandSource = 'measured' | 'datasheet' | 'assumed' | 'user'
 /** Every number in the sidecar is `{value, source}`. */
 export interface Tagged<T = number> { value: T; source: IslandSource }
 

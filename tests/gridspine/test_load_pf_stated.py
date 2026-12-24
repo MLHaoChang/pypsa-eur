@@ -154,19 +154,6 @@ def test_the_draft_names_the_mvar_its_one_power_factor_leaves_out():
     assert name in note and f"{p.max() * 0.375:.3g} Mvar" in note
 
 
-@pytest.mark.parametrize("source", ["project", "user"])
-def test_only_a_power_factor_takes_a_source_without_a_document(source):
-    from gridspine.ingest.campus import build_campus
-    from gridspine.schema.contracts import ContractError
-
-    _, u, d = drafted(None)
-    u["pf"]["source"] = source
-    build_campus(d.spec)
-    u["p_mw"]["source"] = source
-    with pytest.raises(ContractError, match=f"p_mw has unknown source '{source}'"):
-        build_campus(d.spec)
-
-
 def test_load_growth_scales_the_mw_and_keeps_the_stated_power_factor():
     """A solve serves the grown load; the project's own Mvar were typed for the load without growth."""
     n = solved_hub()

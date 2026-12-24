@@ -196,6 +196,7 @@ from gridspine.drivers.freshness import JUDGING_RULES
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import load_yaml
+from gridspine.schema.sources import is_assumed
 from gridspine.schema.switches import refuse_built, refuse_switches
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
@@ -1851,17 +1852,17 @@ def _mode_coverage(campus, resonance):
     out["assumed_modes"] = None  # the clause ASSUMED_MODES names, on a clear row resting on assumed modes
     gensets = campus.units.index[campus.units["kind"] == "genset"]
     missing = sorted(g for g in gensets if g not in modes)
-    assumed = {g: [f for f, src in zip(modes[g], sources[g]) if src == "assumed"] for g in modes}
+    assumed = {g: [f for f, src in zip(modes[g], sources[g]) if is_assumed(src)] for g in modes}
     assumed = {g: fl for g, fl in assumed.items() if fl}
     judged = (out["kind"] == ss.SERIES) & out["machine"].notna()
 
     def source(row):
         # an equal frequency given twice under different sources counts as assumed if either is
         given = [src for f, src in zip(modes[row.machine], sources[row.machine]) if f == row.mode_hz]
-        return "assumed" if "assumed" in given else given[0]
+        return next((src for src in given if is_assumed(src)), given[0])
 
     out.loc[judged, "mode_source"] = [source(r) for r in out[judged].itertuples()]
-    out.loc[judged & (out["mode_source"] == "assumed"), "assumed"] = True
+    out.loc[judged & out["mode_source"].map(is_assumed), "assumed"] = True
     clear = judged & (out["verdict"] == "clear")
     # a judged row the scan already holds at check (a mode outside its band, GC-08d) still names the
     # gensets without modes: reasons are joined, never one hiding another (GK A2 M1)
@@ -2396,8 +2397,9 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
 
 def _gc03_source(campus, element, param) -> str:
     """The template source tag of a value taken from the campus spec: the
-    spec's own tag when it is a template tag, "datasheet" for another entered
-    value, "assumed" when the spec does not give it."""
+    spec's own tag when it is a template tag, else "assumed". The templates have
+    no word for a value without a document that somebody gave, so it reads as the
+    weaker one, never as a datasheet."""
     from gridspine.templates.unit_params import SOURCES
 
     p = campus.params
@@ -2405,7 +2407,7 @@ def _gc03_source(campus, element, param) -> str:
     if hit.empty:
         return "assumed"
     src = str(hit["source"].iloc[0])
-    return src if src in SOURCES else "datasheet"
+    return src if src in SOURCES else "assumed"
 
 
 def _gc03_templates(campus, net):
