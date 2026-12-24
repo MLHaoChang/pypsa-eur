@@ -29,8 +29,11 @@ YEARS = [2027, 2030, 2035]
 def _without_technology(n):
     """A copy of ``n`` without the priced candidates' ``eh_technology`` label
     (DC 21 M1), so a build gives master's digest; test_dc21_template_technology
-    pins the column itself."""
+    pins the column itself. The load's ``eh_critical`` column goes too (E4-54;
+    test_critical_load pins it)."""
     n = n.copy()
+    if "eh_critical" in n.loads.columns:
+        n.loads.drop(columns="eh_critical", inplace=True)
     for frame in ("generators", "storage_units", "links"):
         df = getattr(n, frame)
         if "eh_technology" in df.columns:
