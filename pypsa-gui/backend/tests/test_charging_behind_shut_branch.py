@@ -287,3 +287,27 @@ def test_the_study_with_a_grid_area_and_with_pockets_charges_the_same(where, by_
     if areas:
         areas = (dataclasses.replace(areas[0], grid=dataclasses.replace(grid, aside=())),)  # fmt: skip
     assert lacks(ZonalInputs(hub=without, areas=areas)) == pytest.approx(116.52)
+
+
+def _two_batteries(same=False):
+    n = _site()
+    bus = n.storage_units["bus"].iloc[0]
+    other = next(b for b in n.loads["bus"] if b != bus)
+    n.add("StorageUnit", "second", bus=bus if same else other, p_nom=5.0, max_hours=2.0)
+    return n
+
+
+@pytest.mark.parametrize("same", [False, True], ids=["unlike", "like"])
+def test_a_miss_with_unlike_batteries_names_their_order(same):
+    from services.adequacy.connected import STORE_ORDER
+    from services.adequacy.mc_loop_runner import _goal_block
+
+    fleet = sampled_fleet(_two_batteries(same))
+    assert fleet.stores_differ is not same
+    metrics = {"lole_hours": 9.0, "lole_ci": [8.0, 10.0], "n_samples": 100}
+    goal = {"value": 3.0, "source": "stored"}
+    missed = _goal_block(metrics, goal, 3.0, fleet)
+    assert missed["verdict"] == "miss"
+    assert missed.get("store_order") == (None if same else STORE_ORDER)
+    assert "store_order" not in _goal_block(metrics, goal, 30.0, fleet)
+    assert sampled_fleet(_site()).stores_differ is False

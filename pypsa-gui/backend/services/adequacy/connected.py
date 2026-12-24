@@ -334,6 +334,24 @@ def store_limits(n, seen: Connected, stores) -> dict[str, tuple]:
     return {name: tuple(limits) for name, limits in out.items() if limits}
 
 
+#: What a "missed" says where the stores differ (GK A2 (14)): the simulation
+#: empties the fullest first, which isn't always the order that covers most.
+STORE_ORDER = (
+    "with the fullest battery used first; another order can give fewer hours short"
+)
+
+
+def stores_differ(n, seen: Connected | None, stores) -> bool:
+    """Whether two of ``(name, bus)`` reach other loads, or the same ones in
+    other hours."""
+    buses = {str(bus) for _name, bus in stores}
+    if seen is None or len(buses) < 2:
+        return False
+    opened = [_open(w) for _name, w in seen.ways]
+    to = [reach_through(n, opened, [at]) for at in {at for _l, at, _mw in seen.wants}]
+    return len({b"".join(when[bus].tobytes() for when in to) for bus in buses}) > 1
+
+
 def _open(branch: dict) -> dict:
     return {way: mw > 0 for way, mw in branch.items()}
 

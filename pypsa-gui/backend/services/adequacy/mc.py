@@ -200,6 +200,9 @@ class MCInputs:
     # E4-38: the supplies that charge stores behind a shut connection
     # (``aside.Aside``). Empty: none does.
     aside: tuple = field(default=(), compare=False)
+    # E4-38: whether the stores differ in the loads they reach, or in when
+    # (``connected.stores_differ``): the order they give in then matters.
+    stores_differ: bool = field(default=False, compare=False)
     # E4-38: MW per hour of all loads, before wind and PV are netted off. A
     # part without them can be short of all of it.
     demand: np.ndarray | None = field(default=None, compare=False)
@@ -636,7 +639,8 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     # ``firm_aside`` the MW of those of them that never fail and are no unit,
     # in the hours in which they reach no load.
     from services.adequacy.aside import asides
-    from services.adequacy.connected import connected, reach_lines, spare_supply
+    from services.adequacy.connected import (
+        connected, reach_lines, spare_supply, stores_differ)
 
     seen = connected(n, cfg, demand_scaled_in_place=demand_scaled_in_place, ports=ports)
     netted_mw: dict = {}
@@ -859,6 +863,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         hidden=hidden,
         spare=spare,
         aside=aside,
+        stores_differ=stores_differ(n, seen, zip(storage, store_buses)),
         demand=None if seen is None or ports else sum(mw for _l, _b, mw in seen.wants),
     )
 
