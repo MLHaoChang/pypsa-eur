@@ -361,7 +361,8 @@ def _fed(n, cfg, loads: Iterable[str]):
         )
         try:
             _pockets(every, wider, drawn, cfg)
-            return every, wider, ()
+            # The study writes into the rows of a scope, and what it wrote once it leaves out the next time.
+            return every, loop_scope(every), ()
         except NotSupported:
             pass
     return n, scope, rest

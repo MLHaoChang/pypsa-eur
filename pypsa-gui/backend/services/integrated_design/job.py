@@ -165,7 +165,7 @@ def execute(
 def _campus_file(project_dir, into: pathlib.Path) -> None:
     """The project's own campus file beside the others. What the run takes from it stands among the result's inputs, so
     a later change of it shows there."""
-    path, own = (pathlib.Path(x) / grid_checks.CAMPUS_FILE for x in (project_dir, into))
+    path, own = grid_checks.own_model(project_dir), grid_checks.own_model(into)
     if path.is_file():
         own.parent.mkdir(parents=True, exist_ok=True)
         own.write_bytes(path.read_bytes())

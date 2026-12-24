@@ -16,7 +16,7 @@ from services.integrated_design import grid_checks
 logger = logging.getLogger(__name__)
 
 #: A value that a user entered in the campus file.
-_FROM_FILE = "user"
+_ENTERED = "user"
 _TABLES = ("generators", "storage_units", "links")
 
 
@@ -47,7 +47,7 @@ def of(n, folder) -> tuple[C.InputValue, ...]:
 
 def _of_grid(typed: grid_checks.Typed) -> list[C.InputValue]:
     """What the grid checks take from the project's own campus file."""
-    source = C.Source(_FROM_FILE, "campus file of the project")
+    source = C.Source(_ENTERED, "campus file of the project")
     out = []
     if typed.f_hz is not None:
         out.append(C.InputValue("campus:f_hz", "frequency", typed.f_hz, "Hz", source=source))  # fmt: skip

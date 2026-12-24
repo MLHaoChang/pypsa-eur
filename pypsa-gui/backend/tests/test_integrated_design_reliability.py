@@ -259,6 +259,22 @@ def test_the_critical_load_against_the_exact_hours():
 # --- from a network -------------------------------------------------------------------------------------------------
 
 
+def test_the_feeders_of_every_load_leave_those_of_the_marked_bus():
+    """Two transformers in parallel feed the marked bus, and the other loads hang on the bus in front of them."""
+    n, cfg = T.BUILDERS["eh_datacenter"](), SolverConfig()
+    got = offer(n, cfg)
+    loads = {x: np.ones(len(n.snapshots)) for x in n.loads.index}
+    kw = dict(demand_mwh=438_000, batteries_fail=True)
+    plain = R.fleet_of(got.network, cfg, got.members, **kw)
+    every = R.fleet_of(got.network, cfg, got.members, loads=loads, **kw)
+
+    def feeders(f):
+        return [(p.name, [x[0] for x in p.feeders]) for p in f.inputs.pockets]
+
+    assert feeders(every) == feeders(plain) == [("it_bus", ["site_transformer", "site_transformer (2)"])]  # fmt: skip
+    assert every.undrawn == ()
+
+
 @pytest.fixture(scope="module")
 def dc():
     n = T.BUILDERS["eh_datacenter"]()
