@@ -346,11 +346,17 @@ def _compute_loss_atol(n) -> dict | bool:
     (no lossy branches, missing v_nom) — letting PyPSA fall back to its
     default behaviour.
     """
+    from services.solver.built_rings import impedance_sizes
+
+    # A branch with a type has no ``r`` of its own before PyPSA has worked it out, which the solve does anyway.
+    n.calculate_dependent_values()
+    # A sized branch has segments of its own (``line_losses``), except one whose resistance doesn't follow its size.
+    own = {cls: impedance_sizes(n, cls) for cls in ("Line", "Transformer")}
     losses = []
     # Lines: r_pu_eff = r / v_nom² with v_nom from bus0
     if not n.lines.empty:
         bus_vnom = n.buses["v_nom"] if "v_nom" in n.buses.columns else None
-        for name in n.lines.index:
+        for name in n.lines.index.difference(own["Line"]):
             r = n.lines.at[name, "r"]
             s_nom = _full_size(n.lines.loc[name])
             bus0 = str(n.lines.at[name, "bus0"])
@@ -364,7 +370,7 @@ def _compute_loss_atol(n) -> dict | bool:
             losses.append((r / v_nom**2) * s_nom**2)
     # Transformers: r_pu_eff = (r / s_nom) × tap_ratio
     if not n.transformers.empty:
-        for name in n.transformers.index:
+        for name in n.transformers.index.difference(own["Transformer"]):
             r = n.transformers.at[name, "r"]
             s_nom = n.transformers.at[name, "s_nom"]
             tap = n.transformers.at[name, "tap_ratio"] \

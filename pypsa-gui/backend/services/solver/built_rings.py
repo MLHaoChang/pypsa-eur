@@ -210,8 +210,24 @@ def _give(n, sizes: dict[Branch, float]) -> None:
         df.loc[name, ["b", "g"]] *= times
 
 
+def impedance_sizes(n, cls: str) -> dict[str, float]:
+    """The sized branches whose impedance follows their size, with the size that the one they have now belongs to."""
+    given = getattr(n, "_impedance_sizes", {})
+    df = n.c[cls].static
+    out = {}
+    for name in df.index[df["s_nom_extendable"].astype(bool)]:
+        if keeps_its_ohms(n, (cls, name)):
+            continue
+        today = float(df.at[name, "s_nom"])
+        if cls == "Line" and not today > 0:
+            today = _circuit(n, name) * float(df.at[name, "num_parallel"])
+        out[name] = given.get((cls, name), today)
+    return out
+
+
 def give(n, sizes: dict[Branch, float]) -> Callable[[], None]:
     """``_give``, and how to take it back."""
+    before = getattr(n, "_impedance_sizes", {})
     columns = {cls: [c for c in _COLUMNS if c in n.c[cls].static] for cls in LINES}
     kept = {cls: n.c[cls].static[columns[cls]].copy() for cls in LINES}
 
@@ -220,9 +236,11 @@ def give(n, sizes: dict[Branch, float]) -> Callable[[], None]:
             df = n.c[cls].static
             rows = was.index.intersection(df.index)
             df.loc[rows, columns[cls]] = was.loc[rows]
+        n._impedance_sizes = before
 
     try:
         _give(n, sizes)
+        n._impedance_sizes = before | {b: s for b, s in sizes.items() if s > 0}
     except BaseException:
         back()
         raise
@@ -374,9 +392,7 @@ class Search:
         return {b: (0.0, 0.0) for b in self.names if b not in on}
 
     def bound(self, on) -> Plan | None:
-        # A larger line loses less, so its losses count as at its largest size.
-        most = {b: high for b in on if np.isfinite(high := self.limits[b][1])}
-        return self._run(Law(bound=True), self._off(on), most)
+        return self._run(Law(bound=True), self._off(on))
 
     def built(self, sizes: dict[Branch, float]) -> Plan | None:
         """The plan with these sizes and their impedances."""
@@ -691,8 +707,7 @@ def _share(value) -> float | None:
 
 
 def notes(n) -> list[str]:
-    """What the results say about the sizes in rings and the losses of sized lines, one text each; none for a plan
-    without them. A project file can hold anything here: an entry that doesn't read as ours says nothing."""
+    """What the results say about the sizes in rings, one text each; none for a plan without them. A project file can hold anything here: an entry that doesn't read as ours says nothing."""
     kept = (getattr(n, "meta", None) or {}).get(META_KEY)
     if not isinstance(kept, dict):
         return []
@@ -738,27 +753,6 @@ def _texts(start: str, facts: dict) -> list[str]:
                 f"entered impedance at every size. Enter the size that the impedance belongs to, or choose a line type, "
                 "and the plan counts the impedance of the size it builds."
             )
-    if old := _names(facts.get("old_losses", [])):
-        one = len(old) == 1
-        out.append(
-            f"{start}The losses of {quoted(old)} are those of the {'size it has' if one else 'sizes they have'} "
-            f"today, not of the {'size' if one else 'sizes'} in this plan. Enter the planned {'size' if one else 'sizes'} "
-            "and run again to correct them."
-        )
-    return out
-
-
-def _old_losses(n, before: dict[Branch, float], searched) -> list[str]:
-    """The sized branches whose losses the plan counts at another size than it builds."""
-    out = []
-    for (cls, name), size in solved_sizes(n).items():
-        row, was = n.c[cls].static.loc[name], before.get((cls, name), np.nan)
-        if (cls, name) in searched or not (row.r > 0 or row.type) or size <= HELD:
-            continue
-        if not _open(row):  # `held_sizes`: the solve has the impedances of that size
-            continue
-        if not keeps_its_ohms(n, (cls, name)) and abs(size - was) > 0.01 * size:
-            out.append(name)
     return out
 
 
@@ -780,27 +774,14 @@ def size(
     say: Callable[[str], None],
     rounding: float = 0.0,
     label: str = "ALL",
-    losses: bool = False,
     until: float | None = None,
 ) -> tuple[str, str]:
-    """``solve()``, repeated until the lines of rings that it sizes have the impedances of their sizes. ``losses``:
-    the solve counts line losses. ``until``: when the run's searches end (`deadline`)."""
+    """``solve()``, repeated until the lines of rings that it sizes have the impedances of their sizes. ``until``:
+    when the run's searches end (`deadline`)."""
     left = (deadline(n) if until is None else until) - _now()
     search = Search(n, sns, solve, say, left, rounding=rounding)
-    today = {b: float(n.c[b[0]].static.at[b[1], "s_nom"]) for b in solved_sizes(n)}
-
-    def keep(facts: dict, status: str) -> None:
-        if losses and status in ("ok", "optimal"):
-            if old := _old_losses(n, today, search.names):
-                facts = {**facts, "old_losses": old}
-        if facts:
-            n._built_rings = {**getattr(n, "_built_rings", {}), label: facts}
-            n.meta[META_KEY] = n._built_rings  # a solve can empty ``n.meta``
-
     if not search.names:
-        got = solve()
-        keep({}, got[0])
-        return got
+        return solve()
     say(
         f"{open_branches.named(search.names)} {'is' if len(search.names) == 1 else 'are'} sized in a ring. The "
         "impedance depends on the size, so the plan is solved several times."
@@ -809,7 +790,8 @@ def size(
         report = search.run()
     if report is None:
         return search.last
-    keep(report.facts(), search.last[0])
+    n._built_rings = {**getattr(n, "_built_rings", {}), label: report.facts()}
+    n.meta[META_KEY] = n._built_rings  # a solve can empty ``n.meta``
     say(
         f"Impedance of built lines: plan of {report.cost:.6g} after {report.solves} solves"
         + (

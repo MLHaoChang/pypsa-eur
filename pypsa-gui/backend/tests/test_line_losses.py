@@ -137,3 +137,122 @@ def test_a_plan_with_losses_reads_out_of_date():
     assert rule in solve_rules.touching_with_a_margin(project)
     n.lines["r"] = 0.0
     assert not line_losses.touches(n, SolverConfig(transmission_losses=True))
+
+
+def _fixed(n, kind, size):
+    """``n`` with its sized branch entered as it would be built."""
+    if n.is_solved:
+        n.model.solver_model = None
+    m = n.copy()
+    df = m.c[kind].static
+    if kind == "Line":
+        if df.at["ab", "type"]:
+            df.loc["ab", "num_parallel"] *= size / df.at["ab", "s_nom"]
+        df.loc["ab", ["x", "r"]] *= df.at["ab", "s_nom"] / size
+    df.loc["ab", "s_nom"] = size
+    df["s_nom_extendable"] = False
+    return m
+
+
+def _cost(n):
+    _solve(n)
+    return float(n.objective)
+
+
+def _sized(kind="Line", **more):
+    n = _net(load=100.0, cheap=50.0)
+    n.loads_t.p_set["load"] = [100.0, 60.0]
+    n.remove("Line", "ab")
+    size = {"s_nom": 25.0, "s_nom_extendable": True, "s_nom_max": 400.0}
+    own = {"x": 10.0, "r": 9.0} if kind == "Line" else {"x": 0.1, "r": 0.02}
+    n.add(kind, "ab", bus0="a", bus1="b", **{**size, **own, **more})
+    return n
+
+
+@pytest.mark.parametrize("dear", [False, True], ids=["cheap line", "dear line"])
+@pytest.mark.parametrize("kind", ["Line", "Transformer"])
+@pytest.mark.parametrize("rating", [1.0, [0.7, 1.0]], ids=["", "hourly"])
+def test_a_sized_line_has_the_losses_of_its_size(kind, dear, rating):
+    """Of 25 MVA today. A cheap line is built larger than the load needs, because that saves losses."""
+    n = _sized(kind, capital_cost=20.0 if dear else 0.5)
+    n.c[kind].dynamic["s_max_pu"]["ab"] = rating
+    cost = _cost(n)
+    size = n.c[kind].static.at["ab", "s_nom_opt"]
+    paid = n.c[kind].static.at["ab", "capital_cost"]
+    built = _fixed(n, kind, size)
+    assert _cost(built) + paid * size == pytest.approx(cost, rel=2e-3)
+    loss = n.c[kind].dynamic["loss"]["ab"], built.c[kind].dynamic["loss"]["ab"]
+    assert loss[0].tolist() == pytest.approx(loss[1].tolist(), rel=0.03)
+    needed = max(100.0 / r for r in (n.c[kind].dynamic["s_max_pu"]["ab"]))
+    assert dear or size > 1.3 * needed
+    # No other size is cheaper.
+    for other in (0.6, 0.8, 0.95, 1.05, 1.25, 2.0):
+        if size * other <= 400.0:
+            there = _cost(_fixed(n, kind, size * other)) + paid * size * other
+            assert there >= cost * (1 - 2e-3)
+
+
+def test_a_sized_line_held_at_a_size_has_the_losses_of_that_size():
+    n = _sized(s_nom_min=200.0, capital_cost=1.0)
+    n.lines["s_nom_max"] = 200.0
+    _solve(n)
+    assert _loss(n)[0] == pytest.approx(
+        _loss(_solved(_fixed(n, "Line", 200.0)))[0], rel=0.03
+    )
+
+
+def _solved(n):
+    _solve(n)
+    return n
+
+
+def test_a_line_of_size_0_keeps_its_typed_resistance():
+    n = _sized(s_nom=0.0, capital_cost=1.0)
+    _solve(n)
+    flow = n.lines_t.p0["ab"] + _loss(n)
+    assert _loss(n)[0] == pytest.approx(9 / 220**2 * flow[0] ** 2, rel=0.05)
+
+
+def test_the_first_run_of_a_line_with_a_type_gives_what_the_second_gives():
+    """Its resistance comes from the type, and PyPSA fills it in during the solve."""
+    n = _net(load=100.0)
+    n.remove("Line", "ab")
+    kind = {"type": "Al/St 240/40 2-bundle 220.0", "length": 50.0, "s_nom": 400.0}
+    n.add("Line", "ab", bus0="a", bus1="b", **kind)
+    assert n.lines.at["ab", "r"] == 0.0
+    assert line_losses.touches(n, SolverConfig(transmission_losses=True))
+    _solve(n)
+    first = _loss(n).tolist()
+    _solve(n)
+    assert first == pytest.approx(_loss(n).tolist())
+    true = n.lines.at["ab", "r"] / 220**2 * n.lines_t.p0["ab"][0] ** 2
+    assert first[0] == pytest.approx(true, rel=0.15)
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_a_ring_with_losses_costs_what_it_costs_once_built(seed):
+    from services.solver.built_rings import Search
+    from tests.test_built_rings import _random
+
+    n = _random(seed, 2)
+    n.lines["r"] = 0.2 * n.lines["x"]
+
+    def solve():
+        got = n.optimize(solver_name="highs", transmission_losses=_compute_loss_atol(n))
+        return got
+
+    report = Search(n, n.snapshots, solve).run()
+    assert report.bound <= report.cost * (1 + 1e-6)
+    n.model.solver_model = None
+    m = n.copy()
+    paid = 0.0
+    for name in ("C0", "C1"):
+        size = float(n.lines.at[name, "s_nom_opt"])
+        paid += size * n.lines.at[name, "capital_cost"]
+        if size < 1e-3:
+            m.remove("Line", name)
+            continue
+        m.lines.loc[name, ["x", "r"]] *= m.lines.at[name, "s_nom"] / size
+        m.lines.loc[name, "s_nom"] = size
+        m.lines.loc[name, "s_nom_extendable"] = False
+    assert _cost(m) + paid == pytest.approx(report.cost, rel=3e-3)

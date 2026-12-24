@@ -581,8 +581,6 @@ def test_all_searches_of_a_run_share_one_time_limit(monkeypatch):
         {"ALL": {"sized": [["Line", 5]], "gap": 0.1, "more_as_entered": 0.1}},
         {"ALL": {"sized": [["Line", "ab"]], "gap": "big", "more_as_entered": 0.1}},
         {"ALL": {"sized": [["Line", "ab"]], "gap": [1], "more_as_entered": 0.1}},
-        {"ALL": {"old_losses": "ab"}},
-        {"ALL": {"old_losses": {"ab": 1}}},
     ],
 )
 def test_damaged_notes_in_a_file_say_nothing(damaged):
@@ -593,34 +591,14 @@ def test_damaged_notes_in_a_file_say_nothing(damaged):
 
 def test_long_names_and_many_entries_are_cut():
     n = _ring()
-    many = {f"{k}" * 90: {"old_losses": ["x" * 500] * 50} for k in range(1000, 1500)}
-    n.meta[built_rings.META_KEY] = many
+    entry = {
+        "sized": [["Line", "x" * 500]] * 50,
+        "gap": 0.0,
+        "more_as_entered": 0.0,
+        "not_tried": 0,
+        "prices_held": False,
+        "keeps_impedance": [],
+    }
+    n.meta[built_rings.META_KEY] = {f"{k}" * 90: entry for k in range(1000, 1500)}
     texts = built_rings.notes(n)
     assert len(texts) == 100 and max(map(len, texts)) < 800
-
-
-def test_the_results_name_a_sized_line_outside_a_ring_with_todays_losses(
-    install_network,
-):
-    def solved(**cfg):
-        m = install_network(n.copy())
-        status, _condition, log = _run(m, **cfg)
-        assert status == "ok", log[-3000:]
-        return m
-
-    n = _ring(r=1.0)
-    n.remove("Line", "ac")
-    cfg = {"transmission_losses": True}
-    done = solved(**cfg)
-    (note,) = built_rings.notes(done)
-    assert note.startswith("The losses of “ab” are those of the size it has today")
-    assert built_rings.notes(solved()) == []
-    # Entered as planned, the losses belong to the size.
-    size = done.lines.at["ab", "s_nom_opt"]
-    n.lines.loc["ab", ["x", "r"]] *= 50.0 / size
-    n.lines.loc["ab", "s_nom"] = size
-    n.lines.loc["ab", ["s_nom_min", "s_nom_max"]] = [0.995 * size, size]
-    assert built_rings.notes(solved(**cfg)) == []
-    # Held at one size, the solve has its impedance.
-    n.lines.loc["ab", ["s_nom_min", "s_nom_max"]] = 2 * size
-    assert built_rings.notes(solved(**cfg)) == []

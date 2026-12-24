@@ -1627,8 +1627,7 @@ def run_simulation(
 
                             status, condition = _built_rings.size(
                                 network, network.snapshots, _solve_once, phase,
-                                rounding=_built_rings.rounding(network, config, merged_solver_options),
-                                losses=bool(config.transmission_losses))
+                                rounding=_built_rings.rounding(network, config, merged_solver_options))
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         # Same post-solve diagnostics the myopic path emits,
                         # so full-horizon LPs are equally inspectable. Passes
