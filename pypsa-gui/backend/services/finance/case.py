@@ -91,6 +91,12 @@ class TemplateLine:
     # generator of), set by the adapter from the contract's parties: revenue in every year, also
     # one it loses, so never an asset cost in the LCOE (E5-01). A bought PPA has the same stream.
     sale: bool = False
+    # A product the site buys (an ammonia buy-in, the comparison site's hydrogen): a saving of it
+    # is value, while a saving of the units' own fuel lowers the cost of the electricity (E5-02).
+    product: bool = False
+    # The O&M or fuel of an owner's unit that makes no electricity (a boiler, an electrolyser):
+    # its saving is value and no lower cost of the electricity (E5-02).
+    other_output: bool = False
     # The line's own money year (None = its template's): P2 indexes contract
     # prices to the period year but not tariffs, connection fees, export
     # prices or costs, so a multi-period adapter states those in the base year
@@ -157,6 +163,10 @@ class Template:
     # Generation per asset in this operating year (MWh), before degradation:
     # PTC and LCOE read it.
     energy_mwh: dict[str, float] = field(default_factory=dict)
+    # The owner's ELECTRICITY per unit in this year (MWh, before degradation), Links that make it
+    # included; a unit's None = not known. The LCOE reads it (E5-02), the PTC `energy_mwh`.
+    # None: a hand case, whose `energy_mwh` is electricity.
+    electricity_mwh: dict[str, float | None] | None = field(default=None, kw_only=True)
     # The money year of the lines (None = the case's base year). Keyword-only,
     # so a positional `energy_mwh` never binds here (WP4.1 review round 2 #2).
     money_year: int | None = field(default=None, kw_only=True)
@@ -658,6 +668,16 @@ class FinanceCase:
     # Empty for a single party, and then left out of the case hash; read by
     # the report.
     party_scope: tuple[tuple[str, str | None], ...] = ()
+    # The owner's equipment that makes another product (an electrolyser, a tank), bought in this
+    # case or using more energy than on the comparison site, if there is one: no LCOE then
+    # (E5-02, BC-LCOE-2). Not equipment that only stores electricity.
+    product_equipment: tuple[str, ...] = field(default=(), kw_only=True)
+    # Why the electricity of a unit is None in the templates (`added_energy.OUTPUT_KIND_UNKNOWN` or
+    # `FUEL_MIXED`); a unit not named has no solved output.
+    unknown_output: dict[str, str] = field(default_factory=dict, kw_only=True)
+    # The share of each generating unit's capacity the comparison site lacks (E5-02: 1 a new
+    # unit, 0 one it has). A unit not named is new: the analytic comparison site has none.
+    new_capacity_share: dict[str, float] = field(default_factory=dict, kw_only=True)
 
 
 def cod_year_of(case: FinanceCase, name: str, cod_year: int) -> int:

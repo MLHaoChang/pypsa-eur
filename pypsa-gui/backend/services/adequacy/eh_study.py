@@ -30,6 +30,8 @@ import queue
 import threading
 from typing import Any, Iterable
 
+import numpy as np
+
 from models.energy_hub import (
     DEFAULT_EH_BUDGET_SOLVES,
     DEFAULT_EH_FMEA_TOP_N,
@@ -283,7 +285,7 @@ def _stage_ens_solve(st: _Study) -> None:
                        "network under the pack overlay")
             # The island rows' own hint: which event the site cannot hold, and by how much.
             from services.solver.island import island_shortfalls, shortfall_line
-            for sh in island_shortfalls(getattr(st.network, "_island_facts", None)):
+            for sh in island_shortfalls(getattr(st.network, "_island_facts", None), idle=True):
                 reason += f" — {shortfall_line(sh)}"
         st.failed_reason = reason
         st.mark("ens_solve", "failed", note=reason, solves_charged=1)
@@ -339,25 +341,16 @@ def _stage_ens_solve(st: _Study) -> None:
     # request picks the import Links, as its pack did (template-e2e 61).
     st.sections["sizing"] = (
         "ok", report_mod.sizing_summary_from_network(network, st.request), None)
-    # P5: TEA/LCOE from cost ÷ (demand − ENS).
-    ens_for_tea = float(ens_mwh) if ens_mwh is not None else None
-    served = report_mod.served_energy_mwh_from_network(
-        network, ens_mwh=ens_for_tea)
-    if served is None and isinstance(metrics, dict):
-        dem = metrics.get("demand_mwh")
-        ens = metrics.get("ens_mwh")
-        if dem is not None and ens is not None:
-            served = max(0.0, float(dem) - float(ens))
-    if served is None and ens_cap is not None \
-            and cap_mwh and float(cap_mwh) > 0 and ens_mwh is not None:
-        demand = float(cap_mwh) / (float(ens_cap) / 1e4)
-        served = max(0.0, demand - float(ens_mwh))
+    # P5: the cost per MWh from cost ÷ (demand − ENS).
+    served, no_energy = report_mod.served_electricity_mwh(
+        network, cfg, captured=sink.get("last_lost_load"))
     # LCOH (master PR #53): priced on the solved private copy, flagged —
     # never zeroed — when there is no electrolyser or it never ran.
     tea_block = report_mod.compute_tea(
-        cost_eur=st.cost_at_target, served_energy_mwh=served,
+        cost_eur=st.cost_at_target, served_energy_mwh=served, no_energy=no_energy,
         network=network, cfg=cfg)
-    if tea_block.lcoe_eur_per_mwh is not None:
+    if any(v is not None for v in (tea_block.lcoe_eur_per_mwh, tea_block.lcoh_eur_per_kg,
+                                   tea_block.lcoa_eur_per_t)):
         st.sections["tea"] = ("ok", tea_block.model_dump(mode="json"), None)
     else:
         st.sections["tea"] = ("not_established",
@@ -413,6 +406,30 @@ def _max_mttr(frozen) -> float:
               for f in p.feeders]
     mttrs = [m for m in mttrs if math.isfinite(m)]
     return max(mttrs) if mttrs else 0.0
+
+
+def _holds_stores(inputs, zonal) -> bool:
+    """Whether the draws hold a battery or a tank, in the hub or in a grid area."""
+    grids = [area.grid for area in (getattr(zonal, "areas", None) or ())]
+    return bool(inputs.storage) or any(g is not None and g.storage for g in grids)
+
+
+def repair_note(inputs, max_mttr: float, stores: bool) -> str | None:
+    """What a repair longer than the hours one period models does to the figures, or None. The refusal above it compares
+    with the weighted horizon, so a week that stands for a year passes it (issue 32: a note, not a refusal).
+    ``stores``: ``_holds_stores``."""
+    n = np.asarray(inputs.residual).size
+    step = np.ones(n) if inputs.step_h is None else np.asarray(inputs.step_h, dtype=float)
+    blocks = inputs.periods or (("ALL", 0, n),)
+    modelled = min(float(step[a:b].sum()) for _label, a, b in blocks)
+    if max_mttr <= modelled:
+        return None
+    note = (f"The longest repair ({max_mttr:,.0f} h) is longer than the {modelled:,.0f} h modelled at a time. "
+            "It is cut off at the end")
+    if stores:
+        return (note + ", and batteries and tanks start full again. The hours without supply can come out too low"
+                + ("; a full year avoids this." if max_mttr <= 8760 else "."))
+    return note + ". The yearly hours stay right on average."
 
 
 def min_draws_to_resolve(resolution_floor_h, n_samples,
@@ -619,6 +636,7 @@ def _stage_mc_certify(st: _Study) -> None:
             mc_mod.transition_probs(q, mttr, name=name)
         except ValueError as exc:
             return _not_established(str(exc), dict(disclosure))
+    stores = _holds_stores(inputs, zonal)
     horizon_years = float(inputs.nyears)
     if not horizon_years > 0:
         return _not_established(
@@ -678,6 +696,7 @@ def _stage_mc_certify(st: _Study) -> None:
     from services.adequacy.lole_verdict import deciding_outages
     from services.adequacy.rare_outages import (
         expected_pocket_outages,
+        expected_state_outages,
         rare_text,
         with_rare_outages,
     )
@@ -685,6 +704,9 @@ def _stage_mc_certify(st: _Study) -> None:
     sampled_hub = (dataclasses.replace(inputs, pockets=mc_pockets)
                    if mc_pockets else inputs)
     pocket_draws = expected_pocket_outages(sampled_hub, res.get("n_samples") or 0)
+    # E4-06: the same per combination of feeders out, where their MW are known.
+    state_draws = expected_state_outages(
+        sampled_hub, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
     try:
         res = cf.compose(res, list(frozen.critical_pockets or []),
                          weights=inputs.weights, periods=inputs.periods)
@@ -692,7 +714,8 @@ def _stage_mc_certify(st: _Study) -> None:
         # closed-form figure on the interval's upper end, not a bare [0, 0].
         res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
                                weights=inputs.weights, periods=inputs.periods,
-                               years=horizon_years, expected=pocket_draws)
+                               years=horizon_years, expected=pocket_draws,
+                               expected_states=state_draws)
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
 
@@ -712,7 +735,8 @@ def _stage_mc_certify(st: _Study) -> None:
                 draws=draws, max_draws=draws, seed=st.mc_seed, stop_event=st.stop_event)
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
-                                years=horizon_years, expected=pocket_draws)
+                                years=horizon_years, expected=pocket_draws,
+                                expected_states=state_draws)
 
     def _passes(r):
         return certification_verdict(
@@ -802,6 +826,10 @@ def _stage_mc_certify(st: _Study) -> None:
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),
         **disclosure,
+        # Only when there is one: a study without it keeps the keys it had.
+        # ``repair_low``: the figure can come out too low, so the note is a warning.
+        **({"repair_note": repairs, **({"repair_low": True} if stores else {})}
+           if (repairs := repair_note(inputs, max_mttr, stores)) else {}),
         "verdict": verdict,
         "met_on_mean": met,
         "confident": confident,
@@ -1801,7 +1829,8 @@ def _run_eh_study(
 
     tea_obj = None
     tea_sec = sections.get("tea")
-    if tea_sec and tea_sec[0] == "ok" and isinstance(tea_sec[1], dict):
+    # A block without a figure still says why it has none.
+    if tea_sec and tea_sec[0] in ("ok", "not_established") and isinstance(tea_sec[1], dict):
         from models.energy_hub import TeaBlock
         tea_obj = TeaBlock.model_validate(tea_sec[1])
 

@@ -442,7 +442,8 @@ def test_only_a_case_with_a_dated_write_off_reads_out_of_date(pack, classes, mov
     }
     finance = {"tax_pack_id": pack, "depreciation_class_by_asset": classes}
     rules = case_rules(commercial, finance)
-    assert rules == ({"write_off": 1} if moved else {})
+    # `lcoe` marks every case with a commercial config (E5-02).
+    assert rules == {"lcoe": 2, **({"write_off": 1} if moved else {})}
     base = dict(finance=finance, commercial=commercial, dispatch="d0", packs={})
     assert assumptions_digest(**base)[1].get("case_rules", {}) == rules
 
