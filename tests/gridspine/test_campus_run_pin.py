@@ -29,7 +29,7 @@ import yaml
 
 #: Files a run gains with the ratings work; everything else is pinned.
 NEW_FILES = {"campus_lf_line.csv", "campus_load_demands.csv"}
-_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256", "load_demands")}
+_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256", "load_demands", "branch_years")}
 
 
 def _canon(x):
