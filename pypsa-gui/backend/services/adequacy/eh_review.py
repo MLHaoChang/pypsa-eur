@@ -75,6 +75,9 @@ def _assumed(cert: dict) -> dict | None:
     return {"good_h_per_year": hours("good_case"),
             "bad_h_per_year": None if said.get("cause") == "no_bad_end" else hours("bad_case"),
             "text": _stored_text(said.get("text"), 2000) or None, "figure": _stored_text(said.get("figure"), 200),
+            **({"period": hours_period, "good_period": good_period}
+               if (hours_period := _stored_text(said.get("period"), 40))
+               and (good_period := _stored_text(said.get("good_period"), 40)) else {}),
             "notes": [x for v in (notes[:10] if isinstance(notes, list) else []) if (x := _stored_text(v, 1000))]}
 
 

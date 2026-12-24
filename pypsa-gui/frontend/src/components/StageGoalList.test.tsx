@@ -5,6 +5,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { EhReferenceDesignReport, EhStage, McGoalVerdict } from '../api/simulation'
 import { certificationHeadline } from '../pages/results/EhReferenceDesignPanel'
+import { stagesNote } from '../pages/results/assumedData'
 import { mcGoalText } from '../pages/results/McPanel'
 import { averageLole, readStages, STAGES_UNREADABLE } from '../utils/stageGoal'
 import { StageGoalList } from './StageGoalList'
@@ -20,6 +21,14 @@ describe('a staged plan against its goal (E4-11)', () => {
       '2030 (5 years): 0 h/yr [0.00–0.00], goal reached',
       '2035 (10 years): 4.38 h/yr [4.38–4.38], goal missed (worst)',
     ])
+  })
+
+  it('says under the list whose hours it shows, only when the study does', () => {
+    const note = stagesNote({ assumed_ranges: { stages_note: 'These hours are for the bad case.' } })
+    const { rerender } = render(<StageGoalList stages={stages} worst={stages[1]} goal note={note} />)
+    expect(screen.getByTestId('stage-goal-note').textContent).toBe('These hours are for the bad case.')
+    rerender(<StageGoalList stages={stages} worst={stages[1]} goal note={stagesNote({ assumed_ranges: { stages_note: 5 } })} />)
+    expect(screen.queryByTestId('stage-goal-note')).toBeNull()
   })
 
   it('never rounds a small shortfall to zero, and says when a period was not judged', () => {

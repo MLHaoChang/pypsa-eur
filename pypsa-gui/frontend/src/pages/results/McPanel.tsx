@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { StageGoalList } from '../../components/StageGoalList'
+import { stagesNote } from './assumedData'
 import { AssumedDataLines } from './AssumedDataLines'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Dices, Square } from 'lucide-react'
@@ -731,7 +732,7 @@ export function McPanel() {
                   )}
                 </span>
               )}
-              <StageGoalList stages={result?.goal?.stages} worst={result?.goal?.worst_stage} goal />
+              <StageGoalList stages={result?.goal?.stages} worst={result?.goal?.worst_stage} goal note={stagesNote(result)} />
               {result?.goal && (
                 <span data-testid="mc-fleet-note" className="text-[10px] text-muted self-end">
                   {MC_FLEET_NOTE}

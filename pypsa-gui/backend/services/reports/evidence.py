@@ -46,6 +46,7 @@ from services.adequacy.study_report import (
     SECTION_ORDER,
 )
 from services.adequacy.eh_report import CONNECTION_TOL_MW
+from services.adequacy.eh_review import _stored_text
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, finite, read_stages
 from services.flow_service import OFF_GRID_WORDS
 from services.reports import formatting as F
@@ -539,6 +540,10 @@ def _stage_rows(payload: dict) -> list[tuple[str, str]]:
         return [("Periods", STAGES_UNREADABLE)]
     stages, worst = read
     worst = worst and worst["period"]
+    # On assumed failure data the hours are one case's; the report's ranges stand without brackets.
+    said = payload.get("assumed_ranges")
+    note = said.get("stages_note") if isinstance(said, dict) else None
+    note = _stored_text(note, 300).replace(" in brackets", "") if stages else ""
     return [
         (f"Period {s.get('period')}" + (" (worst, gives the verdict)" if s.get("period") == worst else ""),
          f"{F.fmt_number(s.get('lole_h_per_year'), unit='h/yr', digits=2)}, "
@@ -546,7 +551,7 @@ def _stage_rows(payload: dict) -> list[tuple[str, str]]:
          f"over {s['years']:.3g} {'year' if s['years'] == 1 else 'years'}"
          + (f": {_GOAL_WORDS.get(s['verdict'], 'not checked')}" if s.get("verdict") else ""))
         for s in stages
-    ]
+    ] + ([("Periods, on assumed failure data", note)] if note else [])
 
 
 def _t_certification(payload: dict) -> EvidenceTable:

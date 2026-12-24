@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AssumedDataLines } from './AssumedDataLines'
-import { readAssumedData } from './assumedData'
+import { readAssumedData, stagesNote } from './assumedData'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
 import { SizedDesignTable } from './SizedDesignTable'
@@ -1881,7 +1881,7 @@ export function EhReferenceDesignPanel() {
                             : ''}
                         </span>
                       </span>
-                      <StageGoalList stages={certification.stages} worst={certification.worst_stage} goal={cert?.target != null} />
+                      <StageGoalList stages={certification.stages} worst={certification.worst_stage} goal={cert?.target != null} note={stagesNote(certification)} />
                       {certification.eue_mwh != null && (
                         <span data-testid="eh-certification-eue">
                           <span className="text-muted">EUE </span>

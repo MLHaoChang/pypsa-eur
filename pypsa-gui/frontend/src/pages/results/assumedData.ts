@@ -5,18 +5,30 @@ const field = (v: unknown, k: string): unknown => (v && typeof v === 'object' ? 
 
 /** The shortfall of both cases, for a figure to show; `bad` is null where no bad case
  *  is published or entered. Null without assumed failure data. */
-export interface AssumedCases { good: number; bad: number | null; verdict: string | null }
+export interface AssumedCases {
+  good: number; bad: number | null; verdict: string | null
+  /** Both cases miss the goal, in these two periods: the good case's first. */
+  missedIn?: [string, string]
+}
 export function assumedCases(said: EhAssumedRanges | null | undefined, verdict: string | null | undefined): AssumedCases | null {
   const good = said?.good_h_per_year
   const bad = said?.bad_h_per_year
   if (typeof good !== 'number') return null
-  if (typeof bad === 'number') return { good, bad, verdict: verdict ?? null }
+  if (typeof bad === 'number') {
+    return { good, bad, verdict: verdict ?? null,
+      ...(said?.good_period && said.period ? { missedIn: [said.good_period, said.period] as [string, string] } : {}) }
+  }
   // A reached goal always has a bad case: without one it cannot be read, and the single figure stands.
   return verdict === 'pass' ? null : { good, bad: null, verdict: verdict ?? null }
 }
 /** The case the verdict goes by: the bad one when the goal is reached, the good one when it is missed, none when undecided. */
 export function decidingCase(c: AssumedCases): number | null {
   return c.verdict === 'pass' ? c.bad : c.verdict === 'fail' ? c.good : null
+}
+
+/** The server's line on whose hours the list of periods shows; null without assumed failure data. */
+export function stagesNote(payload: unknown): string | null {
+  return text(field(field(payload, 'assumed_ranges'), 'stages_note'))
 }
 
 /** The sentences of a stored certification on assumed and missing failure data. A study can come from an imported

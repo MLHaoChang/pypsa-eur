@@ -6,7 +6,7 @@ import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../h
 import { averageLole, judgedLole } from '../../utils/stageGoal'
 import { StageGoalList } from '../../components/StageGoalList'
 import { CORRECTED_REASON, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
-import { assumedCases } from './assumedData'
+import { assumedCases, stagesNote } from './assumedData'
 import { ReliabilityBullet } from '../hubDesign/cards/ResultsHeadline'
 import { loleCi } from '../hubDesign/cards/ResultsCard'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
@@ -37,7 +37,8 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
         <ResultState state="not_run" reason="The reliability study has not run. Run it to compare the expected shortfall (h/yr) with the goal." />
       )}
       <StageGoalList stages={report?.sections?.certification?.payload?.stages}
-        worst={report?.sections?.certification?.payload?.worst_stage} goal={target != null} />
+        worst={report?.sections?.certification?.payload?.worst_stage} goal={target != null}
+        note={stagesNote(report?.sections?.certification?.payload)} />
       {lole != null && corrected && (
         <p data-testid="ram-summary-corrected" className="text-[11px] text-warn">{forStudy(study, CORRECTED_REASON)}</p>
       )}

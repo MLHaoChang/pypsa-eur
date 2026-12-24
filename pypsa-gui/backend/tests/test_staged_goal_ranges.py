@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from services.adequacy import range_text
 from services.adequacy import assumed_ranges as A
 from services.adequacy import range_certificate as R
 from services.adequacy.eh_review import review_report
@@ -165,6 +166,58 @@ def test_the_certificate_names_the_period_and_its_hours_in_both_cases(monkeypatc
     summary = review_report(report)["summary"]
     assert summary["verdict"] is None
     assert "assumed_ranges" not in summary and "no_failure_data" not in summary
+
+
+BOTH = (
+    "These hours are for the bad case of the assumed failure data. The ranges in brackets run from the good case to "
+    "the bad case."
+)
+
+
+@pytest.mark.parametrize("study", ["certificate", "check"])
+def test_both_cases_miss_in_different_periods(monkeypatch, study):
+    """A missed goal never shows hours that reach it (UX (68))."""
+    if study == "check":
+        said = _checked(_metrics(y2030=9.0, y2035=1.0), _metrics(y2030=1.0, y2035=8.0))[
+            2
+        ]
+    else:
+        ends = _case(y2030=9.0, y2035=1.0), _case(y2030=1.0, y2035=8.0)
+        p = _certified(monkeypatch, *ends, "fail", None)
+        said = p["assumed_ranges"]
+        report = {
+            "sections": {"certification": {"payload": {**p, "target_lole_h": GOAL}}}
+        }
+        shown = review_report(report)["summary"]["assumed_ranges"]
+        assert (shown["good_period"], shown["period"]) == ("2035", "2030")
+        assert (shown["good_h_per_year"], shown["bad_h_per_year"]) == (8.0, 9.0)
+    assert (said["good_period"], said["period"]) == ("2035", "2030")
+    assert said["good_case"]["lole_h_per_year"] == pytest.approx(8.0)
+    assert (
+        said["figure"]
+        == "8 h a year in 2035 in the good case, 9 in 2030 in the bad case"
+    )
+    assert said["stages_note"] == BOTH.split(" The ranges")[0]
+
+
+def test_the_list_of_periods_says_whose_hours_it_shows(monkeypatch):
+    from services.reports.evidence import _stage_rows
+
+    ends = _case(y2030=1.0, y2035=5.0), _case(y2030=0.6, y2035=4.0)
+    p = _certified(monkeypatch, *ends, "fail", None)
+    said = p["assumed_ranges"]
+    assert "good_period" not in said and said["stages_note"] == BOTH
+    assert said["figure"] == "4 h a year even in the good case, in the 2035 period"
+    assert _stage_rows(p)[-1] == (
+        "Periods, on assumed failure data",
+        BOTH.replace(" in brackets", ""),
+    )
+    p["assumed_ranges"]["stages_note"] = ["not a text"]
+    assert len(_stage_rows(p)) == 2
+    without = {**said, "units": [{**said["units"][0], "bad": None}]}
+    assert range_text.stages_note(without) == (
+        BOTH + " Where there is no bad case, the good case is used."
+    )
 
 
 def test_supply_without_failure_data_leaves_no_period_reached(monkeypatch):

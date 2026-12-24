@@ -4,7 +4,7 @@
 // shows. "Show the engineering detail" goes to that panel; "Download report (.docx)" is the Guided way
 // to the document.
 import { AssumedDataLines } from '../../results/AssumedDataLines'
-import { assumedCases } from '../../results/assumedData'
+import { assumedCases, stagesNote } from '../../results/assumedData'
 import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
@@ -207,6 +207,7 @@ export function ResultsCard() {
     period: summary.worst_stage?.period ?? null,
     stages: report ? certificationPayload(report)?.stages : null,
     worstStage: report ? certificationPayload(report)?.worst_stage : null,
+    stagesNote: report ? stagesNote(certificationPayload(report)) : null,
     target: summary.target_lole_h ?? null,
     horizonYears: horizonYearsOf(report),
     stale,

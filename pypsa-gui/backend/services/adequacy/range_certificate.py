@@ -232,9 +232,16 @@ def check(bad: dict, run, units: dict, *, alike: dict, goal_of, inputs, stop_eve
     said = _said(
         found,
         units,
-        _figures(good["lole_hours"], good["lole_ci"], years, at_good, goal),
-        _figures(bad["lole_hours"], bad["lole_ci"], years, at_bad, goal),
+        _figures(
+            good["lole_hours"],
+            good["lole_ci"],
+            years,
+            at_good,
+            _good_period(at_good, goal),
+        ),
+        _figures(bad["lole_hours"], bad["lole_ci"], years, at_bad, _period(goal)),
         period=_period(goal),
+        good_period=_good_period(at_good, goal),
         verdict={"pass": "pass", "miss": "fail"}.get(goal["verdict"], "inconclusive")
         if goal
         else None,
@@ -365,6 +372,7 @@ def _certify(st, once, fixed_plan) -> None:
     judged = {"verdict": verdict, "worst_stage": case.get("worst_stage")}
     judged.update(_stages(found, at_bad, good, judged, "inconclusive"))
     payload.update({k: judged[k] for k in ("stages", "worst_stage") if k in judged})
+    good_period = _good_period(good, judged)
     payload.update(
         verdict=verdict,
         confident=payload["confident"]
@@ -373,15 +381,18 @@ def _certify(st, once, fixed_plan) -> None:
         assumed_ranges=_said(
             found,
             units,
-            _figures(good["lole_h_per_horizon"], good["lole_ci"], years, good, payload),
+            _figures(
+                good["lole_h_per_horizon"], good["lole_ci"], years, good, good_period
+            ),
             _figures(
                 payload["lole_h_per_horizon"],
                 found.bad_ci or payload["lole_ci"],
                 years,
                 at_bad,
-                payload,
+                _period(judged),
             ),
-            period=_period(payload),
+            period=_period(judged),
+            good_period=good_period,
             verdict=verdict,
             # The certificate counts no stored common-cause group; an import's own event is not one of machines.
             shared=False,
@@ -420,9 +431,19 @@ def _period(judged: dict | None) -> str | None:
     return ((judged or {}).get("worst_stage") or {}).get("period")
 
 
-def _figures(lole: float, ci, years: float, case=None, judged=None) -> dict:
-    """The shortfall of one case; of a staged plan, that in the period ``judged`` names."""
+def _good_period(good, judged: dict | None) -> str | None:
+    """The period the good case's hours are for: ``judged``'s own, or the good case's worst where both cases miss
+    the goal in different periods, so that a missed goal never shows hours that reach it."""
     period = _period(judged)
+    rows = {s["period"]: s["verdict"] for s in (good or {}).get("stages") or ()}
+    missed = ("fail", "miss")
+    if judged and judged["verdict"] in missed and rows.get(period) not in missed:
+        return _period(good)
+    return period
+
+
+def _figures(lole: float, ci, years: float, case=None, period=None) -> dict:
+    """The shortfall of one case; of a staged plan, that in ``period``."""
     for s in (case or {}).get("stages") or ():
         if s["period"] == period:
             return {k: s[k] for k in ("lole_h_per_year", "lole_ci_h_per_year")}
@@ -441,6 +462,7 @@ def _said(
     verdict,
     shared: bool,
     period=None,
+    good_period=None,
 ) -> dict:
     """What a result says of its assumed ranges, beside the verdict."""
     said = {
@@ -453,12 +475,14 @@ def _said(
         "deciding": [[name for _c, name in group] for group in found.deciding],
         "every_mix": found.proven,
         **({"period": period} if period else {}),
+        **({"good_period": good_period} if good_period != period else {}),
     }
     return {
         **said,
         "text": range_text.verdict_text(verdict, said),
         "figure": range_text.figure(verdict, said),
         "notes": range_text.notes(verdict, said, shared=shared),
+        **({"stages_note": range_text.stages_note(said)} if period else {}),
     }
 
 

@@ -192,7 +192,7 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
   assumed?: AssumedCases | null
 }) {
   const lole = assumed ? decidingCase(assumed) ?? assumed.good : figure
-  const range: [number, number] | null = !assumed ? runs : assumed.bad == null ? null : [assumed.good, assumed.bad]
+  const range: [number, number] | null = !assumed ? runs : assumed.bad == null || assumed.missedIn ? null : [assumed.good, assumed.bad]
   const undecided = noFailureData || (assumed != null && decidingCase(assumed) == null)
   const top = Math.max(lole, target ?? 0, range?.[1] ?? 0) * 1.2 || 1
   const x = (v: number) => `${Math.min(100, (v / top) * 100)}%`
@@ -206,7 +206,9 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
   // A range that rounds to one value says nothing: it is left out, line and words.
   const ci = range && words(range[0]) !== words(range[1]) ? range : null
   const shown = undecided && ci ? `${words(ci[0])} to ${words(ci[1])}` : words(lole)
-  const title = target != null
+  const title = assumed?.missedIn && assumed.bad != null
+    ? `Goal missed in both cases, in different periods: ${words(assumed.good)} in ${assumed.missedIn[0]} in the good case, ${words(assumed.bad)} in ${assumed.missedIn[1]} in the bad case`
+    : target != null
     ? `Expected shortfall ${shown}${period ? ` in the ${period} period` : ''}, goal ${goalWords(target)}`
     : `Expected shortfall ${shown}${period ? ` in the ${period} period` : ''}, no goal set`
   // The band is not the only cue: the result is also said in words (UX 23, 7).
@@ -345,7 +347,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
           stale={reliability.stale === true} freshnessUnknown={freshnessUnknown}
           feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} noFailureData={reliability.noFailureData === true} assumed={reliability.assumed} period={reliability.period} />
       )}
-      <StageGoalList stages={reliability.stages} worst={reliability.worstStage} goal={reliability.target != null} />
+      <StageGoalList stages={reliability.stages} worst={reliability.worstStage} goal={reliability.target != null} note={reliability.stagesNote} />
     </section>
   )
 }

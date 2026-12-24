@@ -57,6 +57,8 @@ export interface ChapterInputs {
   grid: { campus: CampusState | null; notHub: boolean; count?: GridReadinessCount | null }
   reliability: { /** The period of a staged plan the hours are for, and all of them (E4-11). */
                  period?: string | null; stages?: EhStage[] | null; worstStage?: EhStage | null
+                 /** Whose hours the list of periods shows, on assumed failure data. */
+                 stagesNote?: string | null
                  hasResults: boolean; running: boolean; lole: number | null; target: number | null
                  verdict: 'pass' | 'fail' | 'inconclusive' | null
                  /** The project has its own solve; `false` marks the figure as the study's alone (G5). */
@@ -238,9 +240,11 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
   }
   const verdict = r.verdict === 'pass' ? 'Certified' : r.verdict === 'fail' ? 'Not certified'
     : r.verdict === 'inconclusive' ? 'Not decided' : null
+  // Both cases miss the goal in different periods: the figure is the good case's, so its period is too.
+  const period = r.assumed?.missedIn?.[0] ?? r.period
   const basis = r.target == null ? 'No goal set'
-    : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr${r.period
-      ? ` in every period. This is the ${r.period} period${r.verdict === 'pass' ? ', the highest' : ', the worst one'}` : ''}`
+    : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr${period
+      ? ` in every period. This is the ${period} period${r.verdict === 'pass' ? ', the highest' : ', the worst one'}` : ''}`
   // Which engine made the figure (UX review N10): Expert's other panels name theirs.
   const hours = r.horizonYears != null && isFinite(r.horizonYears) && r.horizonYears > 0
     ? Math.round(r.horizonYears * 8760) : null
