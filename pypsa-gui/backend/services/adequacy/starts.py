@@ -382,6 +382,11 @@ class Run:
             np.flatnonzero([x in p.units for x in names])
             for p in getattr(inputs, "parts", ())
         ]
+        self.of_section = [
+            np.flatnonzero([x in s.units for x in names])
+            for p in getattr(inputs, "parts", ())
+            for s in p.sections
+        ]
         self.running = self.blocked = None
 
     def start_block(self, first: int) -> None:
@@ -435,6 +440,9 @@ class Run:
             for j, mine in enumerate(self.of_part):
                 if mine.size:
                     self.pockets.part_t[j][h] -= lost[mine].sum(axis=0)
+            for i, mine in enumerate(self.of_section):
+                if mine.size:
+                    self.pockets.section_t[i][h] -= lost[mine].sum(axis=0)
         self.running = now
         out = lost.sum(axis=0)
         self.held = away & ~now & self.up[h]

@@ -219,3 +219,116 @@ def test_the_store_of_a_must_stay_on_section_waits_for_the_others():
     assert _lacks(x)[0] == 0.0
     # Without the hub's battery nothing else can give in the first two hours.
     assert _lacks(replace(x, storage=x.storage[:1]))[0] > 0.0
+
+
+def _least_with_section(parents, load, own, store, into, back, sec, top, feeder, back_mw):  # fmt: skip
+    """MW short at least, by a linear program, where the parts ``sec`` are a section of its own that takes at most
+    ``feeder`` MW at its part ``top`` and sends at most ``back_mw`` from there. The last part is the reference."""
+    from scipy.optimize import linprog
+
+    k, at = len(parents), {}
+    up = [k if x is None else x for x in parents]
+    rows, right, bounds = [], [], {("in",): (0, feeder), ("out",): (0, back_mw)}
+
+    def tree(tag, nodes, own_nodes, end, sign):
+        for j in nodes:
+            row = {}
+            if j in own_nodes:
+                row[tag, "store", j] = -1.0
+                bounds[tag, "store", j] = (0, store[j])
+            for c in nodes:
+                if c < k and up[c] in nodes and up[c] == j:
+                    row[tag, "take", c], row[tag, "send", c] = 1.0, -back[c]
+                if c == j and c < k and up[c] in nodes:
+                    row[tag, "take", c], row[tag, "send", c] = -into[c], 1.0
+            if j == end:
+                row[tag, "short"] = -1.0
+            if j == top:
+                row["in",], row["out",] = sign, -sign
+            rows.append(row)
+            right.append(own[j] - load[j] if j in own_nodes else 0.0)
+
+    every = set(range(k + 1))
+    tree("hub", every, every - sec, k, 1.0)
+    tree("section", sec, sec, top, -1.0)
+    names = sorted({x for row in rows for x in row}, key=str)
+    at = {x: i for i, x in enumerate(names)}
+    matrix = np.zeros((len(rows), len(names)))
+    for i, row in enumerate(rows):
+        for x, share in row.items():
+            matrix[i, at[x]] = share
+    got = linprog(
+        [float("short" in x) for x in names], A_ub=matrix, b_ub=right,
+        bounds=[bounds.get(x, (0, None)) for x in names],
+    )  # fmt: skip
+    assert got.status == 0
+    return got.fun
+
+
+@pytest.mark.parametrize("step", [None, 2.0])
+@pytest.mark.parametrize("feeders", ["in", "out", "one way", "small"])
+def test_a_must_stay_on_section_over_several_parts(feeders, step):
+    """Random sites whose section has losses inside. Its feeders all in or all out: short of exactly what a linear
+    program finds. Limited feeders: never of less."""
+    from services.adequacy.mc import PocketSpec, with_pockets
+
+    rng, one = np.random.default_rng(7), np.ones(1)
+    several = short = 0
+    for _ in range(90):
+        k = int(rng.integers(2, 6))
+        parents = [
+            None if j == k - 1 or rng.random() < 0.3 else int(rng.integers(j + 1, k))
+            for j in range(k)
+        ]
+        up = [k if x is None else x for x in parents]
+        top = int(rng.integers(1, k + 1))
+        sec = {top}
+        for j in reversed(range(k)):
+            if up[j] in sec and rng.random() < 0.7:
+                sec.add(j)
+        load, own = rng.uniform(0, 10, k + 1), rng.uniform(0, 9, k + 1)
+        store = np.where(rng.random(k + 1) < 0.6, rng.uniform(0.1, 4, k + 1), 0.0)
+        into = rng.uniform(0.8, 1.0, k)
+        back = np.where(rng.random(k) < 0.3, 0.0, rng.uniform(0.8, 1.0, k))
+        feeder, back_mw = {
+            "in": (1e3, 1e3), "out": (0.0, 0.0), "one way": (1e3, 0.0), "small": rng.uniform(0, 5, 2),
+        }[feeders]  # fmt: skip
+        x = MCInputs(
+            units=tuple(_unit(f"u{j}", own[j]) for j in range(k + 1)),
+            residual=np.full(1, load.sum()),
+            weights=np.full(1, step or 1.0),
+            periods=(("ALL", 0, 1),),
+            storage=tuple(_store(f"s{j}", store[j], 100.0) for j in range(k + 1) if store[j]),
+            parts=tuple(
+                LossyPart(
+                    f"p{j}", load[j : j + 1], (f"u{j}",), (f"s{j}",) if store[j] else (),
+                    into[j : j + 1], back[j : j + 1], parent=parents[j], buses=frozenset({f"b{j}"}),
+                )
+                for j in range(k)
+            ),
+            step_h=None if step is None else np.full(1, step),
+        )  # fmt: skip
+        pocket = PocketSpec(
+            name="ward", feeders=(("f", 0.0, 1.0),), load=sum(load[j] for j in sec) * one,
+            units=tuple(f"u{j}" for j in sec), stores=tuple(f"s{j}" for j in sec if store[j]),
+            buses=tuple(f"b{j}" for j in sec), loads=tuple((f"b{j}", load[j] * one) for j in sec),
+            feeder_mw=(feeder * one,), back_mw=(back_mw * one,),
+        )  # fmt: skip
+        mwh = _lacks(with_pockets(x, (pocket,)))[1] / (step or 1.0)
+        free = _best_case(parents, load, own, store, into, back)
+        least = _least_with_section(
+            parents, load, own, store, into, back, sec, top, feeder, back_mw
+        )
+        if feeders == "in":
+            assert mwh == pytest.approx(free, abs=1e-3)
+        elif feeders == "out":
+            assert mwh == pytest.approx(least, abs=1e-3)
+        else:
+            # Its own shortfall counts at its bus, so only whether anything is short compares.
+            assert mwh > 1e-6 or free < 1e-3
+            # What hangs on the section can feed it without its feeders, which the program doesn't know.
+            if not any(up[j] in sec for j in set(range(k)) - sec):
+                assert mwh >= least - 1e-3
+        several += len(sec) > 1
+        short += least > 1e-6
+    assert several > 30 and 20 < short

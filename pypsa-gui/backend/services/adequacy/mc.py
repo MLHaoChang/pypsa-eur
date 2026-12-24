@@ -292,6 +292,9 @@ class PocketSpec:
     certain: tuple = ()
     #: Its buses, for the losses of the part of the site it lies in (E4-41).
     buses: tuple = ()
+    #: ``load`` per bus, ``((bus, MW per step), ...)``, for a pocket that has a
+    #: loss inside and so lies in several parts.
+    loads: tuple = ()
     #: ``load`` with the most that its own cables lose while its feeders don't
     #: carry it (``lossy_run.inner_load``), None without any; and whether this
     #: run counts that: only the one for the upper end does.
@@ -1879,7 +1882,7 @@ class _PocketRun:
             cls = partial(PartRun, parts)
         pos = {u.name: i for i, u in enumerate(units)}
         groups = tuple(frozenset(pos[x] for x in p.units if x in pos)
-                       for p in (*pockets, *parts))
+                       for p in (*pockets, *parts, *(x for p in parts for x in p.sections)))
         cap_t, own_t = _sample_capacity(units, H, draws, seed, exclude=exclude,
                                         periods=periods, groups=groups,
                                         step_h=step_h, run_up=run_up, **shared)
@@ -1940,10 +1943,12 @@ class _PocketRun:
         self.export: list = []
         for k, p in enumerate(self.pockets):
             carried = self._carried(k, h)
-            gap = float(p.load[h]) - self.own_t[k][h].astype(np.float64)
+            own = self.own_t[k][h].astype(np.float64)
+            plain = float(p.load[h]) - own
+            gap = self._gap(k, h, plain)
             alone_gap = gap
             if p.counts_inner:
-                alone_gap = float(p.needs[h]) - self.own_t[k][h].astype(np.float64)
+                alone_gap = np.maximum(gap, float(p.needs[h]) - own)
             short = alone_gap > np.where(carried <= 0.0, SHORTFALL_TOL * p.counts_inner,
                                          carried + SHORTFALL_TOL)
             back, arrives = self._back(k, h)
@@ -1952,6 +1957,8 @@ class _PocketRun:
             alone = short | (lost > 0.0)
             deficit = deficit + np.where(short, carried - gap,
                                          lost + sent * (1.0 - arrives))
+            if gap is not plain:
+                deficit = deficit + np.where(alone, gap - plain, 0.0)
             self.own_def.append(np.where(short, alone_gap - carried, -lost))
             self.alone.append(alone)
             drawn = np.where(short, carried, np.maximum(gap, 0.0))
@@ -1961,6 +1968,11 @@ class _PocketRun:
             self.give.append(drawn + np.where(whole, back - sent, 0.0))
             self.export.append((np.where(whole, 0.0, back - sent), arrives))
         return deficit
+
+    def _gap(self, k: int, h: int, plain):
+        """MW the pocket lacks (above 0) or has left where its feeders end;
+        ``plain``: its load less its own units (``lossy_run``)."""
+        return plain
 
     def lacks(self, k: int, h: int):
         """MW the pocket's units have to give at least for its own load."""

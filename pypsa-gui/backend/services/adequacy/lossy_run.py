@@ -43,11 +43,24 @@ __all__ = [
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
+class Section:
+    """What of the must-stay-on section ``name`` lies in one part, where the
+    section lies in several. ``inner``: the way out of this part, towards the
+    reference, leads through the section as well."""
+
+    name: str
+    load: np.ndarray
+    units: tuple = ()
+    inner: bool = False
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
 class LossyPart:
     """A part of the site behind a loss. ``load``: its demand less what its
     must-take supply gives, MW per step (below 0: a surplus). ``units`` and
     ``stores`` by name. ``into`` and ``back``: ``losses.Part``'s. ``pockets``:
-    the must-stay-on pockets inside it, by name."""
+    the must-stay-on pockets inside it, by name; ``sections``: what of one that
+    lies in several parts is here."""
 
     name: str
     load: np.ndarray
@@ -56,6 +69,7 @@ class LossyPart:
     into: np.ndarray
     back: np.ndarray
     pockets: tuple[str, ...] = ()
+    sections: tuple[Section, ...] = ()
     buses: frozenset = frozenset()
     #: Its must-take supply, already taken off ``load``, by name.
     netted: tuple[str, ...] = ()
@@ -90,6 +104,9 @@ class LossyPart:
             into=self.into[index],
             back=self.back[index],
             worst=self.worst and tuple(x[index] for x in self.worst),
+            sections=tuple(
+                dataclasses.replace(x, load=x.load[index]) for x in self.sections
+            ),
         )
 
 
@@ -451,14 +468,36 @@ def with_part_pockets(parts, pockets) -> tuple:
     """``(parts, pockets)`` that know of each other. What a pocket in a part sends and draws loses the part's share,
     so its own (``back_eff``) must not be taken as well."""
     held = {}
+    split: dict = {}
+    for p in pockets:
+        here = [j for j, part in enumerate(parts) if part.buses & set(p.buses)]
+        centre = not set(p.buses) <= frozenset().union(*(parts[j].buses for j in here))
+        if len(here) + centre < 2:
+            continue
+        for j in here:
+            up = parts[j].parent
+            mine = [mw for bus, mw in p.loads if bus in parts[j].buses]
+            split.setdefault(j, []).append(
+                Section(
+                    p.name,
+                    sum(mine, np.zeros(len(p.load))),
+                    tuple(x for x in parts[j].units if x in p.units),
+                    centre if up is None else up in here,
+                )
+            )
     for j, part in enumerate(parts):
         for p in pockets:
             if p.buses and set(p.buses) <= part.buses:
                 held.setdefault(j, []).append(p.name)
     inside = {name for names in held.values() for name in names}
+    inside |= {x.name for found in split.values() for x in found}
     return (
         tuple(
-            dataclasses.replace(part, pockets=tuple(held.get(j, ())))
+            dataclasses.replace(
+                part,
+                pockets=tuple(held.get(j, ())),
+                sections=tuple(split.get(j, ())),
+            )
             for j, part in enumerate(parts)
         ),
         tuple(
@@ -512,10 +551,27 @@ class PartRun(_PocketRun):
         super().__init__(pockets, own_t[: len(pockets)], cuts, paths)
         self.parts = tuple(parts)
         self.part_t = own_t[len(pockets) :]
+        self.section_t = self.part_t[len(self.parts) :]
+        #: Per pocket in several parts what of it lies in each, ends first:
+        #: ``(part, place in ``section_t``, Section)``; and the part where it
+        #: counts while it is on its own (None: the reference).
+        self.split_up: dict = {}
+        at = {p.name: k for k, p in enumerate(pockets)}
+        found = [(j, x) for j, part in enumerate(self.parts) for x in part.sections]
+        for i, (j, x) in enumerate(found):
+            self.split_up.setdefault(at[x.name], []).append((j, i, x))
+        self.top = {
+            k: next((j for j, _i, x in mine if not x.inner), None)
+            for k, mine in self.split_up.items()
+        }
         self.holds = [
             [k for k, p in enumerate(pockets) if p.name in part.pockets]
             for part in parts
         ]
+        #: Per such pocket the run of its own parts while nothing else feeds it,
+        #: and those parts as in ``split_up``; the one where it counts is the
+        #: reference there.
+        self.inside = {k: self._inner_run(k) for k in self.split_up}
         #: MW that arrive in a part from a grid simulated beside the site.
         self.arrives: dict = {}
         #: Per part those that hang on it, directly or not, with the way there.
@@ -527,10 +583,29 @@ class PartRun(_PocketRun):
                 way.append(up)
                 up = parts[up].parent
 
+    def _inner_run(self, k: int) -> tuple:
+        places = [x for x in self.split_up[k] if x[0] != self.top[k]]
+        at = {j: n for n, (j, _i, _x) in enumerate(places)}
+        parts = [
+            dataclasses.replace(
+                self.parts[j],
+                stores=tuple(
+                    s for s in self.parts[j].stores if s in self.pockets[k].stores
+                ),
+                parent=at.get(self.parts[j].parent) if x.inner else None,
+                pockets=(),
+                sections=(),
+            )
+            for j, _i, x in places
+        ]
+        return PartRun(parts, (), [], ()), places
+
     def start_block(
         self, stores, start: int, end: int, *, any_series: bool, by_time: bool = False
     ):
         super().start_block(stores, start, end, any_series=any_series, by_time=by_time)
+        for run, _places in self.inside.values():
+            run.start_block(stores, start, end, any_series=any_series, by_time=by_time)
         names = _block_store_names(stores, start, end, any_series=any_series)
         self.in_part = np.array(
             [[x in p.stores for x in names] for p in self.parts], dtype=bool
@@ -542,7 +617,34 @@ class PartRun(_PocketRun):
         for k in self.holds[j]:
             own = float(self.pockets[k].load[h]) - self.own_t[k][h].astype(np.float64)
             net = net - own + self.net[k]
+        for k, mine in self.split_up.items():
+            for part, i, x in mine:
+                if part == j:
+                    net = net - np.where(self.alone[k], self._piece(i, x, h), 0.0)
+            if self.top[k] == j:
+                net = net + np.where(self.alone[k], self.net[k], 0.0)
         return net - self.arrives.get(j, 0.0)
+
+    def _piece(self, i: int, x: Section, h: int):
+        return float(x.load[h]) - self.section_t[i][h].astype(np.float64)
+
+    def _gap(self, k: int, h: int, plain):
+        """With what is lost between its own parts."""
+        if k not in self.split_up:
+            return plain
+        nets: dict = {None: plain}
+        for j, i, x in self.split_up[k]:
+            mine = self._piece(i, x, h)
+            nets[j] = nets.get(j, 0.0) + mine
+            nets[None] = nets[None] - mine
+        out = 0.0
+        for j, _i, x in self.split_up[k]:
+            if x.inner:
+                up = self.parts[j].parent
+                nets[up] = nets[up] + crossed(nets[j], self.into[j], self.back[j])
+            else:
+                out = out + nets[j]
+        return out + nets[None]
 
     def _through(self, h: int, nets) -> tuple:
         """``(nets, lost)``: ``nets`` with what the parts behind each bring or
@@ -557,9 +659,9 @@ class PartRun(_PocketRun):
         return nets, lost
 
     def split(self, h: int, deficit):
-        deficit = super().split(h, deficit)
         self.into = [float(p.into[h]) for p in self.parts]
         self.back = [float(p.back[h]) for p in self.parts]
+        deficit = super().split(h, deficit)
         self.nets, lost = self._through(
             h, [self._net(j, h) for j in range(len(self.parts))]
         )
@@ -604,16 +706,7 @@ class PartRun(_PocketRun):
     def dispatch(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d, order):
         left = np.repeat(p_nom[:, None], deficit.size, axis=1)
         self._alone_first(h, soc, left, p_nom, e_nom, eff_s, eff_d, order)
-
-        def work(need, power, share, limits):
-            before = soc.copy()
-            row, mw = limits
-            rest = _dispatch(
-                need, soc, power * share[:, None], e_nom, eff_s / share, eff_d * share,
-                order, (row, mw), (row, mw),
-            )  # fmt: skip
-            return rest, soc - before
-
+        work = self._work(soc, e_nom, eff_s, eff_d, order=order)
         rest, _slope = self._in_order(h, deficit, soc, left, eff_s, eff_d, work)
         return rest
 
@@ -623,8 +716,23 @@ class PartRun(_PocketRun):
         power, own_slope, unserved, short = self._alone_flow(
             h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy
         )
+        work = self._work(soc, e_nom, eff_s, eff_d, busy=busy)
+        rest, slope = self._in_order(h, deficit, soc, power, eff_s, eff_d, work)
+        return rest, slope + own_slope, unserved, short
 
-        def work(need, power, share, limits):
+    def _work(self, soc, e_nom, eff_s, eff_d, *, order=None, busy=None):
+        """``_in_order``'s ``work``: over a whole step with ``order``, else the
+        slopes within one."""
+
+        def step(need, power, share, limits):
+            before = soc.copy()
+            rest = _dispatch(
+                need, soc, power * share[:, None], e_nom, eff_s / share, eff_d * share,
+                order, limits, limits,
+            )  # fmt: skip
+            return rest, soc - before
+
+        def slopes(need, power, share, limits):
             _row, mw = limits
             args = e_nom, eff_s / share, eff_d * share, busy
             power = power * share[:, None]
@@ -635,8 +743,52 @@ class PartRun(_PocketRun):
                 )
             return rest, slope
 
-        rest, slope = self._in_order(h, deficit, soc, power, eff_s, eff_d, work)
-        return rest, slope + own_slope, unserved, short
+        return slopes if order is None else step
+
+    def _mine(self) -> list:
+        """A pocket in several parts has its stores serve it in ``_by_itself``."""
+        return [
+            mine & (k not in self.split_up) for k, mine in enumerate(super()._mine())
+        ]
+
+    def _by_itself(self, k: int, h: int, soc, power, eff_s, eff_d, work):
+        """The stores of pocket ``k`` for what it lacks or loses on its own, over
+        the ways inside it. Returns what they did, as ``work`` does."""
+        run, places = self.inside[k]
+        alone = self.alone[k]
+        run.into = [self.into[j] if x.inner else 1.0 for j, _i, x in places]
+        run.back = [self.back[j] if x.inner else 1.0 for j, _i, x in places]
+        run.room, run.give, run.export = [], [], []
+        run.nets, _lost = run._through(
+            h, [np.where(alone, self._piece(i, x, h), 0.0) for _j, i, x in places]
+        )
+        mine = self.in_pocket[k][:, None] & alone[None, :]
+        self.own_def[k], done = run._in_order(
+            h, np.where(alone, self.own_def[k], 0.0), soc, np.where(mine, power, 0.0),
+            eff_s, eff_d, work,
+        )  # fmt: skip
+        return done
+
+    def _alone_first(self, h, soc, left, p_nom, e_nom, eff_s, eff_d, order):
+        super()._alone_first(h, soc, left, p_nom, e_nom, eff_s, eff_d, order)
+        for k, (run, _places) in self.inside.items():
+            if self.alone[k].any():
+                work = run._work(soc, e_nom, eff_s, eff_d, order=order)
+                done = self._by_itself(k, h, soc, left, eff_s, eff_d, work)
+                left -= np.abs(_store_mw(done, eff_s, eff_d))
+
+    def _alone_flow(self, h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy=None):
+        slopes = np.zeros(soc.shape)
+        full = np.repeat(p_nom[:, None], deficit.size, axis=1)
+        for k, (run, _places) in self.inside.items():
+            if self.alone[k].any():
+                work = run._work(soc, e_nom, eff_s, eff_d, busy=busy)
+                slopes += self._by_itself(k, h, soc, full, eff_s, eff_d, work)
+        power, own, unserved, short = super()._alone_flow(
+            h, deficit, soc, p_nom, e_nom, eff_s, eff_d, busy
+        )
+        power = np.maximum(power - np.abs(_store_mw(slopes, eff_s, eff_d)), 0.0)
+        return power, own + slopes, unserved, short
 
     def _in_order(self, h: int, deficit, soc, left, eff_s, eff_d, work) -> tuple:
         """``(rest, change of the stores)``: each part's stores for what it lacks
@@ -656,25 +808,43 @@ class PartRun(_PocketRun):
         in_pocket = np.vstack([self.in_pocket, ~self.in_pocket.any(axis=0)[None, :]])
         inside = self.in_part.any(axis=0)
 
-        def run(need, which, share):
+        to_top = self._to_top()
+
+        def run(need, which, share, at=None):
             nonlocal left, total, given
             power = self.gate(
                 h, np.where(which, np.maximum(left, 0.0), 0.0), need, soc, given
             )
             # A pocket's limit counts at its bus too; all of its stores share it.
-            at = np.array([share[x][0] if x.any() else 1.0 for x in in_pocket])
-            mw = np.where(need > 0.0, give, room) * at[:, None]
+            lack, spare = (
+                np.array([share[x][0] if x.any() else 1.0 for x in in_pocket])[:, None]
+                for _ in range(2)
+            )
+            # Where it lies in several parts, the limit counts where it ends: what
+            # its stores give inside it saves what that need draws from there.
+            for k in self.split_up:
+                used = in_pocket[k] & np.any(which, axis=1)
+                if used.any():
+                    lack[k] = (share / to_top[1])[used][0]
+                    spare[k] = (share * to_top[0])[used][0]
+                lack[k] = self._drawn_over(k, at) or lack[k]
+            mw = np.where(need > 0.0, give * lack, room * spare)
             rest, slope = work(need, power, share, (self.room_of, mw))
             at_bus = _store_mw(slope, eff_s, eff_d)
             left = left - np.abs(at_bus)
             given = given + np.maximum(-at_bus, 0.0)
             for k, mine in enumerate(in_pocket[:-1]):
                 room[k] = np.maximum(
-                    room[k] - np.maximum(at_bus[mine], 0.0).sum(axis=0), 0.0
+                    room[k]
+                    - (np.maximum(at_bus[mine], 0.0) / to_top[0][mine, None]).sum(
+                        axis=0
+                    ),
+                    0.0,
                 )
-                give[k] = np.maximum(
-                    give[k] - np.maximum(-at_bus[mine], 0.0).sum(axis=0), 0.0
-                )
+                gave = np.maximum(-at_bus[mine], 0.0)
+                if k in self.split_up:
+                    gave = gave * share[mine, None] / lack[k]
+                give[k] = np.maximum(give[k] - gave.sum(axis=0), 0.0)
             total = total + slope
             return rest
 
@@ -693,7 +863,7 @@ class PartRun(_PocketRun):
             if not (mine.any() and (need > 0.0).any()):
                 return deficit
             if lack:
-                rest = run(need, mine[:, None], share)
+                rest = run(need, mine[:, None], share, j)
                 return self._settle(j, net - (need - rest), deficit)
             rest = run(-need, mine[:, None], share)
             return self._settle(j, net + (need + rest), deficit)
@@ -732,6 +902,32 @@ class PartRun(_PocketRun):
                 deficit = serve(j, (there > 0.0) & kept, share, deficit, lack=True)
             deficit = last(kept & (back > 0.0), deficit)
         return deficit, total
+
+    def _drawn_over(self, k: int, j) -> float | None:
+        """The share of a MW that reaches part ``j`` of pocket ``k`` from where
+        its feeders end; None where ``j`` lies outside it."""
+        inner = {i: x.inner for i, _i, x in self.split_up[k]}
+        if j not in inner:
+            return None
+        share = 1.0
+        while inner.get(j):
+            share *= self.into[j] or 1.0
+            j = self.parts[j].parent
+        return share
+
+    def _to_top(self) -> tuple:
+        """``(into, back)`` per store on the way through its own section, 1
+        where it lies in one part."""
+        into, back = np.ones(self.in_part.shape[1]), np.ones(self.in_part.shape[1])
+        for k, mine in self.split_up.items():
+            inner = {j for j, _i, x in mine if x.inner}
+            for j, _i, _x in mine:
+                here = self.in_part[j] & self.in_pocket[k]
+                while j in inner:
+                    into[here] *= self.into[j] or 1.0
+                    back[here] *= self.back[j] or 1.0
+                    j = self.parts[j].parent
+        return into, back
 
     def _shares(self, j) -> tuple:
         """``(into, back)`` per store on the way between part ``j`` (None: the

@@ -590,3 +590,50 @@ def test_what_the_result_says_of_the_most_that_can_be_lost():
     assert "also covers x, y, and z." in text
     text = undecided_text(2.0, 1.0, 5.0, 3.0, draws=10, most=10, covers=["x", "y"])
     assert "also covers x and y." in text
+
+
+def _section_with_a_set(*, hub, town, ohm):
+    """Load of 10 MW at "ward", a set of 15 MW at "crit", both must stay on, a cable between them; nothing fails but
+    the feeder."""
+    from tests.test_energy_hub_critical_feeder import _hub_with_one_critical_feeder
+
+    n = _hub_with_one_critical_feeder()
+    n.remove("Generator", "gen_b")
+    n.generators.loc["gen_a", ["p_nom", "outage_rate_value"]] = [hub, 0.0]
+    n.loads.at["town", "p_set"] = town
+    n.add("Bus", "ward", carrier="AC")
+    n.add("Generator", "own", bus="crit", carrier="gas", p_nom=15.0, marginal_cost=10.0,
+          outage_rate_value=0.0, outage_rate_basis="EFORd", mttr_hours=1.0, start_failure_rate=0.0)  # fmt: skip
+    n.buses["v_nom"] = 10.0
+    n.buses["eh_critical"] = n.buses.index.isin(["crit", "ward"])
+    n.add("Line", "cable", bus0="crit", bus1="ward", s_nom=30.0, x=0.1, r=ohm)
+    n.loads.at["hospital", "bus"] = "ward"
+    return n
+
+
+def _certified(n):
+    from tests.test_energy_hub_critical_feeder import _pack, _run
+
+    sec = _run(n, _pack()).sections["certification"]
+    assert sec.payload, sec.note
+    return sec.payload
+
+
+@pytest.mark.parametrize("ohm", [0.0, 0.2])
+def test_a_section_over_two_boards_that_cannot_send_leaves_the_hub_alone(ohm):
+    """Second pass (18): 52 MW for 50 MW of town, and 15 MW for 10 inside. Nothing is short."""
+    n = _section_with_a_set(hub=52.0, town=50.0, ohm=ohm)
+    assert _certified(n)["mc_lole_h"] == 0.0
+
+
+@pytest.mark.parametrize("ohm", [0.0, 0.2])
+def test_a_cut_off_section_over_two_boards_lowers_no_loss_outside(ohm):
+    """Second pass (18): "board" takes 10 / 0.95 = 10.53 MW from the hub while the section, which feeds it otherwise,
+    is cut off: 30.53 of 30.5 MW, about 1 % of the year."""
+    n = _section_with_a_set(hub=30.5, town=20.0, ohm=ohm)
+    n.add("Bus", "board", carrier="AC", v_nom=10.0)
+    n.add("Load", "offices", bus="board", p_set=10.0)
+    n.add("Line", "way", bus0="island", bus1="board", s_nom=30.0, x=0.1, r=0.25)
+    n.links.loc["crit_feeder", ["bus0", "p_min_pu"]] = ["board", -1.0]
+    got = _certified(n)
+    assert 60.0 < got["mc_lole_h"] < 120.0 and got["verdict"] == "fail"

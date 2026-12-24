@@ -436,6 +436,7 @@ def extend(inputs, repeats: int, *, earlier=None):
             replace(
                 p,
                 load=_series(p.load, index),
+                loads=tuple((bus, _series(mw, index)) for bus, mw in p.loads),
                 lossy_load=None
                 if p.lossy_load is None
                 else _series(p.lossy_load, index),
