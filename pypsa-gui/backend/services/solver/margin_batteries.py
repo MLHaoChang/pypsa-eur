@@ -8,7 +8,8 @@ sum to the peak at most, and the reserve above it has to come from the rest eith
 
 This is read before the solve, so a connection is in use in a period when it is in service then and its size, or the
 largest one the solve may choose, lets power through in some hour. In the solve an asset with limits per period stands
-as its stages (``cable@2030``); they count as the asset they come from.
+as its stages (``cable@2030``), each in service from its own year; they count as the asset they come from, and before
+the solve the asset is read as if it already stood as them.
 """
 
 from __future__ import annotations
@@ -17,11 +18,11 @@ import math
 from dataclasses import dataclass, replace
 
 import numpy as np
+import pandas as pd
 
 from services.adequacy.grid_connection import (
     CONTROLLED,
     HELD,
-    NOT_COUNTED,
     NOTES_MAX,
     OFF_GRID,
     UNKNOWN,
@@ -52,15 +53,16 @@ class MarginBatteries:
     uses: dict  # {period: {battery: BatteryUse}}
     causes: tuple  # `unknown_causes`
     original: dict  # {stage: the battery it comes from}
+    serves: dict  # {period: the batteries with a size that are in service}
     unreadable: str = ""  # why the connections could not be read
 
     def use(self, name: str, period) -> BatteryUse | None:
         return self.uses[period].get(self.original.get(name, name))
 
     def reason(self, name: str, period) -> str | None:
-        """Why it counts for less than in full in this period; None where it does not."""
+        """Why it counts for less than in full in this period; None where it does not, or without a size."""
         use = self.use(name, period)
-        if use is None or factor(use) == 1.0:
+        if use is None or factor(use) == 1.0 or use.battery not in self.serves[period]:
             return None
         if use.use == CONTROLLED:
             return f"Its automatic control fails in {100 * use.failure_on_demand:g} % of its starts."
@@ -69,8 +71,14 @@ class MarginBatteries:
     def _shown(self) -> list[BatteryUse]:
         """One use per battery: the one that counts least, with its periods where they differ."""
         shown = []
-        for name in dict.fromkeys(b for uses in self.uses.values() for b in uses):
-            by = {P: uses[name] for P, uses in self.uses.items() if name in uses}
+        for name in dict.fromkeys(
+            b for P, uses in self.uses.items() for b in uses if b in self.serves[P]
+        ):
+            by = {
+                P: uses[name]
+                for P, uses in self.uses.items()
+                if name in uses and name in self.serves[P]
+            }
             least = min(by.values(), key=factor)
             where = [
                 str(P)
@@ -95,7 +103,10 @@ class MarginBatteries:
                 for cause, names, beside in self.causes
             ],
             "notes": ([RULE] if judged else []) + self._notes(uses),
-            "rule_notes": 1 if judged else 0,
+            # Folded where every battery counts; the reason itself where one does not.
+            "rule_notes": 1
+            if judged and all(u.use == CONTROLLED for u in judged)
+            else 0,
         }
 
     def _notes(self, uses) -> list[str]:
@@ -112,7 +123,7 @@ class MarginBatteries:
                 *why,
             ]
         off_grid = [u.battery for u in uses if u.use == OFF_GRID]
-        if off_grid and len(off_grid) == len([u for u in uses if u.use != NOT_COUNTED]):
+        if off_grid and len(off_grid) == len(uses):
             what = (
                 f"{quoted(off_grid)} counts"
                 if len(off_grid) == 1
@@ -143,14 +154,12 @@ def not_counted_text(stash: dict, period=None) -> str:
     rows = [
         r
         for r in stash.get("assets") or []
-        if r.get("battery_reason")
-        and r["derate"] == 0
-        and period in (None, r["period"])
+        if r.get("battery_factor") == 0 and period in (None, r["period"])
     ]
     why = list(dict.fromkeys(r["battery_reason"] for r in rows))
     if not why:
         return ""
-    names = quoted(dict.fromkeys(r["name"] for r in rows))
+    names = quoted(dict.fromkeys(r["battery"] for r in rows))
     more = f" And {len(why) - 3} more." if len(why) > 3 else ""
     return (
         f"The reserve margin counts {names} as 0 MW, because a reserve has to start by itself after a failure. "
@@ -159,33 +168,65 @@ def not_counted_text(stash: dict, period=None) -> str:
 
 
 class _Planned:
-    """``n`` with each link at the largest size the solve may choose. It is only read; the network itself has the
-    solver's model attached and is not copied."""
+    """``n`` as the solve may build it: each link at the largest size it may choose, in service while a stage of it is.
+    It is only read; the network itself has the solver's model attached and is not copied."""
 
-    def __init__(self, n, links):
+    def __init__(self, n, links, active):
         self._n = n
         self.links = links
-        self.meta = {k: v for k, v in (n.meta or {}).items() if k != "vintage_results"}
+        self.components = _Components(n.components, active)
 
     def __getattr__(self, name):
         return getattr(self._n, name)
 
 
+class _Components:
+    """The network's components, with the links in service as planned."""
+
+    def __init__(self, components, active):
+        self._components = components
+        self.links = _Active(active)
+
+    def __getattr__(self, name):
+        return getattr(self._components, name)
+
+
+@dataclass(frozen=True)
+class _Active:
+    by_period: dict
+
+    def get_active_assets(self, period="ALL"):
+        return self.by_period[period]
+
+
 def _limits(n, component: str) -> dict:
-    """``{asset: {period: {"p_nom_max": ...}}}``: the limits per period that the user set."""
+    """``{asset: {year: limit}}``: the limits per period that the solve makes a stage of."""
     found = (n.meta or {}).get("vintage_bounds")
     by_asset = found.get(component) if isinstance(found, dict) else None
-    return by_asset if isinstance(by_asset, dict) else {}
+    if not isinstance(by_asset, dict):
+        return {}
+    years = {str(int(P)): int(P) for P in n.investment_periods}
+    return {
+        asset: {
+            years[P]: limit
+            for P, limit in periods.items()
+            if P in years
+            and isinstance(limit, dict)
+            and ("p_nom_min" in limit or "p_nom_max" in limit)
+        }
+        for asset, periods in by_asset.items()
+        if isinstance(periods, dict)
+    }
 
 
 def _stages(n, component: str, names) -> dict[str, str]:
     """``{stage: asset}`` for each of ``names`` that the solve made from an asset's limits per period."""
     names = {str(x) for x in names}
     return {
-        f"{asset}@{period}": asset
-        for asset, periods in _limits(n, component).items()
-        for period in periods
-        if asset in names and f"{asset}@{period}" in names
+        f"{asset}@{year}": asset
+        for asset, years in _limits(n, component).items()
+        for year in years
+        if asset in names and f"{asset}@{year}" in names
     }
 
 
@@ -197,31 +238,45 @@ def _most(value) -> float:
     return math.inf if math.isnan(mw) else max(mw, 0.0)
 
 
-def _planned_links(n, stages: dict[str, str]):
-    """``(links, first)``: the links at the largest size the solve may choose, and for one that is yet to be split into
-    stages the first period in which it can have a size."""
-    links = n.links.copy()
-    first: dict[str, int] = {}
-    limits = _limits(n, "Link") if len(n.investment_periods) else {}
+def _planned(
+    n, component: str, comp: str, stages: dict[str, str]
+) -> tuple[pd.Series, dict]:
+    """``(size, active)``: for each asset the largest size the solve may choose, and per period whether it is in
+    service with one. An asset with limits per period that is not split into its stages yet is in service while it, or
+    one of the stages to come, is."""
+    from services.adequacy.activity import active_mask, period_blocks
+
+    frame = getattr(n, comp)
+    active = {
+        P: active_mask(n, comp, P).copy()
+        for P, _start, _end in period_blocks(n.snapshots)
+    }
+    limits = _limits(n, component)
     size = {}
-    for name in links.index:
-        mw = float(np.nan_to_num(links.at[name, "p_nom"], posinf=0.0))
-        if name in limits and name not in stages.values():
-            opens = [
-                int(P)
-                for P, limit in limits[name].items()
-                if limit and _most(limit.get("p_nom_max")) > 0
-            ]
-            if mw <= 0 and opens:
-                first[str(name)] = min(opens)
+    for name in frame.index:
+        mw = float(np.nan_to_num(frame.at[name, "p_nom"], posinf=0.0))
+        if limits.get(name) and name not in stages.values():
+            life = _most(frame.at[name, "lifetime"]) or math.inf
+            opens = (
+                [
+                    year
+                    for year, limit in limits[name].items()
+                    if _most(limit.get("p_nom_max", math.inf)) > 0
+                ]
+                if bool(frame.at[name, "active"])
+                else []
+            )
+            for P, on in active.items():
+                on[name] = (mw > 0 and bool(on[name])) or any(
+                    year <= P < year + life for year in opens
+                )
             mw = mw if mw > 0 else float(bool(opens))
-        elif bool(links.at[name, "p_nom_extendable"]):
-            most = _most(links.at[name, "p_nom_max"])
+        elif bool(frame.at[name, "p_nom_extendable"]):
+            most = _most(frame.at[name, "p_nom_max"])
             mw = most if math.isfinite(most) else max(mw, 1.0)
         size[name] = mw
-    links["p_nom"] = links["p_nom_opt"] = [size[name] for name in links.index]
-    links["p_nom_extendable"] = False
-    return links, first
+    sizes = pd.Series(size, index=frame.index, dtype=float)
+    return sizes, {P: on & (sizes > 0) for P, on in active.items()}
 
 
 def margin_batteries(n, names, periods) -> MarginBatteries | None:
@@ -234,9 +289,15 @@ def margin_batteries(n, names, periods) -> MarginBatteries | None:
     batteries = list(dict.fromkeys(stages.get(str(x), str(x)) for x in names))
     if not batteries:
         return None
+    _size, in_service = _planned(n, "StorageUnit", "storage_units", stages)
+    serves = {
+        P: {stages.get(str(x), str(x)) for x in in_service[P].index[in_service[P]]}
+        for P in periods
+    }
     link_stages = _stages(n, "Link", n.links.index)
-    links, first = _planned_links(n, link_stages)
-    planned = _Planned(n, links)
+    size, active = _planned(n, "Link", "links", link_stages)
+    links = n.links.assign(p_nom=size, p_nom_opt=size, p_nom_extendable=False)
+    planned = _Planned(n, links, active)
     try:
         scope = loop_scope(planned)
         causes = unknown_causes(planned, scope)
@@ -249,7 +310,7 @@ def margin_batteries(n, names, periods) -> MarginBatteries | None:
             for x in batteries
         }
         return MarginBatteries(
-            {P: held for P in periods}, (), stages, unreadable=str(exc)
+            {P: held for P in periods}, (), stages, serves, unreadable=str(exc)
         )
 
     def of(links) -> list[str]:
@@ -262,26 +323,25 @@ def margin_batteries(n, names, periods) -> MarginBatteries | None:
         for x in batteries
         if str(n.storage_units.at[x, "bus"]) not in grid_side
     ]
+    counted = {b.name for b in fleet}
     known = of(scope.import_links or ())
-    delivered = {}
-    for m in scope.link_models or ():
-        if m.name in (scope.link_grid or {}):
-            mw = np.broadcast_to(scope.link_grid[m.name]["delivered"], len(n.snapshots))
-            delivered.setdefault(m.drawn_with or m.name, []).append((m.name, mw))
+    # One cable or transformer drawn as several links goes by the first one's name, as in the simulation.
+    delivered = [
+        (
+            m.drawn_with or m.name,
+            np.broadcast_to(scope.link_grid[m.name]["delivered"], len(n.snapshots)),
+        )
+        for m in scope.link_models or ()
+        if m.name in (scope.link_grid or {})
+    ]
     uses = {}
     for label, start, end in period_blocks(n.snapshots):
-        in_use = [
-            lead
-            for lead, group in delivered.items()
-            if any(
-                mw[start:end].max(initial=0.0) > 0
-                and not (name in first and label < first[name])
-                for name, mw in group
-            )
-        ]
-        _specs, found = battery_uses(n, n, fleet, of(in_use), known, causes)
-        uses[label] = {u.battery: u for u in found if u.battery not in stages}
-    return MarginBatteries({P: uses[P] for P in periods}, causes, stages)
+        in_use = of(
+            lead for lead, mw in delivered if mw[start:end].max(initial=0.0) > 0
+        )
+        _specs, found = battery_uses(n, n, fleet, in_use, known, causes)
+        uses[label] = {u.battery: u for u in found if u.battery in counted}
+    return MarginBatteries({P: uses[P] for P in periods}, causes, stages, serves)
 
 
 @dataclass(frozen=True)

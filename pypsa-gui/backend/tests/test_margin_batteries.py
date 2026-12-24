@@ -18,6 +18,7 @@ from services.adequacy.report import reserve_margin_payload
 from services.solver import solve_rules
 from services.solver.adequacy import reserve_margin_facts
 from services.solver.diagnostics import _diagnose_infeasibility
+from services.solver.margin_batteries import not_counted_text
 from services.solver_service import _wrap_with_reserve_margin
 from services.validation_service import _check_reserve_margin
 from tests.test_margin_import_cap import _asset, _cfg, _net, _outage, _per
@@ -355,7 +356,7 @@ def test_the_margin_and_the_simulation_treat_a_battery_alike(seed):
         n.links["eh_role"] = ""
         n.links["carrier"] = "grid_import"
         n.buses["eh_critical"] = False
-    if rng.random() < 0.3:
+    if rng.random() < 0.4:
         n.links["physical_connection"] = "same"
     for i in range(rng.randint(1, 3)):
         control = {
@@ -374,8 +375,144 @@ def test_the_margin_and_the_simulation_treat_a_battery_alike(seed):
     assert {k: (u.use, u.code) for k, u in simulated.items()} == {
         k: (u["use"], u["code"]) for k, u in margin.items()
     }
+    assert {k: u.reason for k, u in simulated.items() if u.use == HELD} == {
+        k: u["reason"] for k, u in margin.items() if u["use"] == HELD
+    }
     for name, use in simulated.items():
         want = {HELD: 0.0, UNKNOWN: 0.0, OFF_GRID: 1.0}.get(use.use)
         if use.use == CONTROLLED:
             want = 1.0 - use.failure_on_demand
         assert _asset(f, name)["derate"] == pytest.approx(want)
+
+
+def _credit(n, P):
+    """What the battery counts for in the period, as itself or as its stages; None out of service."""
+    rows = [
+        a["derate"]
+        for a in reserve_margin_facts(n, _cfg())["stash"]["assets"]
+        if a["name"].split("@")[0] == "bat" and a["period"] == str(P)
+    ]
+    assert len(set(rows)) == 1, rows
+    return rows[0]
+
+
+@pytest.mark.parametrize(
+    "link, limits, credits",
+    [
+        # A connection of limited life that starts with its stage.
+        ({"lifetime": 40.0}, {"2030": 60.0, "2040": 60.0}, (0.0, 0.0)),
+        ({"build_year": 2030, "lifetime": 10.0}, {"2030": 60.0}, (0.0, 1.0)),
+        # The old one retires, a new one follows.
+        (
+            {"p_nom": 5.0, "build_year": 2025, "lifetime": 10.0},
+            {"2040": 60.0},
+            (0.0, 0.0),
+        ),
+        ({"p_nom": 5.0, "build_year": 2025, "lifetime": 10.0}, {}, (0.0, 1.0)),
+        # The old one comes later than the stage.
+        ({"p_nom": 5.0, "build_year": 2040}, {"2030": 60.0}, (0.0, 0.0)),
+        # Nothing may be built, or in no year of the plan.
+        ({}, {"2030": 0.0, "2040": 60.0}, (1.0, 0.0)),
+        ({}, {"2020": 60.0}, (1.0, 1.0)),
+        ({"active": False}, {"2030": 60.0}, (1.0, 1.0)),
+    ],
+)
+def test_the_check_and_the_solve_agree_on_limits_per_period(link, limits, credits):
+    from services.vintage_service import apply_vintage_bounds
+
+    n = _years(_hub())
+    n.links.at["poc", "p_nom"] = 0.0
+    for field, value in link.items():
+        n.links.at["poc", field] = value
+    n.meta["vintage_bounds"] = {
+        "Link": {"poc": {P: {"p_nom_max": mw} for P, mw in limits.items()}}
+    }
+    before = (_credit(n, 2030), _credit(n, 2040))
+    apply_vintage_bounds(n, [], lambda _t: None)
+    assert before == (_credit(n, 2030), _credit(n, 2040)) == credits
+
+
+def test_unreadable_limits_are_left_out():
+    n = _years(_hub())
+    n.meta["vintage_bounds"] = {
+        "Link": {"poc": None, "x": {"2030": [1]}},
+        "StorageUnit": {"bat": {"soon": {}}},
+    }
+    assert _credit(n, 2030) == 0.0
+
+
+def test_only_a_battery_in_service_is_named():
+    """The connection arrives in 2040, when the battery is gone; and a battery without a size is none."""
+    n = _years(_hub())
+    n.links.at["poc", "build_year"] = 2040
+    n.storage_units.loc["bat", ["build_year", "lifetime"]] = [2030, 10.0]
+    (use,) = reserve_margin_facts(n, _cfg())["stash"]["batteries"]["uses"]
+    assert use["use"] == OFF_GRID
+    assert "batteries" not in reserve_margin_facts(_hub(mw=0.0), _cfg())["stash"]
+
+
+def test_a_battery_at_zero_for_another_reason_is_not_blamed_on_its_control():
+    n = _hub(control=STATED)
+    n.storage_units.at["bat", "max_hours"] = 0.0
+    assert not_counted_text(reserve_margin_facts(n, _cfg())["stash"]) == ""
+    assert "“bat”" in not_counted_text(reserve_margin_facts(_hub(), _cfg())["stash"])
+
+
+def test_the_diagnosis_names_the_battery_only_when_the_margin_is_out_of_reach():
+    for load, named in ((50.0, False), (80.0, True)):
+        n, said = _hub(load=load), queue.Queue()
+        _diagnose_infeasibility(
+            n,
+            _cfg(0.1),
+            said,
+            margin_targets=reserve_margin_facts(n, _cfg(0.1))["stash"],
+        )
+        lines = [said.get() for _ in range(said.qsize())]
+        assert any("as 0 MW" in line for line in lines) is named
+
+
+@pytest.mark.parametrize("control, size, new", [(None, 0.0, 28.0), (STATED, 25.0, 5.5)])
+def test_a_battery_to_be_sized(control, size, new):
+    """It costs less than the generator, up to its 25 MW: with a control the solve builds it, held it does not help."""
+    n = _hub(control=control)
+    n.storage_units.loc[
+        "bat", ["p_nom", "p_nom_extendable", "p_nom_max", "capital_cost"]
+    ] = [0.0, True, 25.0, 1.0]
+    n.loads.p_set = 60.0
+    cfg = _cfg(88.0 / 60.0 - 1.0)
+    _solved(n, cfg)
+    assert n.storage_units.at["bat", "p_nom_opt"] == pytest.approx(size, abs=1e-6)
+    assert n.generators.at["new", "p_nom_opt"] == pytest.approx(new)
+    (period,) = reserve_margin_payload(n, n._reserve_margin_targets)["by_period"]
+    assert period["firm_mw"] == pytest.approx(88.0)
+
+
+def test_the_net_load_window_counts_the_battery_the_same_way():
+    """A feeder that is shut in one hour: the battery's figure for the other window is its own, not the full one."""
+    for control, credit in ((None, 0.0), (STATED, 0.9)):
+        n = _hub(control=control)
+        n.add("Bus", "yard", carrier="AC")
+        n.storage_units.at["bat", "bus"] = "yard"
+        n.add(
+            "Link",
+            "feeder",
+            bus0="yard",
+            bus1="site",
+            p_nom=50.0,
+            carrier="AC",
+            eh_role="",
+        )
+        n.links_t.p_max_pu = pd.DataFrame(
+            {"feeder": [1.0, 1.0, 1.0, 0.0]}, index=n.snapshots
+        )
+        n.add("Generator", "sun", bus="site", carrier="solar", p_nom=10.0)
+        n.generators_t.p_max_pu = pd.DataFrame(
+            {"sun": [0.0, 1.0, 1.0, 1.0]}, index=n.snapshots
+        )
+        payload = reserve_margin_payload(n, reserve_margin_facts(n, _cfg())["stash"])
+        row = next(a for a in payload["assets"] if a["name"] == "bat")
+        assert row["derate_net"] == pytest.approx(credit)
+
+
+def test_a_margin_of_zero_asks_for_no_reserve():
+    assert reserve_margin_facts(_hub(), _cfg(0.0)) is None

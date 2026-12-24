@@ -198,8 +198,8 @@ def _diagnose_infeasibility(network, config, log_queue,
                     "can meet that standard — raise a p_nom_max, add "
                     "candidate capacity, or lower the margin."
                 )
-            if text := not_counted_text(margin_targets, str(P)):
-                emit(f"[INFEASIBLE]     {text}")
+                if text := not_counted_text(margin_targets, str(P)):
+                    emit(f"[INFEASIBLE]     {text}")
     except Exception:
         pass
 

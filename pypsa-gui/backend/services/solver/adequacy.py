@@ -1828,8 +1828,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             connected = paths["connected"][mem["bus"]]
             is_battery = mem["kind"] == "storage"
             # A battery counts as in the reliability simulation after a failure.
-            avail_static = mem["avail_static"] * (
-                factor(batteries.use(mem["name"], P)) if is_battery else 1.0)
+            kept = factor(batteries.use(mem["name"], P)) if is_battery else 1.0
+            avail_static = mem["avail_static"] * kept
             # Its credit: the average over all the peak hours, also in the hour
             # that decides (MARGIN-HOUR-1). A single calm hour takes no credit
             # from wind.
@@ -1924,7 +1924,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 "peak_hours_reached": reached,
             }
             if is_battery and (why := batteries.reason(mem["name"], P)):
-                asset_row["battery_reason"] = why
+                asset_row |= {"battery_reason": why, "battery_factor": kept,
+                              "battery": batteries.original.get(mem["name"], mem["name"])}
             if not connected[hours_of[P]].all():
                 # For the net-load window: the hours of the period in which it
                 # reaches the site, and its availability without a profile.
