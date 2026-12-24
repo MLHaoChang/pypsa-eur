@@ -1422,6 +1422,20 @@ describe('P18 — pipeline table and whole-report export', () => {
     expect(rows).toContainEqual(['note', '1', 'DSR preflight: bus flex hosts a battery'])
     expect(rows.every(r => r.length === 3)).toBe(true)
   })
+
+  it('writes the worst period of a staged plan beside the average, and no verdict on unreadable periods (E4-11)', () => {
+    const row = (period: string, hours: number) =>
+      ({ period, years: 5, lole_h_per_year: hours, lole_ci_h_per_year: [hours, hours], verdict: hours > 3 ? 'fail' : 'pass' })
+    const stages = [row('2030', 0), row('2035', 4.38)]
+    const csv = (payload: object) => reportSummaryCsvRows(
+      { ...WITH_PIPE, mc_lole_h: 2.92, certified: false, sections: { certification: { payload } } } as never)
+    expect(csv({ stages, worst_stage: stages[1] })).toEqual(expect.arrayContaining([
+      ['headline', 'mc_lole_h', 2.92], ['headline', 'worst_period', '2035'], ['headline', 'worst_period_lole_h', 4.38],
+      ['headline', 'certified', false]]))
+    expect(csv({ stages: [], worst_stage: stages[1] })).toEqual(expect.arrayContaining([
+      ['headline', 'mc_lole_h', ''], ['headline', 'certified', ''],
+      ['headline', 'periods', "The study's periods cannot be read. Run the reliability study again."]]))
+  })
 })
 
 
@@ -1756,6 +1770,21 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     expect(flag.getAttribute('data-status')).toBe('skipped')
     expect(flag.textContent).toMatch(/no electrolyser/)
     expect(flag.textContent).not.toMatch(/0\.00/)
+  })
+
+  it('says that the hydrogen cost of an older study is out of date', async () => {
+    const report = {
+      ...REPORT,
+      tea: { lcoe_eur_per_mwh: 42, lcoh_eur_per_kg: null, notes: null, unit_costs_out_of_date: true,
+        lcoh_status: 'not_established' as const, lcoh_note: 'The study counted every plant for all periods.' },
+    }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report,
+    } as never)
+    await openPanel()
+    const flag = await screen.findByTestId('eh-report-lcoh-flag')
+    expect(flag.textContent).toContain('out of date: run the study again')
+    expect(flag.getAttribute('title')).toBe('The study counted every plant for all periods.')
   })
 
   it('shows the not_established certification reason without inventing a LOLE', async () => {

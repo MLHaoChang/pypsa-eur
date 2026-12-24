@@ -6,8 +6,8 @@ The sequential MC and the COPT are single-area: ``hub_fleet_scope`` merges
 every bus on the hub side of the import Link into one copper plate, so the
 outage of an internal Link that is the only path to an ``eh_critical`` bus is
 never drawn. On the Island Microgrid template the study certified 0.0 h/yr
-while the hospital's only feeder (unavailability 0.01) cuts it off
-0.01 × 8,760 = 87.6 h/yr.
+while the hospital's only feeder (unavailability 0.01 at the time) cut it off
+0.01 × 8,760 = 87.6 h/yr (about 1.95 h/yr with the template's values today).
 
 This module finds those buses and states what the certification does with
 them:
@@ -983,7 +983,7 @@ def _period_value(label):
     return int(x) if x.is_integer() else str(label)
 
 
-def _paired_blocks(by_period: dict, periods) -> list | None:
+def paired_blocks(by_period: dict, periods) -> list | None:
     """``[(the MC's own key, slice)]`` per block of ``periods``; None when the
     MC reports no period, or only some of them (the caller then works on the
     whole horizon). A key no block has is refused by name: read as "not
@@ -1023,7 +1023,7 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     w = np.asarray(weights, dtype=float)
     by_period = res.get("by_period") or {}
     # Every period the MC reports, a single one too, so it matches the total.
-    blocks = _paired_blocks(by_period, periods)
+    blocks = paired_blocks(by_period, periods)
     use_periods = blocks is not None
     if not use_periods:
         blocks = [("_all", slice(None))]
@@ -1200,7 +1200,7 @@ def bound_undrawn(
         return res
     out = dict(res)
     by_period = res.get("by_period") or {}
-    blocks = _paired_blocks(by_period, periods)
+    blocks = paired_blocks(by_period, periods)
     if blocks is not None:
         new_by = dict(by_period)
         tot_hi = 0.0
@@ -1275,6 +1275,22 @@ def _part_short(buses, links, hours: float, no_data=()) -> str:
             else ""
         )
     )
+
+
+def parts_in(
+    parts: dict | None, pockets: list[Pocket], weights: np.ndarray, years: float
+) -> dict | None:
+    """``FleetScope.critical_parts`` with the hours per year of one stage
+    (E4-11): ``weights`` are zero outside it."""
+    if not (parts or {}).get("short"):
+        return parts
+    w = np.asarray(weights, dtype=float)
+    bounds = [p for p in pockets if p.unmet is not None]
+    short = [
+        {**x, "lole_h": pocket_terms([p], w)[0] / (years or 1.0)}
+        for x, p in zip(parts["short"], bounds, strict=True)
+    ]
+    return {**parts, "short": short}
 
 
 def _said_parts(parts: dict | None) -> list[dict]:

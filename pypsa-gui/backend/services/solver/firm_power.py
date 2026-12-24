@@ -224,7 +224,8 @@ def facts(
         )
     if scope["all_off"]:
         raise FirmPowerRefusal(
-            f"firm power: no load in service (switched off: {off_words(scope['off'])})"
+            f"firm power: every load is switched off ({off_words(scope['off'])}), so there is "
+            "nothing to supply. Switch one on, or turn the firm-power rule off."
         )
     snaps, elec = scope["snapshots"], scope["elec_buses"]
     walk = _adequacy.firm_walk(n, elec)

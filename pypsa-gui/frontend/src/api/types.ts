@@ -782,6 +782,8 @@ export interface PreflightResult {
 export interface ImportSummary {
   buses: number; generators: number; lines: number; links: number
   storage_units: number; stores: number; loads: number; transformers: number; snapshots: number
+  /** A MATPOWER case: what the reader had to assume, in sentences. */
+  notes?: string[]
 }
 export interface ProjectInfo {
   id?: string | null
@@ -902,10 +904,15 @@ export interface CompareStudy {
   // Unserved energy reached and allowed, ‱ of demand.
   achieved_ens_permyriad: number | null
   ens_cap_permyriad: number | null
-  // Expected loss of load, h per year.
+  // Expected loss of load, h per year; the worst period's on a staged plan.
   mc_lole_h: number | null
-  // True on a pass, false on a fail, null when no goal was set.
+  // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
+  // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
+  verdict?: string | null
+  worst_period?: string | null
+  // A period of the stored study cannot be read: no hours, no verdict.
+  periods_unreadable?: boolean
 }
 
 // ── Results-Summary types (Compare Scenarios v2) ─────────────────────────────

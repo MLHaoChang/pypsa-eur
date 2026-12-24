@@ -355,6 +355,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     marker changed after it finished, or one an app update corrected the
     calculation of since."""
     from services.adequacy.engine_revision import outdated
+    from services.adequacy.lole_verdict import read_stages
     from services.study_state import edited_since
 
     rec = _saved_results_state(project_dir).get("eh_study_record")
@@ -367,7 +368,18 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     # The project is not open, so its network cannot prove the study unaffected.
     if edited is False and outdated(rec):
         edited = True
-    certified = report.get("certified")
+    certified, hours = report.get("certified"), report.get("mc_lole_h")
+    # E4-11: a staged plan is judged on its worst period, so that is the figure beside the verdict.
+    at = report
+    for key in ("sections", "certification", "payload"):
+        at = at.get(key) if isinstance(at, dict) else None
+    at = at if isinstance(at, dict) else {}
+    verdict = at.get("verdict")
+    read = read_stages(at)
+    if read is None:
+        certified = verdict = hours = worst = None
+    elif worst := read[1]:
+        hours = worst["lole_h_per_year"]
     period = report.get("period_basis")
     return CompareStudy(
         state="current" if edited is False else "out_of_date",
@@ -375,8 +387,11 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
         period_basis=period if isinstance(period, str) else None,
         achieved_ens_permyriad=_safe_float(report.get("achieved_ens_permyriad"), None),
         ens_cap_permyriad=_safe_float(report.get("ens_cap_permyriad"), None),
-        mc_lole_h=_safe_float(report.get("mc_lole_h"), None),
+        mc_lole_h=_safe_float(hours, None),
         certified=certified if isinstance(certified, bool) else None,
+        worst_period=worst["period"] if worst else None,
+        periods_unreadable=read is None,
+        verdict=verdict if verdict in ("pass", "fail", "inconclusive") else None,
     )
 
 

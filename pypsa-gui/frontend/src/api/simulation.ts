@@ -285,9 +285,24 @@ export interface ActivitySummary {
   note: string | null
 }
 
+/** E4-11: one period of a staged plan against the goal, per year. */
+export interface EhStage {
+  period: string
+  years: number
+  lole_h_per_year: number
+  lole_ci_h_per_year: [number, number]
+  /** The certification's words or `lole_verdict`'s; null without a goal. */
+  verdict: string | null
+  resolution_floor_h_per_year?: number | null
+}
+
 /** The MC run judged against the project's goal (`lole_verdict`, the one
  *  LOLE-vs-goal rule); `null` when no goal applies. */
 export interface McGoalVerdict {
+  /** E4-11: every period of a staged plan against the goal; absent with one period. */
+  stages?: EhStage[]
+  /** The period the verdict comes from. */
+  worst_stage?: EhStage
   /** The goal in h/yr. */
   target_lole_h: number
   /** `default`: nobody set it; it is the site type's assumed goal. */
@@ -302,11 +317,15 @@ export interface McGoalVerdict {
 export interface ElccInstalled { mw: number | null; basis: 'p_nom' | 'p_nom_opt' | 'not_built' }
 
 export interface McResult {
+  /** The saved maintenance windows and how the run took them; absent without windows. */
+  maintenance?: { summary: string }
   engine: string
   fidelity: string
   metrics: McMetrics
   /** Walkthrough asset-investment 01. Absent on older payloads. */
   goal?: McGoalVerdict | null
+  assumed_ranges?: EhAssumedRanges | null
+  no_failure_data?: NoFailureData | null
   /** Walkthrough 08: the first batch, the cap and the stopping CoV. */
   draws?: { first_batch: number; max: number; cov_target: number }
   elcc: ElccRow[]
@@ -533,6 +552,8 @@ export interface CouplingLoopPayload {
   nearest?: CouplingIteration | null
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -663,6 +684,8 @@ export interface MarginLoopPayload {
   nearest?: MarginIteration | null
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
+  /** The supply counted as never failing: a met target then holds only if it never fails. */
+  no_failure_data?: NoFailureData | null
   warning: string
   error: string | null
   started_at?: number
@@ -772,6 +795,8 @@ export interface EhTeaBlock {
   lcoa_eur_per_t?: number | null
   lcoa_status?: EhSectionStatus | null
   lcoa_note?: string | null
+  /** The two costs above are withheld: they counted plants for years they are not in service. */
+  unit_costs_out_of_date?: boolean
   /** Currency of the cost figures, as the engine reports it (absent in older reports). */
   currency?: string | null
 }
@@ -875,6 +900,28 @@ export interface EhCriticalFeeder {
   eue_mwh?: number | null
 }
 
+/** What a verdict says of assumed failure data (`services/adequacy/range_text.py`): the sentences are the server's. */
+export interface EhAssumedRanges {
+  /** The verdict and what it rests on; null without a goal and when more runs settle it. */
+  text: string | null
+  figure: string
+  notes: string[]
+  /** The shortfall of each case; no bad one where none is published or entered. The study's review gives them. */
+  good_h_per_year?: number | null
+  bad_h_per_year?: number | null
+  /** The periods the two cases are for, only where both miss the goal in different ones (the review gives them). */
+  period?: string
+  good_period?: string
+  /** Which case the hours in the list of periods are for. */
+  stages_note?: string
+}
+/** Supply without failure data, counted as never failing. */
+export interface NoFailureData {
+  names: string[]; text: string
+  /** It alone holds back a reached goal: `text` is then the verdict. */
+  holds?: boolean
+}
+
 /** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
 export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number | null }
 
@@ -938,6 +985,9 @@ export interface EhCertificationPayload {
   /** LOLE per YEAR (the report headline). */
   mc_lole_h?: number | null
   lole_h_per_year?: number | null
+  /** E4-11: every period, and the one the verdict comes from; null with one period. The two above are averages. */
+  stages?: EhStage[] | null
+  worst_stage?: EhStage | null
   lole_h_per_horizon?: number | null
   horizon_years?: number | null
   target_lole_h_per_horizon?: number | null
@@ -1017,6 +1067,8 @@ export interface EhReferenceDesignReport {
   edited_since_study?: boolean | null
   /** Export route only: the study record's own. */
   corrected_since_study?: boolean
+  /** The cause in words. */
+  corrected_since_text?: string
   pack_hash: string
   assumptions_hash: string
   ens_cap_permyriad?: number | null
@@ -1199,7 +1251,13 @@ export type EhReview =
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
+        assumed_ranges?: EhAssumedRanges | null
+        no_failure_data?: string | null
+        /** The sentence above is the verdict: only this supply holds back a reached goal. */
+        no_failure_data_holds?: boolean
+        /** The average over all years; `worst_stage` holds what the verdict is about in a staged plan. */
         mc_lole_h_per_year?: number | null
+        worst_stage?: EhStage | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null
         achieved_ens_permyriad?: number | null
@@ -1272,6 +1330,8 @@ export interface EhStudyPayload {
   edited_since_study?: boolean | null
   /** True when an app update corrected the Monte Carlo since; absent otherwise. */
   corrected_since_study?: boolean
+  /** The cause in words. */
+  corrected_since_text?: string
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }
@@ -1490,15 +1550,16 @@ export interface ReserveMarginPayload {
 
 /** One plant's curtailment split by cause (IPP ticket 05), in MWh. */
 export interface CurtailmentCauses {
-  export_limit: number
-  negative_price: number
-  both: number
-  other: number
+  export_limit: number | null
+  negative_price: number | null
+  both: number | null
+  other: number | null
 }
 
 export interface CurtailmentByCausePlant {
-  total_mwh: number
-  available_mwh: number
+  /** Null for a plant of unlimited size, which has no figure. */
+  total_mwh: number | null
+  available_mwh: number | null
   /** Absent when the split is not established. */
   by_cause_mwh?: CurtailmentCauses
   by_period?: Record<string, CurtailmentCauses>
@@ -1646,6 +1707,8 @@ export const resultsApi = {
       // The name predates FOM and is API; `fom_eur_per_year` is the O&M share.
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       h2_produced_mwh: number
@@ -1657,6 +1720,8 @@ export const resultsApi = {
       h2_produced_mwh: number
       capex_eur_per_year: number
       fom_eur_per_year?: number
+      // The same for the years in service of all periods: what the LCOH counts.
+      capex_eur: number
       vom_cost_eur: number
       electricity_cost_eur: number
       lcoh_eur_per_mwh_h2: number
@@ -1729,8 +1794,9 @@ export const resultsApi = {
         capacity_mw: number
         energy_mwh: number
         capacity_factor_pct: number
-        curtailment_mwh: number
-        curtailment_pct: number
+        // null where the row has no curtailment (storage, thermal plant, unlimited size).
+        curtailment_mwh: number | null
+        curtailment_pct: number | null
         // null (never 0) on an integer (MIP) solve: priced at bus prices
         // that are not prices — see price_limit.
         market_value_eur_per_mwh: number | null
@@ -2387,4 +2453,8 @@ export interface MaintenancePayload {
   horizon_h: number
   hours_of: string
   saved: boolean
+  /** What the reliability simulation does with the windows, where it cannot simply place them on dates (E4-10). */
+  simulation_note?: string
+  /** Set when the simulation cannot run with these windows; the note says why. */
+  simulation_refused?: boolean
 }

@@ -66,6 +66,13 @@ function renderWith(a: CompareStudy | null, b: CompareStudy | null) {
 describe('Compare: Guided study headline', () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it('calls a goal that is not decided neither pass nor fail', async () => {
+    renderWith(study({ verdict: 'pass' }), study({ certified: false, verdict: 'inconclusive' }))
+    expect(await screen.findByText('Not decided')).toBeTruthy()
+    expect(screen.getByText('Pass')).toBeTruthy()
+    expect(screen.queryByText('Fail')).toBeNull()
+  })
+
   it('shows both studies side by side with plain labels, equal numbers and no delta', async () => {
     renderWith(study(), study())
     expect(await screen.findByText('Guided study')).toBeTruthy()
@@ -93,6 +100,15 @@ describe('Compare: Guided study headline', () => {
     expect(await screen.findByText('Cost at target (€, per year vs NPV)')).toBeTruthy()
     expect(screen.getByText('€9.00M')).toBeTruthy()
     expect(screen.queryByText(/^\+€/)).toBeNull()
+  })
+
+  it('names the worst period of a staged plan beside its hours, and gives no verdict on unreadable periods (E4-11)', async () => {
+    renderWith(study({ mc_lole_h: 4.38, worst_period: '2035', certified: false }),
+      study({ mc_lole_h: null, certified: null, periods_unreadable: true }))
+    expect(await screen.findByText('2035, the worst period')).toBeTruthy()
+    expect(screen.getByText('Fail')).toBeTruthy()
+    expect(screen.getByText("The study's periods cannot be read. Run the reliability study again.")).toBeTruthy()
+    expect(screen.queryByText('No goal set')).toBeNull()
   })
 
   it('names the one side that has results', async () => {

@@ -956,7 +956,7 @@
    },
    {
     "category": "demand",
-    "colour": "--color-asset-load",
+    "colour": "--color-asset-data-hall",
     "components": [
      "Link",
      "Load"
@@ -978,8 +978,8 @@
      "replacement"
     ],
     "guide": "## What it means\n\nA data hall is an electrical demand, which can be modelled as a load or as a link when it needs more detail. It represents the computing equipment and its cooling. On a site it is usually the main reason for supply reliability needs.\n\n## Example\n\nA data hall drawing 5 MW.\n",
-    "icon": "load_elec",
-    "id": "load",
+    "icon": "server",
+    "id": "dataHall",
     "internal": false,
     "match": [
      {
@@ -988,8 +988,13 @@
       "port": "bus0"
      },
      {
+      "carrier": "data.?cent",
+      "component": "Load"
+     },
+     {
+      "carrier": "^(ac|dc|electricity|electric|el|power)?$",
       "component": "Load",
-      "generic_unless": "^(ac|dc|electricity|electric|el|power)?$"
+      "name": "(^|[^a-z])it[ _-]?load|data[ _-]?(hall|cent)"
      }
     ],
     "only_for": [],
@@ -1010,6 +1015,52 @@
      {
       "carrier": "any",
       "component": "Load",
+      "id": "bus",
+      "model_name": "bus",
+      "plain_name": "Connected to",
+      "side": ""
+     }
+    ],
+    "symbols": {}
+   },
+   {
+    "category": "demand",
+    "colour": "--color-asset-load",
+    "components": [
+     "Load"
+    ],
+    "functions": [
+     "dispatch",
+     "load_flow",
+     "grid_compliance",
+     "adequacy"
+    ],
+    "groups": [
+     "general",
+     "size_limits",
+     "electrical",
+     "operation"
+    ],
+    "guide": "## What it means\n\nAn electrical load is any use of power on the site that has no type of its own, such as offices, workshops or a village. Its demand can be one constant value or a profile over time. A data centre has its own type, the data hall.\n\n## Example\n\nAn office building drawing 0.2 MW on average, with a peak of 0.4 MW.\n",
+    "icon": "load_elec",
+    "id": "load",
+    "internal": false,
+    "match": [
+     {
+      "component": "Load",
+      "generic_unless": "^(ac|dc|electricity|electric|el|power)?$"
+     }
+    ],
+    "only_for": [],
+    "palette": {
+     "category": "demand"
+    },
+    "plain_name": "Electrical load",
+    "plural": "Electrical loads",
+    "ports": [
+     {
+      "carrier": "any",
+      "component": null,
       "id": "bus",
       "model_name": "bus",
       "plain_name": "Connected to",
@@ -3592,6 +3643,202 @@
      "adequacy": "needs"
     },
     "group": "reliability",
+    "guide": "## What it means\n\nThis decides what the reliability studies assume while no forced-outage rate is set for the generator. You can pick a kind of machine, with values taken from published records, or enter a good and a bad case of your own. The studies then run with both cases, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, the generator is counted as never failing.\n\n## Example\n\nPick “Grinding mill” for a mill nobody has failure records of. If the goal is reached in the good case and missed in the bad one, the study says that it depends on this mill.\n",
+    "id": "generator.without_failure_data_assume",
+    "kind": "enum",
+    "legacy_group": "performance",
+    "model_name": "outage_range",
+    "options": [
+     "primary_crusher",
+     "grinding_mill",
+     "flotation_line",
+     "stockpile_with_feeders_and_belts",
+     "fuel_cell",
+     "battery",
+     "ammonia_synthesis",
+     "own"
+    ],
+    "options_plain": [
+     "Primary crusher",
+     "Grinding mill",
+     "Flotation line",
+     "Stockpile with feeders and belts",
+     "Fuel cell",
+     "Battery",
+     "Ammonia synthesis",
+     "My own good and bad case"
+    ],
+    "order": 46,
+    "part": null,
+    "plain_name": "Without failure data, assume",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "Generator",
+    "short_help": "Used only while no forced-outage rate is set.",
+    "unit_display": "",
+    "unit_storage": ""
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how often the generator fails in a year if things go well. It is used only with your own good and bad case, and only while no forced-outage rate is set.\n\n## Example\n\nA well-kept machine might stop twice a year.\n",
+    "id": "generator.good_case_failures_a_year",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "failures_per_year_good",
+    "options": [],
+    "options_plain": [],
+    "order": 47,
+    "part": null,
+    "plain_name": "Good case: failures a year",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Generator",
+    "short_help": "How often it fails in a year in the good case.",
+    "unit_display": "per year",
+    "unit_storage": "per year"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how long one failure of the generator lasts on average if things go well: from the stop until it runs again.\n\n## Example\n\nWith spare parts on site, a repair might take 5 hours.\n",
+    "id": "generator.good_case_hours_to_repair",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "repair_hours_good",
+    "options": [],
+    "options_plain": [],
+    "order": 48,
+    "part": null,
+    "plain_name": "Good case: hours to repair",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Generator",
+    "short_help": "How long one failure lasts on average in the good case.",
+    "unit_display": "h",
+    "unit_storage": "h"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how often the generator fails in a year if things go badly. The bad case has to be at least as bad as the good one. If you leave it empty, no bad case is known and a goal that depends on the generator stays undecided.\n\n## Example\n\nAn old machine might stop eight times a year.\n",
+    "id": "generator.bad_case_failures_a_year",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "failures_per_year_bad",
+    "options": [],
+    "options_plain": [],
+    "order": 49,
+    "part": null,
+    "plain_name": "Bad case: failures a year",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Generator",
+    "short_help": "How often it fails in a year in the bad case.",
+    "unit_display": "per year",
+    "unit_storage": "per year"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how long one failure of the generator lasts on average if things go badly, waiting for parts and people included.\n\n## Example\n\nIf a part has to be ordered from abroad, a repair might take 200 hours.\n",
+    "id": "generator.bad_case_hours_to_repair",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "repair_hours_bad",
+    "options": [],
+    "options_plain": [],
+    "order": 50,
+    "part": null,
+    "plain_name": "Bad case: hours to repair",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Generator",
+    "short_help": "How long one failure lasts on average in the bad case.",
+    "unit_display": "h",
+    "unit_storage": "h"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
     "guide": "## What it means\n\nTick this when the availability profile you uploaded already includes forced outages, as a historical capacity-factor table does. The adequacy study then applies no outage rate on top, so failures are not counted twice.\n\n## Example\n\nA profile built from measured output of an existing wind turbine already contains its outages.\n",
     "id": "generator.availability_includes_outages",
     "kind": "bool",
@@ -3599,7 +3846,7 @@
     "model_name": "p_max_pu_includes_outages",
     "options": [],
     "options_plain": [],
-    "order": 46,
+    "order": 51,
     "part": null,
     "plain_name": "Availability includes outages",
     "range": null,
@@ -6540,6 +6787,202 @@
    },
    {
     "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis decides what the reliability studies assume while no forced-outage rate is set for the link. You can pick a kind of machine, with values taken from published records, or enter a good and a bad case of your own. The studies then run with both cases, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, the link is counted as never failing.\n\n## Example\n\nPick “Grinding mill” for a mill nobody has failure records of. If the goal is reached in the good case and missed in the bad one, the study says that it depends on this mill.\n",
+    "id": "link.without_failure_data_assume",
+    "kind": "enum",
+    "legacy_group": "performance",
+    "model_name": "outage_range",
+    "options": [
+     "primary_crusher",
+     "grinding_mill",
+     "flotation_line",
+     "stockpile_with_feeders_and_belts",
+     "fuel_cell",
+     "battery",
+     "ammonia_synthesis",
+     "own"
+    ],
+    "options_plain": [
+     "Primary crusher",
+     "Grinding mill",
+     "Flotation line",
+     "Stockpile with feeders and belts",
+     "Fuel cell",
+     "Battery",
+     "Ammonia synthesis",
+     "My own good and bad case"
+    ],
+    "order": 52,
+    "part": null,
+    "plain_name": "Without failure data, assume",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "Link",
+    "short_help": "Used only while no forced-outage rate is set.",
+    "unit_display": "",
+    "unit_storage": ""
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how often the link fails in a year if things go well. It is used only with your own good and bad case, and only while no forced-outage rate is set.\n\n## Example\n\nA well-kept machine might stop twice a year.\n",
+    "id": "link.good_case_failures_a_year",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "failures_per_year_good",
+    "options": [],
+    "options_plain": [],
+    "order": 53,
+    "part": null,
+    "plain_name": "Good case: failures a year",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Link",
+    "short_help": "How often it fails in a year in the good case.",
+    "unit_display": "per year",
+    "unit_storage": "per year"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how long one failure of the link lasts on average if things go well: from the stop until it runs again.\n\n## Example\n\nWith spare parts on site, a repair might take 5 hours.\n",
+    "id": "link.good_case_hours_to_repair",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "repair_hours_good",
+    "options": [],
+    "options_plain": [],
+    "order": 54,
+    "part": null,
+    "plain_name": "Good case: hours to repair",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Link",
+    "short_help": "How long one failure lasts on average in the good case.",
+    "unit_display": "h",
+    "unit_storage": "h"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how often the link fails in a year if things go badly. The bad case has to be at least as bad as the good one. If you leave it empty, no bad case is known and a goal that depends on the link stays undecided.\n\n## Example\n\nAn old machine might stop eight times a year.\n",
+    "id": "link.bad_case_failures_a_year",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "failures_per_year_bad",
+    "options": [],
+    "options_plain": [],
+    "order": 55,
+    "part": null,
+    "plain_name": "Bad case: failures a year",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Link",
+    "short_help": "How often it fails in a year in the bad case.",
+    "unit_display": "per year",
+    "unit_storage": "per year"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how long one failure of the link lasts on average if things go badly, waiting for parts and people included.\n\n## Example\n\nIf a part has to be ordered from abroad, a repair might take 200 hours.\n",
+    "id": "link.bad_case_hours_to_repair",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "repair_hours_bad",
+    "options": [],
+    "options_plain": [],
+    "order": 56,
+    "part": null,
+    "plain_name": "Bad case: hours to repair",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Link",
+    "short_help": "How long one failure lasts on average in the bad case.",
+    "unit_display": "h",
+    "unit_storage": "h"
+   },
+   {
+    "aliases": [],
     "blank": "keep",
     "default": {
      "source": "none",
@@ -7964,6 +8407,202 @@
    },
    {
     "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis decides what the reliability studies assume while no forced-outage rate is set for the storage unit. You can pick a kind of machine, with values taken from published records, or enter a good and a bad case of your own. The studies then run with both cases, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, the storage unit is counted as never failing.\n\n## Example\n\nPick “Grinding mill” for a mill nobody has failure records of. If the goal is reached in the good case and missed in the bad one, the study says that it depends on this mill.\n",
+    "id": "storage_unit.without_failure_data_assume",
+    "kind": "enum",
+    "legacy_group": "performance",
+    "model_name": "outage_range",
+    "options": [
+     "primary_crusher",
+     "grinding_mill",
+     "flotation_line",
+     "stockpile_with_feeders_and_belts",
+     "fuel_cell",
+     "battery",
+     "ammonia_synthesis",
+     "own"
+    ],
+    "options_plain": [
+     "Primary crusher",
+     "Grinding mill",
+     "Flotation line",
+     "Stockpile with feeders and belts",
+     "Fuel cell",
+     "Battery",
+     "Ammonia synthesis",
+     "My own good and bad case"
+    ],
+    "order": 29,
+    "part": null,
+    "plain_name": "Without failure data, assume",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "Used only while no forced-outage rate is set.",
+    "unit_display": "",
+    "unit_storage": ""
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how often the storage unit fails in a year if things go well. It is used only with your own good and bad case, and only while no forced-outage rate is set.\n\n## Example\n\nA well-kept machine might stop twice a year.\n",
+    "id": "storage_unit.good_case_failures_a_year",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "failures_per_year_good",
+    "options": [],
+    "options_plain": [],
+    "order": 30,
+    "part": null,
+    "plain_name": "Good case: failures a year",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "How often it fails in a year in the good case.",
+    "unit_display": "per year",
+    "unit_storage": "per year"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how long one failure of the storage unit lasts on average if things go well: from the stop until it runs again.\n\n## Example\n\nWith spare parts on site, a repair might take 5 hours.\n",
+    "id": "storage_unit.good_case_hours_to_repair",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "repair_hours_good",
+    "options": [],
+    "options_plain": [],
+    "order": 31,
+    "part": null,
+    "plain_name": "Good case: hours to repair",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "How long one failure lasts on average in the good case.",
+    "unit_display": "h",
+    "unit_storage": "h"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how often the storage unit fails in a year if things go badly. The bad case has to be at least as bad as the good one. If you leave it empty, no bad case is known and a goal that depends on the storage unit stays undecided.\n\n## Example\n\nAn old machine might stop eight times a year.\n",
+    "id": "storage_unit.bad_case_failures_a_year",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "failures_per_year_bad",
+    "options": [],
+    "options_plain": [],
+    "order": 32,
+    "part": null,
+    "plain_name": "Bad case: failures a year",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "How often it fails in a year in the bad case.",
+    "unit_display": "per year",
+    "unit_storage": "per year"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how long one failure of the storage unit lasts on average if things go badly, waiting for parts and people included.\n\n## Example\n\nIf a part has to be ordered from abroad, a repair might take 200 hours.\n",
+    "id": "storage_unit.bad_case_hours_to_repair",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "repair_hours_bad",
+    "options": [],
+    "options_plain": [],
+    "order": 33,
+    "part": null,
+    "plain_name": "Bad case: hours to repair",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "How long one failure lasts on average in the bad case.",
+    "unit_display": "h",
+    "unit_storage": "h"
+   },
+   {
+    "aliases": [],
     "blank": "keep",
     "default": {
      "source": "none",
@@ -8788,6 +9427,202 @@
     "scale": 1.0,
     "scope": "Store",
     "short_help": "How long one forced outage lasts on average.",
+    "unit_display": "h",
+    "unit_storage": "h"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis decides what the reliability studies assume while no forced-outage rate is set for the store. You can pick a kind of machine, with values taken from published records, or enter a good and a bad case of your own. The studies then run with both cases, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, the store is counted as never failing.\n\n## Example\n\nPick “Grinding mill” for a mill nobody has failure records of. If the goal is reached in the good case and missed in the bad one, the study says that it depends on this mill.\n",
+    "id": "store.without_failure_data_assume",
+    "kind": "enum",
+    "legacy_group": "performance",
+    "model_name": "outage_range",
+    "options": [
+     "primary_crusher",
+     "grinding_mill",
+     "flotation_line",
+     "stockpile_with_feeders_and_belts",
+     "fuel_cell",
+     "battery",
+     "ammonia_synthesis",
+     "own"
+    ],
+    "options_plain": [
+     "Primary crusher",
+     "Grinding mill",
+     "Flotation line",
+     "Stockpile with feeders and belts",
+     "Fuel cell",
+     "Battery",
+     "Ammonia synthesis",
+     "My own good and bad case"
+    ],
+    "order": 22,
+    "part": null,
+    "plain_name": "Without failure data, assume",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "Store",
+    "short_help": "Used only while no forced-outage rate is set.",
+    "unit_display": "",
+    "unit_storage": ""
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how often the store fails in a year if things go well. It is used only with your own good and bad case, and only while no forced-outage rate is set.\n\n## Example\n\nA well-kept machine might stop twice a year.\n",
+    "id": "store.good_case_failures_a_year",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "failures_per_year_good",
+    "options": [],
+    "options_plain": [],
+    "order": 23,
+    "part": null,
+    "plain_name": "Good case: failures a year",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Store",
+    "short_help": "How often it fails in a year in the good case.",
+    "unit_display": "per year",
+    "unit_storage": "per year"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how long one failure of the store lasts on average if things go well: from the stop until it runs again.\n\n## Example\n\nWith spare parts on site, a repair might take 5 hours.\n",
+    "id": "store.good_case_hours_to_repair",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "repair_hours_good",
+    "options": [],
+    "options_plain": [],
+    "order": 24,
+    "part": null,
+    "plain_name": "Good case: hours to repair",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Store",
+    "short_help": "How long one failure lasts on average in the good case.",
+    "unit_display": "h",
+    "unit_storage": "h"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how often the store fails in a year if things go badly. The bad case has to be at least as bad as the good one. If you leave it empty, no bad case is known and a goal that depends on the store stays undecided.\n\n## Example\n\nAn old machine might stop eight times a year.\n",
+    "id": "store.bad_case_failures_a_year",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "failures_per_year_bad",
+    "options": [],
+    "options_plain": [],
+    "order": 25,
+    "part": null,
+    "plain_name": "Bad case: failures a year",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Store",
+    "short_help": "How often it fails in a year in the bad case.",
+    "unit_display": "per year",
+    "unit_storage": "per year"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": "## What it means\n\nThis is how long one failure of the store lasts on average if things go badly, waiting for parts and people included.\n\n## Example\n\nIf a part has to be ordered from abroad, a repair might take 200 hours.\n",
+    "id": "store.bad_case_hours_to_repair",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "repair_hours_bad",
+    "options": [],
+    "options_plain": [],
+    "order": 26,
+    "part": null,
+    "plain_name": "Bad case: hours to repair",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": "own"
+    },
+    "scale": 1.0,
+    "scope": "Store",
+    "short_help": "How long one failure lasts on average in the bad case.",
     "unit_display": "h",
     "unit_storage": "h"
    },
@@ -9938,7 +10773,7 @@
      "Fuel cell",
      "Redundancy study copy"
     ],
-    "order": 52,
+    "order": 57,
     "part": null,
     "plain_name": "Energy Hub role",
     "range": null,
@@ -9983,7 +10818,7 @@
      "Generation side (shifting, reserve)",
      "Both sides"
     ],
-    "order": 29,
+    "order": 34,
     "part": null,
     "plain_name": "Battery role",
     "range": null,
@@ -10106,7 +10941,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "48a8d78024d5ad65d0abf9cd9a2d0b12ca7b4797de76234eb9e71a54a1ddd819"
+  "version": "f026b27b330c5ab64303060db64c1388b6640a895efd95923cdf017a2680841c"
  },
  "schemas": {
   "Bus": {
@@ -11353,6 +12188,113 @@
        "reveal_when": null,
        "scale": 1.0,
        "technical_name": "mttr_hours",
+       "unit_display": "h",
+       "unit_storage": "h"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "Used only while no forced-outage rate is set. The reliability studies then run with the good and with the bad case, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, it is counted as never failing.",
+       "key": "outage_range",
+       "key_param": false,
+       "kind": "enum",
+       "label": "Without failure data, assume",
+       "options": [
+        "primary_crusher",
+        "grinding_mill",
+        "flotation_line",
+        "stockpile_with_feeders_and_belts",
+        "fuel_cell",
+        "battery",
+        "ammonia_synthesis",
+        "own"
+       ],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 1.0,
+       "technical_name": "outage_range",
+       "unit_display": "",
+       "unit_storage": ""
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How often it fails in a year in the good case.",
+       "key": "failures_per_year_good",
+       "key_param": false,
+       "kind": "number",
+       "label": "Good case: failures a year",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "failures_per_year_good",
+       "unit_display": "per year",
+       "unit_storage": "per year"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How long one failure lasts on average in the good case.",
+       "key": "repair_hours_good",
+       "key_param": false,
+       "kind": "number",
+       "label": "Good case: hours to repair",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "repair_hours_good",
+       "unit_display": "h",
+       "unit_storage": "h"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How often it fails in a year in the bad case. It has to be at least as bad as the good case. Empty: no bad case is known, and the goal stays undecided.",
+       "key": "failures_per_year_bad",
+       "key_param": false,
+       "kind": "number",
+       "label": "Bad case: failures a year",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "failures_per_year_bad",
+       "unit_display": "per year",
+       "unit_storage": "per year"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How long one failure lasts on average in the bad case.",
+       "key": "repair_hours_bad",
+       "key_param": false,
+       "kind": "number",
+       "label": "Bad case: hours to repair",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "repair_hours_bad",
        "unit_display": "h",
        "unit_storage": "h"
       },
@@ -12927,6 +13869,113 @@
        "technical_name": "mttr_hours",
        "unit_display": "h",
        "unit_storage": "h"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "Used only while no forced-outage rate is set. The reliability studies then run with the good and with the bad case, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, it is counted as never failing.",
+       "key": "outage_range",
+       "key_param": false,
+       "kind": "enum",
+       "label": "Without failure data, assume",
+       "options": [
+        "primary_crusher",
+        "grinding_mill",
+        "flotation_line",
+        "stockpile_with_feeders_and_belts",
+        "fuel_cell",
+        "battery",
+        "ammonia_synthesis",
+        "own"
+       ],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 1.0,
+       "technical_name": "outage_range",
+       "unit_display": "",
+       "unit_storage": ""
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How often it fails in a year in the good case.",
+       "key": "failures_per_year_good",
+       "key_param": false,
+       "kind": "number",
+       "label": "Good case: failures a year",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "failures_per_year_good",
+       "unit_display": "per year",
+       "unit_storage": "per year"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How long one failure lasts on average in the good case.",
+       "key": "repair_hours_good",
+       "key_param": false,
+       "kind": "number",
+       "label": "Good case: hours to repair",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "repair_hours_good",
+       "unit_display": "h",
+       "unit_storage": "h"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How often it fails in a year in the bad case. It has to be at least as bad as the good case. Empty: no bad case is known, and the goal stays undecided.",
+       "key": "failures_per_year_bad",
+       "key_param": false,
+       "kind": "number",
+       "label": "Bad case: failures a year",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "failures_per_year_bad",
+       "unit_display": "per year",
+       "unit_storage": "per year"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How long one failure lasts on average in the bad case.",
+       "key": "repair_hours_bad",
+       "key_param": false,
+       "kind": "number",
+       "label": "Bad case: hours to repair",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "repair_hours_bad",
+       "unit_display": "h",
+       "unit_storage": "h"
       }
      ],
      "id": "performance",
@@ -13693,6 +14742,113 @@
        "technical_name": "mttr_hours",
        "unit_display": "h",
        "unit_storage": "h"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "Used only while no forced-outage rate is set. The reliability studies then run with the good and with the bad case, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, it is counted as never failing.",
+       "key": "outage_range",
+       "key_param": false,
+       "kind": "enum",
+       "label": "Without failure data, assume",
+       "options": [
+        "primary_crusher",
+        "grinding_mill",
+        "flotation_line",
+        "stockpile_with_feeders_and_belts",
+        "fuel_cell",
+        "battery",
+        "ammonia_synthesis",
+        "own"
+       ],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 1.0,
+       "technical_name": "outage_range",
+       "unit_display": "",
+       "unit_storage": ""
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How often it fails in a year in the good case.",
+       "key": "failures_per_year_good",
+       "key_param": false,
+       "kind": "number",
+       "label": "Good case: failures a year",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "failures_per_year_good",
+       "unit_display": "per year",
+       "unit_storage": "per year"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How long one failure lasts on average in the good case.",
+       "key": "repair_hours_good",
+       "key_param": false,
+       "kind": "number",
+       "label": "Good case: hours to repair",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "repair_hours_good",
+       "unit_display": "h",
+       "unit_storage": "h"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How often it fails in a year in the bad case. It has to be at least as bad as the good case. Empty: no bad case is known, and the goal stays undecided.",
+       "key": "failures_per_year_bad",
+       "key_param": false,
+       "kind": "number",
+       "label": "Bad case: failures a year",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "failures_per_year_bad",
+       "unit_display": "per year",
+       "unit_storage": "per year"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How long one failure lasts on average in the bad case.",
+       "key": "repair_hours_bad",
+       "key_param": false,
+       "kind": "number",
+       "label": "Bad case: hours to repair",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "repair_hours_bad",
+       "unit_display": "h",
+       "unit_storage": "h"
       }
      ],
      "id": "performance",
@@ -14137,6 +15293,113 @@
        "reveal_when": null,
        "scale": 1.0,
        "technical_name": "mttr_hours",
+       "unit_display": "h",
+       "unit_storage": "h"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "Used only while no forced-outage rate is set. The reliability studies then run with the good and with the bad case, and a goal counts as reached only when the bad case reaches it too. With nothing chosen, the carrier's library value applies; without one, it is counted as never failing.",
+       "key": "outage_range",
+       "key_param": false,
+       "kind": "enum",
+       "label": "Without failure data, assume",
+       "options": [
+        "primary_crusher",
+        "grinding_mill",
+        "flotation_line",
+        "stockpile_with_feeders_and_belts",
+        "fuel_cell",
+        "battery",
+        "ammonia_synthesis",
+        "own"
+       ],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 1.0,
+       "technical_name": "outage_range",
+       "unit_display": "",
+       "unit_storage": ""
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How often it fails in a year in the good case.",
+       "key": "failures_per_year_good",
+       "key_param": false,
+       "kind": "number",
+       "label": "Good case: failures a year",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "failures_per_year_good",
+       "unit_display": "per year",
+       "unit_storage": "per year"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How long one failure lasts on average in the good case.",
+       "key": "repair_hours_good",
+       "key_param": false,
+       "kind": "number",
+       "label": "Good case: hours to repair",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "repair_hours_good",
+       "unit_display": "h",
+       "unit_storage": "h"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How often it fails in a year in the bad case. It has to be at least as bad as the good case. Empty: no bad case is known, and the goal stays undecided.",
+       "key": "failures_per_year_bad",
+       "key_param": false,
+       "kind": "number",
+       "label": "Bad case: failures a year",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "failures_per_year_bad",
+       "unit_display": "per year",
+       "unit_storage": "per year"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "How long one failure lasts on average in the bad case.",
+       "key": "repair_hours_bad",
+       "key_param": false,
+       "kind": "number",
+       "label": "Bad case: hours to repair",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": "own"
+       },
+       "scale": 1.0,
+       "technical_name": "repair_hours_bad",
        "unit_display": "h",
        "unit_storage": "h"
       }
@@ -15552,6 +16815,31 @@
      "overnight_cost": 211.8256,
      "standing_loss": 0.0
     }
+   },
+   {
+    "component": "Store",
+    "name": "nh3_tank_existing",
+    "values": {
+     "build_year": 2027,
+     "bus": "nh3",
+     "capital_cost": 0.0,
+     "carrier": "NH3",
+     "discount_rate": 0.07,
+     "e_cyclic": true,
+     "e_initial": 0.0,
+     "e_max_pu": 1.0,
+     "e_min_pu": 0.0,
+     "e_nom": 258.3,
+     "e_nom_extendable": false,
+     "e_nom_max": null,
+     "e_nom_min": 0.0,
+     "fom_cost": 0.0,
+     "lifetime": null,
+     "marginal_cost": 0.0,
+     "name": "nh3_tank_existing",
+     "overnight_cost": 0.0,
+     "standing_loss": 0.0
+    }
    }
   ],
   "eh_concentrator_staged": [
@@ -16784,9 +18072,9 @@
      "marginal_cost": 0.0,
      "min_down_time": 0,
      "min_up_time": 0,
-     "mttr_hours": 72.0,
+     "mttr_hours": 1178.5,
      "name": "site_transformer",
-     "outage_rate_value": 0.005,
+     "outage_rate_value": 0.002065448,
      "overnight_cost": 0.0,
      "p_max_pu": 1.0,
      "p_min_pu": 0.0,
@@ -17363,9 +18651,9 @@
      "marginal_cost": 0.0,
      "min_down_time": 0,
      "min_up_time": 0,
-     "mttr_hours": 72.0,
+     "mttr_hours": 1178.5,
      "name": "site_transformer",
-     "outage_rate_value": 0.005,
+     "outage_rate_value": 0.002065448,
      "overnight_cost": 0.0,
      "p_max_pu": 1.0,
      "p_min_pu": 0.0,
@@ -19329,9 +20617,9 @@
      "marginal_cost": 0.0,
      "min_down_time": 0,
      "min_up_time": 0,
-     "mttr_hours": 8.0,
+     "mttr_hours": 93.4506,
      "name": "hospital_feeder",
-     "outage_rate_value": 0.01,
+     "outage_rate_value": 0.000222365,
      "overnight_cost": 0.0,
      "p_max_pu": 1.0,
      "p_min_pu": 0.0,
@@ -20080,9 +21368,9 @@
      "marginal_cost": 0.0,
      "min_down_time": 0,
      "min_up_time": 0,
-     "mttr_hours": 8.0,
+     "mttr_hours": 93.4506,
      "name": "hospital_feeder",
-     "outage_rate_value": 0.01,
+     "outage_rate_value": 0.000222365,
      "overnight_cost": 0.0,
      "p_max_pu": 1.0,
      "p_min_pu": 0.0,

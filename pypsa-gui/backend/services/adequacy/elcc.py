@@ -344,6 +344,12 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     if step_h is not None:
         h.update(b"\x19")
         h.update(np.ascontiguousarray(step_h, dtype=np.float64).tobytes())
+    # E4-10: and where the hours stand for the year, each set of units out.
+    for share, out in getattr(inputs, "planned_states", ()) or ():
+        h.update(f"\x18{float(share)!r}".encode())  # repr-ok: hash key material
+        for i, m in out:
+            h.update(f"\x1a{int(i)}\x1f{len(m)}\x1f".encode())
+            h.update(np.packbits(np.asarray(m, dtype=bool)).tobytes())
     h.update(f"\x1d{int(draws)}\x1f{seed!r}\x1f{float(cov_target)!r}\x1f"
              f"{int(max_draws)}\x1f{int(batch)}".encode())
     for k in sorted(sim_kwargs or {}):
