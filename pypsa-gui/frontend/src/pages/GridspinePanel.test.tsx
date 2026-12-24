@@ -181,11 +181,11 @@ describe('GridspinePanel', () => {
       ibr_share: 0, n1_severity_dc: 0, n1_severity_ac: 0 }
     const table = render(<SnapshotTable name="Study A" bundles={{}} rows={[
       { ...row, hour: 3, converged: false, reactive_note: note },
-      { ...row, hour: 4, converged: true, reactive_note: 'The slack at BUS_31 gives 340 Mvar, more than its limit of 300' },
+      { ...row, hour: 4, converged: true, reactive_note: 'No reactive power limit is stated for G1' },
       { ...row, hour: 5, converged: true },
     ]} />)
     expect(table.getByTestId('snapshot-3').textContent).toContain(`no solution${note}`)
-    expect(table.getByTestId('snapshot-4').textContent).toContain('checkThe slack at BUS_31 gives 340 Mvar')
+    expect(table.getByTestId('snapshot-4').textContent).toContain('checkNo reactive power limit is stated for G1')
     expect(table.getByTestId('snapshot-5').textContent).toMatch(/ok—$/)
   })
 
