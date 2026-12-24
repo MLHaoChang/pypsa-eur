@@ -457,7 +457,7 @@ MASTER_FP_PRODUCTS = "932803ac90daf66fd9d34b70102789a6622a0a8d313b3e63e66412c021
 
 
 def test_b3_without_an_attestation_the_floors_digest_and_fingerprints_are_masters(
-    tmp_path,
+    tmp_path, monkeypatch
 ):
     from models.commercial import CommercialConfig
     from services.solver_service import SolverConfig
@@ -466,8 +466,11 @@ def test_b3_without_an_attestation_the_floors_digest_and_fingerprints_are_master
         at_the_nominal_rate,
         before_the_smoothing_mark,
     )
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
-    # As before REAL-RATE-1: at the nominal rate the fingerprints are master's.
+    # With the gensets of before E5-31, and as before REAL-RATE-1 at the nominal
+    # rate, the fingerprints are master's.
+    before_the_engine(monkeypatch)
     n = before_the_smoothing_mark(
         at_the_nominal_rate(_dc_project(tmp_path, {"mode": "hybrid"}))
     )
