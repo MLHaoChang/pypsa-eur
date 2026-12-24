@@ -17,6 +17,7 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { BatteryNote, batteryUndecidedText } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { StepClockNote } from './StepClockNote'
 import {
@@ -140,6 +141,7 @@ function stagedGoalText(g: McGoalVerdict, worst: EhStage): string {
  *  01): the loops' words for met and not confident (`NATIVE_OUTCOME_WORDS`).
  *  A goal nobody set is marked beside it with the shared AssumedChip. */
 export function mcGoalText(g: McGoalVerdict): string {
+  if (g.undecided_by_battery) return batteryUndecidedText(g)
   if (g.worst_stage) return stagedGoalText(g, g.worst_stage)
   const goal = `${trim(g.target_lole_h)} h/yr goal`
   if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
@@ -774,6 +776,7 @@ export function McPanel() {
               )}
             </div>
           )}
+          {m && <BatteryNote batteries={m.batteries} unit={basisSuffix(m)} />}
           <SiteAssumedNote rows={m?.site_assumed} settled={payload?.sites_marked} />
 
           <AssumedDataLines said={result?.assumed_ranges} noData={result?.no_failure_data?.holds ? null : result?.no_failure_data?.text} testId="mc-assumed-data" />

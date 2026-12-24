@@ -911,6 +911,8 @@ export interface CompareStudy {
   ens_cap_permyriad: number | null
   // Expected loss of load, h per year; the worst period's on a staged plan.
   mc_lole_h: number | null
+  // How the study counts the batteries, in its own words; empty without one.
+  battery_notes?: string[]
   // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
   // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
