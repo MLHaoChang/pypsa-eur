@@ -11,7 +11,7 @@ const saved = vi.hoisted(() => vi.fn(async () => true))
 vi.mock('../../utils/projectActions', () => ({ saveProjectQuietly: saved }))
 
 import { ASK_EVERY_MS } from '../../hooks/useIntegratedDesign'
-import { IntegratedRun, RUN_NOT_SAVED, RUN_NOT_VALIDATED, RUN_READ_FAILED, RUN_START_FAILED, RUN_STOP_FAILED, RUN_UNDER_WAY, RUN_WAITS } from './IntegratedRun'
+import { IntegratedRun, RUN_ITS_GOAL, RUN_NOT_SAVED, RUN_NOT_VALIDATED, RUN_ONE_AT_A_TIME, RUN_READ_FAILED, RUN_START_FAILED, RUN_STOP_FAILED, RUN_UNDER_WAY, RUN_WAITS } from './IntegratedRun'
 
 const URL = '/projects/My%20site/integrated-design'
 const IDLE: DesignRun = { state: 'idle', job_id: null, steps: ['baseline', 'upgrade', 'compliance'].map(id => ({ id, state: 'waiting' })) as DesignRun['steps'], sets_done: null, sets: null, reason: null, ended_in: null, ended_at: null, started_at: null }
@@ -99,7 +99,7 @@ describe('IntegratedRun', () => {
     saved.mockResolvedValue(false)
     http.post.mockRejectedValueOnce(unsaved)
     fireEvent.click(start())
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(`The project has changes that are not saved. ${RUN_NOT_SAVED}`))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(RUN_NOT_SAVED))
     http.post.mockRejectedValueOnce(refused(409, 'Busy.'))
     fireEvent.click(start())
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Busy.'))
@@ -142,15 +142,38 @@ describe('IntegratedRun', () => {
     expect(screen.queryByText(RUN_WAITS)).toBeNull()
   })
 
+  it('says that a change of the goal counts for the next run only, once a run has read it', async () => {
+    show()
+    await ready()
+    expect(screen.queryByText(RUN_ITS_GOAL)).toBeNull()
+    cleanup()
+    run = { ...IDLE, state: 'queued' }
+    show()
+    await screen.findByText(RUN_ONE_AT_A_TIME)
+    expect(screen.queryByText(RUN_ITS_GOAL)).toBeNull()
+    cleanup()
+    run = at(0)
+    show()
+    await screen.findByText(RUN_ITS_GOAL)
+    expect(screen.queryByText(RUN_ONE_AT_A_TIME)).toBeNull()
+  })
+
+  it.each([[70, 'All 70 combinations are'], [1, 'The one combination is']])('has no full bar while the step goes on: %s', async (sets, what) => {
+    run = at(1, { sets_done: sets, sets })
+    show()
+    await screen.findByText(`${what} simulated once. What is still undecided is simulated again, more exactly.`)
+    expect(screen.queryByRole('progressbar')).toBeNull()
+  })
+
   it('follows the run, counts the sets, and reads the result again when it ends', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     run = at(1, { sets_done: 3, sets: 1200 })
     design = { state: 'current', text: '', answer: {} }
     show()
     await screen.findByText('Step 2 of 3: upgrades')
-    const bar = screen.getByRole('progressbar', { name: 'Sets of units simulated' })
+    const bar = screen.getByRole('progressbar', { name: 'Combinations of units simulated' })
     expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['3', '1200'])
-    screen.getByText('3 of 1,200 sets of units simulated once')
+    screen.getByText('3 of 1,200 combinations of units simulated once')
     expect(steps()[1].getAttribute('aria-current')).toBe('step')
     screen.getByText('The earlier result stays until this run ends.', { exact: false })
     run = at(2)
@@ -174,12 +197,12 @@ describe('IntegratedRun', () => {
     run = at(1)
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Stop the run' }))
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop it' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Go on' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop the run' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Keep running' }))
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop the run' }))
     expect(http.post).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Stop the run' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Stop it' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop the run' }))
     expect(document.activeElement?.textContent).toBe('Step 2 of 3: upgrades')
     await ready()
     expect(http.post.mock.calls.map(c => c[0])).toEqual([`${URL}/run/abort`])
@@ -193,7 +216,7 @@ describe('IntegratedRun', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Stop the run' }))
     // It is stopped, and somebody starts the next one, before the page asks again.
     http.post.mockImplementationOnce(async () => ({ data: run }))
-    fireEvent.click(screen.getByRole('button', { name: 'Stop it' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop the run' }))
     await screen.findByRole('button', { name: 'Stopping…' })
     run = at(0, { job_id: 'b' })
     await act(() => vi.advanceTimersByTimeAsync(ASK_EVERY_MS))
@@ -206,7 +229,7 @@ describe('IntegratedRun', () => {
     show()
     http.post.mockRejectedValueOnce(new Error('offline'))
     fireEvent.click(await screen.findByRole('button', { name: 'Stop the run' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Stop it' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop the run' }))
     expect((await screen.findByRole('alert')).textContent).toBe(RUN_STOP_FAILED)
     expect((screen.getByRole('button', { name: 'Stop the run' }) as HTMLButtonElement).disabled).toBe(false)
   })
@@ -216,7 +239,8 @@ describe('IntegratedRun', () => {
     design = { state: 'out_of_date', text: 'This result is out of date.', answer: {} }
     show()
     expect((await screen.findByTestId('integrated-run-ended')).textContent).toBe(run.reason)
-    await screen.findByText('This result is out of date.', { exact: false })
+    await screen.findByText('The last result is out of date.', { exact: false })
+    expect(screen.queryByText(/this result/i)).toBeNull()
   })
 
   it('an unknown state starts nothing and is read again', async () => {

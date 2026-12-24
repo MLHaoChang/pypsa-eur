@@ -60,13 +60,13 @@ const SHOTS = [
   ['light', 'guided', 'stricter', 560, 'Reliability'], ['light', 'guided', 'no_product', 560, 'Reliability'],
   ['light', 'guided', 'run_first', 640, ''], ['light', 'guided', 'run_waits', 640, ''], ['dark', 'guided', 'run_upgrades', 640, ''],
   ['light', 'expert', 'run_failed', 640, ''], ['light', 'guided', 'run_unsaved', 640, ''], ['light', 'guided', 'run_upgrades', 340, ''], ['light', 'expert', 'run_stop', 640, ''],
-  ['light', 'guided', 'run_stopped', 640, ''], ['light', 'guided', 'run_finished', 640, ''],
+  ['light', 'guided', 'run_stopped', 640, ''], ['light', 'guided', 'run_finished', 640, ''], ['light', 'guided', 'run_all_once', 640, ''],
 ]
 const STEPS = ['baseline', 'upgrade', 'compliance']
 /** A run in its step number `n`. */
 const run = (state, n = -1, more = {}) => ({ state, sets_done: null, sets: null, job_id: 'x', reason: null, ended_in: null, ended_at: null, started_at: n < 0 ? null : new Date(Date.now() - 372_000).toISOString(), steps: STEPS.map((id, i) => ({ id, state: i < n ? 'done' : i === n ? 'running' : 'waiting' })), ...more })
 const RUNS = {
-  run_first: run('idle'), run_waits: run('queued'), run_upgrades: run('running', 1, { sets_done: 23, sets: 70 }), run_unsaved: run('idle'), run_stop: run('running', 2), run_finished: run('idle'),
+  run_first: run('idle'), run_waits: run('queued'), run_upgrades: run('running', 1, { sets_done: 23, sets: 70 }), run_all_once: run('running', 1, { sets_done: 70, sets: 70 }), run_unsaved: run('idle'), run_stop: run('running', 2), run_finished: run('idle'),
   run_stopped: run('stopped', -1, { reason: 'The run was stopped. A new run starts from the beginning.', ended_in: 'upgrade', ended_at: '2026-12-24T08:50:00+00:00' }),
   run_failed: run('failed', -1, { reason: 'The run ended early, for example because the app was restarted. A new run starts from the beginning.', ended_in: 'upgrade', ended_at: '2026-12-24T08:50:00+00:00' }),
 }

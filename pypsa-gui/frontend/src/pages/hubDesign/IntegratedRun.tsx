@@ -14,12 +14,15 @@ import { saveProjectQuietly } from '../../utils/projectActions'
 
 export const RUN_READ_FAILED = 'It is not known whether a design is running.'
 export const RUN_START_FAILED = 'The run was not started. Try again.'
-export const RUN_NOT_SAVED = 'The app tried to save it just now, and that failed.'
+export const RUN_NOT_SAVED = 'The run was not started, because the app could not save the project. Save the project, then start again.'
 export const RUN_STOP_FAILED = 'The run was not stopped. Try again.'
 export const RUN_WAITS = 'Waiting for its turn'
+export const RUN_ONE_AT_A_TIME = 'The app runs one design at a time. This one starts by itself.'
+/** The run has read its goal already; the page shows the project's goal of now. */
+export const RUN_ITS_GOAL = 'This run works for the goal at its start. A change counts for the next run.'
 /** Before the first step has begun, and while the last one is put away. */
 export const RUN_UNDER_WAY = 'The run is under way'
-export const RUN_NOT_VALIDATED = 'A run cannot end as “Validated” yet: it has no load flow of the outages.'
+export const RUN_NOT_VALIDATED = 'A run cannot end as “Validated” yet: it has no load flow of the outages. The best end today is “Reliability goal reached” with “Not validated” beside it.'
 const STEPS: Record<RunStepId, { name: string; text: string }> = {
   baseline: { name: 'Baseline', text: 'How reliable the site is without upgrades' },
   upgrade: { name: 'Upgrades', text: 'The cheapest units that reach the goal' },
@@ -66,7 +69,7 @@ export function IntegratedRunSteps({ project, run }: { project: string; run: Des
   const stopping = stop.isPending || stop.isSuccess
   const now = run.steps.findIndex(s => s.state === 'running')
   const counted = run.sets_done != null && !!run.sets
-  const share = counted ? Math.min(100, (run.sets_done! / run.sets!) * 100) : 0
+  const share = counted ? (run.sets_done! / run.sets!) * 100 : 0
   return (
     <section aria-label="Run of the integrated design" data-testid="integrated-run-steps" className="flex flex-col gap-2 rounded-card border border-border bg-panel p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -76,6 +79,7 @@ export function IntegratedRunSteps({ project, run }: { project: string; run: Des
               {run.state === 'queued' ? RUN_WAITS : now < 0 ? RUN_UNDER_WAY : `Step ${now + 1} of ${run.steps.length}: ${STEPS[run.steps[now].id].name.toLowerCase()}`}
             </h3>
           </div>
+          {run.state === 'queued' && <p className={note}>{RUN_ONE_AT_A_TIME}</p>}
           {run.started_at && <p className={note}>{soFar(run.started_at)}</p>}
         </div>
         {!readOnly && !asked && (
@@ -83,11 +87,13 @@ export function IntegratedRunSteps({ project, run }: { project: string; run: Des
         )}
       </div>
       {asked && (
-        <p className="flex flex-wrap items-center gap-2 text-[12px] text-text">
-          A stopped run keeps nothing, and a new one starts from the beginning.
-          <Btn autoFocus onClick={() => { setAsked(null); focusHeading(); stop.mutate() }}>Stop it</Btn>
-          <Btn onClick={() => setAsked(false)}>Go on</Btn>
-        </p>
+        <div className="flex flex-col gap-2 text-[12px] text-text">
+          <p>A stopped run keeps nothing, and a new one starts from the beginning.</p>
+          <div className="flex gap-2">
+            <Btn autoFocus onClick={() => { setAsked(null); focusHeading(); stop.mutate() }}>Stop the run</Btn>
+            <Btn onClick={() => setAsked(false)}>Keep running</Btn>
+          </div>
+        </div>
       )}
       {stop.isError && <p role="alert" className="text-[12px] text-warn">{said(stop.error, RUN_STOP_FAILED)}</p>}
       <ol className="flex flex-col">
@@ -96,11 +102,13 @@ export function IntegratedRunSteps({ project, run }: { project: string; run: Des
             <span className="w-4 text-right font-mono text-muted" aria-hidden>{i + 1}</span>
             <div className="min-w-0 flex-1">
               <span className="font-semibold text-text">{STEPS[s.id].name}</span> <span className="text-muted">{STEPS[s.id].text}</span>
-              {s.state === 'running' && counted && <>
-                <div role="progressbar" aria-label="Sets of units simulated" aria-valuemin={0} aria-valuemax={run.sets!} aria-valuenow={run.sets_done!}
+              {s.state === 'running' && counted && (run.sets_done! >= run.sets!
+                ? <p className={`mt-1 ${note}`}>{run.sets === 1 ? 'The one combination is' : `All ${run.sets!.toLocaleString('en-US')} combinations are`} simulated once. What is still undecided is simulated again, more exactly.</p>
+                : <>
+                <div role="progressbar" aria-label="Combinations of units simulated" aria-valuemin={0} aria-valuemax={run.sets!} aria-valuenow={run.sets_done!}
                   className="mt-1.5 h-1.5 max-w-[320px] overflow-hidden rounded bg-border"><div className="h-full bg-info" style={{ width: `${share}%` }} /></div>
-                <p className={`mt-1 ${note}`}>{run.sets_done!.toLocaleString('en-US')} of {run.sets!.toLocaleString('en-US')} sets of units simulated once</p>
-              </>}
+                <p className={`mt-1 ${note}`}>{run.sets_done!.toLocaleString('en-US')} of {run.sets!.toLocaleString('en-US')} combinations of units simulated once</p>
+              </>)}
             </div>
             <span className={`self-start rounded-full px-2 py-0.5 text-[11px] font-semibold ${WORDS[s.state][1]}`}>{WORDS[s.state][0]}</span>
           </li>
@@ -118,6 +126,9 @@ export function RunEnded({ run }: { run: DesignRun }) {
     {run.reason}{run.state === 'failed' && run.ended_in && ` It ended in the step “${STEPS[run.ended_in].name}”${when ? `, ${when}` : ''}.`}
   </p>
 }
+
+/** The result page's sentence, on a page that shows no result. */
+const ofLast = (text: string) => text.replace(/\bthis result\b/i, x => x[0] === 'T' ? 'The last result' : 'the last result')
 
 /** `changeGoal` and `seeResult` open those pages. */
 export function IntegratedRun({ changeGoal, seeResult }: { changeGoal: () => void; seeResult: () => void }) {
@@ -165,6 +176,7 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
           {goal.data ? <><span className="font-semibold">Goal: </span>{goal.data.sentence}</> : goal.isError ? said(goal.error, 'The goal could not be read.') : 'Reading the goal…'}{' '}
           <button type="button" className={link} onClick={changeGoal}>Change the goal ›</button>
         </p>
+        {run?.state === 'running' && <p className={note}>{RUN_ITS_GOAL}</p>}
         {goal.data?.no_reliability && <p className="text-[12px] text-warn">{goal.data.no_reliability}</p>}
       </header>
       {isError && <p role="alert" className="flex flex-wrap items-center gap-2 text-[12px] text-warn">{RUN_READ_FAILED} <Btn onClick={() => void refetch()}>Read it again</Btn></p>}
@@ -181,12 +193,12 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
             </Btn>
             <span className={note}>{readOnly ? 'This project is read-only.' : 'The project is saved first. A run can take half an hour or more; you can go on working.'}</span>
           </div>
-          {start.isError && <p role="alert" className="text-[12px] text-warn">{said(start.error, RUN_START_FAILED)}{unsaved.current && kind(start.error) === 'integrated_design_unsaved' && ` ${RUN_NOT_SAVED}`}</p>}
+          {start.isError && <p role="alert" className="text-[12px] text-warn">{unsaved.current && kind(start.error) === 'integrated_design_unsaved' ? RUN_NOT_SAVED : said(start.error, RUN_START_FAILED)}</p>}
         </>
       )}
       {result.data?.answer && (
         <p className="text-[12px] text-text">
-          {on ? 'The earlier result stays until this run ends.' : result.data.state === 'current' ? 'There is a result for the project as it is now.' : result.data.text}{' '}
+          {on ? 'The earlier result stays until this run ends.' : result.data.state === 'current' ? 'There is a result for the project as it is now.' : ofLast(result.data.text)}{' '}
           <button type="button" className={link} onClick={seeResult}>See the result ›</button>
         </p>
       )}
