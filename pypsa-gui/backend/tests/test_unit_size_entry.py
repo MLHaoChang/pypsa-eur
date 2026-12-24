@@ -95,7 +95,7 @@ def test_another_entered_size_is_shown_with_its_place_and_what_is_wrong(site, ct
     got = _put(site, 10.0).json()
     assert got["elsewhere"] == [
         {
-            "place": "the asset's build step (p_nom_mod)",
+            "place": "the asset's build step",
             "mw": 20.0,
             "assumed": False,
         }
@@ -144,3 +144,21 @@ def test_a_name_another_class_still_has_keeps_the_size(site, ctx):
     row = {"name": "plant 2", "bus": "site"}
     assert site.put("/api/network/generators/plant", json=row).status_code == 200
     assert _config(ctx).firm_power_unit_mw == {"plant": 10.0}
+
+
+def test_a_deleted_plant_takes_its_size_along(site, ctx):
+    _put(site, 10.0)
+    assert site.delete("/api/network/generators/plant").status_code == 204
+    assert not _config(ctx).firm_power_unit_mw
+
+
+def test_a_bus_deleted_with_its_plant_takes_the_size_along(site, ctx):
+    _put(site, 10.0)
+    assert site.delete("/api/network/buses/site/cascade").status_code == 204
+    assert not _config(ctx).firm_power_unit_mw
+
+
+def test_a_link_of_the_same_name_is_said_to_share_the_size(site, ctx):
+    assert _put(site, 10.0).json()["also"] == []
+    ctx.network.add("Link", "plant", bus0="site", bus1="site", p_nom=5.0)
+    assert _put(site, 20.0, was=10.0).json()["also"] == ["Link"]

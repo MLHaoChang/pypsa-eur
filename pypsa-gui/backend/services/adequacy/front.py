@@ -1176,9 +1176,10 @@ def run_front_study(
                 "with the full MC"
             ),
             "unit_note": (
-                "each asset row is sampled as one unit at its "
-                "built size, so an extendable block fails as "
-                "one unit"
+                "each plant is sampled as the units it is made of, at "
+                "its built size, and as one unit where no unit size is "
+                "entered; how often units of one plant fail together is "
+                "the average of a published survey"
             ),
         },
         "cost_basis": (

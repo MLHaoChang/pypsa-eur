@@ -1250,8 +1250,7 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     def run(down):
         units, res = _screening_fleet(inputs, zonal, scope, down=down)
         return screening_analysis(units, pd.Series(res, index=index),
-                                  weights=weights, voll=voll,
-                                  delta_mw=1.0), units
+                                  weights=weights, voll=voll), units
 
     cm_areas = ([k for k, a in enumerate(zonal.areas)
                  if _area_common_mode_q(a) > 0.0] if zonal is not None else [])

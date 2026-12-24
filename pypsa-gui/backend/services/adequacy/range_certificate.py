@@ -181,8 +181,9 @@ def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):
     def at(x, end, **more):
         return replace(x, q=0.0 if end is None else end.out, **more)
 
+    inputs = joint_ends.fleet_with(inputs, ends)
     return replace(
-        joint_ends.fleet_with(inputs, ends),
+        inputs,
         units=tuple(
             at(
                 u,
@@ -193,7 +194,7 @@ def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):
             )
             if (e := units.get(str(u.name), _KEEP)) is not _KEEP
             else u
-            for u in joint_ends.fleet_with(inputs, ends).units
+            for u in inputs.units
         ),
         storage=tuple(
             at(s, e) if (e := stores.get(str(s.name), _KEEP)) is not _KEEP else s

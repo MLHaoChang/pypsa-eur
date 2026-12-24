@@ -115,7 +115,16 @@ function feederHeld(fb: EhFeederBound, lole: number | null, target: number, wher
   return `${unresolved}, not counting ${pk.length > 1 ? 'their' : 'its'} own backup. A second feeder, or a more reliable one, would settle it.${unbounded}`
 }
 
+/** The Results card's sentence. What it assumes about the size of a plant's units stands right after the verdict. */
 export function headline(review: OkReview, report: EhReferenceDesignReport | null): string {
+  const text = sentence(review, report)
+  const undecided = verdictWord('inconclusive')
+  const oneUnit = review.summary?.one_unit ?? ''
+  return oneUnit && !text.includes(oneUnit) && text.startsWith(undecided)
+    ? `${undecided}${oneUnit}${text.slice(undecided.length)}` : text
+}
+
+function sentence(review: OkReview, report: EhReferenceDesignReport | null): string {
   const s = review.summary ?? {}
   const verdict = typeof s.verdict === 'string' ? s.verdict : null
   const lole = num(judgedLole(s.worst_stage, s.mc_lole_h_per_year ?? averageLole(report)))

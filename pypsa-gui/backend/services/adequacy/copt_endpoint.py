@@ -77,6 +77,7 @@ def build_copt_payload(
     from services.adequacy.activity import period_blocks as _period_blocks
     from services.adequacy.copt import (
         K_EXACT,
+        table_step,
         is_flag_deterministic as _is_flag_deterministic,
         must_take_generators,
         rate_is_zero as _rate_is_zero,
@@ -182,7 +183,7 @@ def build_copt_payload(
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,
-            "delta_mw": 1.0,
+            "delta_mw": table_step(units),
             # Phase 12c-pre disclosure: which units carry a profile INTO the
             # sampled fleet, which of those were netted beyond the exact
             # cap, and the sentence that says so. `fidelity` above stays the

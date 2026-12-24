@@ -241,3 +241,32 @@ def test_the_study_changes_both_sides_of_its_grid_link():
     ]
     assert [x.units[0].joint for x in found] == ["high"] * 3
     assert frozen.zonal_inputs.areas[1].grid is None
+
+
+def test_the_ends_of_units_of_half_a_megawatt_are_told_apart():
+    """On a 1 MW table the two ends change places here."""
+    inputs = _inputs(1.5)
+    small = dataclasses.replace(inputs.units[0], capacity_mw=2.0)
+    ends = joint_ends.plant_ends(dataclasses.replace(inputs, units=(small,)))
+    assert ends["plant"].bad == "high"
+
+
+def test_behind_a_store_the_loop_takes_the_end_that_is_worse_there():
+    inputs = _inputs(30.0)
+    hours = {"high": 5.0, "low": 7.0}
+    ran = []
+
+    def run(x):
+        ran.append(x.units[0].joint)
+        return {"lole_hours": hours[ran[-1]]}
+
+    bad = joint_ends.at_bad_ends(inputs)
+    fleet, got = joint_ends.worse_end(bad, run)
+    assert (ran, got["lole_hours"], fleet) == (["high"], 5.0, bad)
+    ran.clear()
+    stored = dataclasses.replace(bad, storage=("a store",))
+    fleet, got = joint_ends.worse_end(stored, run)
+    assert (ran, got["lole_hours"]) == (["high", "low"], 7.0)
+    assert fleet.units[0].joint == "low"
+    hours["low"] = 5.0
+    assert joint_ends.worse_end(stored, run)[0] is stored

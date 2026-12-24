@@ -245,6 +245,19 @@ describe('headline (§5.5)', () => {
       .toBe(`Reached even in the bad case. Shortfall: 1 h a year in the bad case, for a goal of 3 h a year${one_unit}.`)
   })
 
+  it('names the assumed unit size in an undecided verdict too, whatever leaves it open', () => {
+    const one_unit = ', if the 40 MW of “gas” are one unit (assumed)'
+    const undecided = { verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3, one_unit }
+    const start = `Not decided${one_unit}`
+    expect(headline(review({ ...undecided, rare_outages_held: { text: 'one outage is too rare.', names: [], draws_needed: null } }), report()))
+      .toBe(`${start}: one outage is too rare.`)
+    expect(headline(review({ ...undecided, feeder_bound: { pockets: [], chained: ['fa'], unbounded: ['fa can fail'] } }), report()))
+      .toContain(`${start}: about 1.0 h/yr`)
+    const no_failure_data = 'Not decided. The goal is reached if “grid” never fails.'
+    expect(headline(review({ ...undecided, no_failure_data, no_failure_data_holds: true }), report()))
+      .toBe(`${start}. The goal is reached if “grid” never fails.`)
+  })
+
   it('pass: one decimal, under the goal', () => {
     expect(headline(review({ verdict: 'pass', mc_lole_h_per_year: 0.44, target_lole_h: 3 }), report()))
       .toBe('Certified: about 0.4 h/yr of shortfall, under the 3 h/yr goal.')

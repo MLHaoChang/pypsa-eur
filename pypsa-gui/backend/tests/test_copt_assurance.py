@@ -113,6 +113,11 @@ def test_a_profiled_unit_is_outside_the_plain_table(classical, checked):
     assert refused(checked, classical) == {"copt_conventions_not_reproduced"}
 
 
+def test_a_plant_of_several_units_is_outside_the_plain_table(classical, checked):
+    classical.network.generators.at["thermal1", "p_nom_mod"] = 10.0
+    assert refused(checked, classical) == {"copt_conventions_not_reproduced"}
+
+
 def test_a_folded_static_availability_is_outside_the_plain_table(classical, checked):
     classical.network.generators.at["thermal1", "p_max_pu"] = 0.8
     assert refused(checked, classical) == {"copt_conventions_not_reproduced"}

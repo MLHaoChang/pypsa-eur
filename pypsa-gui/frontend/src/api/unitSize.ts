@@ -13,6 +13,8 @@ export interface UnitSizeEntry {
   assumed: boolean | null
   /** Every other place that names a size. */
   elsewhere: { place: string; mw: number; assumed: boolean }[]
+  /** Other classes with an asset of this name, whose units the size counts for too. */
+  also: UnitSizeClass[]
   problem: string | null
 }
 

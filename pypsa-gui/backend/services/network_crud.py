@@ -984,15 +984,16 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
             asset_provenance.mark_customised(n, component_class, new_name, {k: before[k] for k in changed})
         _normalise_flag_column(n, attr)
     if new_name != name:
-        _rename_unit_size(n, name, new_name)
+        move_unit_size(n, name, new_name)
     desc = (f"Renamed {component_class.lower()} '{name}' → '{new_name}'"
             if new_name != name else f"Updated {component_class.lower()} '{name}'")
     change_log_service.log("update", component_class, new_name, desc + (f". {notice}" if notice else ""))
     return {"name": new_name, "notice": notice} if notice else {"name": new_name}
 
 
-def _rename_unit_size(n, old: str, new: str) -> None:
-    """Keep the unit size entered for a renamed asset: the solver settings hold it by the asset's name."""
+def move_unit_size(n, old: str, new: str | None) -> None:
+    """Keep the unit size entered for a renamed asset, and drop a deleted one's (``new`` None), which a later asset of
+    that name would inherit: the solver settings hold it by name. Call it after the network lock is free."""
     from dataclasses import replace
 
     from services.adequacy import unit_size_entry
@@ -1062,6 +1063,7 @@ def _delete_component(component_class: str, attr: str, name: str) -> None:
             raise HTTPException(404, f"{component_class} '{name}' not found")
         n.remove(component_class, name)
         purge_component_side_data(n, component_class, attr, name)
+    move_unit_size(n, name, None)
     change_log_service.log("delete", component_class, name, f"Deleted {component_class.lower()} '{name}'")
 
 

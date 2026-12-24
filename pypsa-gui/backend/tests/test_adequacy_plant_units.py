@@ -182,3 +182,46 @@ def test_two_rows_of_two_fail_independently_and_one_row_of_four_does_not():
     assert _screen([one], 30.0)["metrics"]["lole_hours"] > two
     short = (_drawn(rows) < 30.0 - 1e-9).sum(axis=1)
     assert abs(short.mean() - two) < 3.5 * short.std(ddof=1) / np.sqrt(len(short))
+
+
+def test_many_plants_with_an_hourly_availability_stay_within_the_states_allowed():
+    """Eight plants of four units would need 5^8 passes: the largest are mixed exactly, the rest is named."""
+    profile = np.linspace(0.5, 1.0, 8760)
+    fleet = [_plant(mw=40.0 + i, name=f"p{i}", profile=profile) for i in range(8)]
+    split = copt.split_fleet(fleet)
+    assert [u.name for u in split.mixed] == ["p7", "p6", "p5", "p4", "p3", "p2"]
+    assert [u.name for u in split.netted] == ["p1", "p0"]
+    note = copt.fidelity_note(split)
+    assert "beyond the exact cap of 16,384 outage states (p1, p0)" in note
+    singles = [dataclasses.replace(u, shares=()) for u in fleet]
+    assert len(copt.split_fleet(singles).mixed) == 8
+
+
+@pytest.mark.parametrize("mw, load", [(2.0, 1.5), (10.0, 7.5), (1.2, 0.9)])
+def test_units_of_a_fraction_of_a_megawatt_are_not_smeared(mw, load):
+    """Four units, one spare: the same hours as 4 x 10 MW against 30 MW."""
+    analysis = _screen([_plant(mw=mw)], load)
+    assert analysis["metrics"]["lole_hours"] == pytest.approx(458.148, abs=1e-3)
+    assert analysis["dist"].delta_mw < 1.0
+
+
+def test_the_tables_step_is_finer_only_where_the_units_need_it():
+    assert copt.table_step([_plant(1, 36.67)]) == 1.0
+    assert copt.table_step([_plant()]) == 1.0
+    assert copt.table_step([_plant(mw=2.0)]) == 0.5
+    assert copt.table_step([_plant(3, 10.0)]) == 0.01  # 3.33… fits none
+    huge = _plant(3, 1_000_000.0)
+    assert copt.table_step([huge]) == 1.0
+
+
+def test_a_plant_built_over_the_years_has_whole_units_behind_a_grid_link_too():
+    from services.adequacy.mc_zonal import _grid_surfaces
+
+    built = np.repeat([20.0, 40.0], 100)
+    plant = _plant(capacity_series=built, builds_up=True)
+    need = np.full(200, 20.0)
+    periods = ((1, 0, 100), (2, 100, 200))
+    chance = _grid_surfaces([plant], [need], periods)[0][0]
+    two = _screen([_plant(2, 20.0)], 20.0)["metrics"]["lole_hours"] / 8760
+    assert chance[0] == pytest.approx(two)
+    assert chance[150] < 0.01

@@ -268,7 +268,8 @@ def _fmea(run) -> ViewData | None:
     # ValueError is the route's 422: it reaches About as an error.
     # template-e2e 24: the study's own rows while it is the newest source, as the app shows them.
     p = build_fmea_modes_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
-                                 get_lock=get_lock, **study_fmea_args(state))
+                                 get_lock=get_lock, project_dir=_run_project_dir(run),
+                                 **study_fmea_args(state))
     fmeca_table, fmeca_note = _fmeca(run, state, get_lock)
     if p is None:  # the route's 204: no failure mode from any source
         # DC chain 16: the FMECA reads the RBD, not the failure modes, so a

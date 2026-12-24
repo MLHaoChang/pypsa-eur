@@ -20,6 +20,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
 from services.adequacy.island_config import project_island
+from services.adequacy.joint_ends import worse_end
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import _is_infeasible, snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -485,8 +486,11 @@ def start_coupling_loop(
         # `stop_event` is NEVER passed here: this is a REPLAY of one batch
         # sequence (see `mc_adequacy`'s note), and the loop's own abort is
         # checked between iterates, never inside an evaluation.
-        metrics = mc_adequacy(
-            mc_inputs, draws=draws, seed=seed, max_draws=draws, stop_event=None
+        judged, metrics = worse_end(
+            mc_inputs,
+            lambda x: mc_adequacy(
+                x, draws=draws, seed=seed, max_draws=draws, stop_event=None
+            ),
         )
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
@@ -494,7 +498,7 @@ def start_coupling_loop(
             pass
         # The rare outages' own runs do read the flag: one that is cut short is thrown away, and the range stays wide.
         return _hash(mc_inputs), against_goal(
-            metrics, mc_inputs, target, seed=seed, stop_event=stop_event
+            metrics, judged, target, seed=seed, stop_event=stop_event
         )
 
     def _plan_hash():

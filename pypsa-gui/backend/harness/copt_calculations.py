@@ -198,13 +198,13 @@ def source(ctx, entity, profile=PROFILE):
         raise ValueError("copt_grid_sampled", app_figures(
             "The units behind the grid link have outages of their own, which this check does not recalculate."))
     if payload["fleet"]["delta_mw"] != DELTA_MW or any(
-        u.profile is not None or u.capacity_series is not None
+        u.shares or u.profile is not None or u.capacity_series is not None
         or (u.folded_constant is not None and u.folded_constant != 1)
         or abs(u.capacity_mw - round(u.capacity_mw)) >= GRID_TOLERANCE
         for u in units
     ) or _must_take_varies(side):
         raise ValueError("copt_conventions_not_reproduced", app_figures(
-            "This check recalculates only units of whole MW with the same size in every hour, and only must-take "
+            "This check recalculates only units of whole MW, one to a plant, with the same size in every hour, and only must-take "
             "output that does not change."))
     points = sum(int(round(u.capacity_mw)) for u in units) + 1
     if points * len(units) > COPT_WORK_BUDGET:

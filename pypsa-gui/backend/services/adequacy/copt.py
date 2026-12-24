@@ -25,7 +25,7 @@ baked in:
   12c-pre) carries the series as ``CoptUnit.profile``: UP is the series'
   value that hour, DOWN is zero. The table is built over the units without
   a profile and the profiled units are MIXED exactly per hour over their
-  ``2^k`` outage states (``hourly_adequacy``), up to ``K_EXACT`` of them;
+  outage states (``hourly_adequacy``), up to ``K_EXACT`` of them;
   any beyond are netted at expected output and disclosed. Netting at the
   expectation was measured to understate LOLE 3× and a unit's criticality
   14× (LOLP is convex in the shortfall), which is why the mixture is the
@@ -134,6 +134,9 @@ class CoptUnit:
 #: per hour, vectorised over H); beyond it the smallest-mean units are netted
 #: at expected output and the payload says which (plan 12c-pre v2 §1.2).
 K_EXACT = 8
+#: And up to this many states together: a plant of several units has one per number of units down, so eight of them
+#: could need minutes a pass. 16,384 take about 2.5 s over a year of hours; eight single machines take 256.
+MAX_STATES = 16_384
 
 
 def _availability_mw(u: CoptUnit, H: int) -> np.ndarray:  # noqa: N803
@@ -275,10 +278,58 @@ def _unit_states(capacity_mw: float, q: float, delta_mw: float) -> list[tuple[in
     return [(0, q), *_on_grid(capacity_mw, 1.0 - q, delta_mw)]
 
 
-def build_copt(units: list[CoptUnit], delta_mw: float = 1.0) -> CapacityDistribution:
+#: The table's steps, in MW: whole ones, and finer where the units of a plant need them (``table_step``).
+STEPS_MW = (1.0, 0.5, 0.25, 0.2, 0.1, 0.05, 0.02, 0.01)
+MAX_TABLE_STEPS = 1_000_000
+
+
+def table_step(units) -> float:
+    """1 MW, or the widest of ``STEPS_MW`` on which every number of a plant's units lies (E4-56). A level between two
+    steps is spread over both, so four units of 0.5 MW against 1.5 MW would be short half the time with one unit out,
+    where they are not. The finest step serves sizes that fit none, as far as the table's length allows."""
+    parts = [x * u.capacity_mw for u in units for x in set(getattr(u, "shares", ()))]
+    if not parts:
+        return STEPS_MW[0]
+    total = sum(float(u.capacity_mw) for u in units)
+    step = STEPS_MW[0]
+    for step in STEPS_MW:
+        finer = STEPS_MW[min(STEPS_MW.index(step) + 1, len(STEPS_MW) - 1)]
+        if (
+            all(abs(mw / step - round(mw / step)) < 1e-6 for mw in parts)
+            or total / finer > MAX_TABLE_STEPS
+        ):
+            break
+    return step
+
+
+def block_fleet(units, start: int, end: int) -> list[CoptUnit]:
+    """The units with capacity in the steps ``start`` to ``end``, over which each unit's capacity is one number: a
+    plant built over the years has the whole units that stand by then."""
+    from services.adequacy.activity import block_capacity
+    from services.adequacy.plant_chain import built_shares
+
+    out = []
+    for u in units:
+        cap = block_capacity(u.capacity_mw, u.capacity_series, start, end)
+        if cap <= 0.0:
+            continue
+        shares = u.shares
+        if u.builds_up and shares:
+            shares = built_shares(shares, cap / u.capacity_mw)
+        out.append(replace(
+            u, capacity_mw=cap, capacity_series=None, shares=shares,
+            profile=None if u.profile is None
+            else np.asarray(u.profile, dtype=np.float64)[start:end]))
+    return out
+
+
+def build_copt(units: list[CoptUnit], delta_mw: float | None = None) -> CapacityDistribution:
     """Convolve the units into the table. A unit carrying a profile is
     REFUSED rather than convolved at its nameplate: that silent flattening
-    was the Phase 12a defect, and ``split_fleet`` is the one way in."""
+    was the Phase 12a defect, and ``split_fleet`` is the one way in.
+    ``delta_mw``: the table's step, ``table_step(units)`` unless given."""
+    if delta_mw is None:
+        delta_mw = table_step(units)
     profiled = [u.name for u in units if u.profile is not None]
     if profiled:
         raise ValueError(
@@ -721,7 +772,7 @@ def split_fleet(units, *, k_exact: int = K_EXACT) -> FleetSplit:
     """
     Partition: units without a profile go into the table; profiled units are
     mixed exactly, largest ``mean(a_{i,h})`` first, up to ``k_exact`` of
-    them; the remainder are netted at expected output. The order among the
+    them and ``MAX_STATES`` states together; the remainder are netted at expected output. The order among the
     profiled units is stable (mean descending, then name) so which units
     are netted is a property of the data, not of frame order.
 
@@ -739,9 +790,15 @@ def split_fleet(units, *, k_exact: int = K_EXACT) -> FleetSplit:
     profiled.sort(key=lambda u: (
         -float(np.nanmean(np.asarray(u.profile, dtype=np.float64))) * float(u.capacity_mw),
         u.name))
-    k = max(int(k_exact), 0)
-    return FleetSplit(table=table, mixed=tuple(profiled[:k]),
-                      netted=tuple(profiled[k:]),
+    mixed, netted, states = [], [], 1
+    for u in profiled:
+        more = states * max(len(getattr(u, "shares", ())) + 1, 2)
+        if len(mixed) < k_exact and more <= MAX_STATES:
+            mixed.append(u)
+            states = more
+        else:
+            netted.append(u)
+    return FleetSplit(table=table, mixed=tuple(mixed), netted=tuple(netted),
                       deterministic=deterministic)
 
 
@@ -1309,14 +1366,16 @@ def fidelity_note(split: FleetSplit, *, k_exact: int = K_EXACT) -> str | None:
             "states.")
     if split.netted:
         more = ", ".join(u.name for u in split.netted)
+        cap = (f"{k_exact}" if len(split.mixed) >= k_exact
+               else f"{MAX_STATES:,} outage states")
         text += (f" {len(split.netted)} more beyond the exact cap of "
-                 f"{k_exact} ({more}) are netted at expected output; their "
+                 f"{cap} ({more}) are netted at expected output; their "
                  "criticality rows understate their outages.")
     return text
 
 
 def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
-                       voll: float, delta_mw: float = 1.0,
+                       voll: float, delta_mw: float | None = None,
                        k_exact: int = K_EXACT) -> dict:
     """
     The whole COPT surface for one fleet, in one call: split, net the
@@ -1345,7 +1404,7 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
         return _screen_block(units, residual_load, weights=weights, voll=voll,
                              delta_mw=delta_mw, k_exact=k_exact)
 
-    from services.adequacy.activity import block_capacity, period_blocks
+    from services.adequacy.activity import period_blocks
 
     blocks = period_blocks(residual_load.index)
     w_full = weights.reindex(residual_load.index).fillna(0.0)
@@ -1354,21 +1413,8 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
     horizon_hours = float(w_full.sum())
     per: dict = {}
     for label, start, end in blocks:
-        block_units: list[CoptUnit] = []
-        for u in units:
-            cap = block_capacity(u.capacity_mw, u.capacity_series, start, end)
-            if cap <= 0.0:
-                continue
-            prof = None if u.profile is None else np.asarray(
-                u.profile, dtype=np.float64)[start:end]
-            shares = u.shares
-            if u.builds_up and shares:
-                from services.adequacy.plant_chain import built_shares
-                shares = built_shares(shares, cap / u.capacity_mw)
-            block_units.append(replace(u, capacity_mw=cap, profile=prof,
-                                       capacity_series=None, shares=shares))
         per[label] = _screen_block(
-            block_units, residual_load.iloc[start:end],
+            block_fleet(units, start, end), residual_load.iloc[start:end],
             weights=w_full.iloc[start:end], voll=voll, delta_mw=delta_mw,
             k_exact=k_exact, horizon_hours=horizon_hours)
 
@@ -1434,7 +1480,7 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
 
 
 def _screen_block(units, residual_load: pd.Series, *, weights: pd.Series,
-                  voll: float, delta_mw: float, k_exact: int,
+                  voll: float, delta_mw: float | None, k_exact: int,
                   horizon_hours: float | None = None) -> dict:
     """One fleet at constant capacities over one residual series — the
     12c-pre pipeline, unchanged (``screening_analysis`` before Phase 12d)."""

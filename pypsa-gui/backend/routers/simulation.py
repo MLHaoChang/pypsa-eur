@@ -1032,10 +1032,10 @@ def _unit_size_asset(component: str, name: str):
     from services.adequacy.unit_size_entry import CLASSES
 
     if component not in CLASSES:
-        raise HTTPException(400, f"No unit size for '{component}'.")
+        raise HTTPException(400, f"A {component} has no unit size.")
     n = PyPSAService.get_network()
     if name not in getattr(n, CLASSES[component]).index:
-        raise HTTPException(404, f"{component} '{name}' not found")
+        raise HTTPException(404, f"{component} “{name}” not found")
     return n
 
 

@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn() }))
 vi.mock('../../api/unitSize', () => ({ unitSizeApi: api }))
 
 const entry = (more: Partial<UnitSizeEntry> = {}): UnitSizeEntry => ({
-  counted: true, unit_mw: null, capacity_mw: 40, units: 1, source: 'none', assumed: true, elsewhere: [], problem: null, ...more,
+  counted: true, unit_mw: null, capacity_mw: 40, units: 1, source: 'none', assumed: true, elsewhere: [], also: [], problem: null, ...more,
 })
 const ISLAND = { place: 'the island settings', mw: 10, assumed: true }
 
@@ -25,10 +25,17 @@ const saveButton = () => screen.getByRole<HTMLButtonElement>('button', { name: /
 beforeEach(() => { api.read.mockReset(); api.save.mockReset() })
 afterEach(cleanup)
 
+describe('a size two assets share', () => {
+  it('says which other one', async () => {
+    show(entry({ unit_mw: 10, units: 4, also: ['Link'] }))
+    expect((await screen.findByTestId('unit-size-block')).textContent).toContain('The Link of the same name uses this size too.')
+  })
+})
+
 describe('how the plant counts', () => {
   it.each([
     [entry(), 'No size entered: all 40 MW count as one unit and fail together.'],
-    [entry({ units: 4, elsewhere: [ISLAND] }), 'Counts as 4 units, at 10 MW each from the island settings.'],
+    [entry({ units: 4, elsewhere: [ISLAND] }), 'Counts as 4 units of up to 10 MW, from the island settings.'],
     [entry({ unit_mw: 10, units: 4, assumed: false, elsewhere: [ISLAND] }), 'Counts as 4 units.'],
     [entry({ unit_mw: 50, assumed: false }), 'Counts as one unit.'],
     [entry({ units: 0, capacity_mw: 0 }), 'No capacity yet: the units are counted once it has one.'],

@@ -957,7 +957,7 @@ export interface EhAssumedRanges {
   stages_note?: string
 }
 /** Plants whose unit size is only assumed, mostly as one unit; `text` stands right after the verdict. */
-export interface OneUnit { rows: { name: string; mw: number; units: number }[]; text: string }
+export interface OneUnit { rows: { name: string; mw: number; units: number; sizes: string }[]; text: string }
 /** Supply without failure data, counted as never failing. */
 export interface NoFailureData {
   names: string[]; text: string

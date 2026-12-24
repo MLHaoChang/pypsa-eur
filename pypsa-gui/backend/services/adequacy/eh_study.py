@@ -946,7 +946,9 @@ def _stage_mc_certify(st: _Study) -> None:
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"no_failure_data": no_data} if no_data else {}),
-        **one_unit(inputs.units),
+        **one_unit((*inputs.units, *(
+            u for area in (getattr(zonal, "areas", None) or ())
+            if area.grid is not None for u in area.grid.units))),
         "critical_feeders": feeders,
         "critical_feeder_note": cf.certification_note(feeders),
         # Why a pass was withheld (F6'), or None: read by the review and the

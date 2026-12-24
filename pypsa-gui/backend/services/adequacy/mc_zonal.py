@@ -572,8 +572,8 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
     The split and the table depend on the fleet only, so they are built
     ONCE per block and every threshold is read off them.
     """
-    from services.adequacy.activity import block_capacity
     from services.adequacy.copt import (
+        block_fleet,
         build_copt,
         deterministic_output,
         mixture_hourly,
@@ -591,18 +591,8 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
     out = [(np.zeros(H, dtype=np.float64), np.zeros(H, dtype=np.float64))
            for _ in xs]
     for _label, start, end in blocks:
-        block_units = []
-        for u in units:
-            cs = getattr(u, "capacity_series", None)
-            cap = block_capacity(u.capacity_mw, cs, start, end)
-            if cap <= 0.0:
-                continue
-            prof = (None if u.profile is None
-                    else np.asarray(u.profile, dtype=np.float64)[start:end])
-            block_units.append(dataclasses.replace(
-                u, capacity_mw=cap, capacity_series=None, profile=prof))
         hb = end - start
-        split = split_fleet(block_units)
+        split = split_fleet(block_fleet(units, start, end))
         shift = (netted_expectation(split.netted, hb)
                  + deterministic_output(split.deterministic, hb))
         dist = build_copt(list(split.table))

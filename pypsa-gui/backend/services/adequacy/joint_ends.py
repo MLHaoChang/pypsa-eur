@@ -35,25 +35,10 @@ class JointEnds:
 
 def _hours_short(inputs, units) -> float:
     """The hours short by the outage table, stores left out: only to tell two ends apart."""
-    from services.adequacy import copt
+    from services.adequacy.mc_zonal import _grid_surface
 
-    H = len(inputs.residual)  # noqa: N806
-    flat = [
-        u
-        if u.capacity_series is None
-        else replace(
-            u, capacity_series=None, profile=copt._availability_mw(u, H) / u.capacity_mw
-        )
-        for u in units
-        if u.capacity_mw > 0.0
-    ]
-    split = copt.split_fleet(flat)
-    left = np.asarray(inputs.residual, dtype=float) - (
-        copt.netted_expectation(split.netted, H)
-        + copt.deterministic_output(split.deterministic, H)
-    )
-    chance, _mwh = copt.mixture_hourly(
-        copt.build_copt(list(split.table)), left, split.mixed
+    chance, _mwh = _grid_surface(
+        units, np.asarray(inputs.residual, dtype=float), inputs.periods
     )
     return float(chance @ np.asarray(inputs.weights, dtype=float))
 
@@ -120,3 +105,23 @@ def at_bad_ends(inputs):
     return fleet_with(
         inputs, {key: ends.bad for key, (ends, _k) in ranged_plants([inputs]).items()}
     )
+
+
+def worse_end(inputs, run):
+    """``(the fleet, run(it))`` for a fleet ``at_bad_ends``. The outage table that chose those ends knows no stores, and
+    a store can turn the order round, so with one the plants are also run at their other ends; the case with more
+    hours short counts."""
+    first = run(inputs)
+    if not inputs.storage or not any(u.joint for u in inputs.units):
+        return inputs, first
+    other = {"low": "high", "high": "low"}
+    turned = replace(
+        inputs,
+        units=tuple(
+            replace(u, joint=other.get(u.joint, u.joint)) for u in inputs.units
+        ),
+    )
+    second = run(turned)
+    if float(second["lole_hours"]) > float(first["lole_hours"]):
+        return turned, second
+    return inputs, first

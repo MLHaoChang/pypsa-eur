@@ -54,6 +54,8 @@ def entry(n, component: str, name: str, cfg, island: Mapping | None) -> dict:
         "source": None,
         "assumed": None,
         "elsewhere": [],
+        # The settings hold a size by name alone, so one entry counts for a Generator and a Link of one name.
+        "also": [c for c, attr in CLASSES.items() if c != component and name in getattr(n, attr).index],
         "problem": None,
     }
     try:
@@ -79,8 +81,8 @@ def with_size(cfg, name: str, unit_mw: float | None) -> dict:
     return sizes if unit_mw is None else sizes | {name: unit_mw}
 
 
-def renamed(n, cfg, old: str, new: str) -> dict | None:
-    """The settings' sizes after ``old`` became ``new``; None when nothing moves. The settings know an asset by its
+def renamed(n, cfg, old: str, new: str | None) -> dict | None:
+    """The settings' sizes after ``old`` became ``new`` (None: was deleted); None when nothing moves. The settings know an asset by its
     name alone, so a size stays when another class still has an asset called ``old``."""
     sizes = _stored(cfg)
     if old not in sizes or any(
@@ -88,4 +90,4 @@ def renamed(n, cfg, old: str, new: str) -> dict | None:
     ):
         return None
     size = sizes.pop(old)
-    return {**sizes, new: size}
+    return sizes if new is None else {**sizes, new: size}

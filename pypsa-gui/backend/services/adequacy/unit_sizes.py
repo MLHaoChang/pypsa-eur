@@ -26,7 +26,7 @@ MAX_UNITS = 1000
 
 SETTINGS, BUILD_STEP, ISLAND = (
     "the Unit size field",
-    "the asset's build step (p_nom_mod)",
+    "the asset's build step",
     "the island settings",
 )
 ONE_UNIT = "no unit size entered: counted as one unit"

@@ -28,7 +28,7 @@ export function countedAs(e: UnitSizeEntry): string {
   const from = e.unit_mw === null ? e.elsewhere[0] : undefined
   if (e.unit_mw === null && !from) return `No size entered: all ${mw(e.capacity_mw)} count as one unit and fail together.`
   const count = e.units === 1 ? 'one unit' : `${e.units} units`
-  return `Counts as ${count}${from ? `, at ${mw(from.mw)} each from ${from.place}` : ''}.`
+  return `Counts as ${count}${from ? `${e.units === 1 ? '' : ` of up to ${mw(from.mw)}`}, from ${from.place}` : ''}.`
 }
 
 export default function UnitSizeBlock({ component, name }: { component: UnitSizeClass; name: string }) {
@@ -69,7 +69,7 @@ export default function UnitSizeBlock({ component, name }: { component: UnitSize
         </div>
         <div id={`${id}-note`} className="text-[11px] text-muted mt-1 grid gap-0.5">
           <p>
-            How much fails at once in the reliability studies.
+            How much fails at once in the reliability studies. A solve with a firm power rule uses it too.
             {component === 'Link' && ' In MW of what the Link takes in, like its rating.'}
           </p>
           {!data.problem && (
@@ -77,6 +77,7 @@ export default function UnitSizeBlock({ component, name }: { component: UnitSize
               {countedAs(data)} {data.assumed && data.units !== 0 && <AssumedChip bare />}
             </p>
           )}
+          {data.also.map(c => <p key={c}>The {c === 'Link' ? 'Link' : 'generator'} of the same name uses this size too.</p>)}
           {unused.map(e => <p key={e.place}>Not used: {mw(e.mw)}, assumed in {e.place}.</p>)}
         </div>
         {data.problem && <p role="alert" className="text-[12px] text-danger mt-1" data-testid="unit-size-problem">{data.problem}</p>}
