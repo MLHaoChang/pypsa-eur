@@ -23,13 +23,18 @@ def _campus(source="assumed", rated=40.0, bus="PCC", sk_max=3000.0, rx=0.1, **pc
     spec = campus_spec()
     c = spec["campus"]
     c["pcc"].update(sk_max_mva=t(sk_max, source), rx_max=t(rx), **pcc)
-    (c["pcc"] if bus == "PCC" else c["buses"][bus])["ik_rated_ka"] = t(rated, "datasheet")
+    (c["pcc"] if bus == "PCC" else c["buses"][bus])["ik_rated_ka"] = t(
+        rated, "datasheet"
+    )
     return build_campus(spec)
 
 
 def _levels(campus, installed):
     return pd.concat(
-        [campus_fault_levels(campus, units).assign(period=p) for p, units in installed.items()],
+        [
+            campus_fault_levels(campus, units).assign(period=p)
+            for p, units in installed.items()
+        ],
         ignore_index=True,
     )
 
@@ -76,20 +81,33 @@ def test_a_chosen_rating_holds_to_the_level_its_own_check_fails_at():
     assert row.chosen_ka == 20.0
     assert row.holds_to_mva == pytest.approx(3747.0, rel=1e-3)
     assert row.chosen_to_mva == pytest.approx(3122.0, rel=1e-3)
-    assert f"chosen with the 20 % margin up to {row.chosen_to_mva:.0f} MVA" in row.on_assumed
+    assert (
+        f"chosen with the 20 % margin up to {row.chosen_to_mva:.0f} MVA"
+        in row.on_assumed
+    )
 
 
 def test_behind_a_transformer_the_figure_is_where_the_check_turns_to_fail():
     campus = _campus(bus="MV1", rated=20.0)
     holds = _declared(campus, ALL, "MV1").holds_to_mva
-    at = lambda sk: campus_fault_levels(_campus(bus="MV1", rated=20.0, sk_max=sk), ALL[2030]).set_index("bus")
-    assert at(holds).at["MV1", "adequate"] and not at(holds * 1.01).at["MV1", "adequate"]
+
+    def at(sk):
+        return campus_fault_levels(
+            _campus(bus="MV1", rated=20.0, sk_max=sk), ALL[2030]
+        ).set_index("bus")
+
+    assert (
+        at(holds).at["MV1", "adequate"] and not at(holds * 1.01).at["MV1", "adequate"]
+    )
 
 
 def test_a_rating_the_grid_cannot_reach_says_any_level_and_still_states_the_assumption():
     row = _declared(_campus(bus="MV1", rated=200.0), ALL, "MV1")
     assert math.isnan(row.holds_to_mva)
-    assert "assumed (3000 MVA)" in row.on_assumed and "holds at any grid fault level" in row.on_assumed
+    assert (
+        "assumed (3000 MVA)" in row.on_assumed
+        and "holds at any grid fault level" in row.on_assumed
+    )
 
 
 def test_the_weakest_period_decides():
@@ -124,7 +142,14 @@ def test_no_figure_when_the_calculation_does_not_settle(monkeypatch):
 
 def _scorecard(status="pass"):
     return pd.DataFrame(
-        [{"check": "switchgear", "status_as_is": status, "status_with_measures": status, "detail": "every rated bus"}]
+        [
+            {
+                "check": "switchgear",
+                "status_as_is": status,
+                "status_with_measures": status,
+                "detail": "every rated bus",
+            }
+        ]
     )
 
 
@@ -133,7 +158,10 @@ def test_the_scorecard_pass_stays_a_pass_and_carries_the_condition():
     sc = fla.annotate_short_circuit(campus, NONE, _levels(campus, NONE))
     row = fla.mark_compliance(_scorecard(), sc).iloc[0]
     assert row.status_as_is == "pass" and row.status_with_measures == "pass"
-    assert row.on_assumed.startswith("The highest grid fault level is assumed") and "PCC" in row.on_assumed
+    assert (
+        row.on_assumed.startswith("The highest grid fault level is assumed")
+        and "PCC" in row.on_assumed
+    )
     assert row.detail == f"{row.on_assumed} every rated bus"
     assert row.on_assumed_with_measures == row.on_assumed
 
@@ -155,7 +183,9 @@ def _study(tmp_path, source=None):
 
     n = hub(5.0)
     n.links.loc["electrolyser", ["marginal_cost"]] = 0.0
-    n.buses.drop(columns="eh_sk_mva", errors="ignore", inplace=True)  # no fault level in the project
+    n.buses.drop(
+        columns="eh_sk_mva", errors="ignore", inplace=True
+    )  # no fault level in the project
     spec = draft_campus(n).spec
     if source:
         spec["campus"]["pcc"]["sk_max_mva"]["source"] = source
@@ -176,10 +206,16 @@ def test_a_study_on_an_assumed_level_says_so_on_every_table(tmp_path):
     cs, run, out, requirement = _study(tmp_path)
     assert requirement["assumed_fault_rule"] == cs.ASSUMED_FAULT_RULE
     sg = out["switchgear"]
-    assert sg["on_assumed"].str.startswith("The highest grid fault level is assumed").all()
+    assert (
+        sg["on_assumed"].str.startswith("The highest grid fault level is assumed").all()
+    )
     assert (sg["holds_to_mva"].isna() | (sg["holds_to_mva"] > 0)).all()
     # the purchase rated its buses: the scorecard with measures passes, and says on what
-    invested = pd.read_csv(run / cs.COMPLIANCE_INVESTED_CSV).set_index("check").loc["switchgear"]
+    invested = (
+        pd.read_csv(run / cs.COMPLIANCE_INVESTED_CSV)
+        .set_index("check")
+        .loc["switchgear"]
+    )
     assert invested.status_with_measures == "pass"
     assert invested.on_assumed_with_measures in invested.detail_with_measures
 
@@ -187,8 +223,15 @@ def test_a_study_on_an_assumed_level_says_so_on_every_table(tmp_path):
 def test_a_stated_level_leaves_the_study_files_without_the_new_words(tmp_path):
     cs, run, _, requirement = _study(tmp_path, "datasheet")
     assert "assumed_fault_rule" not in requirement
-    for name in (cs.SHORT_CIRCUIT_CSV, cs.COMPLIANCE_CSV, cs.SWITCHGEAR_RATING_CSV, cs.COMPLIANCE_INVESTED_CSV):
-        assert not [c for c in pd.read_csv(run / name).columns if "assumed" in c or "holds" in c], name
+    for name in (
+        cs.SHORT_CIRCUIT_CSV,
+        cs.COMPLIANCE_CSV,
+        cs.SWITCHGEAR_RATING_CSV,
+        cs.COMPLIANCE_INVESTED_CSV,
+    ):
+        assert not [
+            c for c in pd.read_csv(run / name).columns if "assumed" in c or "holds" in c
+        ], name
 
 
 def test_a_campus_with_switches_says_so_for_its_buses_and_its_switches(tmp_path):
