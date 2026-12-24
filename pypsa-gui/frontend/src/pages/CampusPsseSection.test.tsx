@@ -85,6 +85,11 @@ describe('the PSS/E case section of the grid-code results', () => {
       .toBe('In 7 cases the installed equipment is short of the required range: Period 2030 · hour 1 (9 Mvar inductive), Period 2030 · hour 6 (6 Mvar capacitive), Period 2030 · hour 5 (5 Mvar capacitive), Period 2030 · hour 4 (4 Mvar capacitive), Period 2030 · hour 3 (3 Mvar capacitive) and 2 more. These cases hold only what is installed.')
     await shown([hour(12, after(0))], 'psse-corrected')
     expect(screen.queryByTestId('psse-shortfall')).toBeNull()
+    expect(screen.queryByTestId('psse-filter')).toBeNull()
+
+    const filters = [{ name: 'F1', bus: 'MV', q_mvar: 10 }, { name: 'F2', bus: 'MV', q_mvar: 2.25 }]
+    expect(await shown([hour(12, { ...after(0), filters }), hour(13, { ...after(0), filters })], 'psse-filter'))
+      .toBe("The harmonic filter comes on top of the hour in each case: F1 at MV (10 Mvar), F2 at MV (2.25 Mvar). The study's reactive check does not count it, so the exchange at the connection point differs from the study's results.")
   })
 
   it.each(['guided', 'expert'] as const)('says beside the download whether the hour is before or after reactive correction (%s)', async mode => {

@@ -279,6 +279,7 @@ def test_each_case_says_whether_its_hour_is_corrected(island_run):
     for held in (
         {"why": "No solution."},
         {"not_installed_mvar": -3.2},
+        {"filters": [{"name": "F1"}]},
     ):  # what the page says beside the download
         f.write_text(json.dumps(manifest | {"reactive": held}))
         sent = ce.psse_bundles(project)["bundles"][0]["reactive"]

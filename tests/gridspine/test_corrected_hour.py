@@ -13,9 +13,11 @@ import json
 
 import pandas as pd
 import pytest
+import yaml
 
 from gridspine.drivers import campus_study as cs
 from gridspine.handoff import campus_bundle as CB
+from gridspine.handoff.harmonic_filter_export import FilterBranch
 from gridspine.handoff.hour_reactive import HourReactive, reactive_manifest
 from gridspine.handoff.psse_pack import SUBDIR
 from gridspine.static.campus_flow import solve_cases
@@ -132,10 +134,36 @@ def test_without_a_dispatch_the_files_say_before_and_why(tmp_path):
         assert set(man) == {"state", "text", "why"} and man["state"] == "before"
 
 
+def test_a_harmonic_filter_is_named_on_top_of_the_hour(tmp_path):
+    camp, r = corrected(4.0)
+    ten = FilterBranch("F1", "MV2", 20.0, "single-tuned", 10.0, 0.5, 40.0, 4.0, None, 0)
+    for name, reactive in (("a", HourReactive(r.setpoints)), ("b", HourReactive())):
+        b = CB.export_campus_bundle(
+            tmp_path / name,
+            camp,
+            rows(),
+            "h18",
+            reactive=reactive,
+            filter_branches=(ten,),
+        )
+        held = json.loads((b.path / "manifest.json").read_text())["reactive"]
+        assert held["filters"] == [{"name": "F1", "bus": "MV2", "q_mvar": 10.0}]
+        said = "comes on top of this hour: F1 at MV2 (10.00 Mvar)"
+        assert said in held["text"] and "is not the study's" in held["text"]
+        assert held["text"] in (b.path / "README.md").read_text()
+        # these two are written without the filter
+        for pack in (SUBDIR, "emt"):
+            assert (
+                "on top of this hour" not in (b.path / pack / "README.md").read_text()
+            )
+
+
 def store(path, **change):
+    (path / cs.CAMPUS_MANIFEST).write_text(json.dumps({"campus_sha256": "own"}))
     entry = {
         "period": 1,
         "hour": 18,
+        "campus_sha256": "own",
         "rows": cs._rows_key(rows()),
         "converged": True,
         "setpoints": {"sgen_q": {"X": 1.0}, "shunt_step": {}},
@@ -162,6 +190,9 @@ def test_the_stored_dispatch_is_used_for_its_own_hour_and_dispatch_only(tmp_path
     for args in ((1, 19, rows()), (2, 18, rows()), (1, 18, other)):
         held = cs.hour_reactive(tmp_path, *args)
         assert held.setpoints is None and "does not cover this hour" in held.why
+    store(tmp_path, campus_sha256="another campus file")
+    held = cs.hour_reactive(tmp_path, 1, 18, rows())
+    assert held.setpoints is None and "does not cover this hour" in held.why
     store(tmp_path, converged=False)
     assert "no solution" in cs.hour_reactive(tmp_path, 1, 18, rows()).why
 
@@ -200,3 +231,34 @@ def test_a_sized_run_hands_both_tools_the_corrected_hour(tmp_path):
     for bus, vm in want.items():
         assert got[bus] == pytest.approx(vm, abs=2e-5)
         assert lf[bus] == pytest.approx(vm, abs=1e-6)
+
+    # the filter's Mvar is in both tools' files, on top of the same corrected hour
+    bus = cs.load_run_campus(run).net.bus.iloc[-1]
+    x_c = bus["vn_kv"] ** 2 / 10.0 + 1.0
+    ten = FilterBranch(
+        *("F1", bus["name"], bus["vn_kv"], "single-tuned"),
+        *(10.0, 0.0, x_c, 1.0, None, 0.0),
+    )
+    (psse,), (pf,) = (
+        cs.psse_campus(run, [where], filter_branches=(ten,)),
+        cs.powerfactory_campus(run, [where], filter_branches=(ten,)),
+    )
+    for p in (psse.path, pf):
+        text = json.loads((p / "manifest.json").read_text())["reactive"]["text"]
+        assert f"F1 at {bus['name']} (10.00 Mvar)" in text
+
+    # the folder prepared again from another campus file: the study corrected the hours of the first
+    network = json.loads((run / cs.CAMPUS_MANIFEST).read_text())["network_path"]
+    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
+    for unit in spec["campus"]["units"].values():
+        if unit["kind"] == "load":
+            unit["pf"] = {"value": 0.8, "source": "assumed"}
+    cs.prepare_campus(run, spec, network)
+    cs.rank_campus(run, k=1)
+    (psse,), (pf,) = (
+        cs.psse_campus(run, [where]),
+        cs.powerfactory_campus(run, [where]),
+    )
+    for p in (psse.path, pf):
+        held = json.loads((p / "manifest.json").read_text())["reactive"]
+        assert held["state"] == "before" and "Run the study again" in held["why"]

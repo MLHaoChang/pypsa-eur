@@ -744,6 +744,17 @@ function PsseShortfall({ bundles }: { bundles: PsseBundle[] }) {
   )
 }
 
+/** The harmonic filter in the cases, which the study's reactive check does not count. Every case holds the same one. */
+function PsseFilter({ bundles }: { bundles: PsseBundle[] }) {
+  const filters = bundles.map(b => b.reactive?.filters ?? []).find(f => f.length > 0)
+  if (!filters) return null
+  return (
+    <p data-testid="psse-filter" className="text-[12px] text-warn mb-2">
+      The harmonic filter comes on top of the hour in each case: {firstFive(filters.map(f => `${f.name} at ${f.bus} (${num(f.q_mvar)} Mvar)`))}. The study's reactive check does not count it, so the exchange at the connection point differs from the study's results.
+    </p>
+  )
+}
+
 /** Why these cases are not corrected: one sentence for each reason, with its hours when there are several reasons. */
 function whyUncorrected(before: PsseBundle[]): string {
   const hours = new Map<string, string[]>()
@@ -809,6 +820,7 @@ export function CampusPsseSection({ name }: { name: string }) {
       )}
       <PsseReactive bundles={d.bundles} />
       <PsseShortfall bundles={d.bundles} />
+      <PsseFilter bundles={d.bundles} />
       {sharedGap && (
         <p data-testid="psse-incomplete" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">{incompleteWords(d.bundles[0].incomplete, true)}</p>
       )}

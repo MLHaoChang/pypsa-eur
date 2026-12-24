@@ -975,8 +975,9 @@ def hour_reactive(run_dir, period, hour, rows):
     path = Path(run_dir) / REACTIVE_DISPATCH_JSON
     if not path.is_file():
         return HourReactive(why="This study was stored before the app kept the corrected hour. Run the study again.")
+    campus_sha256 = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text())["campus_sha256"]
     found = [d for d in json.loads(path.read_text()) if (d["period"], d["hour"]) == (period, hour)]
-    if not found or found[0]["rows"] != _rows_key(rows):
+    if not found or (found[0]["campus_sha256"], found[0]["rows"]) != (campus_sha256, _rows_key(rows)):
         return HourReactive(why="The study's reactive check does not cover this hour. Run the study again.")
     if not found[0]["converged"]:
         return HourReactive(why="The study's reactive check found no solution for this hour.")
@@ -1289,7 +1290,9 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / REACTIVE_CSV, q.to_csv(index=False))
     by_hour = {(int(p), int(h)): rows for (p, h), rows in hourly.groupby(["period", "hour"])}
-    dispatch = [{"period": p, "hour": h, "rows": _rows_key(by_hour[p, h]), "converged": reactive[p, h].converged,
+    campus_sha256 = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text())["campus_sha256"]
+    dispatch = [{"period": p, "hour": h, "campus_sha256": campus_sha256, "rows": _rows_key(by_hour[p, h]),
+                 "converged": reactive[p, h].converged,
                  "setpoints": reactive[p, h].setpoints, "not_installed_mvar": reactive[p, h].q_comp_mvar}
                 for p, h in study[["period", "hour"]].itertuples(index=False) if (p, h) in by_hour]
     _write_text_atomic(run_dir / REACTIVE_DISPATCH_JSON, json.dumps(dispatch, indent=2))
@@ -3211,7 +3214,7 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
                     "no_spectrum": sorted(sources.loc[sources["status"] != "spectrum", "pp_name"]),
                     "not_written": _json_ready(exp.not_written[list(NOT_WRITTEN_COLUMNS)].to_dict("records")),
                     "pending_verification": [PENDING_VERIFICATION],
-                    **reactive_manifest(f"p{period}_h{hour}", reactive)}
+                    **reactive_manifest(f"p{period}_h{hour}", reactive, filter_branches)}
         if exp.notes:  # only then, so a case without one keeps its bytes
             manifest["notes"] = list(exp.notes)
         if filter_branches:  # likewise only with a chosen set

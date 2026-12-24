@@ -3891,7 +3891,7 @@ def psse_bundles(project) -> dict:
         b["incomplete"] = (manifest or {}).get("incomplete")
         b["shunts"] = _shunts_of(manifest, banks)
         held = (manifest or {}).get("reactive")
-        b["reactive"] = ({k: held.get(k) for k in ("state", "text", "why", "not_installed_mvar")}
+        b["reactive"] = ({k: held.get(k) for k in ("state", "text", "why", "not_installed_mvar", "filters")}
                          if isinstance(held, dict) else None)
     try:                                                            # the sheet beside the packs (DC 10a)
         listing["control_settings"] = control_settings_sheet(project)

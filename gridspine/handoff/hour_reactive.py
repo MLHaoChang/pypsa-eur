@@ -33,14 +33,33 @@ class HourReactive:
     why: str = "No reactive check of this hour was given."
 
 
-def reactive_manifest(hour, reactive: HourReactive) -> dict:
-    """The manifest's ``reactive``: ``state`` (``before`` or ``after``), ``text`` for people, and the dispatch."""
+def reactive_manifest(hour, reactive: HourReactive, filters=()) -> dict:
+    """
+    The manifest's ``reactive``: ``state`` (``before`` or ``after``), ``text`` for people, and the dispatch.
+
+    ``filters`` (``harmonic_filter_export.FilterBranch``) are the harmonic filter branches in the same file. The
+    study's reactive check does not count them, so the text and ``filters`` name them.
+    """
+    held = _hour_state(hour, reactive)
+    if filters:
+        named = ", ".join(f"{b.name} at {b.bus} ({b.q_mvar:.2f} Mvar)" for b in filters)
+        held["text"] += (
+            f" The harmonic filter comes on top of this hour: {named}, at nominal voltage. The study's reactive check "
+            "does not count it, so the exchange at the connection point is not the study's."
+        )
+        held["filters"] = [
+            {"name": b.name, "bus": b.bus, "q_mvar": b.q_mvar} for b in filters
+        ]
+    return {"reactive": held}
+
+
+def _hour_state(hour, reactive: HourReactive) -> dict:
     if reactive.setpoints is None:
         text = (
             f"This case is hour {hour} before reactive correction: any capacitor banks and shunt reactors are switched "
             f"off, and the converters give 0 Mvar. {reactive.why}"
         )
-        return {"reactive": {"state": "before", "text": text, "why": reactive.why}}
+        return {"state": "before", "text": text, "why": reactive.why}
     text = (
         f"This case is hour {hour} after reactive correction: the steps of the capacitor banks and shunt reactors and "
         "the converters' Mvar are those of the study's reactive check of this hour, and the dynamic models start there."
@@ -64,14 +83,12 @@ def reactive_manifest(hour, reactive: HourReactive) -> dict:
     if not short and not any((*sgen.values(), *steps.values(), *taps)):
         text += " None was needed: the hour is inside the band without it."
     return {
-        "reactive": {
-            "state": "after",
-            "text": text,
-            "converters_mvar": sgen,
-            "steps": steps,
-            **({"taps": taps} if taps else {}),
-            "not_installed_mvar": short,
-        }
+        "state": "after",
+        "text": text,
+        "converters_mvar": sgen,
+        "steps": steps,
+        **({"taps": taps} if taps else {}),
+        "not_installed_mvar": short,
     }
 
 

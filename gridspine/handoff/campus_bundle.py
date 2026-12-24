@@ -572,7 +572,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     manifest's ``load_models`` states every load's kind and its source. A manifest without
     that key is from before load kinds, when every load got them.
     ``reactive`` (an ``HourReactive``) is the hour's stored reactive dispatch;
-    every file of the bundle then holds the corrected hour."""
+    every file of the bundle then holds the corrected hour. The points of
+    ``dispatch_rows`` have no stored one: their RAWs stay before correction."""
     refuse_built(campus)
     system_cases = None if system_cases is None else tuple(system_cases)  # read twice below
     dispatch_points = None if dispatch_rows is None else _dispatch_campuses(campus, dispatch_rows)
@@ -605,6 +606,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     held = reactive_manifest(hour, reactive)
     psse = write_psse_pack(out / SUBDIR, raw_campus, case, lines, grid_id, plant=plant,
                            model_set=model_set, variant=variant, ratings=ratings, reactive=held, **system)
+    held = reactive_manifest(hour, reactive, filter_branches)  # the pack above writes its RAW without the filter
     assignment = model_assignment(raw_campus, net, drafted_df, gfm_df, omitted, kinds)
     assignment.to_csv(out / ASSIGNMENT, index=False)
     own_ledger = (LEDGER_GAS, *LEDGER[1:]) if records.get("GGOV1") else LEDGER
