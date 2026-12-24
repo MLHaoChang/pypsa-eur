@@ -19,6 +19,7 @@ from pathlib import Path
 import pypsa
 import pytest
 
+from services.adequacy import study_rules
 from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.metrics import horizon_years
 from services.provenance_graph import eh_study as S
@@ -335,6 +336,10 @@ def test_a_weak_grid_study_on_a_network_with_an_import_link_reads_current(
     record["archetype"] = "weak_flexible"
     # A weak-grid run records the network's cap among its pack overrides.
     record["pack_overrides"]["import_p_nom_mw"] = 40.0
+    # The public supply is repaired in half an hour, less than a step: only a study from before the app
+    # counted that right is out of date.
+    assert explain_study_figure("expected_shortfall")["outcome"]["state"] == "stale"
+    record.update(study_rules.mark())
     out = explain_study_figure("expected_shortfall")
     assert out["outcome"]["state"] == "fresh", _broken_labels(out)
 
