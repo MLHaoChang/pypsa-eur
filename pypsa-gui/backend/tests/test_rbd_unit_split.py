@@ -780,3 +780,48 @@ def test_an_import_link_that_brings_the_site_nothing_is_left_out(way):
     assert rbd.availability(m.root) == pytest.approx(0.99 * 0.99)
     assert "e3" not in _names(m)
     assert _said(m, "import 2") == []
+
+
+def test_losses_count_for_the_link_its_units_and_their_own_bus():
+    n = _engines_only(18.0)
+    n.links.loc["import", ["p_nom", "efficiency"]] = [20.0, 0.9]
+    n.generators.loc[["e1", "e2"], "p_nom"] = 40.0
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.99)
+    n.loads_t.p_set["servers"] = 18.1  # the link brings 18 MW at most
+    assert rbd.availability(_model(n).root) == 0.0
+
+    n = _engines_only(8.0)
+    n.links.loc["import", ["p_nom", "efficiency"]] = [40.0, 0.5]
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.81)  # 5 MW each
+    n.add("Load", "village", bus="grid", p_set=10.0)
+    n.loads_t.p_set["servers"] = 5.0  # half of the 10 MW that are left
+    assert rbd.availability(_model(n).root) == pytest.approx(0.99 * 0.81)
+    n.loads_t.p_set["servers"] = 5.1
+    assert rbd.availability(_model(n).root) == 0.0
+
+
+@pytest.mark.parametrize("backwards", [False, True])
+def test_engines_behind_an_import_link_from_a_lower_voltage_count_once(backwards):
+    """Their bus reads as a step-up too; as an import link it is counted already."""
+    n = _engines_only(20.0)
+    n.buses.loc["grid", "v_nom"] = 0.69
+    if backwards:
+        n.links.loc["import", ["bus0", "bus1", "p_min_pu"]] = ["mv", "grid", -1.0]
+    m = _model(n)
+    assert _names(m).count("e1") == 1
+    assert rbd.availability(m.root) == pytest.approx(0.99 * 0.81)
+    n.loads_t.p_set["servers"] = 21.0
+    assert rbd.availability(_model(n).root) == 0.0
+    assert not [r for r in _model(n).not_credited if r["name"] in ("e1", "e2")]
+
+
+def test_what_the_links_worst_hour_takes_away_is_listed_in_mw():
+    n = _engines_only(20.0)
+    n.links.loc["import", "p_nom"] = 12.0
+    _second_link(n, mw=12.0)
+    n.links.loc["import 2", "p_max_pu"] = 0.25
+    m = _model(n)
+    lost = {r["name"]: r["capacity_mw"] for r in m.not_credited}
+    assert lost == {"import 2": pytest.approx(9.0)}
+    n.links.loc["import 2", "p_max_pu"] = 0.0
+    assert "import 2" not in _names(_model(n))
