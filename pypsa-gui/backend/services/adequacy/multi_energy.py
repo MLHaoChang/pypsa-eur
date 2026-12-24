@@ -50,14 +50,19 @@ def bus_carrier_key(n, bus: str, electric=None) -> str | None:
 
 
 def load_carrier_key(n, load_id: str, electric=None) -> str | None:
-    """``electric`` is ``_electric(n)``, for a caller that asks about many."""
+    """The group a Load's unmet energy is shown in. Its own carrier decides where it names another energy, also
+    on an electric bus: this section groups by purpose, while the targets count by the bus. ``electric`` is
+    ``_electric(n)``, for a caller that asks about many."""
+    from services.carrier_kind import ELECTRICITY, carrier_kind
+
     loads = getattr(n, "loads", None)
     if loads is None or loads.empty or load_id not in loads.index:
         return None
     electric = electric or _electric(n)
-    if str(load_id) in electric[0]:
+    own = loads.at[load_id, "carrier"] if "carrier" in loads.columns else None
+    if str(load_id) in electric[0] and carrier_kind(own) in (ELECTRICITY, None):
         return "electrical"
-    key = _carrier_key(loads.at[load_id, "carrier"] if "carrier" in loads.columns else None)
+    key = _carrier_key(own)
     # Its bus is not electric, so an own carrier "AC" (or none) says nothing.
     return bus_carrier_key(n, str(loads.at[load_id, "bus"]), electric) if key == "electrical" else key
 

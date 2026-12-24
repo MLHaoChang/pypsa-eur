@@ -100,7 +100,7 @@ def electric_loads(n, *, certain: bool = False) -> list[str]:
             kind = said or ELECTRICITY
         elif kind == BATTERY:
             kind, sure = ELECTRICITY, False
-        if kind == ELECTRICITY and (sure or not certain) and bus in kinds:
+        if kind == ELECTRICITY and (sure or not certain):
             out.append(str(name))
     return out
 

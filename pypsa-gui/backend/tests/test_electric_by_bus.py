@@ -12,6 +12,7 @@ import pypsa
 import pytest
 
 from services.adequacy import engine_revision as E
+from services.adequacy import multi_energy
 from services.adequacy.copt import fleet_and_residual
 from services.adequacy.metrics import electrical_columns
 from services.carrier_kind import carrier_kind, electric_buses, electric_loads, quoted, reads_differently
@@ -113,8 +114,18 @@ def _brine() -> pypsa.Network:
 
 def test_an_unknown_bus_counts_its_load_and_not_its_supply_and_is_named():
     n = _brine()
+    n.add("Bus", "tank", carrier="H2")
+    n.add("Load", "delivery", bus="tank", carrier="AC", p_set=7.0)
     units, residual, _w = fleet_and_residual(n)
     assert [u.name for u in units] == ["unit"] and residual.tolist() == [13.0] * 4
+    margin = reserve_margin_facts(n, SolverConfig(reserve_margin=0.1))
+    assert margin["stash"]["periods"]["ALL"]["peak_mw"] == 13.0
+    assert [a["name"] for a in margin["stash"]["assets"]] == ["unit"]
+    assert multi_energy.ens_by_carrier_mwh(n, pd.DataFrame({"delivery": [2.0], "pump": [1.0]})) == {
+        "electrical": 1.0, "hydrogen": 2.0}
+    assert electrical_columns(n, ["delivery", "tank", "pump", "well", "gone"]) == ["pump", "well", "gone"]
+    n.remove("Bus", "tank")
+    n.remove("Load", "delivery")
     said = [i for i in validate_for_run(n, SolverConfig()) if i.code == "bus_carrier_unknown"]
     assert [(i.severity, i.name) for i in said] == [("warning", "well")]
     assert said[0].message == (
@@ -122,7 +133,7 @@ def test_an_unknown_bus_counts_its_load_and_not_its_supply_and_is_named():
         "but nothing there as electric supply. If the bus carries electricity, set the carrier to AC; if not, for "
         "example to H2, heat or gas.")
     n.add("Bus", "second", carrier="brine")
-    n.add("Bus", "tank", carrier="must", unit="t")    # a product bus is known by its unit
+    n.add("Bus", "vat", carrier="must", unit="t")    # a product bus is known by its unit
     assert ["of buses “well” and “second”. " in i.message
             for i in validate_for_run(n, SolverConfig()) if i.code == "bus_carrier_unknown"] == [True]
 
@@ -171,6 +182,12 @@ def test_only_a_plan_that_reads_differently_is_out_of_date(bus, load, marked):
     assert not E.outdated(old) and not E.outdated({**old, E.ENGINE_KEY: E.ENGINE_REVISION}, n)
 
 
+def test_a_bus_without_a_load_reads_differently_too():
+    n = _site()
+    n.add("Bus", "yard", carrier="MV")    # a generator there is supply now
+    assert reads_differently(n)
+
+
 def test_no_template_reads_differently():
     from project_templates.eh_templates import BUILDERS
 
@@ -192,7 +209,7 @@ def _hub(bus: str, load: str) -> pypsa.Network:
     n.add("Generator", "wind", bus="site", carrier="wind", p_nom=6.0, p_max_pu=[0.2, 0.4, 0.6, 0.8])
     n.add("Link", "import", bus0="grid", bus1="site", p_nom=20.0, efficiency=0.9)
     n.add("Link", ["feeder", "feeder2"], bus0="site", bus1="hall_bus", p_nom=9.0, efficiency=0.98)
-    n.add("Link", "stack", bus0="site", bus1="h2", carrier="electrolysis", p_nom=2.0)
+    n.add("Link", "stack", bus0="site", bus1="h2", carrier="electrolysis", p_nom=2.0, efficiency=0.7)
     n.add("Link", "turbine", bus0="h2", bus1="site", carrier="gas", p_nom=3.0, efficiency=0.5)
     n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=4.0, max_hours=2.0)
     n.add("Load", "racks", bus="hall_bus", carrier=load, p_set=5.0)
@@ -206,7 +223,7 @@ def _hub(bus: str, load: str) -> pypsa.Network:
 @pytest.mark.parametrize("bus, load", [("LV", ""), ("DC", ""), ("AC", "data centre"), ("low voltage", "heat")])
 def test_every_reliability_reader_gives_the_same_answer(bus, load):
     from services import year_basis
-    from services.adequacy import critical_feeders, dtc, levers, multi_energy, stress, sweep
+    from services.adequacy import critical_feeders, dtc, levers, stress, sweep
     from services.adequacy.activity import activity_summary, period_blocks
     from services.adequacy.link_supply import firm_backup_units
     from services.adequacy.mc import snapshot_inputs
@@ -240,13 +257,19 @@ def test_every_reliability_reader_gives_the_same_answer(bus, load):
 
     expected = read(_hub("AC", ""))
     assert expected["demand"] == pytest.approx(15.0 * 8760)
+    assert expected["consumes"] == dict.fromkeys(["import", "feeder", "feeder2", "turbine"], False) | {"stack": True}
+    assert expected["lossy"][1] == ["feeder", "feeder2", "import"]    # not the electrolyser
     assert expected["scope"]["feeder"] and not expected["scope"]["stack"]
     assert expected["stressed"][0] == {"hall": 15.0, "racks": 7.5}
     assert expected["stressed"][1] == {"wind": [0.1, 0.2, 0.3, 0.4]}
     assert expected["given"] == {"racks": [1.0, 2.0, 3.0, 4.0]}
     assert "bess" in expected["storage"] and "bess" in expected["participants"]["StorageUnit"]
     assert expected["carriers"] == {"electrical": 3.0} and not expected["other"] and expected["shared"] == []
-    assert read(_hub(bus, load)) == expected
+    found = read(_hub(bus, load))
+    if load == "heat":    # the section of unmet energy groups by purpose
+        assert (found["carriers"], found["other"], len(found["shared"])) == ({"heat": 3.0}, True, 2)
+        found |= {part: expected[part] for part in ("carriers", "other", "shared")}
+    assert found == expected
 
 
 @pytest.mark.parametrize("bus, load", [("LV", ""), ("AC", "data centre")])
