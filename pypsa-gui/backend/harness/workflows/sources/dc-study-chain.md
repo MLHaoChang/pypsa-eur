@@ -4,7 +4,7 @@ title: Data-centre study, full chain
 intent: The data-centre microgrid study end to end in eight stages, from inputs to the report, each checked before the next.
 when: [guided, expert]
 order: 6
-templates: [eh_datacenter, eh_datacenter_staged]
+needs_project: true
 opening_request: Walk me through the full data-centre study, stage by stage, starting with what we know and what we assumed.
 steps:
   - id: inputs

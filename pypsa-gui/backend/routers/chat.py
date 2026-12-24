@@ -1119,15 +1119,15 @@ def get_chat_workflows(
     LLM profile or a key: the menu renders with no key configured, like the
     launch greeting. Gated on "authenticated" like `/profiles`.
 
-    `project` is the open project; a workflow bound to templates (the
-    data-centre study chain) is offered only when that project's own
-    template, read here, is one of them.
+    `project` is the open project; a workflow that needs one (the study
+    chain) is offered only when this user may open it and its template
+    marker, if it has one, can be read.
     """
     if user is None:
         raise HTTPException(status_code=401, detail="Authentication required")
     from harness import workflows
 
-    template = _menu_template(db, user, project) if project else None
+    project_open = _menu_project_open(db, user, project) if project else False
     return {
         "context": context,
         "workflows": [
@@ -1138,23 +1138,24 @@ def get_chat_workflows(
                 "opening_request": wf.opening_request,
                 "steps": [{"id": s.id, "title": s.title} for s in wf.steps],
             }
-            for wf in workflows.menu(context, project_kind, template)
+            for wf in workflows.menu(context, project_kind, project_open)
         ],
     }
 
 
-def _menu_template(db: DBSession, user: User, project: str) -> str | None:
-    """The open project's template id, resolved here so the client never
-    decides what it is offered (DC study chain 35). An unknown project, one
-    the user cannot open and an unreadable marker all read as None: the menu
-    is the same for each, so it reveals no project's existence."""
-    from services import flow_service, project_registry
+def _menu_project_open(db: DBSession, user: User, project: str) -> bool:
+    """Whether the open project can be studied, resolved here so the client
+    never decides what it is offered (DC study chain 35). An unknown project,
+    one the user cannot open and an unreadable marker all read as False: the
+    menu is the same for each, so it reveals no project's existence."""
+    from services import project_registry, template_marker
 
     try:
         row = project_registry.resolve_project(db, user, project)
-        return (flow_service.read_template(project_registry.project_dir(row)) or {}).get("id")
-    except Exception:  # noqa: BLE001 — a 404, a denied project or an unreadable marker: no template
-        return None
+        folder = project_registry.project_dir(row)
+        return template_marker.read_marker(folder) is not None or not template_marker.present(folder)
+    except Exception:  # noqa: BLE001 — a 404 or a denied project: not open
+        return False
 
 
 def _skills_listing() -> dict[str, Any]:

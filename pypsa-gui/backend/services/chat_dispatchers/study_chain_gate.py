@@ -26,9 +26,9 @@ def study_chain_gate(stage: str = "") -> dict:
                 "message": f"stage must be one of {', '.join(R.STAGES)}, not {stage}.",
             },
         )
-    from services.study_chain.chat_scope import dc_project
+    from services.study_chain.chat_scope import chain_project
 
-    proj = dc_project()
+    proj = chain_project()
     env = run_gates.Env(
         task={},
         ctx=None,

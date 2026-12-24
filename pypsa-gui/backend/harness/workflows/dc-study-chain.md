@@ -6,14 +6,12 @@ when:
 - guided
 - expert
 order: 6
-templates:
-- eh_datacenter
-- eh_datacenter_staged
+needs_project: true
 opening_request: Walk me through the full data-centre study, stage by stage, starting with what we know and what we assumed.
 steps:
 - id: inputs
   title: Inputs and assumptions
-  done_when: 'The user has seen what is known and what is assumed, each gap is filled from a listed source or accepted as assumed, and the candidates are picked. Gate rules (eh_datacenter chain inputs): dc.chain.template, dc.chain.inputs.record.'
+  done_when: 'The user has seen what is known and what is assumed, each gap is filled from a listed source or accepted as assumed, and the candidates are picked. Gate rules (eh_datacenter chain inputs): dc.chain.inputs.record.'
 - id: load
   title: Load and load-side BESS
   done_when: 'The user has seen the raw and the smoothed load and the battery requirement it sets. Gate rules (eh_datacenter chain load): dc.chain.load.upstream, dc.chain.load.record.'

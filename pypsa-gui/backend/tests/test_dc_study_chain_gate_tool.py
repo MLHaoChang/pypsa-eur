@@ -83,7 +83,7 @@ def test_a_member_reads_a_stage_that_has_not_run(dc):
     out = _result(dc, "inputs")
     assert out["passed"] is False and out["status"] == R.NOT_RUN
     rules = {r["rule"]: r for r in out["rules"]}
-    assert rules["dc.chain.template"]["verdict"] == "pass"
+    assert "dc.chain.template" not in rules
     assert rules["dc.chain.inputs.record"]["verdict"] == "fail"
     assert all(r["basis"] for r in out["rules"])
 
@@ -128,14 +128,15 @@ def test_an_unreadable_marker_is_refused(dc):
     assert _kind(dc, "inputs") == "study_chain_unreadable"
 
 
-def test_a_non_dc_project_is_refused(world):
+def test_a_project_of_another_template_is_served(world):
     (world["path"] / "eh_template.json").write_text(json.dumps({"id": "eh_site"}))
-    assert _kind(world, "inputs") == "not_a_dc_project"
+    out = _result(world, "inputs")
+    assert out["status"] == R.NOT_RUN and out["passed"] is False
 
 
-def test_a_project_without_a_marker_is_refused(world):
+def test_a_project_without_a_marker_is_served(world):
     (world["path"] / "eh_template.json").unlink(missing_ok=True)
-    assert _kind(world, "inputs") == "not_a_dc_project"
+    assert _result(world, "inputs")["status"] == R.NOT_RUN
 
 
 def test_an_unknown_stage_is_refused(dc):
@@ -146,13 +147,6 @@ def test_a_user_without_access_is_refused(dc, _auth_db):
     stranger = gate._member(dc["session_local"], gate._org_of(dc))
     assert _kind(dc, "inputs", user=stranger) == "project_access_denied"
 
-
-def test_the_staged_template_is_served(dc):
-    (dc["path"] / "eh_template.json").write_text(
-        json.dumps({"id": "eh_datacenter_staged", "ledger": []})
-    )
-    rules = {r["rule"]: r for r in _result(dc, "inputs")["rules"]}
-    assert rules["dc.chain.template"]["verdict"] == "pass"
 
 
 @pytest.mark.parametrize("status,kind", [(404, "project_not_found"), (403, None)])

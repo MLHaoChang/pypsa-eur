@@ -404,7 +404,7 @@ def test_a_lock_taken_after_the_last_card_check_refuses_the_write(
     before = _meta(dc)
     import sys
 
-    real = chat_scope.dc_project
+    real = chat_scope.chain_project
 
     def lock_at_the_write(*a, **k):
         if sys._getframe(1).f_code.co_name == "basis_write":
@@ -412,7 +412,7 @@ def test_a_lock_taken_after_the_last_card_check_refuses_the_write(
             assert held.status_code in (200, 201), held.text
         return real(*a, **k)
 
-    monkeypatch.setattr(chat_scope, "dc_project", lock_at_the_write)
+    monkeypatch.setattr(chat_scope, "chain_project", lock_at_the_write)
     err, cards, _ = _run(dc, tool, args)
     assert cards
     assert err is not None and err["error_kind"] == "project_locked"
@@ -421,14 +421,14 @@ def test_a_lock_taken_after_the_last_card_check_refuses_the_write(
 
 @pytest.mark.parametrize("tool,args", LOCKED_CALLS)
 def test_a_harness_runs_lock_is_refused(dc, tool, args):
-    from services.study_chain.chat_scope import dc_project
+    from services.study_chain.chat_scope import chain_project
 
     chat_tools.set_acting_user(dc["editor"])
     from services.pypsa_service import PyPSAService
 
     binding = PyPSAService.bind_request_context(dc["ctx"])
     try:
-        project_uuid = dc_project().uuid
+        project_uuid = chain_project().uuid
     finally:
         PyPSAService.reset_request_context(binding)
     _ok(dc, "set_study_criterion", THD)
@@ -453,11 +453,11 @@ def test_require_writable_runs_on_the_project_named(dc, monkeypatch):
     monkeypatch.setattr(project_write_gate, "require_writable", spy)
     _ok(dc, "set_study_criterion", THD)
     from services.pypsa_service import PyPSAService
-    from services.study_chain.chat_scope import dc_project
+    from services.study_chain.chat_scope import chain_project
 
     binding = PyPSAService.bind_request_context(dc["ctx"])
     try:
-        named = dc_project().uuid
+        named = chain_project().uuid
     finally:
         PyPSAService.reset_request_context(binding)
     assert seen and all(u == named for u in seen)
@@ -510,11 +510,10 @@ def test_an_unknown_criterion_lists_the_ones_the_basis_holds(dc):
     ]
 
 
-def test_a_non_dc_project_is_refused(dc):
+def test_a_project_of_another_template_is_not_refused(dc):
     (dc["path"] / "eh_template.json").write_text(json.dumps({"id": "eh_site"}))
-    err = _refused(dc, "set_study_boundary", BOUNDARY)
-    assert err["error_kind"] == "not_a_dc_project"
-    assert "data-centre templates only" in err["message"]
+    err, cards, _ = _run(dc, "set_study_boundary", BOUNDARY)
+    assert err is None and cards  # written, after its confirmation card
 
 
 @pytest.mark.parametrize(

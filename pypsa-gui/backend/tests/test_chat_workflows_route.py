@@ -2,6 +2,8 @@
 (chat harness issue 03)."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 
@@ -62,30 +64,41 @@ def test_the_menu_needs_no_llm_key(client, monkeypatch):
     assert r.status_code == 200 and r.json()["workflows"]
 
 
-# ── DC study chain 35: the study chain is offered on data-centre projects only ──
+# ── The study chain is offered on every open project that can be read ──
 
 def _mark(project_storage_dir, name, template_id):
     (project_storage_dir(name) / "eh_template.json").write_text(f'{{"id": "{template_id}"}}')
 
 
-@pytest.mark.parametrize("template_id", ["eh_datacenter", "eh_datacenter_staged"])
-@pytest.mark.parametrize("context", ["expert", "guided"])
-def test_a_member_of_a_dc_project_is_offered_the_study_chain(
-        client, api_project, project_storage_dir, template_id, context):
-    name = api_project("dc_menu")
+def _chain_offered(client, name, context="expert"):
+    return "dc-study-chain" in _ids(
+        client.get("/api/chat/workflows", params={"context": context, "project": name}).json())
+
+
+@pytest.mark.parametrize("template_id", sorted(
+    p.name for p in (Path(__file__).parents[1] / "project_templates").iterdir()
+    if (p / "eh_template.json").is_file()))
+def test_every_shipped_template_is_offered_the_study_chain(client, api_project, project_storage_dir, template_id):
+    name = api_project("chain_menu")
     _mark(project_storage_dir, name, template_id)
-    ids = _ids(client.get("/api/chat/workflows", params={"context": context, "project": name}).json())
-    assert "dc-study-chain" in ids
+    for context in ("expert", "guided"):
+        assert _chain_offered(client, name, context)
+
+
+def test_the_study_chain_stands_after_the_hub_design(client, api_project):
+    ids = _ids(client.get("/api/chat/workflows",
+                          params={"context": "expert", "project": api_project("chain_order")}).json())
     assert ids.index("dc-study-chain") == ids.index("hub-design") + 1
 
 
-@pytest.mark.parametrize("marker", ['{"id": "eh_site"}', None, "not json"])
-def test_a_non_dc_project_is_not_offered_the_study_chain(client, api_project, project_storage_dir, marker):
-    name = api_project("plain_menu")
-    if marker is not None:
-        (project_storage_dir(name) / "eh_template.json").write_text(marker)
-    ids = _ids(client.get("/api/chat/workflows", params={"context": "expert", "project": name}).json())
-    assert "dc-study-chain" not in ids and "hub-design" in ids
+def test_a_project_without_a_template_is_offered_the_study_chain(client, api_project):
+    assert _chain_offered(client, api_project("own_network"))
+
+
+def test_a_template_that_cannot_be_read_hides_the_study_chain(client, api_project, project_storage_dir):
+    name = api_project("bad_marker")
+    (project_storage_dir(name) / "eh_template.json").write_text("not json")
+    assert not _chain_offered(client, name)
 
 
 def test_no_project_means_no_study_chain(client):

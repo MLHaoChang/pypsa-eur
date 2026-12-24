@@ -1,7 +1,7 @@
 """
 The project a study-chain chat tool reads (DC chain 35, 38): the active
 project, authorized as the routes' ``ProjectAccessDep`` authorizes it, and
-refused unless its template is a data-centre template. Shared by
+refused while its template marker cannot be read. Shared by
 `services/chat_dispatchers/study_chain_gate.py` and `study_chain_reads.py`.
 """
 
@@ -31,29 +31,18 @@ def active_project():
     return proj
 
 
-def dc_project():
-    """The active project as the report routes take it, refused unless it is
-    a data-centre template: the study chain serves those only."""
-    from services import run_profiles, template_marker
+def chain_project():
+    """The active project as the report routes take it, of any template or
+    none; refused while its template marker is there and cannot be read."""
+    from services import template_marker
 
     proj = active_project()
-    marker = template_marker.read_marker(proj.directory)
-    if marker is None and template_marker.present(proj.directory):
+    if template_marker.read_marker(proj.directory) is None and template_marker.present(proj.directory):
         raise HTTPException(
             409,
             detail={
                 "error_kind": "study_chain_unreadable",
                 "message": "The project's template marker cannot be read, so the study chain cannot be read or checked.",
-            },
-        )
-    template = (marker or {}).get("id")
-    if template not in run_profiles.DC_CHAIN_TEMPLATES:
-        raise HTTPException(
-            409,
-            detail={
-                "error_kind": "not_a_dc_project",
-                "message": "The study chain serves the data-centre templates only; "
-                f"this project's template is {template or 'none'}.",
             },
         )
     return proj
@@ -178,7 +167,7 @@ def planned_basis(project_dir, change: str, args: dict) -> tuple[dict, dict]:
 
 def basis_write(tool: str, args: dict, handler, *call_args, cid: str | None = None):
     """One study-basis write from chat (DC chain 38): the approved card still
-    current, the DC project writable by this user, the criterion refusal
+    current, the project writable by this user, the criterion refusal
     (after the gates, as the route does), then the route function itself,
     its untyped 422 and 409 typed."""
     from harness import edit_card as _ec
@@ -188,7 +177,7 @@ def basis_write(tool: str, args: dict, handler, *call_args, cid: str | None = No
     approved = _ec.approved_digest()
     if approved is not None:
         _ec.require_current(tool, args, {"digest": approved})
-    proj = dc_project()
+    proj = chain_project()
     with _ct._acting() as (db, user):
         require_writable(db, user, proj)
     if cid is not None:

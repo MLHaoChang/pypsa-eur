@@ -75,7 +75,7 @@ def test_each_study_chain_step_names_its_stage_gate_and_carries_its_gate_file():
     source = next(s for s in SOURCES if s.stem == "dc-study-chain")
     meta = yaml.safe_load(source.read_text().split("---\n")[1])
     wf = get_workflow("dc-study-chain")
-    assert wf.templates == frozenset(run_profiles.DC_CHAIN_TEMPLATES)
+    assert wf.needs_project
     chain = {s["id"]: s["chain_stage"] for s in meta["steps"]}
     assert list(chain.values()) == list(run_profiles.DC_CHAIN_GATES)
     for step in wf.steps:
