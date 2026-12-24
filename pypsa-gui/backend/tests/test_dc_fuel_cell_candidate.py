@@ -847,7 +847,8 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
     Taken again on 23 December 2026 for ASSUMED-RANGE-1: without the five columns of the assumed failure data
     (``outage_range`` and its two cases) all three digests are master's. And again for OUTAGE-DATA-4: the
     template and the export gain the one column ``replacement_hours``, the schema that field and the new
-    machine classes."""
+    machine classes. On 24 December (E4-42) the template's sheet of buses gains the three columns of the gas
+    supply; without them its digest is still 7f0d1bcc374a0730."""
     import subprocess
     import sys
 
@@ -860,7 +861,7 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         check=True,
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
-        "7f0d1bcc374a0730",
+        "b1624f9d8e5960be",
         "6629efd89cdd1962",
         "cb59330bc7669e4a",
     ]

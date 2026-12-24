@@ -12,6 +12,7 @@ import pytest
 from services.adequacy import assumed_ranges as A
 from services.adequacy import eh_study as S
 from services.adequacy import range_certificate as R
+from tests.firm_gas import firm_gas
 from tests.test_energy_hub_mc_certify import _cert, _cert_network, _pack, _run
 
 GOOD = A.End(0.01, 10.0)
@@ -271,7 +272,7 @@ def _by_hand(n, figures, *, storage=(), areas=None):
         critical_pockets=(),
     )
     st = SimpleNamespace(
-        network=n,
+        network=firm_gas(n),
         sections={},
         fixed_plan=None,
         aborted=False,
@@ -303,7 +304,8 @@ def _by_hand(n, figures, *, storage=(), areas=None):
         }
         case.sections["certification"] = ("ok", payload, got.get("note"))
 
-    R.certify(st, once, lambda _st: (None, frozen))
+    boundary = {"hub_buses": set(n.buses.index)}
+    R.certify(st, once, lambda _st: (boundary, frozen))
     return st, cases
 
 

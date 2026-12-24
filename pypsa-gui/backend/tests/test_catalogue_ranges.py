@@ -145,6 +145,8 @@ def test_nan_is_accepted_only_where_the_engine_has_no_number():
 NAN_IS_UNSET = {
     ("Bus", "eh_ibr_mva"),
     ("Bus", "eh_sk_mva"),
+    ("Bus", "gas_outage_hours"),
+    ("Bus", "gas_outages_per_year"),
     ("Bus", "lost_production_value"),
     ("Bus", "mwh_per_t"),
     ("Bus", "pressure_bar"),

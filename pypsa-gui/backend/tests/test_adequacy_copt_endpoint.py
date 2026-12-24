@@ -14,6 +14,7 @@ import pytest
 
 import routers.results as R
 from services.pypsa_service import PyPSAService
+from tests.firm_gas import firm_gas
 from tests.test_adequacy_copt import _network
 
 
@@ -28,7 +29,7 @@ def test_204_without_occurrence_data():
 
 
 def test_endpoint_serves_metrics_and_ranked_modes():
-    PyPSAService.set_network(_network())
+    PyPSAService.set_network(firm_gas(_network()))
     out = R.get_copt()
     assert out["engine"] == "copt"
     assert out["fidelity"] == "analytic_convolution"
