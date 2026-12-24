@@ -1,0 +1,3 @@
+{"kinds": {
+  "no_diagram": {"surface": "inline", "why": "GET /api/results/fmeca (E4-54): the network has no reliability diagram; message is the engine's reason and plain the same in the app's words (which bus or load, and what to do). Nothing was read. get_fmeca turns it into fmeca_unavailable, so the assistant names the reason and the fix."}
+}}
