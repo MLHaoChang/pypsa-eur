@@ -25,7 +25,7 @@ Second version: #3290 already has the delivery time, the pipeline statement and 
 
 - Carrier first, per unit, as above. Biogas is "not known" here: it is often made on the site. `bop.fuel_kind` itself stays as it is.
 - A tank size is never dropped in silence. All gensets on gas: "Not used. Your generators run on gas, which counts as a supply line". Mixed: the text names the gensets the tank serves; Links on their own fuel store keep that store.
-- An assumed size never gives a plain pass: "Reached, if the tank holds X MWh (assumed)". An assumed size that is too small is "not decided", never "missed".
+- An assumed size never gives a plain pass: "Reached, if the tank holds X MWh (assumed)". An assumed size that is too small gives "Missed, if the tank holds X MWh (assumed)" (owner, FUEL-TANK-3; until then "not decided"), never a plain miss. A pipeline nobody confirmed counts as holding there: where it can carry the site, the answer stays "not checked".
 - An efficiency of 1.0 counts as not entered for units that burn a fuel. One reader for this check, E4-43 and E4-42; assumed, and named in the verdict's sentence when the answer rests on it.
 - m³ of diesel: the text states the heating value, that it is the lower one, and that the efficiency is on the same basis.
 - Limit, named and not built: a gas engine on a tank on site (LNG).

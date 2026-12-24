@@ -157,7 +157,7 @@ def test_an_efficiency_nobody_entered_is_named_with_the_answer():
 
 
 @pytest.mark.live_solve
-def test_an_assumed_size_is_never_a_plain_pass_and_never_a_miss():
+def test_an_assumed_size_is_never_a_plain_pass_and_never_a_plain_miss():
     out, facts = _facts(_net(D), fuel_tank_mwh=600.0, tank_source="assumed")
     assert out["fuel"]["status"] == "not checked" and out["state"] == S.SURVIVES
     said = I.fuel_if_assumed(facts)
@@ -167,7 +167,7 @@ def test_an_assumed_size_is_never_a_plain_pass_and_never_a_miss():
     assert out["fuel"]["status"] == "not checked" and out["state"] == S.SURVIVES
     assert I.fuel_shortfall(facts) is None
     assert I.fuel_if_assumed(facts) == (
-        "Not decided: a tank of 60 MWh (assumed) lasts 2.4 h of the 24 h asked for; 600 MWh are needed. "
+        "Missed, if the tank holds 60 MWh (assumed). It lasts 2.4 h of the 24 h asked for; 600 MWh are needed. "
         "Enter your tank's size to check it."
     )
 
@@ -417,7 +417,7 @@ def _planned(n, island):
             "diesel",
             {"fuel_tank_mwh": 60.0, "tank_source": "assumed"},
             "not checked",
-            "Not decided: a tank of 60 MWh (assumed) lasts 2.4 h",
+            "Missed, if the tank holds 60 MWh (assumed). It lasts 2.4 h",
             5.0,
         ),
         ("gas", {"holds": True}, "row", None, 5.0),
@@ -436,8 +436,26 @@ def test_the_gensets_are_sized_for_the_load_whatever_their_fuel(
 
 
 @pytest.mark.live_solve
+@pytest.mark.parametrize("gas_mw, missed", [(12.0, False), (5.0, True)])
+def test_a_small_assumed_tank_beside_a_pipeline_nobody_confirmed(gas_mw, missed):
+    """GK A2: missed only where the site fails with the pipeline holding too; the diesel then has 5 MW to carry."""
+    n = _net(("g_gas", "gas", gas_mw, 0.4), ("g_oil", "diesel", 12.0, 0.4))
+    out, facts = _facts(n, fuel_tank_mwh=60.0, tank_source="assumed")
+    assert out["fuel"]["status"] == "not checked"
+    assert I.fuel_shortfall(facts) is None
+    said = I.fuel_if_assumed(facts)
+    if missed:
+        assert said.startswith(
+            "Missed, if the tank holds 60 MWh (assumed). It lasts 4.8 h"
+        )
+        assert "; 300 MWh are needed" in said
+    else:
+        assert said is None and I.fuel_not_held(facts) == out["fuel"]["why"]
+
+
+@pytest.mark.live_solve
 @pytest.mark.parametrize(
-    "tank, most, reads", [(200.0, 450.0, "Reached, if"), (100.0, 450.0, "Not decided")]
+    "tank, most, reads", [(200.0, 450.0, "Reached, if"), (100.0, 450.0, "Missed, if")]
 )
 def test_an_assumed_tank_beside_a_store_with_a_largest_size(tank, most, reads):
     """600 MWh are needed and the store gives at most ``most``: with 200 more it lasts, with 100 more it does not."""
@@ -452,9 +470,9 @@ def test_an_assumed_tank_beside_a_store_with_a_largest_size(tank, most, reads):
     )
     said = I.fuel_if_assumed({"fuel": n._island_facts["fuel"]})
     assert said.startswith(reads), said
-    assert ("; 150 MWh are needed" in said) is (reads == "Not decided")
+    assert ("; 150 MWh are needed" in said) is (reads == "Missed, if")
     # 450 + 100 MWh of the 600 last 22 of the 24 h.
-    assert ("lasts 22 h of the 24 h" in said) is (reads == "Not decided")
+    assert ("lasts 22 h of the 24 h" in said) is (reads == "Missed, if")
 
 
 def test_a_damaged_record_of_the_tank_is_not_read():
@@ -572,9 +590,10 @@ def test_the_checklist_and_the_report_never_read_an_assumed_tank_as_a_pass():
     assert reason.startswith("Reached, if the tank holds 600 MWh (assumed)")
     assert status == "ok"
     found, (status, reason) = row(fuel_tank_mwh=60.0, tank_source="assumed")
-    assert status == "Fuel not decided" and reason.startswith("Not decided: a tank")
+    assert status == "Fuel too small, if the tank holds 60 MWh (assumed)"
+    assert reason.startswith("Missed, if the tank holds 60 MWh (assumed)")
     assert found["verdict"] == "unknown"
-    assert found["note"].startswith("Not decided: a tank of 60 MWh (assumed)")
+    assert found["note"].startswith("Missed, if the tank holds 60 MWh (assumed)")
     found, (status, reason) = row(fuel_tank_mwh=600.0)
     assert found["verdict"] == "pass" and reason is None and not found["assumed"]
     found, (status, _) = row(fuel_tank_mwh=60.0)
@@ -597,6 +616,9 @@ def test_the_run_has_no_evidence_from_an_assumed_tank(monkeypatch):
     found = said(fuel_tank_mwh=600.0, tank_source="assumed")
     assert isinstance(found, R.NoEvidence)
     assert "Reached, if the tank holds 600 MWh (assumed)" in str(vars(found))
+    found = said(fuel_tank_mwh=60.0, tank_source="assumed")
+    assert isinstance(found, R.NoEvidence)
+    assert "Missed, if the tank holds 60 MWh (assumed)" in str(vars(found))
     assert not isinstance(said(fuel_tank_mwh=600.0), R.NoEvidence)
 
 

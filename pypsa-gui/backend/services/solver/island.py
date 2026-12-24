@@ -865,8 +865,8 @@ PIPELINE_GENSETS_WORDS = ("the generators run on gas, which is assumed to come b
 
 
 def fuel_if_assumed(facts) -> str | None:
-    """What an assumed tank size gives, in sentences, or None where the answer rests on none (GK A2): never a plain
-    pass, and too small is not decided, never missed."""
+    """What an assumed tank size gives, in sentences, or None where the answer rests on none: reached or missed, with
+    the size beside it (owner, FUEL-TANK-3), and never either of them alone."""
     fuel = (facts or {}).get("fuel") or {}
     tank = fuel.get("tank")
     if not tank:
@@ -879,9 +879,9 @@ def fuel_if_assumed(facts) -> str | None:
                 "with: enough for the hardest 72 hours while all other supply works. That says nothing about your own "
                 "tank. Enter your tank's size to check it." + also + more)
     need = (fuel.get("buses") or {}).get(SITE_TANK, {}).get("need_mwh")
-    lasts = (" lasts {} h of the {} h asked for".format(*_mwh(fuel["lasts_h"], fuel["hours"]))
-             if _number(fuel.get("lasts_h")) and _number(fuel.get("hours")) else " is too small")
-    return (f"Not decided: a tank of {size} MWh (assumed){lasts}"
+    lasts = ("It lasts {} h of the {} h asked for".format(*_mwh(fuel["lasts_h"], fuel["hours"]))
+             if _number(fuel.get("lasts_h")) and _number(fuel.get("hours")) else "It is too small")
+    return (f"Missed, if the tank holds {size} MWh (assumed). {lasts}"
             + (f"; {_mwh(need)[0]} MWh are needed" if _number(need) else "")
             + ". Enter your tank's size to check it." + also + more)
 
@@ -2731,7 +2731,8 @@ def _fuel(n, m, sns, units, gensets, vals, critical, *, unit_rating=None, k=0,
         if not fails and not unlimited.issuperset(buses) and not all(IF.holds(load, h, c, energy) for c in cases):
             fails, out["gensets_short"] = True, True   # full tanks, and too little power to burn them
         if fails:
-            # An assumed tank that is too small decides nothing, unless the site fails with any tank there.
+            # An assumed tank that is too small misses under its own name, unless the site fails with any tank there.
+            # A pipeline nobody confirmed counts as holding here, so the miss does not rest on it.
             any_tank = {**energy, SITE_TANK: math.inf}
             found = {"undecided"} if assumed_tank and all(own[b][1] >= burnt[b] - 1e-9 for b in buses if tanks[b]) \
                 and all(IF.holds(load, h, c, any_tank) for c in cases) else {"fail"}
