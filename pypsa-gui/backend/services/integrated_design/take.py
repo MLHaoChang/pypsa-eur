@@ -66,13 +66,15 @@ class Refused(Exception):
 
 @dataclasses.dataclass(frozen=True)
 class Plan:
-    """What taking the design changes. ``rows``: per component the new rows with their series; ``held``: per table each
+    """What taking the design changes. ``rows``: per component the new rows with their series; ``copies``: per table the
+    row each new unit is a copy of; ``held``: per table each
     size that is no longer open; ``paid``: those of ``held`` that the site has already; ``gone``: per table the units that
     leave; ``params``: where the figures of the new rows come from; ``config``: the solver settings that change;
     ``island``: the settings for running without the grid, None when they stay; ``told``: the list for the user."""
 
     rows: Mapping[str, Mapping[str, dict]]
     series: Mapping[str, Mapping[str, Mapping[str, Any]]]
+    copies: Mapping[str, Mapping[str, str]]
     held: Mapping[str, Mapping[str, float]]
     paid: Mapping[str, tuple[str, ...]]
     gone: Mapping[str, tuple[str, ...]]
@@ -313,7 +315,7 @@ def _documents(project_dir) -> Iterator[tuple[str, Any]]:
             continue
         try:
             yield text, json.loads(data)
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             raise _unreadable(text) from exc
 
 
@@ -371,6 +373,7 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
     chosen = [(c, units.counts[c.id]) for c in result.candidates if c.id in units.counts]  # fmt: skip
     rows: dict[str, dict] = {}
     series: dict[str, dict] = {}
+    copies: dict[str, dict[str, str]] = {}
     params: dict[str, dict] = {}
     new: dict[str, tuple[str, ...]] = {}
     beside = set()
@@ -386,6 +389,7 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
         known = (n.meta.get("asset_params") or {}).get(c.component) or {}
         for name in names:
             rows.setdefault(c.component, {})[name] = table.loc[name].to_dict()
+            copies.setdefault(df, {})[name] = source
             series.setdefault(df, {})[name] = {
                 attr: frame[name].copy()
                 for attr, frame in by_time.items()
@@ -408,13 +412,17 @@ def of(n, config, project_dir, design: store.Design) -> Plan:
     _one_unit_each(n, gone | {*new}, leaves)
     settings = _fields(config)
     for text, document in _documents(project_dir):
-        swapped(document, new, gone, text)
+        try:
+            swapped(document, new, gone, text)
+        except RecursionError as exc:
+            raise _unreadable(text) from exc
     after = swapped(settings, new, gone, _SETTINGS, frozenset(beside))
     undated = _start_dates(n, after, settings, chosen, offered, new, beside)
     island_after = None if island is None else _island_with(island, new, gone)
     plan = Plan(
         rows=rows,
         series=series,
+        copies=copies,
         held={
             df: {x: size for x, (_, size) in sizes.items()}
             for df, sizes in held.items()
@@ -480,11 +488,22 @@ def _json(value: Any) -> Any:
 def _island_settings(project_dir) -> dict | None:
     from services.adequacy.island_config import SIDECAR_NAME
 
+    from services.adequacy.island_config import ContractError, validate
+
     data = _read(project_dir, SIDECAR_NAME, _ISLAND)
+    if data is None:
+        return None
     try:
-        return None if data is None else json.loads(data)
-    except ValueError as exc:
+        found = json.loads(data)
+        validate(copy.deepcopy(found))
+    except ContractError as exc:
+        raise Refused(
+            "The settings for running without the grid do not hold as they are. Put them right there first. The check "
+            f"says: {W._sentence(exc)}"
+        ) from exc
+    except Exception as exc:  # whatever is in the file, it is not these settings
         raise _unreadable(_ISLAND) from exc
+    return found
 
 
 def _held(n) -> dict[str, dict[str, tuple[float, float]]]:
@@ -664,6 +683,9 @@ def _in_3d(project_dir, plan: Plan) -> list[str]:
     except (
         OSError,
         ValueError,
+        RecursionError,
+        AttributeError,
+        TypeError,
     ):  # it cannot be read, so nothing in it is removed either
         return []
     keys = {k for x in shown for part in ("asset_footprints", "placements") for k in x.get(part) or {}}  # fmt: skip
@@ -877,6 +899,8 @@ def _exchange(ctx, project_dir, plan: Plan, files: Mapping[str, str | None]) -> 
                 **plan.note,
                 "at": _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds"),
             }
+            with _user_ts_lock:
+                _copy_uploads(ctx, plan)
             for component, df in _LEAVES.items():
                 for name in plan.gone.get(df, ()):
                     network_crud.purge_component_side_data(n, component, df, name)
@@ -887,10 +911,21 @@ def _exchange(ctx, project_dir, plan: Plan, files: Mapping[str, str | None]) -> 
                 ctx.solver_state["solver_config"] = config
             with _user_ts_lock:
                 for now, was in series:
+                    now.clear()
                     now.update(was)
             if plan.island is not None:
                 _write_island(project_dir, island)
             raise
+
+
+def _copy_uploads(ctx, plan: Plan) -> None:
+    """Each new unit has the uploaded series of its source, and where it is from. The network holds only the part inside
+    today's time span."""
+    for store_ in (ctx.user_ts, ctx.user_ts_meta):
+        for (df, attr, x), value in list(store_.items()):
+            for name, source in plan.copies.get(df, {}).items():
+                if source == x:
+                    store_[(df, attr, name)] = copy.deepcopy(value)
 
 
 def _island_bytes(project_dir) -> bytes | None:
