@@ -166,6 +166,7 @@ def _net(dead: bool, staged: bool) -> pypsa.Network:
             carrier="battery",
             p_nom=60.0,
             max_hours=2,
+            state_of_charge_initial=20.0,
             capital_cost=11.0,
             **age,
             **OFF,
@@ -176,6 +177,7 @@ def _net(dead: bool, staged: bool) -> pypsa.Network:
             bus="b",
             carrier="battery",
             e_nom=55.0,
+            e_initial=5.0,
             capital_cost=11.0,
             **age,
             **OFF,
@@ -261,6 +263,16 @@ def test_a_result_is_the_same_with_and_without_switched_off_parts(
         assert answer.status_code == 200, answer.text
         answers.append(answer.json())
     assert list(_differences(*answers)) == []
+
+
+def test_the_energy_flows_add_up_and_export(runs, client, install_network):
+    """A switched-off store does not lose the level it would start with."""
+    for n, _ in runs:
+        install_network(n, name="P")
+        checks = client.get("/api/results/energy_flows").json()["conservation"]
+        assert checks["status"] == "ok", checks
+        answer = client.get("/api/results/energy_flows.csv")
+        assert answer.status_code == 200, answer.text
 
 
 def test_the_losses_count_the_demand_that_is_served(runs, client, install_network):
