@@ -104,7 +104,9 @@ def test_a_co2_price_adds_its_euro_per_mwh_el_once():
         assert n.generators.at["genset_1", "marginal_cost"] == pytest.approx(
             before + 50.0 * GAS_T_PER_MWH_FUEL / PACK_EFFICIENCY
         )
-        assert before == pytest.approx(67.65 / PACK_EFFICIENCY + 8.0148, abs=1e-3)  # gas price / efficiency + upkeep
+        assert before == pytest.approx(
+            67.65 / PACK_EFFICIENCY + 8.0148, abs=1e-3
+        )  # gas price / efficiency + upkeep
     finally:
         restore()
     assert n.generators.at["genset_1", "marginal_cost"] == before
@@ -398,6 +400,7 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
     since for the DC chain 04 battery roles and smoothing unit)."""
     import project_templates.eh_templates as P
     import tests.test_reserve_attestation as RA
+    from tests._outage_data_before import with_former_outage_data
     from tests.test_energy_hub_template_staged import (
         _digest,
         _without_technology,
@@ -431,8 +434,11 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
         df.loc[rows, ["overnight_cost", "discount_rate"]] = np.nan
     # DC01-OUTAGE-1's two grid-supply cells, back at master's NaN.
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
-    # DC 21 M1: without the `eh_technology` label, master's digest.
-    assert _digest(_without_technology(n)) == "a8009428fe2aab95"
+    # DC 21 M1: without the `eh_technology` label, and with the
+    # transformer's failure data from before OUTAGE-DATA-1, master's digest.
+    assert (
+        _digest(_without_technology(with_former_outage_data(n))) == "a8009428fe2aab95"
+    )
 
 
 # ── branches the mutant runs left open ─────────────────────────────────────

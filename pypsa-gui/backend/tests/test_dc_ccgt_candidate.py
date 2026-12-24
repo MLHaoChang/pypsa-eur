@@ -417,7 +417,9 @@ def test_unit_commitment_results_price_a_start_at_the_week_weight():
         ("eh_datacenter_staged", "96c84cd37259fae3"),
     ],
 )
-def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master, monkeypatch):
+def test_the_default_build_is_masters_apart_from_the_pack_stamp(
+    tid, master, monkeypatch
+):
     """GK A on #2310, condition 5: with the CCGT off by default, both DC templates build master's network
     (every component's frames and time series and the weightings, digest taken on master 6c3bbedb) apart
     from the pack stamp, the DC chain 04 battery roles and smoothing unit (digests re-pinned for those) and the
@@ -426,6 +428,7 @@ def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master, mon
     them set back."""
     import json
 
+    from tests._outage_data_before import with_former_outage_data
     from tests.test_energy_hub_template_staged import (
         _digest,
         _without_technology,
@@ -436,7 +439,10 @@ def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master, mon
     before_the_engine(monkeypatch)
     n = T.BUILDERS[tid]()
     # DC 21 M1: without the `eh_technology` label, master's digest.
-    assert _digest(_without_technology(at_the_nominal_rate(n))) == master
+    assert (
+        _digest(_without_technology(with_former_outage_data(at_the_nominal_rate(n))))
+        == master
+    )
     stamps = {
         e["source"].split("#")[0]
         for comp in n.meta["asset_params"].values()

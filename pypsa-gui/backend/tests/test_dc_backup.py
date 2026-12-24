@@ -1208,7 +1208,9 @@ def test_assess_route_sizes_on_the_raw_sidecar_and_proves_the_priced_fleets(
         )["energy_mwh"]
     )
     heat = {r["key"]: r for r in c["inputs"]}["heat_rate"]
-    assert heat["value"] == pytest.approx(1 / 0.48) and not heat["assumed"]  # the gas engine (E5-31)
+    assert (
+        heat["value"] == pytest.approx(1 / 0.48) and not heat["assumed"]
+    )  # the gas engine (E5-31)
     assert dc_backup.EFFICIENCY_KEY in heat["source"]
 
 

@@ -24,7 +24,8 @@ Outside an outage the strings hold their charge: their discharge is off
 arbitrage nor shave the import peak. The proof (``assess``) islands the
 import for the autonomy window at the span of largest critical energy and
 lets the strings discharge there only, with the N strings in service (the
-redundant ones out). ``backup_cost_delta`` prices the mode against gensets.
+redundant ones out) and the gensets less their spare units
+(``site_peak.gensets_out``). ``backup_cost_delta`` prices the mode against gensets.
 """
 
 from __future__ import annotations
@@ -418,12 +419,98 @@ def critical_loads(island: dict | None) -> list[str]:
 
 def genset_units(n, island: dict | None) -> list[str]:
     """The sidecar's genset units that are Generators of ``n``."""
+    from services.adequacy.site_peak import genset_names
+
+    return genset_names(n, island)
+
+
+def _powers_a_bus(n, link: str) -> bool:
+    """One of the Link's outputs, each with an efficiency of its own, is electric."""
+    from services.adequacy.site_peak import electric_bus
+
+    for col in n.links.columns:
+        port = col[3:]
+        bus = n.links.at[link, col] if col.startswith("bus") else None
+        if not port.isdigit() or port == "0" or bus not in n.buses.index:
+            continue
+        eff = "efficiency" + ("" if port == "1" else port)
+        series = n.links_t[eff] if eff in n.links_t else {}
+        share = series[link].max() if link in series else n.links.at[link, eff]
+        if electric_bus(n, bus) and float(share) > 0:
+            return True
+    return False
+
+
+def link_gensets(n, island: dict | None, period) -> list[str]:
+    """The gensets that are Links from a fuel bus: the sidecar's, and a Link the
+    sidecar does not list that can turn a fuel into power in ``period``. This
+    module sizes, prices and takes out Generators only, so a proof with one is
+    not shown: the Link would run through the outage, its spare included."""
+    from services import dc_cooling_plant
+    from services.adequacy.activity import active_mask
+    from services.adequacy.site_peak import electric_bus
+
     units = (island or {}).get("units") or {}
-    return [
-        u
-        for u, d in units.items()
-        if d.get("kind") == "genset" and u in n.generators.index
+    links = n.links
+    solved = n.is_solved and "p_nom_opt" in links.columns
+    out = []
+    for k, on in active_mask(n, "Link", period).items():
+        size = (
+            "p_nom_opt" if solved and bool(links.at[k, "p_nom_extendable"]) else "p_nom"
+        )
+        if units.get(k, {}).get("kind") == "genset" or (
+            on
+            and not float(links.at[k, size]) <= 1e-3  # an unknown size counts
+            and not electric_bus(n, links.at[k, "bus0"])
+            and k != dc_cooling_plant.DISCHARGE  # a cold store burns nothing
+            and _powers_a_bus(n, k)
+        ):
+            out.append(str(k))
+    return out
+
+
+def uncounted_plants(n, island: dict | None, period) -> list[str]:
+    """The Generators that can carry the outage in ``period``, connected to a
+    critical load without the import, and are no genset of the sidecar (a gas
+    turbine candidate): they would run through it uncounted, their spare included.
+    Sun, wind and river plants follow their own profile and count as they are."""
+    from services.adequacy.site_peak import (
+        electric_bus,
+        genset_units_in_service,
+        import_links,
+    )
+    from services.adequacy.slack import is_slack_carrier, is_slack_name
+    from services.profile_gen.families import is_weather_carrier
+    from services.solver.adequacy import _reach
+
+    units = (island or {}).get("units") or {}
+    near: dict[str, set[str]] = {}
+    for branches in (n.lines, n.transformers, n.links.drop(import_links(n))):
+        for a, b in zip(branches.bus0, branches.bus1):
+            near.setdefault(a, set()).add(b)
+            near.setdefault(b, set()).add(a)
+    site = _reach(
+        {n.loads.at[c, "bus"] for c in critical_loads(island) if c in n.loads.index},
+        near,
+    )
+    names = [
+        g
+        for g, carrier in n.generators.carrier.items()
+        if units.get(g, {}).get("kind") != "genset"
+        and n.generators.at[g, "bus"] in site
+        and electric_bus(n, n.generators.at[g, "bus"])
+        and not (is_slack_name(g) or is_slack_carrier(carrier))
+        and not (is_weather_carrier(carrier) or str(carrier).lower() == "ror")
     ]
+    return sorted({u for _mw, u in genset_units_in_service(n, {}, names, period)})
+
+
+def _names(gensets: list[str], most: int = 5) -> str:
+    """The first ``most`` names, and how many more there are."""
+    more = len(gensets) - most
+    return ", ".join(f"“{g}”" for g in gensets[:most]) + (
+        f" and {more} more" if more > 0 else ""
+    )
 
 
 def string_bus(n, island: dict | None) -> str:
@@ -1121,12 +1208,11 @@ def _headroom_mwh(sizing: dict[str, Any], backup: BackupSpec) -> float | None:
 
 
 def fleet_mw(n, island: dict | None) -> float:
-    """The sidecar gensets' MW as the re-dispatch freezes them: ``p_nom_opt``
-    on a solved network, the nameplate otherwise (``dtc.freeze_capacities``)."""
-    col = (
-        "p_nom_opt" if n.is_solved and "p_nom_opt" in n.generators.columns else "p_nom"
-    )
-    return float(sum(float(n.generators.at[u, col]) for u in genset_units(n, island)))
+    """The sidecar gensets' MW as the re-dispatch freezes them
+    (``site_peak.genset_mw``)."""
+    from services.adequacy.site_peak import genset_mw
+
+    return float(sum(genset_mw(n, u) for u in genset_units(n, island)))
 
 
 def genset_fleets(
@@ -1200,18 +1286,26 @@ def _proof(
     log_queue,
     energy_scale: float = 1.0,
     candidate_mw: dict[str, float] | None = None,
+    candidate_unit_mw: float | None = None,
     unsized: str | None = None,
 ) -> dict[str, Any]:
     """The windowed DtC stress on a copy of ``n`` in ``sizing``'s mode with
-    only the N strings in service (the redundant ones out), their discharge
+    only the N strings and the gensets less their spare units in service (the
+    redundant ones out: ``site_peak.gensets_out``), the strings' discharge
     open inside the window only. ``candidate_mw`` sets the extendable
     gensets' MW on the copy (``p_nom`` and ``p_nom_opt``: the fleet the cost
-    leg prices, GK A 2); ``unsized`` is ``not_shown`` with that reason. The
-    result names the genset fleet MW it dispatched. A critical unmet that
+    leg prices, GK A 2) and ``candidate_unit_mw`` the unit they were sized in; ``unsized`` is ``not_shown`` with that reason. The
+    result names the fleet, the units out and the MW in service. A critical unmet that
     cannot be read is ``not_shown``, never served."""
     from models.energy_hub import DtcConfig
     from services.adequacy.dtc import run_dtc_stress
-    from services.adequacy.site_peak import import_links
+    from services.adequacy.site_peak import (
+        genset_mw,
+        genset_unit_mw,
+        genset_units_in_service,
+        gensets_out,
+        import_links,
+    )
 
     nn = n.copy()
     for c, mw in (candidate_mw or {}).items():
@@ -1233,12 +1327,47 @@ def _proof(
         nn.storage_units_t.p_max_pu.iloc[s : s + k, cols] = 1.0
     crit = [c for c in critical_loads(isl) if c in nn.loads.index]
     links = import_links(nn)
+    fleet = fleet_mw(nn, isl)
+    per = nn.snapshots[s]
+    period = int(per[0]) if isinstance(per, tuple) else "ALL"
+    # What can run in the window's period: a retired genset is no spare.
+    running = sum(
+        mw for mw, _g in genset_units_in_service(nn, isl, genset_units(nn, isl), period)
+    )
+    out = gensets_out(
+        nn, isl, sizing["redundancy"], period=period, new_unit_mw=candidate_unit_mw
+    )
+    for g, mw in out.mw.items():
+        left = genset_mw(nn, g) - mw
+        if left <= 1e-9:  # a Generator of 0 MW does not pass the solve's validation
+            nn.remove("Generator", g)
+            continue
+        nn.generators.loc[g, "p_nom"] = left
+        if "p_nom_opt" in nn.generators.columns:
+            nn.generators.loc[g, "p_nom_opt"] = left
+    whole = [
+        g
+        for g in out.mw
+        if candidate_unit_mw is None
+        and bool(n.generators.at[g, "p_nom_extendable"])
+        and genset_unit_mw(nn, isl, g) is None
+    ]
+    notes = [
+        *out.notes,
+        *(f"{g} has no unit size, so it counts as one genset." for g in whole),
+    ]
     base = {
         "strings_in_service": sizing["strings_n"],
         "window_unserved_mwh": None,
         "on_grid_unserved_mwh": None,
         "table": None,
-        "genset_fleet_mw": fleet_mw(nn, isl),
+        "genset_fleet_mw": fleet,
+        "genset_in_service_mw": running - sum(out.mw.values()),
+        "gensets_out": [
+            {"name": g, "mw": mw, "units": out.units[g]} for g, mw in out.mw.items()
+        ],
+        "gensets_out_rule": out.rule if running else None,
+        "gensets_out_notes": notes,
         "window_first": window.get("first"),
     }
     if unsized:
@@ -1250,6 +1379,35 @@ def _proof(
             else "the network has no grid import link to cut for the outage"
         )
         return {**base, "verdict": "not_shown", "reason": missing}
+    linked = link_gensets(nn, island, period)
+    if linked:
+        return {
+            **base,
+            "verdict": "not_shown",
+            "reason": f"{_names(linked)} "
+            + (
+                "takes its fuel from a bus of the network, and this test cannot yet take "
+                "such a genset out"
+                if len(linked) == 1
+                else "take their fuel from a bus of the network, and this test cannot yet "
+                "take such gensets out"
+            ),
+        }
+    uncounted = uncounted_plants(nn, island, period)
+    if uncounted:
+        return {
+            **base,
+            "verdict": "not_shown",
+            "reason": f"{_names(uncounted)} can run through the outage, but the island settings "
+            + (
+                "do not list it as a genset, so this test does not count it. If it is a "
+                "backup genset, add it"
+                if len(uncounted) == 1
+                else "do not list them as gensets, so this test does not count them. If they "
+                "are backup gensets, add them"
+            )
+            + " to the project's island_config.json: under “units”, with “kind”: “genset”.",
+        }
     dtc = DtcConfig(
         critical_load_ids=crit,
         islanding_contingencies=links,
@@ -1316,7 +1474,11 @@ def assess(
     import threading
 
     from models.flex_archetypes import GensetSpec
-    from services.adequacy.site_peak import firm_genset_mw, named_load
+    from services.adequacy.site_peak import (
+        firm_genset_mw,
+        genset_unit_mw,
+        named_load,
+    )
 
     if any(str(s).startswith(STRING_PREFIX) for s in n.storage_units.index):
         raise DcBackupError(
@@ -1326,7 +1488,7 @@ def assess(
         )
     backup = spec.backup
     critical = named_load(n, critical_loads(island))
-    g, g_rule = firm_genset_mw(n, island)
+    g, g_rule = firm_genset_mw(n, island, spec.redundancy)
     sizing = size_bess(
         critical,
         firm_genset_mw=g,
@@ -1356,7 +1518,7 @@ def assess(
     unit = (
         max(
             (
-                float(n.generators.at[u, "p_nom"])
+                genset_unit_mw(n, island, u) or float(n.generators.at[u, "p_nom"])
                 for u in gens
                 if not bool(n.generators.at[u, "p_nom_extendable"])
             ),
@@ -1380,6 +1542,7 @@ def assess(
             backup,
             windows["critical"],
             candidate_mw=fleets["all_genset"]["candidate_mw"],
+            candidate_unit_mw=None if n.is_solved else unit,
             unsized=fleets["unsized"],
             **run,
         )
@@ -1563,7 +1726,7 @@ def project_bess_sizing(
     plan = planning or tpl.NATIVE_PLANNING[tid]
     return size_bess(
         named_load(n, critical_loads(island)),
-        firm_genset_mw=firm_genset_mw(n, island)[0],
+        firm_genset_mw=firm_genset_mw(n, island, spec.redundancy)[0],
         backup=spec.backup,
         redundancy=spec.redundancy,
         years=plan.analysis_years,
