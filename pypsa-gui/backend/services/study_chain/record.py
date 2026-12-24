@@ -37,6 +37,7 @@ Fingerprints are ``harness.guards.fingerprint`` (sha256 of canonical JSON).
 from __future__ import annotations
 
 import datetime as _dt
+import math
 from typing import Any, NamedTuple
 from collections.abc import Callable, Iterable, Mapping
 
@@ -260,6 +261,34 @@ def _assumption(raw: Any) -> dict:
     return out
 
 
+def _floor_periods(raw: Any) -> list[dict]:
+    what = f"{FIRM_FLOOR}.by_period"
+    _need(isinstance(raw, (list, tuple)) and raw, f"{what} must be a list")
+    out = []
+    for row in raw:
+        _need(isinstance(row, Mapping), f"{what} holds objects, not {row}")
+        period, value, k = (row.get(x) for x in ("period", "value", "k"))
+        _need(
+            isinstance(period, (int, str)) and not isinstance(period, bool),
+            f"{what} needs each row's period, got {period}",
+        )
+        _need(
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+            and value >= 0,
+            f"{what} needs a cover in MW >= 0 for {period}, got {value}",
+        )
+        _need(
+            k is None or (isinstance(k, int) and not isinstance(k, bool) and k >= 0),
+            f"{what} needs a whole number of units >= 0 for {period}, got {k}",
+        )
+        out.append({"period": period, "value": value, "k": k})
+    names = [str(r["period"]) for r in out]
+    _need(len(set(names)) == len(names), f"{what} holds a period twice")
+    return out
+
+
 def _constraint(raw: Any) -> dict:
     _need(isinstance(raw, Mapping), "a constraint must be an object")
     key = _text(raw.get("key"), "constraint key")
@@ -305,6 +334,9 @@ def _constraint(raw: Any) -> dict:
             f"{FIRM_FLOOR}.k must be a whole number of units >= 0, got {k}",
         )
         out["k"] = k
+    # Each period's own cover and k, on a plan built in stages (E4-57).
+    if key == FIRM_FLOOR and raw.get("by_period") is not None:
+        out["by_period"] = _floor_periods(raw["by_period"])
     # The run a row came from (DC chain 17: every exchanged number cites its
     # RAM run). Stored only when given, so older rows keep their bytes.
     if raw.get("run") is not None:
@@ -556,6 +588,7 @@ def evaluate(
     basis: Mapping | None = None,
     solve_rules: Mapping[str, int] | None = None,
     floor_rules: Mapping[str, int] | None = None,
+    staged: bool = False,
     group: StageGroup = STUDY,
     files: Mapping[str, str | None] | None = None,
     pins: Mapping[str, str | None] | None = None,
@@ -571,6 +604,8 @@ def evaluate(
     ``files`` and ``pins`` are the current values of what a design step pins,
     None for one that cannot be read now; a changed one is ``file:<name>`` or
     ``pin:<name>``, and one that is None or not given reads ``unknown``.
+
+    ``staged``: the network has more than one investment period.
 
     - No record and no attempt: ``not_run``. A record or attempt that does not
       validate: ``unreadable``, with the problem named.
@@ -679,6 +714,16 @@ def evaluate(
             }
             if any(held.get(k) != v for k, v in reached.items()):
                 because.append("solve_rules")
+        # A floor from one diagram for every period, made before each had its own (E4-57).
+        if (
+            staged
+            and stage == "ram"
+            and any(
+                c["key"] == FIRM_FLOOR and "by_period" not in c
+                for c in rec["constraints_out"]
+            )
+        ):
+            because.append("solve_rules")
         for up in group.upstream[stage]:
             if status_of[up] not in RECORD_STATUSES:
                 because.append(f"upstream:{up}:{status_of[up]}")

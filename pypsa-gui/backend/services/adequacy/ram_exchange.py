@@ -32,6 +32,12 @@ DERATED capacity against a NAMEPLATE N-k floor, so it is conservative twice
 over, and more so in periods with a higher peak. It is not the firm-capacity
 rule (the largest-unit trip covered by the rest plus BESS): that is issue 20.
 
+A plan built in stages has one diagram per period (``rbd_stages.judged``,
+E4-57): its load and the units standing then. The floor row carries every
+period's cover and ``k`` in ``by_period``; its own ``value`` and ``k`` are the
+highest, for a reader of one number. A generator's derate is its lowest of any
+period, so it holds in all of them.
+
 How dispatch reads a derate (``apply_derates``): ``p_max_pu`` times the
 derate, once per network. Nothing in the product's dispatch calls it yet
 (issues 22 and 26 wire it).
@@ -188,6 +194,19 @@ def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
     return out
 
 
+def _floor_by_period(periods, generators, target_availability) -> dict:
+    """``firm_floor`` of the period with the highest cover, named in ``period``,
+    with every period's own in ``by_period``. A period whose floor cannot be handed
+    on refuses the whole: a floor that leaves a period out would read as holding it."""
+    rows = [
+        {"period": p, **firm_floor(m, generators, target_availability)}
+        for p, m in periods
+    ]
+    refused = next((r for r in rows if r["refused"]), None)
+    lead = refused or max(rows, key=lambda r: r["cover_mw"])
+    return {**lead, "by_period": rows}
+
+
 def _path_derates(model, generators: Iterable[str]) -> dict[str, float]:
     """``block_derates`` without validating the diagram first, so
     ``firm_floor`` reads a unit's own q fail-closed (``_q``) even on a
@@ -249,7 +268,7 @@ def constraints_out(
 ) -> dict:
     """The RAM stage's exchange: ``{"rows", "floor", "check", "derates"}``.
     ``judged`` (``rbd_stages.judged``): the diagram the check is held against, when it
-    is not ``model``; the floor and the derates stay ``model``'s (E4-57).
+    is not ``model``, and each period's, which the floor and the derates come from.
 
     ``rows`` are ``constraints_out`` rows the stage record accepts, each
     citing ``run_id``. A refused floor adds no floor row; its cause is in
@@ -258,8 +277,16 @@ def constraints_out(
     if not run:
         raise RamExchangeError("a RAM exchange needs the id of its run")
     gens = list(generators)
-    floor = firm_floor(model, gens, target_availability)
-    derates = block_derates(model, gens)
+    periods = judged.periods if judged else ()
+    if periods:
+        floor = _floor_by_period(periods, gens, target_availability)
+        derates: dict[str, float] = {}
+        for _, m in periods:
+            for g, d in block_derates(m, gens).items():
+                derates[g] = min(d, derates.get(g, d))
+    else:
+        floor = firm_floor(model, gens, target_availability)
+        derates = block_derates(model, gens)
     src = run_source(run)
     rows: list[dict] = []
     if floor["cover_mw"] is not None:
@@ -273,6 +300,12 @@ def constraints_out(
                 "run": run,
             }
         )
+        if periods:
+            rows[0]["k"] = max(r["k"] for r in floor["by_period"])
+            rows[0]["by_period"] = [
+                {"period": r["period"], "value": r["cover_mw"], "k": r["k"]}
+                for r in floor["by_period"]
+            ]
     for g, d in derates.items():
         rows.append(
             {

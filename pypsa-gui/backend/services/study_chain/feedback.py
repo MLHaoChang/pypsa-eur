@@ -16,7 +16,7 @@ no pypsa, no route, no lock, and never sleeps. Everything expensive is behind th
   ``evaluated`` counts the comparisons the check made; ``not_run`` names checks the plan's own loop could not
   run (the sizing loop's campus checks without their inputs), which qualify a converged verdict as they qualify
   the sizing loop's; ``cuts`` are sizing-loop cut keys (``CUT_DIRECTIONS``);
-  ``firm`` is a RAM firm floor ``{"value", "k"?}`` (``firm_cover_mw``); ``derates`` are ``{target: factor}``.
+  ``firm`` is a RAM firm floor ``{"value", "k"?, "by_period"?}`` (``firm_cover_mw``); ``derates`` are ``{target: factor}``.
 
 THE CUT SET only tightens (spec §2.4, "never loosen"): sizing cuts merge through the sizing loop's own
 ``merge_cuts``; the firm floor merges by max; a derate (a factor on the generator's ``p_max_pu``) merges by min,
@@ -157,7 +157,8 @@ def accept_external(rows) -> tuple[dict, dict, list[dict]]:
 
 
 def _merge_firm(held, held_source, proposed, source):
-    """``(firm, source, changed)``: the firm floor by max; an equal or lower value keeps the held one."""
+    """``(firm, source, changed)``: the firm floor by max; an equal or lower value keeps the held one. On a plan
+    built in stages each period keeps its own highest cover and count (E4-57)."""
     if proposed is None:
         return held, held_source, False
     value = _finite(proposed.get("value"))
@@ -165,12 +166,47 @@ def _merge_firm(held, held_source, proposed, source):
         raise FeedbackRefusal(
             f"a firm floor needs a finite value, not {proposed.get('value')} ({source})"
         )
+    if proposed.get("by_period"):
+        return _merge_firm_periods(held, held_source, proposed, source)
     if held is not None and value <= held["value"]:
         return held, held_source, False
     firm = {"value": value}
     if proposed.get("k") is not None:
         firm["k"] = proposed["k"]
     return firm, source, True
+
+
+def _merge_firm_periods(held, held_source, proposed, source):
+    was = {str(r["period"]): r for r in (held or {}).get("by_period") or ()}
+    rows = []
+    for r in proposed["by_period"]:
+        if _finite(r["value"]) is None:
+            raise FeedbackRefusal(
+                f"a firm floor needs a finite value for {r['period']}, not {r['value']} ({source})"
+            )
+        # A held floor without periods holds in every one.
+        h = was.get(str(r["period"]), r if was or held is None else held)
+        ks = [x["k"] for x in (h, r) if x.get("k") is not None]
+        rows.append(
+            {**r, "value": max(h["value"], r["value"]), "k": max(ks) if ks else None}
+        )
+    if held is not None and rows == held.get("by_period"):
+        return held, held_source, False
+    ks = [r["k"] for r in rows if r["k"] is not None]
+    firm = {"value": max(r["value"] for r in rows), "by_period": rows}
+    if ks:
+        firm["k"] = max(ks)
+    return firm, source, True
+
+
+def _raised(old, new) -> list:
+    """The periods whose cover or count went up from ``old`` to ``new``."""
+    was = {str(r["period"]): r for r in (old or {}).get("by_period") or ()}
+    return [
+        r["period"]
+        for r in new.get("by_period") or ()
+        if was.get(str(r["period"])) != r
+    ]
 
 
 def _merge_derates(held, sources, proposed, source, targets, refused, k, name):
@@ -384,6 +420,9 @@ def run_feedback(
                     "to": firm["value"],
                     "source": source,
                 }
+                raised = _raised(old_firm, firm)
+                if raised:
+                    added["firm_cover_mw"]["periods"] = raised
             old = dict(derates)
             n_refused = len(refused)
             for target in sorted(

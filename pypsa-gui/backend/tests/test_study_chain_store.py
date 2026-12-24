@@ -9,6 +9,7 @@ probe. Spec: `.scratch/dc-template-study-chain/spec.md` §2.2.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 import threading
 import time
 
@@ -442,6 +443,29 @@ def test_dc17_planning_reads_ram_rows_only_from_a_fresh_record(proj):
     unknown = study_chain.ram_exchange(proj, NetworkProbe(None, study_chain.BUSY))
     assert (unknown["state"], unknown["rows"]) == ("unknown", [])
     assert fresh["record_fingerprint"] == stale["record_fingerprint"]
+
+
+def test_a_floor_from_one_diagram_is_out_of_date_on_a_staged_plan(proj):
+    """E4-57: made before each period had its own diagram. One period: as it was."""
+    _record(proj, "inputs", ledger_keys=[IT])
+    _record(proj, "ram", constraints_out=RAM_ROWS)
+    staged = replace(NET, staged=True)
+    read = study_chain.ram_exchange(proj, staged)
+    assert (read["state"], read["rows"], read["because"]) == (
+        "stale",
+        [],
+        ["solve_rules"],
+    )
+    assert study_chain.ram_exchange(proj, NET)["state"] == "fresh"
+    by = [
+        {"period": 2030, "value": 30.0, "k": 1},
+        {"period": 2035, "value": 20.0, "k": 1},
+    ]
+    _record(proj, "ram", constraints_out=[{**RAM_ROWS[0], "by_period": by}])
+    assert study_chain.ram_exchange(proj, staged)["state"] == "fresh"
+    # Derates alone hold no floor of the old kind.
+    _record(proj, "ram", constraints_out=RAM_ROWS[1:])
+    assert study_chain.ram_exchange(proj, staged)["state"] == "fresh"
 
 
 def test_dc17_a_ram_rerun_makes_a_planning_study_stale(proj):

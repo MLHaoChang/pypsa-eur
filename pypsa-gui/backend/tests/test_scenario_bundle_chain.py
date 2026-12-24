@@ -1216,3 +1216,27 @@ def test_a_forks_plan_leaves_only_the_binary_check_out(made):
         read_keys=BC.B.SCENARIO_READ_KEYS,
     )
     assert seen == [("binary", 0.03, False)]
+
+
+def test_a_refused_floor_of_a_staged_plan_names_its_period(made, monkeypatch):
+    """E4-57: the floor is each period's own, so the reason says which one has none."""
+    from services.adequacy import ram_exchange as X
+
+    _dc17_three_units(monkeypatch, q=0.5)
+    real = X.constraints_out
+
+    def in_2035(*a, **kw):
+        ex = real(*a, **kw)
+        return {**ex, "floor": {**ex["floor"], "period": 2035}}
+
+    monkeypatch.setattr(X, "constraints_out", in_2035)
+    BC.run_fork(
+        made.dirs[2],
+        made.names[2],
+        "r1",
+        threading.Event(),
+        solve=_solve_stub([]),
+        read_keys=BC.B.SCENARIO_READ_KEYS,
+    )
+    reason = _stage(made.dirs[2], "ram")["record"]["reason"]
+    assert reason == f"{BC.RAM_NO_FLOOR} This is so in 2035."

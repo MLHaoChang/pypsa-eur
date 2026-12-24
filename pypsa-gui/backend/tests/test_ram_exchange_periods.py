@@ -1,0 +1,238 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E4-57: on a plan built in stages the firm floor and the derates come from each period's
+own diagram, not from every unit that is ever built at the highest load."""
+
+import pytest
+from services.adequacy import coupling, rbd, rbd_stages
+from services.adequacy import ram_exchange as X
+from services.solver import firm_power
+from services.solver_service import SolverConfig
+from services.study_chain import feedback as F
+from services.study_chain import feedback_store, feedback_template
+from services.study_chain import record as R
+from tests.test_rbd_stages import _site
+
+#: P(more than k of the import, `old` and `g2` out), q 0.01 / 0.1 / 0.1:
+#: more than one: 0.1*0.1*0.99 + 2*0.01*0.1*0.9 + 0.01*0.1*0.1 = 0.0118.
+TARGET = 0.985
+
+
+def _exchange(n, target=TARGET):
+    model = rbd.template_rbd(n, balance_of_plant=False)
+    of = rbd_stages.judged(n, model)
+    return X.constraints_out(model, n.generators.index, target, "run#1", of), of
+
+
+def _units(monkeypatch):
+    """The hand sums are for a site without balance of plant."""
+    real = rbd.template_rbd
+    monkeypatch.setattr(
+        rbd,
+        "template_rbd",
+        lambda n, **kw: real(n, **{**kw, "balance_of_plant": False}),
+    )
+
+
+def _floor(ex):
+    return X.floor_row(ex["rows"])
+
+
+def test_a_unit_that_retires_before_the_load_peaks(monkeypatch):
+    """By hand: with both units P(more than one out) = 0.0118 <= 0.015, k 1; from 2035
+    only the import and `g2` stand, P(both out) = 0.001, k 1 as well. At 0.9995 it is
+    k 2 of 3 (0.0001) before 2035, and every unit out from 2035 on."""
+    _units(monkeypatch)
+    n = _site({2027: 10.0, 2030: 15.0, 2035: 20.0}, old_until=2035)
+    ex, _ = _exchange(n)
+    row = _floor(ex)
+    assert [r["period"] for r in row["by_period"]] == [2027, 2030, 2035]
+    assert [r["n_units"] for r in ex["floor"]["by_period"]] == [3, 3, 2]
+    assert [r["critical_peak_mw"] for r in ex["floor"]["by_period"]] == [
+        10.0,
+        15.0,
+        20.0,
+    ]
+    assert [r["p_exceed"] for r in ex["floor"]["by_period"]] == pytest.approx(
+        [0.0118, 0.0118, 0.001]
+    )
+    strict, _ = _exchange(n, 0.9995)
+    assert strict["floor"]["refused"] and strict["floor"]["period"] == 2035
+    assert _floor(strict) is None
+    # One diagram of all that is ever built hands a floor on, with a unit long gone.
+    whole = X.firm_floor(rbd.template_rbd(n), n.generators.index, 0.9995)
+    assert whole["refused"] is None and whole["k"] == 2
+
+
+def test_the_count_is_each_periods_own(monkeypatch):
+    """`old` stands to 2035 only: at 0.99 two units may be out while it stands (0.0118 >
+    0.01), one afterwards (0.001)."""
+    _units(monkeypatch)
+    ex, _ = _exchange(_site({2030: 20.0, 2035: 20.0}, old_until=2035), 0.99)
+    assert [(r["period"], r["k"], r["value"]) for r in _floor(ex)["by_period"]] == [
+        (2030, 2, 40.0),
+        (2035, 1, 30.0),
+    ]
+    assert (_floor(ex)["k"], _floor(ex)["value"]) == (2, 40.0)
+
+
+def test_the_margin_holds_each_periods_cover_against_its_own_peak(monkeypatch):
+    """By hand: 2030 40 MW on a peak of 80, 2035 30 MW on 20: 1.5. The highest cover on
+    the lowest peak would ask for 2.0."""
+    _units(monkeypatch)
+    ex, _ = _exchange(_site({2030: 20.0, 2035: 20.0}, old_until=2035), 0.99)
+    cfg, applied = coupling.with_ram_floor(
+        SolverConfig(), ex["rows"], {2030: 80.0, 2035: 20.0}
+    )
+    assert applied["derived_margin"] == cfg.reserve_margin == pytest.approx(1.5)
+    # A period the row does not name takes the highest cover.
+    assert (
+        coupling.ram_floor_margin(
+            40.0, {2030: 80.0, 2040: 20.0}, _floor(ex)["by_period"]
+        )
+        == 2.0
+    )
+
+
+def test_the_solve_trips_each_periods_own_count():
+    rows = [
+        {
+            **_ROW,
+            "by_period": [
+                {"period": 2030, "value": 40.0, "k": 3},
+                {"period": 2035, "value": 30.0, "k": 1},
+            ],
+        }
+    ]
+    cfg, applied = coupling.with_ram_k(SolverConfig(firm_power_k=2), rows)
+    # Never below the setting.
+    assert applied["k_by_period"] == {"2030": 3, "2035": 2}
+    assert firm_power.settings(cfg)["k_by_period"] == {"2030": 3, "2035": 2}
+    kept, applied = coupling.with_ram_k(SolverConfig(firm_power_k=3), rows)
+    assert kept.firm_power_k == 3 and applied["kept_existing"]
+
+
+_ROW = {
+    "key": R.FIRM_FLOOR,
+    "direction": R.FIRM_FLOOR_DIRECTION,
+    "value": 40.0,
+    "k": 3,
+    "source": "RAM run run#1",
+    "run": "run#1",
+}
+
+
+def test_the_firm_power_row_reads_the_periods_count():
+    """Two units of 20 MW stand to 2035, one more from then on: one may be out in 2030,
+    two in 2035, in the row of each period."""
+    n = _site({2030: 10.0, 2035: 10.0})
+    n.generators.loc[["old", "g2"], "p_nom"] = 20.0
+    n.add(
+        "Generator",
+        "g3",
+        bus="mv",
+        p_nom=20.0,
+        carrier="gas",
+        build_year=2035,
+        lifetime=20,
+    )
+    got = firm_power.facts(n, SolverConfig(firm_power_k={"2030": 1, "2035": 2}))[
+        "periods"
+    ]
+    assert {P: (r["k"], r["loss_assumed_mw"]) for P, r in got.items()} == {
+        "2030": (1, 20.0),
+        "2035": (2, 40.0),
+    }
+    with pytest.raises(firm_power.FirmPowerRefusal, match="whole number"):
+        firm_power.settings(SolverConfig(firm_power_k={"2030": 1, "2035": -1}))
+
+
+def test_a_derate_holds_in_every_period(monkeypatch):
+    n = _site({2030: 20.0, 2035: 20.0})
+    model = rbd.template_rbd(n)
+    of = rbd_stages.judged(n, model)
+    lows = iter([{"old": 0.9, "g2": 0.8}, {"g2": 0.7, "new": 0.95}])
+    monkeypatch.setattr(X, "block_derates", lambda m, g: next(lows))
+    ex = X.constraints_out(model, n.generators.index, TARGET, "run#1", of)
+    assert ex["derates"] == {"old": 0.9, "g2": 0.7, "new": 0.95}
+
+
+def test_one_stage_is_as_before(monkeypatch):
+    n = _site({2030: 20.0, 2035: 20.0})
+    model = rbd.template_rbd(n)
+    assert X.constraints_out(
+        model, n.generators.index, TARGET, "r", rbd_stages.Judged(model)
+    ) == (X.constraints_out(model, n.generators.index, TARGET, "r"))
+    assert (
+        "by_period"
+        not in X.constraints_out(model, n.generators.index, TARGET, "r")["rows"][0]
+    )
+
+
+@pytest.mark.parametrize(
+    ("bad", "words"),
+    [
+        ([], "must be a list"),
+        ([3], "holds objects"),
+        ([{"period": None, "value": 1.0}], "each row's period"),
+        ([{"period": 2030, "value": float("nan")}], "a cover in MW"),
+        ([{"period": 2030, "value": -1.0}], "a cover in MW"),
+        ([{"period": 2030, "value": 1.0, "k": 1.5}], "a whole number"),
+        ([{"period": 2030, "value": 1.0}, {"period": "2030", "value": 1.0}], "twice"),
+    ],
+)
+def test_the_record_refuses_a_bad_period_row(bad, words):
+    with pytest.raises(R.StageRecordError, match=words):
+        R._constraint({**_ROW, "by_period": bad})
+
+
+def _firm(**by):
+    rows = [{"period": int(p[1:]), "value": v, "k": k} for p, (v, k) in by.items()]
+    return {
+        "value": max(r["value"] for r in rows),
+        "k": max(r["k"] for r in rows),
+        "by_period": rows,
+    }
+
+
+def test_the_loop_tightens_the_period_that_asks_for_more():
+    held = _firm(p2030=(40.0, 2), p2035=(20.0, 1))
+    firm, source, changed = F._merge_firm(
+        held, "round 1", _firm(p2030=(30.0, 1), p2035=(30.0, 3)), "round 2"
+    )
+    assert changed and source == "round 2"
+    # The highest of each period, though the highest of all did not move.
+    assert firm == _firm(p2030=(40.0, 2), p2035=(30.0, 3))
+    assert F._raised(held, firm) == [2035]
+    assert F._merge_firm(firm, "round 2", held, "round 3") == (firm, "round 2", False)
+    # A floor held without periods holds in each.
+    assert F._merge_firm({"value": 35.0, "k": 2}, "a", held, "b")[0] == _firm(
+        p2030=(40.0, 2), p2035=(35.0, 2)
+    )
+    broken = {**held, "by_period": [{"period": 2035, "value": float("nan"), "k": 1}]}
+    with pytest.raises(F.FeedbackRefusal, match="2035"):
+        F._merge_firm(None, None, broken, "x")
+
+
+def test_the_periods_reach_the_next_solve_and_the_record():
+    firm = _firm(p2030=(40.0, 2), p2035=(20.0, 1))
+    (row,) = feedback_template.firm_row(firm, "run")
+    assert R._constraint(row)["by_period"] == firm["by_period"]
+    (stored,) = feedback_store.constraints_out(
+        {"round": 1, "held": {"firm": firm}}, "run"
+    )
+    assert R._constraint(stored)["by_period"] == firm["by_period"]
+
+
+def test_a_plan_with_periods_is_staged():
+    from types import SimpleNamespace
+
+    from services import study_chain
+
+    n = _site({2030: 20.0, 2035: 20.0})
+    assert study_chain.staged(SimpleNamespace(network=n))
+    n.set_snapshots(n.snapshots[n.snapshots.get_level_values(0) == 2035])
+    n.investment_periods = [2035]
+    assert not study_chain.staged(SimpleNamespace(network=n))
+

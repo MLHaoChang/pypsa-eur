@@ -275,15 +275,17 @@ def _run_ram(r: StageRun) -> None:
         # No floor can be handed on: skipped with the cause, never done
         # without its floor (GK A (53) on #2690, 2).
         refused = str(ex["floor"]["refused"])
+        of_period = ex["floor"].get("period")
+        where = "" if of_period is None else f" This is so in {of_period}."
         logger.info("RAM stage skipped, no firm floor: %s", refused)
         # The units with no outage data are a cause the user can act on.
         head = " (no outage data for "
         rest = refused[len(X.FLEET_ALL_OUT) :]
         if rest.startswith(head) and rest.endswith(")"):
             return skip(
-                f"{RAM_NO_FLOOR} There is no outage data for {rest[len(head) : -1]}."
+                f"{RAM_NO_FLOOR}{where} There is no outage data for {rest[len(head) : -1]}."
             )
-        return skip(RAM_NO_FLOOR)
+        return skip(f"{RAM_NO_FLOOR}{where}")
     if r.stop_event.is_set():
         raise StepAborted()
     # The exchange's diagram treats every member as independent: stored
@@ -594,6 +596,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             digests,
             solve_rules.touching_in(ctx),
             solve_rules.touching_with_a_margin(ctx),
+            study_chain.staged(ctx),
         ),
     )
 

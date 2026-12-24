@@ -63,6 +63,8 @@ class NetworkProbe:
     solve_rules: dict = field(default_factory=dict, compare=False)
     #: The same with the reserve margin that a firm floor adds (``solve_rules.touching_with_a_margin``).
     floor_rules: dict = field(default_factory=dict, compare=False)
+    #: The network has more than one investment period.
+    staged: bool = field(default=False, compare=False)
 
     def matching(self, pinned: str) -> str | None:
         return (
@@ -131,7 +133,13 @@ def context_probe(ctx) -> NetworkProbe:
         digests,
         solve_rules.touching_in(ctx),
         solve_rules.touching_with_a_margin(ctx),
+        staged(ctx),
     )
+
+
+def staged(ctx) -> bool:
+    """Whether the project's plan is built in stages: more than one investment period."""
+    return len(getattr(ctx.network, "investment_periods", ())) > 1
 
 
 def _resident(name: str, registry_key: str):
@@ -602,6 +610,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         basis=basis,
         solve_rules=probe.solve_rules,
         floor_rules=probe.floor_rules,
+        staged=probe.staged,
     )
     if problem:
         problems = [problem]

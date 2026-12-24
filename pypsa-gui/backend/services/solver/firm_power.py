@@ -97,19 +97,25 @@ def _positive(name: str, v) -> float:
 def settings(cfg) -> dict | None:
     """The rule's validated settings, or None when it is off.
 
-    ``{"k", "target", "duration_h", "unit_mw"}``. ``k`` is the set N-k (0 when only the target is set),
+    ``{"k", "k_by_period", "target", "duration_h", "unit_mw"}``. ``k`` is the set N-k (0 when only the target is
+    set), ``k_by_period`` its count per period where the RAM floor of a plan built in stages set one
+    (``coupling.with_ram_k``),
     ``target`` the availability target as a fraction, ``duration_h`` the battery duration D (None when unset;
     refused later only if a battery is credited), ``unit_mw`` the per-asset unit-rating overrides."""
     k = getattr(cfg, "firm_power_k", None)
     target = getattr(cfg, "firm_power_availability_target", None)
     if (k is None or k == 0) and target is None:
         return None
+    by_period = {str(P): v for P, v in k.items()} if isinstance(k, dict) else {}
+    if by_period:
+        k = max(by_period.values())
     if k is None:
         k = 0
-    if isinstance(k, bool) or not isinstance(k, (int, np.integer)) or k < 0:
-        raise FirmPowerRefusal(
-            f"firm_power_k must be a whole number of units >= 0, got {k}"
-        )
+    for x in (k, *by_period.values()):
+        if isinstance(x, bool) or not isinstance(x, (int, np.integer)) or x < 0:
+            raise FirmPowerRefusal(
+                f"firm_power_k must be a whole number of units >= 0, got {x}"
+            )
     if target is not None:
         from services.study_chain import availability as _av
 
@@ -135,7 +141,13 @@ def settings(cfg) -> dict | None:
     unit_mw = {
         str(a): _positive(f"firm_power_unit_mw[{a}]", v) for a, v in raw_units.items()
     }
-    return {"k": int(k), "target": target, "duration_h": duration, "unit_mw": unit_mw}
+    return {
+        "k": int(k),
+        "k_by_period": by_period,
+        "target": target,
+        "duration_h": duration,
+        "unit_mw": unit_mw,
+    }
 
 
 def enabled(cfg) -> bool:
@@ -337,7 +349,7 @@ def facts(
             raise FirmPowerRefusal(
                 f"period {P}: no on-site unit is credited for firm power, so the rule cannot be met"
             )
-        k = st["k"]
+        k = st["k_by_period"].get(str(P), st["k"])
         p_exceed = None
         if st["target"] is not None:
             fleet = []

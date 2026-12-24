@@ -78,6 +78,8 @@ class Judged(NamedTuple):
     period: int | str | None = None
     #: Why reaching the goal in ``period`` doesn't say that every period reaches it.
     undecided: str | None = None
+    #: ``(period, its diagram)`` for each period that has one; empty for one stage.
+    periods: tuple = ()
 
 
 def judged(n, model) -> Judged:
@@ -99,4 +101,4 @@ def judged(n, model) -> Judged:
     if not found:
         return Judged(model, undecided=why)
     _, stage, worst = min(found, key=lambda x: x[0])
-    return Judged(worst, stage, why)
+    return Judged(worst, stage, why, tuple((p, m) for _, p, m in found))

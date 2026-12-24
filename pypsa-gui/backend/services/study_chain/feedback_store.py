@@ -254,6 +254,8 @@ def constraints_out(row: Mapping, run_id: str) -> list[dict]:
         }
         if firm.get("k") is not None:
             f["k"] = firm["k"]
+        if firm.get("by_period"):
+            f["by_period"] = firm["by_period"]
         rows.append(f)
     rows += [
         {
