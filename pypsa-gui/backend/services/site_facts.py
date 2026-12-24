@@ -292,23 +292,43 @@ def products(marker: dict | None, n) -> tuple[C.Product, ...]:
     network. A product is left out when its Load is not in the network, takes electricity, has no amount in one of the
     periods, or has a placeholder in one: an amount of the example, for years the user entered, is no contract. Also
     when its bus counts in another unit than the one stated."""
-    from services.adequacy.site_peak import electric_loads
+    return _products(marker, n)[0]
 
-    if getattr(n, "has_scenarios", False):
-        return ()
+
+def products_left_out(marker: dict | None, n) -> tuple[tuple[str, str], ...]:
+    """The products that are stated and that ``products`` leaves out: the name of each and why."""
+    return _products(marker, n)[1]
+
+
+class _Unfit(ValueError):
+    """Why a stated product is none here, in words for the user."""
+
+
+def _products(marker: dict | None, n) -> tuple[tuple, tuple]:
+    from services.adequacy.site_peak import electric_loads
     from services.process_products import bus_unit
 
     rows, stated_by = _stated(marker, "products")
-    electric, out = set(electric_loads(n)) | _placeholders(marker), {}
+    scenarios = getattr(n, "has_scenarios", False)
+    electric = set() if scenarios else set(electric_loads(n))
+    unset, out, left = _placeholders(marker), {}, []
     for r in rows:
         try:
             name = r["load"]
-            if name in electric or name in out:
+            if name in out:
                 continue
+            if scenarios:
+                raise _Unfit("the network has several scenarios")
+            if name not in n.loads.index:
+                raise _Unfit("its load is not in the network")
+            if name in electric:
+                raise _Unfit("its load takes electricity")
+            if name in unset:
+                raise _Unfit("its amount is not set yet for the years of this project")
             by_period = _yearly(n, name)
             unit = r["unit"]
-            if bus_unit(n, n.loads.at[name, "bus"]) not in ("", unit):
-                raise ValueError("the bus counts in another unit")
+            if (counted := bus_unit(n, n.loads.at[name, "bus"])) not in ("", unit):
+                raise _Unfit(f"the network counts it in {counted}, not in {unit}")
             out[name] = C.Product(
                 id=name,
                 label=r["label"],
@@ -322,10 +342,12 @@ def products(marker: dict | None, n) -> tuple[C.Product, ...]:
                 ),
                 contract_by_period=None if SINGLE_PERIOD in by_period else by_period,
             )
-        except (AttributeError, KeyError, TypeError, ValueError):
-            continue
+        except (AttributeError, KeyError, TypeError, ValueError) as e:
+            why = str(e) if isinstance(e, _Unfit) else "what the project states about it cannot be read"  # fmt: skip
+            label = r.get("label") if isinstance(r, dict) else None
+            left.append((label if isinstance(label, str) and label else "A product", why))  # fmt: skip
     _left_out("product", len(rows) - len(out))
-    return tuple(out.values())
+    return tuple(out.values()), tuple(left)
 
 
 def _placeholders(marker: dict | None) -> set[str]:
@@ -351,7 +373,7 @@ def _yearly(n, load: str) -> dict[str, float]:
         weight = weight if p is None else weight.loc[p]
         amount = float((taken * weight).sum(skipna=False) / weight.sum())
         if not _active(n, "loads", p)[load] or not amount > 0:
-            raise ValueError("a period without an amount")
+            raise _Unfit("it has no amount" + ("" if p is None else f" in {p}"))
         out[SINGLE_PERIOD if p is None else str(p)] = amount * C.HOURS_A_YEAR
     return out
 

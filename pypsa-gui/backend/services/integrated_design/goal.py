@@ -71,11 +71,21 @@ class GoalError(ValueError):
 
 @dataclass(frozen=True)
 class Offer:
-    """What the site can be judged on: the ``subjects`` it has, its products, and the targets proposed for it."""
+    """What the site can be judged on: the ``subjects`` it has, its products, and the targets proposed for it.
+    ``left_out``: the products it states that cannot have a target, each with the reason."""
 
     subjects: frozenset[str]
     products: tuple[C.Product, ...] = ()
     proposed: tuple[C.Target, ...] = ()
+    left_out: tuple[tuple[str, str], ...] = ()
+
+
+def offer_of(marker: Mapping | None, n: Any) -> Offer:
+    """What the site of the network ``n`` can be judged on (``site_facts``)."""
+    from services import site_facts
+
+    facts = (site_facts.subjects, site_facts.products, site_facts.proposed_targets, site_facts.products_left_out)  # fmt: skip
+    return Offer(*(f(marker, n) for f in facts))
 
 
 @dataclass(frozen=True)
@@ -262,7 +272,13 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
         own = [{"index": i, "subject": s} for i, s in settings if s in offer.subjects]
         targets = [_of_setting(x, settings) for x in own]
         scopes = {t.scope for t in targets}
-        targets += [t for t in offer.proposed if t.scope not in scopes]
+        own_all = {(t.index, t.duration): t.limit for t in targets if t.subject == C.ALL_LOAD and t.source == BY_USER}  # fmt: skip
+        targets += [
+            t
+            for t in offer.proposed
+            if t.scope not in scopes
+            and not beside_own(t.subject, t.limit, own_all.get((t.index, t.duration)))
+        ]
     scoped = {(t.index, t.subject) for t in targets}
     listed = {(x["index"], x["subject"]) for x in stored.get("targets", ())}
     left_out = [
@@ -275,6 +291,12 @@ def read(config: Mapping, template: Mapping | None, offer: Offer) -> Read:
     except C.ContractError as e:
         raise GoalError(str(e)) from None
     return Read(goal, tuple(left_out))
+
+
+def beside_own(subject: str, limit: float | None, own: float | None) -> bool:
+    """Whether a proposed ``limit`` is not to count by itself: it is on the critical load and stricter than ``own``,
+    the user's limit on all load by the same index. The app never makes a goal the user set stricter unasked."""
+    return subject == C.CRITICAL_LOAD and None not in (limit, own) and limit < own
 
 
 def _why_not(key: tuple[str, str], listed: set, offer: Offer) -> str:

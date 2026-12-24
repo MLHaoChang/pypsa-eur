@@ -14,18 +14,22 @@ from pathlib import Path
 import pytest
 
 import project_templates.eh_templates as T
+from routers import integrated_design as route
 from services import network_lengths
 from services.integrated_design import contracts as C
 from services.integrated_design import goal as G
 from services.integrated_design import goal_page as P
 from services.integrated_design import words as W
 from tests import test_integrated_design_words as X
+from tests import test_site_facts as F
+from tests import test_study_chain_routes as chain
 from tests import test_viewer_role_gate as gate
 
 from tests.test_reliability_goal import CONFIG_URL, _put
 
 baseline, helpers_state = gate.baseline, gate.helpers_state
 world, as_user = gate.world, gate.as_user
+key_of, ctx_of = chain.key_of, chain.ctx_of
 EXAMPLES = Path(__file__).resolve().parents[2] / "frontend/src/pages/hubDesign/__fixtures__/integratedGoal.json"  # fmt: skip
 
 ASSUMED = C.Source(C.ASSUMED, "template value")
@@ -34,6 +38,8 @@ P99 = C.Target("share_delivered", C.PRODUCT, C.AT_LEAST, 0.99, "share", ASSUMED,
 P97 = C.Target("share_delivered", C.EXPORT, C.AT_LEAST, 0.97, "share", ASSUMED, share_of="no_failures")  # fmt: skip
 EVERY = G.Offer(frozenset(G.SUBJECTS), (H2,), (P99,))
 LOAD = G.Offer(frozenset({C.ALL_LOAD, C.WHOLE_SITE}))
+#: A site with a goal proposed on its critical load.
+CARE = G.Offer(LOAD.subjects | {C.CRITICAL_LOAD}, (), (C.Target("lole", C.CRITICAL_LOAD, C.AT_MOST, 3.0, "h/yr", ASSUMED),))  # fmt: skip
 #: A site type with 3 h/yr of its own.
 WEAK = {"site_archetype": "weak_flexible"}
 HOURS, CRITICAL = "lole/all_load//any", "lole/critical_load//any"
@@ -465,7 +471,122 @@ def test_a_name_from_the_project_is_cut_and_cleaned():
     assert title.startswith("H2 xx") and len(title) <= W.MOST_NAME
 
 
+# ── a proposal beside the user's own value ───────────────────────────────────
+
+
+def ticked(v):
+    return row(v, HOURS)["on"], row(v, CRITICAL)["on"]
+
+
+def test_a_proposal_stricter_than_the_users_own_value_is_not_ticked():
+    assert ticked(page(WEAK, CARE)) == (True, True)
+    own = {**WEAK, "target_lole_h": 10.0}
+    v = page(own, CARE)
+    assert ticked(v) == (True, False) and not v["changed"]
+    assert row(v, CRITICAL)["off_note"].endswith(P.STRICTER.strip())
+    assert [t.subject for t in G.read(own, None, CARE).goal.targets] == [C.ALL_LOAD]
+    for no_looser in (3.0, 2.0):
+        assert ticked(page({"target_lole_h": no_looser}, CARE)) == (True, True)
+        assert len(G.read({"target_lole_h": no_looser}, None, CARE).goal.targets) == 2
+
+
+def test_typing_a_looser_value_takes_the_apps_tick_away_and_not_the_users():
+    typed = page(WEAK, CARE, hours=dict(value="10"))
+    assert ticked(typed) == (True, False)
+    saved = after(WEAK, typed)
+    assert ticked(page(saved, CARE)) == (True, False)
+    for own in (dict(on=True), dict(confirmed=True), dict(value="4")):
+        v = page(WEAK, CARE, hours=dict(value="10"), critical=own)
+        assert ticked(v) == (True, True)
+        # What was saved so stays when something else changes.
+        assert ticked(page(after(WEAK, v), CARE, minimise=C.LIFETIME_COST)) == (True, True)  # fmt: skip
+    assert ticked(page(WEAK, CARE, hours=dict(value="10", on=False))) == (False, True)
+
+
+def test_a_looser_value_typed_after_the_goal_was_saved_takes_the_tick_too():
+    saved = after(WEAK, page(WEAK, CARE, minimise=C.LIFETIME_COST))
+    assert ticked(page(saved, CARE)) == (True, True)
+    assert ticked(page(saved, CARE, hours=dict(value="10"))) == (True, False)
+
+
+def test_a_proposal_on_other_interruptions_or_another_index_stays():
+    long = dataclasses.replace(CARE.proposed[0], duration="long")
+    energy = C.Target("eens", C.CRITICAL_LOAD, C.AT_MOST, 1.0, "MWh/yr", ASSUMED)
+    offer = dataclasses.replace(CARE, proposed=(long, energy))
+    v = page({"target_lole_h": 10.0}, offer)
+    assert row(v, "lole/critical_load//long")["on"]
+    assert row(v, "eens/critical_load//any")["on"]
+    assert len(G.read({"target_lole_h": 10.0}, None, offer).goal.targets) == 3
+
+
+def test_the_contract_of_each_period_is_shown():
+    def said(**by_period):
+        p = dataclasses.replace(H2, contract_by_period={k[1:]: x for k, x in by_period.items()})  # fmt: skip
+        v = page(offer=dataclasses.replace(EVERY, products=(p,)))
+        return next(g["reference"] for g in v["groups"] if g["id"] == "product/h2")
+
+    assert said(y2027=9000.0, y2030=12000.0) == "Contract: 9,000 t a year in 2027 and 12,000 in 2030."  # fmt: skip
+    assert said(y2027=94279.5, y2030=0.123456) == "Contract: 94,280 t a year in 2027 and 0.1235 in 2030."  # fmt: skip
+    assert said(y2027=9000.0, y2030=9000.0) == "Contract: 9,000 t a year."
+
+
+def test_a_product_left_out_says_why():
+    offer = dataclasses.replace(LOAD, left_out=(("H\ud8002", "it has no amount in 2030"),))
+    assert page(offer=offer)["notes"] == ["“H2” cannot have a goal: it has no amount in 2030."]  # fmt: skip
+
+
+def test_a_co2_limit_of_zero_is_a_limit():
+    v = page({"co2_limit_t_per_yr": 0.0}, LOAD)
+    assert (row(v, CO2)["value"], row(v, CO2)["on"], v["notes"]) == ("0", True, [])
+
+
+def test_a_planning_year_nobody_can_mean_is_not_read():
+    years = {"multi_investment_periods": True}
+    assert P.planning_years({**years, "investment_periods": [1, 9999]}) == (("1", "9999"), True)  # fmt: skip
+    assert P.planning_years({**years, "investment_periods": [0, 2030, 10000]}) == (("2030",), False)  # fmt: skip
+
+
 # ── the routes ───────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def hydrogen(client, api_project, project_storage_dir, ctx_of):
+    """An open project whose network delivers hydrogen, as its own file states."""
+    name = api_project("hub")
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    (project_storage_dir(name) / "eh_template.json").write_text(json.dumps(F._block()))
+    ctx_of(name).network = F._hub()
+    return name
+
+
+def test_the_page_offers_what_the_open_network_delivers(client, hydrogen):
+    v = client.get(_url(hydrogen)).json()
+    share = row(v, "share_delivered/product/offtake/any")
+    assert (share["value"], share["on"]) == ("99", True)
+    assert next(g for g in v["groups"] if g["id"] == "product/offtake")["reference"] == "Contract: 17,520 t a year."  # fmt: skip
+    typed = {"rows": {share["id"]: {"value": "98"}}}
+    patch = client.post(_url(hydrogen, "check"), json=typed).json()["patch"]
+    assert client.put(CONFIG_URL, json=patch).status_code == 200
+    now = client.get(_url(hydrogen)).json()
+    assert row(now, share["id"])["value"] == "98" and now["stored"]
+
+
+def test_a_network_that_cannot_be_read_gives_no_page(client, hydrogen, ctx_of, monkeypatch):  # fmt: skip
+    ctx = ctx_of(hydrogen)
+
+    # A change that runs while the facts are read: neither its half nor its error is shown.
+    def changed(*_):
+        ctx.write_epoch.begin()
+        ctx.write_epoch.end()
+        raise KeyError("half")
+
+    with monkeypatch.context() as m:
+        m.setattr(G, "offer_of", changed)
+        assert client.get(_url(hydrogen)).status_code == 409
+    with monkeypatch.context() as m:
+        m.setattr(route.study_chain, "_resident", lambda *_: None)
+        for r in (client.get(_url(hydrogen)), client.post(_url(hydrogen, "check"), json={})):  # fmt: skip
+            assert (r.status_code, r.json()["detail"]) == (409, route.NOT_OPEN)
 
 
 def _url(name, *more):
@@ -630,9 +751,10 @@ def test_a_viewer_reads_the_page_and_everyone_else_gets_the_plain_404(world, as_
 
 def examples(monkeypatch) -> dict:
     def template(name):
-        with monkeypatch.context() as m:
-            _, offer, periods = of_template(name, m)
-        return P.view({}, None, offer, periods)
+        n = F._sized(F.build_for_solve(F.T, name))
+        periods = tuple(str(p) for p in n.investment_periods)
+        marker = F._marker(name)
+        return P.view({}, marker, G.offer_of(marker, n), periods)
 
     out = {name: template(name) for name in sorted(T.BUILDERS)}
     kept = after({}, page(share=dict(confirmed=True)))
@@ -645,6 +767,8 @@ def examples(monkeypatch) -> dict:
         "nothing_ticked": page(WEAK, LOAD, hours=dict(on=False)),
         "nothing_more": page(WEAK, critical=dict(on=True, value="5")),
         "product_gone": page(kept, LOAD),
+        "stricter": page({**WEAK, "target_lole_h": 10.0}, CARE),
+        "no_product": page(WEAK, dataclasses.replace(LOAD, left_out=(("Hydrogen", "its amount is not set yet for the years of this project"),))),
         "left_out": page({**WEAK, "co2_limit_t_per_yr": 4000.0}, LOAD, co2=dict(on=False)),
     }  # fmt: skip
     return out

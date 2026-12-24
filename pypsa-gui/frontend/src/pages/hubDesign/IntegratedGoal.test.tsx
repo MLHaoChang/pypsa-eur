@@ -9,7 +9,7 @@ import type { GoalPage } from '../../api/integratedDesign'
 import { useUIStore } from '../../store/uiStore'
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
-vi.mock('../../api/client', () => ({ default: http }))
+vi.mock('../../api/client', async original => ({ ...await original<object>(), default: http }))
 const nav = vi.hoisted(() => ({
   withReturnFrom: vi.fn((jump: () => void, _label?: string) => jump()), openReliabilityGoalFrom: vi.fn(),
   openSectionInExpert: vi.fn(), openSectionInGuided: vi.fn(), openCfeTarget: vi.fn(), openFlowTargetInPlace: vi.fn(),
@@ -130,7 +130,7 @@ describe('IntegratedGoalView', () => {
   })
 
   it('names the site type only beside a value that it decides', () => {
-    const said = /The site type decides the value marked “site type default”/
+    const said = /The site type “Weak or limited” decides the value marked “site type default”/
     view('every_row')
     expect(screen.getByText(said)).toBeTruthy()
     cleanup()
@@ -298,6 +298,16 @@ describe('IntegratedGoal', () => {
     http.get.mockResolvedValue({ data: stored })
     fireEvent.click(screen.getByRole('button', { name: 'Read it again' }))
     await waitFor(() => expect(sentence()).toBe(stored.sentence))
+  })
+
+  it('says why the goal cannot be read for now', async () => {
+    const refused = (status: number, detail: unknown) => http.get.mockRejectedValue({ response: { status, data: { detail } } })
+    refused(409, { error_kind: 'network_busy', message: 'The model is being changed right now.' })
+    render(ui())
+    await screen.findByText('The model is being changed right now.')
+    refused(500, 'a trace')
+    fireEvent.click(screen.getByRole('button', { name: 'Read it again' }))
+    await screen.findByText(GOAL_READ_FAILED)
   })
 
   it('a read-only project shows the goal and stores nothing', async () => {

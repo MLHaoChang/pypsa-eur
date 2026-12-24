@@ -23,18 +23,18 @@ import traceback
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import (
-    flow_scope,
     flow_service,
     project_meta,
     reliability_goal,
     study_chain,
 )
 from services.integrated_design import contracts, goal, goal_page, inputs, store, words
+from services.network_read import ctx_read
 
 logger = logging.getLogger(__name__)
 
@@ -99,14 +99,16 @@ class GoalEdits(_Strict):
     )
 
 
+NOT_OPEN = "The project is not open. Open it to see and set its goal."
+
+
 def _offer(proj: AuthorizedProject, template: dict | None) -> goal.Offer:
-    """What the site can be judged on. Until ``site_facts`` says it (G1), that is its load alone, where it has one."""
-    load = (
-        set()
-        if flow_scope.project_no_load(proj.directory, template)
-        else {contracts.ALL_LOAD}
-    )
-    return goal.Offer(frozenset(load | {contracts.WHOLE_SITE}))
+    """What the site can be judged on, from its open network. 409 while that is not known: a page without the site's
+    products would call the targets on them gone."""
+    ctx = study_chain._resident(proj.name, proj.registry_key)
+    if ctx is None:
+        raise HTTPException(status_code=409, detail=NOT_OPEN)
+    return ctx_read(ctx, lambda n: goal.offer_of(template, n))
 
 
 def _goal_page(

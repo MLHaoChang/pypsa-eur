@@ -8,10 +8,12 @@ import {
   designGoalKey, integratedDesignApi,
   type DesignGoalEdits, type GoalGroup, type GoalPage, type GoalPart, type GoalPlaceId, type GoalSource, type GoalTarget,
 } from '../../api/integratedDesign'
+import { formatApiDetail } from '../../api/client'
 import { simulationApi } from '../../api/simulation'
 import type { SolverConfig } from '../../api/types'
 import { AssumedChip, AssumedKey } from '../../components/AssumedChip'
 import { Btn } from '../../components/PageKit'
+import { siteTypeLabel } from '../../components/reliabilityGoal/SiteTypeSelect'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { invalidateReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { openCfeTarget, openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
@@ -69,6 +71,12 @@ export function IntegratedGoal() {
   return project ? <GoalOf key={project} project={project} /> : null
 }
 
+/** The backend's own reason, where it refuses to answer for now (409); anything else has the page's own sentence. */
+const refusal = (error: unknown): string | null => {
+  const r = (error as { response?: { status?: number; data?: { detail?: unknown } } } | null)?.response
+  return r?.status === 409 ? formatApiDetail(r.data?.detail, GOAL_READ_FAILED) : null
+}
+
 function GoalOf({ project }: { project: string }) {
   const mode = useUIStore(s => s.uiMode)
   const readOnly = useUIStore(s => s.readOnly)
@@ -119,7 +127,7 @@ function GoalOf({ project }: { project: string }) {
     if (!stored.isError) return <p role="status" className="text-[12px] text-muted">Reading the goal…</p>
     return (
       <p role="status" className="flex flex-wrap items-center gap-2 text-[12px] text-warn">
-        {GOAL_READ_FAILED} <Btn onClick={() => void stored.refetch()}>Read it again</Btn>
+        {refusal(stored.error) ?? GOAL_READ_FAILED} <Btn onClick={() => void stored.refetch()}>Read it again</Btn>
       </p>
     )
   }
@@ -271,7 +279,7 @@ function Targets({ part, page, edits, edit, guided }: { part: GoalPart; page: Go
         <p><Btn disabled={locked} onClick={() => { edit({ rows: yes(open), make_up: yes(days) }); focusOn(part) }}>Confirm all proposed values</Btn></p>
       )}
       {bySiteType && (
-        <p className={note}>The site type decides the value marked “{bySiteType.text}”. <button type="button" className={link} onClick={OPEN.connection}>Site type ›</button></p>
+        <p className={note}>The site type “{siteTypeLabel(page.site_type)}” decides the value marked “{bySiteType.text}”. <button type="button" className={link} onClick={OPEN.connection}>Site type ›</button></p>
       )}
       {groups.some(g => g.make_up || g.rows.some(r => r.on && r.source)) && <div className="text-[10.5px]"><AssumedKey /></div>}
     </div>

@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from services import reliability_goal
 from services.integrated_design import contracts as C
 from services.integrated_design import goal as G
 from services.integrated_design import words as W
@@ -73,6 +74,7 @@ NO_RELIABILITY = (
 )
 NO_PROPOSAL = "No proposal. Tick it to type your own value."
 NO_VALUE = "has no value yet"
+STRICTER = " It is stricter than your own value for all load, so it is not ticked for you."
 NOT_SET = "not set"
 #: Where a limit is edited that the goal does not hold.
 PLACES = {
@@ -224,9 +226,31 @@ def _read_rows(config: Mapping, template: Mapping | None, offer: G.Offer, stored
                 make_up_confirmed=x.get("make_up_confirmed", False),
             )
         )
+    if not listed:
+        out = [r if not _beside_own(r, out) else dataclasses.replace(r, on=False) for r in out]  # fmt: skip
     # The page has the days once for a product, so a target that is ticked anew takes those of the others.
     own = _days(out)
     return [r if r.on or r.make_up is None else _with_days(r, own[r.scope[2]]) for r in out]  # fmt: skip
+
+
+def _beside_own(r: _Row, rows: Iterable[_Row]) -> bool:
+    """Whether the row is a proposal nobody confirmed that is stricter than the user's own value (``G.beside_own``)."""
+    index, subject, _, duration = r.scope
+    whole = next((x for x in rows if x.scope == (index, C.ALL_LOAD, None, duration)), None)  # fmt: skip
+    own = whole.limit if whole and whole.on and whole.source == G.BY_USER else None
+    return _assumed(r) and not r.confirmed and G.beside_own(subject, r.limit, own)
+
+
+def _held_back(rows: list[_Row], before: list[_Row], edits: Edits) -> list[_Row]:
+    """The rows without the ticks the app set beside a looser value typed just now. A tick the user sets, or one saved
+    beside that value, stays."""
+    was = {r.id: _beside_own(r, before) for r in before}
+    return [
+        dataclasses.replace(r, on=False)
+        if r.on and not edits.rows.get(r.id, RowEdit()).on and not was[r.id] and _beside_own(r, rows)
+        else r
+        for r in rows
+    ]  # fmt: skip
 
 
 def _days(rows: Iterable[_Row]) -> dict[str, _Row]:
@@ -424,9 +448,11 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
         notes.append(DAMAGED)
     before = _read_rows(config, template, offer, stored)
     rows = _edited_days([_edited(r, edits.rows.get(r.id, RowEdit())) for r in before], edits.make_up)  # fmt: skip
+    rows = _held_back(rows, before, edits)
     minimise = edits.minimise or stored["minimise"]
     if edits.rows.keys() - {r.id for r in before}:
         notes.append(GONE)
+    notes += [f"“{W._clean(name)}” cannot have a goal: {W._clean(why)}." for name, why in offer.left_out]  # fmt: skip
 
     draft = W.Draft(C.Goal(C.CAPEX, (), _products(rows, offer)))
     told = {r.id: W._Of(_shape(r, draft.goal.products), draft) for r in rows}
@@ -468,6 +494,7 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
                 for k, (name, text) in MINIMISE.items()
             ],
         },
+        "site_type": reliability_goal.effective_goal(config, template)["site_archetype"]["value"],
         "every_period": _every_period(periods),
         "groups": _groups(rows, told, wrong, days, offer),
         "no_reliability": "" if counted else NO_RELIABILITY,
@@ -557,8 +584,7 @@ def _groups(rows: list[_Row], told: Mapping, wrong: Mapping, days: Mapping, offe
         if (subject, product) not in out:
             p, reference = products.get(product), ""
             if p is not None:
-                unit = W._UNITS.get(p.contract_unit, W._clean(p.contract_unit, 20))
-                reference = f"Contract: {W._plain(p.contract)} {unit}."
+                reference = f"Contract: {_contract(p)}."
             elif subject == C.EXPORT:
                 reference = "A share is counted against what the plant as first sized would export without failures, on the same weather."
             out[subject, product] = {
@@ -571,6 +597,23 @@ def _groups(rows: list[_Row], told: Mapping, wrong: Mapping, days: Mapping, offe
             }
         out[subject, product]["rows"].append(_row(r, rows, told, wrong))
     return list(out.values())
+
+
+def _whole(amount: float) -> str:
+    """An amount worked out from the model: no more digits than it has a meaning in."""
+    return W._plain(round(amount) if amount >= 1000 else amount, 4)
+
+
+def _contract(p: C.Product) -> str:
+    """The amount promised in a year, or that of each period."""
+    unit = W._UNITS.get(p.contract_unit, W._clean(p.contract_unit, 20))
+    amounts = p.contract_by_period or {}
+    if len(set(amounts.values())) < 2:
+        return f"{_whole(p.contract)} {unit}"
+    return W._and(
+        f"{_whole(x)}{'' if i else f' {unit}'} in {W._clean(k)}"
+        for i, (k, x) in enumerate(amounts.items())
+    )
 
 
 def _row(r: _Row, rows: list[_Row], told: Mapping, wrong: Mapping) -> dict:
@@ -590,7 +633,7 @@ def _row(r: _Row, rows: list[_Row], told: Mapping, wrong: Mapping) -> dict:
         "on": r.on,
         "source": _source(r.source, r.confirmed),
         "can_confirm": r.on and _assumed(r) and not r.confirmed,
-        "off_note": "" if r.on else _off_note(r, amount),
+        "off_note": "" if r.on else _off_note(r, amount) + (STRICTER if _beside_own(r, rows) else ""),
         "within": _within(r, rows, told, wrong),
         "problem": wrong[r.id][1] if r.id in wrong else "",
     }

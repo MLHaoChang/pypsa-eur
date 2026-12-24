@@ -22,6 +22,7 @@
     }
    ]
   },
+  "site_type": "strong_grid",
   "every_period": "Each value has to hold in every period: 2027, 2030 and 2035. There is no average over the years.",
   "groups": [
    {
@@ -62,13 +63,36 @@
     "make_up": null
    },
    {
-    "id": "product/nh3",
-    "title": "Ammonia",
+    "id": "critical_load/",
+    "title": "Critical load",
     "part": "reliability",
-    "reference": "Contract: 50,000 t a year.",
+    "reference": "",
     "rows": [
      {
-      "id": "share_delivered/product/nh3/any",
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal. Tick it to type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/nh3_delivery",
+    "title": "Ammonia",
+    "part": "reliability",
+    "reference": "Contract: 94,280 MWh a year in 2027, 188,559 in 2030 and 282,838 in 2035.",
+    "rows": [
+     {
+      "id": "share_delivered/product/nh3_delivery/any",
       "name": "Ammonia delivered",
       "hint": "From the site’s own production, on average per year.",
       "word": "at least",
@@ -76,7 +100,7 @@
       "unit": "% of the contract",
       "on": true,
       "source": {
-       "text": "template value",
+       "text": "99 % of the contracted yearly amount, the app's default",
        "typed": false,
        "confirmed": false,
        "site_type": false
@@ -87,7 +111,7 @@
       "problem": ""
      },
      {
-      "id": "hours_below_contract/product/nh3/any",
+      "id": "hours_below_contract/product/nh3_delivery/any",
       "name": "Ammonia below its contract",
       "hint": "Hours in which less is delivered than promised, however little is missing.",
       "word": "at most",
@@ -102,7 +126,7 @@
      }
     ],
     "make_up": {
-     "id": "nh3",
+     "id": "nh3_delivery",
      "name": "A missed delivery still counts if it is made up within",
      "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
      "value": "30",
@@ -204,7 +228,7 @@
   "notes": []
  },
  "eh_concentrator_staged": {
-  "sentence": "Lowest investment with expected shortfall of the critical load of at most 3 h a year and at least 99 % of the contract for “Concentrate”. A missed delivery still counts when it is made up within 30 days. This holds in each of 2027, 2030 and 2035.",
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year and at least 99 % of the contract for “Concentrate”. A missed delivery still counts when it is made up within 30 days.",
   "stored": false,
   "changed": false,
   "problem": null,
@@ -226,7 +250,8 @@
     }
    ]
   },
-  "every_period": "Each value has to hold in every period: 2027, 2030 and 2035. There is no average over the years.",
+  "site_type": "weak_flexible",
+  "every_period": "",
   "groups": [
    {
     "id": "all_load/",
@@ -239,12 +264,17 @@
       "name": "Expected shortfall",
       "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
       "word": "at most",
-      "value": "",
+      "value": "3",
       "unit": "h a year",
-      "on": false,
-      "source": null,
-      "can_confirm": false,
-      "off_note": "No proposal. Tick it to type your own value.",
+      "on": true,
+      "source": {
+       "text": "site type default",
+       "typed": false,
+       "confirmed": false,
+       "site_type": true
+      },
+      "can_confirm": true,
+      "off_note": "",
       "within": "",
       "problem": ""
      },
@@ -276,17 +306,12 @@
       "name": "Expected shortfall of the critical load",
       "hint": "Only the load marked as critical counts.",
       "word": "at most",
-      "value": "3",
+      "value": "",
       "unit": "h a year",
-      "on": true,
-      "source": {
-       "text": "template value",
-       "typed": false,
-       "confirmed": false,
-       "site_type": false
-      },
-      "can_confirm": true,
-      "off_note": "",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal. Tick it to type your own value.",
       "within": "",
       "problem": ""
      }
@@ -294,13 +319,13 @@
     "make_up": null
    },
    {
-    "id": "product/concentrate",
+    "id": "product/shipments",
     "title": "Concentrate",
     "part": "reliability",
-    "reference": "Contract: 80,000 t a year.",
+    "reference": "Contract: 132,226 t a year.",
     "rows": [
      {
-      "id": "share_delivered/product/concentrate/any",
+      "id": "share_delivered/product/shipments/any",
       "name": "Concentrate delivered",
       "hint": "From the site’s own production, on average per year.",
       "word": "at least",
@@ -308,7 +333,7 @@
       "unit": "% of the contract",
       "on": true,
       "source": {
-       "text": "template value",
+       "text": "99 % of the contracted yearly amount, the app's default",
        "typed": false,
        "confirmed": false,
        "site_type": false
@@ -319,7 +344,7 @@
       "problem": ""
      },
      {
-      "id": "hours_below_contract/product/concentrate/any",
+      "id": "hours_below_contract/product/shipments/any",
       "name": "Concentrate below its contract",
       "hint": "Hours in which less is delivered than promised, however little is missing.",
       "word": "at most",
@@ -334,7 +359,7 @@
      }
     ],
     "make_up": {
-     "id": "concentrate",
+     "id": "shipments",
      "name": "A missed delivery still counts if it is made up within",
      "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
      "value": "30",
@@ -436,7 +461,7 @@
   "notes": []
  },
  "eh_datacenter": {
-  "sentence": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year.",
   "stored": false,
   "changed": false,
   "problem": null,
@@ -458,6 +483,7 @@
     }
    ]
   },
+  "site_type": "weak_flexible",
   "every_period": "",
   "groups": [
    {
@@ -471,12 +497,17 @@
       "name": "Expected shortfall",
       "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
       "word": "at most",
-      "value": "",
+      "value": "3",
       "unit": "h a year",
-      "on": false,
-      "source": null,
-      "can_confirm": false,
-      "off_note": "No proposal. Tick it to type your own value.",
+      "on": true,
+      "source": {
+       "text": "site type default",
+       "typed": false,
+       "confirmed": false,
+       "site_type": true
+      },
+      "can_confirm": true,
+      "off_note": "",
       "within": "",
       "problem": ""
      },
@@ -508,17 +539,12 @@
       "name": "Expected shortfall of the critical load",
       "hint": "Only the load marked as critical counts.",
       "word": "at most",
-      "value": "3",
+      "value": "",
       "unit": "h a year",
-      "on": true,
-      "source": {
-       "text": "template value",
-       "typed": false,
-       "confirmed": false,
-       "site_type": false
-      },
-      "can_confirm": true,
-      "off_note": "",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal. Tick it to type your own value.",
       "within": "",
       "problem": ""
      }
@@ -611,7 +637,7 @@
   "notes": []
  },
  "eh_datacenter_staged": {
-  "sentence": "Lowest investment with expected shortfall of the critical load of at most 3 h a year. This holds in each of 2027, 2030 and 2035.",
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year. This holds in each of 2027, 2030 and 2035.",
   "stored": false,
   "changed": false,
   "problem": null,
@@ -633,6 +659,7 @@
     }
    ]
   },
+  "site_type": "weak_flexible",
   "every_period": "Each value has to hold in every period: 2027, 2030 and 2035. There is no average over the years.",
   "groups": [
    {
@@ -646,12 +673,17 @@
       "name": "Expected shortfall",
       "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
       "word": "at most",
-      "value": "",
+      "value": "3",
       "unit": "h a year",
-      "on": false,
-      "source": null,
-      "can_confirm": false,
-      "off_note": "No proposal. Tick it to type your own value.",
+      "on": true,
+      "source": {
+       "text": "site type default",
+       "typed": false,
+       "confirmed": false,
+       "site_type": true
+      },
+      "can_confirm": true,
+      "off_note": "",
       "within": "",
       "problem": ""
      },
@@ -683,17 +715,12 @@
       "name": "Expected shortfall of the critical load",
       "hint": "Only the load marked as critical counts.",
       "word": "at most",
-      "value": "3",
+      "value": "",
       "unit": "h a year",
-      "on": true,
-      "source": {
-       "text": "template value",
-       "typed": false,
-       "confirmed": false,
-       "site_type": false
-      },
-      "can_confirm": true,
-      "off_note": "",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal. Tick it to type your own value.",
       "within": "",
       "problem": ""
      }
@@ -808,6 +835,7 @@
     }
    ]
   },
+  "site_type": "strong_grid",
   "every_period": "",
   "groups": [
    {
@@ -848,13 +876,36 @@
     "make_up": null
    },
    {
-    "id": "product/h2",
-    "title": "Hydrogen",
+    "id": "critical_load/",
+    "title": "Critical load",
     "part": "reliability",
-    "reference": "Contract: 9,000 t a year.",
+    "reference": "",
     "rows": [
      {
-      "id": "share_delivered/product/h2/any",
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal. Tick it to type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/h2_offtake",
+    "title": "Hydrogen",
+    "part": "reliability",
+    "reference": "Contract: 219,000 MWh a year.",
+    "rows": [
+     {
+      "id": "share_delivered/product/h2_offtake/any",
       "name": "Hydrogen delivered",
       "hint": "From the site’s own production, on average per year.",
       "word": "at least",
@@ -862,7 +913,7 @@
       "unit": "% of the contract",
       "on": true,
       "source": {
-       "text": "template value",
+       "text": "99 % of the contracted yearly amount, the app's default",
        "typed": false,
        "confirmed": false,
        "site_type": false
@@ -873,7 +924,7 @@
       "problem": ""
      },
      {
-      "id": "hours_below_contract/product/h2/any",
+      "id": "hours_below_contract/product/h2_offtake/any",
       "name": "Hydrogen below its contract",
       "hint": "Hours in which less is delivered than promised, however little is missing.",
       "word": "at most",
@@ -888,7 +939,7 @@
      }
     ],
     "make_up": {
-     "id": "h2",
+     "id": "h2_offtake",
      "name": "A missed delivery still counts if it is made up within",
      "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
      "value": "30",
@@ -1012,6 +1063,7 @@
     }
    ]
   },
+  "site_type": "strong_grid",
   "every_period": "Each value has to hold in every period: 2027, 2030 and 2035. There is no average over the years.",
   "groups": [
    {
@@ -1052,13 +1104,36 @@
     "make_up": null
    },
    {
-    "id": "product/h2",
-    "title": "Hydrogen",
+    "id": "critical_load/",
+    "title": "Critical load",
     "part": "reliability",
-    "reference": "Contract: 9,000 t a year.",
+    "reference": "",
     "rows": [
      {
-      "id": "share_delivered/product/h2/any",
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "",
+      "unit": "h a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal. Tick it to type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "product/h2_offtake",
+    "title": "Hydrogen",
+    "part": "reliability",
+    "reference": "Contract: 87,600 MWh a year in 2027, 157,680 in 2030 and 219,000 in 2035.",
+    "rows": [
+     {
+      "id": "share_delivered/product/h2_offtake/any",
       "name": "Hydrogen delivered",
       "hint": "From the site’s own production, on average per year.",
       "word": "at least",
@@ -1066,7 +1141,7 @@
       "unit": "% of the contract",
       "on": true,
       "source": {
-       "text": "template value",
+       "text": "99 % of the contracted yearly amount, the app's default",
        "typed": false,
        "confirmed": false,
        "site_type": false
@@ -1077,7 +1152,7 @@
       "problem": ""
      },
      {
-      "id": "hours_below_contract/product/h2/any",
+      "id": "hours_below_contract/product/h2_offtake/any",
       "name": "Hydrogen below its contract",
       "hint": "Hours in which less is delivered than promised, however little is missing.",
       "word": "at most",
@@ -1092,7 +1167,7 @@
      }
     ],
     "make_up": {
-     "id": "h2",
+     "id": "h2_offtake",
      "name": "A missed delivery still counts if it is made up within",
      "hint": "Only what the plant really makes on top counts. What a store delivers during an outage is on time.",
      "value": "30",
@@ -1216,6 +1291,7 @@
     }
    ]
   },
+  "site_type": "strong_grid",
   "every_period": "",
   "groups": [
    {
@@ -1233,7 +1309,7 @@
       "unit": "% of the failure-free export",
       "on": true,
       "source": {
-       "text": "template value",
+       "text": "97 % of what the plant as first sized delivers without failures, the app's default",
        "typed": false,
        "confirmed": false,
        "site_type": false
@@ -1346,7 +1422,7 @@
   "notes": []
  },
  "eh_microgrid": {
-  "sentence": "Lowest investment with expected shortfall of at most 20 h a year and expected shortfall of the critical load of at most 3 h a year.",
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year and expected shortfall of the critical load of at most 3 h a year.",
   "stored": false,
   "changed": false,
   "problem": null,
@@ -1368,6 +1444,7 @@
     }
    ]
   },
+  "site_type": "off_grid",
   "every_period": "",
   "groups": [
    {
@@ -1381,14 +1458,14 @@
       "name": "Expected shortfall",
       "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
       "word": "at most",
-      "value": "20",
+      "value": "3",
       "unit": "h a year",
       "on": true,
       "source": {
-       "text": "template value",
+       "text": "site type default",
        "typed": false,
        "confirmed": false,
-       "site_type": false
+       "site_type": true
       },
       "can_confirm": true,
       "off_note": "",
@@ -1427,14 +1504,14 @@
       "unit": "h a year",
       "on": true,
       "source": {
-       "text": "template value",
+       "text": "3 hours a year for the critical load, the app's default",
        "typed": false,
        "confirmed": false,
        "site_type": false
       },
       "can_confirm": true,
       "off_note": "",
-      "within": "",
+      "within": "Asks for nothing more: the critical load is part of “Expected shortfall”, which already has to stay within 3 h a year.",
       "problem": ""
      }
     ],
@@ -1526,7 +1603,7 @@
   "notes": []
  },
  "eh_microgrid_staged": {
-  "sentence": "Lowest investment with expected shortfall of at most 20 h a year and expected shortfall of the critical load of at most 3 h a year. This holds in each of 2027, 2030 and 2035.",
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year and expected shortfall of the critical load of at most 3 h a year. This holds in each of 2027, 2030 and 2035.",
   "stored": false,
   "changed": false,
   "problem": null,
@@ -1548,6 +1625,7 @@
     }
    ]
   },
+  "site_type": "off_grid",
   "every_period": "Each value has to hold in every period: 2027, 2030 and 2035. There is no average over the years.",
   "groups": [
    {
@@ -1561,14 +1639,14 @@
       "name": "Expected shortfall",
       "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
       "word": "at most",
-      "value": "20",
+      "value": "3",
       "unit": "h a year",
       "on": true,
       "source": {
-       "text": "template value",
+       "text": "site type default",
        "typed": false,
        "confirmed": false,
-       "site_type": false
+       "site_type": true
       },
       "can_confirm": true,
       "off_note": "",
@@ -1607,14 +1685,14 @@
       "unit": "h a year",
       "on": true,
       "source": {
-       "text": "template value",
+       "text": "3 hours a year for the critical load, the app's default",
        "typed": false,
        "confirmed": false,
        "site_type": false
       },
       "can_confirm": true,
       "off_note": "",
-      "within": "",
+      "within": "Asks for nothing more: the critical load is part of “Expected shortfall”, which already has to stay within 3 h a year.",
       "problem": ""
      }
     ],
@@ -1728,6 +1806,7 @@
     }
    ]
   },
+  "site_type": "weak_flexible",
   "every_period": "",
   "groups": [
    {
@@ -2043,6 +2122,7 @@
     }
    ]
   },
+  "site_type": "weak_flexible",
   "every_period": "",
   "groups": [
    {
@@ -2346,6 +2426,7 @@
     }
    ]
   },
+  "site_type": "weak_flexible",
   "every_period": "",
   "groups": [
    {
@@ -2501,6 +2582,7 @@
     }
    ]
   },
+  "site_type": "weak_flexible",
   "every_period": "",
   "groups": [
    {
@@ -2796,6 +2878,7 @@
     }
    ]
   },
+  "site_type": "weak_flexible",
   "every_period": "",
   "groups": [
    {
@@ -3099,6 +3182,7 @@
     }
    ]
   },
+  "site_type": "weak_flexible",
   "every_period": "",
   "groups": [
    {
@@ -3277,6 +3361,7 @@
     }
    ]
   },
+  "site_type": "weak_flexible",
   "every_period": "",
   "groups": [
    {
@@ -3577,6 +3662,7 @@
     }
    ]
   },
+  "site_type": "strong_grid",
   "every_period": "",
   "groups": [
    {
@@ -3744,6 +3830,342 @@
   ],
   "notes": []
  },
+ "stricter": {
+  "sentence": "Lowest investment with expected shortfall of at most 10 h a year.",
+  "stored": false,
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "site_type": "weak_flexible",
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "10",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "set in the project",
+       "typed": true,
+       "confirmed": false,
+       "site_type": false
+      },
+      "can_confirm": false,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal. Tick it to type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "critical_load/",
+    "title": "Critical load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/critical_load//any",
+      "name": "Expected shortfall of the critical load",
+      "hint": "Only the load marked as critical counts.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": false,
+      "source": {
+       "text": "template value",
+       "typed": false,
+       "confirmed": false,
+       "site_type": false
+      },
+      "can_confirm": false,
+      "off_note": "Proposed: 3 h a year. Template value. It is stricter than your own value for all load, so it is not ticked for you.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal. Tick it to type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single interruptions yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": []
+ },
+ "no_product": {
+  "sentence": "Lowest investment with expected shortfall of at most 3 h a year.",
+  "stored": false,
+  "changed": false,
+  "problem": null,
+  "patch": null,
+  "minimise": {
+   "value": "capex",
+   "options": [
+    {
+     "id": "capex",
+     "name": "Investment",
+     "text": "What the upgrades cost to buy and build. The default.",
+     "not_yet": ""
+    },
+    {
+     "id": "lifetime_cost",
+     "name": "Lifetime cost",
+     "text": "Investment plus fuel, upkeep and replacements over the project’s life.",
+     "not_yet": "Not available yet: the run can only search for the lowest investment."
+    }
+   ]
+  },
+  "site_type": "weak_flexible",
+  "every_period": "",
+  "groups": [
+   {
+    "id": "all_load/",
+    "title": "All load",
+    "part": "reliability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "lole/all_load//any",
+      "name": "Expected shortfall",
+      "hint": "Hours in which some of the load is not served, on average per year. Great Britain’s standard for its national grid is 3 h a year.",
+      "word": "at most",
+      "value": "3",
+      "unit": "h a year",
+      "on": true,
+      "source": {
+       "text": "site type default",
+       "typed": false,
+       "confirmed": false,
+       "site_type": true
+      },
+      "can_confirm": true,
+      "off_note": "",
+      "within": "",
+      "problem": ""
+     },
+     {
+      "id": "eens/all_load//any",
+      "name": "Energy not supplied",
+      "hint": "How much energy is missing, not only for how long.",
+      "word": "at most",
+      "value": "",
+      "unit": "MWh a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal. Tick it to type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   },
+   {
+    "id": "site/",
+    "title": "Sustainability",
+    "part": "sustainability",
+    "reference": "",
+    "rows": [
+     {
+      "id": "co2/site//any",
+      "name": "CO₂ emissions",
+      "hint": "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
+      "word": "at most",
+      "value": "",
+      "unit": "t a year",
+      "on": false,
+      "source": null,
+      "can_confirm": false,
+      "off_note": "No proposal. Tick it to type your own value.",
+      "within": "",
+      "problem": ""
+     }
+    ],
+    "make_up": null
+   }
+  ],
+  "no_reliability": "",
+  "not_yet": [
+   {
+    "name": "Interruptions",
+    "why": "The outage simulation does not count single interruptions yet."
+   }
+  ],
+  "elsewhere": [
+   {
+    "part": "sustainability",
+    "name": "Carbon-free energy target",
+    "value": "not set",
+    "hint": "Supply and use must match in the same hour.",
+    "place": {
+     "id": "cfe",
+     "name": "Scenarios & optimisation"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "Minimum renewable share",
+    "value": "not set",
+    "hint": "Counted over the whole year.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "sustainability",
+    "name": "CO₂ price",
+    "value": "not set",
+    "hint": "Emissions cost money, but there is no fixed limit.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Budget",
+    "value": "not set",
+    "hint": "The most that may be invested in each period.",
+    "place": {
+     "id": "solver",
+     "name": "Solver settings"
+    }
+   },
+   {
+    "part": "limits",
+    "name": "Grid connection",
+    "value": "",
+    "hint": "The design keeps to the connection the project has.",
+    "place": {
+     "id": "connection",
+     "name": "Connection & grid"
+    }
+   }
+  ],
+  "notes": [
+   "“Hydrogen” cannot have a goal: its amount is not set yet for the years of this project."
+  ]
+ },
  "left_out": {
   "sentence": "Lowest investment with expected shortfall of at most 3 h a year.",
   "stored": false,
@@ -3782,6 +4204,7 @@
     }
    ]
   },
+  "site_type": "weak_flexible",
   "every_period": "",
   "groups": [
    {

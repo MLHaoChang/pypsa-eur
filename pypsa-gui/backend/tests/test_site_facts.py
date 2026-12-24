@@ -1037,6 +1037,32 @@ def test_a_product_keeps_the_unit_of_its_bus():
     assert p.source.text.endswith("name and unit as the project states them")
 
 
+def test_a_product_that_is_left_out_says_why():
+    def why(block, n=None):
+        n = _hub() if n is None else n
+        assert S.products(block, n) == ()
+        ((name, reason),) = S.products_left_out(block, n)
+        return name, reason
+
+    assert S.products_left_out(_block(), _hub()) == ()
+    assert why(_block([ROW | {"load": "x"}]))[1] == "its load is not in the network"
+    assert why(_block([ROW | {"load": "load"}])) == ("Hydrogen", "its load takes electricity")  # fmt: skip
+    assert why(_block(), _hub(p_set=0.0))[1] == "it has no amount"
+    n = _hub()
+    n.set_investment_periods([2030, 2035])
+    n.loads_t.p_set["offtake"] = [2.0 * (p == 2030) for p, _ in n.snapshots]
+    assert why(_block(), n)[1] == "it has no amount in 2035"
+    n = _hub()
+    n.buses.loc["h2", "unit"] = "MWh"
+    assert why(_block(), n)[1] == "the network counts it in MWh, not in t"
+    rows = [{"set": False, "kind": "load_scale", "value": {"offtake": 1.5}}]
+    assert "not set yet" in why(_block() | {"growth_inputs": rows})[1]
+    assert why(_block([3])) == ("A product", "what the project states about it cannot be read")  # fmt: skip
+    n = _hub()
+    n.set_scenarios({"a": 0.5, "b": 0.5})
+    assert why(_block(), n)[1] == "the network has several scenarios"
+
+
 def test_what_a_project_states_wins_fact_by_fact(networks):
     n, marker = _network(networks, "eh_h2_hub"), _marker("eh_h2_hub")
     none = {**marker, "site": {**marker["site"], "goals": []}}
