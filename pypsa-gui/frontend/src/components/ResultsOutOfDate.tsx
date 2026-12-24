@@ -19,6 +19,15 @@ const RULES_CHANGED = 'Out of date: the app now solves this project more accurat
 export const RULES_CHANGED_TEXT = `${RULES_CHANGED} Run again to see the figures.`
 export const RULES_CHANGED_FIGURES_TEXT = `${RULES_CHANGED} These figures are from the last run. Run again to update them.`
 
+/** Why the open project's run is out of date, for a surface whose pill already says so: without figures, and
+ *  beside the last run's. */
+export function useOutOfDateReasons(): { reason: string; figures: string } {
+  const cut = (text: string) => text.replace(/^Out of date: t/, 'T')
+  return useOnlyRulesChanged()
+    ? { reason: cut(RULES_CHANGED_TEXT), figures: cut(RULES_CHANGED_FIGURES_TEXT) }
+    : { reason: OUT_OF_DATE_REASON, figures: OUT_OF_DATE_FIGURES_REASON }
+}
+
 /** The banner's action in each mode's own words (Guided never says "solve"): both run the dispatch solve the
  *  withheld figures come from, not the study (template-e2e 18). */
 export const OUT_OF_DATE_ACTION = { expert: 'Run the solve', guided: 'Run the optimisation' } as const

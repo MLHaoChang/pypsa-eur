@@ -1058,11 +1058,13 @@ def _ic_figure(env, reader, key):
 def _ic_pre_tax_irr(env):
     """I5: the stored case's project pre-tax IRR (a current case, an
     established counterfactual, an IRR the case established), as `{"irr":
-    value}` so the rule asks that it is present, never what it is worth (the
+    value}` with its note, if it has one (`irr_note`), so the rule asks that it is present, never what it is worth (the
     gate reports it, as `ic.returns`)."""
     from services import ic_counterfactual as ic
-    out = _ic_figure(env, ic.read_pre_tax_irr, "irr")
-    return out if isinstance(out, NoEvidence) else {"irr": out}
+    fact = ic.read_pre_tax_irr(env.ctx, lambda fn: _on(env.ctx, fn))
+    if fact["irr"] is None:
+        return NoEvidence(fact["state"], ic.reason_words(fact))
+    return {k: fact[k] for k in ("irr", "irr_note") if k in fact}
 
 
 def _ic_min_dscr(env):
