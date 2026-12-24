@@ -667,6 +667,8 @@ def study_graph(r: StudyRead) -> StudyGraph:
         rec.assumptions if isinstance(rec.assumptions, tuple) else ()
     ):
         ok = isinstance(row, dict)
+        if ok and row.get("source") == "not_modelled":
+            continue  # what the run leaves out is no input of it
         name = str(row.get("key")) if ok and row.get("key") is not None else f"#{i}"
         key = f"assumption/{name}" if name not in seen else f"assumption/{name}#{i}"
         seen.add(name)

@@ -1043,6 +1043,20 @@ def _row_steps(out) -> dict[str, str]:
     }
 
 
+def test_what_the_study_leaves_out_is_no_input_of_it(assumed):
+    """The row for the shared fuel supply names no field: the study stays comparable."""
+    from services.adequacy.run_assumptions import fuel_supply_rows
+
+    before = explain_study_figure("expected_shortfall")
+    rows = assumed.solver_state["eh_study"]["assumptions"]
+    left_out = fuel_supply_rows(assumed.network)
+    assert len(left_out) == 2  # the store and the gas line
+    rows[:0] = left_out
+    after = explain_study_figure("expected_shortfall")
+    assert after["outcome"]["state"] == "fresh"
+    assert _row_steps(after) == _row_steps(before)
+
+
 def test_real_run_assumptions_rows_read_fresh_when_unchanged(assumed):
     out = explain_study_figure("expected_shortfall")
     assert out["outcome"]["state"] == "fresh"

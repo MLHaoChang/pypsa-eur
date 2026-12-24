@@ -21,7 +21,10 @@ sys.path.insert(0, str(BACKEND / "project_templates"))
 import eh_templates as T  # noqa: E402
 from tests._year_base import build_for_solve  # noqa: E402
 
-from services.adequacy.run_assumptions import run_assumptions  # noqa: E402
+from services.adequacy.run_assumptions import (  # noqa: E402
+    fuel_supply_rows,
+    run_assumptions,
+)
 
 
 def _net() -> pypsa.Network:
@@ -418,7 +421,9 @@ GOAL_KEYS = {"mc_draws", "site_archetype"}
 def test_the_study_record_carries_its_assumptions(client, tmp_projects_dir, tid):
     """E2E-TEMPLATES-1: each template's study, run with its inputs missing,
     records every assumed run input its network has (outage, basis, efficiency)."""
-    expected = _keys(run_assumptions(build_for_solve(T, tid), {}, None)) - GOAL_KEYS
+    n = build_for_solve(T, tid)
+    fuel = _keys(fuel_supply_rows(n))
+    expected = (_keys(run_assumptions(n, {}, None)) | fuel) - GOAL_KEYS
     r = client.post(f"/api/projects/from_template/{tid}", params={"name": "record"})
     assert r.status_code == 200, r.text
     try:
@@ -450,6 +455,72 @@ def _poll_until(client, done, timeout=120.0) -> dict:
             return rec
         time.sleep(0.1)
     raise AssertionError("the study record never carried its assumptions")
+
+
+def _site(*carriers, **over) -> pypsa.Network:
+    n = pypsa.Network()
+    n.add("Bus", "ac", carrier="AC")
+    for i, carrier in enumerate(carriers):
+        n.add("Generator", f"g{i}", bus="ac", carrier=carrier, **{"p_nom": 5.0, **over})
+    return n
+
+
+def test_a_site_with_diesels_names_the_store_the_study_does_not_count():
+    (row,) = fuel_supply_rows(_site("diesel", "solar", "Diesel"))
+    assert set(row) == ROW_KEYS
+    assert (row["key"], row["source"]) == ("fuel_storage_onsite", "not_modelled")
+    assert (row["label"], row["shown"]) == (
+        "Shared fuel store of g0, g2",
+        "not counted",
+    )
+    assert row["reason"] == (
+        "A failure of the fuel store on site would stop all these units at once. "
+        "The reliability diagram counts it, 0.05 failures a year and 24 h each "
+        "(assumed); this study does not"
+    )
+    # Nothing to set, so no "Edit" on the page.
+    assert not any(row[k] for k in ("section", "component", "entity", "field"))
+
+
+def test_a_site_on_a_gas_line_names_the_line_and_no_store():
+    (row,) = fuel_supply_rows(_site("gas"))
+    assert row["label"] == "Shared gas supply line of g0"
+    assert row["reason"] == (
+        "A failure of the gas supply line would stop this unit. The reliability "
+        "diagram counts it, 0.0014 failures a year and 72 h each (assumed); this "
+        "study does not"
+    )
+    both = fuel_supply_rows(_site("gas", "diesel"))
+    assert [r["key"] for r in both] == ["fuel_storage_onsite", "gas_supply_line"]
+
+
+@pytest.mark.parametrize(
+    "n", [_site(), _site("solar", "wind", "hydro"), _site("diesel", p_nom=0.0)]
+)
+def test_a_site_without_fuelled_units_names_neither(n):
+    assert fuel_supply_rows(n) == []
+
+
+def test_a_unit_to_size_counts_and_an_unserved_load_unit_does_not():
+    n = _site("diesel", p_nom=0.0, p_nom_extendable=True)
+    n.add("Generator", "__voll_l", bus="ac", carrier="diesel", p_nom=1e6)
+    assert [r["label"] for r in fuel_supply_rows(n)] == ["Shared fuel store of g0"]
+
+
+def test_readiness_does_not_ask_for_the_fuel_store():
+    assert not {"fuel_storage_onsite", "gas_supply_line"} & _keys(
+        run_assumptions(_site("diesel", "gas"), {}, None)
+    )
+
+
+def test_the_report_names_the_fuel_store():
+    from services.reports import chapters as C
+
+    payload = C.template_ledger_payload(
+        {"ledger": []}, {"recorded": True, "rows": fuel_supply_rows(_site("diesel"))}
+    )
+    (row,) = C.template_ledger_table(payload, "/x").rows
+    assert row[:2] == ["Shared fuel store of g0", "not counted"]
 
 
 def test_a_recorder_failure_leaves_the_record_saying_not_recorded():
