@@ -1,1 +1,1 @@
-* Fix(pypsa-gui): Opening a project no longer asks GitHub for the newest PyPSA version, which held up every other read on a slow connection. Set ``PYPSA_GENERAL__ALLOW_NETWORK_REQUESTS=true`` to allow it again.
+* Fix(pypsa-gui): The app no longer asks GitHub for the newest PyPSA version when it first reads a network, which held up every other read on a slow connection. Set ``PYPSA_GENERAL__ALLOW_NETWORK_REQUESTS=true`` in the shell to allow it again.

@@ -1,9 +1,10 @@
 """The app's services. Importing the package keeps PyPSA from calling out.
 
-PyPSA asks GitHub for its newest version inside every read of a network, with
-no time limit, while the app holds the one netCDF lock. The variable is read
-when PyPSA is imported and reaches the child processes; an operator who sets
-it keeps their choice. No network is loaded from a URL anywhere in the app.
+PyPSA asks GitHub for its newest version inside a process's first read of a
+network, with no time limit, while the app holds the one netCDF lock. The
+variable is read when PyPSA is imported and reaches the child processes. An
+operator who sets it in the shell keeps their choice; the app's ``.env`` files
+are read later and do not change it.
 """
 
 import os

@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Opening a project asks nobody outside.
 
-PyPSA asks GitHub for its newest version inside every read of a network, with
-no time limit, while the app holds the one netCDF lock.
+PyPSA asks GitHub for its newest version inside a process's first read of a
+network, with no time limit, while the app holds the one netCDF lock.
 """
 
 import multiprocessing
@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pypsa
 import pytest
+from pypsa.common import _check_for_update
 
 from services.pypsa_service import PyPSAService
 
@@ -27,13 +28,15 @@ SAY = "print(pypsa.options.general.allow_network_requests)"
 def asked(monkeypatch):
     """Every address a request was made to."""
     out = []
+    _check_for_update.cache_clear()  # PyPSA asks once and keeps the answer
 
     def urlopen(request, *_args, **_kwargs):
         out.append(getattr(request, "full_url", request))
         raise OSError("no request in this test")
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    return out
+    yield out
+    _check_for_update.cache_clear()
 
 
 @pytest.fixture
@@ -87,7 +90,13 @@ def test_it_is_off_in_every_process_whatever_is_imported_first(imports):
 
 
 @pytest.mark.parametrize(
-    "imports", ["import services, pypsa", "import pypsa, services"]
+    "imports",
+    [
+        "import services, pypsa",
+        "import pypsa, services",
+        "import gridspine, pypsa",
+        "import pypsa, gridspine",
+    ],
 )
 def test_an_operator_can_still_allow_it(imports):
     assert _in_a_new_process(f"{imports}\n{SAY}", **{VARIABLE: "true"}) == "True"
