@@ -431,3 +431,55 @@ def test_a_template_whose_verdict_the_unit_sizes_alone_open():
     assert before["meets_target"] is True
     assert (after["meets_target"], after["undecided"]) == (None, JOINT_FAILURES)
     assert after["lole_hours_per_year"] == pytest.approx(6.43, abs=0.01)
+
+
+# ── Units at the far end of a grid link ─────────────────────────────────────
+
+
+def _blocks(b):
+    return [b.name] + [x for c in rbd._children(b) for x in _blocks(c)]
+
+
+def _engine(n, name, bus):
+    n.add("Generator", name, bus=bus, p_nom=10.0, carrier="gas")
+    n.generators.loc[name, ["outage_rate_value", "outage_rate_basis", "mttr_hours"]] = [
+        0.1,
+        "FOR",
+        24.0,
+    ]
+
+
+def test_two_engines_behind_one_grid_link_give_what_runs():
+    """15 MW from `g2` (10 MW) and two engines of 10 MW behind the import (out 1 %): with `g2` one engine is enough,
+    without it both must run. 0.9 * 0.99 * 0.99 + 0.1 * 0.99 * 0.81 = 96.228 %."""
+    n = _site({2030: 15.0})
+    n.remove("Generator", ["old", "grid_supply"])
+    _engine(n, "e1", "grid")
+    _engine(n, "e2", "grid")
+    root = _model(n).root
+    assert "Upstream of import" in _blocks(root)
+    assert rbd.availability(root) == pytest.approx(0.96228)
+
+
+def test_the_same_engines_on_two_buses_share_no_link():
+    """Each engine behind its own link: any two of three supplies. 0.9 * (0.891^2 + 2 * 0.891 * 0.109) + 0.1 * 0.891^2."""
+    n = _site({2030: 15.0})
+    n.remove("Generator", ["old", "grid_supply"])
+    n.add("Bus", "far", v_nom=11.0, carrier="AC")
+    n.add("Link", "import 2", bus0="far", bus1="mv", p_nom=30.0)
+    same = [
+        "outage_rate_value", "outage_rate_basis", "mttr_hours", "eh_role"
+    ]  # fmt: skip
+    n.links.loc["import 2", same] = n.links.loc["import", same]
+    _engine(n, "e1", "grid")
+    _engine(n, "e2", "far")
+    root = _model(n).root
+    assert not [b for b in _blocks(root) if b.startswith("Upstream of")]
+    assert rbd.availability(root) == pytest.approx(0.9686952, abs=1e-7)
+
+
+def test_a_grid_link_without_units_behind_it_keeps_its_figure():
+    """20 MW: the import (99 %), else both units (81 %). 1 - 0.01 * 0.19 = 99.81 %."""
+    root = _model(_site({2030: 20.0})).root
+    assert not [b for b in _blocks(root) if b.startswith("Upstream of")]
+    assert rbd.availability(root) == pytest.approx(0.9981)
