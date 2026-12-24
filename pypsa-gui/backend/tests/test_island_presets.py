@@ -151,3 +151,27 @@ def test_the_h2_hub_under_grid_following_has_no_grid_former():
     assert [w["code"] for w in warnings] == [NO_GRID_FORMER]
     assert "grid_following" in warnings[0]["message"]
     assert island_warnings(validate_island_config(T.ISLAND_CONFIG["eh_h2_hub"])) == []
+
+
+def test_the_island_study_solves_with_the_battery_wear_at_the_real_rate(project, monkeypatch):  # noqa: F811
+    from services.solver import battery_wear
+    from services.solver_service import SolverConfig
+
+    ce.save_island(project, _config())
+    monkeypatch.setattr(ce, "_solver_config", lambda _p: SolverConfig(discount_rate=0.07, inflation_rate=0.02))
+    rates, solved = [], []
+
+    def wrap(net, rows, cfg):
+        rates.append((cfg.discount_rate, cfg.inflation_rate))
+
+        def fn(n, snapshots):
+            if rows is not None:
+                rows(n, snapshots)
+            solved.append(n)
+
+        return fn
+
+    monkeypatch.setattr(battery_wear, "wrap_lp", wrap)
+    study = ce.run_island_study(project)
+    assert len(solved) == len(rates) == len(study["variants"]) >= 2  # the baseline and every scenario
+    assert all(r == (pytest.approx(1.07 / 1.02 - 1), 0.0) for r in rates)

@@ -250,16 +250,21 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
     # undone), so ADDED like the energy rows.
     ppa = n.meta.get(_lp.META_PPA)
     wanted_ppa = _lp.ppa_dispatch_hash(cfg_now) if cfg_now is not None else None
-    if ppa:
+    if ppa and not isinstance(ppa, dict):  # a damaged record, from an imported project
+        block["ppa_settlement"] = None
+        flags.append("ppa_settlement_not_established")
+    elif ppa:
         frame = n.generators_t.get(_lp.PPA_PRICE_ATTR)
         gens = ppa.get("generators") or []
         p = n.generators_t.p
-        if frame is None or any(g not in frame.columns or g not in p.columns for g in gens) \
-                or frame[gens].isna().any().any() or p[gens].isna().any().any():
+        prices = None if frame is None or any(g not in frame.columns or g not in p.columns for g in gens) \
+            else _lp.ppa_lp_prices(n, frame[gens])
+        amount = None if prices is None else (
+            n.snapshot_weightings.objective * (p[gens] * prices).sum(axis=1, skipna=False))
+        if amount is None or not np.isfinite(amount.to_numpy(dtype=float)).all():
             block["ppa_settlement"] = None
             flags.append("ppa_settlement_not_established")
         else:
-            amount = (n.snapshot_weightings.objective * (p[gens] * _lp.ppa_lp_prices(n, frame[gens])).sum(axis=1))
             per = (amount.groupby(level=0).sum().items()
                    if isinstance(n.snapshots, pd.MultiIndex) else [(None, amount.sum())])
             for period, v in per:

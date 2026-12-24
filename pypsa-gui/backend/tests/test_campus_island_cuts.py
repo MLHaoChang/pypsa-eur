@@ -1605,6 +1605,23 @@ def test_a_unit_the_solve_newly_builds_is_added(ext_hub):
     assert {"unit": "PV2", "added": True} in [{k: r[k] for k in ("unit", "added")} for r in refreshed]
 
 
+@pytest.mark.parametrize("mw", [0.0, 1.4e-14])
+def test_a_unit_the_new_solve_does_not_build_is_named_and_kept(ext_hub, mw):
+    """E6-09: its data stays for a later solve; the study counts it out of service (``campus_hourly``)."""
+    before = _campus(ext_hub)["units"]["BESS"]
+    _resolve(ext_hub, bess=mw)
+    refreshed = cic.refresh_ratings(ext_hub)
+    assert refreshed == [{"unit": "BESS", "built": False,
+                          "reason": "this solve does not build bess, so the study counts it out of service"}]
+    assert _campus(ext_hub)["units"]["BESS"] == before
+
+
+def test_a_remainder_of_the_solver_adds_no_unit(ext_hub):
+    _resolve(ext_hub, pv2=1.4e-14)
+    assert cic.refresh_ratings(ext_hub) == []
+    assert "PV2" not in _campus(ext_hub)["units"]
+
+
 def test_the_users_own_edits_survive_a_refresh(ext_hub):
     """A relay the user added, a transformer value and a BESS fault-current
     value they set from a datasheet: none is a rating, so all stay."""

@@ -1862,6 +1862,8 @@ def contingency(project, task, revision: int) -> dict:
             "state": "campus_rerun",
             "reason": "the published campus run is not the run's own campus study",
         }
+    if ce.unstated_not_recorded(run):
+        return {"state": "campus_rerun", "reason": ce.UNSTATED_NOT_RECORDED}
     recorded = result.get("network_revision")
     if (
         not isinstance(recorded, int)
@@ -1958,7 +1960,7 @@ def contingency(project, task, revision: int) -> dict:
             )
         detail = _text(row.get("detail")) or ""
         if row.get("status_as_is") != "pass" or "recommended" in detail:
-            measures.append({"check": check, "detail": detail})
+            measures.append({"check": check, "detail": _before_measures(detail)})
     if failing:
         return {"failing": failing, "measures": []}
     if waiting:
@@ -1967,6 +1969,16 @@ def contingency(project, task, revision: int) -> dict:
     if why is not None:
         return {"state": "cases", "reason": why}
     return {"failing": [], "measures": measures}
+
+
+def _before_measures(detail: str) -> str:
+    """The as-is ``detail`` as what the measures changed: its cases without a
+    load flow solution are those before them."""
+    from services import campus_electrical_service as ce
+
+    return detail.replace(
+        f"{ce.UNSOLVED} in ", f"{ce.UNSOLVED} before the measures in "
+    )
 
 
 def _text(v):

@@ -1,6 +1,6 @@
 # Run fails with an IndexError when every Store is switched off
 
-Status: needs-triage
+Status: fixed (claude/all-stores-off)
 Severity: minor
 Review: GK B
 Area: grid (e2e walkthrough 2026-12-22)

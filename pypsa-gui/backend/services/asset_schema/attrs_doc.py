@@ -23,9 +23,9 @@ from services.asset_schema.fields import FieldSpec, fields_for, known_components
 from services.asset_schema.schema import composite_parts
 
 _RULES = (
-    "Attributes by class (other PyPSA attributes work too; unlisted classes take PyPSA's own). Stored "
+    "Attributes by class (other PyPSA attributes work; unlisted classes take PyPSA's own). Stored "
     "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
-    "required. Price assets by overnight cost and lifetime (or parts); omit derived columns."
+    "required. Price assets by overnight cost and lifetime (or parts); omit derived."
 )
 
 
@@ -95,9 +95,9 @@ def _write() -> None:
 
 # BEGIN GENERATED (python -m services.asset_schema.attrs_doc --write)
 ATTRS_DOC = (
-    "Attributes by class (other PyPSA attributes work too; unlisted classes take PyPSA's own). Stored "
-    "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
-    "required. Price assets by overnight cost and lifetime (or parts); omit derived columns.\n"
+    "Attributes by class (other PyPSA attributes work; unlisted classes take PyPSA's own). Stored units: "
+    "money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = required."
+    " Price assets by overnight cost and lifetime (or parts); omit derived.\n"
     "Bus: carrier,control=PQ|PV|Slack,country,unit,mwh_per_t (MWh/t),product_value,lost_production_value "
     "(EUR/unit),temperature_c (°C),pressure_bar (barg),sub_network,x (°E),y (°N),v_nom (kV),v_mag_pu_set "
     "(per unit),v_mag_pu_min (per unit),v_mag_pu_max (per unit).\n"
@@ -122,8 +122,8 @@ ATTRS_DOC = (
     "derived: capital_cost,fom_cost. Investment parts: inv_per_km_* is the per_km part (EUR/MVA/km, × "
     "length; uses the Line's lifetime, which must then be finite).\n"
     "Link: carrier,bus0*,bus1*,bus2,bus3,bus4,eh_process "
-    "(bool),criticality_tier=safety|process_critical|process_flexible|deferrable,p_nom "
-    "(MW),p_nom_extendable (bool),p_nom_min (MW),p_nom_max (MW),overnight_cost (EUR/MW),lifetime "
+    "(bool),criticality_tier=safety|process_critical|process_flexible|deferrable,physical_connection,p_nom"
+    " (MW),p_nom_extendable (bool),p_nom_min (MW),p_nom_max (MW),overnight_cost (EUR/MW),lifetime "
     "(years),build_year (year),discount_rate (fraction),fom_cost (EUR/MW/yr),marginal_cost "
     "(EUR/MWh),stand_by_cost (EUR/h),efficiency (fraction),efficiency2,efficiency3,efficiency4,p_min_pu "
     "(fraction),p_max_pu (fraction),committable (bool),ramp_limit_up (fraction),ramp_limit_down "
