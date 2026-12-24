@@ -77,13 +77,18 @@ def _formula(per_year, mttr, battery=0):
 
 
 @pytest.mark.parametrize("seed", [1, 2])
-@pytest.mark.parametrize("per_year, mttr, battery, draws", [
-    (6.0, 24.0, 0, 20_000),
-    (6.0, 24.0, 4, 20_000),
-    (0.5, 48.0, 4, 60_000),
-])
+@pytest.mark.parametrize(
+    "per_year, mttr, battery, draws",
+    [
+        (6.0, 24.0, 0, 20_000),
+        (6.0, 24.0, 4, 20_000),
+        (0.5, 48.0, 4, 60_000),
+    ],
+)
 def test_a_week_counts_what_the_formula_says(per_year, mttr, battery, draws, seed):
-    week = _inputs([_rare(20.0, per_year, mttr)], [_battery(battery)] if battery else ())
+    week = _inputs(
+        [_rare(20.0, per_year, mttr)], [_battery(battery)] if battery else ()
+    )
     mean, half = _drawn(week, draws, seed)
     assert abs(mean - _formula(per_year, mttr, battery)) < 1.6 * half
     assert half < 0.2 * mean
@@ -108,9 +113,17 @@ def test_without_a_battery_only_the_step_before_the_week_is_needed():
 def test_a_full_year_has_its_own_last_hours_before_it(battery):
     """Out over New Year and once in summer. With a battery the hours start full,
     as the study's do, the count with what the outage left."""
-    year = _inputs([replace(_outage((0, 5), (4000, 4006), (8750, 8760), hours=8760),
-                            capacity_mw=20.0)],
-                   [_battery(battery)] if battery else (), hours=8760, weight=1.0)
+    year = _inputs(
+        [
+            replace(
+                _outage((0, 5), (4000, 4006), (8750, 8760), hours=8760),
+                capacity_mw=20.0,
+            )
+        ],
+        [_battery(battery)] if battery else (),
+        hours=8760,
+        weight=1.0,
+    )
     got = of.interruptions(year, draws=1)
     row = got["by_period"]["ALL"][of.ALL_LOAD]
     assert row["per_year"] == 2
@@ -122,8 +135,12 @@ def test_a_full_year_has_its_own_last_hours_before_it(battery):
 
 @pytest.mark.parametrize("battery", [0, 4])
 def test_a_full_year_counts_what_the_formula_says(battery):
-    year = _inputs([_rare(20.0, 2.0, 600.0)], [_battery(battery)] if battery else (),
-                   hours=8760, weight=1.0)
+    year = _inputs(
+        [_rare(20.0, 2.0, 600.0)],
+        [_battery(battery)] if battery else (),
+        hours=8760,
+        weight=1.0,
+    )
     mean, half = _drawn(year, 1500, 3)
     assert abs(mean - _formula(2.0, 600.0, battery)) < 1.6 * half
 
@@ -138,9 +155,12 @@ def test_two_units_that_must_both_be_out_against_the_exact_chain():
         go = t.p_repair if now else t.p_fail
         return go if now != then else 1.0 - go
 
-    chance = {s: (a.q if s[0] else 1 - a.q) * (b.q if s[1] else 1 - b.q) for s in states}
+    chance = {
+        s: (a.q if s[0] else 1 - a.q) * (b.q if s[1] else 1 - b.q) for s in states
+    }
     exact = 8760 * sum(
-        chance[s] * step(a, s[0], 1) * step(b, s[1], 1) for s in states if s != (1, 1))
+        chance[s] * step(a, s[0], 1) * step(b, s[1], 1) for s in states if s != (1, 1)
+    )
     mean, half = _drawn(week, 20_000, 4)
     assert abs(mean - exact) < 1.6 * half
     assert half < 0.05 * mean
@@ -149,22 +169,28 @@ def test_two_units_that_must_both_be_out_against_the_exact_chain():
 def test_two_nights_in_one_outage_are_two_interruptions():
     night = [(h, h + 12) for h in (24, 48)]
     assert _count(_inputs([_outage(*night)]))[of.ALL_LOAD]["per_year"] == pytest.approx(
-        2 * WEEK_W)
+        2 * WEEK_W
+    )
 
 
 def test_a_battery_that_empties_inside_a_step_begins_one_interruption():
     """Two 3 h steps without supply, 4 h of battery: short in the last 2 of 6 h."""
     unit = replace(_outage((10, 12), hours=56), capacity_mw=20.0)
-    week = _inputs([unit], [_battery(4)], hours=56,
-                   weight=3 * WEEK_W, step_h=np.full(56, 3.0))
+    week = _inputs(
+        [unit], [_battery(4)], hours=56, weight=3 * WEEK_W, step_h=np.full(56, 3.0)
+    )
     row = _count(week)[of.ALL_LOAD]
     assert row["per_year"] == pytest.approx(WEEK_W)
     assert row["hours_per_year"] == pytest.approx(2 * WEEK_W)
 
 
 def test_an_interruption_goes_on_over_the_end_of_a_step():
-    week = _inputs([_outage((10, 13), hours=56)], hours=56, weight=3 * WEEK_W,
-                   step_h=np.full(56, 3.0))
+    week = _inputs(
+        [_outage((10, 13), hours=56)],
+        hours=56,
+        weight=3 * WEEK_W,
+        step_h=np.full(56, 3.0),
+    )
     row = _count(week)[of.ALL_LOAD]
     assert row["per_year"] == pytest.approx(WEEK_W)
     assert row["hours_per_year"] == pytest.approx(9 * WEEK_W)
@@ -191,12 +217,18 @@ def test_two_sampled_weeks_each_have_the_step_before_them():
     # Out at the end of the second week too: it was running when that began.
     unit = _outage((160, 168), (168, 172), (330, 336), hours=336)
     assert _count(replace(two, units=(unit,)))[of.ALL_LOAD][
-        "per_year"] == pytest.approx(WEEK_W)
+        "per_year"
+    ] == pytest.approx(WEEK_W)
 
 
 def test_an_outage_running_at_the_start_of_the_second_week_is_not_counted():
-    two = _inputs([_rare(20.0, 0.5, 600.0)], [_battery(4)], hours=336, weight=WEEK_W / 2,
-                  stretches=(168,))
+    two = _inputs(
+        [_rare(20.0, 0.5, 600.0)],
+        [_battery(4)],
+        hours=336,
+        weight=WEEK_W / 2,
+        stretches=(168,),
+    )
     mean, half = _drawn(two, 10_000, 5)
     assert abs(mean - _formula(0.5, 600.0, 4)) < 1.6 * half
 
@@ -204,8 +236,11 @@ def test_an_outage_running_at_the_start_of_the_second_week_is_not_counted():
 def test_periods_are_counted_apart_and_per_year():
     """The second stands for ten years."""
     weights = np.repeat([WEEK_W, 10 * WEEK_W], 168)
-    both = _inputs([_outage((10, 12), (200, 201), (220, 221), hours=336)], hours=336,
-                   periods=((2030, 0, 168), (2040, 168, 336)))
+    both = _inputs(
+        [_outage((10, 12), (200, 201), (220, 221), hours=336)],
+        hours=336,
+        periods=((2030, 0, 168), (2040, 168, 336)),
+    )
     both = replace(both, weights=weights)
     got = of.interruptions(both, draws=1)["by_period"]
     assert got[2030][of.ALL_LOAD]["per_year"] == pytest.approx(WEEK_W)
@@ -218,30 +253,56 @@ def test_periods_are_counted_apart_and_per_year():
 
 def _pocket(load, mw=10.0, hours=168, **kw):
     full = np.full(hours, mw)
-    return PocketSpec("it", (("feeder", 0.05, 30.0),), np.resize(load, hours).astype(float),
-                      feeder_mw=(full,), back_mw=(full,), **kw)
+    return PocketSpec(
+        "it",
+        (("feeder", 0.05, 30.0),),
+        np.resize(load, hours).astype(float),
+        feeder_mw=(full,),
+        back_mw=(full,),
+        **kw,
+    )
 
 
 def _fleet(**kw):
-    return _inputs([_unit("a", 8.0, 0.05, 30.0), _unit("b", 8.0, 0.1, 60.0)],
-                   load=[10.0, 12.0, 9.0], **kw)
+    return _inputs(
+        [_unit("a", 8.0, 0.05, 30.0), _unit("b", 8.0, 0.1, 60.0)],
+        load=[10.0, 12.0, 9.0],
+        **kw,
+    )
 
 
-@pytest.mark.parametrize("inputs", [
-    _fleet(),
-    _fleet(storage=[_battery(6)]),
-    _fleet(storage=[_battery(6)], pockets=(_pocket([5.0], stores=("bat",)),)),
-    _fleet(storage=[_battery(6)], step_h=np.full(168, 2.0), weight=WEEK_W),
-    _fleet(hours=8760, weight=1.0),
-    _fleet(hours=8760, weight=1.0, storage=[_battery(6)]),
-    replace(_fleet(storage=[_battery(6)]),
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        _fleet(),
+        _fleet(storage=[_battery(6)]),
+        _fleet(storage=[_battery(6)], pockets=(_pocket([5.0], stores=("bat",)),)),
+        _fleet(storage=[_battery(6)], step_h=np.full(168, 2.0), weight=WEEK_W),
+        _fleet(hours=8760, weight=1.0),
+        _fleet(hours=8760, weight=1.0, storage=[_battery(6)]),
+        replace(
+            _fleet(storage=[_battery(6)]),
             planned_states=((0.25, ((0, np.arange(168) < 48),)), (0.75, ())),
-            planned_year=(0, 1, 1, 1)),
-    # The count splits the copies by their past: thirds of 0.7 round.
-    replace(_fleet(), planned_states=((0.3, ((0, np.arange(168) < 48),)), (0.7, ())),
-            planned_year=(0, 1, 1, 0, 1, 1, 1, 0, 1, 1)),
-], ids=["week", "battery", "pocket", "steps of 2 h", "year", "year, battery", "windows",
-        "windows, no battery"])
+            planned_year=(0, 1, 1, 1),
+        ),
+        # The count splits the copies by their past: thirds of 0.7 round.
+        replace(
+            _fleet(),
+            planned_states=((0.3, ((0, np.arange(168) < 48),)), (0.7, ())),
+            planned_year=(0, 1, 1, 0, 1, 1, 1, 0, 1, 1),
+        ),
+    ],
+    ids=[
+        "week",
+        "battery",
+        "pocket",
+        "steps of 2 h",
+        "year",
+        "year, battery",
+        "windows",
+        "windows, no battery",
+    ],
+)
 def test_the_count_changes_no_figure(inputs):
     kw = dict(draws=60, max_draws=60, seed=11)
     plain = mc_adequacy(inputs, **kw)
@@ -268,8 +329,16 @@ def test_a_batch_stopped_on_the_way_is_not_counted():
             return self.looks > 2 * 168 + 10
 
     count = of.Count()
-    got = mc_adequacy(_fleet(), draws=5, max_draws=50, batch=5, seed=1, cov_target=-1.0,
-                      stop_event=Stop(), count=count)
+    got = mc_adequacy(
+        _fleet(),
+        draws=5,
+        max_draws=50,
+        batch=5,
+        seed=1,
+        cov_target=-1.0,
+        stop_event=Stop(),
+        count=count,
+    )
     assert count.draws("ALL", "events")[of.ALL_LOAD].size == got["n_samples"] == 5
 
 
@@ -277,24 +346,33 @@ def test_a_maintenance_window_over_the_weeks_end_is_one_interruption():
     """Out in the last 8 h of the first of four weeks and the first 6 h of the
     second: 14 h, once in four weeks."""
     end, start = np.arange(168) >= 160, np.arange(168) < 6
-    week = replace(_inputs([_unit("gen", 10.0)]),
-                   planned_states=((0.25, ((0, end),)), (0.25, ((0, start),)), (0.5, ())),
-                   planned_year=(0, 1, 2, 2))
+    week = replace(
+        _inputs([_unit("gen", 10.0)]),
+        planned_states=((0.25, ((0, end),)), (0.25, ((0, start),)), (0.5, ())),
+        planned_year=(0, 1, 2, 2),
+    )
     row = _count(week)[of.ALL_LOAD]
     assert row["per_year"] == pytest.approx(WEEK_W / 4)
     assert row["hours_per_year"] == pytest.approx(14 * WEEK_W / 4)
 
 
 def test_a_full_year_keeps_its_windows_in_the_hours_before_it():
-    year = replace(_inputs([_unit("gen", 10.0)], hours=8760, weight=1.0),
-                   planned_out=((0, (np.arange(8760) < 6) | (np.arange(8760) >= 8752)),))
+    year = replace(
+        _inputs([_unit("gen", 10.0)], hours=8760, weight=1.0),
+        planned_out=((0, (np.arange(8760) < 6) | (np.arange(8760) >= 8752)),),
+    )
     row = _count(year)[of.ALL_LOAD]
     assert (row["per_year"], row["hours_per_year"]) == (1, 14)
 
 
 def test_the_hours_before_a_period_on_its_own():
-    x = _inputs([_unit("gen", 10.0)], load=np.arange(5.0), hours=5, weight=1.0,
-                step_h=np.array([1.0, 2.0, 1.0, 2.0, 1.0]))
+    x = _inputs(
+        [_unit("gen", 10.0)],
+        load=np.arange(5.0),
+        hours=5,
+        weight=1.0,
+        step_h=np.array([1.0, 2.0, 1.0, 2.0, 1.0]),
+    )
     assert run_up.behind(x, 1, run_up.SPAN).tolist() == [4, 0, 1, 2, 3, 4]
     assert run_up.behind(x, 1, 2.0).tolist() == [3, 4, 0, 1, 2, 3, 4]
     assert run_up.behind(x, 1, 7.0).tolist() == [*range(5), *range(5)]
@@ -306,11 +384,18 @@ def test_the_hours_before_a_period_on_its_own():
 
 def test_a_period_on_its_own_beside_one_that_is_repeated():
     """A full year, then a week for the year: each has its own kind of run-up."""
-    x = _inputs([_unit("gen", 10.0)], hours=8760 + 168, weight=1.0,
-                periods=((2030, 0, 8760), (2035, 8760, 8928)))
+    x = _inputs(
+        [_unit("gen", 10.0)],
+        hours=8760 + 168,
+        weight=1.0,
+        periods=((2030, 0, 8760), (2035, 8760, 8928)),
+    )
     x = replace(x, weights=np.repeat([1.0, WEEK_W], [8760, 168]))
     assert run_up.behind(x, 2, run_up.SPAN).tolist() == [
-        8759, *range(8760), *[*range(8760, 8928)] * 3]
+        8759,
+        *range(8760),
+        *[*range(8760, 8928)] * 3,
+    ]
     longer = run_up.extend(x, 2, alone=run_up.SPAN)
     assert longer.run_up == ((0, 1), (8761, 8761 + 336))
     assert longer.periods == ((2030, 0, 8761), (2035, 8761, 8761 + 504))
@@ -322,10 +407,22 @@ def test_a_shortfall_of_the_hub_in_long_steps_beside_a_pocket_that_is_supplied()
     up = np.ones(56)
     up[10:12] = 0.0
     full = np.full(56, 20.0)
-    p = PocketSpec("it", (("feeder", 0.0, 1.0),), np.full(56, 5.0), units=("own",),
-                   feeder_mw=(full,), back_mw=(full,))
-    x = _inputs([_unit("own", 5.0), _unit("base", 10.0, profile=up)], load=15.0,
-                hours=56, weight=3 * WEEK_W, step_h=np.full(56, 3.0), pockets=(p,))
+    p = PocketSpec(
+        "it",
+        (("feeder", 0.0, 1.0),),
+        np.full(56, 5.0),
+        units=("own",),
+        feeder_mw=(full,),
+        back_mw=(full,),
+    )
+    x = _inputs(
+        [_unit("own", 5.0), _unit("base", 10.0, profile=up)],
+        load=15.0,
+        hours=56,
+        weight=3 * WEEK_W,
+        step_h=np.full(56, 3.0),
+        pockets=(p,),
+    )
     row = _count(x)[of.ALL_LOAD]
     assert row["per_year"] == pytest.approx(WEEK_W)
     assert row["hours_per_year"] == pytest.approx(6 * WEEK_W)
@@ -336,9 +433,12 @@ def test_a_shortfall_of_the_hub_in_long_steps_beside_a_pocket_that_is_supplied()
 
 def _critical(hub=0.0, other=0.0, hours=168, **pockets):
     full = lambda x: np.resize(np.asarray(x, dtype=float), hours)  # noqa: E731
-    return of.CriticalLoad(full(hub), full(other),
-                           {k: full(v[0]) for k, v in pockets.items()},
-                           {k: full(v[1]) for k, v in pockets.items()})
+    return of.CriticalLoad(
+        full(hub),
+        full(other),
+        {k: full(v[0]) for k, v in pockets.items()},
+        {k: full(v[1]) for k, v in pockets.items()},
+    )
 
 
 def test_critical_load_cut_last_is_short_once_the_other_load_is_off():
@@ -361,9 +461,13 @@ def test_either_of_the_two_counts_can_be_the_larger_one():
     assert got[of.CUT_FIRST]["per_year"] == pytest.approx(WEEK_W)
     assert got[of.CUT_LAST]["per_year"] == pytest.approx(2 * WEEK_W)
     assert of.against_goal(got, WEEK_W) == {
-        "state": of.NOT_DECIDED, "reason": of.ORDER_DECIDES}
+        "state": of.NOT_DECIDED,
+        "reason": of.ORDER_DECIDES,
+    }
     assert of.against_goal(got, 2.01 * WEEK_W) == {"state": of.REACHED}
     assert of.against_goal(got, 0.99 * WEEK_W) == {"state": of.MISSED}
+    # Exactly the goal reaches it.
+    assert of.against_goal(got, got[of.CUT_LAST]["per_year"]) == {"state": of.REACHED}
 
 
 def test_a_stated_order_leaves_one_count():
@@ -384,17 +488,26 @@ def _cut(hours=((10, 20),), load=5.0, hub=10.0, **kw):
     mw = np.full(168, 20.0)
     for a, b in hours:
         mw[a:b] = 0.0
-    p = PocketSpec("it", (("feeder", 0.0, 1.0),), np.full(168, float(load)),
-                   feeder_mw=(mw,), back_mw=(mw,), **kw)
+    p = PocketSpec(
+        "it",
+        (("feeder", 0.0, 1.0),),
+        np.full(168, float(load)),
+        feeder_mw=(mw,),
+        back_mw=(mw,),
+        **kw,
+    )
     return _inputs([_unit("base", 10.0)], load=hub, pockets=(p,))
 
 
-@pytest.mark.parametrize("critical, last, first", [
-    (_critical(0.0, 5.0, it=(5.0, 0.0)), 1, 1),  # the pocket itself
-    (_critical(5.0, 0.0, it=(0.0, 5.0)), 0, 0),  # only the other load in it
-    (_critical(0.0, 5.0, it=(0.0, 5.0)), 0, 0),  # none is critical
-    (_critical(0.0, 5.0, it=(1.0, 4.0)), 1, 1),  # part of it: all of it is missing
-])
+@pytest.mark.parametrize(
+    "critical, last, first",
+    [
+        (_critical(0.0, 5.0, it=(5.0, 0.0)), 1, 1),  # the pocket itself
+        (_critical(5.0, 0.0, it=(0.0, 5.0)), 0, 0),  # only the other load in it
+        (_critical(0.0, 5.0, it=(0.0, 5.0)), 0, 0),  # none is critical
+        (_critical(0.0, 5.0, it=(1.0, 4.0)), 1, 1),  # part of it: all of it is missing
+    ],
+)
 def test_a_pocket_of_its_own_counts_when_it_is_short(critical, last, first):
     got = _count(_cut(), critical=critical)
     assert got[of.ALL_LOAD]["per_year"] == pytest.approx(WEEK_W)
@@ -409,21 +522,33 @@ def test_a_pocket_that_is_partly_supplied_loses_its_other_load_first():
     x = replace(x, pockets=(replace(x.pockets[0], feeder_mw=(mw,), back_mw=(mw,)),))
     got = _count(x, critical=_critical(0.0, 5.0, it=(3.0, 2.0)))
     assert (got[of.CUT_LAST]["per_year"], got[of.CUT_FIRST]["per_year"]) == (
-        0, pytest.approx(WEEK_W))
+        0,
+        pytest.approx(WEEK_W),
+    )
     got = _count(x, critical=_critical(0.0, 5.0, it=(3.5, 1.5)))
     assert got[of.CUT_LAST]["per_year"] == pytest.approx(WEEK_W)
 
 
 def test_a_shortfall_of_the_hub_reaches_only_a_pocket_that_is_joined():
     """The hub lacks 5 MW throughout; the pocket has its own unit."""
+
     def site(q):
         full = np.full(168, 20.0)
-        p = PocketSpec("it", (("feeder", q, 1e6),), np.full(168, 5.0), units=("own",),
-                       feeder_mw=(full,), back_mw=(full,))
+        p = PocketSpec(
+            "it",
+            (("feeder", q, 1e6),),
+            np.full(168, 5.0),
+            units=("own",),
+            feeder_mw=(full,),
+            back_mw=(full,),
+        )
         up = np.ones(168)
         up[10:20] = 0.0
-        return _inputs([_unit("own", 5.0), _unit("base", 10.0, profile=up)], load=15.0,
-                       pockets=(p,))
+        return _inputs(
+            [_unit("own", 5.0), _unit("base", 10.0, profile=up)],
+            load=15.0,
+            pockets=(p,),
+        )
 
     crit = _critical(0.0, 10.0, it=(5.0, 0.0))
     got = _count(site(0.0), critical=crit)
@@ -438,10 +563,23 @@ def test_a_pocket_is_followed_inside_a_step_too():
     """3 h steps, 4 h of battery in the pocket, 6 h cut off."""
     mw = np.full(56, 20.0)
     mw[10:12] = 0.0
-    p = PocketSpec("it", (("feeder", 0.0, 1.0),), np.full(56, 10.0), stores=("bat",),
-                   feeder_mw=(mw,), back_mw=(mw,))
-    x = _inputs([_unit("base", 30.0)], [_battery(4)], load=20.0, hours=56,
-                weight=3 * WEEK_W, step_h=np.full(56, 3.0), pockets=(p,))
+    p = PocketSpec(
+        "it",
+        (("feeder", 0.0, 1.0),),
+        np.full(56, 10.0),
+        stores=("bat",),
+        feeder_mw=(mw,),
+        back_mw=(mw,),
+    )
+    x = _inputs(
+        [_unit("base", 30.0)],
+        [_battery(4)],
+        load=20.0,
+        hours=56,
+        weight=3 * WEEK_W,
+        step_h=np.full(56, 3.0),
+        pockets=(p,),
+    )
     got = _count(x, critical=_critical(0.0, 10.0, hours=56, it=(10.0, 0.0)))
     for s in EVERY:
         assert got[s]["per_year"] == pytest.approx(WEEK_W)

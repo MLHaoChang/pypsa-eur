@@ -82,8 +82,9 @@ class CriticalLoad:
     pockets_other: dict = field(default_factory=dict)
 
 
-def critical_load(n, names, *, cfg=None, demand_scaled_in_place: bool = False,
-                  pocket_buses=None) -> CriticalLoad | None:
+def critical_load(
+    n, names, *, cfg=None, demand_scaled_in_place: bool = False, pocket_buses=None
+) -> CriticalLoad | None:
     """``CriticalLoad`` of the network ``n`` with the loads ``names`` critical;
     None when none of them is in service. ``pocket_buses``: per simulated pocket
     (``critical_feeders.mc_pocket_name``) the buses in it. Only loads the
@@ -95,8 +96,11 @@ def critical_load(n, names, *, cfg=None, demand_scaled_in_place: bool = False,
     names = {str(x) for x in names}
     if unknown := sorted(names - {str(x) for x in n.loads.index}):
         raise ValueError(f"critical load not in the network: {', '.join(unknown)}")
-    on = [x for x in loads_in_service(n)
-          if str(x) in names and str(n.loads.at[x, "bus"]) in served]
+    on = [
+        x
+        for x in loads_in_service(n)
+        if str(x) in names and str(n.loads.at[x, "bus"]) in served
+    ]
     if not on:
         return None
     kw = {"demand_scaled_in_place": demand_scaled_in_place}
@@ -124,8 +128,9 @@ class Count:
 
     def __init__(self, critical: CriticalLoad | None = None):
         self.critical = critical
-        self.subjects = (ALL_LOAD,) if critical is None else (
-            ALL_LOAD, CUT_LAST, CUT_FIRST)
+        self.subjects = (
+            (ALL_LOAD,) if critical is None else (ALL_LOAD, CUT_LAST, CUT_FIRST)
+        )
         #: Per period label and what is counted, a list of ``(subjects, draws)``,
         #: one per batch.
         self.batches: list[dict] = []
@@ -137,9 +142,12 @@ class Count:
         whether this run's are the study's; else they are kept as ``carried``
         and a run after it gives those (``hours_only``)."""
         shape = (len(self.subjects), int(draws))
-        self.batches.append({
-            label: {x: np.zeros(shape) for x in ("events", "hours", "carried")}
-            for label, _, _ in periods})
+        self.batches.append(
+            {
+                label: {x: np.zeros(shape) for x in ("events", "hours", "carried")}
+                for label, _, _ in periods
+            }
+        )
         self.share = 1.0
         self._behind = np.asarray(behind)
         self._events, self._hours = True, "hours" if hours else "carried"
@@ -218,8 +226,15 @@ def against_goal(period: dict, goal: float) -> dict:
     return {"state": NOT_DECIDED, "reason": ORDER_DECIDES}
 
 
-def interruptions(inputs, *, draws: int, seed=0, critical: CriticalLoad | None = None,
-                  cut_last: bool = False, stop_event=None) -> dict:
+def interruptions(
+    inputs,
+    *,
+    draws: int,
+    seed=0,
+    critical: CriticalLoad | None = None,
+    cut_last: bool = False,
+    stop_event=None,
+) -> dict:
     """Interruptions a year of ``inputs`` (``mc.MCInputs``), per period and
     subject, on ``draws`` simulated years: always that many, so the count does
     not stop where it looks steady. The hours beside it are those of
@@ -236,8 +251,15 @@ def interruptions(inputs, *, draws: int, seed=0, critical: CriticalLoad | None =
 
     count = Count(critical)
     # A target no run meets, and a cap at the first batch: exactly ``draws``.
-    run = mc_adequacy(inputs, draws=int(draws), max_draws=int(draws), seed=seed,
-                      cov_target=-1.0, stop_event=stop_event, count=count)
+    run = mc_adequacy(
+        inputs,
+        draws=int(draws),
+        max_draws=int(draws),
+        seed=seed,
+        cov_target=-1.0,
+        stop_event=stop_event,
+        count=count,
+    )
     _, carried = before_alone(inputs, stores=bool(inputs.storage))
     subjects = [s for s in count.subjects if not (cut_last and s == CUT_FIRST)]
     w = np.asarray(inputs.weights, dtype=float)
@@ -248,15 +270,23 @@ def interruptions(inputs, *, draws: int, seed=0, critical: CriticalLoad | None =
             out[label] = {"not_judged": LESS_THAN_A_YEAR}
             continue
         events, hours, own = (
-            count.draws(label, x) for x in ("events", "hours", "carried"))
+            count.draws(label, x) for x in ("events", "hours", "carried")
+        )
         rows = {
             s: {
                 "per_year": float(events[s].mean()) / years,
                 # Of all load those of the run itself, to the last digit.
-                "hours_per_year": (run["by_period"][label]["lole_hours"]
-                                   if s == ALL_LOAD else float(hours[s].mean())) / years,
-                **({"hours_per_year_carried": float(own[s].mean()) / years}
-                   if carried else {}),
+                "hours_per_year": (
+                    run["by_period"][label]["lole_hours"]
+                    if s == ALL_LOAD
+                    else float(hours[s].mean())
+                )
+                / years,
+                **(
+                    {"hours_per_year_carried": float(own[s].mean()) / years}
+                    if carried
+                    else {}
+                ),
                 "draws_with_one": int(np.count_nonzero(events[s])),
             }
             for s in subjects
@@ -264,14 +294,18 @@ def interruptions(inputs, *, draws: int, seed=0, critical: CriticalLoad | None =
         counts = [s for s in subjects if s != ALL_LOAD]
         out[label] = {
             **rows,
-            "critical": {"counts": counts} if counts
+            "critical": {"counts": counts}
+            if counts
             else {"does_not_apply": NO_CRITICAL},
         }
     return {
         "by_period": out,
         "n_samples": run["n_samples"],
         "short_interruptions": {"not_judged": SHORT_NOT_JUDGED},
-        "notes": [NOT_IN_IT, *([OTHER_ORDERS] if CUT_FIRST in subjects else []),
-                  *([AS_THE_YEAR_BEFORE] if carried else [])],
+        "notes": [
+            NOT_IN_IT,
+            *([OTHER_ORDERS] if CUT_FIRST in subjects else []),
+            *([AS_THE_YEAR_BEFORE] if carried else []),
+        ],
         "run": run,
     }

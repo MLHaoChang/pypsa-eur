@@ -350,7 +350,11 @@ def _last_steps(inputs, start: int, end: int, hours: float) -> np.ndarray:
     step = np.ones(end - start) if inputs.step_h is None else inputs.step_h[start:end]
     times, rest = divmod(float(hours), float(step.sum()))
     # From the end: how many steps reach ``rest``.
-    n = 0 if rest <= 0.0 else 1 + int(np.searchsorted(np.cumsum(step[::-1]), rest - 1e-9))
+    n = (
+        0
+        if rest <= 0.0
+        else 1 + int(np.searchsorted(np.cumsum(step[::-1]), rest - 1e-9))
+    )
     whole = [np.arange(start, end)] * int(times)
     return np.concatenate([np.arange(end - min(n, end - start), end), *whole])
 
