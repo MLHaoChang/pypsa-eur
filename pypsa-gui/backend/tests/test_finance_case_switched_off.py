@@ -7,6 +7,7 @@ and a plant of a fixed size the case of a project without it.
 from __future__ import annotations
 
 import copy
+import threading
 from datetime import date
 
 import pandas as pd
@@ -14,7 +15,9 @@ import pytest
 
 from services.finance.engine import run_case
 from services.period_utils import in_the_run
+from routers.results import _ic_assumptions
 from services.finance.investment_case_runner import assumptions_digest
+from services.solver_service import SolverConfig
 from services.results.finance_case import network_rules, owner_assets_digest
 from tests.test_finance_case_adapter import OWNED, _case, _edge7, _fin, _refused
 from tests.test_value_flow_reconciliation import _commercial, _network, _solve
@@ -269,7 +272,8 @@ def test_a_case_with_a_switched_off_part_beside_the_plants_reads_out_of_date():
 
 
 @pytest.mark.parametrize(
-    "component", ["Load", "Generator", "Link", "Line", "Transformer", "Store"]
+    "component",
+    ["Load", "Generator", "Link", "Line", "Transformer", "Store", "StorageUnit"],
 )
 def test_every_kind_of_part_beside_the_plants_counts(component):
     n = _net(False)
@@ -283,6 +287,26 @@ def test_every_kind_of_part_beside_the_plants_counts(component):
     assert network_rules(n, _commercial(copy.deepcopy(OWNED)), {}) == SWITCHED
     # Nobody owns anything: the same part, and no plant to leave to the other digest.
     assert network_rules(n, None, None) == SWITCHED
+
+
+def test_the_key_of_a_case_asks_the_network_with_its_owners():
+    """The call the routes and the runner go through."""
+    cfg = SolverConfig(commercial=_commercial(copy.deepcopy(OWNED)))
+    n = _net(False)
+
+    def key():
+        return _ic_assumptions(cfg, n, lock=threading.RLock(), extra_assets=None)
+
+    before, parts = key()
+    assert SWITCHED.items() - (parts.get("case_rules") or {}).items()
+    n.storage_units.loc["bess", "active"] = False  # the owner's own
+    assert SWITCHED.items() - (key()[1].get("case_rules") or {}).items()
+    n.storage_units.loc["bess", "active"] = True
+    assert key()[0] == before
+    n.add("StorageUnit", "other", bus="site", active=False)
+    after, parts = key()
+    assert after != before
+    assert SWITCHED.items() <= parts["case_rules"].items()
 
 
 def test_the_key_of_every_other_case_stays():

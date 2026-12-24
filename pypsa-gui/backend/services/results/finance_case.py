@@ -2226,7 +2226,7 @@ def owner_assets_digest(n, commercial) -> str:
 
 #: The parts whose switch the case follows beside the owner's plants (`_supply`, `_lossy_poc`, `_converting_links` …).
 _BESIDE = {"Load": "loads", "Generator": "generators", "Link": "links", "Line": "lines",
-           "Transformer": "transformers", "Store": "stores"}
+           "Transformer": "transformers", "Store": "stores", "StorageUnit": "storage_units"}
 
 
 def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
