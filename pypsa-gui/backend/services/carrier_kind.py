@@ -36,20 +36,29 @@ PATTERNS: tuple[tuple[str, str], ...] = (
     ("heat", _word("(district)?heat(ing)?|steam|thermal|hot water|water tanks?")),
     ("cooling", _word("cool(ing|th|ant)?|chill(ed|er)?|cold")),
     (BATTERY, r"batter|\bbess\b|\bli ion\b"),
-    (ELECTRICITY,
-     r"^(ac|dc|el|elec|power|([a-z]+ )*electric(al|ity)?( (grid|network|distribution))*|[elmh]?hv|[lm]v"
-     r"|(low|medium|high) voltage)?$"),
+    (
+        ELECTRICITY,
+        r"^(ac|dc|el|elec|power|([a-z]+ )*electric(al|ity)?( (grid|network|distribution))*|[elmh]?hv|[lm]v"
+        r"|(low|medium|high) voltage)?$",
+    ),
     ("co2", r"co2|co₂"),
     ("water", _word("(waste|sea|fresh)?water") + r"|h2o|h₂o"),
-    ("fuel", r"methan|ch4|biomass|diesel|lignite|kerosene|naphtha|uranium|gasoline|"
-     + _word("(bio|syn|nat|erd)?gas|lng|lpg|waste|wood|oil|(bio|syn|e)?fuels?|(char)?coal")),
+    (
+        "fuel",
+        r"methan|ch4|biomass|diesel|lignite|kerosene|naphtha|uranium|gasoline|"
+        + _word(
+            "(bio|syn|nat|erd)?gas|lng|lpg|waste|wood|oil|(bio|syn|e)?fuels?|(char)?coal"
+        ),
+    ),
     ("material", r"\bore\b|slurry|concentrate"),
 )
 _COMPILED = tuple((kind, re.compile(pattern)) for kind, pattern in PATTERNS)
 
 
 def _text(name: object) -> str:
-    text = re.sub(r"[\s_-]+", " ", name).strip().lower() if isinstance(name, str) else ""
+    text = (
+        re.sub(r"[\s_-]+", " ", name).strip().lower() if isinstance(name, str) else ""
+    )
     return "" if text == "nan" else text
 
 
@@ -79,22 +88,34 @@ def _bus_kinds(n) -> dict[str, str | None]:
     own = n.loads["carrier"] if "carrier" in n.loads.columns else {}
     said: dict[str, set[str]] = {}
     for load, bus in n.loads["bus"].astype(str).items():
-        said.setdefault(bus, set()).add((carrier_kind(own[load]) if len(own) else None) or ELECTRICITY)
+        said.setdefault(bus, set()).add(
+            (carrier_kind(own[load]) if len(own) else None) or ELECTRICITY
+        )
     by_loads = {
         bus: _MIXED if ELECTRICITY in kinds_there else min(kinds_there)
         for bus, kinds_there in said.items()
-        if bus in kinds and not _text(buses.at[bus, "carrier"]) and kinds_there != {ELECTRICITY}}
+        if bus in kinds
+        and not _text(buses.at[bus, "carrier"])
+        and kinds_there != {ELECTRICITY}
+    }
     open_ = unknown | set(by_loads)
     if not open_:
         return kinds
-    imports = n.links[n.links["eh_role"].astype(str).str.strip() == "grid_import"] \
-        if "eh_role" in n.links.columns else n.links.iloc[:0]
+    imports = (
+        n.links[n.links["eh_role"].astype(str).str.strip() == "grid_import"]
+        if "eh_role" in n.links.columns
+        else n.links.iloc[:0]
+    )
     joined: dict[str, set[str]] = {}
     for branches in (n.lines, n.transformers, imports):
-        for a, b in zip(branches["bus0"].astype(str), branches["bus1"].astype(str), strict=True):
+        for a, b in zip(
+            branches["bus0"].astype(str), branches["bus1"].astype(str), strict=True
+        ):
             joined.setdefault(a, set()).add(b)
             joined.setdefault(b, set()).add(a)
-    reached = [bus for bus in joined if kinds.get(bus) == ELECTRICITY and bus not in open_]
+    reached = [
+        bus for bus in joined if kinds.get(bus) == ELECTRICITY and bus not in open_
+    ]
     while reached:
         for bus in joined[reached.pop()] & open_:
             kinds[bus] = ELECTRICITY
@@ -131,7 +152,9 @@ def electric_loads(n, *, certain: bool = False) -> list[str]:
 def demand_buses(n) -> set[str]:
     """The buses whose unserved energy is electric: `electric_buses`, and any other with an electric load."""
     electric = set(electric_loads(n))
-    return electric_buses(n) | {str(b) for load, b in n.loads["bus"].items() if str(load) in electric}
+    return electric_buses(n) | {
+        str(b) for load, b in n.loads["bus"].items() if str(load) in electric
+    }
 
 
 def unknown_bus_carriers(n) -> dict[str, list[str]]:
@@ -150,6 +173,7 @@ _BEFORE = frozenset({"", "ac", "electricity", "electric", "electrical", "el"})
 def reads_differently(n) -> bool:
     """Whether a result from before E1-46 may have left out a bus or a load that counts today, or the
     other way round."""
+
     def before(name) -> bool:
         return (str(name).strip().lower() if name is not None else "") in _BEFORE
 
@@ -161,5 +185,10 @@ def reads_differently(n) -> bool:
     own = n.loads["carrier"] if "carrier" in n.loads.columns else {}
     return any(
         (str(bus) in was) != (str(load) in loads)
-        or (bool(len(own)) and _text(own[load]) != "" and before(own[load]) != (str(load) in loads))
-        for load, bus in n.loads["bus"].items())
+        or (
+            bool(len(own))
+            and _text(own[load]) != ""
+            and before(own[load]) != (str(load) in loads)
+        )
+        for load, bus in n.loads["bus"].items()
+    )

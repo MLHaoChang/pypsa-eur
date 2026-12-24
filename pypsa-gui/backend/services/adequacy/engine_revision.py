@@ -62,7 +62,8 @@ def outdated(record, n=None) -> bool:
     if _older_than(made_with, 5) and n is not None and _loads_read_differently(n):
         return True
     if _older_than(made_with, 4) and (
-            _may_have_passed(record["report"]) or _has_critical_feeders(record["report"])):
+        _may_have_passed(record["report"]) or _has_critical_feeders(record["report"])
+    ):
         return True
     return _older_than(made_with, 2) and not _unaffected(n)
 

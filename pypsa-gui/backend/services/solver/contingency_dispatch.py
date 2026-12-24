@@ -162,9 +162,7 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
     if missing:
         out.append(f"critical_loads: not in the network: {missing}")
     electric = set(electric_loads(n))
-    off = sorted(
-        x for x in loads if x in n.loads.index and str(x) not in electric
-    )
+    off = sorted(x for x in loads if x in n.loads.index and str(x) not in electric)
     if off:
         out.append(f"critical_loads: not on an electrical bus: {off}")
     inactive = sorted(
