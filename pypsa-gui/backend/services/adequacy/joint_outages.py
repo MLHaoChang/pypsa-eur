@@ -30,7 +30,8 @@ losses of a feeder on the way to such a bus (E4-34).
 With a fuel tank (E4-43, ``_WithTank``) an hour is short only if it is with fuel
 at hand, or if the tank is empty in it. For that, its units have burnt a full tank
 since the last delivery, so within the delivery time: the chance is at most what
-they burn in it on average over what the tank holds.
+they burn in it on average over what the tank holds. A tank that can never run
+empty (``fuel_tank.lasts``) adds nothing.
 """
 
 from __future__ import annotations
@@ -39,6 +40,8 @@ import math
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+
+from services.adequacy.fuel_tank import lasts
 
 #: The chance that ``unfavourable_end`` is too low, over all periods and all
 #: moments a run may stop at.
@@ -543,7 +546,7 @@ def figures(
         whole = np.array([w.sum(), (w * load[span]).sum()])
         exact, worst = np.zeros(2), np.zeros(2)
         for share, planned in states:
-            if inputs.tank is None:
+            if inputs.tank is None or lasts(inputs):
                 period = _Period(inputs, areas, span, planned)
             else:
                 past = [p for _, p in states] if len(states) > 1 else ()

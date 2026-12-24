@@ -17,7 +17,7 @@ from dataclasses import replace
 import numpy as np
 
 from services.adequacy import fuel_source as FS  # noqa: N812
-from services.adequacy.fuel_tank import Tank
+from services.adequacy.fuel_tank import ASSUMED_H, Tank, full_burn
 
 NAME = "fuel tank"
 
@@ -142,14 +142,17 @@ def apply(n, inputs, scope):
     else:
         return replace(inputs, fuel_why=NO_DELIVERY)
     inputs = _drawn(n, inputs)
+    on_tank = tuple(
+        (u.name, FS.efficiency_of(n, u.name)[0])
+        for u in inputs.units
+        if _on_tank(n, u.name)
+    )
+    if size_assumed:
+        size = max(size, ASSUMED_H * full_burn(inputs, on_tank))
     tank = Tank(
         NAME,
         size,
-        tuple(
-            (u.name, FS.efficiency_of(n, u.name)[0])
-            for u in inputs.units
-            if _on_tank(n, u.name)
-        ),
+        on_tank,
         # A delivery within the hour comes at the end of it.
         max(hours, 1.0),
         size_assumed=size_assumed,

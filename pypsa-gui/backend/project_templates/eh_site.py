@@ -377,9 +377,10 @@ def fuel_tank_mwh(p: dict) -> float | None:
     """MWh of diesel that run the standing gensets at their rating for 72 h, or the critical load of the last stage
     where that is more (the plan then builds the gensets for it), rounded up to 10. None for a site on gas.
 
-    72 h: BBK, Praxis im Bevoelkerungsschutz 13, p. 17, and a size on the makers' lists (Kohler G6-141, "full load
-    standby operation of up to 72 hours"). At full power where the load is not known: Schedel, Brandwacht 3 (Bavarian
-    fire service), pp. 100-104. It is assumed, does not follow later edits, and is no statement about a real tank."""
+    Usable fuel. 72 h: BBK, Praxis im Bevoelkerungsschutz 13, 2nd ed. 2019, p. 17, and a size on the makers' lists (Kohler G6-141, "full load
+    standby operation of up to 72 hours"). At full power where the load is not known: Schedel, Brandwacht 3/2024 (Bavarian
+    fire service), pp. 100-104. The MWh of diesel per MWh is the app's own default (``fuel_source.default_efficiency``). It is
+    assumed and no statement about a real tank; the simulation adds the gensets a plan builds (``site_fuel.apply``)."""
     from services.adequacy.fuel_source import default_efficiency
 
     g = p["existing"]["gensets"]
@@ -1013,9 +1014,11 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
             *([{"item": "fuel tank and delivery",
                 "value": f"{tank:g} MWh of diesel ({tank / 10:g} m³), full again {DELIVERY_H:g} h after an order",
                 "source": "assumed",
-                "note": "72 h at the rating of the standing generators, or at the last stage's critical load where "
-                        "that is more (BBK, Praxis im Bevölkerungsschutz 13, p. 17; Kohler G6-141 lists 72 h at full "
-                        "load); it does not follow later edits; enter the size of your own tank"}]
+                "note": "usable fuel for 72 h at the rating of the standing generators, or at the last stage's "
+                        "critical load where that is more (BBK, Praxis im Bevölkerungsschutz 13, 2nd ed. 2019, p. 17; "
+                        "Kohler G6-141 lists 72 h at full load; fuel per MWh is the app's default); the simulation "
+                        "counts 72 h for the generators a plan adds too; the cost has no tank in it; enter the "
+                        "usable size of your own tank"}]
                if (tank := fuel_tank_mwh(p)) and island_scenarios(p) else []),
             *([_pv_ledger_row()] if p["candidates"]["pv"]["enabled"] else []),
             {"item": "fault level at the PoC", "value": f"{p['fault_level_mva']:g} MVA",

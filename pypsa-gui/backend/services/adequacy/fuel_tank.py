@@ -77,6 +77,13 @@ ENDLESS = (
 )
 #: What a met goal rests on then, on every surface that shows the verdict.
 IF_LASTS = "if the fuel lasts through every outage"
+#: Hours at full power of all its units that a tank holds whose size nobody
+#: entered (BBK, Praxis im Bevölkerungsschutz 13, 2nd ed. 2019, p. 17).
+ASSUMED_H = 72.0
+ASSUMED_SIZE = (
+    f"Nobody entered the tank's size, so it holds at least what all gensets on it burn in "
+    f"{ASSUMED_H:g} h at full power, those the plan adds included. The cost has no tank in it."
+)
 #: How a tank is followed, for the result.
 RULES = (
     "The tank starts full. The first fuel burnt from a full tank orders a delivery, "
@@ -97,6 +104,31 @@ def fuel_units(n, units) -> tuple:
         [*(u.name for u in units), *map(str, must_take_generators(n))]
     )
     return tuple(x for x in names if x in carrier.index and fuel_kind(carrier[x]))
+
+
+def full_burn(inputs, on_tank) -> float:
+    """MW of fuel that the units ``on_tank`` (as ``Tank.units``) burn at most, all
+    of them running at full power in the period where they are largest."""
+
+    def most(series):
+        return 1.0 if series is None else float(np.max(series, initial=0.0))
+
+    burns = dict(on_tank)
+    return sum(
+        (u.capacity_mw if u.capacity_series is None else most(u.capacity_series))
+        * most(u.profile)
+        / burns[u.name]
+        for u in inputs.units
+        if u.name in burns
+    )
+
+
+def lasts(inputs) -> bool:
+    """Whether the tank can never run empty: it holds the fuel that all its units
+    burn at full power until the delivery that the first of it ordered."""
+    tank = inputs.tank
+    need = full_burn(inputs, tank.units) * math.ceil(tank.delivery_h)
+    return need <= tank.fuel_mwh * (1.0 + 1e-9)
 
 
 def endless(inputs) -> list:
@@ -193,6 +225,8 @@ def with_fuel(warning: str, inputs) -> str:
         said.append(
             f"It follows the site's fuel tank: {_tank_words(tank)}. {' '.join(RULES)}"
         )
+        if tank.size_assumed:
+            said.append(ASSUMED_SIZE)
         if tank.charges and inputs.storage:
             said.append("The gensets also run to charge the batteries.")
     if endless(inputs):
@@ -213,8 +247,8 @@ def goal_note(status: str, inputs) -> str:
     tank = inputs.tank
     if status == "unreachable" and tank:
         return (
-            f" The fuel tank ({tank.fuel_mwh:,.0f} MWh, a delivery in {tank.delivery_h:g} h) "
-            "is counted; with a larger tank or faster deliveries the goal may be within reach."
+            f" The fuel tank ({_tank_words(tank)}) is counted; with a larger tank or faster "
+            "deliveries the goal may be within reach."
         )
     rests = only_if(inputs) if status == "met" else ""
     return f" It meets the goal only {rests}." if rests else ""

@@ -791,7 +791,8 @@ def test_the_weeks_before_may_have_had_the_grid_out_for_maintenance():
     out[108:] = True
     inputs = _site(
         H=168,
-        units=(_unit(GRID, 10.0, q=0.001), _unit(GENSET, 10.0)),
+        # 100 MW of gensets: at full power the tank would not last 72 h.
+        units=(_unit(GRID, 10.0, q=0.001), _unit(GENSET, 100.0)),
         tank=_tank(5000.0),
         weights=52.0,
     )
@@ -806,7 +807,8 @@ def test_the_weeks_before_may_have_had_the_grid_out_for_maintenance():
 
 
 def test_a_large_tank_costs_next_to_nothing_and_none_costs_nothing():
-    units = (_unit(GRID, 10.0, q=0.001), _unit(GENSET, 10.0, q=0.02))
+    # 1e7 MW of gensets: at full power even the large tank would not last 72 h.
+    units = (_unit(GRID, 10.0, q=0.001), _unit(GENSET, 1e7, q=0.02))
     inputs = _site(H=8760, units=units)
     [endless] = J.figures(inputs)
     [large] = J.figures(dataclasses.replace(inputs, tank=_tank(1e9)))
@@ -856,7 +858,8 @@ def test_the_highest_chance_to_be_out_never_rises_with_time(q, mttr):
 
 
 def test_the_hours_of_a_week_know_the_week_before():
-    units = (_unit(GRID, 10.0, q=0.01), _unit(GENSET, 10.0))
+    # 100 MW of gensets: at full power the tank would not last 72 h.
+    units = (_unit(GRID, 10.0, q=0.01), _unit(GENSET, 100.0))
     week = _site(H=168, units=units, tank=_tank(2000.0), weights=52.0)
     [upper] = J.figures(week)
     # 72 h and the hour itself at 1 % x 25 MW over 2000 MWh, in every hour.
@@ -1067,6 +1070,52 @@ def test_rare_outages_are_not_judged_all_at_once_with_a_tank():
 
 
 # ── what the fuel leaves open ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "out, delivery, short",
+    [
+        # GK A2: 72 h of fuel at 10 MW.
+        ([(10, 81)], 72.0, 0.0),
+        ([(10, 110)], 72.0, 0.0),
+        ([(10, 110)], 96.0, 24.0),
+        # Two of 48 h, 10 h apart, no refill in between.
+        ([(10, 58), (68, 116)], 120.0, 24.0),
+        ([(10, 58), (68, 116)], 72.0, 0.0),
+    ],
+)
+def test_a_tank_for_72_h_at_full_power(out, delivery, short):
+    from services.adequacy.fuel_tank import lasts
+
+    inputs = _site(out=out, tank=_tank(72.0 * 10.0 / 0.4, delivery=delivery))
+    assert lasts(inputs) is (delivery == 72.0)
+    assert mc.simulate(inputs, draws=1, seed=0)[0].sum() == short
+
+
+def test_a_tank_that_cannot_run_empty_leaves_the_upper_bound_alone():
+    kw = {"units": (_unit(GRID, 10.0, 0.01, 20.0), _unit(GENSET, 10.0, 0.05, 30.0))}
+    holds = 72.0 * 10.0 / 0.4
+    full, less, none = (
+        J.figures(_site(tank=t, **kw))[0]
+        for t in (_tank(holds), _tank(holds - 1.0), None)
+    )
+    assert np.array_equal(full, none) and np.all(less > none)
+
+
+@pytest.mark.parametrize(
+    "unit, burns",
+    [
+        ({}, 25.0),
+        ({"profile": np.array([0.5, 0.8])}, 20.0),
+        ({"capacity_series": np.array([0.0, 20.0])}, 50.0),
+    ],
+)
+def test_the_most_fuel_a_genset_burns(unit, burns):
+    from services.adequacy.fuel_tank import full_burn
+
+    genset = dataclasses.replace(_unit(GENSET, 10.0), **unit)
+    inputs = _site(H=2, units=(_unit(GRID, 10.0), genset))
+    assert full_burn(inputs, ((GENSET, 0.4),)) == pytest.approx(burns)
 
 
 @pytest.mark.parametrize("assumed", [{}, {"size_assumed": True}])

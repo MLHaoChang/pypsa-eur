@@ -152,9 +152,29 @@ def test_a_genset_drawn_for_the_tank_is_no_longer_netted_out_of_the_load(tmp_pat
     assert "diesel_2" not in inputs.vre_profiles
 
 
-def test_the_template_s_own_size_is_assumed(tmp_path):
-    tank = _applied(_site(), _project(tmp_path))[0].tank
-    assert (tank.fuel_mwh, tank.size_assumed) == (570.0, True)
+@pytest.mark.parametrize("built", [0.0, 6.0])
+def test_an_assumed_tank_holds_72_h_at_full_power_of_every_genset_on_it(
+    tmp_path, built
+):
+    """GK A2: also of the gensets the plan adds; an entered size stays as it is."""
+    n = _site()
+    gensets = ["diesel_1", "diesel_2", "diesel_3"]
+    n.generators.loc[gensets, "p_nom"] = [2.0, 2.0, 2.0 + built]
+    inputs, _ = _applied(n, _project(tmp_path))
+    mwh = 72.0 * (6.0 + built) / 0.4
+    assert inputs.tank.size_assumed
+    assert inputs.tank.fuel_mwh == pytest.approx(mwh)
+    assert "at full power" in fuel_tank.with_fuel("", inputs)
+    # What it holds, it holds for any delivery that takes no longer.
+    assert fuel_tank.lasts(inputs)
+    own = _applied(n, _project(tmp_path, fuel_tank_mwh=(570.0, OWN)))[0]
+    assert own.tank.fuel_mwh == 570.0 and not fuel_tank.lasts(own)
+    assert "at full power" not in fuel_tank.with_fuel("", own)
+
+
+def test_a_larger_assumed_size_stays(tmp_path):
+    project = _project(tmp_path, fuel_tank_mwh=(9999.0, "assumed"))
+    assert _applied(_site(), project)[0].tank.fuel_mwh == 9999.0
 
 
 def test_without_a_size_the_fuel_stays_endless(tmp_path):
@@ -224,7 +244,7 @@ def test_the_simulation_s_own_missed_goal_names_the_assumed_tank(
     n = _network()  # 24 h; short for about 4.6 h with endless fuel
     n.generators["carrier"], n.generators["efficiency"] = "diesel", 0.4
     install_network(n)
-    said = {"fuel_tank_mwh": (100.0, True), "fuel_delivery_h": (72.0, False)}
+    said = {"fuel_tank_mwh": (100.0, False), "fuel_delivery_h": (72.0, True)}
     monkeypatch.setattr(site_fuel, "entered", lambda project_dir: said)
     _set_goal(target_lole_h=hours * 365.0)
     r = client.post(
@@ -234,7 +254,7 @@ def test_the_simulation_s_own_missed_goal_names_the_assumed_tank(
     result = _poll(client)["result"]
     assert result["metrics"]["lole_hours"] > 20.0
     assert result["goal"]["verdict"] == "miss"
-    held = "Enter the size of your tank" in result["goal"].get("held", "")
+    held = "Enter how long a delivery takes" in result["goal"].get("held", "")
     assert held == on_the_tank
 
 
@@ -275,7 +295,7 @@ def test_the_loops_record_the_tank_they_followed(
     fuel = L._poll(client)["fuel"]
     if said:
         assert (fuel["tank_mwh"], fuel["tank_assumed"], fuel["delivery_h"]) == (
-            100.0,
+            pytest.approx(72.0 * n.generators.p_nom.sum() / 0.4),
             True,
             72.0,
         )
