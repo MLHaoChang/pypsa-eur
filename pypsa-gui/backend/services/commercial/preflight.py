@@ -77,7 +77,7 @@ import pandas as pd
 
 from services.commercial import lp_bindings as _lp
 from services.commercial.contracts import is_financial_ppa
-from services.period_utils import in_service_ever
+from services.period_utils import active_assets
 
 _SETTLE_H = {"15min": 0.25, "30min": 0.5, "h": 1.0}
 # Steps longer than this are gaps between sampled stretches (representative
@@ -499,7 +499,7 @@ def _materialised_loops(n, cfg, adders, price) -> int:
     return int((gain > _GAIN_EPS).sum())
 
 
-def _returning_buses(n, cfg, site: set[str]) -> set[str]:
+def _returning_buses(n, cfg, site: set[str], period=None) -> set[str]:
     """The site buses (behind the meter) that electricity can reach AND come
     back from: reachable from an electric site bus (`lp_bindings.
     _electric_bus_test`) along the flow directions, and able to reach one.
@@ -521,11 +521,11 @@ def _returning_buses(n, cfg, site: set[str]) -> set[str]:
             back.setdefault(b, set()).add(a)
 
     for comp, cls in (("lines", "Line"), ("transformers", "Transformer")):
-        df = getattr(n, comp)[in_service_ever(n, cls)]
+        df = getattr(n, comp)[active_assets(n, cls, period)]
         for b0, b1 in zip(df["bus0"].astype(str), df["bus1"].astype(str)):
             edge(b0, b1)
             edge(b1, b0)
-    links = n.links[in_service_ever(n, "Link")]
+    links = n.links[active_assets(n, "Link", period)]
     for name in links.index:
         if name in meter:
             continue
@@ -570,8 +570,8 @@ def _materialised_cross_interval(n, cfg, adders, price):
     the import Link's efficiency read at the IMPORT snapshot (review round 1,
     item 2). Interval order is not checked (a cyclic state of charge makes it
     irrelevant; an acyclic one only narrows the gain)."""
-    site, _bypass = _lp._meter_sides(n, cfg)
-    store = _site_storage(n, _returning_buses(n, cfg, site))
+    returning = set().union(*(_returning_buses(n, cfg, site, p) for p, site in _lp.sites(n, cfg).items()))
+    store = _site_storage(n, returning)
     if store is None:
         return None
     name, eta = store

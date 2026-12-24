@@ -531,13 +531,18 @@ def same_party(a: str | None, b: str | None) -> bool:
 def _meter_sides(n, cfg: CommercialConfig, period=None, *, idle: bool = False) -> tuple[set[str], set[str]]:
     """(site-side buses, grid-side buses reached from them). The search runs
     from the import members' site side (bus1) over the lines, transformers and
-    Links in service in `period` (without one: in any) other than the meter's;
+    Links in service in `period` other than the meter's; without a period, what
+    the searches of all periods find together, never one over their branches together;
     the meter's grid side (import members' bus0, the export Link's bus1) is
     never entered (review 2.2c round 2 #2). A grid-side bus the search reaches
     is a connection that bypasses the meter. `idle`: also over the branches
     that take no part in the plan, as before E1-55."""
     from services.commercial.participants import branch_edges, in_service_branches
+    from services.period_utils import is_multi_period
 
+    if period is None and not idle and is_multi_period(n):
+        each = [_meter_sides(n, cfg, p) for p in n.investment_periods]
+        return set().union(*(s for s, _ in each)), set().union(*(b for _, b in each))
     meter = set(import_links(cfg)) | ({cfg.export_link} if cfg.export_link else set())
     starts = [str(n.links.at[m, "bus1"]) for m in import_links(cfg) if m in n.links.index]
     grid = {str(n.links.at[m, "bus0"]) for m in import_links(cfg) if m in n.links.index}
@@ -675,7 +680,16 @@ def _converting_links(n, cfg: CommercialConfig, period=None) -> dict[str, tuple[
     The ports summed are ALL its electric site-side ports: the output is net
     of an electric input on the converter itself (an engine's auxiliary
     draw, `efficiency2 < 0` on the site bus) — that draw is consumption, not
-    an origin."""
+    an origin. Without a period: those of any period, with all their ports."""
+    from services.period_utils import is_multi_period
+
+    if period is None and is_multi_period(n):
+        whole: dict[str, tuple[list[int], bool]] = {}
+        for p in n.investment_periods:
+            for link, (ports, mixed) in _converting_links(n, cfg, p).items():
+                had, was = whole.get(link, ([], False))
+                whole[link] = (sorted({*had, *ports}), mixed or was)
+        return whole
     seen, _ = _meter_sides(n, cfg, period)
     meter = set(import_links(cfg)) | ({cfg.export_link} if cfg.export_link else set())
     electric = _electric_bus_test(n, cfg)

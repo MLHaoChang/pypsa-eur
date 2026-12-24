@@ -1248,16 +1248,16 @@ def classify_buses(n, commercial: CommercialConfig) -> MeterSides:
 
 
 def in_service_branches(n, keep=(), period=None):
-    """``n``'s Lines, Transformers and Links in service in `period`, without one in any, and the Links `keep` (the
+    """``n``'s Lines, Transformers and Links in service in `period` (None on a flat network), and the Links `keep` (the
     meter's) in every case: what `classify_buses` and `branch_edges` read of a network (E1-55). The value-flow
     templates read all branches, for who owns an asset does not follow a switch."""
-    from services.period_utils import active_assets, in_service_ever
+    from services.period_utils import active_assets
 
     def frame(cls, attr):
         df = getattr(n, attr)
         if df.empty:
             return df
-        on = in_service_ever(n, cls) if period is None else active_assets(n, cls, period)
+        on = active_assets(n, cls, period)
         return df[on | df.index.isin(keep)] if cls == "Link" else df[on]
 
     return SimpleNamespace(lines=frame("Line", "lines"), transformers=frame("Transformer", "transformers"),
@@ -1265,10 +1265,17 @@ def in_service_branches(n, keep=(), period=None):
 
 
 def meter_sides(n, commercial: CommercialConfig) -> MeterSides:
-    """`classify_buses` over the branches that are in service: the sides the results go by."""
+    """`classify_buses` over the branches that are in service: the sides the results go by. Over several periods a
+    bus is on the site side if it is there in any of them."""
     from services.commercial import lp_bindings as _lp
+    from services.period_utils import is_multi_period
 
-    return classify_buses(in_service_branches(n, [*_lp.import_links(commercial), commercial.export_link]), commercial)
+    meter = [*_lp.import_links(commercial), commercial.export_link]
+    each = [classify_buses(in_service_branches(n, meter, p), commercial)
+            for p in (n.investment_periods if is_multi_period(n) else [None])]
+    site = set().union(*(s.site for s in each))
+    return MeterSides(site=site, grid=set().union(*(s.grid for s in each)) - site,
+                      bypass=set().union(*(s.bypass for s in each)), meter_links=set().union(*(s.meter_links for s in each)))
 
 
 def asset_side(n, component: str, name: str, sides: MeterSides) -> tuple[str, list[str]]:

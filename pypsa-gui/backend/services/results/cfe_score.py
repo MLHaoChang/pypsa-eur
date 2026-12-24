@@ -263,9 +263,10 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
     for l in loads:
         if served is not None and l in served.columns:
             col = served[l].reindex(sns).to_numpy(dtype=float)
-            if np.isnan(col).any():
+            unknown = np.isnan(col) & d.at(l)
+            if unknown.any():
                 flags.append(f"load_not_established:{l}")   # never a silent 0 (F12)
-                load_nan |= np.isnan(col) & d.at(l)
+                load_nan |= unknown
             load_mw += np.where(d.at(l), np.nan_to_num(col), 0.0)
         else:
             ps = _frame(n, "loads_t", "p_set")

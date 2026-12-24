@@ -269,14 +269,6 @@ def active_assets(n, component: str, period=None) -> pd.Series:
     return in_service(c.static, period, min(n.investment_periods), assumed_life(n)) & on
 
 
-def in_service_ever(n, component: str) -> pd.Series:
-    """Which assets take part in the plan: `active_assets` of any of its periods."""
-    out = active_assets(n, component)
-    if is_multi_period(n) and len(n.investment_periods):
-        out = pd.concat([active_assets(n, component, p) for p in n.investment_periods], axis=1).any(axis=1)
-    return out
-
-
 def _read_otherwise(n):
     """``(frame, names)`` of the assets that PyPSA's own rule has in service in other periods than the solve does."""
     periods = [int(p) for p in n.investment_periods] if is_multi_period(n) else []

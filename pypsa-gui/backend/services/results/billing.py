@@ -208,7 +208,8 @@ def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
             dsr=(cut_frame(dsr_frame), dsr_flags),
             storage_discharge=cut_frame(raw["storage_discharge"]),
             link_output=cut_frame(raw["link_output"]),
-            site_party=cfg.site_party, site_generators=_lp.site_generators(n, cfg, p),
+            # None behind the meter in this period: those of the others, which make 0 there (`at_site`).
+            site_party=cfg.site_party, site_generators=_lp.site_generators(n, cfg, p) or _lp.site_generators(n, cfg),
             site_link_generation=cut_frame(site_links) if not site_links.empty else None)
         away = [g for g, there in behind.items() if g in inputs.generators.columns and not there[sel].any()]
         gone = [k for k in site_links.columns if k in inputs.link_output.columns
