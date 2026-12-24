@@ -44,3 +44,5 @@ Tests: case after the click = the design's list by unit and year, to the euro; t
 - #3397 @62b428d3 (branch claude/integrated-design-use): the button; reviews asked of UX, GK app, Security, second pass.
 - With the next push: `_budget` in take.py names a unit without a price twice (`names = [*unpriced, *no_price]`: drop doubles).
 - #3313 is merged (batch 28, master d9a21851).
+- #3384 @84b4593a: GK app, FINANCE, SECURITY OK. #3397 @3f86371f: UX's four asks and finance's double name done; renewals asked.
+- With the next push (Security's two suggestions, optional): a JSON file that is no valid settings or is nested very deeply is told, not a general error (`_island_settings`, `_documents`, `_in_3d`; `RecursionError`); `apply_undo` keeps the step on every kind of error.
