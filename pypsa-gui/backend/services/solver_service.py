@@ -796,13 +796,13 @@ def build_lp_chain(network, config, log_queue):
     extra_fn = _wrap_with_reserve_products(network, extra_fn, config, log_queue=log_queue)
     # Curtailable data-centre load (DC-07 S2): the duration's energy-proxy rows. No-op when off.
     extra_fn = _dc_curtailment._wrap_with_dc_curtailment(network, extra_fn, log_queue=log_queue)
-    # CO2 limit goal (DC review 02): rebuild its cap rows so a generator with a per-snapshot
-    # intensity (services.co2_override) counts at it. No-op when off.
-    extra_fn = _co2_cap.wrap_lp(network, extra_fn, config, log_queue=log_queue)
     # Connection schedule in MW on a link the solve sizes (E8-12). No-op without a schedule.
     from services.adequacy import energization
 
     extra_fn = energization.wrap_lp(network, extra_fn)
+    # CO2 limit goal (DC review 02): rebuild its cap rows so a generator with a per-snapshot
+    # intensity (services.co2_override) counts at it. No-op when off.
+    extra_fn = _co2_cap.wrap_lp(network, extra_fn, config, log_queue=log_queue)
     # Edge Investment Case LP-level commercial terms (peaks, ratchets,
     # tiers, group caps; spec §5.1). After the reserve margin, before the
     # objective scale, which must stay last.

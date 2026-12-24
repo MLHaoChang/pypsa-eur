@@ -559,12 +559,11 @@ def cost_split(n, cfg) -> dict:
     objective = getattr(n, "objective", None)
     if objective is None or not math.isfinite(float(objective)):
         raise FirmPowerRefusal("the cost split needs a solved network (no objective)")
-    from services.solver.periodized_costs import (
-        periodized_capital_costs,
-        statistics_view,
-    )
+    from services.solver.periodized_costs import periodized_capital_costs
 
     fixed_cost = periodized_capital_costs(n, cfg)
+    from services.solver.periodized_costs import statistics_view
+
     opex = statistics_view(n).statistics.opex(groupby=["name"])
     opex_of = {
         (str(c), str(a)): float(v)
