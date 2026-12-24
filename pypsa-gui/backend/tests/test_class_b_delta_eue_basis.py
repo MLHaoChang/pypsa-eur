@@ -327,6 +327,7 @@ def test_the_study_route_marks_a_saved_report_as_the_report_route_does(client):
     from services.pypsa_service import PyPSAService
 
     ctx = PyPSAService.get_active_context()
+    ctx.adoptable = True  # for the session under test
     ctx.solver_state["eh_study"] = {
         "status": "done",
         "report": {
