@@ -318,10 +318,16 @@ def test_maintenance_of_a_unit_whose_size_changes():
     x = replace(x, planned_out=windows)
     assert _simulated_with(x, "b") == 4
     assert 4 <= _one(x) <= 5
-    # Cut off with the unit in a pocket of its own, the pocket is short in each window
-    # too, beside those of the hub.
+
+
+def test_maintenance_of_a_unit_in_a_pocket():
+    """Cut off, the pocket is short in each window of its own unit, beside the hub."""
+    x = replace(
+        _inputs([_unit("own", 10.0), _unit("b", 10.0)], **YEAR),
+        planned_out=((0, _windows(50, 120, 200, 300)),),
+    )
     feeders = (("feeder", 0.0, 50.0),)
-    pocket = PocketSpec("it", feeders, np.full(8760, 10.0), units=("ct",))
+    pocket = PocketSpec("it", feeders, np.full(8760, 10.0), units=("own",))
     assert _one(replace(x, pockets=(pocket,))) >= 2 * 4
 
 
