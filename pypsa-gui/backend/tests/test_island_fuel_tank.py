@@ -592,3 +592,27 @@ def test_the_run_has_no_evidence_from_an_assumed_tank(monkeypatch):
     assert isinstance(found, R.NoEvidence)
     assert "Reached, if the tank holds 600 MWh (assumed)" in str(vars(found))
     assert not isinstance(said(fuel_tank_mwh=600.0), R.NoEvidence)
+
+
+@pytest.mark.live_solve
+def test_an_assumed_tank_counts_where_the_spare_genset_is_the_one_on_it():
+    """With the genset of the sized store out, only the assumed tank is left: the answer rests on it."""
+    n = _sized_store_beside("diesel")
+    island = _island(n, fuel_tank_mwh=900.0, tank_source="assumed", k=1)
+    extra = I.island_extra_functionality(island)
+    assert n.optimize(solver_name="highs", extra_functionality=extra) == (
+        "ok",
+        "optimal",
+    )
+    said = I.fuel_if_assumed({"fuel": n._island_facts["fuel"]})
+    assert said and said.startswith("Reached, if the tank holds 900 MWh (assumed)")
+
+
+@pytest.mark.live_solve
+def test_a_site_that_needs_only_the_pipeline_names_no_tank():
+    """The diesel's assumed 60 MWh neither help nor harm: the pipeline is what nobody stated."""
+    n = _net(("g0", "diesel", 12.0, 0.4), ("g1", "gas", 12.0, 0.4))
+    _, facts = _facts(n, fuel_tank_mwh=60.0, tank_source="assumed")
+    assert facts["fuel"]["status"] == "not checked"
+    assert facts["fuel"]["buses"][I.SITE_PIPELINE]["status"] == "pipeline"
+    assert I.fuel_if_assumed(facts) is None
