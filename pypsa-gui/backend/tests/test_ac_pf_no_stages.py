@@ -14,6 +14,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.period_utils import has_stages
 from services.solver import solve_rules
 from services.solver_service import SolverConfig, run_simulation
 from services.validation_service import AC_PF_NO_STAGES
@@ -189,6 +190,33 @@ def test_a_stored_run_of_the_flow_alone_reads_out_of_date():
     assert solve_rules.outdated(n, SolverConfig(multi_investment_periods=True)) == ()
     flat = pypsa.Network()
     assert solve_rules.outdated(flat, SolverConfig(mode="pf")) == ()
+
+
+def test_only_a_stored_flow_of_a_staged_project_is_taken_out():
+    from services.ac_pf_service import without_staged_flow
+
+    flow = {"ac_pf_results": {"x": 1}}
+    n = staged_lines()
+    assert without_staged_flow(n, {}, False) == {}
+    assert without_staged_flow(n, flow, False)["ac_pf_results"] is None  # no table
+    n.buses_t.v_mag_pu["a"] = 1.0
+    changed = without_staged_flow(n, {}, False)  # its tables alone, no record
+    assert changed["ac_pf_error"] == AC_PF_NO_STAGES
+    assert n.buses_t.v_mag_pu.empty
+
+    flat = pypsa.Network()
+    flat.add("Bus", "a")
+    flat.buses_t.v_mag_pu["a"] = 1.0
+    assert without_staged_flow(flat, flow, False) == {}
+    assert list(flat.buses_t.v_mag_pu) == ["a"]
+
+
+def test_stages_are_read_from_the_periods_or_the_hours():
+    n = pypsa.Network()
+    assert not has_stages(n)
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], range(2)]))
+    assert has_stages(n)
+    assert has_stages(staged_lines())
 
 
 #: How a stored flow over investment periods sits in a project saved before the refusal.
