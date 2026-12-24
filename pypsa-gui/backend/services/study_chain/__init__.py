@@ -136,18 +136,18 @@ def context_probe(ctx) -> NetworkProbe:
         solve_rules.touching_in(ctx),
         solve_rules.touching_with_a_margin(ctx),
         staged(ctx),
-        _unit_sizes(ctx),
+        unit_sizes_now(ctx, getattr(ctx, "storage_dir", None)),
     )
 
 
-def _unit_sizes(ctx) -> str:
+def unit_sizes_now(ctx, project_dir) -> str:
+    """The generators' known unit sizes (``unit_sizes.pin``); a file that cannot be
+    read gives its problem, which matches no record."""
     from services.adequacy import unit_sizes
 
     state = getattr(ctx, "solver_state", None) or {}
     try:
-        of = unit_sizes.sources(
-            state.get("solver_config"), getattr(ctx, "storage_dir", None)
-        )
+        of = unit_sizes.sources(state.get("solver_config"), project_dir)
     except unit_sizes.UnitSizeError as exc:
         return str(exc)
     return unit_sizes.pin(ctx.network, of)

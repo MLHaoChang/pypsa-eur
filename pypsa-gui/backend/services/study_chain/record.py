@@ -614,7 +614,7 @@ def evaluate(
 
     ``staged``: the network has more than one investment period.
     ``unit_sizes`` (``unit_sizes.pin``): the generators' known unit sizes, which the
-    ram stage counts with (E6-23), None when they cannot be read now.
+    ram stage counts with (E6-23); None (the network is not open either) compares none.
 
     - No record and no attempt: ``not_run``. A record or attempt that does not
       validate: ``unreadable``, with the problem named.
@@ -735,11 +735,14 @@ def evaluate(
             because.append("solve_rules")
         # The diagram counts each unit of a known size; a record from before that
         # has none, and counted every generator as one unit (E6-23).
-        if group is STUDY and stage == "ram" and rec["status"] == DONE:
+        if (
+            unit_sizes is not None
+            and group is STUDY
+            and stage == "ram"
+            and rec["status"] == DONE
+        ):
             counted = rec["inputs"].get("unit_sizes")
-            if unit_sizes is None:
-                unknown = True
-            elif counted is None and unit_sizes:
+            if counted is None and unit_sizes:
                 because.append("solve_rules")
             elif (counted or "") != unit_sizes:
                 because.append("pin:unit_sizes")

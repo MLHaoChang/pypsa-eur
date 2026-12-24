@@ -45,6 +45,7 @@ user input; ``rbd_table`` is the Expert RBD table.
 from __future__ import annotations
 
 import math
+import operator
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -117,13 +118,29 @@ class Parallel:
 @dataclass(frozen=True)
 class KofN:
     """Up when ``k`` children are up, or (capacity form) when the capacity of
-    the up children reaches ``threshold_mw``. Exactly one of the two is set."""
+    the up children reaches ``threshold_mw``. Exactly one of the two is set.
+    ``partial`` (``shared_path``): inside another capacity form the block gives
+    the MW of its up children, at most ``capacity_mw``, not all or nothing. Its
+    own availability is still that of its threshold."""
 
     name: str
     children: tuple
     k: int | None = None
     threshold_mw: float | None = None
     capacity_mw: float | None = None
+    partial: bool = False
+
+
+def shared_path(name: str, units, most_mw: float) -> KofN:
+    """Units behind one step-up transformer, fuel line or link (in series with
+    it): what runs is supplied, at most ``most_mw`` (E6-23)."""
+    return KofN(
+        name,
+        tuple(units),
+        threshold_mw=most_mw,
+        capacity_mw=most_mw,
+        partial=True,
+    )
 
 
 @dataclass(frozen=True)
@@ -247,6 +264,10 @@ def _validate(b) -> None:
             raise ValueError(
                 f"k-of-n {b.name}: k={b.k} must be an integer in 1..{len(b.children)}"
             )
+        if b.partial and (b.threshold_mw is None or b.capacity_mw is None):
+            raise ValueError(
+                f"k-of-n {b.name}: a partial block needs a threshold and a capacity"
+            )
         if b.threshold_mw is not None:
             if not _finite(b.threshold_mw) or float(b.threshold_mw) <= 0.0:
                 raise ValueError(
@@ -306,18 +327,76 @@ def _weights_threshold(b: KofN) -> tuple[list[float], float]:
     return [capacity_mw(c) for c in b.children], float(b.threshold_mw)
 
 
-def _availability(b) -> float:
+def gives_part(b) -> bool:
+    """Whether the block can supply part of its MW: a ``partial`` k-of-n, or one
+    in series with its path."""
+    if isinstance(b, Series):
+        return any(gives_part(c) for c in b.children)
+    return isinstance(b, KofN) and b.partial
+
+
+def sums_parts(b) -> bool:
+    """Whether ``b`` is a capacity form over a block that ``gives_part``."""
+    return (
+        isinstance(b, KofN) and b.k is None and any(gives_part(c) for c in b.children)
+    )
+
+
+def _joined(spreads, how) -> dict[float, float]:
+    """The spread of ``how`` (sum or min) over independent spreads of MW."""
+    first, *rest = spreads
+    dist = dict(first)
+    for one in rest:
+        nxt: dict[float, float] = {}
+        for cap, p in dist.items():
+            for mw, q in one.items():
+                to = round(how(cap, mw), 9)
+                nxt[to] = nxt.get(to, 0.0) + p * q
+        dist = nxt
+    return dist
+
+
+def _spread(b, leaf=None) -> dict[float, float]:
+    """``{MW the block gives: probability}``, exact."""
+    if not gives_part(b):
+        a = _availability(b, leaf)
+        return {capacity_mw(b): a, 0.0: 1.0 - a} if capacity_mw(b) else {0.0: 1.0}
+    how = operator.add if isinstance(b, KofN) else min
+    if isinstance(b, KofN):
+        kids = [_spread(c, leaf) for c in b.children]
+    else:  # up or down as a whole, except the part that gives what it can
+        kids = [
+            _spread(c, leaf)
+            if gives_part(c)
+            else {math.inf: _availability(c, leaf), 0.0: 1.0 - _availability(c, leaf)}
+            for c in b.children
+        ]
+    most, out = capacity_mw(b), {}
+    for mw, p in _joined(kids, how).items():
+        out[min(mw, most)] = out.get(min(mw, most), 0.0) + p
+    return out
+
+
+def _leaf(b) -> float:
     if isinstance(b, Component):
         return 1.0 - float(b.q)
-    if isinstance(b, Series):
-        return math.prod(_availability(c) for c in b.children)
-    if isinstance(b, Parallel):
-        return 1.0 - math.prod(1.0 - _availability(c) for c in b.children)
-    if isinstance(b, KofN):
-        w, thr = _weights_threshold(b)
-        return _at_least([_availability(c) for c in b.children], w, thr)
     pi = mc.ctmc_stationary(standby_rates(b))
     return float(sum(pi[s] for s in SB_UP_STATES))
+
+
+def _availability(b, leaf=None) -> float:
+    """``leaf``: another availability for each component and standby block."""
+    if isinstance(b, (Component, Standby)):
+        return (leaf or _leaf)(b)
+    if isinstance(b, Series):
+        return math.prod(_availability(c, leaf) for c in b.children)
+    if isinstance(b, Parallel):
+        return 1.0 - math.prod(1.0 - _availability(c, leaf) for c in b.children)
+    if sums_parts(b):
+        given = _joined([_spread(c, leaf) for c in b.children], operator.add)
+        return sum(p for mw, p in given.items() if mw >= b.threshold_mw - MW_TOL)
+    w, thr = _weights_threshold(b)
+    return _at_least([_availability(c, leaf) for c in b.children], w, thr)
 
 
 def availability(b) -> float:
@@ -378,11 +457,32 @@ def _up_paths(b, comp_up: dict, sb_up: dict) -> np.ndarray:
         return np.logical_and.reduce(paths)
     if isinstance(b, Parallel):
         return np.logical_or.reduce(paths)
+    if sums_parts(b):
+        given = sum(_mw_paths(c, comp_up, sb_up) for c in b.children)
+        return given >= b.threshold_mw - MW_TOL
     w, thr = _weights_threshold(b)
     total = np.zeros(paths[0].shape)
     for wi, p in zip(w, paths):
         total += wi * p
     return total >= thr - MW_TOL
+
+
+def _mw_paths(b, comp_up: dict, sb_up: dict) -> np.ndarray:
+    """The MW the block gives in every hour of every draw (``_spread``)."""
+    if not gives_part(b):
+        return capacity_mw(b) * _up_paths(b, comp_up, sb_up)
+    if isinstance(b, KofN):
+        given = sum(_mw_paths(c, comp_up, sb_up) for c in b.children)
+    else:
+        given = np.minimum.reduce(
+            [
+                _mw_paths(c, comp_up, sb_up)
+                if gives_part(c)
+                else np.where(_up_paths(c, comp_up, sb_up), np.inf, 0.0)
+                for c in b.children
+            ]
+        )
+    return np.minimum(given, capacity_mw(b))
 
 
 def component_paths(
@@ -844,19 +944,13 @@ def template_rbd(n, *, balance_of_plant: bool = True, units=None) -> RBDModel:
         ]
         if not upstream:
             continue  # nothing firm behind the import: no supply through it
-        # The interface is up when the firm units behind it can fill the link
-        # (or all of them, when together they are smaller than it): a capacity
-        # k-of-n in series with the link, never all upstream units in series.
+        # The interface gives what the firm units behind it can, at most the
+        # link's MW: in series with the link, never all upstream units in series.
         up_mw = sum(c.capacity_mw for c in upstream)
         pool = (
             upstream[0]
             if len(upstream) == 1
-            else KofN(
-                f"Upstream of {name}",
-                tuple(upstream),
-                threshold_mw=min(cap, up_mw),
-                capacity_mw=min(cap, up_mw),
-            )
+            else shared_path(f"Upstream of {name}", upstream, min(cap, up_mw))
         )
         supply.append(
             Series(
@@ -889,14 +983,10 @@ def template_rbd(n, *, balance_of_plant: bool = True, units=None) -> RBDModel:
         if not behind:
             continue
         mw = min(cap, sum(u.capacity_mw for u in behind))
-        if len(behind) > 1:
-            # As on one fuel line: up when what runs carries the demand, and then
-            # counted at that. Every unit up would make many small ones look worse.
-            mw = min(mw, source_demand)
         pool = (
             behind[0]
             if len(behind) == 1
-            else KofN(f"Units on {bus}", tuple(behind), threshold_mw=mw, capacity_mw=mw)
+            else shared_path(f"Units on {bus}", behind, mw)
         )
         block = f"{bus} via {bname}"
         explicit_step_ups.append(block)
@@ -974,6 +1064,8 @@ def _kind_rule(b) -> tuple[str, str]:
     if isinstance(b, KofN):
         if b.k is not None:
             return "k-of-n", f"{b.k} of {len(b.children)}"
+        if b.partial:
+            return "k-of-n", "gives what its running units can"
         return "k-of-n", f"≥ {b.threshold_mw:.6g} MW of {len(b.children)}"
     return "standby", (
         f"1 + 1 cold standby, changeover fails {b.switch_failure_prob:.6g} per demand"
@@ -1031,7 +1123,6 @@ def rbd_table(model) -> list[dict]:
             placed = model.assumptions["balance_of_plant"]
             fuel = [
                 *(placed.get("fuel_notes") or []),
-                *(placed.get("pools_sharing_the_load") or []),
             ]
             bop_note = "; ".join(
                 [bop_note] + [f"{f['name']}: {f['reason']}" for f in fuel]

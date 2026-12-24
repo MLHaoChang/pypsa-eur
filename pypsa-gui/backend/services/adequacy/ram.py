@@ -188,6 +188,30 @@ def _standby_af(b: rbd.Standby) -> tuple[float, float]:
     return a, f
 
 
+def _parts_af(b, leaves: dict[str, tuple[float, float]]) -> tuple[float, float]:
+    """(A, f) of a block whose children can give part of their MW: each element
+    counts by what its own failure takes from the block."""
+
+    def at(name=None, value=0.0) -> float:
+        return rbd._availability(
+            b, lambda c: value if c.name == name else leaves[c.name][0]
+        )
+
+    inside = [c.name for c in _leaves(b)]
+    f = sum(
+        (at(name, 1.0) - at(name, 0.0)) * leaves[name][1]
+        for name in inside
+        if leaves[name][1] != 0.0
+    )
+    return at(), f
+
+
+def _leaves(b) -> list:
+    if isinstance(b, (rbd.Component, rbd.Standby)):
+        return [b]
+    return [x for c in b.children for x in _leaves(c)]
+
+
 def _walk(b, out: list) -> tuple[float, float]:
     """Post-order (A, f) for every block; appends (block, A, f) to ``out``."""
     if isinstance(b, rbd.Component):
@@ -196,6 +220,10 @@ def _walk(b, out: list) -> tuple[float, float]:
         a, f = _standby_af(b)
         for c in (b.primary, b.spare):
             out.append((c, *_component_af(c)))
+    elif rbd.sums_parts(b):
+        for c in b.children:
+            _walk(c, out)
+        a, f = _parts_af(b, {o.name: (a, f) for o, a, f in out})
     else:
         kids = [_walk(c, out) for c in b.children]
         avails = [k[0] for k in kids]

@@ -264,7 +264,7 @@ def test_a_goal_saved_while_ram_runs_refuses_the_ram_record(made, monkeypatch):
     table = (d / BC.RAM_FILE).read_bytes()
     built = rbd.template_rbd
 
-    def diagram(n):
+    def diagram(n, **_):
         _set_setting(d, "availability", 87.6)  # a Goal save while RAM runs
         return built(n)
 
@@ -290,7 +290,7 @@ def test_a_refused_first_record_leaves_no_table(made, monkeypatch):
     _set_setting(d, "availability", 8.76)
     built = rbd.template_rbd
 
-    def diagram(n):
+    def diagram(n, **_):
         _set_setting(d, "availability", 87.6)
         return built(n)
 
@@ -327,7 +327,7 @@ def test_settings_saved_after_the_fork_loaded_refuse_planning(made, monkeypatch)
     d = made.dirs[0]
     _set_setting(d, "availability", 8.76)  # so the RAM stage reaches its diagram
 
-    def diagram(n):
+    def diagram(n, **_):
         _set_setting(d, "co2", 7000.0)
         raise ValueError("no diagram")
 

@@ -331,10 +331,10 @@ def _up(grid, fuel, units, demand):
 @pytest.mark.parametrize("grid_mw, demand", [(39.8, 51.5), (30.0, 45.0), (5.0, 42.0)])
 def test_units_on_one_fuel_line_too_small_alone_count_beside_the_grid(grid_mw, demand):
     """Four units of 10 MW: the grid leaves over what two of them carry, and one unit
-    out is not a site outage. Exact here: neither supply can do without the other."""
+    out is not a site outage."""
     units = [_unit(f"u{i}", 0.03, 10.0) for i in range(4)]
     fuel, grid = _unit("fuel", 0.001, 0.0), _unit("grid", 0.002, grid_mw)
-    pool = bop.fuel_pool(fuel, units, demand, "Fuel", [grid])
+    pool = bop.fuel_pool(fuel, units, demand, "Fuel")
     got = rbd.availability(KofN("supply", (grid, pool), threshold_mw=demand))
     assert got == pytest.approx(_up(grid, fuel, units, demand), abs=1e-12)
 
@@ -359,76 +359,58 @@ def test_the_data_centre_diagram_by_hand():
 
 
 @pytest.mark.parametrize(
-    "new, hours", [(0, 39.14), (12, 38.7), (20, 38.7), (36.7, 38.7)]
+    "new, hours", [(0, 39.14), (12, 23.6), (20, 23.6), (36.7, 21.7)]
 )
 def test_a_further_unit_never_makes_the_data_centre_worse(new, hours):
-    """GK A2's four rows, balance of plant included. Counting every state gives 39.1,
-    23.6, 23.6 and 21.7 h: the figure is safe, and the diagram says it can be too high."""
+    """GK A2's four rows, balance of plant included, counted over every state."""
     n = T.BUILDERS["eh_datacenter"]()
     n.generators.loc["genset_new", ["p_nom", "p_nom_extendable"]] = [float(new), False]
     model = rbd.template_rbd(n)
     down = (1 - rbd.availability(model.root)) * 8760
     assert down == pytest.approx(hours, abs=0.05)
-    assert bop.SHARES_THE_LOAD in rbd.rbd_table(model)[0]["note"]
-
-
-def test_the_diagram_says_nothing_where_its_figure_is_exact():
-    n = T.BUILDERS["eh_datacenter"]()
-    n.loads["eh_critical"] = False  # the grid carries the servers alone
-    assert bop.SHARES_THE_LOAD not in rbd.rbd_table(rbd.template_rbd(n))[0]["note"]
 
 
 @pytest.mark.parametrize("sizes", [(10.0,) * 4 + (36.67,), (25.0, 25.0, 10.0)])
 def test_a_pool_that_carries_the_demand_alone_never_needs_all_its_units(sizes):
     """The data centre with the unit its study builds: the grid and three small units
-    are enough, so the large one alone is no site outage. Better than asking for the
-    whole demand, and never better than the count of every state."""
+    are enough, so the large one alone is no site outage."""
     units = [_unit(f"u{i}", 0.03, mw) for i, mw in enumerate(sizes)]
     fuel, grid = _unit("fuel", 0.001, 0.0), _unit("grid", 0.002, 39.8)
-    demand = 51.5
-
-    def up(pool):
-        return rbd.availability(KofN("supply", (grid, pool), threshold_mw=demand))
-
-    strict = up(bop._pool(fuel, units, demand, "Fuel"))
-    got = up(bop.fuel_pool(fuel, units, demand, "Fuel", [grid]))
-    assert strict + 0.02 < got <= _up(grid, fuel, units, demand)
+    pool = bop.fuel_pool(fuel, units, 51.5, "Fuel")
+    got = rbd.availability(KofN("supply", (grid, pool), threshold_mw=51.5))
+    assert got == pytest.approx(_up(grid, fuel, units, 51.5), abs=1e-12)
 
 
-def test_a_pool_beside_two_supplies_is_never_too_good():
-    """Two connections and a pool: whichever level is chosen, no state counts that
-    the hand count leaves out."""
+def test_a_pool_beside_two_supplies_counts_every_state():
     import itertools
 
     units = [_unit(f"u{i}", 0.05, 10.0) for i in range(3)]
     fuel = _unit("fuel", 0.01, 0.0)
     a, b = _unit("a", 0.02, 25.0), _unit("b", 0.04, 15.0)
     demand = 45.0
-    pool = bop.fuel_pool(fuel, units, demand, "Fuel", [a, b])
+    pool = bop.fuel_pool(fuel, units, demand, "Fuel")
     got = rbd.availability(KofN("supply", (a, b, pool), threshold_mw=demand))
     true = 0.0
     for sa, sb, sf, *su in itertools.product((True, False), repeat=6):
         leaves, states = (a, b, fuel, *units), (sa, sb, sf, *su)
         p = np.prod([1 - c.q if s else c.q for c, s in zip(leaves, states)])
         true += p * (25.0 * sa + 15.0 * sb + 10.0 * sf * sum(su) >= demand)
-    all_of_it = bop._pool(fuel, units, 30.0, "Fuel")
-    strict = rbd.availability(KofN("supply", (a, b, all_of_it), threshold_mw=demand))
-    assert strict <= got <= true
+    assert got == pytest.approx(true, abs=1e-12)
 
 
-def test_the_whole_demand_stays_one_of_the_pools_levels():
+def test_units_that_carry_the_site_alone_are_not_out_with_the_grid():
     """Ten units of 10 MW beside a 20 MW grid out 2 %, 40 MW: the units carry the site
-    alone. Held at what the grid leaves over, they would be out with the grid."""
+    alone."""
     units = [_unit(f"u{i}", 0.03, 10.0) for i in range(10)]
     fuel, grid = _unit("fuel", 0.001, 0.0), _unit("grid", 0.02, 20.0)
-    pool = bop.fuel_pool(fuel, units, 40.0, "Fuel", [grid])
+    pool = bop.fuel_pool(fuel, units, 40.0, "Fuel")
     got = rbd.availability(KofN("supply", (grid, pool), threshold_mw=40.0))
     assert (1 - got) * 8760 == pytest.approx(8.8, abs=0.2)
 
 
 def test_units_with_two_fuels_count_beside_the_grid_too():
     """One gas and one oil unit behind one step-up: the pool behind both fuel paths
-    counts at what the grid leaves over, and the diagram says that it shares."""
+    gives what both supply, the 20 MW behind the step-up and the 10 MW beside it."""
     n = _site()
     n.loads.loc["servers", "p_set"] = 0.98 * 27.0  # 35 MW with the cooling, the grid 30
     n.links.loc["import", "p_nom"] = 30.0
@@ -447,8 +429,7 @@ def test_units_with_two_fuels_count_beside_the_grid_too():
     pool = supply.children[-1]
     assert pool.children[0].name == "Fuel paths in series"
     assert supply.threshold_mw == pytest.approx(35.0)
-    assert rbd.capacity_mw(pool) == pytest.approx(5.0)
-    assert bop.SHARES_THE_LOAD in rbd.rbd_table(model)[0]["note"]
+    assert rbd.capacity_mw(pool) == pytest.approx(30.0) and rbd.gives_part(pool)
 
 
 def test_a_marked_load_on_the_critical_bus_is_counted_once():

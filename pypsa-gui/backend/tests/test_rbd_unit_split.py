@@ -228,10 +228,15 @@ def test_a_stored_reliability_result_goes_out_of_date_with_the_unit_sizes(
     from services.study_chain import record as R
 
     rec = R.build_record(
-        "ram", status=R.DONE, ledger=[], records={}, unit_sizes=counted
+        "ram",
+        status=R.DONE,
+        ledger=[],
+        records={},
+        network_fingerprint="fp",
+        unit_sizes=counted,
     )
     assert ("unit_sizes" in rec["inputs"]) is (counted is not None)
-    rows = R.evaluate({"ram": rec}, [], unit_sizes=now)
+    rows = R.evaluate({"ram": rec}, [], network_fingerprint="fp", unit_sizes=now)
     row = next(r for r in rows if r["stage"] == "ram")
     assert [b for b in row["stale_because"] if not b.startswith("upstream")] == because
 
@@ -242,3 +247,126 @@ def test_the_pin_names_every_known_size_and_a_size_that_cannot_be_used():
     n = _one_plant()
     assert pin(n, _units()) == "" and pin(n, _units(g2=10.0)) == "g2=10"
     assert "above 0" in pin(n, _units(g2=-1.0))
+
+
+# ── A group behind one path hands on what runs ──────────────────────────────
+
+
+def _c(name, q, mw):
+    return rbd.Component(name, q=q, mttr_hours=24.0, capacity_mw=mw)
+
+
+def _group(units, path_q, most=None):
+    pool = rbd.shared_path("units", units, sum(u.capacity_mw for u in units))
+    path = _c("path", path_q, most or pool.capacity_mw)
+    return rbd.Series("group", (pool, path))
+
+
+@pytest.mark.parametrize(
+    "beside, demand, path_q, percent",
+    [
+        (20.0, 50.0, 0.0, 94.77),
+        (20.0, 50.0, 0.01, 93.82),
+        (10.0, 30.0, 0.0, 99.63),
+    ],
+)
+def test_four_units_behind_one_transformer_by_hand(beside, demand, path_q, percent):
+    """GK A2: 4 x 10 MW out 10 % of the time, beside a supply that never fails."""
+    units = [_c(f"u{i}", 0.1, 10.0) for i in range(4)]
+    root = rbd.KofN(
+        "supply", (_c("sure", 0.0, beside), _group(units, path_q)), threshold_mw=demand
+    )
+    assert 100 * rbd.availability(root) == pytest.approx(percent, abs=0.005)
+
+
+def _random_site(seed):
+    """Two fuel lines over step-ups over units, a unit on its own and a standby pair."""
+    import numpy as np
+
+    r = np.random.default_rng(seed)
+    made = iter(range(100))
+
+    def leaf(mw):
+        return _c(f"c{next(made)}", float(r.uniform(0.02, 0.4)), float(mw))
+
+    def step_up():
+        units = [leaf(r.integers(3, 12)) for _ in range(r.integers(1, 4))]
+        whole = sum(u.capacity_mw for u in units)
+        pool = rbd.shared_path(f"pool{next(made)}", units, whole * r.uniform(0.6, 1.0))
+        return rbd.Series(f"s{next(made)}", (pool, leaf(whole * r.uniform(0.5, 1.2))))
+
+    lines = []
+    for _ in range(2):
+        behind = [step_up() for _ in range(r.integers(1, 3))]
+        whole = sum(rbd.capacity_mw(b) for b in behind)
+        pool = rbd.shared_path(f"pool{next(made)}", behind, whole)
+        lines.append(rbd.Series(f"line{next(made)}", (leaf(1e3), pool)))
+    pair = rbd.Standby("pair", leaf(6.0), leaf(5.0), switch_failure_prob=0.1)
+    supply = (*lines, leaf(8.0), pair)
+    most = sum(rbd.capacity_mw(b) for b in supply)
+    return rbd.KofN("supply", supply, threshold_mw=float(most * r.uniform(0.3, 0.9)))
+
+
+def _given(b, down):
+    """The MW of a block with the leaves ``down`` failed, written out on its own."""
+    if isinstance(b, (rbd.Component, rbd.Standby)):
+        return 0.0 if b.name in down else rbd.capacity_mw(b)
+    kids = [_given(c, down) for c in b.children]
+    if isinstance(b, rbd.KofN):
+        return min(sum(kids), b.capacity_mw or 1e9)
+    return min(kids)
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_random_sites_against_every_combination_of_outages(seed):
+    import itertools
+
+    from services.adequacy import fmeca, ram
+
+    root = _random_site(seed)
+    leaves = ram._leaves(root)
+    up_of = {c.name: rbd._leaf(c) for c in leaves}
+    rate = {
+        c.name: (
+            ram._standby_af(c) if isinstance(c, rbd.Standby) else ram._component_af(c)
+        )[1]
+        for c in leaves
+    }
+    names, total, often = list(up_of), 0.0, 0.0
+    for states in itertools.product((True, False), repeat=len(names)):
+        down = {x for x, s in zip(names, states) if not s}
+        p = 1.0
+        for x, s in zip(names, states):
+            p *= up_of[x] if s else 1.0 - up_of[x]
+        if _given(root, down) >= root.threshold_mw - 1e-6:
+            total += p
+            # Each running element whose own failure takes the site down.
+            for x, s in zip(names, states):
+                if s and _given(root, down | {x}) < root.threshold_mw - 1e-6:
+                    often += p * rate[x] / up_of[x]
+    assert rbd.availability(root) == pytest.approx(total, abs=1e-9)
+    # How often it fails: the same count, state by state.
+    row = ram.system_ram(root)
+    assert row.mtbf_h == pytest.approx(total / often, rel=1e-6)
+    # The simulation draws the same system.
+    seen = rbd.simulate(root, draws=60, seed=seed).mean()
+    assert seen == pytest.approx(total, abs=0.02)
+    # Every cut set takes the site down, and none can do without one of its parts.
+    sets, _ = fmeca.cut_sets(root, 3)
+    pair = next(c for c in leaves if isinstance(c, rbd.Standby))
+
+    def out(cut):
+        down = set(cut)
+        if pair.primary.name in down and (
+            pair.spare.name in down or fmeca.changeover_name(pair) in down
+        ):
+            down.add("pair")
+        return _given(root, down) < root.threshold_mw - 1e-6
+
+    every = sorted(set(fmeca._elements(root)))
+    want = []
+    for size in (1, 2, 3):
+        for combo in itertools.combinations(every, size):
+            if out(combo) and not any(set(w) < set(combo) for w in want):
+                want.append(combo)
+    assert {frozenset(w) for w in want} == set(sets)

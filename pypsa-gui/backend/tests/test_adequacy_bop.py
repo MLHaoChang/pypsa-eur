@@ -351,15 +351,15 @@ def _exact_shared_fuel(grid, fuel, units, demand):
 
 
 @pytest.mark.parametrize(
-    "grid_mw, demand, exact",
+    "grid_mw, demand",
     [
-        (12.0, 10.0, True),  # the grid carries the demand alone
-        (0.0, 10.0, True),  # no other supply
-        (5.0, 10.0, False),  # partial grid beside a partial pool
-        (8.0, 10.0, False),
+        (12.0, 10.0),  # the grid carries the demand alone
+        (0.0, 10.0),  # no other supply
+        (5.0, 10.0),  # partial grid beside a partial pool
+        (8.0, 10.0),
     ],
 )
-def test_fuel_pool_is_never_optimistic(grid_mw, demand, exact):
+def test_the_fuel_pool_counts_every_state(grid_mw, demand):
     units = [_c(f"u{i}", 0.1 + 0.05 * i, 10.0, 4.0) for i in range(3)]
     fuel = _c("fuel", 0.02)
     grid = _c("grid", 0.03, 10.0, grid_mw)
@@ -367,11 +367,7 @@ def test_fuel_pool_is_never_optimistic(grid_mw, demand, exact):
     tree = KofN("supply", (grid, pool), threshold_mw=demand)
     want = _exact_shared_fuel(grid, fuel, units, demand)
     got = rbd.availability(tree)
-    assert got <= want + 1e-15
-    if exact:
-        assert got == pytest.approx(want, abs=1e-15)
-    else:
-        assert got < want
+    assert got == pytest.approx(want, abs=1e-14)
 
 
 # ── C1: an explicit step-up is used, never doubled ────────────────────────

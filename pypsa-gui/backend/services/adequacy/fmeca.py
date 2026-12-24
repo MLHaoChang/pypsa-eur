@@ -270,6 +270,8 @@ def _cuts(b, max_order: int, t: _Truncation, deep: bool = False) -> list[frozens
         if b.switch_failure_prob > 0:
             out += _product([primary, [frozenset({changeover_name(b)})]], max_order, t)
         return _minimise(out)
+    if rbd.sums_parts(b):
+        return _part_cuts(b, max_order, t)
     child = [_cuts(c, max_order, t, deep) for c in b.children]
     out: list[frozenset] = []
     for combo in _failing_children(b, max_order, t, deep):
@@ -277,6 +279,72 @@ def _cuts(b, max_order: int, t: _Truncation, deep: bool = False) -> list[frozens
     if deep:
         out += _single_shocks(b, child)
     return _minimise(out)
+
+
+def _elements(b) -> list[str]:
+    if isinstance(b, Component):
+        return [b.name]
+    own = (
+        [changeover_name(b)]
+        if isinstance(b, Standby) and b.switch_failure_prob > 0
+        else []
+    )
+    return own + [x for c in rbd._children(b) for x in _elements(c)]
+
+
+def _up_without(b, down: frozenset) -> bool:
+    """Is the block up with exactly the elements ``down`` failed?"""
+    if isinstance(b, Component):
+        return b.name not in down
+    if isinstance(b, Standby):
+        return b.primary.name not in down or not (
+            b.spare.name in down or changeover_name(b) in down
+        )
+    if rbd.sums_parts(b):
+        given = sum(_mw_without(c, down) for c in b.children)
+        return given >= b.threshold_mw - rbd.MW_TOL
+    up = [_up_without(c, down) for c in b.children]
+    if isinstance(b, Series):
+        return all(up)
+    return not _fails(b, {i for i, x in enumerate(up) if not x})
+
+
+def _mw_without(b, down: frozenset) -> float:
+    if not rbd.gives_part(b):
+        return rbd.capacity_mw(b) if _up_without(b, down) else 0.0
+    if isinstance(b, Series):
+        if not all(_up_without(c, down) for c in b.children if not rbd.gives_part(c)):
+            return 0.0
+        given = min(_mw_without(c, down) for c in b.children if rbd.gives_part(c))
+    else:
+        given = sum(_mw_without(c, down) for c in b.children)
+    return min(given, rbd.capacity_mw(b))
+
+
+def _part_cuts(b, max_order: int, t: _Truncation) -> list[frozenset]:
+    """The cut sets of a block whose children can give part of their MW, found on
+    the elements themselves (a shared shock is one element), smallest first."""
+    names = sorted(set(_elements(b)))
+    exact = len(names) <= EXACT_WIDTH
+    found: list[frozenset] = []
+    walked = 0
+    for size in range(1, (len(names) if exact else max_order) + 1):
+        for combo in itertools.combinations(names, size):
+            walked += 1
+            if walked > MAX_COMBINATIONS:
+                t.hit = True
+                t.capped.add(b.name)
+                return found
+            down = frozenset(combo)
+            if any(o <= down for o in found) or _up_without(b, down):
+                continue
+            if size > max_order:
+                t.hit = True
+                return found
+            found.append(down)
+    if not exact and max_order < len(names):
+        t.hit = True
+    return found
 
 
 def _fails(b, down: set) -> bool:

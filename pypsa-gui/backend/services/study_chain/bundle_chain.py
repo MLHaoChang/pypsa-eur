@@ -621,6 +621,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             solve_rules.touching_in(ctx),
             solve_rules.touching_with_a_margin(ctx),
             study_chain.staged(ctx),
+            study_chain.unit_sizes_now(ctx, fork_dir),
         ),
     )
 
