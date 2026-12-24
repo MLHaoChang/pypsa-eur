@@ -268,6 +268,8 @@ PROBLEM, CLOSER = (True, "shows a problem"), (None, "needs a closer study")
     ({"voltage_stability": {"rows": [{"verdict": "no_operating_point"}]}}, "Voltage stability", PROBLEM),
     ({"voltage_stability": {"rows": [{"verdict": "solved", "nose_below_planned": True}]}}, "Voltage stability", PROBLEM),
     ({"ssti_screens": {"uif": {"verdict": "clear"}, "subsync": {"verdict": "check"}}}, "Torsional interaction with converters", CLOSER),
+    ({"strength": {"rows": [{"band_worst": "strong"}, {"band_worst": None}]}}, "System strength",
+     (None, "shows no problem in what it could judge, and could not judge all")),
     ({"dips_restart": {"dip_trips": [{"verdict": "rides"}, {"verdict": "unknown"}]}}, "Voltage dips",
      (None, "shows no problem in what it could judge, and could not judge all")),
 ])  # fmt: skip
@@ -336,7 +338,7 @@ def test_the_moment_the_grid_is_lost_is_named_as_not_covered():
 
 
 def theirs(folder, text):
-    path = folder / G.CAMPUS_FILE
+    path = G.own_model(folder)
     path.parent.mkdir(exist_ok=True)
     path.write_text(text if isinstance(text, str) else yaml.safe_dump({"campus": text}))
 
@@ -440,7 +442,7 @@ def test_the_whole_study_on_exactly_the_units_of_the_design(project, monkeypatch
     study = ce.run
 
     def kept(own, *a, **k):
-        used.update(yaml.safe_load((pathlib.Path(own.storage_path) / G.CAMPUS_FILE).read_text())["campus"])  # fmt: skip
+        used.update(yaml.safe_load(G.own_model(own.storage_path).read_text())["campus"])  # fmt: skip
         return study(own, *a, **k)
 
     monkeypatch.setattr(ce, "run", kept)

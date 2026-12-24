@@ -33,8 +33,6 @@ logger = logging.getLogger(__name__)
 NAME = "campus study"
 #: The settings of the study besides the grid code.
 SETTINGS = {"invest": False}
-#: The file of the project's own model, in its folder.
-CAMPUS_FILE = "campus_electrical/campus_input.yaml"
 OWN_FILE = (
     "The electrical model is drafted from this design. The equipment in the project's own campus file is not used. Its "
     "frequency, and the values of the grid connection and the power factors with a stated source are"
@@ -71,6 +69,13 @@ ASKED_BY = {
     "pcc_power_factor": ("pf_min_lagging", "pf_min_leading"),
     UNIT_Q: ("q_capability_unit",),
 }
+
+
+def own_model(folder) -> pathlib.Path:
+    """The file of the electrical model that the project in ``folder`` keeps, if it has one."""
+    from services import campus_electrical_service as ce
+
+    return pathlib.Path(folder) / ce.SUBDIR / ce.CAMPUS_FILE
 
 
 def available() -> bool:
@@ -176,7 +181,7 @@ class Typed:
     @classmethod
     def of(cls, folder) -> Typed:
         """Raises ``Unreadable`` for a file that is there and is no campus."""
-        path = pathlib.Path(folder) / CAMPUS_FILE
+        path = own_model(folder)
         if not path.is_file():
             return cls()
         from gridspine.schema.refusal import load_yaml
