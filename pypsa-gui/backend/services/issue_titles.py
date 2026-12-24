@@ -78,6 +78,7 @@ ISSUE_TITLES: dict[str, str] = {
     "asset_unbuildable_period": "Asset is built after the last investment period",
     "asset_retired_before_periods": "Asset retires before the first investment period",
     "asset_between_periods": "Asset is in service in no investment period",
+    "asset_lifetime_assumed": "No lifetime entered: the default lifetime is used",
     "asset_build_year_assumed": "No build year entered: the first period is used",
 
     # Myopic foresight

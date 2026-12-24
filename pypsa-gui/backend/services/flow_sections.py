@@ -90,6 +90,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     # 5 Assets & sizing: units, their sizing, UC and outage data.
     "asset_between_periods": "assets",
     "asset_build_year_assumed": "assets",
+    "asset_lifetime_assumed": "assets",
     "asset_retired_before_periods": "assets",
     "asset_unbuildable_period": "assets",
     "availability_may_include_outages": "assets",

@@ -2150,7 +2150,7 @@ def _check_lopf(n, solver_config) -> list[Issue]:
                 "multi_investment_periods=True but n.investment_periods is empty. "
                 "Configure periods in Model Horizon."))
         else:
-            out += _build_year_issues(n)
+            out += _build_year_issues(n, solver_config)
 
     # Solver availability — only matters for lopf.
     try:
@@ -2168,26 +2168,41 @@ def _check_lopf(n, solver_config) -> list[Issue]:
 
 # ── public entry point ───────────────────────────────────────────────────────
 
-def _build_year_issues(n) -> list[Issue]:
+def _build_year_issues(n, cfg) -> list[Issue]:
     """The assets of a staged project whose build year or lifetime says something the modeller may not expect: in
-    service in no investment period, or without a build year (E1-47)."""
+    service in no investment period, without a build year (E1-47), or ended early only because no lifetime is entered
+    (E1-49)."""
+    years = period_utils.assumed_life(n, cfg)
+    ended = period_utils.ended_by_assumption(n, years=years)
+    no_life = {(a["frame"], a["name"]) for a in ended}
     first, last = min(n.investment_periods), max(n.investment_periods)
     out = []
-    for asset in period_utils.left_out(n):
+    for asset in period_utils.left_out(n, years=years):
         year, until = asset["build_year"], asset["until"]
+        assumed = (asset["frame"], asset["name"]) in no_life
+        because = (f"No lifetime is entered, so {years:g} years are assumed (the project's default lifetime), and it "
+                   f"ends in {until:.0f}") if assumed else ""
         if asset["why"] == "later":
             code = "asset_unbuildable_period"
             text = (f"Built in {year}, after the last investment period ({last}), so it takes no part in the plan. "
                     "Enter an earlier build year, or add an investment period.")
         elif asset["why"] == "retired":
             code = "asset_retired_before_periods"
-            text = (f"Built in {year} and retired in {until:.0f}, before the first investment period ({first}), so it "
+            text = (f"Built in {year}. {because}, before the first investment period ({first}): it takes no part in "
+                    "the plan. If it still runs, enter its real lifetime.") if assumed else (
+                    f"Built in {year} and retired in {until:.0f}, before the first investment period ({first}), so it "
                     "takes no part in the plan. If it still runs, enter a longer lifetime.")
         else:
             code = "asset_between_periods"
-            text = (f"In service from {year} until {until:.0f}, in none of the investment periods, so it takes no part "
+            text = (f"Built in {year}. {because}, in service in none of the investment periods: it takes no part in "
+                    "the plan. Enter its real lifetime, or change its build year.") if assumed else (
+                    f"In service from {year} until {until:.0f}, in none of the investment periods, so it takes no part "
                     "in the plan. Change its build year or lifetime, or add an investment period.")
         out.append(_warn(code, _CLASS_OF_FRAME[asset["frame"]], asset["name"], text))
+    named_above = {(_CLASS_OF_FRAME[a["frame"]], a["name"])
+                   for a in period_utils.left_out(n, years=years)}
+    leaving = [a for a in ended if (_CLASS_OF_FRAME[a["frame"]], a["name"]) not in named_above]
+    out += [_warn("asset_lifetime_assumed", "", "", note) for note in period_utils.assumed_life_notes(n, leaving)]
     assumed = period_utils.assumed_years(n)
     if assumed:
         named = ", ".join(f"“{a['name']}” until {a['until']:.0f}" for a in assumed[:5])

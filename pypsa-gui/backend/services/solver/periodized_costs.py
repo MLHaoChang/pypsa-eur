@@ -28,7 +28,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from services.period_utils import assume_build_years, static_private_copy, without_entered_life
+from services.period_utils import assume_build_years, life_is_assumed, static_private_copy
 
 
 def _annuity(rate: float, lifetime: float) -> float:
@@ -462,8 +462,6 @@ def _fill_overnight_defaults(n, cfg: "SolverConfig", undo: list, *, for_back_cal
     The `discount_rate` / `lifetime` defaults for overnight-priced assets
     (and, when asked, the back-calculation population). Appends to `undo`.
     """
-    import numpy as np
-
     for comp_attr in ("generators", "storage_units", "stores", "links", "lines", "transformers"):
         df = getattr(n, comp_attr, None)
         if df is None or df.empty or "overnight_cost" not in df.columns:
@@ -488,13 +486,12 @@ def _fill_overnight_defaults(n, cfg: "SolverConfig", undo: list, *, for_back_cal
                 df.loc[idx, "discount_rate"] = rates_in_force(cfg).real()
                 undo.append((comp_attr, "discount_rate", idx, original))
         if "lifetime" in df.columns:
-            lt = df["lifetime"]
             # `has_overnight` ONLY — see the docstring on why the
             # back-calculation population must keep its lifetime.
             # Treat both NaN and inf as "user didn't pick a number" — PyPSA's
             # default lifetime is +inf, so we can't distinguish "explicit
             # perpetuity" from "unset" anyway.
-            missing_lt = has_overnight & (lt.isna() | ~np.isfinite(lt))
+            missing_lt = life_is_assumed(df)
             if missing_lt.any():
                 idx = df.index[missing_lt]
                 original = df.loc[idx, "lifetime"].copy()
@@ -547,7 +544,6 @@ def periodized_cost_view(
     ``for_back_calculation`` widens.
     """
     view = static_private_copy(n)
-    no_life = without_entered_life(view)
     inherited = fom_is_scaled(n)
     if inherited:
         _mark_fom_scaled(view)
@@ -557,7 +553,7 @@ def periodized_cost_view(
         )
         try:
             # As the solve does after its own fill: PyPSA's statistics on the copy take the assumed years (E1-47).
-            assume_build_years(view, no_life)
+            assume_build_years(view)
             yield view
         finally:
             # Drops the copy's scaling registration along with the fill.

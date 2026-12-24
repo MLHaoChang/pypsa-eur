@@ -169,9 +169,9 @@ def _diagnose_infeasibility(network, config, log_queue,
 
     # 2a) Assets whose own years put them in no investment period: the plan has to do without them (E1-47).
     try:
-        from services.period_utils import left_out
+        from services.period_utils import assumed_life, left_out
 
-        out = left_out(n) if getattr(config, "multi_investment_periods", False) else []
+        out = left_out(n, years=assumed_life(n, config)) if getattr(config, "multi_investment_periods", False) else []
         if out:
             more = f" and {len(out) - 5} more" if len(out) > 5 else ""
             emit(f"[INFEASIBLE]   • Not in service in any investment period, by their build year and lifetime: "

@@ -765,7 +765,11 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
     #    /results/cost_breakdown can re-apply the same fill at report time
     #    (PyPSA's n.statistics() computes capital_cost via periodized_cost
     #    too, and the revert below would otherwise leave NaN behind).
-    no_life = _period_utils.without_entered_life(n)
+    if cfg.multi_investment_periods and isinstance(n.snapshots, pd.MultiIndex):
+        # Read before the fill, and kept for the readers of the results, which see the entered lifetimes (E1-49).
+        n.meta[_period_utils.ASSUMED_LIFE_KEY] = _period_utils.assumed_life(n, cfg)
+        for note in _period_utils.assumed_life_notes(n):
+            phase(note)
     revert_periodized = fill_periodized_cost_defaults(n, cfg)
     undo_actions.append(("call", revert_periodized))
 
@@ -1412,7 +1416,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #    (`period_utils.assume_build_years`, the rule every reader of the results uses). One with a build year
         #    that reaches no period stays out, and the run check names it (E1-47).
         if cfg.multi_investment_periods and isinstance(n.snapshots, pd.MultiIndex):
-            assumed_undo, assumed = _period_utils.assume_build_years(n, no_life)
+            assumed_undo, assumed = _period_utils.assume_build_years(n)
             undo_actions.extend(assumed_undo)
             if assumed:
                 phase(_assumed_years_note(assumed))

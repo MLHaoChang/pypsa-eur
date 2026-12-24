@@ -1064,13 +1064,19 @@ def _injection(n, tbl, ts, name, uid, solved, kind="load"):
 def _active(n, tbl, name, period, multi):
     if not multi or "build_year" not in getattr(n, tbl).columns:
         return True
-    # A unit without a build year is in service from the first period, as in the solve (the app's
-    # `period_utils.active_assets`); PyPSA takes the year 0 as entered.
+    # A unit without a build year is in service from the first period, and one with an upfront cost and no lifetime for
+    # the years the solve assumed, as in the solve (the app's `period_utils.active_assets`); PyPSA takes the year 0 and
+    # the endless lifetime as entered.
     row = getattr(n, tbl).loc[name]
-    if not float(row["build_year"]) > 0:
-        life = float(row.get("lifetime", math.inf))
+    built, life = float(row["build_year"]), float(row.get("lifetime", math.inf))
+    cost = float(row.get("overnight_cost", math.nan))
+    assumed = not math.isfinite(life) and not math.isnan(cost) and cost != 0
+    if assumed:
+        life = float(n.meta.get("assumed_lifetime", 25.0))
+    if assumed or not built > 0:
+        start = built if built > 0 else min(n.investment_periods)
         on = bool(row.get("active", True))
-        return on and (not life > 0 or period < min(n.investment_periods) + life)
+        return on and start <= period and (not life > 0 or period < start + life)
     return bool(n.get_active_assets(_COMPONENT[tbl], period)[name])
 
 

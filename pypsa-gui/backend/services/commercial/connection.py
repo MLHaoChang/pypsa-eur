@@ -79,7 +79,7 @@ META_FIXED_FEE = "ic_connection_fixed_fee"
 # a fee-less agreement without a re-solve is drift).
 META_AGREEMENT = "ic_connection"
 from services.commercial.hashing import HASH_VERSION as _HASH_VERSION  # noqa: E402
-from services.period_utils import in_service  # noqa: E402
+from services.period_utils import assumed_life, in_service  # noqa: E402
 FEE_SPEC_ATTR = "_ic_fee_spec"          # transient: set by apply, read by the LP wrapper
 FEE_BUILT_ATTR = "_ic_fee_built"        # transient: set by the LP wrapper, read by commit
 # Set by `adequacy.sweep.freeze_capacities`: the solve is OPERATIONAL (the design
@@ -143,7 +143,7 @@ def active_periods(n, link: str) -> list:
     if "build_year" not in row.columns:
         return list(n.investment_periods)
     first = min(n.investment_periods)
-    return [p for p in n.investment_periods if bool(in_service(row, p, first).iloc[0])]
+    return [p for p in n.investment_periods if bool(in_service(row, p, first, assumed_life(n)).iloc[0])]
 
 
 # ── mutation helpers (each registers its undo) ─────────────────────────────

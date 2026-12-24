@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -79,7 +80,18 @@ def _build_years(n, cfg) -> bool:
     if not getattr(cfg, "multi_investment_periods", False):
         return False
     periods = getattr(cfg, "investment_periods", None) or None
-    return bool(left_out(n, periods)) or retired_within_plan(n, periods)
+    return bool(left_out(n, periods, math.inf)) or retired_within_plan(n, periods)
+
+
+def _assumed_lifetime(n, cfg) -> bool:
+    """E1-49: a staged solve kept an asset without an entered lifetime to the end of the plan, though its yearly cost
+    was worked out over the assumed years."""
+    from services.period_utils import assumed_life, ended_by_assumption
+
+    if not getattr(cfg, "multi_investment_periods", False):
+        return False
+    periods = getattr(cfg, "investment_periods", None) or None
+    return bool(ended_by_assumption(n, periods, assumed_life(n, cfg)))
 
 
 #: A decision study does not read these rules: its options are one flat year with no growth, CO2 price, investment
@@ -100,6 +112,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "constant_load_growth": (1, _constant_load_growth),
     "converter_period_weights": (1, _converter_period_weights),
     "build_years": (1, _build_years),
+    "assumed_lifetime": (1, _assumed_lifetime),
 }
 
 

@@ -22,7 +22,6 @@ from services.results.finance_case import _active_periods
 from services.results_workbook.views_network import _capacity_by_period
 from services.solver import solve_rules
 from services.solver.diagnostics import _diagnose_infeasibility
-from services.solver.periodized_costs import periodized_cost_view
 from services.solver_service import SolverConfig, run_simulation
 from services.validation_service import validate_for_run
 
@@ -165,18 +164,6 @@ def test_an_asset_that_stays_out_gets_no_size_and_no_cost(
     assert cb["capex_expansion"] == pytest.approx(0.0)
 
 
-@pytest.mark.parametrize("build_year", [0, 2000])
-def test_the_default_lifetime_ends_no_asset(build_year):
-    """No lifetime entered: the default is what the yearly cost is worked out with, not when the asset stops."""
-    n = _plan(build_year, INF, capital_cost=0.0, overnight_cost=1000.0)
-    _solved(n, default_lifetime=5.0)
-    assert _power(n) == (MW, MW)
-    cfg = SolverConfig(multi_investment_periods=True, default_lifetime=5.0)
-    with periodized_cost_view(n, cfg) as view:
-        charged = view.statistics.capex(groupby=False, components=["Generator"])
-    assert (charged.xs("x", level="name") > 0).all(axis=None)
-
-
 def test_the_solve_log_says_what_it_took():
     assert "x (from 2030 until 2035)" in "\n".join(_solved(_plan(0, 5.0)))
     assert "No build year entered" not in "\n".join(_solved(_plan(2050, 5.0)))
@@ -239,7 +226,7 @@ def test_a_plan_from_before_is_out_of_date_where_the_solve_was_wrong(case):
 def test_an_empty_build_year_reads_as_none_entered():
     df = _plan(float("nan"), 5.0).generators
     assert [
-        bool(period_utils.in_service(df, p, FIRST)["x"]) for p in (FIRST, LAST)
+        bool(period_utils.in_service(df, p, FIRST, 25.0)["x"]) for p in (FIRST, LAST)
     ] == [True, False]
 
 

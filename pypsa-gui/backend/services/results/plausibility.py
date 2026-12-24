@@ -11,7 +11,7 @@ import pandas as pd
 from numbers import Real
 
 from services.adequacy.metrics import DEFAULT_SHED_THRESHOLD_MW
-from services.period_utils import in_service, snapshot_weights
+from services.period_utils import assumed_life, in_service, snapshot_weights
 
 RULE_IDS = (
     "lost_load",
@@ -46,7 +46,7 @@ def _stands(n, table):
     if not isinstance(n.snapshots, pd.MultiIndex) or "build_year" not in table.columns:
         return {str(p): {} for p, _ in _groups(n)}
     periods = n.snapshots.get_level_values(0).unique()
-    return {str(p): in_service(table, int(p), int(min(periods))) for p in periods}
+    return {str(p): in_service(table, int(p), int(min(periods)), assumed_life(n)) for p in periods}
 
 
 def _valid(frame):

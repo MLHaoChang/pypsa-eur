@@ -1,0 +1,212 @@
+"""An asset with an upfront cost and no entered lifetime ends after the assumed one, in the solve and in everything
+that reads its results (E1-49). The plan has the periods 2030 and 2060."""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from gridspine.producers import campus
+from routers.results import _result_df
+from services import period_utils
+from services.adequacy import site_peak
+from services.adequacy.activity import active_mask
+from services.asset_results.service import _life_note
+from services.commercial.connection import active_periods
+from services.results.asset_economics import compute_asset_economics
+from services.results.carrier_kpis import compute_carrier_kpis
+from services.results.finance_case import _active_periods
+from services.results.plausibility import _stands
+from services.results_workbook.views_network import _capacity_by_period
+from services.solver import solve_rules
+from services.solver.capex_budget import outside_the_periods
+from services.solver.periodized_costs import periodized_cost_view
+from services.solver_service import SolverConfig
+from tests import test_build_years_of_a_plan as years
+
+FIRST, LAST = 2030, 2060
+INF = float("inf")
+MW = years.MW
+PRICED = {"capital_cost": 0.0, "overnight_cost": 1000.0}
+STAGED = SolverConfig(multi_investment_periods=True)
+#: build year, lifetime, costs -> in service in (2030, 2060), named as ended by the assumption
+CASES = {
+    "nothing entered": (0, INF, PRICED, (True, False), True),
+    "nothing entered, empty": (0, float("nan"), PRICED, (True, False), True),
+    "built 2030": (2030, INF, PRICED, (True, False), True),
+    "built 2040": (2040, INF, PRICED, (False, True), False),
+    "built 1995": (1995, INF, PRICED, (False, False), True),
+    "built 2031, ends between": (2031, INF, PRICED, (False, False), True),
+    "a lifetime entered": (2030, 40.0, PRICED, (True, True), False),
+    "a short one entered": (2030, 10.0, PRICED, (True, False), False),
+    "a yearly cost": (2030, INF, {}, (True, True), False),
+    "no cost": (2030, INF, {"capital_cost": 0.0}, (True, True), False),
+    "an upfront cost of 0": (
+        2030,
+        INF,
+        {"capital_cost": 0.0, "overnight_cost": 0.0, "discount_rate": 0.05},
+        (True, True),
+        False,
+    ),
+}
+
+
+@pytest.fixture(autouse=True)
+def _to_2060(monkeypatch):
+    monkeypatch.setattr(years, "LAST", LAST)
+
+
+def _plan(case):
+    build_year, lifetime, costs, on, named = CASES[case]
+    return years._plan(build_year, lifetime, **costs), on, named
+
+
+def _economics(n) -> dict:
+    return compute_asset_economics(n, STAGED, result_df=_result_df)
+
+
+def _each(rule) -> tuple[bool, bool]:
+    return tuple(bool(rule(p)) for p in (FIRST, LAST))
+
+
+@pytest.mark.parametrize("strategy", ["full", "myopic"])
+@pytest.mark.parametrize("case", CASES)
+def test_the_solve_and_its_readers_agree(case, strategy):
+    n, on, named = _plan(case)
+    before = n.generators[["build_year", "lifetime"]].copy()
+    years._solved(n, strategy)
+
+    assert years._power(n) == tuple(MW * s for s in on)
+    pd.testing.assert_frame_equal(n.generators[["build_year", "lifetime"]], before)
+
+    assert _each(lambda p: active_mask(n, "generators", p)["x"]) == on
+    assert _each(lambda p: _stands(n, n.generators)[str(p)]["x"]) == on
+    assert (
+        _each(lambda p: site_peak.in_service(n.generators, "x", p, FIRST, 25.0)) == on
+    )
+    assert tuple(_active_periods(n, "Generator", "x", [FIRST, LAST])) == on
+    assert _each(lambda p: campus._active(n, "generators", "x", p, True)) == on
+    table = _capacity_by_period(n)
+    built = (
+        table["new"] if "new" in table.columns else pd.Series(0.0, index=[FIRST, LAST])
+    )
+    assert tuple(built.reindex([FIRST, LAST]).fillna(0.0)) == tuple(MW * s for s in on)
+    kpis = {r["carrier"]: r for r in compute_carrier_kpis(n, result_df=None)["rows"]}
+    assert (kpis.get("new", {}).get("capacity_mw") or 0.0) == (MW if any(on) else 0.0)
+
+    # what it costs, only in the periods it is there
+    if CASES[case][2] is PRICED:
+        with periodized_cost_view(n, STAGED) as view:
+            capex = view.statistics.capex(groupby=False, components=["Generator"])
+        charged = (
+            capex.xs("x", level="name").sum()
+            if any(on)
+            else pd.Series(0.0, index=[FIRST, LAST])
+        )
+        assert _each(lambda p: charged.get(p, 0.0) > 0) == on
+
+    # the results name it, on the Economics tab and on its own page
+    notes = _economics(n)["reading_notes"]
+    assert any("No lifetime is entered" in x and "“x”" in x for x in notes) == named
+    assert bool(_life_note(n, "Generator", "x")) == named
+    assert _life_note(n, "Generator", "dear") == []
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_plan_from_before_is_out_of_date_where_the_asset_ends_early(case):
+    n, _on, named = _plan(case)
+    assert ("assumed_lifetime" in solve_rules.touching(n, STAGED)) == named
+    assert "assumed_lifetime" not in solve_rules.touching(n, SolverConfig())
+    n.generators["active"] = False
+    assert "assumed_lifetime" not in solve_rules.touching(n, STAGED)
+
+
+def test_a_plan_that_ends_before_the_assumed_years_stays_as_it_is(monkeypatch):
+    monkeypatch.setattr(years, "LAST", 2054)
+    n = years._plan(0, INF, **PRICED)
+    assert "assumed_lifetime" not in solve_rules.touching(n, STAGED)
+    assert years._issues(n) == {}
+    log = "\n".join(years._solved(n))
+    assert n.generators_t.p["x"].min() == MW
+    assert "No lifetime is entered" not in log
+
+
+def test_the_project_s_own_default_counts_and_the_results_keep_it():
+    n = years._plan(0, INF, **PRICED)
+    years._solved(n, default_lifetime=31.0)
+    assert years._power(n) == (MW, MW)
+    assert period_utils.assumed_life(n) == 31.0
+    assert _each(lambda p: active_mask(n, "generators", p)["x"]) == (True, True)
+    assert _economics(n)["reading_notes"] == []
+    assert (
+        solve_rules.touching(
+            n, SolverConfig(multi_investment_periods=True, default_lifetime=31.0)
+        ).get("assumed_lifetime")
+        is None
+    )
+
+
+@pytest.mark.parametrize("held", [None, "x", 0, -5.0, INF, float("nan"), 10**400])
+def test_a_default_that_cannot_be_read_is_25_years(held):
+    n = years._plan(0, INF)
+    n.meta["assumed_lifetime"] = held
+    assert period_utils.assumed_life(n) == 25.0
+
+
+def test_the_run_check_and_the_log_name_the_asset_its_years_and_what_to_do():
+    ends = (
+        "No lifetime is entered for these assets, so 25 years are assumed (the project's default lifetime), and "
+        "they end before the plan does: “x” in 2055 (in service from 2030). Enter the real lifetime where that is "
+        "wrong."
+    )
+    for build_year in (0, 2030):
+        n = years._plan(build_year, INF, **PRICED)
+        assert years._issues(n) == {"asset_lifetime_assumed": ends}
+        assert ends in "\n".join(years._solved(n))
+    assert years._issues(years._plan(1995, INF, **PRICED)) == {
+        "asset_retired_before_periods": "Built in 1995. No lifetime is entered, so 25 years are assumed (the "
+        "project's default lifetime), and it ends in 2020, before the first investment period (2030): it takes no "
+        "part in the plan. If it still runs, enter its real lifetime."
+    }
+    assert (
+        "ends in 2056, in service in none of the investment periods"
+        in years._issues(years._plan(2031, INF, **PRICED))["asset_between_periods"]
+    )
+    assert (
+        "“x” in 2020 (in service from 1995), before the first investment period (2030)"
+        in (period_utils.assumed_life_notes(years._plan(1995, INF, **PRICED))[0])
+    )
+
+
+def test_many_assets_are_counted_not_listed():
+    ended = [
+        {
+            "frame": "generators",
+            "name": f"g{i}",
+            "from": 2030,
+            "until": 2055.0,
+            "years": 25.0,
+        }
+        for i in range(7)
+    ]
+    (note,) = period_utils.assumed_life_notes(years._plan(0, INF), ended)
+    assert "“g4”" in note and "“g5”" not in note and " and 2 more. " in note
+
+
+def test_a_cable_without_a_lifetime_serves_the_same_periods():
+    """The connection's own reader."""
+    n = years._plan(2030, 99.0)
+    n.add("Bus", "grid")
+    n.add("Link", "poc", bus0="grid", bus1="b", p_nom=1.0, build_year=2030, **PRICED)
+    assert active_periods(n, "poc") == [FIRST]
+    n.links["lifetime"] = 40.0
+    assert active_periods(n, "poc") == [FIRST, LAST]
+
+
+def test_a_budget_names_an_asset_built_outside_its_periods_only_while_it_is_in_service():
+    cfg = SolverConfig(
+        multi_investment_periods=True, capex_budget_per_period={2030: 1e6}
+    )
+    for build_year, named in ((2010, True), (1995, False)):
+        n = years._plan(build_year, INF, p_nom_extendable=True, **PRICED)
+        assert bool(outside_the_periods(n, cfg)) == named
