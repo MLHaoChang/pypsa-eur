@@ -25,6 +25,15 @@ CORRECTED_FRONT_TEXT = (
     "Out of date: an app update corrected the reliability calculation after the "
     "study ran. Run the study again to refresh."
 )
+
+
+def corrected_text(cause: str | None) -> str:
+    """``CORRECTED_FRONT_TEXT`` with the study's own cause (``engine_revision.cause_text``)."""
+    if not cause:
+        return CORRECTED_FRONT_TEXT
+    return f"Out of date: a{cause[1:]} Run the study again to refresh."
+
+
 SOURCE_WORDS = {"front": "Front study", "eh_study": "Energy Hub study"}
 NOT_READ = "not read"
 FAIL_INFEASIBLE = "No design meets this level"
@@ -216,7 +225,7 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
         "source": source,
         "source_words": SOURCE_WORDS.get(source, source),
         "applicable": source == "front" and record.get("applicable", True) is not False,
-        "out_of_date": CORRECTED_FRONT_TEXT
+        "out_of_date": corrected_text(record.get("corrected_since_text"))
         if record.get("corrected_since_study") is True
         else f"Out of date: {note}"
         if note
