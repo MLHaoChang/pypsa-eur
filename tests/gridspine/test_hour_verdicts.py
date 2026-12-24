@@ -107,6 +107,12 @@ def test_an_hour_with_a_check_that_says_nothing_is_not_judged(tables, why):
     assert verdicts(**tables) == (set(), why)
 
 
+@pytest.mark.parametrize("it_mw, fails", [(1.0, set()), (1.2, {"events"})])
+def test_a_ups_above_its_rating_fails_the_hour_whatever_its_energy(it_mw, fails):
+    ups = {**BATTERY, "unit": "U1", "kind": "ups", "it_mw": it_mw, "rating_mw": 1.0}
+    assert verdicts(bridge=[ups]) == (fails, None)
+
+
 def test_an_event_that_does_not_apply_leaves_nothing_open():
     assert verdicts(
         events=[{**EVENT, "ok": None, "binding": F.TIE_OPEN_NA}], tie_open=(HOUR,)
@@ -160,4 +166,29 @@ def test_a_scenario_or_an_hour_without_a_row_is_named():
     assert verdicts(events=[{**EVENT, "hour": 1}]) == (
         set(),
         "the scenario seamless has no result",
+    )
+
+
+def _start(*blocks, of, **row):
+    """The rows of a start from a dead bus that reached ``blocks`` of ``of``."""
+    row = {**EVENT, "scenario": "ups_bridged", "event": "E4", "blocks": of, **row}
+    return verdicts(("ups_bridged",), events=[{**row, "block": b} for b in blocks])
+
+
+def test_a_start_that_stops_before_the_last_block_of_the_hours_load_fails_the_hour():
+    """Each block it reached holds the limits; the hour's load takes three."""
+    assert _start(1, 2, 3, of=3) == (set(), None)
+    assert _start(1, 2, of=3) == ({"events"}, None)
+    assert _start(1, of=1) == (set(), None)
+
+
+def test_a_start_with_two_values_for_its_blocks_is_open_however_many_it_reached():
+    why = f"{F.NOT_JUDGED}: pickup blocks 2 and 3"
+    assert _start(1, of=3, ok=None, binding=why) == (set(), why)
+
+
+def test_an_hour_without_critical_load_has_nothing_to_start():
+    assert _start(math.nan, of=math.nan, ok=None, binding=F.NO_CRITICAL_LOAD) == (
+        set(),
+        None,
     )

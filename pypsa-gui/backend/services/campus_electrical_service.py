@@ -133,8 +133,9 @@ try:
     from gridspine.static import ride_through as rt
     from gridspine.static.every_hour import HOURS_RULE, judged_every_hour
     from gridspine.static.every_hour import out_of_date as hours_out_of_date
-    from gridspine.static.frequency import RUNNING_RULE
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
     from gridspine.static.frequency import out_of_date as frequency_out_of_date
+    from gridspine.static.island_sc import FAULT_RULE
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -145,7 +146,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = clip = load_yaml = RUNNING_RULE = SWITCH_BLOCKS = None
-    HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = UNSOLVED = None
+    EVENT_RULE = HOURS_RULE = hours_out_of_date = frequency_out_of_date = judged_every_hour = FAULT_RULE = UNSOLVED = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1604,16 +1605,19 @@ def _stale(project, d: Path) -> bool:
         Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
             lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
         *_island_rule_pins(d / "run"),
+        *_fault_rule_pins(d / "run"),
+        *_low_voltage_pins(d / "run"),
     ]) or unstated_not_recorded(manifest.parent) or _counted_unbuilt(manifest.parent)
 
 
 def _island_rule_pins(run: Path) -> list[Pin]:
     """The rules the island checks were made under, against those applied now:
-    which gensets count, and for the frequency check that every hour is judged.
-    A pin for each summary the run wrote, stale when it was made under another
-    rule, or names none, or cannot be read."""
+    which gensets count, and for the frequency check how an event is judged
+    and that every hour is. A pin for each summary the run wrote, stale when
+    it was made under another rule, or names none, or cannot be read."""
     pins = []
-    for name, rules in ((cs.FREQ_SUMMARY_JSON, {"running_rule": RUNNING_RULE, "hours_rule": HOURS_RULE}),
+    for name, rules in ((cs.FREQ_SUMMARY_JSON,
+                         {"running_rule": RUNNING_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE}),
                         (cs.ISLAND_STATIC_SUMMARY_JSON, {"running_rule": RUNNING_RULE})):
         if (run / name).is_file():
             try:
@@ -1623,6 +1627,35 @@ def _island_rule_pins(run: Path) -> list[Pin]:
                 stored = None
             pins.append(Pin(name, stored, lambda now=str(rules): now))
     return pins
+
+
+def _fault_rule_pins(run: Path) -> list[Pin]:
+    """How the run's island fault currents and relays were calculated, against
+    the way applied now (``island_sc.FAULT_RULE``): stale when the summary
+    names another way or none, or cannot be read. No pin without one."""
+    path = run / cs.ISLAND_STATIC_SUMMARY_JSON
+    if not path.is_file():
+        return []
+    try:
+        stored = json.loads(path.read_text()).get("fault_rule")
+    except (OSError, ValueError, AttributeError):
+        stored = None
+    return [Pin("fault_rule", stored, lambda: FAULT_RULE)]
+
+
+def _low_voltage_pins(run: Path) -> list[Pin]:
+    """A run whose fault table has a bus up to 1 kV and no ``ikss_min_end_ka``
+    is from before that column, when the minimum there took c = 0.95: too
+    high, so stale. No pin for any other run."""
+    path = run / cs.SHORT_CIRCUIT_CSV
+    if not path.is_file():
+        return []
+    try:
+        table = pd.read_csv(path)
+        old = bool((table["vn_kv"] <= 1.0).any()) and "ikss_min_end_ka" not in table
+    except (OSError, ValueError, KeyError, TypeError):
+        old = True                              # not readable: nobody can say which factor it took
+    return [Pin("low_voltage_minimum", "0.95", lambda: "0.90")] if old else []
 
 
 def _layout_record(path: Path) -> str:

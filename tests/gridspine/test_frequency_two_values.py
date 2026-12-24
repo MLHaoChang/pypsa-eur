@@ -236,6 +236,19 @@ def test_a_relay_the_two_sensitivities_decide_differently_is_not_judged(
     assert all(("sees" in r["verdict"]) == sees for r in _verdicts(run).values())
 
 
+@pytest.mark.parametrize(
+    "cleared, judged", [(1.19, True), (1.2, False), (1.49, False), (1.5, True)]
+)
+def test_the_bounds_between_two_sensitivities(cleared, judged):
+    """A relay sees the fault from exactly the sensitivity times its pickup."""
+    from gridspine.static.island_hours import _two_values
+
+    unclear = F.two_values({"relay_sensitivity": (1.5, 1.2)}, F.RELAY_REQUIREMENT_WORDS)
+    row = {"verdict": "blind", "detail": "", "i_pickup_ka": 1.0, "cleared_ka": cleared}
+    (out,) = _two_values([row], unclear, "i_pickup_ka", "sees the fault")
+    assert (out["verdict"] == "blind") == judged
+
+
 def test_two_values_of_the_fault_sources_leave_no_relay_passing(tmp_path):
     difference = {"gfl_min_case": ("keep", "drop")}
     run = _relay_run(tmp_path / "sees", 1.2)

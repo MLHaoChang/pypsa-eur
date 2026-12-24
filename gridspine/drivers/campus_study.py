@@ -352,7 +352,7 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_rule", "hours_total",
                      "hours_judged", "not_judged_hours", "failing_hours", "bridge_failing_hours", "planned_infeasible_hours",
-                     "tie_open_hours", "e1_bridge_note", "governor_notes", "running_rule",
+                     "tie_open_hours", "e1_bridge_note", "governor_notes", "running_rule", "event_rule", "energy_assumed",
                      "not_viable_hours", "keep_running")
 #: One more, only in a run where a requirement has two values (``island_frequency_campus``' ``differences``).
 FREQ_TWO_VALUES_KEYS = ("not_judged",)
@@ -726,7 +726,7 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
     if tables is None:
         raise ContractError("the run has no island tables (island_unit_hourly.csv, island_hourly.csv); "
                             "run the project's campus solve with its island sidecar first")
-    unit = tables[0]
+    unit, hourly_island = tables
     hourly, pcc = campus_tables(run_dir)
     critical = island_hours(run_dir)
     plan = {(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])}
@@ -739,7 +739,7 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
     def check(hours, reruns, progress=None):
         return F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
                                         should_stop=should_stop, tie_open=tie_open, rerun_hours=reruns, progress=progress,
-                                        unclear=unclear)
+                                        unclear=unclear, island_hourly=hourly_island)
 
     counted = [0, 0]
 
@@ -785,6 +785,9 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
             campus, None if "frequency_limits.transition.f_min_hz" in unclear
             else F._limits(campus)[0]["transition"]["f_min_hz"]),
         "running_rule": F.RUNNING_RULE,
+        "event_rule": F.EVENT_RULE,
+        # batteries whose efficiency and floor the solve did not record
+        "energy_assumed": F.energy_assumed(campus, unit),
         # open-tie hours whose running units cannot form the island: failing, with the reason
         "not_viable_hours": [[int(p), int(h), str(why)] for p, h, ok, why in zip(
             study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
@@ -888,8 +891,9 @@ def _settings_hold(c, item):
     units, run, (_, t_end) = built_
     if chosen is not None:
         units = T.apply(units, chosen["d"], chosen["h"], c["bounds"], chosen["i_max_pu"])
-    v = F.judge(F.metrics(run(units, t_end), c["window"]), c["limits"], c["f0"], c["eq"])
-    return v.ok, v.worst
+    trace = run(units, t_end)
+    ok, _, worst = F._judged(trace, F.metrics(trace, c["window"]), c["limits"], c["f0"], c["eq"])
+    return ok is True, worst                    # an event not judged to its end holds with no setting
 
 
 #: How many events the settings' check on every hour may run in all, apart
@@ -1286,8 +1290,11 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             found = position_fault_levels(campus, installed)
             by_position.append(found.positions.assign(period=int(period)))
             switch_faults.append(found.switches.assign(period=int(period)))
-        sc_frames.append((found.buses if campus.switches else campus_fault_levels(campus, installed))
-                         .assign(period=int(period)))
+            # the sequence networks behind it know no switches: the column says "not calculated"
+            levels = found.buses.assign(ikss_min_end_ka=math.nan)
+        else:
+            levels = campus_fault_levels(campus, installed, end_of_fault=True)
+        sc_frames.append(levels.assign(period=int(period)))
     short_circuit = pd.concat(sc_frames, ignore_index=True)
     with_switches = {}
     if campus.switches:
@@ -2907,9 +2914,9 @@ GENSET_SK_NOTE = ("period {period}: genset(s) {names} run in every hour, so S_k'
 #: A genset built in the period but standing still in some hour adds nothing.
 GENSET_IDLE_NOTE = ("period {period}: genset(s) {names} do not run in every hour, so S_k'' leaves them out "
                     "(the minimum case is the weakest hour)")
-#: The SCR of a PoC below 1 kV: pandapower's minimum case applies c_min there.
-LV_C_NOTE = ("PoC below 1 kV: S_k'' carries the IEC 60909 voltage factor c_min = 0.95 (IEC 60909-0 Table 1), "
-             "so SCR and ESCR read 5 % low (conservative)")
+#: The SCR of a PoC at or below 1 kV: the minimum case applies c_min there (``voltage_factor``).
+LV_C_NOTE = ("PoC at or below 1 kV: S_k'' carries the IEC 60909 voltage factor c_min = 0.90 (IEC 60909-0:2016 Table 1, 10 % tolerance assumed), "
+             "so SCR and ESCR read 10 % low (conservative)")
 #: Full N-1 up to this many branches; above it, outage_fault_levels pre-screens.
 STRENGTH_OUTAGE_CAP = 200
 
@@ -2958,6 +2965,7 @@ def _gc03_strength(campus, hourly):
     groups, outage method, notes)``."""
     from gridspine.static.strength import q_c_by_poc, strength_table
     from gridspine.static.strength_outages import outage_fault_levels
+    from gridspine.static.voltage_factor import LV_KV
 
     if campus.tie_normally_open:
         raise ContractError("the tie to the grid is normally open: no grid infeed to judge strength against")
@@ -3001,7 +3009,7 @@ def _gc03_strength(campus, hourly):
                                   cap=STRENGTH_OUTAGE_CAP)
         study = strength_table(pocs, stages, ofl.intact, ofl.outages, ofl.method, q_c)
         rows = study.pocs.assign(period=period)
-        lv = rows["bus"].map(lambda b: float(net.bus.loc[net.bus["name"].astype(str) == b, "vn_kv"].iloc[0]) < 1.0)
+        lv = rows["bus"].map(lambda b: float(net.bus.loc[net.bus["name"].astype(str) == b, "vn_kv"].iloc[0]) <= LV_KV)
         rows.loc[lv, "note"] = rows.loc[lv, "note"].fillna("").map(lambda t: "; ".join(x for x in (t, LV_C_NOTE) if x))
         per_poc.append(rows)
         groups.append(study.groups.assign(period=period))

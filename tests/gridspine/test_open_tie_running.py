@@ -527,9 +527,8 @@ def test_the_gfm_search_names_the_hours_no_setting_can_help(tmp_path):
     run = driver_run(tmp_path / "run", s, rows_())
     D.island_frequency_campus(run)
     out = D.gfm_settings_campus(run, max_sims=5)
-    assert any(
-        "2030 h0" in x and "cannot form the island" in x for x in out["excluded"]
-    )
+    (said,) = [x for x in out["excluded"] if "cannot form the island" in x]
+    assert "2030 h0" in said and "more: the running" not in said
 
 
 # ── what would help ─────────────────────────────────────────────────────────
@@ -767,7 +766,7 @@ def test_the_summary_names_the_rule_the_failing_hours_and_the_help(tmp_path):
     run = driver_run(tmp_path / "run", spec_(), alone())
     s = D.island_frequency_campus(run)
     assert tuple(s) == D.FREQ_SUMMARY_KEYS
-    assert s["running_rule"] == F.RUNNING_RULE
+    assert (s["running_rule"], s["event_rule"]) == (F.RUNNING_RULE, F.EVENT_RULE)
     assert [2030, 0] in s["failing_hours"] and s["not_viable_hours"] == []
     assert s["keep_running"] == [[2030, 0, "GEN1", None, 3.0, F.KEEP_HELPS]]
     assert json.loads((run / D.FREQ_SUMMARY_JSON).read_text()) == s
@@ -795,7 +794,7 @@ def test_the_static_summary_carries_the_rule_and_keeps_every_built_unit(tmp_path
     assert any("steady case" in x and "tie is open" in x for x in s["ledger"])
 
 
-@pytest.mark.parametrize("key", ["running_rule", "hours_rule"])
+@pytest.mark.parametrize("key", ["running_rule", "event_rule", "hours_rule"])
 @pytest.mark.parametrize("stored", ["an earlier rule", None])
 def test_a_check_made_under_another_rule_proposes_nothing(tmp_path, stored, key):
     run = driver_run(tmp_path / "run", spec_(blocks=12.0), rows_())
