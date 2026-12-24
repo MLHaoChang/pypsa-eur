@@ -46,7 +46,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 
 ### Baseline
 
-- Default: as first dimensioned, that is what the site has plus what it needs to serve the load when nothing fails (BASELINE-1). What that buys is its own cost line. "As it is today" and "bare site" can be chosen; the choice never changes the proposed design.
+- Default: as first dimensioned, that is what the site has plus what it needs to serve the load when nothing fails (BASELINE-1). What that buys is its own cost line. "As it is today" and "bare site" can be chosen; the choice never changes the proposed design: the search always starts from none of the offered units, so a cheaper set is never missed because the baseline had bought something else.
 - One rule for every site: if the shipped sizes serve the load when nothing fails, nothing is added. Else the least-cost plan with the shipped sizes as lower limits, listed with amount and cost.
 - The project's own rules, such as the island rule, do not apply to the baseline.
 
@@ -79,6 +79,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 - A pass that rests on assumed values is a pass and says so: "Pass, on 2 assumed values", with totals such as "8 passes, 5 on assumed values" (INPUT-ASSUMED-1, owner).
 - **Electrical equipment** (transformers, cables, switchgear, capacitor banks) comes from the joint optimisation. Until its result is there or once it is out of date, the simpler method's cost stands, marked "preliminary", also "incomplete" when it could not meet every need (MILP-FRESH-2, owner). A preliminary choice never leads to "Validated". What the search hands over and gets back: issue 08, condition 9.
 - Capacitor banks carry no extra reserve; the operator's limits in every hour and outage decide, and the distance to the limit is shown. Transformers keep their 20 % (CAP-RESERVE-1, owner).
+- **The control strategy is judged, not only named (APPLY-LOSS-1, decided under NIGHT-1 on 24 December, the owner has not confirmed it yet).** Where the loss of a transformer separates the site from the grid, a loss that fails in the island check is a failed check, and one that is not judged is an open check. Both keep the design from "Validated". The verdict comes from E8-41, field `loss`.
 - The battery's reserve time on an island is the longer of the check's settling time and the gensets' start plus synchronising time, shown with what must have started by then (RESERVE-TIME-1, owner).
 
 ### Verdict

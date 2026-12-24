@@ -27,8 +27,11 @@ Blocked by: 01, GridSpine 02, 03, 17
 
 9. The checks run on the equipment list the joint optimisation gives back (issue 08, condition 9). Words and totals by INPUT-ASSUMED-1, battery reserve time by RESERVE-TIME-1, no reserve on capacitor banks (CAP-RESERVE-1): `../spec.md`, Compliance.
 
+10. **APPLY-LOSS-1** (`../spec.md`, Compliance): each transformer whose loss separates the site gets the verdict of the island check (E8-41, field `loss`). Failed: a failed check. Not judged: an open check. Today `Compliance` in `contracts.py` only asks for a named strategy; that is not enough for a pass.
+
 ## Tests, each with a mutant that fails it
 
+- A site with one transformer: the strategy is named and the loss fails, then the loss is not judged. Neither reads "Validated". Mutant: the name alone passes.
 - One design that fails on voltage: the next round contains the limit and passes.
 - A run that stopped early never passes on the rows it wrote.
 - The user's own campus study is unchanged after the run.

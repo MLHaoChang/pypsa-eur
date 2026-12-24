@@ -3,7 +3,7 @@
 
 # Order of the packages
 
-24 December 2026, 10:00Z, master 01896793, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
+24 December 2026, 20:30Z, master d9a21851, states read from GitHub. Kept by the planning lead. Where an issue's status line differs, this file holds.
 
 **The one thing most work waits for is P0's PR 2, #3351** (the run itself, issue 01; draft). #3059, #3119 and the records are on master; it stands on #3298.
 
@@ -14,20 +14,20 @@
 | PRs | What | Waits for |
 |---|---|---|
 | #3298, then #3351 | equal second transformer; **the run** | - |
-| #3144, #3322, #3313, #3345 | site facts; products and proposed goals; goal page; the page reads the facts (pages (5), in this order) | - |
+| #3345 | the goal page reads the facts. #3144, #3322 and #3313 are on master | - |
 | #3211, #3295 | assumed ranges; sourced data with a good and a bad case | - |
 | #3120, then #3126 | one connection drawn as two; battery help needs a control (issue 31) | - |
 | #3277 | storage between repeated weeks (E4-35) | - |
 | #3164 | every period of a staged plan reaches the goal | - |
-| #3319, #3330, then #3360 | power flow: shut lines, unlike islands; staged flow refused | batch 23 |
-| #3318, #3329 | shared fuel store; issue 33 | a batch |
+| #3319, #3341, #3346, #3360 | power flow: shut lines, parts, the user's slack bus, staged flow refused. #3330 is on master | - |
+| #3219 and #3261, then #3290 with #3352 | microgrid (7). #3318 (shared fuel store, function only) and #3329 (issue 33) are on master | the island chain |
 
 ## 2. Packages
 
 | Order | Package | State | Waits for |
 |---|---|---|---|
 | 1 | **01, P0's PR 2:** the run on the data centre | #3351, draft | #3298 |
-| 1, right after #3351 is live | **43, AC power flow for each stage** (STAGED-AC-1, owner) | order written, two PRs | #3360, #3319, #3330 |
+| 1, right after #3351 is live | **43, AC power flow for each stage** (STAGED-AC-1, owner) | order written, two PRs | #3360, #3319, #3341, #3346 |
 | 1, with the Run page | **45, take the design into the project** | plan written, no issue had it | #3351, PR 6 |
 | 2 | **37, board in two sections** (BOARD-SPLIT-1, owner) | plan has all three GOs | code: 01's PR 2 |
 | beside | 16 part 1, lost product | plan has its GO, code drafted | #3111, #3136, #3211; hybrid plant also #3120 |

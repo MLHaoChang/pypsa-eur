@@ -89,7 +89,7 @@ Bad end, h/yr, goal 3; second type = half way between A and B; both boards split
   - Both at 633: up to 1.9 million.
   - Second type on gas (633) or two fuels (655), first type at 458: 3 + 3 costs 0.2 or 0.4 million **more** already. Break-even 615 EUR/kW, store included.
 - **"Another kind" must share no cause:** other maker, controls, start batteries, tank and cooling. That the two kinds then share nothing is an assumption; no record across kinds is known. The result reads "Reached, if the two kinds share no cause of failure", with the share it would still bear. Rough, by a straight line between "nothing shared" and "one kind": 3 + 2 holds up to about a fifth of the sharing within one kind, 3 + 3 up to most of it.
-- **The sea cable.** The template has one of 20 MW, open by definition. As a standby it would need no new cable: by hand under 3 h/yr with today's 4 diesels as long as cable and mainland together are out less than about 13 % of the time. It changes what the site is meant to be, so it is offered only if the user allows it.
+- **The sea cable.** The template has one of 20 MW, open by definition. As a standby it would need no new cable: by hand under 3 h/yr with today's 4 diesels as long as cable and mainland together are out less than about 13 % of the time (about 54 km of cable at 21 h/yr per km, with a mainland that never fails). It changes what the site is meant to be, so it is offered only if the user allows it.
 - **Homes cut first.** The hospital alone is at 2.5 with 4 diesels and 0.4 with 3 + 2, if the order of cutting is stated and built. That is a second goal, not a way round the first.
 - The engine's repair time matters little: with 48 h instead of 478, 4 diesels give 12.3 and 3 + 2 gives 1.6.
 
@@ -151,7 +151,7 @@ Final values of GK A2, 23 December (`grid-connection.md` and `110kv-lines.md`, `
 | One transformer, no spare stated | 97.7 (0.0283 a year x 3,311 h + breaker 4.0) |
 | One, spare or agreed delivery time typed by the user | 0.0283 x those hours + 4.0; for 192 h 9.4 |
 | Two, each with its own breaker | both by chance 97.7 x 97.7 / 8,760 = 1.1, both from one cause 1.5 |
-| Line, per km, on top | overhead 0.17, land cable 0.94, sea cable 6.5; double overhead line, both circuits at once, 0.03 |
+| Line, per km, on top | overhead 0.17, land cable 0.94, sea cable 21 at 11 to 33 kV, 6.5 at 110 to 132 kV (issue 44); double overhead line, both circuits at once, 0.03 |
 | Two cables in one trench | nothing counted anywhere: "reached" is not possible |
 
 **Data centre, upper end in h/yr, goal 3.** Both boards in two sections, engines 12.31 % and 478 h, joint failures at the 95 % ends (in brackets at the mean shares), two draws. Two transformers: on a double line of 5 km. `../repro/grid_transformer.py`; **GK A2's own script gives the same,** its figures in the second line.
