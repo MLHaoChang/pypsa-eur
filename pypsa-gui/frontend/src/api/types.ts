@@ -1025,6 +1025,8 @@ export interface EmissionsComparison {
   total_kt: CarrierPeriodValue
   by_carrier_kt: Record<string, CarrierPeriodValue>
   intensity_kg_per_mwh: CarrierPeriodValue
+  /** Set while a fuel unit states no efficiency, so the figures are too low (E5-34). */
+  efficiency_note?: string | null
 }
 
 export interface CarrierEconomics {
@@ -1442,6 +1444,8 @@ export interface InvestmentCaseReport {
   case_id: string
   reference_design_id?: string | null
   assumptions_hash: string
+  /** When the run stored this report (epoch seconds); absent on one stored before the field. */
+  created_at?: number | null
   packs?: Record<string, string>
   cost_at_target_eur?: number | null
   excludes_shed_cost?: true
