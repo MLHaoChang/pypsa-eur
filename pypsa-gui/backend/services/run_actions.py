@@ -1370,19 +1370,27 @@ def _locked(ctx, read):
 
 
 def _mg_solve(calls, options=None):
-    """The check's one solve (C1): plain HiGHS, held to MG_TIME_LIMIT_S,
-    with `_mg_options`.
+    """The check's one solve (C1): plain HiGHS with `_mg_options`, held to what
+    is left of MG_TIME_LIMIT_S once the island rows are built (E1-60).
     A second call raises, so the one reserved solve is the true count."""
     from services.adequacy import island_survival
+    from services.solver import run_deadline
 
     def solve(n, extra_functionality, **kw):
         calls.append(1)
         if len(calls) > SOLVES:
             raise RuntimeError("the island check asked for a second solve")
+        limit = {"time_limit": MG_TIME_LIMIT_S}
+
+        def rows(network, snapshots):
+            if extra_functionality is not None:
+                extra_functionality(network, snapshots)
+            limit["time_limit"] = min(MG_TIME_LIMIT_S, max(run_deadline.left(), 1.0))
+
         return island_survival._solve(
             n,
-            extra_functionality,
-            solver_options={"time_limit": MG_TIME_LIMIT_S},
+            rows,
+            solver_options=limit,
             **(options or {}),
             **kw,
         )
@@ -1441,6 +1449,7 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
     from services.adequacy import island_survival
     from services.project_context import ProjectContext
     from services.pypsa_service import PyPSAService
+    from services.solver import run_deadline
     from services.study.findings import copy_network
 
     call_id = attempt
@@ -1489,7 +1498,10 @@ def _mg_island(path, step, project_dir, frozen, attempt, ctx, instance):
                 "the island settings changed since the step was frozen; review the run again",
             )
         try:
-            with PyPSAService.solving_context(ProjectContext(network=n)):
+            with (
+                run_deadline.one_run(MG_TIME_LIMIT_S),
+                PyPSAService.solving_context(ProjectContext(network=n)),
+            ):
                 out = island_survival.survival(
                     n, island, solve=_mg_solve(calls, options)
                 )

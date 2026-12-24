@@ -553,6 +553,27 @@ def test_a_check_that_raises_before_its_solve_settles_at_zero(hub, monkeypatch):
     assert _read(path)["run"]["status"] == "needs_user"
 
 
+def test_the_solve_gets_the_time_that_the_rows_leave_it(monkeypatch):
+    from services.solver import run_deadline
+
+    now, got = [0.0], {}
+    monkeypatch.setattr(run_deadline, "_now", lambda: now[0])
+
+    def solving(n, rows, solver_options, **kw):
+        rows(None, None)
+        got.update(solver_options)  # as PyPSA hands them to the solver after the rows
+        return "ok", "optimal"
+
+    monkeypatch.setattr(S, "_solve", solving)
+
+    def building(n, snapshots):
+        now[0] += 45.0
+
+    with run_deadline.one_run(run_actions.MG_TIME_LIMIT_S):
+        run_actions._mg_solve([])(None, building)
+    assert got == {"time_limit": run_actions.MG_TIME_LIMIT_S - 45.0}
+
+
 def test_the_solve_is_held_to_the_time_limit(monkeypatch):
     got = {}
     monkeypatch.setattr(

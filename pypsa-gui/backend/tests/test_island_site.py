@@ -385,6 +385,20 @@ def test_a_verdict_from_before_a_rule_that_reaches_the_site_no_longer_counts(
     assert _counts_moved(stored, {"solve_rules": now, "line_losses": True})
 
 
+def test_a_check_without_time_left_says_so_and_gives_no_verdict(monkeypatch):
+    from services.solver import run_deadline
+
+    n = _behind(0.98, max_hours=8.0)
+    n.optimize(solver_name="highs")
+    n.storage_units["p_nom_opt"] = 20.0
+    now = iter(range(0, 1000, 30))
+    monkeypatch.setattr(run_deadline, "_now", lambda: float(next(now)))
+    with run_deadline.one_run(50.0):
+        out = island_survival.survival(n, _island())
+    assert out["state"] == island_survival.NOT_EVALUATED
+    assert "the time ran out while working out" in out["reason"]
+
+
 def test_the_check_loses_the_genset_at_its_own_bus():
     """The hall is left with the 4 MW of its feeder and the battery: it lacks 6 MW for 4 h."""
     n = _two_halls()

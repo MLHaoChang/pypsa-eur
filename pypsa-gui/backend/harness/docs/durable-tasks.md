@@ -668,7 +668,12 @@ kind refuses (GK B (46) M2). The data-centre record is unchanged (M1).
   (`mg_island_changed`). `island_survival.survival` then solves its own copy
   on a `ProjectContext` of its own: plain HiGHS with
   `time_limit = MG_TIME_LIMIT_S` (60 s, inside the 90 s lease), the island
-  rows of the project's own solve as a check, every size fixed. It does not
+  rows of the project's own solve as a check, every size fixed. The 60 s hold
+  for the island rows and the solve together (`run_deadline.one_run`): what
+  the batteries have to give per hour may be worked out before the solve
+  (`island_site._least`), and a check whose time runs out there is
+  `not_evaluated` and says so. It counts line losses when the project's own
+  solve does (`run_actions._mg_options`). It does not
   go through `build_lp_chain`: no island apply, PoC writer, user code or the
   project's solver options. The result's `skipped` lists those of them the
   project's saved solver settings (`solver_config.json`, read with the other
@@ -686,7 +691,10 @@ kind refuses (GK B (46) M2). The data-centre record is unchanged (M1).
   taken over keeps nothing.
 - **Facts.** Each is no evidence with words when it cannot be read (M10).
   - `mg.island.survival`: `survives` or `fails` (shortfalls in `detail`),
-    current only at the live edit counter and sidecar digest (B4).
+    current only at the live edit counter and sidecar digest (B4). The
+    result keeps in `counts` which solve rules reached the network and
+    whether line losses were on; a verdict without a rule that reaches it
+    today, or with the other losses, is no evidence (`counts_changed`).
   - `mg.island.critical_served` (MWh): the critical load's unserved energy
     over the islanding contingencies of the EH study's `dtc_stress` stage,
     from the run's own current EH record (B6: its revision; the stress reads

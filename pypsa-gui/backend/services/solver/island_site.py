@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from services.solver import line_losses, open_branches
+from services.solver import line_losses, open_branches, run_deadline
 from services.solver.open_branches import LINES
 
 Branch = tuple[str, str]
@@ -327,6 +327,8 @@ def _least(
     no answer. No hour depends on another one here, so this goes in portions."""
     import linopy
 
+    from services.solver.island import IslandRefusal
+
     free = {bus: ([], math.inf) for bus in power}
     out: dict[str, list[np.ndarray]] = {end: [] for end in cases}
     for at in range(0, len(hours.coord), PORTION):
@@ -337,7 +339,17 @@ def _least(
             for end, case in cases.items()
         }
         m.add_objective(sum(1 * v.sum() for v in outputs.values()))
-        status, _condition = m.solve(solver_name="highs", output_flag=False)
+        left = run_deadline.left()
+        limit = {"time_limit": left} if math.isfinite(left) else {}
+        if left > 0:
+            status, _condition = m.solve(
+                solver_name="highs", output_flag=False, **limit
+            )
+        if run_deadline.left() <= 0:
+            raise IslandRefusal(
+                "the time ran out while working out what the batteries have to give in each hour "
+                f"({at} of {len(hours.coord)} hours done)"
+            )
         if status != "ok":
             return None
         for end, v in outputs.items():
