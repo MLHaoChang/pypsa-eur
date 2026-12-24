@@ -487,7 +487,7 @@ function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; t
                 {x.library_id ? <span title={x.library_id}>{assetLabel(x.library_id)}</span> : '—'}
                 {x.length_km != null && <span className="text-muted"> · {x.length_km} km</span>}
               </td>
-              <td className="pr-3 tabular-nums">{x.units}</td>
+              <td className="pr-3 tabular-nums">{x.not_judged ? '—' : x.units}</td>
               <td data-testid="invest-bought" className="pr-3 tabular-nums whitespace-nowrap">{boughtText(x)}</td>
               <td className="pr-3 tabular-nums">{x.library_id == null ? '—' : (x.invest_period ?? '—')}</td>
               <td className="pr-3 tabular-nums text-right">{unpriced(x) ? '—' : formatEur(x.capex_eur)}</td>
