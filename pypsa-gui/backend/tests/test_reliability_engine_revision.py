@@ -79,6 +79,68 @@ def test_a_link_marks_it_with_outage_data_or_without(rate):
     assert R.outdated(_record(), n) is True
 
 
+def _battery_net(tie=100.0, role="grid_import", **bess):
+    n = _net()
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="b",
+        carrier="battery",
+        p_nom=10.0,
+        max_hours=4.0,
+        **bess,
+    )
+    if tie is not None:
+        n.add("Link", "tie", bus0="c", bus1="b", p_nom=tie, carrier="AC", eh_role=role)
+    return n
+
+
+@pytest.mark.parametrize(
+    "net, marked",
+    [
+        (lambda: None, True),
+        (lambda: object(), True),
+        (_battery_net, True),
+        (lambda: _battery_net(tie=0.0), False),  # the open tie of an island
+        (lambda: _battery_net(tie=None), False),  # no sign of a grid
+        (lambda: _battery_net(eh_bess_role="load_side"), False),  # serves no hours
+        (lambda: _net(p_nom=33.3), False),  # no battery; revision 6 had the rest
+    ],
+)
+def test_the_battery_rule_marks_a_study_of_the_revision_before_it(net, marked):
+    assert R.outdated(_record(**{R.ENGINE_KEY: 6}), net()) is marked
+
+
+@pytest.mark.parametrize("made_with, marked", [(6, True), (7, False), (8, False)])
+def test_a_later_revision_leaves_the_battery_rules_studies_alone(
+    monkeypatch, made_with, marked
+):
+    """Revision 7 is the battery rule: once a higher one exists, a study made with 7 or 8 has it."""
+    monkeypatch.setattr(R, "ENGINE_REVISION", 9)
+    assert R.outdated(_record(**{R.ENGINE_KEY: made_with}), _battery_net()) is marked
+
+
+def test_the_battery_rule_marks_a_study_the_first_correction_spares():
+    """A site with a grid supply but no import link: only the unknown connection can change its figures."""
+    n = _battery_net(tie=None)
+    assert R.outdated(_record(), n) is False
+    n.add("Generator", "supply", bus="b", carrier="grid", p_nom=100.0, outage_rate_value=0.0,
+          outage_rate_basis="FOR", mttr_hours=5.0)  # fmt: skip
+    assert R._unaffected(n) and R.outdated(_record(), n) is True
+
+
+def test_the_note_on_batteries_needs_a_network_where_the_rule_matters():
+    assert R.battery_note_field(_battery_net(), "x") == {"battery_note": "x"}
+    assert R.battery_note_field(_net(), "x") == R.battery_note_field(None, "x") == {}
+
+
+def test_the_words_name_the_battery_rule_only_where_it_can_matter():
+    record = _record(**{R.ENGINE_KEY: 6})
+    assert R.battery_cause(record, _net()) == R.battery_cause(record, None) == ""
+    assert R.battery_cause(record, _battery_net()) == R.BATTERY_TEXT
+    assert R.battery_cause(_record(**{R.ENGINE_KEY: 7}), _battery_net()) == ""
+
+
 def test_the_step_is_read_per_period():
     # 8 h of one period then 8 h of the next: no step is longer than 1 h.
     n = _net()
@@ -430,6 +492,7 @@ def test_every_revision_has_its_rule(monkeypatch):
         4: ({**passed("ALL"), "sections": fed}, _net()),
         5: (passed("ALL"), _net()),
         6: (passed("2030", "2035"), _net()),
+        7: ({"mc_lole_h": 1.0}, _battery_net()),
     }
     # 3 marked every "pass", as 5 does, so no study is marked by it alone any more.
     assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3}
@@ -562,3 +625,23 @@ def test_a_network_that_proves_the_calculation_right_leaves_the_range_as_the_cau
     monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: True)
     field = study_state.corrected_since_field(old, ctx=ctx)
     assert field["corrected_since_text"] == R.CORRECTED_TEXT
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_the_battery_sentence_stands_beside_every_other_cause(monkeypatch, moved):
+    """It is about the batteries as they are now, so a network that has moved on keeps it."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: moved)
+    sections = {
+        "certification": {
+            "payload": {"verdict": "pass", "by_period": {"2030": {}, "2035": {}}}
+        }
+    }
+    staged = _record(report={"mc_lole_h": 1.0, "sections": sections}, **{R.ENGINE_KEY: 5})  # fmt: skip
+    for net, said in ((_battery_net(), f" {R.BATTERY_TEXT}"), (_net(), "")):
+        ctx = SimpleNamespace(network=net)
+        field = study_state.corrected_since_field(staged, ctx=ctx)
+        assert field["corrected_since_text"] == (
+            f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}{said}"
+        )

@@ -123,9 +123,10 @@ def test_no_shard_options_runs_everything(tmp_path):
 
 def test_ci_keeps_one_check_named_gui_backend():
     """
-    Sessions and branch protection look for the exact check "GUI backend". With
-    the suite sharded, that name belongs to the aggregate job, which must wait
-    on every shard and on the QA job, or it could go green ahead of them.
+    Sessions and premerge.sh look for the exact check "GUI backend". With the
+    suite sharded, that name belongs to the aggregate job, which must wait on
+    every shard and on the QA job, or it could go green ahead of them. The job
+    has the name only when the suite ran (test/test_ci_backend_filter.py).
 
     Text, not YAML, for the reason given in test_qa_driver_coverage.py.
     """
@@ -133,7 +134,8 @@ def test_ci_keeps_one_check_named_gui_backend():
     job = text.split("\n  gui-backend:\n", 1)
     assert len(job) == 2, "the aggregate `gui-backend` job is gone from test.yaml"
     body = job[1].split("\n\n  ", 1)[0]
-    assert "    name: GUI backend\n" in body
+    assert "gui_backend == 'true' && 'GUI backend'\n" in body
     assert "needs: [changes, gui-backend-tests, gui-backend-qa]" in body
-    assert text.count("name: GUI backend\n") == 1
+    assert text.count("'GUI backend'") == 1
+    assert "name: GUI backend\n" not in text
     assert "--num-shards=8" in text
