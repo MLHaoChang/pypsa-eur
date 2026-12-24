@@ -42,9 +42,9 @@ def writers(stage: str) -> list[str]:
     )
 
 
-def draws_diagram(n) -> bool | None:
-    """Whether the copies can draw the reliability diagram of the network; None for a damaged network, which is no
-    reason to refuse the chain's read."""
+def draws_diagram(n) -> bool:
+    """Whether the copies can draw the reliability diagram of the network. They cannot for a damaged one either, and it
+    is no reason to refuse the chain's read."""
     from services.adequacy.rbd import template_rbd
 
     try:
@@ -56,7 +56,7 @@ def draws_diagram(n) -> bool | None:
         logger.warning(
             "the reliability diagram cannot be checked: %s", type(exc).__name__
         )
-        return None
+        return False
     return True
 
 
@@ -72,9 +72,10 @@ def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
     copies = SCENARIO_COPY in by and site_facts.ships_data_centre(
         template_marker.read_marker(project_dir)
     )
-    more = ""
+    more, whose = "", "This is a limit of the app, not of your inputs. "
     if copies and stage == DIAGRAM_STAGE and diagram is False:
         copies, reason, more = False, _NO_DIAGRAM, _NO_DIAGRAM.removeprefix(_NOT_YET)
+        whose = ""  # the user can mark the bus
     elif copies:
         reason, more = _IN_COPIES, f", {_IN_COPIES}"
     else:
@@ -84,5 +85,5 @@ def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
         "by": by,
         "reason": reason,
         "note": f"The stage “{R.STAGE_LABELS[stage]}” can't be finished on this project yet{more}. "
-        "This is a limit of the app, not of your inputs. Until then the report lists the stage as not done.",
+        f"{whose}Until then the report lists the stage as not done.",
     }

@@ -222,7 +222,7 @@ def test_a_link_to_a_bus_that_is_gone_does_not_stop_the_study(site):
     critical = n.buses.index[n.buses["eh_critical"].fillna(False).astype(bool)][0]
     feeder = n.links.index[n.links["bus1"] == critical][0]
     n.remove("Bus", n.links.at[feeder, "bus0"])
-    assert marking.draws_diagram(n) is None
+    assert marking.draws_diagram(n) is False
     r = site["client"].get(f"/api/projects/{site['name']}/study-chain")
     assert r.status_code == 200, r.text
     err, _, gate = _call(site, "study_chain_gate", {"stage": "ram"})

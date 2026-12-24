@@ -119,6 +119,8 @@ def test_the_copies_are_no_way_to_a_reliability_study_without_its_diagram(
     assert got["where"] == ("elsewhere" if drawn else "not_yet")
     assert ("“Critical bus”" in got["reason"]) is (not drawn)
     assert ("Three futures" in got["note"]) is drawn
+    # marking the bus is the user's to do
+    assert ("a limit of the app, not of your inputs" in got["note"]) is drawn
     # the other stages of the copies do not need the diagram
     assert marking.of(tmp_path, "inputs", drawn)["where"] == "elsewhere"
 
