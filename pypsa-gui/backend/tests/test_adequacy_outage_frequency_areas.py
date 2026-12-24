@@ -526,3 +526,39 @@ def test_a_maintenance_window_beside_random_outages_against_the_exact_chain():
     half = 1.96 * x.std(ddof=1) / x.size**0.5
     assert abs(x.mean() - exact) < 1.6 * half
     assert half < 0.05 * exact
+
+
+def test_the_feeders_are_worked_out_a_few_steps_at_a_time(monkeypatch):
+    r = np.random.default_rng(5)
+    load = r.uniform(4.0, 10.0, 168).round(1)
+    links = tuple(
+        (f"f{k}", 0.01 * (k + 1), 40.0, r.uniform(2.0, 6.0, 168).round(1))
+        for k in range(3)
+    )
+    feeders = [fi.Feeders("it", links, load, 0.4 * load)]
+    x = _inputs([], load=load)
+    whole = fi.per_period(x, feeders)["ALL"]
+    assert len(whole) == 3 and all(v[0] > 0.0 for v in whole.values())
+    # Eight combinations: five steps at a time, and never less than one.
+    for cells in (40, 1):
+        monkeypatch.setattr(fi, "MAX_CELLS", cells)
+        parts = fi.per_period(x, feeders)["ALL"]
+        for s, v in whole.items():
+            assert parts[s] == pytest.approx(v, rel=1e-12)
+
+
+def test_a_count_leaves_the_trace_of_the_study():
+    hub, areas = _behind_a_grid([_rare(20.0, 6.0, 24.0)], [_battery(4)])
+    traces = []
+    for count in (None, of.Count()):
+        trace: dict = {}
+        mc_zonal.simulate_zonal_blocks(
+            mc_zonal.ZonalInputs(hub, areas),
+            draws=50,
+            seed=1,
+            trace=trace,
+            count=count,
+        )
+        traces.append(trace)
+    assert traces[0] == traces[1]
+    assert traces[0]["areas"][0]["support_mwh"] > 0.0
