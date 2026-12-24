@@ -82,6 +82,9 @@ class Program:
     )  # (terms, whose size bounds them or None, MW)
     loads: list[dict[int, float]] = field(default_factory=list)
     rings: list[dict[int, float]] = field(default_factory=list)
+    # Per ``rings`` row: its hour group and each branch's impedance. ``nets``: the columns of a branch's net flow.
+    ring_of: list[tuple[int, dict[str, float]]] = field(default_factory=list)
+    nets: dict[tuple[int, str], dict[int, float]] = field(default_factory=dict)
     limited: list = field(default_factory=list)
     factor: int = 0
 
@@ -225,6 +228,8 @@ def _add_group(out: Program, g: int, group: Group) -> None:
         }
         if row:
             out.rings.append(row)
+            out.ring_of.append((g, ring))
+            out.nets.update(((g, b), net[b]) for b in ring if b in net)
 
 
 def _reached(group: Group, leaving: dict[str, list[Arc]]) -> set[tuple[str, float]]:

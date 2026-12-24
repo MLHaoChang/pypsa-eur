@@ -36,7 +36,9 @@ def carries_nothing(n, sns: pd.Index) -> dict[str, pd.DataFrame]:
             columns=df.index
         )
         sizeable = df.s_nom_extendable.astype(bool).to_numpy()
-        size = np.where(sizeable, _numbers(df.s_nom_max), _numbers(df.s_nom))
+        # A size held at 0 has a limit of 1e-6 MW (``adequacy.sweep.freeze_capacities``).
+        most = _numbers(df.s_nom_max)
+        size = np.where(sizeable, np.where(most > 1e-5, most, 0.0), _numbers(df.s_nom))
         out[cls] = (limit <= 0) | (size <= 0)
     return out
 
@@ -45,7 +47,7 @@ def _any_shut(n) -> bool:
     """A quick look first: most networks have no such branch, and every freshness read asks."""
     for cls in LINES:
         df, limit = n.c[cls].static, n.c[cls].dynamic.get("s_max_pu")
-        if (_numbers(df[["s_max_pu", "s_nom", "s_nom_max"]].min(axis=1)) <= 0).any():
+        if (_numbers(df[["s_max_pu", "s_nom", "s_nom_max"]].min(axis=1)) <= 1e-5).any():
             return True
         if limit is not None and (limit.to_numpy(dtype=float) <= 0).any():
             return True
@@ -180,11 +182,14 @@ def without(n, branches) -> Iterator[None]:
 
 
 def define_voltage_law(n, sns: pd.Index) -> None:
-    """PyPSA's rows, but in every hour only for the rings that are closed then."""
+    """PyPSA's rows, but in every hour only for the rings that are closed then. ``n._ring_law`` (`built_rings`):
+    the lines that the solve sizes get the impedance of their size."""
     own = define_voltage_law.pypsa_original
-    multi = bool(n._multi_invest)
-    if not in_a_ring(n, sns, multi):
+    multi, law = bool(n._multi_invest), getattr(n, "_ring_law", None)
+    if law is None and not in_a_ring(n, sns, multi):
         return own(n, sns)
+    from services.solver import built_rings
+
     import xarray as xr
     from linopy import LinearExpression
 
@@ -216,6 +221,9 @@ def define_voltage_law(n, sns: pd.Index) -> None:
             .itertuples()
         }
         # As PyPSA: a transformer without a size has no finite impedance, and closes no ring.
+        if law is not None:
+            sized = built_rings.candidates(n, sns, multi) if law.bound else []
+            ends = {b: e for b, e in ends.items() if b not in sized}
         ends = {b: e for b, e in ends.items() if np.isfinite(z[b])}
         if not ends:
             continue
@@ -234,11 +242,23 @@ def define_voltage_law(n, sns: pd.Index) -> None:
         max(i for _h, i, _t in rows) + 1,
         max(len(t) for _h, _i, t in rows),
     )
+    # Around a plan's sizes each candidate has a second term, the tangent in its size (`built_rings`).
+    tangent = law.flows if law is not None and law.flows is not None else {}
+    width = size[2]
+    size = (*size[:2], width * 2 if tangent else width)
     names, factors = np.full(size, -1), np.full(size, np.nan)
+    right = np.zeros(size[:2])
     for hours, i, terms in rows:
         for k, ((cls, name), factor) in enumerate(terms):
             names[hours, i, k] = label[cls][hours, column[cls].get_loc(name)]
             factors[hours, i, k] = factor
+            if (cls, name) in tangent:
+                held = factor * tangent[cls, name][hours]
+                names[hours, i, width + k] = int(
+                    m[f"{cls}-s_nom"].labels.sel(name=name)
+                )
+                factors[hours, i, width + k] = -held / law.sizes[cls, name]
+                right[hours, i] -= held
     some = next(iter(column))
     coords = {
         "snapshot": m[f"{some}-s"].coords["snapshot"],
@@ -251,7 +271,8 @@ def define_voltage_law(n, sns: pd.Index) -> None:
     mask = xr.DataArray(
         (names >= 0).any(axis=2), dims=("snapshot", "cycle"), coords=coords
     )
-    m.add_constraints(lhs, "=", 0.0, name=ROWS, mask=mask)
+    rhs = xr.DataArray(right, dims=dims[:2], coords=coords) if tangent else 0.0
+    m.add_constraints(lhs, "=", rhs, name=ROWS, mask=mask)
     return None
 
 

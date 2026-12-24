@@ -690,6 +690,27 @@ def only_imports_bind(
     )
 
 
+SIZED = {"lines": "Line", "transformers": "Transformer"}
+
+
+def under(law, flow: PeriodFlow) -> list[Group]:
+    """The hours of ``flow`` with the ring rows of ``law`` (``built_rings.Law``): a branch that it doesn't build, or
+    without a size yet, closes no ring. The others already have the impedances of their sizes."""
+
+    def closed(g: Group) -> Group:
+        return replace(
+            g,
+            ringed=tuple(
+                one
+                for one in g.ringed
+                if g.sizes.get(one[0], 1.0) is not None
+                or (SIZED[one[0][0]], one[0][1]) in law.sizes
+            ),
+        )
+
+    return [closed(g) for g in flow.groups]
+
+
 def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -> int:
     """The period's equations as constraints: every load of every peak hour covered ``factor`` times, with the
     sizes the solve chooses as variables. Returns how many flows that takes: 0 when it chooses no size, so
@@ -699,7 +720,8 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
 
     from services.solver.deliverable import program
 
-    p = program(list(flow.groups))
+    law = getattr(n, "_ring_law", None)
+    p = program(list(flow.groups if law is None else under(law, flow)))
     size = {}
     for key in {s for _t, s, _mw in p.limits if s is not None}:
         var, at = (
@@ -717,11 +739,13 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
         lower=0.0, upper=upper, name=f"{name}_flow"
     ).labels.to_numpy()
 
-    def add(rows: list[dict[int, float]], sign: str, rhs, what: str, sizes=None):
-        """All ``rows`` as one constraint: adding them one by one takes minutes for a year of hours."""
+    def add(rows: list[dict[int, float]], sign: str, rhs, what: str, sizes=None, more=None):
+        """All ``rows`` as one constraint: adding them one by one takes minutes for a year of hours. ``sizes``: per
+        row, a size that bounds it. ``more``: per row, further ``(label, factor)`` terms."""
         if not rows:
             return
-        width = max(map(len, rows)) + 1
+        wide = max(map(len, rows))
+        width = wide + max([1, *map(len, more or ())])
         labels, coeffs = (
             np.full((len(rows), width), -1),
             np.full((len(rows), width), np.nan),
@@ -731,6 +755,8 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
             coeffs[i, : len(terms)] = list(terms.values())
             if sizes and sizes[i] is not None:
                 labels[i, -1], coeffs[i, -1] = sizes[i], -1.0
+            for k, (label, times) in enumerate(more[i] if more else ()):
+                labels[i, wide + k], coeffs[i, wide + k] = label, times
         dims, at = ("row", "_term"), {"row": np.arange(len(rows))}
         data = xr.Dataset({"coeffs": (dims, coeffs), "vars": (dims, labels)}, coords=at)
         right = xr.DataArray(np.asarray(rhs, dtype=float), dims="row", coords=at)
@@ -747,6 +773,17 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
         [size.get(key) for _t, key, _mw in p.limits],
     )
     add(p.loads, "=", np.zeros(len(p.loads)), "loads")
-    add(p.rings, "=", np.zeros(len(p.rings)), "rings")
+    right, more = np.zeros(len(p.rings)), [[] for _ in p.rings]
+    if law is not None:
+        n._margin_nets[f"{name}_flow"] = p.nets, len(p.columns)
+        for i, (g, ring) in enumerate(p.ring_of):
+            for branch, z in ring.items():
+                at = SIZED.get(branch[0]), branch[1]
+                # The tangent in the size, as in ``open_branches.define_voltage_law``.
+                if held := z * law.margin.get((f"{name}_flow", g, branch), 0.0):
+                    if branch in size and law.flows is not None:
+                        more[i].append((size[branch], -held / law.sizes[at]))
+                        right[i] -= held
+    add(p.rings, "=", right, "rings", more=more)
     add([{p.factor: 1.0}], ">=", [factor], "margin")
     return len(p.columns)
