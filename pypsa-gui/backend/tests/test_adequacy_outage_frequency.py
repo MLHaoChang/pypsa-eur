@@ -674,6 +674,14 @@ def test_a_pocket_that_gives_the_hub_nothing_is_not_cut_for_it(back, first):
     assert got[of.CUT_LAST]["per_year"] == 0
 
 
+@pytest.mark.parametrize("own, short", [(5.0, 0), (2.0, 1)])
+def test_critical_load_that_draws_from_the_hub_is_short_with_it(own, short):
+    """The hub has no supply and no critical load; the pocket has only that."""
+    critical = _critical(0.0, 5.0, hours=160, it=(5.0, 0.0))
+    got = _count(_joined(20.0, 20.0, own=own), critical=critical)
+    assert got[of.CUT_LAST]["per_year"] == pytest.approx(short * 8760.0 / 160)
+
+
 def test_a_pocket_is_followed_inside_a_step_too():
     """3 h steps, 4 h of battery in the pocket, 6 h cut off."""
     mw = np.full(56, 20.0)
