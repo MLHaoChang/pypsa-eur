@@ -301,6 +301,63 @@ def test_maintenance_adds_the_size_of_the_unit():
     assert _one(replace(x, planned_out=((0, out),))) == pytest.approx(6 * WEEK_W)
 
 
+def _windows(*days):
+    """Hours out for a day each, of a year."""
+    out = np.zeros(8760, dtype=bool)
+    for d in days:
+        out[24 * d : 24 * d + 24] = True
+    return out
+
+
+def test_maintenance_of_a_unit_whose_size_changes():
+    """Second pass: four windows a year of a unit that carries the load alone when the
+    other is gone."""
+    fading = _unit("ct", 10.0, capacity_series=np.where(HOUR < 12, 10.0, 11.0))
+    windows = ((0, _windows(50, 120, 200, 300)),)
+    x = _inputs([fading, _unit("b", 10.0)], **YEAR)
+    x = replace(x, planned_out=windows)
+    assert _simulated_with(x, "b") == 4
+    assert 4 <= _one(x) <= 5
+    # Cut off with the unit in a pocket of its own, the pocket is short in each window
+    # too, beside those of the hub.
+    feeders = (("feeder", 0.0, 50.0),)
+    pocket = PocketSpec("it", feeders, np.full(8760, 10.0), units=("ct",))
+    assert _one(replace(x, pockets=(pocket,))) >= 2 * 4
+
+
+def test_maintenance_of_two_units_that_follow_each_other():
+    """While both are there one long time is short; with the first gone the windows of
+    the second stand alone."""
+    a, b = _windows(10, 12, 14), _windows(11, 13)
+    units = [_unit("a", 5.0), _unit("b", 5.0)]
+    x = replace(_inputs(units, **YEAR), planned_out=((0, a), (1, b)))
+    # Level 0 to 5 MW: short in the three windows of the first, with the second gone.
+    assert _one(x) == 3
+
+
+def _simulated_with(x, out):
+    """As ``_simulated`` for a site with maintenance: the unit stays, with no size."""
+    units = tuple(
+        replace(u, capacity_mw=0.0, capacity_series=None) if u.name in out else u
+        for u in x.units
+    )
+    got = of.interruptions(replace(x, units=units), draws=1)
+    return got["by_period"]["ALL"][of.ALL_LOAD]["per_year"]
+
+
+def test_the_other_load_of_a_pocket_is_cut_before_its_critical_load():
+    """Critical load flat, other load with two peaks a day, in one pocket: with the
+    other load off the critical one is short once."""
+    peaks = np.where((HOUR == 8) | (HOUR == 19), 5.0, 0.0)
+    x = _inputs([], load=5.0 + peaks, **YEAR)
+    x = replace(x, pockets=(_pocket(5.0 + peaks),))
+    critical = of.CriticalLoad(
+        np.zeros(8760), np.zeros(8760), {"it": np.full(8760, 5.0)}, {"it": peaks}
+    )
+    got = most_by_one_outage(x, critical=critical)["ALL"]
+    assert got[of.CUT_FIRST] - got[of.CUT_LAST] >= 729
+
+
 def test_a_grid_area_short_of_supply_brings_its_own_load():
     day = DAY[:168]
     hub, areas = _behind_a_grid([_unit("plant", 30.0)])

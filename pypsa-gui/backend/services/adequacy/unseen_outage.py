@@ -18,7 +18,7 @@ its power, so there every level up to it counts.
 What else changes by the hour is no constant level, so every way it can stand is looked
 at: wind, sun and units of changing size with any of them gone (of more than
 ``MAX_CHANGING`` all there, all gone, and each one or each shared event's gone alone,
-which the result says); maintenance as planned or without its units; each grid area
+which the result says); each with its planned maintenance or without; each grid area
 at its limit, short of supply or gone; and each pocket cut off or not.
 """
 
@@ -96,14 +96,23 @@ def _most(x, w, starts, batteries=(), limited=False) -> float:
     return float(total.max())
 
 
-def _changing(units) -> dict[int, np.ndarray]:
-    """MW of the units whose size changes by the hour, by position."""
-    out = {}
-    for i, u in enumerate(units):
-        if u.profile is None and u.capacity_series is None:
-            continue
-        size = u.capacity_mw if u.capacity_series is None else u.capacity_series
-        out[i] = np.asarray(size) * (1.0 if u.profile is None else u.profile)
+def _changing(inputs, names=None) -> list[dict[int, np.ndarray]]:
+    """MW of the units whose size changes by the hour, planned maintenance included, by
+    position: without any maintenance, and in each state of it. ``names``: only these."""
+    hours = inputs.residual.size
+    out = []
+    for state in ((), inputs.planned_out, *(p for _, p in inputs.planned_states)):
+        masks = {int(i): np.asarray(m, dtype=bool) for i, m in state}
+        each = {}
+        for i, u in enumerate(inputs.units):
+            if names is not None and u.name not in names:
+                continue
+            if u.profile is None and u.capacity_series is None and i not in masks:
+                continue
+            size = u.capacity_mw if u.capacity_series is None else u.capacity_series
+            size = np.asarray(size) * (1.0 if u.profile is None else u.profile)
+            each[i] = np.where(masks.get(i, np.zeros(hours, dtype=bool)), 0.0, size)
+        out.append(each)
     return out
 
 
@@ -120,26 +129,19 @@ def _there(each: dict[int, np.ndarray], hours: int, events=()) -> list[np.ndarra
 
 def too_many_sets(inputs, areas=()) -> bool:
     """Whether a place has so many changing units that not every set was looked at."""
-    grids = [a.grid.units for a in areas if a.grid is not None]
-    return any(len(_changing(u)) > MAX_CHANGING for u in (inputs.units, *grids))
+    grids = [a.grid for a in areas if a.grid is not None]
+    return any(len(x) > MAX_CHANGING for g in (inputs, *grids) for x in _changing(g))
 
 
 def _loads(inputs) -> list[np.ndarray]:
     """The load the units of constant size have to carry, in every way the others can
     stand."""
-    hours = inputs.residual.size
     residual = np.asarray(inputs.residual, dtype=float)
-    each = _changing(inputs.units)
-    planned = [np.zeros(hours)]
-    for state in (inputs.planned_out, *(p for _, p in inputs.planned_states)):
-        out = np.zeros(hours)
-        for i, mask in state:
-            if int(i) not in each:
-                out = out + inputs.units[int(i)].capacity_mw * np.asarray(mask)
-        if out.any():
-            planned.append(out)
-    there = _there(each, hours, inputs.common_cause)
-    return [residual - a + b for a, b in product(there, planned)]
+    return [
+        residual - x
+        for each in _changing(inputs)
+        for x in _there(each, residual.size, inputs.common_cause)
+    ]
 
 
 def _areas(areas, hours: int) -> list[np.ndarray]:
@@ -156,15 +158,16 @@ def _areas(areas, hours: int) -> list[np.ndarray]:
     return ways
 
 
-def _pocket_loads(p, units, hours: int) -> tuple[list, list]:
+def _pocket_loads(p, inputs) -> tuple[list, list]:
     """What the units of constant size have to carry in the pocket ``p``, and what the
     hub's load changes by with it: all there, cut off, or given only what its feeders
     carry."""
     load = np.asarray(p.load, dtype=float)
-    each = _changing([u for u in units if u.name in p.units])
-    own = sum(each.values(), np.zeros(hours))
-    inside = [load - x for x in _there(each, hours)]
-    hub = [np.zeros(hours), own - load]
+    states = _changing(inputs, p.units)
+    hours = load.size
+    inside = [load - x for each in states for x in _there(each, hours)]
+    hub = [np.zeros(hours)]
+    hub += [sum(each.values(), np.zeros(hours)) - load for each in states]
     if p.feeder_mw:
         room = np.sum([np.asarray(x, dtype=float) for x in p.feeder_mw], axis=0)
         if np.isfinite(room).all():
@@ -186,7 +189,7 @@ def most_by_one_outage(inputs, areas=(), critical=None) -> dict:
     hub = [x + y for x, y in product(_loads(inputs), _areas(areas, hours))]
     inside = {}
     for p in inputs.pockets:
-        inside[p.name], changes = _pocket_loads(p, inputs.units, hours)
+        inside[p.name], changes = _pocket_loads(p, inputs)
         hub = [x + y for x, y in product(hub, changes)]
     #: Per subject and part of the site the loads a level of supply is held against,
     #: and when the subject has any load there.
