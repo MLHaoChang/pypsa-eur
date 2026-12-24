@@ -514,5 +514,18 @@ def test_an_old_pick_whose_loads_cannot_be_read_now_is_not_called_fresh(
     assert (s["state"], s["state_reason"]) == (C.UNKNOWN, "load_power_factor")
 
 
+@pytest.mark.parametrize(
+    "row",
+    [{"cost_rule": 1, "assets": 5}, {"cost_rule": 1, "assets": [1]}, ["cost_rule"]],
+)
+def test_a_damaged_row_is_unknown_and_never_an_error(hub, row):
+    _old_pick(hub, load=3.0)
+    path = C.sheet_dir(_pdir(hub)) / C.CHOSEN_FILE
+    chosen = json.loads(path.read_text())
+    path.write_text(json.dumps({**chosen, "row": row}))
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["state_reason"]) == (C.UNKNOWN, "load_power_factor")
+
+
 def _raise_os_error(*a):
     raise OSError("gone")

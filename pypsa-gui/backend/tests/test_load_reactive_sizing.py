@@ -7,6 +7,7 @@ import json
 import math
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 import yaml
 
@@ -237,3 +238,34 @@ def test_the_sizing_refuses_an_infinite_demand_by_name(folder):
     with pytest.raises(ValueError, match="is infinite; correct it in the project"):
         load_reactive.behind(n, "trafo")
     load_reactive.solve_tags(n, "trafo", folder)  # polled: never raises
+
+
+def _it_hall(**branch):
+    """`_net` with a bus "it" of 10 MW and 2 Mvar behind a transformer."""
+    n = _net([30.0, 18.0])
+    n.add("Bus", "it", carrier="AC", v_nom=20.0)
+    n.add("Transformer", "t2", bus0="campus", bus1="it", s_nom=20.0, x=0.1, **branch)
+    n.add("Load", "it", bus="it", p_set=10.0, q_set=2.0)
+    return n
+
+
+@pytest.mark.parametrize("on, want", [(True, [32.0, 20.0]), (False, [30.0, 18.0])])
+def test_a_load_behind_a_switched_off_branch_is_not_sized_for(folder, on, want):
+    q, _, _ = load_reactive.behind(_it_hall(active=on), "trafo")
+    assert q.tolist() == pytest.approx(want)
+
+
+@pytest.mark.parametrize("role", ["grid_import", " eh_import", "grid_export"])
+def test_another_grid_connection_does_not_lead_into_the_grid(folder, role):
+    n = _net([30.0, 18.0])
+    n.add("Bus", "grid2", carrier="AC")
+    ends = ("campus", "grid2") if role == "grid_export" else ("grid2", "campus")
+    n.add("Link", "poc2", bus0=ends[0], bus1=ends[1], p_nom=50.0)
+    n.add("Load", "town", bus="grid2", p_set=500.0)
+    n.links["eh_role"] = pd.Series({"trafo": "grid_import", "poc2": role})
+    n.add("Link", "heat pump", bus0="grid2", bus1="heat", p_nom=1.0)
+    n.add("Bus", "heat", carrier="heat")
+    q, rows, _ = load_reactive.behind(n, "trafo")
+    assert q.tolist() == pytest.approx([30.0, 18.0])
+    assert "town" not in [r["load"] for r in rows]
+    assert _note(n) is None

@@ -244,6 +244,17 @@ def _solve_folder() -> Path | None:
     return _folder(PyPSAService.solve_target_context())
 
 
+def _buses_behind(n, link: str) -> set[str]:
+    """`gl.buses_behind`, not walking into the grid through another connection the project marks (``eh_role``)."""
+    from models.energy_hub import EH_IMPORT_ROLES
+
+    role = n.links["eh_role"] if "eh_role" in n.links else pd.Series("", n.links.index)
+    marked = (
+        role.fillna("").astype(str).str.strip().isin([*EH_IMPORT_ROLES, "grid_export"])
+    )
+    return gl.buses_behind(n, link, n.links.index[marked])
+
+
 def behind(n, link: str) -> tuple[pd.Series, list[dict], str | None]:
     """The Mvar per snapshot of the loads that ``link`` (bus0 grid, bus1 campus) feeds, on whichever AC bus behind it,
     their rows (``gl.MVAR_TABLE``) and what could not be read, by the load flow's rule, for the project being solved."""
@@ -255,7 +266,7 @@ def behind(n, link: str) -> tuple[pd.Series, list[dict], str | None]:
 def _behind(
     n, link: str, folder: Path | None
 ) -> tuple[pd.Series, list[dict], str | None]:
-    buses = {n.links.at[link, "bus1"]} if gl is None else gl.buses_behind(n, link)
+    buses = {n.links.at[link, "bus1"]} if gl is None else _buses_behind(n, link)
     names = n.loads.index[n.loads["bus"].isin(buses)]
     if gl is None:
         return (
@@ -295,7 +306,7 @@ def sizing_note(n, link: str, rows: list[dict], error: str | None) -> str | None
             f"the power factor of {len(open_)} of {len(rows)} load{'' if len(rows) == 1 else 's'} behind the "
             f"connection is assumed ({each})"
         )
-    buses = gl.buses_behind(n, link)
+    buses = _buses_behind(n, link)
     links = [x for x in gl.links_off_ac(n) if n.links.at[x, "bus0"] in buses]
     if links:
         each = ", ".join(f"“{x}”" for x in links)

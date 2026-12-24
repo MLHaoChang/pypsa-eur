@@ -108,7 +108,8 @@ def campus_load_pf(spec) -> pd.DataFrame:
     """What a campus file says of the power factor of the project's loads, by project name: ``pf``, ``typed`` and
     ``kind``. Only a number someone put into the file counts; the draft's own come from the project or are assumed, and
     then the default of the kind the file names applies. A load split over several units: their MW and Mvar added up,
-    and typed only when every one of them is. A load with neither a typed number nor a kind is left out."""
+    and typed only when every one of them is. A load with neither a typed number nor a kind is left out. A typed
+    number no load can have is refused: the file was changed outside the app."""
     parts = {}
     for u in spec["campus"]["units"].values():
         if u.get("kind") == "load" and u.get("pypsa_name") is not None:
@@ -117,6 +118,9 @@ def campus_load_pf(spec) -> pd.DataFrame:
             typed = not is_assumed(source) and source not in WRITTEN_BY_DRAFT
             if not typed:
                 pf = default_load_pf(kind)
+            elif isinstance(pf, bool) or not (isinstance(pf, (int, float)) and 0 < pf <= 1):
+                raise ContractError(f"the power factor of load {clip(str(u['pypsa_name']))} in the campus file must be "
+                                    "above 0 and up to 1")
             p = float(u["p_mw"]["value"])
             parts.setdefault(str(u["pypsa_name"]), []).append((p, p * math.tan(math.acos(float(pf))), float(pf), typed, kind))
     rows = {}
@@ -200,11 +204,13 @@ def links_at_pf_one(n) -> list[str]:
     return [x for x in links_off_ac(n) if x in p0 and p0[x].max() > DRAWS_MW]
 
 
-def buses_behind(n, link) -> set[str]:
-    """The AC buses that ``link`` (bus0 grid, bus1 campus) feeds: reached from its bus1 without passing its bus0."""
+def buses_behind(n, link, connections=()) -> set[str]:
+    """The AC buses that ``link`` (bus0 grid, bus1 campus) feeds: reached from its bus1 without passing its bus0, a
+    switched-off branch or one of the site's other grid ``connections`` (Links, by name)."""
     ac, grid = _ac(n), n.links.at[link, "bus0"]
-    ends = [(b0, b1) for frame in (n.lines, n.transformers, n.links.drop(index=link))
-            for b0, b1 in zip(frame["bus0"], frame["bus1"]) if ac.get(b0, False) and ac.get(b1, False)]
+    others = n.links.drop(index=[link, *n.links.index.intersection(list(connections)).drop(link, errors="ignore")])
+    ends = [(b0, b1) for frame in (n.lines, n.transformers, others)
+            for b0, b1, on in zip(frame["bus0"], frame["bus1"], frame["active"]) if on and ac.get(b0, False) and ac.get(b1, False)]
     found, front = set(), {n.links.at[link, "bus1"]}
     while front:
         found |= front
