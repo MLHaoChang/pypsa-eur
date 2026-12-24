@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
+import types
 
 import numpy as np
 import pandas as pd
@@ -1062,6 +1063,22 @@ def test_a_product_that_is_left_out_says_why():
     n = _hub()
     n.set_scenarios({"a": 0.5, "b": 0.5})
     assert why(_block(), n)[1] == "the network has several scenarios"
+
+
+def test_the_contract_is_what_the_solve_has_to_deliver():
+    n = _hub()
+    n.set_investment_periods([2030, 2035])
+    n.loads_t.p_set["offtake"] = 2.0
+    cfg = types.SimpleNamespace(multi_investment_periods=True, load_scalers={"2035": 2.0})  # fmt: skip
+    (typed,), (p,) = S.products(_block(), n), S.products(_block(), n, cfg)
+    assert typed.contract_by_period == {"2030": 17520.0, "2035": 17520.0}
+    assert p.contract_by_period == {"2030": 17520.0, "2035": 35040.0}
+    assert "growth factors" in p.source.text and "growth" not in typed.source.text
+    cfg.load_scalers = {"2035": 0.0}
+    assert S.products(_block(), n, cfg) == S.proposed_targets(_block(), n, cfg) == ()
+    assert "product" not in S.subjects(_block(), n, cfg)
+    ((_, why),) = S.products_left_out(_block(), n, cfg)
+    assert why == "its growth factor leaves no amount in a period"
 
 
 def test_what_a_project_states_wins_fact_by_fact(networks):

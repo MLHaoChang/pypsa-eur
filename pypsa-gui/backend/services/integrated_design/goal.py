@@ -34,6 +34,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 from services import reliability_goal
@@ -82,15 +83,16 @@ class Offer:
     left_out: tuple[tuple[str, str], ...] = ()
 
 
-def offer_of(marker: Mapping | None, n: Any) -> Offer:
-    """What the site of the network ``n`` can be judged on (``site_facts``)."""
+def offer_of(marker: Mapping | None, n: Any, config: Mapping) -> Offer:
+    """What the site of the network ``n`` with the solver settings ``config`` can be judged on (``site_facts``)."""
     from services import site_facts
 
+    cfg = SimpleNamespace(**config)
     return Offer(
-        subjects=site_facts.subjects(marker, n),
-        products=site_facts.products(marker, n),
-        proposed=site_facts.proposed_targets(marker, n),
-        left_out=site_facts.products_left_out(marker, n),
+        subjects=site_facts.subjects(marker, n, cfg),
+        products=site_facts.products(marker, n, cfg),
+        proposed=site_facts.proposed_targets(marker, n, cfg),
+        left_out=site_facts.products_left_out(marker, n, cfg),
     )
 
 

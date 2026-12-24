@@ -269,7 +269,7 @@ def site(marker: dict | None, n) -> C.Site | None:
     )
 
 
-def subjects(marker: dict | None, n) -> frozenset[str]:
+def subjects(marker: dict | None, n, cfg=None) -> frozenset[str]:
     """What a goal of this site can be about. Only what is known to be there: a load that is active, one
     known to be critical, a product that ``products`` finds, and export where the grid takes power or the solve may
     still build the link. Heat is not among them: nothing states yet which load is one."""
@@ -280,31 +280,33 @@ def subjects(marker: dict | None, n) -> frozenset[str]:
     found = {
         C.ALL_LOAD: bool(there & set(electric_loads(n))),
         C.CRITICAL_LOAD: any(f.critical and f.name in there for f in facts.loads),
-        C.PRODUCT: bool(products(marker, n)),
+        C.PRODUCT: bool(products(marker, n, cfg)),
         C.EXPORT: any(p.grid.exports in (CONNECTED, UNDECIDED) for p in facts.periods.values()),
         C.WHOLE_SITE: True,
     }  # fmt: skip
     return frozenset(subject for subject, is_there in found.items() if is_there)
 
 
-def products(marker: dict | None, n) -> tuple[C.Product, ...]:
+def products(marker: dict | None, n, cfg=None) -> tuple[C.Product, ...]:
     """What the site promises to deliver besides power. The contract is the yearly amount of the product's Load in the
     network. A product is left out when its Load is not in the network, takes electricity, has no amount in one of the
     periods, or has a placeholder in one: an amount of the example, for years the user entered, is no contract. Also
-    when its bus counts in another unit than the one stated."""
-    return _products(marker, n)[0]
+    when its bus counts in another unit than the one stated. With the solver settings ``cfg`` the amount is the one the
+    solve has to deliver: a load that grows by a factor in a period has it here too."""
+    return _products(marker, n, cfg)[0]
 
 
-def products_left_out(marker: dict | None, n) -> tuple[tuple[str, str], ...]:
+def products_left_out(marker: dict | None, n, cfg=None) -> tuple[tuple[str, str], ...]:  # fmt: skip
     """The products that are stated and that ``products`` leaves out: the name of each and why."""
-    return _products(marker, n)[1]
+    return _products(marker, n, cfg)[1]
 
 
 class _Unfit(ValueError):
     """Why a stated product is none here, in words for the user."""
 
 
-def _products(marker: dict | None, n) -> tuple[tuple, tuple]:
+def _products(marker: dict | None, n, cfg) -> tuple[tuple, tuple]:
+    from services.adequacy.demand import load_scale_factors
     from services.adequacy.site_peak import electric_loads
     from services.process_products import bus_unit
 
@@ -325,7 +327,10 @@ def _products(marker: dict | None, n) -> tuple[tuple, tuple]:
                 raise _Unfit("its load takes electricity")
             if name in unset:
                 raise _Unfit("its amount is not set yet for the years of this project")
-            by_period = _yearly(n, name)
+            grown = {str(p): f for p, load, _, f in load_scale_factors(n, cfg) if load == name}  # fmt: skip
+            by_period = {p: x * grown.get(p, 1.0) for p, x in _yearly(n, name).items()}  # fmt: skip
+            if not min(by_period.values()) > 0:
+                raise _Unfit("its growth factor leaves no amount in a period")
             unit = r["unit"]
             if (counted := bus_unit(n, n.loads.at[name, "bus"])) not in ("", unit):
                 raise _Unfit(f"the network counts it in {counted}, not in {unit}")
@@ -338,7 +343,7 @@ def _products(marker: dict | None, n) -> tuple[tuple, tuple]:
                 store_may_bridge=r.get("store_may_bridge") is True,
                 source=C.Source(
                     C.CALCULATED,
-                    f"the yearly amount of {name} in the network; name and unit as the {stated_by} states them",
+                    f"the yearly amount of {name} in the network{', with the growth factors of the project' if grown else ''}; name and unit as the {stated_by} states them",
                 ),
                 contract_by_period=None if SINGLE_PERIOD in by_period else by_period,
             )
@@ -378,11 +383,11 @@ def _yearly(n, load: str) -> dict[str, float]:
     return out
 
 
-def proposed_targets(marker: dict | None, n) -> tuple[C.Target, ...]:
+def proposed_targets(marker: dict | None, n, cfg=None) -> tuple[C.Target, ...]:
     """The goals the app proposes for the site, each an assumption: a goal the user sets wins. Only one on something
     the site has (``subjects``), and for a product one that ``products`` finds."""
     rows, _ = _stated(marker, "goals")
-    has, known = subjects(marker, n), {p.id for p in products(marker, n)}
+    has, known = subjects(marker, n, cfg), {p.id for p in products(marker, n, cfg)}
     out: dict[tuple, C.Target] = {}
     unread = 0
     for r in rows:

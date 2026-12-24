@@ -611,6 +611,16 @@ def test_the_page_offers_what_the_open_network_delivers(client, hydrogen):
     assert row(now, share["id"])["value"] == "98" and now["stored"]
 
 
+def test_the_contract_grows_as_the_demand_of_the_solve_does(client, hydrogen, ctx_of):
+    n = ctx_of(hydrogen).network = F._hub()
+    n.set_investment_periods([2030, 2035])
+    n.loads_t.p_set["offtake"] = 2.0
+    grows = {"multi_investment_periods": True, "investment_periods": [2030, 2035], "load_scalers": {"2035": 2.0}}  # fmt: skip
+    assert client.put(CONFIG_URL, json=grows).status_code == 200
+    v = client.get(_url(hydrogen)).json()
+    assert next(g for g in v["groups"] if g["id"] == "product/offtake")["reference"] == "Contract: 17,520 t a year in 2030 and 35,040 in 2035."  # fmt: skip
+
+
 def test_a_network_that_cannot_be_read_gives_no_page(client, hydrogen, ctx_of, monkeypatch):  # fmt: skip
     ctx = ctx_of(hydrogen)
 
@@ -791,10 +801,10 @@ def test_a_viewer_reads_the_page_and_everyone_else_gets_the_plain_404(world, as_
 
 def examples(monkeypatch) -> dict:
     def template(name):
-        n = F._sized(F.build_for_solve(F.T, name))
+        n = F.T.BUILDERS[name]()
         periods = tuple(str(p) for p in n.investment_periods)
         marker = F._marker(name)
-        return P.view({}, marker, G.offer_of(marker, n), periods)
+        return P.view({}, marker, G.offer_of(marker, n, {}), periods)
 
     out = {name: template(name) for name in sorted(T.BUILDERS)}
     kept = after({}, page(share=dict(confirmed=True)))

@@ -102,13 +102,15 @@ class GoalEdits(_Strict):
 NOT_OPEN = "The project is not open. Open it to see and set its goal."
 
 
-def _offer(proj: AuthorizedProject, template: dict | None) -> goal.Offer:
+def _offer(
+    proj: AuthorizedProject, template: dict | None, config: dict
+) -> goal.Offer:
     """What the site can be judged on, from its open network. 409 while that is not known: a page without the site's
     products would call the targets on them gone."""
     ctx = study_chain._resident(proj.name, proj.registry_key)
     if ctx is None:
         raise HTTPException(status_code=409, detail=NOT_OPEN)
-    return ctx_read(ctx, lambda n: goal.offer_of(template, n))
+    return ctx_read(ctx, lambda n: goal.offer_of(template, n, config))
 
 
 def _goal_page(
@@ -119,7 +121,7 @@ def _goal_page(
     if template and not isinstance(template.get("pack_overrides") or {}, dict):
         template = {**template, "pack_overrides": None}
     periods, _ = goal_page.planning_years(config)
-    return goal_page.view(config, template, _offer(proj, template), periods, edits)
+    return goal_page.view(config, template, _offer(proj, template, config), periods, edits)
 
 
 @router.get("/{name}/integrated-design/goal")
