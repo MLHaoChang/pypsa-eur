@@ -149,6 +149,13 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "representative periods — and re-run.",
     ),
     (
+        ("iteration_limit", "iteration limit"),
+        "iteration_limit",
+        "Solver iteration limit reached",
+        "The solver stopped at the iteration limit in the solver options before it had a plan. "
+        "Raise or remove that limit and re-run.",
+    ),
+    (
         ("singular", "numerical", "ill-conditioned", "ill conditioned",
          "scaling", "matrix is singular"),
         "numerical",

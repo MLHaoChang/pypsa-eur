@@ -18,7 +18,12 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
-from services.solver import candidate_start, committable_ramp, whole_numbers
+from services.solver import (
+    candidate_start,
+    committable_ramp,
+    stopped_solves,
+    whole_numbers,
+)
 from services.solver.cfe_constraint import converters_reach
 
 logger = logging.getLogger(__name__)
@@ -76,6 +81,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
+    stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
 }
 
 
