@@ -158,7 +158,7 @@ const UNREACHABLE: MarginLoopPayload = {
     'No reserve margin this search could reach produced a plan that met '
     + "0.0575342 h on the MC's own LOLE. The search is bounded above by "
     + '220.0% — the largest margin your candidate set can reach — and beyond '
-    + 'it no plan exists at all. (a) the added firm capacity is DERATED by '
+    + 'it no plan exists with the supply and connections you allow. (a) the added firm capacity is DERATED by '
     + 'the same outage data the MC samples; (b) the standard is enforced at '
     + 'the PEAK; (c) energy-limited resources take a duration haircut.',
 }
@@ -480,7 +480,7 @@ describe('MarginLoopPanel verdict', () => {
     expect(v).toMatch(/\(c\) energy-limited resources take a duration haircut/)
     const chip = await screen.findByTestId('margin-loop-status')
     // UX (20): plain words on the chip; the engine id stays a data attribute.
-    expect(chip.textContent).toBe('Could not be reached')
+    expect(chip.textContent).toBe('Not reached by this search')
     expect(chip.getAttribute('data-status')).toBe('unreachable')
   })
 
@@ -859,5 +859,29 @@ describe('adequacy loops 04: a not-confident finish', () => {
       .toMatch(/at or below the LOLE goal, but not by enough to call it a pass\./)
     expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
     expect(chip.textContent).not.toMatch(/met/i)
+  })
+
+  it('does not call a target plainly met while supply without failure data helps to meet it', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
+      { ...NOT_CONFIDENT, status: 'met', confident: true, no_failure_data: { names: ['Solar 1'], text: '' } })
+    await openPanel()
+    const chip = await screen.findByTestId('margin-loop-status')
+    expect(chip.textContent).toBe('Target met, failure data missing')
+    expect(chip.className).toMatch(/text-warn/)
+    expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
+  })
+})
+
+
+describe('MarginLoopPanel: a site side that was assumed (E4-14)', () => {
+  it('stands beside the verdict and under the figures', async () => {
+    const row = {
+      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', site_critical: [], grid_critical: [], hub_study_differs: false,
+      text: 'This figure takes “hub” as the site.',
+    }
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, site_assumed: [row] } as never)
+    await openPanel()
+    expect((await screen.findByTestId('margin-loop-status')).textContent).toMatch(/, with “hub” taken as the site$/)
+    expect(screen.getByTestId('site-assumed').textContent).toContain(row.text)
   })
 })

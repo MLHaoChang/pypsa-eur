@@ -252,36 +252,210 @@ def test_D3b_a_real_solve_stashes_the_LP_basis_once_and_the_loops_read_it():
     assert np.allclose(d[2035], 1.25 * _per_period(raw_p_set["l"].to_numpy(dtype=float), n)[2035])
 
 
-# ── D4: the LP never scales a static load, and neither do the engines ───
+# ── D4: a load typed as one number grows like a profile, on every surface ───
 
-def test_D4_a_static_load_is_untouched_on_every_surface():
-    """★ D4 (v3 review, finding 1 — the blocker). The LP scales
-    `loads_t.p_set` COLUMNS only; a static `loads.p_set` is left alone. The
-    helper must reproduce that, not improve on it: scaling the static value
-    would put every engine at 187.5 while the LP, the ENS cap and the margin
-    constraint stay at 150 — the very mismatch this phase removes,
-    manufactured on every static-load network.
+def test_D4_a_static_load_is_scaled_on_every_surface():
+    """★ D4, turned round by E1-08. It used to pin that a static `loads.p_set`
+    is never scaled, because the LP did not scale it and every engine had to
+    follow. That left a user's growth factor without effect on such a load,
+    and nothing said so. The LP scales it now, and the shared helper still
+    keeps every engine on the LP's demand: 187.5 everywhere, never 150 in one
+    place.
 
-    Bite (verified): scale the static value in `fleet_and_residual` /
-    `reserve_margin_facts` when a factor is configured.
+    Bite: leave `_constant_loads` out of `load_scale_factors`.
     """
     n = two_period_network(static_load=True)
     cfg = SolverConfig(multi_investment_periods=True, reserve_margin=0.15,
                        load_scalers={"2035": 1.25})
-    assert D.load_scale_factors(n, cfg) == []           # nothing to scale
-    inp = snapshot_inputs(n, cfg=cfg)
-    load = np.full(2 * H, 150.0)
-    mt = load - snapshot_inputs(n).residual
-    assert np.allclose(inp.residual + mt, 150.0)
+    assert [(p, c, f) for p, c, _k, f in D.load_scale_factors(n, cfg)] == [(2035, "l", 1.25)]
+    assert D.scaled_constant_loads(n, cfg) == ["l"]
+    want = np.r_[np.full(H, 150.0), np.full(H, 187.5)]
+    must_take = np.full(2 * H, 150.0) - snapshot_inputs(n).residual
+    assert np.allclose(snapshot_inputs(n, cfg=cfg).residual + must_take, want)
     facts = reserve_margin_facts(n, cfg)
     assert {P: v["peak_mw"] for P, v in facts["stash"]["periods"].items()} \
-        == {"2030": 150.0, "2035": 150.0}
-    # and the LP itself leaves it alone
+        == {"2030": 150.0, "2035": 187.5}
+    before = n.loads_t.p_set.copy()
     restore, _c = _apply_modelling_assumptions(n, cfg, lambda m: None)
     try:
+        assert np.allclose(n.get_switchable_as_dense("Load", "p_set")["l"], want)
         assert float(n.loads.at["l", "p_set"]) == 150.0
     finally:
         restore()
+    pd.testing.assert_frame_equal(n.loads_t.p_set, before)
+    assert "l" not in n.loads_t.p_set.columns
+    n.loads.at["l", "p_set"] = 0.0
+    assert D.scaled_constant_loads(n, cfg) == []  # nothing to scale, so no solve is out of date
+
+
+def test_a_profile_and_a_constant_load_grow_alike_in_the_solve():
+    """E1-08: two 10 MW loads, one typed, factor 1.5 in 2035: 30 MW, not 25."""
+    n = two_period_network(static_load=True)
+    n.loads.at["l", "p_set"] = 10.0
+    n.add("Load", "profile", bus=n.loads.at["l", "bus"], p_set=10.0)
+    n.loads_t.p_set["profile"] = 10.0
+    cfg = SolverConfig(multi_investment_periods=True, load_scalers={"2035": 1.5})
+    restore, _c = _apply_modelling_assumptions(n, cfg, lambda m: None)
+    try:
+        total = n.get_switchable_as_dense("Load", "p_set")[["l", "profile"]].sum(axis=1)
+        assert total.loc[2030].eq(20.0).all() and total.loc[2035].eq(30.0).all()
+    finally:
+        restore()
+    assert list(n.loads_t.p_set.columns) == ["profile"]
+
+
+def test_the_readers_after_the_solve_count_the_demand_it_served(monkeypatch):
+    """E1-08, solved: 10 MW typed and 10 MW by profile, factor 1.5 in 2035. The business case's
+    sales, the study's LCOE energy and the comparison read 20 and 30 MW, never the 20 typed."""
+    from services.adequacy.eh_report import served_electricity_mwh
+    from services.business_case import linked_outputs as L
+    from services.results.load_frames import lp_scaled_load_frame
+
+    n = two_period_network(static_load=True)
+    n.loads.at["l", "p_set"] = 10.0
+    n.add("Load", "profile", bus="b", p_set=10.0)
+    n.loads_t.p_set["profile"] = 10.0
+    cfg = SolverConfig(multi_investment_periods=True, load_scalers={"2035": 1.5})
+    assert lp_scaled_load_frame(n, cfg, from_state=False).loc[2035].sum(axis=1).eq(30.0).all()
+    restore, _c = _apply_modelling_assumptions(n, cfg, lambda m: None)
+    try:
+        n.optimize(solver_name="highs", multi_investment_periods=True)
+    finally:
+        restore()
+    assert "l" not in n.loads_t.p_set.columns
+    made = n.generators_t.p.sum(axis=1)
+    assert np.allclose(made, np.r_[np.full(H, 20.0), np.full(H, 30.0)])
+    assert served_electricity_mwh(n, cfg) == (pytest.approx(float(made.sum())), None)
+    solve = L.LinkedSolve(network=n, fresh=True)
+    monkeypatch.setattr(L, "_unserved", lambda n, solve, bus: pd.DataFrame(
+        0.0, index=n.snapshots, columns=["l", "profile"]))
+    monkeypatch.setattr(L, "_per_period", lambda n, mw: mw.groupby(level=0).sum().to_dict())
+    assert L._served(n, solve, ["l", "profile"], "b") == pytest.approx({2030: 20.0 * H, 2035: 30.0 * H})
+    # A shared shortfall is split by what each load drew: 15 to 5 once only one of them grew.
+    n.loads_t.p.loc[2035, "profile"] = 5.0
+    split = L._split(n, ["l", "profile"], pd.Series(4.0, index=n.snapshots))
+    assert split.loc[2035].iloc[0].to_dict() == pytest.approx({"l": 3.0, "profile": 1.0})
+
+
+def test_a_comparison_of_an_unsolved_project_with_constant_loads_alone_shows_the_growth():
+    from services.results.load_frames import lp_scaled_load_frame
+
+    n = two_period_network(static_load=True)
+    cfg = SolverConfig(multi_investment_periods=True, load_scalers={"2035": 1.25})
+    assert lp_scaled_load_frame(n, cfg, from_state=False)["l"].max() == 187.5
+    assert lp_scaled_load_frame(n, None, from_state=False) is None
+
+
+def test_a_comparison_of_an_unsolved_project_keeps_the_loads_that_do_not_grow():
+    """Heat grows by half, cooling does not: 30 MW in the first year, 35 in the second."""
+    from services.results.load_frames import lp_scaled_load_frame
+
+    n = two_period_network(static_load=True)
+    n.remove("Load", "l")
+    n.add("Load", "heat", bus="b", p_set=10.0, carrier="heat")
+    n.add("Load", "cool", bus="b", p_set=20.0, carrier="cool")
+    cfg = SolverConfig(multi_investment_periods=True,
+                       load_scalers_by_carrier={"heat": {"2035": 1.5}})
+
+    def total(n, cfg):
+        t = lp_scaled_load_frame(n, cfg, from_state=False).sum(axis=1)
+        return t.loc[2030].max(), t.loc[2035].max()
+
+    assert total(n, cfg) == (30.0, 35.0)
+    # A constant load beside a profile was missing before, with or without growth.
+    n.add("Load", "profile", bus="b")
+    n.loads_t.p_set["profile"] = 1.0
+    assert total(n, cfg) == (31.0, 36.0) and total(n, None) == (31.0, 31.0)
+    assert list(n.loads_t.p_set.columns) == ["profile"]
+
+
+def test_the_compare_page_of_an_unsolved_project_counts_every_load(client, install_network):
+    from routers.simulation import _state
+
+    n = two_period_network(static_load=True)
+    n.loads.at["l", "p_set"] = 20.0
+    n.add("Load", "heat", bus="b", p_set=10.0, carrier="heat")
+    install_network(n)
+    _state["solver_config"] = SolverConfig(multi_investment_periods=True,
+                                           load_scalers_by_carrier={"heat": {"2035": 1.5}})
+    assert client.post("/api/projects/Growth").status_code == 200
+    body = client.get("/api/projects/Growth/compare-state").json()
+    assert body["peak_demand_mw"] == 35.0
+    assert body["total_energy_mwh"] == pytest.approx((30.0 + 35.0) * H)
+
+
+def test_a_switched_off_load_is_no_demand_after_the_solve():
+    """PyPSA records its p_set all the same; nothing serves it."""
+    n = two_period_network(static_load=True)
+    n.add("Load", "off", bus="b", p_set=10.0, active=False)
+    n.optimize(solver_name="highs", multi_investment_periods=True)
+    demand = D.solved_demand(n)
+    assert demand["off"].eq(0.0).all() and demand["l"].eq(150.0).all()
+    assert np.allclose(demand.sum(axis=1), n.generators_t.p.sum(axis=1))
+
+
+def _hashed(monkeypatch, module, call) -> bytes:
+    """Everything `call` puts into a sha256 of `module`."""
+    from types import SimpleNamespace
+
+    seen = []
+
+    class Spy:
+        def __init__(self, data=b""):
+            self.h = hashlib.sha256()
+            self.update(data)
+
+        def update(self, data):
+            seen.append(bytes(data))
+            self.h.update(data)
+
+        def hexdigest(self):
+            return self.h.hexdigest()
+
+    with monkeypatch.context() as m:
+        m.setattr(module, "hashlib", SimpleNamespace(sha256=Spy))
+        call()
+    return b"".join(seen)
+
+
+@pytest.mark.parametrize("static", [True, False])
+def test_a_reserve_margin_report_from_before_reads_as_old(static, monkeypatch):
+    from services.adequacy import portfolio
+
+    n = two_period_network(static_load=static)
+    text = _hashed(monkeypatch, portfolio, lambda: portfolio.network_fingerprint(n))
+    assert (b"constant-load-growth/1" in text) is static
+
+
+def test_a_constant_load_without_a_factor_or_a_value_gets_no_column():
+    n = two_period_network(static_load=True)
+    n.add("Load", "none", bus=n.loads.at["l", "bus"], p_set=0.0, carrier="heat")
+    n.add("Load", "blank", bus=n.loads.at["l", "bus"], carrier="heat")
+    n.loads.loc["blank", "p_set"] = np.nan  # an emptied cell; PyPSA fills one only on add
+    n.add("Load", "heat", bus=n.loads.at["l", "bus"], p_set=5.0, carrier="heat")
+    cfg = SolverConfig(multi_investment_periods=True,
+                       load_scalers_by_carrier={"heat": {"2035": 2.0}})
+    frame = D.lp_demand_frame(n, cfg)
+    assert list(frame.columns) == ["heat"]
+    assert frame["heat"].loc[2030].eq(5.0).all() and frame["heat"].loc[2035].eq(10.0).all()
+    flat = SolverConfig(load_scalers={"2035": 2.0})
+    assert D.scaled_constant_loads(n, flat) == [] and D.lp_demand_frame(n, flat) is n.loads_t.p_set
+
+
+def test_a_solve_from_before_reads_out_of_date_only_with_a_scaled_constant_load():
+    """The solve rule reaches such a network alone."""
+    from services.solver import solve_rules
+
+    def marked(n, cfg):
+        return "constant_load_growth" in solve_rules.outdated(n, cfg)
+
+    cfg = SolverConfig(multi_investment_periods=True, load_scalers={"2035": 1.25})
+    n = two_period_network(static_load=True)
+    assert marked(n, cfg)
+    solve_rules.record(n, cfg)
+    assert not marked(n, cfg)
+    assert not marked(two_period_network(static_load=False), cfg)
+    assert not marked(two_period_network(static_load=True), SolverConfig(multi_investment_periods=True))
 
 
 # ── the helper IS the LP's rule ─────────────────────────────────────────

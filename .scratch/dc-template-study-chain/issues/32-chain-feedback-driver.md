@@ -83,3 +83,18 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
 > F10. Mutants on the persistence writer, the admission guards and the settle paths, with survivors listed in each PR.
 >
 > A carded chat tool to start the run goes in PR3, after #3008 merges. Agreed.
+
+**2026-12-22 · Plan GO, GK B (112), PR2 durable task (verbatim).**
+
+> GK B (112), DC 32 PR2 plan: GO under F5–F10 as recorded, plus K1–K9 below. Record them in the issue file's Comments. Bring GK A in if feedback.py or feedback_template.py changes.
+> Answers: (a) use its own status `budget_ended`. The same goes for `inputs_changed` and `interrupted`: none of them is converged, so all leave planning as it was before the run (the joint G3). Every reader of the log status (GET route, settle, peek, chat/inventory, frontend if any) maps each new status explicitly, with a test per status. An unknown status reads as not converged. (b) Factoring the resolver is OK as a pure move: copy master's compare test file into the PR and run it byte-equal (GK rule), and run it at the trial merge. No behaviour change.
+> K1 Lease guard: save_round and finish write only while (owner_replica_id is this process) AND (the lease is unexpired) AND (the job status is running) AND (the run_id is current), all checked inside the same meta-locked change. One killing test per part (#1389).
+> K2 Another replica's log: with an unexpired lease it is never settled from here. Once its lease has expired, settle and the boot sweep mark it interrupted, so it never stays "running" forever (#1058). Test both.
+> K3 Single-flight: the module _LOCK is in-process only. Cross-process exclusion rests on enqueue_unique. Test that a second start, the same project from a second session or process path, is refused by enqueue_unique, not only by _LOCK (#1070).
+> K4 F6 read: a busy or unreadable live fingerprint never counts as unchanged. A converged finish needs a fresh fingerprint read equal to inputs_at_start. If that read is unreadable or busy, the run ends `inputs_changed` (or an `inputs_unverified` of your choosing) and writes no planning record. The per-round check must not block on the writer lock (non-blocking acquire, GK B (101)). Test: the lock is held at the final boundary.
+> K5 GET is a polled read: settle(wait=False) never blocks on the writer lock, and a held lock reads "could not check" in this server session, never a stale "running" asserted as fact.
+> K6 F8: mark_attempt FAILED or stopped on every end path, a raise inside the driver included (finally). Clear any per-step marker in finally (#1454), with a test where the driver raises mid-round.
+> K7 Private ctx: solving_context(private ctx) wraps the whole driver call, the restore included. The resident project's network, solver_state, revision and IC cache are unchanged (F5). The snapshot dir is removed in finally, even on a raise. Test it.
+> K8 Routes: viewer → 403 on all three, plus a write-lock test per write route (#2679). Error kinds go in a .d fragment as `"error_kind"` literal dicts. At the trial merge run route_chat_disposition, project_route_acl_policy, write_surface_lock_policy, golden_coverage, tool_error_kind_manifest, smoke inventory/route_parity/control_matrix and json_fragments.
+> K9 Mutants via mutants.py on feedback_run.py and the store diff, plus hand mutants on each K1 part and the K4 compare. Survivors are listed, and any called equivalent gets a probe.
+> ~1,300 lines is within PR-SIZE-1.

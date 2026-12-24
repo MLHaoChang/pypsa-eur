@@ -1,0 +1,1 @@
+MARGIN_NOTE = ("the margin covers the grid-code limits only (frequency_limits); equipment, UPS and "

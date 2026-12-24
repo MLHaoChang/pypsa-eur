@@ -589,6 +589,42 @@ describe('McPanel goal verdict', () => {
     expect(screen.getByTestId('elcc-size-Wind-North').textContent).toMatch(/6 MW installed · .* MW peak/)
   })
 
+  it('assumed failure data: the server\'s sentence with the goal, the figure and what is left out', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE,
+      result: {
+        ...DONE.result!,
+        goal: { target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false,
+          settle_draws: null, settle_reason: 'it depends on assumed failure data' },
+        assumed_ranges: { text: 'Not decided. It depends on “Mill 1”.', figure: '1 h a year in the good case, 9 in the bad case',
+          notes: ['A note.'] },
+        no_failure_data: { names: ['Solar'], text: '“Solar” has no failure data.' },
+      },
+    })
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent)
+      .toBe('Not decided. It depends on “Mill 1”. Goal: 3 h a year.')
+    expect(screen.getByTestId('mc-assumed-figure').textContent)
+      .toBe('Shortfall: 1 h a year in the good case, 9 in the bad case.')
+    expect(screen.getByTestId('mc-assumed-data').textContent).toBe('“Solar” has no failure data.A note.')
+  })
+
+  it('supply without failure data holds the goal back: said once, as the verdict', async () => {
+    const text = 'Not decided. The goal is reached if “Solar” never fails, but it has no failure data.'
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE,
+      result: {
+        ...DONE.result!,
+        goal: { target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false,
+          settle_draws: null, settle_reason: 'some supply has no failure data' },
+        no_failure_data: { names: ['Solar'], text, holds: true },
+      },
+    })
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent).toBe(`${text} Goal: 3 h a year.`)
+    expect(screen.queryByTestId('mc-assumed-data')).toBeNull()
+  })
+
   it('a finished run states its own draws, not the defaults (GK B3 (3) 3)', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue({
       ...DONE,
@@ -638,6 +674,26 @@ describe('EngineComparison', () => {
     const mc = screen.getByTestId('cmp-value-mc').textContent ?? ''
     expect(mc).toMatch(/412\.55/)
     expect(mc).toMatch(/388\.12–436\.98/)   // the +CI column requirement
+  })
+
+  it('reads a plan over several years per year in the COPT row and the simulated one', async () => {
+    const over = (r: object, lole: number, extra = {}) => ({ ...r, metrics: { ...(r as { metrics: object }).metrics,
+      time_basis: 'hours_per_horizon', horizon_years: 4, eue_mwh: 1200, lole_hours: lole, ...extra } })
+    vi.mocked(resultsApi.getCopt).mockResolvedValue(over(COPT, 50) as never)
+    const mc = (lole: number, extra: object) => ({ ...DONE, result: over(DONE.result!, lole, extra) }) as never
+    vi.mocked(resultsApi.getMc).mockResolvedValue(mc(40, { eue_ci: [1000, 1400], lole_ci: [36, 44] }))
+    await openPanel()
+    await screen.findByText(/300 MWh\/yr on average.*storage not counted/)
+    expect(screen.getByTestId('cmp-value-copt').textContent).toBe('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
+      + ' · LOLE 12.5 h/yr on average (50 h over 4 years), storage not counted')
+    expect(screen.getByTestId('cmp-value-mc').textContent).toContain('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
+      + ', 95% CI 250–350 MWh/yr · LOLE 10 h/yr on average (40 h over 4 years), 95% CI 9–11 h/yr')
+    cleanup()
+    // No hour short in any draw: below what the draws can resolve, never 0.
+    vi.mocked(resultsApi.getMc).mockResolvedValue(mc(0, { resolution_floor_h: 2, eue_ci: null, lole_ci: null }))
+    await openPanel()
+    await screen.findByText(/300 MWh\/yr on average.*storage not counted/)
+    expect(screen.getByTestId('cmp-value-mc').textContent).toContain('LOLE < 0.5 h/yr on average (< 2 h over 4 years)')
   })
 
   // ★ Bite: the header tooltip is emptied (title dropped), so the table reads
@@ -960,5 +1016,22 @@ describe('McPanel — edited since the study (LC-41)', () => {
     } else {
       expect(screen.queryByTestId('mc-edited')).toBeNull()
     }
+  })
+})
+
+
+describe('McPanel: a site side that was assumed (E4-14)', () => {
+  it('stands beside the goal verdict and under the figure', async () => {
+    const row = {
+      link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: 'hub', grid_mark: 'grid', site_critical: [], grid_critical: [], hub_study_differs: false,
+      text: 'This figure takes “hub” as the site.',
+    }
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE, result: { ...DONE.result, metrics: { ...METRICS, site_assumed: [row] },
+        goal: { target_lole_h: 3, verdict: 'miss', settle_draws: null, target_source: 'stored' } } } as never)
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent)
+      .toBe('Goal missed: above the 3 h/yr goal, with “hub” taken as the site')
+    expect(screen.getByTestId('site-assumed').textContent).toContain(row.text)
   })
 })

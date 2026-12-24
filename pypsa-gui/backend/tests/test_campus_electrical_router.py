@@ -10,11 +10,13 @@ What the service does is ``test_campus_electrical_service.py``'s business.
 """
 import re
 
+import pypsa
 import pytest
 
 from db.models import Project, User
 from services import project_registry
 from services import campus_electrical_service as ce
+from tests.test_campus_electrical_service import hub_network
 from tests.test_worksheet_foreign_lock import _is_lock_refusal, same_org_other_user  # noqa: F401
 
 
@@ -256,3 +258,50 @@ def test_the_powerfactory_bundles_are_reads_a_lock_does_not_refuse_and_the_zip_n
     for verb in ("post", "put", "delete"):
         assert getattr(client, verb)(base).status_code == 405, verb
     assert other_org_client.get(base).status_code == 404 and other_org_client.get(f"{base}/x/download").status_code == 404
+
+
+@pytest.fixture
+def hub_folder(client, _auth_db, seeded_identity, hub):
+    """The folder of ``hub`` with a solved network that ``edit_network`` changes and a drafted campus file."""
+    _engine, session_local = _auth_db
+    with session_local() as db:
+        row = db.query(Project).filter(Project.name == "Router Hub").one()
+        folder = project_registry.ensure_project_dir(row)
+    hub_network().export_to_netcdf(str(folder / ce.NETWORK_FILE))
+    resp = client.post("/api/campus-electrical/Router Hub/draft", json={})
+    assert resp.status_code == 200, resp.text
+    return folder
+
+
+def edit_network(folder, change):
+    path = folder / ce.NETWORK_FILE
+    n = pypsa.Network(str(path))
+    change(n)
+    path.unlink()
+    n.export_to_netcdf(str(path))
+
+
+def test_an_infinite_reactive_demand_does_not_stop_the_page(client, hub_folder):
+    """JSON has no infinity: the page's demands leave such a load out, and keep the others."""
+    edit_network(hub_folder, lambda n: n.add("Load", ["odd", "plain"], bus="mv", p_set=1.0, q_set=[float("inf"), 0.75]))
+    resp = client.get("/api/campus-electrical/Router Hub")
+    assert resp.status_code == 200, resp.text
+    demands = resp.json()["site_load_demands"]
+    assert demands["plain"]["pf"] == pytest.approx(0.8) and "odd" not in demands
+
+
+@pytest.mark.parametrize("table, name, column, section, field", [
+    ("storage_units", "bess", "max_hours", "units", "e_mwh"),
+    ("links", "grid_import", "p_nom", "transformers", "sn_mva"),
+    ("buses", "grid", "eh_sk_mva", "pcc", "sk_max_mva"),
+])
+def test_an_infinite_value_of_the_project_does_not_stop_the_page(client, hub_folder, table, name, column, section, field):
+    """What a draft made now would take over leaves out what JSON cannot hold."""
+    edit_network(hub_folder, lambda n: getattr(n, table).__setitem__(
+        column, getattr(n, table)[column].where(getattr(n, table).index != name, float("inf"))))
+    resp = client.get("/api/campus-electrical/Router Hub")
+    assert resp.status_code == 200, resp.text
+    values = resp.json()["site_values"]
+    assert all(field not in item for item in values.get(section, {}).values())
+    # a transformer of infinite size is refused by the draft itself: then the form compares nothing
+    assert table == "links" or values["units"]["pv"]["p_mw"]["value"] == 20.0

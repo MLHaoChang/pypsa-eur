@@ -95,6 +95,11 @@ def _assert_levers_tie(section: dict, note: str) -> None:
 @pytest.mark.parametrize("tid", STUDY_PARAMS)
 def test_every_feature_on_the_template(tid, client, tmp_path, monkeypatch,
                                        tmp_projects_dir):
+    from services import solver_service
+    checks = []
+    run_check = solver_service._run_process_uc_check
+    monkeypatch.setattr(solver_service, "_run_process_uc_check",
+                        lambda *a: checks.append(run_check(*a)) or checks[-1])
     name = _project_from_template(client, tmp_path, monkeypatch, tid)
     meta = client.get(f"/api/projects/{name}/eh_template").json()
     body = {"archetype": meta["recommended_archetype"], "stages": ALL_STAGES,
@@ -148,6 +153,16 @@ def test_every_feature_on_the_template(tid, client, tmp_path, monkeypatch,
         assert rep["sections"]["dtc"]["payload"]["attribution"] == "per_load"
     if body["archetype"] == "weak_flexible":
         assert rep["completeness"]["gates"] == "ok"          # SCR inputs tagged
+
+    # The binary check of process units runs on the study's main solve, whose copy the results serve,
+    # and not on the trial solves, whose own results are thrown away.
+    served = client.get("/api/results/process_uc_check")
+    if checks:
+        assert served.status_code == 200 and served.headers["X-Results-Source"] == "study"
+        assert served.json()["message"] == checks[0]["message"]
+        assert served.json()["periods"] and len(checks) == 1
+    else:
+        assert served.status_code == 204
 
     # 4. the Class-C FMEA sweep with the template's own registry
     reg = client.get(f"/api/projects/{name}/stress_scenarios").json()

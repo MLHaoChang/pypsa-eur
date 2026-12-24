@@ -15,7 +15,8 @@
 // WP7b: a per-section "Regenerate…" control opens a one-line instruction
 // input; submitting hands `(section_id, instruction)` to the viewer, which
 // posts `POST …/sections/{id}/regenerate`. Offered for every section the
-// document has (the backend rewrites any of them from the latest version)
+// document has (the backend rewrites any of them from the latest version),
+// except those that no model writes (`CODE_ONLY`),
 // and disabled while a job runs.
 //
 // WP14: a section merged from an edited copy (`source: user_edit`) is tagged
@@ -50,6 +51,9 @@ const STATUS_TONE: Record<SectionStatus, 'ok' | 'warn' | 'neutral'> = {
   not_established: 'warn',
   skipped: 'neutral',
 }
+
+/** Sections whose text is the app's own; the backend refuses to rewrite them (`assemble.CODE_ONLY`). */
+const CODE_ONLY: readonly string[] = ['charts_from_results', 'integrated_design']
 
 export const SOURCE_LABEL: Record<SectionSource, string> = {
   llm: 'model prose',
@@ -205,7 +209,7 @@ function BlockView({
 }
 
 export function SectionCard({
-  section, doc, project, onRegenerate, regenerateDisabled, commenting,
+  section, doc, project, onRegenerate: regenerate, regenerateDisabled, commenting,
 }: {
   section: Section
   doc: ReportDocument
@@ -216,6 +220,7 @@ export function SectionCard({
   onRegenerate?: (sectionId: string, instruction: string) => void | Promise<unknown>
   regenerateDisabled?: boolean
 }) {
+  const onRegenerate = CODE_ONLY.includes(section.section_id) ? undefined : regenerate
   const unverified = section.audit?.unverified ?? []
   const comments = section.comments ?? []
   const pending = section.pending_instruction?.trim() || null

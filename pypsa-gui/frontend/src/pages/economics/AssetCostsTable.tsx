@@ -50,7 +50,7 @@ function Row({ a, onOpen, defaultLife }: { a: AssetCostRow; onOpen: () => void; 
         {a.carrier && <span className="text-muted"> ({a.carrier})</span>}
       </td>
       <td className="px-2 py-1 text-xs font-mono">
-        {a.upfront_error ? <span className="font-sans text-warn">cannot be worked out: {a.upfront_error}</span>
+        {a.upfront_error ? <span className="font-sans text-warn">cannot be worked out from this asset's own rate: {a.upfront_error}. Raise that rate or lower the inflation.</span>
           : !priced ? <span className="text-muted">not priced</span> : a.parts.length === 1 && a.parts[0].name === 'investment'
           ? `${money(a.parts[0].upfront_per_unit, d.scale)} ${d.unit}`
           : a.parts.map(p => `${p.name} ${money(p.upfront_per_unit, d.scale)}`).join(' + ') + ` ${d.unit}`}

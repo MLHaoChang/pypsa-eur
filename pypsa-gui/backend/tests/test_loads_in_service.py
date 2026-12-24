@@ -94,9 +94,12 @@ def _setup_peaks(n):
 
 
 def _served(n):
-    from services.adequacy.eh_report import served_energy_mwh_from_network
+    from services.adequacy.eh_report import served_electricity_mwh
+    from services.solver_service import SolverConfig
 
-    return served_energy_mwh_from_network(n)
+    mwh, reason = served_electricity_mwh(n, SolverConfig())
+    assert reason is None and mwh > 0  # two missing figures would read as equal
+    return mwh
 
 
 def _annual(n):
@@ -257,24 +260,46 @@ def test_the_zone_ceiling_follows():
     assert zones(off("static")) == zones(without("static")) != zones(network())
 
 
-def test_with_every_load_off_the_cap_and_the_margin_say_so():
+def test_with_every_load_off_no_shortfall_is_allowed_and_the_margin_says_so():
     n = network()
     n.loads["active"] = False
     stash, log = _capped(n)
-    assert stash is None
+    assert stash["periods"]["ALL"] == {"cap_mwh": 0.0, "demand_mwh": 0.0, "zones": {}}
     assert (
-        "No load in service (switched off: hourly, static, far)" in log
-        and "cap skipped" in log
-    )
+        "Every load is switched off (“hourly”, “static”, “far”), "
+        "so no shortfall is allowed."
+    ) in log
     said = []
     cfg = SimpleNamespace(reserve_margin=0.1)
     assert reserve_margin_facts(n, cfg, emit=said.append) is None
-    assert "No load in service" in said[0] and "reserve margin skipped" in said[0]
+    assert said[0].endswith("so the reserve margin is skipped.")
+
+
+def _with_electrolyser(n):
+    """Hydrogen for 50 MW that the site cannot make without unserved supply."""
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "ely", bus0="site", bus1="h2", carrier="H2", p_nom=100.0)
+    n.add("Load", "offtake", bus="h2", carrier="H2", p_set=50.0)
+    return n
+
+
+@pytest.mark.live_solve
+def test_an_electrolyser_gets_no_unserved_supply_when_every_electric_load_is_off():
+    electric = ["hourly", "static", "far"]
+    dark = _with_electrolyser(network())
+    dark.loads.loc[electric, "active"] = False
+    gone = _with_electrolyser(network())
+    gone.remove("Load", electric)
+    now, then = (_capped(n)[0]["periods"] for n in (dark, gone))
+    assert now == then and now["ALL"]["cap_mwh"] == 0.0
+    for n in (dark, gone):
+        assert n.model.status == "warning"
+        assert n.model.termination_condition == "infeasible"
 
 
 # ── what a result says about them ─────────────────────────────────────────
 
-NOTE = "switched-off loads are not counted: hourly"
+NOTE = "switched-off loads are not counted: “hourly”"
 
 
 def _all_off(n):
@@ -309,7 +334,7 @@ def test_the_panels_warning_ends_with_them():
     from services.adequacy.mc import MC_WARNING_V1, mc_adequacy
 
     said = mc_adequacy(_loop_fleet(off("hourly")), draws=20, seed=1)["warning"]
-    assert said == f"{MC_WARNING_V1} Switched-off loads are not counted: hourly."
+    assert said == f"{MC_WARNING_V1} Switched-off loads are not counted: “hourly”."
     assert (
         mc_adequacy(_loop_fleet(network()), draws=20, seed=1)["warning"]
         == MC_WARNING_V1
@@ -322,8 +347,8 @@ def test_the_solve_names_them_beside_the_cap_and_the_margin():
     reserve_margin_facts(
         off("hourly"), SimpleNamespace(reserve_margin=0.1), emit=said.append
     )
-    assert "Switched-off loads are not counted: hourly." in said
-    assert "Switched-off loads are not counted: hourly." in _capped(off("hourly"))[1]
+    assert "Switched-off loads are not counted: “hourly”." in said
+    assert "Switched-off loads are not counted: “hourly”." in _capped(off("hourly"))[1]
 
 
 def test_no_load_in_service_is_not_evaluated_never_zero_hours():
@@ -334,7 +359,8 @@ def test_no_load_in_service_is_not_evaluated_never_zero_hours():
 
     n = _all_off(network())
     with pytest.raises(
-        NoLoadInService, match="not evaluated: every load is switched off"
+        NoLoadInService,
+        match="not evaluated: every load is switched off .*Switch one on to run this study",
     ):
         _loop_fleet(n)
     with pytest.raises(NoLoadInService):
@@ -351,7 +377,7 @@ def test_the_screening_and_the_assumption_rows_name_them():
         off("hourly"), SimpleNamespace(), get_lock=contextlib.nullcontext
     )["assumptions"]
     (row,) = [r for r in rows if r["key"] == "loads_off"]
-    assert row["shown"] == "hourly" and row["value"] == ["hourly"]
+    assert row["shown"] == "“hourly”" and row["value"] == ["hourly"]
     assert loads_off_rows(network()) == []
 
 
@@ -399,8 +425,9 @@ def test_a_pocket_with_every_load_off_has_no_figure_and_says_why():
     assert len(pocket_series(n, r, demand_scaled_in_place=True)) == 1 and r == rows()
     n.loads.loc["static", "active"] = False
     assert pocket_series(n, r, demand_scaled_in_place=True) == []
+    assert r[0]["upper_bound"] is False
     assert r[0]["reason"] == (
-        "not evaluated: every load behind it is switched off (hourly, static)"
+        "not evaluated: every load behind it is switched off (“hourly”, “static”)"
     )
 
 
@@ -443,6 +470,16 @@ def test_the_backup_is_sized_for_the_critical_loads_in_service():
         critical_in_service(_all_off(network()), island)
 
 
+def test_the_battery_sizing_of_a_project_refuses_with_every_critical_load_off():
+    from services.adequacy.dc_backup import DcBackupError, project_bess_sizing
+
+    island = {"units": {"hourly": {"kind": "load", "critical": True}}}
+    spec = SimpleNamespace(backup=None, redundancy=None)
+    years = SimpleNamespace(analysis_years=[2030])
+    with pytest.raises(DcBackupError, match="every critical load is switched off"):
+        project_bess_sizing(off("hourly"), island, "x", spec, years, None)
+
+
 def test_the_site_peak_names_them():
     from services.adequacy.site_peak import peak_check
 
@@ -461,7 +498,9 @@ def test_firm_power_with_every_load_off_is_refused_not_met():
         firm_power_bess_duration_h=None,
         firm_power_unit_mw={},
     )
-    with pytest.raises(FirmPowerRefusal, match="no load in service"):
+    with pytest.raises(
+        FirmPowerRefusal, match="nothing to supply. Switch one on, or turn"
+    ):
         facts(_all_off(network()), cfg)
 
 
@@ -552,10 +591,13 @@ def test_the_site_peak_with_every_load_off_is_unknown(tmp_path):
     assert peak(n)["verdict"] == "pass" and "switched-off" not in peak(n)["note"]
     n.loads.loc["a", "active"] = False
     assert peak(n)["verdict"] == "pass"
-    assert "switched-off loads are not counted: a" in peak(n)["note"]
+    assert "switched-off loads are not counted: “a”" in peak(n)["note"]
     n.loads["active"] = False
     assert peak(n)["verdict"] == "unknown"
-    assert peak(n)["note"] == "Not evaluated: every load is switched off (a, b)."
+    assert (
+        peak(n)["note"]
+        == "Not evaluated: every load is switched off (“a”, “b”). Switch one on to check the peak."
+    )
 
 
 def test_a_site_whose_only_electric_load_is_off_has_no_peak():
@@ -578,14 +620,19 @@ def test_a_cooling_screen_with_every_load_off_gives_no_verdict():
     from services.dc_architecture import _peak
 
     def check(m, island, unset):
-        return [{"all_off": True, "headroom_mw": 9.0}]
+        return [
+            {"all_off": True, "headroom_mw": 9.0, "loads_off": ["it_load", "cooling"]}
+        ]
 
     n = network()
     n.add("Load", ["it_load", "cooling"], bus="site")
     n.loads_t.p_set[["it_load", "cooling"]] = 0.0
     out = _peak(n, None, pd.Series(1.0, n.snapshots), 0.75, None, check)
     assert out["verdict"] == "unknown"
-    assert out["note"] == "not evaluated: every load is switched off"
+    assert out["note"] == (
+        "not evaluated: every load is switched off (“it_load”, “cooling”). "
+        "Switch one on to screen the cooling."
+    )
 
 
 @pytest.mark.parametrize("on, floors", [(True, ["ups"]), (False, [])])
@@ -638,7 +685,7 @@ def test_the_sizing_loop_names_them():
 
     n = _tiny()
     n.add("Load", "spare", bus=n.loads["bus"].iloc[0], p_set=1.0, active=False)
-    said = "Switched-off loads are not counted: spare."
+    said = "Switched-off loads are not counted: “spare”."
     assert said in run_sizing(n, _config(), _inputs())["notes"]
     assert not any(
         "witched-off" in x for x in run_sizing(_tiny(), _config(), _inputs())["notes"]
@@ -662,23 +709,17 @@ def test_a_network_without_a_load_table_or_an_active_column_reads_as_all_on():
 def test_a_long_list_of_names_is_cut_after_five():
     from services.adequacy.demand import off_words
 
-    assert off_words("abcde") == "a, b, c, d, e"
-    assert off_words("abcdefg") == "a, b, c, d, e and 2 more"
+    assert off_words("abcde") == "“a”, “b”, “c”, “d”, “e”"
+    assert off_words("abcdefg") == "“a”, “b”, “c”, “d”, “e” and 2 more"
 
 
-def test_the_served_energy_of_constant_loads_and_of_a_table_without_p_set():
+def test_the_served_energy_of_constant_loads():
     def constant(n):
         n.remove("Load", "hourly")
         return n
 
     assert _served(constant(network())) == 15.0 * HOURS
     assert _served(constant(off("static"))) == 5.0 * HOURS
-    solved = constant(off("static"))
-    index = pd.Index(["static", "far"], name="name")
-    solved.loads_t.p = pd.DataFrame(9.0, solved.snapshots, index)
-    solved.loads_t.p["far"] = 2.0
-    solved.loads = solved.loads.drop(columns="p_set")
-    assert _served(solved) == 2.0 * HOURS
 
 
 def test_the_solve_says_nothing_of_loads_when_none_is_off():
@@ -700,7 +741,7 @@ def test_no_electric_load_at_all_is_not_called_switched_off():
     n.add("Load", "offtake", bus="h2", p_set=0.0)
     scope = firm_scope(n, SimpleNamespace(reserve_margin=0.1))
     assert scope is None or not scope["all_off"]
-    assert "No load in service" not in _capped(n)[1]
+    assert "Every load is switched off" not in _capped(n)[1]
 
 
 def test_the_flow_item_names_the_switch_not_a_default():
@@ -715,7 +756,7 @@ def test_the_flow_item_names_the_switch_not_a_default():
     fallback = {**loads_off_rows(one)[0], "key": "voll"}
     item, other = _run_default_items([*loads_off_rows(one), fallback], None)
     assert item["code"] == "loads_switched_off"
-    assert item["message"].startswith("Loads switched off: hourly. They draw nothing")
+    assert item["message"].startswith("Loads switched off: “hourly”. They draw nothing")
     assert other["code"] == "assumed_run_voll"
 
 

@@ -57,7 +57,7 @@ def test_the_tax_rule_resolves_for_every_owned_asset(tid):
     )
     assert res.missing == []
     # Straight line throughout: a later stage cannot take the degressive election (P5).
-    assert "degressive_afa_elected" not in res.flags
+    assert not any(f.startswith("degressive_afa_elected") for f in res.flags)
 
 
 def test_depreciation_classes_follow_the_afa_table_where_it_lists_the_asset():
@@ -506,10 +506,11 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
 @pytest.mark.parametrize(
     "tid,basis,npv",
     [
-        ("eh_h2_hub", "real", -3_409_119.11),
-        # REAL-RATE-1 moved the hub by its rate alone: on the old basis the old figure stands.
-        ("eh_h2_hub", "nominal", -1_837_032.50),
-        ("eh_microgrid", "real", 1_653_691.12),
+        ("eh_h2_hub", "real", -2_076_498.01),
+        # On the old rate basis the cell wear leaves cost and pre-tax NPV as they were and picks an equally cheap
+        # plan, taxed a little differently (-1 837 032.50 without it).
+        ("eh_h2_hub", "nominal", -1_839_806.44),
+        ("eh_microgrid", "real", 2_333_495.63),
     ],
 )
 def test_the_single_year_hub_and_island_cases_establish_tax(
@@ -519,7 +520,9 @@ def test_the_single_year_hub_and_island_cases_establish_tax(
     established, and the post-tax NPV is pinned (a regression pin; the data
     centre above carries the hand check of the tax layer). DC chain 45
     (owner decision DC45-DEGR-ON-1): the island's new battery cycles to end of
-    life in 14 years, so its energy part is re-bought in 2043 (was 2 867 262.22)."""
+    life. Since the sizing pays for cell wear (issue 05) it is cycled less and its
+    cells last the study (was 1 653 691.12, re-bought in 2043; the hub was
+    -3 409 119.11 with a battery that wore out early)."""
     shipped = T.solver_config
     monkeypatch.setattr(
         T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis}

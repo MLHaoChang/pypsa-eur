@@ -87,6 +87,7 @@ def test_input_attributes_reports_the_catalog_inputs():
     assert "p_nom" in attrs
     assert "weight" in attrs
     assert "p_nom_opt" not in attrs          # Output
+    assert "model" in input_attributes(n, "Transformer")  # its status has a space first
 
 
 def test_input_attributes_is_empty_for_an_unknown_class():

@@ -376,6 +376,7 @@ def test_dv11_one_undo_reverts_the_apply_and_the_http_apply_refuses_a_stale_card
     n = PyPSAService.get_network()
     assert (n.generators.at["PV1", "p_nom"], n.generators.at["PV2", "p_nom"]) == (1000, 1000)
 
+    PyPSAService.get_active_context().adoptable = True  # for the session under test
     assert client.post("/api/projects/P", params={"force": True, "rebind": True}).status_code == 200
     with _bound_to(session_ctx(client)):
         uid = _pdf(SHEET)
