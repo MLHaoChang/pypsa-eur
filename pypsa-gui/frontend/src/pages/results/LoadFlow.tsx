@@ -1534,7 +1534,7 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
       const one = r.generators.length === 1
       return {
         key: `reactive ${r.bus}`, tone: 'text-danger',
-        text: `The voltage at ${quoted(r.bus)} can't be held in ${snapshotsText(r.hours)}: ${r.generators.slice(0, LIST_FOLD).map(quoted).join(', ')} would have to give ${mvar(r.worst_mvar)} Mvar, and ${one ? 'its' : 'their'} ${most ? 'maximum' : 'minimum'} is ${mvar(r.limit_mvar)} Mvar. `
+        text: `The voltage at ${quoted(r.bus)} can't be held in ${snapshotsText(r.hours)}: ${r.generators.slice(0, LIST_FOLD).map(quoted).join(', ')} would have to give ${mvar(r.worst_mvar)} Mvar${r.hours > 1 ? ' at worst' : ''}, and ${one ? 'its' : 'their'} ${most ? 'maximum' : 'minimum'} is ${mvar(r.limit_mvar)} Mvar. `
           + `The flow doesn't keep to reactive limits, so the real voltage there is ${most ? 'lower' : 'higher'} than shown.`,
       }
     }),
