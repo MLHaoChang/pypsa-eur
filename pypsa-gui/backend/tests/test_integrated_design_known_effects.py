@@ -39,6 +39,9 @@ def test_the_lines_of_a_small_site():
     hours, energy = adds["lole"], adds["eens"]
     assert hours[C.SWITCHGEAR] == pytest.approx(6 * EACH + 4 * 0.8)
     assert hours[E.TRIP] == pytest.approx(4 / 15)
+    assert hours[E.COOLING] == 0.2
+    assert energy[E.COOLING] == pytest.approx(0.2 * 1.1)
+    assert "stops all chillers at once is not counted" in found["lole"][-1].text
     assert hours[E.NOT_CLEARED] == pytest.approx(5 * 0.02 * 0.06 * 4)
     # The main board takes both loads out, 1.1 MW on average; the back board and the three breakers before the lab 0.1.
     assert energy[C.SWITCHGEAR] == pytest.approx(
@@ -67,7 +70,7 @@ def test_a_load_that_no_source_feeds_is_no_layout():
 
 
 def test_the_data_centre_with_two_more_generators_as_worked_out_before():
-    """Issue 01, condition 12: 5.48 h/yr with 0.30 simulated and 0.20 for cooling, which is not counted here."""
+    """Issue 01, condition 12: 5.48 h/yr with 0.30 simulated and 0.20 for cooling, without a statement about it."""
     import project_templates.eh_templates as T
     from tests.test_adequacy_board_faults import _twin
 
@@ -77,4 +80,4 @@ def test_the_data_centre_with_two_more_generators_as_worked_out_before():
         _twin(n, "generators", "genset_1", f"genset_{k}")
     found = E.of(n, outside={"grid"}, loads_mwh=dict.fromkeys(n.loads.index, 1.0))
     hours = sum(x.adds for x in found["lole"])
-    assert hours == pytest.approx(5.48 - 0.30 - 0.20, abs=0.03)
+    assert hours == pytest.approx(5.48 - 0.30, abs=0.03)

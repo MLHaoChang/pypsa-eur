@@ -155,7 +155,7 @@ def test_the_run_goes_through_its_steps(plain):
 def test_the_faults_that_are_not_simulated_are_on_the_bad_end_only(plain):
     row = plain[0].result.upgrade.confirmed
     i = figure(row)
-    assert {s.id for s in i.sized} == {C.SWITCHGEAR, known_effects.TRIP, known_effects.NOT_CLEARED}  # fmt: skip
+    assert {s.id for s in i.sized} == {C.SWITCHGEAR, known_effects.TRIP, known_effects.NOT_CLEARED, known_effects.COOLING}  # fmt: skip
     own = i.high - sum(s.adds for s in i.sized)
     assert i.value < own < i.value * 1.1
 
@@ -163,7 +163,7 @@ def test_the_faults_that_are_not_simulated_are_on_the_bad_end_only(plain):
 def test_what_the_first_version_does_not_do_is_in_the_result(plain):
     r = plain[0].result
     there = {x.id for x in r.left_out}
-    assert {C.OUTAGE_LOAD_FLOW, C.COVERAGE, "cooling", "grid_behind"} <= there
+    assert {C.OUTAGE_LOAD_FLOW, C.COVERAGE, "starts", "grid_behind"} <= there
     assert "full_stores" not in there
     assert r.time.scaled_to_year and r.time.hours == 24
     assert r.money_year == 2030
@@ -218,7 +218,21 @@ def test_failure_data_that_nobody_entered_is_told_as_assumed(tmp_path):
     n = site()
     n.add("Generator", "old", bus="main", p_nom=0.5, carrier="OCGT")
     r = design(tmp_path, n).result
-    assert figure(r.baseline.result).assumed == ("failure data of old",)
+    i = figure(r.baseline.result)
+    assert i.assumed == ("failure data of old",)
+    (kept,) = [x for x in i.held_back if x.id == "assumed_data"]
+    assert "of old are assumed" in kept.text and kept.effect == C.EITHER
+
+
+def test_two_machines_of_one_kind_leave_the_answer_open(tmp_path):
+    """Together they can fail of one cause, so a goal that only two reach is not shown as reached."""
+    r = design(tmp_path, site(), hours(12.0)).result
+    rows = {x.units: x for x in r.upgrade.simulated}
+    two = C.UnitSet({"spare": 2})
+    assert "alike" not in ids(rows[SPARE]) and rows[SPARE].goal_state == C.NOT_REACHED
+    assert figure(rows[two]).high < 12 and rows[two].goal_state == C.NOT_DECIDED
+    (kept,) = [x for x in figure(rows[two]).held_back if x.id == "alike"]
+    assert "spare (unit 1), spare (unit 2)" in kept.text and kept.effect == C.WORSE
 
 
 def test_one_that_cannot_supply_in_this_run_is_not_among_them(tmp_path):
@@ -275,6 +289,14 @@ def test_a_site_that_is_not_served_when_nothing_fails_says_so(tmp_path):
     n = site()
     n.links.loc["tie", "p_nom"] = 5.0
     r = design(tmp_path, n).result
+    # One engine serves the load: whether it does costs less than before is not known, and does not read as nothing.
+    row = next(x for x in r.upgrade.simulated if x.units == SPARE)
+    assert row.dispatch == C.SERVED and row.capex_eur > 0
+    assert {x.annual_cost_eur for x in r.upgrade.simulated} == {None}
+    assert "running_cost" in {x.id for x in r.left_out}
+    told = words.view(store.Design(store.CURRENT, r, "2026-01-01T00:00:00Z"), 50)
+    assert "not known" in json.dumps(told["answer"])
+    assert C.Result.from_dict(json.loads(json.dumps(r.to_dict()))) == r
     assert r.baseline.result.dispatch == C.NOT_SERVED
     assert "does not serve every load" in r.baseline.note
     assert r.baseline.result.goal_state != C.REACHED
@@ -303,6 +325,7 @@ def test_a_site_without_a_grid_counts_its_battery(tmp_path, out, least, most):
     assert [b.use for b in base.batteries] == [C.BATTERY_OFF_GRID]
     assert least < i.value < most and i.beside == () and not i.battery_matters
     assert "battery_failures" in {x.id for x in r.left_out}
+    assert ({"battery_failures", "full_stores"} <= ids(base)) == (out == 0)
 
 
 # --- refused by name ------------------------------------------------------------------------------------------------
