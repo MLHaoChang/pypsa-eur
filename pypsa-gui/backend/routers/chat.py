@@ -2290,6 +2290,7 @@ async def _start_turn(
                 events = chat_service.run_turn(
                     session, body.message or "",
                     profile_unusable=profile_unusable,
+                    access=access,
                 )
             elif unknown_profile_id is not None:
                 # Never the stub, even with a script — the profile is refused

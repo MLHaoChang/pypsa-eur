@@ -576,7 +576,7 @@ def test_every_turn_the_app_starts_says_whose_access_it_checks():
                     path.name,
                     node.lineno,
                 )
-    assert len(calls) == 8
+    assert len(calls) == 9
 
 
 @pytest.mark.parametrize(
