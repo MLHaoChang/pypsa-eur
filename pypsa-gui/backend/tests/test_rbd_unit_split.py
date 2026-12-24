@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: MIT
 """E6-23: the reliability diagram counts a generator in the units it is made of, as the plan does. Figures by hand."""
 
+import math
 from types import SimpleNamespace
 
-import math
 import pytest
 
 from project_templates import eh_templates as T
@@ -872,3 +872,39 @@ def test_a_changeover_that_cannot_fail_is_in_no_cut_set():
     assert sets(0.1) == down | {
         frozenset({"p", fmeca.changeover_name(rbd.Standby("pair", None, None))})
     }
+
+
+def test_units_of_a_low_voltage_site_share_no_step_up_transformer():
+    n = _one_plant()
+    n.buses.loc[["mv", "it"], "v_nom"] = 0.69
+    m = rbd.template_rbd(n, units=_units(g2=10.0))
+    names = [c.name for c in rbd.components(m.root)]
+    assert not [x for x in names if "step-up" in x]
+    assert not [r for r in rbd.rbd_table(m.root) if r["name"] == "g2"]
+
+
+def test_two_generators_behind_their_own_transformer_give_what_runs():
+    """10 MW each behind one transformer: both carry 20 MW in 81 % of the time, either one 10 MW in 99 %."""
+    n = _one_plant(p_nom=0.0, peak=20.0)
+    n.add("Bus", "lv", v_nom=0.69)
+    n.add("Transformer", "tr", bus0="lv", bus1="mv", s_nom=30.0, x=0.1)
+    data = ["outage_rate_value", "outage_rate_basis", "mttr_hours"]
+    n.transformers.loc["tr", data] = [0.01, "FOR", 24.0]
+    _engine(n, "e1", "lv")
+    _engine(n, "e2", "lv")
+
+    def up(peak):
+        n.loads_t.p_set["servers"] = peak
+        m = _model(n)
+        tr = next(c for c in rbd.components(m.root) if c.name == "tr")
+        assert {"e1", "e2"} <= set(_names(m))
+        return rbd.availability(m.root) / (1.0 - tr.q)
+
+    assert up(20.0) == pytest.approx(0.81)
+    assert up(10.0) == pytest.approx(0.99)
+
+
+def test_a_block_that_gives_part_must_state_what_it_can_give():
+    unit = rbd.Component("u", 0.1, 10.0, 5.0)
+    with pytest.raises(ValueError, match="threshold and a capacity"):
+        rbd.validate(rbd.KofN("b", (unit,), threshold_mw=5.0, partial=True))
