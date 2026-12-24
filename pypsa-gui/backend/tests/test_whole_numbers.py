@@ -121,7 +121,7 @@ def test_a_solve_without_them_keeps_its_presolve(asked, io_api, monkeypatch):
 
 
 def test_whole_numbers_are_read_from_the_loaded_model_too():
-    """linopy's own model isn't always at hand, as when a model is read from a file."""
+    """The model of linopy isn't always at hand, as when a model is read from a file."""
     kinds = highspy.HighsVarType
     for kind, whole in (
         (kinds.kContinuous, False),
