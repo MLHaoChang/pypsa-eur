@@ -168,8 +168,10 @@ def test_a_file_without_switches_or_that_cannot_be_read_is_still_replaced(hub, t
     assert ce.draft(hub, overwrite=True)["campus_yaml"] == path.read_text()
 
 
-@pytest.mark.parametrize("raw", [b"campus:\n  switches: {BC: {kind: tie}\n", b"switches: {BC: 1}\n", b"\xff\nswitches:\n"],
-                         ids=["yaml error", "beside the campus", "not text"])
+@pytest.mark.parametrize("raw", [b"campus:\n  switches: {BC: {kind: tie}\n", b"switches: {BC: 1}\n", b"\xff\nswitches:\n",
+                                 b"campus:\n  switches: " + b"[" * 5_000 + b"]" * 5_000, b"campus:\n  switches: " + b"9" * 5_000,
+                                 "campus: {switches: {BC: 1}}".encode("utf-16")],
+                         ids=["yaml error", "beside the campus", "not text", "very deep", "long number", "UTF-16"])
 def test_a_file_that_is_no_campus_but_names_switches_is_not_replaced(hub, raw):
     path, _ = _with_blocks(hub)
     path.write_bytes(raw)
@@ -249,6 +251,47 @@ def test_a_run_sizes_the_campus_and_its_results_read_back(hub):
     assert state["results"] == res and state["settings"]["pf"] == 0.95 and not state["stale"]
 
 
+def test_the_sizing_judges_every_hour_and_reports_each_one(hub):
+    ce.draft(hub)
+    done = []
+    res = ce.run(hub, {"k": 1, "invest": False}, hour_progress=lambda *of: done.append(of))["results"]
+    assert res["hours"]["hours_total"] == res["hours"]["hours_judged"] == H and done[-1][0] == done[-1][1] and 1 < len(done) <= H
+    row = next(r for r in res["compliance"] if r["check"] == "transformer_loading")
+    assert (row["hours_judged"], row["hours_failing"], row["hours_unsolved"]) == (H, 0, 0)
+    # the reactive table lists the studied hours, not all of them
+    studied = ce.cs.study_hours(ce.campus_dir(hub) / "run")
+    assert {(r["period"], r["hour"]) for r in res["reactive"]} == set(zip(studied["period"], studied["hour"]))
+    assert len(studied) < H
+
+
+@pytest.mark.parametrize("older", ["no record", "no rule"])
+def test_a_run_that_judged_the_chosen_hours_only_is_out_of_date(hub, older):
+    ce.draft(hub)
+    assert ce.run(hub, {"k": 1, "invest": False})["chosen_hours_only"] is False
+    record = ce.campus_dir(hub) / "run" / ce.cs.HOURS_JSON
+    if older == "no record":
+        record.unlink()
+    else:
+        record.write_text(json.dumps({k: v for k, v in json.loads(record.read_text()).items() if k != "hours_rule"}))
+    state = ce.get_state(hub)
+    assert state["stale"] is True and state["chosen_hours_only"] is True
+    assert state["results"]["compliance"]
+    (record.parent / ce.cs.COMPLIANCE_CSV).unlink()       # a run without checks judged nothing
+    assert not ce._judged_chosen_hours_only(ce.campus_dir(hub))
+
+
+def test_a_stop_between_two_hours_keeps_the_earlier_run(hub):
+    ce.draft(hub)
+    before = ce.run(hub, {"k": 1, "invest": False})
+    seen = []
+    with pytest.raises(ce.CampusRunAborted):
+        ce.run(hub, {"k": 1, "invest": False, "margin": 0.3}, hour_progress=lambda *of: seen.append(of),
+               should_stop=lambda: len(seen) >= 2)
+    assert 2 <= len(seen) < H
+    after = ce.get_state(hub)
+    assert after["results"] == before["results"] and after["stale"] is False
+
+
 def _curve_profile(hub, name="with_curve"):
     """A published profile with a per-unit reactive capability curve (DC 15; generic values, SAGC-1)."""
     from gridspine.templates.grid_codes import load_grid_code
@@ -305,6 +348,24 @@ def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeyp
     ce._unstated_in_run.cache_clear()
 
 
+def test_results_that_counted_a_unit_the_solve_did_not_build_are_stale_until_the_next_run(hub):
+    """A run from before the limit of 1 W: the file's battery in service, the project's at a solver's remainder."""
+    ce.draft(hub)
+    n = hub_network(priced=True)
+    n.storage_units.loc["bess", "p_nom"] = 1.4e-14
+    n.storage_units_t.p[:] = 0.0
+    n.export_to_netcdf(str(project_registry.ensure_project_dir(hub) / "network.nc"))
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.HOURLY_CSV
+    table = pd.read_csv(path)
+    assert (table["status"] == 0).any()
+    table.assign(status=1).to_csv(path, index=False)
+    assert ce.get_state(hub)["stale"]
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+
+
 def test_only_the_project_the_run_read_is_searched_for_open_links(tmp_path, monkeypatch):
     """No file of the run, no project path, a project that is gone or changed since: each is reported on its own."""
     monkeypatch.setattr(ce.cs, "run_unstated", lambda r: {"C1": ["a", "b"]})
@@ -320,6 +381,8 @@ def test_only_the_project_the_run_read_is_searched_for_open_links(tmp_path, monk
 
     assert asked(None) is False
     assert asked({}) is False
+    assert asked(read) is False                               # without its campus file no stage reads the run
+    (tmp_path / ce.cs.CAMPUS_YAML).write_text("campus: {}")
     assert asked(read) is True
     assert asked({**read, "network_path": str(tmp_path / "gone.nc")}) is False
     nc.write_bytes(b"edited")
@@ -1298,7 +1361,8 @@ import hashlib
 
 CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash"]
 META_FIELDS = {"need", "library_id", "units", "length_km", "currency", "price_year", "provenance", "illustrative",
-               "study_method", "action", "purchase", "lineage", "replaces", "service_to", "commissioned_source"}
+               "study_method", "action", "purchase", "lineage", "replaces", "service_to", "commissioned_source",
+               "stands_for"}
 
 
 def total_of(asset):
@@ -1321,7 +1385,8 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
                  "study_method": "least_cost",
                  "action": None,                          # a table from before plan C13 has no action column
                  # nor the purchase columns of plan C14: one first purchase, no lineage
-                 "purchase": 1, "lineage": None, "replaces": None, "service_to": None, "commissioned_source": None}}
+                 "purchase": 1, "lineage": None, "replaces": None, "service_to": None, "commissioned_source": None,
+                 "stands_for": []}}                       # a run without its campus file names no element
 
 
 def test_the_top_level_keys_are_exactly_the_contract_fields_and_meta(hub):
@@ -1885,3 +1950,38 @@ def test_a_campus_file_that_states_no_frequency_keeps_the_assumed_note(user_and_
     ce.save_campus(row, yaml.safe_dump(spec))
     out = ce.draft(row, overwrite=True)
     assert any("assumed" in s for s in out["skipped"])
+
+
+def test_a_run_says_which_cases_had_no_solution_and_whether_its_table_does(tmp_path):
+    first = "worst at MV. No load-flow solution in 1 case: period 2030 hour 0 N-1:TR1."
+    hour = "worst N-1:TR2. No load-flow solution in 1 case: period 2030 hour 0 intact."
+
+    def got(case, solved, as_is, invested=None):
+        pd.DataFrame({"case": ["intact", case], "converged": [True, solved]}).to_csv(tmp_path / ce.cs.LF_PCC_CSV, index=False)
+        for name, column, detail in ((ce.cs.COMPLIANCE_CSV, "detail", as_is),
+                                     (ce.cs.COMPLIANCE_INVESTED_CSV, "detail_with_measures", invested)):
+            (tmp_path / name).unlink(missing_ok=True)
+            if detail is not None:
+                pd.DataFrame({"check": ["campus_voltage", "switchgear"], column: [detail, None]}).to_csv(
+                    tmp_path / name, index=False)
+        return ce._unsolved(tmp_path)
+
+    assert got("N-1:TR1", True, "worst at MV") is None
+    assert got("N-1:TR1", False, first) == {"out": True, "older": False}
+    assert got("N-1:TR1", False, hour) == {"out": True, "older": False}
+    assert got("intact", False, hour) is None                                     # said, and nothing was out
+    assert got("N-1:TR1", False, "worst at MV") == {"out": False, "older": True}  # whatever its status was
+    # the page shows the table after the measures
+    assert got("N-1:TR1", False, first, "worst at MV") is None
+    assert got("N-1:TR1", True, "worst at MV", first) == {"out": True, "older": False}
+    (tmp_path / ce.cs.LF_PCC_CSV).unlink()
+    assert ce._unsolved(tmp_path) == {"out": True, "older": False}
+
+
+def test_a_pass_after_the_measures_says_that_the_missing_solution_was_before_them():
+    from services.run_actions import _before_measures
+
+    assert _before_measures("worst at MV. No load-flow solution in 1 case: period 2030 hour 0 intact.") == (
+        "worst at MV. No load-flow solution before the measures in 1 case: period 2030 hour 0 intact.")
+    for other in ("recommended 2 x 40 MVA", "Not judged: no transformer", ""):
+        assert _before_measures(other) == other

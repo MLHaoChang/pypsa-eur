@@ -69,7 +69,8 @@ import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_flow import P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour
+from gridspine.schema.sources import ASSUMED, is_assumed
+from gridspine.static.campus_flow import P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour, copy_net
 from gridspine.static.switches import dead_buses, hours_without_result, joined, no_supply
 from gridspine.templates.grid_codes import q_band_at
 
@@ -153,6 +154,23 @@ def _s_mva(u) -> float:
     no rating, as NaN is)."""
     s = u["s_mva"]
     return float(s) if s is not None and s == s else math.nan
+
+
+def supplier_rating(campus, unit_ids=None) -> str:
+    """What the reactive power of the site's own units (``unit_ids``, else all that can supply) rests on, for a check
+    that needs it: "rated power factor 0.95, assumed". The rated power factor is ``p_mw / s_mva``; a range where the
+    units differ, every source named."""
+    units = campus.units[campus.units["kind"].isin(_SUPPLIERS)]
+    if unit_ids is not None:
+        units = units[units.index.isin(list(unit_ids))]
+    ratings = [float(u["p_mw"]) / _s_mva(u) for _, u in units.iterrows() if _s_mva(u) > 0]
+    if not ratings:
+        return ""
+    params = campus.params
+    said = params[params["element"].isin(units.index) & (params["param"] == "s_mva")]
+    low, high = f"{min(ratings):.3g}", f"{max(ratings):.3g}"
+    return ", ".join([f"rated power factor {low}" + (f" to {high}" if high != low else ""),
+                      *sorted({ASSUMED if is_assumed(s) else str(s) for s in said["source"]})])
 
 
 def _circle_q(s: float, p: float) -> float:
@@ -341,8 +359,13 @@ def compensation_bus(campus) -> str:
     return str(net.bus.at[lv[0] if lv else pcc, "name"])
 
 
-def _pcc_q(net):
-    pp.runpp(net)
+def _pcc_q(net, flows=None):
+    if flows is None:
+        pp.runpp(net)
+    else:
+        solved = flows.run(net)
+        net["res_shunt"] = solved.res_shunt.copy()         # what a bank gives is read from the caller's net
+        net = solved
     return float(net.res_ext_grid["q_mvar"].sum())
 
 
@@ -351,13 +374,14 @@ def _clamp(x, cap):
 
 
 def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: float = 0.01,
-                  max_iter: int = 30, residual: bool = True, fixed_shunts=()) -> ReactiveResult:
+                  max_iter: int = 30, residual: bool = True, fixed_shunts=(), flows=None) -> ReactiveResult:
     """Correct one hour into the band (see the module docstring). Works on a
     copy of the campus net. ``fixed_shunts``: ``[(bus name, q_mvar)]``,
     always-in capacitive shunts (a harmonic filter's fundamental Mvar,
-    ``harmonic_filter.py``) counted before any correction."""
+    ``harmonic_filter.py``) counted before any correction. ``flows``: the
+    ``PreparedFlows`` that solve it, for many hours of one campus."""
     work = copy.copy(campus)
-    work.net = copy.deepcopy(campus.net)
+    work.net = copy.deepcopy(campus.net) if flows is None else copy_net(campus.net)
     apply_hour(work, rows)
     net = work.net
     names = dict(zip(net.bus["name"].astype(str), net.bus.index))
@@ -405,7 +429,7 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
         return out
 
     try:
-        q0 = _pcc_q(net)
+        q0 = _pcc_q(net, flows)
     except pp.LoadflowNotConverged:
         return ReactiveResult(False, math.nan, math.nan, 0.0, 0.0, {}, False)
     lim = req.q_limit_mvar
@@ -440,7 +464,7 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
         q_now = math.nan
         for _ in range(max_iter):
             supplied = allocate(target, with_residual, one_way)
-            q_now = _pcc_q(net)
+            q_now = _pcc_q(net, flows)
             err = q_now - edge
             if abs(err) <= tol:
                 break
@@ -469,17 +493,17 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
             if abs(q_now - edge) > tol:
                 full = allocate(sign * cap, False)                     # continuous at their limit
                 outside = lambda q: max(abs(q) - lim - tol, 0.0)            # 0 in the band
-                best_k, best_d = 0, outside(_pcc_q(net))
+                best_k, best_d = 0, outside(_pcc_q(net, flows))
                 for k in range(1, len(ladder) + 1):
                     switch(k)
-                    d = outside(_pcc_q(net))
+                    d = outside(_pcc_q(net, flows))
                     if d < best_d:
                         best_k, best_d = k, d
                     if d == 0.0 or d > best_d:
                         break                       # the fewest steps in the band, or past the best
                 switch(best_k)
                 allocate(full, False)
-                q_now = settle(full + _pcc_q(net) - edge, residual, one_way=True)
+                q_now = settle(full + _pcc_q(net, flows) - edge, residual, one_way=True)
     except pp.LoadflowNotConverged:
         return ReactiveResult(False, q0, math.nan, state["q_inv"], state["q_comp"], state["unit_q"], False)
     q_comp = state["q_comp"]
@@ -493,21 +517,27 @@ def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: flo
 def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria(),
                       q_dyn_mvar: float = 0.0) -> pd.DataFrame:
     """One row per direction (``capacitive``, ``inductive``). ``required_mvar``
-    is the worst selected hour. ``recommended_mvar`` adds the sizing margin
+    is the worst hour. ``recommended_mvar`` adds the sizing margin
     and rounds up to whole Mvar. A direction never needed is 0. A
     ``q_dyn_mvar`` > 0 (the STATCOM's dynamic slice for flicker, AS-05) adds a
-    ``dynamic`` row of its own, so it is never summed into the steady rows."""
+    ``dynamic`` row of its own, so it is never summed into the steady rows.
+    With hours without a result the column ``not_judged`` says so: the size
+    stands for the other hours only, and without one hour that has a result
+    there is no size (NaN). ``no_solution`` counts the hours in which the load
+    flow or the reactive correction found none, in words for another table to quote."""
     if not q_dyn_mvar >= 0:
         raise ValueError(f"q_dyn_mvar {q_dyn_mvar!r} must be >= 0")
     rows = []
+    solved = any(r.converged for r in results.values()) or not results
     for direction, sign in (("capacitive", 1.0), ("inductive", -1.0)):
         worst, where = 0.0, (None, None)
         for (period, hour), r in results.items():
             if r.converged and sign * r.q_comp_mvar > worst:
                 worst, where = sign * r.q_comp_mvar, (int(period), int(hour))
         rows.append({
-            "direction": direction, "required_mvar": worst,
-            "recommended_mvar": float(math.ceil(worst * (1 + criteria.margin) - 1e-9)) if worst > 0 else 0.0,
+            "direction": direction, "required_mvar": worst if solved else math.nan,
+            "recommended_mvar": (float(math.ceil(worst * (1 + criteria.margin) - 1e-9)) if worst > 0
+                                 else 0.0 if solved else math.nan),
             "worst_period": where[0], "worst_hour": where[1], "margin": criteria.margin,
         })
     if q_dyn_mvar > 0:
@@ -518,4 +548,20 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
     if cut:                             # those hours have no figures: the size stands for the others only
         for row in rows:
             row[SIZING_REASON] = hours_without_result(len(cut), len(results), *cut[0])
+    lost = [key for key, r in results.items() if not r.converged and not r.no_supply]
+    if lost:
+        known = sum(not math.isnan(results[k].q0_mvar) for k in lost)     # only the correction has none
+        what = ("the load flow" if not known else "the reactive correction" if known == len(lost)
+                else "the load flow or the reactive correction")
+        count = f"{what} found no solution in {len(lost)} of {len(results)} hours"
+        if len(lost) == len(results):
+            where = f"any of the {len(lost)} studied hours" if len(lost) > 1 else "the studied hour"
+            why = f"Not judged: {what} found no solution in {where}."
+        else:
+            only = ", so the size is for the other hours only" if solved else ""
+            why = f"T{count[1:]}{only}. First one: period {lost[0][0]}, hour {lost[0][1]}."
+        for row in rows:
+            row[SIZING_REASON] = " ".join(x for x in (row.get(SIZING_REASON), why) if x)
+            if row["direction"] != "dynamic":     # that one does not come from the hours
+                row["no_solution"] = count
     return pd.DataFrame(rows)

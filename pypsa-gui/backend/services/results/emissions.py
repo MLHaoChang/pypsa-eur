@@ -178,6 +178,7 @@ def compute_emissions(n, source, *, result_df, goal_cap: dict | None = None):
         if not _math.isfinite(mwh_horizon):
             mwh_horizon = 0.0
         tCO2_horizon = mwh_horizon * out_intensity
+        out_intensity_horizon = out_intensity
         # A per-snapshot intensity (`services.co2_override`, e.g. the grid's by
         # period) counts each snapshot's own MWh el: sum of w x p x intensity.
         # Ticket 23: a per-snapshot efficiency counts each snapshot at its own
@@ -186,6 +187,8 @@ def compute_emissions(n, source, *, result_df, goal_cap: dict | None = None):
         ovr_per_period = _energy_by_period(_pd.DataFrame({name: p[name] * ovr})) if ovr is not None else None
         if ovr_per_period is not None:
             tCO2_horizon = sum(float(e.get(name, 0.0)) for e in ovr_per_period.values())
+            if mwh_horizon:          # as the per-period rows below: what the unit's own hours gave
+                out_intensity_horizon = tCO2_horizon / mwh_horizon
         no_load_tCO2 = float(no_load_horizon.get(name, 0.0)) * intensity
         tCO2_horizon += no_load_tCO2
         total_t += tCO2_horizon
@@ -196,7 +199,7 @@ def compute_emissions(n, source, *, result_df, goal_cap: dict | None = None):
             "carrier": g_carrier,
             "energy_mwh": mwh_horizon,
             "tCO2": tCO2_horizon,
-            "intensity_tCO2_per_MWh_out": out_intensity,
+            "intensity_tCO2_per_MWh_out": out_intensity_horizon,
             **({"no_load_tCO2": no_load_tCO2} if name in no_load_t.columns else {}),
         })
         # Per-period split. On flat networks period_key=None; on multi-period
@@ -232,10 +235,7 @@ def compute_emissions(n, source, *, result_df, goal_cap: dict | None = None):
         comp_df = getattr(n, comp_attr, None)
         if comp_df is None or comp_df.empty:
             continue
-        comp_t = getattr(n, f"{comp_attr}_t", None)
-        if comp_t is None:
-            continue
-        p_t = getattr(comp_t, t_attr, None)
+        p_t = result_df(n, f"{comp_attr}_t", t_attr, src)
         if p_t is None or p_t.empty:
             continue
         p_discharge = p_t.clip(lower=0)

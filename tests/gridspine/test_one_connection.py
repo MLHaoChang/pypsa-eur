@@ -30,6 +30,7 @@ from gridspine.drivers.campus_study import (
     SPLIT_FAULT_NOTE,
     STRENGTH_CSV,
     STRENGTH_GROUPS_CSV,
+    UNJUDGED_NOTE,
     UNSTATED,
     draft_from_project,
     invest_campus,
@@ -781,7 +782,7 @@ def test_a_compliance_row_drops_only_what_the_open_question_overrides(
     campus = {pair: {"IMP": {}, "EXP": {}}}
     monkeypatch.setattr(campus_study, "run_unstated", lambda run: unstated)
     monkeypatch.setattr(
-        campus_study, "_run_campus_spec", lambda run: {"campus": campus}
+        campus_study, "_run_campus_spec", lambda run, study: {"campus": campus}
     )
     ours = "EXP+IMP: 2 x 40 MVA recommended (now 20 MVA)"
     other = "PARK: 1 x 25 MVA recommended (now 16 MVA)"
@@ -790,6 +791,8 @@ def test_a_compliance_row_drops_only_what_the_open_question_overrides(
         "pcc_reactive": "passes within the solver tolerance; 3 Mvar",
         "switchgear": "passes on its rating; every bus",
         "pcc_voltage": "passes at every hour",
+        "switch_loading": "BC: 40 %",
+        "switch_fault_level": "BC: 18 kA",
     }
     table = pd.DataFrame({"check": list(rows), "detail": list(rows.values())})
     table[["status_as_is", "status_with_measures"]] = "pass"
@@ -799,7 +802,9 @@ def test_a_compliance_row_drops_only_what_the_open_question_overrides(
     assert detail["switchgear"].startswith(rows["switchgear"])
     assert detail["pcc_voltage"] == rows["pcc_voltage"]
     assert status["switchgear"] == status["pcc_voltage"] == "pass"
-    assert status["pcc_reactive"] == "unknown"
+    assert status["pcc_reactive"] == status["switch_loading"] == "unknown"
+    assert status["switch_fault_level"] == "pass"
+    assert "higher fault level" in detail["switch_fault_level"]
     if pair == "cables":  # no transformer is half of the connection
         assert status["transformer_loading"] == "pass"
         assert detail["transformer_loading"] == rows["transformer_loading"]
@@ -856,6 +861,26 @@ def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(
     assert rest.at["cable_loading", "status_with_measures"] == "pass"
     rests = rest.index.intersection(SPLIT_CHECKS).drop("cable_loading")
     assert "pass" not in set(rest.loc[rests, "status_with_measures"])
+
+
+@pytest.mark.parametrize(
+    "utilisation, adequate, note",
+    [
+        (0.8, None, UNJUDGED_NOTE),
+        (1.2, False, SPLIT_FAIL_NOTE),
+    ],
+)
+def test_a_group_without_a_result_is_not_called_too_small(
+    monkeypatch, utilisation, adequate, note
+):
+    """``size_transformers`` says False for both: too small, and an hour without a solution or without supply."""
+    monkeypatch.setattr(campus_study, "trafo_groups", lambda campus: {"T1": ["T1"]})
+    sizing = pd.DataFrame(
+        [{"group": "T1", "adequate": False, "utilisation": utilisation, "recommended_unit_mva": 40.0}]
+    )  # fmt: skip
+    row = campus_study._sizing_not_judged(None, sizing, {"T1": ["a", "b"]}).iloc[0]
+    assert row["adequate"] is adequate and row["note"].startswith(note)
+    assert pd.isna(row["recommended_unit_mva"])
 
 
 def test_the_loading_is_unknown_with_transformers_named_by_numbers(tmp_path):
@@ -929,3 +954,68 @@ def test_the_invested_campus_still_says_which_links_the_transformer_stands_for(
     assert [links_of(b) for b in bought if links_of(b)] == [
         ("grid_import", "grid_export")
     ]
+
+
+def test_a_psse_grid_whose_buses_are_named_by_numbers_gives_names_that_are_text(
+    tmp_path,
+):
+    from gridspine.handoff.raw_writer import SECTIONS
+    from gridspine.ingest.psse_import import read_psse
+
+    rows = {
+        "BUS": ["1,'101', 110.0,3", "2,'201', 110.0,1"],
+        "LOAD": ["2,'1',1,1,1,30.0,5.0"],
+        "GENERATOR": [
+            "1,'1',30.0,0.0,99.0,-99.0,1.0,0,100.0,0,1,0,0,1,1,100,200.0,0.0"
+        ],
+        "BRANCH": ["1,2,'1',0.01,0.1,0.0121,100.0"],
+    }
+    lines = [" 0, 100.00, 33, 0, 0, 50", "title", "second"]
+    for section in SECTIONS[33]:
+        lines += [*rows.get(section, []), "0"]
+    (tmp_path / "grid.raw").write_text("\n".join(lines) + "\nQ\n")
+    n = read_psse([tmp_path / "grid.raw"], {}).network
+    n.generators["carrier"] = "gas"
+    n.buses["eh_poc"] = [True, False]
+    n.export_to_netcdf(tmp_path / "grid.nc")
+    text = yaml.safe_dump(draft_campus(pypsa.Network(tmp_path / "grid.nc")).spec)
+    campus = yaml.safe_load(text)["campus"]
+    assert campus["pcc"]["pypsa_name"] == "101"
+    assert [b["pypsa_name"] for b in campus["buses"].values()] == ["201"]
+    build_campus({"campus": campus})
+
+
+@pytest.mark.parametrize(
+    "site_kv, status", [(110.0, "unknown"), (20.0, "pass")], ids=["cables", "trafos"]
+)
+def test_the_cable_loading_after_the_purchases_is_judged_unless_a_cable_may_be_a_half(
+    tmp_path, site_kv, status
+):
+    """The links are cables on a site at the grid's voltage, else transformers and the site has no cable."""
+    out = run(tmp_path, plant(None, site_kv=site_kv, load=20.0))
+    invest_campus(out)
+    row = pd.read_csv(out / COMPLIANCE_INVESTED_CSV).set_index("check")
+    row = row.loc["cable_loading"]
+    assert row["status_as_is"] == row["status_with_measures"] == status
+    assert ("Physical connection" in str(row["detail"])) == (status == "unknown")
+
+
+@pytest.mark.parametrize("site_kv", [110.0, 20.0], ids=["cables", "trafos"])
+def test_another_load_power_factor_gives_no_pass_on_links_that_may_be_one(
+    tmp_path, site_kv
+):
+    out = run(tmp_path, plant(None, site_kv=site_kv, load=20.0))
+    checks = campus_study.load_pf_campus(out)["checks"]
+    assert set(checks["case"]) == {"lower", "unity"}
+    assert not (checks["check"].isin(SPLIT_CHECKS) & (checks["status"] == "pass")).any()
+    judged = checks[checks["check"] == "campus_voltage"]
+    assert judged["detail"].str.contains("Physical connection").all()
+    written = pd.read_csv(out / campus_study.LOAD_PF_CSV)
+    assert list(written["status"]) == list(checks["status"])
+    assert list(written.columns) == list(campus_study.LOAD_PF_COLUMNS)
+
+
+def test_another_load_power_factor_is_judged_on_a_stated_connection(tmp_path):
+    out = run(tmp_path, plant(site_kv=110.0, load=20.0))
+    checks = campus_study.load_pf_campus(out)["checks"]
+    assert set(checks.loc[checks["check"] == "campus_voltage", "status"]) == {"pass"}

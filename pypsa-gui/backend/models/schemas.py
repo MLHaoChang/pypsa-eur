@@ -993,6 +993,16 @@ class SolverConfigSchema(BaseModel):
     # Business case 08: owned by `PUT /api/results/business_case/inputs`; an
     # unchanged echo is ignored, a change refused (422 `business_case_via_dedicated_route`).
     business_case: dict[str, Any] | None = None
+    # The goal of the integrated design; `services/integrated_design/goal.py` has its form. Explicit null clears it.
+    design_goal: dict[str, Any] | None = None
+
+    @field_validator("design_goal")
+    @classmethod
+    def _design_goal(cls, v: dict | None) -> dict | None:
+        from services.integrated_design import goal
+
+        return None if v is None else goal.validate(v)
+
     # AS-03: the site-wide envelope floors and backup reserve (services/solver/envelope_floors.py).
     # None = no rows. Changes LP input, so it is in every solve fingerprint.
     envelope_floors: EnvelopeFloors | None = None
@@ -1025,6 +1035,8 @@ class MatpowerImportSummary(ImportSummary):
     """/api/io/import/matpower: the summary, and what the reader assumed, in sentences for the user."""
 
     notes: list[str] = []
+    #: Branches that the case gives no limit (rateA 0); the reader assumed a rating that never limits them.
+    assumed_ratings: int = 0
 
 
 class ImportFolderRequest(BaseModel):

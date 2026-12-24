@@ -1961,7 +1961,7 @@ def contingency(project, task, revision: int) -> dict:
             )
         detail = _text(row.get("detail")) or ""
         if row.get("status_as_is") != "pass" or "recommended" in detail:
-            measures.append({"check": check, "detail": detail})
+            measures.append({"check": check, "detail": _before_measures(detail)})
     if failing:
         return {"failing": failing, "measures": []}
     if waiting:
@@ -1970,6 +1970,16 @@ def contingency(project, task, revision: int) -> dict:
     if why is not None:
         return {"state": "cases", "reason": why}
     return {"failing": [], "measures": measures}
+
+
+def _before_measures(detail: str) -> str:
+    """The as-is ``detail`` as what the measures changed: its cases without a
+    load flow solution are those before them."""
+    from services import campus_electrical_service as ce
+
+    return detail.replace(
+        f"{ce.UNSOLVED} in ", f"{ce.UNSOLVED} before the measures in "
+    )
 
 
 def _text(v):
@@ -2164,12 +2174,22 @@ def mg_frequency(project, task, revision) -> dict:
         note = summary.get("e1_bridge_note")
         if note is not None and not isinstance(note, str):
             raise TypeError(note)
+        governor = summary.get("governor_notes", [])
+        if not isinstance(governor, list) or any(
+            not isinstance(x, str) for x in governor
+        ):
+            raise TypeError(governor)
     except (KeyError, TypeError, ValueError, AttributeError):
         return {
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
-    out = {"hours": hours, "tie_open_hours": tie_open, "note": note}
+    out = {
+        "hours": hours,
+        "tie_open_hours": tie_open,
+        "note": note,
+        "governor_notes": governor,
+    }
     if two_values:
         unclear = "; ".join(two_values)
         if not hours:

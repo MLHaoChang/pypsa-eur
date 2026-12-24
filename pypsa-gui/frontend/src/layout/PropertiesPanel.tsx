@@ -91,7 +91,7 @@ import {
 } from "./properties/cardKit"
 
 // ── Delete undo toast ──────────────────────────────────────────────────────────
-const ALL_NETWORK_KEYS = ['buses', 'lines', 'links', 'generators', 'loads', 'storage_units', 'stores', 'transformers', 'carriers', 'snapshots', 'undoInfo']
+const ALL_NETWORK_KEYS = ['buses', 'lines', 'links', 'generators', 'loads', 'storage_units', 'stores', 'transformers', 'carriers', 'snapshots', 'undoInfo', 'asset_costs']
 
 function showDeleteUndoToast(label: string, qc: QueryClient) {
   toast.custom(
