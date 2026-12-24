@@ -316,12 +316,14 @@ def test_of_four_sets_out_together_the_first_is_back_after_a_quarter_of_the_repa
 
 def test_a_cause_that_takes_two_of_four_running_sets_comes_twice_as_often_as_one_set_meets_it():
     units = [_set(x, 10.0, 0.002, 40.0) for x in "abcd"]
-    group = starts.Group((0, 1, 2, 3), running=((2, 0.9),))
+    # A small share: with a large one the kept total alone would nearly set it right.
+    group = starts.Group((0, 1, 2, 3), running=((2, 0.3),))
     # Three of four are needed: short from the event until the first of the two is back.
     site = _site(units, np.full(4000, 30.0), 0.0, groups=[group])
-    lole, _ = simulate(site, draws=6000, seed=4)
-    events = 4 / 2 * 0.9 * mc.transition_probs(0.002, 40.0).p_fail * 4000
-    assert lole.mean() / events == pytest.approx(40.0 / 2, rel=0.12)
+    alone = _site(units, np.full(4000, 30.0), 0.0)
+    lole, by_chance = (simulate(x, draws=8000, seed=4)[0].mean() for x in (site, alone))
+    events = 4 / 2 * 0.3 * mc.transition_probs(0.002, 40.0).p_fail * 4000
+    assert (lole - by_chance) / events == pytest.approx(40.0 / 2, rel=0.12)
 
 
 @pytest.mark.parametrize("size", [2, 3, 4, 6, 9])
@@ -397,3 +399,32 @@ def test_the_sets_a_failed_start_hits_add_up_to_the_failed_starts(m):
     # is still to be called keeps it from trying: a little less than all of them.
     per_start = (seen["blocked"] / seen["hours"] * 24).mean()
     assert 0.05 * 0.97 < per_start < 0.05 * 1.01
+
+
+def test_a_set_can_be_away_already_when_a_stretch_begins():
+    """``blocked``: the share of time a failed start keeps it away, as measured before."""
+    site = _site([_set("a", mttr=1e9)], np.full(3, 10.0), 0.0)
+    away = replace(site, starts=replace(site.starts, blocked=(0.3,)))
+    lole, _eue = next(iter(mc._run_blocks(away, draws=20000, seed=1).values()))
+    assert set(np.unique(lole)) == {0.0, 3.0}
+    _near(lole / 3, 0.3)
+
+
+def test_a_run_up_leaves_the_counted_steps_their_numbers():
+    """More hours before the ones that count don't change which starts of those fail."""
+    units = [_set("a", mttr=1e-9), _set("b", mttr=1e-9)]
+    load = np.tile([10.0, 0.0], 30)
+    model = replace(_site(units, load, 0.3).starts, blocked=(0.0, 0.0))
+
+    def fails(before: int):
+        site = _site(units, np.concatenate([np.zeros(before), load]), 0.3)
+        site = replace(site, starts=model, run_up=((0, before),) if before else ())
+        up = {i: np.ones((site.residual.size, 500), bool) for i in range(2)}
+        run = starts.Run(site, up, 500, 7)
+        run.start_block(0)
+        spare = site.residual[:, None] - 20.0 + np.zeros(500)
+        lost = [run.step(h, spare[h]) - spare[h] for h in range(site.residual.size)]
+        return np.array(lost[before:])
+
+    assert 0.0 < fails(4).mean() < 10.0
+    np.testing.assert_array_equal(fails(4), fails(40))

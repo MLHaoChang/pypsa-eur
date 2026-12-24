@@ -311,3 +311,45 @@ def test_the_microgrids_upper_end_holds_against_a_long_run(seed):
     long, _ = simulate(start_range.worst(fleet), draws=15000, seed=99)
     assert res["lole_ci"][1] > long.mean() + 2 * long.std() / 15000**0.5
     assert res["lole_ci"][1] < 5 * long.mean()
+
+
+def test_a_pass_needs_the_goal_at_the_worst_values_too():
+    from services.adequacy.lole_verdict import lole_verdict
+
+    def ends(**worst):
+        # The range is above the goal of 2 h; one more bad draw is not.
+        return lole_verdict(
+            0.5, (0.2, 2.5), 2.0, 0.1, 1000, 64000, worst_starts=worst or None
+        )
+
+    assert ends()["verdict"] == "pass"
+    assert ends(lole_hours=1.0, event_h=0.1)["verdict"] == "pass"
+    held = ends(lole_hours=2.2, event_h=0.1)
+    assert held["verdict"] == "not_confident" and held["held_starts"] is True
+    assert held["settle_draws"] is None and held["settle_reason"] == start_range.HELD
+    # There a single draw weighs more, or nothing is known of it.
+    assert ends(lole_hours=1.9, event_h=0.1)["verdict"] == "pass"
+    assert ends(lole_hours=1.5, event_h=0.6)["verdict"] == "not_confident"
+    assert ends(lole_hours=1.0, event_h=None)["verdict"] == "not_confident"
+
+
+def test_a_loop_judges_its_plans_at_the_worst_values():
+    """Or it would stop at a plan that the study then can't pass."""
+    from services.adequacy.enough_draws import draw_plan, loop_seed
+
+    fleet = sampled_fleet(_net(load=16.0))
+
+    def judge(hub, areas, **kw):
+        assert areas == ()
+        return mc_adequacy(hub, **kw)
+
+    out = draw_plan(judge, fleet, 1.0, first=500, seed=1)
+    n = out["n_samples"]
+    usual, worst = (
+        mc_adequacy(x, draws=n, max_draws=n, seed=loop_seed(1))["lole_hours"]
+        for x in (fleet, start_range.worst(fleet))
+    )
+    assert out["lole_hours"] == worst and out["goal"]["verdict"] == "miss"
+    assert out["usual_starts"]["lole_hours"] == usual != worst
+    own = sampled_fleet(_net(load=16.0, start_failure_rate={"one": 0.0, "two": 0.0}))
+    assert "usual_starts" not in draw_plan(judge, own, 1.0, first=500, seed=1)

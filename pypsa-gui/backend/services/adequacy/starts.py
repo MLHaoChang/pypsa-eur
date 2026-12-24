@@ -472,8 +472,8 @@ class Run:
         shape = (self.p.size, self.draws)
         rng = self.rng_before if run_up else self.rng
         self.blocked = rng.random(shape) < self.at_start[:, None]
-        # What the first step needs runs already.
-        self.running = np.ones(shape, dtype=bool)
+        # What the first step needs runs already, unless a failed start keeps it away.
+        self.running = ~self.blocked
         # What a shared cause took out while running.
         self.struck = np.zeros(shape, dtype=bool)
         if self.groups:
