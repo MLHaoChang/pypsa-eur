@@ -194,6 +194,7 @@ from gridspine.ingest.campus import build_campus
 from gridspine.static.cable_r import with_basis
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import MAX_NAME_LEN
+from gridspine.schema.switches import refuse_built
 from gridspine.schema.transformer import check_tap, check_vector_group, ratio as tap_ratio
 from gridspine.static.campus_compliance import (
     ADDED,
@@ -413,6 +414,7 @@ def study_from(campus, reactive, flows, installed, req, criteria, recheck=True, 
     ``{(period, hour): ReactiveResult}`` and ``{(period, hour): solve_cases(...)}``.
     Shared with the MILP (``campus_milp``), which brings its own dispatch.
     ``taps`` is the tap table and ``tapper`` the rule that set it (plan C15)."""
+    refuse_built(campus)
     bus, trafo, line, q = [], [], [], []
     converged = True
     for key in flows:
@@ -940,6 +942,16 @@ def _apply(spec, needs, lib_by_id):
 # --------------------------------------------------------------------------
 # the re-check: which checks fail, and which need each maps to
 # --------------------------------------------------------------------------
+
+def drawn_as(spec) -> dict:
+    """``{need: [pypsa_name, ...]}``: the project's elements that the transformers and cables of a need stand for."""
+    c, groups = spec["campus"], {}
+    for name, t in (c.get("transformers") or {}).items():
+        groups.setdefault(frozenset((str(t["hv_bus"]), str(t["lv_bus"]))), {})[str(name)] = t.get("pypsa_name")
+    out = {f"transformer {'+'.join(sorted(g))}": list(g.values()) for g in groups.values()}
+    out |= {f"cable {name}": [cb.get("pypsa_name")] for name, cb in (c.get("cables") or {}).items()}
+    return {need: sorted({str(x) for x in names if x}) for need, names in out.items()}
+
 
 def _excursion(compliance):
     """The worst campus voltage excursion, pu. The PCC's is left out: it is

@@ -11,6 +11,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import pandas as pd
+
 from models.energy_hub import (
     REPORT_SECTIONS,
     EHStudyPipeline,
@@ -403,37 +405,80 @@ def sized_assets(n) -> list[dict[str, Any]]:
     return rows
 
 
-def served_energy_mwh_from_network(n, *, ens_mwh: float | None = None) -> float | None:
-    """Weighted electrical demand less ENS (served energy for LCOE).
-
-    Prefer ``loads_t.p_set`` (demand) over ``loads_t.p`` (which can include
-    shed-as-dispatch artefacts). Subtract ``ens_mwh`` when provided so LCOE
-    is cost / *served* energy, not cost / gross demand.
-    """
-    if n.loads is None or n.loads.empty:
-        return None
-    weights = n.snapshot_weightings.generators
-    demand: float | None = None
-    if hasattr(n.loads_t, "p_set") and n.loads_t.p_set is not None \
-            and not n.loads_t.p_set.empty:
-        demand = float((n.loads_t.p_set.mul(weights, axis=0)).sum().sum())
-    elif "p_set" in n.loads.columns:
-        hours = float(weights.sum()) if weights is not None else float(len(n.snapshots))
-        demand = float(n.loads["p_set"].fillna(0).sum()) * hours
-    elif hasattr(n.loads_t, "p") and n.loads_t.p is not None and not n.loads_t.p.empty:
-        # Last resort — may not distinguish shed; caller should pass ens_mwh.
-        demand = float((n.loads_t.p.clip(lower=0).mul(weights, axis=0)).sum().sum())
-    if demand is None or demand <= 0:
-        return None
-    if ens_mwh is not None:
-        return max(0.0, float(demand) - float(ens_mwh))
-    return float(demand)
+NO_ELECTRICITY_NOTE = "The cost per MWh is not established: the hub serves no electricity."
+WINDOWED_SOLVE_NOTE = (
+    "The cost per MWh is not established: the model was solved in time windows, one after the "
+    "other, and the cost covers only the last window. Solve the whole horizon at once to get it."
+)
+NO_COST_NOTE = "The cost per MWh is not established: the study has no cost at its target or served nothing."
+PRODUCT_HUB_NOTE = (
+    "The cost per MWh is not established: the hub also makes something other than electricity, so its "
+    "cost can't be put on the electricity alone. Use the cost per kg or tonne of the product, where "
+    "the study shows one.")
 
 
-# The electrolyser-Link carrier tokens ``services.results.lcoh.compute_lcoh``
-# filters on (and the frontend's ``isElectrolyzerCarrier``). Read from the
-# engine's own frame walk below rather than duplicated as a rule: this module
-# only asks "are there any such Links" before spending the engine's time.
+UNKNOWN_CURTAILMENT_NOTE = (
+    "The cost per MWh is not established: the solve didn't keep how much load the data centre curtailed. "
+    "Run the study again.")
+
+
+def _sells_a_product(n, electric: pd.Series) -> bool:
+    """Whether a Generator took something other than electricity out of the hub, as a buyer does.
+    Heat let go for nothing is waste, not a product."""
+    from services.solver_service import _canonical_load_carrier_key
+
+    p = n.generators_t.p
+    gens = n.generators.reindex(p.columns)
+    taken = (p * gens["sign"] < -1e-6).any() & ~gens["bus"].map(electric).astype(bool)
+    cost = n.get_switchable_as_dense("Generator", "marginal_cost").reindex(columns=p.columns)
+    heat = gens["bus"].map(n.buses["carrier"]).map(_canonical_load_carrier_key) == "heat"
+    waste = heat & ((p * cost).sum() >= 0)
+    return bool((taken & ~waste).any())
+
+
+def served_electricity_mwh(n, cfg, *, captured: dict | None = None) -> tuple[float | None, str | None]:
+    """The electricity the cost at target is divided by, as ``(MWh, None)``, or ``(None, why)``.
+
+    Demand less what the solve ``captured`` as not delivered: unserved energy, demand response and
+    curtailed data-centre load, whose price is in the cost. Weighted as the objective weights
+    the cost it is divided into: by the snapshots' ``objective`` weights, and over the years with
+    the discounting. A hub that also makes a product has no such figure (owner decision
+    BC-LCOE-2): its cost can't be put on the electricity alone. The bus tells a product from
+    electricity (`site_peak.electric_bus`), not the load's own carrier, which may name a use."""
+    from services.adequacy.demand import lp_demand_frame
+    from services.adequacy.site_peak import electric_bus
+    from services.solver.assumptions import auto_discount_factors
+
+    if getattr(cfg, "solve_strategy", "full") != "full":
+        return None, WINDOWED_SOLVE_NOTE
+    demand = n.get_switchable_as_dense("Load", "p_set")
+    scaled = lp_demand_frame(n, cfg)  # the load growth of the solve
+    if scaled is not None and not scaled.empty:
+        demand[scaled.columns] = scaled
+    demand = demand.loc[:, n.loads["active"].reindex(demand.columns).astype(bool)]
+    electric = pd.Series({bus: electric_bus(n, bus) for bus in n.buses.index}, dtype=bool)
+    on_electric = n.loads["bus"].map(electric).reindex(demand.columns).astype(bool)
+    if (demand.sum()[~on_electric] > 0).any() or _sells_a_product(n, electric):
+        return None, PRODUCT_HUB_NOTE
+    captured = captured or {}
+    curtailed = captured.get("dc_curtailment") or {}
+    if curtailed.get("capture_failed"):
+        return None, UNKNOWN_CURTAILMENT_NOTE
+    served = demand.sum(axis=1)
+    for missed in (captured.get("lost_load_t"), captured.get("dsr_t"), curtailed.get("p_t")):
+        if missed is not None:
+            missed = pd.DataFrame(missed).clip(lower=0.0).sum(axis=1)
+            served = served - missed.reindex(served.index).fillna(0.0)
+    served = served * n.snapshot_weightings["objective"]
+    if getattr(cfg, "multi_investment_periods", False) and isinstance(n.snapshots, pd.MultiIndex):
+        discount = auto_discount_factors(n, cfg)
+        weight = (pd.Series(discount["factors"]) if discount
+                  else n.investment_period_weightings["objective"])
+        served = served.groupby(level=0).sum() * weight
+    total = float(served.sum())
+    return (total, None) if total > 0 else (None, NO_ELECTRICITY_NOTE)
+
+
 def _live_result_df(n, accessor_name: str, attr: str, source: str = "lopf"):
     """``result_df`` for a network with no router state: the live frames.
 
@@ -450,16 +495,10 @@ def _live_result_df(n, accessor_name: str, attr: str, source: str = "lopf"):
 
 
 def has_electrolyser_links(n) -> bool:
-    """Any Link whose carrier the LCOH engine would price as an electrolyser."""
-    links = getattr(n, "links", None)
-    if links is None or links.empty or "carrier" not in links.columns:
-        return False
-    tokens = ("electrol", "p2g", "p2h2", "power-to-h2", "power-to-gas",
-              "power2gas", "hydrogen", "h2")
-    for c in links["carrier"].astype(str).str.strip().str.lower():
-        if any(t in c for t in tokens):
-            return True
-    return False
+    """Any Link the LCOH engine would price as an electrolyser."""
+    from services.results.lcoh import electrolyser_links
+
+    return bool(electrolyser_links(n))
 
 
 def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
@@ -515,11 +554,13 @@ def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
 
 def compute_tea(*, cost_eur: float | None,
                 served_energy_mwh: float | None,
+                no_energy: str | None = None,
                 network=None, cfg=None) -> TeaBlock:
     """Post-process LCOE (+ optional LCOH) from existing cost + energy — no
     second cost engine (spec decision 9).
 
-    LCOE = ``cost_at_target_eur / served_energy_mwh`` (ex-shed cost). LCOH is
+    LCOE = ``cost_at_target_eur / served_energy_mwh`` (ex-shed cost), or why there is
+    none (``no_energy``, `served_electricity_mwh`). LCOH is
     the fleet ``lcoh_eur_per_kg_h2`` of ``services.results.lcoh.compute_lcoh``
     over the solved network's electrolyser Links, when ``network`` is given
     and has any. ADR-0001: an LCOH that cannot be established is ``None`` +
@@ -529,15 +570,16 @@ def compute_tea(*, cost_eur: float | None,
     flagged the same way over the ammonia-synthesis Links (``_fill_lcoa``).
     """
     if cost_eur is None or served_energy_mwh is None or served_energy_mwh <= 0:
-        block = TeaBlock(
-            notes="LCOE not established: need cost_at_target_eur and served energy > 0")
+        note = no_energy or NO_COST_NOTE
+        block = TeaBlock(notes=note, lcoe_note=note)
     else:
         block = TeaBlock(
             lcoe_eur_per_mwh=float(cost_eur) / float(served_energy_mwh),
             # In words: a delivered PDF refuses a formula (services/reports/deliverable_check.py).
-            notes="LCOE: the cost at the reliability target, without the cost of shed load, "
-                  "divided by the energy served",
+            notes="Cost per MWh served: the cost at target, without the cost of unserved energy, "
+                  "divided by the electricity served",
         )
+    block.electricity_only = True
     if network is None:
         return block
     block.years_in_service = True
@@ -553,12 +595,16 @@ def compute_tea(*, cost_eur: float | None,
 
 def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
     """The fleet LCOH onto ``block`` (the body ``compute_tea`` had before 28a)."""
+    from services.results.lcoh import UNSURE_ELECTROLYSERS, unsure_electrolysers
+
     if not has_electrolyser_links(network):
-        block.lcoh_status = "skipped"
-        block.lcoh_note = "LCOH skipped: the network has no electrolyser Links"
+        unsure = unsure_electrolysers(network)
+        block.lcoh_status = "not_established" if unsure else "skipped"
+        block.lcoh_note = (UNSURE_ELECTROLYSERS + ", ".join(unsure) if unsure
+                           else "LCOH skipped: the network has no electrolyser Links")
         return
     try:
-        from services.results.lcoh import compute_lcoh
+        from services.results.lcoh import compute_lcoh, idle_electrolysers
         from services.solver_service import SolverConfig
 
         payload = compute_lcoh(network, cfg or SolverConfig(),
@@ -587,6 +633,12 @@ def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
     block.lcoh_note = (
         f"LCOH: the electrolyser fleet's CAPEX, VOM and electricity cost, divided by the H₂ produced, over "
         f"{len(payload.get('rows') or [])} electrolyser Link(s), LHV basis")
+    block.idle_electrolysers = idle_electrolysers(payload)
+    if block.idle_electrolysers:
+        block.lcoh_note += (". The cost of hydrogen includes the fixed cost of electrolysers that are built but never run: "
+                            + ", ".join(block.idle_electrolysers))
+    if payload.get("unsure_links"):
+        block.lcoh_note += f". {UNSURE_ELECTROLYSERS}{', '.join(payload['unsure_links'])}"
     block.notes = f"{block.notes}; {block.lcoh_note}"
 
 
@@ -745,42 +797,85 @@ def mark_legacy_fmea_top(payload: dict | None) -> dict | None:
     return out
 
 
+OLD_COST_PER_MWH_NOTE = (
+    "The cost per MWh is out of date: the study worked it out by an older rule, which can be "
+    "several times too high. Run the study again.")
+OLD_IDLE_NOTE = (
+    "The study left out the cost of any electrolyser that is built but never runs, so the cost of "
+    "hydrogen could come out too low. Run the study again.")
+OLD_COST_AT_TARGET_NOTE = (
+    "The cost at target is out of date: the study took too much off it for unserved energy, so it "
+    "could come out too low, and so could the costs of its options. Run the study again.")
 OLD_UNIT_COST_NOTE = (
     "The study counted every plant for all investment periods, also before it was "
     "built, so the cost could come out too high. Run the study again.")
 
 
-def _withhold_old_unit_costs(tea):
-    """A ``tea`` block from before E1-27, without its cost of hydrogen and ammonia."""
-    if not isinstance(tea, dict) or tea.get("years_in_service"):
-        return tea
+def _withhold_old_unit_costs(tea, periods: bool):
+    """A ``tea`` block without the figures an older rule worked out: the cost per MWh from before
+    E1-28, and with several investment ``periods`` the costs of hydrogen and ammonia from before E1-27;
+    the cost of hydrogen also from before it counted idle electrolysers. An odd value counts as absent."""
+    if not isinstance(tea, dict):
+        return None
+    tea = dict(tea)
+    if not isinstance(tea.get("lcoe_note", ""), str):
+        tea["lcoe_note"] = None
+    idle = tea.get("idle_electrolysers")
+    if idle is not None and not (isinstance(idle, list) and all(isinstance(x, str) for x in idle)):
+        tea["idle_electrolysers"] = None
     out = dict(tea)
+    if not tea.get("electricity_only") and tea.get("lcoe_eur_per_mwh") is not None:
+        out.update({"lcoe_eur_per_mwh": None, "lcoe_note": OLD_COST_PER_MWH_NOTE,
+                    "notes": OLD_COST_PER_MWH_NOTE, "lcoe_out_of_date": True})
     for product, unit in (("lcoh", "eur_per_kg"), ("lcoa", "eur_per_t")):
-        if out.get(f"{product}_{unit}") is not None:
+        old = None
+        if periods and not tea.get("years_in_service"):
+            old = OLD_UNIT_COST_NOTE
+        elif product == "lcoh" and tea.get("idle_electrolysers") is None:
+            old = OLD_IDLE_NOTE
+        if old and tea.get(f"{product}_{unit}") is not None:
             out.update({f"{product}_{unit}": None, f"{product}_status": "not_established",
-                        f"{product}_note": OLD_UNIT_COST_NOTE})
+                        f"{product}_note": old})
             # The notes quote the formula and the amounts behind the withheld figure.
-            out.update({"notes": OLD_UNIT_COST_NOTE, "unit_costs_out_of_date": True})
+            out.update({"notes": old, "unit_costs_out_of_date": True})
     return out
 
 
+def old_shortfall_cost(body: dict) -> bool:
+    """Whether a stored study took too much off its cost at target for unserved energy (before
+    E1-28): it left some unserved over several investment periods, which a solve can discount. An
+    unknown amount reads as some."""
+    tea = body.get("tea")
+    return (body.get("period_basis") == "npv_multi_period"
+            and body.get("achieved_ens_permyriad") != 0
+            and not (isinstance(tea, dict) and tea.get("electricity_only")))
+
+
 def mark_legacy_report(body: dict) -> dict:
-    """An exported report with its ``fmea_top`` payload through
-    ``mark_legacy_fmea_top``, and the unit costs of a study with several investment
-    periods from before E1-27 withheld (a copy; the input is not mutated)."""
+    """An exported report with its ``fmea_top`` payload through ``mark_legacy_fmea_top``, and
+    without the costs an older rule worked out (a copy; the input is not mutated)."""
     if not isinstance(body, dict):
         return body
     sections = body.get("sections") if isinstance(body.get("sections"), dict) else {}
+    periods = body.get("period_basis") == "npv_multi_period"
     marked = {}
-    fmea = sections.get("fmea_top")
+    fmea, tea = sections.get("fmea_top"), sections.get("tea")
     if isinstance(fmea, dict) and isinstance(fmea.get("payload"), dict):
         marked["fmea_top"] = {**fmea, "payload": mark_legacy_fmea_top(fmea["payload"])}
+    if isinstance(tea, dict):
+        marked["tea"] = {**tea, "payload": _withhold_old_unit_costs(tea.get("payload"), periods)}
     out = dict(body)
-    if body.get("period_basis") == "npv_multi_period":
-        out["tea"] = _withhold_old_unit_costs(body.get("tea"))
-        tea = sections.get("tea")
-        if isinstance(tea, dict):
-            marked["tea"] = {**tea, "payload": _withhold_old_unit_costs(tea.get("payload"))}
+    if not isinstance(body.get("cost_note", ""), str):
+        out["cost_note"] = None
+    if old_shortfall_cost(body):
+        out.update({"cost_at_target_eur": None, "cost_note": OLD_COST_AT_TARGET_NOTE})
+        if isinstance(sections.get("cost"), dict):
+            marked["cost"] = {**sections["cost"], "status": "not_established",
+                              "payload": None, "note": OLD_COST_AT_TARGET_NOTE}
+            if isinstance(body.get("completeness"), dict):
+                out["completeness"] = {**body["completeness"], "cost": "not_established"}
+    if "tea" in body:
+        out["tea"] = _withhold_old_unit_costs(body["tea"], periods)
     if marked:
         out["sections"] = {**sections, **marked}
     return out
@@ -810,13 +905,16 @@ def input_stamp(ctx) -> dict[str, Any] | None:
     The caller holds the network lock (the study's hold), so this hashes afresh."""
     from services.adequacy import study_rules
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     digest = runs.input_fingerprint(ctx, exact=False)  # None for no context
     if not digest:
         return None
     # "plain": the `exact=False` form, the one a stage pins (``study_chain``).
+    # The study solves the network too: the solve rules that reached it (`solve_rules`), when any did.
+    rules = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
     return {"recipe": INPUT_STAMP_RECIPE, "version": runs.vouching_versions()[0],
-            "form": "plain", "digest": digest,
+            "form": "plain", "digest": digest, **({"solve_rules": rules} if rules else {}),
             # Only where a rule applies: every other stamp stays as it was.
             **(study_rules.mark() if study_rules.outdated({}, ctx.network) else {})}
 
@@ -837,7 +935,8 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     """Whether the network and sidecars still are what the study read (GK A on te 52).
 
     ``{"state": "current" | "stale" | "unknown", "reason": ...}``. Stale when the
-    input digest or the study's sidecar basis (``front_runner.study_basis``) moved.
+    input digest or the study's sidecar basis (``front_runner.study_basis``) moved,
+    or a solve rule reaches the network today that the study's solves did not have.
     Unknown, never current, when the report has no readable stamp, there is no
     open project, a write is in flight (``network_busy``), or the basis cannot be
     read. The digest is read without waiting (``runs.settled_input_fingerprint``,
@@ -850,6 +949,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     from services.adequacy import study_rules
     from services.adequacy.front_runner import study_basis_changed
     from services.provenance_graph import runs
+    from services.solver import solve_rules
 
     stamp = report.input_stamp
     if stamp is None:
@@ -867,6 +967,10 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
         return {"state": "stale", "reason": "network_changed"}
     if study_rules.outdated(stamp, ctx.network):
         return {"state": "stale", "reason": "study_rules"}
+    held = stamp.get("solve_rules") or {}
+    today = solve_rules.touching(ctx.network, ctx.solver_state.get("solver_config"))
+    if any(held.get(name) != version for name, version in today.items()):
+        return {"state": "stale", "reason": "solve_rules"}
     # The sidecar basis lives on the study record (te 59). A report with no
     # record, a record from before the basis, or one from a project with no
     # directory (whose sidecars a later save may add) cannot be called current
