@@ -14,7 +14,7 @@ ENDS = [(mode, high) for mode in ("start", "run") for high in (False, True)]
 def test_a_units_own_total_stays(m, mode, high):
     got = juf.joint_shares(m, mode, high=high)
     assert sum(k * x for k, x in got.by_size.items()) == pytest.approx(m)
-    assert got.group == min(m, 8) and max(got.by_size) == got.group
+    assert got.group == min(m, 8) and max(got.by_size) == m
     assert min(got.by_size.values()) > 0.0
 
 
@@ -48,3 +48,19 @@ def test_what_is_no_plant_is_refused():
             juf.joint_shares(m, "run")
     with pytest.raises(KeyError):
         juf.joint_shares(2, "stop")
+
+
+def test_what_takes_all_of_the_largest_group_takes_the_whole_plant():
+    """A unit of a larger plant meets each kind of failure as often as one of eight."""
+    eight, twelve = (dict(juf.joint_shares(m, "run").of_one()) for m in (8, 12))
+    assert twelve.pop(12) == pytest.approx(eight.pop(8))
+    assert twelve == pytest.approx(eight)
+
+
+@pytest.mark.parametrize("mode", ["start", "run"])
+@pytest.mark.parametrize("m", [2, 4, 8, 12])
+def test_the_lower_end_has_less_of_every_size(m, mode):
+    low, mean = (dict(juf.joint_shares(m, mode, low=x).of_one()) for x in (True, False))
+    assert all(low[k] < mean[k] for k in mean)
+    with pytest.raises(ValueError):
+        juf.joint_shares(m, mode, low=True, high=True)
