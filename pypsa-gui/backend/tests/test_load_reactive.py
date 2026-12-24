@@ -438,3 +438,45 @@ def test_the_field_says_why_a_load_never_reads_it():
     assert load_reactive.card_basis(ctx, "mill")["source"] == "assumed"
     assert load_reactive.card_basis(ctx, "off")["unused"] == "switched off"
     assert load_reactive.card_basis(ctx, "gas")["unused"] == "not on an AC bus"
+
+
+def test_the_card_works_out_its_own_load_only_and_agrees_with_all(monkeypatch):
+    n = pypsa.Network()
+    n.set_snapshots(range(3))
+    n.add("Bus", "b")
+    n.add("Load", "flat", bus="b", p_set=5.0)
+    n.add("Load", "zero", bus="b", p_set=5.0, q_set_source="file")
+    n.add("Load", "hourly", bus="b", p_set=[1.0, 2.0, 3.0], q_set=[0.0, 1.0, 0.0])
+    ctx = SimpleNamespace(network=n, project_dir=None)
+    every = {r["load"]: r for r in load_reactive.without_card(ctx)}
+    real, sizes = load_reactive.gl.load_mvar, []
+
+    def counted(n, *a, **k):
+        q, table = real(n, *a, **k)
+        sizes.append(q.shape)
+        return q, table
+
+    monkeypatch.setattr(load_reactive.gl, "load_mvar", counted)
+    assert {
+        name: load_reactive.card_basis(ctx, name) for name in n.loads.index
+    } == every
+    assert every["zero"]["file_zero"] and every["hourly"]["series"]
+    assert sizes == [(3, 1)] * 3
+
+
+def test_a_card_whose_demand_cannot_be_read_keeps_its_units(
+    client, install_network, monkeypatch
+):
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Load", "mill", bus="b", p_set=1.0)
+    install_network(n)
+    url = "/api/network/asset_schema/Load/units/mill"
+    want = client.get(url).json()
+
+    def broken(*_):
+        raise TypeError("text in q_set")
+
+    monkeypatch.setattr(load_reactive, "card_basis", broken)
+    r = client.get(url)
+    assert r.status_code == 200 and r.json() == {**want, "reactive": None}

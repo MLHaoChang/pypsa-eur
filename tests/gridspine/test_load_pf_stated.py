@@ -323,3 +323,14 @@ def test_a_number_the_project_no_longer_gives_leaves_the_study(tmp_path, before)
     assert ran(spec) == {"value": 0.98, "source": "assumed"}
     spec["campus"]["units"][uid]["pf"] = {"value": 0.7, "source": "user"}
     assert ran(spec) == {"value": 0.7, "source": "user"}
+
+
+@pytest.mark.parametrize("column, value, says", [("q_set", math.inf, "is infinite"), ("load_pf", 1.2, "above 0 and up to 1")])
+def test_the_run_refuses_a_demand_that_became_unusable_after_the_draft(tmp_path, column, value, says):
+    n = solved_hub()
+    spec = draft_campus(n).spec
+    name = n.loads.index[n.loads.index.isin(_electric(n))][0]
+    n.loads[column] = pd.Series({name: value}).reindex(n.loads.index)
+    n.export_to_netcdf(str(tmp_path / "n.nc"))
+    with pytest.raises(ContractError, match=says):
+        prepare_campus(tmp_path / "run", spec, tmp_path / "n.nc")

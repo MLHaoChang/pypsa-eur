@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -670,8 +671,6 @@ def _range_flags_payload(ctx) -> dict:
     With no lock, an edit can also remove a row mid-sweep. A sweep that
     raises is logged and gives ``flags: None``, meaning "read again"; the
     read never becomes a 500."""
-    import logging
-
     from services import dirty_state
     from services.asset_schema import ranges
 
@@ -853,7 +852,11 @@ def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
         from services import load_reactive
 
         with PyPSAService.get_lock():
-            out["reactive"] = load_reactive.card_basis(PyPSAService.get_active_context(), name)
+            try:
+                out["reactive"] = load_reactive.card_basis(PyPSAService.get_active_context(), name)
+            except Exception:  # noqa: BLE001 - the card keeps its units; the field then says nothing
+                logging.getLogger(__name__).warning("reactive demand not read for the load card", exc_info=True)
+                out["reactive"] = None
     return out
 
 

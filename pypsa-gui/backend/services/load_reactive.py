@@ -123,8 +123,21 @@ def outdated(ctx, state: dict) -> str | None:
     return None
 
 
-def without_card(ctx) -> list[dict]:
-    """For the field "Power factor of this load": per load on an AC bus, what counts while it is empty. ``source`` and
+def _one_load(n, name: str):
+    """What `gl.load_mvar` reads of ``n``, of the one load: a card never waits for the hours of all the others."""
+    return SimpleNamespace(
+        loads=n.loads.loc[[name]],
+        buses=n.buses,
+        snapshots=n.snapshots,
+        get_switchable_as_dense=lambda component, attr: n.get_switchable_as_dense(
+            component, attr, inds=pd.Index([name])
+        ),
+    )
+
+
+def without_card(ctx, name: str | None = None) -> list[dict]:
+    """For the field "Power factor of this load": per load on an AC bus (or of ``name`` alone), what counts while it
+    is empty. ``source`` and
     ``pf`` are `gl.load_mvar`'s without any typed on a load; ``series``: its Mvar come hour by hour; ``file_zero``: its
     0 Mvar come from a grid file, which the field counts before (LOAD-PF-4)."""
     n = getattr(ctx, "network", None)
@@ -136,7 +149,13 @@ def without_card(ctx) -> list[dict]:
     except Exception:  # noqa: BLE001 - the flow itself says that the file could not be read
         logger.warning("campus file not read for the load field", exc_info=True)
         campus = None
-    q, table = gl.load_mvar(n, _kinds(folder, n), campus, _imported(folder), card=False)
+    q, table = gl.load_mvar(
+        n if name is None else _one_load(n, name),
+        _kinds(folder, n),
+        campus,
+        _imported(folder),
+        card=False,
+    )
     rows = json.loads(table[["load", "source", "pf"]].to_json(orient="records"))
     for r in rows:
         r["series"] = r["load"] in n.loads_t["q_set"]
@@ -149,8 +168,8 @@ def card_basis(ctx, name: str) -> dict | None:
     ``unused`` why no study reads a number typed there ("switched off", "not on an AC bus"). None: not known."""
     if gl is None or (n := getattr(ctx, "network", None)) is None:
         return None
-    if row := next((r for r in without_card(ctx) if r["load"] == name), None):
-        return row
+    if rows := without_card(ctx, name):
+        return rows[0]
     off = not n.loads.at[name, "active"]
     return {"load": name, "unused": "switched off" if off else "not on an AC bus"}
 

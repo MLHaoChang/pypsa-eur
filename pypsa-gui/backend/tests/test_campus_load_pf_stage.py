@@ -137,6 +137,7 @@ def test_a_reactive_demand_typed_on_the_load_reaches_the_study_and_is_not_varied
     demand = state["site_load_demands"]["dc_load"]
     assert demand["q_mvar"] == pytest.approx(0.75 * demand["p_mw"])
     assert "dc_load" not in state["site_loads_open"]
+    assert demand["typed"] is False
 
 
 def test_a_power_factor_cleared_after_the_draft_is_named_and_leaves_the_study(hub):  # noqa: F811
@@ -145,7 +146,9 @@ def test_a_power_factor_cleared_after_the_draft_is_named_and_leaves_the_study(hu
     n.loads["load_pf"] = pd.Series({"dc_load": 1.0}).reindex(n.loads.index)
     n.export_to_netcdf(str(nc))
     ce.draft(hub)
-    assert "dc_load" not in ce.get_state(hub)["site_loads_open"]
+    state = ce.get_state(hub)
+    assert "dc_load" not in state["site_loads_open"]
+    assert state["site_load_demands"]["dc_load"]["typed"] is True
     n.loads["load_pf"] = float("nan")
     n.export_to_netcdf(str(nc))
     ce.run(hub, {**SETTINGS, "invest": False})
