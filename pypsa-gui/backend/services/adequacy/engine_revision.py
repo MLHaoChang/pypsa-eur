@@ -30,6 +30,10 @@ its report or its network shows that no such grid stood behind its Links.
 
 Beside the revisions: a study made with an assumed range (``assumed_ranges``)
 is marked when an update changed one of the ends it used, and only then.
+
+Revision 6 (E4-11): a staged plan reaches its goal in every stage, not on the
+average year. An older "pass" is marked when its study has more than one stage,
+or does not say how many.
 """
 
 from __future__ import annotations
@@ -38,7 +42,7 @@ import numpy as np
 
 from services.adequacy.assumed_ranges import ends_changed
 
-ENGINE_REVISION = 5
+ENGINE_REVISION = 6
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -52,6 +56,9 @@ CORRECTED_TEXT = (
 )
 #: The same for a study that only a changed end of an assumed range marks.
 RANGE_TEXT = "An app update changed the assumed failure data that this study used."
+
+#: Added to it where the average of several periods may have passed.
+STAGES_TEXT = "The goal now has to be met in every period."
 
 _MC_STAGES = ("mc_certify", "front")
 
@@ -73,6 +80,13 @@ def cause_text(record, n=None) -> str:
     ``n`` as in ``outdated``."""
     if ends_changed(record) and not _calculation_corrected(record, n):
         return RANGE_TEXT
+    report = record.get("report") if isinstance(record, dict) else None
+    if (
+        isinstance(report, dict)
+        and _may_have_passed(report)
+        and _stage_count(report) != 1
+    ):
+        return f"{CORRECTED_TEXT} {STAGES_TEXT}"
     return CORRECTED_TEXT
 
 
@@ -80,14 +94,17 @@ def _calculation_corrected(record: dict, n) -> bool:
     made_with = record.get(ENGINE_KEY)
     if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
         return False
-    if _may_have_passed(record["report"]):
+    made = made_with if isinstance(made_with, int) else 0
+    # A single period's "pass" stands since revision 5, that of several since 6.
+    if _may_have_passed(record["report"]) and (
+        made < 5 or _stage_count(record["report"]) != 1
+    ):
         return True
-    made_with = made_with if isinstance(made_with, int) else 0
-    if made_with < 4 and _has_critical_feeders(record["report"]):
+    if made < 4 and _has_critical_feeders(record["report"]):
         return True
-    if _firm_grid_may_bind(record["report"], n):
+    if made < 5 and _firm_grid_may_bind(record["report"], n):
         return True
-    return made_with < 2 and not _unaffected(n)
+    return made < 2 and not _unaffected(n)
 
 
 def corrected_fields(payload) -> dict:
@@ -128,6 +145,15 @@ def _may_have_passed(report) -> bool:
             return True
         part = part.get(key)
     return part == "pass"
+
+
+def _stage_count(report: dict) -> int | None:
+    """How many stages the certification lists; None when it does not say, or is damaged."""
+    part = report
+    for key in ("sections", "certification", "payload", "by_period"):
+        part = part.get(key) if isinstance(part, dict) else None
+    by_period = part
+    return len(by_period) if isinstance(by_period, dict) and by_period else None
 
 
 def _has_critical_feeders(report) -> bool:

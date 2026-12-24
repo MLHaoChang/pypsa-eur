@@ -22,7 +22,11 @@ from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
-from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.lole_verdict import (
+    LOOP_JUDGES_THE_AVERAGE,
+    goal_fields,
+    not_confident_copy,
+)
 from services.adequacy.range_text import (
     met_condition,
     missing_note,
@@ -788,10 +792,11 @@ def start_coupling_loop(
                 + missing_note(missing),
                 inputs.loads_off,
             )
-            if any(
+            staged = any(
                 len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations
-            ):
-                warning += " " + MULTI_PERIOD_WARNING_V1
+            )
+            if staged:
+                warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MULTI_PERIOD_WARNING_V1
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
@@ -828,6 +833,7 @@ def start_coupling_loop(
                 + ram_floor_copy(status, record.get("ram")),
                 no_failure_data=missing,
                 warning=warning,
+                judges_the_average=staged,
                 error=err,
                 finished_at=time.time(),
             )

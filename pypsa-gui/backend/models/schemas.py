@@ -1268,6 +1268,11 @@ class CompareStudy(BaseModel):
     certified: bool | None = None
     #: ``pass``, ``fail`` or ``inconclusive`` (not decided), None when no goal was set.
     verdict: str | None = None
+    #: E4-11: the period of a staged plan the verdict comes from; ``mc_lole_h``
+    #: is then that period's, not the average.
+    worst_period: str | None = None
+    #: A period of the stored study cannot be read: no hours and no verdict.
+    periods_unreadable: bool = False
 
 
 class CompareState(BaseModel):

@@ -4,11 +4,12 @@
 // shows. "Show the engineering detail" goes to that panel; "Download report (.docx)" is the Guided way
 // to the document.
 import { AssumedDataLines } from '../../results/AssumedDataLines'
-import { assumedCases } from '../../results/assumedData'
+import { assumedCases, stagesNote } from '../../results/assumedData'
 import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
+import { averageLole, judgedLole } from '../../../utils/stageGoal'
 import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
@@ -202,7 +203,11 @@ export function ResultsCard() {
   const freshnessUnknown = !outOfDate && study?.edited_since_study !== false && !stale
   const reliability = {
     hasResults: studyHasResults(study), running,
-    lole: summary.mc_lole_h_per_year ?? report?.mc_lole_h ?? null,
+    lole: judgedLole(summary.worst_stage, summary.mc_lole_h_per_year ?? averageLole(report)),
+    period: summary.worst_stage?.period ?? null,
+    stages: report ? certificationPayload(report)?.stages : null,
+    worstStage: report ? certificationPayload(report)?.worst_stage : null,
+    stagesNote: report ? stagesNote(certificationPayload(report)) : null,
     target: summary.target_lole_h ?? null,
     horizonYears: horizonYearsOf(report),
     stale,

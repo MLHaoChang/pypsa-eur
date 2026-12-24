@@ -3,6 +3,7 @@
 // the whole picture at its own density, not only the reliability study. Each
 // tile is a figure when one was computed, else a state in words (ResultState),
 // and says where its detail lives. Pure: the hooks are in ChaptersSection.
+import type { EhStage } from '../../api/simulation'
 import { decidingCase, type AssumedCases } from '../results/assumedData'
 import type { ResultStateKind } from '../../components/ResultState'
 import type { CampusState, GfmSettingsState, GridReadinessCount } from '../../api/campusElectrical'
@@ -54,7 +55,11 @@ export interface ChapterInputs {
   investment: { study: InvestmentCaseStudy | null; report: InvestmentCaseReportPayload | null }
   /** `notHub`: the campus route answered that this project has no campus (409). */
   grid: { campus: CampusState | null; notHub: boolean; count?: GridReadinessCount | null }
-  reliability: { hasResults: boolean; running: boolean; lole: number | null; target: number | null
+  reliability: { /** The period of a staged plan the hours are for, and all of them (E4-11). */
+                 period?: string | null; stages?: EhStage[] | null; worstStage?: EhStage | null
+                 /** Whose hours the list of periods shows, on assumed failure data. */
+                 stagesNote?: string | null
+                 hasResults: boolean; running: boolean; lole: number | null; target: number | null
                  verdict: 'pass' | 'fail' | 'inconclusive' | null
                  /** The project has its own solve; `false` marks the figure as the study's alone (G5). */
                  solved?: boolean
@@ -235,8 +240,11 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
   }
   const verdict = r.verdict === 'pass' ? 'Certified' : r.verdict === 'fail' ? 'Not certified'
     : r.verdict === 'inconclusive' ? 'Not decided' : null
+  // Both cases miss the goal in different periods: the figure is the good case's, so its period is too.
+  const period = r.assumed?.missedIn?.[0] ?? r.period
   const basis = r.target == null ? 'No goal set'
-    : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr`
+    : `${verdict ? `${verdict}: ` : ''}the goal is ${Number(r.target.toPrecision(6))} h/yr${period
+      ? ` in every period. This is the ${period} period${r.verdict === 'pass' ? ', the highest' : ', the worst one'}` : ''}`
   // Which engine made the figure (UX review N10): Expert's other panels name theirs.
   const hours = r.horizonYears != null && isFinite(r.horizonYears) && r.horizonYears > 0
     ? Math.round(r.horizonYears * 8760) : null

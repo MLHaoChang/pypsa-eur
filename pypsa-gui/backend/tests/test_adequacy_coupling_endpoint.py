@@ -877,8 +877,18 @@ def test_a_multi_period_evaluation_adds_the_per_period_caveat(
     ``by_period`` is the only diagnostic. Say so where the number is read."""
     stubs = _Stubs(lole_seq=[0.5])
     stubs.by_period = {
-        "2030": {"lole_hours": 0.2, "eue_mwh": 2.0},
-        "2040": {"lole_hours": 0.3, "eue_mwh": 3.0},
+        "2030": {
+            "lole_hours": 0.2,
+            "eue_mwh": 2.0,
+            "lole_ci": [0.2, 0.2],
+            "years": 0.5,
+        },
+        "2040": {
+            "lole_hours": 0.3,
+            "eue_mwh": 3.0,
+            "lole_ci": [0.3, 0.3],
+            "years": 0.5,
+        },
     }
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
@@ -886,6 +896,12 @@ def test_a_multi_period_evaluation_adds_the_per_period_caveat(
     client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS})
     body = _poll(client)
     assert "per period" in body["warning"]
+    # E4-11: the loop's word can differ from the study's, which judges every period.
+    assert (
+        "judges the goal on average over the plan, so the goal can still be missed in one period. "
+        "Run the Monte Carlo study afterwards: it judges every period."
+    ) in body["warning"]
+    assert body["judges_the_average"] is True  # what a run gate's note rests on
     assert set(body["iterations"][0]["mc"]["by_period"]) == {"2030", "2040"}
 
 

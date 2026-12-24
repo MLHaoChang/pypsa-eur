@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AssumedDataLines } from './AssumedDataLines'
-import { readAssumedData } from './assumedData'
+import { readAssumedData, stagesNote } from './assumedData'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
 import { SizedDesignTable } from './SizedDesignTable'
@@ -32,6 +32,8 @@ import {
   type EhStudyPayload,
   type EhStudyRequestBody,
 } from '../../api/simulation'
+import { StageGoalList } from '../../components/StageGoalList'
+import { averageLole, readStages, STAGES_UNREADABLE } from '../../utils/stageGoal'
 import { useUIStore } from '../../store/uiStore'
 import { MAX_GOAL_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
@@ -332,6 +334,8 @@ export function belowFloorNext(minDraws: unknown, partSteps = false): string {
 /** MC certification headline from the `certification` section, if it ran. */
 export function certificationHeadline(report: EhReferenceDesignReport): {
   perYear: number
+  /** The period of a staged plan the figures are for (E4-11); null with one period. */
+  period: string | null
   ci: [number, number] | null
   verdict: string | null
   target: number | null
@@ -342,13 +346,16 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   if (!payload) return null
   // A report stored by a build without `lole_h_per_year` carried the LOLE as
   // `mc_lole_h` on a one-year basis (merge 2026-09-28).
-  const perYear = typeof payload.lole_h_per_year === 'number'
+  const periods = readStages(payload.stages, payload.worst_stage)
+  if (!periods) return null
+  const worst = periods.worst
+  const perYear = worst ? worst.lole_h_per_year : typeof payload.lole_h_per_year === 'number'
     ? payload.lole_h_per_year
     : typeof payload.mc_lole_h === 'number' ? payload.mc_lole_h : null
   if (perYear == null) return null
   const years = typeof payload.horizon_years === 'number' ? payload.horizon_years : 1
   const raw = Array.isArray(payload.lole_ci) ? payload.lole_ci : null
-  const ci = raw && years > 0
+  const ci = worst ? worst.lole_ci_h_per_year : raw && years > 0
     && typeof raw[0] === 'number' && typeof raw[1] === 'number'
     ? [raw[0] / years, raw[1] / years] as [number, number]
     : null
@@ -369,6 +376,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
           ? CERTIFICATION_NEXT.noTarget : null)
   return {
     perYear,
+    period: worst?.period ?? null,
     ci,
     verdict,
     target: typeof payload.target_lole_h === 'number' ? payload.target_lole_h : null,
@@ -855,6 +863,16 @@ export function formFromTemplate(meta: EhTemplateMeta): PackForm {
 /** Header for the flat report summary CSV (P18). */
 export const REPORT_SUMMARY_CSV_HEADER = ['group', 'key', 'value']
 
+/** The verdict, after the worst period it comes from on a staged plan (E4-11). */
+function verdictCells(r: EhReferenceDesignReport): [string, unknown][] {
+  const p = r.sections?.certification?.payload
+  const read = readStages(p?.stages, p?.worst_stage)
+  if (!read) return [['periods', STAGES_UNREADABLE], ['certified', '']]
+  const worst: [string, unknown][] = read.worst
+    ? [['worst_period', read.worst.period], ['worst_period_lole_h', read.worst.lole_h_per_year]] : []
+  return [...worst, ['certified', r.certified]]
+}
+
 /** Flat CSV of the report headline, completeness and notes (P18). */
 export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
   const head: [string, unknown][] = [
@@ -863,7 +881,7 @@ export function reportSummaryCsvRows(r: EhReferenceDesignReport): unknown[][] {
     ['ens_cap_permyriad', r.ens_cap_permyriad],
     ['achieved_ens_permyriad', r.achieved_ens_permyriad],
     ['achieved_shed_hours', r.achieved_shed_hours],
-    ['mc_lole_h', r.mc_lole_h], ['certified', r.certified],
+    ['mc_lole_h', averageLole(r)], ...verdictCells(r),
     ['cost_at_target_eur', r.cost_at_target_eur],
     ['period_basis', r.period_basis],
     ['solves_consumed', r.pipeline?.solves_consumed],
@@ -1360,6 +1378,7 @@ export function EhReferenceDesignPanel() {
   const meCarriers = report ? multiEnergyCarrierEntries(report) : []
   const meLoads = report ? multiEnergyLoadEntries(report) : []
   const certification = report ? certificationPayload(report) : null
+  const certificationReadable = readStages(certification?.stages, certification?.worst_stage) !== null
   const fmeaTop = report ? fmeaTopModes(report) : []
   const fmeaClassABlock = report ? fmeaClassA(report) : null
   const fmeaClassAReason = fmeaClassABlock?.status === 'not_established'
@@ -1703,7 +1722,7 @@ export function EhReferenceDesignPanel() {
                   <span data-testid="eh-report-lole">
                     <span className="text-muted">MC LOLE </span>
                     <span className="text-text font-mono">
-                      {cert.perYear.toFixed(2)} h/yr
+                      {cert.perYear.toFixed(2)} h/yr{cert.period ? ` (${cert.period})` : ''}
                     </span>
                     {cert.ci && (
                       <span className="text-muted font-mono">
@@ -1853,19 +1872,24 @@ export function EhReferenceDesignPanel() {
                   <h4 className="text-[10px] font-semibold uppercase tracking-wide text-muted">
                     MC LOLE certification
                   </h4>
-                  {certification && certification.mc_lole_h != null && (
+                  {certification && !certificationReadable && (
+                    <p data-testid="eh-certification-unreadable" className="text-[11px] text-warn">{STAGES_UNREADABLE}</p>
+                  )}
+                  {certification && certificationReadable && certification.mc_lole_h != null && (
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
                       <span data-testid="eh-certification-lole">
                         <span className="text-muted">LOLE </span>
                         <span className="text-text font-mono">
-                          {Number(certification.mc_lole_h).toFixed(2)} h
+                          {(cert?.perYear ?? Number(certification.mc_lole_h)).toFixed(2)} h
                           {certification.horizon_years != null ? '/yr' : ''}
+                          {cert?.period ? ` (${cert.period})` : ''}
                           {readAssumedData(certification as Record<string, unknown>).said ? ' in the bad case' : ''}
                           {cert?.ci
                             ? ` [${cert.ci[0].toFixed(2)}, ${cert.ci[1].toFixed(2)}]`
                             : ''}
                         </span>
                       </span>
+                      <StageGoalList stages={certification.stages} worst={certification.worst_stage} goal={cert?.target != null} note={stagesNote(certification)} />
                       {certification.eue_mwh != null && (
                         <span data-testid="eh-certification-eue">
                           <span className="text-muted">EUE </span>

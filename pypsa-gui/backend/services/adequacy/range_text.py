@@ -19,7 +19,32 @@ def _hours(v: float) -> str:
 
 
 def figure(verdict: str | None, said: dict) -> str:
-    """The shortfall of the case that decides, or of both when neither does."""
+    """The shortfall of the case that decides, or of both when neither does; of a staged plan, in the period the
+    verdict comes from."""
+    period = said.get("period")
+    if said.get("good_period"):
+        good, bad = (
+            _hours(said[k]["lole_h_per_year"]) for k in ("good_case", "bad_case")
+        )
+        return (
+            f"{good} h a year in {said['good_period']} in the good case, "
+            f"{bad} in {period} in the bad case"
+        )
+    return _cases(verdict, said) + (f", in the {period} period" if period else "")
+
+
+def stages_note(said: dict) -> str:
+    """Which case the hours in the list of a staged plan's periods are for (UX (68))."""
+    out = (
+        "These hours are for the bad case of the assumed failure data. The ranges in brackets run from the good case "
+        "to the bad case."
+    )
+    if any(u["bad"] is None for u in said["units"]):
+        out += " Where there is no bad case, the good case is used."
+    return out
+
+
+def _cases(verdict: str | None, said: dict) -> str:
     good, bad = (_hours(said[k]["lole_h_per_year"]) for k in ("good_case", "bad_case"))
     if said["cause"] == "no_bad_end":
         return f"{good} h a year in the good case"

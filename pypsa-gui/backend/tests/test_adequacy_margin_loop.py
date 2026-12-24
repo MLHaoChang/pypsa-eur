@@ -1035,6 +1035,27 @@ def test_the_payload_names_steps_that_are_not_one_hour(
         assert (clock or {}).get("step_hours") == (None if hours == 1.0 else [3.0])
 
 
+@pytest.mark.parametrize("periods", [("2030",), ("2030", "2035")])
+def test_a_staged_plan_s_loop_is_marked_as_judged_on_the_average(
+    client, install_network, monkeypatch, periods
+):
+    """E4-11: a run gate's note rests on the mark."""
+    from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE
+
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    row = {"lole_hours": 0.1, "eue_mwh": 1.0, "lole_ci": [0.1, 0.1], "years": 0.5}
+    stubs.by_period = {p: dict(row) for p in periods}
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+    _start(client, max_solves=2)
+    body = _poll(client)
+    staged = len(periods) > 1
+    assert (body["judges_the_average"], LOOP_JUDGES_THE_AVERAGE in body["warning"]) == (
+        staged,
+        staged,
+    )
+
+
 def test_no_payload_field_anywhere_carries_an_x_value(
         client, install_network, monkeypatch):
     """★ Bite (spec §2.6): store the controller's rows unchanged.

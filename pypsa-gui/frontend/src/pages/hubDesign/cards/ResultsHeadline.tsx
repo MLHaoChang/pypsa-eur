@@ -7,6 +7,7 @@
 // (`/results/headline_kpis`), so a figure reads the same in Guided and Expert.
 // Each figure keeps its own source and state; when some are current and others
 // out of date, one line says which (GK B G1).
+import { StageGoalList } from '../../../components/StageGoalList'
 import { decidingCase, type AssumedCases } from '../../results/assumedData'
 import Kpi from '../../../components/Kpi'
 import { useUIStore } from '../../../store/uiStore'
@@ -177,7 +178,9 @@ export const BELOW_FLOOR_PILL = 'Too few runs to tell'
 export const ASSUMED_HELD_PILL = 'Verdict not decided'
 
 /** Shortfall against the goal: one bar, the goal as a marker, the study's interval when it gave one. */
-export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, freshnessUnknown = false, feederBound = false, belowFloor = false, noFailureData = false, assumed = null }: {
+export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, freshnessUnknown = false, feederBound = false, belowFloor = false, noFailureData = false, assumed = null, period = null }: {
+  /** The period of a staged plan the hours are for (E4-11). */
+  period?: string | null
   lole: number; target: number | null; ci: [number, number] | null; stale: boolean; freshnessUnknown?: boolean
   /** The verdict is held back by a feeder bound (GK A F6'): under the goal is not a pass. */
   feederBound?: boolean
@@ -189,7 +192,7 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
   assumed?: AssumedCases | null
 }) {
   const lole = assumed ? decidingCase(assumed) ?? assumed.good : figure
-  const range: [number, number] | null = !assumed ? runs : assumed.bad == null ? null : [assumed.good, assumed.bad]
+  const range: [number, number] | null = !assumed ? runs : assumed.bad == null || assumed.missedIn ? null : [assumed.good, assumed.bad]
   const undecided = noFailureData || (assumed != null && decidingCase(assumed) == null)
   const top = Math.max(lole, target ?? 0, range?.[1] ?? 0) * 1.2 || 1
   const x = (v: number) => `${Math.min(100, (v / top) * 100)}%`
@@ -203,9 +206,11 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
   // A range that rounds to one value says nothing: it is left out, line and words.
   const ci = range && words(range[0]) !== words(range[1]) ? range : null
   const shown = undecided && ci ? `${words(ci[0])} to ${words(ci[1])}` : words(lole)
-  const title = target != null
-    ? `Expected shortfall ${shown}, goal ${goalWords(target)}`
-    : `Expected shortfall ${shown}, no goal set`
+  const title = assumed?.missedIn && assumed.bad != null
+    ? `Goal missed in both cases, in different periods: ${words(assumed.good)} in ${assumed.missedIn[0]} in the good case, ${words(assumed.bad)} in ${assumed.missedIn[1]} in the bad case`
+    : target != null
+    ? `Expected shortfall ${shown}${period ? ` in the ${period} period` : ''}, goal ${goalWords(target)}`
+    : `Expected shortfall ${shown}${period ? ` in the ${period} period` : ''}, no goal set`
   // The band is not the only cue: the result is also said in words (UX 23, 7).
   // Under the goal but held back by a feeder bound: neutral, never the pass green (UX 2, #1729).
   const held = undecided || (pass && (feederBound || belowFloor))
@@ -340,8 +345,9 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
       {reliability.lole != null && (
         <ReliabilityBullet lole={reliability.lole} target={reliability.target} ci={ci}
           stale={reliability.stale === true} freshnessUnknown={freshnessUnknown}
-          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} noFailureData={reliability.noFailureData === true} assumed={reliability.assumed} />
+          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} noFailureData={reliability.noFailureData === true} assumed={reliability.assumed} period={reliability.period} />
       )}
+      <StageGoalList stages={reliability.stages} worst={reliability.worstStage} goal={reliability.target != null} note={reliability.stagesNote} />
     </section>
   )
 }

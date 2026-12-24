@@ -21,7 +21,11 @@ from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
-from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.lole_verdict import (
+    LOOP_JUDGES_THE_AVERAGE,
+    goal_fields,
+    not_confident_copy,
+)
 from services.adequacy.range_text import met_condition, missing_note, sizing_note, without_data
 from services.adequacy.rare_outages import against_goal
 from services.pypsa_service import PyPSAService
@@ -1050,9 +1054,9 @@ def start_margin_loop(
             told = (res or {}).get("final") or (res or {}).get("nearest")
             missing = plan_no_data.get(told["eps_permyriad"], no_data) if told else no_data
             warning = with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(missing), inputs.loads_off)
-            if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
-                   for r in rows_out):
-                warning += " " + MARGIN_MULTI_PERIOD_WARNING_V1
+            staged = any(len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in rows_out)
+            if staged:
+                warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MARGIN_MULTI_PERIOD_WARNING_V1
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
@@ -1078,6 +1082,7 @@ def start_margin_loop(
                 + met_condition(status, missing),
                 no_failure_data=missing,
                 warning=warning,
+                judges_the_average=staged,
                 error=err,
                 finished_at=time.time(),
             )
