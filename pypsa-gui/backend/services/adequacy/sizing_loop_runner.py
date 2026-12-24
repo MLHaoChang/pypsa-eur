@@ -62,8 +62,9 @@ from services.adequacy import sizing_loop as sl
 from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
+from services.solver.assumptions import _compute_loss_atol, forget_loss_prices
 from services.solver.envelope_floors import _flagged, floors_from_envelope
-from services.solver import inactive_parts, open_branches
+from services.solver import built_rings, inactive_parts, open_branches
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import (
     hours_in,
@@ -794,6 +795,8 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     own = undo is None
     undo = [] if own else undo
     vintages = dict(_frozen_vintage_store())
+    from services.solver.objective import _rescale_results_for_objective
+
     try:
         watcher.arm()
         # The sizes the solve is held to, which a connection schedule is read against.
@@ -803,13 +806,22 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
         kw = _prepare(n, cfg, undo, held)
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
-            status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
-        watcher.disarm()
-        # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does: every
-        # round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
-        from services.solver.objective import _rescale_results_for_objective
+            def solve():
+                ensure_link_port_frames(n)
+                if kw.get("transmission_losses"):
+                    kw["transmission_losses"] = _compute_loss_atol(n)  # it follows the sizes
+                    forget_loss_prices(n)
+                got = n.optimize(solver_name=solver_name, **kw, **uc_kw)
+                # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does:
+                # every round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
+                _rescale_results_for_objective(n)
+                return got
 
-        _rescale_results_for_objective(n)
+            undo.append(built_rings.give(n, built_rings.held_sizes(n)))
+            status, condition = built_rings.size(
+                n, n.snapshots, solve, lambda text: logger.info("sizing loop: %s", text),
+                rounding=built_rings.rounding(n, cfg, solver_options or {}), until=built_rings.deadline(base))
+        watcher.disarm()
         if status != "ok" and not (condition == "time_limit" and info["uc"] == UC_BINARY):
             return {"status": status, "condition": condition, "info": info}
         status, condition = _classify_mip(n, cfg, condition, info, status)
@@ -1183,6 +1195,7 @@ def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_R
     if refused:
         raise SizingLoopRefusal("; ".join(refused))
     base = network.copy()
+    built_rings.forget(base)                                  # all rounds share one time limit for sizes in rings
     _check_inputs(base, inp)
     solve = solve or solve_once
     last: dict = {}

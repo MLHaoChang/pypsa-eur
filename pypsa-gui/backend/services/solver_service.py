@@ -68,6 +68,7 @@ from services.solver.assumptions import (  # noqa: F401
     _canonical_load_carrier_key,
     _clear_dispatch_fix,
     _compute_loss_atol,
+    forget_loss_prices,
     _normalise_dynamic_indexes,
     _resolve_mip_kwargs,
     _resolve_presolve_kwargs,
@@ -99,6 +100,7 @@ from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
 from services.solver import assumptions as _assumptions
+from services.solver import built_rings as _built_rings
 from services.solver import whole_numbers
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
@@ -1452,6 +1454,12 @@ def run_simulation(
                 # The year base plans the process units as a plain LP (`process_uc.relax_for_plan`);
                 # put back before the check and, at the latest, in the finally below.
                 _undo_plain = lambda: None  # noqa: E731
+                _built_rings.forget(network)
+                if (use_sclopf or (use_rolling and not _operational.is_operational(config))) and (
+                        refused := _built_rings.refusal(network, config)):
+                    raise ValueError(refused)
+                # Fixed sizes are known before the solve: their lines have the impedances of those sizes in it.
+                _undo_held = _built_rings.give(network, _built_rings.held_sizes(network))
                 try:
                     _undo_plain = _process_uc.relax_for_plan(network, config)
                     if use_myopic:
@@ -1587,32 +1595,46 @@ def run_simulation(
                         # only set linearized_unit_commitment=True, passed once.
                         with full_solve_uc(network, config, proc_uc_kwargs, phase) as uc_kwargs:
                             plan_uc_kwargs = uc_kwargs
-                            status, condition = network.optimize(
-                                solver_name=config.solver_name,
-                                transmission_losses=tl_kwarg,
-                                multi_investment_periods=config.multi_investment_periods,
-                                extra_functionality=extra_fn,
-                                log_fn=str(tmp_log),
-                                solver_options=merged_solver_options,
-                                # Surface ALL constraint duals (not just the
-                                # placeholder set). Without this, line / transformer
-                                # capacity duals (mu_upper / mu_lower) are computed
-                                # but discarded — the /results/line_duals endpoint
-                                # then has nothing to report. ~negligible solver
-                                # cost; just extra DataFrame writes after the solve.
-                                assign_all_duals=True,
-                                **uc_kwargs,
-                            )
+
+                            def _solve_once() -> tuple[str, str]:
+                                _check_stop(stop_event, phase, "before the next solve")
+                                ensure_link_port_frames(network)
+                                losses = False
+                                if config.transmission_losses:
+                                    losses = _compute_loss_atol(network)  # it follows the sizes
+                                    forget_loss_prices(network)
+                                got = network.optimize(
+                                    solver_name=config.solver_name,
+                                    transmission_losses=losses,
+                                    multi_investment_periods=config.multi_investment_periods,
+                                    extra_functionality=extra_fn,
+                                    log_fn=str(tmp_log),
+                                    solver_options=merged_solver_options,
+                                    # Surface ALL constraint duals (not just the
+                                    # placeholder set). Without this, line / transformer
+                                    # capacity duals (mu_upper / mu_lower) are computed
+                                    # but discarded — the /results/line_duals endpoint
+                                    # then has nothing to report. ~negligible solver
+                                    # cost; just extra DataFrame writes after the solve.
+                                    assign_all_duals=True,
+                                    **uc_kwargs,
+                                )
+                                got = _no_solution_is_a_failure(network, *got, phase)
+                                got = _a_broken_budget_is_a_failure(network, config, *got, phase)
+                                # Reverse user_objective_scale on n.objective + LP duals
+                                # so the post-solve diagnostics below (and every
+                                # downstream /results/* consumer) see user-facing
+                                # € values regardless of the scaling factor used.
+                                _rescale_results_for_objective(network, log_queue=log_queue)
+                                return got
+
+                            status, condition = _built_rings.size(
+                                network, network.snapshots, _solve_once, phase,
+                                rounding=_built_rings.rounding(network, config, merged_solver_options),
+                                losses=bool(config.transmission_losses))
                             # Here, where an island's gensets are still marked as switched on and off.
                             status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
-                        status, condition = _no_solution_is_a_failure(network, status, condition, phase)
-                        status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
-                        # Reverse user_objective_scale on n.objective + LP duals
-                        # so the post-solve diagnostics below (and every
-                        # downstream /results/* consumer) see user-facing
-                        # € values regardless of the scaling factor used.
-                        _rescale_results_for_objective(network, log_queue=log_queue)
                         # Same post-solve diagnostics the myopic path emits,
                         # so full-horizon LPs are equally inspectable. Passes
                         # `current_period="ALL"` since the LP solved every
@@ -1631,6 +1653,7 @@ def run_simulation(
                     # §2.3). On copies, before the restore so the solve-time
                     # transforms are on them; it never fails the run.
                     _proc_check = None
+                    _undo_held()
                     _undo_plain()     # the units' commitment back before the check copies them
                     if (status in ("ok", "optimal") and config.mode == "lopf"
                             and (plan_uc_kwargs.get("linearized_unit_commitment") or _plain)
@@ -1672,6 +1695,7 @@ def run_simulation(
                               f"{_scuc_rec['build_s']:.2f} s building rows, "
                               f"{_scuc_rec['solve_s']:.2f} s solving.")
                     try:
+                        _undo_held()
                         _undo_plain()
                     except Exception as exc:
                         phase(f"Restoring the process units' commitment failed: {exc}")
@@ -2202,6 +2226,8 @@ def run_simulation(
         # boundary; shutdown joins the watcher thread).
         _abort_watcher.shutdown()
         _heartbeat.shutdown()
+        if status not in ("ok", "optimal"):
+            _built_rings.notes_stay(network)
         release_inputs()  # issue 30: after every handler's restore; idempotent
         root_logger.removeHandler(queue_handler)
         tail_stop.set()

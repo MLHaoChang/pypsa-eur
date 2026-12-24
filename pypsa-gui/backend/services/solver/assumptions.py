@@ -302,6 +302,23 @@ def resolve_branch_outages(n, cfg: "SolverConfig") -> "list[tuple[str, str]]":
     return sorted(seen)
 
 
+def _full_size(row) -> float:
+    """The size a branch's full-flow loss is measured at: ``s_nom``, moved into the limits of a sized branch."""
+    size = float(row.s_nom)
+    if not bool(row.s_nom_extendable):
+        return size
+    return float(min(max(size, row.s_nom_min), row.s_nom_max))
+
+
+def forget_loss_prices(n) -> None:
+    """Drop the last solve's prices of the loss segments. Their number follows the sizes, and PyPSA can't write a
+    solve with more of them over one with fewer."""
+    for cls in ("Line", "Transformer"):
+        for attr, frame in list(n.c[cls].dynamic.items()):
+            if frame.columns.nlevels > 1 and attr in ("mu_neg", "mu_pos"):
+                n.c[cls].dynamic[attr] = frame.iloc[:, :0].droplevel(1, axis=1)
+
+
 def _compute_loss_atol(n) -> dict | bool:
     """
     Build the `transmission_losses` kwarg for n.optimize() with an `atol`
@@ -332,7 +349,7 @@ def _compute_loss_atol(n) -> dict | bool:
         bus_vnom = n.buses["v_nom"] if "v_nom" in n.buses.columns else None
         for name in n.lines.index:
             r = n.lines.at[name, "r"]
-            s_nom = n.lines.at[name, "s_nom"]
+            s_nom = _full_size(n.lines.loc[name])
             bus0 = str(n.lines.at[name, "bus0"])
             if not (math.isfinite(r) and r > 0):
                 continue
@@ -355,7 +372,7 @@ def _compute_loss_atol(n) -> dict | bool:
                 continue
             if not math.isfinite(tap) or tap == 0:
                 tap = 1.0
-            losses.append((r * tap / s_nom) * s_nom**2)
+            losses.append((r * tap / s_nom) * _full_size(n.transformers.loc[name]) ** 2)
     if not losses:
         return True
     min_loss = min(losses)
