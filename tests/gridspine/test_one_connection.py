@@ -813,8 +813,10 @@ def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(
     )
     assert rest.at["pcc_voltage", "status_with_measures"] == "pass"
     assert "pass" not in set(
-        rest.loc[rest.index.intersection(SPLIT_CHECKS), "status_with_measures"]
-    )
+        rest.drop("cable_loading").loc[
+            lambda x: x.index.isin(SPLIT_CHECKS), "status_with_measures"
+        ]
+    )  # the site has no cable, so none that may be a half
 
 
 def test_the_loading_is_unknown_with_transformers_named_by_numbers(tmp_path):
@@ -917,3 +919,39 @@ def test_a_psse_grid_whose_buses_are_named_by_numbers_gives_names_that_are_text(
     assert campus["pcc"]["pypsa_name"] == "101"
     assert [b["pypsa_name"] for b in campus["buses"].values()] == ["201"]
     build_campus({"campus": campus})
+
+
+@pytest.mark.parametrize(
+    "site_kv, status", [(110.0, "unknown"), (20.0, "pass")], ids=["cables", "trafos"]
+)
+def test_the_cable_loading_after_the_purchases_is_judged_unless_a_cable_may_be_a_half(
+    tmp_path, site_kv, status
+):
+    """The links are cables on a site at the grid's voltage, else transformers and the site has no cable."""
+    out = run(tmp_path, plant(None, site_kv=site_kv, load=20.0))
+    invest_campus(out)
+    row = pd.read_csv(out / COMPLIANCE_INVESTED_CSV).set_index("check")
+    row = row.loc["cable_loading"]
+    assert row["status_as_is"] == row["status_with_measures"] == status
+    assert ("Physical connection" in str(row["detail"])) == (status == "unknown")
+
+
+@pytest.mark.parametrize("site_kv", [110.0, 20.0], ids=["cables", "trafos"])
+def test_another_load_power_factor_gives_no_pass_on_links_that_may_be_one(
+    tmp_path, site_kv
+):
+    out = run(tmp_path, plant(None, site_kv=site_kv, load=20.0))
+    checks = campus_study.load_pf_campus(out)["checks"]
+    assert set(checks["case"]) == {"lower", "unity"}
+    assert not (checks["check"].isin(SPLIT_CHECKS) & (checks["status"] == "pass")).any()
+    judged = checks[checks["check"] == "campus_voltage"]
+    assert judged["detail"].str.contains("Physical connection").all()
+    written = pd.read_csv(out / campus_study.LOAD_PF_CSV)
+    assert list(written["status"]) == list(checks["status"])
+    assert list(written.columns) == list(campus_study.LOAD_PF_COLUMNS)
+
+
+def test_another_load_power_factor_is_judged_on_a_stated_connection(tmp_path):
+    out = run(tmp_path, plant(site_kv=110.0, load=20.0))
+    checks = campus_study.load_pf_campus(out)["checks"]
+    assert set(checks.loc[checks["check"] == "campus_voltage", "status"]) == {"pass"}

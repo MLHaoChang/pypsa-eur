@@ -211,6 +211,7 @@ from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, rea
                                               size_compensation, supplier_rating)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, Supply, campus_compliance, require_solved
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
+from gridspine.static.campus_load_pf import COLUMNS as LOAD_PF_COLUMNS
 from gridspine.static.campus_load_pf import demand_table, load_pf_cases, withhold_leading
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_ratings import (
@@ -244,7 +245,8 @@ CAMPUS_MANIFEST = "campus_manifest.json"
 #: Its key for ``unstated_connections``, written only when there are any.
 UNSTATED = "unstated_connections"
 #: The compliance checks whose result rests on how the flow splits over the two links of such a pair.
-SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor", "switch_loading")
+SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor", "switch_loading",
+                "cable_loading")
 #: The checks of a fault level, which two links in parallel make higher, never lower.
 SPLIT_FAULT_CHECKS = ("switchgear", "switch_fault_level")
 #: What a result says before the reason (``unstated_reason``): a pass that does not count, and a fail that stays.
@@ -477,15 +479,18 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
     """The compliance table with no pass that rests on how the flow splits
     over two links that may be one connection (``run_unstated``): such a pass
     reads "unknown" with the reason, a fail stays with the reason added.
-    ``transformer_loading`` rests on it when a transformer may be a half;
+    ``transformer_loading`` rests on it when a transformer may be a half,
+    ``cable_loading`` when a cable may be one;
     ``pcc_voltage`` does not (the grid source holds that bus), nor does
     ``switchgear`` (two in parallel give the higher fault level)."""
     unstated = run_unstated(run_dir)
     if not unstated:
         return compliance
-    trafos = _run_campus_spec(run_dir, run_unstated)["campus"].get("transformers") or {}
+    campus = _run_campus_spec(run_dir, run_unstated)["campus"]
+    loadings = {check: set(unstated) & set(map(str, campus.get(block) or {}))
+                for check, block in (("transformer_loading", "transformers"), ("cable_loading", "cables"))}
     out, why = compliance.copy(), unstated_reason(unstated)
-    judged = out["check"].isin(c for c in SPLIT_CHECKS if c != "transformer_loading" or set(unstated) & set(map(str, trafos)))
+    judged = out["check"].isin(c for c in SPLIT_CHECKS if loadings.get(c, True))
     both = ["status_as_is", "status_with_measures"]
     # The table as is has one detail for both statuses; the invested one has a detail for each.
     details = {"detail": both[:1], "detail_with_measures": both[1:]} if "detail_with_measures" in out else {"detail": both}
@@ -1360,6 +1365,10 @@ def load_pf_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile
     out = load_pf_cases(spec, hourly, pd.read_csv(_require(run_dir, METRICS_CSV)), selected_hours(run_dir), req, code,
                         criteria, k=k, pcc_tap_control=pcc_tap_control, active_front_ends=frozenset(map(str, fronts)),
                         project_kinds=now, demands=_load_demands(run_dir))
+    # no pass here either that rests on two links which may be one connection
+    checks = out["checks"]
+    judged = _compliance_not_judged(run_dir, checks.assign(status_as_is=checks["status"], status_with_measures=checks["status"]))
+    out["checks"] = judged.assign(status=judged["status_as_is"])[list(LOAD_PF_COLUMNS)]
     _write_text_atomic(run_dir / LOAD_PF_CSV, out["checks"].to_csv(index=False))
     _write_text_atomic(run_dir / LOAD_PF_LOADS_CSV, out["loads"].to_csv(index=False))
     return out
