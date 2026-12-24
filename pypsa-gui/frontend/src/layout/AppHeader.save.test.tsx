@@ -50,7 +50,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   useUIStore.setState({ currentProject: 'demo', projectName: 'demo', uiMode: 'expert', projectMismatch: null })
   useUIStore.getState().setLockState(WRITABLE)
-  useSimulationStore.setState({ status: 'idle' })
+  useSimulationStore.setState({ status: 'idle', logLines: [] })
 })
 
 describe('header Save refusals', () => {
@@ -87,5 +87,15 @@ describe('header Save refusals', () => {
     renderHeader()
     await userEvent.click(screen.getByRole('button', { name: 'Save project' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Cannot save: network is empty. Load the project first.'))
+  })
+})
+
+describe('what a finished header Save says', () => {
+  it.each([[undefined, undefined, 1], [undefined, 'the notice about the grid study', 1], ['the notice of the save', undefined, 0], ['the notice of the save', 'the notice about the grid study', 0]])('with side_files_warning %j and grid_study_warning %j: %i success toast', async (side_files_warning, grid_study_warning, toasts) => {
+    vi.mocked(projectsApi.save).mockResolvedValue({ saved: 'demo', bus_count: 3, ts_columns_saved: 0, side_files_warning, grid_study_warning } as never)
+    renderHeader()
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }))
+    await waitFor(() => expect(useSimulationStore.getState().logLines.some(l => l.includes("Save 'demo'"))).toBe(true))
+    expect(toast.success).toHaveBeenCalledTimes(toasts)
   })
 })

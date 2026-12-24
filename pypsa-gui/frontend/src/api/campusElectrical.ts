@@ -182,6 +182,15 @@ export interface ModelAssignmentRow {
   records: string
   status: string
   note: string
+  /** A load only, from the case's manifest: its kind (gridspine `LOAD_KINDS`; null: not stated) and who said so
+   *  (`user` or `template`: the campus file; `site_facts`: the project; null: nobody was asked; `not_recorded`: an
+   *  older case, which has no `load_kind` field when it does not hold the kind either). */
+  load_kind?: string | null
+  kind_source?: string | null
+  /** The template's kind in the campus file and the project's kind today, when they differ: neither was used. */
+  contradicts?: { campus_file: string; site_facts: string }
+  /** An IT load: the assumed electronic share of its load model (`Fel`). */
+  assumed_fel?: number
 }
 
 export interface PsseBundle {
@@ -192,7 +201,18 @@ export interface PsseBundle {
   size: number
   /** PSS/E cases only: the per-unit model assignment; null when the case has none (an older run). */
   assignment?: ModelAssignmentRow[] | null
+  /** PSS/E cases only: false when the case was written before load kinds, so every load in it has data-centre
+   *  load parameters; null when it has no load to say it of. */
+  load_kinds_known?: boolean | null
+  /** PSS/E cases only: the gensets that lack a governor or any dynamic model; null when none does. */
+  incomplete?: PackIncomplete | null
+  /** PSS/E cases only: whether the case holds the campus's capacitor banks and shunt reactors. `left_out`: written
+   *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
+  shunts?: 'written' | 'left_out' | 'none' | 'unknown'
 }
+
+/** Why a PSS/E pack gives no frequency result: gensets written without a governor, and without any dynamic model. */
+export interface PackIncomplete { no_governor?: string[]; no_dynamics?: string[]; why?: string }
 
 /** `GET /psse`: the latest campus run's PSS/E bundles. `skipped` and `error` say why a run wrote none. */
 export interface PsseBundles {
@@ -250,8 +270,9 @@ export interface EmtJudgment {
   run_stale?: boolean
   cases?: EmtJudgmentCase[]
   status_counts?: Record<string, number>
-  /** The read-back header; `plant_ratings` (GC-28) is set only for a pack written with plant ratings. */
-  header?: { plant_ratings?: string | null } | null
+  /** The read-back header; `plant_ratings` (GC-28) is set only for a pack written with plant ratings, `incomplete`
+   *  only for a pack in which a genset has no governor or no dynamic model. */
+  header?: { plant_ratings?: string | null; incomplete?: PackIncomplete | null } | null
 }
 
 /** One value a PowerFactory (DGS) case could not carry, from the case's manifest. */
@@ -377,6 +398,50 @@ export interface IbrQCurveRow {
   basis: string
 }
 
+/** One check at another load power factor: `lower`, or `unity` for the hours where the loads feed in or draw least. */
+export interface LoadPfCaseRow {
+  case: 'lower' | 'unity'
+  check: string
+  side: string | null
+  status: CheckStatus
+  value: number | null
+  limit: number | null
+  unit: string | null
+  worst_period: number | null
+  worst_hour: number | null
+  worst_case: string | null
+  source: string | null
+  detail: string | null
+  /** The cases of this check without a load-flow solution, and the first of them. */
+  unsolved: number
+  unsolved_period: number | null
+  unsolved_hour: number | null
+  unsolved_case: string | null
+  /** What a pass takes from the site's own units: Mvar, "inverters" or "generators", and their rating with its source. */
+  own_mvar: number | null
+  own_units: string | null
+  own_rating: string | null
+}
+/** A load the case moved: its power factor in the study (`pf`) and in the case (`pf_case`). */
+export interface LoadPfLoadRow {
+  case: 'lower' | 'unity'
+  unit: string
+  load_kind: string | null
+  project_kind: string | null
+  pf: number
+  pf_case: number
+  basis: 'assumed' | 'simulated' | 'stated'
+}
+/** A load whose reactive demand the project states: the file's power factor and the project's (negative: leading). */
+export interface LoadPfDemandRow { unit: string; load: string; pf: number; source: string; pf_project: number; q_leading_mvar: number }
+export interface LoadPfResults {
+  error?: string
+  equipment?: 'bought' | 'as described'
+  rows?: LoadPfCaseRow[]
+  loads?: LoadPfLoadRow[]
+  demands?: LoadPfDemandRow[]
+}
+
 export interface CampusResults {
   selection: SelectedHour[]
   transformers: TransformerSizing[]
@@ -386,6 +451,8 @@ export interface CampusResults {
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]
+  /** The checks again at other load power factors (LOAD-PF-1); null for a run from before they were a stage. */
+  load_pf?: LoadPfResults | null
   /** The harmonic impedance scan from the PCC (DC-SURFACE-1); null for a run from before it was a stage. */
   harmonic_scan?: HarmonicScan | null
   harmonic_emission?: HarmonicEmission | null
@@ -722,13 +789,38 @@ export type DipsRestart =
 export interface CampusMilp {
   status: MilpJobRecord | null
   results: MilpResults | null
-  /** The least-cost run it was made from has changed since. */
+  /** The least-cost run it was made from has changed since, or `only_rules_changed`. */
   stale: boolean
+  /** Out of date although that run has not changed: the app now solves it more accurately. */
+  only_rules_changed?: boolean
+}
+
+/** What the campus file holds differently from the island settings, or why an edit did not reach it. */
+export interface IslandNote {
+  /** The unit's name, or "requirements". */
+  unit: string | null
+  /** The setting; null for a unit's whole control block. */
+  field?: string | null
+  settings?: number | string | boolean | (number | string)[] | null
+  campus?: number | string | boolean | (number | string)[] | null
+  /** Instead of a setting: why nothing was carried over. */
+  reason?: string
 }
 
 export interface CampusState {
   campus_yaml: string | null
+  /** `{element name: load kind}`: what the project knows of a load whose campus file does not state its kind. */
+  site_load_kinds?: Record<string, string>
+  /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
+  site_load_demands?: Record<string, SiteLoadDemand>
+  /** What a draft made now would take from the project and its solve, by section, element name and field. */
+  site_values?: SiteValues
+  /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
+  site_missing?: SiteMissing
   skipped: string[]
+  island_notes?: IslandNote[]
+  /** Why the run does not describe the island settings of now; null when it does. */
+  island_out_of_date?: string | null
   profiles: Record<string, string>
   settings: CampusSettings | null
   results: CampusResults | null
@@ -757,6 +849,10 @@ export interface CampusState {
    *  when none has run since the backend started. */
   run_job?: CampusRunJob | null
 }
+
+export type SiteMissing = Record<string, 'removed' | 'unbuilt'>
+export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' | 'calculated' }>>>
+export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
 export type CampusRunStage = 'prepare' | 'rank' | 'island_checks' | 'cuts' | 'size' | 'harmonic_scan' | 'voltage_stability' | 'dips_restart' | 'ssti_screens' | 'planning' | 'strength' | 'invest'
@@ -913,7 +1009,7 @@ export interface GridCodeDraft {
 
 export type IslandScenario = 'ups_bridged' | 'seamless' | 'planned'
 export const ISLAND_SCENARIOS: IslandScenario[] = ['ups_bridged', 'seamless', 'planned']
-export type IslandSource = 'measured' | 'datasheet' | 'assumed'
+export type IslandSource = 'measured' | 'datasheet' | 'assumed' | 'user'
 /** Every number in the sidecar is `{value, source}`. */
 export interface Tagged<T = number> { value: T; source: IslandSource }
 
@@ -947,6 +1043,8 @@ export interface IslandTable {
    *  shown as the whole line; present only when a cable has `r_basis`
    *  (LG-05, GK A R3). */
   cable_r_basis?: string
+  /** A sentence on how to read the table, shown above it (below a summary). */
+  note?: string
 }
 
 export interface IslandReport { caveat: string; tables: IslandTable[]; missing: string[] }
@@ -955,6 +1053,8 @@ export interface IslandState {
   study: Record<string, unknown> | null
   /** When the study was written (UTC, ISO 8601); null without one. Absent from a server that predates it. */
   study_at?: string | null
+  /** Why the island study does not run on this project (it is staged); null when it does. */
+  study_refusal?: { error_kind: string; message: string; years: number[] } | null
   /** The sidecar's revision, sent back as `base` on a PATCH; null without one. */
   revision?: string | null
 }
@@ -1009,6 +1109,8 @@ export interface CutTrial {
   objective: number | null
   refreshed?: RefreshedRating[]
   verdict: string
+  /** What the verdict was read from; absent on an older trial, whose stored "pass" only meant that no cut was proposed. */
+  judged?: { passes?: boolean; results: number; not_judged: string[] }
 }
 
 /** One GFM converter's settings (gridspine `gfm_tuning._settings_of`). */
@@ -1978,6 +2080,12 @@ export function isNoAnswer(err: unknown): boolean {
 export function isOtherKind(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 409
 }
+
+/** The campus routes refuse a project that is not a hub with this kind (409); any other refusal, a campus run
+ *  that moved while a bound view was read among them, is said as it is (A5.2 S6c, S6d). */
+export const isWrongProjectKind = (e: unknown) => isOtherKind(e)
+  && (e as { response?: { data?: { detail?: { error_kind?: string } } } }).response?.data?.detail?.error_kind
+    === 'campus_wrong_project_kind'
 
 /** The island sidecar changed since it was read: a 409 whose
  *  `detail.error_kind` is `island_config_changed` (PATCH or PUT with a stale
