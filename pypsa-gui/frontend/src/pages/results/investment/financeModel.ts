@@ -560,7 +560,8 @@ export function baselineCaveats(report: InvestmentCaseReportPayload): string[] {
 const WITHOUT_OWNER = 'built_without_owner:'
 
 /** The built assets no owner entry names, whose purchase cost the case leaves out, in one sentence; null when there is
- *  none. The exports say the same (backend services/finance/without_owner.py). */
+ *  none. The workbooks, the Word report and the assistant say the same (backend services/finance/without_owner.py;
+ *  `builtWithoutOwner.json` pins both). */
 export function withoutOwnerWords(flags: unknown): string | null {
   const items = [...new Set(Array.isArray(flags) ? flags as string[] : [])].filter(f => f.startsWith(WITHOUT_OWNER))
     .map(f => {
@@ -569,14 +570,14 @@ export function withoutOwnerWords(flags: unknown): string | null {
       return { name: `“${assetLabel(segs.join(':'))}”`, cost: cost ? money(Number(cost), currency) : null }
     })
   if (items.length === 0) return null
-  if (items.length === 1) {
-    const [{ name, cost }] = items
-    return `${name} is built but has no owner, so its purchase cost ${cost ? `of ${cost}` : '(not stated)'} is not in this `
-      + 'investment case. Set its owner under Commercial, Parties.'
-  }
-  const said = items.slice(0, 5).map(i => `${i.name} (${i.cost ?? 'cost not stated'})`)
-  return `${listWords(items.length > 5 ? [...said, `${items.length - 5} more`] : said)} are built but have no owner, so `
-    + 'their purchase costs are not in this investment case. Set their owners under Commercial, Parties.'
+  const [{ name, cost }] = items
+  const many = items.length > 1, its = many ? 'their' : 'its'
+  const why = many
+    ? `${listUpToFive(items.map(i => `${i.name} (${i.cost ?? 'no purchase cost entered'})`))} are built but have no owner set, `
+      + 'so their purchase costs are not in this investment case.'
+    : cost ? `${name} is built but has no owner set, so its purchase cost of ${cost} is not in this investment case.`
+      : `${name} is built but has no owner set and no purchase cost entered, so this investment case leaves out what it cost to buy.`
+  return `${why} Choose ${its} owner under Commercial, Parties, Asset owners, then check ${its} COD and degradation in the finance inputs.`
 }
 
 /** What the incremental figures are compared with, in a sentence, and the
@@ -1091,10 +1092,14 @@ function taxLayerLabel(layer: string): string {
 const LIFETIME_UNKNOWN = 'asset_lifetime_unknown:'
 const DECLINING_BALANCE = 'degressive_afa_elected:'
 
+/** "a, b and c"; after five, "and N more". */
+function listUpToFive(said: string[]): string {
+  return listWords(said.length > 5 ? [...said.slice(0, 5), `${said.length - 5} more`] : said)
+}
+
 /** “a”, “b” and “c”; after five names, "and N more". */
 function namedAssets(names: string[]): string {
-  const said = names.slice(0, 5).map(n => `“${assetLabel(n)}”`)
-  return listWords(names.length > 5 ? [...said, `${names.length - 5} more`] : said)
+  return listUpToFive(names.map(n => `“${assetLabel(n)}”`))
 }
 
 /** The German declining balance taken as a default, in one sentence for all its assets (none named in an older report). */
@@ -1160,8 +1165,7 @@ function sameEquipment(v: string): [string, string] {
 }
 
 function sameEquipmentWords(assets: string[], element: string): string {
-  const named = assets.slice(0, 5).map(a => `“${a}”`)
-  const names = assets.length > 5 ? `${named.join(', ')} and ${assets.length - 5} more` : listWords(named)
+  const names = listUpToFive(assets.map(a => `“${a}”`))
   return `${names} from the grid study ${assets.length > 1 ? 'were' : 'was'} drawn from “${element}”, which has a cost in the network too. `
     + 'If they are the same equipment, its cost is counted twice and the investment is too high. The case can\'t leave one out yet.'
 }

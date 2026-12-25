@@ -40,6 +40,7 @@ from openpyxl.utils import get_column_letter
 
 from services.finance.investment_case_runner import changed_words
 from services.finance.irr_note import note_of
+from services.finance.without_owner import without_owner_words
 from services.results_workbook import charts
 from services.results_workbook.cells import formula, heading, put, width
 
@@ -481,6 +482,11 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
         put(ws, r, 1, "NPV in the stored report")
         _num(ws, r, 2, _finite(report.npv_at_wacc))
         put(ws, r, 3, "static: does not move when the rate or a cash flow is edited")
+        if left_out := without_owner_words(((report.sections["project"].payload or {}).get("flags"))
+                                           if "project" in report.sections else None):
+            r += 1
+            put(ws, r, 1, "Caveat")
+            put(ws, r, 2, left_out)
         formula(ws, case_rows["npv_project_post_tax"], 2, f"=B{npv_row}")
         put(ws, case_rows["npv_project_post_tax"], 4,
             f"{src}: live formula over the cash flow below")

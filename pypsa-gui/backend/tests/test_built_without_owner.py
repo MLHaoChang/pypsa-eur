@@ -6,13 +6,14 @@ with, and a built asset that no owner entry names is said with its cost, never l
 import copy
 import dataclasses
 import json
+import pathlib
 
 import pytest
 
 import project_templates.eh_templates as T
 from models.flex_archetypes import DataCentreLoadSpec
 from services.finance.without_owner import without_owner_flag, without_owner_words
-from services.results.finance_case import owner_assets_digest
+from services.results.finance_case import _unowned_entries, owner_assets_digest
 from tests.test_finance_case_extra_assets import _ext
 from tests.test_finance_case_storage_and_meters import (
     _build,
@@ -220,6 +221,60 @@ def test_an_element_the_grid_study_buys_is_not_named_again(reset_backend):
 
 
 @pytest.mark.live_solve
+def test_an_asset_that_is_not_the_owners_to_buy_is_not_named(reset_backend):
+    n, cfg, case = _case()
+    assert _said(case)
+    # A plant whose seller is outside the site is the seller's.
+    vf = cfg.commercial["value_flows"]
+    ppa = {
+        "id": "ppa", "type": "ppa", "kind": "pay_as_produced", "buyer": "site", "seller": "Solar BV",
+        "asset_ids": ["pv"], "strike_eur_per_mwh": 50.0,
+    }  # fmt: skip
+    theirs = {
+        **cfg.commercial,
+        "contracts": [ppa],
+        "value_flows": {**vf, "externals": [*vf["externals"], "Solar BV"]},
+    }
+    assert _unowned_entries(n, cfg.commercial) == [
+        {"component": "Generator", "asset_id": "pv"}
+    ]
+    assert _unowned_entries(n, theirs) == []
+
+
+@pytest.mark.live_solve
+def test_a_meter_link_without_a_cost_of_its_own_is_not_named(reset_backend):
+    def yearly(n):
+        n.links.loc["import", "capital_cost"] = 50_000.0
+
+    assert _said(_case(("import",), yearly)[2]) == []
+
+    def bought(n):
+        n.links.loc["import", "overnight_cost"] = 1_000.0
+
+    assert _said(_case(("import",), bought)[2]) == [
+        "built_without_owner:import:EUR:10000"
+    ]
+
+
+def test_an_asset_in_service_in_no_period_is_not_named():
+    n = _site()
+    cfg = _commercial(_single_owner(n))
+    cfg["value_flows"]["asset_owners"] = [
+        o for o in cfg["value_flows"]["asset_owners"] if o["asset_id"] != "pv"
+    ]
+    assert _unowned_entries(n, cfg)
+    n.generators.loc["pv", "active"] = False
+    assert _unowned_entries(n, cfg) == []
+
+    n.generators.loc["pv", "active"] = True
+    n.generators.loc["pv", ["build_year", "lifetime"]] = [2000, 25.0]
+    n.set_investment_periods([2030, 2040])
+    assert _unowned_entries(n, cfg) == []  # gone before the first period
+    n.generators.loc["pv", "build_year"] = 2010
+    assert _unowned_entries(n, cfg)
+
+
+@pytest.mark.live_solve
 def test_a_stored_case_that_left_one_out_reads_out_of_date(reset_backend):
     """The digest behind "out of date" covers the asset the case names, and only then."""
     n, cfg, _case_ = _case()
@@ -340,27 +395,48 @@ def test_a_project_made_before_names_the_turbine_it_left_out(campus):
 # ── the sentence, in the exports ───────────────────────────────────────────
 
 
-def test_the_sentence_names_the_asset_its_cost_and_what_to_set():
-    one = without_owner_flag("a:scgt_new", "EUR", 11_627_898.4)
-    assert one == "built_without_owner:a:scgt_new:EUR:11627898"
-    assert without_owner_words([one, one, "not_built:x"]) == (
-        "“a:scgt_new” is built but has no owner, so its purchase cost of 11,627,898 EUR is not in this investment "
-        "case. Set its owner under Commercial, Parties."
+WORDS = json.loads(
+    (
+        pathlib.Path(__file__).resolve().parents[2]
+        / "frontend/src/test/fixtures/builtWithoutOwner.json"
+    ).read_text()
+)
+
+
+@pytest.mark.parametrize("case", WORDS, ids=lambda c: str(len(c["flags"])))
+def test_the_sentence_is_the_pages_own(case):
+    """The page's test reads the same file, so the page and the exports cannot part."""
+    assert without_owner_words(case["flags"]) == case["text"]
+
+
+def test_the_flag_holds_a_name_with_a_colon_and_a_whole_amount():
+    assert without_owner_flag("a:b", "EUR", 11_627_898.4) == (
+        "built_without_owner:a:b:EUR:11627898"
     )
-    bare = without_owner_flag("pv", None, None)
-    assert without_owner_words([bare]) == (
-        "“pv” is built but has no owner, so its purchase cost (not stated) is not in this investment case. "
-        "Set its owner under Commercial, Parties."
-    )
-    assert without_owner_words([one, bare]) == (
-        "“a:scgt_new” (11,627,898 EUR) and “pv” (cost not stated) are built but have no owner, so their purchase "
-        "costs are not in this investment case. Set their owners under Commercial, Parties."
-    )
-    many = [without_owner_flag(f"u{i}", "EUR", 1.0) for i in range(7)]
-    assert "“u4” (1 EUR) and 2 more are built" in without_owner_words(many)
-    assert "“u4” (1 EUR) and 1 more" in without_owner_words(many[:6])
-    assert "“u3” (1 EUR) and “u4” (1 EUR) are" in without_owner_words(many[:5])
-    assert without_owner_words(["not_built:x"]) is None
+    assert without_owner_flag("pv", None, None) == "built_without_owner:pv::"
+
+
+def _report(flags):
+    return {
+        "npv_at_wacc": 1.0,
+        "sections": {"project": {"status": "ok", "payload": {"flags": flags}}},
+    }
+
+
+def test_the_word_report_and_the_assistant_say_it():
+    from services.chat_tools import _ic_summary
+    from services.reports.chapters import investment_disclosures, investment_payload
+
+    flag = without_owner_flag("scgt_new", "EUR", 5.0)
+    said = without_owner_words([flag])
+    payload = investment_payload(_report([flag]))
+    assert f"Investment case: {said}" in investment_disclosures(payload)
+    # A report without one keeps its payload, so its stored evidence stays current.
+    assert "without_owner" not in investment_payload(_report(["not_built:x"]))
+    # Many flags are cut for the assistant; this one is said beside the headlines.
+    many = [f"cod_from_build_year:{'unit' * 20}_{i}" for i in range(40)]
+    assert _ic_summary({}, _report([*many, flag]))["purchases_left_out"] == said
+    assert "purchases_left_out" not in _ic_summary({}, _report(many))
 
 
 def test_the_workbook_sheet_says_it():

@@ -1202,8 +1202,8 @@ def _dc_finance(plan: _DcPlan) -> dict:
         "escalation": {c: 0.02 for c in ("opex", "fuel", "tariff", "ppa", "export", "capex")},
         # Every owned generator and battery needs an entry (the engine never reads
         # a missing one as 0): PV 0.5 %/yr, the gensets and batteries none (the
-        # batteries on the no-degradation basis, as the guided case). The CCGT
-        # candidates' entries are added only where the toggle offers them
+        # batteries on the no-degradation basis, as the guided case). A
+        # candidate's entry is added only where its toggle offers it
         # (``_with_candidates_owned``), so the default build is master's.
         "degradation_by_asset": {
             **{a: 0.0 for a in DC_EXISTING if a not in ("rooftop_pv", "site_transformer")},
@@ -2778,7 +2778,7 @@ def _with_candidates_owned(cfg: dict, template_id: str, planning: Planning | Non
     owned = vf.get("asset_owners") or []
     owner = next((o["owner"] for o in owned if o["asset_id"].startswith("genset_new")), None)
     if owner is not None:  # else no genset owner to give them to: the case names a built one (`built_without_owner`)
-        twin = {a: "genset_new" + a.split("_new", 1)[1] for a in names}
+        twin = {a: "genset_new" + a.partition("_new")[2] for a in names}
         starts = fin.get("cod_by_asset") or {}
         add("cod_by_asset", {a: starts[g] for a, g in twin.items() if g in starts})
         if fin.get("tax_pack_id") == "eu_de":

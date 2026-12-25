@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
 """A built asset that no owner entry names (DC study chain 61): the investment case reads an owner's purchases from the
-asset owners, so it leaves this one out. The case says so in a flag, and the exports say the flag in words (the page's
-are `financeModel.ts` `withoutOwnerWords`)."""
+asset owners, so it leaves this one out. The case says so in a flag; the workbooks, the Word report and the assistant
+say the flag in the page's own sentence (`financeModel.ts` `withoutOwnerWords`; `builtWithoutOwner.json` pins both)."""
 
 from __future__ import annotations
 
@@ -18,22 +18,30 @@ def without_owner_flag(name: str, currency: str | None, cost: float | None) -> s
     return f"{BUILT_WITHOUT_OWNER}:{name}:{currency or ''}:{'' if cost is None else round(cost)}"
 
 
-def without_owner_words(flags: Iterable[str]) -> str | None:
-    """One sentence for all of them; None when no flag says one."""
+def without_owner_words(flags: Iterable[str] | None) -> str | None:
+    """One sentence for all of them and what to set; None when no flag says one."""
+    from services.reports.chapters import fmt_money_short
+
     items = []
-    for f in dict.fromkeys(flags):
-        code, _, rest = f.partition(":")
+    for f in dict.fromkeys(flags or ()):
+        code, _, rest = str(f).partition(":")
         if code == BUILT_WITHOUT_OWNER and rest.count(":") >= 2:
             name, currency, cost = rest.rsplit(":", 2)      # an asset name may contain ':'
-            items.append((name, f"{int(cost):,} {currency}".rstrip() if cost else None))
+            label = name.removeprefix("campus:").replace("_", " ").replace("#", " #")
+            items.append((f"“{label}”", fmt_money_short(float(cost), currency) if cost else None))
     if not items:
         return None
     if len(items) == 1:
         name, cost = items[0]
-        left_out = f"its purchase cost of {cost}" if cost else "its purchase cost (not stated)"
-        return (f"“{name}” is built but has no owner, so {left_out} is not in this investment case. "
-                "Set its owner under Commercial, Parties.")
-    said = [f"“{name}” ({cost or 'cost not stated'})" for name, cost in items[:_NAMED]]
-    last = f"{len(items) - _NAMED} more" if len(items) > _NAMED else said.pop()
-    return (f"{', '.join(said)} and {last} are built but have no owner, so their purchase costs are not in this "
-            "investment case. Set their owners under Commercial, Parties.")
+        why = (f"{name} is built but has no owner set, so its purchase cost of {cost} is not in this investment case."
+               if cost else f"{name} is built but has no owner set and no purchase cost entered, so this investment "
+               "case leaves out what it cost to buy.")
+        its = "its"
+    else:
+        said = [f"{name} ({cost or 'no purchase cost entered'})" for name, cost in items[:_NAMED]]
+        last = f"{len(items) - _NAMED} more" if len(items) > _NAMED else said.pop()
+        why = (f"{', '.join(said)} and {last} are built but have no owner set, so their purchase costs are not in this "
+               "investment case.")
+        its = "their"
+    return (f"{why} Choose {its} owner under Commercial, Parties, Asset owners, then check {its} COD and degradation "
+            "in the finance inputs.")

@@ -2194,7 +2194,7 @@ def owner_assets_digest(n, commercial) -> str:
         entries = vf.get("asset_owners") if isinstance(vf, dict) else None
         out = []
         entries = entries if isinstance(entries, list) else []
-        for o in (*entries, *_unowned_of_raw(n, commercial)):
+        for o in (*entries, *_unowned_entries(n, commercial)):
             comp = o.get("component") if isinstance(o, dict) else None
             name = o.get("asset_id") if isinstance(o, dict) else None
             frame = _frame_of(comp) if isinstance(comp, str) else None
@@ -2679,8 +2679,13 @@ def _extra_assets(extras: tuple[ExtraOwnerAsset, ...], owned_list, invest_list
 def _built_without_owner(n, parsed, vf) -> list[tuple[str, str]]:
     """The built assets with a purchase cost that no `asset_owners` entry names, on the site's side of the meter:
     the case reads an owner's investments from those entries, so it leaves these out while the ledger books their
-    running costs on the site party. A grid-side asset cannot be owned."""
+    running costs on the site party. Not named: a grid-side asset, which cannot be owned; the plant of a PPA whose
+    seller is outside the site, which is the seller's; a meter Link without a cost of its own, which is no investment
+    (`_uncosted_meter_links`); an asset in service in no period."""
     owned = {(o.component, o.asset_id) for o in vf.asset_owners}
+    owned |= {("Generator", a) for c in parsed.contracts if c.type == "ppa"
+              and any(same_party(c.seller, e) for e in vf.externals) for a in c.asset_ids}
+    owned |= {("Link", m) for m in _uncosted_meter_links(n, parsed, [("Link", str(m)) for m in n.links.index])}
     sides = None
     out = []
     for comp, col in _CAPACITY_COLS.items():
@@ -2689,12 +2694,22 @@ def _built_without_owner(n, parsed, vf) -> list[tuple[str, str]]:
                 if c in df.columns and not c.endswith(("_lifetime", "_fom_share"))]
         priced = df.index[(df[cost].apply(pd.to_numeric, errors="coerce") > 0.0).any(axis=1)] if cost else ()
         for name in priced:
-            if (comp, str(name)) in owned or not (_built_capacity(n, comp, name) or 0.0) > _RESIDUE_MW:
+            if (comp, str(name)) in owned or not (_built_capacity(n, comp, name) or 0.0) > _RESIDUE_MW \
+                    or not _in_service(n, comp, name):
                 continue
             sides = sides or P.classify_buses(n, parsed)
             if P.asset_side(n, comp, str(name), sides)[0] != "grid":
                 out.append((comp, str(name)))
     return out
+
+
+def _in_service(n, comp: str, name: str) -> bool:
+    """Whether the solve could run the asset in at least one period."""
+    periods = _periods(n)
+    if periods[0] is not None:
+        return any(_active_periods(n, comp, name, periods))
+    df = getattr(n, _frame_of(comp))
+    return bool(df.at[name, "active"]) if "active" in df.columns else True
 
 
 def _without_owner_flags(n, parsed, vf, fin, extras: tuple[ExtraOwnerAsset, ...],
@@ -2707,7 +2722,7 @@ def _without_owner_flags(n, parsed, vf, fin, extras: tuple[ExtraOwnerAsset, ...]
     return [without_owner_flag(a.name, fin.currency, a.overnight_cost) for a in assets if a.overnight_cost != 0.0]
 
 
-def _unowned_of_raw(n, commercial) -> list[dict]:
+def _unowned_entries(n, commercial) -> list[dict]:
     """`_built_without_owner` of the raw commercial config, each as an entry; none when it does not parse or has no
     value flows (the case is refused then, so it names no asset)."""
     try:

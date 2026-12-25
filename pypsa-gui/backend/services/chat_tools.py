@@ -3097,6 +3097,7 @@ def _ic_headlines(report: dict) -> dict:
 def _ic_summary(status: dict | None, report: dict | None) -> dict:
     from services.finance.investment_case_runner import changed_words
     from services.finance.irr_note import stored_notes
+    from services.finance.without_owner import without_owner_words
 
     st = status or {}
     rep_state = st.get("report") or {}
@@ -3125,6 +3126,8 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
         out["refusal"] = {"code": _cut(refusal.get("code"), 120),
                           "detail": _cut(refusal.get("detail"), 300)}
     out["headlines"] = _ic_headlines(report)
+    if left_out := without_owner_words(p.get("flags")):
+        out["purchases_left_out"] = _cut(left_out, 900)
     if p.get("lcoe_not_established"):
         out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
     if notes := stored_notes(p):
