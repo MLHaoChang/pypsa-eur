@@ -772,3 +772,12 @@ def test_only_the_meter_links_stay_when_they_are_off():
     left = in_service_branches(n, ["meter", "imp_line"])
     assert "meter" in left.links.index and "off" not in left.links.index
     assert "imp_line" not in left.lines.index
+
+
+def test_a_feeder_that_is_off_in_every_period_moved_the_boundary():
+    n = _staged()
+    n.links.loc["feeder", ["build_year", "active"]] = [2030, True]
+    assert not lp.boundary_moved(n, PARSED)
+    n.links.loc["feeder", "active"] = False
+    assert n.loads["bus"].isin(["far"]).any()
+    assert lp.boundary_moved(n, PARSED)
