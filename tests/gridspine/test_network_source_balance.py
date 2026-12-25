@@ -1429,3 +1429,43 @@ def test_the_notes_name_five_elements_and_count_the_rest(count, more, grid, solv
     assert record["notes"][-1] == f"The study leaves out {more} for reasons like these."
     assert record["unchecked"][-1] == f"Not checked: {more}, for the same reason."
     assert "“IDLE 4”" in record["notes"][4] and "“TIE 4”" in record["unchecked"][4]
+
+
+@pytest.mark.parametrize(
+    "solved, saved",
+    [
+        # no build year: in service from the first period
+        ({"build_year": 2030, "lifetime": 25.0}, {"build_year": 0}),
+        # an upfront cost and no lifetime: the solve assumed 25 years, so it is gone in 2040
+        (
+            {"build_year": 2010, "lifetime": 25.0},
+            {"lifetime": np.inf, "overnight_cost": 1.0},
+        ),
+        ({"build_year": 2030, "lifetime": 10.0}, {}),
+    ],
+    ids=["no build year", "no lifetime", "as entered"],
+)
+def test_a_unit_of_a_staged_project_is_in_service_when_the_solve_had_it(
+    solved, saved, grid, solve
+):
+    unit = "G_BUS_33"
+    seen = {}
+
+    def edit(n):
+        n.set_investment_periods([2030, 2040])
+        for column, value in solved.items():
+            n.generators.loc[unit, column] = value
+        n.generators.loc[unit, "marginal_cost"] = -1.0
+
+    def after(n):
+        seen["p"] = (
+            n.generators_t.p.reindex(columns=[unit]).fillna(0.0)[unit].to_numpy()
+        )
+        for column, value in saved.items():
+            n.generators.loc[unit, column] = value
+
+    path = solve(edit, after, multi_investment_periods=True)
+    dispatch, *_ = _tables(path, grid)
+    mine = dispatch[dispatch["unit_id"] == unit].sort_values("hour")
+    assert seen["p"].max() > 1.0
+    np.testing.assert_allclose(mine["p_mw"], seen["p"], atol=1e-3)

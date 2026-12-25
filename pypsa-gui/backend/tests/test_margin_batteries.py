@@ -235,6 +235,7 @@ def test_an_old_result_does_not_decide_whether_the_connection_is_in_use():
 @pytest.mark.parametrize("control", [None, STATED])
 def test_stages_of_a_connection_and_a_battery_count_as_their_original(control):
     """With limits per period the solve works on "poc@2040" and "bat@2040"; the check before it on the originals."""
+    from services.period_utils import life_is_assumed
     from services.vintage_service import apply_vintage_bounds
 
     n = _years(_hub(control=control))
@@ -435,6 +436,9 @@ def _credit(n, P):
         ({}, {"2030": 0.0, "2040": 60.0}, (1.0, 0.0)),
         ({}, {"2020": 60.0}, (1.0, 1.0)),
         ({"active": False}, {"2030": 60.0}, (1.0, 1.0)),
+        # A lifetime the solve assumes: 25 years, here less.
+        ({"overnight_cost": 1e5}, {"2030": 60.0}, (0.0, 0.0)),
+        ({"overnight_cost": 1e5, "assumed": 10.0}, {"2030": 60.0}, (0.0, 1.0)),
     ],
 )
 def test_the_check_and_the_solve_agree_on_limits_per_period(link, limits, credits):
@@ -442,12 +446,16 @@ def test_the_check_and_the_solve_agree_on_limits_per_period(link, limits, credit
 
     n = _years(_hub())
     n.links.at["poc", "p_nom"] = 0.0
+    link = dict(link)
+    years = n.meta["assumed_lifetime"] = link.pop("assumed", 25.0)
     for field, value in link.items():
         n.links.at["poc", field] = value
     n.meta["vintage_bounds"] = {
         "Link": {"poc": {P: {"p_nom_max": mw} for P, mw in limits.items()}}
     }
     before = (_credit(n, 2030), _credit(n, 2040))
+    # The solve writes the assumed lifetime in before it splits the link.
+    n.links["lifetime"] = n.links["lifetime"].mask(life_is_assumed(n.links), years)
     apply_vintage_bounds(n, [], lambda _t: None)
     assert before == (_credit(n, 2030), _credit(n, 2040)) == credits
 
