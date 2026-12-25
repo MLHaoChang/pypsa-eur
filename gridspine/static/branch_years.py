@@ -94,8 +94,10 @@ SOME_LINKS = "the study counts links that are not in service yet or no longer in
 
 
 def no_year(differences) -> str:
-    """Why nothing that counts a branch, or more than a branch has, in a wrong period reads as passed; "" where
-    there is none."""
+    """
+    Why nothing that counts a branch, or more than a branch has, in a wrong period reads as passed; "" where
+    there is none.
+    """
     later, split = (
         list(differences.get(key) or {}) for key in ("later", "partly_there")
     )
