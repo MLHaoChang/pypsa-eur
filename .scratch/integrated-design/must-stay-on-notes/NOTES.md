@@ -55,12 +55,14 @@ Start from the newest of these heads, or from master once they are in. Tell the 
 
 ## E4-60, batteries that take turns within one outage (stays with this session)
 
-- Measured (`tools/e460.py`, one 24 h outage): the hours short are 0, 7 or 19 in whole hours depending on which battery is
-  the fullest, and 0 for all of these cases if the battery without a control carries the planned part.
-- GK A2's rule: on a site with both kinds, batteries without a control carry the planned part first in **every** hour;
-  together never more than the planned part of the step; checked once per study in a run with nothing out, and where that
-  leaves more energy missing than today's order, the study keeps today's order and reads "not decided"; the assumption
-  is said where the batteries are listed (wording: UX). Own engine revision, then the refusal in #3314 goes.
+- First part: #3415, a refusal in batch 37 (`battery_relief.refuse_unknown_order`). The fault comes from #3126.
+- It also happens when all batteries have a control and one doesn't start.
+- Full rule, engine revision 27, GK A2's order, fixed beforehand and used in every hour, failure or not: batteries without
+  a control carry the planned part first, then those with one by their chance not to start, highest first; equal ones
+  share by MW, and when one is empty the others take its share. In a draw in which every control starts, today's order
+  by level stays among them. One that doesn't start gives its planned share and nothing more.
+- Once per study a run with nothing out: if more is missing there than with today's order, the study keeps today's order
+  and reads "not decided".
 
 ## Learned the hard way
 
