@@ -189,12 +189,12 @@ def test_the_results_and_the_readiness_of_the_users_own_site_say_it(
         return got.get("process_plan", {})
 
     _run(_process_net())
-    assert said()["state"] == P.REAL and "real starts and stops" in said()["text"]
+    assert said()["warn"] is False and "real starts and stops" in said()["text"]
     _n, _result, state, _lines = _run(_process_net(), process_uc="relaxed")
-    assert said()["state"] == P.NOT_VERIFIED
+    assert said()["warn"] and "It was not checked" in said()["text"]
     kept = session_ctx(client).solver_state
     kept["last_process_uc_check"] = state["last_process_uc_check"]
-    assert said()["state"] in (P.PASSED, P.FLAGGED)
+    assert said()["warn"] and "It was not checked" not in said()["text"]
     assert "below their minimum load" in said()["text"]
     plain = _process_net()
     plain.links["committable"] = False
@@ -215,3 +215,11 @@ def test_the_readiness_of_a_study_says_when_its_plans_take_long(process_uc, long
         cfg=SolverConfig(process_uc=process_uc),
     )
     assert got.get("real_starts", False) is long
+
+
+@pytest.mark.parametrize(
+    "gap, warn", [(1e-4, False), (0.02, False), (0.021, True), (None, True)]
+)
+def test_a_real_starts_plan_far_from_the_best_one_is_a_warning(gap, warn):
+    assert P.warns({"state": P.REAL, "gap": gap}) is warn
+    assert P.warns({"state": P.PASSED, "gap": gap}) is True

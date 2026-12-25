@@ -42,6 +42,13 @@ def summary(n, check: dict | None) -> dict | None:
     }
 
 
+def warns(plan: dict) -> bool:
+    """Whether a reader must know it before using the plan: made without real starts, or far or unknown from the
+    best one."""
+    gap = plan["gap"]
+    return plan["state"] != REAL or gap is None or gap > real_starts.COMPARE_ABOVE
+
+
 def _real(rec: dict, gap: float | None, eur: float | None) -> str:
     text = "Process units are planned with real starts and stops."
     if gap is None or eur is None:

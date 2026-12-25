@@ -15,6 +15,8 @@ solve a plan with process units
 
 - The user's own simulation, every solve of an Energy Hub study, the sensitivities and the comparison site of an investment case use the plan's method. A plan without a readable record of its method asks for a new run before anything is compared with it.
 - Costs closer than the plans' own gaps decide nothing: redundancy, levers, frontier knee, front, supply systems and the design map say so.
+- Results says on every tab how the plan was made, as a warning when it is without real starts. Before a study starts, the Run block and the Expert readiness say that it can take hours, with the number of plans.
+- An untouched MIP gap reads "Automatic" (0.01 % with process units, 1 % otherwise).
 - The study report says how the plan was made and how far it is from the best one. An investment case says how far the gaps can move its NPV, whether that reaches past zero, and which process unit the site as it stands does not run, when and why. After a plan without real starts its comparison site gets the start and stop check.
 - Prices leave out the cost of starting a unit, and of one more unit bought in whole numbers; the Prices tab and the hydrogen and ammonia cost notes say that. If the second solve costs more than the first, no prices are shown. No cash line of an investment case is priced at these prices.
 - New switch in Solver settings, "Plan process units with real starts and stops", on by default. Off gives the old method.
@@ -56,6 +58,7 @@ Measured on four cores. On the concentrator the finer gap costs an hour and find
 
 ## Evidence
 
+- Pictures from the real app on the ammonia template: `.scratch/real-starts/shots/`.
 - **Before:** the ammonia plan runs its synthesis below the minimum load in some hours and costs 124.5 million EUR.
   **After:** it runs at or above its minimum load or not at all, and costs 126.6 million EUR. `test_a_unit_below_its_minimum_stays_off_and_the_relaxed_method_is_a_setting` shows both on a small site.
 - Pre-push check passes on 37a6d666 (two long backend steps were cut at 10 minutes without a failure).

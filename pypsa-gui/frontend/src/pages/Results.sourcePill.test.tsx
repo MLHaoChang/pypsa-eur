@@ -76,15 +76,13 @@ describe('the Results header names the solve (template-e2e 58)', () => {
     expect((await screen.findByTestId('results-wear-unreadable')).textContent).toContain('leave the wear out. Solve again')
   })
 
-  it.each([
-    ['real_starts', false], ['passed', true], ['flagged', true], ['not_verified', true],
-  ])('says how the plan of process units was made (%s), as a warning without real starts', async (state, warns) => {
+  it.each([true, false])('says how the plan of process units was made, in the warning colour when it asks for one (%s)', async warn => {
     status.current = { running: false, status: 'idle', condition: null, objective: 7.7e6, solve_time: null }
-    decomposition.current = { n_objective: 7.7e6, served_from: 'live', process_plan: { state, text: 'How it was planned.' } }
+    decomposition.current = { n_objective: 7.7e6, served_from: 'live', process_plan: { warn, text: 'How it was planned.' } }
     await renderResults()
     const line = await screen.findByTestId('results-process-plan')
     expect(line.textContent).toBe('How it was planned.')
-    expect(line.className.includes('text-warn')).toBe(warns)
+    expect(line.className.includes('text-warn')).toBe(warn)
   })
 
   // template-e2e 51 (UX ask): a solve running, started here or elsewhere, reads as running, not "not run yet".

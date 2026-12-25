@@ -972,7 +972,7 @@ export default function Results() {
       )}
       {!discussedRun && decomposition?.process_plan && (
         <p role="status" data-testid="results-process-plan" className={`shrink-0 border-b border-border px-3 py-1.5 text-[11px] ${
-          decomposition.process_plan.state === 'real_starts' ? 'text-muted' : 'bg-warn/5 text-warn'}`}>
+          decomposition.process_plan.warn ? 'bg-warn/5 text-warn' : 'text-muted'}`}>
           {decomposition.process_plan.text}
         </p>
       )}

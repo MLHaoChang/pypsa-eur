@@ -593,6 +593,15 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.queryByTestId('eh-report-process-plan')).toBeNull()
   })
 
+  it.each([[0.02, 'text-muted'], [0.16, 'text-warn'], [null, 'text-warn']])('warns when the plan is far or unknown from the best one (%s)', async (gap, tone) => {
+    const process_plan = { state: 'real_starts', gap, gap_eur: null, text: 'Process units are planned with real starts and stops.' }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report: { ...REPORT, process_plan },
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-process-plan')).className).toContain(tone)
+  })
+
   it('says beside the cost how far a plan with real starts can be from the best one', async () => {
     const process_plan = { state: 'real_starts', gap: 8.04e-4, gap_eur: 101_200, text: 'Process units are planned with real starts and stops.' }
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({

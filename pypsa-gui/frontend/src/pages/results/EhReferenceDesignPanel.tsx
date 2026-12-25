@@ -1841,7 +1841,7 @@ export function EhReferenceDesignPanel() {
               <PipelineTable stages={report.pipeline?.stages ?? []} />
 
               {report.process_plan?.state === 'real_starts' && (
-                <p className="text-[10px] text-muted" data-testid="eh-report-process-plan">{report.process_plan.text}</p>
+                <p className={`text-[10px] ${(report.process_plan.gap ?? 1) > 0.02 ? 'text-warn' : 'text-muted'}`} data-testid="eh-report-process-plan">{report.process_plan.text}</p>
               )}
               {!report.process_plan && report.tea?.lcoa_eur_per_t != null && (
                 <p className="text-[10px] text-muted" data-testid="eh-report-process-plan">

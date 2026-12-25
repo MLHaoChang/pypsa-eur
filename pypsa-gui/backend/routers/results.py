@@ -642,10 +642,10 @@ def get_objective_decomposition():
     out["cost_before_shortfall_eur"] = None if run is None else cost_before_shortfall(n, captured)
     out["cost_before_shortfall_out_of_date"] = old_shortfall_capture(n, captured)
     if run is not None:
-        from services.adequacy.process_plan import summary
+        from services.adequacy.process_plan import summary, warns
 
         if plan := summary(n, run.state.get("last_process_uc_check")):
-            out["process_plan"] = {"state": plan["state"], "text": plan["text"]}
+            out["process_plan"] = {"text": plan["text"], "warn": warns(plan)}
     return out
 
 
