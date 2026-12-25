@@ -96,7 +96,7 @@ import pandas as pd
 
 from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.frequency import kept_note, network_frequency
-from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, stated_demands
+from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, refuse_unusable_demand, stated_demands
 from gridspine.schema.campus import (
     P_TOL_MW,
     PCC_TIE_OPEN,
@@ -112,6 +112,7 @@ from gridspine.schema.island import ffr_sizing, preset_block, validate_unit_isla
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.sources import ASSUMED, CALCULATED, PROJECT, RESULT
 from gridspine.static.campus_sc import default_lv_rating
+from gridspine.static.motor_start import START_METHODS
 
 #: Power factor a transformer is sized at, from the MW the expansion chose.
 SIZING_PF = 0.95
@@ -323,6 +324,17 @@ def _name_small(p, what, skipped):
     """Name an asset drafted below ``SMALL_MW``: meant, or left over by the solver."""
     if p < SMALL_MW:
         skipped.append(f"{what} is in the draft at {p * 1e3:g} kW: check whether it is meant")
+
+
+def _motor(links, lname) -> dict:
+    """The largest motor a process unit's Link states, as a campus load has it
+    (E2-06); empty where the rating or the start method is missing."""
+    kw, own = (pd.to_numeric(links[c].get(lname), errors="coerce") if c in links else math.nan
+               for c in ("motor_kw", "i_start_pu"))
+    method = str(links["start_method"].get(lname)) if "start_method" in links else ""
+    if not 0 < kw < math.inf or method not in START_METHODS:
+        return {}
+    return {"motor_kw": _t(kw), "start_method": method, **({"i_start_pu": _t(own)} if 0 < own < math.inf else {})}
 
 
 def _standard_mva(s):
@@ -643,7 +655,7 @@ def _peak_load(n, lname, skipped) -> float:
     except (TypeError, ValueError):
         p_set = n.loads_t.p_set
         peak = float(p_set[lname].max() if lname in p_set.columns else n.loads.at[lname, "p_set"])
-        skipped.append(f"load {lname}: its solved power cannot be read; rated at its set point, {peak:.1f} MW")
+        skipped.append(f"load {lname}: in the draft at its set point, {peak:.1f} MW, because its solved power cannot be read")
         return peak
 
 
@@ -915,9 +927,11 @@ def _branches(n, campus) -> dict:
     """``{id: the project Links it is}`` of the campus file's cables and
     transformers. One without a project name (a file written by hand), or
     whose name the project does not have, may be any Link between the same two
-    buses that no other element names. When its buses carry no project name
-    either, two such elements between the same two campus buses may be any two
-    opposite Links that no element of the file stands for."""
+    buses that no other element names. Its project buses are those its campus
+    buses name, or else those of an element with a project name between the
+    same two campus buses. Without either, two such elements between the same
+    two campus buses may be any two opposite Links that no element of the file
+    stands for."""
     c, links = campus["campus"], n.links
     elements = {str(eid): (e, e.get(a), e.get(b)) for section, a, b in
                 (("transformers", "hv_bus", "lv_bus"), ("cables", "from_bus", "to_bus"))
@@ -933,14 +947,23 @@ def _branches(n, campus) -> dict:
         if x not in named:
             between.setdefault(frozenset(ends), []).append(x)
     between = {ends: tuple(names) for ends, names in between.items()}
+    joins = dict(zip(links.index, map(frozenset, zip(links["bus0"], links["bus1"]))))
+    beside = {}                       # {the two campus buses: the project buses of the named elements between them}
+    for eid, (_, a, b) in elements.items():
+        beside.setdefault(frozenset((str(a), str(b))), set()).update(joins[x] for x in out[eid])
+    at = {x: i for i, x in enumerate(links.index)}
+    beside = {pair: tuple(sorted((x for ends in known for x in between.get(ends, ())), key=at.get))
+              for pair, known in beside.items() if known}
     unplaced = {}                     # {the two campus buses: the elements whose project buses are not both known}
     for eid, (e, a, b) in elements.items():
         if project.isdisjoint(links_of(e)):
-            ends = {bus.get(str(a)), bus.get(str(b))}
+            pair, ends = frozenset((str(a), str(b))), {bus.get(str(a)), bus.get(str(b))}
             if ends <= set(n.buses.index):
                 out[eid] = between.get(frozenset(ends), ())
+            elif pair in beside:
+                out[eid] = beside[pair]
             else:
-                unplaced.setdefault(frozenset((str(a), str(b))), []).append(eid)
+                unplaced.setdefault(pair, []).append(eid)
     placed = {x for names in set(out.values()) for x in names}
     free = {x: _direction(n, x) for x in links.index
             if x not in placed and not _switched_off(links, x) and _rating(links, x) > P_TOL_MW
@@ -1214,7 +1237,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         elif in0:
             (eid,) = ids([lname])
             spec["units"][eid] = {"kind": "load", "bus": bus_ids[b0], "pypsa_name": lname,
-                                  "p_mw": _t(p, _sized(links, lname)), "pf": _t(LOAD_PF)}
+                                  "p_mw": _t(p, _sized(links, lname)), "pf": _t(LOAD_PF), **_motor(links, lname)}
         elif in1:
             (eid,) = ids([lname])
             pypsa_ids[lname] = [eid]
@@ -1301,6 +1324,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         spec["units"][eid] = _storage_unit(su, sname, bus_ids[bus], p, island)
 
     loads = n.loads
+    refuse_unusable_demand(n)
     stated_q = stated_demands(n)
     for lname in _in_service(loads, "load", skipped):
         if tree is not None and lname in tree.loads.values():

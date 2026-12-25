@@ -463,7 +463,7 @@ def stage_reference(campus, stages) -> list:
     bus, vn_kv, _ = pcc_data(campus)
     rows = []
     for stage, installed in (stages or {}).items():
-        fl = campus_fault_levels(campus, set(installed)).set_index("bus")
+        fl = campus_fault_levels(campus, set(installed), motors=False).set_index("bus")
         ik_max, ik_min = (
             float(fl.at[bus, "ikss_max_ka"]),
             float(fl.at[bus, "ikss_min_ka"]),
@@ -619,6 +619,7 @@ def write_emt_pack(
     chain_fingerprint=None,
     chain_stage=None,
     playback=None,
+    corrected=False,
 ) -> EmtPack:
     """
     Write the EMT pack into ``outdir``.
@@ -642,7 +643,8 @@ def write_emt_pack(
     ``model_set_id`` is. ``playback``
     (an ``emt_playback.Playback``) adds the sub-second load windows
     (``playback/*.csv``), or, with no window, the reason in
-    ``to_be_supplied.csv``.
+    ``to_be_supplied.csv``. ``corrected``: the study's reactive dispatch of the
+    hour is on the network, so its Q and steps are written, not listed as missing.
     """
     refuse_built(campus)
     cited = chain_record("EMT pack", chain_fingerprint, chain_stage)
@@ -729,10 +731,12 @@ def write_emt_pack(
         texts[README] += f"\nCable resistance: {r_note}.\n"
     supply += sheet_gaps.to_dict("records")
     if network:
-        net_texts, net_gaps = NET.network_texts(campus.net, campus.windings, hour=True)
+        net_texts, net_gaps = NET.network_texts(
+            campus.net, campus.windings, hour=not corrected
+        )
         texts.update(net_texts)
         supply += net_gaps
-        texts[README] += NET.readme_note(chain_stage)
+        texts[README] += NET.readme_note(chain_stage, corrected)
     elif cited:
         texts[README] += f"\n{NET.tied_to(chain_stage)}\n"
     if playback is not None:
@@ -791,6 +795,7 @@ def bundle_emt_pack(
     chain_fingerprint=None,
     chain_stage=None,
     playback=None,
+    corrected=False,
 ) -> dict:
     """
     The EMT pack inside a campus bundle (``<bundle>/emt/``), for its manifest.
@@ -801,7 +806,7 @@ def bundle_emt_pack(
     (any :class:`ContractError`, e.g. R/X = 0 at the PCC or a workbook field
     with no unit), so the PSS/E bundle is still written and the refusal is
     recorded, not dropped. Any other exception propagates. ``ratings``
-    (GC-28), the study-chain record and ``playback`` (DC 50) are passed to
+    (GC-28), the study-chain record, ``playback`` (DC 50) and ``corrected`` are passed to
     :func:`write_emt_pack`, which also writes the network at this hour.
     """
     refuse_built(campus)
@@ -818,6 +823,7 @@ def bundle_emt_pack(
             chain_fingerprint=chain_fingerprint,
             chain_stage=chain_stage,
             playback=playback,
+            corrected=corrected,
         )
     except ContractError as e:  # EmtPackError and the workbook's refusals
         return {"not_written": str(e)}

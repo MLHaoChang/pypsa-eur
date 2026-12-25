@@ -13,6 +13,9 @@ _PLAIN = {
     "baseline_island_rows_relaxed": "The site as it stands cannot meet the island requirements "
                                     "without the new builds, so it is compared without them: "
                                     "the island capability is part of what the investment buys.",
+    "critical_loads_differ": "The electrical model and the reliability study don't mark the same "
+                             "loads as critical: {a}. The value per MWh of critical load uses "
+                             "the reliability study's marks. Mark the same loads in both.",
     "counterfactual_baseline_unserved": "The site as it stands today cannot serve {a} "
                                         "without the new builds, and no reference purchase "
                                         "prices it: the comparison is not established.",

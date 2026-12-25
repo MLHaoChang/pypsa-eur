@@ -531,18 +531,84 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     assert ce.get_state(hub)["stale"]
 
 
-@pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
-@pytest.mark.parametrize("text, stale", [
-    ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
-def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
-    from gridspine.static.frequency import RUNNING_RULE
+def _summary(text):
+    """A run's summary with ``text``'s rules and the others as they are now; any other ``text`` as it stands."""
+    from gridspine.static.every_hour import HOURS_RULE
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
+    from gridspine.static.island_sc import FAULT_RULE
 
+    now = {"running_rule": RUNNING_RULE, "fault_rule": FAULT_RULE, "event_rule": EVENT_RULE, "hours_rule": HOURS_RULE}
+    if "_rule" not in text:
+        return text
+    return json.dumps({**now, **{k: now[k] if v == "%s" else v for k, v in json.loads(text).items()}})
+
+
+@pytest.mark.parametrize("name, text, stale", [
+    (ce.cs.FREQ_SUMMARY_JSON, '{"hours_rule": null}', True),          # judged at the critical hours only
+    (ce.cs.ISLAND_STATIC_SUMMARY_JSON, '{"hours_rule": null}', False),  # its own hours, its own mark
+    *((name, text, stale) for name in (ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON) for text, stale in (
+        ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)))])
+def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
     ce.draft(hub)
     ce.run(hub, {"k": 1})
     assert not ce.get_state(hub)["stale"]
     path = ce.campus_dir(hub) / "run" / name
-    path.write_text(text.replace("%s", RUNNING_RULE))
+    path.write_text(_summary(text))
     assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("stored", [{}, {"event_rule": "older"}])
+def test_a_run_whose_frequency_events_were_judged_by_another_rule_is_stale(hub, stored):
+    from gridspine.static.frequency import RUNNING_RULE
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    run = ce.campus_dir(hub) / "run"
+    (run / ce.cs.ISLAND_STATIC_SUMMARY_JSON).write_text(_summary('{"running_rule": "%s"}'))
+    assert not ce.get_state(hub)["stale"]                     # the steady state has no events
+    (run / ce.cs.FREQ_SUMMARY_JSON).write_text(json.dumps({"running_rule": RUNNING_RULE, **stored}))
+    assert ce.get_state(hub)["stale"]
+
+
+@pytest.mark.parametrize("text, stale", [
+    ('{"fault_rule": "%s"}', False), ('{"fault_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+def test_a_run_whose_island_fault_currents_were_calculated_another_way_is_stale(hub, text, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.ISLAND_STATIC_SUMMARY_JSON
+    path.write_text(_summary(text))
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+def test_a_fault_level_table_without_the_high_end_of_the_motors_is_stale(hub):
+    """Its passes were given on the stated motors alone (MOTOR-RANGE-1)."""
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.SHORT_CIRCUIT_CSV
+    pd.read_csv(path).drop(columns=["ikss_max_high_ka", "ip_max_high_ka"]).to_csv(path, index=False)
+    assert ce.get_state(hub)["stale"]
+
+
+@pytest.mark.parametrize("kv, old_table, stale", [
+    (0.4, True, True), (1.0, True, True), (20.0, True, False), (0.4, False, False)])
+def test_a_run_with_the_earlier_minimum_at_low_voltage_is_stale(hub, kv, old_table, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    path = ce.campus_dir(hub) / "run" / ce.cs.SHORT_CIRCUIT_CSV
+    table = pd.read_csv(path)
+    assert "ikss_min_end_ka" in table and not ce.get_state(hub)["stale"]
+    table.loc[0, "vn_kv"] = kv
+    (table.drop(columns="ikss_min_end_ka") if old_table else table).to_csv(path, index=False)
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("text", ["", "bus\nA\n", "vn_kv\nlow\n"])
+def test_a_fault_table_that_cannot_be_read_counts_as_the_earlier_minimum(tmp_path, text):
+    assert ce._low_voltage_pins(tmp_path) == []
+    (tmp_path / ce.cs.SHORT_CIRCUIT_CSV).write_text(text)
+    assert ce.pin_stale("low-voltage-test", ce._low_voltage_pins(tmp_path))
 
 
 @pytest.mark.parametrize("settings, match", [
@@ -550,6 +616,10 @@ def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(
     ({"pf": 1.5}, "pf"),
     ({"margin": -0.1}, "margin"),
     ({"profile": "nowhere"}, "nowhere"),
+    ({"cable_derating": 0}, "cable_derating"),
+    ({"cable_derating": 80}, "cable_derating"),
+    ({"cable_derating": True}, "cable_derating"),
+    ({"cable_derating": "0.8"}, "cable_derating"),
 ])
 def test_bad_settings_are_refused(hub, settings, match):
     ce.draft(hub)
@@ -778,6 +848,55 @@ def test_who_moves_the_pcc_taps_reaches_the_engine_and_is_saved_with_the_setting
         ce.run(hub, {"k": 1, "pcc_tap_control": "operator"})
     assert e.value.status_code == 422 and "pcc_tap_control" in e.value.detail
     assert seen == ["campus", "grid_operator"]
+
+
+def test_the_usable_cable_current_reaches_both_tools_and_is_saved_with_the_settings(hub, monkeypatch):
+    """CABLE-80-1: one share for the investment and the equipment schedule, 80 % unless the user types another."""
+    from services import equipment_schedule
+
+    assert ce.DEFAULTS["cable_derating"] == ce.cs.CableAssumptions().derating == 0.8
+    ce.draft(hub)
+    seen = []
+    for name in ("invest_campus", "rate_campus"):
+        real = getattr(ce.cs, name)
+        monkeypatch.setattr(ce.cs, name, lambda *a, _n=name, _r=real, **kw: seen.append((_n, kw["cables"].derating)) or _r(*a, **kw))
+
+    def shown():
+        rows = equipment_schedule.for_project(hub)["assumptions"]
+        return next((a["value"], a["unit"], a["source"]) for a in rows if a["name"] == "derating")
+
+    assert ce.run(hub, {"k": 1})["settings"]["cable_derating"] == 0.8
+    assert shown() == (80.0, "% of rated", "assumed")
+    assert ce.run(hub, {"k": 1, "cable_derating": 0.7})["settings"]["cable_derating"] == 0.7
+    assert shown() == (70.0, "% of rated", "declared")
+    assert sorted(seen) == [("invest_campus", 0.7), ("invest_campus", 0.8), ("rate_campus", 0.7), ("rate_campus", 0.8)]
+
+
+def test_a_study_that_bought_a_cable_at_its_full_current_is_out_of_date(hub):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    d = ce.campus_dir(hub)
+    saved = d / ce.SETTINGS_FILE
+    old = {k: v for k, v in json.loads(saved.read_text()).items() if k != "cable_derating"}
+    path = d / "run" / ce.cs.INVESTMENT_CSV
+    bought = pd.read_csv(path)
+    saved.write_text(json.dumps(old))
+    assert not ce._stale(hub, d)                          # it bought no cable: nothing changes for it
+    bought.loc[0, ["kind", "status"]] = ["cable", "unresolved"]
+    bought.to_csv(path, index=False)
+    assert not ce._stale(hub, d)
+    bought.loc[0, "status"] = "chosen"
+    bought.to_csv(path, index=False)
+    assert ce._stale(hub, d)
+    chosen = ce._settings({"k": 1, "cable_derating": 1.0}, ce.profiles(hub), hub)
+    assert chosen["cable_derating"] == 1.0
+    saved.write_text(json.dumps(chosen))                            # chosen by the user: up to date
+    assert not ce._stale(hub, d)
+    saved.write_text(json.dumps(old))
+    path.unlink()                                                   # sized without an investment
+    assert not ce._stale(hub, d)
+    saved.unlink()
+    assert not ce._stale(hub, d)
 
 
 def test_the_hours_that_moved_a_tap_are_counted_once_each():
@@ -1403,7 +1522,8 @@ def purchase_rows():
 
 import hashlib
 
-CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash"]
+CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash",
+                   "voltage_kv", "only_plant"]
 META_FIELDS = {"need", "library_id", "units", "length_km", "currency", "price_year", "provenance", "illustrative",
                "study_method", "action", "purchase", "lineage", "replaces", "service_to", "commissioned_source",
                "stands_for"}
@@ -1424,6 +1544,7 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
         "name": "campus:TR_132_33_63#1", "kind": "transformer", "basis": "lump", "quantity": 2.0,
         "parts": [{"name": "investment", "upfront_per_unit": 1_652_200.0, "lifetime": 40.0, "fom_share": 0.015}],
         "build_year": 2030, "source": "campus_study", "source_hash": digest,
+        "voltage_kv": None, "only_plant": False,
         "meta": {"need": "transformer GRID_IMPORT", "library_id": "TR_132_33_63", "units": 2, "length_km": None,
                  "currency": "EUR", "price_year": 2025, "provenance": "literature", "illustrative": False,
                  "study_method": "least_cost",
@@ -1431,6 +1552,12 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
                  # nor the purchase columns of plan C14: one first purchase, no lineage
                  "purchase": 1, "lineage": None, "replaces": None, "service_to": None, "commissioned_source": None,
                  "stands_for": []}}                       # a run without its campus file names no element
+
+
+def test_a_cable_names_its_voltage_and_nothing_else_does(hub):
+    fake_investment(hub, purchase_rows())
+    kv = {a["kind"]: a["voltage_kv"] for a in ce.extra_owner_assets(hub)}
+    assert kv.pop("cable") == 33.0 and set(kv.values()) == {None}
 
 
 def test_the_top_level_keys_are_exactly_the_contract_fields_and_meta(hub):

@@ -40,7 +40,15 @@ export function staleKindsSentence(kinds: string[]): string {
   return `${kindList(kinds)} results are older than the inputs.`
 }
 
-/** "Optimisation results came with the project and were not checked against its inputs. Run to check them." */
-export function uncheckedKindsSentence(kinds: string[]): string {
+/** Why the optimisation could not be checked, when its own record falls short (`results.unchecked_reason`). */
+export function useUncheckedReason(): string | null {
+  const { flow } = useProjectFlow()
+  return flow?.sections.find(s => s.section === 'results')?.unchecked_reason ?? null
+}
+
+/** "Optimisation results came with the project and were not checked against its inputs. Run to check them.",
+ *  or the reason the last run gives. */
+export function uncheckedKindsSentence(kinds: string[], reason: string | null = null): string {
+  if (reason) return `Out of date: ${reason}. Run again.`
   return `${kindList(kinds)} results came with the project and were not checked against its inputs. Run to check them.`
 }

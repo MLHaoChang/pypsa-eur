@@ -60,7 +60,7 @@ def tr(i, s, capex, vk=12.0, life=40, opex=0.01, vector_group=None, tap=None):
 
 
 def cable(i, max_i, per_km, r=0.1, x=0.1, c=300.0):
-    return {"id": i, "vn_kv": t(20.0), "cross_section_mm2": t(100.0), "r_ohm_per_km": t(r),
+    return {"id": i, "vn_kv": t(20.0), "cross_section_mm2": t(400.0), "r_ohm_per_km": t(r),
             "x_ohm_per_km": t(x), "c_nf_per_km": t(c), "max_i_ka": t(max_i), "capex_eur_per_km": t(per_km),
             "opex_frac": t(0.005), "lifetime_a": t(40)}
 
@@ -304,15 +304,16 @@ def test_a_library_with_no_adequate_candidate_gives_an_unresolved_need_with_a_re
 
 def test_an_overloaded_cable_gets_the_cheapest_section_or_parallel_runs_that_carry_it(tmp_path):
     spec = campus_spec()                                  # CB1: 1.2 kA, loaded about 110 % at H7
+    spec["campus"]["units"]["DC_LOAD"]["motors_total_kw"] = t(0.0)      # by the current alone; motors: test_cable_rule
     i_worst = float(solve_direct(H7, [(40.0, 12.0)] * 2, lv_kv=21.0, cable_max_i=1.2).res_line.at[0, "i_ka"])
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
-                  cables=[cable("C240", 0.6, 100e3), cable("C400", 0.8, 150e3), cable("C630", 1.0, 200e3)])
+                  cables=[cable("C240", 0.6, 100e3), cable("C400", 0.8, 150e3), cable("C630", 1.05, 200e3)])
     table, sel = hourly((2030, 7, H7, {}))
     out = select_assets(spec, table, sel, lib, WIDE, PROFILE, SizingCriteria(margin=0.2))
-    # by hand: runs x max_i >= i_worst x 1.2, cheapest per km x 2 km x runs
+    # by hand: runs x max_i x 0.8 (as laid) >= i_worst x 1.2, cheapest per km x 2 km x runs
     options = [(n * per_km, i, n) for i, (imax, per_km) in {"C240": (0.6, 100e3), "C400": (0.8, 150e3),
-                                                             "C630": (1.0, 200e3)}.items()
-               for n in (1, 2, 3) if n * imax >= i_worst * 1.2]
+                                                             "C630": (1.05, 200e3)}.items()
+               for n in (1, 2, 3) if n * imax * 0.8 >= i_worst * 1.2]
     _, best_id, best_n = min(options)
     got = row(out, "cable CB1")
     assert (got["library_id"], got["units"], got["length_km"]) == (best_id, best_n, 2.0)
@@ -320,7 +321,7 @@ def test_an_overloaded_cable_gets_the_cheapest_section_or_parallel_runs_that_car
     assert got["capex_eur"] == pytest.approx(capex)
     assert got["annualised_eur_per_a"] == pytest.approx(capex * (crf(RATE, 40) + 0.005))
     cb = out["spec"]["campus"]["cables"]["CB1"]
-    assert cb["parallel"] == best_n and cb["max_i_ka"]["value"] == dict(C240=0.6, C400=0.8, C630=1.0)[best_id]
+    assert cb["parallel"] == best_n and cb["max_i_ka"]["value"] == 0.8 * dict(C240=0.6, C400=0.8, C630=1.05)[best_id]
     comp = out["compliance"].set_index("check")
     assert comp.at["cable_loading", "status_as_is"] == "fail"
     assert comp.at["cable_loading", "status_with_measures"] == "pass"
@@ -359,7 +360,9 @@ def test_switchgear_is_the_cheapest_rating_that_withstands_the_re_solved_fault_l
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
                   switchgear=[sg(i, 20.0, ik, capex) for i, (ik, capex) in ratings.items()])
     table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
-    out = select_assets(wide_cable_spec(), table, sel, lib, WIDE, PROFILE)
+    spec = wide_cable_spec()
+    spec["campus"]["units"]["DC_LOAD"]["motors_total_kw"] = t(0.0)             # its motors: the next test
+    out = select_assets(spec, table, sel, lib, WIDE, PROFILE)
     before, after = fault_direct([(40.0, 12.0)] * 2, 21.0), fault_direct([(63.0, 12.0)] * 2, 20.0)
     holds = lambda ik, ip, r: ik <= r and ip <= 2.5 * r
     for bus, bays in (("MV1", 5), ("MV2", 3)):
@@ -377,6 +380,33 @@ def test_switchgear_is_the_cheapest_rating_that_withstands_the_re_solved_fault_l
     assert comp_.at["switchgear", "status_as_is"] == "not_rated"
     assert comp_.at["switchgear", "status_with_measures"] == "not_rated"  # the PCC stays unrated
     assert "MV1" not in comp_.at["switchgear", "detail_with_measures"]
+
+
+@pytest.mark.parametrize("total", [None, 0.0])
+def test_new_switchgear_is_bought_for_the_whole_load_as_motors_and_a_given_rating_only_when_it_fails(tmp_path, total):
+    """MOTOR-RANGE-1: MV2 has no rating, so the study buys one that passes at both ends, and names the cheaper one the
+    stated motors alone would need. MV1's rating lies between the two ends: it is not decided and nothing is bought."""
+    ratings = {"SG25": (25.0, 12e3), "SG31": (31.5, 15e3), "SG40": (40.0, 20e3)}
+    lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
+                  switchgear=[sg(i, 20.0, ik, capex) for i, (ik, capex) in ratings.items()])
+    table, sel = hourly((2030, 7, {**H7, "DC_LOAD": -20.0}, {}))
+    spec = wide_cable_spec()
+    if total is not None:
+        spec["campus"]["units"]["DC_LOAD"]["motors_total_kw"] = t(total)
+    spec["campus"]["buses"]["MV1"]["ik_rated_ka"] = t(29.0, "datasheet")               # 28.3 kA, or 36.7 kA with motors
+    out = select_assets(spec, table, sel, lib, WIDE, PROFILE)
+    bought = row(out, "switchgear MV2")
+    comp_ = out["compliance"].set_index("check")
+    assert "switchgear MV1" not in set(out["investment"]["need"])
+    if total is None:
+        assert "with the stated motors alone 25 kA would do, EUR 9,000 less" in bought["reason"]
+        assert "total motor power" in bought["reason"] and bought["library_id"] == "SG31"
+        assert comp_.at["switchgear", "status_with_measures"] == "not_decided"
+        assert comp_.at["switchgear", "detail_with_measures"].startswith("MV1: not decided: ")
+    else:
+        assert bought["library_id"] == "SG25" and bought["reason"] == ""
+        assert comp_.at["switchgear", "status_with_measures"] == "not_rated"   # the PCC has none
+    assert not any(u["need"].startswith("switchgear") for u in out["unresolved"])
 
 
 def test_a_rated_bus_whose_rating_holds_is_not_a_need(tmp_path):

@@ -1,0 +1,6 @@
+{"limitations": [
+ {"method": "GET", "path": "/api/simulation/unit_size/{component}/{name}", "reason": "held-by-spec",
+  "issue": ".scratch/expert-catalogue/issues/14-exp-cat-04-follow-ups.md"},
+ {"method": "PUT", "path": "/api/simulation/unit_size/{component}/{name}", "reason": "held-by-spec",
+  "issue": ".scratch/expert-catalogue/issues/14-exp-cat-04-follow-ups.md"}
+]}

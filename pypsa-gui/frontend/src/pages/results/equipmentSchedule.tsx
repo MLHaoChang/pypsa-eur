@@ -37,11 +37,13 @@ export const FLAG_WORDS: Record<EquipmentFlag, { warn: boolean; words: (r: Equip
       ? `Declared ${withUnit(r.declared_rating, r.declared_unit ?? r.unit)} is below the chosen ${withUnit(r.rating, r.unit)}`
       : 'The declared rating is below the chosen one'),
   },
+  motors_not_decided: { warn: true, words: () => 'Not decided: the declared rating is enough for the stated motors, not if the whole load is motors' },
   beyond_ladder: { warn: true, words: () => 'Above the largest standard rating' },
   no_library_cable: { warn: true, words: () => 'No cable in the library is large enough' },
   not_evaluated: { warn: false, words: () => 'Not evaluated: no fault level was computed here' },
   not_rated: { warn: false, words: () => 'Not rated: no load flow reached this cable' },
   withstand_not_evaluated: { warn: false, words: () => 'Short-circuit withstand not evaluated' },
+  not_judged: { warn: false, words: () => 'One connection or two: not stated' },
   partly_evaluated: { warn: false, words: () => 'Rated on the periods with a fault level only' },
 }
 
@@ -133,8 +135,9 @@ export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** The Rating cell's words when there is no figure. */
 export function missingRating(r: EquipmentScheduleRow): string {
-  if (r.source === 'not sized') return 'Not sized yet'
   const flags = flagsOf(r)
+  if (flags.includes('not_judged')) return 'Not judged'
+  if (r.source === 'not sized') return 'Not sized yet'
   if (flags.includes('beyond_ladder') || flags.includes('no_library_cable')) return 'None large enough'
   return flags.includes('not_rated') ? 'Not rated' : 'Not evaluated'
 }

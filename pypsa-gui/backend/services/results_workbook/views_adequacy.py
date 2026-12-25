@@ -268,7 +268,8 @@ def _fmea(run) -> ViewData | None:
     # ValueError is the route's 422: it reaches About as an error.
     # template-e2e 24: the study's own rows while it is the newest source, as the app shows them.
     p = build_fmea_modes_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
-                                 get_lock=get_lock, **study_fmea_args(state))
+                                 get_lock=get_lock, project_dir=_run_project_dir(run),
+                                 **study_fmea_args(state))
     fmeca_table, fmeca_note = _fmeca(run, state, get_lock)
     if p is None:  # the route's 204: no failure mode from any source
         # DC chain 16: the FMECA reads the RBD, not the failure modes, so a
@@ -341,7 +342,7 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     order and under its columns; a network with no RBD says why instead."""
     from services.adequacy import fmeca
     from services.adequacy.common_cause import CommonCauseError
-    from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
+    from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload, stage_lines
     from services.adequacy.ram_inputs import RamInputError, load_groups, maintenance_note
     # DC chain 72: the run's own project's common-cause groups, as GET /fmeca
     # reads them; a groups file or group the network refuses is a named note.
@@ -356,17 +357,22 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
             p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
                                     groups=groups)
     except FmecaRefusal as exc:
-        return None, f"FMECA: no reliability-block diagram for this network ({exc}).{mw_tail}"
+        return None, f"FMECA: no reliability-block diagram for this network. {exc.plain}{mw_tail}"
     except (CommonCauseError, RamInputError) as exc:
         return None, f"FMECA: not shown, the common-cause groups are refused ({exc}).{mw_tail}"
     frame = pd.DataFrame([fmeca.worksheet_cells(r) for r in p["rows"]],
                          columns=[label for _key, label in fmeca.COLUMNS])
+    stages = " ".join(f"{k}: {v}." for k, v in stage_lines(p))
+    if stages:
+        total = {m["mode_id"]: m["total_eur"] for m in p["damage_by_stage"]}
+        frame["Criticality over the plan (€)"] = [total[r["mode_id"]] for r in p["rows"]]
+        stages = f" {stages} {p['damage_text']}"
     return (Table("FMECA", "", frame, labels=6),
             "FMECA: the site's reliability-block diagram, one row per failure mode, ranked by "
             f"criticality (€ per year, {fmeca.CRITICALITY_BASIS_TEXT}: "
             f"{fmeca.CRITICALITY_FORMULA_TEXT}); a single point of failure is a minimal cut "
             "set of order 1" + (f"; cut sets above order {p['max_cut_order']} were left out"
-                            if p["truncated"] else "") + "." + mw_tail)
+                            if p["truncated"] else "") + "." + stages + mw_tail)
 
 
 _view("adequacy", "Adequacy", _adequacy)

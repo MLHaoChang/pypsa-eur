@@ -247,6 +247,21 @@ SETTINGS: tuple[Setting, ...] = (
     ),
     # The grid connection.
     Setting(
+        "Load",
+        _s(
+            "eh_critical",
+            "Critical load",
+            "This load must not be lost, wherever it is connected. Mark also what a critical "
+            "load cannot run without, such as the cooling of servers. Every load on a critical "
+            "bus counts as critical without this mark.",
+            kind="bool",
+        ),
+        "reliability",
+        {F.ADEQUACY: "uses", F.FINANCE: "uses"},
+        default=False,
+        eh_kind="bool",
+    ),
+    Setting(
         "connection",
         _s(
             "poc_xr",
@@ -754,6 +769,20 @@ SETTINGS: tuple[Setting, ...] = (
         # `patch` bodies, which stay gap lines until the sidecar is typed.
     ),
     Setting(
+        "grid_study",
+        _s(
+            "cable_derating",
+            "Usable cable current",
+            "The share of a library cable's rated current the campus study may use, for how the cables are laid.",
+            share=True,
+            depth="advanced",
+        ),
+        "electrical",
+        {F.LOAD_FLOW: "uses"},
+        writes=(f"{CAMPUS_RUN} cable_derating",),
+        default=0.8,
+    ),
+    Setting(
         "grid_code",
         _s(
             "grid_code_profile",
@@ -962,7 +991,7 @@ NOT_OFFERED_SETTINGS: dict[str, str] = {
     f"{SOLVER_CONFIG} firm_power_k": "not offered yet: the firm-power N-k gets its control with the DC chain 20 results follow-up.",
     f"{SOLVER_CONFIG} firm_power_availability_target": "not offered yet: the firm-power availability target gets its control with the DC chain 20 results follow-up.",
     f"{SOLVER_CONFIG} firm_power_bess_duration_h": "not offered yet: the battery duration firm power credits gets its control with the DC chain 20 results follow-up.",
-    f"{SOLVER_CONFIG} firm_power_unit_mw": "not offered yet: the per-asset unit ratings for firm power get their control with the DC chain 20 results follow-up.",
+    f"{SOLVER_CONFIG} firm_power_unit_mw": "not a project setting: one size per asset, entered on the asset's own form (PUT /api/simulation/unit_size/{component}/{name}).",
     f"{SOLVER_CONFIG} design_goal": "not offered yet: the goal of the integrated design, a list of targets, gets its page with the integrated design.",
     # DC chain 31: matched by the `PATCH .../scenario` prefix, but not a project setting.
     "PATCH /api/projects/{name}/scenario-bundle/forks/{slot} *": "not a project setting: one scenario fork's overrides, edited in the scenario bundle manager (DC chain 31).",

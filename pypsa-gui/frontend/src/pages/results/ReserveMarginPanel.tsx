@@ -660,6 +660,13 @@ export function ReserveMarginPanel() {
               </div>
               <BatteryLine text={payload.battery_note} />
               <BatteryNote batteries={payload.batteries} unit="MW" />
+              {payload.store_batteries && payload.store_batteries.length > 0 && (
+                <p className="text-[10px] text-muted" data-testid="rm-store-batteries">
+                  {quoted(payload.store_batteries)} {payload.store_batteries.length === 1 ? 'is a battery' : 'are batteries'} drawn
+                  as a store with its own charger and discharger, so the reserve margin counts {payload.store_batteries.length === 1 ? 'it' : 'them'} as
+                  0 MW, also with an automatic control. The margin reads only batteries drawn as a storage unit.
+                </p>
+              )}
               {forNote && (
                 <p
                   className="inline-flex items-start gap-1 text-[10px] text-warn"

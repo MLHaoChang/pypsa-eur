@@ -24,7 +24,8 @@ check (``CHECKS``):
     applicable" from "forgotten".
 ``switchgear``
     Ik'' and peak against each rated bus (C4c). Buses without a rating make
-    the check ``not_rated``.
+    the check ``not_rated``. One that fails only when the whole load counts
+    as motors is ``not_decided``, never a pass (owner, MOTOR-RANGE-1).
 ``pcc_q_band``
     The PCC Q of every converged hour against the profile's P-dependent band
     (``q_capability_pq``), read at that hour's intact PCC P. A P outside the
@@ -97,7 +98,8 @@ from gridspine.schema.campus import quoted
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import CLOSED, OPEN
 from gridspine.static.campus_flow import SIZING_REASON, UNIT_RATINGS
-from gridspine.static.campus_sc import NOT_CLOSED, SHARE_UNKNOWN
+from gridspine.static.campus_sc import NOT_CLOSED, NOT_DECIDED, SHARE_UNKNOWN
+from gridspine.static.motor_fault import SETTLE
 from gridspine.static.switches import hours_without_result, named, never_supplied, position_text, unjudged
 from gridspine.templates.grid_codes import band_for, q_band_at
 
@@ -430,15 +432,30 @@ def _position(row) -> str:
     return f", {text}" if text else ""
 
 
+def _placed(row) -> str:
+    """The detail of a bus with its switch position behind the figures, before the motors."""
+    note = getattr(row, "motor_note", "")
+    before, sep, after = row.detail.partition(f". {note}") if isinstance(note, str) and note else (row.detail, "", "")
+    return before + _position(row) + sep + after
+
+
+def _ends(low, high) -> str:
+    """A current in kA, or both ends of the motors where they differ as shown."""
+    low, high = f"{low:.2f}", f"{high:.2f}"
+    return low if low == high else f"{low} to {high}"
+
+
 def _switch_fault_row(faults):
     """The ``switch_fault_level`` row: every switch that is closed with supply
     in some position against its rated short-time current and the peak that
-    goes with it. ``faults`` has one row per switch and period."""
+    goes with it. ``faults`` has one row per switch and period. A rating
+    between the two ends of the motors is ``not_decided``, as for a bus."""
     used = faults[faults["basis"] != NOT_CLOSED]
     idle = sorted(set(faults["switch"]) - set(used["switch"]))
     unrated = sorted(set(used.loc[used["rated_ka"].isna(), "switch"]))
     rated = used[used["rated_ka"].notna()]
-    no_verdict = rated["adequate"].isna()
+    between = rated["not_decided"].astype(bool)
+    no_verdict = rated["adequate"].isna() & ~between
     why = [f"Not judged: {named(unrated)} without a rated short-time current."] if unrated else []
     if no_verdict.any():
         why.append("Not judged: not every switch position is calculated.")
@@ -447,10 +464,14 @@ def _switch_fault_row(faults):
         return _unknown("switch_fault_level", "kA", EQUIPMENT_CLAUSE, "assumed",
                         " ".join([*why, *notes]) or "Not judged: this campus has no switch.")
     over = rated["adequate"].eq(False)
-    status = "fail" if over.any() else "unknown" if why else "pass"
+    status = "fail" if over.any() else "unknown" if why else "not_decided" if between.any() else "pass"
+    if between.any():
+        why.append(f"Not decided: {named(sorted(set(rated.loc[between, 'switch'])))} within the rating with the stated motors, "
+                   f"above it with everything that may be a motor. {SETTLE}.")
     among = rated[over] if over.any() else rated
     top = SimpleNamespace(**among.loc[among["utilisation"].idxmax()].to_dict())
-    text = f"“{top.switch}”: {top.ikss_max_ka:.2f} kA of {top.rated_ka:g} kA, peak {top.ip_max_ka:.2f} kA{_position(top)}"
+    text = f"“{top.switch}”: {_ends(top.ikss_max_ka, top.ikss_max_high_ka)} kA of {top.rated_ka:g} kA, "
+    text += f"peak {_ends(top.ip_max_ka, top.ip_max_high_ka)} kA{_position(top)}"
     if top.basis == SHARE_UNKNOWN:
         text += "; the full fault current of the bus is used, because its own share is not known"
     notes += ["the peak current when a switch closes onto a fault is not checked"]
@@ -720,28 +741,30 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     # switchgear
     rated = short_circuit[short_circuit["rated_ka"].notna()]
     unrated = short_circuit[short_circuit["rated_ka"].isna()]
-    # a rated bus without a verdict: no supply in any position, or positions that are not calculated
-    no_verdict = rated[rated["adequate"].isna()]
-    rated = rated[rated["adequate"].notna()]
-    if len(rated) and not all(_true(x) for x in rated["adequate"]):
+    # a rated bus without a verdict: between the two ends of the motors, its current is not known, no supply in any
+    # position, or positions that are not calculated (campus_sc.judge_range, position_fault_levels)
+    open_ = rated[rated["adequate"].isna()]
+    failing = [f"{r.bus}: {_placed(r)}" for r in rated.drop(open_.index).itertuples(index=False) if not _true(r.adequate)]
+    if failing:
         status = "fail"
-    elif len(no_verdict):
-        status = "unknown"
+    elif len(open_):
+        unknown = open_[~open_["detail"].astype(str).str.startswith(NOT_DECIDED)]
+        status = "unknown" if len(unknown) else "not_decided"
+        open_ = unknown if len(unknown) else open_
     elif len(unrated):
         status = "not_rated"
     else:
         status = "pass"
-    if short_circuit["ikss_max_ka"].isna().all():
-        k = short_circuit.index[0]
-    else:
-        k = short_circuit["ikss_max_ka"].idxmax()
-    failing = [f"{r.bus}: {r.detail}{_position(r)}" for r in rated.itertuples(index=False) if not _true(r.adequate)]
-    detail = "; ".join(failing) or "; ".join(f"{r.bus}: {r.detail}" for r in no_verdict.itertuples(index=False)) or (
+    k = short_circuit.index[0] if short_circuit["ikss_max_ka"].isna().all() else short_circuit["ikss_max_ka"].idxmax()
+    motors = short_circuit.at[k, "motor_note"] if "motor_note" in short_circuit else ""
+    motors = motors if isinstance(motors, str) else ""       # read back empty
+    detail = "; ".join(failing) or "; ".join(f"{r.bus}: {_placed(r)}" for r in open_.itertuples(index=False)) or (
         f"No rating for bus{'es' if unrated['bus'].nunique() > 1 else ''} {quoted(sorted(set(unrated['bus'])))}" if len(unrated)
         else f"every rated bus within its rating (worst bus {short_circuit.at[k, 'bus']}: "
              f"{float(short_circuit.at[k, 'rated_ka']):g} kA, source: "
              f"{short_circuit.at[k, 'rating_source'] if 'rating_source' in short_circuit else 'not recorded'}"
-             f"{_position(SimpleNamespace(**short_circuit.loc[k].to_dict()))})")
+             f"{_position(SimpleNamespace(**short_circuit.loc[k].to_dict()))})"
+             + (f". {motors}" if motors else ""))
     rows.append(_row("switchgear", status, status, float(short_circuit.at[k, "ikss_max_ka"]),
                      float(short_circuit.at[k, "rated_ka"]), "kA", (int(short_circuit.at[k, "period"]), None),
                      "equipment rating (IEC 62271-1 peak ratio, assumed)", "assumed", detail))

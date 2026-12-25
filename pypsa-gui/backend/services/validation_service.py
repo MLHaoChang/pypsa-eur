@@ -30,6 +30,7 @@ from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
 from services.solver import inactive_parts
 from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
+from services.solver.typed_topology import bus_controls
 
 inactive_parts.install()
 
@@ -421,7 +422,7 @@ def _check_pf(n) -> list[Issue]:
     # have multiple disconnected components it'll surface as a PyPSA error,
     # but the most common bug is "zero slacks anywhere" which we catch.
     if "control" in n.buses.columns:
-        slacks = n.buses[n.buses["control"].astype(str).str.lower() == "slack"]
+        slacks = n.buses[bus_controls(n).str.lower() == "slack"]
         if len(slacks) == 0 and len(n.buses) > 0:
             out.append(_err("pf_no_slack", "Bus", "",
                 "Non-linear PF needs at least one bus with control='Slack'."))
@@ -752,6 +753,20 @@ def _check_sclopf(n, cfg) -> list[Issue]:
         out.append(_err("sclopf_sizes_in_a_ring", "", "", refused))
     if by_the_hour := shut_by_the_hour(n, n.snapshots):
         out.append(_err("sclopf_shut_by_the_hour", "", "", hourly_opening_text(by_the_hour)))
+    # PyPSA works out where the power of a lost branch goes once per solve, from the grid of the last period in it.
+    from services.period_utils import branches_change
+    if getattr(cfg, "multi_investment_periods", False) and branches_change(n):
+        if getattr(cfg, "solve_strategy", "full") != "myopic":
+            out.append(_err("sclopf_grid_changes", "", "",
+                "N-1 security can't cover all investment periods in one solve when a line or transformer is in "
+                "service in some periods only: it would check every period with the grid of the last one. Choose "
+                "“Myopic foresight” in Solver settings, which solves period by period, or switch N-1 security off "
+                "under What the Run computes."))
+        elif getattr(cfg, "sclopf_scope", "horizon") != "current_period" and getattr(cfg, "lf_aggregate_future", False):
+            out.append(_err("sclopf_grid_changes", "", "",
+                "N-1 security can't look ahead to later investment periods when a line or transformer is in "
+                "service in some periods only: it would check this period with the grid of a later one. Set "
+                "“Contingency scope” to “Current period”, or switch off “Limited foresight”."))
     if len(outages) > 200:
         out.append(_warn("sclopf_large_contingency_set", "", "",
             f"N-1 security will check {len(outages)} contingencies. Each adds "
@@ -762,17 +777,19 @@ def _check_sclopf(n, cfg) -> list[Issue]:
     # If the user picked ALL passive branches, any radial subnet will have at
     # least one bridge whose outage islands part of the system → infeasible.
     try:
-        n.determine_network_topology()
-        for sn in n.sub_networks.obj:
-            n_buses = len(sn.buses())
-            n_branches = len(sn.branches())
-            if n_branches > 0 and n_branches <= n_buses - 1:
-                out.append(_warn("sclopf_radial_subnet", "", "",
-                    f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
-                    "looks radial — N-1 will island the network at some contingency "
-                    "and the LP will be infeasible there. Consider excluding radial "
-                    "branches from the outage set or adding redundancy."))
-                break
+        from services.adequacy.sweep import preserve_bus_topology
+        with preserve_bus_topology(n):  # E2-22: a check leaves the region labels and controls as typed
+            n.determine_network_topology()
+            for sn in n.sub_networks.obj:
+                n_buses = len(sn.buses())
+                n_branches = len(sn.branches())
+                if n_branches > 0 and n_branches <= n_buses - 1:
+                    out.append(_warn("sclopf_radial_subnet", "", "",
+                        f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
+                        "looks radial — N-1 will island the network at some contingency "
+                        "and the LP will be infeasible there. Consider excluding radial "
+                        "branches from the outage set or adding redundancy."))
+                    break
     except Exception:
         pass  # topology computation isn't critical; just skip the hint
     return out
@@ -1322,7 +1339,7 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
         if not n.generators.empty and "control" in n.generators.columns:
             gen_slack_count = int((n.generators["control"].astype(str).str.lower() == "slack").sum())
         if "control" in n.buses.columns:
-            bus_slack_count = int((n.buses["control"].astype(str).str.lower() == "slack").sum())
+            bus_slack_count = int((bus_controls(n).str.lower() == "slack").sum())
         if gen_slack_count == 0 and bus_slack_count == 0:
             out.append(_warn("stage2_no_explicit_slack", "", "",
                 "No generator or bus has control='Slack' and ac_pf_slack_bus is "
@@ -2693,7 +2710,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P)))),
+                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P, unreached=True)))),
             ))
 
     defaults = list(facts.get("carrier_default") or [])

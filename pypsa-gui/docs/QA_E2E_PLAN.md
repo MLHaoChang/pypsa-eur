@@ -469,7 +469,7 @@ are pinned by component tests that assert the words do not appear.
 ### S24 — Profile plus outage data: the engines, live (area 24)
 | id | Assertion |
 |----|-----------|
-| S24.1 | On 12a's two-farm fixture (100 MW flat load; gas1 80 MW q = 0.10; two identical 100 MW farms on the profile 0.05/0.15/0.35/0.45, one with q = 0.10 entered), `GET /results/copt` equals the **mixture computed independently in the suite** from the fixture's numbers alone — `LOLP_h = 0.1·(1 − S(r_h)) + 0.9·(1 − S(r_h − a_h))` over the gas1-only table — **2.78 h**, not the **0.44 h** the flat two-state treatment gave; `fleet.profile_units` names `wind_with_for`, `netted_beyond_cap` is empty, `must_take` counts the other farm from the walk, and `fidelity_note` names the unit and says the COPT *mixes* it |
+| S24.1 | On 12a's two-farm fixture (100 MW flat load; gas1 80 MW q = 0.10; two identical 100 MW farms on the profile 0.05/0.15/0.35/0.45, one with q = 0.10 entered), `GET /results/copt` equals the **mixture computed independently in the suite** from the fixture's numbers alone — `LOLP_h = 0.1·(1 − S(r_h)) + 0.9·(1 − S(r_h − a_h))` over the gas1-only table — **2.78 h**, not the **0.44 h** the flat two-state treatment gave; `fleet.profile_units` names `wind_with_for`, `must_take` counts the other farm from the walk, and `fidelity_note` names the unit and says the COPT *mixes* it |
 | S24.2 | A small MC study on the same network finishes and its result's `profile_units` names `wind_with_for` (outages sampled on the series); preflight carries `profile_and_outage_modelled` and not `outage_shadows_profile` |
 
 **Bitten live** (recorded in the plan): with the series dropped at attachment

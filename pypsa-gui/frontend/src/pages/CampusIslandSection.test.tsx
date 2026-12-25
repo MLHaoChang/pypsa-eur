@@ -55,7 +55,7 @@ const REPORT: IslandReport = {
       model: 'steady-state island load flow (pandapower)', caveat: CAVEAT,
       columns: ['period', 'hour', 'viable', 'assumed'],
       rows: [[0, 3, true, 'g.droop_pct'], [0, 5, false, null]], assumed_rows: [0] },
-    { id: 'freq_events', group: 'frequency', title: 'Frequency events at the island hours (E1–E6)',
+    { id: 'freq_events', group: 'frequency', title: 'Frequency events at every hour (E1–E6)',
       model: 'frequency screening', caveat: CAVEAT,
       columns: ['period', 'hour', 'event', 'ok'], rows: [[0, 3, 'E1', false]], assumed_rows: [] },
   ],

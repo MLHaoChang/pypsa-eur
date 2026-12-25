@@ -80,7 +80,7 @@ def test_stage_capex_is_its_own_array_escalated_and_one_lead_year_early():
     tl = build_timeline(case)
     op = build_operating(case, tl)
     assert (tl.y0, tl.cod_year, tl.n) == (2030, 2031, 11)
-    assert op.capex.tolist() == pytest.approx([1100.0] + [0.0] * 10)       # stage 1: pv only
+    assert op.capex.tolist() == pytest.approx([1100.0 / 1.02] + [0.0] * 10)   # stage 1: pv only, paid in 2030 (E5-24)
     expected = np.zeros(11)
     expected[tl.index(2034)] = STAGE
     assert op.stage_capex == pytest.approx(expected)
@@ -96,7 +96,7 @@ def test_without_staged_assets_nothing_changes():
     op = build_operating(one, build_timeline(one))
     assert op.stage_capex.sum() == 0.0 and op.stage_items == ()
     assert "staged_capex_equity_funded" not in op.flags
-    assert op.capex[0] == pytest.approx((1000.0 + 500.0) * 1.1)            # as before P5
+    assert op.capex[0] == pytest.approx((1000.0 + 500.0) * 1.1 / 1.02)     # as before P5, paid in 2030 (E5-24)
 
 
 def test_a_missing_capex_escalation_leaves_capex_not_established():

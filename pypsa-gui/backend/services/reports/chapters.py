@@ -230,6 +230,7 @@ def island_payload(source: dict | None) -> dict | None:
     if rec:
         out["gfm"] = {
             "state": gfm.get("state"), "status": rec.get("status"), "label": rec.get("label"),
+            **({"hours_limit": rec["hours_limit"]} if rec.get("hours_limit") else {}),
             "simulations": rec.get("simulations"), "max_simulations": rec.get("max_simulations"),
             "margin_pct": _pct(rec.get("margin")),
             "settings": rec.get("settings") or {}, "capacity": list(rec.get("capacity") or []),
@@ -303,6 +304,8 @@ def island_disclosures(payload: dict) -> list[str]:
     gfm = payload.get("gfm") or {}
     if gfm.get("status"):
         line = f"Islanding and control — {gfm.get('label') or 'heuristic screening'}: {_GFM_STATUS.get(gfm['status'], gfm['status'])}"
+        if gfm.get("hours_limit"):
+            line += f" {gfm['hours_limit']}"
         if gfm.get("state") == "stale":
             line += " (the campus run changed since; the settings are the last recommendation's)"
         out.append(line + ".")
@@ -895,6 +898,11 @@ def _because_words(code: str, label: dict[str, str]) -> str:
         return "an assumption it read has changed"
     if code.startswith("basis:"):
         return "a study-basis criterion it judged has changed"
+    if code == "all_periods":
+        return "its availability was not worked out for each investment period"
+    if code == "connection_schedule":
+        return ("an app update corrected the availability, which left out the connection schedule. "
+                "Run the RAM stage again")
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
@@ -1217,6 +1225,8 @@ def _record_value(value: Any) -> str:
 def ram_record_lines(src: dict | None) -> list[str]:
     """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
     check. None (no file) adds nothing; a file that could not be read says so."""
+    from services.study_chain.record import SCHEDULE_KEY, lists_periods
+
     if not isinstance(src, dict):
         return []
     rec = src.get("record")
@@ -1224,6 +1234,22 @@ def ram_record_lines(src: dict | None) -> list[str]:
         return ["The study-chain RAM stage record (scenario_bundle_ram.json) could not be read."]
     out = [f"Study-chain RAM stage record, run {_stored(rec.get('run_id'))}, artefact "
            f"{_stored(rec.get('artefact_id'))}, as stored: not covered by the report's staleness check."]
+    per = rec.get("by_period")
+    listed = lists_periods(per)
+    counted = bool(rec.get(SCHEDULE_KEY))
+    if not listed and not counted and "staged" in src and src["staged"] is None:
+        out.append("Not checked: the project is not open or its study chain could not be read, so the report cannot "
+                   "tell whether it has investment periods or a connection schedule. If it has either, run the RAM "
+                   "stage again.")
+    elif not listed and src.get("staged"):
+        out.append("Out of date: its availability was not worked out for each investment period. Run the RAM "
+                   "stage again.")
+    elif src.get("scheduled") and not counted:
+        out.append("Out of date: an app update corrected the availability, which left out the connection schedule. "
+                   "Run the RAM stage again.")
+    elif listed and per.get("not_derated"):
+        names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
+        out.append(f"No derate, because in service only in periods without critical load: {names}.")
     for key, label in _RAM_RECORD_KEYS:
         v = rec.get(key)
         form = "" if key == "target_availability" or v is None or isinstance(v, dict) \
@@ -1361,6 +1387,15 @@ def _ram_identity(src: dict) -> dict:
     return {"network_revision": src.get("network_revision"), "inputs_digests": dict(src.get("digests") or {})}
 
 
+def _ram_stages(figs: dict) -> dict:
+    """A plan built in stages: which stage the chapter's figures are for, and every stage's own (E4-55)."""
+    from services.adequacy.fmea_sweep_runner import STAGE_KEYS
+
+    if not figs.get("stages"):
+        return {}
+    return {"stage": figs["stage"], "stages": [{k: s[k] for k in STAGE_KEYS if k in s} for s in figs["stages"]]}
+
+
 def _ram_rows(figs: dict, key: str, kind: str) -> list[dict] | None:
     rows = figs.get(key)
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
@@ -1380,7 +1415,7 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
         nc = figs.get("not_credited")
         if rows is None or not isinstance(nc, list):
             return None
-        return {**ident, "rows": rows, "not_credited": nc,
+        return {**ident, "rows": rows, "not_credited": nc, **_ram_stages(figs),
                 **({"stage_record_lines": lines} if (lines := ram_record_lines(record)) else {})}
     if kind == STUDY_RAM_FMECA:
         rows = _ram_rows(figs, "rows", kind)
@@ -1392,7 +1427,12 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
             for r_out, r_in in zip(out["rows"], figs["rows"]):
                 r_out["sweep_criticality_eur_per_year"] = r_in.get("sweep_criticality_eur_per_year")
                 r_out["sweep_criticality_basis"] = r_in.get("sweep_criticality_basis")
-        for k in ("maintenance", "maintenance_note"):
+        out.update(_ram_stages(figs))
+        if figs.get("damage_by_stage"):
+            from services.adequacy.fmea_sweep_runner import damage_cells
+
+            out["damage_by_stage"] = [{**m, "cells": damage_cells(figs, m)} for m in figs["damage_by_stage"]]
+        for k in ("maintenance", "maintenance_note", "damage_text"):
             if k in figs:
                 out[k] = figs[k]
         return out
@@ -1402,7 +1442,7 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
             or not all(isinstance(r, dict) for r in rows):
         return None
     flagged = [{k: r.get(k) for k in _RAM_ROW_KEYS[kind]} for r in rows if r.get("spof")]
-    return {**ident, "spofs": spofs, "rows": flagged}
+    return {**ident, "spofs": spofs, "rows": flagged, **_ram_stages(figs)}
 
 
 def study_ram_reason(kind: str, src: dict | None) -> str:
@@ -1464,6 +1504,20 @@ def study_ram_fmeca_table(payload: dict, source_path: str):
             "Recommendation"]
     if swept:
         cols += ["Sweep criticality", "Sweep basis"]
+    if payload.get("damage_by_stage"):
+        cols += [*(f"Criticality in {s['stage']}" for s in payload["stages"]), "Criticality over the plan"]
+        damage = {m["mode_id"]: m for m in payload["damage_by_stage"]}
+        own = {r["mode_id"] for r in payload["rows"]}
+
+        def cells(m):
+            return [*(e if isinstance(e, str) else _stored(e, "EUR/year") for e in m["cells"]),
+                    _stored(m["total_eur"], "EUR")]
+
+        rows = [row + cells(damage[r["mode_id"]]) for row, r in zip(rows, payload["rows"])]
+        # An element that stands only in other stages than the one shown.
+        blank = [""] * (len(cols) - 4 - len(payload["stages"]))
+        rows += [[F.fmt_text(m["name"]), "", F.fmt_text(m["failure_mode"]), *blank, *cells(m)]
+                 for m in payload["damage_by_stage"] if m["mode_id"] not in own]
     head = [["Critical bus", F.fmt_text(payload["critical_bus"])],
             ["Critical peak", _stored(payload["critical_peak_mw"], "MW")],
             ["Value of lost load", _stored(payload["voll_eur_per_mwh"], "EUR/MWh")],
@@ -1489,12 +1543,17 @@ def study_ram_spofs_table(payload: dict, source_path: str):
 
 
 def study_ram_disclosures(payload: dict) -> list[str]:
+    from services.adequacy.fmea_sweep_runner import stage_lines
+
     d = payload["inputs_digests"]
     files = "; ".join(f"{name}: {digest if digest else 'no file'}" for name, digest in d.items())
     out = [f"Read live from the project's open network (network revision {F.fmt_text(payload['network_revision'])}, "
            f"saved reliability inputs {files}; none changed during the read) when this report was made, as the "
            "worksheet view returns it: not a stored run, not recomputed here, and not covered by the report's "
            "staleness check. Figures are shown as stored, not combined across the three RAM chapters."]
+    out += [f"{k}: {v}." for k, v in stage_lines(payload)]
+    if payload.get("damage_text"):
+        out.append(payload["damage_text"])
     if "criticality_basis_text" in payload:
         out.append(F.fmt_text(payload["criticality_basis_text"]))
         out.append(f"Sweep cross-check: {F.fmt_text(_ram_sweep_words(payload))}")

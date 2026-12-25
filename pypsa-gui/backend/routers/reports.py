@@ -502,7 +502,7 @@ def _study_ram_source(project: AuthorizedProject) -> dict[str, Any]:
             out["sweep_finished_at"] = before[2][0]
         return {"ram": out}
     except FmecaRefusal as exc:
-        return {"ram": {"state": "refused", "message": str(exc)}}
+        return {"ram": {"state": "refused", "message": exc.plain}}
     except HTTPException as exc:
         d = exc.detail if isinstance(exc.detail, dict) else {}
         logger.warning("reports: reliability model not read: %s", exc.detail)
@@ -519,11 +519,24 @@ def _study_ram_source(project: AuthorizedProject) -> dict[str, Any]:
         return {"ram": {"state": "unreadable", "message": ""}}
 
 
-def _study_record_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str, Any]:
+def _staged(chain: dict[str, Any]) -> bool | None:
+    """Whether the network behind ``study_chain.chain_state`` has investment periods; None when it was not read."""
+    from services import study_chain
+
+    network = chain.get("network")
+    if not network or network.get("note") == study_chain.NOT_OPEN:
+        return None
+    return bool(network.get("staged"))
+
+
+def _study_record_sources(project: AuthorizedProject, d: pathlib.Path, *, staged: bool | None = False,
+                          scheduled: bool = False) -> dict[str, Any]:
     """The two stored records the study chapters print as stored (DC chain 33): the latest intent comparison's
     BESS requirement table (one locked read of the in-memory record, keyed on this project; nothing is started or
     recomputed) and the study-chain RAM stage record file. No file is no source; one that cannot be read is
-    ``{"record": None}``, which the chapter says in words."""
+    ``{"record": None}``, which the chapter says in words. ``staged``: the network has investment periods, so a RAM
+    record without them reads as out of date; ``scheduled``: it has one period and a connection schedule, so one
+    that did not count it does."""
     import json
 
     from services.compare import intent_jobs
@@ -536,7 +549,9 @@ def _study_record_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[s
         except (OSError, ValueError, RecursionError):   # UnicodeDecodeError is a ValueError; deep nesting recurses
             logger.warning("reports: RAM stage record not read", exc_info=True)
             record = None
-        out["ram_record"] = {"record": record if isinstance(record, dict) else None}
+        out["ram_record"] = {"record": record if isinstance(record, dict) else None,
+                             **({} if staged is False else {"staged": staged}),
+                             **({"scheduled": True} if scheduled else {})}
     return out
 
 
@@ -569,13 +584,10 @@ def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str
     row = SimpleNamespace(name=project.name, storage_path=str(d), project_kind=None,
                           org_id=project.org_id, id=project.uuid)
     try:
-        ramp = connection_ramp(row)
+        out["dc_load"] = campus_electrical._quiet_read(
+            ctx, lambda n, tz: v.state_view(d, n, connection_ramp(row), timezone=tz))
     except RampUnreadable as exc:
         out["dc_load"] = {"message": f"The load run was not checked. {exc}"}
-        return out
-    try:
-        out["dc_load"] = campus_electrical._quiet_read(
-            ctx, lambda n, tz: v.state_view(d, n, ramp, timezone=tz))
     except CoolingPlantUnreadable as exc:
         logger.warning("reports: load run not read, cooling plant unreadable: %s", exc, exc_info=True)
         out["dc_load"] = {"message": "The load run could not be checked: the cooling plant's figures "
@@ -679,7 +691,8 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         out.update(_study_load_sources(project, d))
         out.update(_study_time_base_source(project))
         out.update(_study_ram_source(project))
-        out.update(_study_record_sources(project, d))
+        out.update(_study_record_sources(project, d, staged=_staged(out["study_chain"]),
+                                         scheduled=bool((out["study_chain"].get("network") or {}).get("scheduled"))))
     if (d / "island_config.json").is_file() \
             or (d / "campus_electrical" / "run" / "campus_freq_events.csv").is_file():
         import importlib
