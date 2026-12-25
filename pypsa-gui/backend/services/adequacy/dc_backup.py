@@ -1575,7 +1575,11 @@ def assess(
     short = critical_shortfall(spec)
     if short:  # E6-04: what a too small critical load survives proves nothing
         proofs = {
-            leg: {**p, "verdict": "not_shown", "reason": critical_load_gate.with_next(short)}
+            leg: {
+                **p,
+                "verdict": "not_shown",
+                "reason": critical_load_gate.with_next(short),
+            }
             if p["verdict"] == "pass"
             else p
             for leg, p in proofs.items()
