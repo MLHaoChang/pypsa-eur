@@ -341,6 +341,7 @@ def start_mc(
         # outages sampled. Imported from the COPT so `/mc`'s lists and
         # `split_fleet`'s buckets cannot disagree about the same fleet.
         from services.adequacy.copt import is_flag_deterministic as _is_flag_deterministic, rate_is_zero as _rate_is_zero
+        from services.adequacy.battery_relief import BatteryOrderUnknown
         from services.adequacy.grid_connection import span_both
         from services.adequacy.occurrence import RAM_NOTE, provenance_entry
         try:
@@ -518,6 +519,10 @@ def start_mc(
         except BatchStopped as exc:
             write_if_current(study_ctx, KEY, record, status="aborted",
                              result=None, error=str(exc),
+                             finished_at=time.time())
+        except BatteryOrderUnknown as exc:
+            write_if_current(study_ctx, KEY, record, status="done",
+                             result=None, not_decided=str(exc),
                              finished_at=time.time())
         except Exception as exc:                              # noqa: BLE001
             write_if_current(study_ctx, KEY, record, status="failed",
