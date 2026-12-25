@@ -461,7 +461,7 @@ describe('AC PF figures that leave something out', () => {
 
   it('puts a moved voltage outside 0.95 to 1.05 p.u. first and in the warning colour, and tells close ones apart', async () => {
   const emptyTs = { index: [], columns: [], data: [] }
-    const at = (bus: string, worst_pu: number, set_pu: number) => ({ bus, generators: ['G'], hours: 1, limit_mvar: 0, side: 'min', worst_pu, set_pu })
+    const empty = { unserved: null, no_balance: 0, balancing: [], above_rating: [], without_generator: [], single_buses: [] }
     vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: { ...empty, reactive: { beyond: [], unsettled: 0, not_stated: [],
       at_limit: [at('B1', 1.0104, 1.01), at('B2', 1.05, 1.0), at('B3', 1.02, 1.0), at('B4', 1.03, 1.0), at('B5', 1.04, 1.0), at('B6', 1.0899, 1.0499)] } } } as never)
     renderPage()
