@@ -123,6 +123,7 @@ from services.solver.island import (  # noqa: F401  (re-exported)
 )
 from services.solver.island import solve_uc as _island_solve_uc
 from services.solver.split_storage import _wrap_with_split_storage
+from services.solver.typed_topology import put_back, typed_topology
 from services.solver.bess_roles import _wrap_with_bess_roles
 from services.solver.envelope_floors import _wrap_with_envelope_floors
 from services.solver.pcs_statcom import _wrap_with_pcs_statcom
@@ -912,6 +913,7 @@ def run_simulation(
     # once-guarded wrapper after the apply; stays None on the PF path / pre-apply.
     restore_modelling = None
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
+    typed = None
     try:
         # Compile user code + curtailment wrapper INSIDE the try so a
         # ValueError (e.g. user-code disabled gate) or SyntaxError gets
@@ -932,6 +934,7 @@ def run_simulation(
             # A raise before the restore is released by the outer `finally`.
             from services.workflow_tools import hold_solve_inputs
             release_inputs = hold_solve_inputs(network, lock)
+            typed = typed_topology(network)
             # Study harness #42: a resident network misses the Link port frames
             # another network's multi-port Link added to PyPSA's shared table.
             from services.solver.link_ports import ensure_link_port_frames
@@ -1694,6 +1697,7 @@ def run_simulation(
                         except Exception as exc:
                             phase(f"Myopic restore: skipped one entry ({exc})")
                     restore_modelling()
+                    put_back(network, typed)  # before anything below records what this solve ran on
                     release_inputs()  # restored: the live inputs are the solve's inputs again
                 # Every LOPF path (full incl. the island's linearised UC,
                 # SCLOPF, rolling, myopic) passed `merged_solver_options` and
@@ -2198,6 +2202,9 @@ def run_simulation(
         # boundary; shutdown joins the watcher thread).
         _abort_watcher.shutdown()
         _heartbeat.shutdown()
+        if typed is not None:
+            with lock:
+                put_back(network, typed)
         release_inputs()  # issue 30: after every handler's restore; idempotent
         root_logger.removeHandler(queue_handler)
         tail_stop.set()

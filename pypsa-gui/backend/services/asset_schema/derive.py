@@ -123,23 +123,27 @@ def effective_discount_rate(asset_rate: Any, project: Rates | float) -> float:
 
 def apply_parts(n, component_class: str, name: str, parts: Mapping[str, Any], *, discount_rate: float) -> None:
     """
-    Write a composite asset's parts and its derived columns onto an existing row. A no-op when `parts` prices
-    nothing, so an asset typed the old way (a bare `capital_cost`) is written exactly as before.
+    Write a composite asset's parts and its derived columns onto an existing row. When `parts` prices nothing,
+    its lifetimes and FOM shares are kept for the price to come and no cost column is touched, so an asset typed
+    the old way (a bare `capital_cost`) keeps its costs.
     """
     df = getattr(n, CLASS_ATTR[component_class])
     current = {c: df.at[name, c] for c in part_columns(component_class) if c in df.columns}
     merged = {**current, **{k: v for k, v in parts.items()}}
     if not has_parts(component_class, merged):
+        _write_parts(df, name, {c: v for c, v in merged.items() if number(v) is not None})
         return
     asset_lifetime = df.at[name, "lifetime"] if "lifetime" in df.columns else None
     derived = derive_composite(component_class, merged, scales=part_scales(component_class, df.loc[name]),
                                discount_rate=discount_rate, asset_lifetime=asset_lifetime)
-    for spec in composite_parts(component_class):
-        for field in spec.fields:
-            col = spec.column(field)
-            v = number(merged.get(col))
-            if col not in df.columns:
-                df[col] = float("nan")
-            df.at[name, col] = float("nan") if v is None else v
+    _write_parts(df, name, {c: merged.get(c) for c in part_columns(component_class)})
     for col, v in derived.items():
         df.at[name, col] = v
+
+
+def _write_parts(df, name: str, parts: Mapping[str, Any]) -> None:
+    for col, value in parts.items():
+        v = number(value)
+        if col not in df.columns:
+            df[col] = float("nan")
+        df.at[name, col] = float("nan") if v is None else v
