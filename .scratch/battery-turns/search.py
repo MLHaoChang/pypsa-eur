@@ -6,17 +6,18 @@
 Run from pypsa-gui/backend with PYTHONPATH=$PWD:
 
     python ../../.scratch/battery-turns/search.py example
-    python ../../.scratch/battery-turns/search.py <seed> <seconds> held|one|mixed
+    python ../../.scratch/battery-turns/search.py <seed> <seconds> none|held|one|mixed [plants] [run-up]
 
 `example`: 13 MW, a 5 MW connection, a 3 MW unit out, two batteries of 5 MW and 2,000 h, one with a control.
-The others draw small sites and force every outage of each: no battery with a control, one battery with
-one, several of which some have one. "above" must be 0 for a rule that keeps the batteries from taking
+The others draw small sites and force every outage of each: no battery, none with a control, one battery with
+one, several of which some have one. `plants`: units can be plants of several units, which are partly
+out too. `run-up`: with the hours before the week, as the count has them. "above" must be 0 for a rule that keeps the batteries from taking
 turns. The refusal (`refuse_unknown_order`) is switched off here, so that the rule itself is seen.
 """
 
 import sys
 import time
-from itertools import combinations
+from itertools import combinations, product
 import numpy as np
 from dataclasses import replace
 from tests.test_adequacy_outage_frequency import _unit, _inputs, _battery
@@ -26,13 +27,23 @@ from services.adequacy.battery_relief import ReliefControl
 from services.adequacy.mc import StorageSpec
 
 real = mc._sample_capacity
-OUT = [()]
+OUT = [{}]  # position of a unit: the part of it that is left
 
 
 def forced(units, *a, **k):
     return real(
         [
-            replace(u, capacity_mw=0.0, capacity_series=None) if i in OUT[0] else u
+            replace(
+                u,
+                capacity_mw=u.capacity_mw * OUT[0][i],
+                capacity_series=None
+                if u.capacity_series is None
+                else u.capacity_series * OUT[0][i],
+                shares=(),
+                q=0.0,
+            )
+            if i in OUT[0]
+            else u
             for i, u in enumerate(units)
         ],
         *a,
@@ -43,14 +54,15 @@ def forced(units, *a, **k):
 mc._sample_capacity = forced
 
 
-def count(x, out):
-    OUT[0] = tuple(out)
+def count(x, out, run_up=False):
+    OUT[0] = dict(out) if isinstance(out, dict) else dict.fromkeys(out, 0.0)
     old = mc.run_up_plan
-    mc.run_up_plan = lambda *a, **k: None
+    if not run_up:
+        mc.run_up_plan = lambda *a, **k: None
     try:
         return of.interruptions(x, draws=1)["by_period"]["ALL"][of.ALL_LOAD]["per_year"]
     finally:
-        OUT[0] = ()
+        OUT[0] = {}
         mc.run_up_plan = old
 
 
@@ -85,68 +97,84 @@ if sys.argv[1] == "example":
         )
     sys.exit()
 seed, secs, kind = int(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
-r = np.random.default_rng(seed)
-t = time.time()
-n = bad = 0
-best = 0
+plants = (
+    "plants" in sys.argv[4:]
+)  # some units are plants of several units, partly out too
+RUN_UP = (
+    "run-up" in sys.argv[4:]
+)  # with the hours before the week, as the count has them
 H = 72
-worst = []
-while time.time() - t < secs:
+
+
+def left_over(u):
+    """The parts of ``u`` that can be left when something of it is out."""
+    left = {0.0}
+    for x in u.shares:
+        left |= {round(y + x, 9) for y in left}
+    return sorted(y for y in left if y < 1.0 - 1e-6)
+
+
+def site(r):
     step = float(r.choice([1.0, 2.0]))
-    h = int(H / step)
-    g = int(12 / step)
-    load = np.repeat(r.integers(2, 16, h // int(6 / step)), int(6 / step)).astype(float)
+    h, of_six = int(H / step), int(6 / step)
+    load = np.repeat(r.integers(2, 16, h // of_six), of_six).astype(float)
     us = [_unit("grid", float(r.integers(2, 9)))]
     for k in range(r.integers(1, 4)):
         kw = {}
         if r.random() < 0.4:
-            kw["profile"] = np.resize(
-                np.repeat(r.integers(0, 3, 6) / 2.0, int(6 / step)), h
-            )
+            profile = np.repeat(r.integers(0, 3, 6) / 2.0, of_six)
+            kw["profile"] = np.resize(profile, h)
+        if plants and r.random() < 0.7:
+            sizes = np.ones(r.integers(2, 5))
+            sizes[-1] = r.choice([1.0, 0.5])
+            kw["shares"] = tuple(sizes / sizes.sum())
         us.append(_unit(f"u{k}", float(r.integers(2, 9)), **kw))
-    nb = int(r.integers(1, 4)) if kind != "one" else 1
     ctl = ReliefControl(("grid",), 1.0, float(r.choice([0.0, 0.5])))
-    st = [
-        StorageSpec(
-            f"b{j}",
-            float(r.integers(1, 6)),
-            float(r.integers(4, 60)),
-            1.0,
-            1.0,
-            control=None
-            if kind == "held"
-            else ctl
-            if kind == "one"
-            else (ctl if r.random() < 0.5 else None),
-        )
-        for j in range(nb)
-    ]
-    kw = dict(import_idx=(0,))
+    st = []
+    for j in range({"one": 1, "none": 0}.get(kind, int(r.integers(1, 4)))):
+        has = kind == "one" or (kind == "mixed" and r.random() < 0.5)
+        mw, mwh = float(r.integers(1, 6)), float(r.integers(4, 60))
+        st.append(StorageSpec(f"b{j}", mw, mwh, 1.0, 1.0, control=ctl if has else None))
+    kw = {"import_idx": (0,)}
     if r.random() < 0.3:
-        kw["import_firm"] = (
-            ("l2", np.resize(np.repeat(r.integers(0, 2, 6) * 1.0, int(6 / step)), h)),
-        )
+        there = np.repeat(r.integers(0, 2, 6) * 1.0, of_six)
+        kw["import_firm"] = (("l2", np.resize(there, h)),)
     if step != 1:
         kw["step_h"] = np.full(h, step)
-    x = _inputs(us, st, load=load, hours=h, weight=step * 8760 / H, **kw)
+    return step, _inputs(us, st, load=load, hours=h, weight=step * 8760 / H, **kw)
+
+
+r = np.random.default_rng(seed)
+t = time.time()
+n = partly = 0
+best, above = 0.0, []
+while time.time() - t < secs:
+    step, x = site(r)
     one = bound(x)
-    for q in range(1, len(us) + 1):
-        for g in combinations(range(len(us)), q):
-            got = count(x, g)
-            n += 1
-            best = max(best, got / one)
-            if got > one + 1e-6:
-                bad += 1
-                worst.append(
-                    (
-                        round(got / one, 2),
-                        step,
-                        g,
-                        [(u.name, u.capacity_mw, u.profile is not None) for u in us],
-                        [(s.p_nom_mw, s.control is not None) for s in st],
-                        "import_firm" in kw,
-                    )
-                )
-print(kind, n, "outages, above:", bad, "closest", round(best, 3))
-for w in sorted(worst, reverse=True, key=lambda w: w[0])[:6]:
+    for q in range(1, len(x.units) + 1):
+        for g in combinations(range(len(x.units)), q):
+            for left in product(*(left_over(x.units[i]) for i in g)):
+                got = count(x, dict(zip(g, left)), RUN_UP)
+                n += 1
+                partly += any(left)
+                best = max(best, got / one)
+                if got > one * (1 + 1e-9):
+                    units = [
+                        (u.name, u.capacity_mw, u.profile is not None, len(u.shares))
+                        for u in x.units
+                    ]
+                    stores = [(s.p_nom_mw, s.control is not None) for s in x.storage]
+                    above.append((got / one, step, dict(zip(g, left)), units, stores))
+print(
+    kind,
+    *sys.argv[4:],
+    n,
+    "outages,",
+    partly,
+    "partly, above:",
+    len(above),
+    "closest",
+    round(best, 3),
+)
+for w in sorted(above, key=lambda w: -w[0])[:6]:
     print("  ", w)
