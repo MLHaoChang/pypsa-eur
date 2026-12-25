@@ -431,8 +431,7 @@ def _by_stage(n, figures) -> dict:
         stages.append({"stage": stage, "years": years, "downtime_h_per_year": down, **got})
     shown = [s for s in stages if "refused" not in s]
     if not shown:
-        why = " ".join(f"In {s['stage']}: {s['refused']}" for s in stages)
-        raise FmecaRefusal(why)
+        raise FmecaRefusal(rbd.reasons_by_period({s["stage"]: s["refused"] for s in stages}))
     worst = max(shown, key=lambda s: s["downtime_h_per_year"])
     own = ("stage", "years", "downtime_h_per_year")
     return {

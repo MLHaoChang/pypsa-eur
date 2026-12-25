@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from project_templates import eh_templates as T
 from services import study_chain
 from services.reports.chapters import _because_words
 from services.solver import solve_rules
@@ -232,6 +233,18 @@ def test_asking_with_a_margin_leaves_the_project_s_own_settings_alone(monkeypatc
     assert asked["reserve_margin"] if isinstance(asked, dict) else asked.reserve_margin
     assert ctx.solver_state["solver_config"] is cfg
     assert cfg == before
+
+
+def test_a_plan_under_one_margin_for_every_period_reads_out_of_date():
+    """E4-61: only a plan built in stages, and only through its firm floor."""
+    from tests.test_rbd_stages import _site
+
+    rule = "floor_margin_per_period"
+    staged = SimpleNamespace(network=_site({2030: 20.0, 2035: 20.0}), solver_state={})
+    assert solve_rules.touching_with_a_margin(staged)[rule] == 1
+    assert rule not in solve_rules.touching_in(staged)
+    one = SimpleNamespace(network=T.BUILDERS["eh_datacenter"](), solver_state={})
+    assert rule not in solve_rules.touching_with_a_margin(one)
 
 
 def test_the_report_says_the_same_as_the_stepper():

@@ -1817,7 +1817,9 @@ def run_simulation(
                     "ens_target_applied": bool(_ens_targets),
                     "ens_cap_permyriad": getattr(config, "ens_cap_permyriad", None),
                     "reserve_margin_applied": bool(_margin_targets),
-                    "reserve_margin": getattr(config, "reserve_margin", None),
+                    "reserve_margin": (
+                        max(_rm.values()) if isinstance(_rm := getattr(config, "reserve_margin", None), dict)
+                        else _rm),
                     # Only when on: an off solve's settings stay byte-identical (01a R1).
                     **({"min_renewable_fraction": _rf_target}
                        if (_rf_target := _rf_target_of(config)) is not None else {}),

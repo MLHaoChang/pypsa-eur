@@ -16,7 +16,7 @@ import pypsa
 import pytest
 
 from services.adequacy import ram_exchange as X
-from services.adequacy.coupling import ram_floor_margin, with_ram_floor
+from services.adequacy.coupling import ram_floor_margins, with_ram_floor
 from services.adequacy.frontier import prm_peaks, ram_planning_cfg
 from services.adequacy.rbd import Component, KofN, RBDModel, Series
 from services.study_chain import availability as AV
@@ -202,17 +202,17 @@ def _floor(cover):
 
 def test_the_margin_holds_the_floor_in_every_period():
     peaks = {2030: 100.0, 2035: 60.0}
-    m = ram_floor_margin(30.0, peaks)
-    assert m == pytest.approx(0.5)
-    for peak in peaks.values():
-        assert (1 + m) * peak >= peak + 30.0 - 1e-9
+    m = ram_floor_margins(30.0, peaks)
+    assert m == pytest.approx({"2030": 0.3, "2035": 0.5})
+    for P, peak in peaks.items():
+        assert (1 + m[str(P)]) * peak == pytest.approx(peak + 30.0)
     # The critical-peak conversion (cover / 100) under-provides in 2035.
     assert (1 + 30.0 / 100.0) * 60.0 < 60.0 + 30.0
 
 
 def test_a_zero_peak_is_refused():
     with pytest.raises(ValueError, match="no positive peak"):
-        ram_floor_margin(10.0, {"ALL": 0.0})
+        ram_floor_margins(10.0, {"ALL": 0.0})
 
 
 def test_the_margin_is_never_loosened():

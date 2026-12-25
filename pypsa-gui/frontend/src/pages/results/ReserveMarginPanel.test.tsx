@@ -156,6 +156,29 @@ describe('ReserveMarginPanel — achieved vs required', () => {
     expect(text('reserve-margin-headline')).toMatch(/15(\.0)?\s*%/)
   })
 
+  it('says "up to" where the periods hold different margins, and names one without any', async () => {
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({
+      ...MULTI,
+      margin: 1.2,
+      by_period: [
+        { ...MULTI.by_period[0], required_mw: 0, met: false, binding: false, deciding: null },
+        { ...MULTI.by_period[1], required_mw: 440, met: false },
+      ],
+    })
+    renderPanel()
+    await screen.findByTestId('rm-row-2040')
+    expect(text('reserve-margin-headline')).toMatch(/standard: up to 120(\.0)?\s*% over peak/)
+    expect(text('rm-met-2030')).toBe('none asked for')
+    expect(text('rm-met-2040')).toBe('short')
+  })
+
+  it('says one margin where every period holds the same', async () => {
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue(MULTI)
+    renderPanel()
+    await screen.findByTestId('rm-row-2040')
+    expect(text('reserve-margin-headline')).not.toContain('up to')
+  })
+
   it('★ reports `met` and `binding` SEPARATELY — a margin the fixed fleet '
     + 'already satisfies is met and NOT binding', async () => {
     renderPanel()

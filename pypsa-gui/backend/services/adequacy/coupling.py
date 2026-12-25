@@ -639,38 +639,52 @@ def snapshot_hash(mc_inputs) -> str:
 
 # ── the RAM stage's firm floor, read by planning (DC chain 17) ────────────
 
-def ram_floor_margin(cover_mw: float, peaks_mw, by_period=()) -> float:
-    """The reserve margin that holds the RAM firm floor in EVERY period:
-    ``max over P of cover / peak_P``, so ``(1 + m) * peak_P >= peak_P +
-    cover`` wherever the peak is lower than the diagram's critical peak too
-    (GK A ruling (b)). Conservative in periods with a higher peak.
+def ram_floor_margins(cover_mw: float, peaks_mw, by_period=()) -> dict[str, float]:
+    """The reserve margin that holds the RAM firm floor in each period:
+    ``cover_P / peak_P``, so ``(1 + m_P) * peak_P = peak_P + cover_P``. Each period
+    keeps its own (E4-61): the ratio of a period with a small peak says nothing
+    about the others.
 
-    ``by_period``: the floor row's own cover per period (E4-57), held against that
-    period's peak; a period it doesn't name takes ``cover_mw``, the highest.
+    ``by_period``: the floor row's own cover per period (E4-57), 0 where there is no
+    critical load; a period it doesn't name takes ``cover_mw``, the highest.
 
     ``peaks_mw`` maps each period to the planning reserve margin's own peak
-    (``solver.adequacy.reserve_margin_facts``). A period without a positive
-    peak is refused: no margin can hold a floor over a zero peak."""
+    (``solver.adequacy.reserve_margin_facts``). A period that asks for cover and has
+    no positive peak is refused: no margin can hold a floor over a zero peak."""
     cover = float(cover_mw)
     if not (math.isfinite(cover) and cover >= 0.0):
         raise ValueError(f"firm cover must be a finite MW >= 0, got {cover_mw}")
     peaks = {P: float(v) for P, v in dict(peaks_mw).items()}
     if not peaks:
         raise ValueError("no period peak to hold the firm floor against")
-    bad = [str(P) for P, v in peaks.items() if not (math.isfinite(v) and v > 0.0)]
+    own = {str(r["period"]): float(r["value"]) for r in by_period or ()}
+    covers = {P: own.get(str(P), cover) for P in peaks}
+    bad = [
+        str(P)
+        for P, v in peaks.items()
+        if not math.isfinite(v) or v <= 0.0 and (covers[P] > 0.0 or not own)
+    ]
     if bad:
         raise ValueError(
             f"no positive peak in period(s) {', '.join(bad)}: a reserve "
             "margin cannot hold a firm floor there")
-    own = {str(r["period"]): float(r["value"]) for r in by_period or ()}
-    return max(own.get(str(P), cover) / v for P, v in peaks.items())
+    return {str(P): covers[P] / v if covers[P] else 0.0 for P, v in peaks.items()}
+
+
+def margin_words(applied, digits: int = 3) -> str:
+    """The reserve margin a RAM floor set, each period's own where they differ."""
+    own = applied.get("margin_by_period") or {}
+    if len(set(own.values())) < 2:
+        return f"{float(applied['reserve_margin']):.{digits}g}"
+    return ", ".join(f"{m:.{digits}g} in {P}" if m else f"none in {P}" for P, m in own.items())
 
 
 def with_ram_floor(cfg, rows, peaks_mw) -> tuple:
     """``(cfg', applied)``: ``cfg`` with its ``reserve_margin`` raised to hold
-    the RAM firm floor among ``rows`` (``ram_floor_margin``), never lowered
+    the RAM firm floor among ``rows`` (``ram_floor_margins``), never lowered
     (the sizing loop's never-loosen rule). Without a floor row, ``cfg`` comes
-    back as the same object and ``applied`` is None.
+    back as the same object and ``applied`` is None. On a plan built in stages it is
+    set per period; ``applied`` gives the highest and, in ``margin_by_period``, each.
 
     The planning LP then reads the floor through the existing reserve-margin
     constraint, which credits DERATED capacity against this NAMEPLATE floor:
@@ -682,7 +696,8 @@ def with_ram_floor(cfg, rows, peaks_mw) -> tuple:
     row = floor_row(rows)
     if row is None:
         return cfg, None
-    derived = ram_floor_margin(row["value"], peaks_mw, row.get("by_period"))
+    each = ram_floor_margins(row["value"], peaks_mw, row.get("by_period"))
+    derived = max(each.values())
     raw = getattr(cfg, "reserve_margin", None)
     try:
         existing = float(raw) if raw is not None else None
@@ -700,9 +715,13 @@ def with_ram_floor(cfg, rows, peaks_mw) -> tuple:
         "reserve_margin": margin,
         "kept_existing": existing is not None and existing >= derived,
     }
+    if len(each) > 1:
+        each = {P: m if existing is None else max(existing, m) for P, m in each.items()}
+        applied["margin_by_period"] = each
     if margin == existing:
         return cfg, applied
-    return dataclasses.replace(cfg, reserve_margin=margin), applied
+    per_period = len(set(each.values())) > 1
+    return dataclasses.replace(cfg, reserve_margin=each if per_period else margin), applied
 
 
 def with_ram_k(cfg, rows) -> tuple:

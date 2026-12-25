@@ -9,8 +9,13 @@ from types import SimpleNamespace
 import pytest
 from services.adequacy import coupling, rbd
 from services.adequacy import ram_exchange as X
+from services.adequacy.frontier import prm_peaks
 from services.solver import firm_power
-from services.solver_service import SolverConfig
+from services.solver_service import (
+    SolverConfig,
+    _wrap_with_reserve_margin,
+    reserve_margin_facts,
+)
 from services.study_chain import feedback as F
 from services.study_chain import feedback_store, feedback_template
 from services.study_chain import record as R
@@ -75,21 +80,110 @@ def test_the_count_is_each_periods_own(monkeypatch):
 
 
 def test_the_margin_holds_each_periods_cover_against_its_own_peak(monkeypatch):
-    """By hand: 2030 40 MW on a peak of 80, 2035 30 MW on 20: 1.5. The highest cover on
-    the lowest peak would ask for 2.0."""
+    """By hand: 2030 40 MW on a peak of 80 is 0.5, 2035 30 MW on 20 is 1.5. One margin for
+    both would ask for 200 MW in 2030, where 120 hold the floor."""
     _units(monkeypatch)
     ex = _exchange(_site({2030: 20.0, 2035: 20.0}, old_until=2035), 0.99)
     cfg, applied = coupling.with_ram_floor(
         SolverConfig(), ex["rows"], {2030: 80.0, 2035: 20.0}
     )
-    assert applied["derived_margin"] == cfg.reserve_margin == pytest.approx(1.5)
-    # A period the row does not name takes the highest cover.
-    assert (
-        coupling.ram_floor_margin(
-            40.0, {2030: 80.0, 2040: 20.0}, _floor(ex)["by_period"]
-        )
-        == 2.0
+    assert cfg.reserve_margin == pytest.approx({"2030": 0.5, "2035": 1.5})
+    assert applied["margin_by_period"] == cfg.reserve_margin
+    assert applied["derived_margin"] == applied["reserve_margin"] == pytest.approx(1.5)
+    assert coupling.margin_words(applied) == "0.5 in 2030, 1.5 in 2035"
+    # Never below the setting, in any period.
+    cfg, _ = coupling.with_ram_floor(
+        SolverConfig(reserve_margin=0.7), ex["rows"], {2030: 80.0, 2035: 20.0}
     )
+    assert cfg.reserve_margin == pytest.approx({"2030": 0.7, "2035": 1.5})
+    # A period the row does not name takes the highest cover.
+    assert coupling.ram_floor_margins(
+        40.0, {2030: 80.0, 2040: 20.0}, _floor(ex)["by_period"]
+    ) == {"2030": 0.5, "2040": 2.0}
+
+
+def _built(n, reserve_margin):
+    """What a plan with a unit to size builds: ``(MW of it, the margin's facts per period)``."""
+    n.generators.loc["old", "active"] = False
+    n.add(
+        "Generator",
+        "new",
+        bus="mv",
+        carrier="gas",
+        p_nom_extendable=True,
+        p_nom_max=1000.0,
+        capital_cost=1.0,
+        marginal_cost=500.0,
+        outage_rate_value=0.0,
+        outage_rate_basis="FOR",
+        mttr_hours=24.0,
+    )
+    cfg = SolverConfig(solver_name="highs", reserve_margin=reserve_margin)
+    facts = reserve_margin_facts(n, cfg)["stash"]["periods"]
+    n.optimize(
+        multi_investment_periods=True,
+        extra_functionality=_wrap_with_reserve_margin(n, None, cfg),
+        solver_name="highs",
+    )
+    return float(n.generators.at["new", "p_nom_opt"]), facts
+
+
+def _flexible(n, mw):
+    """A load that is not critical, of ``mw`` in every period."""
+    n.add("Load", "flexible", bus="mv", p_set=mw)
+    n.loads["eh_critical"] = False
+    return n
+
+
+def test_a_period_without_critical_load_leaves_the_others_margin_alone(monkeypatch):
+    """2027 has 5 MW that is not critical and no servers. By hand, 2030 and 2035: k 1, the
+    import of 30 MW out, on 25 MW: 1.2. The highest cover on 5 MW would ask for 6."""
+    _units(monkeypatch)
+    n = _flexible(_site({2027: 0.0, 2030: 20.0, 2035: 20.0}), 5.0)
+    ex = _exchange(n)
+    assert [(r["period"], r["value"], r["k"]) for r in _floor(ex)["by_period"]] == [
+        (2027, 0.0, 0),
+        (2030, 30.0, 1),
+        (2035, 30.0, 1),
+    ]
+    peaks = prm_peaks(n, SolverConfig())
+    assert peaks == {"2027": 5.0, "2030": 25.0, "2035": 25.0}
+    cfg, applied = coupling.with_ram_floor(SolverConfig(), ex["rows"], peaks)
+    assert cfg.reserve_margin == pytest.approx({"2027": 0.0, "2030": 1.2, "2035": 1.2})
+    assert coupling.margin_words(applied) == "none in 2027, 1.2 in 2030, 1.2 in 2035"
+    # Nor does it ask for a unit to be out.
+    counted, _ = coupling.with_ram_k(SolverConfig(), ex["rows"])
+    assert counted.firm_power_k == {"2027": 0, "2030": 1, "2035": 1}
+    # The loop doesn't call it a period whose floor went up.
+    assert F._raised(None, _floor(ex)) == [2030, 2035]
+    # The solve: 55 MW needed, 29.7 of the import and 9 of `g2` there.
+    built, facts = _built(n, cfg.reserve_margin)
+    assert [facts[P]["required_mw"] for P in facts] == pytest.approx([0.0, 55.0, 55.0])
+    assert built == pytest.approx(55.0 - 29.7 - 9.0)
+
+
+def test_a_very_small_critical_load_does_not_set_the_others_margin(monkeypatch):
+    """1 MW in 2027 asks for the same 30 MW as the 25 MW of 2030, a ratio of 30. By hand:
+    31 MW hold it in 2027 and 55 in 2030; one ratio for both would ask for 775."""
+    _units(monkeypatch)
+    n = _site({2027: 1.0, 2030: 25.0})
+    ex = _exchange(n)
+    cfg, _ = coupling.with_ram_floor(
+        SolverConfig(), ex["rows"], prm_peaks(n, SolverConfig())
+    )
+    assert cfg.reserve_margin == pytest.approx({"2027": 30.0, "2030": 1.2})
+    built, facts = _built(n, cfg.reserve_margin)
+    assert [facts[P]["required_mw"] for P in facts] == pytest.approx([31.0, 55.0])
+    assert built == pytest.approx(55.0 - 29.7 - 9.0)
+
+
+def test_a_period_without_any_load_does_not_refuse_the_floor():
+    rows = [{"period": 2027, "value": 0.0}, {"period": 2030, "value": 30.0}]
+    got = coupling.ram_floor_margins(30.0, {2027: 0.0, 2030: 60.0}, rows)
+    assert got == {"2027": 0.0, "2030": 0.5}
+    rows[0]["value"] = 5.0
+    with pytest.raises(ValueError, match="period.s. 2027"):
+        coupling.ram_floor_margins(30.0, {2027: 0.0, 2030: 60.0}, rows)
 
 
 def test_the_solve_trips_each_periods_own_count():

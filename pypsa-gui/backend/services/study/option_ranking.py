@@ -723,8 +723,8 @@ def mix_figures(forks: list[dict]) -> list[dict]:
                 "co2_t_per_yr": got["co2_t_per_yr"],
                 "cfe": got["cfe"],
                 "meets_target": meets,
-                "judged_availability": avail["value"] is not None
-                and avail.get("meets_target") is not None,
+                # A period that misses it settles the plan, though another has no diagram.
+                "judged_availability": avail.get("meets_target") is False or meets,
             }
         )
     return out

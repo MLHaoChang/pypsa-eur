@@ -267,10 +267,38 @@ def test_a_period_without_a_diagram_leaves_no_figure_at_all():
     for goal in (0.5, 0.999999):
         got = mix._availability(n, goal)
         assert got["value"] is None and "in 2027, " in got["reason"]
-        assert "2030" not in got["reason"]
+        # What 2030 gives is said only where it misses the goal (E4-62).
+        assert ("2030" in got["reason"]) is (goal == 0.999999)
     me = SimpleNamespace(network=n, caps={}, run_id="r", target=0.5)
     row = FT.Template.ram(me, {}, {"round": 1})
     assert row["ok"] is False and row["evaluated"] == 0 and "2027" in row["skipped"]
+
+
+def test_a_missed_goal_is_said_beside_a_period_without_a_diagram():
+    """E4-62: by hand 0.99 or less in 2030, whatever 2027 would give."""
+    from services.study_chain import feedback_template as FT, mix
+
+    n = _site({2027: 25.0, 2030: 35.0})
+    n.generators.loc[["old", "g2"], "active"] = False
+    n.links.loc["import", ["build_year", "lifetime"]] = [2030, 20]
+    n.links.loc["import", "p_nom"] = 40.0
+    said = "the availability goal is missed, in 2030; not judged in 2027"
+    fig = mix._availability(n, 0.999999)
+    assert fig["value"] is None and fig["meets_target"] is False
+    assert fig["reason"].startswith(said)
+    assert [p["meets_target"] for p in fig["periods"]] == [None, False]
+    me = SimpleNamespace(network=n, caps={}, run_id="r", target=0.999999)
+    assert FT.Template.ram(me, {}, {"round": 1})["skipped"].startswith(said)
+    # A goal that 2030 meets says nothing about the plan: 2027 is open.
+    for goal in (0.5, None):
+        fig = mix._availability(n, goal)
+        assert "missed" not in fig["reason"] and "meets_target" not in fig
+
+
+def test_periods_with_the_same_reason_say_it_once():
+    assert rbd.reasons_by_period({2027: "A.", 2030: "A.", 2035: "B."}) == (
+        "In 2027 and 2030: A. In 2035: B."
+    )
 
 
 def test_cooling_that_runs_without_servers_is_not_a_period_without_load():
@@ -300,7 +328,7 @@ def test_a_plan_without_a_diagram_in_any_period_is_refused_with_each_reason():
     n.links.loc["import", ["build_year", "lifetime"]] = [2040, 20]
     with pytest.raises(FmecaRefusal) as exc:
         _payload(n)
-    assert "In 2027: " in exc.value.plain and "In 2030: " in exc.value.plain
+    assert str(exc.value).startswith("In 2027 and 2030: ")
 
 
 def test_a_unit_that_grows_counts_at_its_size_in_each_period():

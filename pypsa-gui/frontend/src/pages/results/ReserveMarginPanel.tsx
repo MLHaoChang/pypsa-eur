@@ -66,8 +66,21 @@ export function scopeSentence(horizonWide: boolean): string {
 }
 
 /** `met` — the plan reaches the standard. */
-export function metText(row: Pick<ReserveMarginPeriod, 'met'>): string {
-  return row.met ? 'met' : 'short'
+export function metText(row: Pick<ReserveMarginPeriod, 'met' | 'peak_mw' | 'required_mw'>): string {
+  return row.met ? 'met' : noMarginAsked(row) ? 'none asked for' : 'short'
+}
+
+type PeriodNeed = Pick<ReserveMarginPeriod, 'peak_mw' | 'required_mw'>
+
+/** A plan built in stages: a period without critical load asks for no margin. */
+function noMarginAsked(row: PeriodNeed): boolean {
+  return row.required_mw === 0 && (row.peak_mw ?? 0) > 0
+}
+
+/** Whether the periods hold different margins: a firm floor sets each period's own. */
+export function marginsDiffer(rows: PeriodNeed[]): boolean {
+  const asked = rows.filter(r => r.peak_mw && r.required_mw != null).map(r => r.required_mw! / r.peak_mw!)
+  return asked.length > 1 && Math.max(...asked) - Math.min(...asked) > 1e-6
 }
 
 /**
@@ -342,7 +355,7 @@ function PeriodTable({ rows }: { rows: ReserveMarginPeriod[] }) {
                 {pct(r.margin_achieved)}
               </td>
               <td
-                className={'py-1 pr-3 ' + (r.met ? 'text-accent' : 'text-danger')}
+                className={'py-1 pr-3 ' + (r.met ? 'text-accent' : noMarginAsked(r) ? 'text-muted' : 'text-danger')}
                 data-testid={`rm-met-${r.period}`}
                 title="Whether the plan REACHES the standard — derated firm capacity ≥ (1 + margin) × peak."
               >
@@ -534,7 +547,7 @@ export function ReserveMarginPanel() {
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[10px] font-semibold"
                 data-testid="reserve-margin-headline"
               >
-                standard: {pct(payload.margin)} over peak
+                standard: {marginsDiffer(payload.by_period) ? 'up to ' : ''}{pct(payload.margin)} over peak
               </span>
               <span
                 className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]"

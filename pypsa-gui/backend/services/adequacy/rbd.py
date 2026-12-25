@@ -487,6 +487,16 @@ def plain_refusal(exc: Exception) -> str:
     return getattr(exc, "plain", None) or str(exc)
 
 
+def reasons_by_period(whys: dict) -> str:
+    """``{period: reason}`` in one text; periods with the same reason share it."""
+    from services.reports.evidence import _and
+
+    same: dict[str, list[str]] = {}
+    for p, why in whys.items():
+        same.setdefault(why, []).append(str(p))
+    return " ".join(f"In {_and(periods)}: {why}" for why, periods in same.items())
+
+
 #: ``RBDModel.assumptions`` key marking a diagram of a staged network's whole
 #: asset table: a catalogue of names and rates, never an availability
 #: (``refuse_all_periods``).
@@ -506,7 +516,7 @@ class PeriodDiagramError(NoDiagram):
         self.models = dict(models)
         super().__init__(
             ", and ".join(f"in {p}, {why}" for p, why in self.causes.items()),
-            " ".join(f"In {p}: {plain_refusal(why)}" for p, why in causes.items()),
+            reasons_by_period({p: plain_refusal(why) for p, why in causes.items()}),
         )
 
 

@@ -156,9 +156,9 @@ def ram_floor_copy(status: str, ram) -> str:
     applied = (ram or {}).get("applied") if isinstance(ram, dict) else None
     if status != "met" or not applied:
         return ""
-    return RAM_FLOOR_HELD_COPY_V2.format(
-        margin=f"{float(applied['reserve_margin']):.3g}",
-    )
+    from services.adequacy.coupling import margin_words
+
+    return RAM_FLOOR_HELD_COPY_V2.format(margin=margin_words(applied))
 
 
 def start_coupling_loop(

@@ -54,12 +54,23 @@ def _prm_margin(cfg) -> float | None:
     """
     try:
         margin = getattr(cfg, "reserve_margin", None)
+        if isinstance(margin, dict):  # each period's own (``coupling.with_ram_floor``)
+            margin = max(map(float, margin.values()), default=None)
         margin = float(margin) if margin is not None else None
     except (TypeError, ValueError):
         return None
     if margin is None or not math.isfinite(margin) or margin <= 0:
         return None
     return margin
+
+
+def _margin_in(cfg, P) -> float:
+    """The margin of period ``P``, 0 where none is asked for; a period that a plan built in
+    stages doesn't name takes the highest."""
+    own = getattr(cfg, "reserve_margin", None)
+    if isinstance(own, dict) and str(P) in own:
+        return max(0.0, float(own[str(P)]))
+    return _prm_margin(cfg) or 0.0
 
 
 def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=None):
@@ -161,7 +172,6 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
             _emit(msg)
             raise ValueError(msg)
         stash = facts["stash"]
-        margin = stash["margin"]
         # Solve-time truth for §4's report and §3's diagnoser: restore reverts
         # the load-scaling transforms, so a post-solve recomputation of these
         # peaks would drift. Cleaned up by run_simulation, like
@@ -171,6 +181,10 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
         if facts["longer_solve"]:
             _emit(facts["longer_solve"])
         for P, per in stash["periods"].items():
+            margin = _margin_in(cfg, P)
+            if not margin:
+                _emit(f"Period {P}: no reserve margin is asked for.")
+                continue
             peak = per["peak_mw"]
             required = per["required_mw"]
             firm_fixed = per["firm_fixed_mw"]
@@ -1796,7 +1810,9 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         in_p = (period_of == P)
         demand_p = demand[in_p]
         peak = float(demand_p.max()) if len(demand_p) else 0.0
-        required = (1.0 + margin) * peak
+        own = _margin_in(cfg, P)
+        needed = 1.0 + own if own else 0.0  # times the load; nothing where no margin is asked for
+        required = needed * peak
 
         peak_idx = peak_idx_of[P]
 
@@ -1981,7 +1997,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 max_achievable = firm_fixed + sum(d * m["p_nom_max"] for m, d in ext_here)
             else:
                 max_achievable = at_most["firm_mw"]
-            deciding = margin_flow.deciding_hour(flow, at_most, 1.0 + margin)
+            deciding = margin_flow.deciding_hour(flow, at_most, needed)
             if deciding["reaches_mw"] <= 0:
                 deciding["uncounted"] = _uncounted_feeding(
                     n, deciding["buses"], paths, np.concatenate([g["hours"] for g in groups_p]),

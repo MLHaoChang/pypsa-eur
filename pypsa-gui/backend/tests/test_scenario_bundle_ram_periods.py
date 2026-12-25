@@ -92,6 +92,13 @@ def test_periods_without_a_diagram_skip_the_stage_by_name(made, monkeypatch):
     assert got[0]["availability"] > 0.99 and "reason" not in got[0]
     for p in got[1:]:
         assert p["availability"] is None and p["reason"] == AV.NO_DIAGRAM_REASON
+    # E4-62: a period that misses the goal is said, though another has no diagram.
+    rec, _ = run_ram(made, monkeypatch, _unsupplied(staged(), 2030, 2035), 0.99999)
+    assert rec["reason"] == (
+        "No firm floor is held: there is no reliability diagram for 2030 and 2035. The "
+        "availability goal is missed, in 2027; not judged in 2030 and 2035, for want of a "
+        "reliability diagram."
+    )
 
 
 def test_the_skip_reasons_list_the_years_in_words():

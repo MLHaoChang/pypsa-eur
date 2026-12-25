@@ -249,6 +249,27 @@ def undrawn_periods(
     return {"periods": _period_rows(got, dict.fromkeys(no_diagram, NO_DIAGRAM_REASON))}
 
 
+def missed_beside_a_gap(
+    models: Mapping, no_diagram, target: float | None
+) -> str | None:
+    """The verdict on a staged network with periods in ``no_diagram`` when one of the
+    others, ``models``, misses ``target``: which periods miss it and which are not judged.
+    None when no judged period misses it: what the others would give is not known."""
+    from services.reports.evidence import _and
+
+    missed = [
+        str(p)
+        for p, m in _metrics(models, target).items()
+        if m and m["meets_target"] is False
+    ]
+    if not missed:
+        return None
+    return (
+        f"the availability goal is missed, in {_and(missed)}; not judged in "
+        f"{_and([str(p) for p in no_diagram])}, for want of a reliability diagram"
+    )
+
+
 def period_metric(models: Mapping, *, target: float | None = None) -> dict:
     """The agreed metric of a network's ``rbd.period_rbds``: on a flat network
     exactly ``system_metric``; on a staged one the worst period's, with
