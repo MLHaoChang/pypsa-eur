@@ -558,13 +558,15 @@ def test_the_sustain_row_credits_the_charge_for_min_of_duration_and_step():
 # ── review follow-ups: hourly batteries stay master's; linked days; fast + N-1 on a battery ─────────────────
 
 # Master's LP digests for the hourly battery fixture, alone and under SCUC: recorded on master f414197c and the
-# same on 6feb7739; master last changed operating_reserve.py / scuc.py in 1f97d639, which gives them too.
+# same on 6feb7739; master last changed operating_reserve.py / scuc.py in 1f97d639, which gives them too. The one under
+# SCUC was recorded again for E1-52, which writes what the fleet can still add as a variable of its own; every other
+# constraint kept its name.
 MASTER_BATTERY_LP_SHA = (
     "df55bd7cbf8e3c18192cc7d4d8e60caf9450d2ea35e8a4ad309daf6b24d12af2"
 )
 MASTER_BATTERY_OBJECTIVE = 37750.0
 MASTER_SCUC_BATTERY_LP_SHA = (
-    "d22bbd103b3ea848aa74f0109c40369a59d5ea7e1587f5e2963a9150171130e7"
+    "faf42564a647c243be6d0a0559a635c9d7336e707d1eb1ecbae5d6a9eefa794d"
 )
 
 
@@ -595,6 +597,15 @@ def test_an_hourly_scuc_battery_lp_is_masters_byte_for_byte(tmp_path):
     scuc._wrap_with_scuc(
         n, None, SolverConfig(scuc=True, scuc_contingencies=["diesel"]), None
     )(n, n.snapshots)
+    ours = {c for c in n.model.constraints if c.startswith(("SCUC", scuc.ROW))}
+    assert ours == {
+        "SCUC-response-generator-fixed",
+        "SCUC-response-storage-power-fixed",
+        "SCUC-response-storage-energy",
+        "SCUC-response-storage-energy-cancel",
+        "SCUC-spare",
+        f"{scuc.ROW}-0",
+    }
     assert _lp_sha(n, tmp_path) == MASTER_SCUC_BATTERY_LP_SHA
 
 
