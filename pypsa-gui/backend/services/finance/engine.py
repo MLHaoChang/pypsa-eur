@@ -49,8 +49,9 @@ from services.finance.added_energy import (
     added_costs,
     added_energy,
 )
+from services.finance.money_year import first_investment_factor
 from services.finance.case import (
-    CONTRACT_CLASS, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
+    CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
 from services.finance.cashflow import Operating, build_operating
 from services.finance.debt import Debt, build_debt
@@ -232,6 +233,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
             tax_reasons.append("tax_pack_missing")
         elif capex_total is not None:
             idc = debt.idc_total
+            paid = first_investment_factor(fin, tl)
             owner_assets = []
             for a in case.assets:
                 if a.overnight_cost is None:
@@ -239,7 +241,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                 # A later stage is not in the stage-1 basis; its class still
                 # resolves, and its capex depreciates as a vintage (P5).
                 share = 0.0 if a.name in stages else \
-                    a.overnight_cost * (1.0 + (fin.contingency_share or 0.0))
+                    a.overnight_cost * (1.0 + (fin.contingency_share or 0.0)) * (paid or 0.0)
                 owner_assets.append(OwnerAsset(
                     a.name, a.carrier or "", share + idc * share / capex_total if capex_total else 0.0))
             bought: dict[str, tuple[int, ...]] = {}
@@ -589,10 +591,13 @@ def _scaled(case: FinanceCase, keys: set[str], s: float) -> FinanceCase:
         if ln.key in keys and ln.amount is not None:
             if ln.price_leg is not None:
                 # A difference line: only its price leg scales (IPP ticket 01).
-                return dataclasses.replace(ln, amount=ln.amount + (s - 1.0) * ln.price_leg,
-                                           price=ln.price * s)
+                return dataclasses.replace(
+                    ln, amount=ln.amount + (s - 1.0) * ln.price_leg, price=ln.price * s,
+                    battery=tuple(dataclasses.replace(b, amount=b.amount + (s - 1.0) * ln.price * b.price_qty_mwh)
+                                  for b in ln.battery))
             return dataclasses.replace(ln, amount=ln.amount * s,
-                                       price=None if ln.price is None else ln.price * s)
+                                       price=None if ln.price is None else ln.price * s,
+                                       battery=tuple(b.scaled(s) for b in ln.battery))
         return ln
     temps = tuple(dataclasses.replace(t, lines=tuple(scale(ln) for ln in t.lines))
                   for t in case.templates)
@@ -608,6 +613,8 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     out: dict[str, float | str | None] = {"solved_ppa_price": None, "solve_ppa_status": None}
     lines = [ln for t in case.templates for ln in t.lines if ln.contract_id is not None or
              ln.stream == "ppa_settlement"]
+    # The market revenue a contract replaces does not move with the contract's price (E5-09).
+    lines = [ln for ln in lines if ln.source != CONTRACT_MARKET_SOURCE]
     if sp.contract_id is not None:
         lines = [ln for ln in lines if ln.contract_id == sp.contract_id]
     else:
@@ -618,7 +625,7 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     if not lines:
         out["solve_ppa_status"] = "solve_ppa_contract_not_found"
         return out
-    lines = [ln for ln in lines if ln.amount != 0.0]           # a zero line is inert
+    lines = [ln for ln in lines if not ln.inert]
     if not lines:
         out["solve_ppa_status"] = "solve_ppa_contract_not_found"
         return out
