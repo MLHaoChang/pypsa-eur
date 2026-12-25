@@ -203,7 +203,7 @@ def read_history(head, master):
             problems.append(
                 f"#{pr['number']} changes {unseen} here, which its own comparison with "
                 f"{BASE} does not show: land what it was built on, then merge {BASE} "
-                "into it"
+                f"into it, or merge {BASE} into the batch before this member"
             )
         members.append(pr)
     if not members and not problems:
@@ -353,7 +353,7 @@ def main(argv):
         sys.exit(__doc__)
     problems = check(argv[0])
     for problem in problems:
-        print(f"BLOCKS: {problem}")
+        print(f"BLOCKS: {printable(problem)}")
     return 1 if problems else 0
 
 
