@@ -1419,6 +1419,7 @@ def test_a_head_that_holds_all_of_master_is_compared_with_master(
     status, out = gate(clone, head, **(kw if template else {}))
     assert status == (0 if template else READY), out
     assert "compared:   with master itself" in out
+    assert "several merge bases" not in out
     overlap = out.split("since merge-base\n")[2].split("\n\n")[0]
     assert overlap == "none"
     assert "scripts/coord" not in out.split("== reviewer verdicts")[1]
@@ -1451,6 +1452,16 @@ def test_several_merge_bases_are_compared_with_what_the_merge_changes(
     removed = git(clone, "diff", "-U0", old, new, "--", "gridspine/f.py").split("\n")
     assert [x for x in removed if x[0] == "-" and x[:3] != "---"] == ["-check", "-25"]
     assert git(clone, "diff", "--name-only", old, new) == "gridspine/f.py"
+
+
+def test_with_several_merge_bases_what_master_has_is_not_the_pr_s_change(repos):
+    remote, clone = repos
+    head = with_two_merge_bases(remote)
+    commit(remote, {"c.txt": "c\n"}, "master moves on")
+    _, out = gate(clone, head)
+    assert "several merge bases: read git diff" in out
+    assert "SECURITY required" not in out
+    assert "not needed (no live coordination file changed)" in out
 
 
 @pytest.mark.parametrize("template", [False, True], ids=["live", "template"])

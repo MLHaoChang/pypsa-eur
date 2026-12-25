@@ -133,9 +133,8 @@ def removed_lines(old, new, name):
         capture_output=True,
     )
     lines = res.stdout.decode(errors="replace").split("\n")
-    start = next((i for i, line in enumerate(lines) if line.startswith("@@")), None)
-    if start is None:
-        return Counter()
+    ends = (i for i, line in enumerate(lines) if line.startswith("@@"))
+    start = next(ends, len(lines))  # the header's own "---" line is above it
     return Counter(line[1:] for line in lines[start:] if line.startswith("-"))
 
 

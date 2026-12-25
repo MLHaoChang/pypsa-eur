@@ -354,6 +354,26 @@ def test_a_member_with_several_merge_bases_is_compared_with_what_lands(
     assert "NOTICE" not in res.stdout
 
 
+def test_the_two_sides_a_member_is_compared_by(hub, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts/coord"))
+    bc = importlib.import_module("batch_check")
+    monkeypatch.chdir(hub.remote)
+    start = git(hub.remote, "rev-parse", "master")
+    sha = hub.member(1, {"gridspine/x.py": "x\n"})
+    assert bc.own_comparison(sha, start) == (start, sha)
+    master = hub.commit({"b.txt": "b3\n"})
+    assert bc.own_comparison(sha, master) == (start, sha)
+    # Master got the same change on its own: the member holds all of it.
+    git(hub.remote, "checkout", "-q", "-b", "same", start)
+    same = hub.commit({"gridspine/x.py": "x\n"}, "same")
+    git(hub.remote, "checkout", "-q", "master")
+    assert bc.own_comparison(sha, same) == (same, sha)
+    two_merge_bases(hub, monkeypatch, master_goes_on=True)
+    sha, master = (git(hub.remote, "rev-parse", b) for b in ("claude/pr-1", "master"))
+    lands = git(hub.remote, "merge-tree", "--write-tree", master, sha)
+    assert bc.own_comparison(sha, master) == (master, lands)
+
+
 def test_removed_lines_the_member_s_own_comparison_lacks_are_listed(either_hub):
     hub = either_hub
     text = "".join(f"{n}\n" for n in range(20))
