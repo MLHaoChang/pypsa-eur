@@ -16,44 +16,46 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 31 | #3406 | c75de8e3 | #3074 #3075 #3114 #3118 #3120 #3123 #3125 #3174 | **live since 01:56Z**, master c995519a; removals checked |
 | 32 | #3412 | d56d61dc | #3185 #3211 #3407 | **live since 02:00Z**, master 47b552ed; removals checked |
 | 33 + 34 | #3424 | 04ceb3c0 | #3164 #3264 #3326 #3337 · #3064 #3198 | full test runs (run 51705309534); removals checked. #3423 (batch 33 alone) is closed |
-| 35 + 36 | #3425 | 37bf0f63 | #3108 #3187 · #3280 #3308 #3319 | full test runs (run 51705638214); removals checked; lands after #3424 |
+| 35 + 36 | #3425 | 37bf0f63 | #3108 #3187 · #3280 #3308 #3319 | full test runs (run 51705638214); removals checked; one red job, explained (a test of #3108 leaves a file behind that another test trips over): one rerun; the fix is in batch 37; lands after #3424 |
+| 37 | #3432 | 0ef0a1ff | #3126 #3305 #3415 | full test runs (run 51715719515); removals checked; GK A2 reads the two-line test fix; lands after #3425 |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
 ## Built (branches claude/batch-1222-NN), in landing order
 
-State of 25 December, 02:00Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
+State of 25 December, 03:25Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 37 | 81 | cf4cd5e6 | #3126 #3305 #3415 | complete; #3415 lands together with #3126 |
-| 38 | 82 | 2d933325 | #3248 #3333 #3346 #3361 #3367 #3369 | complete |
-| 39 | 83 | 51c15fe2 | #3342 #3345 #3358 #3362 |  |
-| 40 | 84 | 968d36f0 | #3309 #3360 #3363 #3372 #3375 #3376 #3402 |  |
-| 41 | 85 | 8161c5c9 | #3177 #3227 #3294 #3310 |  |
-| 42 | 86 | 42639754 | #3080 #3099 #3131 #3133 #3159 |  |
-| 43 | 87 | 76152ba3 | #3115 #3128 #3158 #3239 #3371 |  |
-| 44 | 88 | 05d2f0f2 | #3270 #3377 | #3377 @8f7fd290: four renewals (what changed since 293986ae: the workbook's verdict sentence, the page journeys' words, a declaration) |
-| 45 | 89 | dba12127 | #3077 #3323 #3354 #3366 |  |
-| 46 | 90 | 1dc28128 | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
-| 47 | 91 | f04cbf02 | #3219 #3261 #3357 #3386 | second pass (17) on #3219 and #3261 |
-| 48 | 92 | a8acd9d1 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
-| 49 | 93 | caaf2847 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
-| 50 | 94 | ef62c2ea | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | dc1dfe61 | #3085 | starts here; the join with #3359 is to be read by GK A2 |
+| 38 | 82 | e64f99fb | #3248 #3333 #3346 #3361 #3367 #3369 | complete |
+| 39 | 83 | ae27dd89 | #3342 #3345 #3358 #3362 |  |
+| 40 | 84 | b3283388 | #3309 #3360 #3363 #3372 #3375 #3376 #3402 |  |
+| 41 | 85 | 71cf98c7 | #3177 #3227 #3294 #3310 |  |
+| 42 | 86 | a0591956 | #3080 #3099 #3131 #3133 #3159 |  |
+| 43 | 87 | 063e5c01 | #3115 #3128 #3158 #3239 #3371 |  |
+| 44 | 88 | d27fd520 | #3270 #3377 | #3377 @8f7fd290: four renewals (what changed since 293986ae: the workbook's verdict sentence, the page journeys' words, a declaration) |
+| 45 | 89 | 922e1af3 | #3077 #3323 #3354 #3366 |  |
+| 46 | 90 | 37bef67c | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
+| 47 | 91 | 50743152 | #3219 #3261 #3357 #3386 | complete |
+| 48 | 92 | 3ac0a308 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
+| 49 | 93 | 770f4080 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
+| 50 | 94 | 0ab94b98 | #3180 #3344 #3353 #3359 #3413 |  |
+| 51 | 95 | (not pushed, 84b77872) | #3085 #3188 #3395 #3414 | tests run; joins to be read: #3085 with #3359, and #3395 |
+| 52 | 96 | (not pushed, 81b1b0ee) | #3081 | starts here; tests run; the join in solver_service.py is to be read |
 
 ## Next steps, in order
 
 1. Land #3424, then #3425, each when green.
-2. Batches in pairs of up to about 8,500 lines: 37 + 38, 39 + 40, 41, and so on.
+2. Then #3432 (batch 37), then batch 38 alone: together the two have 11,600 lines. After that, pairs of up to about 8,500 lines where the size allows. No new batch PR while two batch tests run.
 
 ## Not in a batch yet
 
-- Ready for the next batch: #3414 (tests only), #3081, #3395 (after #3354), #3365 #3384 #3397 (after #3351)
-- One verdict short: #3188, #3399, #3401 (after #3374), #3404 (after #3277 and others), #3411, #3421 (test guard; three gate reviewers), #3291, #3418 (after #3411), #3060, #3186 (set its base to master)
+- Ready for the next batch: #3365 #3384 #3397 (after #3351)
+- One verdict short: #3399, #3401 (after #3374), #3404 (after #3277 and others), #3411, #3421 (test guard; three gate reviewers), #3291, #3418 (after #3411), #3060, #3186 (set its base to master)
+- New: #3431, #3429, #3426, #3428
 - Heads coming: #3092 · #3238 (joins the cable rule; not in 94) · #3374 · #3389 #3396 #3408 · #3392 · #3416 (joins #3396's clock) · #3419 · #3420 (after #3374) · #3422 (after #3320) · #3383 (after #3291)
 - After #3277: #3299 with #3230 and E4-32 · #3368 #3378 #3385 #3404 · #3324 · #3314 #3328 #3331 #3343 · #3295 #3317 #3390 #3391. #3277 and #3312 wait for the engine gatekeeper.
-- Approved, waiting for another PR: #3276 (after #3243), #3304, #3301 #3334, #3320, #3218 #3247 #3382, #3290 with #3352, #3267 #3296, #3188 #3224 #3256 #3272
+- Approved, waiting for another PR: #3276 (after #3243), #3304, #3301 #3334, #3320, #3218 #3247 #3382, #3290 with #3352, #3267 #3296, #3224 #3256 #3272
 - #3427 (after #3195): not before the owner has seen its table of figures
 - #3067, #3082, #3065, #3086
 
