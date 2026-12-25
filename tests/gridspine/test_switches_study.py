@@ -211,7 +211,9 @@ def test_an_hour_without_supply_is_studied_even_when_it_is_the_quietest(tmp_path
         f"so its voltage is outside the limits. {whole}"
     )
     # hours 0 and 1 have a voltage, 2 and 3 have none where units run: each is judged, two of them fail
-    assert tuple(rows.loc["campus_voltage", ["hours_judged", "hours_failing", "hours_unsolved"]]) == (4, 2, 0)
+    assert tuple(
+        rows.loc["campus_voltage", ["hours_judged", "hours_failing", "hours_unsolved"]]
+    ) == (4, 2, 0)
     rest = held.drop("campus_voltage")["detail"]
     assert rest.str.startswith(whole).all()
     after = [d.removeprefix(whole).strip() for d in rest]
@@ -233,7 +235,10 @@ def test_a_study_without_supply_in_any_hour_still_answers(tmp_path):
     assert "“PUMPS” at bus “PUMP_BOARD”" in rows.at["campus_voltage", "detail"]
     held = rows.drop(["switchgear", "switch_fault_level"])  # these read no hour
     assert "pass" not in set(held["status_as_is"]) | set(held["status_with_measures"])
-    assert tuple(rows.loc["campus_voltage", ["hours_judged", "hours_failing"]]) == (2, 2)
+    assert tuple(rows.loc["campus_voltage", ["hours_judged", "hours_failing"]]) == (
+        2,
+        2,
+    )
     for name in (cs.LF_BUS_CSV, cs.LF_TRAFO_CSV):
         table = pd.read_csv(run / name)
         assert table.empty and {"period", "hour", "case"} <= set(table)
