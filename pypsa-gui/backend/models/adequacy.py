@@ -292,6 +292,8 @@ class ReserveMarginBlock(BaseModel):
     # How the margin counts each battery: the simulation's own block (`grid_connection.battery_field`); None
     # without one.
     batteries: dict | None = None
+    # Batteries drawn as a store with a charger and a discharger: the margin leaves them out.
+    store_batteries: list[str] = Field(default_factory=list)
     # Grid imports without outage data, counted as always available.
     imports_without_data: list[str] = Field(default_factory=list)
     # Judged by an older rule: the average over the peak hours, not the lowest one.

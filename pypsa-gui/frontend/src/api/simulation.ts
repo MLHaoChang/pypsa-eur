@@ -1691,6 +1691,8 @@ export interface ReserveMarginPayload {
   batteries?: BatteryResult
   /** On such an older result: that it still counted the batteries in full. */
   battery_note?: string
+  /** Batteries drawn as a store with a charger and a discharger, which the margin leaves out. Absent on an older result. */
+  store_batteries?: string[]
   /** Grid imports without outage data, counted as always available. Absent on an older result. */
   imports_without_data?: string[]
   /** Judged by an older rule: the average over the peak hours, not the lowest one. */
