@@ -54,6 +54,15 @@ def _limits_per_period(n, cfg) -> bool:
     return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
 
 
+def _power_flow_with_stages(n, cfg) -> bool:
+    """E3-11: a run of the AC power flow alone on a project with investment periods counted every branch in every one.
+    It is refused now, so only a stored one is reached."""
+    from services.period_utils import has_stages
+
+    mode = cfg.get("mode") if isinstance(cfg, dict) else getattr(cfg, "mode", None)
+    return mode == "pf" and has_stages(n)
+
+
 def _co2_hourly_efficiency(n, cfg) -> bool:
     """E1-06: a CO2 price charges an hourly efficiency by the hour; a solve from before took one efficiency."""
     from services.co2_override import priced_by_hourly_efficiency
@@ -139,6 +148,13 @@ def _margin_rings(n, cfg) -> bool:
     return ring_changes_the_margin(n, cfg)
 
 
+def _margin_battery_control(n, cfg) -> bool:
+    """BATTERY-RELIEF: the reserve margin counted a battery in full, also without an automatic control."""
+    from services.solver.adequacy import batteries_change_the_margin
+
+    return batteries_change_the_margin(n, cfg)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
 #: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
 #: the battery wear reaches them. A new rule that reaches such a year is added there too.
@@ -148,6 +164,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
+    "power_flow_with_stages": (1, _power_flow_with_stages),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     module_units.RULE: (module_units.VERSION, module_units.touches),
@@ -168,6 +185,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
     "margin_rings": (1, _margin_rings),
+    "margin_battery_control": (1, _margin_battery_control),
 }
 
 

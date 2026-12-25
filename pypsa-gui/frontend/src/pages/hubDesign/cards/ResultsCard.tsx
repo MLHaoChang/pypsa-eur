@@ -11,6 +11,8 @@ import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
 import { averageLole, judgedLole } from '../../../utils/stageGoal'
 import { idleElectrolysersNote } from '../../../utils/idleElectrolysers'
+import { BatteryNote } from '../../results/BatteryNote'
+import { figureName } from '../../../utils/figureWords'
 import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
@@ -306,6 +308,7 @@ export function ResultsCard() {
             {review.status === 'ok' && <AssumedDataLines said={review.summary?.assumed_ranges}
               noData={review.summary?.no_failure_data_holds ? null : review.summary?.no_failure_data} testId="hub-results-assumed-data" />}
             <WhyThisNumber figure="verdict" />
+            <BatteryNote batteries={summary.batteries} unit="h/yr" perYear stage={summary.worst_stage} figureName={figureName('expected_shortfall')} />
           </>)}
           <WhatWeAssumed testId="hub-results-what-we-assumed" />
           <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />

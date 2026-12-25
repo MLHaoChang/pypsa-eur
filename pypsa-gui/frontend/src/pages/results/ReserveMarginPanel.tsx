@@ -8,6 +8,7 @@ import type {
 import { useSettingsNotKept } from '../../hooks/useSettingsNotKept'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
+import { BatteryLine, BatteryNote } from './BatteryNote'
 import { RESERVE_MARGIN_CAVEAT } from './adequacy'
 
 // ── The firm-capacity (planning reserve margin) readout — Phase 8 §6 ────────
@@ -470,7 +471,7 @@ function DeratingTable({ assets, peakHours }: {
                 </td>
                 <td className="py-1 pr-3 font-mono">{mw(a.firm_mw)}</td>
                 <td className="py-1 pr-3">
-                  {(a.energy_limited || !reach) && (
+                  {(a.energy_limited || !(reach || a.battery_reason)) && (
                     <div
                       className={a.energy_limited ? 'text-warn' : 'text-muted'}
                       data-testid={`rm-asset-energy-limited-${id}`}
@@ -482,6 +483,9 @@ function DeratingTable({ assets, peakHours }: {
                     </div>
                   )}
                   {reach && <div className="text-warn" data-testid={`rm-asset-reach-${id}`}>{reach}</div>}
+                  {a.battery_reason && (
+                    <div className={a.derate > 0 ? 'text-muted' : 'text-warn'} data-testid={`rm-asset-battery-${id}`}>{a.battery_reason}</div>
+                  )}
                 </td>
               </tr>
             )
@@ -654,6 +658,8 @@ export function ReserveMarginPanel() {
                   </span>
                 ))}
               </div>
+              <BatteryLine text={payload.battery_note} />
+              <BatteryNote batteries={payload.batteries} unit="MW" />
               {forNote && (
                 <p
                   className="inline-flex items-start gap-1 text-[10px] text-warn"

@@ -162,8 +162,6 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
     say so beside the number rather than relying on a preflight warning the
     user saw before the solve (Phase 12b shipped-code review, finding 1).
     """
-    from services.adequacy.engine_revision import battery_note_field
-    from services.adequacy.grid_connection import MARGIN_NOTE
 
     stash = targets or {}
     opt: dict[str, dict[str, float]] = {}
@@ -420,6 +418,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
                 "netted": netted_by_row.get(id(row), False),
                 "derate_net": derate_net_by_row.get(id(row)),
                 "peak_hours_reached": row.get("peak_hours_reached"),
+                **({"battery_reason": row["battery_reason"]} if row.get("battery_reason") else {}),
             })
 
     # Phase 12c: the network fingerprint the portfolio comparison checks
@@ -471,7 +470,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         "assets": assets,
         "imports_without_data": list(stash.get("imports_without_data") or []),
         "derating_bases": {b: len(names) for b, names in sorted(bases.items())},
-        **battery_note_field(n, MARGIN_NOTE),
+        **({"batteries": stash["batteries"]} if stash.get("batteries") else {}),
     }
 
 

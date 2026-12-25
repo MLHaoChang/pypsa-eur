@@ -37,6 +37,22 @@ def is_multi_period(n) -> bool:
     return isinstance(getattr(n, "snapshots", None), pd.MultiIndex)
 
 
+def has_stages(n) -> bool:
+    """
+    True when the network's investment periods change what is in service, whatever the
+    solver settings say: more than one period, or a single one in which some part that is
+    switched on is not in service.
+    """
+    periods = list(n.investment_periods)
+    if len(periods) != 1:
+        return bool(periods) or is_multi_period(n)
+    for name in ("Generator", "Line", "Link", "Transformer", "StorageUnit", "Store"):
+        c = n.c[name]
+        if not c.static.empty and (c.get_active_assets() & ~c.get_active_assets(periods[0])).any():
+            return True
+    return False
+
+
 def period_years_map(n) -> dict:
     """
     `{period -> investment_period_weightings.years}` for a multi-period network.

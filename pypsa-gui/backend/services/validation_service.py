@@ -395,8 +395,23 @@ def _check_loads_p_set(n) -> list[Issue]:
 
 # ── PF mode ──────────────────────────────────────────────────────────────────
 
+#: Why the AC power flow gives nothing for a project with investment periods (E3-11).
+AC_PF_NO_STAGES = (
+    "The AC power flow isn't available for a project with investment periods: it would "
+    "count lines, transformers and generators in years when they are not in service. "
+    "Switch it off under What the Run computes › Load flow, or use a project without "
+    "investment periods.")
+
+
+def _check_no_stages(n) -> list[Issue]:
+    """The AC power flow's refusal of a staged network, read from the network, not from the settings."""
+    from services.period_utils import has_stages
+
+    return [_err("stage2_multi_period", "", "", AC_PF_NO_STAGES)] if has_stages(n) else []
+
+
 def _check_pf(n) -> list[Issue]:
-    out: list[Issue] = []
+    out: list[Issue] = _check_no_stages(n)
     out += _line_x_check(n.lines, "Line")
     out += _line_x_check(n.transformers, "Transformer")
     out += _check_loads_p_set(n)
@@ -1261,8 +1276,7 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
     optimisation only for `n.pf()` to error on the back end.
 
     Issues raised here:
-      • Hard error if `multi_investment_periods=True` AND Stage 2 is on —
-        PyPSA's `n.pf()` doesn't accept a `pd.MultiIndex` snapshot index.
+      • Hard error if the network has investment periods (`_check_no_stages`).
       • Hard error if any Line has both `r=0` AND `x=0` — produces a
         singular admittance matrix; Newton-Raphson cannot start.
       • Hard error if `ac_pf_slack_bus` names a bus without a generator in
@@ -1275,13 +1289,7 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
     """
     out: list[Issue] = []
 
-    # Multi-investment-period + AC PF: incompatible
-    if getattr(cfg, "multi_investment_periods", False):
-        out.append(_err("stage2_multi_period", "", "",
-            "Load flow (AC power flow after the solve) doesn't support "
-            "multi-investment-period snapshots: PyPSA's power flow takes a "
-            "flat snapshot index only. Switch off What the Run computes › "
-            "Load flow, or use a single investment period."))
+    out += _check_no_stages(n)
 
     # Zero-impedance lines: singular Y-bus
     if not n.lines.empty:
@@ -2623,6 +2631,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
         ))
 
     from services.solver.adequacy import left_out_messages, unreachable_text
+    from services.solver.margin_batteries import not_counted_text
     issues.extend(_warn("reserve_margin_supply_not_counted", "", "", text)
                   for text in left_out_messages(facts))
 
@@ -2679,7 +2688,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                unreachable_text(n, margin, where, per),
+                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P)))),
             ))
 
     defaults = list(facts.get("carrier_default") or [])

@@ -137,6 +137,7 @@ def test_no_merge_drops_a_rule():
         "budget_single_period",
         "budget_counts_additions",
         "limits_per_period",
+        "power_flow_with_stages",
         "whole_numbers_without_presolve",
         "ramp_start_stop",
         "module_units",
@@ -156,4 +157,5 @@ def test_no_merge_drops_a_rule():
         "margin_counts_reach",
         "margin_branch_limits",
         "margin_rings",
+        "margin_battery_control",
     ]
