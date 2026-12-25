@@ -245,6 +245,13 @@ def migrate_storage_unit(n: "pypsa.Network", name: str, technology: str | None =
         if bess_roles.COLUMN not in n.stores.columns:
             n.stores[bess_roles.COLUMN] = pd.Series("", index=n.stores.index, dtype=object)
         n.stores.loc[name, bess_roles.COLUMN] = role
+    # So does its stated control at the grid connection (BATTERY-RELIEF-2).
+    from models.process_unit import RELIEF_COLUMNS
+    from services.adequacy.eh_columns import ensure_eh_column
+    for col in RELIEF_COLUMNS:
+        if col in su.index and pd.notna(su[col]) and su[col] != "":
+            ensure_eh_column(n, "Store", col)
+            n.stores.at[name, col] = su[col]
 
 
 def _migration_blockers(n, name, su) -> list[str]:

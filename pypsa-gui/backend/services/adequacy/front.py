@@ -35,6 +35,8 @@ import logging
 import math
 import queue
 
+from services.adequacy.battery_relief import BatteryOrderUnknown
+
 logger = logging.getLogger(__name__)
 
 # A point is one capacity-expansion solve. The budget counts every LP solve
@@ -631,7 +633,13 @@ def _mc_point(
             )
             hub_buses = set(boundary["hub_buses"])
         else:
-            frozen = eh_stages.freeze_fixed_plan(work, cfg, lock)
+            # E7-02: without a pack the site is read as the Monte Carlo tab
+            # reads it, never the supply behind the grid link in full.
+            from models.energy_hub import ImportOverlaySpec
+
+            frozen = eh_stages.freeze_fixed_plan(
+                work, cfg, lock, overlay=ImportOverlaySpec(import_carriers=[])
+            )
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: freezing the fleet failed")
         return None, f"fleet could not be frozen: {exc}"
@@ -656,6 +664,8 @@ def _mc_point(
                 seed=seed,
                 cov_target=cov_target,
             )
+    except BatteryOrderUnknown as exc:
+        return None, exc.short
     except Exception as exc:  # noqa: BLE001
         logger.exception("front: MC failed")
         return None, f"MC failed: {exc}"
@@ -716,6 +726,7 @@ def _mc_record(res: dict, cov_target: float) -> dict:
         "time_basis": res.get("time_basis"),
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
+        **({"batteries": res["batteries"]} if "batteries" in res else {}),
     }
 
 
@@ -1288,6 +1299,11 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         else "Sampled-outage reliability was not available for every point, so the "
         "whole front is ranked on the dispatch model's ENS instead."
     )
+    undecided = [
+        e for p in ok if (e := p.get("mc_error") or "").startswith("Not decided: ")
+    ]
+    if undecided:
+        result["reliability_basis_note"] += " " + undecided[0]
     rare = [
         f"#{p['index'] + 1}"
         for p in ok

@@ -200,6 +200,7 @@ def start_coupling_loop(
 
     from services.adequacy.coupling import MAX_LOOP_SOLVES, run_coupling_loop
     from services.adequacy.lever_text import format_lever_value
+    from services.adequacy.grid_connection import battery_field
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
@@ -511,6 +512,7 @@ def start_coupling_loop(
         **fleet_disclosures(inputs),
         # E4-03: the steps' length, only when a reader needs it.
         **clock_field(inputs),
+        **battery_field(inputs),
         "target_lole_h": target,
         "goal_sources": goal_sources,
         "basis": basis,
@@ -528,6 +530,7 @@ def start_coupling_loop(
         "iterations": [],
         "final": None,
         "nearest": None,
+        "not_decided": None,
         "verdict": None,
         "warning": with_loads_off(
             MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on + missing_note(no_data),
@@ -840,7 +843,9 @@ def start_coupling_loop(
                 # not put the plan back can be named rather than merely
                 # denied (12e shipped-code review, S1).
                 base_restore_status=_restore_word[0],
-                verdict=_verdict_copy(
+                not_decided=(res or {}).get("not_decided"),
+                verdict=(res or {}).get("not_decided")
+                or _verdict_copy(
                     status,
                     eps_star,
                     (res or {}).get("iterations"),
