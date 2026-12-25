@@ -486,12 +486,21 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.queryByTestId('eh-pack-stages-assumed')).toBeNull()
   })
 
+  it('says how many links the study may sweep once the plan is sized', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(
+      { ...READINESS, class_b: { ...READINESS.class_b, k: 1, unsized: 20 } } as never)
+    getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
+    await openPanel()
+    expect((await screen.findByTestId('eh-readiness-solves')).textContent)
+      .toMatch(/Class-B Links 1, up to 21 once the plan is sized$/)
+  })
+
   it('shows readiness for the stored site type before Run', async () => {
     getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
     await openPanel()
     const box = await screen.findByTestId('eh-readiness')
     expect(box.textContent).toMatch(/import/)
-    expect(screen.getByTestId('eh-readiness-solves').textContent).toMatch(/14 \/ 30/)
+    expect(screen.getByTestId('eh-readiness-solves').textContent).toMatch(/14 \/ 30.*Class-B Links 5$/)
     expect(screen.getByTestId('eh-readiness-boundary').textContent).toMatch(/eh_role/)
     expect(screen.getByTestId('eh-readiness-skipped').textContent)
       .toMatch(/fmea_top — skipped \(budget\): needs 21 solves/)
@@ -933,6 +942,59 @@ describe('EH sibling table CSV helpers', () => {
   })
 })
 
+describe('leverNote — an import cap on a connection the solve sizes (E8-11)', () => {
+  const row = { kind: 'import_cap', value: 80, unit: 'MW', status: 'ok', meets_target: true, cost_at_target_eur: 1 }
+  const note = (o: Parameters<typeof leverNote>[0]) =>
+    leverCsvRows({ options: [o] } as Parameters<typeof leverCsvRows>[0])[0].at(-1)
+
+  it('shows the solved size beside the cap, in the table and the CSV', () => {
+    const o = { ...row, solved_sizes_mw: { import: 29.999999 } }
+    expect(leverNote(o)).toBe('meets · solved size 30 MW')
+    expect(leverNote({ ...o, meets_target: false })).toBe('miss · solved size 30 MW')
+    expect(leverNote({ ...o, meets_target: null })).toBe('solved size 30 MW')
+    expect(note(o)).toBe('solved size 30 MW')
+    expect(note(row)).toBe('')
+    expect(leverNote({ ...row, solved_sizes_mw: { A: 30, B: 20 } })).toBe('meets · solved sizes: “A” 30 MW, “B” 20 MW')
+  })
+
+  it('gives the solved size as a sentence after one', () => {
+    const o = { ...row, exceeds_pack_cap: true, solved_sizes_mw: { import: 30 } as Record<string, number>,
+      autonomy_note: "above the connection's current 40 MW rating: the pack does not permit this plan" }
+    const said = "Meets, but above the connection's current 40 MW rating: the pack does not permit this plan."
+    expect(leverNote(o)).toBe(`${said} Solved size: 30 MW.`)
+    expect(leverNote({ ...o, solved_sizes_mw: { A: 30, B: 20 } })).toBe(`${said} Solved sizes: “A” 30 MW, “B” 20 MW.`)
+    expect(note(o)).toBe(leverNote(o))
+  })
+
+  it('says a cap above the largest size has no effect, never that it is not permitted', () => {
+    const o = { ...row, exceeds_pack_cap: false, cap_without_effect_mw: { import: 62 } as Record<string, number> }
+    expect(leverNote(o)).toBe('meets · this cap has no effect: the connection may be 62 MW at most')
+    expect(note(o)).toBe('this cap has no effect: the connection may be 62 MW at most')
+    expect(leverNote({ ...o, solved_sizes_mw: { import: 30 } }))
+      .toBe('meets · this cap has no effect: the connection may be 62 MW at most · solved size 30 MW')
+    expect(leverNote({ ...o, cap_without_effect_mw: { A: 62, B: 20 } }))
+      .toBe('meets · this cap has no effect: “A” may be 62 MW and “B” 20 MW at most')
+  })
+
+  it('says that a cap of 0 MW means no import and that the connection keeps its size and cost', () => {
+    const o = { ...row, value: 0, solved_sizes_mw: { import: 40 } as Record<string, number> }
+    expect(leverNote(o)).toBe('meets · no import, but the connection keeps its size of 40 MW and its cost')
+    expect(leverNote({ ...o, meets_target: false })).toBe('miss · no import, but the connection keeps its size of 40 MW and its cost')
+    expect(note(o)).toBe('no import, but the connection keeps its size of 40 MW and its cost')
+    expect(leverNote({ ...o, solved_sizes_mw: { A: 30, B: 20 } }))
+      .toBe('meets · no import, but the connections keep their sizes and their costs: “A” 30 MW, “B” 20 MW')
+    expect(leverNote({ ...o, solved_sizes_mw: null })).toBe('meets')
+  })
+
+  it('says why a cap was not solved, ending in one full stop', () => {
+    const o = { ...row, status: 'refused', meets_target: null, cost_at_target_eur: null,
+      refusal: 'the minimum size of “import” is 50 MW, above this cap' }
+    expect(leverNote(o)).toBe('Not solved: the minimum size of “import” is 50 MW, above this cap.')
+    expect(leverNote({ ...o, refusal: 'Unset the margin.' })).toBe('Not solved: Unset the margin.')
+    expect(note(o)).toBe(leverNote(o))
+  })
+})
+
 describe('leverNote — a row the pack does not permit (te 49)', () => {
   const NOTE = "above the connection's current 40 MW rating: the pack does not permit this plan"
   const MEETS = `Meets, but ${NOTE}.`
@@ -1055,6 +1117,26 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       + 'one lever from the base, so its cost differs by what that change saves or adds.')
     expect(screen.getByTestId('eh-levers-same-cost').textContent)
       .toBe('Same cost at every duration: the study does not use the extra hours.')
+  })
+
+  it('warns on a refused import cap and on one not permitted, not on one without effect (E8-11)', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    const row = { kind: 'import_cap', value: 80, unit: 'MW', status: 'ok', cost_at_target_eur: 1, meets_target: true }
+    vi.mocked(resultsApi.getEhLevers).mockResolvedValue({
+      kind: 'import_cap',
+      options: [
+        { ...row, status: 'refused', refusal: 'the minimum size of “import” is 50 MW, above this cap' },
+        { ...row, exceeds_pack_cap: true },
+        { ...row, exceeds_pack_cap: false, cap_without_effect_mw: { import: 62 } },
+        row,
+      ],
+    } as never)
+    await openPanel()
+    await screen.findByTestId('eh-levers')
+    const warns = [0, 1, 2, 3].map(i => screen.getByTestId(`eh-lever-note-${i}`).className.includes('text-warn'))
+    expect(warns).toEqual([true, true, false, false])
   })
 
   it('says when the lever table is from before the latest solve', async () => {
@@ -1439,6 +1521,20 @@ describe('P18 — pipeline table and whole-report export', () => {
     expect(rows).toContainEqual(['completeness', 'gates', 'not_established: no SCR data'])
     expect(rows).toContainEqual(['note', '1', 'DSR preflight: bus flex hosts a battery'])
     expect(rows.every(r => r.length === 3)).toBe(true)
+  })
+
+  it('writes the worst period of a staged plan beside the average, and no verdict on unreadable periods (E4-11)', () => {
+    const row = (period: string, hours: number) =>
+      ({ period, years: 5, lole_h_per_year: hours, lole_ci_h_per_year: [hours, hours], verdict: hours > 3 ? 'fail' : 'pass' })
+    const stages = [row('2030', 0), row('2035', 4.38)]
+    const csv = (payload: object) => reportSummaryCsvRows(
+      { ...WITH_PIPE, mc_lole_h: 2.92, certified: false, sections: { certification: { payload } } } as never)
+    expect(csv({ stages, worst_stage: stages[1] })).toEqual(expect.arrayContaining([
+      ['headline', 'mc_lole_h', 2.92], ['headline', 'worst_period', '2035'], ['headline', 'worst_period_lole_h', 4.38],
+      ['headline', 'certified', false]]))
+    expect(csv({ stages: [], worst_stage: stages[1] })).toEqual(expect.arrayContaining([
+      ['headline', 'mc_lole_h', ''], ['headline', 'certified', ''],
+      ['headline', 'periods', "The study's periods cannot be read. Run the reliability study again."]]))
   })
 })
 
@@ -1889,6 +1985,12 @@ describe('import model in the certification (2026-09-27)', () => {
   it('labels each import model and never invents one', () => {
     expect(importModelLabel(cert({ import_model: 'zonal', fleet_scope: scope() })))
       .toMatch(/grid-side surplus sampled.*cap 50 MW/)
+    // A grid without outage data is held to its size, not sampled (E4-51).
+    expect(importModelLabel(cert({ import_model: 'zonal', import_firmness: 'outage_and_grid_limited',
+      fleet_scope: scope() })))
+      .toBe('Link outages sampled; the grid gives no more than its generators have left after the grid\'s own loads, and has no outage data (cap 50 MW)')
+    expect(importModelLabel(cert({ import_model: 'zonal', import_firmness: 'grid_limited', fleet_scope: scope() })))
+      .toMatch(/^Links firm; the grid gives no more/)
     expect(importModelLabel(cert({ import_model: 'sampled_unit', fleet_scope: scope() })))
       .toMatch(/Link outages sampled/)
     expect(importModelLabel(cert({ import_model: 'islanded',
@@ -1958,6 +2060,9 @@ describe('zonal open items: grid areas, COPT import, common mode (2026-09-28)', 
     expect(two).toMatch(/2 grid areas, 1 sampled/)
     expect(two).toMatch(/grid storage dispatched: grid_bat/)
     expect(two).toMatch(/poc_b.*unbounded.*no occurrence data/)
+    // Held to its size, with no unit to sample (E4-51).
+    expect(gridAreasSummary({ mode: 'hub_side', grid_areas: [area({ units: [], n_units: 0, sampled: false, limited: true })] }))
+      .toBe('1 grid area, 0 sampled; poc_a: no more than the grid\'s generators have left after the grid\'s own loads (no outage data, so none fails)')
   })
 
   it('lists common-mode events, applied or with the reason they are not', () => {

@@ -212,7 +212,15 @@ describe('Step 4 RAM view (DC chain 18)', () => {
     await screen.findByTestId('fmeca-guided')
     expect(screen.getByTestId('ram-summary-spof').textContent).toBe('No single points of failure')
     expect(screen.queryByTestId('fmeca-fix-link')).toBeNull()
+    expect((await screen.findByTestId('ram-summary-no-shortfall')).textContent).toBe('The last study has no expected shortfall figure.')
+    expect(screen.queryByText(/has not run/)).toBeNull()
+  })
+  it('says the study has not run only when none has', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    hub(null, { status: 'failed' })
+    renderIt('guided')
     expect(await screen.findByText(/has not run/)).toBeTruthy()
+    expect(screen.queryByTestId('ram-summary-no-shortfall')).toBeNull()
   })
   it('says the shortfall is out of date when the network changed', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)

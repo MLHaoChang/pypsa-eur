@@ -535,6 +535,11 @@ describe('McPanel ELCC table', () => {
 describe('mcGoalText', () => {
   const g = { target_lole_h: 3, target_source: 'stored' as const, confident: true,
     settle_draws: null, settle_reason: null }
+  it('says that only one of the two battery results meets the goal, never "at or under"', () => {
+    const settle_reason = "the goal is met by only one of the two results, with and without the batteries' help"
+    expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_reason, undecided_by_battery: true }))
+      .toBe(`Not confident: ${settle_reason}.`)
+  })
   it('names the verdict against the goal in the loops\' words', () => {
     expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Goal missed: above the 3 h/yr goal')
@@ -609,6 +614,22 @@ describe('McPanel goal verdict', () => {
     expect(screen.getByTestId('mc-assumed-data').textContent).toBe('“Solar” has no failure data.A note.')
   })
 
+  it('supply without failure data holds the goal back: said once, as the verdict', async () => {
+    const text = 'Not decided. The goal is reached if “Solar” never fails, but it has no failure data.'
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE,
+      result: {
+        ...DONE.result!,
+        goal: { target_lole_h: 3, target_source: 'stored', verdict: 'not_confident', confident: false,
+          settle_draws: null, settle_reason: 'some supply has no failure data' },
+        no_failure_data: { names: ['Solar'], text, holds: true },
+      },
+    })
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-verdict')).textContent).toBe(`${text} Goal: 3 h a year.`)
+    expect(screen.queryByTestId('mc-assumed-data')).toBeNull()
+  })
+
   it('a finished run states its own draws, not the defaults (GK B3 (3) 3)', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue({
       ...DONE,
@@ -658,6 +679,26 @@ describe('EngineComparison', () => {
     const mc = screen.getByTestId('cmp-value-mc').textContent ?? ''
     expect(mc).toMatch(/412\.55/)
     expect(mc).toMatch(/388\.12–436\.98/)   // the +CI column requirement
+  })
+
+  it('reads a plan over several years per year in the COPT row and the simulated one', async () => {
+    const over = (r: object, lole: number, extra = {}) => ({ ...r, metrics: { ...(r as { metrics: object }).metrics,
+      time_basis: 'hours_per_horizon', horizon_years: 4, eue_mwh: 1200, lole_hours: lole, ...extra } })
+    vi.mocked(resultsApi.getCopt).mockResolvedValue(over(COPT, 50) as never)
+    const mc = (lole: number, extra: object) => ({ ...DONE, result: over(DONE.result!, lole, extra) }) as never
+    vi.mocked(resultsApi.getMc).mockResolvedValue(mc(40, { eue_ci: [1000, 1400], lole_ci: [36, 44] }))
+    await openPanel()
+    await screen.findByText(/300 MWh\/yr on average.*storage not counted/)
+    expect(screen.getByTestId('cmp-value-copt').textContent).toBe('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
+      + ' · LOLE 12.5 h/yr on average (50 h over 4 years), storage not counted')
+    expect(screen.getByTestId('cmp-value-mc').textContent).toContain('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
+      + ', 95% CI 250–350 MWh/yr · LOLE 10 h/yr on average (40 h over 4 years), 95% CI 9–11 h/yr')
+    cleanup()
+    // No hour short in any draw: below what the draws can resolve, never 0.
+    vi.mocked(resultsApi.getMc).mockResolvedValue(mc(0, { resolution_floor_h: 2, eue_ci: null, lole_ci: null }))
+    await openPanel()
+    await screen.findByText(/300 MWh\/yr on average.*storage not counted/)
+    expect(screen.getByTestId('cmp-value-mc').textContent).toContain('LOLE < 0.5 h/yr on average (< 2 h over 4 years)')
   })
 
   // ★ Bite: the header tooltip is emptied (title dropped), so the table reads
@@ -980,6 +1021,76 @@ describe('McPanel — edited since the study (LC-41)', () => {
     } else {
       expect(screen.queryByTestId('mc-edited')).toBeNull()
     }
+  })
+
+  // dc-expert 02: the backend's sentence takes the line's place, never beside it.
+  it.each([
+    ['other', true, 'Sequential MC (earlier state)', true],
+    ['unknown', false, 'Sequential MC (state not recorded)', false],
+    ['unknown', true, 'Sequential MC (state not recorded)', true],
+  ] as const)('a run of another solve (%s, edited %s) says so and is not aligned with the COPT',
+    async (solve_match, edited, label, amber) => {
+      vi.mocked(resultsApi.getMc).mockResolvedValue({
+        ...DONE, edited_since_study: edited, solve_match, solve_note: 'The backend sentence.' } as never)
+      vi.mocked(resultsApi.getCopt).mockResolvedValue(COPT as never)
+      await openPanel()
+      const notice = await screen.findByText('The backend sentence.')
+      expect(notice.dataset.testid).toBe('mc-edited')
+      expect(notice.className.includes('text-warn')).toBe(amber)
+      expect(screen.queryByText(EDITED_TEXT)).toBeNull()
+      expect(screen.getByTestId('cmp-row-mc').textContent).toContain(label)
+      for (const id of ['cmp-metric-header', 'cmp-value-header', 'cmp-metric-lp_proxy', 'cmp-metric-copt',
+        'cmp-metric-mc']) {
+        expect(screen.getByTestId(id).getAttribute('title')).toBeNull()
+      }
+    })
+
+  // UX (59): the sentence compares two results, so it waits for both.
+  it.each([
+    ['no COPT result, another solve', null, DONE.result, true, 'The stale sentence.'],
+    ['no COPT result, edited, no other solve', null, DONE.result, true, undefined],
+    ['no COPT result, not edited', null, DONE.result, false, undefined],
+    ['no Monte Carlo figures', COPT, null, true, 'The stale sentence.'],
+  ] as const)('%s: never the comparison sentence', async (_, copt, result, edited, stale_note) => {
+    vi.mocked(resultsApi.getCopt).mockResolvedValue(copt as never)
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE, result, edited_since_study: edited, solve_match: stale_note ? 'other' : 'unknown', solve_note: 'The backend sentence.', stale_note } as never)
+    await openPanel()
+    await waitFor(() => expect(screen.getByTestId('cmp-value-copt').textContent === '—').toBe(copt === null))
+    await waitFor(() => expect(screen.getByTestId('cmp-row-mc').textContent).toContain(stale_note ? '(earlier state)' : '(state not recorded)'))
+    expect(screen.queryByTestId('mc-edited')?.textContent).toBe(stale_note ?? (edited ? EDITED_TEXT : undefined))
+    expect(screen.queryByText('The backend sentence.')).toBeNull()
+  })
+
+  it('a run that is out of date for its own reason says that reason, not the solve sentence', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE, edited_since_study: true, out_of_date_note: 'The server reason.',
+      solve_match: 'unknown', solve_note: 'The backend sentence.' } as never)
+    vi.mocked(resultsApi.getCopt).mockResolvedValue(COPT as never)
+    await openPanel()
+    await waitFor(() => expect(screen.getByTestId('cmp-row-mc').textContent).toContain('(state not recorded)'))
+    await waitFor(() => expect(screen.getByTestId('mc-edited').textContent).toBe('Out of date: The server reason.'))
+    expect(screen.queryByText('The backend sentence.')).toBeNull()
+  })
+
+  // Nor beside the "earlier state" sentence: the study may have run again since that run.
+  it.each([[null, undefined, true], [COPT, undefined, false], [null, 'Run it again.', false]])('names what the run leaves out only when nothing above does (%#)',
+    async (copt, stale_note, shown) => {
+      vi.mocked(resultsApi.getCopt).mockResolvedValue(copt as never)
+      vi.mocked(resultsApi.getMc).mockResolvedValue({
+        ...DONE, stale_note, left_out: { state: 'not_loaded', units: [], text: 'Units may be missing.' } } as never)
+      await openPanel()
+      await waitFor(() => expect(screen.getByTestId('cmp-value-copt').textContent === '—').toBe(copt === null))
+      await waitFor(() => expect(screen.getByTestId('cmp-value-mc').textContent).toMatch(/EUE/))
+      expect(screen.queryByTestId('mc-left-out')?.textContent).toBe(shown ? 'Units may be missing.' : undefined)
+    })
+
+  it('a run of the solve shown is named and aligned as before', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, edited_since_study: false } as never)
+    await openPanel()
+    expect((await screen.findByTestId('cmp-row-mc')).textContent).toMatch(/^Sequential MCEUE/)
+    expect(screen.queryByTestId('mc-edited')).toBeNull()
+    expect(screen.getByTestId('cmp-metric-header').getAttribute('title')).toMatch(/apples to oranges/)
   })
 })
 

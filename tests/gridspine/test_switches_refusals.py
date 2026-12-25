@@ -94,6 +94,13 @@ NET_METHODS = {"static/campus_milp.py:_Problem.evaluate"}
 NET_METHODS |= {
     f"static/campus_taps.py:Taps.{f}" for f in ("__init__", "_vm", "settle")
 }
+#: The harmonic filter's site holds the run's campus, read behind the gate
+#: (``campus_study._filter_site``).
+NET_METHODS |= {
+    f"static/filter_range.py:SiteImpedance.{f}" for f in ("__init__", "terms")
+}
+#: No net at all: its own ``share`` has the name of a function that takes one.
+NET_METHODS |= {"static/fault_range.py:Terms.voltage"}
 #: Those that work on the grid net, which may hold switches of its own.
 GRID_METHODS = {
     "ingest/contingency_list.py:_NetIndex.__init__",
@@ -157,7 +164,10 @@ NETS = {
         {"machine_records"},
         ("export_campus_bundle",),
     ),
-    "handoff/emt_pack.py:write_emt_pack": ({"export_note", "network_texts"}, "itself"),
+    "handoff/emt_pack.py:write_emt_pack": (
+        {"export_note", "network_tables", "network_texts"},
+        "itself",
+    ),
     "handoff/psse_pack.py:_no_record": ({"machine_records"}, ("write_psse_pack",)),
     "handoff/psse_pack.py:_incomplete": ({"machine_records"}, ("write_psse_pack",)),
     "handoff/psse_pack.py:_contingency_set": (
@@ -331,7 +341,15 @@ def _net_calls():
         for _, f in FUNCTIONS
         if not f.name.startswith("_") and _args(f) & {"net", "base", "work"}
     }
-    known = {"dead_buses", "joined", "no_supply", "switch_flow", "apply_setpoints"}
+    # copy_net keeps the switches as they are
+    known = {
+        "dead_buses",
+        "joined",
+        "no_supply",
+        "switch_flow",
+        "apply_setpoints",
+        "copy_net",
+    }
     out = {}
     for module, f in FUNCTIONS:
         if (

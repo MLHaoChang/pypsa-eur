@@ -4112,6 +4112,69 @@
       "technical_name": "inflow"
      },
      {
+      "key": "rated_mva",
+      "group": "performance",
+      "label": "Rated apparent power",
+      "help": "Rated apparent power of the storage unit, for the harmonic screen. Leave empty when unknown: the check then reads unknown. It is never taken from the capacity.",
+      "unit_display": "MVA",
+      "unit_storage": "MVA",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "clear",
+      "technical_name": "rated_mva"
+     },
+     {
+      "key": "harmonic_source",
+      "group": "performance",
+      "label": "Harmonic source",
+      "help": "The drive topology or converter that sets the storage unit's harmonic currents. linear declares no harmonic emission. Leave empty when unknown: the check then reads unknown.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "enum",
+      "options": [
+       "linear",
+       "6-pulse",
+       "12-pulse",
+       "18-pulse",
+       "active-front-end",
+       "phase-angle",
+       "burst",
+       "thyristor-stack"
+      ],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "keep",
+      "technical_name": "harmonic_source"
+     },
+     {
+      "key": "harmonic_spectrum",
+      "group": "performance",
+      "label": "Harmonic spectrum",
+      "help": "Harmonic current per order, as order:% of rated current, e.g. 5:20, 7:14. Leave empty to use the default for the harmonic source.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "text",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "keep",
+      "technical_name": "harmonic_spectrum"
+     },
+     {
       "key": "outage_rate_value",
       "group": "performance",
       "label": "Forced-outage rate",
@@ -4274,6 +4337,107 @@
       "part": null,
       "blank": "clear",
       "technical_name": "repair_hours_bad"
+     },
+     {
+      "key": "relief_control",
+      "group": "performance",
+      "label": "Automatic overload control",
+      "help": "Choose “Starts automatically” only if the site has, or will have, a control that starts the battery by itself within seconds when a connection is overloaded. The design then relies on it. Read for batteries by the reliability simulation only; the dispatch is unaffected.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "enum",
+      "options": [
+       "none",
+       "automatic"
+      ],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "empty",
+      "technical_name": "relief_control"
+     },
+     {
+      "key": "relief_protects",
+      "group": "performance",
+      "label": "Connections it watches",
+      "help": "The grid connections whose overload starts the battery. Needed before the battery counts at the grid connection.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "text",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "relief_control": "automatic"
+      },
+      "part": null,
+      "blank": "empty",
+      "technical_name": "relief_protects"
+     },
+     {
+      "key": "relief_response_s",
+      "group": "performance",
+      "label": "Starts within",
+      "help": "The time from the overload to full power. Needed before the battery counts at the grid connection.",
+      "unit_display": "s",
+      "unit_storage": "s",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "relief_control": "automatic"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "relief_response_s"
+     },
+     {
+      "key": "relief_failure_on_demand",
+      "group": "performance",
+      "label": "Fails to start",
+      "help": "Share of the control's starts that fail. Needed before the battery counts at the grid connection.",
+      "unit_display": "%",
+      "unit_storage": "fraction",
+      "scale": 100.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "relief_control": "automatic"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "relief_failure_on_demand"
+     },
+     {
+      "key": "relief_source",
+      "group": "performance",
+      "label": "Source",
+      "help": "Where the control's data comes from: a datasheet, a test or a contract. A result without it says so.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "text",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "relief_control": "automatic"
+      },
+      "part": null,
+      "blank": "empty",
+      "technical_name": "relief_source"
      }
     ]
    }
@@ -4827,6 +4991,107 @@
       "part": null,
       "blank": "clear",
       "technical_name": "repair_hours_bad"
+     },
+     {
+      "key": "relief_control",
+      "group": "performance",
+      "label": "Automatic overload control",
+      "help": "Choose “Starts automatically” only if the site has, or will have, a control that starts the battery by itself within seconds when a connection is overloaded. The design then relies on it. Read for batteries by the reliability simulation only; the dispatch is unaffected.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "enum",
+      "options": [
+       "none",
+       "automatic"
+      ],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "empty",
+      "technical_name": "relief_control"
+     },
+     {
+      "key": "relief_protects",
+      "group": "performance",
+      "label": "Connections it watches",
+      "help": "The grid connections whose overload starts the battery. Needed before the battery counts at the grid connection.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "text",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "relief_control": "automatic"
+      },
+      "part": null,
+      "blank": "empty",
+      "technical_name": "relief_protects"
+     },
+     {
+      "key": "relief_response_s",
+      "group": "performance",
+      "label": "Starts within",
+      "help": "The time from the overload to full power. Needed before the battery counts at the grid connection.",
+      "unit_display": "s",
+      "unit_storage": "s",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "relief_control": "automatic"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "relief_response_s"
+     },
+     {
+      "key": "relief_failure_on_demand",
+      "group": "performance",
+      "label": "Fails to start",
+      "help": "Share of the control's starts that fail. Needed before the battery counts at the grid connection.",
+      "unit_display": "%",
+      "unit_storage": "fraction",
+      "scale": 100.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "relief_control": "automatic"
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "relief_failure_on_demand"
+     },
+     {
+      "key": "relief_source",
+      "group": "performance",
+      "label": "Source",
+      "help": "Where the control's data comes from: a datasheet, a test or a contract. A result without it says so.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "text",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "relief_control": "automatic"
+      },
+      "part": null,
+      "blank": "empty",
+      "technical_name": "relief_source"
      }
     ]
    }
