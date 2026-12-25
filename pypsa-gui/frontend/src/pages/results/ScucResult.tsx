@@ -97,6 +97,12 @@ export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload;
             <Fold open={allLosses} onToggle={() => setAllLosses(a => !a)}
               closed={`(${more} more) Show all`} testId="scuc-losses-more" />
           )}
+          {losses.some(l => l.kind === 'One module of') && (
+            <p className="text-[11px] text-muted" data-testid="scuc-modules">
+              The other running modules of the same unit help to cover its loss. Where that unit has a ramp limit, the
+              lost module counts at its full output, so more may stay online than strictly needed.
+            </p>
+          )}
           {notCovered.length > 0 && (
             <p className="text-[11px] text-muted" data-testid="scuc-not-covered">
               Not covered: {notCovered.slice(0, SHOWN_AT_FIRST).map(l => `${l.kind} ${l.name}`).join(', ')}
