@@ -594,6 +594,15 @@ def test_a_study_without_front_is_masters():
     # Master's two fields on too few draws stood where "precise" stands now.
     renamed = {"precise": "below_floor", "limit_draws": "min_draws"}
     master |= {"precise": False, "limit_draws": None}
+    # Without a goal the note is in words now; the digest sees master's.
+    noted = [report.sections["certification"], *report.pipeline.stages]
+    goalless = "No reliability goal is set: the expected hours without supply are reported, not certified"
+    said = [x for x in noted if (x.note or "").startswith(goalless)]
+    assert said[0] is noted[0] and len(said) == 2
+    for x in said:
+        x.note = x.note.replace(
+            goalless, "no target_lole_h — LOLE reported, not certified"
+        )
     report.mc_lole_h = lole
     report.sections["certification"].payload = {
         renamed.get(k, k): v

@@ -215,7 +215,11 @@ BOTH = (
 
 @pytest.mark.parametrize("study", ["certificate", "check"])
 def test_both_cases_miss_in_different_periods(monkeypatch, study):
-    """A missed goal never shows hours that reach it (UX (68))."""
+    """A missed goal never shows hours that reach it (UX (68)). Only unlike stores can make the bad case the
+    better one in a period; elsewhere that is a fault (E4-32)."""
+    from services.adequacy import rare_outages
+
+    monkeypatch.setattr(rare_outages, "_stores_alike", lambda _storage: False)
     if study == "check":
         said = _checked(_metrics(y2030=9.0, y2035=1.0), _metrics(y2030=1.0, y2035=8.0))[
             2
