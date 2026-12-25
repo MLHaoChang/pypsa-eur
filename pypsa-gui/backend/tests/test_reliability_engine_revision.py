@@ -684,7 +684,9 @@ def test_the_battery_sentence_stands_beside_every_other_cause(monkeypatch, moved
 
 def test_a_study_whose_table_took_plants_at_their_average_is_marked():
     """More than eight plants with an hourly availability (E4-56)."""
-    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 7})
+    # Of a plan without stages, which revision 24 never marks.
+    report = {"mc_lole_h": 1.0, "period_basis": "single_period"}
+    old = _record(report=report, **{R.ENGINE_KEY: 7})
     n = _net()
     for i in range(9):
         assert not R.outdated(old, n), i
