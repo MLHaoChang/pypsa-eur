@@ -11,7 +11,8 @@ credible contingency ``k`` (the loss of one generator, battery or grid import) a
   ports, for a grid import or a unit built as a Link. Only what it gives counts: an exporting import link has ``p < 0``, its row has a negative right-hand side and binds nothing.
 - ``R_op(t)`` is the operating-reserve requirement (`operating_reserve`: ``a·load + b·PV + c·wind``) when that
   reserve is on, else 0, so one unit of headroom never satisfies both rows (GK A S1).
-- ``r_j(t) ≥ 0`` is the post-contingency response of responder ``j``, which never includes ``k`` itself:
+- ``r_j(t) ≥ 0`` is the post-contingency response of responder ``j``, which never includes ``k`` itself,
+  nor, at the loss of a grid import, a part whose power reaches the site only through grid imports:
   - a dispatchable Generator (`operating_reserve.assets`): its headroom in the forms the operating reserve uses,
     per unit: committed ``status·p_nom·avail − p``; extendable ``p_nom·avail − p``; fixed ``p_nom·avail − p``;
     committable and extendable with a finite ``p_nom_max``: both ``p_nom·avail − p`` and
@@ -188,6 +189,63 @@ def _imports(links: pd.DataFrame) -> list[str]:
     return sorted(
         str(x) for x in links.index[links["eh_role"].astype(str) == "grid_import"]
     )
+
+
+def _behind(n, link: str) -> set[str]:
+    """The buses on the far side of a grid import whose power reaches the site only through grid imports: nothing
+    there replaces what the import gave. A branch counts as a way round where it is open in every hour and period."""
+    imports = set(_imports(n.links))
+    start, site = (str(n.links.at[link, c]) for c in ("bus0", "bus1"))
+
+    def joined(always: bool) -> dict[str, set[str]]:
+        out: dict[str, set[str]] = {}
+        for comp in ("Line", "Transformer", "Link"):
+            df = _in_service(n, comp)
+            if always:
+                for p in n.investment_periods:
+                    df = df[n.get_active_assets(comp, p).reindex(df.index)]
+            for x in df.index.difference(imports) if comp == "Link" else df.index:
+                a, b = str(df.at[x, "bus0"]), str(df.at[x, "bus1"])
+                if comp != "Link" or _most(n, "Link", x, "p_max_pu", least=always) > 0:
+                    out.setdefault(a, set()).add(b)
+                if (
+                    comp != "Link"
+                    or _most(n, "Link", x, "p_min_pu", least=not always) < 0
+                ):
+                    out.setdefault(b, set()).add(a)
+        return out
+
+    def reached(ways: dict[str, set[str]], bus: str) -> set[str]:
+        seen, todo = {bus}, [bus]
+        while todo:
+            new = ways.get(todo.pop(), set()) - seen
+            seen |= new
+            todo += new
+        return seen
+
+    always = joined(True)
+    return {b for b in reached(joined(False), start) if site not in reached(always, b)}
+
+
+def reserve_changed(n, cfg) -> bool:
+    """Whether a run before issue 34 held its reserve on other parts (`solve_rules`): another list of electric buses,
+    or a supply behind a grid import that counted as response to its loss."""
+    from services.solver.renewable_fraction import reads_other_buses, target_of
+
+    cover = enabled(cfg)
+    if not cover and shares_of(cfg) is None and target_of(cfg) is None:
+        return False
+    if reads_other_buses(n):
+        return True
+    if not cover:
+        return False
+    sel = assets(n)
+    at = {
+        *n.generators.loc[sel["dispatchable"], "bus"].astype(str),
+        *n.storage_units.loc[sel["storage_units"], "bus"].astype(str),
+    }
+    lost = [x for c, x in contingencies(n, cfg) if c == "Link"]
+    return any(at & _behind(n, x) for x in lost if x in _imports(n.links))
 
 
 def supply_links(n) -> list[str]:
@@ -786,14 +844,17 @@ def add_rows(
     m.add_constraints(held == -series(req_const), name=_AUX_T)
 
     added = 0
+    grid = set(_imports(n.links))
     for i, (comp, name) in enumerate(listed):
         on = _active(n, comp, sns, [name])[name] > 0
         if not on.any():
             continue  # in no period of this build: no loss
         loss = _loss(n, comp, name, gvar, svar, lvar, sns, da)
         lhs = spare
-        if (comp, name) in responders:
-            lhs = lhs - responders[(comp, name)]
+        away = _behind(n, name) if name in grid and comp == "Link" else set()
+        for (kind, x), held_by in responders.items():
+            if (kind, x) == (comp, name) or str(n.static(kind).at[x, "bus"]) in away:
+                lhs = lhs - held_by
         m.add_constraints(
             lhs - loss >= 0,
             name=f"{ROW}-{i}",

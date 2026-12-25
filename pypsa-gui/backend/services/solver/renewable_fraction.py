@@ -129,6 +129,7 @@ import pandas as pd
 
 from services.adequacy.archetypes import min_p_min_pu
 from services.adequacy.slack import LOST_SLACK_PREFIX, slack_generator_mask
+from services.carrier_kind import demand_buses, electric_buses, electric_loads
 from services.profile_shapes import _ELEC_CARRIERS
 from services.results.carrier_kpis import _is_renewable_carrier
 from services.results.load_shape import BATTERY
@@ -191,24 +192,30 @@ def target_of(cfg: Any) -> float | None:
 # ── classification ────────────────────────────────────────────────────────
 
 
-def _is_electrical(carrier: object) -> bool:
-    c = str(carrier or "").lower().strip()
-    return c == "" or c in _ELEC_CARRIERS
-
-
 def _electrical_buses(n) -> set[str]:
-    return (
-        {str(b) for b, c in n.buses["carrier"].items() if _is_electrical(c)}
-        if "carrier" in n.buses.columns
-        else {str(b) for b in n.buses.index}
-    )
+    """`carrier_kind.electric_buses`, as the rest of the app reads them. A load on a bus whose carrier the app doesn't
+    know still counts (`electric_loads`)."""
+    return electric_buses(n)
+
+
+def reads_other_buses(n) -> bool:
+    """Whether a result from before issue 34, when a fixed list of names decided, had other buses or loads."""
+
+    def before(name) -> bool:
+        return str(name or "").lower().strip() in {"", *_ELEC_CARRIERS}
+
+    carriers = n.buses["carrier"] if "carrier" in n.buses.columns else None
+    was = {str(b) for b in n.buses.index if carriers is None or before(carriers[b])}
+    loads = {str(l) for l, b in n.loads["bus"].items() if str(b) in was}
+    return was != electric_buses(n) or loads != set(electric_loads(n))
 
 
 def classify(n) -> dict[str, list[str]]:
     """Which assets the fraction reads: non-renewable Generators counted at
     the generator, source Links (from a supply bus), slack Generators and
     Loads, all on electrical buses. Pure; see the module docstring."""
-    elec = _electrical_buses(n)
+    elec, loads = _electrical_buses(n), set(electric_loads(n))
+    demand = demand_buses(n)
     gens = n.generators
     slack = slack_generator_mask(gens) if len(gens) else pd.Series(dtype=bool)
     slack = slack.reindex(gens.index, fill_value=False)
@@ -259,11 +266,11 @@ def classify(n) -> dict[str, list[str]]:
             if gbus[g] in elec and gbus[g] not in supply and g not in withdraw
         ],
         "source_links": src_links,
-        "slack_generators": [g for g in gens.index if slack[g] and gbus[g] in elec],
+        "slack_generators": [g for g in gens.index if slack[g] and gbus[g] in demand],
         "loads": [
             l
             for l in n.loads.index
-            if str(n.loads.at[l, "bus"]) in elec
+            if str(l) in loads
             and ("active" not in n.loads.columns or bool(n.loads.at[l, "active"]))
         ],
         "renewable_generators": [
@@ -870,7 +877,7 @@ def _electrical_slack_columns(n, cls, columns) -> list:
     serves, or an electrical bus (legacy and DSR captures are bus-keyed). A
     non-electrical Load or bus is dropped; a column that is neither is kept,
     so shed energy that cannot be classified is never dropped silently."""
-    elec, loads = _electrical_buses(n), set(cls["loads"])
+    elec, loads = demand_buses(n), set(cls["loads"])
     keep = []
     for c in columns:
         if c in n.loads.index:

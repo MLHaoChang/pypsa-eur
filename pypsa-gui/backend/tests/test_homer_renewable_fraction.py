@@ -3657,3 +3657,26 @@ def test_hints_collect_on_a_fresh_thread_and_are_taken_once():
     t.join()
     assert out["empty"] == [] and out["again"] == []
     assert [h["constraint"] for h in out["two"]] == ["A", "B"]
+
+
+@pytest.mark.parametrize(
+    "site, joined, supply",
+    [("power", False, True), ("33 kV", True, True), ("33 kV", False, False)],
+)
+def test_buses_are_read_as_the_rest_of_the_app_reads_them(site, joined, supply):
+    """Issue 34. A load counts on a bus whose name the app doesn't know; a plant there only where a line joins it to a
+    bus it knows."""
+    from services.solver.renewable_fraction import classify, reads_other_buses
+
+    n = pypsa.Network()
+    n.add("Bus", "far", carrier="AC")
+    n.add("Bus", "site", carrier=site)
+    n.add("Load", "load", bus="site", p_set=1.0)
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=1.0)
+    if joined:
+        n.add("Line", "tie", bus0="far", bus1="site", s_nom=1.0, x=0.1)
+    got = classify(n)
+    assert got["loads"] == ["load"] and reads_other_buses(n)
+    assert got["renewable_generators"] == (["pv"] if supply else [])
+    n.buses["carrier"] = "AC"
+    assert not reads_other_buses(n)

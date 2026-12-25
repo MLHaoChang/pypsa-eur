@@ -1305,3 +1305,69 @@ def test_a_site_with_an_unknown_carrier_gets_no_plan_that_leaves_the_import_unco
     fn = scuc._wrap_with_scuc(n, None, SolverConfig(**ON), queue.SimpleQueue())
     status, condition = n.optimize(solver_name="highs", extra_functionality=fn)
     assert (status, condition) == ("warning", "infeasible")
+
+
+def _named_by_voltage_beside_ac(grid_load=0.0) -> pypsa.Network:
+    """Issue 34: the site says "33 kV", the grid "AC"; a plant behind the import, gensets on the site."""
+    n = _named_by_voltage()
+    n.buses.loc["grid", "carrier"] = "AC"
+    if grid_load:  # then the plant behind the import is no fuel supply of it
+        n.add("Load", "town", bus="grid", p_set=grid_load)
+        n.generators.loc["far", "p_nom"] = 200.0
+    return n
+
+
+@pytest.mark.parametrize("town", [0.0, 10.0])
+def test_the_units_of_the_site_answer_the_loss_of_its_import_and_the_plant_behind_it_does_not(
+    town,
+):
+    n = _named_by_voltage_beside_ac(town)
+    assert {"g1", "g2", "g3"} <= set(scuc.assets(n)["dispatchable"])
+    _solve(n, ON)
+    units = ["g1", "g2", "g3"]
+    on = (n.generators_t.status[units] * n.generators.p_nom[units]).sum(axis=1)
+    spare = on - n.generators_t.p[units].sum(axis=1) + n.storage_units.p_nom["bess"]
+    assert (spare >= -n.links_t.p1["poc"] - 1e-6).all()
+    assert scuc.reserve_changed(n, SolverConfig(**ON))
+
+
+def test_what_is_behind_an_import_is_what_reaches_the_site_only_through_it():
+    n = _with_an_import()
+    assert scuc._behind(n, "poc") == {"grid"}
+    n.add("Bus", "farm", carrier="AC")
+    n.add("Line", "overhead", bus0="grid", bus1="farm", s_nom=9.0, x=0.1)
+    n.add("Link", "second", bus0="grid", bus1="site", p_nom=5.0, eh_role="grid_import")
+    n.add("Link", "sale", bus0="site", bus1="grid", p_nom=5.0)
+    assert scuc._behind(n, "poc") == {"grid", "farm"}
+    n.add("Link", "cable", bus0="farm", bus1="site", p_nom=5.0)  # a way round
+    assert scuc._behind(n, "poc") == set()
+    n.links_t.p_max_pu["cable"] = [1.0, 0.0, 1.0, 1.0]  # shut in one hour
+    assert scuc._behind(n, "poc") == {"grid", "farm"}
+    n.links_t.p_max_pu = n.links_t.p_max_pu.drop(columns="cable")
+    n.links.loc["cable", "active"] = False
+    assert scuc._behind(n, "poc") == {"grid", "farm"}
+    n.links.loc["sale", "p_min_pu"] = -1.0  # runs both ways
+    assert scuc._behind(n, "poc") == set()
+
+
+def test_a_way_round_counts_only_where_it_is_there_in_every_period():
+    n = _with_an_import()
+    n.set_investment_periods([2030, 2035])
+    n.add("Link", "cable", bus0="grid", bus1="site", p_nom=5.0, build_year=2035)
+    n.links["lifetime"] = 40.0
+    n.links.loc["poc", "build_year"] = 2030
+    assert scuc._behind(n, "poc") == {"grid"}
+    n.links.loc["cable", "build_year"] = 2030
+    assert scuc._behind(n, "poc") == set()
+
+
+def test_a_stored_plan_reads_out_of_date_only_where_its_reserve_was_held_elsewhere():
+    cover, plain = SolverConfig(**ON), SolverConfig()
+    reserve = SolverConfig(reserve_share_load=0.1)
+    n = _with_an_import()
+    assert not scuc.reserve_changed(n, cover)
+    n.add("Load", "town", bus="grid", p_set=1.0)  # "far" counted as response
+    assert scuc.reserve_changed(n, cover) and not scuc.reserve_changed(n, reserve)
+    n = _named_by_voltage_beside_ac()
+    assert scuc.reserve_changed(n, reserve) and not scuc.reserve_changed(n, plain)
+    assert scuc.reserve_changed(n, SolverConfig(min_renewable_fraction=0.5))
