@@ -67,12 +67,15 @@ RULE_MODULES = (
         for name in (
             "mc",
             "mc_zonal",
+            "battery_relief",
+            "grid_connection",
             "copt",
             "critical_feeders",
             "link_supply",
             "lole_verdict",
             "occurrence",
             "rare_outages",
+            "hub_parts",
             "assumed_ranges",
             "range_certificate",
             "range_text",
@@ -98,6 +101,7 @@ RULE_MODULES = (
 )
 #: The functions and constants the engine uses of modules that do much else, so an edit elsewhere in them changes nothing.
 RULE_HELPERS = {
+    "models.process_unit": ("RELIEF_COLUMNS", "RELIEF_RESPONSE_MAX_S"),
     "services.solver.assumptions": (
         "_canonical_load_carrier_key",
         "_LOAD_ELECTRICAL_ALIASES",

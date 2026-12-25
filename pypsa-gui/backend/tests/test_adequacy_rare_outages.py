@@ -357,6 +357,19 @@ def test_all_outages_run_together_only_where_the_stores_are_alike(stores, togeth
     assert (len(marks[0]) == 2) is together and all(len(m) == 1 for m in marks[1:])
 
 
+def test_outages_never_run_together_where_an_outage_may_let_the_battery_help():
+    """BATTERY-RELIEF-2: with the connection out as well a battery may help, so that run bounds nothing."""
+    inputs = _inputs([_unit("a"), _unit("b")], storage=(_store(),), import_idx=(0,))
+    marks = []
+
+    def run(hub, _areas, draws):
+        marks.append([u.name for u in hub.units if getattr(u, "certain_outage", 0)])
+        return _run(hub, _areas, draws)
+
+    R.with_rare_outages(_simulate(inputs, 200, seed=2), inputs, run, passes=_goal(0.0))
+    assert marks and all(len(m) == 1 for m in marks)
+
+
 def test_a_stop_starts_no_further_run():
     inputs = _inputs([_unit("a"), _unit("b")], storage=(_store(),))
     res = _simulate(inputs, 200, seed=2)

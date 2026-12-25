@@ -667,9 +667,10 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
 
             from services.solver import pf_parts
 
-            (pf_result, seeded_by), no_generator = pf_parts.solve(network, lambda m: run_pf(
+            (pf_result, seeded_by), no_generator, slack_of = pf_parts.solve(network, lambda m: run_pf(
                 m,
                 phase,
+                after_solve=True,
                 snapshots=m.snapshots,
                 x_tol=config.ac_pf_x_tol,
                 use_seed=False,
@@ -700,7 +701,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     # The slack bus the flow used on the picked bus's island. PyPSA takes it from
     # the generators, not from the bus picked above, and never from a unit that
     # is switched off.
-    used = network.sub_networks.at[network.buses.at[slack_bus, "sub_network"], "slack_bus"]
+    used = slack_of[slack_bus]
     if used != slack_bus:
         phase(f"Stage 2: The flow used slack bus '{used}'.")
         slack_bus = str(used)
