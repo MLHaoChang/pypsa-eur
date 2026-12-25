@@ -50,8 +50,8 @@ class UndoStep:
 def write_confirmed(project, body, expected_revision) -> dict:
     """`PUT .../site-anchor` for the route and the chat tool: the anchor, then
     (for a confirmed anchor) the buses and the ambient. The route's own lock and
-    ACL checks have already run; the harness hold is checked here, before
-    anything is written, because this write also edits the network.
+    ACL checks have already run; the harness hold and the replaced mark are
+    checked here, before anything is written, because this write also edits the network.
 
     Returns the anchor document plus ``site_location``, each part's outcome:
     ``anchor`` ``saved``; ``buses`` ``placed`` | ``unchanged`` | ``not_loaded`` |
@@ -62,7 +62,8 @@ def write_confirmed(project, body, expected_revision) -> dict:
 
     from fastapi import HTTPException
 
-    from services import harness_locks
+    from services import context_use, harness_locks
+    from services.pypsa_service import PyPSAService
     from services.site_scene import anchor
 
     try:
@@ -71,6 +72,9 @@ def write_confirmed(project, body, expected_revision) -> dict:
         pid = None
     if pid is not None and harness_locks.refuses(pid):
         raise HTTPException(status_code=409, detail=harness_locks.detail())
+    own = PyPSAService.get_context(project.registry_key)
+    for target in (own, PyPSAService.get_active_context()):
+        context_use.refuse_replaced(target)
     doc = anchor.write_anchor(project.directory, body, expected_revision)
     stored = doc.get("anchor")
     outcome = {

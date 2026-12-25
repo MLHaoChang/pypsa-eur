@@ -429,8 +429,12 @@ def _refusal() -> Exception:
 
 
 def refuse_replaced(ctx, *, but: Work | None = None) -> None:
-    """Raise the 409 when ``ctx`` is marked."""
+    """Raise the 409 when ``ctx`` is marked. It is reported too, so a caller that
+    goes on without this part still ends with the refusal."""
     if replaced(ctx, but=but):
+        work = _WORK.get()
+        if work is not None:
+            work.reported = True
         raise _refusal()
 
 

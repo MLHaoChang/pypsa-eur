@@ -291,6 +291,54 @@ def test_a_change_to_another_replaced_project_is_refused(opened, is_async):
         main.app.router.routes.pop()
 
 
+def _on_another_project(opened):
+    """A opens P2; P1 stays in memory and is marked."""
+    assert opened["a"].post(f"/api/projects/{opened['shared']['P2']}/activate").status_code == 200
+    _retire(opened["ctx"], slot=False)
+
+
+def test_a_site_location_of_a_replaced_project_is_not_written(opened):
+    _on_another_project(opened)
+    url = "/api/projects/P1/site-anchor"
+    before = opened["a"].get(url).json()
+    r = opened["a"].put(url, json={"anchor": {"lat": 53.5, "lng": 10.0, "source": "manual",
+                                              "confirmed": True},
+                                   "expected_revision": before["revision"]})
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_context_replaced"
+    assert opened["a"].get(url).json() == before
+
+
+def test_a_data_centre_load_of_a_replaced_project_is_not_written(opened):
+    _on_another_project(opened)
+    r = opened["a"].put("/api/campus-electrical/P1/dc-load", json={"site_latitude": 53.5})
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_context_replaced"
+
+
+def test_a_refused_part_ends_the_whole_request_with_the_refusal(opened):
+    """The handler goes on without the refused part."""
+    import contextlib
+
+    import main
+
+    from fastapi import HTTPException
+
+    from services.project_context import ProjectContext
+
+    other = ProjectContext(network=opened["ctx"].network.copy())
+    _retire(other, slot=False)
+
+    def handler():
+        with contextlib.suppress(HTTPException):
+            cu.refuse_replaced(other)
+        return {"ok": True}
+
+    main.app.post("/api/network/_probe")(handler)
+    try:
+        assert _kind(opened["b"].post("/api/network/_probe")) == "project_context_replaced"
+    finally:
+        main.app.router.routes.pop()
+
+
 def test_the_request_that_sets_the_mark_itself_succeeds(opened):
     import main
 
