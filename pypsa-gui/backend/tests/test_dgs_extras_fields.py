@@ -464,7 +464,14 @@ def test_x7_the_rerecording_moved_only_generator_and_load():
     )
     recorded = json.loads(fixture.read_text("utf-8"))
     # ASSUMED-RANGE-1 added these to every supply class since; without them each class is as it was.
-    added = {"outage_range", *GOOD_COLS, *BAD_COLS, REPLACEMENT_COL, LENGTH_COL, SHARED_COL}
+    added = {
+        "outage_range",
+        *GOOD_COLS,
+        *BAD_COLS,
+        REPLACEMENT_COL,
+        LENGTH_COL,
+        SHARED_COL,
+    }
     for payload in recorded.values():
         for group in payload["groups"]:
             group["fields"] = [f for f in group["fields"] if f["key"] not in added]

@@ -55,10 +55,12 @@ def test_the_entered_years_are_not_the_shipped_ones():
         assert T._planned(tid, T.planning_spec(tid, raw)) is not None, tid
 
 
-def _cases(link):
+def _cases(link, kind="own"):
     """Both cases of a link, typed on it or of its class, as (failures a year, hours to repair)."""
     from services.adequacy.assumed_ranges import range_of
 
+    assert link["outage_range"] == kind
+    assert pd.isna(link.get("outage_rate_value")) and pd.isna(link.get("mttr_hours"))
     found = range_of(link)
     return tuple(
         (e.failures_per_year, e.hours_to_repair) for e in (found.good, found.bad)
@@ -79,7 +81,9 @@ def test_the_site_transformer_has_the_two_cases_of_a_transformer_without_a_spare
 
 @pytest.mark.parametrize("tid", MICROGRIDS)
 def test_the_hospital_feeder_is_one_km_of_cable_and_two_terminations(tid):
-    good, bad = _cases(T.BUILDERS[tid]().links.loc["hospital_feeder"])
+    link = T.BUILDERS[tid]().links.loc["hospital_feeder"]
+    assert link["cable_length_km"] == 1.0
+    good, bad = _cases(link, "buried_cable")
     assert good == pytest.approx(bop.cable_feeder(1.0), abs=1e-8)
     assert good[0] * good[1] == pytest.approx(1.95, abs=5e-3)
     # By hand: 1/33.4 + 2/1,130 = 0.03171 a year; 168/33.4 + 902/1,130 = 5.828 h a year, so 183.8 h each.
