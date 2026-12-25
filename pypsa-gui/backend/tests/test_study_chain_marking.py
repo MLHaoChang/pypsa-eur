@@ -173,3 +173,71 @@ def test_only_the_inputs_say_what_a_done_step_covers():
     assert marking.covers({**done, "stage": "inputs"}).startswith("Covers the")
     assert marking.covers({**done, "stage": "ram"}) is None
     assert marking.covers({**done, "stage": "inputs", "status": "not_run"}) is None
+
+
+OPT, STUDY = marking.OPTIMISATION, marking.RELIABILITY_STUDY
+
+
+@pytest.mark.parametrize(
+    "by, status, because, asked, expected",
+    [
+        ([OPT], "out_of_date", ["ledger:x"], None, ([OPT], marking.RUN_AGAIN)),
+        ([OPT], "not_run", [], None, None),
+        ([STUDY], "not_run", [], None, ([STUDY], None)),
+        ([STUDY], "failed", [], None, ([STUDY], None)),
+        ([STUDY], "failed", [], [OPT, STUDY], ([OPT, STUDY], None)),
+        ([STUDY], "running", [], None, None),
+        ([STUDY], "out_of_date", ["sizes", "basis:availability"], None, ([STUDY], marking.STUDY_AGAIN)),
+        ([STUDY], "out_of_date", ["sizes", "network"], None, ([OPT, STUDY], marking.BOTH_AGAIN)),
+        ([marking.SCENARIO_COPY], "out_of_date", ["network"], None, None),
+    ],
+)  # fmt: skip
+def test_the_run_that_brings_a_step_forward(by, status, because, asked, expected):
+    row = {"status": status, "stale_because": because}
+    if asked:
+        row["attempt"] = {"reason": "x", R.NEXT_RUNS: asked}
+    want = expected and {"runs": expected[0], "text": expected[1]}
+    assert marking.next_run(row, {"where": "here", "by": by}) == want
+    assert marking.next_run(row, {"where": "elsewhere", "by": by}) is None
+    assert marking.next_run(row, None) is None
+
+
+@pytest.mark.parametrize(
+    "verdict, state",
+    [
+        ("reached", None),
+        ("missed", "Done, goal missed"),
+        ("not_decided", "Done, goal not decided"),
+    ],
+)
+def test_a_done_study_says_its_own_verdict(verdict, state):
+    row = {"stage": "ram", "status": "done", "stale_because": []}
+    row["record"] = {"verdict": {"state": verdict, "line": "A line", "note": "A note."}}
+    got = marking.words(row, None)
+    assert (got["state"], got["next_run"]) == (state, None)
+    assert got["covers"].startswith("A line. A note. The firm floor")
+    # an out-of-date record's verdict is not the project's
+    assert marking.covers({**row, "status": "out_of_date"}) is None
+
+
+def test_a_study_that_ran_but_left_its_step_open_is_no_failure():
+    here = {"where": "here", "by": [STUDY]}
+    attempt = {"status": "failed", "reason": "What is missing."}
+    row = {"stage": "ram", "status": "failed", "attempt": attempt, "record": None}
+    assert (marking.state(row, here), marking.covers(row)) == (None, None)
+    row["attempt"] = {**attempt, R.NEXT_RUNS: [STUDY]}
+    assert marking.state(row, here) == "Not finished"
+    assert marking.covers(row) == "What is missing."
+    # a site that tracks no step here
+    not_run = {"stage": "ram", "status": "not_run"}
+    assert marking.state(not_run, {"where": "not_yet"}) == marking.UNTRACKED
+
+
+def test_the_diagram_of_a_project_that_is_not_open_is_not_known(monkeypatch):
+    opened = [None]
+    monkeypatch.setattr(study_chain, "_resident", lambda *a: opened[0])
+    assert marking.open_diagram("p", "k") is None
+    opened[0] = type("Ctx", (), {"network": object()})()
+    monkeypatch.setattr(marking, "draws_diagram", lambda n: True)
+    monkeypatch.setattr(study_chain, "quiet_read", lambda ctx, read, *, wait: read())
+    assert marking.open_diagram("p", "k") is True
