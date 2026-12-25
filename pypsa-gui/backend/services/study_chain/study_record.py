@@ -55,7 +55,10 @@ OTHER_GOAL = (
     + "with a goal of {study} h a year, and the project's saved goal is {project} h a year. "
     "Save the project with the goal you want, then run the study again."
 )
-NO_EXCHANGE = f"{RAN}what it hands to planning could not be worked out."
+NO_EXCHANGE = (
+    f"{RAN}what it hands to planning could not be worked out. "
+    "Run the study again. If this stays, tell the person who looks after the app."
+)
 FAILED = "The reliability study did not finish. Run it again."
 _STATE = {"pass": "reached", "fail": "missed"}
 _SIZED = (
@@ -68,6 +71,16 @@ _SIZED = (
 )
 #: How many differences between the study's network and the project's a sentence names.
 _NAMED = 3
+
+
+class NothingToHand(str):
+    """The reason when a study has no floor to hand on. ``solve_first``: what helps changes the network, so the
+    optimisation runs again before the study."""
+
+    def __new__(cls, reason: str, solve_first: bool):
+        out = super().__new__(cls, reason)
+        out.solve_first = solve_first
+        return out
 
 
 class ProjectGone(RuntimeError):
@@ -102,11 +115,28 @@ def _engine(record: Mapping) -> dict:
     return {k: record[k] for k in keys if k in record}
 
 
+def setting_of(name: str) -> str:
+    """The ``stale_because`` code of a changed settings file, by the setting that a page shows."""
+    from services import template_marker
+    from services.adequacy import grid_limits, island_config
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
+    from services.solver import island
+
+    which = {
+        island_config.SIDECAR_NAME: "island",
+        island.CUTS_FILE: "frequency_cuts",
+        f"{SUBDIR}/{CAMPUS_FILE}": "frequency",
+        grid_limits.SIDECAR_NAME: "connection_limits",
+        template_marker.MARKER_FILE: "site",
+    }.get(name)
+    return f"{R.SETTINGS_CODE}:{which}" if which else R.SETTINGS_CODE
+
+
 def moved(project_dir, n, pinned: Mapping) -> tuple[list[str], bool]:
     """What changed of ``pinned`` (``record.STUDY_PINS``) since the study, as ``stale_because`` codes, and whether
     something could not be compared. ``n``: the project's network, None when it cannot be read now."""
     from services.adequacy import assumed_ranges, engine_revision, study_rules
-    from services.adequacy.front_runner import study_basis_changed
+    from services.adequacy.front_runner import study_basis_moved
 
     because, unread = [], n is None
     if n is not None:
@@ -117,9 +147,8 @@ def moved(project_dir, n, pinned: Mapping) -> tuple[list[str], bool]:
             same, unread = True, True
         if not same:
             because.append(R.SIZES_CODE)
-    files = study_basis_changed(project_dir, pinned["files"])
-    if files:
-        because.append(R.SETTINGS_CODE)
+    files = study_basis_moved(project_dir, pinned["files"])
+    because += sorted({setting_of(name) for name in files or ()})
     engine = pinned["engine"]
     if (
         engine.get(engine_revision.ENGINE_KEY) != engine_revision.ENGINE_REVISION
@@ -270,7 +299,7 @@ class StudyRecord:
             if status == "done":
                 runs = [marking.RELIABILITY_STUDY]
                 reason = self._store(report or {}, studied)
-                if reason == NO_OPTIMISATION:
+                if reason == NO_OPTIMISATION or getattr(reason, "solve_first", False):
                     runs = [marking.OPTIMISATION, *runs]
         except ProjectGone:
             logger.info("the study's project is gone; nothing recorded")
@@ -334,7 +363,10 @@ class StudyRecord:
             )
         except ram_stage.NothingHeld as held:
             cause = held.reason.removeprefix(f"{ram_stage.NO_FLOOR_HELD}: ")
-            return f"{RAN}there is no firm floor to hand to planning: {cause}"
+            return NothingToHand(
+                f"{RAN}there is no firm floor to hand to planning: {cause} {held.next_step}",
+                held.network_edit,
+            )
         failed = sorted(
             {
                 name

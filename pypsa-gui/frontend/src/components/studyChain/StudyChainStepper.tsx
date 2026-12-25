@@ -48,7 +48,7 @@ export default function StudyChainStepper() {
           )}
         </span>
         {note && (
-          <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</span>
+          <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="mt-1 block first:mt-0">{l}</span>)}</span>
         )}
         <StageNoResult row={row} mode={mode} holds={holds} />
         <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} />

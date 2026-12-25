@@ -107,7 +107,7 @@ export default function StudyChainWorkspace() {
                 <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-line`}>{STAGE_LINE_WORDS[row.stage]}</p>
               )}
               {note && (
-                <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</p>
+                <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="mt-1 block first:mt-0">{l}</span>)}</p>
               )}
               {row.status === 'running' && <StageRunLine row={row} position={order.indexOf(row.stage) + 1} total={order.length} />}
               {hasSettings(row.stage) && (

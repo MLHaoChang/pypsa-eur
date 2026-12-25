@@ -189,6 +189,7 @@ def ledger_key(row: Mapping) -> str | None:
 #: ``inputs`` key of what the project's own reliability study read beside its network (``study_pins``).
 STUDY_PINS = "study"
 #: ``stale_because`` codes of it: the sizes it studied, its settings files, and an app update to its calculation.
+#: ``study_settings:<which>`` names the setting (``study_record.setting_of``), bare when it has no name.
 SIZES_CODE, SETTINGS_CODE, STUDY_CODE = "sizes", "study_settings", "study_rules"
 #: ``verdict``: the study's own answer on the goal, which stands beside the record's figures and wins; its ``note`` says
 #: how the network the study worked with differs from the project's.

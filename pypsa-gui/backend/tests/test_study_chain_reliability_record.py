@@ -165,7 +165,7 @@ def test_the_numbers_are_a_three_futures_copys_bit_for_bit(case, study, tmp_path
         (_resize, "sizes"),
         (lambda c: c.ctx().network.remove("StorageUnit", "bess_new"), "sizes"),
 (lambda c: _goal(c, 5.0), "basis:availability"),
-        (lambda c: (c.folder / "island_config.json").write_text("{}"), "study_settings"),
+        (lambda c: (c.folder / "island_config.json").write_text("{}"), "study_settings:island"),
     ],
     ids=["network", "size", "asset", "goal", "settings"],
 )  # fmt: skip
@@ -178,7 +178,7 @@ def test_a_change_of_what_the_study_read_makes_it_out_of_date(
     row = _row(case)
     assert row["status"] == "out_of_date"
     assert code in row["stale_because"]
-    only_study = {"sizes", "study_settings", "basis:availability"}
+    only_study = {"sizes", "study_settings:island", "basis:availability"}
     alone = set(row["stale_because"]) <= only_study
     study_run, both = marking.RELIABILITY_STUDY, marking.OPTIMISATION
     assert row["next_run"] == (
@@ -250,7 +250,7 @@ def test_an_edit_during_the_study_leaves_it_out_of_date(case, study, what):
         "size": R.SIZES_CODE,
         "ledger": "ledger_new:New",
         "goal": "basis:availability",
-        "settings": R.SETTINGS_CODE,
+        "settings": f"{R.SETTINGS_CODE}:island",
     }
     assert codes[what] in row["stale_because"]
 
@@ -369,6 +369,23 @@ def test_one_stage_without_a_floor_leaves_the_whole_step_open(case, study):
     row = _row(case)
     assert row["record"] is None and not (case.folder / SR.TABLE_FILE).exists()
     assert str(last) in row["covers"] and row["state"] == "Not finished"
+    assert row["covers"].endswith(ram_stage.NEEDS_DIAGRAM_THEN)
+    assert row["next_run"]["runs"] == [marking.OPTIMISATION, marking.RELIABILITY_STUDY]
+
+
+@CENTRE
+def test_a_site_without_any_failure_data_says_what_to_enter(case, study):
+    n = case.ctx().network
+    for df in (n.generators, n.links, n.storage_units):
+        df["carrier"], df["outage_rate_value"] = "unknown", math.nan
+    case.ctx().network_revision += 1
+    _solve_again(case)
+    study()
+    row = _row(case)
+    assert row["record"] is None and row["state"] == "Not finished"
+    assert "to meet the goal" in row["covers"] and "target" not in row["covers"]
+    assert row["covers"].endswith(ram_stage.NEEDS_OUTAGE_DATA)
+    assert row["next_run"]["runs"] == [marking.OPTIMISATION, marking.RELIABILITY_STUDY]
 
 
 @CENTRE
@@ -394,6 +411,9 @@ def test_a_site_whose_diagram_cannot_be_drawn_stores_nothing(case, study, monkey
     row = _row(case)
     assert row["record"] is None and not (case.folder / SR.TABLE_FILE).exists()
     assert "there is no reliability diagram" in row["covers"]
+    assert row["covers"].endswith(ram_stage.NEEDS_DIAGRAM)
+    # a bus or its load changed: the last optimisation no longer matches
+    assert row["next_run"]["runs"] == [marking.OPTIMISATION, marking.RELIABILITY_STUDY]
 
 
 @CENTRE
@@ -435,13 +455,23 @@ def test_the_studys_own_verdict_stands_beside_it_everywhere(
 
 
 @CENTRE
-def test_a_study_on_other_sizes_says_which(case, study):
+@pytest.mark.parametrize(
+    "table, name", [("generators", "genset_1"), ("links", "grid_import")]
+)
+def test_a_study_on_other_sizes_says_which(case, study, table, name):
+    unit = getattr(case.ctx().network, table).loc[name]
+    # a link counts with what it delivers
+    out = float(unit["efficiency"]) if table == "links" else 1.0
+
     def shrink(n):
-        n.generators.loc["genset_1", ["p_nom", "p_nom_opt"]] = 4.0
+        getattr(n, table).loc[name, ["p_nom", "p_nom_opt"]] = 4.0
 
     study(studied=shrink)
     note = _row(case)["record"]["verdict"]["note"]
-    assert "“genset_1” with 4 MW instead of 10 MW" in note
+    assert (
+        f"“{name}” with {4 * out:.4g} MW instead of {unit['p_nom'] * out:.4g} MW"
+        in note
+    )
     assert note in _row(case)["covers"]
     study()
     assert "note" not in _row(case)["record"]["verdict"]
@@ -672,7 +702,7 @@ def test_each_correction_of_the_calculation_counts(tmp_path, monkeypatch, which)
 
     n = types.SimpleNamespace()
     monkeypatch.setattr(SR, "sizes", lambda n: {})
-    monkeypatch.setattr(front_runner, "study_basis_changed", lambda *a: [])
+    monkeypatch.setattr(front_runner, "study_basis_moved", lambda *a: [])
     monkeypatch.setattr(assumed_ranges, "ends_changed", lambda e: which == "ends")
     monkeypatch.setattr(study_rules, "outdated", lambda e, n: which == "rules")
     revision = engine_revision.ENGINE_REVISION - (which == "revision")
@@ -776,3 +806,43 @@ def test_what_cannot_be_compared_is_never_called_current(case, study, monkeypatc
     monkeypatch.setattr(SR, "moved", lambda *a: ([], True))
     row = _row(case)
     assert (row["status"], row["freshness"]) == ("done", "unknown")
+
+
+@CENTRE
+def test_the_studys_answer_stands_apart_from_what_it_gives_planning(case, study):
+    study()
+    row = _row(case)
+    answer, planning = row["covers"].split("\n")
+    assert answer == f"{row['record']['verdict']['line']}."
+    assert planning.startswith(marking.FOR_PLANNING)
+    chain = {"stages": [row], "criteria_judged": None}
+    assert chapters._stage_note(chain["stages"][0], {}) == f"{answer} {planning}"
+
+
+def test_what_helps_where_there_is_no_floor():
+    helps = ram_stage._what_helps
+    assert helps(["all out"]) == ram_stage.LOWER_GOAL
+    assert (
+        helps(["all out", "all out (no outage data for a)"])
+        == ram_stage.NEEDS_OUTAGE_DATA
+    )
+    for step in (ram_stage.LOWER_GOAL, ram_stage.NEEDS_OUTAGE_DATA):
+        held = ram_stage.NothingHeld("r", None, False, step)
+        assert held.network_edit is (step != ram_stage.LOWER_GOAL)
+
+
+def test_every_setting_a_study_pins_has_a_name_on_the_page_and_in_the_report():
+    from services import solve_capture
+
+    page = (
+        pathlib.Path(__file__).parents[2]
+        / "frontend/src/components/studyChain/stageChain.tsx"
+    ).read_text()
+    codes = {SR.setting_of(name) for name in solve_capture.sidecars()}
+    assert len(codes) == len(solve_capture.sidecars())
+    assert codes == set(chapters._SETTING_WORDS)
+    for code, words in chapters._SETTING_WORDS.items():
+        assert chapters._because_words(code, {}) == words
+        assert any(f"'{code}': {q}{words}{q}" in page for q in "'\""), code
+    other = chapters._because_words(SR.setting_of("other.json"), {})
+    assert other == "a reliability setting has changed" and other in page

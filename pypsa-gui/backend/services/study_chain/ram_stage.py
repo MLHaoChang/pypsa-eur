@@ -23,16 +23,37 @@ NO_FLOOR_HELD = "No firm floor is held"
 NO_DIAGRAM = f"{NO_FLOOR_HELD}: there is no reliability diagram for this network."
 NO_FLOOR = (
     f"{NO_FLOOR_HELD}: every unit in the diagram would have to be assumed out "
-    "to meet the target."
+    "to meet the goal."
+)
+NEEDS_DIAGRAM = (
+    "The diagram needs one bus marked “Critical bus”, with a load on it and one source that feeds it. "
+    "Set that in the bus's properties, then run the optimisation and the study again."
+)
+NEEDS_DIAGRAM_THEN = (
+    "In every investment period the diagram needs one bus marked “Critical bus”, with a load on it and one source that "
+    "feeds it. Check the build years and lifetimes, then run the optimisation and the study again."
+)
+LOWER_GOAL = "Set a less strict goal, then run the study again."
+NEEDS_OUTAGE_DATA = (
+    "Enter failure rates and repair times for the machines without failure data, then run the optimisation and the "
+    "study again. Or set a less strict goal and run the study again."
 )
 
 
 class NothingHeld(Exception):
     """There is no floor to hand on: the ``reason`` in one sentence, and what the record of a skipped stage keeps."""
 
-    def __init__(self, reason: str, by_period: dict | None, counted: bool):
+    def __init__(
+        self,
+        reason: str,
+        by_period: dict | None,
+        counted: bool,
+        next_step: str = NEEDS_DIAGRAM,
+    ):
         super().__init__(reason)
         self.reason, self.by_period, self.counted = reason, by_period, counted
+        #: What the user can do about it, and whether that changes the network.
+        self.next_step, self.network_edit = next_step, next_step != LOWER_GOAL
 
 
 @dataclass
@@ -57,8 +78,14 @@ def _no_floor_in(refused: Mapping) -> str:
         said.append(f"{p} {rest}" if rest else str(p))
     return (
         f"{NO_FLOOR_HELD}: in {_and(said)}, every unit in the diagram "
-        "would have to be assumed out to meet the target."
+        "would have to be assumed out to meet the goal."
     )
+
+
+def _what_helps(refusals) -> str:
+    """The next step where every unit counts as out: failure data where a refusal names units without."""
+    named = any("no outage data for " in str(why) for why in refusals)
+    return NEEDS_OUTAGE_DATA if named else LOWER_GOAL
 
 
 def exchange(n, target: float, artefact_id: str, run_id: str) -> Exchange:
@@ -82,6 +109,7 @@ def exchange(n, target: float, artefact_id: str, run_id: str) -> Exchange:
             f"{NO_FLOOR_HELD}: there is no reliability diagram for {years}.",
             AV.undrawn_periods(labels, exc.models, exc.causes, target=target),
             counted,
+            NEEDS_DIAGRAM_THEN,
         ) from exc
     except ValueError as exc:
         # The cause is for the log, never the note (UX (48) on #2690, 1).
@@ -95,7 +123,10 @@ def exchange(n, target: float, artefact_id: str, run_id: str) -> Exchange:
     if by_period is not None and ex["floor"]["refused"]:
         logger.info("no firm floor: %s", ex["floor"]["refused"])
         raise NothingHeld(
-            _no_floor_in(ex["floor"]["refused_periods"]), by_period, counted
+            _no_floor_in(ex["floor"]["refused_periods"]),
+            by_period,
+            counted,
+            _what_helps(ex["floor"]["refused_periods"].values()),
         )
     if ex["floor"]["refused"]:
         # No floor can be handed on: never done without its floor (GK A (53) on #2690, 2).
@@ -107,7 +138,7 @@ def exchange(n, target: float, artefact_id: str, run_id: str) -> Exchange:
         reason = NO_FLOOR
         if rest.startswith(head) and rest.endswith(")"):
             reason += f" There is no outage data for {rest[len(head) : -1]}."
-        raise NothingHeld(reason, None, counted)
+        raise NothingHeld(reason, None, counted, _what_helps([refused]))
     return Exchange(
         table={
             "artefact_id": artefact_id,

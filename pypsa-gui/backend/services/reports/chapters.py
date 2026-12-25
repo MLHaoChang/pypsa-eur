@@ -888,6 +888,16 @@ STAGE_STATUS_WORDS = {"done": "Done", "skipped": "Skipped", "failed": "Failed", 
                       "unreadable": "Not available for this run"}
 
 
+#: The setting a study read, as its page names it (``SETTING_WORDS`` of ``stageChain.tsx``).
+_SETTING_WORDS = {
+    "study_settings:island": "the island settings have changed",
+    "study_settings:frequency_cuts": "the frequency cuts have changed",
+    "study_settings:frequency": "the site's grid frequency has changed",
+    "study_settings:connection_limits": "the connection limits have changed",
+    "study_settings:site": "the project's site data has changed",
+}
+
+
 def _because_words(code: str, label: dict[str, str]) -> str:
     """One cause of "out of date" as the stepper's clause (``becauseWords``)."""
     import re
@@ -902,8 +912,8 @@ def _because_words(code: str, label: dict[str, str]) -> str:
         return "a study-basis criterion it judged has changed"
     if code == "sizes":
         return "the unit sizes differ from the ones the study used"
-    if code == "study_settings":
-        return "a settings file the study read has changed"
+    if code.startswith("study_settings"):
+        return _SETTING_WORDS.get(code, "a reliability setting has changed")
     if code == "study_rules":
         return "an app update changed the reliability calculation"
     if code == "all_periods":
@@ -953,7 +963,8 @@ def _stage_note(row: dict, label: dict[str, str]) -> str:
         return f"Failed: {reason}" if reason else "Failed: the run did not finish."
     if status == "unreadable":
         return "Its stored result could not be read."
-    return marking.covers(row) or (row.get("marking") or {}).get("line") or ""
+    said = marking.covers(row) or (row.get("marking") or {}).get("line") or ""
+    return " ".join(said.splitlines())
 
 
 def study_stages_payload(chain: dict | None) -> dict | None:

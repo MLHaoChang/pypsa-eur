@@ -132,20 +132,25 @@ def _study_says(row: dict) -> str | None:
     return attempt.get("reason") if attempt.get(R.NEXT_RUNS) else None
 
 
+#: The floor is ``ram_exchange``'s ``cover_mw``, on top of the peak, never the total.
+FOR_PLANNING = (
+    "For planning, the study also gives a firm floor (the spare power to hold on top of the highest load, for when "
+    "machines fail) and derates (the share of each machine's power to count on). They fit the sizes of the last "
+    "optimisation, and planning does not use them yet."
+)
+
+
 def covers(row: dict) -> str | None:
     """What a done stage does and does not say, for the page, the chat and the report alike; None where the stage's
-    name says it. Of a reliability study that left its stage open, what is missing. ``row`` is the stage's row of
-    ``chain_state``."""
+    name says it. Of a reliability study that left its stage open, what is missing. A line break
+    parts the study's own answer from what it gives planning. ``row`` is the stage's row of ``chain_state``."""
     if said := _study_says(row):
         return said
     record = row.get("record") or {}
     if row.get("status") == R.DONE and record.get("verdict"):
-        return " ".join(
-            [
-                f"{record['verdict']['line']}.",
-                *filter(None, [record["verdict"].get("note")]),
-                "The firm floor and the derates fit the sizes of the last optimisation. Planning does not use them yet.",
-            ]
+        note = record["verdict"].get("note")
+        return (
+            f"{record['verdict']['line']}.\n{FOR_PLANNING}{f' {note}' if note else ''}"
         )
     if row.get("stage") != "inputs" or row.get("status") != R.DONE:
         return None

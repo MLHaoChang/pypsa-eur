@@ -116,8 +116,15 @@ def study_basis_changed(project_dir, basis) -> bool | None:
     """``sidecars_changed`` on ``study_basis``: False for a project with no
     directory; None when there is no basis, the files cannot be read, or the
     campus frequency was or is unreadable."""
+    moved = study_basis_moved(project_dir, basis)
+    return None if moved is None else bool(moved)
+
+
+def study_basis_moved(project_dir, basis) -> list[str] | None:
+    """The files of ``study_basis`` that differ from ``basis``; None as
+    ``study_basis_changed``."""
     if basis is None or not project_dir:
-        return None if project_dir else False
+        return None if project_dir else []
     try:
         now = study_basis(project_dir)
     except OSError:
@@ -127,7 +134,7 @@ def study_basis_changed(project_dir, basis) -> bool | None:
         or STUDY_BASIS_UNREADABLE in now.values()
     ):
         return None
-    return now != basis
+    return sorted(k for k in now.keys() | basis.keys() if now.get(k) != basis.get(k))
 
 
 class FrontRequest(_BaseModel):

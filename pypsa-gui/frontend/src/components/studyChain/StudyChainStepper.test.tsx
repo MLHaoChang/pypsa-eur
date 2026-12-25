@@ -174,10 +174,10 @@ describe('StudyChainStepper', () => {
   })
 
   it('names what changed since the study, and what to run', async () => {
-    ram({ status: 'out_of_date', stale_because: ['sizes', 'study_settings', 'study_rules'],
+    ram({ status: 'out_of_date', stale_because: ['sizes', 'study_settings:island', 'study_settings:other', 'study_rules'],
       next_run: { runs: ['reliability_study'], text: 'Run the reliability study again.' } })
     expect((await screen.findByTestId('stage-ram-why')).textContent).toBe(
-      'The unit sizes differ from the ones the study used.A settings file the study read has changed.'
+      'The unit sizes differ from the ones the study used.The island settings have changed.A reliability setting has changed.'
       + 'An app update changed the reliability calculation. Run the reliability study again.')
     expect(screen.queryByTestId('stage-ram-run-again')).toBeNull()
   })

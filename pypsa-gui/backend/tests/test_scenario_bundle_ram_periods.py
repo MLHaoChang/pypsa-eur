@@ -68,7 +68,7 @@ def test_a_period_that_refuses_the_floor_skips_the_stage_by_name(made, monkeypat
     assert rec["status"] == R.SKIPPED and not rec["constraints_out"]
     assert rec["reason"] == (
         "No firm floor is held: in 2030, every unit in the diagram would have "
-        "to be assumed out to meet the target."
+        "to be assumed out to meet the goal."
     )
     assert [p["period"] for p in rec["by_period"]["periods"]] == list(PERIODS)
     # Planning repeats the reason and holds no floor.
@@ -103,7 +103,7 @@ def test_the_skip_reasons_list_the_years_in_words():
         }
     ) == (
         "No firm floor is held: in 2030 (no outage data for g1) and 2035, every "
-        "unit in the diagram would have to be assumed out to meet the target."
+        "unit in the diagram would have to be assumed out to meet the goal."
     )
 
 

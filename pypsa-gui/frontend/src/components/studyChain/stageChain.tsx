@@ -31,7 +31,7 @@ export const CONTROL_CHAPTER = 'control-chapter'
 export const STAGE_VIEW: Record<Mode, Record<string, { tab: string, label: string }>> = {
   guided: {
     load: { tab: 'loadshape', label: 'Load shape' },
-    ram: { tab: 'adequacy', label: 'Adequacy' },
+    ram: { tab: 'adequacy', label: 'Reliability study' },
     planning: { tab: 'capex', label: 'Capacity expansion' },
     dispatch: { tab: 'dispatch', label: 'Dispatch' },
     // Guided's dynamics result is the Control chapter on this page: scrolled to in place (CONTROL_CHAPTER).
@@ -40,7 +40,7 @@ export const STAGE_VIEW: Record<Mode, Record<string, { tab: string, label: strin
   },
   expert: {
     load: { tab: 'loadshape', label: 'Load shape' },
-    ram: { tab: 'adequacy', label: 'Adequacy' },
+    ram: { tab: 'adequacy', label: 'Reliability study' },
     planning: { tab: 'capex', label: 'Capacity expansion' },
     dispatch: { tab: 'dispatch', label: 'Dispatch' },
     dynamics: { tab: 'grid_forming', label: 'Grid-forming' },
@@ -68,6 +68,15 @@ export function resultElsewhereWords(at: string | null | undefined): string {
   return `${day ? `Ran ${day}.` : 'Ran earlier.'} Its result is not in this project's Results.`
 }
 
+/** The setting a study read, as its page names it (the report says the same: `_SETTING_WORDS`). */
+const SETTING_WORDS: Record<string, string> = {
+  'study_settings:island': 'the island settings have changed',
+  'study_settings:frequency_cuts': 'the frequency cuts have changed',
+  'study_settings:frequency': "the site's grid frequency has changed",
+  'study_settings:connection_limits': 'the connection limits have changed',
+  'study_settings:site': "the project's site data has changed",
+}
+
 /** One cause of "out of date" as a clause; `label` names a stage. */
 export function becauseWords(code: string, label: (stage: string) => string): string {
   if (code === 'network') return 'the network changed since it ran'
@@ -75,7 +84,7 @@ export function becauseWords(code: string, label: (stage: string) => string): st
   if (code.startsWith('ledger:')) return 'an assumption it read has changed'
   if (code.startsWith('basis:')) return 'a study-basis criterion it judged has changed'
   if (code === 'sizes') return 'the unit sizes differ from the ones the study used'
-  if (code === 'study_settings') return 'a settings file the study read has changed'
+  if (code.startsWith('study_settings')) return SETTING_WORDS[code] ?? 'a reliability setting has changed'
   if (code === 'study_rules') return 'an app update changed the reliability calculation'
   if (code === 'all_periods') return 'its availability was not worked out for each investment period'
   if (code === 'connection_schedule') return 'an app update corrected the availability, which left out the connection schedule. Run the RAM stage again'
@@ -230,12 +239,12 @@ export function StagePill({ row }: { row: StageRow }) {
  *  what more there is to say about an untracked one. */
 export function stageNote(row: StageRow, label: (s: string) => string, mode: Mode): string[] | null {
   if (row.status === 'out_of_date') return outOfDateLines(row, label).length ? outOfDateLines(row, label) : null
-  if (row.status === 'failed' && row.covers) return [row.covers]
+  if (row.status === 'failed' && row.covers) return row.covers.split('\n')
   if (row.status === 'failed' && row.attempt?.reason) {
     return [failedWords(row.attempt.reason)]
   }
   if (row.status === 'unreadable') return [UNREADABLE_SENTENCE]
-  if (row.status === 'done' && row.covers) return [row.covers]
+  if (row.status === 'done' && row.covers) return row.covers.split('\n')
   if (row.status === 'not_run' && row.marking?.line) return [row.marking.lines?.[mode] ?? row.marking.line]
   return null
 }
