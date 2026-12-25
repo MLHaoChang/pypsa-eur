@@ -435,6 +435,33 @@ def test_a_load_behind_two_upss_is_taken_over_by_the_one_left():
     assert F.passed(a["ok"]) and a["nadir_hz"] == pytest.approx(b["nadir_hz"], rel=1e-9)
 
 
+def test_the_ups_left_takes_the_whole_load_of_two_that_shared_it():
+    """The plan's table gives each of the two its share of the load."""
+    s = with_ups()
+    s["campus"]["units"]["UPS2"]["island"]["it_load"] = ["L1", "L2"]
+    unit = pd.DataFrame(
+        {
+            "period": 2030,
+            "hour": 0,
+            "unit_id": ["UPS1", "UPS2"],
+            "soc_start_mwh": 5.0,
+            "online": 1.0,
+            "headroom_up_mw": math.nan,
+            "headroom_down_mw": math.nan,
+            "p_ups_it_mw": [4.0, 12.0],
+            "energy_out_mwh": 5.0,
+            "energy_in_mwh": math.nan,
+        }
+    )
+    fed = dict(A, lost=[*LOST_UPS, "TR2"], second_feed=["L1"])
+    mw = rows_(UPS1=0.0, UPS2=0.0)
+    row = e7(
+        study(s, mw, sections=(fed,), tie_open=(), island_unit_hourly=unit)[1]
+    ).loc["A"]
+    full = e7(study(s, mw, sections=(fed,), tie_open=())[1]).loc["A"]
+    assert row["rocof0_hz_per_s"] == pytest.approx(full["rocof0_hz_per_s"], rel=1e-9)
+
+
 def test_a_load_that_several_upss_still_share_is_left_open():
     s = with_ups()
     s["campus"]["units"]["UPS1"]["island"]["it_load"] = ["L1", "L2"]
@@ -610,6 +637,7 @@ def test_other_names_give_the_same_figures():
         [dict(A, lost="BESS1")],
         [dict(A, colour="red")],
         [dict(A, second_feed=["L1"])],
+        [dict(A, apart=["L2"])],
         [dict(A, lost=[], second_feed={"L1": {"after_s": -1}})],
         [dict(A, lost=[], second_feed={"L1": {"after_s": math.nan}})],
         [dict(A, lost=[], second_feed={"L1": {"ups": 3}})],

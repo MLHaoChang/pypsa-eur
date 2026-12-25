@@ -31,6 +31,7 @@ from collections.abc import Iterable, Mapping
 
 from gridspine.schema.campus import quoted
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 
 EVENT = "E7"
 #: How the loss of a section is judged. Of its own, beside ``frequency.EVENT_RULE``: a study without a board in two
@@ -192,7 +193,8 @@ class Site:
 
 
 def on_site(campus, section: Section) -> Site:
-    """``section`` read on ``campus``, its switches as they stand."""
+    """``section`` read on ``campus``."""
+    refuse_built(campus)
     from pandapower.topology import connected_component, create_nxgraph
 
     from gridspine.static import frequency as F
@@ -297,13 +299,11 @@ def _moved(campus, units, section: Section, p):
                 set(),
                 f"it is not stated how the UPSs that are left share {quoted(shared)}",
             )
-    # a UPS with no load left gives and takes nothing
     units = [
         dataclasses.replace(u, ups={**u.ups, "it_mw": -sum(p[x] for x in left[u.name])})
         if u.name in changed
         else u
         for u in units
-        if u.name not in changed or left[u.name]
     ]
     return units, changed, ""
 
@@ -318,6 +318,7 @@ def section_rows(
     negative); ``dp_grid``: the import that is lost with the grid (0 with the
     tie open). ``scenario`` is the one the rows are of.
     """
+    refuse_built(campus)
     from gridspine.static import frequency as F
 
     out = []
