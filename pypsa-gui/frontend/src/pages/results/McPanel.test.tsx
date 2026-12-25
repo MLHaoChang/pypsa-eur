@@ -950,6 +950,14 @@ describe('McPanel — aborting a run', () => {
     await waitFor(() => expect(resultsApi.abortMc).toHaveBeenCalledTimes(1))
   })
 
+  it('says why a finished study states no hours, and not as an error', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: null, not_decided: 'Not decided: a reason.' })
+    await openPanel()
+    const note = await screen.findByTestId('mc-not-decided')
+    expect(note.textContent).toBe('Not decided: a reason.')
+    expect(screen.queryByTestId('mc-error')).toBeNull()
+  })
+
   // ★ Bite: render nothing for `status: "aborted"`. A stopped study then looks
   // exactly like a finished one — same metrics, same table — and the ELCC rows
   // that never ran read as absent-because-nothing-to-say rather than

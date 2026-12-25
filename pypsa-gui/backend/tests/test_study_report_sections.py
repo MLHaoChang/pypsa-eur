@@ -118,6 +118,18 @@ def test_a_newer_study_of_the_same_key_is_never_kept_as_this_run(project):
     assert 'study_result_not_captured' in published['warnings']
 
 
+def test_a_monte_carlo_run_without_hours_keeps_its_reason(project, client):
+    """E4-60: the stored run is complete, has no figures and says why."""
+    record = {'status': 'running', 'result': None, 'error': None, 'started_at': 1.0,
+              'network_revision': 0, 'thread': None, 'stop_event': None}
+    project.solver_state['mc'] = record
+    token = run_evidence.start_study_run('mc', record)
+    record.update(status='done', not_decided='Not decided: a reason.')
+    run_evidence.publish_study_run('mc', record)
+    kept = run_evidence.get_run_evidence(token['run_id'], run_evidence.STUDY_SECTION)['data']
+    assert kept['result'] is None and kept['not_decided'] == 'Not decided: a reason.'
+
+
 def test_a_solve_run_is_unchanged(oj_grid):
     """A real solve run never takes the study/report refusal."""
     run_id = oj_grid['older']['run_id']
