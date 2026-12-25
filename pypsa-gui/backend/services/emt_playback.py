@@ -236,7 +236,10 @@ def _chain_record(d: pathlib.Path, ctx) -> dict:
 
     fp, digests = runs.input_digest_set(ctx, exact=False)
     probe = study_chain.NetworkProbe(
-        fp, None if fp else study_chain.NO_FINGERPRINT, digests
+        fp,
+        None if fp else study_chain.NO_FINGERPRINT,
+        digests,
+        still=ctx.network,
     )
     state = study_chain.chain_state(d, probe)
     if not state["readable"]:
@@ -247,10 +250,9 @@ def _chain_record(d: pathlib.Path, ctx) -> dict:
     out: dict = {"reason": NO_RECORD}
     for stage in reversed(R.STAGES[: R.STAGES.index(LAST_STAGE) + 1]):
         row = rows[stage]
-        if stage not in R.READS_NETWORK or row["status"] in (
-            R.NOT_RUN,
-            R.SKIPPED,
-            R.NOT_APPLICABLE,
+        if stage not in R.READS_NETWORK or (
+            row["status"] != R.DONE
+            and (row["status"] == R.NOT_RUN or R.settled(row["status"]))
         ):
             continue
         if row["status"] == R.DONE and row["freshness"] == R.FRESH:

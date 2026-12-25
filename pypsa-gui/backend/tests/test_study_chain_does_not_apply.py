@@ -25,12 +25,21 @@ def _answer(told):
     return json.JSONDecoder().raw_decode(told[told.index("{") :])[0]
 
 
+LEDGER = [{"key": "a", "item": "A", "value": 1}]
+EDITED = [{"key": "a", "item": "A", "value": 2}]
+
+
 def _record(stage, records=(), absent=(), **kw):
     reads = stage in R.READS_NETWORK and kw.get("status", R.DONE) == R.DONE
     return R.build_record(
         stage,
-        **{"status": R.DONE, "network_fingerprint": "n" if reads else None} | kw,
-        ledger=[],
+        **{
+            "status": R.DONE,
+            "network_fingerprint": "n" if reads else None,
+            "ledger": LEDGER,
+        }
+        | kw,
+        all_rows=stage == "inputs",
         records=dict(records),
         absent=absent,
     )
@@ -45,8 +54,8 @@ def _all(absent=(), load=False):
     return made
 
 
-def _rows(records, applies=None, **kw):
-    rows = R.evaluate(records, [], network_fingerprint="n", applies=applies, **kw)
+def _rows(records, applies=None, ledger=LEDGER, **kw):
+    rows = R.evaluate(records, ledger, network_fingerprint="n", applies=applies, **kw)
     return {r["stage"]: r for r in rows}
 
 
@@ -82,6 +91,27 @@ def test_a_network_that_cannot_be_read_now_dates_nothing():
     assert (rows["ram"]["status"], rows["ram"]["freshness"]) == ("done", "fresh")
 
 
+@pytest.mark.parametrize("fact", [R.ABSENT, R.UNREAD])
+def test_changed_inputs_reach_the_steps_past_the_one_that_does_not_apply(fact):
+    records, applies = _all(["load"]), {"load": fact}
+    rows = _rows(records, applies, ledger=EDITED)
+    assert rows["time_base"]["stale_because"] == ["upstream:inputs:out_of_date"]
+    rows = _rows({k: r for k, r in records.items() if k != "inputs"}, applies)
+    assert rows["time_base"]["stale_because"] == ["upstream:inputs:not_run"]
+    # made again on the changed rows: the step after it still holds the old ones
+    records["inputs"] = _record("inputs", ledger=EDITED)
+    rows = _rows(records, applies, ledger=EDITED)
+    assert rows["inputs"]["status"] == R.DONE
+    assert rows["time_base"]["stale_because"] == ["upstream:inputs:changed"]
+
+
+def test_a_record_names_no_step_past_one_that_every_site_has():
+    made = _record("dispatch", _all())
+    made["inputs"]["upstream"]["inputs"] = "x"
+    with pytest.raises(R.StageRecordError):
+        R.validate(made)
+
+
 def test_not_known_is_not_absent():
     rows = _rows(_all(["load"]), {"load": R.UNDECIDED})
     assert rows["load"]["status"] == R.NOT_RUN
@@ -90,10 +120,13 @@ def test_not_known_is_not_absent():
 
 @pytest.mark.parametrize("load", [False, True], ids=["no record", "a record"])
 @pytest.mark.parametrize("fact", [R.ABSENT, R.UNREAD, R.UNDECIDED])
-def test_records_made_before_the_state_read_as_they_did(load, fact):
+@pytest.mark.parametrize(
+    "ledger", [LEDGER, EDITED, None], ids=["same", "edited", "unread"]
+)
+def test_records_made_before_the_state_read_as_they_did(load, fact, ledger):
     records = _all(load=load)
-    before = _rows(records)
-    after = _rows(records, {"load": fact})
+    before = _rows(records, ledger=ledger)
+    after = _rows(records, {"load": fact}, ledger=ledger)
     before.pop("load"), after.pop("load")
     assert after == before
 
@@ -153,7 +186,7 @@ def test_every_reader_says_the_same_of_the_load(site):  # noqa: F811
         assert load["status"] == "not_run" and not gate["passed"]
         assert label in open_here and label in {g["stage"] for g in limits["gaps"]}
         unsure = has is None
-        assert (load["covers"] == marking._APPLIES[R.UNDECIDED]) is unsure
+        assert (load["covers"] == marking.APPLIES[R.UNDECIDED]) is unsure
         assert ("can't tell" in item["message"]) is unsure
         assert load.get("applies") == (R.UNDECIDED if unsure else None)
     done = next((f for f in told["findings"] if f.startswith("Recorded as done")), "")
@@ -197,7 +230,7 @@ def test_a_busy_project_does_not_turn_the_steps_after_it_out_of_date(site):  # n
     finally:
         go.set()
         held.join()
-    assert busy["load"]["state"] == "Can't be checked now"
+    assert busy["load"]["covers"] == marking.APPLIES[R.UNREAD]
     assert (busy["time_base"]["status"], busy["time_base"]["freshness"]) == (
         "done", "unknown",
     )  # fmt: skip
@@ -240,11 +273,32 @@ def test_a_site_with_the_load_needs_no_open_network_to_say_so(site):  # noqa: F8
     assert row["status"] == "not_run" and "applies" not in row
 
 
-def test_every_caller_reads_the_fact_from_the_chain_itself():
-    """No caller passes it, so none can leave it out."""
-    import inspect
+@OTHER
+def test_the_playback_cites_a_plan_made_without_the_load(site):  # noqa: F811
+    from services import emt_playback
 
-    assert set(inspect.signature(study_chain.chain_state).parameters) == {"project_dir", "probe"}  # fmt: skip
+    ctx = site["ctx"]
+    fp = study_chain.context_probe(ctx).fingerprint
+    for stage in ("inputs", "time_base", "ram", "planning"):
+        reads = {"network_fingerprint": fp} if stage in R.READS_NETWORK else {}
+        study_chain.record_stage(site["folder"], stage, network=ctx.network, **reads)
+    said = emt_playback._chain_record(site["folder"], ctx)
+    assert said["stage"] == "planning" and "later" not in said
+
+
+def test_the_report_asks_for_nothing_while_it_cannot_be_checked():
+    row = _rows({}, {"load": R.UNREAD})["load"]
+    for where, state in ((marking.HERE, marking.UNREAD_NOW), ("x", marking.UNTRACKED)):
+        mark = {"where": where, "line": None}
+        assert marking.state(row, mark) == state
+        stage = {
+            "stage": "load", "label": "L", "status": row["status"], "state": state,
+            "note": marking.covers(row), "freshness": None,
+        }  # fmt: skip
+        payload = {"stages": [stage]}
+        limits = {"gaps": [], "assumed": []}
+        told = chapters.study_recommendations_payload(payload, limits, [])
+        assert not told["actions"]
 
 
 def test_the_playback_and_the_open_assumptions_pass_over_it():

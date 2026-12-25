@@ -134,9 +134,9 @@ OUT_OF_DATE = "out_of_date"
 FAILED = "failed"
 SKIPPED = "skipped"
 UNREADABLE = "unreadable"
-#: Every status a reader sees.
 #: The site has nothing for the stage to study. Worked out on every read, never stored as a record.
 NOT_APPLICABLE = "not_applicable"
+#: Every status a reader sees.
 STATUSES = (
     NOT_RUN,
     RUNNING,
@@ -568,7 +568,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             "upstream": _fp_map(
                 _or_empty(inputs.get("upstream")),
                 "inputs.upstream",
-                group.upstream[stage],
+                _upstream(stage, group, MAY_NOT_APPLY),
             ),
             **({"basis": judged} if judged else {}),
             **({"solve_rules": rules} if rules else {}),
@@ -703,7 +703,7 @@ def build_record(
                     up: NOT_APPLICABLE
                     if up in absent
                     else record_fingerprint(records[up], group)
-                    for up in group.upstream[stage]
+                    for up in _upstream(stage, group, absent)
                     if up in absent or up in records
                 },
                 "basis": {c: B.criterion_fingerprint(judged[c]) for c in criteria},
@@ -772,12 +772,18 @@ def _row(
     }
 
 
-def _pin(stage: str, records: Mapping[str, Any], group: StageGroup) -> str | None:
-    """What a stage recorded now would pin ``stage`` with; None without a record that can be read."""
-    try:
-        return record_fingerprint(records[stage], group)
-    except (KeyError, StageRecordError):
-        return None
+def unread(row: Mapping[str, Any]) -> bool:
+    """Whether a stage is open only because the app can't check now that the site needs it."""
+    return row["status"] == NOT_RUN and row.get("applies") == UNREAD
+
+
+def _upstream(stage: str, group: StageGroup, absent: Iterable[str]) -> list[str]:
+    """What ``stage`` follows: its upstream stages, and past one that the site does not need, those of that one."""
+    ups = list(group.upstream[stage])
+    for up in ups:
+        if up in absent:
+            ups += [u for u in group.upstream[up] if u not in ups]
+    return ups
 
 
 def evaluate(
@@ -817,9 +823,9 @@ def evaluate(
     cites cannot stand behind it: the stage is then ``unreadable``.
 
     ``applies`` holds ``ABSENT``, ``UNDECIDED`` or ``UNREAD`` for a stage that is not known to apply; its row says so.
-    An absent one is ``not_applicable`` whatever is stored of it, and settled for the stages after it: one recorded
-    while it was absent pins that instead of a record, and one that pinned its record is compared as before. While
-    that is unread, a stage that pinned it absent reads ``unknown``.
+    An absent one is ``not_applicable`` whatever is stored of it. A stage recorded while it was absent pins that in
+    place of a record, and follows what comes before it instead (``_upstream``); while that is unread, it reads
+    ``unknown``. A record that does not pin it so was made before the app could tell, and reads as it did then.
 
     - No record and no attempt: ``not_run``. A record or attempt that does not
       validate: ``unreadable``, with the problem named.
@@ -863,12 +869,6 @@ def evaluate(
     out: list[dict] = []
     applies = applies or {}
     for stage in group.stages:
-        if applies.get(stage) == ABSENT:
-            status_of[stage], fresh_of[stage] = NOT_APPLICABLE, None
-            out.append(
-                _row(stage, NOT_APPLICABLE, None, [], None, None, labels=group.labels)
-            )
-            continue
         raw, raw_attempt = records.get(stage), attempts.get(stage)
         rec, attempt, problem = None, None, None
         # The problem is fixed wording, never the exception's text: the route
@@ -967,16 +967,19 @@ def evaluate(
             }
             if any(held.get(k) != v for k, v in reached.items()):
                 because.append("solve_rules")
-        for up in group.upstream[stage]:
-            pinned = rec["inputs"]["upstream"].get(up)
-            if pinned == NOT_APPLICABLE and applies.get(up) in (ABSENT, UNREAD):
-                unknown = unknown or applies[up] == UNREAD
-            elif status_of[up] == NOT_APPLICABLE and pinned is None:
-                # recorded before the app could tell: read as it was then
-                because.append(f"upstream:{up}:{NOT_RUN}")
-            elif not settled(status_of[up]):
+        held = rec["inputs"]["upstream"]
+        past = [
+            up
+            for up, pinned in held.items()
+            if pinned == NOT_APPLICABLE and applies.get(up) in (ABSENT, UNREAD)
+        ]
+        unknown = unknown or any(applies[up] == UNREAD for up in past)
+        for up in _upstream(stage, group, past):
+            if up in past:
+                continue
+            if status_of[up] not in RECORD_STATUSES:
                 because.append(f"upstream:{up}:{status_of[up]}")
-            elif pinned != _pin(up, records, group):
+            elif held.get(up) != record_fingerprint(records[up], group):
                 because.append(f"upstream:{up}:changed")
             elif fresh_of[up] == UNKNOWN:
                 unknown = True
@@ -988,7 +991,11 @@ def evaluate(
         out.append(
             _row(stage, status, freshness, because, rec, None, labels=group.labels)
         )
-    for row in out:
+    for i, row in enumerate(out):
         if row["stage"] in applies:
+            if applies[row["stage"]] == ABSENT:
+                out[i] = row = _row(
+                    row["stage"], NOT_APPLICABLE, None, [], None, None, labels=group.labels
+                )  # fmt: skip
             row["applies"] = applies[row["stage"]]
     return out

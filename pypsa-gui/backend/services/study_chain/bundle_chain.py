@@ -550,6 +550,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             is_multi_period(ctx.network),
             has_flat_schedule(ctx.network),
             start_costs=counts_starts(ctx.network),
+            still=ctx.network,
             solve_rules=solve_rules.touching_in(ctx),
             floor_rules=lambda: solve_rules.touching_with_a_margin(ctx),
         ),

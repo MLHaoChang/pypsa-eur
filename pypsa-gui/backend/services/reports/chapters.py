@@ -1683,7 +1683,7 @@ def study_recommendations_payload(stages: dict | None, limits: dict | None, ram_
             findings.append(f"{st['label']}: {_status_words(st)}"
                             + (f". {st['note'].removesuffix('.')}" if st.get("note") else "") + ".")
     ranked = sorted((st for st in stages["stages"]
-                     if st["status"] not in marking.NEEDS_NO_MARK and st.get("state") != marking.UNTRACKED),
+                     if st["status"] not in marking.NEEDS_NO_MARK and st.get("state") not in (marking.UNTRACKED, marking.UNREAD_NOW)),
                     key=lambda st: _ACTION_RANK.get(st["status"], len(_ACTION_RANK)))
     actions = [st["again"] if st.get("again") else
                f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]

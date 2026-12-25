@@ -196,10 +196,13 @@ export function MoreSteps({ count, children }: { count: number, children: ReactN
   )
 }
 
+/** `record.settled` on the server: the stage holds up no stage after it. */
+const settled = (r: StageRow) => r.status === 'done' || r.status === 'skipped' || r.status === 'not_applicable'
+
 /** The first stage still to do: the one the stepper points at as "Next". Skipped and "Does not apply" count as settled, and
  *  a stage the app cannot finish yet is not the user's next step. */
 export function nextStage(rows: StageRow[]): string | null {
-  return rows.find(r => r.status !== 'done' && r.status !== 'skipped' && r.status !== 'not_applicable' && !untracked(r))?.stage ?? null
+  return rows.find(r => !settled(r) && !untracked(r))?.stage ?? null
 }
 
 /** How many assumptions each stage still stands on. A `check:*` row is the PQ check's, which reads

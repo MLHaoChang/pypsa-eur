@@ -1181,16 +1181,13 @@ def _chain_rows(env) -> dict[str, dict]:
     return env.cache["study_chain"]
 
 
-#: A stage the site may not need, while its network cannot be read: neither settled nor open.
-_CHAIN_UNREAD = "whether the site needs this stage cannot be read while its network is not open or being changed"
-
-
 def _chain_status(stage):
     def read(env):
+        from services.study_chain import marking
         from services.study_chain import record as R
         row = _chain_rows(env)[stage]
-        if row["status"] == R.NOT_RUN and row.get("applies") == R.UNREAD:
-            return NoEvidence(row["status"], _CHAIN_UNREAD)
+        if R.unread(row):
+            return NoEvidence(row["status"], marking.APPLIES[R.UNREAD])
         if row["status"] in R.RECORD_STATUSES and row["freshness"] == R.UNKNOWN:
             return NoEvidence(row["status"], "the record's inputs could not be compared with the "
                                              "current network or ledger")
@@ -1214,12 +1211,12 @@ def _chain_depends_on(stage) -> list[str]:
 
 def _chain_upstream_open(stage):
     def read(env):
+        from services.study_chain import marking
         from services.study_chain import record as R
         rows = _chain_rows(env)
         still_open = [up for up in _chain_depends_on(stage) if not _chain_settled(rows[up])]
-        if still_open and all(rows[up]["status"] == R.NOT_RUN and rows[up].get("applies") == R.UNREAD
-                              for up in still_open):
-            return NoEvidence(R.NOT_RUN, _CHAIN_UNREAD)
+        if still_open and all(R.unread(rows[up]) for up in still_open):
+            return NoEvidence(R.NOT_RUN, marking.APPLIES[R.UNREAD])
         return [f"{up}: {rows[up]['status']}" for up in still_open]
     return read
 
