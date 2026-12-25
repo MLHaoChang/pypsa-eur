@@ -1299,7 +1299,9 @@ def _finish(result, points, cfg, lever_used, outage_model) -> dict:
         else "Sampled-outage reliability was not available for every point, so the "
         "whole front is ranked on the dispatch model's ENS instead."
     )
-    undecided = [e for p in ok if (e := p.get("mc_error") or "").startswith("Not decided: ")]
+    undecided = [
+        e for p in ok if (e := p.get("mc_error") or "").startswith("Not decided: ")
+    ]
     if undecided:
         result["reliability_basis_note"] += " " + undecided[0]
     rare = [
