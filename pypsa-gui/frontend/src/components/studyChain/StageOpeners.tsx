@@ -18,7 +18,8 @@ interface Props {
 }
 
 /** True when the stage has a link `part='settings'` renders. */
-export const hasSettings = (stage: string) => !!STAGE_INPUT_HOME[stage] || stage === 'load'
+export const hasSettings = (row: StageRow) =>
+  !!STAGE_INPUT_HOME[row.stage] || (row.stage === 'load' && row.status !== 'not_applicable')
 
 export default function StageOpeners({ row, next, mode, controlInScope, holds, part = 'all', backLabel }: Props) {
   const settings = part !== 'results'
@@ -48,7 +49,7 @@ export default function StageOpeners({ row, next, mode, controlInScope, holds, p
           className="text-link underline underline-offset-2">
           {row.stage === next && part === 'all' && !runs.length ? `Next: ${STAGE_INPUT_HOME[row.stage].label}` : STAGE_INPUT_HOME[row.stage].label} ›</button>
       )}
-      {settings && row.stage === 'load' && row.status !== 'not_applicable' && (
+      {settings && row.stage === 'load' && hasSettings(row) && (
         <button type="button" data-testid="stage-load-pq" onClick={() => openPowerQuality(backLabel)}
           className="text-link underline underline-offset-2">Power quality ›</button>
       )}

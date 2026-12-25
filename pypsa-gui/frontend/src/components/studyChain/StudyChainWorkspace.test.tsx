@@ -136,6 +136,14 @@ describe('StudyChainWorkspace', () => {
     expect(studyStagesApi.get).toHaveBeenCalledTimes(1)
   }, 10000)
 
+  it('has no Settings row on a load step that does not apply', async () => {
+    mount(chain({ load: 'not_applicable' }))
+    await screen.findByTestId('study-chain-workspace')
+    expect(screen.getByTestId('stage-load')).toBeTruthy()
+    expect(screen.queryByTestId('stage-load-settings')).toBeNull()
+    expect(screen.queryByTestId('stage-load-pq')).toBeNull()
+  })
+
   it('has a Settings row only where a stage has an input home, one link per destination', async () => {
     mount(chain({ inputs: 'out_of_date' }, { inputs: ['ledger:x'] }))
     await screen.findByTestId('study-chain-workspace')

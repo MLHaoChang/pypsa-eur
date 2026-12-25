@@ -110,7 +110,7 @@ export default function StudyChainWorkspace() {
                 <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="mt-1 block first:mt-0">{l}</span>)}</p>
               )}
               {row.status === 'running' && <StageRunLine row={row} position={order.indexOf(row.stage) + 1} total={order.length} />}
-              {hasSettings(row.stage) && (
+              {hasSettings(row) && (
                 <div data-testid={`stage-${row.stage}-settings`} className="flex flex-col gap-1 pl-6">
                   <p className="text-[11px] text-muted">Settings</p>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
