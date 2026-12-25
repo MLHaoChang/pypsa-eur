@@ -1,6 +1,6 @@
 ## Changes proposed in this Pull Request
 
-Process units (ammonia synthesis, mills, flotation) are planned with real starts and stops by default (E1-30, part 2). Until now a plan could run such a unit "half on", below its minimum load, and only a check afterwards said what that hid. Builds on #3213.
+Process units (ammonia synthesis, mills, flotation) are planned with real starts and stops by default (E1-30, part 2). Until now a plan could run such a unit "half on", below its minimum load, and only a check afterwards said what that hid. Builds on #3213 (merged).
 
 ```text
 solve a plan with process units
@@ -54,10 +54,14 @@ Measured on four cores. On the concentrator the finer gap costs an hour and find
 
 ## Evidence
 
-- Wide backend run on the merged branch: 14,076 passed, 2 failed. One listed the allowed settings and names the new one now. The other, `test_a_failing_fork_leaves_the_others_records`, read "stopped" for "failed" once; its file passes twice alone and this branch does not touch that code.
+- Wide backend run before the last merge of master: 14,076 passed, 2 failed. One listed the allowed settings and names the new one now. The other, `test_a_failing_fork_leaves_the_others_records`, read "stopped" for "failed" once; its file passes twice alone and this branch does not touch that code.
 - All frontend tests: 13,992 passed.
 - Browser journeys of ammonia (119 s) and the concentrator (167 s) pass **with the switch off**: with real starts a study does not fit their 300 s. `test_energy_hub_templates_e2e.py` asks for the old method on these two sites for the same reason. The default is covered by `test_real_starts_plan.py`, the ammonia template test and the runs above.
-- Mutants: MUTANTS
+- After the merge of #3213 and master f3af7ee1, eight of the nine examples were solved again: the same figures as in the table. The concentrator's are from before that merge.
+- Mutants on the changed lines of the four new or changed solver and report modules: every one that changes a figure, a method or a refusal is caught. What survives:
+  - `real_starts.py`: boundaries at equality (`<=` and `<` at the 2 % threshold, at the cost tolerance, between two plans of the same cost); guards for a solver that reports a status and value that contradict each other; the default solver name and empty options; the island's early return, which `test_process_uc_solve_path.py` covers.
+  - `process_uc.py`: the year base and other committable units, covered in `test_eh_concentrator_staged.py` and `test_process_uc_solve_path.py`; `or 0` on a missing limit.
+  - `process_plan.py` and `starts_flags.py`: boundaries at equality (1e-6, 1 million EUR), guards for an empty record, a unit that the plan or its flows do not have.
 
 ## Merge danger
 
