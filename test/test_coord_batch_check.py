@@ -418,6 +418,9 @@ def test_a_member_that_starts_from_another_member_blocks_on_its_files(either_hub
     two = take_out(hub, 2, one, "gridspine/f.py", {"docs/n.md": "n\n"})
     hub.batch(one, two)
     hub.blocked("BLOCKS: #2 changes gridspine/f.py here, which its own comparison")
+    assert (
+        "    gridspine/f.py: 1 line(s)\n      - f\n    read:" in hub.premerge().stdout
+    )
 
 
 def test_a_member_that_holds_all_of_master_is_compared_with_master(hub, monkeypatch):
