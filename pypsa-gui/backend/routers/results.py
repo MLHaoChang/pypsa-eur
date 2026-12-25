@@ -287,7 +287,8 @@ def get_plausibility(source: Literal['lopf'] = 'lopf'):
             model = getattr(n, '_model', None)
             if model is not None and 'Bus-nodal_balance' in model.constraints:
                 raw = model.constraints['Bus-nodal_balance'].dual.to_pandas()
-        out = evaluate(n, capture=state.get('last_lost_load'), ens_targets=caps, raw_prices=raw, source=result_source)
+        out = evaluate(n, capture=state.get('last_lost_load'), ens_targets=caps, raw_prices=raw, source=result_source,
+                       schedule_known=freshness['inputs_changed_since_solve'] is False)
         return {'status': 'ok', 'scope': 'native_screening', 'source': result_source, **out, **freshness,
                 'scope_note': 'Screening only; loaded/unverified results are not a current verified optimum. See coverage/freshness.'}
     finally:
@@ -3030,7 +3031,7 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
     from models.finance import FinanceInputs
     from services.dispatch_status import dispatch_digest
     from services.finance.investment_case_runner import assumptions_digest, pack_versions
-    from services.results.finance_case import degradation_digest, owner_assets_digest
+    from services.results.finance_case import degradation_digest, network_rules, owner_assets_digest
 
     raw = getattr(cfg, "finance", None)
     try:
@@ -3047,12 +3048,14 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
         energization = schedule_digest(n)
         # DC chain 45: the degradation curve, when it can reach the case.
         degradation = degradation_digest(n, commercial)
+        rules = network_rules(n)
     return assumptions_digest(finance=raw, commercial=commercial,
                               dispatch=dispatch_digest(n, result_df or _result_df,
                                                        recorded=recorded_dispatch), packs=pack_versions(fin),
                               solver=solver, owner_assets=owner_assets,
                               extra_assets=extra_assets, energization=energization,
-                              degradation=degradation, run_source=run_source)
+                              degradation=degradation, run_source=run_source,
+                              network_rules=rules)
 
 
 def _ic_key_as_stored(stored, key, n, result_df) -> tuple[str, dict]:

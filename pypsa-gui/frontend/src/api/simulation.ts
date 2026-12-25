@@ -109,6 +109,9 @@ export interface CostBreakdown {
   }>
   storage_capex_expansion: number | null
   storage_capex_expansion_lifetime: number | null
+  // The commercial terms the solve charged; the note says how a sampled
+  // year's monthly demand charge was taken to twelve months.
+  commercial?: { demand_charge_note?: string } | null
   by_component: Array<{
     component: string
     capex: number
@@ -1353,6 +1356,13 @@ export interface EhLeverOption {
   exceeds_pack_cap?: boolean | null
   /** The engine's plain-words note, e.g. why the pack does not permit it. */
   autonomy_note?: string | null
+  /** Why this import cap was not solved, in words; null when it was. */
+  refusal?: string | null
+  /** The solved size in MW of each connection the solve sizes, where one is smaller than this cap allows,
+   *  or where a cap of 0 MW closes one that keeps a size. */
+  solved_sizes_mw?: Record<string, number> | null
+  /** The largest size in MW of each, where this import cap is above them all and so changes nothing. */
+  cap_without_effect_mw?: Record<string, number> | null
 }
 
 export interface EhLeverTable {

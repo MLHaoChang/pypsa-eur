@@ -153,6 +153,7 @@ def test_a_week_straddling_two_months_with_annualise_scales_by_six(reset_backend
 
 @pytest.mark.live_solve
 def test_a_month_restricted_item_stays_none_with_annualise(reset_backend):
+    """…and without it: annualising would not help, so its flag does not say so."""
     winter = {**DEMAND, "id": "winter", "periods": [{"name": "w", "rate": 9.0,
                                                      "months": [1, 2, 12]}]}
     n, cfg = _solved("2030-01-07 00:00", items=(TOU, winter, FIXED))
@@ -160,6 +161,10 @@ def test_a_month_restricted_item_stays_none_with_annualise(reset_backend):
     assert _lines(case.templates[0])["bill:winter"].amount is None
     assert _lines(case.counterfactual[0])["bill:winter"].amount is None
     assert "annualise_monthly_item_not_established:winter" in case.flags
+    plain = _case(n, cfg)
+    assert _lines(plain.templates[0])["bill:winter"].amount is None
+    assert "annualise_monthly_item_not_established:winter" in plain.flags
+    assert not any(f.startswith("monthly_item_months_missing") for f in plain.flags)
 
 
 @pytest.mark.live_solve

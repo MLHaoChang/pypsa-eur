@@ -71,6 +71,13 @@ record carries the segments (`tiers`, open top width None) and
 `demand_amount(rec)` prices it; the demand info records `lp_recipe` so a record
 from before this recipe is told apart (`demand_only_newly_bound`).
 
+A sampled year (E1-07): a period weighted to a full year charges its monthly
+keys for twelve months, shared by how much of each local month is covered
+(`demand_month_factors`; `months_factor` on the record), assuming that the
+months not modelled peak alike. Items restricted to some months keep factor 1
+where months are missing and
+read not established; yearly, capacity and contracted items are never scaled.
+
 Energy tiers (P2 WP2.1c-ii): plain and windowed (`tier_rates`) tiers share one
 LP form — per (item, period, month) key, `q[period, segment] ≥ 0` with Σ_seg
 q = the period's volume and Σ_period q ≤ the segment's width; a first
@@ -1104,11 +1111,13 @@ def _demand_segments(item: TariffItem, rates: list[float],
 
 def demand_amount(rec: dict) -> float:
     """A committed demand key's charge: its tier segments filled in order (the
-    LP's optimum on rising rates), else €/MW × billed MW."""
+    LP's optimum on rising rates), else €/MW × billed MW, for the months the
+    key stands for (`months_factor`; absent on older records: 1)."""
     billed = float(rec.get("billed_mw", rec["peak_mw"]))
     segs = rec.get("tiers")
+    months = float(rec.get("months_factor", 1.0))
     if not segs:
-        return float(rec["eur_per_mw"]) * billed
+        return float(rec["eur_per_mw"]) * billed * months
     out, left = 0.0, billed
     for sg in segs:
         q = left if sg["width_mw"] is None else min(left, float(sg["width_mw"]))
@@ -1116,7 +1125,64 @@ def demand_amount(rec: dict) -> float:
         left -= q
         if left <= 0:
             break
+    return out * months
+
+
+def _whole_year(weights: np.ndarray) -> bool:
+    """Whether a period's snapshots are weighted to a full year (within 1 %)."""
+    return bool(abs(weights.sum() - 8760.0) <= 0.01 * 8760.0)
+
+
+def demand_month_factors(n, cfg: CommercialConfig) -> dict:
+    """{investment period or None: {local billing month: months it stands for}}
+    for the periods weighted to a full year (E1-07): one sampled week counts
+    energy for the year, so its peak is charged for the year too, as if the
+    months not modelled peaked alike. The twelve months are shared by how much
+    of each month is covered (its weights / its hours): one hour of a second
+    month takes 0.08 of them, not half. A period that is not a year, or whose
+    labels are the twelve calendar months, is not in it (factor 1)."""
+    months = np.asarray(_local_clock(n.snapshots, cfg.timezone).strftime("%Y-%m"))
+    inv = _period_labels(n)
+    w = n.snapshot_weightings.objective.to_numpy(dtype=float)
+    out = {}
+    for p in pd.unique(inv):
+        sel = _of_label(inv, p)
+        labels = sorted(set(months[sel]))
+        if not _whole_year(w[sel]) or (len(labels) == 12 and _all_months(labels)):
+            continue
+        covered = {m: w[sel & (months == m)].sum() / (pd.Period(m, freq="M").days_in_month * 24.0)
+                   for m in labels}
+        total = sum(covered.values())
+        out[None if p is None else int(p)] = {m: float(12.0 * (c / total)) for m, c in covered.items()}
     return out
+
+
+def _all_months(labels) -> bool:
+    """Whether the billing months hold each calendar month (a year read on
+    another clock also touches a thirteenth)."""
+    return len({m[5:] for m in labels}) == 12
+
+
+def _year_estimated(factors: dict) -> bool:
+    """Whether a period of `demand_month_factors` leaves out some months."""
+    return not all(_all_months(by_month) for by_month in factors.values())
+
+
+def _period_labels(n) -> np.ndarray:
+    """Each snapshot's investment period, None on a single-period axis."""
+    return (np.asarray(n.snapshots.get_level_values(0)) if isinstance(n.snapshots, pd.MultiIndex)
+            else np.full(len(n.snapshots), None, dtype=object))
+
+
+def _of_label(inv: np.ndarray, p) -> np.ndarray:
+    return np.asarray(inv == p)
+
+
+def month_restricted(item: TariffItem) -> bool:
+    """An item billed in some months only: the modelled months cannot say
+    what the others bill, so its year is not established (as in finance).
+    A period that lists all twelve is billed all year."""
+    return any(per.months and len(set(per.months)) < 12 for per in item.periods)
 
 
 def demand_lp_items(cfg: CommercialConfig) -> list:
@@ -1131,21 +1197,25 @@ def _demand_spec(n, cfg: CommercialConfig) -> tuple[dict | None, list[str], list
 
     One key per (item, period window, investment period, local month) with at
     least one snapshot; the months between the first and last snapshot that
-    have none are listed as not established (spec §5.2), and never weighted
-    from their neighbours."""
+    have none are listed as not established (spec §5.2), except in a sampled
+    year, whose modelled months are charged for them (E1-07)."""
     items = demand_lp_items(cfg)
     if not items:
         return None, [], [], []
     local = _local_clock(n.snapshots, cfg.timezone)
     months = np.asarray(local.strftime("%Y-%m"))
-    inv = (np.asarray(n.snapshots.get_level_values(0)) if isinstance(n.snapshots, pd.MultiIndex)
-           else np.full(len(n.snapshots), None, dtype=object))
+    inv = _period_labels(n)
+    # E1-07: a sampled year bills its modelled months for the whole year. An
+    # item restricted to some months keeps the months it has, and says so.
+    factors = demand_month_factors(n, cfg)
+    seasonal = [i.id for i in items if month_restricted(i)] if _year_estimated(factors) else []
     w = n.snapshot_weightings.objective.to_numpy(dtype=float)
     missing: list[str] = []
+    scaled: list[str] = []
     partial: list[str] = []
     for p in pd.unique(inv):
         sel = inv == p
-        if abs(w[sel].sum() - 8760.0) <= 0.01 * 8760.0:
+        if _whole_year(w[sel]):
             # The period's snapshots represent a whole year: every calendar
             # month of the year holding most of the weight is billed (review
             # round 2 #2 — a UTC year read in Bogotá touches 5 h of the
@@ -1164,6 +1234,11 @@ def _demand_spec(n, cfg: CommercialConfig) -> tuple[dict | None, list[str], list
             if w[sel & (months == m)].sum() < hours - 1e-6:
                 partial.append(m if p is None else f"{p}:{m}")
         gone = sorted(set(span) - set(months[sel]))
+        if (None if p is None else int(p)) in factors:
+            if len(seasonal) < len(items):
+                scaled += [m if p is None else f"{p}:{m}" for m in gone]
+            if not seasonal:
+                continue  # every item is billed for them
         missing += [m if p is None else f"{p}:{m}" for m in gone]
     keys: list[dict] = []
     tier_notes: list[str] = []
@@ -1178,6 +1253,7 @@ def _demand_spec(n, cfg: CommercialConfig) -> tuple[dict | None, list[str], list
                                         "h": "h"}[item.settlement])
         for k, name in enumerate(names):
             for p in pd.unique(inv):
+                share = factors.get(None if p is None else int(p), {})
                 for m in sorted(set(months[(inv == p) & (window == k)])):
                     pos = np.flatnonzero((inv == p) & (window == k) & (months == m))
                     rate = window_rate(item, frag[pos])
@@ -1207,6 +1283,7 @@ def _demand_spec(n, cfg: CommercialConfig) -> tuple[dict | None, list[str], list
                         "item": item.id, "period": name, "month": m,
                         "inv_period": None if p is None else int(p),
                         "eur_per_mw": rate * _KWH_PER_MWH, "tiers": segments,
+                        "months_factor": 1.0 if item.id in seasonal and not _all_months(share) else share.get(m, 1.0),
                         "net": item.measured_on == "net", "positions": pos})
     if len({k["key"] for k in keys}) != len(keys):  # '|' is refused in ids and names
         raise CommercialBindingError("demand peak keys are not unique")
@@ -1253,6 +1330,10 @@ def _demand_spec(n, cfg: CommercialConfig) -> tuple[dict | None, list[str], list
             "ratchets": ratchets, "floors": floors,
             "info": {"items": [i.id for i in items], "not_established": missing,
                      "partial_months": partial, "notes": list(notes),
+                     # E1-07; "_" is the single period.
+                     "month_factors": {"_" if p is None else str(p): by_month
+                                       for p, by_month in factors.items()},
+                     "scaled_months": scaled, "seasonal_items": seasonal,
                      "items_hash": demand_hash(n, cfg, items),
                      # Recipe version of items_hash (P2 WP2.1a-0): a future recipe
                      # change compares a P1 record (no version) with the P1 recipe
@@ -1332,7 +1413,10 @@ def _repriced_since_recipe_2(cfg: CommercialConfig) -> bool:
 
 
 DEMAND_HASH_VERSION = _H.HASH_VERSION  # recorded in the demand info (recipe of items_hash)
-DEMAND_LP_RECIPE = 2  # recorded in the demand info: 2 = WP2.1c-i (tiers, all ratchet modes)
+# Recorded in the demand info: 2 = WP2.1c-i (tiers, all ratchet modes); 3 = E1-07
+# (a sampled year pays its monthly charges for twelve months).
+DEMAND_LP_RECIPE = 3
+FULL_YEAR_RECIPE = 3
 
 
 def demand_hash(n, cfg: CommercialConfig, items, version: int = _H.HASH_VERSION) -> str:
@@ -1362,6 +1446,110 @@ def demand_all_newly_bound(links_rec: dict | None, wanted_items: list) -> bool:
             and not any(_bound_before_wp21c(i) for i in wanted_items))
 
 
+def scales_demand_to_the_year(n, cfg: CommercialConfig) -> bool:
+    """Whether a solve of `cfg` on `n` charges some demand item for more
+    months than it models (E1-07)."""
+    if not demand_month_factors(n, cfg):
+        return False
+    spec, *_ = _demand_spec(n, cfg)  # its keys leave out what is charged at 0
+    return spec is not None and any(k["months_factor"] != 1.0 for k in spec["keys"])
+
+
+def seasonal_items(n, info: dict, cfg) -> list[str]:
+    """The items whose full-year demand charge a sampled year cannot state: as
+    recorded by the solve, or for a record from before E1-07 as configured."""
+    if "seasonal_items" in info:
+        return list(info["seasonal_items"])
+    if cfg is None or not _year_estimated(demand_month_factors(n, cfg)):
+        return []
+    return [i.id for i in demand_lp_items(cfg) if month_restricted(i)]
+
+
+def demand_year_unscaled(n, info: dict | None, cfg) -> bool:
+    """A demand record from before E1-07 whose monthly charges this recipe
+    scales to the year: the config is unchanged, a re-solve charges more."""
+    return (cfg is not None and bool(info)
+            and int(info.get("lp_recipe") or 1) < FULL_YEAR_RECIPE
+            and scales_demand_to_the_year(n, cfg))
+
+
+def has_import_tariff(commercial) -> bool:
+    """Whether a commercial setup, as stored or parsed, has the tariff a demand charge is in."""
+    return bool(commercial.get("import_tariff") if isinstance(commercial, dict)
+                else getattr(commercial, "import_tariff", None))
+
+
+def demand_scaled_by_config(n, commercial) -> bool:
+    """`scales_demand_to_the_year` for a stored commercial setup, False for one without
+    an import tariff. Raises for one that cannot be read: the caller then takes it as reached."""
+    if not has_import_tariff(commercial) or not len(n.snapshots):
+        return False
+    return scales_demand_to_the_year(n, _parse(commercial))
+
+
+def _times(f: float) -> str:
+    return "less than 0.01" if f < 0.005 else f"{f:.2f}".rstrip("0").rstrip(".")
+
+
+def _quoted(names: list[str], limit: int = 5) -> str:
+    """“a”, “b” and “c”; past `limit` names, how many more there are."""
+    shown = [f"“{name}”" for name in names[:limit]]
+    if len(names) > limit:
+        shown.append(f"{len(names) - limit} more")
+    return " and ".join([", ".join(shown[:-1]), shown[-1]] if len(shown) > 1 else shown)
+
+
+def _in_words(info: dict | None, estimated: str, touched: str) -> str | None:
+    """What a solve did to its monthly demand charge, period by period: `estimated`
+    with the months' weights where the period leaves out months, `touched` with the
+    number of billing months where it holds them all; None when it did nothing."""
+    info = info or {}
+    shared = set(info.get("items") or []) - set(info.get("seasonal_items") or [])
+    out: dict[str, list[str]] = {}  # periods with the same sentence share it
+    for p, by_month in sorted((info.get("month_factors") or {}).items()):
+        if _all_months(by_month):
+            said = touched.format(count=len(by_month))
+        elif not shared:
+            continue
+        else:
+            parts = [f"{pd.Period(m, freq='M').strftime('%B')} counts {_times(f)} times"
+                     for m, f in sorted(by_month.items())]
+            said = estimated.format(months=", ".join(parts))
+        out.setdefault(said, []).append(p)
+    return " ".join(said if ps == ["_"] else f"{', '.join(ps)}: {said}" for said, ps in out.items()) or None
+
+
+def demand_bill_note(info: dict | None) -> str | None:
+    """How the bill's monthly demand charge differs from the plan's, in words."""
+    return _in_words(
+        info,
+        "The monthly demand charge here covers only the modelled months. The plan's cost "
+        "estimates a full year from them: {months}.",
+        "The demand charge here bills all {count} months that the year touches in full. The "
+        "plan's cost counts each month by how much of it is covered, twelve months together.")
+
+
+def demand_year_note(info: dict | None) -> str | None:
+    """How a sampled year's monthly demand charge was taken to twelve months,
+    in words; None when it was not."""
+    info = info or {}
+    seasonal = info.get("seasonal_items") or []
+    out = []
+    if said := _in_words(
+            info,
+            "The monthly demand charge for the full year is estimated from the months covered: "
+            "{months}. This assumes that the months not modelled have the same peaks as the "
+            "modelled ones.",
+            "The year touches {count} billing months, so the demand charge counts each month by "
+            "how much of it is covered, twelve months together."):
+        out.append(said)
+    if seasonal:
+        out.append(f"The full-year demand charge of {_quoted(seasonal)} is not established, "
+                   "because it applies in some months only. The plan counts the modelled "
+                   "months.")
+    return " ".join(out) or None
+
+
 def demand_only_newly_bound(n, info: dict, wanted_items: list, cfg) -> bool:
     """True when a demand record from before WP2.1c-i differs from the current
     config only by the items that recipe could not bind: the rest hashes as
@@ -1382,8 +1570,9 @@ def demand_only_newly_bound(n, info: dict, wanted_items: list, cfg) -> bool:
 
 def add_demand_terms(n) -> None:
     """`ic_peak_import[key] ≥ p_import[t]` for the key's snapshots, and
-    objective += Σ w_obj(period) · €/MW · ic_peak_import (no snapshot weights:
-    a demand charge is per month). Called from the LP wrapper."""
+    objective += Σ w_obj(period) · months_factor · €/MW · ic_peak_import (no
+    snapshot weights: a demand charge is per month; the factor bills a sampled
+    year for twelve). Called from the LP wrapper."""
     import xarray as xr
 
     spec = getattr(n, DEMAND_SPEC_ATTR, None)
@@ -1434,6 +1623,7 @@ def add_demand_terms(n) -> None:
         weight = [float(w_obj.loc[k["inv_period"]]) for k in spec["keys"]]
     else:
         weight = [1.0] * len(names)
+    weight = [w * k["months_factor"] for w, k in zip(weight, spec["keys"])]
     coef = xr.DataArray([w * k["eur_per_mw"] for w, k in zip(weight, spec["keys"])],
                         coords={"key": names}, dims="key")
     m.objective += (billed * coef).sum()
@@ -1520,7 +1710,7 @@ def _demand_record(n, spec: dict, flow, exp, *, billed, solved_peak) -> dict | N
             return None
         out[k["key"]] = {"item": k["item"], "period": k["period"], "month": k["month"],
                          "inv_period": k["inv_period"], "eur_per_mw": k["eur_per_mw"],
-                         "peak_mw": v, "billed_mw": b}
+                         "peak_mw": v, "billed_mw": b, "months_factor": k["months_factor"]}
         if k.get("tiers"):
             # The open top segment is recorded as width None (JSON has no inf;
             # the record rides network.nc).
@@ -2410,10 +2600,14 @@ def materialise_poc_prices(n, commercial: dict | CommercialConfig | None,
             f"({len(energy_items)} energy item(s); {len(not_in_lp)} left to later bindings"
             + (f"; WARNING {risk} snapshot(s) pay more to export than to import" if risk else "")
             + ")")
+        note = demand_year_note((demand or {}).get("info"))
+        if note:
+            log(f"[COMMERCIAL] {note}")
     applied.facts = {
         "poc_link": cfg.poc_link, "export_link": cfg.export_link,
         "import_links": import_links(cfg), "priced_links": sorted(targets), "energy_items": energy_items,
         "demand_items": demand_items, "demand_not_established_months": demand_missing,
+        "demand_scaled_months": (demand or {}).get("info", {}).get("scaled_months", []),
         "demand_partial_months": (demand or {}).get("info", {}).get("partial_months", []),
         "tiered_items": tiered_items, "nonconvex_tier_items": nonconvex_items,
         "nonconvex_tier_predicted": predicted_tiers(n, cfg),

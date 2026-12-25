@@ -33,6 +33,46 @@ logger = logging.getLogger(__name__)
 META_KEY = "assistant_solve_rules"
 
 
+def _schedule_on_sized_link(n, cfg) -> bool:
+    """E8-12: a solve from before did not hold a connection schedule in MW on a link that it sizes or builds in steps,
+    and neither did the binary check of its plan. An agreement with a fee per kW has the solve size a fixed link."""
+    import numpy as np
+
+    from services.adequacy import energization as en
+
+    held = [
+        link
+        for link in en.energized_links(n)
+        if bool(n.links.at[link, "active"])
+        and np.isfinite(en.energization_mw(n, link)).any()
+    ]
+    if any(
+        bool(n.links.at[link, "p_nom_extendable"]) or en.built_in_steps(n, link)
+        for link in held
+    ):
+        return True
+    commercial = getattr(cfg, "commercial", None)
+    if not held or not commercial:
+        return False
+    from services.commercial import lp_bindings
+
+    c = lp_bindings._parse(commercial)
+    return (
+        c.poc_link in held
+        and c.connection is not None
+        and c.connection.kind == "firm"
+        and c.connection.capacity_fee is not None
+    )
+
+
+def _demand_charge_full_year(n, cfg) -> bool:
+    """E1-07: a sampled year pays its monthly demand charge for twelve months; a solve from before paid the
+    modelled months only."""
+    from services.commercial.lp_bindings import demand_scaled_by_config
+
+    return bool(demand_scaled_by_config(n, getattr(cfg, "commercial", None)))
+
+
 def _budget_single_period(n, cfg) -> bool:
     """E1-10: a single-period project with a budget and an asset whose build year has none was solved without it."""
     from services.solver.capex_budget import without_a_year
@@ -100,6 +140,8 @@ def _margin_counts_reach(n, cfg) -> bool:
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
+    "schedule_on_sized_link": (1, _schedule_on_sized_link),
+    "demand_charge_full_year": (1, _demand_charge_full_year),
     "limits_per_period": (1, _limits_per_period),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
