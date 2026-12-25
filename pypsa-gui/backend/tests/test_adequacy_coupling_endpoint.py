@@ -826,12 +826,14 @@ def test_the_completed_payload_carries_the_studys_own_shape(
         "solve_status",
         "condition",
         "cost_eur",
+        "cost_reason",
         "ens_mwh",
         "cap_mwh",
         "binding",
         "plateau",
         "mc",
     }
+    assert row["cost_reason"] is None
     assert row["mc"]["engine"] == "mc"
     assert row["mc"]["fidelity"] == "sequential_mc"
     assert set(row["mc"]["by_period"]) == {"ALL"}
@@ -1320,7 +1322,8 @@ class _NoCostStubs(_Stubs):
     def solve_once(self, cfg, n, lock, log_queue, sink):
         super().solve_once(cfg, n, lock, log_queue, sink)
         sink["adequacy_report"]["cost"].update(
-            total_system_cost_eur=None, total_system_cost_reason="objective_not_finite"
+            total_system_cost_eur=None,
+            total_system_cost_reason="objective_covers_last_period_only",
         )
 
 
@@ -1343,6 +1346,7 @@ def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
     assert len(rows) == 2, body
     assert all(row["solve_status"] == "ok" for row in rows), rows
     assert all(row["cost_eur"] is None for row in rows), rows
+    assert all("solved one period at a time" in row["cost_reason"] for row in rows)
     assert body["final"] is None, body
 
 

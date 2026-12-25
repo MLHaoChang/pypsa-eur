@@ -392,21 +392,17 @@ _CAPACITY_VARS = ("p_nom", "e_nom", "s_nom")
 _CAPEX_CONSTANT_VAR = "objective_constant"
 
 
-def _objective_years(n) -> float:
-    """The years the LP objective counts: Σ snapshot objective weights (hours)
-    / HOURS_PER_YEAR, each period's share times its (discounted) objective weighting. Dividing
-    an objective total by this gives an equivalent annual cost; on one
-    period it is the modelled share of a year."""
-    import pandas as pd
+COST_NOTE = "Cost per year is the average over the plan's years, in constant money."
 
-    from services.adequacy.metrics import HOURS_PER_YEAR
 
-    sw = n.snapshot_weightings.objective
-    if isinstance(n.snapshots, pd.MultiIndex):
-        per = sw.groupby(level=0).sum() / HOURS_PER_YEAR
-        ipw = n.investment_period_weightings["objective"]
-        return float(sum(per[p] * float(ipw.get(p, 1.0)) for p in per.index))
-    return float(sw.sum()) / HOURS_PER_YEAR
+def _objective_years(n) -> float | None:
+    """The years the LP objective counts, on the period weights it charged
+    (`solve_basis`, None when not known). Dividing an objective total by this
+    gives an equivalent annual cost; on one period it is the modelled share of
+    a year."""
+    from services.adequacy.solve_basis import objective_years
+
+    return objective_years(n)
 
 
 def _lp_capex_share(n) -> float | None:
@@ -461,7 +457,7 @@ def _annual_costs(n, rep: dict | None) -> tuple[float, float, float]:
         n_obj = float(n.objective)
     except (KeyError, TypeError, ValueError, AttributeError):
         return None, None, None
-    total = _finite(total_obj / years) if years > 0 else None
+    total = _finite(total_obj / years) if years and years > 0 else None
     share = _lp_capex_share(n)
     if total is None or share is None or not math.isfinite(n_obj):
         return None, None, total
@@ -476,7 +472,7 @@ def _wear_per_year(n) -> float | None:
     from services.adequacy.report import battery_wear_eur
 
     wear, years = battery_wear_eur(n), _objective_years(n)
-    return _finite(wear / years) if wear and years > 0 else None
+    return _finite(wear / years) if wear and years and years > 0 else None
 
 
 def _finite(x) -> float | None:
@@ -529,13 +525,26 @@ def _co2(n, names: list[str]) -> tuple[float | None, float | None, bool | None]:
     return t_per_yr, shadow, binding
 
 
-def _period_shadow_factor(n, gc, name: str) -> float:
+def _period_shadow_factor(n, gc, name: str, charged: dict | None = None) -> float:
+    """``years / F`` of the period a CO2 row covers; 1 on a row over the horizon and on
+    a solve without multi-investment, where PyPSA counts a period's cost and its tonnes once.
+    ``charged``: the weights ``{period: F}`` while the solve still holds them on the
+    network, before its stamp is written."""
     p = gc.at[name, "investment_period"] if "investment_period" in gc.columns else None
     if p is None or (isinstance(p, float) and math.isnan(p)):
         return 1.0
-    ipw = n.investment_period_weightings
+    from services.adequacy.solve_basis import period_weights
+    from services.period_utils import period_years_map
+    from services.solver.assumptions import solve_multi_investment
+
+    if charged is None:
+        if solve_multi_investment(n) is False:
+            return 1.0
+        charged = period_weights(n)
+    if charged is None:
+        return math.nan
     try:
-        years, obj = float(ipw.at[p, "years"]), float(ipw.at[p, "objective"])
+        years, obj = period_years_map(n)[int(p)], charged[int(p)]
     except (KeyError, TypeError, ValueError):
         return 1.0
     return years / obj if obj > 0 and math.isfinite(years) else 1.0
@@ -568,6 +577,7 @@ def _cfg_for(cfg, lever: str, level: float):
 def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
     """One full re-optimisation on a fresh copy of ``base``. Returns
     ``(record, solved_copy_or_None)``."""
+    from services.adequacy.solve_basis import reason_text
     from services.adequacy.sweep import _solve_once
 
     work = base.copy()
@@ -593,7 +603,12 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
             "capex_eur_per_yr": capex,
             "opex_eur_per_yr": opex,
             "total_eur_per_yr": total,
-            "battery_wear_eur_per_yr": _wear_per_year(work),
+            "cost_reason": reason_text(
+                (rep.get("cost") or {}).get("total_system_cost_reason")
+            )
+            if total is None and rep
+            else None,
+            "battery_wear_eur_per_yr": None if total is None else _wear_per_year(work),
             "lp_ens_mwh": _finite(metrics.get("ens_mwh")),
             "reliability_binding": _reliability_binding(lever, rep),
             "co2_t_per_yr": co2,
@@ -1178,6 +1193,8 @@ def run_front_study(
                 "one unit"
             ),
         },
+        # On a plan over several periods only: a figure per year is then an average.
+        "cost_note": COST_NOTE if base.has_investment_periods else None,
         "cost_basis": (
             "equivalent annual cost: the LP objective less shed cost, "
             "divided by the years the objective counts; capex is its "

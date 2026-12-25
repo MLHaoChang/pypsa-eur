@@ -468,7 +468,8 @@ def _kv(table_id: str, rows: list[tuple[str, str]], caption: str | None,
                          source_path=source_path)
 
 
-def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
+def _t_headline(headline: dict[str, Any], cost_note: str | None = None) -> EvidenceTable:
+    """``cost_note``: the cost section's note, why it has no figure."""
     tea = headline.get("tea") or {}
     cost = F.fmt_number(headline.get("cost_at_target_eur"), unit="€")
     if cost != F.NOT_ESTABLISHED:
@@ -479,6 +480,8 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
                      "cells, not a payment")
     elif headline.get("cost_note"):
         cost = headline["cost_note"].removeprefix("The cost at target is ")
+    elif cost_note:
+        cost = cost_note
     lcoh = F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)
     if lcoh == F.NOT_ESTABLISHED and tea.get("lcoh_note"):
         lcoh = f"{F.NOT_ESTABLISHED} — {tea['lcoh_note']}"
@@ -579,7 +582,8 @@ def _t_frontier(payload: dict) -> EvidenceTable:
         rows.append([
             F.fmt_number(pt.get("target_permyriad"), digits=2),
             status,
-            F.fmt_number(point.get("total_system_cost_eur"), unit="€"),
+            (f"Not established: {pt['cost_reason']}" if pt.get("cost_reason")
+             else F.fmt_number(point.get("total_system_cost_eur"), unit="€")),
             F.fmt_number(point.get("achieved_ens_mwh")),
             F.fmt_number(point.get("achieved_shed_hours"), digits=1),
         ])
@@ -698,19 +702,21 @@ def _breach_words(b: dict) -> str:
 def _slack_rows(payload: dict) -> list[list[str]]:
     """A product's shortfall or buy-in that delivered energy: its own row,
     never in the total and never hidden (GK A 33 S3). Its size and energy in
-    their bus's units, and the horizon the energy is over."""
+    their bus's units, and the horizon the energy is over (never discounted,
+    unlike the cost)."""
     words = {"shortfall": "Shortfall", "buy_in": "Bought in"}
     horizon = payload.get("horizon")
-    over = f"over the horizon ({horizon})" if horizon else "over the horizon"
+    over = (f"over the horizon ({horizon})" if horizon else "over the horizon") + ", undiscounted"
     rows = []
     for s in payload.get("product_slacks") or []:
-        energy = s.get("energy")
-        if energy is None or abs(energy) < 1e-9:
+        energy, note = s.get("energy"), s.get("energy_note")
+        if not note and (energy is None or abs(energy) < 1e-9):
             continue
         rows.append([f"{words.get(s.get('process_role'), s.get('process_role'))}, "
                      f"{s.get('carrier') or s.get('name')} (not counted)",
                      f"{F.fmt_number(s.get('p_nom'), unit=s.get('unit'), digits=1)} · "
-                     f"{F.fmt_number(energy, unit=s.get('energy_unit'), digits=1)} {over}"])
+                     + (str(note) if note else
+                        f"{F.fmt_number(energy, unit=s.get('energy_unit'), digits=1)} {over}")])
     for line in payload.get("grid_supply_counted") or []:
         rows.append(["Grid supply counted", str(line)])
     return rows
@@ -980,6 +986,10 @@ def _t_pipeline(pipeline: dict) -> EvidenceTable:
 
 def _t_generic(section_id: str, payload: dict) -> EvidenceTable:
     rows = [(str(k), _cell(v)) for k, v in payload.items()]
+    # The options cell is cut short, so why an option has no cost gets a row.
+    reasons = [o["cost_reason"] for v in payload.values() if isinstance(v, list)
+               for o in v if isinstance(o, dict) and o.get("cost_reason")]
+    rows += [("Cost not established", why) for why in dict.fromkeys(reasons)]
     return _kv(section_id, rows, SECTION_TITLES.get(section_id, section_id),
                f"/sections/{section_id}/payload")
 
@@ -989,7 +999,9 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
             has_study: bool) -> dict[str, EvidenceTable]:
     out: dict[str, EvidenceTable] = {}
     if has_eh:
-        out["headline"] = _t_headline(headline)
+        cost = sections.get("cost")
+        out["headline"] = _t_headline(
+            headline, cost.note if cost is not None and cost.status == "not_established" else None)
         out["completeness"] = _t_completeness(sections)
     if has_study:
         out["adequacy_sections"] = _t_adequacy_sections(sections)

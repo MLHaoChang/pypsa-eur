@@ -164,6 +164,18 @@ describe('front parity', () => {
       }
     })
 
+  it('both say why a design has no cost', async () => {
+    const rec = degenerateRecord()
+    Object.assign(rec.result!.points![0].point!, { total_eur_per_yr: null, cost_reason: 'no record' })
+    serve(rec)
+    await renderExpert()
+    expect(screen.getByTestId('front-view-cost-reasons').textContent).toBe('Cost not established: no record.')
+    expect(screen.getByTestId('front-view-built-0').textContent).toMatch(/^Built: /)
+    cleanup()
+    await renderGuided()
+    expect(screen.getByTestId('hub-front-view-cost-reasons').textContent).toBe('Cost not established: no record.')
+  })
+
   it.each([['expert', renderExpert, 'front-view'], ['guided', renderGuided, 'hub-front-view']] as const)(
     '%s: names the battery wear inside the opex, only on a point that has it', async (_m, renderIt, id) => {
       const rec = record()

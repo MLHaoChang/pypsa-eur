@@ -902,6 +902,8 @@ export interface CompareStudy {
   state: 'current' | 'out_of_date'
   // EUR, excluding shed load; per year when period_basis is single_period.
   cost_at_target_eur: number | null
+  // Why the study has no cost, in words; null when it has one.
+  cost_reason?: string | null
   // The cost is withheld: an older rule worked it out.
   cost_out_of_date?: boolean
   period_basis: string | null

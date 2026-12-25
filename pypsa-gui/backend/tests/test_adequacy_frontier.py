@@ -433,7 +433,34 @@ def test_a_point_whose_cost_was_not_established_is_not_an_ok_point(monkeypatch):
                              [200.0, 50.0, 20.0], log_queue=queue.SimpleQueue())
     p = res["points"]
     assert [x["status"] for x in p] == ["ok", "cost_not_established", "ok"], p
-    assert p[1]["point"] is None and p[1]["reason"] == "objective_not_finite"
+    assert p[1]["reason"] == "objective_not_finite"
+    assert p[1]["cost_reason"] == "the solve did not return a usable cost"
+    # What the plan reached is still shown (UX 59); only its cost is missing.
+    assert p[1]["point"]["total_system_cost_eur"] is None
+    assert p[1]["point"]["achieved_ens_mwh"] == p[0]["point"]["achieved_ens_mwh"]
+    assert p[1]["point"]["achieved_shed_hours"] == p[0]["point"]["achieved_shed_hours"]
     assert all(x["point"]["total_system_cost_eur"] == 42.0 for x in p if x["status"] == "ok")
     # The knee reads only the ok points; the dropped one cannot raise or bend it.
     assert knee_index(p, VOLL) is None
+
+
+def test_the_sweep_hands_the_knee_its_shed_on_the_costs_own_weights():
+    """GK A Q3, end to end. 99 of 100 MW firm, so 1 MW is shed all year for 3 and 5 years:
+    8,760 × 8 = 70,080 MWh to show, and 8,760 × (3 + 5 / 1.07^3) = 62,033.8 MWh on the
+    present value the cost is on."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.MultiIndex.from_product(
+        [[2027, 2030], pd.date_range("2027-01-01", periods=1, freq="h")],
+        names=["period", "timestep"]))
+    n.investment_periods = [2027, 2030]
+    n.investment_period_weightings["years"] = [3.0, 5.0]
+    n.investment_period_weightings["objective"] = [3.0, 5.0]
+    n.snapshot_weightings.loc[:, :] = 8760.0
+    n.add("Carrier", "gas")
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=100.0)
+    n.add("Generator", "firm", bus="b", carrier="gas", p_nom=99.0, marginal_cost=10.0)
+    (pt,) = _ok(_run(n, [200.0], multi_investment_periods=True,
+                     auto_discount_periods=True, discount_rate=0.07, inflation_rate=0.0))
+    assert pt["point"]["achieved_ens_mwh"] == pytest.approx(70_080.0)
+    assert pt["point"]["ens_on_cost_basis_mwh"] == pytest.approx(62_033.8, abs=0.1)

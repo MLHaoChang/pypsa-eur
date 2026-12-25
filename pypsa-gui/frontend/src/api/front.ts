@@ -27,6 +27,8 @@ export interface FrontPointValues {
   /** The part of opex sizing charged for the wear of battery cells: no payment. */
   battery_wear_eur_per_yr?: number | null
   total_eur_per_yr: number | null
+  /** Why there is no cost, in words. */
+  cost_reason?: string | null
   lp_ens_mwh: number | null
   reliability_binding?: boolean | null
   co2_t_per_yr: number | null
@@ -74,6 +76,8 @@ export interface FrontResult {
   co2_caps_t_per_yr?: Array<number | null>
   points: FrontPoint[]
   reliability_basis?: 'mc_eue' | 'lp_ens'
+  /** What a cost per year means on a plan over several periods; null on a single one. */
+  cost_note?: string | null
   reliability_basis_note?: string | null
   /** Names the points whose simulated ranges leave rare outages out; absent when none does. */
   range_note?: string | null

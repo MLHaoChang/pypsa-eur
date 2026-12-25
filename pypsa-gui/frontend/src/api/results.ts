@@ -81,8 +81,10 @@ export interface ObjectiveDecomposition {
    *  result solved before the stamp. */
   discount: { ref_year: number; real_rate: number } | null | 'unknown'
   /** The solve's objective less its lost-load cost: the Guided study's "cost before any shortfall costs"
-   *  (`cost_at_target_eur`), the same number (template-e2e 58). Null without a finite objective. */
+   *  (`cost_at_target_eur`), the same number (template-e2e 58). Null when not established. */
   cost_before_shortfall_eur?: number | null
+  /** Why it is null, in words. */
+  cost_before_shortfall_reason?: string | null
   /** That cost is withheld: the solve is from an older version of the app. */
   cost_before_shortfall_out_of_date?: boolean
   /** Which solve answered (template-e2e 58): 'study' when the backend served the Guided study's own solve

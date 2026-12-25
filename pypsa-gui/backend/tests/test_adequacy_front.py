@@ -991,6 +991,49 @@ def test_a_discounted_multi_period_shadow_reads_in_undiscounted_eur_per_t():
     )
 
 
+def test_auto_discount_leaves_the_shadow_and_the_annual_cost_of_the_hand_point():
+    """The same two periods with the solve's own discount, 7 % real: the LP charges 2030 at
+    1.07⁻³ of 2027 or less, and the solve restores the network's weights after. EUR/t and
+    EUR/yr read as without it.
+    Bite: read the restored weights (the shadow and the yearly cost come out too low)."""
+    res = _run(
+        _two_periods_with_clean([1.0, 1.0]),
+        lever="ens_cap",
+        levels=[100.0],
+        co2_caps_t=[219_000.0],
+        cfg=_cfg(
+            multi_investment_periods=True,
+            auto_discount_periods=True,
+            discount_rate=0.07,
+            inflation_rate=0.0,
+        ),
+    )
+    assert res["cost_note"] == fr.COST_NOTE
+    pt = res["points"][0]["point"]
+    assert pt["co2_binding"] is True
+    assert pt["co2_shadow_eur_per_t"] == pytest.approx(80.0, rel=1e-6)
+    assert pt["total_eur_per_yr"] == pytest.approx(
+        100_000.0 + 50 * 10 * 8760 + 50 * 50 * 8760, rel=1e-6
+    )
+
+
+def test_a_solve_without_multi_investment_prices_the_cap_once():
+    """The hand point with multi-investment off: PyPSA counts a period's cost and its tonnes
+    once, whatever its years, so the price is still 80 EUR/t. The cap is a tenth of the hand
+    case's, since the row still allows it ten times (issue 02 in `.scratch/study-cost-lcoe`).
+    Bite: years ÷ 1 gives 800."""
+    res = _run(
+        _two_periods_with_clean([1.0, 1.0]),
+        lever="ens_cap",
+        levels=[100.0],
+        co2_caps_t=[21_900.0],
+        cfg=_cfg(multi_investment_periods=False),
+    )
+    pt = res["points"][0]["point"]
+    assert pt["co2_binding"] is True
+    assert pt["co2_shadow_eur_per_t"] == pytest.approx(80.0, rel=1e-6)
+
+
 def test_snapshot_weightings_and_a_user_objective_scale_leave_the_hand_point():
     n = _hand()
     n.snapshot_weightings.loc[:, :] = 2.0  # each modelled hour counts twice
@@ -1458,6 +1501,8 @@ def _capped_two_periods():
 
 def test_the_shadow_is_the_dearest_period_and_an_unread_mu_is_unknown():
     n, names = _capped_two_periods()
+    n.meta["pypsa_gui_solve_discount"] = None  # stamped: no auto-discount
+    n.meta["pypsa_gui_solve_multi_investment"] = True
     n.global_constraints["mu"] = [-10.0, -40.0]
     _t, shadow, binding = fr._co2(n, names)
     assert binding is True and shadow == pytest.approx(40.0)
@@ -1602,6 +1647,8 @@ def test_a_period_shadow_factor_with_no_objective_weight_is_one():
     n = _two_periods()
     fr.apply_co2_cap(n, 1000.0)
     gc = n.global_constraints
+    n.meta["pypsa_gui_solve_discount"] = None  # stamped: no auto-discount
+    n.meta["pypsa_gui_solve_multi_investment"] = True
     n.investment_period_weightings.loc[:, "objective"] = [0.0, 1.0]
     n.investment_period_weightings.loc[:, "years"] = [10.0, float("inf")]
     assert fr._period_shadow_factor(n, gc, "co2_cap_2030") == 1.0

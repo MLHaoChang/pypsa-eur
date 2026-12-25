@@ -1062,8 +1062,8 @@ def test_no_payload_field_anywhere_carries_an_x_value(
         stubs.m_tight * (1.0 + STEP_OVERSHOOT))
     assert body["final"]["lever_value"] == pytest.approx(body["lever_star"])
     assert set(body["iterations"][0]) == {
-        "lever_value", "solve_status", "condition", "cost_eur", "ens_mwh",
-        "cap_mwh", "binding", "plateau", "mc"}
+        "lever_value", "solve_status", "condition", "cost_eur", "cost_reason",
+        "ens_mwh", "cap_mwh", "binding", "plateau", "mc"}
 
     forbidden_keys = {"eps_permyriad", "eps_star", "eps0", "x", "x0",
                       "x_star", "ens_cap_permyriad"}
@@ -1460,7 +1460,7 @@ class _NoCostStubs(_Stubs):
         rep = sink.get("adequacy_report")
         if rep is not None:
             rep["cost"].update(total_system_cost_eur=None,
-                               total_system_cost_reason="objective_not_finite")
+                               total_system_cost_reason="objective_covers_last_period_only")
 
 
 def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
@@ -1477,6 +1477,7 @@ def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
     assert len(rows) == 2, body
     assert all(r["solve_status"] == "ok" for r in rows), rows
     assert all(r["cost_eur"] is None for r in rows), rows
+    assert all("solved one period at a time" in r["cost_reason"] for r in rows)
     assert body["final"] is None, body
 
 

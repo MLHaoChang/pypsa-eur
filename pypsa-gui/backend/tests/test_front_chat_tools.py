@@ -191,6 +191,7 @@ def test_an_lp_basis_ens_lever_and_a_stale_record():
     res.update(
         lever="ens_cap",
         reliability_basis="lp_ens",
+        cost_note="the average over the plan's years",
         reliability_basis_note="ranked on the dispatch model's ENS",
         range_note="Rare outages are not in the simulated ranges of #1, so their upper ends can be too low.",
         degenerate={
@@ -210,6 +211,7 @@ def test_an_lp_basis_ens_lever_and_a_stale_record():
     )
     assert out["notices"] == [
         "the CO2 cap never bound",
+        "the average over the plan's years",
         "ranked on the dispatch model's ENS",
         "Rare outages are not in the simulated ranges of #1, so their upper ends can be too low.",
     ]

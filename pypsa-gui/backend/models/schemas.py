@@ -1273,6 +1273,8 @@ class CompareStudy(BaseModel):
     #: EUR, excluding the cost of shed load; ``period_basis`` says per year
     #: (``single_period``) or a multi-period NPV.
     cost_at_target_eur: float | None = None
+    #: Why the study has no cost, in words; None when it has one.
+    cost_reason: str | None = None
     #: The cost is withheld: an older rule worked it out.
     cost_out_of_date: bool = False
     period_basis: str | None = None

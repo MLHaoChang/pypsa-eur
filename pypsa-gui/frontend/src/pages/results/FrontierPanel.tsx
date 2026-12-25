@@ -11,6 +11,8 @@ import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvali
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { CHART_GRID, downloadCSV, refLine } from './shared'
+import { CostReasons } from './CostReasons'
+import { csvCost } from './sectionWords'
 import { signFirstEuro } from '../../utils/format'
 
 // The cost-vs-availability frontier (spec §5.6, Phase 5) — the trade-off the
@@ -26,8 +28,11 @@ import { signFirstEuro } from '../../utils/format'
 export interface FrontierPoint {
   cap_mwh: number
   achieved_ens_mwh: number
+  /** The same shed on the cost's own basis (present value), for the knee only. */
+  ens_on_cost_basis_mwh?: number | null
   achieved_shed_hours: number
-  total_system_cost_eur: number
+  /** Null on a target that solved without an established cost. */
+  total_system_cost_eur: number | null
   engine: string
   fidelity: string
 }
@@ -37,8 +42,9 @@ export interface FrontierRow {
   point: FrontierPoint | null
   binding?: string
   period_basis?: string
-  /** Why the plan's full cost is not established. */
+  /** Why the plan's full cost is not established: a code, and in words. */
   reason?: string | null
+  cost_reason?: string | null
 }
 export interface FrontierPayload {
   status: string
@@ -92,8 +98,9 @@ export const noPlanFor = (r: FrontierRow): boolean => r.status.toLowerCase().inc
 
 /** Why a target has no figures. */
 export function noPointReason(r: FrontierRow): string {
+  const why = r.cost_reason ?? r.reason
   if (noPlanFor(r)) return 'no plan with the supply you allow meets this target'
-  if (r.status === 'cost_not_established') return `a plan was found, but not its full cost${r.reason ? `: ${r.reason}` : ''}`
+  if (r.status === 'cost_not_established') return `a plan was found, but not its full cost${why ? `: ${why}` : ''}`
   if (r.status === 'no_report') return 'a plan was found, but its report is missing'
   return `not solved (${r.status.replace(/_/g, ' ')}), so it is open whether a plan meets this target`
 }
@@ -131,10 +138,12 @@ export function kneeMessage(
     return 'No economic knee inside the swept range — every step still buys more '
       + 'avoided-shed value than it costs. Sweep tighter targets to find one.'
   }
+  // An ok row has a cost; one without is `cost_not_established`.
   const a = ok[knee].point!, b = ok[knee + 1]?.point
   if (!b) return null
-  const dCost = b.total_system_cost_eur - a.total_system_cost_eur
-  const dEns = a.achieved_ens_mwh - b.achieved_ens_mwh
+  const dCost = b.total_system_cost_eur! - a.total_system_cost_eur!
+  const dEns = (a.ens_on_cost_basis_mwh ?? a.achieved_ens_mwh)
+    - (b.ens_on_cost_basis_mwh ?? b.achieved_ens_mwh)
   const perMwh = dEns > 0 ? dCost / dEns : NaN
   const rate = isFinite(perMwh)
     ? `${eur(perMwh)}/MWh avoided against a VoLL of ${eur(voll)}/MWh`
@@ -180,7 +189,7 @@ export function FrontierPanel({ goalMwh }: {
   const chart = useMemo(
     () => rows.filter(r => r.status === 'ok' && r.point).map(r => ({
       ens: r.point!.achieved_ens_mwh,
-      cost: r.point!.total_system_cost_eur,
+      cost: r.point!.total_system_cost_eur!,
       target: r.target_permyriad,
     })),
     [rows],
@@ -190,7 +199,7 @@ export function FrontierPanel({ goalMwh }: {
   const knee = payload?.knee
   const kneePt = knee != null && okRows[knee]?.point
     ? { ens: okRows[knee].point!.achieved_ens_mwh,
-        cost: okRows[knee].point!.total_system_cost_eur }
+        cost: okRows[knee].point!.total_system_cost_eur! }
     : null
 
   const exportCsv = () => downloadCSV(
@@ -200,7 +209,7 @@ export function FrontierPanel({ goalMwh }: {
      'engine', 'fidelity'],
     rows.map(r => [r.target_permyriad, r.status, r.point?.cap_mwh ?? '',
       r.point?.achieved_ens_mwh ?? '', r.point?.achieved_shed_hours ?? '',
-      r.point?.total_system_cost_eur ?? '', r.binding ?? '',
+      csvCost(r.point?.total_system_cost_eur, r.cost_reason), r.binding ?? '',
       r.point?.engine ?? '', r.point?.fidelity ?? '']),
   )
 
@@ -324,7 +333,9 @@ export function FrontierPanel({ goalMwh }: {
                         <>
                           <td className="text-right">{r.point.achieved_ens_mwh.toFixed(2)}</td>
                           <td className="text-right">{r.point.achieved_shed_hours.toFixed(1)}</td>
-                          <td className="text-right">{eur(r.point.total_system_cost_eur)}</td>
+                          <td className={`text-right ${r.point.total_system_cost_eur == null ? 'font-sans text-warn' : ''}`}>
+                            {r.point.total_system_cost_eur == null ? 'not established' : eur(r.point.total_system_cost_eur)}
+                          </td>
                           <td className="pl-3 font-sans">{r.binding ?? '—'}</td>
                         </>
                       ) : (
@@ -336,6 +347,8 @@ export function FrontierPanel({ goalMwh }: {
                   ))}
                 </tbody>
               </table>
+              {/* A row without a point says its reason itself. */}
+              <CostReasons rows={rows.filter(r => r.point)} testId="frontier-cost-reason" />
             </div>
           )}
 

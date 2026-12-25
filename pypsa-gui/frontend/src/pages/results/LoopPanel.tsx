@@ -19,6 +19,7 @@ import { blockerMessage, ciRange, trim } from './McPanel'
 import { signFirstEuro } from '../../utils/format'
 import { figureHint, figureName } from '../../utils/figureWords'
 import { REFERENCE_CONDITION_WORDS } from './OperationalGap'
+import { CostReasons } from './CostReasons'
 import { StepClockNote } from './StepClockNote'
 
 // ── The adequacy-coupled planning loop (Phase 7, plan §3 / spec §4) ──────────
@@ -643,6 +644,7 @@ export function LoopPanel() {
                   ))}
                 </tbody>
               </table>
+              <CostReasons rows={rows} testId="loop-cost-reason" />
             </div>
           )}
         </div>

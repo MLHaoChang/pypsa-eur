@@ -385,7 +385,8 @@ def test_a_shortfall_that_delivered_is_its_own_row_never_in_the_total():
     )
     lost = next(s for s in p["product_slacks"] if s["name"] == "__lost_nh3")
     assert lost["energy"] == pytest.approx(
-        5.0 * float(n.snapshot_weightings.generators.iloc[0])
+        # over the horizon: the first stage stands for 3 years
+        5.0 * float(n.snapshot_weightings.generators.iloc[0]) * 3.0
     )
     rows = dict(E._t_sizing(p).rows)
     assert rows["Shortfall, NH3 shortfall (not counted)"].startswith("32.3 MW_NH3 · ")
@@ -500,13 +501,14 @@ def test_a_post_1786_report_moves_its_hash_once_with_the_reworded_rows():
     since #1786, as guided-results 04's ruled renames did, so the report reads
     "study_changed" and asks to be redrafted once (routers/reports' stale
     path); collecting its evidence raises nothing. master d195f4f6 hashed it
-    e75ecc0f... ; the pre-key OLD pin above is unchanged."""
+    e75ecc0f... ; the pre-key OLD pin above is unchanged. The shortfall row's
+    "undiscounted" (GK A L3) moved it again from 5ee53224... , that row only."""
     ev = E.collect_evidence(
         study_report=None, eh_report=copy.deepcopy(POST_1786), worksheet=None
     )
     now = E.evidence_hash(ev)
     assert now != "e75ecc0f236eaaf5f859820149689ba9207d4d3542d24fd443b009f98f99d309"
-    assert now == "5ee532249b25f87678098a29ef08b11b3104a854cd2b25aed2eb78a19a4913df"
+    assert now == "e07b322a1d47f5a47cdbfbbcf2713b32e7f97f5b4a91baca25b0697b0f2fb41c"
 
 
 def _cell(**kw) -> str:
@@ -573,12 +575,12 @@ def test_slack_units_are_the_payloads_and_the_horizon_is_named():
     assert rows == [
         [
             "Shortfall, concentrate (not counted)",
-            "12.0 t/h · 3.5 t over the horizon (2027–2035)",
+            "12.0 t/h · 3.5 t over the horizon (2027–2035), undiscounted",
         ]
     ]
     assert (
         E._slack_rows({"product_slacks": [slack]})[0][1]
-        == "12.0 t/h · 3.5 t over the horizon"
+        == "12.0 t/h · 3.5 t over the horizon, undiscounted"
     )
 
 
@@ -950,11 +952,11 @@ def test_edge_not_counted_rows_render_as_the_ui_fixture_pins_them():
         ],
         [
             "Shortfall, NH3 shortfall (not counted)",
-            "32.2 MW_NH3 · 1,234.6 MWh_NH3 over the horizon (2027–2035)",
+            "32.2 MW_NH3 · 1,234.6 MWh_NH3 over the horizon (2027–2035), undiscounted",
         ],
         [
             "odd_role, named_only (not counted)",
-            "32.2 MW · -2.0 MWh over the horizon (2027–2035)",
+            "32.2 MW · -2.0 MWh over the horizon (2027–2035), undiscounted",
         ],
         ["Grid supply counted", "grid_gen is counted: bus grid also holds load campus"],
     ]

@@ -107,11 +107,14 @@ def _p_nom(row) -> float:
 
 
 def _weighted_energy(n, name: str) -> float | None:
-    """A solved generator's output over the horizon, snapshot-weighted."""
+    """A solved generator's output over the horizon: snapshot weighting × each
+    period's years, undiscounted."""
+    from services.period_utils import snapshot_weights
+
     p = getattr(n.generators_t, "p", None)
     if not getattr(n, "is_solved", False) or p is None or name not in p.columns:
         return None
-    return float((p[name] * n.snapshot_weightings.generators).sum())
+    return float((p[name] * snapshot_weights(n, "generators")).sum())
 
 
 # One rule for "the grid-side bus holds nothing else of the site's", shared

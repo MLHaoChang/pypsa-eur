@@ -22,6 +22,7 @@ import threading
 from typing import Any, Callable, Iterable
 
 from models.energy_hub import AvailabilityTarget, ImportOverlaySpec
+from services.adequacy.solve_basis import reason_text
 
 logger = logging.getLogger("pypsa_gui.redundancy")
 
@@ -128,14 +129,18 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
         raise RedundancyScenarioError(
             "cannot select from an aborted redundancy compare")
     options = list(table.get("options") or [])
-    feasible = [
+    meeting = [
         o for o in options
         if o.get("status") in ("ok", "optimal")
         and not o.get("not_applicable")
         and o.get("meets_target") is True
-        and o.get("cost_at_target_eur") is not None
     ]
+    feasible = [o for o in meeting if o.get("cost_at_target_eur") is not None]
     if not feasible:
+        why = next((o["cost_reason"] for o in meeting if o.get("cost_reason")), None)
+        if why:
+            raise RedundancyScenarioError(
+                f"no option can be picked by cost. Cost not established: {why}")
         raise RedundancyScenarioError(
             "no feasible redundancy option meets the ENS target")
     selected = min(feasible, key=lambda o: float(o["cost_at_target_eur"]))
@@ -651,6 +656,7 @@ def compare_redundancy_scenarios(
                 "status": status,
                 "condition": condition,
                 "cost_at_target_eur": cost.get("total_system_cost_eur"),
+                "cost_reason": reason_text(cost.get("total_system_cost_reason")),
                 "achieved_ens_mwh": achieved,
                 "cap_mwh": cap,
                 "binding": tgt.get("binding"),

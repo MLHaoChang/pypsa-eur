@@ -13,6 +13,8 @@ export interface EhProductSlack {
   carrier?: string | null
   p_nom?: number | null
   energy?: number | null
+  /** Why there is no energy (a figure saved before it was corrected). */
+  energy_note?: string | null
   unit?: string | null
   energy_unit?: string | null
 }
@@ -145,18 +147,18 @@ export interface NotCountedRow {
 export function notCountedRows(payload: unknown): NotCountedRow[] | null {
   if (payload == null || typeof payload !== 'object' || !('grid_connection_mw' in payload)) return null
   const p = payload as EhSizingConnection
-  const over = p.horizon ? `over the horizon (${p.horizon})` : 'over the horizon'
+  const over = `${p.horizon ? `over the horizon (${p.horizon})` : 'over the horizon'}, undiscounted`
   // A refusal or the unbounded words are a sentence; a limit is figures.
   const figures = p.connection_check !== 'unbounded' && p.grid_connection_mw != null
   const rows: NotCountedRow[] = [{ label: GRID_ROW, value: connectionCell(p), kind: 'connection',
     sentence: !figures, warn: figures && p.connection_check === 'exceeds' }]
   for (const s of p.product_slacks ?? []) {
     // A slack that delivered nothing has no row (the report's own rule).
-    if (s.energy == null || Math.abs(s.energy) < 1e-9) continue
+    if (!s.energy_note && (s.energy == null || Math.abs(s.energy) < 1e-9)) continue
     rows.push({
       label: `${Object.prototype.hasOwnProperty.call(SLACK_WORDS, s.process_role) ? SLACK_WORDS[s.process_role] : s.process_role}, ${s.carrier || s.name} (not counted)`,
-      value: `${fmt1(s.p_nom, s.unit)} · ${fmt1(s.energy, s.energy_unit)} ${over}`,
-      kind: 'slack', sentence: false, warn: false,
+      value: `${fmt1(s.p_nom, s.unit)} · ${s.energy_note || `${fmt1(s.energy, s.energy_unit)} ${over}`}`,
+      kind: 'slack', sentence: !!s.energy_note, warn: false,
     })
   }
   for (const line of p.grid_supply_counted ?? []) {

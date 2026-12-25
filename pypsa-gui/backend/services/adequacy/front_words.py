@@ -164,6 +164,7 @@ def front_rows(record: dict) -> list[dict]:
                 # The case currency (ISO), as the panel labels cost (costScale).
                 "currency": res.get("currency") or "EUR",
                 "cost": _num(v.get("total_eur_per_yr")),
+                "cost_reason": v.get("cost_reason"),
                 "capex": _num(v.get("capex_eur_per_yr")),
                 "opex": _num(v.get("opex_eur_per_yr")),
                 "battery_wear": _num(v.get("battery_wear_eur_per_yr")),
@@ -191,7 +192,13 @@ def _notices(res: dict) -> list[str]:
     for a in (d.get("axes") or {}).values():
         if isinstance(a, dict) and a.get("text"):
             out.append(a["text"])
-    for k in ("reliability_basis_note", "range_note", "warning", "efficiency_note"):
+    for k in (
+        "cost_note",
+        "reliability_basis_note",
+        "range_note",
+        "warning",
+        "efficiency_note",
+    ):
         if res.get(k):
             out.append(res[k])
     return out

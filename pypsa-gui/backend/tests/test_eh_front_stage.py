@@ -527,6 +527,12 @@ def test_a_study_without_front_is_masters():
     assert (
         report.sections["levers"].payload["base_cost_eur"] == report.cost_at_target_eur
     )
+    # Why a cost or a cost per MWh is missing (study cost, #3060): nothing is here.
+    assert report.sections["cost"].payload["reason"] is None
+    options = report.sections["levers"].payload["options"]
+    assert options and all(o["cost_reason"] is None for o in options)
+    assert report.tea.lcoe_note is None
+    why = {"lcoe_note"}
     # The sizing payload's horizon (template-e2e 20, #2138): pinned here by value.
     assert report.sections["sizing"].payload["horizon"] == "8,760 h"
     # The certification's step note (E4-03; the solve weights each step 1095 h): pinned here by value.
@@ -584,10 +590,16 @@ def test_a_study_without_front_is_masters():
                 exclude={
                     "valued_to_year": True,
                     "battery_wear_eur": True,
-                    "tea": new,
+                    "tea": new | why,
                     "sections": {
-                        "tea": {"payload": new},
-                        "levers": {"payload": {"base_cost_eur"}},
+                        "cost": {"payload": {"reason"}},
+                        "tea": {"payload": new | why},
+                        "levers": {
+                            "payload": {
+                                "base_cost_eur": True,
+                                "options": {"__all__": {"cost_reason"}},
+                            }
+                        },
                         "sizing": {"payload": {"horizon"}},
                         "certification": {"payload": {"clock"}},
                     },
