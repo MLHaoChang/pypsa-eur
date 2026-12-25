@@ -1419,20 +1419,35 @@ def _plant(modules=3, *, sized=False, ramp=float("nan"), load=(52.0,) * 4):
     return n
 
 
-def _uncovered(n, minutes=10.0) -> pd.Series:
-    """By hand, the most that is missing after any one loss, with the plant's output shared evenly by its modules."""
-    g, p, s = n.generators, n.generators_t.p, n.generators_t.status
+def _outputs(total: float, runs: int, evenly: bool) -> list[float]:
+    """What each module that runs gives: the same, or as many as possible full."""
+    if evenly:
+        return [total / runs] * runs if runs else []
+    return [min(20.0, max(0.0, total - 20.0 * k)) for k in range(runs)]
+
+
+def _in_time(outputs, ramp, minutes=10.0) -> float:
+    most = ramp * 20.0 * minutes / 60.0 if np.isfinite(ramp) else 20.0
+    return sum(min(20.0 - x, most) for x in outputs)
+
+
+def _uncovered(n) -> float:
+    """By hand, the most that is missing after any one loss, however a slow plant shares its output."""
+    g, p, s = n.generators, n.generators_t.p, n.generators_t.status.round()
     units = [u for u in g.index if u != "plant"]
-    spare = {u: s[u] * g.p_nom[u] - p[u] for u in units}
-    runs = s["plant"]
-    each = (p["plant"] / runs.where(runs > 0)).fillna(0.0)
-    ramp = g.ramp_limit_up["plant"] * 20.0 * minutes / 60.0
-    room = (20.0 - each).clip(upper=ramp if np.isfinite(ramp) else None)
-    missing = [each - sum(spare.values()) - (runs - 1).clip(lower=0) * room]
-    for u in units:
-        others = sum(spare[v] for v in units if v != u)
-        missing.append(p[u] - others - runs * room)
-    return pd.concat(missing, axis=1).max(axis=1)
+    ramp = g.ramp_limit_up["plant"]
+    missing = []
+    for t in n.snapshots:
+        spare = {u: s.at[t, u] * g.p_nom[u] - p.at[t, u] for u in units}
+        for evenly in (True, False) if np.isfinite(ramp) else (True,):
+            out = _outputs(p.at[t, "plant"], int(s.at[t, "plant"]), evenly)
+            for k, lost in enumerate(out):
+                rest = _in_time(out[:k] + out[k + 1 :], ramp)
+                missing.append(lost - rest - sum(spare.values()))
+            for u in units:
+                others = sum(spare[v] for v in units if v != u)
+                missing.append(p.at[t, u] - others - _in_time(out, ramp))
+    return max(missing)
 
 
 @pytest.mark.parametrize("sized", [False, True])
@@ -1442,7 +1457,7 @@ def test_the_loss_of_a_plant_is_one_module_and_its_others_respond(modules, ramp,
     load = (min(52.0, 20.0 * modules),) * 4
     n = _plant(modules, sized=sized, ramp=ramp, load=load)
     _solve(n, ON)
-    assert (_uncovered(n) <= 1e-5).all()
+    assert _uncovered(n) <= 1e-5
     kinds = {x["name"]: x.get("kind") for x in n.meta["scuc"]["contingencies"]}
     assert kinds["plant"] == ("One module of" if modules > 1 else None)
 
@@ -1463,7 +1478,7 @@ def test_a_plant_that_is_off_asks_for_nothing():
     n.generators.loc["plant", ["marginal_cost", "stand_by_cost"]] = [900.0, 1e3]
     _solve(n, ON)
     assert (n.generators_t.status["plant"] == 0).all()
-    assert (_uncovered(n) <= 1e-5).all()
+    assert _uncovered(n) <= 1e-5
 
 
 def test_a_plant_of_modules_in_two_periods():
@@ -1493,8 +1508,8 @@ def test_the_operating_reserve_counts_the_modules_that_run(sized, ramp):
     p, s = n.generators_t.p, n.generators_t.status
     size = pd.Series({"g1": 20.0, "g2": 20.0, "plant": 20.0})
     room = s[size.index] * size - p[size.index]
-    if ramp == ramp:
-        room["plant"] = np.minimum(room["plant"], s["plant"] * 20.0 * ramp / 6.0)
+    if ramp == ramp:  # 2 of 20 MW in 10 minutes
+        room["plant"] *= ramp / 6.0
     assert (room.sum(axis=1) >= 26.0 - 1e-5).all()
     held = operating_reserve_result(n, (0.5, 0.0, 0.0), cfg)["per_snapshot"]
     assert [x["held_mw"] for x in held] == pytest.approx(room.sum(axis=1).tolist())
@@ -1522,3 +1537,11 @@ def test_plans_with_a_plant_of_modules_read_out_of_date():
         assert not scuc.module_response(_plant(1), cfg)
         assert not scuc.module_response(_fleet(), cfg)
     assert not scuc.module_response(_plant(3), SolverConfig())
+
+
+def test_only_a_plant_whose_ramp_can_hold_its_modules_apart_is_counted_at_the_least():
+    names = ["g1", "plant"]
+    held = operating_reserve.held_apart
+    assert held(_plant(3), names) == [] and held(_plant(1, ramp=0.6), names) == []
+    assert held(_plant(3, ramp=1.0), names) == []  # full within the hour
+    assert held(_plant(3, ramp=0.6), names) == ["plant"]

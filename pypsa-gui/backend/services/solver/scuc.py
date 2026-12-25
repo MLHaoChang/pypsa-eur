@@ -82,7 +82,9 @@ from services.solver.operating_reserve import (
     behind_imports,
     by_module,
     grid_imports,
+    held_apart,
     in_service,
+    in_time,
     most,
     on_size,
     products_of,
@@ -686,6 +688,17 @@ def add_rows(
                 r.sel(name=ramp_fixed)
                 <= da(rf[ramp_fixed].mul(gens.loc[ramp_fixed, "p_nom"]), ramp_fixed),
                 name=f"{_AUX_G}-ramp-fixed",
+            )
+        apart = held_apart(n, [g for g in ramped if g in set(committed)])
+        if apart:
+            share = in_time(rf[apart], avail)
+            full = (share * avail[apart]).mul(on_size(gens, apart))
+            m.add_constraints(
+                r.sel(name=apart)
+                + p.sel(name=apart) * da(share, apart)
+                - stat.sel(name=apart) * da(full, apart)
+                <= 0,
+                name=f"{_AUX_G}-ramp-modules",
             )
         for g in holders:
             responders[("Generator", g)] = r.sel(name=g)

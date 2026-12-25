@@ -229,6 +229,28 @@ def on_size(gens: pd.DataFrame, names) -> pd.Series:
     return size
 
 
+def held_apart(n, names) -> list[str]:
+    """The plants of on/off modules whose ramp limits can keep one module fuller than another (`module_units.slow`).
+    The solve has one output for the plant here, so what its modules can add in time is counted at the least: all the
+    room in as few modules as possible, `in_time` of the plant's room. Any other plant can share its output evenly."""
+    from services.solver.committable_ramp import unit_limits
+    from services.solver.module_units import several, slow
+
+    c = n.c.generators
+    plants = several(c.static.loc[names])
+    if plants.empty:
+        return []
+    least, most_ = (c.da[k].sel(name=plants) for k in ("p_min_pu", "p_max_pu"))
+    limits = (x.fillna(1.0) for x in unit_limits(n, c, plants)[:4])
+    return [str(x) for x in plants[slow(least, most_, *limits).values]]
+
+
+def in_time(rf: pd.DataFrame, avail: pd.DataFrame) -> pd.DataFrame:
+    """The part of a module's room that it can add within the response time, at worst."""
+    share = rf / avail[rf.columns].where(avail[rf.columns] > 0)
+    return share.clip(upper=1.0).fillna(1.0)
+
+
 def ramped_units(n, sns, names) -> list[str]:
     """The units with a finite ramp limit at some snapshot: they hold reserve through their own variable."""
     if not names:
@@ -709,6 +731,17 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
             h.sel(name=com) - stat.sel(name=com) * da(rf[com].mul(p_nom), com) <= 0,
             name=f"{tag}-ramp-status",
         )
+        apart = [g for g in held_apart(n, com) if g in com]
+        if apart:
+            share = in_time(rf[apart], avail)
+            m.add_constraints(
+                h.sel(name=apart)
+                + p.sel(name=apart) * da(share, apart)
+                - stat.sel(name=apart)
+                * da((share * avail[apart]).mul(p_nom[apart]), apart)
+                <= 0,
+                name=f"{tag}-ramp-modules",
+            )
     if ext:
         m.add_constraints(
             h.sel(name=ext) + p.sel(name=ext) - gext.sel(name=ext) * da(avail, ext)
@@ -814,6 +847,7 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
         pr.key: _ramp_frame(n, sns, sorted(ramped), pr.response_min) for pr in products
     }
     modules = by_module(gens, sel["dispatchable"])
+    apart = set(held_apart(n, sorted(ramped)))
     for g in sel["dispatchable"]:
         size = modules.get(g, _solved_p_nom(gens, g))
         if (
@@ -841,6 +875,8 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
             if g in ramped:
                 # What it can ramp within T (the LP's ramped variable is ≥ 0, so a negative room reads 0).
                 lim = (ramp_caps[pr.key][g] * size * on).fillna(np.inf)
+                if g in apart:
+                    lim = in_time(ramp_caps[pr.key][[g]], avail)[g] * room
                 hold = np.minimum(room, lim).clip(lower=0.0)
             by[pr.key].append((str(g), "generator", hold.mask(hold.abs() <= _ABS, 0.0)))
     su = n.storage_units
