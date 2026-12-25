@@ -582,9 +582,10 @@ def _generate_all(job: ReportJob) -> tuple[ReportDocument, bool]:
 def _write_generation_meta(job: ReportJob, *, aborted: bool) -> None:
     """
     `meta.json` gains a `generation` object (repairs, prose failures, the
-    sections written). `ReportMeta` ignores unknown keys, so WP1's readers
-    are unaffected; a later `save_version` rewrites the meta from the model
-    and drops it, which is why the same facts also live in the job record.
+    sections written, the language, whether it was aborted). A later
+    `save_version` carries it over (`store._CARRIED_META_FIELDS`); the job
+    record holds the same facts. An unreadable `meta.json` raises
+    `ReportStoreError`.
     """
     path = store.report_dir(job.project_dir, job.report_id) / "meta.json"
     # Read-modify-write under the report's lock (study harness 07c R5), so a
