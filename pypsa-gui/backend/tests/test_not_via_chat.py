@@ -119,7 +119,6 @@ def test_the_issue_rows_are_declared():
         'dc_power_quality_check': ('unbuilt', None),  # DC chain 46b (not_via_chat.d/)
         'dc_power_quality_record': ('unbuilt', None),  # DC chain 46c (not_via_chat.d/)
         'library_update_available': ('unbuilt', None),  # SCU 05 PR2 (not_via_chat.d/)
-        'integrated_design_result': ('unbuilt', None),  # integrated design, words (not_via_chat.d/)
         'integrated_design_goal': ('unbuilt', None),  # integrated design, goal page (not_via_chat.d/)
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card

@@ -290,6 +290,7 @@ GET     /api/projects/{name}/flow/reliability_goal                              
 PUT     /api/projects/{name}/flow/energization                                     -> put_flow_energization_api_projects__name__flow_energization_put
 GET     /api/projects/{name}/flow/scope                                            -> get_flow_scope_api_projects__name__flow_scope_get
 PUT     /api/projects/{name}/flow/scope                                            -> put_flow_scope_api_projects__name__flow_scope_put
+GET     /api/projects/{name}/integrated-design                                     -> get_integrated_design_api_projects__name__integrated_design_get
 GET     /api/projects/{name}/layout                                                -> get_layout_api_projects__name__layout_get
 PUT     /api/projects/{name}/layout                                                -> put_layout_api_projects__name__layout_put
 GET     /api/projects/{name}/map_layout                                            -> get_map_layout_api_projects__name__map_layout_get

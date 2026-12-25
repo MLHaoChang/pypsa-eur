@@ -1,6 +1,6 @@
 # The assistant reads the stored integrated design
 
-Status: needs-triage
+Status: done
 
 The result page reads `GET /api/projects/{name}/integrated-design`. The assistant has no tool for it yet, so chat says
 that the result is not available there (`services/not_via_chat.d/claude-integrated-design-words.json`).
