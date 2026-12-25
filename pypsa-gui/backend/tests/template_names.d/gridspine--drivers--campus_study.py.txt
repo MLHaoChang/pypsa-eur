@@ -1,3 +1,7 @@
 FREQ_UPS_CSV = "campus_freq_ups.csv"
 (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups),
 "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
+def _ups_names(spec: dict) -> set:
+study = hm.harmonic_table(harmonic_units(n, poc, ups=_ups_names(campus)), {poc: sk}, limits, law=law)
+pocs = td.tdd_table(harmonic_units(n, poc, ups=_ups_names(campus)), {poc: _pcc_sk_min(pcc)}, {poc: _rated_load_mva(build_campus(campus))},
+site = hf.Site(units=harmonic_units(n, poc, ups=_ups_names(spec)), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),

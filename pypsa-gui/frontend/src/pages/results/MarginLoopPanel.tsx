@@ -239,7 +239,8 @@ export function MarginLoopPanel() {
         <Gauge size={11} /> Reliability-targeted reserve margin loop{' '}
         {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} marksChanged={!!payload?.sites_marked?.length}
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note}
+        marksChanged={!!payload?.sites_marked?.length}
         testId="margin-loop-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
@@ -347,12 +348,12 @@ export function MarginLoopPanel() {
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={'px-2 py-0.5 rounded text-[10px] font-semibold '
-                    + (STATUS_CLASS[payload.status]
+                    + (STATUS_CLASS[payload.status === 'met' && payload.no_failure_data ? 'not_confident' : payload.status]
                       ?? 'bg-panel border border-border')}
                   data-testid="margin-loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status)}{siteTakenText(payload.site_assumed)}
+                  {loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
@@ -381,7 +382,7 @@ export function MarginLoopPanel() {
                   {ceilingLabel(payload.margin_ceiling,
                                 payload.search_ceiling ?? null, leverUnit)}
                 </span>
-                {payload.confident && (
+                {payload.confident && !payload.no_failure_data && (
                   <span
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent/10 text-accent text-[10px]"
                     data-testid="margin-loop-confident"

@@ -475,7 +475,10 @@ class RBDModel:
 
 
 def _critical_peak(n, critical: set) -> float:
-    loads = n.loads[n.loads.bus.isin(critical)]
+    from services.adequacy.demand import loads_in_service
+
+    loads = n.loads.loc[loads_in_service(n)]
+    loads = loads[loads.bus.isin(critical)]
     total = pd.Series(0.0, index=n.snapshots)
     for name, row in loads.iterrows():
         if name in n.loads_t.p_set.columns:
@@ -634,8 +637,9 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     the network's own branches and units only.
     """
     from services.adequacy.copt import solved_capacity, static_fold_factor
+    from services.adequacy.demand import loads_off, refuse_no_load
     from services.adequacy.eh_study import critical_buses
-    from services.adequacy.metrics import electrical_columns
+    from services.carrier_kind import electric_buses
     from services.adequacy.occurrence import resolve_outage_params
     from services.adequacy.slack import slack_generator_mask
     from services.solver.adequacy import _grid_imports
@@ -648,6 +652,9 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
         )
     crit = critical[0]
     peak = _critical_peak(n, {crit})
+    here = n.loads.index[n.loads.bus == crit]
+    refuse_no_load(n, here, f"load on the critical bus {crit}")
+    off = [x for x in loads_off(n) if x in here]
     if peak <= 0.0:
         raise ValueError(f"critical bus {crit} carries no load")
 
@@ -730,7 +737,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
             return None
         return _component(g, gp, cap)
 
-    elec = set(electrical_columns(n, list(n.buses.index)))
+    elec = electric_buses(n)
     for name in _grid_imports(n, elec) or []:
         row = n.links.loc[name]
         if row.bus1 != src:
@@ -846,6 +853,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
             ],
             # Supply blocks behind an explicit step-up branch (issue 14).
             "explicit_step_ups": explicit_step_ups,
+            **({"loads_off": off} if off else {}),
         },
     )
     if not balance_of_plant:
