@@ -395,3 +395,21 @@ def test_the_goal_reads_both_results_in_each_period():
     # Each result misses it in another period: missed either way.
     apart = _of_both(one(bad, ok), one(ok, bad))
     assert apart["verdict"] == "miss" and apart["worst_stage"]["verdict"] == "miss"
+    # GK A2 on #3126: a period is compared with its own second result; that of the whole horizon would read as a miss.
+    own = _of_both(one((2.8, "pass"), (3.6, "miss")), one((2.0, "pass"), (2.4, "pass")))
+    assert own["verdict"] == "not_confident" and own["worst_stage"]["period"] == "2035"
+    assert [s["verdict"] for s in own["stages"]] == ["pass", "not_confident"]
+
+
+def test_several_batteries_with_a_control_get_a_reason_and_no_hours():
+    """E4-60: the hours would depend on which battery is the fullest."""
+    n = _hub(link_data=True, relief_control="automatic", relief_protects='["grid_import"]', relief_response_s=1.0,
+             relief_failure_on_demand=0.01, relief_source="site test")  # fmt: skip
+    n.add("StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0)  # fmt: skip
+    report, cert = _certificate(n, 350.0)
+    section = report.sections["certification"]
+    assert section.status == "not_established"
+    assert section.note.startswith(
+        "Not decided: this site has more than one battery, and at least one (“bess”)"
+    )
+    assert "mc_lole_h" not in (cert or {}) and "verdict" not in (cert or {})

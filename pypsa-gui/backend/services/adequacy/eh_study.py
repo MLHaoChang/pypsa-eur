@@ -629,6 +629,7 @@ def _stage_mc_certify(st: _Study) -> None:
     """
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal as zonal_mod
+    from services.adequacy.battery_relief import BatteryOrderUnknown
     from services.adequacy.lole_verdict import ONE_OF_TWO
 
     pack = st.pack
@@ -751,6 +752,8 @@ def _stage_mc_certify(st: _Study) -> None:
         _missed(res, feeders)
     except mc_mod.BatchStopped:
         return _stopped()
+    except BatteryOrderUnknown as exc:
+        return _not_established(str(exc), dict(disclosure))
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage

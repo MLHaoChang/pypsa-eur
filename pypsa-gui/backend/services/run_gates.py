@@ -365,6 +365,8 @@ def _loop_converged(env, rule):
         wanted = min(wanted, MAX_LOOP_SOLVES)
         if granted < wanted:  # GK B (47) Q4: the cap, not the loop's own budget, ended it
             return NoEvidence(LOOP_BUDGET_SPENT, _capped_words(granted, wanted))
+    if loop.get("not_decided"):  # E4-60: no plan can be judged, so there is no nearest one
+        return NoEvidence(LOOP_NOT_CONFIDENT, str(loop["not_decided"]))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
