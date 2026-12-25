@@ -148,7 +148,11 @@ def _counted(units, load) -> tuple:
 @pytest.mark.parametrize("varies", [False, True])
 def test_the_figure_without_storage_has_every_number_of_units_out(load, varies):
     """As one machine the plant would be short in q of the hours only; one of its four units is out far more often."""
-    units = [_plant(), _plant((0.4, 0.4, 0.2), mw=10.0, name="odd"), _unit("c", 5.0, 0.1)]
+    units = [
+        _plant(),
+        _plant((0.4, 0.4, 0.2), mw=10.0, name="odd"),
+        _unit("c", 5.0, 0.1),
+    ]
     hours = 24
     if varies:
         # In every second hour all of it, else half: it is gone through one by one.
@@ -216,7 +220,9 @@ def test_a_run_too_short_for_a_plants_joint_outage_never_says_pass():
 def test_many_units_that_vary_count_with_the_least_they_give():
     """Too many combinations to go through: the figure is then too high, and names the plant left over."""
     wave = np.linspace(0.6, 1.0, 24)
-    units = [replace(_plant((0.05,) * 20, name=f"p{k}"), profile=wave) for k in range(3)]
+    units = [
+        replace(_plant((0.05,) * 20, name=f"p{k}"), profile=wave) for k in range(3)
+    ]
     site, rough = _week(units, load=90.0, hours=24, weight=1.0), set()
     [(hours, _)] = J.figures(site, roughly=rough)
     drawn, _ = mc.simulate(site, draws=4000, seed=1)
