@@ -28,6 +28,9 @@ from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
 
 GOAL_SECTION = "scenarios"
 ASSET_SECTION = "assets"
+
+#: Plants without a unit size that get a row of their own; the rest are one row.
+MOST_PLANTS = 12
 CARD = "reliability"
 
 _COMPONENTS = (
@@ -437,12 +440,85 @@ def fuel_supply_rows(n) -> list[dict]:
     return out
 
 
-def run_assumptions(n, cfg: Any, template: dict | None) -> list[dict]:
+def unit_size_rows(n, cfg: Any, island: dict | None) -> list[dict]:
+    """One row for each plant that can fail and whose unit size nobody entered,
+    so each opens its own form (E4-56): it counts as one unit, or by the size
+    the island settings assume. A size that cannot be used gives no row: the
+    run refuses it by name."""
+    from types import SimpleNamespace
+
+    from services.adequacy.copt import _membership_walk
+    from services.adequacy.link_supply import firm_backup_units
+    from services.adequacy.unit_sizes import ONE_UNIT, unit_sizes
+    from services.carrier_kind import electric_buses
+
+    if isinstance(cfg, dict):
+        cfg = SimpleNamespace(firm_power_unit_mw=cfg.get("firm_power_unit_mw"))
+    mw = {
+        str(g): cap
+        for g, cap, _series, row in _membership_walk(
+            n, electric_buses(n), keep_zero_capacity=True
+        )
+        if row["source"] != "missing" and row["rate"] > 0.0
+    }
+    try:
+        sizes = unit_sizes(n, "Generator", list(mw), mw, cfg, island)
+        links, _notes, _links = firm_backup_units(
+            n, keep_zero_capacity=True, cfg=cfg, island=island
+        )
+    except ValueError:
+        return []
+    found = {
+        "Generator": {g: s.source for g, s in sizes.items() if s.assumed},
+        "Link": {
+            u.name.removeprefix("link:"): u.size_source
+            for u in links
+            if u.size_assumed and u.q > 0.0
+        },
+    }
+    rows = [(c, g, s) for c, x in found.items() for g, s in x.items()]
+    out = [
+        _row(
+            f"unit_size:{component}:{name}",
+            f"Unit size ({name})",
+            None,
+            "one unit" if source == ONE_UNIT else source.removesuffix(", assumed"),
+            "default",
+            "no unit size was entered, so a failure takes out the whole plant"
+            if source == ONE_UNIT
+            else "no unit size was entered, so this one decides how much fails at once",
+            ASSET_SECTION,
+            component=component,
+            entity=name,
+            field="unit_size_mw",
+        )
+        for component, name, source in rows[:MOST_PLANTS]
+    ]
+    if more := rows[MOST_PLANTS:]:
+        out.append(
+            _row(
+                "unit_size:more",
+                f"Unit size ({len(more)} more plants)",
+                None,
+                "one unit each, or the size of the island settings",
+                "default",
+                "no unit size was entered, and it decides how much fails at once",
+                ASSET_SECTION,
+            )
+        )
+    return out
+
+
+def run_assumptions(
+    n, cfg: Any, template: dict | None, island: dict | None = None
+) -> list[dict]:
     """The rows, goal fields first. ``n`` None (no network loaded) gives the
-    goal rows alone; ``cfg`` is a SolverConfig or its dict."""
+    goal rows alone; ``cfg`` is a SolverConfig or its dict; ``island`` the
+    project's island settings, which can name a unit size."""
     rows = _goal_rows(cfg, template)
     if n is not None:
         rows += _outage_rows(n) + _efficiency_rows(n) + loads_off_rows(n)
+        rows += unit_size_rows(n, cfg, island)
     return rows
 
 

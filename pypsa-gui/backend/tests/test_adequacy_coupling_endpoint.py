@@ -877,8 +877,18 @@ def test_a_multi_period_evaluation_adds_the_per_period_caveat(
     ``by_period`` is the only diagnostic. Say so where the number is read."""
     stubs = _Stubs(lole_seq=[0.5])
     stubs.by_period = {
-        "2030": {"lole_hours": 0.2, "eue_mwh": 2.0},
-        "2040": {"lole_hours": 0.3, "eue_mwh": 3.0},
+        "2030": {
+            "lole_hours": 0.2,
+            "eue_mwh": 2.0,
+            "lole_ci": [0.2, 0.2],
+            "years": 0.5,
+        },
+        "2040": {
+            "lole_hours": 0.3,
+            "eue_mwh": 3.0,
+            "lole_ci": [0.3, 0.3],
+            "years": 0.5,
+        },
     }
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
@@ -886,6 +896,12 @@ def test_a_multi_period_evaluation_adds_the_per_period_caveat(
     client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS})
     body = _poll(client)
     assert "per period" in body["warning"]
+    # E4-11: the loop's word can differ from the study's, which judges every period.
+    assert (
+        "judges the goal on average over the plan, so the goal can still be missed in one period. "
+        "Run the Monte Carlo study afterwards: it judges every period."
+    ) in body["warning"]
+    assert body["judges_the_average"] is True  # what a run gate's note rests on
     assert set(body["iterations"][0]["mc"]["by_period"]) == {"2030", "2040"}
 
 
@@ -1603,3 +1619,51 @@ def test_the_loop_says_from_start_to_end_that_it_uses_the_bad_case(
     assert r.status_code == 200 and said in started[0]
     body = _poll(client)
     assert body["status"] == "met" and said in body["warning"]
+
+
+def test_a_met_target_that_rests_on_supply_without_failure_data_says_so(
+    client, install_network, monkeypatch
+):
+    """The loop still sizes the plan, but its verdict names the condition it holds under."""
+    stubs = _Stubs(lole_seq=[0.5])
+    _install_stubs(monkeypatch, stubs)
+    n = _network()
+    n.add("Generator", "Solar 1", bus=n.buses.index[0], carrier="my source", p_nom=1.0)
+    _setup(client, install_network, n)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert body["no_failure_data"]["names"] == ["Solar 1"]
+    assert "This holds only if “Solar 1” never fails" in body["verdict"]
+
+
+@pytest.mark.parametrize("component", ["StorageUnit", "Generator"])
+def test_a_machine_without_failure_data_that_the_loop_builds_is_named(
+    client, install_network, monkeypatch, component
+):
+    """Second pass: it starts at 0 MW, so a look before the first solve does not find it."""
+    stubs = _Stubs(lole_seq=[0.5])
+
+    def solve_and_build(cfg, n, *a):
+        stubs.solve_once(cfg, n, *a)
+        n.c[component].static.loc["new", "p_nom_opt"] = 10.0
+
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr("services.adequacy.sweep._solve_once", solve_and_build)
+    n = _network()
+    n.add(
+        component,
+        "new",
+        bus=n.buses.index[0],
+        carrier="my source",
+        p_nom_extendable=True,
+    )
+    _setup(client, install_network, n)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert body["no_failure_data"]["names"] == ["new"]
+    assert "This holds only if “new” never fails" in body["verdict"]
+    assert "“new” has no failure data" in body["warning"]

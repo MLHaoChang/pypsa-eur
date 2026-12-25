@@ -32,7 +32,7 @@ from gridspine.static.campus_invest import select_assets
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.switches import with_position
 from tests.gridspine.test_campus import campus_spec, t
-from tests.gridspine.test_island_schema import genset, gfm_bess, pv_qu
+from tests.gridspine.test_island_schema import genset, gfm_bess, pv_qu, requirements
 
 ROOT = Path(__file__).resolve().parents[2]
 READER = "gridspine.static.switches"
@@ -110,8 +110,6 @@ ENTRIES = {
     "build_campus": lambda s, d: build_campus(s),
     "build_campus, unknown reader": lambda s, d: build_campus(s, reader="services.new"),
     "load_campus": _load,
-    "check_campus": lambda s, d: cs.check_campus(s),
-    "prepare_campus": lambda s, d: cs.prepare_campus(d / "run", s, d / "none.nc"),
     "_run_campus_spec": lambda s, d: cs._run_campus_spec(stored_run(d / "r", s)),
     "load_run_campus": lambda s, d: cs.load_run_campus(stored_run(d / "r", s)),
     "aggregate": lambda s, d: aggregate(s),
@@ -122,37 +120,61 @@ ENTRIES = {
 
 @pytest.mark.parametrize("entry", ENTRIES)
 @pytest.mark.parametrize(
-    "spec, named",
+    "spec",
     [
-        (two_bars(), "switches"),
-        (interlocks_only(), "interlocks"),
-        (beside(two_bars(), "switches"), "switches"),
-        (beside(interlocks_only(), "interlocks"), "interlocks"),
+        two_bars(),
+        interlocks_only(),
+        beside(two_bars(), "switches"),
+        beside(interlocks_only(), "interlocks"),
     ],
     ids=["switches", "interlocks", "switches beside", "interlocks beside"],
 )
-def test_every_entry_refuses_a_campus_with_switches_by_name(
-    tmp_path, entry, spec, named
-):
-    with pytest.raises(ContractError, match=f"{named} are not supported yet"):
+def test_every_closed_entry_refuses_a_campus_with_switches(tmp_path, entry, spec):
+    with pytest.raises(ContractError) as exc:
         ENTRIES[entry](spec, tmp_path)
+    assert str(exc.value) == S.NOT_CALCULATED
+
+
+def on_an_island(where):
+    spec = two_bars()
+    if where == "unit":
+        spec["campus"]["units"]["BESS1"]["island"] = gfm_bess()
+    else:
+        spec["campus"]["island"] = requirements() | {"genset_redundancy_n": t(0)}
+    return spec
+
+
+SAVE = {
+    "check_campus": lambda s, d: cs.check_campus(s),
+    "prepare_campus": lambda s, d: cs.prepare_campus(d / "run", s, d / "none.nc"),
+}
+
+
+@pytest.mark.parametrize("entry", SAVE)
+@pytest.mark.parametrize("where", ["unit", "requirements"])
+def test_the_save_and_the_run_refuse_switches_beside_island_data(
+    tmp_path, entry, where
+):
+    spec = on_an_island(where)
+    with pytest.raises(ContractError, match="^Switches together with island"):
+        SAVE[entry](spec, tmp_path)
     assert not (tmp_path / "run").exists()
+
+
+@pytest.mark.parametrize("entry", SAVE)
+def test_the_save_and_the_run_refuse_a_block_beside_the_campus(tmp_path, entry):
+    with pytest.raises(ContractError, match="stand beside “campus”"):
+        SAVE[entry](beside(two_bars(), "switches"), tmp_path)
+
+
+def test_a_campus_with_switches_can_be_saved():
+    cs.check_campus(two_bars())
 
 
 def both_blocks():
     spec = two_bars()
     spec["campus"]["interlocks"] = interlocks_only()["campus"]["interlocks"]
     return spec
-
-
-@pytest.mark.parametrize("up", [(), ("switches",), ("interlocks",), S.BLOCKS])
-def test_both_blocks_are_named(up):
-    spec = beside(both_blocks(), *up)
-    with pytest.raises(
-        ContractError,
-        match="switches and interlocks are not supported yet.*Take the switches and interlocks out",
-    ):
-        build_campus(spec)
 
 
 @pytest.mark.parametrize("up", [("switches",), ("interlocks",), S.BLOCKS])
@@ -185,7 +207,7 @@ def test_the_investment_choice_refuses_switches(select):
         "statcoms",
         "switchgear",
     )
-    with pytest.raises(ContractError, match="switches are not supported yet"):
+    with pytest.raises(ContractError, match=S.NOT_CALCULATED):
         select(
             two_bars(),
             hourly,
@@ -259,6 +281,7 @@ HOW = {
     "gridspine/static/cable_r.py": BUILT,
     "gridspine/static/campus_compliance.py": BUILT,
     "gridspine/static/campus_flow.py": BUILT,
+    "gridspine/static/campus_hours.py": RESULT,
     "gridspine/static/campus_invest.py": GATE,
     "gridspine/static/campus_load_pf.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
@@ -327,8 +350,10 @@ def _calls(tree, *names):
 RAW = {
     "gridspine/drivers/campus_study.py": {
         "_compliance_not_judged",
+        "invest_campus",
         "rate_campus",
         "size_campus",
+        "split_buses",  # the ends of links, for their bays
     },
     "gridspine/handoff/emt_workbook.py": {"workbook"},  # names of its sheets
     "gridspine/ingest/aggregate.py": {
@@ -359,8 +384,10 @@ RAW = {
     },  # library
     # the name of a result table; and a draft made now, which writes no switches
     "pypsa-gui/backend/services/campus_electrical_service.py": {
+        "_links_reason",  # rows of a result table
         "_read_site_values",
-        "_results",
+        "_run_results",
+        "start_milp_job",  # "cables" is the name of an argument: the usable current
     },
     "pypsa-gui/backend/services/equipment_schedule.py": {
         "_bays",
@@ -428,12 +455,19 @@ def _wrong_readers(module, tree):
     # the campus study hands on the name of the study that asks (test_switches_study.py checks who does)
     study = module == "gridspine/drivers/campus_study.py"
     wrong = []
+    own_name = {  # a study that names itself
+        id(call): f"_reader({f.name})"
+        for f in ast.walk(tree)
+        if study and isinstance(f, ast.FunctionDef)
+        for call in _calls(f, "build_campus")
+    }
     for call in _calls(tree, "build_campus"):
         given = [*call.args[1:], *(k.value for k in call.keywords if k.arg != "spec")]
         own = [isinstance(r, ast.Name) and r.id == "__name__" for r in given]
-        asked = study and [ast.unparse(r) for r in given] == [
-            "_reader(study) if study else None"
-        ]
+        asked = study and [ast.unparse(r) for r in given] in (
+            ["_reader(study) if study else None"],
+            [own_name[id(call)]],
+        )
         if given and not asked and not (all(own) and name in S.SWITCH_READERS):
             wrong.append(ast.unparse(call))
     for call in _calls(tree, "refuse_switches"):
@@ -476,6 +510,16 @@ def test_only_a_module_on_the_list_names_itself_as_a_reader():
         ("gridspine/static/campus_sc.py", "refuse_switches(s, **kw)", False),
         ("gridspine/ingest/campus.py", "refuse_switches(spec, reader)", True),
         ("gridspine/ingest/campus.py", "refuse_switches(spec, READER)", False),
+        (
+            "gridspine/drivers/campus_study.py",
+            "def a(s): build_campus(s, _reader(a))",
+            True,
+        ),
+        (
+            "gridspine/drivers/campus_study.py",
+            "def a(s): build_campus(s, _reader(b))",
+            False,
+        ),
     ],
 )
 def test_the_check_of_the_readers_finds_a_borrowed_name(module, call, ok):
@@ -486,6 +530,8 @@ def test_every_module_on_the_list_exists():
     studies = {
         f"{cs.__name__}.{f}"
         for f in (
+            "check_campus",
+            "prepare_campus",
             "rank_campus",
             "size_campus",
             "rate_campus",

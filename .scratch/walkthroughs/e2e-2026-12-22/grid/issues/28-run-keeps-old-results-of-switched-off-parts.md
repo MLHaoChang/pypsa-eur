@@ -1,6 +1,6 @@
 # After Run a switched-off line or load still shows its old results
 
-Status: needs-triage
+Status: fixed (claude/switched-off-results)
 Severity: major
 Review: GK B
 Area: grid (e2e walkthrough 2026-12-22)

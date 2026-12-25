@@ -104,6 +104,10 @@ def test_study_writes_every_artifact(study):
         raw = study.artifacts[f"raw_{hour}"]
         assert bus.exists() and bus.name == f"lf_{hour}_bus.csv"
         assert raw.exists() and raw.name == f"case39_h{hour}.raw"
+        # no .dyr is written beside it: every machine keeps ZR 0, ZX 0.15 (DC 47, issue 83)
+        assert raw.read_text().count(" 0.00000,0.15000, 0.00000,") == len(
+            _raw_gen_p(raw.read_text())
+        )
 
 
 def test_dispatch_and_loads_artifacts_validate_and_cover_the_horizon(study):

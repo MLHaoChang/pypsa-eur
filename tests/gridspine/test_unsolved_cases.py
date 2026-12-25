@@ -467,6 +467,30 @@ def test_the_compensation_has_no_size_when_no_hour_has_a_solution(loads, where):
     ).all()
 
 
+@pytest.mark.parametrize("loads", [(25.0, 5000.0), (25.0,)])
+def test_the_joint_optimisation_ends_when_an_hour_has_no_solution(monkeypatch, loads):
+    from gridspine.static import campus_milp as M
+
+    spec = lopsided(63.0)
+    for x in spec["campus"]["transformers"].values():
+        x["existing"] = True
+    hourly = pd.DataFrame(
+        [{"unit_id": "DC_LOAD", "period": 2030, "hour": h, "p_mw": -p, "status": 1}
+         for h, p in enumerate(loads)]
+    )  # fmt: skip
+    if len(loads) == 1:
+        lose_every_trial(monkeypatch)
+        monkeypatch.setattr(
+            M, "solve_cases", lambda *a, **k: {"intact": F._not_converged()}
+        )
+    out = M.select_assets_milp(spec, hourly, hourly[["period", "hour"]], LIBRARY, REQ, PROFILE,
+                             F.SizingCriteria(margin=0.0))  # fmt: skip
+    assert out["fallback"] is not None
+    rows = out["compliance"].set_index("check")["status_with_measures"]
+    # the fault level does not come from the load flow
+    assert "pass" not in set(rows.drop("switchgear"))
+
+
 @pytest.mark.parametrize(
     "q0, says",
     [
@@ -500,7 +524,7 @@ def test_the_purchases_do_not_read_a_missing_size_as_zero(monkeypatch):
 
 
 def test_nothing_is_bought_when_no_hour_has_a_solution():
-    with pytest.raises(ContractError, match="no selected hour has a load-flow"):
+    with pytest.raises(ContractError, match="no hour has a load-flow"):
         purchases(lopsided(63.0), {"DC_LOAD": 5000.0})
 
 
@@ -516,7 +540,9 @@ def test_an_overload_by_the_design_margin_only_is_repaired_too():
         criteria = F.SizingCriteria(margin=margin)
         got.sizing = F.size_transformers(got.flows, got.campus, criteria)
         needs = transformer_needs(spec, got, margin)
-        fails = I._failures(got, rows.reset_index(), needs, REQ, criteria)
+        fails = I._failures(
+            got, rows.reset_index(), needs, REQ, criteria, set(), {}, None
+        )
         assert [f[1] for f in fails] == want
 
 

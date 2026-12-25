@@ -298,17 +298,9 @@ def export_revenue(n, commercial) -> dict[str, float | None]:
     return _export_revenue(n, _lp._parse(commercial))[0]
 
 
-def _export_split(n, parsed, sides, bill, export_intervals, flags: list[str]) -> dict | None:
-    """Per period and source, the export revenue split pro rata to each site-side
-    generator's ELECTRIC output per interval (key (component, name)); intervals
-    with no site generation go to key None. Generation is one definition with
-    the `as_consumed_btm` PPA's share (IC P3 gate, condition 2): the site's
-    Generators on electric buses (`lp_bindings.site_generators`) and what its
-    converting Links deliver to electric buses from every port
-    (`site_link_generation`, a CHP's power, not its heat). Storage discharge
-    is not generation: its export stays the site's. A generation value that is
-    not known (NaN) in a period makes that period's split not established —
-    never a silent share for the site (ADR-0001)."""
+def _site_generation(n, parsed) -> tuple[list[tuple[str, str]], np.ndarray | None]:
+    """(keys (component, name), MW per snapshot and key) of what the site generates: the plant its
+    export revenue is split over (`_export_split`)."""
     from services.commercial import lp_bindings as _lp
 
     gens = _lp.site_generators(n, parsed)
@@ -320,7 +312,33 @@ def _export_split(n, parsed, sides, bill, export_intervals, flags: list[str]) ->
                     .to_numpy(dtype=float))
     if not links.empty:
         cols.append(links.to_numpy(dtype=float))
-    gp = np.hstack(cols) if cols else None
+    return keys, np.hstack(cols) if cols else None
+
+
+def export_share(n, parsed, assets: set[str], *, rest: bool) -> np.ndarray:
+    """The part of each interval's export revenue that `_export_split` gives the plant `assets`;
+    `rest`: with the intervals without site generation. NaN where the output is unknown."""
+    keys, gp = _site_generation(n, parsed)
+    if gp is None:
+        return np.full(len(n.snapshots), float(rest))
+    g = np.clip(gp, 0.0, None)
+    tot = g.sum(axis=1)
+    mine = g[:, [name in assets for _c, name in keys]].sum(axis=1)
+    return np.where(tot == 0, float(rest), mine / np.where(tot == 0, 1.0, tot))
+
+
+def _export_split(n, parsed, sides, bill, export_intervals, flags: list[str]) -> dict | None:
+    """Per period and source, the export revenue split pro rata to each site-side
+    generator's ELECTRIC output per interval (key (component, name)); intervals
+    with no site generation go to key None. Generation is one definition with
+    the `as_consumed_btm` PPA's share (IC P3 gate, condition 2): the site's
+    Generators on electric buses (`lp_bindings.site_generators`) and what its
+    converting Links deliver to electric buses from every port
+    (`site_link_generation`, a CHP's power, not its heat). Storage discharge
+    is not generation: its export stays the site's. A generation value that is
+    not known (NaN) in a period makes that period's split not established —
+    never a silent share for the site (ADR-0001)."""
+    keys, gp = _site_generation(n, parsed)
     rev_items = [it.id for it in (parsed.import_tariff.items if parsed.import_tariff else [])
                  if it.kind == "energy" and (it.direction == "revenue"
                                              or it.measured_on == "export")]

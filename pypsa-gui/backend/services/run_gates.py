@@ -266,7 +266,9 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes",
                # E4-14: the import Links whose site side was assumed.
-               "site_assumed")
+               "site_assumed",
+               # E4-11: the loop judged a staged plan's goal on the average over its years.
+               "judges_the_average")
 
 FIRM_IMPORT_NOTE = "grid import taken as never failing"
 
@@ -284,6 +286,14 @@ def _assumption_words(loop):
     firm = [n for n in (notes or ()) if isinstance(n, str) and n.startswith(FIRM_IMPORT_NOTE)]
     taken = ("the verdict rests on an import taken as firm: " + "; ".join(firm)) if firm else ""
     return "; ".join(filter(None, (site, taken)))
+
+
+def _loop_note(loop):
+    """What the loop's verdict rests on (``_assumption_words``) and the average of a staged plan; "" for neither."""
+    from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE
+    average = LOOP_JUDGES_THE_AVERAGE if loop.get("judges_the_average") is True else ""
+    return " ".join(w for w in (average, _assumption_words(loop)) if w)
+
 
 # Adequacy loops 04 (D3, GK A (25)): a loop whose nearest plan sits at or
 # below the goal without confidence, within one more sampled draw of it.
@@ -540,6 +550,8 @@ def _eh_record(env):
     # the record readable; a user edit since the study does not.
     from services import dirty_state, study_state
     if study_state.edited_since(record, revision=dirty_state.revision(env.ctx), ctx=env.ctx) is not False:
+        if note := study_state.out_of_date_note(record, ctx=env.ctx):
+            return NoEvidence("inputs_changed", note)
         return NoEvidence("inputs_changed", "the network was edited after the run's EH study, or the study recorded no revision")
     if study_state.corrected_since(record, ctx=env.ctx):
         return NoEvidence("inputs_changed", "an app update corrected the reliability calculation after the run's EH study")
@@ -1376,8 +1388,8 @@ def _eh_contingencies(task):
 
 
 def _mg_frequency(env):
-    """M11, B6: the island hours the run's own campus run fails the frequency
-    judge in, each (period, hour) once and named; a count of hours of the
+    """M11, B6: the hours, of all hours of the plan, that fail the frequency check of
+    the run's own campus run, each (period, hour) once and named; a count of hours of the
     campus run's year, not weighted (`run_actions.MG_FREQUENCY_BASIS`)."""
     from services import dirty_state, run_actions
     if env.project is None:
@@ -1395,6 +1407,8 @@ def _mg_frequency(env):
                for p, h in out.get("tie_open_hours", [])]
     if out.get("note"):
         detail.append(f"E1 and bridge: {out['note']}")
+    if out.get("not_judged"):
+        detail.append(out["not_judged"])
     detail += out["governor_notes"]  # where the governor model for PSS/E does worse than this check
     return Detailed(len(out["hours"]), detail, run_actions.MG_FREQUENCY_BASIS)
 
@@ -1814,8 +1828,8 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
             result["facts"][0]["rows"] = scored.rows
         if looped is not None:
             result["facts"][0]["loop"] = looped.record
-            if _assumption_words(looped.record):
-                result["note"] = _assumption_words(looped.record)
+            if said := _loop_note(looped.record):
+                result["note"] = said
         if detailed is not None:
             result["facts"][0]["detail"] = list(detailed.detail)
             if detailed.basis:
