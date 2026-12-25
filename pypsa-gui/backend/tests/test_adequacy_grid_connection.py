@@ -535,6 +535,50 @@ def test_a_stopped_run_without_the_other_result_decides_no_goal():
     assert _goal_block(_decided(run, 3.0), goal, 3.0)["verdict"] == "miss"
 
 
+@pytest.mark.parametrize("one, two", [(True, True), (True, False), (False, True)])
+def test_without_a_goal_both_results_have_to_be_precise(one, two):
+    """A stop of either is one of the run; the ranges span both."""
+    run = _hidden(1.9, [1.7, 2.0], 0.4, [0.1, 0.9])
+
+    def once(simulate):
+        second = isinstance(simulate, functools.partial)
+        said = {
+            "precise": two if second else one,
+            "stopped": not (two if second else one),
+        }
+        return {**run, **(run["batteries"]["beside"] if second else {}), **said}
+
+    got = _with_beside(M.mc_adequacy, once, lambda res: res)
+    assert "goal" not in got
+    assert (got["precise"], got["stopped"]) == (one and two, not (one and two))
+    assert list(got["lole_ci"]) == [0.1, 2.0]
+    # Stopped before the second result: no verdict to take back, only the mark.
+    del run["batteries"]["beside"]
+    assert _with_beside(M.mc_adequacy, once, lambda res: res)["stopped"] is True
+
+
+def test_the_result_beside_is_of_the_draws_of_the_run_itself():
+    """An extra run for a rare outage asks for no result beside, and its draws are not the run's."""
+    asked, told = [], []
+
+    def simulate(_hub, _sides, *, beside, **sampling):
+        asked.append(beside)
+        return {"n_samples": 700 if "until" in sampling else 2000}
+
+    def once(sim):
+        res = sim(None, (), until=object())
+        sim(None, (), draws=2000)
+        return {**res, "batteries": {"beside": {"lole_hours": 1.0}}}
+
+    def with_pockets(res):
+        told.append(res["n_samples"])
+        return {**res, "lole_hours": 3.0}
+
+    got = _with_beside(simulate, once, with_pockets)
+    assert (asked, told) == ([True, False], [700])
+    assert got["batteries"]["beside"] == {"lole_hours": 3.0}
+
+
 def test_two_equal_results_leave_no_figure_beside():
     # Short in every hour: the battery is empty after the first ones, with its help and without.
     n = _site(load=160.0)

@@ -494,6 +494,7 @@ def test_an_outage_that_decides_and_cannot_be_drawn_is_named(monkeypatch):
     goal = plan.goal(ro.raise_upper_end(res, plan.rare, rare))
     assert goal["verdict"] == "not_confident" and goal["settle_draws"] is None
     assert goal["held_by"] == ["u0"]
+    assert goal["settle_reason"] == "what the draws hardly show decides"
     text = lv.not_confident_copy({**res, "goal": goal}, 1.0, "a margin of 5%")
     assert "Outages of “u0” are too rare to draw often enough" in text
 
@@ -1055,3 +1056,61 @@ def test_a_stop_after_one_period_missed_is_marked():
     done = _stopped_at(whole["n_samples"], plan, 15 * 0.1 * BOTH, every_stage=True)
     assert done["goal"] == whole["goal"] and "stopped" not in done["goal"]
     assert [s["verdict"] for s in done["goal"]["stages"]] == ["miss", "miss"]
+
+
+def test_a_feeder_line_counts_only_the_hours_with_a_load():
+    """The load stands in half of the first period and not at all in the second."""
+    load = np.r_[np.full(42, 5.0), np.zeros(126)]
+    hub = dataclasses.replace(_plan(), periods=(("A", 0, 84), ("B", 84, 168)))
+    pocket = dataclasses.replace(
+        hub.pockets[0], load=load, feeder_mw=(np.full(168, 6.0), np.full(168, 6.0))
+    )
+    [line] = E._pocket_lines(dataclasses.replace(hub, pockets=(pocket,)))
+    assert line.name == "a and b" and line.chance[1] == 0.0
+    assert line.hours == pytest.approx((0.05**2 * 42, 0.0))
+    assert line.mwh == pytest.approx((0.05**2 * 42 * 5.0, 0.0))
+
+
+def test_the_last_look_counts_what_units_out_together_may_add():
+    """As a stop does, also where the draws end undecided; in the range and in the period's own."""
+    plan = _plan(units=((10.0, 0.004), (10.0, 0.004)), feeders=())
+    exact = 168 * 0.004**2
+    got = _draw(plan, 0.95 * exact, limit=1000)
+    assert got["goal"]["verdict"] == "not_confident" and "stopped" not in got["goal"]
+    assert got["goal"]["range_h"][1] >= exact
+    assert got["by_period"]["ALL"]["lole_ci"][1] >= exact
+
+
+def test_without_a_goal_the_range_holds_what_is_too_rare_to_draw():
+    rare = _plan(units=((10.0, 1e-5), (10.0, 0.0)), load=15.0, feeders=())
+    got = _draw(rare, None, limit=1000)
+    assert [r["name"] for r in got["rare_outages"]] == ["u0"]
+    assert got["lole_ci"][1] >= 1e-5 * 168 and "goal" not in got
+
+
+def test_the_feeders_that_the_draws_missed_stand_in_the_periods_ranges():
+    def bound(res):
+        row = res["by_period"]["ALL"]
+        low, high = row["lole_ci"]
+        return {**res, "by_period": {"ALL": {**row, "lole_ci": (low, high + 5.0)}}}
+
+    plain = _draw(_plan(), 20 * EXACT)["by_period"]["ALL"]["lole_ci"][1]
+    got = _draw(_plan(), 20 * EXACT, bound=bound)
+    assert got["by_period"]["ALL"]["lole_ci"][1] == pytest.approx(plain + 5.0)
+
+
+def test_a_stop_that_comes_with_the_precision_is_no_stop():
+    got = _stopped_at(500, _plan(), None, cov_target=0.9)
+    assert (got["precise"], got["stopped"], got["n_samples"]) == (True, False, 500)
+    got = _stopped_at(500, _plan(), None, cov_target=1e-6)
+    assert (got["precise"], got["stopped"], got["n_samples"]) == (False, True, 500)
+
+
+def test_the_progress_of_a_staged_plan_is_that_of_its_open_periods():
+    plan = E.PlanDraws(_staged(5.0, 11.0), 1.0)
+    stages = E.StageDraws(plan, 1.0, (5.0, 10.0))
+    asked = []
+    plan.drew = lambda n, wants: asked.append((n, wants))
+    stages.stages[0].verdict = "miss"
+    stages.drew(500)
+    assert asked == [(500, [stages.stages[1].need])]
