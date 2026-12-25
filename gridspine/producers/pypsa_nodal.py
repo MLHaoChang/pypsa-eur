@@ -237,11 +237,11 @@ def to_pypsa(net, snapshots=24, load_shape=None, res_cf=None) -> pypsa.Network:
 
 def add_ac_data(n, net) -> None:
     """Give a network of ``to_pypsa`` what an AC power flow reads and a dispatch does not: which machines hold the
-    voltage and at what value, the loads' Mvar, line charging and transformer taps.
+    voltage, at what value and with what reactive limits, the loads' Mvar, line charging and transformer taps.
 
     Separate from ``to_pypsa``, so the planning study's network stays as it is: a tap also shifts the flows of a
     linear dispatch a little. The Mvar follow each load's own MW shape. Known edges: a machine that the dispatch
-    switched off still holds its voltage, and no reactive limit is kept, as PyPSA's flow has neither.
+    switched off still holds its voltage, and PyPSA's flow does not keep to the reactive limits.
 
     What it cannot give is refused by name: a machine or a load on a bus that ``n`` does not have (a closed switch
     merged it into another), a shunt, and a transformer that shifts the phase.
@@ -259,6 +259,9 @@ def add_ac_data(n, net) -> None:
     for table, control in ((net.gen, "PV"), (net.ext_grid, "Slack")):
         for _, g in table.iterrows():
             n.generators.at[g["name"], "control"] = control
+            for side in ("min", "max"):
+                if np.isfinite(limit := g.get(f"{side}_q_mvar", np.nan)):
+                    n.generators.at[g["name"], f"q_{side}_mvar"] = float(limit)
             n.buses.at[name.at[g["bus"]], "v_mag_pu_set"] = float(g["vm_pu"])
     for bus, load in net.load.groupby("bus")[["p_mw", "q_mvar"]].sum().iterrows():
         unit = f"LD_{name.at[bus]}"

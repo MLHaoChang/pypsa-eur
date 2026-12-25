@@ -188,7 +188,7 @@ export interface CoptPayload {
 }
 
 /** P7 rate-source ledger entry (COPT fleet / MC result). */
-export type RateSource = 'asset' | 'carrier_default' | 'missing'
+export type RateSource = 'asset' | 'carrier_default' | 'assumed_range' | 'missing'
 
 export interface RateProvenanceEntry {
   name: string
@@ -270,16 +270,20 @@ export function ramChipText(p: {
   const parts: string[] = []
   const lib = count(units, 'carrier_default')
   const asset = count(units, 'asset')
+  const assumed = count(units, 'assumed_range')
   const missing = count(units, 'missing')
   if (lib) parts.push(`${lib} library`)
   if (asset) parts.push(`${asset} asset`)
+  if (assumed) parts.push(`${assumed} assumed`)
   if (missing) parts.push(`${missing} missing`)
   const sLib = count(storage, 'carrier_default')
   const sAsset = count(storage, 'asset')
-  if (sLib || sAsset) {
+  const sAssumed = count(storage, 'assumed_range')
+  if (sLib || sAsset || sAssumed) {
     const sParts: string[] = []
     if (sLib) sParts.push(`${sLib} library`)
     if (sAsset) sParts.push(`${sAsset} asset`)
+    if (sAssumed) sParts.push(`${sAssumed} assumed`)
     parts.push(`storage ${sParts.join(' · ')}`)
   }
   return parts.join(' · ')

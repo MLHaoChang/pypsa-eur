@@ -75,11 +75,13 @@ def _serialize_component(
     # spells it — NaN before a save, "" after a netCDF round trip of a mixed
     # column (whole-branch review, M13) — so a row read here can be sent
     # back unchanged.
-    if "outage_rate_basis" in df.columns:
+    for col in ("outage_rate_basis", "outage_range"):
+        if col not in df.columns:
+            continue
         for row in rows:
-            v = row.get("outage_rate_basis")
+            v = row.get(col)
             if isinstance(v, str) and v.strip() in _BLANK_SPELLINGS:
-                row["outage_rate_basis"] = None
+                row[col] = None
     if attr == "loads":
         _add_load_peak(n, rows)
     return rows
@@ -585,11 +587,13 @@ def _refuse_cost_basis_mismatch(n, component_class: str, row: dict, claimed: str
 
 
 def _refuse_reversed_grid_strength(component_class: str, row: dict, submitted=None) -> None:
-    """Catalogue 06: 422 when an edit leaves a slack's `sk_min_mva` above its `sk_max_mva`."""
-    from services.adequacy.eh_columns import check_grid_strength_pair
+    """Catalogue 06: 422 when an edit leaves a slack's `sk_min_mva` above its `sk_max_mva`, or a generator's least
+    reactive power above its most (E2-21)."""
+    from services.adequacy.eh_columns import check_grid_strength_pair, check_reactive_pair
 
     try:
         check_grid_strength_pair(component_class, row, submitted)
+        check_reactive_pair(component_class, row, submitted)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 

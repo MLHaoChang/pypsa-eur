@@ -30,13 +30,13 @@ def test_the_csv_holds_the_pcc_row_with_i_l_from_the_rated_load(tmp_path):
     assert row["isc_il"] == pytest.approx(2000.0 / i_l, rel=1e-12)
     assert row["standard"] == "ieee519-2014" and row["verdict"] in ("pass", "fail")
     assert td.I_L_NOTE in row["note"] and td.STRICTER in row["note"]
-    assert bool(row["assumed"]) is True and row["generation_units"] == []
+    assert bool(row["assumed"]) is True and row["generation_units"] == ["Generator pv", "Storage bess"]
 
 
 def test_a_missing_unit_input_blocks_a_pass(tmp_path):
     run, _ = _run(tmp_path, _hub())                             # pump has no rated_mva
     row = tdd_campus(run).iloc[0]
-    assert row["no_input_units"] == ["pump"] and row["verdict"] in ("unknown", "fail")
+    assert row["no_input_units"] == ["Link pump"] and row["verdict"] in ("unknown", "fail")
 
 
 def test_no_load_unit_is_unknown(tmp_path):

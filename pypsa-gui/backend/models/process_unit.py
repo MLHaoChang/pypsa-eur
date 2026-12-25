@@ -48,9 +48,13 @@ PROCESS_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
                   # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's external-grid strength.
                   "rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
                   "harmonic_spectrum": "harmonic_spectrum", "sk_max_mva": "float_nonneg",
-                  "sk_min_mva": "float_nonneg", "rx_max": "float_nonneg", "rx_min": "float_nonneg"},
+                  "sk_min_mva": "float_nonneg", "rx_max": "float_nonneg", "rx_min": "float_nonneg",
+                  # E2-21: what a machine that holds a voltage can give (+) and take (-).
+                  "q_max_mvar": "float_signed", "q_min_mvar": "float_signed"},
     "Load": {"rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
              "harmonic_spectrum": "harmonic_spectrum"},
+    "StorageUnit": {"rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
+                    "harmonic_spectrum": "harmonic_spectrum"},
     "Store": {"delivery_interval_h": "float_nonneg"},
     "Link": {"eh_process": "bool", "criticality_tier": "tier", "throughput_unit": "text",
              "specific_energy_kwh_per_t": "float_nonneg", "rated_mva": "float_nonneg",
@@ -59,7 +63,9 @@ PROCESS_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
              "flicker_changes_per_min": "float_nonneg",
              "single_phase_share": "fraction", "motor_kw": "float_nonneg", "start_method": "start_method",
              "i_start_pu": "float_nonneg", "ride_through_curve": "ride_through_curve",
-             "restart_time_h": "float_nonneg", "max_supply_temp_c": "float_signed", "max_pressure_bar": "float_nonneg"},
+             "restart_time_h": "float_nonneg", "max_supply_temp_c": "float_signed", "max_pressure_bar": "float_nonneg",
+             # Links with the same text are one cable or transformer (`gridspine.producers.campus`).
+             "physical_connection": "text"},
 }
 
 

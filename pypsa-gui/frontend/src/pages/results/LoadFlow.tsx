@@ -1503,10 +1503,19 @@ function LossHoursNote({ hours }: { hours: LossHours }) {
 }
 
 const mw = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 })
+/** As `mw`, with a minus sign: a machine that takes reactive power in gives a negative amount. */
+const mvar = (v: number) => `${v < 0 ? '−' : ''}${mw(Math.abs(v))}`
 const snapshotsText = (k: number) => `${k} ${k === 1 ? 'snapshot' : 'snapshots'}`
 
 /** What the AC power flow did that the optimisation did not. */
 const LIST_FOLD = 5
+
+/** “A”, “B” and “C”; more than fit end in "and N more". */
+const nameList = (names: readonly string[]): string => {
+  const shown = names.slice(0, LIST_FOLD).map(quoted)
+  if (names.length > LIST_FOLD) return `${shown.join(', ')} and ${names.length - LIST_FOLD} more`
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown.join('')
+}
 
 const quoted = (name: string) => `“${name}”`
 
@@ -1516,6 +1525,11 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
   if (notes == null || ![notes.above_rating, notes.balancing, notes.without_generator, notes.single_buses].every(Array.isArray)) return null
   // A generator above its limit is one line, with what it adds to the plan.
   const above = new Set(notes.above_rating.map(g => g.generator))
+  const sides = new Set((notes.reactive?.beyond ?? []).map(r => r.side))
+  const reactiveRemedy = sides.size === 0 ? null
+    : "The flow doesn't keep to reactive limits yet. If a machine can do more, correct its limits. Otherwise add equipment for reactive power there: "
+      + [...(sides.has('max') ? ['a capacitor where the voltage is lower than shown'] : []),
+        ...(sides.has('min') ? [`a reactor where ${sides.has('max') ? 'it' : 'the voltage'} is higher than shown`] : [])].join(', ') + '.'
   const lines = [
     ...notes.above_rating.map(g => {
       const added = notes.balancing.find(b => b.generator === g.generator)?.max_mw ?? 0
@@ -1527,6 +1541,15 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
             : 'Switch on transmission losses in the solver settings and solve again, or give it a higher limit.'),
       }
     }),
+    ...(notes.reactive?.beyond ?? []).map(r => {
+      const most = r.side === 'max'
+      const one = r.generators.length === 1
+      return {
+        key: `reactive ${r.bus}`, tone: 'text-danger',
+        text: `The voltage at ${quoted(r.bus)} can't be held in ${snapshotsText(r.hours)}: ${nameList(r.generators)} would have to ${r.worst_mvar < 0 ? 'take in' : 'give'} ${mvar(Math.abs(r.worst_mvar))} Mvar${r.hours > 1 ? ' at worst' : ''}, and ${one ? 'its' : 'their'} ${most ? 'maximum' : 'minimum'} is ${mvar(r.limit_mvar)} Mvar, so the real voltage there is ${most ? 'lower' : 'higher'} than shown.`,
+      }
+    }),
+    ...(reactiveRemedy ? [{ key: 'reactive remedy', tone: 'text-text', text: reactiveRemedy, always: true }] : []),
     ...(notes.unserved ? [{
       key: 'unserved', tone: 'text-muted',
       text: `The optimisation left load unserved in ${snapshotsText(notes.unserved.hours)}, up to ${mw(notes.unserved.peak_mw)} MW. ${notes.unserved.carried_mw > 0
@@ -1545,12 +1568,16 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
       key: `part ${p.bus}`, tone: 'text-muted',
       text: `The ${p.buses} buses around ${quoted(p.bus)} have no generator of their own. The flow balances them at ${quoted(p.bus)}${p.max_mw == null ? '.' : `, with up to ${mw(p.max_mw)} MW that the optimisation did not plan.`}`,
     })),
+    ...(notes.reactive?.not_stated.length ? [{
+      key: 'reactive limits', tone: 'text-muted',
+      text: `No full reactive limits are stated for ${nameList(notes.reactive.not_stated)}. The flow holds the voltage there with as much reactive power as that takes. Enter a minimum and a maximum reactive power to have it checked.`,
+    }] : []),
     ...(notes.single_buses.length > 0 ? [{
       key: 'single', tone: 'text-muted',
       text: `Only links reach ${notes.single_buses.slice(0, LIST_FOLD).map(quoted).join(', ')}${notes.single_buses.length > LIST_FOLD ? ` and ${notes.single_buses.length - LIST_FOLD} more` : ''}. The flow assumes the voltage there (1.0 p.u. unless the bus has a set point), it does not calculate it.`,
     }] : []),
   ]
-  const shown = showAll ? lines : lines.slice(0, LIST_FOLD)
+  const shown = showAll ? lines : lines.filter((l, i) => i < LIST_FOLD || 'always' in l)
   return (
     <>
       {shown.map(l => <p key={l.key} className={`text-[11px] mt-2 ${l.tone}`}>{l.text}</p>)}

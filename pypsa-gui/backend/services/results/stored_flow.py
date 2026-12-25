@@ -126,4 +126,37 @@ def notes(value) -> dict | None:
     if not isinstance(single, list):
         return None
     out["single_buses"] = [text(b) for b in single]
-    return None if None in out["single_buses"] else out
+    if None in out["single_buses"]:
+        return None
+    # E2-21: a flow from before the reactive limits were read has none, and its other notes still hold.
+    if "reactive" in value:
+        out["reactive"] = _reactive(value["reactive"])
+    return out
+
+
+def _reactive(value) -> dict | None:
+    if not isinstance(value, dict) or not all(
+        isinstance(value.get(k), list) for k in ("beyond", "not_stated")
+    ):
+        return None
+    form = {
+        "bus": text,
+        "hours": _count,
+        "worst_mvar": number,
+        "limit_mvar": number,
+        "side": text,
+    }
+    beyond = [_record(r, form) for r in value["beyond"]]
+    if None in beyond:
+        return None
+    for row, stored in zip(beyond, value["beyond"]):
+        names = stored.get("generators")
+        row["generators"] = [text(g) for g in names] if isinstance(names, list) else []
+        if (
+            not row["generators"]
+            or None in row["generators"]
+            or row["side"] not in ("max", "min")
+        ):
+            return None
+    names = [text(g) for g in value["not_stated"]]
+    return None if None in names else {"beyond": beyond, "not_stated": names}
