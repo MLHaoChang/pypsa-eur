@@ -1,0 +1,1 @@
+* Docs: research and specs that documents on master cite, but that existed only on branches of unmerged pull requests, are now in the repository. Each says where it comes from: the research is marked as not a decision to build; the renewable profile generator spec and plan are marked as built, with the owner's decisions standing.
