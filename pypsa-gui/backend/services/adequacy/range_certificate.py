@@ -18,6 +18,7 @@ import numpy as np
 
 from services.adequacy import assumed_ranges as ranges
 from services.adequacy import range_text
+from services.adequacy.lole_verdict import stages_at_both_ends, undecided_stages
 
 #: Kinds of units turned alone at most; each costs two certificates. Past it no unit is named.
 MAX_TURNED = 12
@@ -222,12 +223,25 @@ def check(bad: dict, run, units: dict, *, alike: dict, goal_of, inputs, stop_eve
             settle_draws=None,
             settle_reason="it depends on assumed failure data",
         )
+    if goal:
+        goal = {
+            **goal,
+            **_stages(found, at_bad, at_good, goal, "not_confident"),
+        }
     years = float(inputs.nyears) or 1.0
     said = _said(
         found,
         units,
-        _figures(good["lole_hours"], good["lole_ci"], years),
-        _figures(bad["lole_hours"], bad["lole_ci"], years),
+        _figures(
+            good["lole_hours"],
+            good["lole_ci"],
+            years,
+            at_good,
+            _good_period(at_good, goal),
+        ),
+        _figures(bad["lole_hours"], bad["lole_ci"], years, at_bad, _period(goal)),
+        period=_period(goal),
+        good_period=_good_period(at_good, goal),
         verdict={"pass": "pass", "miss": "fail"}.get(goal["verdict"], "inconclusive")
         if goal
         else None,
@@ -237,6 +251,56 @@ def check(bad: dict, run, units: dict, *, alike: dict, goal_of, inputs, stop_eve
 
 
 def certify(st, once, fixed_plan) -> None:
+    """The certificate at every case (``_certify``); a pass that counts supply without failure data as never failing is
+    not decided (ASSUMED-RANGE-1)."""
+    _certify(st, once, fixed_plan)
+    status, payload, _note = st.sections.get("certification") or (None, None, None)
+    if status != "ok" or payload["verdict"] != "pass":
+        return
+    missing = payload.get("no_failure_data")
+    if not missing:
+        return
+    note = range_text.hold_text(missing["names"])
+    payload.update(
+        verdict="inconclusive",
+        confident=False,
+        no_failure_data={**missing, "text": note, "holds": True},
+    )
+    payload.update(undecided_stages(payload, "inconclusive"))
+    if "assumed_ranges" in payload:
+        payload["assumed_ranges"] = _undecided(payload["assumed_ranges"])
+    st.certified = False
+    st.sections["certification"] = ("ok", payload, note)
+    st.mark("mc_certify", "run", solves_charged=0, note="verdict inconclusive")
+
+
+def _undecided(said: dict) -> dict:
+    """``said`` of a pass that missing failure data holds back: both cases, and no verdict of its own."""
+    return {
+        **said,
+        "text": None,
+        "figure": range_text.figure(None, said),
+        "notes": range_text.notes(None, said, shared=False),
+    }
+
+
+def hold_check(goal: dict | None, said: dict | None, missing: dict | None):
+    """``(goal, said, missing)`` of the reliability check, by the same rule."""
+    if not missing or not goal or goal["verdict"] != "pass":
+        return goal, said, missing
+    goal = {
+        **goal,
+        "verdict": "not_confident",
+        "confident": False,
+        "settle_draws": None,
+        "settle_reason": "some supply has no failure data",
+        **undecided_stages(goal, "not_confident"),
+    }
+    text = range_text.hold_text(missing["names"])
+    return goal, said and _undecided(said), {**missing, "text": text, "holds": True}
+
+
+def _certify(st, once, fixed_plan) -> None:
     """``once(st)`` when no simulated unit is on a range; else every case, and one section from them all.
     ``fixed_plan(st)`` gives the hub's boundary and its frozen inputs."""
     units = ranged_units(st.network)
@@ -293,6 +357,7 @@ def certify(st, once, fixed_plan) -> None:
     payload, good = found.result, found.good
     verdict = found.verdict if payload["verdict"] is not None else None
     note = payload.pop("_note")
+    case = payload
     if verdict == "inconclusive" and found.cause == "draws":
         case = payload if payload["verdict"] == "inconclusive" else good
         payload.update({k: case[k] for k in _REASONS if k in case})
@@ -303,6 +368,11 @@ def certify(st, once, fixed_plan) -> None:
         payload.update(feeder_bound=None, below_floor=False, min_draws=None)
         note = None
     years = payload["horizon_years"]
+    at_bad = dict(payload)
+    judged = {"verdict": verdict, "worst_stage": case.get("worst_stage")}
+    judged.update(_stages(found, at_bad, good, judged, "inconclusive"))
+    payload.update({k: judged[k] for k in ("stages", "worst_stage") if k in judged})
+    good_period = _good_period(good, judged)
     payload.update(
         verdict=verdict,
         confident=payload["confident"]
@@ -311,10 +381,18 @@ def certify(st, once, fixed_plan) -> None:
         assumed_ranges=_said(
             found,
             units,
-            _figures(good["lole_h_per_horizon"], good["lole_ci"], years),
             _figures(
-                payload["lole_h_per_horizon"], found.bad_ci or payload["lole_ci"], years
+                good["lole_h_per_horizon"], good["lole_ci"], years, good, good_period
             ),
+            _figures(
+                payload["lole_h_per_horizon"],
+                found.bad_ci or payload["lole_ci"],
+                years,
+                at_bad,
+                _period(judged),
+            ),
+            period=_period(judged),
+            good_period=good_period,
             verdict=verdict,
             # The certificate counts no stored common-cause group; an import's own event is not one of machines.
             shared=False,
@@ -336,7 +414,39 @@ class _NoFigure(Exception):
     """A case gave no figures; its own section says why."""
 
 
-def _figures(lole: float, ci, years: float) -> dict:
+def _stages(found: ranges.Bracket, bad, good, judged: dict, undecided: str) -> dict:
+    """The stages of ``judged``, the plan's verdict over all runs (E4-11)."""
+    return stages_at_both_ends(
+        bad,
+        good,
+        judged["verdict"],
+        undecided=undecided,
+        ends_settle=found.proven and found.cause != "no_bad_end",
+        named=_period(judged),
+    )
+
+
+def _period(judged: dict | None) -> str | None:
+    """The period a staged plan's verdict comes from."""
+    return ((judged or {}).get("worst_stage") or {}).get("period")
+
+
+def _good_period(good, judged: dict | None) -> str | None:
+    """The period the good case's hours are for: ``judged``'s own, or the good case's worst where both cases miss
+    the goal in different periods, so that a missed goal never shows hours that reach it."""
+    period = _period(judged)
+    rows = {s["period"]: s["verdict"] for s in (good or {}).get("stages") or ()}
+    missed = ("fail", "miss")
+    if judged and judged["verdict"] in missed and rows.get(period) not in missed:
+        return _period(good)
+    return period
+
+
+def _figures(lole: float, ci, years: float, case=None, period=None) -> dict:
+    """The shortfall of one case; of a staged plan, that in ``period``."""
+    for s in (case or {}).get("stages") or ():
+        if s["period"] == period:
+            return {k: s[k] for k in ("lole_h_per_year", "lole_ci_h_per_year")}
     return {
         "lole_h_per_year": lole / years,
         "lole_ci_h_per_year": [x / years for x in ci],
@@ -344,7 +454,15 @@ def _figures(lole: float, ci, years: float) -> dict:
 
 
 def _said(
-    found: ranges.Bracket, units: dict, good: dict, bad: dict, *, verdict, shared: bool
+    found: ranges.Bracket,
+    units: dict,
+    good: dict,
+    bad: dict,
+    *,
+    verdict,
+    shared: bool,
+    period=None,
+    good_period=None,
 ) -> dict:
     """What a result says of its assumed ranges, beside the verdict."""
     said = {
@@ -356,12 +474,15 @@ def _said(
         "cause": found.cause,
         "deciding": [[name for _c, name in group] for group in found.deciding],
         "every_mix": found.proven,
+        **({"period": period} if period else {}),
+        **({"good_period": good_period} if good_period != period else {}),
     }
     return {
         **said,
         "text": range_text.verdict_text(verdict, said),
         "figure": range_text.figure(verdict, said),
         "notes": range_text.notes(verdict, said, shared=shared),
+        **({"stages_note": range_text.stages_note(said)} if period else {}),
     }
 
 

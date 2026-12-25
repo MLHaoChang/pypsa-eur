@@ -424,6 +424,7 @@ _PAIRS: dict[str, tuple[tuple[str, str], ...]] = {
         ("p_min_pu", "p_max_pu"),
         ("sk_min_mva", "sk_max_mva"),
         ("rx_min", "rx_max"),
+        ("q_min_mvar", "q_max_mvar"),
     ),
     "Link": (("p_nom_min", "p_nom_max"), ("p_min_pu", "p_max_pu")),
     "StorageUnit": (("p_nom_min", "p_nom_max"), ("p_min_pu", "p_max_pu")),

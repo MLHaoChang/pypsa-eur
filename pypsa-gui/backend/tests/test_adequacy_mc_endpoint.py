@@ -895,6 +895,24 @@ def _check(client, install_network, n, target=8.76):
     return body["result"]
 
 
+def test_a_pass_of_the_check_that_rests_on_a_battery_without_data_is_held(
+    client, install_network
+):
+    """GK A2: through ``start_mc``, not only ``hold_check``."""
+    n = _ranged()  # both units never fail, so the goal is met
+    assert _check(client, install_network, n)["goal"]["verdict"] == "pass"
+    n = _ranged()
+    n.add("StorageUnit", "batt", bus="b", p_nom=10.0, max_hours=2.0)
+    result = _check(client, install_network, n)
+    assert result["goal"]["verdict"] == "not_confident"
+    assert result["goal"]["confident"] is False
+    missing = result["no_failure_data"]
+    assert missing["names"] == ["batt"] and missing["holds"] is True
+    assert missing["text"].startswith(
+        "Not decided. The goal is reached if “batt” never fails"
+    )
+
+
 def test_the_check_says_nothing_of_ranges_without_one(client, install_network):
     assert "assumed_ranges" not in _check(client, install_network, _ranged())
 

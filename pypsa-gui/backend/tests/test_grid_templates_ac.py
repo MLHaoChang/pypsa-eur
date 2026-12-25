@@ -102,9 +102,28 @@ def test_every_hour_of_the_shipped_day_has_a_solution(build):
     out = _solved(n)
     assert (out["ac_pf_converged_count"], out["ac_pf_total_snapshots"]) == (24, 24)
     volts = out["ac_pf_results"]["buses_t.v_mag_pu"]
-    assert 0.9 < volts.min(axis=None) and volts.max(axis=None) < 1.1
+    outside = (volts <= 0.9) | (volts >= 1.1)
+    assert out["ac_pf_notes"]["reactive"]["unsettled"] == 0
+    # With the published limits kept (E2-21), one hour of the 39-bus day leaves the band: the lightest one, with
+    # machines at their minimum of 140 and 150 Mvar.
+    left = {
+        hour.hour: set(volts.columns[row])
+        for hour, row in outside.iterrows()
+        if row.any()
+    }
+    light = {3: {"BUS_02", "BUS_25", "BUS_26"}}
+    assert left == (light if build is _build.build_ieee39 else {})
+    assert volts.max(axis=None) == pytest.approx(1.1069, abs=1e-3) or not left
     share = _losses(out).sum() / n.loads_t.p.to_numpy().sum()
     assert 0.003 < share < 0.06
+
+
+@pytest.mark.parametrize("build", [_build.build_ieee14, _build.build_ieee39])
+def test_without_the_limits_every_voltage_of_the_day_stays_in_the_band(build):
+    n = build()
+    n.generators[["q_max_mvar", "q_min_mvar"]] = float("nan")
+    volts = _solved(n)["ac_pf_results"]["buses_t.v_mag_pu"]
+    assert 0.9 < volts.min(axis=None) and volts.max(axis=None) < 1.1
 
 
 @pytest.mark.parametrize(

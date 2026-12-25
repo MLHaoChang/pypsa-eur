@@ -198,8 +198,12 @@ def build_ieee14() -> pypsa.Network:
         "Oil 6":  dict(bus="Bus 6",  carrier="oil",  p_nom=100.0, marginal_cost=48.0),
         "Oil 8":  dict(bus="Bus 8",  carrier="oil",  p_nom=100.0, marginal_cost=56.0),
     }
+    # case14's own reactive limits (Mvar), least and most.
+    mvar = {"Coal 1": (0.0, 10.0), "Gas 2": (-40.0, 50.0), "Gas 3": (0.0, 40.0), "Oil 6": (-6.0, 24.0),
+            "Oil 8": (-6.0, 24.0)}
     for name, kw in gens.items():
-        n.add("Generator", name, control="Slack" if name == "Coal 1" else "PV", **kw)
+        n.add("Generator", name, control="Slack" if name == "Coal 1" else "PV",
+              q_min_mvar=mvar[name][0], q_max_mvar=mvar[name][1], **kw)
 
     # Standard case14 nominal loads (MW, and Mvar below). 11 load buses. The
     # reactive load follows the active load's daily shape.

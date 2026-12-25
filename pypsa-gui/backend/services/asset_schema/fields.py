@@ -228,7 +228,8 @@ def _uc_rows() -> tuple[FieldSpec, ...]:
 
 
 def _harmonic_rows(what: str) -> tuple[FieldSpec, ...]:
-    """The harmonic screen's inputs on a Load or Generator (DGS-EXTRAS-1), as the DGS import writes them."""
+    """The harmonic screen's inputs on a Load or Generator (DGS-EXTRAS-1), as the DGS import writes them, and
+    on a StorageUnit (E6-03)."""
     return (
         FieldSpec("rated_mva", "performance", "Rated apparent power", f"Rated apparent power of the {what}, for "
                   "the harmonic screen. Leave empty when unknown: the check then reads unknown. It is never taken "
@@ -312,6 +313,12 @@ GENERATOR: tuple[FieldSpec, ...] = (
     FieldSpec("control", "performance", "AC control", "Control type in the AC power flow only: PQ fixes P and Q, "
               "PV holds the voltage, Slack absorbs the imbalance. Slack also shows the external grid's short-circuit "
               "power and resistance-to-reactance ratio.", kind="enum", options=("PQ", "PV", "Slack")),
+    FieldSpec("q_max_mvar", "performance", "Maximum reactive power", "Most reactive power the generator can give to "
+              "hold the voltage. At this limit the AC power flow lets the voltage fall. Leave empty when unknown.",
+              "Mvar", "Mvar"),
+    FieldSpec("q_min_mvar", "performance", "Minimum reactive power", "Least reactive power the generator can give, "
+              "negative for what it can take in. At this limit the AC power flow lets the voltage rise. Leave empty "
+              "when unknown.", "Mvar", "Mvar"),
     FieldSpec("sk_max_mva", "performance", "Maximum short-circuit power", "Short-circuit power of the external "
               "grid at its strongest, for fault and harmonic studies. Leave empty when unknown.", "MVA", "MVA",
               reveal_when=_SLACK),
@@ -375,6 +382,7 @@ STORAGE_UNIT: tuple[FieldSpec, ...] = (
               "first snapshot. Ignored when the state of charge is cyclic.", "MWh", "MWh", reveal_when=_SOC_FREE),
     FieldSpec("inflow", "performance", "Inflow", "Energy flowing into the store from outside, e.g. river inflow "
               "for hydro. Upload a profile on the Time Series page for hourly values.", "MW", "MW"),
+    *_harmonic_rows("storage unit"),
     *_outages(with_cf_flag=False),
 )
 
@@ -774,13 +782,15 @@ _CLEAR = {"p_nom_max", "e_nom_max", "s_nom_max", "v_nom_0", "v_nom_1", "lifetime
 _EMPTY_BY_CLASS = {"Bus": {"country", "sub_network", "unit"}, "Carrier": {"nice_name", "color", "unit"},
                    "Generator": {"process_role", "harmonic_source", "harmonic_spectrum"},
                    "Load": {"harmonic_source", "harmonic_spectrum"},
+                   "StorageUnit": {"harmonic_source", "harmonic_spectrum"},
                    "Link": {"bus2", "bus3", "bus4", "criticality_tier", "harmonic_source", "harmonic_spectrum",
                             "start_method", "ride_through_curve", "physical_connection"}}
 _CLEAR_BY_CLASS = {"GlobalConstraint": {"carrier_attribute", "carrier", "investment_period"},
                    "Generator": {"dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load", "fuel_price",
                                  "om_cost_per_run_hour", "lifetime_run_hours", "rated_mva", "sk_max_mva",
-                                 "sk_min_mva", "rx_max", "rx_min"},
+                                 "sk_min_mva", "rx_max", "rx_min", "q_max_mvar", "q_min_mvar"},
                    "Load": {"rated_mva"},
+                   "StorageUnit": {"rated_mva"},
                    "Bus": {"mwh_per_t", "product_value", "lost_production_value", "temperature_c", "pressure_bar"},
                    "Link": {"rated_mva", "flicker_step_mva", "flicker_changes_per_min",
                             "single_phase_share", "motor_kw", "i_start_pu", "restart_time_h", "max_supply_temp_c", "max_pressure_bar"}}
