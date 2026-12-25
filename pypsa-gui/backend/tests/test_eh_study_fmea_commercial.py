@@ -9,6 +9,7 @@ or a commercial value that is not a mapping — is handed to the sweep as the
 study stored it. The study's own config is never rewritten, so a later
 stage still sees the tariff.
 """
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -44,7 +45,9 @@ def _run(monkeypatch, closed, commercial):
 
     monkeypatch.setattr(ES, "_private_copy", lambda network: copy)
     monkeypatch.setattr(ES, "_closed_import_links", lambda network, pack: list(closed))
-    monkeypatch.setattr(ES, "_class_a_block", lambda *args, **kwargs: {"status": "not_established"})
+    monkeypatch.setattr(
+        ES, "_class_a_block", lambda *args, **kwargs: {"status": "not_established"}
+    )
     monkeypatch.setattr(SW, "class_b_scan", contingencies)
     monkeypatch.setattr(SW, "run_class_b_sweep", sweep)
     cfg = SolverConfig(commercial=commercial)
@@ -77,7 +80,8 @@ def _run(monkeypatch, closed, commercial):
     ],
 )
 def test_the_islanded_sweep_drops_commercial_only_when_the_closed_links_include_the_poc(
-        monkeypatch, closed, commercial, dropped):
+    monkeypatch, closed, commercial, dropped
+):
     study, copy, seen = _run(monkeypatch, closed, commercial)
     handed = seen["cfg"]
     assert seen["network"] is copy
