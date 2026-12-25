@@ -119,6 +119,7 @@ def test_the_issue_rows_are_declared():
         'library_update_available': ('unbuilt', None),  # SCU 05 PR2 (not_via_chat.d/)
         'integrated_design_result': ('unbuilt', None),  # integrated design, words (not_via_chat.d/)
         'integrated_design_goal': ('unbuilt', None),  # integrated design, goal page (not_via_chat.d/)
+        'plant_unit_size': ('unbuilt', None),  # E4-56 (not_via_chat.d/)
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
     assert {k: (e['disposition'], e['panel']) for k, e in entries.items()} == expected

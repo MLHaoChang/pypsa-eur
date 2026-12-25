@@ -13,8 +13,6 @@ def _eh_datacenter(staged: bool = False) -> dict:
 template = "eh_datacenter_staged" if staged else "eh_datacenter"
 EH_DATACENTER = _eh_datacenter()
 EH_DATACENTER_STAGED = _eh_datacenter(staged=True)
-DC_CHAIN_TEMPLATES = ("eh_datacenter", "eh_datacenter_staged")
-basis="The study chain serves the data-centre templates only."))
 template = "eh_h2_hub_staged" if staged else "eh_h2_hub"
 template = "eh_ammonia_staged"
 template = "eh_concentrator_staged"

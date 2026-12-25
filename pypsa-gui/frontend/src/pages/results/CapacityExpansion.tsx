@@ -992,6 +992,10 @@ export default function CapacityExpansion() {
         </div>
       )}
 
+      {(cost.pcs_statcom_notes ?? []).map(note => (
+        <p key={note} data-testid="pcs-statcom-note" className="text-[11px] text-muted">{note.replace(/\.$/, '')}.</p>
+      ))}
+
       {/* ── Cost KPIs ──────────────────────────────────────────── */}
       <section>
         <div className="flex items-center justify-between mb-2.5">
@@ -1087,6 +1091,13 @@ export default function CapacityExpansion() {
             hint="CAPEX-expansion across StorageUnit + Store assets only — the storage slice of total new investment. Multi-vintage assets contribute one term per build year." />
         </div>
       </section>
+
+      {(cost.ring_notes?.length ?? 0) > 0 && (
+        <section data-testid="ring-notes" className="flex flex-col gap-1 text-[11px] text-muted">
+          <h3 className="text-h3 font-semibold text-text">Sizes in rings</h3>
+          {cost.ring_notes!.map(note => <p key={note}>{note}</p>)}
+        </section>
+      )}
 
       <FuelRunHours cost={cost} />
 

@@ -250,7 +250,7 @@ def test_a_binding_cap_prices_the_marginal_switch_at_any_objective_scale(scale):
 
 # A solve stamps its own columns with or without the goal: results (*_opt),
 # the slack bus's `control` on success, `p_max_pu_includes_outages`.
-_SOLVE_STAMPS = ("control", "p_max_pu_includes_outages")
+_SOLVE_STAMPS = ("control_solved", "p_max_pu_includes_outages")
 
 
 def _frozen(n):

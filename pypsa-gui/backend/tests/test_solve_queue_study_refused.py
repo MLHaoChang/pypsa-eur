@@ -59,7 +59,7 @@ def test_dispatch_tool_call_carries_error_kind(client, seeded_identity, monkeypa
         "Dispatch Refused Study", {"hours": 24, "k": 1}
     )
 
-    session = ChatSession(model="m", owner_user_id=seeded_identity["user_id"])
+    session = ChatSession(model="m", owner_user_id=str(seeded_identity["user_id"]))
     frames, collector = [], []
 
     def run():

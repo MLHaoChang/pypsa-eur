@@ -134,6 +134,9 @@ class Hold:
     write: bool = False
     write_note: Any = None
     turn: int = 0
+    # Whether the person the call ran for may still use the project it was on;
+    # a late result is kept only then. None when nobody has to be asked.
+    may_keep: Any = None
     settled: threading.Event = field(default_factory=threading.Event)
 
 
@@ -434,6 +437,7 @@ def open_on_write_timeout(
         write=True,
         write_note=note,
         turn=_turn(session),
+        may_keep=_may_keep(session),
     )
     _share(hold)  # issue 46: before the callback, which deletes the record
     with session._lock:
@@ -441,6 +445,16 @@ def open_on_write_timeout(
     # Outside the lock: a future already done runs this in the caller's thread.
     future.add_done_callback(lambda done: _settle(session, hold, done))
     return hold
+
+
+def _may_keep(session):
+    access = session.turn_access
+    if access is None:
+        return None
+    from services.pypsa_service import PyPSAService
+
+    project = PyPSAService.get_active_context().project_uuid
+    return lambda: not access.ended(project)
 
 
 def _late_record(hold: Hold, future) -> dict:
@@ -470,7 +484,8 @@ def _settle(session, hold: Hold, future) -> None:
     the record and the drop land together, so no retry slips between them."""
     record = replaced = None
     try:
-        record = _late_record(hold, future)
+        if hold.may_keep is None or hold.may_keep():
+            record = _late_record(hold, future)
     except Exception:  # noqa: BLE001 - publishing failed; the hold still clears
         logger.exception("late result of %s not published", hold.tool)
     finally:

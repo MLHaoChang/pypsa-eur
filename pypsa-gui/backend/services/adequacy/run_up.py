@@ -412,7 +412,7 @@ def extend(inputs, repeats: int, *, earlier=None, alone: float = 0.0):
                 )
                 # The mark is no field, so ``replace`` leaves it behind.
                 certain = getattr(u, "certain_outage", False)
-                u = with_certain_outage(longer) if certain else longer
+                u = with_certain_outage(longer, certain) if certain else longer
             out.append(u)
         return tuple(out)
 

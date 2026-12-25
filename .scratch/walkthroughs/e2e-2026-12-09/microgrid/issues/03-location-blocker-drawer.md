@@ -1,6 +1,6 @@
 # 'Open here' on the 'site has no location' blocker opens a drawer titled 'Snapshot range & weightings'
 
-Status: ready-for-agent
+Status: done (rechecked 2026-12-22: the drawer is titled 'Project & site › Site coordinates')
 Severity: minor
 Area: microgrid (e2e walkthrough 2026-12-09)
 

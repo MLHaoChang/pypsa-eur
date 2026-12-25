@@ -251,6 +251,20 @@ def test_a_lines_values_are_the_projects_only_where_it_has_them(line, length, r,
     assert c["max_i_ka"]["value"] == pytest.approx(30.0 / (3**0.5 * 33.0))
 
 
+@pytest.mark.parametrize(("s_nom", "times", "said"), [(30.0, 2.0, "result"), (0.0, 1.0, "project")])
+def test_a_line_that_the_solve_sized_has_the_impedance_of_its_size(s_nom, times, said):
+    """Twice the size is half the ohms and twice the charging. Without a size today, the entered ones stay."""
+    n = hub()
+    n.add("Bus", "far", v_nom=33.0, carrier="AC")
+    n.add("Line", "ohl", bus0="dc_mv", bus1="far", x=0.4, r=0.2, b=1e-5, length=2.0, s_nom=s_nom, s_nom_extendable=True)
+    n.lines["s_nom_opt"] = 60.0
+    c = _by_pypsa(draft_campus(n).spec["campus"]["cables"])["ohl"][1]
+    assert c["max_i_ka"]["value"] == pytest.approx(60.0 / (3**0.5 * 33.0))
+    assert c["x_ohm_per_km"] == {"value": pytest.approx(0.2 / times), "source": said}
+    assert c["r_ohm_per_km"] == {"value": pytest.approx(0.1 / times), "source": said}
+    assert c["c_nf_per_km"]["value"] == pytest.approx(1e-5 * times / (2 * np.pi * 50.0) / 2.0 * 1e9)
+
+
 def test_names_are_canonical_unique_and_keep_the_project_name():
     c = draft_campus(hub()).spec["campus"]
     names = [*c["transformers"], *c["units"], *c.get("cables", {})]
