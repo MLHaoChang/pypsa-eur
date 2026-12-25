@@ -26,22 +26,34 @@ def without_owner_words(flags: Iterable[str] | None) -> str | None:
     for f in dict.fromkeys(flags or ()):
         code, _, rest = str(f).partition(":")
         if code == BUILT_WITHOUT_OWNER and rest.count(":") >= 2:
-            name, currency, cost = rest.rsplit(":", 2)      # an asset name may contain ':'
+            name, currency, cost = rest.rsplit(":", 2)  # an asset name may contain ':'
             label = name.removeprefix("campus:").replace("_", " ").replace("#", " #")
-            items.append((f"“{label}”", fmt_money_short(float(cost), currency) if cost else None))
+            items.append(
+                (f"“{label}”", fmt_money_short(float(cost), currency) if cost else None)
+            )
     if not items:
         return None
     if len(items) == 1:
         name, cost = items[0]
-        why = (f"{name} is built but has no owner set, so its purchase cost of {cost} is not in this investment case."
-               if cost else f"{name} is built but has no owner set and no purchase cost entered, so this investment "
-               "case leaves out what it cost to buy.")
+        why = (
+            f"{name} is built but has no owner set, so its purchase cost of {cost} is not in this investment case."
+            if cost
+            else f"{name} is built but has no owner set and no purchase cost entered, so this investment "
+            "case leaves out what it cost to buy."
+        )
         its = "its"
     else:
-        said = [f"{name} ({cost or 'no purchase cost entered'})" for name, cost in items[:_NAMED]]
+        said = [
+            f"{name} ({cost or 'no purchase cost entered'})"
+            for name, cost in items[:_NAMED]
+        ]
         last = f"{len(items) - _NAMED} more" if len(items) > _NAMED else said.pop()
-        why = (f"{', '.join(said)} and {last} are built but have no owner set, so their purchase costs are not in this "
-               "investment case.")
+        why = (
+            f"{', '.join(said)} and {last} are built but have no owner set, so their purchase costs are not in this "
+            "investment case."
+        )
         its = "their"
-    return (f"{why} Choose {its} owner under Commercial, Parties, Asset owners, then check {its} COD and degradation "
-            "in the finance inputs.")
+    return (
+        f"{why} Choose {its} owner under Commercial, Parties, Asset owners, then check {its} COD and degradation "
+        "in the finance inputs."
+    )

@@ -205,13 +205,18 @@ def test_an_asset_that_was_not_built_or_costs_nothing_is_not_named(reset_backend
         n.generators.loc["pv", "p_nom_max"] = 2.0
         n.generators.loc["pv", "overnight_cost"] = 1e9
 
-    n, _cfg, case = _case(change=dear)
+    n, cfg, case = _case(change=dear)
     assert n.generators.at["pv", "p_nom_opt"] < 1e-3 and _said(case) == []
+    assert _unowned_entries(n, cfg.commercial) == []
 
     def free(n):
         n.generators.loc["pv", "overnight_cost"] = 0.0
 
-    assert _said(_case(change=free)[2]) == []
+    n, cfg, case = _case(change=free)
+    assert _said(case) == [] and _unowned_entries(n, cfg.commercial) == []
+    # A part's lifetime or upkeep share is no price.
+    n.generators.loc["pv", ["inv_stack_lifetime", "inv_stack_fom_share"]] = [10.0, 0.5]
+    assert _unowned_entries(n, cfg.commercial) == []
 
 
 @pytest.mark.live_solve
