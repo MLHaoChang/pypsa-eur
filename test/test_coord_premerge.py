@@ -68,12 +68,15 @@ GREEN = [
     ("completed", "success", "Unit"),
     ("completed", "skipped", "Docs"),
     ("completed", "success", "Changes"),
-    ("completed", "success", "GUI backend (not run: no file in its filter changed)"),
+    ("completed", "success", "GUI backend (affected tests only)"),
     ("completed", "skipped", "GUI frontend"),
 ]
 WORKFLOWS_DONE = [("Test", "completed", "success"), ("CodeQL", "completed", "success")]
 # Required GK/UX reviews are tested on their own below; elsewhere they are waived.
-WAIVE_REVIEWS = "GK: fixture; UX: fixture"
+MEMBER = {"head": {"ref": "claude/x", "repo": {"full_name": "MLHaoChang/pypsa-eur"}}}
+# Every check passed, but only a batch PR can be merged (batch_check.py).
+READY = 3
+WAIVE_REVIEWS = "GK: fixture; UX: fixture; SECOND PASS: fixture"
 
 
 def run(
@@ -85,13 +88,17 @@ def run(
     login="mlhaochang",
     branch="claude/feature",
     workflows=WORKFLOWS_DONE,
+    pr=MEMBER,
     script=SCRIPT,
+    args=("7",),
     **env,
 ):
     """Run premerge.sh against a fake gh (check runs, workflow runs, comments)."""
     # The fake gh answers `workflows` for the actions/runs call, `comments`
     # (bodies) for the PR comments call and `runs` for everything else.
     env.setdefault("PREMERGE_WAIVE", WAIVE_REVIEWS)
+    # Judge by these scripts, not by master's: the fixture's master has none.
+    env.setdefault("PREMERGE_SCRIPTS", str(Path(script).parent))
     bin_dir = clone.parent / "bin"
     bin_dir.mkdir(exist_ok=True)
     if with_gh:
@@ -109,6 +116,9 @@ def run(
             f"#!{sys.executable}\n"
             "import sys\n"
             f"notes = {notes!r}\n"
+            "if sys.argv[2:] == ['repos/MLHaoChang/pypsa-eur/pulls/7']:\n"
+            f"    sys.stdout.write({json.dumps(pr)!r})\n"
+            f"    sys.exit({gh_exit})\n"
             "comments = notes is not None and any('/comments?' in a for a in sys.argv)\n"
             "wf = any('/actions/runs' in a for a in sys.argv)\n"
             f"out = {wf_rows!r} if wf else notes if comments else {rows!r}\n"
@@ -131,11 +141,12 @@ def run(
             "sort",
             "mktemp",
             "dirname",
+            "python3",
         ):
             (bin_dir / tool).symlink_to(shutil.which(tool))
         path = str(bin_dir)
     return subprocess.run(
-        ["bash", str(script), "7"],
+        ["bash", str(script), *args],
         cwd=clone,
         capture_output=True,
         text=True,
@@ -148,10 +159,10 @@ def test_clean_no_overlap(repos):
     commit(remote, {"b.py": "b2\n"}, "master moves")
     head = publish_pr(remote, {"a.py": "a2\n"})
     res = run(clone)
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert f"head:       {head}" in res.stdout
     assert "behind:     1 merge(s)" in res.stdout
-    assert "RESULT: ok to merge" in res.stdout
+    assert "RESULT: ready for batch" in res.stdout
 
 
 def test_docs_only_overlap_passes(repos):
@@ -159,7 +170,7 @@ def test_docs_only_overlap_passes(repos):
     commit(remote, {"docs/superpowers/OPEN-ITEMS.md": "x\ny\n"}, "master docs")
     publish_pr(remote, {"docs/superpowers/OPEN-ITEMS.md": "w\nx\n"})
     res = run(clone)
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "docs-only  docs/superpowers/OPEN-ITEMS.md" in res.stdout
 
 
@@ -197,7 +208,7 @@ def overlapping_module(repos, tests=True):
 def test_tested_code_overlap_is_waived(repos, tmp_path):
     clone = overlapping_module(repos)
     res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, 0))
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "waived      code overlap (1 file(s))" in res.stdout
     assert "tests/test_calc.py" in res.stdout.split("waived      code overlap")[1]
 
@@ -240,7 +251,7 @@ def test_frontend_overlap_runs_vitest(repos, tmp_path):
     res = run(
         clone, PREMERGE_PYTHON=fake_python(tmp_path, 0), PREMERGE_VITEST=str(vitest)
     )
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "vitest src/components/Card.test.tsx" in res.stdout
     assert "waived      code overlap" in res.stdout
 
@@ -251,7 +262,7 @@ def test_identical_overlap_passes(repos):
     commit(remote, {"a.py": "a\nfix\n", "b.py": "b2\n"}, "master fix")
     publish_pr(remote, {"a.py": "a\nfix\n"}, "cherry-pick of the fix")
     res = run(clone)
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "identical  a.py" in res.stdout
 
 
@@ -279,15 +290,30 @@ def test_route_change_runs_semantic_tests(repos, tmp_path, code, verdict):
     res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, code))
     assert f"semantic tests: {verdict}" in res.stdout, res.stdout + res.stderr
     assert "test_chat_tools_argshape.py" in res.stdout
-    assert res.returncode == code
+    assert res.returncode == (READY if code == 0 else 1)
     assert git(clone, "worktree", "list").count("\n") == 0
+
+
+def test_a_route_file_moved_away_still_runs_the_semantic_tests(repos, tmp_path):
+    remote, clone = repos
+    old = "pypsa-gui/backend/routers/x.py"
+    commit(remote, {old: "line\n" * 20}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    git(remote, "checkout", "-q", "pr")
+    (remote / "docs").mkdir(exist_ok=True)
+    git(remote, "mv", old, "docs/x.py")
+    git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "move"))
+    git(remote, "checkout", "-q", "master")
+    res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, 1))
+    assert "semantic tests: FAIL" in res.stdout, res.stdout + res.stderr
+    assert res.returncode == 1
 
 
 def test_unrelated_change_skips_semantic_tests(repos, tmp_path):
     remote, clone = repos
     publish_pr(remote, {"a.py": "a2\n"})
     res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, 1))
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "not needed" in res.stdout
 
 
@@ -303,7 +329,7 @@ def test_acl_and_mcp_changes_run_all_six_semantic_tests(repos, tmp_path, path):
     remote, clone = repos
     publish_pr(remote, {path: "x\n"})
     res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, 0))
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     for test in (
         "test_project_acl.py",
         "test_project_route_acl_policy.py",
@@ -333,7 +359,7 @@ def test_assurance_contract_inputs_run_the_contract_snapshot_test(
     remote, clone = repos
     publish_pr(remote, {path: "x\n"})
     res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, 0))
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "test_assurance_contracts.py" in res.stdout
 
 
@@ -341,7 +367,7 @@ def test_assurance_neighbours_skip_the_semantic_tests(repos, tmp_path):
     remote, clone = repos
     publish_pr(remote, {"pypsa-gui/backend/harness/assurance_coverage.py": "x\n"})
     res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, 1))
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "test_assurance_contracts.py" not in res.stdout
 
 
@@ -368,7 +394,7 @@ def test_catalogue_change_checks_the_inventory_and_the_tool_list_vitests(
         PREMERGE_PYTHON=fake_python(tmp_path, 0),
         PREMERGE_VITEST=fake_vitest(tmp_path, 0),
     )
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "smoke/assistant_inventory.py --check" in res.stdout
     assert "inventory: pass" in res.stdout
     assert (
@@ -415,7 +441,7 @@ def test_register_overlap_is_decided_by_the_register_check(
     clone = overlapping_register(repos)
     res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, code))
     out = res.stdout + res.stderr
-    assert res.returncode == verdict, out
+    assert res.returncode == (READY if verdict == 0 else 1), out
     assert f"register   {REG}" in res.stdout
     assert "build_register.py --root . --master abc" in res.stdout
     if code == 0:
@@ -460,7 +486,7 @@ def test_a_kind_fragment_runs_the_manifest_tests(repos, tmp_path):
         PREMERGE_PYTHON=fake_python(tmp_path, 0),
         PREMERGE_VITEST=fake_vitest(tmp_path, 0),
     )
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert (
         "test_tool_error_kind_manifest.py" in res.stdout
         and "test_json_fragments.py" in res.stdout
@@ -472,7 +498,7 @@ def test_green_checks_are_counted(repos):
     remote, clone = repos
     publish_pr(remote, {"a.py": "a2\n"})
     res = run(clone)
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "5 check run(s)" in res.stdout
     assert "all success or skipped" in res.stdout
 
@@ -566,7 +592,7 @@ def test_a_labelled_head_is_untested_not_missing_checks(repos, rows):
 @pytest.mark.parametrize("cut", [CUT_EARLY, CUT_LATE], ids=["early", "late"])
 def test_taking_the_label_off_clears_a_cut_run(repos, cut):
     code, out = judge(repos, [*cut, *SKIPPED_RUN, *real_run("success", 101)])
-    assert code == 0 and UNTESTED not in out, out
+    assert code == READY and UNTESTED not in out, out
 
 
 def test_red_then_skipped_stays_red(repos):
@@ -576,7 +602,7 @@ def test_red_then_skipped_stays_red(repos):
 
 def test_green_then_skipped_stays_green(repos):
     code, out = judge(repos, [*real_run("success"), *SKIPPED_RUN])
-    assert code == 0 and UNTESTED not in out, out
+    assert code == READY and UNTESTED not in out, out
 
 
 def test_a_run_ended_by_the_label_reads_untested_not_failed(repos):
@@ -594,7 +620,7 @@ def test_taking_the_label_off_can_go_green(repos):
     # First run ended by the label, then a full run after it came off.
     rows = [*real_run("cancelled"), *SKIPPED_RUN, *real_run("success", 101)]
     code, out = judge(repos, rows)
-    assert code == 0 and UNTESTED not in out, out
+    assert code == READY and UNTESTED not in out, out
 
 
 def test_a_cancelled_run_without_a_label_skip_still_blocks(repos):
@@ -675,7 +701,7 @@ def test_completed_workflows_pass(repos):
     remote, clone = repos
     publish_pr(remote, {"a.py": "a2\n"})
     res = run(clone)
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "all completed" in res.stdout
 
 
@@ -684,6 +710,7 @@ def test_completed_workflows_pass(repos):
     [
         ("pypsa-gui/backend/services/x.py", "GK"),
         ("gridspine/x.py", "GK"),
+        ("pypsa-gui/frontend/scripts/smoke-x.mjs", "GK"),
         ("pypsa-gui/frontend/src/X.tsx", "UX"),
     ],
 )
@@ -702,9 +729,11 @@ def test_a_required_review_without_an_ok_blocks(repos, path, who):
 def test_a_current_ok_holds_the_required_review(repos):
     remote, clone = repos
     head = publish_pr(remote, {"gridspine/x.py": "x\n"})
-    res = run(clone, comments=[f"GK OK @{head}: checked"], PREMERGE_WAIVE="")
-    assert res.returncode == 0, res.stdout + res.stderr
+    oks = [f"GK OK @{head}: checked", f"SECOND PASS OK @{head}: checked"]
+    res = run(clone, comments=oks, PREMERGE_WAIVE="")
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "GK required (e.g. gridspine/x.py): held" in res.stdout
+    assert "SECOND PASS required (e.g. gridspine/x.py): held" in res.stdout
 
 
 @pytest.mark.parametrize("who", ["SECOND PASS", "SECURITY"])
@@ -716,7 +745,7 @@ def test_a_not_ok_from_the_other_two_reviewers_blocks(repos, who):
     assert res.returncode == 1, res.stdout + res.stderr
     assert f"{who} NOT OK" in res.stdout.split("RESULT: blocked")[1]
     res = run(clone, comments=[no, ok])
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
 
 
 @pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
@@ -728,7 +757,7 @@ def test_an_ok_from_the_other_two_reviewers_must_be_on_the_head(
     old = publish_pr(remote, {"docs/x.md": "x\n"})
     head = publish_pr(remote, {"docs/x.md": "y\n"})
     kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
-    kw = kw if template else {}
+    kw = kw if template else {"PREMERGE_WAIVE": ""}
     stale, no = f"{who} OK @{old}: fine", f"{who} NOT OK @{head}: fix it"
     # A later OK on an older commit does not clear a NOT OK on the head.
     for comments in ([stale], [no, stale]):
@@ -736,7 +765,7 @@ def test_an_ok_from_the_other_two_reviewers_must_be_on_the_head(
         assert res.returncode == 1, res.stdout + res.stderr
         assert f"{who} OK" in res.stdout.split("RESULT: blocked")[1]
     res = run(clone, comments=[no, f"{who} OK @{head}: fine"], **kw)
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == (0 if template else READY), res.stdout + res.stderr
 
 
 @pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
@@ -765,7 +794,7 @@ def test_a_not_ok_that_does_not_parse_blocks_until_an_ok(
     assert "SECURITY NOT OK" in res.stdout.split("RESULT: blocked")[1]
     assert f"unreadable NOT OK by mlhaochang: {line[:80]}" in res.stderr
     res = run(clone, comments=[line, f"SECURITY OK @{head}: fine"], **kw)
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == (0 if template else READY), res.stdout + res.stderr
 
 
 @pytest.mark.parametrize(
@@ -781,7 +810,7 @@ def test_a_comment_that_is_no_verdict_does_not_block(repos, body):
     remote, clone = repos
     head = publish_pr(remote, {"docs/x.md": "x\n"})
     res = run(clone, comments=[body.format(sha=head)])
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
 
 
 def test_a_not_ok_on_the_second_page_of_comments_blocks(repos):
@@ -796,25 +825,50 @@ def test_a_not_ok_on_the_second_page_of_comments_blocks(repos):
 def test_a_waiver_is_printed_and_passes(repos):
     remote, clone = repos
     publish_pr(remote, {"pypsa-gui/backend/services/x.py": "x\n"})
-    res = run(clone, comments=[], PREMERGE_WAIVE="GK: owner waived")
-    assert res.returncode == 0, res.stdout + res.stderr
+    res = run(clone, comments=[], PREMERGE_WAIVE="GK: owner waived; SECOND PASS: too")
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "WAIVED: owner waived" in res.stdout
 
 
 @pytest.mark.parametrize(
     "path",
-    [
-        "scripts/coord/x.sh",
-        "pypsa-gui/backend/tests/test_x.py",
-        "pypsa-gui/frontend/src/X.test.tsx",
-        "doc/x.md",
-    ],
+    ["doc/x.md", ".scratch/x/test_x.md"],
 )
-def test_coord_scripts_tests_and_docs_need_no_review(repos, path):
+def test_docs_need_no_review(repos, path):
     remote, clone = repos
     publish_pr(remote, {path: "x\n"})
     res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "required (e.g." not in res.stdout, res.stdout
+
+
+@pytest.mark.parametrize("which", ["live", "template"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pypsa-gui/backend/tests/test_x.py",
+        "pypsa-gui/frontend/src/X.test.tsx",
+        "pixi.lock",
+    ],
+)
+def test_tests_alone_need_a_gk_ok(repos, request, path, which):
+    """Owner decision TEST-REVIEW-1."""
+    remote, clone = repos
+    script, env = SCRIPT, {"PREMERGE_WAIVE": ""}
+    if which == "template":
+        script = request.getfixturevalue("template_script")
+        env["PREMERGE_REVIEWER_LOGINS"] = "mlhaochang"
+        text = script.read_text()
+        assert text.count("\nbatches_only=0\n") == 1
+        script.write_text(text.replace("\nbatches_only=0\n", "\nbatches_only=1\n"))
+    head = publish_pr(remote, {path: "x\n"})
+    res = run(clone, comments=[], script=script, **env)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert f"GK required (e.g. {path}): no current" in res.stdout, res.stdout
+    assert "SECOND PASS required" not in res.stdout
+    ok = [f"GK OK @{head}: checked"]
+    res = run(clone, comments=ok, script=script, **env)
+    assert res.returncode == READY, res.stdout + res.stderr
 
 
 def test_an_ok_goes_stale_when_a_commit_changes_only_ungated_files(repos):
@@ -941,6 +995,14 @@ def refused(clone, old, **kw):
     return under.split("GK required")[0]
 
 
+def stale_second_pass(clone, old):
+    """What premerge prints for a SECOND PASS OK on ``old``, which must be stale."""
+    res = run(clone, comments=[f"SECOND PASS OK @{old}: checked"])
+    start = f"SECOND PASS OK @{old}: stale: review only:\n"
+    assert start in res.stdout, res.stdout + res.stderr
+    return res.stdout.split(start)[1].split("GK required")[0]
+
+
 def test_hand_work_in_a_merge_names_the_files(repos):
     remote, clone = repos
     old = publish_pr(remote, {"gridspine/x.py": "x\n"})
@@ -1013,7 +1075,42 @@ def test_a_gate_file_pr_carries_no_more_than_master_merges(repos, how):
     else:
         batch_of(remote, "claude/batch-a", {"other.py": "o\n"})
         merge_into_pr(remote, "claude/batch-a")
-    assert "gate-file PR" in refused(clone, old)
+    assert "needs the OK on the exact head" in ok_line(clone, old)
+    assert "gate-file PR" in stale_second_pass(clone, old)
+
+
+def test_a_file_that_is_a_gate_file_by_its_contents_carries_no_notes(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"pixi.toml": '[tasks]\nt = "pytest"\n'})
+    publish_pr(remote, NOTES, "notes")
+    assert "gate-file PR" in stale_second_pass(clone, old)
+
+
+def test_an_ordinary_change_of_a_partly_gated_file_carries_over_notes(repos):
+    remote, clone = repos
+    commit(remote, {"pixi.toml": "[dependencies]\n"}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    old = publish_pr(remote, {"pixi.toml": '[dependencies]\nnumpy = "*"\n'})
+    publish_pr(remote, NOTES, "notes")
+    assert "carries (notes under .scratch/)" in ok_line(clone, old)
+
+
+def test_a_gate_list_that_cannot_be_read_is_no_carry(repos, tmp_path):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    head = publish_pr(remote, NOTES, "notes")
+    git(clone, "fetch", "-q", "origin", "refs/pull/7/head")
+    shutil.copy(SCRIPT.parent / "carries.py", tmp_path)  # without gate_files.py
+    for folder, code in ((SCRIPT.parent, 0), (tmp_path, 2)):
+        command = [sys.executable, "-I", str(folder / "carries.py")]
+        res = subprocess.run(
+            [*command, old, head, "origin/master"],
+            cwd=clone,
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == code, res.stdout + res.stderr
+    assert "not decided: gate_files.py" in res.stdout
 
 
 WAIT = "waits for batch claude/batch-a to land"
@@ -1029,7 +1126,8 @@ def approved_pr_merging_a_batch(remote):
 
 def gate(clone, old, **kw):
     """(exit status, output) with the GK review required and not waived."""
-    res = run(clone, comments=[f"GK OK @{old}: checked"], PREMERGE_WAIVE="", **kw)
+    kw = {"PREMERGE_WAIVE": "SECOND PASS: fixture"} | kw
+    res = run(clone, comments=[f"GK OK @{old}: checked"], **kw)
     return res.returncode, res.stdout + res.stderr
 
 
@@ -1052,7 +1150,7 @@ def test_a_batch_merge_waits_until_the_batch_is_on_master(
     assert WAIT in out.split("RESULT: blocked")[1]
     land(remote, "claude/batch-a")
     status, out = gate(clone, old, **kw)
-    assert status == 0, out
+    assert status == (0 if template else READY), out
     assert f"GK OK @{old}: carries (clean master merge)" in out
     assert "waits for" not in out
 
@@ -1120,7 +1218,8 @@ def test_on_a_batch_pr_a_batch_merge_carries_no_ok(repos, template_script, templ
     merge_into_pr(remote, "master")
     publish_pr(remote, NOTES, "notes")
     status, out = gate(clone, old, **kw)
-    assert status == 0 and f"GK OK @{old}: carries" in out, out
+    assert status == (0 if template else READY), out
+    assert f"GK OK @{old}: carries" in out, out
     batch_of(remote, "claude/batch-a", {"other.py": "o\n"})
     merge_into_pr(remote, "claude/batch-a")
     status, out = gate(clone, old, **kw)
@@ -1173,7 +1272,7 @@ def test_a_current_ok_does_not_remove_the_wait(repos, template_script, template)
     assert WAIT in out.split("RESULT: blocked")[1]
     land(remote, "claude/batch-a")
     status, out = gate(clone, head, **kw)
-    assert status == 0, out
+    assert status == (0 if template else READY), out
     assert "waits for" not in out
 
 
@@ -1191,7 +1290,7 @@ def test_a_batch_pr_on_top_of_another_batch_does_not_wait(repos):
     head = fixed_and_approved(remote)
     git(remote, "branch", "claude/batch-top", head)
     status, out = gate(clone, head, branch="claude/batch-top")
-    assert status == 0, out
+    assert status == READY, out
     assert "waits for" not in out
 
 
@@ -1231,7 +1330,7 @@ def test_stacked_work_under_a_current_ok_is_no_wait(repos):
     batch_of(remote, "claude/other", {"other.py": "o\n"})
     head = merge_into_pr(remote, "claude/other")
     status, out = gate(clone, head)
-    assert status == 0, out
+    assert status == READY, out
 
 
 @pytest.mark.parametrize("mode", ["symlink", "executable"])
@@ -1293,7 +1392,161 @@ def test_a_gate_file_moved_away_still_makes_a_gate_file_pr(repos):
     git(remote, "mv", "scripts/coord/x.sh", "x.sh")
     old = publish_pr(remote, {}, "move it out")
     publish_pr(remote, NOTES, "notes")
-    assert "gate-file PR" in refused(clone, old)
+    assert "needs the OK on the exact head" in ok_line(clone, old)
+    assert "gate-file PR" in stale_second_pass(clone, old)
+
+
+def with_two_merge_bases(remote):
+    """Two branches the PR and master both merged, each with a gate file."""
+    for name, code in (("a", "a.py"), ("b", "b.py")):
+        files = {code: f"{name}1\n{name}2\n", f"scripts/coord/{name}.sh": "x\n"}
+        batch_of(remote, f"claude/batch-{name}", files)
+        merge_into_pr(remote, f"claude/batch-{name}")
+    for name in "ab":
+        land(remote, f"claude/batch-{name}")
+    head = publish_pr(remote, {"a.py": "a1\npr\n", "b.py": "b1\npr\n"})
+    bases = git(remote, "merge-base", "--all", "master", head).split()
+    assert len(bases) == 2
+    return head
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_a_head_that_holds_all_of_master_is_compared_with_master(
+    repos, template_script, template
+):
+    remote, clone = repos
+    head = with_two_merge_bases(remote)
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    status, out = gate(clone, head, **(kw if template else {}))
+    assert status == (0 if template else READY), out
+    assert "compared:   with master itself" in out
+    assert "several merge bases" not in out
+    overlap = out.split("since merge-base\n")[2].split("\n\n")[0]
+    assert overlap == "none"
+    assert "scripts/coord" not in out.split("== reviewer verdicts")[1]
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_several_merge_bases_are_compared_with_what_the_merge_changes(
+    repos, template_script, template
+):
+    """Both sides of the diff count: the names are the same with either base."""
+    remote, clone = repos
+    text = "".join(f"{n}\n" for n in range(30))
+    commit(remote, {"gridspine/f.py": text}, "f")
+    git(remote, "branch", "-f", "pr", "master")
+    for name in "ab":
+        files = (
+            {"gridspine/f.py": f"check\n{text}"} if name == "a" else {"b2.py": "b\n"}
+        )
+        batch_of(remote, f"claude/batch-{name}", files)
+        merge_into_pr(remote, f"claude/batch-{name}")
+    head = publish_pr(remote, {"gridspine/f.py": text.replace("25\n", "pr\n")})
+    for name in "ab":
+        land(remote, f"claude/batch-{name}")
+    master = commit(remote, {"c.txt": "c\n"}, "master moves on")
+    assert len(git(remote, "merge-base", "--all", "master", head).split()) == 2
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    out = run(clone, comments=[], PREMERGE_WAIVE="", **(kw if template else {})).stdout
+    old, new = out.split("several merge bases: read git diff ")[1].split()[:2]
+    assert old == master
+    removed = git(clone, "diff", "-U0", old, new, "--", "gridspine/f.py").split("\n")
+    assert [x for x in removed if x[0] == "-" and x[:3] != "---"] == ["-check", "-25"]
+    assert git(clone, "diff", "--name-only", old, new) == "gridspine/f.py"
+
+
+def test_with_several_merge_bases_what_master_has_is_not_the_pr_s_change(repos):
+    remote, clone = repos
+    head = with_two_merge_bases(remote)
+    commit(remote, {"c.txt": "c\n"}, "master moves on")
+    _, out = gate(clone, head)
+    assert "several merge bases: read git diff" in out
+    assert "SECURITY required" not in out
+    assert "not needed (no live coordination file changed)" in out
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_several_merge_bases_and_a_conflict_block_a_member_too(
+    repos, template_script, template
+):
+    remote, clone = repos
+    head = with_two_merge_bases(remote)
+    commit(remote, {"a.py": "new\na2\n"}, "master moves on")
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    status, out = gate(clone, head, **(kw if template else {}))
+    assert status == 1 and "code       a.py" in out, out
+    assert "several merge bases and no clean merge" in out.split("RESULT")[1]
+    # A batch asks only for the member's reviews, and there no conflict is looked for.
+    kw = {"PREMERGE_WAIVE": ""} | (kw if template else {})
+    notes = [f"{who} OK @{head}: checked" for who in ("GK", "SECOND PASS", "SECURITY")]
+    res = run(clone, comments=notes, args=("--verdicts", "7"), **kw)
+    assert "== conflicts" not in res.stdout
+    assert res.returncode == 1 and "several merge bases and no" in res.stdout, (
+        res.stdout
+    )
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_merge_rules_come_from_master_not_from_the_checkout(
+    repos, template_script, template
+):
+    remote, clone = repos
+    commit(remote, {"a.py": "master\n"}, "master moves on")
+    publish_pr(remote, {"a.py": "pr\n"})
+    (clone / ".gitattributes").write_text("*.py merge=union\n")
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    res = run(clone, **(kw if template else {}))
+    assert "CONFLICT:\n  a.py" in res.stdout, res.stdout + res.stderr
+    assert res.returncode == 1
+
+
+def with_a_submodule(remote, clone):
+    """Master holds a submodule that .gitmodules asks git to leave out of a diff."""
+    text = '[submodule "sub"]\n\tpath = sub\n\turl = ./x\n\tignore = all\n'
+    (remote / ".gitmodules").write_text(text)
+    move_the_submodule(remote, "1" * 40)
+    git(remote, "branch", "-f", "pr", "master")
+    git(clone, "pull", "-q")
+
+
+def move_the_submodule(remote, sha):
+    git(remote, "add", ".gitmodules")
+    git(remote, "update-index", "--add", "--cacheinfo", f"160000,{sha},sub")
+    git(remote, "commit", "-q", "-m", "submodule")
+    return git(remote, "rev-parse", "HEAD")
+
+
+def test_a_submodule_counts_whatever_gitmodules_says(repos):
+    remote, clone = repos
+    with_a_submodule(remote, clone)
+    git(remote, "checkout", "-q", "pr")
+    head = move_the_submodule(remote, "2" * 40)
+    git(remote, "update-ref", "refs/pull/7/head", head)
+    git(remote, "checkout", "-q", "master")
+    move_the_submodule(remote, "3" * 40)
+    out = run(clone, comments=[], PREMERGE_WAIVE="").stdout
+    assert "code       sub" in out, out
+    assert "SECOND PASS required (e.g. sub)" in out
+
+
+def test_an_ok_does_not_carry_over_a_moved_submodule(repos):
+    remote, clone = repos
+    with_a_submodule(remote, clone)
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    git(remote, "checkout", "-q", "pr")
+    git(remote, "update-ref", "refs/pull/7/head", move_the_submodule(remote, "2" * 40))
+    git(remote, "checkout", "-q", "master")
+    assert "submodule" in refused(clone, old)
+
+
+def test_what_the_head_itself_changes_still_asks_for_its_reviews(repos):
+    remote, clone = repos
+    with_two_merge_bases(remote)
+    head = publish_pr(remote, {"scripts/coord/a.sh": "y\n"})
+    status, out = gate(clone, head)
+    assert "compared:   with master itself" in out
+    assert "SECURITY required (e.g. scripts/coord/a.sh)" in out
+    assert status == 1, out
 
 
 def test_a_merge_of_two_batches_at_once_is_named(repos):
@@ -1385,8 +1638,239 @@ def test_a_backend_suite_that_did_not_run_is_no_pass(repos, rows, ok):
     remote, clone = repos
     publish_pr(remote, {"a.py": "a2\n"})
     res = run(clone, runs=GREEN[:3] + GREEN[4:] + rows)
-    assert (res.returncode == 0) is ok, res.stdout + res.stderr
+    assert (res.returncode == READY) is ok, res.stdout + res.stderr
     assert ("not created yet: GUI backend" in res.stdout) is not ok
+
+
+def test_a_kind_that_cannot_be_read_blocks(repos):
+    remote, clone = repos
+    publish_pr(remote, {"docs/x.md": "x\n"})
+    res = run(clone, pr={"head": None})
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "batch or member: not read" in res.stdout.split("RESULT: blocked")[1]
+
+
+def test_a_head_other_than_the_expected_one_blocks(repos):
+    remote, clone = repos
+    head = publish_pr(remote, {"a.py": "a2\n"})
+    assert run(clone, PREMERGE_EXPECT_HEAD=head).returncode == READY
+    res = run(clone, PREMERGE_EXPECT_HEAD="0" * 40)
+    assert res.returncode == 1
+    assert "the head is not the expected one" in res.stdout
+
+
+GATE_FILES = [
+    ".github/workflows/test_x.yaml",
+    ".github/scripts/guard.py",
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".mcp.json",
+    ".claude/hooks/guard.sh",
+    ".claude/hooks/test-guard.sh",
+    "templates/agent-coordination/files/dot-claude/settings.json",
+    "templates/agent-coordination/files/dot-claude/hooks/guard.sh",
+    "templates/agent-coordination/files/dot-github/workflows/x.yaml",
+    "templates/agent-coordination/files/dot-github/scripts/guard.py",
+    "templates/agent-coordination/files/scripts/coord/premerge.sh",
+    "scripts/coord/premerge.sh",
+    "scripts/coord/ci_required.py",
+    "scripts/coord/verdicts.py",
+    "scripts/coord/batch_check.py",
+    "scripts/coord/gate_files.py",
+    "scripts/coord/affected-tests.py",
+    "scripts/coord/waivers.conf",
+    "scripts/coord/test_helper.py",
+    "scripts/coord/tests/conftest.py",
+    ".gitattributes",
+    "pypsa-gui/backend/pytest.ini",
+    "pypsa-gui/backend/tests/conftest.py",
+    "pypsa-gui/backend/tests/_shard.py",
+    "pypsa-gui/backend/tests/run_qa_drivers.py",
+    "pypsa-gui/backend/tools/check_shards.py",
+    "pypsa-gui/frontend/scripts/template-journeys.mjs",
+    "pypsa-gui/frontend/scripts/template-journeys-lib.mjs",
+    "pypsa-gui/frontend/scripts/template-journeys-skips.mjs",
+    "pypsa-gui/frontend/scripts/template-journeys-risk.mjs",
+    "pytest.toml",
+    "test/.pytest.toml",
+    "test/.pytest.ini",
+    "tox.ini",
+    "tests/gridspine/setup.cfg",
+    "pypsa-gui/frontend/vite.config.ts",
+    "pypsa-gui/frontend/vitest.config.mts",
+    "pypsa-gui/frontend/vitest.setup.ts",
+    "pypsa-gui/frontend/vitest.workspace.ts",
+    "scripts/coord/umlaut-\u00e4.py",
+    "AGENTS.md",
+    "pypsa-gui/AGENTS.md",
+    ".claude/CLAUDE.md",
+    "docs/CLAUDE.md",
+    ".claude/agents/x.md",
+    ".claude/skills/steward/SKILL.md",
+    ".claude/skills/coordinator/SKILL.md",
+    ".pixi/config.toml",
+    "pypsa-gui/frontend/.npmrc",
+    "pypsa-gui/frontend/tsconfig.json",
+    "pypsa-gui/frontend/scripts/smoke-guided.mjs",
+    "pypsa-gui/backend/tools/run_pilot_evaluation.py",
+    "sitecustomize.py",
+    "tests/usercustomize.py",
+    "pypsa-gui/backend/x.pth",
+    "templates/agent-coordination/files/dot-claude/skills/steward/SKILL.md",
+]
+
+
+@pytest.mark.parametrize("path", GATE_FILES)
+def test_a_gate_file_needs_gk_and_security(repos, path):
+    # GATE-FILES-1: named one by one, the files of the rule itself among them.
+    remote, clone = repos
+    head = publish_pr(remote, {path: "x\n"})
+    gk, security = f"GK OK @{head}: checked", f"SECURITY OK @{head}: checked"
+    second = f"SECOND PASS OK @{head}: checked"  # the scripts among them are code
+    for comments, missing in [
+        ([], ["GK", "SECURITY"]),
+        ([gk], ["SECURITY"]),
+        ([security], ["GK"]),
+        ([gk, security], []),
+    ]:
+        # A waiver does not help.
+        env = {
+            "PREMERGE_WAIVE": "GK: no; SECURITY: no",
+            "PREMERGE_TEMPLATE_SYNC": "skip",
+        }
+        res = run(clone, comments=[*comments, second], **env)
+        assert (res.returncode == READY) is (not missing), res.stdout
+        for who in ("GK", "SECURITY"):
+            assert (f"{who} OK missing" in res.stdout) is (who in missing)
+
+
+def test_a_second_pass_waiver_does_not_help_on_a_gate_file(repos):
+    remote, clone = repos
+    head = publish_pr(remote, {"scripts/coord/x.py": "x\n"})
+    held = [f"GK OK @{head}: a", f"SECURITY OK @{head}: b"]
+    env = {"PREMERGE_WAIVE": "SECOND PASS: no", "PREMERGE_TEMPLATE_SYNC": "skip"}
+    res = run(clone, comments=held, **env)
+    assert res.returncode == 1
+    assert "SECOND PASS OK missing" in res.stdout
+    res = run(clone, comments=[*held, f"SECOND PASS OK @{head}: c"], **env)
+    assert res.returncode == READY, res.stdout
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["gridspine/x.py", "pypsa-gui/frontend/src/A.tsx", "pypsa-gui/backend/m.py"],
+)
+def test_code_needs_a_second_pass(repos, path):
+    remote, clone = repos
+    head = publish_pr(remote, {path: "x\n"})
+    waive = "GK: fixture; UX: fixture"
+    res = run(clone, comments=[], PREMERGE_WAIVE=waive)
+    assert res.returncode == 1
+    assert f"SECOND PASS required (e.g. {path}): no current" in res.stdout
+    ok = [f"SECOND PASS OK @{head}: checked"]
+    assert run(clone, comments=ok, PREMERGE_WAIVE=waive).returncode == READY
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["tests/gridspine/x.py", "pypsa-gui/frontend/src/A.test.tsx", "docs/x.md"],
+)
+def test_tests_and_docs_need_no_second_pass(repos, path):
+    remote, clone = repos
+    head = publish_pr(remote, {path: "x\n"})
+    res = run(clone, comments=[f"GK OK @{head}: checked"], PREMERGE_WAIVE="")
+    assert res.returncode == READY, res.stdout
+
+
+@pytest.mark.parametrize("change", ["delete", "move"])
+@pytest.mark.parametrize(
+    "gate",
+    [
+        "scripts/coord/premerge.sh",
+        ".github/workflows/x.yaml",
+        ".claude/hooks/x.sh",
+        "pixi.toml",
+    ],
+)
+def test_a_gate_file_that_goes_away_needs_gk_and_security(repos, gate, change):
+    remote, clone = repos
+    text = "[tasks]\na = 'b'\n" if gate == "pixi.toml" else "line\n" * 20
+    commit(remote, {gate: text}, "gate")
+    git(remote, "branch", "-f", "pr", "master")
+    git(remote, "checkout", "-q", "pr")
+    if change == "delete":
+        git(remote, "rm", "-q", gate)
+    else:
+        (remote / "docs").mkdir(exist_ok=True)
+        git(remote, "mv", gate, "docs/old.sh")
+    head = commit(remote, {}, change)
+    git(remote, "update-ref", "refs/pull/7/head", head)
+    git(remote, "checkout", "-q", "master")
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    reasons = res.stdout.split("RESULT: blocked")[1]
+    assert "GK OK missing" in reasons and "SECURITY OK missing" in reasons, res.stdout
+
+
+@pytest.mark.parametrize("later", ["gate", "docs", "master"])
+def test_an_ok_for_a_gate_file_holds_only_on_the_exact_head(repos, later):
+    remote, clone = repos
+    old = publish_pr(remote, {"scripts/coord/x.sh": "x\n"})
+    if later == "master":
+        commit(remote, {"b.py": "b2\n"}, "master moves")
+        git(remote, "checkout", "-q", "pr")
+        git(remote, "merge", "-q", "--no-edit", "master")
+        git(remote, "update-ref", "refs/pull/7/head", "HEAD")
+        git(remote, "checkout", "-q", "master")
+    else:
+        path = "scripts/coord/x.sh" if later == "gate" else "docs/x.md"
+        publish_pr(remote, {path: "y\n"}, "later")
+    res = run(clone, comments=[f"GK OK @{old}: a", f"SECURITY OK @{old}: b"])
+    assert res.returncode == 1
+    assert f"GK OK @{old}: stale: scripts/coord/x.sh needs the OK" in res.stdout
+    assert f"SECURITY OK @{old}: stale" in res.stdout
+
+
+def test_an_ok_does_not_carry_over_a_commit_that_takes_a_gate_file_back(repos):
+    remote, clone = repos
+    publish_pr(remote, {"gridspine/a.py": "a\n", ".github/workflows/x.yaml": "x\n"})
+    ok = git(remote, "rev-parse", "refs/pull/7/head")
+    git(remote, "checkout", "-q", "pr")
+    (remote / ".github/workflows/x.yaml").unlink()
+    git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "take it back"))
+    git(remote, "checkout", "-q", "master")
+    res = run(clone, comments=[f"GK OK @{ok}: checked"], PREMERGE_WAIVE="")
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert f"GK OK @{ok}: stale" in res.stdout
+
+
+def test_a_security_not_ok_blocks_any_pr(repos):
+    remote, clone = repos
+    head = publish_pr(remote, {"a.py": "a2\n"})
+    ok, no = f"SECURITY OK @{head}: a", f"SECURITY NOT OK @{head}: b"
+    assert run(clone, comments=[no, ok]).returncode == READY
+    res = run(clone, comments=[ok, no])
+    assert res.returncode == 1
+    assert "SECURITY NOT OK" in res.stdout
+
+
+@pytest.mark.parametrize(
+    "new, gated",
+    [
+        ('[feature.test.tasks]\ngui-tests = "true"\n[dependencies]\na = "1"\n', True),
+        (
+            '[feature.test.tasks]\ngui-tests = "pytest"\n[dependencies]\na = "2"\n',
+            False,
+        ),
+    ],
+)
+def test_the_tasks_in_pixi_toml_are_gate_content(repos, new, gated):
+    remote, clone = repos
+    old = '[feature.test.tasks]\ngui-tests = "pytest"\n[dependencies]\na = "1"\n'
+    commit(remote, {"pixi.toml": old}, "pixi")
+    git(remote, "branch", "-f", "pr", "master")
+    publish_pr(remote, {"pixi.toml": new})
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert ("SECURITY OK missing" in res.stdout) is gated
 
 
 def test_only_a_configured_reviewer_s_verdict_counts(repos):
@@ -1395,8 +1879,9 @@ def test_only_a_configured_reviewer_s_verdict_counts(repos):
     ok, no = f"GK OK @{head}: checked", f"GK NOT OK @{head}: fix it"
 
     def passes(comments, **kwargs):
-        res = run(clone, comments=comments, PREMERGE_WAIVE="", **kwargs)
-        return res.returncode == 0, res
+        waive = "SECOND PASS: fixture"
+        res = run(clone, comments=comments, PREMERGE_WAIVE=waive, **kwargs)
+        return res.returncode == READY, res
 
     assert passes([ok])[0]  # the repository owner, by default
     approved, res = passes([ok], login="someone")
@@ -1407,7 +1892,7 @@ def test_only_a_configured_reviewer_s_verdict_counts(repos):
     assert not passes([ok], **logins)[0]
     # A stranger's NOT OK does not block either.
     waived = run(clone, comments=[no], login="someone")
-    assert waived.returncode == 0
+    assert waived.returncode == READY
     assert "skipped verdict by someone" in waived.stderr
     # A blank list is an error, not "any login".
     approved, res = passes([ok], PREMERGE_REVIEWER_LOGINS=" ")
@@ -1419,12 +1904,330 @@ def test_gk_gated_pr_without_survivors_section_reports_none_and_passes(repos):
     remote, clone = repos
     publish_pr(remote, {"gridspine/x.py": "x\n"})
     res = run(clone)  # the fake gh's PR body has no survivors section
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == READY, res.stdout + res.stderr
     assert "mutants: none reported" in res.stdout
 
 
 def test_ungated_pr_prints_no_mutants_line(repos):
     remote, clone = repos
-    publish_pr(remote, {"scripts/coord/x.sh": "x\n"})
+    publish_pr(remote, {"docs/x.md": "x\n"})
     res = run(clone)
     assert "mutants:" not in res.stdout
+
+
+@pytest.mark.parametrize(
+    "path, old, new, gated",
+    [
+        ("pixi.toml", "", "[activation.env]\nPYTEST_ADDOPTS = '--co'\n", True),
+        ("pixi.toml", "", "[feature.test.activation.env]\nA = '1'\n", True),
+        ("pixi.toml", "", "[target.linux-64.activation.env]\nA = '1'\n", True),
+        ("pixi.toml", "", "[feature.t.target.osx.activation.env]\nA = '1'\n", True),
+        ("pixi.toml", "", "[dependencies]\na = '1'\n", False),
+        ("pixi.toml", "", "[dependencies]\na = {version = '1'}\n", False),
+        ("pixi.toml", "", "not toml", True),
+        ("pixi.toml", "", "tasks = 1\nfeature = 2\n", True),
+        ("pixi.toml", "", "[workspace]\nchannels = ['x']\n", True),
+        ("pixi.toml", "", "[project]\nchannels = ['x']\n", True),
+        ("pixi.toml", "", "[workspace]\nchannel-priority = 'disabled'\n", True),
+        ("pixi.toml", "", "[workspace]\nname = 'x'\n", False),
+        ("pixi.toml", "", "[feature.test]\nchannels = ['x']\n", True),
+        ("pixi.toml", "", "[pypi-options]\nindex-url = 'https://x'\n", True),
+        ("pixi.toml", "", "[feature.t.pypi-options]\nindex-url = 'https://x'\n", True),
+        ("pixi.toml", "", "[pypi-dependencies]\na = {git = 'https://x'}\n", True),
+        ("pixi.toml", "", "[feature.t.dependencies]\na = {url = 'https://x'}\n", True),
+        ("pixi.toml", "", "[target.osx.pypi-dependencies]\na = {path = 'x'}\n", True),
+        ("pixi.toml", "", "[pypi-dependencies]\na = {index = 'https://x'}\n", True),
+        ("pixi.toml", "", "[dependencies]\na = {channel = 'x'}\n", True),
+        (
+            "pixi.toml",
+            "[feature.test.tasks]\na = 'b'\n",
+            "[feature.other.tasks]\na = 'b'\n",
+            True,
+        ),
+        ("pypsa-gui/frontend/package.json", "{}", '{"scripts": {"test": "x"}}', True),
+        (
+            "pypsa-gui/frontend/package.json",
+            "{}",
+            '{"dependencies": {"a": "1"}}',
+            False,
+        ),
+        ("pypsa-gui/frontend/package.json", "{}", "[]", True),
+        ("pyproject.toml", "", "[tool.pytest.ini_options]\naddopts = '--co'\n", True),
+        ("gridspine/pyproject.toml", "", "[tool.pytest]\naddopts = ['--co']\n", True),
+        ("pyproject.toml", "", "[tool.ruff]\nline-length = 9\n", False),
+    ],
+)
+def test_test_settings_in_a_toml_file_are_gate_content(repos, path, old, new, gated):
+    remote, clone = repos
+    before = old if path.endswith(".json") else "# a comment\n" + old
+    commit(remote, {path: before}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    publish_pr(remote, {path: new})
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert "RESULT:" in res.stdout, res.stderr
+    assert ("SECURITY OK missing" in res.stdout) is gated
+
+
+CONDA = "- conda: https://conda.anaconda.org/conda-forge/noarch/a-{}.conda\n"
+PYPI = "- pypi: https://files.pythonhosted.org/packages/a-{}.whl\n"
+
+
+@pytest.mark.parametrize(
+    "new, gated",
+    [
+        (CONDA.format(2) + PYPI.format(3), False),
+        (CONDA.format(1) + PYPI.format(1) + "- pypi: https://x.org/a/b.whl\n", True),
+        (CONDA.format(1).replace("conda-forge", "other") + PYPI.format(1), True),
+        (CONDA.format(1) + PYPI.format(1) + "- git+https://x.org/a\n", True),
+        (CONDA.format(1) + PYPI.format(1) + '- pypi: "https:\\x2f/x.org/a"\n', True),
+        (CONDA.format(1) + PYPI.format(1) + "- pypi: http://pypi.org/a/b\n", True),
+        (CONDA.format("/../../../other/a") + PYPI.format(1), True),
+        (CONDA.format("%2e") + PYPI.format(1), True),
+        (CONDA.format(1) + "- pypi: https:/x.org/a\n", True),
+        (CONDA.format(1) + "- pypi:\n    https:x.org/a\n", True),
+        (CONDA.format(1) + PYPI.format(1) + "- pypi: ./a\n", True),
+        (CONDA.format(1) + PYPI.format(1) + "  - b @ https:x.org/b\n", True),
+        (CONDA.format(2) + PYPI.format(1) + "  purls:\n  - pkg:pypi/a\n", False),
+    ],
+)
+def test_a_new_source_in_pixi_lock_is_gate_content(repos, new, gated):
+    remote, clone = repos
+    commit(remote, {"pixi.lock": CONDA.format(1) + PYPI.format(1)}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    publish_pr(remote, {"pixi.lock": new})
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert "GK OK missing" in res.stdout, res.stdout + res.stderr
+    assert "SECOND PASS OK missing" not in res.stdout
+    assert ("SECURITY OK missing" in res.stdout) is gated
+
+
+REGISTRY = "https://registry.npmjs.org"
+
+
+def lock_v1(version):
+    return {"lockfileVersion": 1, "dependencies": {"a": {"version": version}}}
+
+
+@pytest.mark.parametrize(
+    "name, old, new, gated",
+    [
+        ("package.json", {}, {"devDependencies": {"a": "^1.2 || ~3"}}, False),
+        ("package.json", {}, {"dependencies": {"a": "npm:@b/c@1"}}, False),
+        ("package.json", {}, {"bundleDependencies": ["a"]}, False),
+        ("package.json", {}, {"dependencies": {"a": "git+https://x.org/a"}}, True),
+        ("package.json", {}, {"devDependencies": {"a": "https://x.org/a.tgz"}}, True),
+        ("package.json", {}, {"optionalDependencies": {"a": "file:a"}}, True),
+        ("package.json", {}, {"dependencies": {"a": "owner/repo"}}, True),
+        ("package.json", {}, {"overrides": {"a": "2"}}, True),
+        ("package-lock.json", f"{REGISTRY}/a/1", f"{REGISTRY}/b/2", False),
+        ("package-lock.json", f"{REGISTRY}/a/1", "https://x.org/a/1", True),
+        ("package-lock.json", f"{REGISTRY}/a/1", "git+ssh://git@x.org/a", True),
+        ("package-lock.json", f"{REGISTRY}/a/1", "file:a", True),
+        ("package-lock.json", lock_v1("1.0.0"), lock_v1("1.0.1"), False),
+        ("package-lock.json", lock_v1("1.0.0"), lock_v1("http://x.org/a.tgz"), True),
+    ],
+)
+def test_a_new_source_of_npm_packages_is_gate_content(repos, name, old, new, gated):
+    def text(value):
+        if isinstance(value, str):
+            value = {"packages": {"": {}, "node_modules/a": {"resolved": value}}}
+        return json.dumps(value)
+
+    remote, clone = repos
+    path = f"pypsa-gui/frontend/{name}"
+    commit(remote, {path: text(old)}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    publish_pr(remote, {path: text(new)})
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert "GK OK missing" in res.stdout, res.stdout + res.stderr
+    assert ("SECURITY OK missing" in res.stdout) is gated
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_a_gate_list_that_cannot_be_read_blocks(
+    repos, tmp_path, template_script, template
+):
+    remote, clone = repos
+    publish_pr(remote, {"docs/x.md": "x\n"})
+    folder = template_script.parent
+    if not template:
+        folder = tmp_path / "live"
+        shutil.copytree(SCRIPT.parent, folder)
+    else:
+        script = folder / SCRIPT.name
+        text = script.read_text().replace("batches_only=0", "batches_only=1")
+        script.write_text(text)
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": folder / SCRIPT.name}
+    assert run(clone, comments=[], **kw).returncode == READY
+    (folder / "gate_files.py").write_text("raise SystemExit(1)\n")
+    res = run(clone, comments=[], **kw)
+    assert res.returncode == 1
+    assert "required reviews: not read" in res.stdout.split("RESULT: blocked")[1]
+
+
+BOTH = ("GK", "SECOND PASS")
+GATED = (*BOTH, "SECURITY")
+REGISTER = ".scratch/library-gap-implementation/register/build_register.py"
+# The changed files -> the reviews they need. One list for the merge check and gates.py.
+REVIEWS = [
+    (["gridspine/x.py"], BOTH),
+    (["gridspine/handoff/test_battery.py"], BOTH),
+    (["tests/gridspine/x.py"], ("GK",)),
+    (["test/test_x.py"], ("GK",)),
+    (["pypsa-gui/backend/tests/data/a.json"], ("GK",)),
+    (["pypsa-gui/backend/tests/conftest.py"], ("GK", "SECURITY")),
+    (["pypsa-gui/backend/m.py", "docs/a.md"], BOTH),
+    (["pypsa-gui/backend/services/tests/x.py"], BOTH),
+    (["pypsa-gui/backend/routers/test_x.py"], BOTH),
+    (["pypsa-gui/frontend/src/A.tsx"], (*BOTH, "UX")),
+    (["pypsa-gui/frontend/src/test/seedRows.ts"], BOTH),
+    (["pypsa-gui/frontend/src/A.test.tsx"], ("GK",)),
+    (["services/A.test.ts"], BOTH),
+    (["pixi.lock", "docs/a.md"], ("GK",)),
+    (["scripts/coord/x.py"], GATED),
+    (["scripts/x.py"], BOTH),
+    ([".github/workflows/x.yaml", "gridspine/x.py"], GATED),
+    (["docs/a.md"], ()),
+    (["doc/a.rst", "doc/release-notes.d/x.md", "doc/img/a.svg"], ()),
+    ([".scratch/x/a.txt", ".scratch/x/shots/a.png", ".scratch/x/b.jpg"], ()),
+    (["README.md"], ()),
+    (["pypsa-gui/README.md"], BOTH),
+    (["json.py"], BOTH),
+    (["services/x.py"], BOTH),
+    (["tools/x.py"], BOTH),
+    (["rules/x.smk"], BOTH),
+    (["Snakefile"], BOTH),
+    (["docker/Dockerfile"], BOTH),
+    (["config/test/x.yaml"], BOTH),
+    ([".pre-commit-config.yaml"], BOTH),
+    (["sitecustomize.py"], GATED),
+    (["tests/sitecustomize.py"], ("GK", "SECURITY")),
+    (["pypsa-gui/backend/usercustomize.py"], GATED),
+    (["pypsa-gui/backend/x.pth"], GATED),
+    ([REGISTER], BOTH),
+    ([".scratch/x/run.sh"], BOTH),
+    ([".scratch/x/data.json"], BOTH),
+    (["docs/x.py"], BOTH),
+    (["doc/conf.py"], BOTH),
+    (["docs/agents/review-gk.md"], BOTH),
+    ([".claude/skills/tdd/SKILL.md"], BOTH),
+    ([".cursor/rules/x.mdc"], BOTH),
+    ([".cursor/skills/x.md"], BOTH),
+    (["AGENTS.md"], GATED),
+    (["docs/CLAUDE.md"], GATED),
+    ([".claude/skills/steward/SKILL.md"], GATED),
+    ([".claude/skills/coordinator/SKILL.md"], GATED),
+    ([".claude/commands/x.md"], GATED),
+    ([".pixi/config.toml"], GATED),
+    (["pypsa-gui/frontend/.npmrc"], GATED),
+    (["pypsa-gui/frontend/tsconfig.node.json"], GATED),
+    (["pypsa-gui/frontend/scripts/smoke-guided.mjs"], GATED),
+    (["pypsa-gui/frontend/scripts/a-shots.mjs"], BOTH),
+    (["pypsa-gui/backend/tools/run_pilot_evaluation.py"], GATED),
+]
+
+
+@pytest.mark.parametrize("files, want", REVIEWS, ids=lambda v: v[0] if v else "none")
+def test_the_overview_asks_for_the_same_reviews(repos, monkeypatch, files, want):
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    from gates import needs, review_states
+
+    remote, clone = repos
+    publish_pr(remote, dict.fromkeys(files, "x\n"))
+    env = {"PREMERGE_WAIVE": "", "PREMERGE_TEMPLATE_SYNC": "skip"}
+    res = run(clone, comments=[], **env)
+    left = needs(files, review_states([], "a" * 40), "ok")
+    for who in ("GK", "SECOND PASS", "SECURITY", "UX"):
+        assert (f"{who} OK missing" in res.stdout) is (who in want), res.stdout
+        assert (f"{who}: first review" in left) is (who in want)
+
+
+@pytest.mark.parametrize("kind", ["executable", "link", "no longer executable"])
+def test_an_executable_or_a_link_is_no_note(repos, kind):
+    remote, clone = repos
+    note = remote / "docs/x.md"
+    note.parent.mkdir(exist_ok=True)
+    note.write_text("x\n")
+    note.chmod(0o755 if kind == "no longer executable" else 0o644)
+    commit(remote, {}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    git(remote, "checkout", "-q", "pr")
+    if kind == "link":
+        note.unlink()
+        note.symlink_to("../a.py")
+    else:
+        note.chmod(0o755 if kind == "executable" else 0o644)
+    git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "mode"))
+    git(remote, "checkout", "-q", "master")
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    for who in BOTH:
+        assert f"{who} required (e.g. docs/x.md): no current" in res.stdout, res.stdout
+
+
+def test_a_script_changed_on_both_sides_runs_only_once_reviewed(repos, tmp_path):
+    """The register check of the trial merge runs build_register.py."""
+    remote, clone = repos
+    overlapping_register(repos)
+    head = publish_pr(remote, {REGISTER: "x\n"})
+    env = {"PREMERGE_PYTHON": fake_python(tmp_path, 0), "PREMERGE_WAIVE": ""}
+    res = run(clone, comments=[], **env)
+    assert res.returncode == 1
+    assert "not run: the reviews are not complete" in res.stdout
+    assert "build_register.py --root" not in res.stdout
+    oks = [f"{who} OK @{head}: checked" for who in BOTH]
+    res = run(clone, comments=oks, **env)
+    assert res.returncode == READY, res.stdout + res.stderr
+    assert "build_register.py --root" in res.stdout
+
+
+@pytest.mark.parametrize("old", ["gridspine/a.py", "pypsa-gui/backend/a.py"])
+def test_code_moved_out_of_a_reviewed_folder_needs_its_reviews(repos, old):
+    remote, clone = repos
+    commit(remote, {old: "line\n" * 20}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    git(remote, "checkout", "-q", "pr")
+    (remote / "docs").mkdir(exist_ok=True)
+    git(remote, "mv", old, "docs/a.md")
+    git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "move"))
+    git(remote, "checkout", "-q", "master")
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert f"GK required (e.g. {old}): no current" in res.stdout, res.stdout
+
+
+def test_a_file_master_edits_and_the_pr_moves_away_is_an_overlap(repos):
+    remote, clone = repos
+    text = "".join(f"line {i}\n" for i in range(20))
+    commit(remote, {"gridspine/a.py": text}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    git(remote, "checkout", "-q", "pr")
+    (remote / "docs").mkdir(exist_ok=True)
+    git(remote, "mv", "gridspine/a.py", "docs/a.py")
+    git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "move"))
+    git(remote, "checkout", "-q", "master")
+    commit(remote, {"gridspine/a.py": text + "more\n"}, "master edits it")
+    res = run(clone)
+    section = res.stdout.split("== files changed on both sides")[1].split("\n== ")[0]
+    assert "gridspine/a.py" in section, res.stdout
+
+
+def test_a_file_with_a_non_ascii_name_changed_on_both_sides_is_an_overlap(repos):
+    remote, clone = repos
+    publish_pr(remote, {"gridspine/\u00e4.py": "one\n"})
+    commit(remote, {"gridspine/\u00e4.py": "two\n"}, "master adds it too")
+    res = run(clone)
+    section = res.stdout.split("== files changed on both sides")[1].split("\n== ")[0]
+    assert "code       gridspine/\u00e4.py" in section, res.stdout
+
+
+def test_a_file_the_pr_edits_and_master_moves_away_is_an_overlap(repos):
+    remote, clone = repos
+    text = "".join(f"line {i}\n" for i in range(20))
+    commit(remote, {"gridspine/a.py": text}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    publish_pr(remote, {"gridspine/a.py": text + "more\n"})
+    (remote / "docs").mkdir(exist_ok=True)
+    git(remote, "mv", "gridspine/a.py", "docs/a.py")
+    commit(remote, {}, "master moves it")
+    res = run(clone)
+    section = res.stdout.split("== files changed on both sides")[1].split("\n== ")[0]
+    assert "gridspine/a.py" in section, res.stdout

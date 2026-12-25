@@ -12,8 +12,8 @@ headings and closed items are `* **N**` bullets; both lists share one
 numbering.
 
 Here rather than in the GUI backend suite because the `Unit` job runs on
-every pull request, while `GUI backend` is path-filtered to
-`pypsa-gui/backend/**` and skips a docs-only change to this file.
+every pull request that changes this file, while the full GUI backend suite
+runs only on a batch.
 """
 
 import re

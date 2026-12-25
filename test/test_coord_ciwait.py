@@ -21,13 +21,13 @@ FAKE_GH = """#!/bin/sh
 RAW="needs.changes.outputs.gui_backend == 'true' && 'GUI backend' || 'GUI backend (not run: changes unknown)'"
 row() { printf 'completed\\t%s\\t%s\\t\\t%s\\n' "$1" "$2" "$3"; }
 case "$2" in
-  *commits/sha1/*) printf 'completed\\tsuccess\\tlint\\t\\t1\\ncompleted\\tsuccess\\tChanges\\t\\t5\\ncompleted\\tsuccess\\tGUI backend (not run: no file in its filter changed)\\t\\t6\\ncompleted\\tskipped\\tGUI frontend\\t\\t7\\n' ;;
+  *commits/sha1/*) printf 'completed\\tsuccess\\tlint\\t\\t1\\ncompleted\\tsuccess\\tChanges\\t\\t5\\ncompleted\\tsuccess\\tGUI backend (affected tests only)\\t\\t6\\ncompleted\\tskipped\\tGUI frontend\\t\\t7\\n' ;;
   *commits/sha2/*) printf 'completed\\tfailure\\ttests\\t\\t2\\ncompleted\\tsuccess\\tlint\\t\\t3\\n' ;;
   *commits/sha4/*) printf 'completed\\tsuccess\\tlint\\t\\t8\\n' ;;
   *commits/sha5/*) printf 'completed\\tskipped\\tChanges\\t\\t9\\ncompleted\\tskipped\\tGUI backend\\t\\t10\\ncompleted\\tskipped\\tGUI frontend\\t\\t11\\n' ;;
   *commits/sha6/*) printf 'completed\\tcancelled\\tUnit\\t\\t20\\ncompleted\\tskipped\\tChanges\\t\\t91\\ncompleted\\tskipped\\tGUI backend\\t\\t92\\ncompleted\\tskipped\\tGUI frontend\\t\\t93\\n' ;;
   *commits/sha7/*) printf 'completed\\tfailure\\tUnit\\t\\t21\\ncompleted\\tskipped\\tChanges\\t\\t91\\ncompleted\\tskipped\\tGUI backend\\t\\t92\\ncompleted\\tskipped\\tGUI frontend\\t\\t93\\n' ;;
-  *commits/sha8/*) printf 'completed\\tsuccess\\tChanges\\t\\t30\\ncompleted\\tsuccess\\tGUI backend (not run: no file in its filter changed)\\t\\t31\\ncompleted\\tsuccess\\tGUI frontend\\t\\t32\\ncompleted\\tskipped\\tChanges\\t\\t91\\ncompleted\\tskipped\\tGUI backend\\t\\t92\\ncompleted\\tskipped\\tGUI frontend\\t\\t93\\n' ;;
+  *commits/sha8/*) printf 'completed\\tsuccess\\tChanges\\t\\t30\\ncompleted\\tsuccess\\tGUI backend (affected tests only)\\t\\t31\\ncompleted\\tsuccess\\tGUI frontend\\t\\t32\\ncompleted\\tskipped\\tChanges\\t\\t91\\ncompleted\\tskipped\\tGUI backend\\t\\t92\\ncompleted\\tskipped\\tGUI frontend\\t\\t93\\n' ;;
   *commits/sha10/*) printf 'completed\tsuccess\tlint\t\t1\n'; row skipped Changes 91; row skipped "$RAW" 92; row skipped "GUI frontend" 93 ;;
   *commits/sha11/*) row cancelled Changes 11; row cancelled "$RAW" 14; row skipped Changes 91; row skipped "$RAW" 92; row skipped "GUI frontend" 93 ;;
   *commits/sha12/*) row success Changes 11; row cancelled "GUI backend shard 1/1" 13; row cancelled "$RAW" 14; row skipped Changes 91; row skipped "$RAW" 92; row skipped "GUI frontend" 93 ;;

@@ -7,15 +7,22 @@
 # .claude/skills/steward/SKILL.md for when to run it.
 #
 #   scripts/coord/premerge.sh <pr-number>
+#   scripts/coord/premerge.sh --verdicts <pr-number>   # its reviews only
+#
+# Only a batch PR (branch claude/batch-*, see batch_check.py) can be merged: exit 0,
+# "ok to merge". Any other PR gets at most exit 3, "ready for batch": only its affected
+# backend tests ran, so it is not mergeable alone (owner decision CI-FULL-1).
+# It runs the scripts/coord of current master, whatever this checkout holds.
 #
 # This is the whole merge gate: one command, nothing checked by hand. It exits
 # non-zero on a conflict, a code-file overlap with master, a failing semantic
 # test, frontend tool-list test or catalogue inventory check on the trial merge,
 # or any check run on the head that is not success or skipped (or that it could
 # not read), a workflow run on the head that has not completed (or no Test run
-# yet), a GK/UX "NOT OK" PR comment newer than that reviewer's last OK, a GK or
-# UX OK missing or stale where the PR's files need it (see "Required reviews"),
-# or a live coordination-file change with no matching template change. Docs-only
+# yet), a "NOT OK" PR comment newer than that reviewer's last OK, an
+# OK missing or stale where the PR's files need it (see "Required reviews"), a batch
+# that batch_check.py refuses, or a live coordination-file change with no matching
+# template change. Docs-only
 # overlap and files identical on both sides are reported, not fatal. A code
 # overlap is waived when the trial merge is clean, the semantic tests pass and
 # the tests that exercise each overlapping file pass (see "code overlap tests").
@@ -25,8 +32,13 @@
 #   PREMERGE_BASE    base branch (default: master)
 #   PREMERGE_MAIN_WORKFLOW  workflow that must have a run on the head
 #                    (default: Test; empty skips that check)
-#   PREMERGE_WAIVE   "GK: <reason>" and/or "UX: <reason>" (";"-separated) to
-#                    waive a required review; the waiver is printed
+#   PREMERGE_WAIVE   "GK: <reason>", "UX: ..." or "SECOND PASS: ..."
+#                    (";"-separated) to waive a required review; the waiver is
+#                    printed. On a batch each one names its member: "#<pr> GK:
+#                    <reason>". On a PR that changes a gate file only UX can be
+#                    waived
+#   PREMERGE_ALLOW_FORK  member PRs from a fork that a batch may hold
+#   PREMERGE_EXPECT_HEAD  block unless this is the PR's head
 #   PREMERGE_REPO    GitHub repo whose check runs are read
 #                    (default: MLHaoChang/pypsa-eur)
 #   PREMERGE_REVIEWER_LOGINS  GitHub logins whose verdict comments count,
@@ -42,16 +54,44 @@
 
 set -euo pipefail
 
-usage() { echo "usage: $0 <pr-number>" >&2; exit 2; }
+# All in one function, called on the last line: bash has read the whole script before
+# any of it runs.
+main() {
+
+usage() { echo "usage: $0 [--verdicts] <pr-number>" >&2; exit 2; }
+only_verdicts=0
+args=("$@")
+if [[ ${1:-} == --verdicts ]]; then only_verdicts=1; shift; fi
 [[ $# -eq 1 && $1 =~ ^[0-9]+$ ]] || usage
 pr=$1
 remote=${PREMERGE_REMOTE:-origin}
 base_branch=${PREMERGE_BASE:-master}
 gh_repo=${PREMERGE_REPO:-MLHaoChang/pypsa-eur}
 
+# The scripts of this check run with `python3 -I`: only their own code and the standard
+# library, whatever PYTHONPATH says.
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+
+export GIT_NO_REPLACE_OBJECTS=1 # commits as they were pushed
+base_ref="refs/remotes/$remote/$base_branch"
+# This checkout may have changed since, by a test run or by hand: the scripts that decide
+# come from master as it is now, in a folder of their own.
+if [[ ${PREMERGE_SCRIPTS:-} != "$script_dir" ]]; then
+  git fetch -q "$remote" "+refs/heads/$base_branch:$base_ref"
+  fresh=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/premerge-scripts.XXXXXX")" && pwd)
+  trap 'rm -rf "$fresh"' EXIT
+  if ! git archive "$base_ref" scripts/coord | tar -x -C "$fresh" ||
+    [[ ! -f $fresh/scripts/coord/premerge.sh ]]; then
+    echo "RESULT: blocked ($base_branch has no scripts/coord/premerge.sh to run)"
+    exit 1
+  fi
+  status=0
+  PREMERGE_SCRIPTS=$fresh/scripts/coord bash "$fresh/scripts/coord/premerge.sh" "${args[@]}" || status=$?
+  exit "$status"
+fi
+
 # Run from a worktree (e.g. wt-pm), $root has no node_modules; the main
 # checkout, which owns the shared .git, does.
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
@@ -112,7 +152,6 @@ tool_list_vitests=(
 # templates/agent-coordination/ (or run with PREMERGE_TEMPLATE_SYNC=skip).
 template_live_re='^(\.claude/skills/(steward|coordinator|retro)/|scripts/coord/|docs/agents/session-brief\.md$)'
 
-base_ref="refs/remotes/$remote/$base_branch"
 pr_ref="refs/premerge/pr-$pr"
 # The git proxy can serve a stale refs/pull/N/head; pass PREMERGE_HEAD_REF=refs/heads/<branch>.
 git fetch -q "$remote" \
@@ -126,6 +165,9 @@ git fetch -q --no-tags --depth=1 "$remote" e4195e828ed50c4c1bd1b814f2eddbf6a2e43
 
 head=$(git rev-parse "$pr_ref")
 master=$(git rev-parse "$base_ref")
+# Merge rules from $base_branch's .gitattributes, not from this checkout's. The clone's own
+# .git/info/attributes and merge settings still count: they are the caller's.
+export GIT_ATTR_SOURCE=$master
 mbase=$(git merge-base "$master" "$head")
 behind=$(git rev-list --count --first-parent "$mbase..$master")
 
@@ -134,9 +176,49 @@ echo "head:       $head"
 echo "$base_branch:     $master"
 echo "merge-base: $mbase"
 echo "behind:     $behind merge(s) on $base_branch since merge-base"
-
+# When the merge adds nothing to the head, what lands is the head's difference from
+# $base_branch itself. A merge base can be older, and then shows $base_branch's own work.
+# With several merge bases git picks one, so there the reviews are for what the merge
+# changes on $base_branch. batch_check.py (own_comparison) follows the same rule.
 fail=0
 reasons=()  # why the PR is blocked; appended to the RESULT line
+merged=$(git merge-tree --write-tree "$master" "$head" 2>/dev/null) || merged=
+merged=${merged%%$'\n'*}
+if [[ $merged == "$(git rev-parse "$head^{tree}")" && $mbase != "$master" ]]; then
+  mbase=$master
+  echo "compared:   with $base_branch itself, which the head holds in full"
+fi
+own=("$mbase" "$head") # the two sides that the PR's own changes are read from
+if [[ $mbase != "$master" && $(git merge-base --all "$master" "$head" | wc -l) -gt 1 ]]; then
+  if [[ -n $merged ]]; then
+    own=("$master" "$merged")
+    echo "compared:   several merge bases: read git diff ${own[*]}"
+  else
+    echo "compared:   several merge bases and no clean merge: blocks until $base_branch is merged in"
+    fail=1
+    reasons+=("several merge bases and no clean merge")
+  fi
+fi
+
+if [[ -n ${PREMERGE_EXPECT_HEAD:-} && $PREMERGE_EXPECT_HEAD != "$head" ]]; then
+  echo "expected head $PREMERGE_EXPECT_HEAD"
+  fail=1
+  reasons+=("the head is not the expected one")
+fi
+# --no-renames: a file moved out of a reviewed folder must count as changed there.
+changed=$(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "${own[@]}")
+
+kind=member
+if ((!only_verdicts)); then # everything up to the reviewer verdicts
+echo
+echo "== kind"
+if kind=$(python3 -I "$script_dir/batch_check.py" --kind "$pr" 2>/dev/null); then
+  echo "$kind"
+else
+  echo "not read"
+  fail=1
+  reasons+=("batch or member: not read")
+fi
 
 echo
 echo "== conflicts"
@@ -159,8 +241,8 @@ code_files=()  # code overlap, waived if its tests pass on the trial merge (belo
 inv_overlap=()  # overlap files that pass if the trial merge, tests and inventory do
 reg_overlap=()  # register files that pass if the trial merge and register check do
 overlap=$(comm -12 \
-  <(git diff --name-only "$mbase" "$master" | sort) \
-  <(git diff --name-only "$mbase" "$head" | sort))
+  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$master" | sort) \
+  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$head" | sort))
 if [[ -z $overlap ]]; then
   echo "none"
 else
@@ -186,175 +268,9 @@ else
 fi
 
 echo
-echo "== semantic tests"
-changed=$(git diff --name-only "$mbase" "$head")
-sem_ok=0 inv_ok=0 reg_ok=0
-tests_to_run=("${semantic_tests[@]}")
-need_sem=0 need_vt=0
-grep -Eq "$tool_list_re" <<<"$changed" && need_vt=1
-grep -Eq "$kinds_re" <<<"$changed" && { tests_to_run+=("${kinds_tests[@]}"); need_vt=1; }
-grep -Eq "$decl_re" <<<"$changed" && { tests_to_run+=("${decl_tests[@]}"); need_sem=1; }
-{ grep -Eq "$semantic_re" <<<"$changed" || ((need_vt || ${#inv_overlap[@]})); } && need_sem=1
-unmapped=() pytest_files=() vitest_files=() tested=()
-if ((!need_sem && ${#code_files[@]} == 0 && ${#reg_overlap[@]} == 0)); then
-  echo "not needed (no route, chat-tool, project-ACL or MCP-server change)"
-elif ((conflict)); then
-  echo "skipped: no trial merge while the PR conflicts"
-else
-  py=${PREMERGE_PYTHON:-}
-  if [[ -z $py ]]; then
-    for cand in "$root/.pixi/envs/test/bin/python" "$root/.pixi/envs/default/bin/python" \
-      "$HOME/.venv-pypsa-gui/bin/python"; do
-      [[ -x $cand ]] && { py=$cand; break; }
-    done
-  fi
-  py=${py:-python3}
-
-  trial=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
-    GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
-    git commit-tree "$tree" -p "$master" -p "$head" -m "premerge trial #$pr")
-  wt=$(mktemp -d "${TMPDIR:-/tmp}/premerge-$pr.XXXXXX")
-  trap 'git -C "$root" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"' EXIT
-  git worktree add -q --detach "$wt" "$trial"
-
-  # Cloud containers export a PYTHONPATH naming the main checkout; replace it
-  # so every import resolves inside the trial merge.
-  export PYTHONPATH="$wt/pypsa-gui/backend:$wt"
-  echo "trial merge $trial, python $py"
-
-  # The tests that exercise each code-overlap file; a file with none still blocks.
-  if ((${#code_files[@]})); then
-    while IFS=$'\t' read -r runner f t; do
-      case $runner in
-        none) unmapped+=("$f") ;;
-        pytest) pytest_files+=("$t"); tested+=("$t") ;;
-        vitest) vitest_files+=("$t"); tested+=("$t") ;;
-      esac
-    done < <(python3 "$script_dir/overlap_tests.py" "$wt" "${code_files[@]}")
-  fi
-  ((${#code_files[@]} && ${#unmapped[@]} == 0)) && need_sem=1
-
-  if ((!need_sem)); then
-    echo "not needed (no route, chat-tool, project-ACL or MCP-server change)"
-  elif (cd "$wt/pypsa-gui/backend" && "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${tests_to_run[@]}"); then
-    echo "semantic tests: pass"
-    sem_ok=1
-  else
-    echo "semantic tests: FAIL"
-    fail=1
-    reasons+=("semantic tests failed")
-  fi
-
-  if ((need_vt)); then
-    echo
-    echo "== frontend tool-list tests"
-    link_node_modules || true
-    read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
-    if (cd "$wt/pypsa-gui/frontend" && "${vt_cmd[@]}" "${tool_list_vitests[@]}"); then
-      echo "frontend tool-list tests: pass"
-    else
-      echo "frontend tool-list tests: FAIL"
-      sem_ok=0
-      fail=1
-      reasons+=("frontend tool-list tests failed")
-    fi
-  fi
-
-  if grep -Eq "$catalogue_re" <<<"$changed" || ((${#inv_overlap[@]})); then
-    echo
-    echo "== assistant inventory (harness/catalogue changed)"
-    if "$py" "$wt/pypsa-gui/backend/smoke/assistant_inventory.py" --check; then
-      echo "inventory: pass"
-      inv_ok=1
-    else
-      echo "inventory: FAIL"
-      fail=1
-      reasons+=("inventory check failed")
-    fi
-  fi
-
-  if ((${#reg_overlap[@]})); then
-    echo
-    echo "== library-gap register (register files changed on both sides)"
-    lg=.scratch/library-gap-implementation
-    reg_master=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["audited_master"])' \
-      "$wt/$lg/register/source-consumer-register.json" 2>/dev/null || true)
-    if [[ -n $reg_master ]] && (cd "$wt" && "$py" "$lg/register/build_register.py" --root . \
-      --master "$reg_master" --out "$lg/register" --inventory "$lg/baseline/native-inventory.json" --check) \
-      && (cd "$wt/pypsa-gui/backend" && "$py" -m pytest -q -p no:cacheprovider --disable-warnings \
-        tests/test_library_source_register.py); then
-      echo "register: pass (build_register.py --check, test_library_source_register.py)"
-      reg_ok=1
-    else
-      echo "register: FAIL"
-    fi
-  fi
-fi
-
-if ((${#code_files[@]})); then
-  echo
-  echo "== code overlap tests"
-  ok=0
-  if ((conflict)); then
-    echo "  no trial merge while the PR conflicts"
-  elif ((${#unmapped[@]})); then
-    printf '  no test     %s\n' "${unmapped[@]}"
-    echo "  these files have no test file (backend: tests/test_<mod>*.py; frontend: <Name>*.test.*), so the overlap blocks"
-  elif ((!sem_ok)); then
-    echo "  the semantic tests did not pass on the trial merge, so the overlap blocks"
-  else
-    ok=1
-    unique_py=$(printf '%s\n' "${pytest_files[@]}" | sort -u)
-    unique_vt=$(printf '%s\n' "${vitest_files[@]}" | sort -u)
-    if [[ -n $unique_py ]]; then
-      mapfile -t pyfiles <<<"$unique_py"
-      (cd "$wt/pypsa-gui/backend" && "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${pyfiles[@]}") || ok=0
-    fi
-    if [[ -n $unique_vt ]]; then
-      mapfile -t vtfiles <<<"$unique_vt"
-      link_node_modules || true
-      read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
-      (cd "$wt/pypsa-gui/frontend" && "${vt_cmd[@]}" "${vtfiles[@]}") || ok=0
-    fi
-  fi
-  if ((ok)); then
-    echo "  waived      code overlap (${#code_files[@]} file(s)): clean trial merge, semantic tests pass, ran: $(printf '%s\n' "${tested[@]}" | sort -u | paste -sd' ')"
-  else
-    ((conflict || ${#unmapped[@]} || !sem_ok)) || echo "  the overlap tests failed on the trial merge, so the overlap blocks"
-    fail=1
-    reasons+=("overlap: ${#code_files[@]} code file$([[ ${#code_files[@]} -eq 1 ]] || echo s)")
-  fi
-fi
-
-if ((${#inv_overlap[@]})); then
-  echo
-  echo "== catalogue/inventory overlap"
-  if ((!conflict && sem_ok && inv_ok)); then
-    echo "  waived      catalogue/inventory overlap: clean trial merge, inventory + semantic pass"
-  else
-    printf '  code        %s\n' "${inv_overlap[@]}"
-    fail=1
-    reasons+=("overlap: ${#inv_overlap[@]} code file$([[ ${#inv_overlap[@]} -eq 1 ]] || echo s)")
-  fi
-fi
-
-if ((${#reg_overlap[@]})); then
-  echo
-  echo "== library-gap register overlap"
-  if ((!conflict && reg_ok)); then
-    echo "  waived      register overlap (${#reg_overlap[@]} file(s)): clean trial merge, build_register.py --check + register tests pass"
-  else
-    printf '  code        %s\n' "${reg_overlap[@]}"
-    fail=1
-    reasons+=("overlap: ${#reg_overlap[@]} register file$([[ ${#reg_overlap[@]} -eq 1 ]] || echo s)")
-  fi
-fi
-
-echo
 echo "== template sync"
 # The live coordination files and templates/agent-coordination/ change
 # together; see that folder's README.md, "Keeping it current".
-changed=${changed:-$(git diff --name-only "$mbase" "$head")}
 live=$(grep -E "$template_live_re" <<<"$changed" || true)
 if [[ -z $live ]]; then
   echo "not needed (no live coordination file changed)"
@@ -382,31 +298,42 @@ if sid=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .bod
 else
   echo "no 'Session: <id>' line in the PR body: ask the PR's session to add it"
 fi
+fi # only_verdicts
 
+open_before=${#reasons[@]}
 echo
 echo "== reviewer verdicts"
-# The gatekeeper (GK) and UX reviewer post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..."
-# (and UX) as PR comments; the second pass (SECOND PASS) and the security reviewer
-# (SECURITY) do the same. A NOT OK newer than that reviewer's last OK blocks, for
-# all four. Which later commits an OK carries over is decided by carries.py.
+# The gatekeeper (GK), UX, second-pass (SECOND PASS) and security (SECURITY) reviewers
+# post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..." (and so on) as PR comments. A
+# NOT OK newer than that reviewer's last OK blocks, for all four. Which later commits an
+# OK carries over is decided by carries.py.
 #
-# Required reviews (owner decision STRUCTURE-1): a missing or stale OK blocks
-# when the PR's own files need that reviewer. GK is needed for non-test code
-# under gridspine/, pypsa-gui/backend/ or scripts/ (other than scripts/coord/);
-# UX for non-test files under pypsa-gui/frontend/src/. Anything else (docs,
-# .scratch, tests only) needs neither. A reviewer of any of the four kinds that has
-# posted a verdict must have a current or carried OK, whatever the files. PREMERGE_WAIVE="GK: <reason>" (or UX,
-# or "GK: ...; UX: ...") waives one, and the waiver is printed.
-gk_gated() { # file names on stdin -> those that need the GK
-  grep -E '^(gridspine/|pypsa-gui/backend/|scripts/)' \
-    | grep -vE '^scripts/coord/|(^|/)tests?/|(^|/)test_[^/]*$|_test\.py$|conftest\.py$' || true
-}
-ux_gated() { # file names on stdin -> those that need the UX reviewer
-  grep -E '^pypsa-gui/frontend/src/' | grep -vE '\.test\.(ts|tsx)$|(^|/)__tests__/|\.tmp\.tsx$' || true
-}
-needs_gk=$(gk_gated <<<"$changed" | sed -n 1p)
-needs_ux=$(ux_gated <<<"$changed" | sed -n 1p)
+# Required reviews (owner decision STRUCTURE-1; gate_files.py holds the rules, and
+# gates.py shows the same): a missing or stale OK blocks when the PR's own files need
+# that reviewer. Every file needs GK and SECOND PASS, a screen UX as well, except that a
+# test file or pixi.lock needs only GK (owner decision TEST-REVIEW-1) and a note none.
+# A reviewer of any of the four kinds that has posted a verdict must have a current or
+# carried OK, whatever the files.
+# PREMERGE_WAIVE="GK: <reason>" (or another kind, or "GK: ...; UX: ...") waives one,
+# and the waiver is printed.
+#
+# Gate files (owner decision GATE-FILES-1; the list is in gate_files.py) need a GK
+# and a SECURITY OK on the exact head: test files among them too, no carrying over.
+# On a PR that changes one, only the UX OK can be waived.
+#
+# A batch PR needs no OK of its own: batch_check.py checks that all its files come
+# from fully reviewed member PRs. A NOT OK on the batch PR still blocks.
+need_rows=
+if [[ $kind != batch ]] && ! need_rows=$(python3 -I "$script_dir/gate_files.py" "${own[@]}"); then
+  echo "required reviews: not read"
+  fail=1
+  reasons+=("required reviews: not read")
+fi
+declare -A need=() # the reviewers this PR must have -> a file that asks for them
+while IFS=$'\t' read -r who file; do [[ -z $who ]] || need[$who]=$file; done <<<"$need_rows"
+gate=${need[GATE]:-}
 waive=${PREMERGE_WAIVE:-}
+[[ $kind != batch ]] || waive=
 declare -A posted=() ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0)
 carry_why=
 # Every page of a list: `gh api --paginate` can stop silently after the first one.
@@ -427,15 +354,15 @@ if git fetch -q --prune "$remote" "+refs/heads/claude/batch-*:refs/remotes/$remo
   batches="refs/remotes/$remote/claude/batch-*" batches_read=1
 fi
 verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
-  carry_why=$(python3 "$script_dir/carries.py" "$1" "$head" "$master" "$base_branch" "$batches")
+  carry_why=$(python3 -I "$script_dir/carries.py" "$1" "$head" "$master" "$base_branch" "$batches")
 }
 
 # The wait for a merged batch depends on the head, not on any OK. A batch PR (its
 # own branch is claude/batch-*, as GitHub names it) brings batches in by design; any
 # session can push such a name, so there a batch merge carries no OK.
 branch=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .head.ref 2>/dev/null) || branch=
-if [[ $branch != claude/batch-* ]]; then
-  if ((batches_read)) && waits=$(python3 "$script_dir/carries.py" --waits "$head" "$master" "$base_branch" "$batches"); then
+if ((only_verdicts)) || [[ $branch != claude/batch-* ]]; then # a batch's member always waits
+  if ((batches_read)) && waits=$(python3 -I "$script_dir/carries.py" --waits "$head" "$master" "$base_branch" "$batches"); then
     while IFS= read -r line; do
       [[ -n $line ]] || continue
       echo "$line: blocks"
@@ -453,7 +380,7 @@ fi
 
 if verdicts=$(command -v gh >/dev/null &&
   gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' \
-    | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 "$(dirname "$0")/verdicts.py"); then
+    | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 -I "$script_dir/verdicts.py"); then
   for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
@@ -477,6 +404,8 @@ if verdicts=$(command -v gh >/dev/null &&
     elif [[ $full == "$head" ]]; then
       echo "$who OK @$full: current"
       ((last_no > last_ok)) || ok_held[$who]=1
+    elif [[ -n $gate && ( $who == GK || $who == SECURITY ) ]]; then
+      echo "$who OK @$full: stale: $gate needs the OK on the exact head"
     elif verdict_carries "$full"; then
       echo "$who OK @$full: carries ($carry_why)"
       ((last_no > last_ok)) || ok_held[$who]=1
@@ -486,16 +415,17 @@ if verdicts=$(command -v gh >/dev/null &&
     fi
   done
   for who in GK UX "SECOND PASS" SECURITY; do
-    case $who in GK) need=$needs_gk ;; UX) need=$needs_ux ;; *) need= ;; esac
+    why=${need[$who]:-}
     # A review that has begun must end in an OK on this head (owner decision OK-FRESH-1).
-    if [[ -n $need ]]; then need="e.g. $need"; elif [[ -n ${posted[$who]:-} ]]; then need="it posted a verdict"; fi
-    [[ -n $need ]] || continue
+    if [[ -n $why ]]; then why="e.g. $why"
+    elif [[ $kind != batch && -n ${posted[$who]:-} ]]; then why="it posted a verdict"; fi
+    [[ -n $why ]] || continue
     if ((ok_held[$who])); then
-      echo "$who required ($need): held"
-    elif [[ $waive =~ (^|;)[[:space:]]*$who:[[:space:]]*([^;]+) ]]; then
-      echo "$who required ($need): WAIVED: ${BASH_REMATCH[2]}"
+      echo "$who required ($why): held"
+    elif [[ ( -z $gate || $who == UX ) && $waive =~ (^|;)[[:space:]]*$who:[[:space:]]*([^;]+) ]]; then
+      echo "$who required ($why): WAIVED: ${BASH_REMATCH[2]}"
     else
-      echo "$who required ($need): no current or carried $who OK: blocks"
+      echo "$who required ($why): no current or carried $who OK: blocks"
       fail=1
       reasons+=("$who OK missing")
     fi
@@ -508,12 +438,28 @@ fi
 
 # A GK-gated PR lists its mutant survivors (scripts/coord/mutants.py) in the body.
 # Missing is reported, not blocking.
-if [[ -n ${needs_gk:-} ]]; then
+if ((!only_verdicts)) && [[ -n ${need[GK]:-} ]]; then
   if ! command -v gh >/dev/null ||
     ! gh api "repos/$gh_repo/pulls/$pr" --jq .body 2>/dev/null | tr -d '\r' | grep -qiE '^[#* >-]*survivors?\b'; then
     echo "mutants: none reported"
   fi
 fi
+
+if ((only_verdicts)); then
+  if ((fail)); then echo "reviews: blocked"; else echo "reviews: complete"; fi
+  exit "$fail"
+fi
+
+if [[ $kind == batch ]]; then
+  echo
+  if ! PREMERGE_EXPECT_HEAD=$head python3 -I "$script_dir/batch_check.py" "$pr"; then
+    fail=1
+    reasons+=("batch check")
+  fi
+fi
+# Whether the reviews, a batch's own check included, are complete on this head.
+reviewed=0
+[[ -z $kind ]] || ((${#reasons[@]} > open_before)) || reviewed=1
 
 echo
 echo "== checks"
@@ -539,7 +485,7 @@ if runs=$(command -v gh >/dev/null &&
   fi
   # A PR labelled `lands-in-batch` skips the Test workflow. Skipped is not passed
   # (OWN-RUNS-1): the head reads as untested, and what ran keeps its result.
-  label=$(python3 "$script_dir/ci_required.py" --label-skip <<<"$runs")
+  label=$(python3 -I "$script_dir/ci_required.py" --label-skip <<<"$runs")
   bad=$(awk -F'\t' -v drop="$label" 'BEGIN { n = split(drop, l, "\n")
     for (i = 1; i <= n; i++) if (split(l[i], f, " ") == 2) gone[f[2]] = 1 } !($4 in gone)' <<<"$bad")
   echo "$total check run(s) on $head"
@@ -556,9 +502,9 @@ if runs=$(command -v gh >/dev/null &&
     fi
     fail=1
     reasons+=("checks: none yet")
-  elif ! grep -qx untested <<<"$label" && [[ -z $bad && -n $(python3 "$script_dir/ci_required.py" <<<"$runs") ]]; then
+  elif ! grep -qx untested <<<"$label" && [[ -z $bad && -n $(python3 -I "$script_dir/ci_required.py" <<<"$runs") ]]; then
     # Quick checks green, but the main Test workflow has not created its check runs.
-    echo "  not created yet: $(python3 "$script_dir/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
+    echo "  not created yet: $(python3 -I "$script_dir/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
     fail=1
     reasons+=("checks: Test workflow checks not created yet")
   elif [[ -n $bad ]]; then
@@ -609,10 +555,197 @@ else
   reasons+=("workflows: not read")
 fi
 
+# From here on, code of the PR runs: the tests, on the trial merge. Everything above is
+# decided by now and only this shell's variables carry it on. Below, call no script of
+# this folder once a test has run.
+echo
+echo "== semantic tests"
+sem_ok=0 inv_ok=0 reg_ok=0
+tests_to_run=("${semantic_tests[@]}")
+need_sem=0 need_vt=0
+grep -Eq "$tool_list_re" <<<"$changed" && need_vt=1
+grep -Eq "$kinds_re" <<<"$changed" && { tests_to_run+=("${kinds_tests[@]}"); need_vt=1; }
+grep -Eq "$decl_re" <<<"$changed" && { tests_to_run+=("${decl_tests[@]}"); need_sem=1; }
+{ grep -Eq "$semantic_re" <<<"$changed" || ((need_vt || ${#inv_overlap[@]})); } && need_sem=1
+unmapped=() pytest_files=() vitest_files=() tested=()
+if ((!need_sem && ${#code_files[@]} == 0 && ${#reg_overlap[@]} == 0)); then
+  echo "not needed (no route, chat-tool, project-ACL or MCP-server change)"
+elif ((conflict)); then
+  echo "skipped: no trial merge while the PR conflicts"
+elif ((!reviewed)); then
+  echo "not run: the reviews are not complete, so nothing of the PR runs"
+else
+  py=${PREMERGE_PYTHON:-}
+  if [[ -z $py ]]; then
+    for cand in "$root/.pixi/envs/test/bin/python" "$root/.pixi/envs/default/bin/python" \
+      "$HOME/.venv-pypsa-gui/bin/python"; do
+      [[ -x $cand ]] && { py=$cand; break; }
+    done
+  fi
+  py=${py:-python3}
+
+  trial=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
+    GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
+    git commit-tree "$tree" -p "$master" -p "$head" -m "premerge trial #$pr")
+  # A repository of its own: it reads this one's objects and has no remote, no settings and
+  # no branch of it.
+  wt=$(mktemp -d "${TMPDIR:-/tmp}/premerge-$pr.XXXXXX")
+  test_home=$(mktemp -d "${TMPDIR:-/tmp}/premerge-home.XXXXXX")
+  trap 'rm -rf "$wt" "$test_home"' EXIT
+  git init -q "$wt"
+  echo "$common_dir/objects" >"$wt/.git/objects/info/alternates"
+  [[ ! -f $common_dir/shallow ]] || cp "$common_dir/shallow" "$wt/.git/shallow"
+  env -u GIT_ATTR_SOURCE git -C "$wt" checkout -q --detach "$trial"
+
+  # Nothing of the caller's environment reaches the tests: no GitHub token, no proxy, and a
+  # home folder of their own. This protects against mistakes, not against code that wants
+  # to get out: the tests run as the same user. That is what the reviews before them are for.
+  in_trial() {
+    env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" HOME="$test_home" \
+      GH_CONFIG_DIR="$test_home" PREMERGE=1 PYTHONPATH="$wt/pypsa-gui/backend:$wt" "$@"
+  }
+  echo "trial merge $trial, python $py"
+
+  # The tests that exercise each code-overlap file; a file with none still blocks.
+  if ((${#code_files[@]})); then
+    while IFS=$'\t' read -r runner f t; do
+      case $runner in
+        none) unmapped+=("$f") ;;
+        pytest) pytest_files+=("$t"); tested+=("$t") ;;
+        vitest) vitest_files+=("$t"); tested+=("$t") ;;
+      esac
+    done < <(python3 -I "$script_dir/overlap_tests.py" "$wt" "${code_files[@]}")
+  fi
+  ((${#code_files[@]} && ${#unmapped[@]} == 0)) && need_sem=1
+
+  if ((!need_sem)); then
+    echo "not needed (no route, chat-tool, project-ACL or MCP-server change)"
+  elif (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${tests_to_run[@]}"); then
+    echo "semantic tests: pass"
+    sem_ok=1
+  else
+    echo "semantic tests: FAIL"
+    fail=1
+    reasons+=("semantic tests failed")
+  fi
+
+  if ((need_vt)); then
+    echo
+    echo "== frontend tool-list tests"
+    link_node_modules || true
+    read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
+    if (cd "$wt/pypsa-gui/frontend" && in_trial "${vt_cmd[@]}" "${tool_list_vitests[@]}"); then
+      echo "frontend tool-list tests: pass"
+    else
+      echo "frontend tool-list tests: FAIL"
+      sem_ok=0
+      fail=1
+      reasons+=("frontend tool-list tests failed")
+    fi
+  fi
+
+  if grep -Eq "$catalogue_re" <<<"$changed" || ((${#inv_overlap[@]})); then
+    echo
+    echo "== assistant inventory (harness/catalogue changed)"
+    if in_trial "$py" "$wt/pypsa-gui/backend/smoke/assistant_inventory.py" --check; then
+      echo "inventory: pass"
+      inv_ok=1
+    else
+      echo "inventory: FAIL"
+      fail=1
+      reasons+=("inventory check failed")
+    fi
+  fi
+
+  if ((${#reg_overlap[@]})); then
+    echo
+    echo "== library-gap register (register files changed on both sides)"
+    lg=.scratch/library-gap-implementation
+    reg_master=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["audited_master"])' \
+      "$wt/$lg/register/source-consumer-register.json" 2>/dev/null || true)
+    if [[ -n $reg_master ]] && (cd "$wt" && in_trial "$py" "$lg/register/build_register.py" --root . \
+      --master "$reg_master" --out "$lg/register" --inventory "$lg/baseline/native-inventory.json" --check) \
+      && (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings \
+        tests/test_library_source_register.py); then
+      echo "register: pass (build_register.py --check, test_library_source_register.py)"
+      reg_ok=1
+    else
+      echo "register: FAIL"
+    fi
+  fi
+fi
+
+if ((${#code_files[@]})); then
+  echo
+  echo "== code overlap tests"
+  ok=0
+  if ((conflict)); then
+    echo "  no trial merge while the PR conflicts"
+  elif ((!reviewed)); then
+    echo "  not run: the reviews are not complete, so the overlap blocks"
+  elif ((${#unmapped[@]})); then
+    printf '  no test     %s\n' "${unmapped[@]}"
+    echo "  these files have no test file (backend: tests/test_<mod>*.py; frontend: <Name>*.test.*), so the overlap blocks"
+  elif ((!sem_ok)); then
+    echo "  the semantic tests did not pass on the trial merge, so the overlap blocks"
+  else
+    ok=1
+    unique_py=$(printf '%s\n' "${pytest_files[@]}" | sort -u)
+    unique_vt=$(printf '%s\n' "${vitest_files[@]}" | sort -u)
+    if [[ -n $unique_py ]]; then
+      mapfile -t pyfiles <<<"$unique_py"
+      (cd "$wt/pypsa-gui/backend" && in_trial "$py" -m pytest -q -p no:cacheprovider --disable-warnings "${pyfiles[@]}") || ok=0
+    fi
+    if [[ -n $unique_vt ]]; then
+      mapfile -t vtfiles <<<"$unique_vt"
+      link_node_modules || true
+      read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
+      (cd "$wt/pypsa-gui/frontend" && in_trial "${vt_cmd[@]}" "${vtfiles[@]}") || ok=0
+    fi
+  fi
+  if ((ok)); then
+    echo "  waived      code overlap (${#code_files[@]} file(s)): clean trial merge, semantic tests pass, ran: $(printf '%s\n' "${tested[@]}" | sort -u | paste -sd' ')"
+  else
+    ((conflict || ${#unmapped[@]} || !sem_ok)) || echo "  the overlap tests failed on the trial merge, so the overlap blocks"
+    fail=1
+    reasons+=("overlap: ${#code_files[@]} code file$([[ ${#code_files[@]} -eq 1 ]] || echo s)")
+  fi
+fi
+
+if ((${#inv_overlap[@]})); then
+  echo
+  echo "== catalogue/inventory overlap"
+  if ((!conflict && sem_ok && inv_ok)); then
+    echo "  waived      catalogue/inventory overlap: clean trial merge, inventory + semantic pass"
+  else
+    printf '  code        %s\n' "${inv_overlap[@]}"
+    fail=1
+    reasons+=("overlap: ${#inv_overlap[@]} code file$([[ ${#inv_overlap[@]} -eq 1 ]] || echo s)")
+  fi
+fi
+
+if ((${#reg_overlap[@]})); then
+  echo
+  echo "== library-gap register overlap"
+  if ((!conflict && reg_ok)); then
+    echo "  waived      register overlap (${#reg_overlap[@]} file(s)): clean trial merge, build_register.py --check + register tests pass"
+  else
+    printf '  code        %s\n' "${reg_overlap[@]}"
+    fail=1
+    reasons+=("overlap: ${#reg_overlap[@]} register file$([[ ${#reg_overlap[@]} -eq 1 ]] || echo s)")
+  fi
+fi
+
 echo
 if ((fail)); then
   echo "RESULT: blocked ($(IFS=';'; echo "${reasons[*]}" | sed 's/;/; /g'))"
+elif [[ $kind != batch ]]; then
+  echo "RESULT: ready for batch $head (not mergeable alone)"
+  exit 3
 else
   echo "RESULT: ok to merge $head"
+  echo "merge with: gh api -X PUT repos/$gh_repo/pulls/$pr/merge -f merge_method=merge -f sha=$head"
 fi
 exit "$fail"
+}
+main "$@"; exit

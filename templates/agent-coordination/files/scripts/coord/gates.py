@@ -15,30 +15,27 @@ merge lead; ``premerge.sh`` stays the gate. An OK on an older head reads
 for batch ... to land" until that batch is on the base branch, whatever the OKs
 say. "builder fixes" means the NOT OK is on this head; "re-check this
 head" means the reviewer is up. A script cannot tell whether a PR touches a trust boundary, so a
-code PR with no security verdict says "security: settle", never "ready".
+code PR with no security verdict says "security: settle", never "ready". Neither do the
+file names show an executable or a link among the notes, which premerge.sh does not take
+for a note.
 """
 
 import argparse
 import functools
 import json
 import os
-import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
-from carries import GATE, batch_waits, carries
+from carries import batch_waits, carries
 from ci_required import check_name, label_skip, missing
+from gate_files import is_code, is_gate_file, is_partly_gate, required
 from verdicts import verdicts
 
 REPO = "{{REPO}}"
 REVIEWS = ("GK", "SECOND PASS", "SECURITY", "UX")
-CODE = re.compile(r"^(gridspine/|pypsa-gui/|scripts/(?!coord/))")
-SCREEN = re.compile(r"^pypsa-gui/frontend/src/")
-TEST = re.compile(
-    r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.py$|conftest\.py$|\.test\.tsx?$"
-)
 GOOD = ("success", "skipped")  # as premerge.sh
 UNTESTED = "own tests skipped, needs the batch's full test"
 
@@ -81,14 +78,7 @@ def ci_state(runs):
 
 def needs(files, states, ci, waits=()):
     """What still stands between this head and premerge, as short phrases."""
-    code = [f for f in files if CODE.match(f) and not TEST.search(f)]
-    required = {"GK", "SECOND PASS"} if code else set()
-    # Every gate file, a test too, needs both (owner decision GATE-FILES-1).
-    gate = any(GATE.match(f) for f in files)
-    if gate:
-        required |= {"GK", "SECURITY"}
-    if any(SCREEN.match(f) for f in code):
-        required.add("UX")
+    need = required(files)  # as premerge.sh
     out = []
     for who in REVIEWS:
         state = states[who]
@@ -96,10 +86,14 @@ def needs(files, states, ci, waits=()):
             out.append(f"{who}: builder fixes")
         elif state.startswith("old"):
             out.append(f"{who}: re-check this head")
-        elif state == "-" and who in required:
+        elif state == "-" and who in need:
             out.append(f"{who}: first review")
-    if code and not gate and states["SECURITY"] == "-":
-        out.append("SECURITY: settle whether it is needed")
+    if any(is_code(f) for f in files) and "SECURITY" not in need:
+        if states["SECURITY"] == "-":
+            out.append("SECURITY: settle whether it is needed")
+    if "SECURITY" not in need and any(is_partly_gate(f) for f in files):
+        # premerge.sh compares the contents; the names alone cannot show it.
+        out.append("SECURITY: needed if test settings or package sources changed")
     if ci != "ok":
         out.append(ci if ci == UNTESTED else f"CI {ci}")
     return out + list(waits)
@@ -158,7 +152,8 @@ def carried(states, markers, files, number, head, branch, base):
     own_batch = branch.startswith("claude/batch-")
     last = {who: sha for who, _, sha in markers}
     old = {who: last[who] for who, state in states.items() if state == "old ok"}
-    if not old or any(GATE.match(f) for f in files) or not fetch_targets(base):
+    gate = any(is_gate_file(f) or is_partly_gate(f) for f in files)
+    if not old or gate or not fetch_targets(base):
         return states
     commits_here(number, [head, *old.values()])
     out = dict(states)

@@ -18,12 +18,11 @@ must exist; once it has completed, "GUI backend" and "GUI frontend" must exist
 too (a job skipped for lack of changes still has a check run, and the Changes
 job's outputs are not in the check-runs API, so both are always required).
 
-The backend suite must have run, not only have a green name: "GUI backend" counts
-with every "GUI backend shard i/N" and the QA job beside it, none of them skipped.
-Before #3067 the check went green with all of them skipped (#3038 broke master
-that way), and such a head may still be open. When no file in the backend filter
-changed, the check says so in its name (``NOT_NEEDED``), and that alone is
-accepted. Whether a check that did run failed is for the caller to report.
+The backend tests must have run, not only have a green name. On a full run, "GUI
+backend" counts with every "GUI backend shard i/N" and the QA job beside it, none of
+them skipped. On a PR that is not a batch, "GUI backend (affected tests only)" stands in
+for them: enough to join a batch, never enough to merge (batch_check.py asks for the
+full run). Whether a check that did run failed is for the caller to report.
 
     python3 scripts/coord/ci_required.py < runs.tsv
 
@@ -31,7 +30,7 @@ The label ``lands-in-batch`` makes the Test workflow skip itself, and putting it
 ends a run in progress. ``--label-skip`` reads that (the last column is the id):
 ``drop <id>`` names a cancelled run that says nothing, ``untested`` says this head
 was not tested. A cancelled check says nothing once a later one passed it, or once a
-later run passed "Changes", has the frontend check and the whole backend suite, and
+later run passed "Changes", has the frontend check and the backend tests, and
 has that check too. A cancelled check of another workflow stays until it passes.
 A skipped run never stands in for one that ran, and a failure is never dropped.
 
@@ -43,10 +42,11 @@ import sys
 
 CHANGES = "Changes"
 AFTER_CHANGES = ("GUI backend", "GUI frontend")
-NOT_NEEDED = "GUI backend (not run: no file in its filter changed)"  # test.yaml's name
+AFFECTED_ONLY = "GUI backend (affected tests only)"  # test.yaml's name
 BACKEND_QA = "GUI backend pilot gate and QA drivers"
 SHARD = re.compile(r"GUI backend shard (\d+)/(\d+)")
-RAW_BACKEND = "needs.changes.outputs.gui_backend"  # how test.yaml's name starts
+# How test.yaml's name starts, now and on heads from before CI-FULL-1.
+RAW_BACKEND = ("needs.changes.outputs.full ", "needs.changes.outputs.gui_backend ")
 
 
 def check_name(name):
@@ -57,13 +57,18 @@ def check_name(name):
 
 
 def backend_missing(ran):
-    """``ran``: names of the checks that were not skipped. The backend checks not in it."""
-    if NOT_NEEDED in ran:
-        return []
+    """The checks of a full backend run that are not among the names in ``ran``."""
     totals = {int(m[2]) for n in ran if (m := SHARD.fullmatch(n))}
     shards = [f"GUI backend shard {i}/{n}" for n in totals for i in range(1, n + 1)]
     need = ["GUI backend", *(sorted(shards) or ["GUI backend shards"]), BACKEND_QA]
     return [n for n in need if n not in ran]
+
+
+def suite_missing(ran):
+    """As ``backend_missing``, but the affected tests stand in for the full run."""
+    if AFFECTED_ONLY in ran:
+        return []
+    return backend_missing(ran) if "GUI backend" in ran else ["GUI backend"]
 
 
 def missing(runs):
@@ -82,7 +87,7 @@ def missing(runs):
     skipped = sum(r[1] == "skipped" for r in changes)
     if skipped == len(changes):  # the label's doing: label_skip says "untested"
         return [n for n in AFTER_CHANGES if n not in by_name]
-    out = backend_missing({r[2] for r in runs if r[1] != "skipped"})
+    out = suite_missing({r[2] for r in runs if r[1] != "skipped"})
     frontend = sum(r[2] == "GUI frontend" for r in runs)
     return out if frontend > skipped else [*out, "GUI frontend"]
 
@@ -104,9 +109,16 @@ def label_skip(runs):
     for _, conclusion, name, run_id in runs:
         if conclusion == "success":
             passed[name] = max(run_id, passed.get(name, 0))
+    # A check that never ran shows no form of its name, so the affected tests pass it.
+    passed["GUI backend"] = max(
+        passed.get(n, 0) for n in ("GUI backend", AFFECTED_ONLY)
+    )
     cancelled = [r for r in runs if r[1] == "cancelled"]
     # Cancelled, then run again and passed: the later run counts.
     drop = {r[3] for r in cancelled if passed.get(r[2], 0) > r[3]}
+    # The next run can split the affected tests over another number of jobs.
+    jobs = [r for r in cancelled if r[2].startswith("GUI backend affected tests ")]
+    drop |= {r[3] for r in jobs if passed.get(AFFECTED_ONLY, 0) > r[3]}
     changes = [r[1] for r in runs if r[2] == CHANGES]
     if "skipped" not in changes:
         return drop, False
@@ -116,7 +128,7 @@ def label_skip(runs):
             continue
         later = [r for r in runs if r[3] > start]
         ran = {r[2] for r in later if r[1] != "skipped"}
-        if not backend_missing(ran) and any(r[2] == "GUI frontend" for r in later):
+        if not suite_missing(ran) and any(r[2] == "GUI frontend" for r in later):
             names = {r[2] for r in later}
             drop |= {r[3] for r in cancelled if r[3] < start and repeated(r[2], names)}
     cut = {r[3] for r in cancelled} - drop

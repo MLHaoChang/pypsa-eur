@@ -4,6 +4,12 @@
 # .claude/skills/steward/SKILL.md for when to run it.
 #
 #   scripts/coord/premerge.sh <pr-number>
+#   scripts/coord/premerge.sh --verdicts <pr-number>   # its reviews only
+#
+# With batches_only=1 (project settings) only a batch PR (branch claude/batch-*, see
+# batch_check.py) can be merged: exit 0, "ok to merge". Any other PR gets at most
+# exit 3, "ready for batch". It runs the scripts/coord of the current base branch,
+# whatever this checkout holds.
 #
 # This is the whole merge gate: one command, nothing checked by hand. It exits
 # non-zero on a conflict, a code-file overlap with the base branch, a failing
@@ -18,6 +24,12 @@
 #   PREMERGE_BASE    base branch (default: {{BASE_BRANCH}})
 #   PREMERGE_MAIN_WORKFLOW  workflow that must have a run on the head
 #                    (default: none)
+#   PREMERGE_EXPECT_HEAD  block unless this is the PR's head
+#   PREMERGE_WAIVE   with batches_only: "GK: <reason>", "UX: ..." or
+#                    "SECOND PASS: ..." (";"-separated) to waive a required review; the waiver is
+#                    printed. On a batch each one names its member: "#<pr> GK:
+#                    <reason>". On a PR that changes a gate file only UX can be waived
+#   PREMERGE_ALLOW_FORK  member PRs from a fork that a batch may hold
 #   PREMERGE_REPO    GitHub repo whose check runs are read (default: {{REPO}})
 #   PREMERGE_REVIEWER_LOGINS  required: GitHub logins whose verdict comments
 #                    count, separated by spaces; without it no verdict is read
@@ -25,16 +37,44 @@
 
 set -euo pipefail
 
-usage() { echo "usage: $0 <pr-number>" >&2; exit 2; }
+# All in one function, called on the last line: bash has read the whole script before
+# any of it runs.
+main() {
+
+usage() { echo "usage: $0 [--verdicts] <pr-number>" >&2; exit 2; }
+only_verdicts=0
+args=("$@")
+if [[ ${1:-} == --verdicts ]]; then only_verdicts=1; shift; fi
 [[ $# -eq 1 && $1 =~ ^[0-9]+$ ]] || usage
 pr=$1
 remote=${PREMERGE_REMOTE:-origin}
 base_branch=${PREMERGE_BASE:-{{BASE_BRANCH}}}
 gh_repo=${PREMERGE_REPO:-{{REPO}}}
 
+# The scripts of this check run with `python3 -I`: only their own code and the standard
+# library, whatever PYTHONPATH says.
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+
+export GIT_NO_REPLACE_OBJECTS=1 # commits as they were pushed
+base_ref="refs/remotes/$remote/$base_branch"
+# This checkout may have changed since, by a test run or by hand: the scripts that decide
+# come from the base branch as it is now, in a folder of their own.
+if [[ ${PREMERGE_SCRIPTS:-} != "$script_dir" ]]; then
+  git fetch -q "$remote" "+refs/heads/$base_branch:$base_ref"
+  fresh=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/premerge-scripts.XXXXXX")" && pwd)
+  trap 'rm -rf "$fresh"' EXIT
+  if ! git archive "$base_ref" scripts/coord | tar -x -C "$fresh" ||
+    [[ ! -f $fresh/scripts/coord/premerge.sh ]]; then
+    echo "RESULT: blocked ($base_branch has no scripts/coord/premerge.sh to run)"
+    exit 1
+  fi
+  status=0
+  PREMERGE_SCRIPTS=$fresh/scripts/coord bash "$fresh/scripts/coord/premerge.sh" "${args[@]}" || status=$?
+  exit "$status"
+fi
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
 
 # --- Project settings ----------------------------------------------------
 # Overlap in these paths is harmless when the merge itself is clean.
@@ -71,9 +111,16 @@ append_only_test_cmd=()
 # Leave empty to treat every non-docs overlap as code.
 overlap_tests_script=''
 overlap_test_cmd=(python3 -m pytest -q -p no:cacheprovider)
+# Variables the tests above need, as NAME=value: they run without the caller's
+# environment, with a home folder of their own.
+trial_env=()
+# 1: PRs are merged only in batches that ran the full test suite, and each member
+# needs its reviews (see "reviewer verdicts"). Your CI must then run everything on
+# branches named claude/batch-*; set the names of its checks and its workflow in
+# ci_required.py and batch_check.py, and your own test setup files in gate_files.py.
+batches_only=0
 # -------------------------------------------------------------------------
 
-base_ref="refs/remotes/$remote/$base_branch"
 pr_ref="refs/premerge/pr-$pr"
 # The git proxy can serve a stale refs/pull/N/head; pass PREMERGE_HEAD_REF=refs/heads/<branch>.
 git fetch -q "$remote" \
@@ -86,6 +133,9 @@ export PREMERGE=1
 
 head=$(git rev-parse "$pr_ref")
 base_sha=$(git rev-parse "$base_ref")
+# Merge rules from $base_branch's .gitattributes, not from this checkout's. The clone's own
+# .git/info/attributes and merge settings still count: they are the caller's.
+export GIT_ATTR_SOURCE=$base_sha
 mbase=$(git merge-base "$base_sha" "$head")
 behind=$(git rev-list --count --first-parent "$mbase..$base_sha")
 
@@ -94,9 +144,51 @@ echo "head:       $head"
 echo "$base_branch:     $base_sha"
 echo "merge-base: $mbase"
 echo "behind:     $behind merge(s) on $base_branch since merge-base"
-
+# When the merge adds nothing to the head, what lands is the head's difference from
+# $base_branch itself. A merge base can be older, and then shows $base_branch's own work.
+# With several merge bases git picks one, so there the reviews are for what the merge
+# changes on $base_branch. batch_check.py (own_comparison) follows the same rule.
 fail=0
 reasons=()  # why the PR is blocked; appended to the RESULT line
+merged=$(git merge-tree --write-tree "$base_sha" "$head" 2>/dev/null) || merged=
+merged=${merged%%$'\n'*}
+if [[ $merged == "$(git rev-parse "$head^{tree}")" && $mbase != "$base_sha" ]]; then
+  mbase=$base_sha
+  echo "compared:   with $base_branch itself, which the head holds in full"
+fi
+own=("$mbase" "$head") # the two sides that the PR's own changes are read from
+if [[ $mbase != "$base_sha" && $(git merge-base --all "$base_sha" "$head" | wc -l) -gt 1 ]]; then
+  if [[ -n $merged ]]; then
+    own=("$base_sha" "$merged")
+    echo "compared:   several merge bases: read git diff ${own[*]}"
+  else
+    echo "compared:   several merge bases and no clean merge: blocks until $base_branch is merged in"
+    fail=1
+    reasons+=("several merge bases and no clean merge")
+  fi
+fi
+
+if [[ -n ${PREMERGE_EXPECT_HEAD:-} && $PREMERGE_EXPECT_HEAD != "$head" ]]; then
+  echo "expected head $PREMERGE_EXPECT_HEAD"
+  fail=1
+  reasons+=("the head is not the expected one")
+fi
+# --no-renames: a file moved out of a reviewed folder must count as changed there.
+changed=$(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "${own[@]}")
+
+kind=member
+if ((!only_verdicts)); then # everything up to the reviewer verdicts
+if ((batches_only)); then
+echo
+echo "== kind"
+if kind=$(python3 -I "$script_dir/batch_check.py" --kind "$pr" 2>/dev/null); then
+  echo "$kind"
+else
+  echo "not read"
+  fail=1
+  reasons+=("batch or member: not read")
+fi
+fi
 
 echo
 echo "== conflicts"
@@ -119,8 +211,8 @@ code_files=()  # code overlap, waived if its tests pass on the trial merge (belo
 waive_overlap=()  # overlap files that pass if the trial merge and semantic_cmd do
 append_overlap=()  # append-only manifest overlap, waived if only lines were added (below)
 overlap=$(comm -12 \
-  <(git diff --name-only "$mbase" "$base_sha" | sort) \
-  <(git diff --name-only "$mbase" "$head" | sort))
+  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$base_sha" | sort) \
+  <(git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=none "$mbase" "$head" | sort))
 if [[ -z $overlap ]]; then
   echo "none"
 else
@@ -146,115 +238,6 @@ else
 fi
 
 echo
-echo "== semantic tests"
-changed=$(git diff --name-only "$mbase" "$head")
-sem_ok=0
-unmapped=() overlap_tests=()
-need_sem=0
-{ { [[ -n $semantic_re ]] && grep -Eq "$semantic_re" <<<"$changed"; } \
-  || ((${#waive_overlap[@]} || ${#append_overlap[@]})); } && need_sem=1
-if ((!need_sem)) && { [[ -z $overlap_tests_script ]] || ((${#code_files[@]} == 0)); }; then
-  echo "not needed (no path matches semantic_re)"
-elif ((conflict)); then
-  echo "skipped: no trial merge while the PR conflicts"
-else
-  trial=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
-    GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
-    git commit-tree "$tree" -p "$base_sha" -p "$head" -m "premerge trial #$pr")
-  wt=$(mktemp -d "${TMPDIR:-/tmp}/premerge-$pr.XXXXXX")
-  trap 'git -C "$root" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"' EXIT
-  git worktree add -q --detach "$wt" "$trial"
-
-  echo "trial merge $trial"
-
-  # The tests that exercise each code-overlap file; a file with none still blocks.
-  if [[ -n $overlap_tests_script ]] && ((${#code_files[@]})); then
-    while IFS=$'\t' read -r kind f t; do
-      if [[ $kind == none ]]; then unmapped+=("$f"); else overlap_tests+=("$t"); fi
-    done < <("$script_dir/$overlap_tests_script" "$wt" "${code_files[@]}")
-    ((${#unmapped[@]} == 0)) && need_sem=1
-  fi
-
-  if ((!need_sem)); then
-    echo "not needed (no path matches semantic_re)"
-  elif (cd "$wt" && "${semantic_cmd[@]}"); then
-    echo "semantic tests: pass"
-    sem_ok=1
-  else
-    echo "semantic tests: FAIL"
-    fail=1
-    reasons+=("semantic tests failed")
-  fi
-  if ((${#append_overlap[@]})) && ((${#append_only_test_cmd[@]})); then
-    if (cd "$wt" && "${append_only_test_cmd[@]}"); then
-      echo "append-only manifest test: pass"
-    else
-      echo "append-only manifest test: FAIL"
-      sem_ok=0
-      fail=1
-      reasons+=("append-only manifest test failed")
-    fi
-  fi
-fi
-
-if ((${#code_files[@]})); then
-  if [[ -z $overlap_tests_script ]]; then
-    ok=0
-  else
-    echo
-    echo "== code overlap tests"
-    ok=0
-    if ((conflict)); then
-      echo "  no trial merge while the PR conflicts"
-    elif ((${#unmapped[@]})); then
-      printf '  no test     %s\n' "${unmapped[@]}"
-      echo "  these files have no test, so the overlap blocks"
-    elif ((!sem_ok)); then
-      echo "  semantic tests did not pass on the trial merge, so the overlap blocks"
-    else
-      ok=1
-      mapfile -t uniq_tests < <(printf '%s\n' "${overlap_tests[@]}" | sort -u)
-      (cd "$wt" && "${overlap_test_cmd[@]}" "${uniq_tests[@]}") || ok=0
-      ((ok)) || echo "  the overlap tests failed on the trial merge, so the overlap blocks"
-    fi
-    ((ok)) && echo "  waived      code overlap (${#code_files[@]} file(s)): clean trial merge, semantic pass, ran: ${uniq_tests[*]}"
-  fi
-  if ((!ok)); then
-    fail=1
-    reasons+=("overlap: ${#code_files[@]} code file$([[ ${#code_files[@]} -eq 1 ]] || echo s)")
-  fi
-fi
-
-if ((${#waive_overlap[@]})); then
-  echo
-  echo "== waivable overlap"
-  if ((!conflict && sem_ok)); then
-    echo "  waived      overlap in waive_overlap_re: clean trial merge, semantic pass"
-  else
-    printf '  code        %s\n' "${waive_overlap[@]}"
-    fail=1
-    reasons+=("overlap: ${#waive_overlap[@]} code file$([[ ${#waive_overlap[@]} -eq 1 ]] || echo s)")
-  fi
-fi
-
-if ((${#append_overlap[@]})); then
-  echo
-  echo "== append-only overlap"
-  removed=0
-  for f in "${append_overlap[@]}"; do
-    removed=$(( removed + $(git diff -U0 "$mbase" "$base_sha" -- "$f" | grep -c '^-[^-]' || true) \
-      + $(git diff -U0 "$mbase" "$head" -- "$f" | grep -c '^-[^-]' || true) ))
-  done
-  if ((!conflict && sem_ok && removed == 0)); then
-    echo "  waived      append-only overlap: append-only, clean trial merge, manifest test pass"
-  else
-    printf '  code        %s\n' "${append_overlap[@]}"
-    fail=1
-    reasons+=("overlap: ${#append_overlap[@]} manifest file$([[ ${#append_overlap[@]} -eq 1 ]] || echo s) not append-only or not verified")
-  fi
-fi
-
-echo
 echo "== builder session"
 # Reviewers send NOT OK details straight to the builder named on the PR body's
 # "Session: <id>" line. Missing it is reported, not blocking.
@@ -264,18 +247,41 @@ if sid=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .bod
 else
   echo "no 'Session: <id>' line in the PR body: ask the PR's session to add it"
 fi
+fi # only_verdicts
 
+open_before=${#reasons[@]}
 echo
 echo "== reviewer verdicts"
-# The gatekeeper (GK) and UX reviewer post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..."
-# (and UX) as PR comments; the second pass (SECOND PASS) and the security reviewer
-# (SECURITY) do the same. No verdict at all is reported, not blocking: premerge cannot
-# know whether this PR needs that review. Once a reviewer has posted one, the PR is
-# blocked until that reviewer's OK is newer than their last NOT OK and holds for the head. Which later commits
-# an OK carries over is decided by carries.py.
+# The gatekeeper (GK), UX, second-pass (SECOND PASS) and security (SECURITY) reviewers
+# post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..." (and so on) as PR comments. A
+# NOT OK newer than that reviewer's last OK blocks, for all four. Which later commits an
+# OK carries over is decided by carries.py.
+#
+# Once a reviewer has posted a verdict, the PR is blocked until that reviewer's OK is
+# newer than their last NOT OK and holds for the head. No verdict at all is reported,
+# not blocking: premerge cannot know whether this PR needs that review. With
+# batches_only=1 it blocks when the PR's files need it, unless PREMERGE_WAIVE waives it;
+# gate_files.py holds the rules, and a PR that changes only tests or pixi.lock needs a
+# GK OK too. Gate files then need a GK and a
+# SECURITY OK on the exact head, with no carrying over, and only the UX OK can be waived
+# on a PR that changes one. A batch PR needs no OK of its own: batch_check.py checks that
+# all its files come from fully reviewed member PRs.
+#
 # PREMERGE_GK_RE: extended regex over changed file names; the PRs whose body must list
 # mutant survivors (below). Empty means every PR.
 gk_gated() { if [[ -n ${PREMERGE_GK_RE:-} ]]; then grep -E "$PREMERGE_GK_RE" || true; else cat; fi; }
+need_rows=
+if ((batches_only)) && [[ $kind != batch ]] && ! need_rows=$(python3 -I "$script_dir/gate_files.py" "${own[@]}"); then
+  echo "required reviews: not read"
+  fail=1
+  reasons+=("required reviews: not read")
+fi
+declare -A need=() # the reviewers this PR must have -> a file that asks for them
+while IFS=$'\t' read -r who file; do [[ -z $who ]] || need[$who]=$file; done <<<"$need_rows"
+gate=${need[GATE]:-}
+waive=
+if ((batches_only)) && [[ $kind != batch ]]; then waive=${PREMERGE_WAIVE:-}; fi
+declare -A posted=() ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0)
 carry_why=
 # Every page of a list: `gh api --paginate` can stop silently after the first one.
 gh_pages() { # gh_pages <path> <jq that prints one line per item>
@@ -295,15 +301,15 @@ if git fetch -q --prune "$remote" "+refs/heads/claude/batch-*:refs/remotes/$remo
   batches="refs/remotes/$remote/claude/batch-*" batches_read=1
 fi
 verdict_carries() { # verdict_carries <full-sha>: the rule is carries.py
-  carry_why=$(python3 "$script_dir/carries.py" "$1" "$head" "$base_sha" "$base_branch" "$batches")
+  carry_why=$(python3 -I "$script_dir/carries.py" "$1" "$head" "$base_sha" "$base_branch" "$batches")
 }
 
 # The wait for a merged batch depends on the head, not on any OK. A batch PR (its
 # own branch is claude/batch-*, as GitHub names it) brings batches in by design; any
 # session can push such a name, so there a batch merge carries no OK.
 branch=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .head.ref 2>/dev/null) || branch=
-if [[ $branch != claude/batch-* ]]; then
-  if ((batches_read)) && waits=$(python3 "$script_dir/carries.py" --waits "$head" "$base_sha" "$base_branch" "$batches"); then
+if ((only_verdicts)) || [[ $branch != claude/batch-* ]]; then # a batch's member always waits
+  if ((batches_read)) && waits=$(python3 -I "$script_dir/carries.py" --waits "$head" "$base_sha" "$base_branch" "$batches"); then
     while IFS= read -r line; do
       [[ -n $line ]] || continue
       echo "$line: blocks"
@@ -320,14 +326,14 @@ else
 fi
 
 if verdicts=$(command -v gh >/dev/null &&
-  gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' | python3 "$(dirname "$0")/verdicts.py"); then
+  gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' | python3 -I "$script_dir/verdicts.py"); then
   for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
-      echo "$who: no verdict posted (not blocking: premerge cannot tell whether this PR needs it)"
+      echo "$who: no verdict posted (blocks only when required below)"
       continue
     fi
-    held=0
+    posted[$who]=1
     last_ok=$(awk -F'\t' '$2 == "OK" { n = NR } END { print n + 0 }' <<<"$mine")
     last_no=$(awk -F'\t' '$2 == "NOT OK" { n = NR } END { print n + 0 }' <<<"$mine")
     if ((last_no > last_ok)); then
@@ -343,15 +349,32 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who OK @$x: unknown commit (not fetched), cannot compare to the head"
     elif [[ $full == "$head" ]]; then
       echo "$who OK @$full: current"
-      held=1
+      ok_held[$who]=1
+    elif [[ -n $gate && ( $who == GK || $who == SECURITY ) ]]; then
+      echo "$who OK @$full: stale: $gate needs the OK on the exact head"
     elif verdict_carries "$full"; then
       echo "$who OK @$full: carries ($carry_why)"
-      held=1
+      ok_held[$who]=1
     else
       echo "$who OK @$full: stale: review only:"
       sed 's/^/    /' <<<"$carry_why"
     fi
-    ((held)) || { fail=1; reasons+=("$who OK not on this head"); }
+  done
+  for who in GK UX "SECOND PASS" SECURITY; do
+    why=${need[$who]:-}
+    # A review that has begun must end in an OK on this head (owner decision OK-FRESH-1).
+    if [[ -n $why ]]; then why="e.g. $why"
+    elif [[ $kind != batch && -n ${posted[$who]:-} ]]; then why="it posted a verdict"; fi
+    [[ -n $why ]] || continue
+    if ((ok_held[$who])); then
+      echo "$who required ($why): held"
+    elif [[ ( -z $gate || $who == UX ) && $waive =~ (^|;)[[:space:]]*$who:[[:space:]]*([^;]+) ]]; then
+      echo "$who required ($why): WAIVED: ${BASH_REMATCH[2]}"
+    else
+      echo "$who required ($why): no current or carried $who OK: blocks"
+      fail=1
+      reasons+=("$who OK missing")
+    fi
   done
 else
   echo "verdicts: not read"
@@ -361,12 +384,28 @@ fi
 
 # A GK-gated PR lists its mutant survivors (scripts/coord/mutants.py) in the body.
 # Missing is reported, not blocking.
-if [[ -n $(gk_gated <<<"${changed:-$(git diff --name-only "$mbase" "$head")}" | sed -n 1p) ]]; then
+if ((!only_verdicts)) && [[ -n $(gk_gated <<<"$changed" | sed -n 1p) ]]; then
   if ! command -v gh >/dev/null ||
     ! gh api "repos/$gh_repo/pulls/$pr" --jq .body 2>/dev/null | tr -d '\r' | grep -qiE '^[#* >-]*survivors?\b'; then
     echo "mutants: none reported"
   fi
 fi
+
+if ((only_verdicts)); then
+  if ((fail)); then echo "reviews: blocked"; else echo "reviews: complete"; fi
+  exit "$fail"
+fi
+
+if [[ $kind == batch ]]; then
+  echo
+  if ! PREMERGE_EXPECT_HEAD=$head python3 -I "$script_dir/batch_check.py" "$pr"; then
+    fail=1
+    reasons+=("batch check")
+  fi
+fi
+# Whether the reviews, a batch's own check included, are complete on this head.
+reviewed=0
+[[ -z $kind ]] || ((${#reasons[@]} > open_before)) || reviewed=1
 
 echo
 echo "== checks"
@@ -392,7 +431,7 @@ if runs=$(command -v gh >/dev/null &&
   fi
   # A PR labelled `lands-in-batch` skips the Test workflow. Skipped is not passed
   # (OWN-RUNS-1): the head reads as untested, and what ran keeps its result.
-  label=$(python3 "$script_dir/ci_required.py" --label-skip <<<"$runs")
+  label=$(python3 -I "$script_dir/ci_required.py" --label-skip <<<"$runs")
   bad=$(awk -F'\t' -v drop="$label" 'BEGIN { n = split(drop, l, "\n")
     for (i = 1; i <= n; i++) if (split(l[i], f, " ") == 2) gone[f[2]] = 1 } !($4 in gone)' <<<"$bad")
   echo "$total check run(s) on $head"
@@ -409,9 +448,9 @@ if runs=$(command -v gh >/dev/null &&
     fi
     fail=1
     reasons+=("checks: none yet")
-  elif ! grep -qx untested <<<"$label" && [[ -z $bad && -n $(python3 "$(dirname "$0")/ci_required.py" <<<"$runs") ]]; then
+  elif ! grep -qx untested <<<"$label" && [[ -z $bad && -n $(python3 -I "$script_dir/ci_required.py" <<<"$runs") ]]; then
     # Quick checks green, but the main Test workflow has not created its check runs.
-    echo "  not created yet: $(python3 "$(dirname "$0")/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
+    echo "  not created yet: $(python3 -I "$script_dir/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
     fail=1
     reasons+=("checks: Test workflow checks not created yet")
   elif [[ -n $bad ]]; then
@@ -463,10 +502,144 @@ else
   reasons+=("workflows: not read")
 fi
 
+# From here on, code of the PR runs: the tests, on the trial merge. Everything above is
+# decided by now and only this shell's variables carry it on. Below, call no script of
+# this folder once a test has run.
+echo
+echo "== semantic tests"
+sem_ok=0
+unmapped=() overlap_tests=()
+removed=0 # lines taken out of an append-only file, on either side
+for f in "${append_overlap[@]}"; do
+  removed=$(( removed + $(git diff -U0 "$mbase" "$base_sha" -- "$f" | grep -c '^-[^-]' || true) \
+    + $(git diff -U0 "$mbase" "$head" -- "$f" | grep -c '^-[^-]' || true) ))
+done
+need_sem=0
+{ { [[ -n $semantic_re ]] && grep -Eq "$semantic_re" <<<"$changed"; } \
+  || ((${#waive_overlap[@]} || ${#append_overlap[@]})); } && need_sem=1
+if ((!need_sem)) && { [[ -z $overlap_tests_script ]] || ((${#code_files[@]} == 0)); }; then
+  echo "not needed (no path matches semantic_re)"
+elif ((conflict)); then
+  echo "skipped: no trial merge while the PR conflicts"
+elif ((!reviewed)); then
+  echo "not run: the reviews are not complete, so nothing of the PR runs"
+else
+  trial=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
+    GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
+    git commit-tree "$tree" -p "$base_sha" -p "$head" -m "premerge trial #$pr")
+  # A repository of its own: it reads this one's objects and has no remote, no settings and
+  # no branch of it.
+  wt=$(mktemp -d "${TMPDIR:-/tmp}/premerge-$pr.XXXXXX")
+  test_home=$(mktemp -d "${TMPDIR:-/tmp}/premerge-home.XXXXXX")
+  trap 'rm -rf "$wt" "$test_home"' EXIT
+  git init -q "$wt"
+  echo "$common_dir/objects" >"$wt/.git/objects/info/alternates"
+  [[ ! -f $common_dir/shallow ]] || cp "$common_dir/shallow" "$wt/.git/shallow"
+  env -u GIT_ATTR_SOURCE git -C "$wt" checkout -q --detach "$trial"
+
+  # Nothing of the caller's environment reaches the tests: no GitHub token, no proxy, and a
+  # home folder of their own. This protects against mistakes, not against code that wants
+  # to get out: the tests run as the same user. That is what the reviews before them are for.
+  in_trial() {
+    env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" HOME="$test_home" \
+      GH_CONFIG_DIR="$test_home" PREMERGE=1 "${trial_env[@]}" "$@"
+  }
+  echo "trial merge $trial"
+
+  # The tests that exercise each code-overlap file; a file with none still blocks.
+  if [[ -n $overlap_tests_script ]] && ((${#code_files[@]})); then
+    while IFS=$'\t' read -r runner f t; do
+      if [[ $runner == none ]]; then unmapped+=("$f"); else overlap_tests+=("$t"); fi
+    done < <(env -u PYTHONPATH "$script_dir/$overlap_tests_script" "$wt" "${code_files[@]}")
+    ((${#unmapped[@]} == 0)) && need_sem=1
+  fi
+
+  if ((!need_sem)); then
+    echo "not needed (no path matches semantic_re)"
+  elif (cd "$wt" && in_trial "${semantic_cmd[@]}"); then
+    echo "semantic tests: pass"
+    sem_ok=1
+  else
+    echo "semantic tests: FAIL"
+    fail=1
+    reasons+=("semantic tests failed")
+  fi
+  if ((${#append_overlap[@]})) && ((${#append_only_test_cmd[@]})); then
+    if (cd "$wt" && in_trial "${append_only_test_cmd[@]}"); then
+      echo "append-only manifest test: pass"
+    else
+      echo "append-only manifest test: FAIL"
+      sem_ok=0
+      fail=1
+      reasons+=("append-only manifest test failed")
+    fi
+  fi
+fi
+
+if ((${#code_files[@]})); then
+  if [[ -z $overlap_tests_script ]]; then
+    ok=0
+  else
+    echo
+    echo "== code overlap tests"
+    ok=0
+    if ((conflict)); then
+      echo "  no trial merge while the PR conflicts"
+    elif ((!reviewed)); then
+      echo "  not run: the reviews are not complete, so the overlap blocks"
+    elif ((${#unmapped[@]})); then
+      printf '  no test     %s\n' "${unmapped[@]}"
+      echo "  these files have no test, so the overlap blocks"
+    elif ((!sem_ok)); then
+      echo "  semantic tests did not pass on the trial merge, so the overlap blocks"
+    else
+      ok=1
+      mapfile -t uniq_tests < <(printf '%s\n' "${overlap_tests[@]}" | sort -u)
+      (cd "$wt" && in_trial "${overlap_test_cmd[@]}" "${uniq_tests[@]}") || ok=0
+      ((ok)) || echo "  the overlap tests failed on the trial merge, so the overlap blocks"
+    fi
+    ((ok)) && echo "  waived      code overlap (${#code_files[@]} file(s)): clean trial merge, semantic pass, ran: ${uniq_tests[*]}"
+  fi
+  if ((!ok)); then
+    fail=1
+    reasons+=("overlap: ${#code_files[@]} code file$([[ ${#code_files[@]} -eq 1 ]] || echo s)")
+  fi
+fi
+
+if ((${#waive_overlap[@]})); then
+  echo
+  echo "== waivable overlap"
+  if ((!conflict && sem_ok)); then
+    echo "  waived      overlap in waive_overlap_re: clean trial merge, semantic pass"
+  else
+    printf '  code        %s\n' "${waive_overlap[@]}"
+    fail=1
+    reasons+=("overlap: ${#waive_overlap[@]} code file$([[ ${#waive_overlap[@]} -eq 1 ]] || echo s)")
+  fi
+fi
+
+if ((${#append_overlap[@]})); then
+  echo
+  echo "== append-only overlap"
+  if ((!conflict && sem_ok && removed == 0)); then
+    echo "  waived      append-only overlap: append-only, clean trial merge, manifest test pass"
+  else
+    printf '  code        %s\n' "${append_overlap[@]}"
+    fail=1
+    reasons+=("overlap: ${#append_overlap[@]} manifest file$([[ ${#append_overlap[@]} -eq 1 ]] || echo s) not append-only or not verified")
+  fi
+fi
+
 echo
 if ((fail)); then
   echo "RESULT: blocked ($(IFS=';'; echo "${reasons[*]}" | sed 's/;/; /g'))"
+elif ((batches_only)) && [[ $kind != batch ]]; then
+  echo "RESULT: ready for batch $head (not mergeable alone)"
+  exit 3
 else
   echo "RESULT: ok to merge $head"
+  echo "merge with: gh api -X PUT repos/$gh_repo/pulls/$pr/merge -f merge_method=merge -f sha=$head"
 fi
 exit "$fail"
+}
+main "$@"; exit

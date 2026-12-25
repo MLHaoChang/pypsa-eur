@@ -5,14 +5,18 @@
 """What a PR still needs: the cases the coordinator got wrong by hand on 2026-12-22."""
 
 import json
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "scripts" / "coord"))
+ROOT = Path(__file__).parents[1]
+sys.path.insert(0, str(ROOT / "scripts" / "coord"))
 
-import pytest
+import pytest  # noqa: E402
+from gate_files import is_gate_file  # noqa: E402
 from gates import (  # noqa: E402
     UNTESTED,
     carried,
@@ -68,12 +72,29 @@ def test_code_without_a_security_verdict_is_never_ready():
     assert left == ["SECURITY: settle whether it is needed"]
 
 
-def test_screens_need_ux_and_tests_need_no_review():
+def test_screens_need_ux_and_tests_need_the_gatekeeper():
     none = review_states([], HEAD)
     screen = needs(["pypsa-gui/frontend/src/App.tsx"], none, "ok")
     assert "UX: first review" in screen and "GK: first review" in screen
-    assert needs(["pypsa-gui/frontend/src/App.test.tsx"], none, "ok") == []
-    assert needs(["pypsa-gui/backend/tests/data/a.json"], none, "ok") == []
+    for path in (  # owner decision TEST-REVIEW-1
+        "pypsa-gui/frontend/src/App.test.tsx",
+        "pypsa-gui/backend/tests/data/a.json",
+        "test/test_x.py",
+        "tests/gridspine/x.py",
+        "pixi.lock",
+    ):
+        want = ["GK: first review"]
+        if path == "pixi.lock":  # its contents decide the rest
+            want.append("SECURITY: needed if test settings or package sources changed")
+        assert needs([path], none, "ok") == want
+        assert needs(["docs/a.md", path], none, "ok") == want
+
+
+@pytest.mark.parametrize(
+    "path", ["docs/a/test_x.md", "doc/test/a.md", ".scratch/a/shot.png", "README.md"]
+)
+def test_notes_need_no_review(path):
+    assert needs([path], review_states([], HEAD), "ok") == []
 
 
 def test_a_not_ok_blocks_a_docs_pr_too():
@@ -143,12 +164,52 @@ def test_a_not_ok_that_does_not_parse_puts_the_reviewer_up():
 )
 def test_a_gate_file_needs_the_gatekeeper_and_security(path):
     states = dict.fromkeys(("GK", "SECOND PASS", "SECURITY", "UX"), "-")
-    assert needs([path], states, "ok") == ["GK: first review", "SECURITY: first review"]
+    want = [f"{who}: first review" for who in ("GK", "SECOND PASS", "SECURITY")]
+    assert needs([path], states, "ok") == want
 
 
-def test_a_skill_text_is_no_gate_file():
-    states = dict.fromkeys(("GK", "SECOND PASS", "SECURITY", "UX"), "-")
-    assert needs([".claude/skills/steward/SKILL.md"], states, "ok") == []
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pixi.toml",
+        "pyproject.toml",
+        "pypsa-gui/frontend/package.json",
+        "pypsa-gui/frontend/package-lock.json",
+    ],
+)
+def test_a_file_whose_contents_decide_is_never_silent(path):
+    none = review_states([], HEAD)
+    want = "SECURITY: needed if test settings or package sources changed"
+    assert want in needs([path], none, "ok")
+
+
+def test_a_gate_file_already_asks_for_what_a_toml_file_might():
+    left = needs(
+        ["scripts/coord/test_x.py", "pixi.toml"], review_states([], HEAD), "ok"
+    )
+    want = [f"{who}: first review" for who in ("GK", "SECOND PASS", "SECURITY")]
+    assert left == want
+
+
+def test_the_scripts_ci_runs_by_name_are_gate_files():
+    """The journeys and the checks, apart from the one that only writes their input."""
+    text = (ROOT / ".github/workflows/test.yaml").read_text()
+    run = re.findall(r"\b(node|python3?) ([\w./-]+\.(?:mjs|py))", text)
+    paths = {
+        f"pypsa-gui/frontend/{path}" if tool == "node" else path for tool, path in run
+    } - {"pypsa-gui/backend/scripts/dump_ui_tool_schemas.py"}
+    assert len(paths) > 10 and all((ROOT / path).is_file() for path in paths)
+    assert [path for path in sorted(paths) if not is_gate_file(path)] == []
+
+
+def test_the_scripts_the_test_tasks_run_are_gate_files():
+    tasks = tomllib.loads((ROOT / "pixi.toml").read_text())["feature"]["test"]["tasks"]
+    text = json.dumps([tasks[t] for t in ("gui-pilot-evaluation", "gui-qa-drivers")])
+    names = set(re.findall(r"\w+\.py", text))
+    assert names == {"run_pilot_evaluation.py", "run_qa_drivers.py"}
+    for name in names:
+        (path,) = (ROOT / "pypsa-gui/backend").glob(f"t*/{name}")
+        assert is_gate_file(path.relative_to(ROOT).as_posix())
 
 
 def git(cwd, *args):
@@ -172,8 +233,9 @@ def commit(repo, name, text):
         (".scratch/a.md", ["gridspine/x.py"], "carried ok"),
         ("b.py", ["gridspine/x.py"], "old ok"),
         (".scratch/a.md", ["scripts/coord/x.sh"], "old ok"),
+        (".scratch/a.md", ["pixi.toml"], "old ok"),  # premerge.sh reads its contents
     ],
-    ids=["notes", "code", "gate-file"],
+    ids=["notes", "code", "gate-file", "partly-gate-file"],
 )
 def test_an_old_ok_that_carries_is_fetched_and_named(
     tmp_path, monkeypatch, second, files, word
