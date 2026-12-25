@@ -369,7 +369,9 @@ def test_the_spread_of_the_repairs_is_named_as_assumed_where_the_line_stands(tra
     text = " ".join(
         _collect(grid_risk=_section(_network(trafo=trafo))).required_disclosures
     )
-    assert (f"{G.LABELS['n_1']} assumes that the outages' lengths are spread" in text) is trafo
+    assert (
+        f"{G.LABELS['n_1']} assumes that the outages' lengths are spread" in text
+    ) is trafo
     # Of no other line.
     assert text.count("most outages are shorter than the average and a few") == trafo
 
