@@ -185,8 +185,9 @@ def test_the_report_cells_match_the_route(client, api_project, project_storage_d
         "out_of_date": "Out of date",
     }
     assert [(r[0], r[1]) for r in rows] == [
-        (s["label"], words[s["status"]]) for s in served["stages"]
+        (s["label"], s["state"] or words[s["status"]]) for s in served["stages"]
     ]
+    assert rows[2][1] == "Not tracked yet"
 
 
 def _canon(v):

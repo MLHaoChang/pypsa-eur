@@ -320,6 +320,7 @@ def finish(
     *,
     not_run=(),
     network_fingerprint: str | None = None,
+    network=None,
     now: str | None = None,
     lease=None,
 ) -> dict:
@@ -380,7 +381,9 @@ def finish(
         return {LOG_KEY: dict(out)}
 
     try:
-        _write_planning(project_dir, run_id, k, last, network_fingerprint, guard, also)
+        _write_planning(
+            project_dir, run_id, k, last, network_fingerprint, guard, also, network
+        )
     except PlanningChanged:
         # Another writer replaced planning mid-run: its record stays; the run ends converged, saying so.
         verdict = verdict + SUPERSEDED_NOTE
@@ -388,11 +391,14 @@ def finish(
     return out
 
 
-def _write_planning(project_dir, run_id, k, last, network_fingerprint, guard, also):
+def _write_planning(
+    project_dir, run_id, k, last, network_fingerprint, guard, also, network=None
+):
     study_chain.record_stage(
         project_dir,
         STAGE,
         network_fingerprint=network_fingerprint,
+        network=network,
         artefacts=[
             {
                 "kind": "run",
@@ -457,6 +463,7 @@ def run_and_persist(
     driver,
     *,
     network_fingerprint: str | None,
+    network=None,
     settings: Mapping | None = None,
     lease=None,
     may_replace=None,
@@ -489,6 +496,7 @@ def run_and_persist(
                 out["verdict"],
                 not_run=out.get("not_run") or (),
                 network_fingerprint=network_fingerprint,
+                network=network,
                 lease=lease,
             )
         )

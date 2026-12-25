@@ -207,11 +207,19 @@ def check_export_hour_counts_the_loss_and_no_allowance():
     # Hour 0: 50 MW import, no Q load. Hour 1: 80 MW of campus generation against a 30 MW load, 50 MW export.
     # Export need: 0 + K_LOSS x 50 - TAN_REQ x (-50) = 16.276 Mvar (loss positive, allowance not credited).
     n = _campus([50.0, 30.0], [0.0, 0.0], link_p_min_pu=-PF_TR, campus_gen=[0.0, 80.0])
+    n.loads["q_set_source"] = "file"                                # a stated 0, not an empty field (LOAD-PF-2)
     _bess(n, "highC", 119.9)
     sol = _solve(n)
     need = K_LOSS * 50.0 + TAN_REQ * 50.0
     assert need == pytest.approx(16.276, abs=1e-3)
     assert sol["s_x"]["highC"] == pytest.approx(need / math.sqrt(11.0), rel=1e-6)
+
+
+def test_export_hour_with_an_open_load_adds_its_assumed_mvar():
+    """The hour above without the mark: the 30 MW load draws 9.861 Mvar at 0.95, so 26.136 Mvar are needed: 7.8803 MVA."""
+    n = _campus([50.0, 30.0], [0.0, 0.0], link_p_min_pu=-PF_TR, campus_gen=[0.0, 80.0])
+    _bess(n, "highC", 119.9)
+    assert _solve(n)["s_x"]["highC"] == pytest.approx(7.8803, abs=1e-4)
 
 
 def test_export_hour_counts_the_loss_and_no_allowance():

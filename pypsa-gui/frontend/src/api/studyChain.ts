@@ -145,19 +145,31 @@ export const studyBasisApi = {
 // the harness workflow `dc-study-chain` shares (`STAGE_LABELS`).
 
 export type StageStatus =
-  'not_run' | 'running' | 'done' | 'out_of_date' | 'failed' | 'skipped' | 'unreadable'
+  'not_run' | 'running' | 'done' | 'out_of_date' | 'failed' | 'skipped' | 'unreadable' | 'not_applicable'
+
+export type StageRun = 'optimisation' | 'reliability_study'
 
 export interface StageRow {
   stage: string
   label: string
   status: StageStatus
-  /** What moved since the record: `ledger:<key>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`, `all_periods`, `connection_schedule`. */
+  /** What moved since the record: `ledger:<key>`, `ledger_new:<the row's name>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`, `all_periods`, `connection_schedule`, `sizes`, `study_settings:<which>`, `study_rules`. */
   stale_because: string[]
   problem: string | null
   /** A running or failed attempt; `reason` says why a run failed. */
   attempt?: { status: string, reason: string | null, at?: string | null } | null
   /** The stage's stored record; `ran_at` is when it ran. */
-  record?: { ran_at?: string | null } | null
+  record?: { ran_at?: string | null, verdict?: { state: 'reached' | 'missed' | 'not_decided', line: string, note?: string } | null } | null
+  /** What a done stage does and does not say, where its name leaves that open; or what is still missing after its study ran. */
+  covers?: string | null
+  /** `where`: whether the app tracks the stage on this project ("here"), `by`: what marks it; `line`: what more there is to say about it, `lines` the same with only that mode's place. */
+  marking?: { where: string, by?: string[], line: string | null, lines?: { guided: string, expert: string } } | null
+  /** The state to read in place of the status, where the status alone would mislead. */
+  state?: string | null
+  /** The user's own runs that bring an open stage forward, in order, and the sentence that asks for them on an out-of-date one. */
+  next_run?: { runs: StageRun[], text: string | null } | null
+  /** Set on a stage that is not known to apply to the site: it does not, the app can't tell, or it can't check now. */
+  applies?: 'absent' | 'undecided' | 'unread'
 }
 
 export interface StudyChainStages { started: boolean, readable: boolean, stages: StageRow[] }

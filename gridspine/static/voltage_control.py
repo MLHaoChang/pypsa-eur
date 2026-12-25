@@ -50,7 +50,7 @@ S_k'' (IEC 60909, ``island_sc_seq.c_factor``), so V_PoC answers the
 plant's Q. ``"min"`` is the weak grid, S_k''min with c_max (1.1) and
 ``rx_min``: the largest Z, the most voltage per Mvar (the gatekeeper's
 conservative pairing, GC-02 V1). ``"max"`` is the strong grid, S_k''max
-with c_min (1.0, 0.95 at 1 kV and below) and ``rx_max``: the smallest Z. Run both: the loop gain and the limit hits
+with c_min (1.0, 0.90 at 1 kV and below) and ``rx_max``: the smallest Z. Run both: the loop gain and the limit hits
 differ between them. A campus without the PCC's S_k'' is refused, never
 solved against a stiff grid.
 

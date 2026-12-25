@@ -756,6 +756,7 @@ def run_queued(
             run_id,
             driver,
             network_fingerprint=bound,
+            network=ctx.network,
             settings=settings,
             lease=lease,
             may_replace=lambda log: _refuse_live(log, sd, clock),

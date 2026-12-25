@@ -96,6 +96,28 @@ def test_a_converged_run_writes_its_last_round_as_the_planning_record(tmp_path):
     )
 
 
+def test_the_plan_pins_that_the_site_has_no_load_to_study(tmp_path, monkeypatch):
+    from services import site_facts
+
+    network, asked = object(), []
+
+    def has(project_dir, n):
+        asked.append(n)
+        return False
+
+    monkeypatch.setattr(site_facts, "project_has_data_centre", has)
+    S.run_and_persist(
+        tmp_path,
+        "run-1",
+        _driver([RAM, DISPATCH]),
+        network_fingerprint=NET,
+        network=network,
+    )
+    rec = _meta(tmp_path)[study_chain.META_KEY]["records"]["planning"]
+    assert rec["inputs"]["upstream"]["load"] == R.NOT_APPLICABLE
+    assert network in asked
+
+
 def test_round_one_holds_no_ram_rows_yet(tmp_path):
     S.start(tmp_path, "run-1")
     out = F.run_feedback(

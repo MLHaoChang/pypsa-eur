@@ -37,6 +37,7 @@ Fingerprints are ``harness.guards.fingerprint`` (sha256 of canonical JSON).
 from __future__ import annotations
 
 import datetime as _dt
+import math
 from typing import Any, NamedTuple
 from collections.abc import Callable, Iterable, Mapping
 
@@ -107,6 +108,10 @@ class StageGroup(NamedTuple):
     pins_inputs: bool = False
 
 
+#: In a record's ``inputs``: the stage read every ledger row there was.
+ALL_ROWS = "all_ledger_rows"
+#: Before the name of a ledger row that was added since, in a stage's ``stale_because``.
+NEW_ROW = "ledger_new:"
 #: The eight, and what every function below is about unless it is told otherwise.
 STUDY = StageGroup(STAGES, UPSTREAM, READS_NETWORK, STAGE_LABELS)
 #: The integrated design (P0). No stage name is in both groups.
@@ -129,10 +134,23 @@ OUT_OF_DATE = "out_of_date"
 FAILED = "failed"
 SKIPPED = "skipped"
 UNREADABLE = "unreadable"
+#: The site has nothing for the stage to study. Worked out on every read, never stored as a record.
+NOT_APPLICABLE = "not_applicable"
 #: Every status a reader sees.
-STATUSES = (NOT_RUN, RUNNING, DONE, OUT_OF_DATE, FAILED, SKIPPED, UNREADABLE)
+STATUSES = (
+    NOT_RUN,
+    RUNNING,
+    DONE,
+    OUT_OF_DATE,
+    FAILED,
+    SKIPPED,
+    UNREADABLE,
+    NOT_APPLICABLE,
+)
 #: A record's own status: written only on success.
 RECORD_STATUSES = (DONE, SKIPPED)
+#: On a failed attempt whose run went well but could not settle its stage: what the user runs next, in order.
+NEXT_RUNS = "next_runs"
 #: An attempt's status: a stage under way or one whose last run failed.
 ATTEMPT_STATUSES = (RUNNING, FAILED)
 
@@ -177,6 +195,110 @@ def ledger_key(row: Mapping) -> str | None:
     if row.get("item"):
         return f"item:{row['item']}"
     return None
+
+
+#: ``inputs`` key of what the project's own reliability study read beside its network (``study_pins``).
+STUDY_PINS = "study"
+#: ``stale_because`` codes of it: the sizes it studied, its settings files, and an app update to its calculation.
+#: ``study_settings:<which>`` names the setting (``study_record.setting_of``), bare when it has no name.
+SIZES_CODE, SETTINGS_CODE, STUDY_CODE = "sizes", "study_settings", "study_rules"
+#: ``verdict``: the study's own answer on the goal, which stands beside the record's figures and wins; its ``note`` says
+#: how the network the study worked with differs from the project's.
+VERDICTS = ("reached", "missed", "not_decided")
+#: Two sizes are the same within this share of the larger one, and never less than this many MW.
+SAME_SIZE_SHARE = SAME_SIZE_MW = 1e-6
+
+
+def from_own_study(record: Mapping) -> bool:
+    """Whether the project's own reliability study wrote this record, and not a "Three futures" copy's run."""
+    return STUDY_PINS in record["inputs"]
+
+
+def same_sizes(a: Mapping[str, float], b: Mapping[str, float]) -> bool:
+    """Whether two designs hold the same assets at the same sizes."""
+    return a.keys() == b.keys() and all(
+        math.isclose(a[k], b[k], rel_tol=SAME_SIZE_SHARE, abs_tol=SAME_SIZE_MW)
+        for k in a
+    )
+
+
+def _plain_number(value: Any) -> bool:
+    """A number that is neither NaN nor too long for a float."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and abs(value) < 1e300
+    )
+
+
+def _calculation(raw: Any) -> dict:
+    """What says which calculation a study was made with (``study_record._engine``)."""
+    from services.adequacy import assumed_ranges, engine_revision, study_rules
+
+    message = "the study's calculation cannot be read"
+    _need(isinstance(raw, Mapping), message)
+    readable = {
+        engine_revision.ENGINE_KEY: lambda v: _plain_number(v) and isinstance(v, int),
+        study_rules.KEY: lambda v: (
+            isinstance(v, list) and all(isinstance(rule, str) for rule in v)
+        ),
+        assumed_ranges.RECORD_KEY: lambda v: (
+            isinstance(v, Mapping)
+            and all(
+                isinstance(name, str)
+                and isinstance(ends, list)
+                and all(end is None or _plain_number(end) for end in ends)
+                for name, ends in v.items()
+            )
+        ),
+    }
+    _need(all(k in readable and readable[k](v) for k, v in raw.items()), message)
+    return dict(raw)
+
+
+def _study_pins(raw: Any) -> dict:
+    _need(isinstance(raw, Mapping), f"inputs.{STUDY_PINS} must be an object")
+    sizes, files, engine = (raw.get(k) for k in ("sizes", "files", "engine"))
+    _need(
+        isinstance(sizes, Mapping)
+        and all(isinstance(k, str) and _plain_number(v) for k, v in sizes.items()),
+        "the study's sizes must map an asset to its size",
+    )
+    _need(
+        isinstance(files, Mapping)
+        and all(isinstance(v, str) for kv in files.items() for v in kv),
+        "the study's settings files must map a name to a digest",
+    )
+    return {
+        "sizes": dict(sorted(sizes.items())),
+        "files": dict(sorted(files.items())),
+        "engine": _calculation(engine),
+    }
+
+
+def _verdict(raw: Any) -> dict:
+    _need(
+        isinstance(raw, Mapping) and raw.get("state") in VERDICTS,
+        f"a verdict must be one of {', '.join(VERDICTS)}",
+    )
+    return {
+        "state": raw["state"],
+        "line": _text(raw.get("line"), "a verdict's sentence"),
+        **(
+            {"note": _text(raw.get("note"), "a verdict's note")}
+            if raw.get("note") is not None
+            else {}
+        ),
+    }
+
+
+def same_content(a: Mapping | None, b: Mapping | None) -> bool:
+    """Whether two valid records say the same, apart from when they ran."""
+    return (
+        a is not None
+        and b is not None
+        and {**a, "ran_at": None} == {**b, "ran_at": None}
+    )
 
 
 def ledger_index(ledger: Iterable[Any] | None) -> dict[str, Mapping]:
@@ -261,6 +383,8 @@ def _artefact(raw: Any) -> dict:
     out = {"kind": kind, "id": _text(raw.get("id"), "artefact id")}
     if raw.get("label") is not None:
         out["label"] = _text(raw.get("label"), "artefact label")
+    if raw.get("sha256") is not None:
+        out["sha256"] = _text(raw.get("sha256"), "artefact digest")
     return out
 
 
@@ -427,6 +551,12 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             pinned = _fp_map(_or_empty(inputs.get(name)), f"inputs.{name}")
             if pinned:
                 more[name] = pinned
+    if inputs.get(STUDY_PINS) is not None:
+        _need(stage == "ram", f"the {stage} stage pins no reliability study")
+        more[STUDY_PINS] = _study_pins(inputs[STUDY_PINS])
+    if inputs.get(ALL_ROWS) is not None:
+        _need(inputs[ALL_ROWS] is True, f"inputs.{ALL_ROWS} must be true or left out")
+        more[ALL_ROWS] = True
     out = {
         "stage": stage,
         "status": status,
@@ -438,7 +568,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             "upstream": _fp_map(
                 _or_empty(inputs.get("upstream")),
                 "inputs.upstream",
-                group.upstream[stage],
+                _upstream(stage, group, MAY_NOT_APPLY),
             ),
             **({"basis": judged} if judged else {}),
             **({"solve_rules": rules} if rules else {}),
@@ -458,6 +588,11 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             else {}
         ),
         **({SCHEDULE_KEY: True} if raw.get(SCHEDULE_KEY) is True else {}),
+        **(
+            {"verdict": _verdict(raw["verdict"])}
+            if raw.get("verdict") is not None
+            else {}
+        ),
     }
     if group.pins_inputs:
         # NaN and infinity are read from a file as numbers and have no fingerprint.
@@ -476,13 +611,21 @@ def validate_attempt(raw: Any) -> dict:
         status in ATTEMPT_STATUSES,
         f"an attempt's status must be one of {', '.join(ATTEMPT_STATUSES)}, not {status}",
     )
-    reason = raw.get("reason")
+    reason, runs = raw.get("reason"), raw.get(NEXT_RUNS)
     if status == FAILED:
         _text(reason, "a failed stage's reason")
+    if runs is not None:
+        _need(
+            status == FAILED and isinstance(runs, list) and bool(runs),
+            "an attempt's next runs must be a list of names on a failed one",
+        )
+        for run in runs:
+            _text(run, "a next run")
     return {
         "status": status,
         "reason": reason if status == FAILED else None,
         "at": _when(raw.get("at"), "an attempt's time"),
+        **({NEXT_RUNS: list(runs)} if runs is not None else {}),
     }
 
 
@@ -516,6 +659,10 @@ def build_record(
     group: StageGroup = STUDY,
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
+    all_rows: bool = False,
+    study: Mapping | None = None,
+    verdict: Mapping | None = None,
+    absent: Iterable[str] = (),
 ) -> dict:
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on, the current upstream
@@ -523,8 +670,12 @@ def build_record(
     it judged, as they are in ``basis``. ``solve_rules`` are the rules that
     reached a stage that solves; a record that none reached has no such key. A
     step of the integrated design also pins the ``files`` it read and its other
-    inputs (``pins``)."""
+    inputs (``pins``). ``all_rows``: the stage read the whole ``ledger``, so every
+    row is pinned and a row added later marks it out of date too. ``study``
+    (``STUDY_PINS``) and ``verdict`` come from the project's own reliability study.
+    An upstream stage in ``absent`` does not apply to the site and is pinned as that, whatever is stored of it."""
     _in_group(stage, group)
+    absent = set(absent)
     _need(
         group.pins_inputs or not (files or pins),
         "only a step of the integrated design pins files and other inputs",
@@ -535,6 +686,8 @@ def build_record(
         _need(all(c in B.CRITERIA for c in criteria), "an unknown criterion id")
         judged = B.validate(basis)["criteria"]
     rows = ledger_index(ledger)
+    if all_rows:
+        ledger_keys = list(rows)
     return validate(
         {
             "stage": stage,
@@ -547,29 +700,52 @@ def build_record(
                 },
                 "network": network_fingerprint,
                 "upstream": {
-                    up: record_fingerprint(records[up], group)
-                    for up in group.upstream[stage]
-                    if up in records
+                    up: NOT_APPLICABLE
+                    if up in absent
+                    else record_fingerprint(records[up], group)
+                    for up in _upstream(stage, group, absent)
+                    if up in absent or up in records
                 },
                 "basis": {c: B.criterion_fingerprint(judged[c]) for c in criteria},
                 "solve_rules": solve_rules,
                 "files": files,
                 "pins": pins,
+                **({ALL_ROWS: True} if all_rows else {}),
+                STUDY_PINS: study,
             },
             "artefacts": list(artefacts),
             "assumptions": list(assumptions),
             "constraints_out": list(constraints_out),
             "by_period": by_period,
             SCHEDULE_KEY: schedule_counted,
+            "verdict": verdict,
         },
         group,
     )
 
 
 def build_attempt(
-    status: str, *, reason: str | None = None, now: _dt.datetime | None = None
+    status: str,
+    *,
+    reason: str | None = None,
+    next_runs: list[str] | None = None,
+    now: _dt.datetime | None = None,
 ) -> dict:
-    return validate_attempt({"status": status, "reason": reason, "at": _now(now)})
+    """``next_runs``: the stage's run itself went well, and these are what it still needs."""
+    return validate_attempt(
+        {"status": status, "reason": reason, "at": _now(now), NEXT_RUNS: next_runs}
+    )
+
+
+#: The stages that a site can lack, and what ``evaluate`` is told of one (``applies``) where it is not known to apply:
+#: the site lacks it, the app can't tell, or the network cannot be read now.
+MAY_NOT_APPLY = ("load",)
+ABSENT, UNDECIDED, UNREAD = "absent", "undecided", "unread"
+
+
+def settled(status: str) -> bool:
+    """Whether a stage with this ``status`` holds up no stage after it."""
+    return status in RECORD_STATUSES or status == NOT_APPLICABLE
 
 
 def _row(
@@ -596,6 +772,20 @@ def _row(
     }
 
 
+def unread(row: Mapping[str, Any]) -> bool:
+    """Whether a stage is open only because the app can't check now that the site needs it."""
+    return row["status"] == NOT_RUN and row.get("applies") == UNREAD
+
+
+def _upstream(stage: str, group: StageGroup, absent: Iterable[str]) -> list[str]:
+    """What ``stage`` follows: its upstream stages, and past one that the site does not need, those of that one."""
+    ups = list(group.upstream[stage])
+    for up in ups:
+        if up in absent:
+            ups += [u for u in group.upstream[up] if u not in ups]
+    return ups
+
+
 def evaluate(
     records: Mapping[str, Any],
     ledger: Iterable[Any] | None,
@@ -608,10 +798,13 @@ def evaluate(
     staged: bool = False,
     scheduled: bool = False,
     solve_rules: Mapping[str, int] | None = None,
-    floor_rules: Mapping[str, int] | None = None,
+    floor_rules: Callable[[], Mapping[str, int]] = dict,
     group: StageGroup = STUDY,
     files: Mapping[str, str | None] | None = None,
     pins: Mapping[str, str | None] | None = None,
+    study: Callable[[Mapping], tuple[list[str], bool]] | None = None,
+    lost: Mapping[str, str] | None = None,
+    applies: Mapping[str, str] | None = None,
 ) -> list[dict]:
     """Every stage, in order, with its effective status and freshness.
 
@@ -625,14 +818,24 @@ def evaluate(
     None for one that cannot be read now; a changed one is ``file:<name>`` or
     ``pin:<name>``, and one that is None or not given reads ``unknown``.
 
+    ``study(pinned)`` compares what the project's own reliability study read (``STUDY_PINS``): the codes of what
+    changed, and whether something could not be compared. ``lost`` names, by stage, why the table that a record
+    cites cannot stand behind it: the stage is then ``unreadable``.
+
+    ``applies`` holds ``ABSENT``, ``UNDECIDED`` or ``UNREAD`` for a stage that is not known to apply; its row says so.
+    An absent one is ``not_applicable`` whatever is stored of it. A stage recorded while it was absent pins that in
+    place of a record, and follows what comes before it instead (``_upstream``); while that is unread, it reads
+    ``unknown``. A record that does not pin it so was made before the app could tell, and reads as it did then.
+
     - No record and no attempt: ``not_run``. A record or attempt that does not
       validate: ``unreadable``, with the problem named.
     - An attempt (running or failed) is the status; the last record stays.
     - A record is ``out_of_date`` (freshness ``stale``) when a ledger row it
-      read fingerprints differently or is gone, a study-basis criterion it
+      read fingerprints differently or is gone, a row was added since it read
+      them all (``ALL_ROWS``), a study-basis criterion it
       judged fingerprints differently (``basis:<id>``), the network it pinned differs
       from the current one, a stage that solves (``SOLVES``) ran before a rule
-      that reaches the network today (``solve_rules``; ``floor_rules`` too when
+      that reaches the network today (``solve_rules``; ``floor_rules``, called for them, too when
       the RAM stage handed on a firm floor), an upstream record differs from the one it pinned,
       or an upstream stage is not settled (not run, running, failed, out of
       date or unreadable). A skipped upstream is settled.
@@ -664,6 +867,7 @@ def evaluate(
     fresh_of: dict[str, str | None] = {}
     has_floor = False
     out: list[dict] = []
+    applies = applies or {}
     for stage in group.stages:
         raw, raw_attempt = records.get(stage), attempts.get(stage)
         rec, attempt, problem = None, None, None
@@ -675,6 +879,7 @@ def evaluate(
             problem = "the stored record does not fit the stage-record schema"
         if rec is not None and rec["stage"] != stage:
             rec, problem = None, "the stored record is filed under another stage"
+        problem = problem or (lost or {}).get(stage)
         try:
             attempt = validate_attempt(raw_attempt) if raw_attempt is not None else None
         except StageRecordError:
@@ -712,6 +917,14 @@ def evaluate(
                 unknown = True
             elif ledger_fingerprint(rows.get(key)) != fp:
                 because.append(f"ledger:{key}")
+        if rec["inputs"].get(ALL_ROWS):
+            if rows is None:
+                unknown = True
+            because += [
+                f"{NEW_ROW}{row.get('item') or k}"
+                for k, row in (rows or {}).items()
+                if k not in rec["inputs"]["ledger"]
+            ]
         for cid, fp in rec["inputs"].get("basis", {}).items():
             if criteria is None:
                 unknown = True
@@ -738,20 +951,35 @@ def evaluate(
         if scheduled and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
             if not rec.get(SCHEDULE_KEY):
                 because.append(SCHEDULE_CODE)
-        if stage in SOLVES and rec["status"] == DONE:
+        studied = rec["inputs"].get(STUDY_PINS)
+        if studied is not None:
+            if study is None:
+                unknown = True
+            else:
+                moved, unread = study(studied)
+                because += moved
+                unknown = unknown or unread
+        if (stage in SOLVES or studied is not None) and rec["status"] == DONE:
             held = rec["inputs"].get("solve_rules", {})
             reached = {
                 **(solve_rules or {}),
-                **((floor_rules or {}) if has_floor else {}),
+                **(floor_rules() if has_floor and stage in SOLVES else {}),
             }
             if any(held.get(k) != v for k, v in reached.items()):
                 because.append("solve_rules")
-        for up in group.upstream[stage]:
+        held = rec["inputs"]["upstream"]
+        past = [
+            up
+            for up, pinned in held.items()
+            if pinned == NOT_APPLICABLE and applies.get(up) in (ABSENT, UNREAD)
+        ]
+        unknown = unknown or any(applies[up] == UNREAD for up in past)
+        for up in _upstream(stage, group, past):
+            if up in past:
+                continue
             if status_of[up] not in RECORD_STATUSES:
                 because.append(f"upstream:{up}:{status_of[up]}")
-            elif rec["inputs"]["upstream"].get(up) != record_fingerprint(
-                records[up], group
-            ):
+            elif held.get(up) != record_fingerprint(records[up], group):
                 because.append(f"upstream:{up}:changed")
             elif fresh_of[up] == UNKNOWN:
                 unknown = True
@@ -763,4 +991,11 @@ def evaluate(
         out.append(
             _row(stage, status, freshness, because, rec, None, labels=group.labels)
         )
+    for i, row in enumerate(out):
+        if row["stage"] in applies:
+            if applies[row["stage"]] == ABSENT:
+                out[i] = row = _row(
+                    row["stage"], NOT_APPLICABLE, None, [], None, None, labels=group.labels
+                )  # fmt: skip
+            row["applies"] = applies[row["stage"]]
     return out

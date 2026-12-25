@@ -326,6 +326,7 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
     study solves, with the project's template. A failure leaves the key
     absent ("not recorded"), never an empty list ("none assumed")."""
     from services import network_lengths
+    from services.adequacy.island_config import project_island
     from services.adequacy.run_assumptions import (
         fuel_supply_rows, run_assumptions, study_assumptions)
     from services.flow_service import read_template
@@ -338,7 +339,7 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
     def record_from(network) -> None:
         try:
             rows = fuel_supply_rows(network) + study_assumptions(
-                run_assumptions(network, cfg, template), goal_sources, requested)
+                run_assumptions(network, cfg, template, project_island(project_dir)), goal_sources, requested)
         except Exception:
             logger.exception("eh_study: the run's assumed inputs could not be read")
             return
@@ -566,6 +567,7 @@ def start_eh_study(
     another study or a foreground solve is running (mesh refuse is the
     caller's job; this publishes under the claim).
     """
+    from services import study_solve
     from services.adequacy.eh_study import run_eh_study
 
     # P13: every refusal happens here, before the worker exists.
@@ -634,6 +636,8 @@ def start_eh_study(
     # project this request started on.
     record_assumptions = _assumptions_recorder(record, cfg, body, plan["goal_sources"])
     publish_solves = _solves_publisher(record, study_ctx)
+    from services.study_chain.study_record import StudyRecord
+    chain_record = StudyRecord(study_ctx, record)
 
     cap_mw = pack.import_overlay.import_p_nom_mw
 
@@ -643,12 +647,17 @@ def start_eh_study(
         in neither. The mutation lock is held here: no ``lock=``."""
         dirty_state.capture(record, study_ctx)
         record[RECORD_KEY] = ends_used(live)
+        chain_record.read_inputs()
         if cap_mw is not None:
             # template-e2e 02c (GK A 32 D1): the cap is read again in the
             # hold the revision is captured in; any later edit is counted.
             stale = _stale_import_cap(cap_mw, archetype, live)
             if stale is not None:
                 raise _StaleImportCap(stale)
+
+    def read_private_copy(network) -> None:
+        record_assumptions(network)
+        chain_record.keep_network(network)
 
     def keep_sidecars(digests) -> None:
         """``on_sidecars``: the digests of the sidecars the study snapshotted,
@@ -678,6 +687,7 @@ def start_eh_study(
                     dirty_state.capture(record, study_ctx)
                     stale = _stale_import_cap(cap_mw, archetype, n)
                 if stale is not None:
+                    chain_record.write("failed")
                     fail(stale)
                     return
             report = run_eh_study(
@@ -694,7 +704,7 @@ def start_eh_study(
                 dtc_config=dtc_config,
                 dtc_attribution=dtc_attribution,
                 dsr_buses=dsr_buses,
-                on_private_copy=record_assumptions,
+                on_private_copy=read_private_copy,
                 on_solves=publish_solves,
                 on_copy_locked=take_revision,
                 source_ctx=study_ctx,
@@ -727,6 +737,7 @@ def start_eh_study(
             if status == "done":
                 # Before the record reads done, so no reader sees a done study without its file.
                 _save_study_solve(record, study_ctx, solver_state, lock)
+            chain_record.write(status, payload, study_solve.network_of(solver_state, record))
             with PyPSAService.get_solver_state_lock():
                 if isinstance(consumed, int):
                     # The report is the authority: the finished record agrees
@@ -739,9 +750,11 @@ def start_eh_study(
                     finished_at=time.time(),
                 )
         except _StaleImportCap as exc:
+            chain_record.write("failed")
             fail(exc.sentence)
         except Exception as exc:  # noqa: BLE001
             logger.exception("eh_study worker failed")
+            chain_record.write("failed")
             with PyPSAService.get_solver_state_lock():
                 record.update(
                     status="failed",

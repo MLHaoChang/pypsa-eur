@@ -17,6 +17,7 @@ from services.reports import chapters as C
 from services.study_chain import availability as AV
 from services.study_chain import bundle as B
 from services.study_chain import bundle_chain as BC
+from services.study_chain import ram_stage as RS
 from services.study_chain import record as R
 from tests.test_adequacy_rbd_periods import (
     PERIODS,
@@ -67,7 +68,7 @@ def test_a_period_that_refuses_the_floor_skips_the_stage_by_name(made, monkeypat
     assert rec["status"] == R.SKIPPED and not rec["constraints_out"]
     assert rec["reason"] == (
         "No firm floor is held: in 2030, every unit in the diagram would have "
-        "to be assumed out to meet the target."
+        "to be assumed out to meet the goal."
     )
     assert [p["period"] for p in rec["by_period"]["periods"]] == list(PERIODS)
     # Planning repeats the reason and holds no floor.
@@ -95,14 +96,14 @@ def test_periods_without_a_diagram_skip_the_stage_by_name(made, monkeypatch):
 
 
 def test_the_skip_reasons_list_the_years_in_words():
-    assert BC._no_floor_in(
+    assert RS._no_floor_in(
         {
             2030: f"{X.FLEET_ALL_OUT} (no outage data for g1)",
             2035: X.FLEET_ALL_OUT,
         }
     ) == (
         "No firm floor is held: in 2030 (no outage data for g1) and 2035, every "
-        "unit in the diagram would have to be assumed out to meet the target."
+        "unit in the diagram would have to be assumed out to meet the goal."
     )
 
 
@@ -125,7 +126,7 @@ def test_a_refused_flat_network_lists_no_periods(made, monkeypatch):
 
 
 def _probe(made):
-    ctx = SimpleNamespace(network=staged())
+    ctx = _still(staged())
     return ctx, study_chain.NetworkProbe("fp", None, frozenset({"fp"}), True)
 
 
@@ -148,6 +149,15 @@ def test_a_stored_record_of_all_periods_at_once_hands_on_no_rows(made, monkeypat
     assert state["network"]["staged"] is True and state["network"]["compared"]
 
 
+def _still(n):
+    """A project whose network holds still."""
+    return SimpleNamespace(
+        network=n,
+        write_epoch=SimpleNamespace(value=0),
+        mutation_lock=threading.RLock(),
+    )
+
+
 def test_the_live_and_the_saved_network_say_they_are_staged(monkeypatch):
     from services.provenance_graph import runs
 
@@ -157,7 +167,7 @@ def test_the_live_and_the_saved_network_say_they_are_staged(monkeypatch):
     monkeypatch.setattr(
         runs, "input_digest_set", lambda ctx, exact: ("fp", frozenset())
     )
-    ctx = SimpleNamespace(network=staged())
+    ctx = _still(staged())
     assert study_chain.context_probe(ctx).staged is True
     for settled, fp in ((False, "fp"), (True, None)):
         monkeypatch.setattr(
@@ -307,7 +317,7 @@ def test_the_live_and_the_saved_network_say_they_have_a_schedule(
 ):
     from services.provenance_graph import runs
 
-    ctx = SimpleNamespace(network=network())
+    ctx = _still(network())
     for settled, fp in ((True, "fp"), (False, "fp"), (True, None)):
         monkeypatch.setattr(
             runs,
@@ -383,6 +393,9 @@ def test_a_report_on_an_open_project_reads_whether_it_is_staged(
         network=staged() if staged_network else flat(),
         loaded_project="p1",
         project_uuid="other",
+        write_epoch=SimpleNamespace(value=0),
+        solver_state={},
+        mutation_lock=threading.RLock(),
     )
     for name in ("get_context", "get_active_context"):
         monkeypatch.setattr(PyPSAService, name, classmethod(lambda cls, *a: ctx))

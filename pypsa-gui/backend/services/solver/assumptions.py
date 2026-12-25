@@ -1007,12 +1007,14 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         # drift (the fifteenth finding). The gate and the per-(period, carrier,
         # load) rule are that module's; the scaled copy stands in for the frame
         # until the restore.
+        from services import load_reactive
         from services.adequacy.demand import load_scale_factors, lp_demand_frame
         _factors = load_scale_factors(n, cfg)
         if _factors:
-            def _restore_p_set(orig=n.loads_t.p_set):
-                n.loads_t["p_set"] = orig
-            n.loads_t["p_set"] = lp_demand_frame(n, cfg)
+            def _restore_p_set(orig=n.loads_t.p_set, orig_q=n.loads_t["q_set"]):
+                n.loads_t["p_set"], n.loads_t["q_set"] = orig, orig_q
+            grown_q = load_reactive.grown_q_set(n, _factors)
+            n.loads_t["p_set"], n.loads_t["q_set"] = lp_demand_frame(n, cfg), grown_q
             undo_actions.append(("call", _restore_p_set))
             # Summarise — listing every (period, carrier, col) explosion in the
             # log would be noisy on networks with many loads; collapse to

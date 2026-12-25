@@ -221,7 +221,7 @@ def corrected_since(record, *, ctx=None) -> bool:
         except Exception:  # noqa: BLE001  no project proves nothing
             ctx = None
     n = getattr(ctx, "network", None)
-    if not outdated(record, n):
+    if not outdated(record, n, ctx):
         return n is not None and outdated(record) and _inputs_moved(record, ctx)
     return True
 
@@ -258,7 +258,7 @@ def corrected_since_field(record, *, ctx=None) -> dict:
         except Exception:  # noqa: BLE001  no project proves nothing
             ctx = None
     n = getattr(ctx, "network", None)
-    if n is not None and (proven := cause_text(record, n)) != text:
+    if n is not None and (proven := cause_text(record, n, ctx)) != text:
         # The network proves that the corrected calculation changes nothing here, if it is the study's own.
         if not _inputs_moved(record, ctx):
             text = proven
@@ -378,6 +378,8 @@ def _ram_record_changed(record: dict) -> bool | None:
     if problem or parse_problem:
         return None
     now = study_chain._valid_records(records).get("ram")
+    if now is not None and R.from_own_study(now):
+        now = None  # as `study_chain.ram_exchange` reads it
     current = R.record_fingerprint(now) if now is not None else None
     return current != ram.get("record_fingerprint")
 

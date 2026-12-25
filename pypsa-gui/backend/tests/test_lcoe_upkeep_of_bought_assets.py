@@ -147,7 +147,14 @@ def test_a_set_that_burns_bought_gas_costs_what_the_same_generator_does(reset_ba
         [_own_site(_gensets(how)).metrics[k] for k in keys]
         for how in ("generator", "gas", "gas through a pipe")
     )
-    assert want[0] == pytest.approx(80.963, abs=1e-3)
+    # 25 million EUR in 2030 money is paid in 2029, so 1/1.02 of it (E5-24). By hand: 80.963 less the
+    # saving after its write-off at 25 % tax, over 125,803 MWh a year, all at 10 %.
+    share = [0.05, *[0.1] * 9, 0.05]
+    shield = 0.25 * sum(d / 1.10 ** (k + 1) for k, d in enumerate(share))
+    energy = sum(125_803.09 / 1.10 ** (k + 1) for k in range(15))
+    less = 25e6 * (1 - 1 / 1.02) * (1 - shield) / energy
+    assert want[0] == pytest.approx(80.963 - less, abs=1e-3)
+    assert want[0] == pytest.approx(80.526, abs=1e-3)
     for found in others:
         assert found == pytest.approx(want, rel=1e-9)
 
