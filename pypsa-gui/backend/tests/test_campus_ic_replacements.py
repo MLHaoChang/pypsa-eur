@@ -37,7 +37,7 @@ R_CAPEX = 0.02
 # copy of the library (campus_assets_used.yaml); was e31f2d5edfee0754 after campus-library-gaps 01 (the
 # 220/110 kV units), eb24d85ef773ee4b on master 8b4bae14 (03B library, 2025 EUR) and ddb1b7615306745c on
 # the placeholders (a27d8b67, before 04)
-PURCHASE_ROWS_HASH = "728f2b1956a2028e"
+PURCHASE_ROWS_HASH = "8bb20cc8bd7546a2"
 
 
 def _renewal(build_year, *, part="investment", amount=AMOUNT, name=None, service_to=None):
