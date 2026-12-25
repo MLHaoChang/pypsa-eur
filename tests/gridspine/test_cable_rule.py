@@ -8,7 +8,9 @@ current a cable carries as laid.
 
 import math
 import re
+import types
 
+import pandas as pd
 import pytest
 import yaml
 
@@ -166,6 +168,39 @@ def test_a_cable_that_stands_both_ends_says_nothing_of_motors(tmp_path):
     out = _bought(tmp_path, big, motors_kw=None)
     assert row(out, "cable CB1")["library_id"] == "C900"
     assert "motors" not in row(out, "cable CB1")["reason"]
+
+
+@pytest.mark.parametrize(
+    "high, stated, says", [(10.0, 10.0, False), (60.0, 10.0, True), (60.0, 60.0, False)]
+)
+def test_only_the_motors_are_named_as_the_reason_for_a_dearer_cable(
+    tmp_path, monkeypatch, high, stated, says
+):
+    """The joint optimisation can choose a dearer one for another reason, and there can be no cable at all."""
+    lib = load_asset_library(_library(tmp_path, *THREE))
+    monkeypatch.setattr(
+        CI, "_cable_ith", lambda *a, stated=False: ends[1] if stated else ends[0]
+    )
+    ends = high, stated
+    study = types.SimpleNamespace(
+        line=pd.DataFrame({"cable": ["CB1"], "i_ka": [1.32]}),
+        campus=types.SimpleNamespace(net=types.SimpleNamespace(f_hz=50.0)),
+    )
+    target = {
+        "cable": "CB1",
+        "i_ka": 1.32,
+        "kv": 20.0,
+        "length_km": 1.0,
+        "ith_ka": high,
+    }
+    need = CI.Need("cable CB1", "cable", target, [], 2030)
+    dear = CI._cable_candidates(
+        lib, {**target, "ith_ka": 10.0}, MARGIN, 50, CableAssumptions()
+    )[-1]
+    by_id = {e["id"]: e for e in lib["cables"]}
+    said = CI._smaller_cable(need, dear, study, lib, by_id, MARGIN, CableAssumptions())
+    assert ("with the stated motors alone 3 x C400 would do" in said) == says
+    assert says or said == ""
 
 
 def test_the_recheck_after_the_purchases_counts_the_whole_load_as_motors_too(tmp_path):
