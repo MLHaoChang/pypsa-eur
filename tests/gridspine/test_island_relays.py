@@ -2,10 +2,11 @@
 
 A relay protects one branch and must see a fault at its ``fault_bus``. In
 the island's minimum case its current is:
-* each online genset alone, decayed to the relay's operating time
+* the online gensets together, each one's current decayed to the relay's operating time
   (instantaneous: I_b = mu * Ik''; time-delayed: Ik = lambda * IrG);
 * plus every counted converter at its minimum current, with no decay
-  (current-limited), all in phase.
+  (current-limited), less what flows back into the gensets
+  (``test_island_one_solve.py``).
 The verdict is "protection blind in island" when that current is below
 s * pickup (s = 1.5 by default, assumed).
 

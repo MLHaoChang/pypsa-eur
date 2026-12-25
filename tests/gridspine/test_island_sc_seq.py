@@ -26,6 +26,7 @@ from tests.gridspine.test_campus import campus_spec, t
 from tests.gridspine.test_island_relays import feeder
 from tests.gridspine.test_island_sc import a_genset_island, two_converters
 from tests.gridspine.test_island_schema import gfm_bess
+from tests.gridspine.fixed_cable_temperature import cables_at_80_degc  # noqa: F401
 
 SQ3 = math.sqrt(3.0)
 
@@ -164,14 +165,18 @@ def test_the_three_phase_minimum_is_i5s_where_no_converter_meets_a_machine(spec)
 
 
 def test_beside_a_genset_a_converter_feeds_the_fault_through_its_distribution_factor():
-    """I5's own minimum sends every converter ampere into the fault; IEC's
-    distribution factor sends some into the genset when the converter is not
-    between them. At the feeder's end that is the 0.5 % difference."""
+    """IEC's distribution factor sends some of the converter's current into the
+    genset when the converter is not between them. At the feeder's end that is
+    0.5 % less than the genset's own current plus all of the converter's, and
+    I5's minimum is the same solve (E2-13)."""
     camp = build_campus(feeder([], genset_at_a=True))
     i5 = row(ISC.island_fault_levels(camp), "C")
     ours = row(SEQ.unbalanced_fault_levels(camp), "C")
-    assert ours["ik3_min_ka"] < i5["ikss_min_ka"]
-    assert ours["ik3_min_ka"] == pytest.approx(i5["ikss_min_ka"], rel=0.01)
+    assert ours["ik3_min_ka"] == pytest.approx(i5["ikss_min_ka"], rel=1e-12)
+    genset = row(ISC.island_fault_levels(camp, online={"G"}), "C")["ikss_min_ka"]
+    every_ampere = genset + 1.0 * 22.0 / (SQ3 * 20.0)
+    assert ours["ik3_min_ka"] < every_ampere
+    assert ours["ik3_min_ka"] == pytest.approx(every_ampere, rel=0.01)
 
 
 def test_grid_connected_the_three_phase_fault_is_pandapowers_with_off_nominal_transformers():
@@ -338,7 +343,7 @@ def test_an_unknown_fault_kind_is_refused():
 def test_the_voltage_factor_follows_iec_and_pandapower():
     assert SEQ.c_factor(20.0, "max") == SEQ.c_factor(0.4, "max") == 1.1
     assert SEQ.c_factor(20.0, "min") == 1.0
-    assert SEQ.c_factor(0.4, "min") == 0.95
+    assert SEQ.c_factor(0.4, "min") == 0.90
 
 
 @pytest.mark.parametrize("oltc", [False, True])

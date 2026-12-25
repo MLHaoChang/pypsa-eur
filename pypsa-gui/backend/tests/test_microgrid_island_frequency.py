@@ -19,8 +19,12 @@ hour of both templates E1 and the bridge read "not applicable: tie open",
 none failing, and the summary says they were not evaluated.
 
 OFFGRID-DIESEL-1 (2026-12-22): a diesel that stands still no longer counts.
-The passes above rested on such diesels: 4 results failed then; ``FAILS`` lists
-those that still do (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
+The passes above rested on such diesels: 4 results failed then. E3-02: the
+batteries now give only what they have stored, so 18 and 59 results failed.
+REAL-RATE issue 05 (#3213): the sizing pays for battery wear, so the batteries
+stand at other levels and 21 and 64 results fail (18 and 59, the same hours as
+before, with the wear rows taken out), exactly those in ``FAILS`` (owner's
+rule MG-TEMPLATE-FAIL-1). The repair, which makes both
 templates pass again, is
 ``.scratch/offgrid-running-diesels/issues/04-microgrid-templates-fail-their-own-frequency-check.md``.
 """
@@ -40,17 +44,30 @@ from tests.test_eh_staged_hubs import H, T, _solve
 from tests.test_microgrid_gfm_demo import _frequency_check
 
 MICROGRIDS = ("eh_microgrid", "eh_microgrid_staged")
-#: ``(event, period, hour)`` of every result that fails today; empty once issue 04 is done.
+#: ``{(event, period): hours}`` of every result that fails today; empty once issue 04 is done.
 #: Which hours the diesels of ``eh_microgrid`` stand still is a tie: other hours cost
 #: the same. A change of costs may move the hours; issue 04 says how to check that.
+FAILING_HOURS = {
+    "eh_microgrid": {
+        ("E2", 2030): [6, 7, 45, 69, 71, 78, 81, 103, 104, 150],
+        ("E3", 2030): [6, 45, 69, 71, 78, 150],
+        ("E5", 2030): [6, 7, 81, 103, 104],
+    },
+    "eh_microgrid_staged": {
+        ("E2", 2027): [5, 6, 69, 78, 80, 89, 150, 155, 165, 166],
+        ("E2", 2030): [6, 7, 80, 88, 150, 155, 166],
+        ("E2", 2035): [6, 7, 78, 80, 138, 150, 155, 166],
+        ("E3", 2027): [5, 6, 69, 78, 80, 150, 160, 165, 166],
+        ("E3", 2030): [6, 7, 78, 80, 150, 161, 166],
+        ("E3", 2035): [6, 7, 78, 80, 138, 150, 166],
+        ("E5", 2027): [6, 78, 80, 89, 155],
+        ("E5", 2030): [6, 7, 80, 88, 155],
+        ("E5", 2035): [6, 7, 78, 80, 138, 155],
+    },
+}
 FAILS = {
-    "eh_microgrid": [
-        ("E2", 2030, 45),
-        ("E2", 2030, 69),
-        ("E3", 2030, 45),
-        ("E3", 2030, 69),
-    ],
-    "eh_microgrid_staged": [],  # one until the sizing used the real rate (2026-12-23)
+    tid: sorted((e, p, h) for (e, p), hours in rows.items() for h in hours)
+    for tid, rows in FAILING_HOURS.items()
 }
 
 

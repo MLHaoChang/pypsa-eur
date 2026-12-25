@@ -114,6 +114,8 @@ ISSUE_TITLES: dict[str, str] = {
     "stage2_multi_period": "AC power flow does not support investment periods",
     "stage2_zero_impedance": "Line with zero impedance",
     "stage2_no_explicit_slack": "No slack chosen for AC power flow",
+    "stage2_slack_bus_no_generator": "The chosen slack bus has no generator in service",
+    "stage2_slack_bus_gone": "The chosen slack bus is not in the network",
     "stage2_multi_slack": "Several slack generators",
 
     # Demand response
@@ -136,6 +138,7 @@ ISSUE_TITLES: dict[str, str] = {
     "min_cfe_share_invalid": "Carbon-free energy target is not a share from 0 to 100 %",
     "load_growth_stale": "Load growth multipliers out of date for the investment periods",
     "capex_budget_unclear": "Several investment budgets for a project with a single period",
+    "capex_budget_unreadable": "Stored investment budget can't be read",
     "capex_budget_not_applied": "Investment budget not applied, sizes are fixed",
     "capex_budget_asset_not_covered": "Investment budget leaves out some assets",
     "reserve_margin_unsupported_strategy": "Reserve margin not supported by this solve strategy",
