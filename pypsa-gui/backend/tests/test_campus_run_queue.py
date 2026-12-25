@@ -51,7 +51,7 @@ def hub(_auth_db, seeded_identity):
 
 def fake_run(seen, *, fail=None, gate=None):
     """A stand-in for ``ce.run``: walks the stages, records what it got."""
-    def run(project, settings, *, progress=None, should_stop=None):
+    def run(project, settings, *, progress=None, should_stop=None, hour_progress=None):
         seen.append((project, settings))
         for i, name in enumerate(ce.RUN_STAGES):
             if gate is not None and name == "size":

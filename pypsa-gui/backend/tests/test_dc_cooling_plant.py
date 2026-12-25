@@ -183,11 +183,13 @@ def test_a_spec_without_cooling_hashes_and_fingerprints_as_on_master(tid):
     from services.workflow_tools import _network_input_fingerprint
     from tests.test_energy_hub_template_staged import (
         at_the_nominal_rate,
+        before_the_smoothing_mark,
         config_at_the_nominal_rate,
     )
 
     spec = _spec(tid)
     n = at_the_nominal_rate(_build(spec, tid))  # as before REAL-RATE-1
+    before_the_smoothing_mark(n)  # E6-18
     fp = _network_input_fingerprint(
         SimpleNamespace(
             network=n,

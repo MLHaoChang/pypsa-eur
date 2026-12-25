@@ -34,7 +34,8 @@ def standing_capacity(n, names, index):
     (`ActivityContext.capacity_by_period`): zero before the build year and
     after the lifetime, and each vintage in its own years rather than the
     parent's aggregated `p_nom_opt` in all of them. A name the network does
-    not hold (possible after carrier edits) stands nowhere. A plant of
+    not hold (possible after carrier edits) stands nowhere, nor does one that
+    is switched off. A plant of
     unlimited size (an infinite `p_nom`), which that rule reads as 0 MW, is
     unlimited here in the periods it stands, so no figure comes out of it.
     """
@@ -42,11 +43,12 @@ def standing_capacity(n, names, index):
     import pandas as _pd
 
     from services.adequacy.activity import ActivityContext
+    from services.period_utils import in_the_run
 
     gens = n.generators
     if not isinstance(index, _pd.MultiIndex):
         size = gens["p_nom_opt" if "p_nom_opt" in gens.columns else "p_nom"]
-        size = size.reindex(names).fillna(0.0)
+        size = size.reindex(in_the_run(gens).index).reindex(names).fillna(0.0)
         return _pd.DataFrame({g: float(size[g]) for g in names}, index=index, dtype=float)
     period_of = index.get_level_values(0).astype(int)
     periods = list(dict.fromkeys(period_of))
@@ -95,6 +97,8 @@ def curtailment_frame(n):
     generator, or None before a solve. The arithmetic behind
     `compute_curtailment` and `curtailment_by_cause` (one implementation).
     """
+    from services.period_utils import in_the_run
+
     curtailment = unused_output_frame(n)
     if curtailment is None:
         return None
@@ -108,7 +112,7 @@ def curtailment_frame(n):
                       "offwind", "onwind", "hydro", "biomass",
                       "wave", "tidal", "rooftop")
     keep_cols: list[str] = []
-    gens_df = n.generators
+    gens_df = in_the_run(n.generators)
     for col in curtailment.columns:
         if col not in gens_df.index:
             continue

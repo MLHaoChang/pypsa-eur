@@ -251,6 +251,47 @@ def test_a_run_sizes_the_campus_and_its_results_read_back(hub):
     assert state["results"] == res and state["settings"]["pf"] == 0.95 and not state["stale"]
 
 
+def test_the_sizing_judges_every_hour_and_reports_each_one(hub):
+    ce.draft(hub)
+    done = []
+    res = ce.run(hub, {"k": 1, "invest": False}, hour_progress=lambda *of: done.append(of))["results"]
+    assert res["hours"]["hours_total"] == res["hours"]["hours_judged"] == H and done[-1][0] == done[-1][1] and 1 < len(done) <= H
+    row = next(r for r in res["compliance"] if r["check"] == "transformer_loading")
+    assert (row["hours_judged"], row["hours_failing"], row["hours_unsolved"]) == (H, 0, 0)
+    # the reactive table lists the studied hours, not all of them
+    studied = ce.cs.study_hours(ce.campus_dir(hub) / "run")
+    assert {(r["period"], r["hour"]) for r in res["reactive"]} == set(zip(studied["period"], studied["hour"]))
+    assert len(studied) < H
+
+
+@pytest.mark.parametrize("older", ["no record", "no rule"])
+def test_a_run_that_judged_the_chosen_hours_only_is_out_of_date(hub, older):
+    ce.draft(hub)
+    assert ce.run(hub, {"k": 1, "invest": False})["chosen_hours_only"] is False
+    record = ce.campus_dir(hub) / "run" / ce.cs.HOURS_JSON
+    if older == "no record":
+        record.unlink()
+    else:
+        record.write_text(json.dumps({k: v for k, v in json.loads(record.read_text()).items() if k != "hours_rule"}))
+    state = ce.get_state(hub)
+    assert state["stale"] is True and state["chosen_hours_only"] is True
+    assert state["results"]["compliance"]
+    (record.parent / ce.cs.COMPLIANCE_CSV).unlink()       # a run without checks judged nothing
+    assert not ce._judged_chosen_hours_only(ce.campus_dir(hub))
+
+
+def test_a_stop_between_two_hours_keeps_the_earlier_run(hub):
+    ce.draft(hub)
+    before = ce.run(hub, {"k": 1, "invest": False})
+    seen = []
+    with pytest.raises(ce.CampusRunAborted):
+        ce.run(hub, {"k": 1, "invest": False, "margin": 0.3}, hour_progress=lambda *of: seen.append(of),
+               should_stop=lambda: len(seen) >= 2)
+    assert 2 <= len(seen) < H
+    after = ce.get_state(hub)
+    assert after["results"] == before["results"] and after["stale"] is False
+
+
 def _curve_profile(hub, name="with_curve"):
     """A published profile with a per-unit reactive capability curve (DC 15; generic values, SAGC-1)."""
     from gridspine.templates.grid_codes import load_grid_code
@@ -509,6 +550,10 @@ def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(
     ({"pf": 1.5}, "pf"),
     ({"margin": -0.1}, "margin"),
     ({"profile": "nowhere"}, "nowhere"),
+    ({"cable_derating": 0}, "cable_derating"),
+    ({"cable_derating": 80}, "cable_derating"),
+    ({"cable_derating": True}, "cable_derating"),
+    ({"cable_derating": "0.8"}, "cable_derating"),
 ])
 def test_bad_settings_are_refused(hub, settings, match):
     ce.draft(hub)
@@ -737,6 +782,55 @@ def test_who_moves_the_pcc_taps_reaches_the_engine_and_is_saved_with_the_setting
         ce.run(hub, {"k": 1, "pcc_tap_control": "operator"})
     assert e.value.status_code == 422 and "pcc_tap_control" in e.value.detail
     assert seen == ["campus", "grid_operator"]
+
+
+def test_the_usable_cable_current_reaches_both_tools_and_is_saved_with_the_settings(hub, monkeypatch):
+    """CABLE-80-1: one share for the investment and the equipment schedule, 80 % unless the user types another."""
+    from services import equipment_schedule
+
+    assert ce.DEFAULTS["cable_derating"] == ce.cs.CableAssumptions().derating == 0.8
+    ce.draft(hub)
+    seen = []
+    for name in ("invest_campus", "rate_campus"):
+        real = getattr(ce.cs, name)
+        monkeypatch.setattr(ce.cs, name, lambda *a, _n=name, _r=real, **kw: seen.append((_n, kw["cables"].derating)) or _r(*a, **kw))
+
+    def shown():
+        rows = equipment_schedule.for_project(hub)["assumptions"]
+        return next((a["value"], a["unit"], a["source"]) for a in rows if a["name"] == "derating")
+
+    assert ce.run(hub, {"k": 1})["settings"]["cable_derating"] == 0.8
+    assert shown() == (80.0, "% of rated", "assumed")
+    assert ce.run(hub, {"k": 1, "cable_derating": 0.7})["settings"]["cable_derating"] == 0.7
+    assert shown() == (70.0, "% of rated", "declared")
+    assert sorted(seen) == [("invest_campus", 0.7), ("invest_campus", 0.8), ("rate_campus", 0.7), ("rate_campus", 0.8)]
+
+
+def test_a_study_that_bought_a_cable_at_its_full_current_is_out_of_date(hub):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    d = ce.campus_dir(hub)
+    saved = d / ce.SETTINGS_FILE
+    old = {k: v for k, v in json.loads(saved.read_text()).items() if k != "cable_derating"}
+    path = d / "run" / ce.cs.INVESTMENT_CSV
+    bought = pd.read_csv(path)
+    saved.write_text(json.dumps(old))
+    assert not ce._stale(hub, d)                          # it bought no cable: nothing changes for it
+    bought.loc[0, ["kind", "status"]] = ["cable", "unresolved"]
+    bought.to_csv(path, index=False)
+    assert not ce._stale(hub, d)
+    bought.loc[0, "status"] = "chosen"
+    bought.to_csv(path, index=False)
+    assert ce._stale(hub, d)
+    chosen = ce._settings({"k": 1, "cable_derating": 1.0}, ce.profiles(hub), hub)
+    assert chosen["cable_derating"] == 1.0
+    saved.write_text(json.dumps(chosen))                            # chosen by the user: up to date
+    assert not ce._stale(hub, d)
+    saved.write_text(json.dumps(old))
+    path.unlink()                                                   # sized without an investment
+    assert not ce._stale(hub, d)
+    saved.unlink()
+    assert not ce._stale(hub, d)
 
 
 def test_the_hours_that_moved_a_tap_are_counted_once_each():

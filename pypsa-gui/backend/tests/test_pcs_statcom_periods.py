@@ -258,6 +258,81 @@ def test_a_dynamic_floor_counts_per_period():
     assert free == pytest.approx(spare(60), rel=1e-6)
 
 
+def _flicker_site(it_load=None):
+    """A swing of 10 MW and 4 Mvar at the grid Link, of which only the 10 MW may stay: 4 Mvar of dynamic power."""
+    from services.solver import sizing_cuts as SC
+
+    n = _site({EARLY: [60.0], LATE: [105.0]})
+    if it_load is not None:
+        n.add("Load", "it_load", bus=n.loads.at["dc", "bus"], p_set=it_load)
+    psi = math.atan(4.0)
+    SC.tag_cuts(
+        n,
+        "trafo",
+        {"pst_rhs_mva": 10.0 * math.cos(psi)},
+        swing_mw=10.0,
+        tan_phi_swing=0.4,
+        xr=4.0,
+    )
+    _solve(n, lambda n, sns: SC._add_rows(n, sns, *SC._check(n), lambda said: None))
+    return n
+
+
+@pytest.mark.parametrize(
+    ("it_load", "early"),
+    [(None, 4.0), ([1e-3, 1e-3], 4.0), ([0.0, 1e-3], 0.0)],
+)
+def test_flicker_counts_the_dynamic_power_that_stands_in_each_period_the_load_swings(
+    it_load, early
+):
+    """The STATCOM grows with the load, so 2035 has more of it: 2030 still needs its own 4 Mvar, unless the IT
+    load takes nothing then."""
+    n = _flicker_site(it_load)
+    at = {p: standing(n, p)["q_dyn"] for p in (EARLY, LATE)}
+    assert at == {EARLY: pytest.approx(early, abs=1e-6), LATE: pytest.approx(4.0)}
+    # The check reads the least of the same periods: with no dynamic power in 2030, that year's spare Mvar
+    # would be the least by far.
+    _, free = slr._pq(n, _inputs(), STATE, n.links_t.p0["trafo"], flat.S_N)
+    assert free >= 4.0
+
+
+def test_the_period_with_the_least_dynamic_power_sets_the_step_the_next_cut_starts_from():
+    """2035 has the larger STATCOM and 8 Mvar of dynamic power, 2030 its 4: the step the row allowed is that of 2030."""
+    from services.solver import sizing_cuts as SC
+
+    n = _flicker_site()
+    seen = []
+
+    def later(n, sns):
+        SC._add_rows(n, sns, *SC._check(n), lambda said: None)
+        n.model.add_constraints(
+            ps._at(n.model["Statcom-q_dyn"], LATE) >= 8.0, name="Test-q_dyn"
+        )
+
+    _solve(n, later)
+    assert solution(n)["q_dyn"] == pytest.approx(8.0)
+    real = SC.pst_step_mva
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(SC, "pst_step_mva", lambda *a: seen.append(a[2]) or real(*a))
+        envelope = {
+            "swing_mw": 10.0,
+            "oscillation_amplitude_mw": 0.0,
+            "oscillation_period_s": 1.0,
+        }
+        m.setattr(slr, "_envelope_max", lambda e: envelope)
+        m.setattr(slr, "_tan_phi", lambda inp: 0.4)
+        # A limit just above what 10 MW alone would cause, so that a tighter row can help.
+        rate = slr._gridspine()[1].changes_per_min(60.0)
+        limit = (10.0 * math.cos(math.atan(4.0)) + 0.1) / SC.pst_rhs_mva(
+            1.0, rate, 200.0
+        )
+        inp = _inputs(
+            envelope=None, xr=4.0, pst_limit=limit, xr_source=slr.XR_SOURCE_PROJECT
+        )
+        out = slr._pst(n, inp, STATE, {"p_sm": 0.0, "q_dyn": 8.0}, 1.0)
+    assert not out["ok"] and seen[0] == 1.0 and seen[-1] == pytest.approx(4.0)
+
+
 def test_freed_steady_mvar_serve_as_dynamic_mvar():
     """100 MW in both periods, a converter from 2035 and a dynamic floor of 5 Mvar then: 2035 needs 18.174 steady
     + 5 dynamic, less than the 24.807 Mvar bought in 2030, so nothing is bought in 2035."""

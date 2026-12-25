@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from models.process_unit import HARMONIC_SOURCES, START_METHODS
+from models.process_unit import HARMONIC_SOURCES, RELIEF_CONTROLS, START_METHODS
 from services.adequacy import assumed_ranges as _ranges
 from services.asset_schema.schema import CLASS_ATTR, part_columns
 
@@ -190,6 +190,28 @@ def _outages(with_cf_flag: bool, assumed: bool = True) -> tuple[FieldSpec, ...]:
 
 # ── unit commitment (Generator and Link share these rows) ────────────────────
 
+_RELIEF_ON = {"relief_control": "automatic"}
+
+
+def _relief_rows() -> tuple[FieldSpec, ...]:
+    """A battery's stated automatic control at the grid connection (BATTERY-RELIEF-2, models/process_unit.py)."""
+    return (
+        FieldSpec("relief_control", "performance", "Automatic overload control", "Choose “Starts automatically” only "
+                  "if the site has, or will have, a control that starts the battery by itself within seconds when a "
+                  "connection is overloaded. The design then relies on it. Read for batteries by the reliability "
+                  "simulation only; the dispatch is unaffected.", kind="enum", options=RELIEF_CONTROLS),
+        FieldSpec("relief_protects", "performance", "Connections it watches", "The grid connections whose overload "
+                  "starts the battery. Needed before the battery counts at the grid connection.", kind="text",
+                  reveal_when=_RELIEF_ON),
+        FieldSpec("relief_response_s", "performance", "Starts within", "The time from the overload to full power. "
+                  "Needed before the battery counts at the grid connection.", "s", "s", reveal_when=_RELIEF_ON),
+        _share("relief_failure_on_demand", "performance", "Fails to start", "Share of the control's starts that "
+               "fail. Needed before the battery counts at the grid connection.", reveal_when=_RELIEF_ON),
+        FieldSpec("relief_source", "performance", "Source", "Where the control's data comes from: a datasheet, a "
+                  "test or a contract. A result without it says so.", kind="text", reveal_when=_RELIEF_ON),
+    )
+
+
 def _uc_cost_rows(*, shut_down: bool, stand_by: bool, start_up_readonly: bool = False) -> tuple[FieldSpec, ...]:
     """The "variable" rows of the unit-commitment block, shown behind the `committable` gate."""
     if start_up_readonly:
@@ -228,7 +250,8 @@ def _uc_rows() -> tuple[FieldSpec, ...]:
 
 
 def _harmonic_rows(what: str) -> tuple[FieldSpec, ...]:
-    """The harmonic screen's inputs on a Load or Generator (DGS-EXTRAS-1), as the DGS import writes them."""
+    """The harmonic screen's inputs on a Load or Generator (DGS-EXTRAS-1), as the DGS import writes them, and
+    on a StorageUnit (E6-03)."""
     return (
         FieldSpec("rated_mva", "performance", "Rated apparent power", f"Rated apparent power of the {what}, for "
                   "the harmonic screen. Leave empty when unknown: the check then reads unknown. It is never taken "
@@ -375,7 +398,9 @@ STORAGE_UNIT: tuple[FieldSpec, ...] = (
               "first snapshot. Ignored when the state of charge is cyclic.", "MWh", "MWh", reveal_when=_SOC_FREE),
     FieldSpec("inflow", "performance", "Inflow", "Energy flowing into the store from outside, e.g. river inflow "
               "for hydro. Upload a profile on the Time Series page for hourly values.", "MW", "MW"),
+    *_harmonic_rows("storage unit"),
     *_outages(with_cf_flag=False),
+    *_relief_rows(),
 )
 
 # ── Store (single part, sized in energy) ────────────────────────────────────
@@ -422,6 +447,7 @@ STORE: tuple[FieldSpec, ...] = (
     _share("standing_loss", "performance", "Standing loss", "Share of the stored energy lost each hour "
            "(self-discharge, boil-off)."),
     *_outages(with_cf_flag=False),
+    *_relief_rows(),
 )
 
 # ── Load (no investment) ─────────────────────────────────────────────────────
@@ -436,6 +462,9 @@ LOAD: tuple[FieldSpec, ...] = (
               "this static value hour by hour.", "MW", "MW", depth="essentials"),
     FieldSpec("q_set", "size", "Reactive demand", "Reactive-power demand. Used by the AC power flow, to size "
               "converters, and by the campus study, which takes its value in the load's peak hour.", "MVAr", "MVAr"),
+    FieldSpec("load_pf", "size", "Power factor of this load", "Used instead of the assumed value. The load "
+              "then draws reactive power: 10 MW at 0.9 draws 4.8 MVAr. For a load that supplies reactive power, enter a "
+              "negative reactive demand instead.", depth="basic"),
     FieldSpec("sign", "performance", "Sign", "Power sign convention: −1 for a consumer (the default), +1 to make the "
               "load inject power.", "", ""),
     *_harmonic_rows("load"),
@@ -766,6 +795,7 @@ _ZERO = {"marginal_cost", "fom_cost", "curtailment_cost", "start_up_cost", "shut
 _CLEAR = {"p_nom_max", "e_nom_max", "s_nom_max", "v_nom_0", "v_nom_1", "lifetime", "overnight_cost", "discount_rate", "ramp_limit_up",
           "ramp_limit_down", "e_sum_min", "e_sum_max",
           "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages",
+          "relief_response_s", "relief_failure_on_demand",
           _ranges.CLASS_COL, *_ranges.GOOD_COLS, *_ranges.BAD_COLS}
 
 
@@ -774,13 +804,16 @@ _CLEAR = {"p_nom_max", "e_nom_max", "s_nom_max", "v_nom_0", "v_nom_1", "lifetime
 _EMPTY_BY_CLASS = {"Bus": {"country", "sub_network", "unit"}, "Carrier": {"nice_name", "color", "unit"},
                    "Generator": {"process_role", "harmonic_source", "harmonic_spectrum"},
                    "Load": {"harmonic_source", "harmonic_spectrum"},
+                   "StorageUnit": {"harmonic_source", "harmonic_spectrum"},
                    "Link": {"bus2", "bus3", "bus4", "criticality_tier", "harmonic_source", "harmonic_spectrum",
-                            "start_method", "ride_through_curve", "physical_connection"}}
+                            "start_method", "ride_through_curve", "physical_connection"},
+                   **{c: {"relief_control", "relief_protects", "relief_source"} for c in ("StorageUnit", "Store")}}
 _CLEAR_BY_CLASS = {"GlobalConstraint": {"carrier_attribute", "carrier", "investment_period"},
                    "Generator": {"dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load", "fuel_price",
                                  "om_cost_per_run_hour", "lifetime_run_hours", "rated_mva", "sk_max_mva",
                                  "sk_min_mva", "rx_max", "rx_min"},
-                   "Load": {"rated_mva"},
+                   "Load": {"load_pf", "rated_mva"},
+                   "StorageUnit": {"rated_mva"},
                    "Bus": {"mwh_per_t", "product_value", "lost_production_value", "temperature_c", "pressure_bar"},
                    "Link": {"rated_mva", "flicker_step_mva", "flicker_changes_per_min",
                             "single_phase_share", "motor_kw", "i_start_pu", "restart_time_h", "max_supply_temp_c", "max_pressure_bar"}}
