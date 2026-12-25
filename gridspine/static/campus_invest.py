@@ -1168,8 +1168,8 @@ def _voltage_reason(check, study):
     if check == "pcc_voltage":
         return ("the grid set-point is outside the band: the operator's voltage, not a campus measure "
                 "(the PCC voltage is never sent to the taps)")
-    why = ("a reactive escalation did not reduce the excursion. Compensation is dispatched to the PCC band, "
-           "not to a voltage")
+    why = ("the study switches compensation on for the reactive power at the connection point only, not for this "
+           "voltage, so buying more did not change it")
     if study.tapper is None:
         return why
     return f"{why}; taps: {study.tapper.diagnose(study.bus, study.taps)}"
