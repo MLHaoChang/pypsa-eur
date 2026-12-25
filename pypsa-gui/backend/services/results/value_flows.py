@@ -21,7 +21,7 @@ period and unweighted (the `cost_rows` basis):
   * the assets — `n.statistics.capex / fom / opex(groupby=False)` inside the
     same `periodized_cost_view(for_back_calculation=True)` fill
     `cost_breakdown` uses, so the ledger re-adds to it exactly; each asset
-    classed site / grid / unclassified by `participants.classify_buses`; a
+    classed site / grid / unclassified by `participants.meter_sides`; a
     product slack (a `process_role` Generator) flagged `product_buy_in` /
     `product_shortfall`, which the ledger books as a purchase or as lost
     production, never as an asset;
@@ -308,8 +308,10 @@ def _site_generation(n, parsed) -> tuple[list[tuple[str, str]], np.ndarray | Non
     keys = [("Generator", g) for g in gens] + [("Link", str(k)) for k in links.columns]
     cols = []
     if gens:
-        cols.append(n.generators_t.p.reindex(index=n.snapshots, columns=gens)
-                    .to_numpy(dtype=float))
+        out_mw = n.generators_t.p.reindex(index=n.snapshots, columns=gens)
+        for g, there in _lp.hours_behind(n, parsed, {g: str(n.generators.at[g, "bus"]) for g in gens}).items():
+            out_mw[g] = out_mw[g].where(there, 0.0)     # behind the meter in some periods only
+        cols.append(out_mw.to_numpy(dtype=float))
     if not links.empty:
         cols.append(links.to_numpy(dtype=float))
     return keys, np.hstack(cols) if cols else None
@@ -477,7 +479,7 @@ def ledger_inputs(n, cfg, *, result_df, lost_load=None) -> P.LedgerInputs | None
     if not commercial or not _solved(n):
         return None
     parsed = _lp._parse(commercial)
-    sides = P.classify_buses(n, parsed)
+    sides = P.meter_sides(n, parsed)
     periods = [_key(p) for p in _periods(n)]
 
     bill = _billing.bill_site(n, commercial) if parsed.import_tariff is not None else None

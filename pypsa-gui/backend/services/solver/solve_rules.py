@@ -29,7 +29,7 @@ from services.solver import (
     stopped_solves,
     whole_numbers,
 )
-from services.solver.cfe_constraint import converters_reach
+from services.solver.cfe_constraint import boundary_moved, converters_reach
 
 logger = logging.getLogger(__name__)
 
@@ -261,6 +261,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
     "build_years": (1, _build_years),
+    # The hourly carbon-free target walked through branches that are not in service, and counted loads that are off.
+    "site_boundary": (1, boundary_moved),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),

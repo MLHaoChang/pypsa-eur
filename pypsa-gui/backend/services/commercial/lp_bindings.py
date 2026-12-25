@@ -531,35 +531,28 @@ def same_party(a: str | None, b: str | None) -> bool:
     return a is not None and b is not None and a.strip().casefold() == b.strip().casefold()
 
 
-def _meter_sides(n, cfg: CommercialConfig) -> tuple[set[str], set[str]]:
+def _meter_sides(n, cfg: CommercialConfig, period=None, *, idle: bool = False) -> tuple[set[str], set[str]]:
     """(site-side buses, grid-side buses reached from them). The search runs
-    from the import members' site side (bus1) over lines, transformers and
-    Links other than the meter's; the meter's grid side (import members' bus0,
-    the export Link's bus1) is never entered (review 2.2c round 2 #2). A
-    grid-side bus the search reaches is a connection that bypasses the meter."""
+    from the import members' site side (bus1) over the lines, transformers and
+    Links in service in `period` other than the meter's; without a period, what
+    the searches of all periods find together, never one over their branches together;
+    the meter's grid side (import members' bus0, the export Link's bus1) is
+    never entered (review 2.2c round 2 #2). A grid-side bus the search reaches
+    is a connection that bypasses the meter. `idle`: also over the branches
+    that take no part in the plan, as before E1-55."""
+    from services.commercial.participants import branch_edges, in_service_branches
+    from services.period_utils import is_multi_period
+
+    if period is None and not idle and is_multi_period(n):
+        each = [_meter_sides(n, cfg, p) for p in n.investment_periods]
+        return set().union(*(s for s, _ in each)), set().union(*(b for _, b in each))
     meter = set(import_links(cfg)) | ({cfg.export_link} if cfg.export_link else set())
     starts = [str(n.links.at[m, "bus1"]) for m in import_links(cfg) if m in n.links.index]
     grid = {str(n.links.at[m, "bus0"]) for m in import_links(cfg) if m in n.links.index}
     if cfg.export_link and cfg.export_link in n.links.index:
         grid.add(str(n.links.at[cfg.export_link, "bus1"]))
     grid -= set(starts)
-    edges: dict[str, set[str]] = {}
-
-    def join(a, b):
-        if a and b and a != "nan" and b != "nan":
-            edges.setdefault(a, set()).add(b)
-            edges.setdefault(b, set()).add(a)
-
-    for comp, ends in (("lines", ("bus0", "bus1")), ("transformers", ("bus0", "bus1")),
-                       ("links", ("bus0", "bus1", "bus2", "bus3", "bus4"))):
-        df = getattr(n, comp)
-        cols = [c for c in ends if c in df.columns]
-        for name, row in df[cols].iterrows():
-            if comp == "links" and name in meter:
-                continue
-            buses = [str(row[c]).strip() for c in cols if str(row[c]).strip()]
-            for x in buses[1:]:
-                join(buses[0], x)
+    edges = branch_edges(n if idle else in_service_branches(n, meter, period), meter)
     seen, bypass, todo = set(), set(), list(starts)
     while todo:
         b = todo.pop()
@@ -571,6 +564,52 @@ def _meter_sides(n, cfg: CommercialConfig) -> tuple[set[str], set[str]]:
         seen.add(b)
         todo.extend(edges.get(b, ()))
     return seen, bypass
+
+
+def sites(n, cfg: CommercialConfig) -> dict:
+    """{period: the buses behind the meter in it}, {None: …} on a flat network."""
+    from services.period_utils import is_multi_period
+
+    return {p: _meter_sides(n, cfg, p)[0] for p in (n.investment_periods if is_multi_period(n) else [None])}
+
+
+def hours_behind(n, cfg: CommercialConfig, buses: dict[str, str]) -> dict[str, np.ndarray]:
+    """{name: whether its bus is behind the meter, per snapshot} for each name in `buses` ({name: bus}) that is not
+    there in every period. A name that isn't in it: always there."""
+    by_period = sites(n, cfg)
+    level = n.snapshots.get_level_values(0)
+    out = {}
+    for name, bus in buses.items():
+        there = [p for p, site in by_period.items() if bus in site]
+        if len(there) < len(by_period):
+            out[name] = np.asarray(level.isin(there))
+    return out
+
+
+def pays_for_a_plant_away(n, cfg: CommercialConfig) -> bool:
+    """Whether a PPA on what the site uses itself names a plant that is not behind the meter in some period. It paid
+    for all that plant made before E1-55, also where no boundary moved."""
+    named = {a for c in cfg.contracts if getattr(c, "kind", None) == "as_consumed_btm" for a in c.asset_ids}
+    gens = in_the_run(n.generators)
+    return bool(hours_behind(n, cfg, gens.loc[gens.index.isin(named), "bus"].astype(str).to_dict()))
+
+
+def boundary_moved(n, cfg: CommercialConfig) -> bool:
+    """Whether the site had other loads, plants or converters before E1-55, when its search walked through every
+    branch, in service or not."""
+    before = _meter_sides(n, cfg, idle=True)[0]
+    moved = set().union(*(before - site for site in sites(n, cfg).values()))
+    if not moved:
+        return False
+    if any(getattr(n, frame)["bus"].astype(str).isin(moved).any()
+           for frame in ("loads", "generators", "storage_units", "stores")):
+        return True
+    electric = _electric_bus_test(n, cfg)
+    for name in in_the_run(n.links).index:
+        ports = {str(n.links.at[name, c]) for c in ("bus0", *(f"bus{k}" for k in _LINK_PORTS)) if c in n.links.columns}
+        if ports & moved and any(electric(b) for b in ports & set(map(str, n.buses.index))):
+            return True
+    return False
 
 
 def _electric_bus_test(n, cfg: CommercialConfig):
@@ -590,15 +629,15 @@ def _electric_bus_test(n, cfg: CommercialConfig):
     return electric
 
 
-def site_generators(n, cfg: CommercialConfig) -> list[str]:
+def site_generators(n, cfg: CommercialConfig, period=None) -> list[str]:
     """The Generators BEHIND the commercial meter (`_meter_sides`) that make
     ELECTRICITY: on an electric bus. One definition for the preflight, the
     settlement inputs and the ledger's export split (review 2.2c #3). A
     Generator on a gas, heat or other non-electric bus (a fuel supply, a
     solar-thermal collector) is not electric generation, whatever else is on
     its bus; a Link converting it is (`site_generating_ports`; IC P3 gate
-    condition 2, rounds 1–2)."""
-    seen, _ = _meter_sides(n, cfg)
+    condition 2, rounds 1–2). Without a period, those behind it in any."""
+    seen, _ = _meter_sides(n, cfg, period)
     electric = _electric_bus_test(n, cfg)
     return [str(g) for g in n.generators.index
             if str(n.generators.at[g, "bus"]) in seen and electric(str(n.generators.at[g, "bus"]))]
@@ -621,7 +660,7 @@ def link_negative(n, attr: str, name) -> bool:
         return False
 
 
-def _converting_links(n, cfg: CommercialConfig) -> dict[str, tuple[list[int], bool]]:
+def _converting_links(n, cfg: CommercialConfig, period=None) -> dict[str, tuple[list[int], bool]]:
     """{link: (electric ports to sum, mixed)} for the site's converting Links.
 
     PyPSA Link semantics (IC P3 gate round 5): a Link's INPUTS are bus0 and
@@ -650,8 +689,17 @@ def _converting_links(n, cfg: CommercialConfig) -> dict[str, tuple[list[int], bo
     The ports summed are ALL its electric site-side ports: the output is net
     of an electric input on the converter itself (an engine's auxiliary
     draw, `efficiency2 < 0` on the site bus) — that draw is consumption, not
-    an origin."""
-    seen, _ = _meter_sides(n, cfg)
+    an origin. Without a period: those of any period, with all their ports."""
+    from services.period_utils import is_multi_period
+
+    if period is None and is_multi_period(n):
+        whole: dict[str, tuple[list[int], bool]] = {}
+        for p in n.investment_periods:
+            for link, (ports, mixed) in _converting_links(n, cfg, p).items():
+                had, was = whole.get(link, ([], False))
+                whole[link] = (sorted({*had, *ports}), mixed or was)
+        return whole
+    seen, _ = _meter_sides(n, cfg, period)
     meter = set(import_links(cfg)) | ({cfg.export_link} if cfg.export_link else set())
     electric = _electric_bus_test(n, cfg)
 
@@ -740,19 +788,26 @@ def site_link_generation(n, cfg: CommercialConfig, port_frame) -> pd.DataFrame:
     `links_t.p<k>` frame, or None). A port with no solved value is NaN — kept
     (ADR-0001: the reader says not established, never a silent 0). A MIXED
     Link (its input bus holds both a primary source and storage) is NaN
-    whenever it delivers: how much of it is generation is not known."""
-    cols = {}
-    for link, (ports, mixed) in _converting_links(n, cfg).items():
-        total = pd.Series(0.0, index=n.snapshots)
-        for k in ports:
-            df = port_frame(k)
-            if df is None or link not in getattr(df, "columns", []):
-                total = total + np.nan
-            else:
-                total = total - df[link].reindex(n.snapshots).astype(float)
-        if mixed:
-            total = total.where(~(total > 1e-9), np.nan)     # unknown only when it delivers
-        cols[link] = total
+    whenever it delivers: how much of it is generation is not known. Where a
+    branch is built or retired between the periods, each period has its own
+    converting Links."""
+    by_period = sites(n, cfg)
+    one = len({frozenset(site) for site in by_period.values()}) == 1
+    cols: dict[str, pd.Series] = {}
+    for period in [None] if one else by_period:
+        for link, (ports, mixed) in _converting_links(n, cfg, period).items():
+            total = pd.Series(0.0, index=n.snapshots)
+            for k in ports:
+                df = port_frame(k)
+                if df is None or link not in getattr(df, "columns", []):
+                    total = total + np.nan
+                else:
+                    total = total - df[link].reindex(n.snapshots).astype(float)
+            if mixed:
+                total = total.where(~(total > 1e-9), np.nan)     # unknown only when it delivers
+            if not one:
+                total = total.where(n.snapshots.get_level_values(0) == period, 0.0)
+            cols[link] = cols.get(link, 0.0) + total
     return pd.DataFrame(cols, index=n.snapshots)
 
 

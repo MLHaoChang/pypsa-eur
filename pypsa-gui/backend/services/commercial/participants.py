@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 from pydantic import ValidationError
 
@@ -1246,6 +1247,55 @@ def classify_buses(n, commercial: CommercialConfig) -> MeterSides:
     return MeterSides(site=site, grid=grid, bypass=bypass, meter_links=meter)
 
 
+def in_service_branches(n, keep=(), period=None):
+    """``n``'s Lines, Transformers and Links in service in `period` (None on a flat network), and the Links `keep` (the
+    meter's) in every case: what `classify_buses` and `branch_edges` read of a network (E1-55). The value-flow
+    templates read all branches, for who owns an asset does not follow a switch."""
+    from services.period_utils import active_assets
+
+    def frame(cls, attr):
+        df = getattr(n, attr)
+        if df.empty:
+            return df
+        on = active_assets(n, cls, period)
+        return df[on | df.index.isin(keep)] if cls == "Link" else df[on]
+
+    return SimpleNamespace(lines=frame("Line", "lines"), transformers=frame("Transformer", "transformers"),
+                           links=frame("Link", "links"))
+
+
+def period_sides(n, commercial: CommercialConfig) -> dict:
+    """{period: `classify_buses` over the branches in service in it}, {None: …} on a flat network."""
+    from services.commercial import lp_bindings as _lp
+    from services.period_utils import is_multi_period
+
+    meter = [*_lp.import_links(commercial), commercial.export_link]
+    return {p: classify_buses(in_service_branches(n, meter, p), commercial)
+            for p in (n.investment_periods if is_multi_period(n) else [None])}
+
+
+def meter_sides(n, commercial: CommercialConfig) -> MeterSides:
+    """The sides of `period_sides` for the whole plan: a bus is on the site side if it is there in any period."""
+    each = list(period_sides(n, commercial).values())
+    site = set().union(*(s.site for s in each))
+    return MeterSides(site=site, grid=set().union(*(s.grid for s in each)) - site,
+                      bypass=set().union(*(s.bypass for s in each)),
+                      meter_links=set().union(*(s.meter_links for s in each)))
+
+
+def sides_moved(n, commercial: CommercialConfig) -> bool:
+    """Whether a bus with something on it has another side in some period than before E1-55, when `classify_buses`
+    walked every branch, in service or not."""
+    from services.period_utils import in_the_run
+
+    busy = {str(b) for comp in n.components for df in [in_the_run(comp.static)]
+            for col in df.columns if col.startswith("bus") and col[3:] in ("", "0", "1", "2", "3", "4")
+            for b in df[col].dropna()}
+    was = classify_buses(n, commercial)
+    return any(busy & ((was.site ^ now.site) | (was.grid ^ now.grid) | (was.bypass ^ now.bypass))
+               for now in period_sides(n, commercial).values())
+
+
 def asset_side(n, component: str, name: str, sides: MeterSides) -> tuple[str, list[str]]:
     """(side, flags) of one asset: its bus, or its ends for a branch. A branch
     with an end on each side is a connection across the meter: site-owned and
@@ -1320,7 +1370,7 @@ def designer_context(n, commercial: CommercialConfig) -> dict:
     its meter side (only site-side assets are ownable; grid-side ones are the
     market's), the tariff items with the payee they resolve to by default, the
     parties the contracts name and the group members."""
-    sides = classify_buses(n, commercial)
+    sides = meter_sides(n, commercial)
     # The Generators a dispatch PPA may bind: the LP's own definition, so the 7b
     # form's dispatch rule reads what the binding reads (SCU04 K7a).
     from services.commercial.lp_bindings import site_generators

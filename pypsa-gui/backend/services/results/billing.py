@@ -160,7 +160,7 @@ def market_premium_years(n, cfg, *, result_df, years, base_year: int, market_gro
     pq = physical_quantities(n, cfg, result_df=result_df)
     pq["result_df"] = result_df
     out: dict[tuple[str, int | None], dict[int, float]] = {}
-    for p, _sel, inputs in _settlement_periods(n, commercial, pq):
+    for p, _sel, inputs, at_site in _settlement_periods(n, commercial, pq):
         modelled = _K.modelled_year(inputs)
         for c in wanted:
             series, flags = inputs.references.get(c.id, (None, []))
@@ -175,7 +175,7 @@ def market_premium_years(n, cfg, *, result_df, years, base_year: int, market_gro
                     "indexation_pct_per_year": 0.0,
                     "premium_eur_per_mwh": _K.indexed(premium, c.indexation_pct_per_year, modelled, y)})
                 try:
-                    lines = _K.settle(terms, replace(inputs, references=grown))
+                    lines = _K.settle(terms, replace(_inputs_of(c, inputs, at_site), references=grown))
                 except _K.ContractError:
                     break
                 amount = next((ln.amount for ln in lines if ln.value_stream == "ppa_energy"), None)
@@ -206,9 +206,9 @@ def exported_under_contract(n, cfg, *, contracts, price: np.ndarray, result_df, 
     pq["result_df"] = result_df
     amounts: dict[tuple[str, int | None], dict[int, float]] = {}
     unmatched: dict[tuple[str, int | None], float] = {}
-    for p, sel, inputs in _settlement_periods(n, _lp._parse(cfg.commercial), pq):
+    for p, sel, inputs, at_site in _settlement_periods(n, _lp._parse(cfg.commercial), pq):
         exported = np.clip(np.asarray(inputs.export_mw, dtype=float), 0.0, None) * inputs.weights
-        mwh = {c.id: _K.physical_mwh(c, inputs) for c in contracts}
+        mwh = {c.id: _K.physical_mwh(c, at_site) for c in contracts}
         by_group: dict[frozenset[str], dict[str, float]] = {}
         for y in years:
             ids = frozenset(c.id for c in contracts if in_force(c, y))
@@ -232,7 +232,8 @@ def exported_under_contract(n, cfg, *, contracts, price: np.ndarray, result_df, 
 
 
 def _settlement_periods(n, cfg, pq: dict):
-    """`(period, its snapshots, its settlement inputs)` for each modelled period."""
+    """`(period, its snapshots, its settlement inputs, those inputs with only what stands behind the meter in it)` for
+    each modelled period."""
     iv = pq["intervals"]
     multi = isinstance(n.snapshots, pd.MultiIndex)
     periods = list(n.snapshots.get_level_values(0).unique()) if multi else [None]
@@ -245,9 +246,9 @@ def _settlement_periods(n, cfg, pq: dict):
     raw = _raw_frames(n, pq["result_df"])
     dsr = _SI.dsr_activation(n)
     refs = {c.id: _SI.reference_price(n, c) for c in cfg.contracts}
-    site = _lp.site_generators(n, cfg)
     site_links = _lp.site_link_generation(
         n, cfg, lambda k: pq["result_df"](n, "links_t", f"p{k}", "lopf"))
+    behind = _lp.hours_behind(n, cfg, n.generators["bus"].astype(str).to_dict())
     load_bus = n.loads["bus"].astype(str).to_dict() if not n.loads.empty else {}
     for p in periods:
         sel = (np.asarray(n.snapshots.get_level_values(0)) == p) if multi \
@@ -277,9 +278,20 @@ def _settlement_periods(n, cfg, pq: dict):
             dsr=(cut_frame(dsr_frame), dsr_flags),
             storage_discharge=cut_frame(raw["storage_discharge"]),
             link_output=cut_frame(raw["link_output"]),
-            site_party=cfg.site_party, site_generators=site,
+            site_party=cfg.site_party, site_generators=_lp.site_generators(n, cfg, p),
             site_link_generation=cut_frame(site_links) if not site_links.empty else None)
-        yield (None if p is None else int(p)), sel, inputs
+        # What the site makes in this period: 0 for a plant that is not behind the meter.
+        gone = {g for g, there in behind.items() if not there[sel].any()}
+        away = [g for g in inputs.generators.columns if g in gone]
+        at_site = replace(inputs, generators=inputs.generators.assign(**dict.fromkeys(away, 0.0)),
+                          site_generators=inputs.site_generators or away)
+        yield (None if p is None else int(p)), sel, inputs, at_site
+
+
+def _inputs_of(contract, inputs, at_site):
+    """The inputs `contract` settles on: the site uses nothing of a plant that is not behind the meter, so an
+    `as_consumed_btm` PPA pays 0 for it."""
+    return at_site if getattr(contract, "kind", None) == "as_consumed_btm" else inputs
 
 
 def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
@@ -302,11 +314,11 @@ def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
     old_share = _lp.ppa_priced_without_share(cfg, n.meta.get(_lp.META_LINKS))
     lines: list[_K.Line] = []
     flags: list[str] = []
-    for _p, sel, inputs in _settlement_periods(n, cfg, pq):
+    for _p, sel, inputs, at_site in _settlement_periods(n, cfg, pq):
         for c in cfg.contracts:
             try:
                 _refuse_double_count(c, split_dischargers)
-                got = _K.settle(c, inputs)
+                got = _K.settle(c, _inputs_of(c, inputs, at_site))
             except _K.ContractError as exc:
                 flags.append(f"contract_not_settled:{c.id}:{str(exc)[:160]}")
                 continue
