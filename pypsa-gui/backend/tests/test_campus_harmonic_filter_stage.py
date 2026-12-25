@@ -12,6 +12,7 @@ from __future__ import annotations
 import inspect
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -94,6 +95,16 @@ def test_the_run_designs_after_its_scan_and_reads_back_fresh(hub):  # noqa: F811
         "freshness": "fresh",
         "changed": [],
     }
+
+    # E6-02: a design stored before the rule on stated fault levels did not record who stated them.
+    record = run / ce.HARMONIC_FILTER_META
+    now = record.read_bytes()
+    old = json.loads(now)
+    old["basis"].pop("sk_min_stated")
+    record.write_text(json.dumps(old))
+    assert _filter(hub)["freshness"] == "stale"
+    assert _filter(hub)["changed"] == ["sk_min_stated"]
+    record.write_bytes(now)
 
     # A real input: the grid code republished with another clearance (limit_h).
     _publish(hub, harmonic_resonance_clearance_h={**CLEARANCE, "value": 0.4})
@@ -658,8 +669,8 @@ def test_a_run_with_no_chosen_set_says_so_in_every_bundle(
     run = _chosen_run(tmp_path, monkeypatch, d)
     _written(run, branches=())
     assert ce.filter_state(d.rows) == why
-    # with sources that have no inputs, the note names them instead of the state alone (E6-03)
-    said = f"{hf.NONE_KNOWN}drive" if why == "indicative" else why
+    # with sources that have no inputs, or a limit not judged, the note names them, not the state alone
+    said = f"{hf.NONE_KNOWN}drive. {hf.NO_SK_MAX}" if why == "indicative" else why
     note = f"no harmonic filter exported: the design chose no set ({said})"
     for listing, zipped in (
         (ce.psse_bundles, ce.psse_bundle_zip),
@@ -873,6 +884,11 @@ def test_the_export_note_names_the_chosen_set_and_says_unknown_when_it_does_not_
     assert ce.harmonic_filter_export_note(tmp_path) == ce.FILTER_EXPORT_UNKNOWN
 
 
+def _project(folder):
+    """A project row stored in ``folder``: no template marker and no study chain, so nothing for the EMT packs."""
+    return SimpleNamespace(name="p", storage_path=str(folder))
+
+
 def test_both_bundle_steps_write_the_chosen_set_and_record_it(tmp_path, monkeypatch):
     """The real PSS/E and PowerFactory steps pass the chosen set to their writers and record it, with the
     filter record they read, in their status (GK A (61) E2)."""
@@ -903,7 +919,7 @@ def test_both_bundle_steps_write_the_chosen_set_and_record_it(tmp_path, monkeypa
     )
     monkeypatch.setattr(ce.cs, "psse_campus", psse)
     monkeypatch.setattr(ce.cs, "powerfactory_campus", pf)
-    ce._psse_bundles(run, "p")
+    ce._psse_bundles(run, _project(tmp_path))
     ce._powerfactory_bundles(run)
     branches, _ = ce._filter_export_branches(run)
     assert got["psse"] == got["pf"] == branches and branches
@@ -962,7 +978,7 @@ def test_a_chosen_set_that_does_not_read_is_recorded_by_both_bundle_steps(
     monkeypatch.setattr(
         ce.cs, "powerfactory_campus", lambda *a, **k: pytest.fail("written")
     )
-    ce._psse_bundles(run, "p")
+    ce._psse_bundles(run, _project(tmp_path))
     ce._powerfactory_bundles(run)
     for status in (ce.PSSE_STATUS_FILE, ce.POWERFACTORY_STATUS_FILE):
         (error,) = json.loads((run / status).read_text()).values()

@@ -46,6 +46,7 @@ from services.adequacy.study_report import (
     SECTION_ORDER,
 )
 from services.adequacy.eh_report import CONNECTION_TOL_MW
+from services.adequacy.grid_connection import stored_notes as battery_notes
 from services.adequacy.eh_review import _stored_text
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, finite, read_stages
 from services.finance.irr_note import stored_notes
@@ -544,6 +545,23 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
         source_path="/sections")
 
 
+def _battery_rows(payload: dict) -> list[tuple[str, str]]:
+    """BATTERY-RELIEF-2: how the study counts the batteries, and the figure the
+    other way where it differs; no row without a battery."""
+    batteries = payload.get("batteries")
+    notes = battery_notes(batteries)
+    if not notes:
+        return []
+    rows = [("Batteries after a failure", F.fmt_text(" ".join(notes)))]
+    beside = batteries.get("beside")
+    names = {"battery_help": "with the batteries' help", "without_control": "without the control"}
+    which = beside.get("id") if isinstance(beside, dict) else None
+    if isinstance(which, str) and which in names:
+        rows.append((f"{FW.name('expected_shortfall')}, {names[which]}",
+                     F.fmt_number(beside.get("lole_h_per_year"), unit=FW.unit("expected_shortfall"), digits=2)))
+    return rows
+
+
 #: A period's stored word in the words of the results page (UX (68)).
 _GOAL_WORDS = {"pass": "goal reached", "fail": "goal missed", "inconclusive": "not decided"}
 
@@ -605,6 +623,7 @@ def _t_certification(payload: dict) -> EvidenceTable:
         notes = notes if isinstance(notes, list) else []
         rows.append(("Time steps", F.fmt_text(
             " ".join(x for x in notes if isinstance(x, str)))))
+    rows += _battery_rows(payload)
     if payload.get("repair_note"):
         rows.append(("Longest repair", F.fmt_text(payload["repair_note"])))
     return _kv("certification", rows,
@@ -1494,6 +1513,13 @@ def evidence_hash(evidence: Evidence) -> str:
             "sections": shown,
             "tables": {t: v for t, v in evidence.tables.items() if t not in DISPLAY_ONLY_KINDS}})
     payload = _canonical(evidence.model_dump(mode="python"))
+    # A Monte Carlo run from before it named its solve says so (dc-expert 02), but that is no change of
+    # the evidence: a report stored before that sentence existed stays current.
+    mc = (payload["sections"].get("mc") or {}).get("payload") or {}
+    if mc.get("solve_match") == "unknown":
+        del mc["solve_match"]
+        note = mc.pop("solve_note")
+        payload["required_disclosures"] = [d for d in payload["required_disclosures"] if d != note]
     # Only when set (GK B3 P2): every other report's hash stays byte-equal.
     if evidence.no_reliability:
         payload["no_reliability"] = True
@@ -1607,6 +1633,9 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
     headline = {k: copy.deepcopy(v) for k, v in evidence.headline.items()
                 if k not in _BLOCK_SECTIONS or k == section_id}
     own_path = f"/sections/{section_id}"
+    own = section.payload or {}  # its own sentences name the section in words, not by id
+    left_out = own.get("left_out")  # the findings chapter keeps a count under this name
+    own_notes = (own.get("solve_note"), left_out.get("text") if isinstance(left_out, dict) else None)
     table_ids = [t.table_id for t in evidence.tables.values()
                  if t.source_path == own_path
                  or t.source_path.startswith(own_path + "/")
@@ -1622,7 +1651,7 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
         "payload": copy.deepcopy(section.payload),
         "headline": headline,
         "required_disclosures": [d for d in evidence.required_disclosures
-                                 if _mentions(d, section)],
+                                 if d in own_notes or _mentions(d, section)],
         "not_established": [d for d in evidence.not_established
                             if _mentions(d, section)],
         "table_ids": table_ids,

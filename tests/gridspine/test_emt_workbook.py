@@ -485,6 +485,7 @@ UNSUFFIXED_UNITS = {
     "va_degree": "deg",
     "step": "-",
     "max_step": "-",
+    "samples": "-",
 }
 
 

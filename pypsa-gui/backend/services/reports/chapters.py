@@ -217,7 +217,8 @@ def island_payload(source: dict | None) -> dict | None:
     report = source.get("report") if isinstance(source.get("report"), dict) else None
     gfm = source.get("gfm") if isinstance(source.get("gfm"), dict) else None
     tables = {t["id"]: {"title": t.get("title"), "model": t.get("model"), "columns": list(t.get("columns") or []),
-                        "rows": [list(r) for r in t.get("rows") or []]}
+                        "rows": [list(r) for r in t.get("rows") or []],
+                        **({"hours_note": t["hours_note"]} if t.get("hours_note") else {})}
               for t in (report or {}).get("tables") or [] if t.get("id") in ISLAND_TABLES}
     rec = (gfm or {}).get("recommendation") if gfm else None
     # the last apply's record outlives the run's recommendation (#310 review)
@@ -254,7 +255,8 @@ def island_tables(payload: dict, source_path: str) -> dict:
                  for v in r] for r in t["rows"]]
         out[f"island_{tid}"] = EvidenceTable(
             table_id=f"island_{tid}", columns=t["columns"], rows=rows,
-            caption=f"{t['title']} ({t['model']})" if t.get("model") else t["title"],
+            caption=(f"{t['title']} ({t['model']})" if t.get("model") else t["title"])
+            + (f". {t['hours_note']}" if t.get("hours_note") else ""),
             source_path=f"{source_path}/tables/{tid}")
     gfm = payload.get("gfm") or {}
     rows = []
@@ -893,6 +895,11 @@ def _because_words(code: str, label: dict[str, str]) -> str:
         return "an assumption it read has changed"
     if code.startswith("basis:"):
         return "a study-basis criterion it judged has changed"
+    if code == "all_periods":
+        return "its availability was not worked out for each investment period"
+    if code == "connection_schedule":
+        return ("an app update corrected the availability, which left out the connection schedule. "
+                "Run the RAM stage again")
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
@@ -1215,6 +1222,8 @@ def _record_value(value: Any) -> str:
 def ram_record_lines(src: dict | None) -> list[str]:
     """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
     check. None (no file) adds nothing; a file that could not be read says so."""
+    from services.study_chain.record import SCHEDULE_KEY, lists_periods
+
     if not isinstance(src, dict):
         return []
     rec = src.get("record")
@@ -1222,6 +1231,22 @@ def ram_record_lines(src: dict | None) -> list[str]:
         return ["The study-chain RAM stage record (scenario_bundle_ram.json) could not be read."]
     out = [f"Study-chain RAM stage record, run {_stored(rec.get('run_id'))}, artefact "
            f"{_stored(rec.get('artefact_id'))}, as stored: not covered by the report's staleness check."]
+    per = rec.get("by_period")
+    listed = lists_periods(per)
+    counted = bool(rec.get(SCHEDULE_KEY))
+    if not listed and not counted and "staged" in src and src["staged"] is None:
+        out.append("Not checked: the project is not open or its study chain could not be read, so the report cannot "
+                   "tell whether it has investment periods or a connection schedule. If it has either, run the RAM "
+                   "stage again.")
+    elif not listed and src.get("staged"):
+        out.append("Out of date: its availability was not worked out for each investment period. Run the RAM "
+                   "stage again.")
+    elif src.get("scheduled") and not counted:
+        out.append("Out of date: an app update corrected the availability, which left out the connection schedule. "
+                   "Run the RAM stage again.")
+    elif listed and per.get("not_derated"):
+        names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
+        out.append(f"No derate, because in service only in periods without critical load: {names}.")
     for key, label in _RAM_RECORD_KEYS:
         v = rec.get(key)
         form = "" if key == "target_availability" or v is None or isinstance(v, dict) \
@@ -1356,7 +1381,13 @@ _RAM_FMECA_KEYS = ("critical_bus", "critical_peak_mw", "voll_eur_per_mwh", "syst
 
 
 def _ram_identity(src: dict) -> dict:
-    return {"network_revision": src.get("network_revision"), "inputs_digests": dict(src.get("digests") or {})}
+    out = {"network_revision": src.get("network_revision"), "inputs_digests": dict(src.get("digests") or {})}
+    figs = src["figures"]
+    if figs.get("solve_source"):
+        out["solve_source"] = figs["solve_source"]
+    if figs.get("left_out"):  # what an out-of-date study sized and the figures leave out (dc-expert 02)
+        out["left_out_text"] = figs["left_out"]["text"]
+    return out
 
 
 def _ram_rows(figs: dict, key: str, kind: str) -> list[dict] | None:
@@ -1489,10 +1520,14 @@ def study_ram_spofs_table(payload: dict, source_path: str):
 def study_ram_disclosures(payload: dict) -> list[str]:
     d = payload["inputs_digests"]
     files = "; ".join(f"{name}: {digest if digest else 'no file'}" for name, digest in d.items())
-    out = [f"Read live from the project's open network (network revision {F.fmt_text(payload['network_revision'])}, "
+    read = ("Read from the solve of the project's last reliability study, which is up to date with its open network"
+            if payload.get("solve_source") == "study" else "Read live from the project's open network")
+    out = [f"{read} (network revision {F.fmt_text(payload['network_revision'])}, "
            f"saved reliability inputs {files}; none changed during the read) when this report was made, as the "
            "worksheet view returns it: not a stored run, not recomputed here, and not covered by the report's "
            "staleness check. Figures are shown as stored, not combined across the three RAM chapters."]
+    if payload.get("left_out_text"):
+        out.append(F.fmt_text(payload["left_out_text"]))
     if "criticality_basis_text" in payload:
         out.append(F.fmt_text(payload["criticality_basis_text"]))
         out.append(f"Sweep cross-check: {F.fmt_text(_ram_sweep_words(payload))}")
