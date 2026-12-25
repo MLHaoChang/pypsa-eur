@@ -297,6 +297,79 @@ def test_a_member_named_like_a_batch_waits_for_the_batch_it_merged(hub):
     hub.blocked(why, PREMERGE_ALLOW_FORK="1")
 
 
+def two_merge_bases(hub, monkeypatch, master_goes_on):
+    """A member that merged two branches which master merged too."""
+    for name, year in (("a", 2020), ("b", 2021)):  # git picks the later one as base
+        git(hub.remote, "checkout", "-q", "-b", f"side-{name}", "master")
+        with monkeypatch.context() as dated:
+            dated.setenv("GIT_COMMITTER_DATE", f"{year}-01-01T00:00:00Z")
+            hub.commit({f"gridspine/{name}.py": f"{name}\n"})
+    git(hub.remote, "checkout", "-q", "-B", "claude/pr-1", "side-a")
+    git(hub.remote, "merge", "-q", "--no-ff", "-m", "b", "side-b")
+    git(hub.remote, "checkout", "-q", "master")
+    for name in "ab":
+        git(hub.remote, "merge", "-q", "--no-ff", "-m", name, f"side-{name}")
+    if master_goes_on:
+        hub.commit({"b.txt": "b2\n"})
+    bases = git(hub.remote, "merge-base", "--all", "master", "claude/pr-1").split()
+    assert len(bases) == 2
+    base = git(hub.remote, "merge-base", "master", "claude/pr-1")
+    assert base == git(hub.remote, "rev-parse", "side-b")
+    return "gridspine/a.py"  # which that base does not have
+
+
+def take_out(hub, number, branch, name, files=None):
+    git(hub.remote, "checkout", "-q", "-B", f"claude/pr-{number}", branch)
+    git(hub.remote, "rm", "-q", name)
+    sha = hub.commit(files or {})
+    git(hub.remote, "checkout", "-q", "master")
+    return hub.pull(number, f"claude/pr-{number}", sha)
+
+
+@pytest.fixture(params=["live", "template"])
+def either_hub(request, tmp_path):
+    if request.param == "live":
+        return Hub(tmp_path)
+    return request.getfixturevalue("template")(batches_only=True)
+
+
+def test_a_change_outside_the_member_s_own_comparison_blocks(either_hub, monkeypatch):
+    hub = either_hub
+    name = two_merge_bases(hub, monkeypatch, master_goes_on=True)
+    hub.batch(take_out(hub, 1, "claude/pr-1", name))
+    hub.blocked(f"BLOCKS: #1 changes {name} here, which its own comparison")
+
+
+def test_a_member_that_starts_from_another_member_blocks_on_its_files(either_hub):
+    hub = either_hub
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    two = take_out(hub, 2, one, "gridspine/f.py", {"docs/n.md": "n\n"})
+    hub.batch(one, two)
+    hub.blocked("BLOCKS: #2 changes gridspine/f.py here, which its own comparison")
+
+
+def test_a_member_that_holds_all_of_master_is_compared_with_master(hub, monkeypatch):
+    name = two_merge_bases(hub, monkeypatch, master_goes_on=False)
+    sha = take_out(hub, 1, "claude/pr-1", name)
+    hub.batch(sha)
+    hub.blocked("BLOCKS: #1 is not fully reviewed")
+    hub.comments(1, *(f"{who} OK @{sha}: checked" for who in ("GK", "SECOND PASS")))
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_members_that_follow_one_another_can_be_merged(hub):
+    one = hub.member(1, {"gridspine/f.py": "f\n"})
+    git(hub.remote, "checkout", "-q", "-B", "claude/pr-2", one)
+    two = hub.commit({"gridspine/g.py": "g\n"})
+    git(hub.remote, "checkout", "-q", "master")
+    notes = [f"{who} OK @{two}: checked" for who in ("GK", "SECOND PASS")]
+    hub.pull(2, "claude/pr-2", two, comments=notes)
+    hub.batch(one, two)
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
 def test_a_direct_commit_blocks(hub):
     one = hub.member(1, {"gridspine/x.py": "x\n"})
     hub.batch(one)

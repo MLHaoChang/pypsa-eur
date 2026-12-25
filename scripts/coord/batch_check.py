@@ -16,6 +16,8 @@ test.yaml uses to run everything. One PR alone is a batch of one. This passes on
   of its two parents, so nothing was added by hand;
 - what each one merges is already in master, or is the current head of exactly one open
   PR against master (a member) that premerge.sh finds fully reviewed;
+- a member's merge changes only files that the member's own comparison with master
+  shows, because its reviews are for those;
 - it holds current master, so the tree its full run tested is the tree that lands;
 - every gate file that lands was changed by a member, exactly as on that member's reviewed
   head: two members, or a member and master, cannot combine into an unreviewed version;
@@ -41,7 +43,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ci_required import backend_missing  # noqa: E402
-from gate_files import gate_files, gate_part  # noqa: E402
+from gate_files import changes, gate_files, gate_part  # noqa: E402
 
 REPO = os.environ.get("PREMERGE_REPO", "MLHaoChang/pypsa-eur")
 REMOTE = os.environ.get("PREMERGE_REMOTE", "origin")
@@ -106,6 +108,16 @@ def member_pr(sha):
     return prs[0], None
 
 
+def own_changes(sha, master):
+    """What premerge.sh compares for this member, and so what its reviews are for."""
+    base = git("merge-base", master, sha).stdout.strip()
+    alone = git("merge-tree", "--write-tree", master, sha, check=False)
+    tree = git("rev-parse", f"{sha}^{{tree}}").stdout.strip()
+    if not alone.returncode and alone.stdout.split("\n")[0] == tree:
+        base = master
+    return changes(base, sha)
+
+
 def read_history(head, master):
     """``(member PRs, problems)`` from the first-parent commits since master."""
     members, problems = [], []
@@ -139,6 +151,14 @@ def read_history(head, master):
             problems.append(f"{commit[:10]} merges {parents[1]}, which {why}")
             continue
         print(f"  {commit[:10]} merges #{pr['number']} @{parents[1]}")
+        own = own_changes(parents[1], master)
+        unseen = next((n for n in changes(parents[0], commit) if n not in own), None)
+        if unseen:
+            problems.append(
+                f"#{pr['number']} changes {unseen} here, which its own comparison with "
+                f"{BASE} does not show: land what it was built on, then merge {BASE} "
+                "into it"
+            )
         members.append(pr)
     if not members and not problems:
         problems.append("the batch holds no member PR")
