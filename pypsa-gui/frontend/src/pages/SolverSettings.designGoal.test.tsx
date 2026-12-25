@@ -1,7 +1,7 @@
 // The goal of the integrated design in Expert: its own tab with its own save, and the end of every link to the allowed
 // shortfall, which both goals hold.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import examples from './hubDesign/__fixtures__/integratedGoal.json'
 import { useDesignGoalStore } from '../store/designGoalStore'
@@ -66,4 +66,20 @@ it('shows the stored CO₂ limit, not the one of an older draft', async () => {
   useUIStore.setState({ solverBlockRequest: 'voll' })
   mount()
   expect((await screen.findByTestId('solver-goal-co2-shared')).textContent).toContain('900 t')
+})
+
+it('a link to the CO₂ limit ends on it, and one to the ENS target stays with the reliability goal', async () => {
+  useUIStore.setState({ solverBlockRequest: 'co2' })
+  mount()
+  await waitFor(() => expect(document.activeElement?.closest('li')?.id).toBe('integrated-goal-row-co2/site//any'))
+  act(() => useUIStore.setState({ solverBlockRequest: 'reliability' }))
+  expect(await screen.findByTestId('solver-goal-ens')).toBeTruthy()
+  expect(card()).toBeNull()
+})
+
+it.each([['guided', 'Demo'], ['expert', null]] as const)('has no such tab in %s with the project %s', async (uiMode, currentProject) => {
+  useUIStore.setState({ uiMode, currentProject })
+  mount()
+  await screen.findByText('Save settings')
+  expect(screen.queryByRole('button', { name: 'Integrated design' })).toBeNull()
 })

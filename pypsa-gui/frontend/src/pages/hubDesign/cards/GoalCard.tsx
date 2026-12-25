@@ -16,9 +16,8 @@ import { assumedLole, CFE_TARGET, CO2_LIMIT, goalPatchFromEdits, useReliabilityG
 import { CfeTargetField, Co2LimitField, ReliabilityGoalEditor } from '../../../components/reliabilityGoal/ReliabilityGoalEditor'
 import { VOLL_TEXT } from '../delegate'
 import { GOAL_VOLL_LABEL, NO_LOAD_INTRO } from './goalCardWords'
-import { useSharedGoal } from '../../../hooks/useSharedGoal'
+import { sharedRow, useSharedGoal } from '../../../hooks/useSharedGoal'
 import { useDesignGoalStore } from '../../../store/designGoalStore'
-import { SHARED_SHORTFALL } from '../designGoalWords'
 import { CardShell, DelegateButton } from '../shared/CardShell'
 import { Term } from '../shared/Term'
 import { useGoalStudy } from '../useGoalStudy'
@@ -54,11 +53,13 @@ export function GoalCard() {
   const blockRequest = useUIStore(s => s.solverBlockRequest)
   const shared = useSharedGoal()
   useEffect(() => {
-    if (blockRequest !== 'goal' || shared.reading) return
-    // The allowed shortfall is edited in the goal of the integrated design where that has it.
-    if (shared.shortfall) useDesignGoalStore.getState().ask(SHARED_SHORTFALL)
+    if (blockRequest === 'reliability') { useUIStore.getState().clearSolverBlockRequest(); return }
+    if ((blockRequest !== 'goal' && blockRequest !== 'co2') || shared.reading) return
+    // A value that the goal of the integrated design holds too is edited there.
+    const row = sharedRow(blockRequest, shared)
+    if (row) useDesignGoalStore.getState().ask(row)
     useUIStore.getState().clearSolverBlockRequest()
-  }, [blockRequest, shared.reading, shared.shortfall])
+  }, [blockRequest, shared.reading, shared.shortfall, shared.co2])
 
   // A link to the stress editor opens "More settings" once.
   const advancedRequested = useHubDesignStore(s => s.goalAdvancedRequested)

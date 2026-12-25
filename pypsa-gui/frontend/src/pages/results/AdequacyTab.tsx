@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
 import { FileText } from 'lucide-react'
 import { resultsApi } from '../../api/simulation'
-import { openReliabilityGoal } from '../../layout/flowNavigation'
+import { openEnsTarget } from '../../layout/flowNavigation'
 import { SETTINGS_NOT_KEPT_TEXT, useSettingsNotKept } from '../../hooks/useSettingsNotKept'
 import ResultState from '../../components/ResultState'
 import { useUIStore } from '../../store/uiStore'
@@ -114,7 +114,7 @@ export default function AdequacyTab() {
           achieved-vs-target readout yet. Set the ENS target in the{' '}
           <button type="button" data-testid="adequacy-no-target-goal"
             className="font-medium text-link underline underline-offset-2"
-            onClick={openReliabilityGoal}>reliability goal ›</button>{' '}
+            onClick={openEnsTarget}>reliability goal ›</button>{' '}
           and re-solve to get one. Or run the screening or the frontier below,
           neither of which needs a target to say something useful about this
           network.

@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { useSharedGoal } from '../hooks/useSharedGoal'
+import { sharedRow, useSharedGoal } from '../hooks/useSharedGoal'
 import { useDesignGoalStore } from '../store/designGoalStore'
-import { SHARED_SHORTFALL } from './hubDesign/designGoalWords'
-import { DESIGN_GOAL_CARD, IntegratedGoalCard } from './hubDesign/IntegratedCards'
+import { IntegratedGoalCard } from './hubDesign/IntegratedCards'
 import { Plus, Trash2, AlertCircle, Leaf, ArrowRight, Pencil } from 'lucide-react'
 import { simulationApi } from '../api/simulation'
 import StressScenarioEditor from './results/StressScenarioEditor'
@@ -304,16 +303,25 @@ export default function SolverSettings() {
   const blockRequest = useUIStore(s => s.solverBlockRequest)
   const clearBlockRequest = useUIStore(s => s.clearSolverBlockRequest)
   const shared = useSharedGoal()
+  // Guided has that goal as a card of its own, and nothing has a goal without a project.
+  const uiMode = useUIStore(s => s.uiMode)
+  const openProject = useUIStore(s => s.currentProject)
+  const hasDesignGoal = uiMode === 'expert' && openProject != null
   useEffect(() => {
-    if (!blockRequest || !draft || (blockRequest === 'goal' && shared.reading)) return
-    // The allowed shortfall is edited in the goal of the integrated design where that has it.
+    const asksGoal = blockRequest === 'goal' || blockRequest === 'co2'
+    if (!blockRequest || !draft || (asksGoal && shared.reading)) return
+    // A value that the goal of the integrated design holds too is edited there.
     // Not so with a goal that an Improve card filled in: that is still typed here.
     const typedHere = Object.keys(goalEdits).length > 0 || !!useImprovePrefillStore.getState().prefill?.goal
-    const designGoal = blockRequest === 'design_goal' || (blockRequest === 'goal' && shared.shortfall && !typedHere)
-    if (blockRequest === 'goal' && designGoal && tab !== 'design_goal') useDesignGoalStore.getState().ask(SHARED_SHORTFALL)
-    const [want, target] = designGoal
-      ? ['design_goal', DESIGN_GOAL_CARD] as const
-      : blockRequest === 'sclopf'
+    const row = typedHere ? null : sharedRow(blockRequest, shared)
+    if (hasDesignGoal && (row || blockRequest === 'design_goal')) {
+      // The card itself shows and focuses the target it is asked for.
+      if (row) useDesignGoalStore.getState().ask(row)
+      setTab('design_goal')
+      clearBlockRequest()
+      return
+    }
+    const [want, target] = blockRequest === 'sclopf'
       ? ['network', 'solver-sclopf-panel'] as const
       : blockRequest === 'offgrid'
       ? ['network', 'solver-offgrid-constraints'] as const
@@ -321,7 +329,7 @@ export default function SolverSettings() {
       ? ['dispatch', 'solver-operating-reserve'] as const
       : blockRequest === 'island'
       ? ['network', 'solver-island-constraints'] as const
-      : blockRequest === 'goal'
+      : asksGoal || blockRequest === 'reliability' || blockRequest === 'design_goal'
         ? ['network', 'solver-reliability-goal'] as const
       : blockRequest === 'scuc'
         ? ['network', 'solver-scuc'] as const
@@ -339,7 +347,7 @@ export default function SolverSettings() {
     el?.scrollIntoView({ block: 'center' })
     if (blockRequest === 'island' || blockRequest === 'cfe') el?.focus()
     clearBlockRequest()
-  }, [blockRequest, draft, tab, clearBlockRequest, shared.reading, shared.shortfall, goalEdits])
+  }, [blockRequest, draft, tab, clearBlockRequest, shared.reading, shared.shortfall, shared.co2, goalEdits, hasDesignGoal])
   // "Switch it under What the Run computes › N-1 security" (or › Load flow): the
   // General tab, scrolled to that scope cards' row.
   const [showScopeRow, setShowScopeRow] = useState<'n1_sclopf' | 'load_flow' | null>(null)
@@ -414,7 +422,7 @@ export default function SolverSettings() {
     { id: 'dispatch',    label: 'Dispatch' },
     { id: 'network',     label: 'Network' },
     { id: 'constraints', label: 'Add. Constraints' },
-    { id: 'design_goal', label: 'Integrated design' },
+    ...hasDesignGoal ? [{ id: 'design_goal' as const, label: 'Integrated design' }] : [],
   ]
 
   return (
@@ -1046,7 +1054,7 @@ export default function SolverSettings() {
       <SclopfPanel draft={draft} patch={patch} n1On={n1On} onShowSwitch={() => setShowScopeRow('n1_sclopf')} />
       </>}
 
-      {tab === 'design_goal' && <IntegratedGoalCard />}
+      {tab === 'design_goal' && hasDesignGoal && <IntegratedGoalCard />}
 
       {tab === 'constraints' && <>
       {/* ── Global constraints ───────────────────────────────── */}

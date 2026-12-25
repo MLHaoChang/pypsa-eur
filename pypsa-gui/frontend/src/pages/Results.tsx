@@ -174,9 +174,12 @@ export default function Results() {
   const [tab, setTabState] = useState<ResultsTab>(loadInitialTab)
   // A group with no tab yet (Control, Hand-off) is picked as a group.
   const [emptyGroup, setEmptyGroup] = useState<CardGroupId | null>(null)
+  // The project in which the integrated design was picked: in another it opens only where there is one to show.
+  const [designPickedIn, setDesignPickedIn] = useState<string | null>(null)
   const setTab = (t: ResultsTab) => {
     setEmptyGroup(null)
     setTabState(t)
+    if (t === 'integrated_design') setDesignPickedIn(useUIStore.getState().currentProject)
     try { localStorage.setItem(RESULTS_TAB_KEY, t) } catch { /* ignore */ }
   }
   // The tab most recently asked for EXPLICITLY (asset detail, the
@@ -222,7 +225,8 @@ export default function Results() {
   const figuresOutOfDate = useOutOfDateFiguresServed()
   // Hand-off reads no figures of its own, yet its exports carry the run's: it says the run is out of date (UX 42).
   const runOutOfDate = useResultsOutOfDate()
-  const hasDesign = !!useIntegratedDesign().data?.answer
+  const design = useIntegratedDesign().data
+  const hasDesign = !!design?.answer
   const clearDiscussedRun = useUIStore(s => s.clearDiscussedRun)
   const requestIoModal = useUIStore(s => s.requestIoModal)
   const discussedRunStartedAt = useRunStartedAt(discussedRun?.runId)
@@ -235,6 +239,7 @@ export default function Results() {
   const advancedTab: ResultsTab | null =
     (uiMode === 'guided' && (requestedTab === tab || discussedRun?.resultsTab === tab) && !GUIDED_TABS.has(tab)) ? tab : null
   const effectiveTab: ResultsTab =
+    tab === 'integrated_design' && design?.state === 'none' && designPickedIn !== currentProject ? 'summary' :
     (uiMode === 'guided' && !GUIDED_TABS.has(tab) && advancedTab == null) ? 'adequacy' : tab
   const splitWrapRef = useRef<HTMLDivElement>(null)
   // `delta` is the pointer's travel, or null if it never moved. `startW` is
@@ -779,7 +784,8 @@ export default function Results() {
   // opened from (UX template audit M1).
   // Summary and Reliability keep the hub design's reliability header (P29).
   const hubHeader = !shownGroup || shownGroup.id === 'reliability' || shownGroup.id === 'summary'
-  const outside = activeGroup != null && groupOutside(activeGroup)
+  // The scope is the solve's: a design that was run stays readable outside it.
+  const outside = activeGroup != null && groupOutside(activeGroup) && !(onDesign && hasDesign)
   const hasEarlierResults = status != null && status.objective != null
   const guidedTitle = hubHeader ? 'Reliability results' : `${shownGroup.label} results`
   const guidedSubtitle = hubHeader

@@ -36,6 +36,8 @@ export interface FlowReturn {
   resultsBack?: { tab: string; section?: string }
   /** A jump from a section 7 (Economics) tab: the tab Back shows again (SCU04 K7a). */
   economicsBack?: EconomicsTab
+  /** Solver settings' reliability goal, which a jump to the goal of the integrated design leaves for another tab. */
+  goalBack?: boolean
 }
 
 /** The return label for a jump that leaves Site 3D (SC-00 N, SITE3D-NAME-1). */
@@ -152,6 +154,7 @@ export function returnToOrigin(): void {
   }
   if (o.panel === 'results' && o.resultsBack) ui.requestResultsTab(o.resultsBack.tab, o.resultsBack.section)
   if (o.panel === 'economics' && o.economicsBack) ui.requestEconomicsTab(o.economicsBack)
+  if (o.panel === 'simparams' && o.goalBack) ui.requestSolverBlock('reliability')
   useUIStore.setState({ flowReturn: null })
   restoreScroll(o.scroll)
 }
@@ -276,28 +279,40 @@ export function openSolveStrategy(from?: string): void {
  *  or Expert's Solver settings › Network, scrolled to the Reliability block.
  *  Never flips the mode; Back returns to the view it left. */
 export function openReliabilityGoal(): void {
-  withReturn(null, openGoalNow)
+  withReturn(null, () => openGoalNow())
 }
 
 /** As `openReliabilityGoal`, with the Back pill naming the view it left
  *  (DC COH 03: "Back to Cost, reliability and CO₂ front"). */
 export function openReliabilityGoalFrom(backLabel: string): void {
-  withReturn(null, openGoalNow, false, backLabel)
+  withReturn(null, () => openGoalNow(), false, backLabel)
 }
 
 /** The goal of the integrated design (section 8), at one of its targets where `row` names one. */
 export function openDesignGoal(row = '', backLabel?: string): void {
+  const { uiMode, activeSection, activeSlidePanel, fieldDrawer } = useUIStore.getState()
+  const guided = uiMode === 'guided'
+  useDesignGoalStore.getState().ask(row)
+  // Both goal cards stand under each other in Guided's section 8: a move inside it needs no Back.
+  if (guided && activeSection === 'scenarios' && activeSlidePanel === 'hubDesign' && !fieldDrawer) return
   withReturn(null, () => {
-    useDesignGoalStore.getState().ask(row)
-    if (useUIStore.getState().uiMode === 'guided') return openSectionInGuided('scenarios')
+    if (guided) return openSectionInGuided('scenarios')
     useUIStore.getState().requestSolverBlock('design_goal')
     openSectionInExpert('scenarios')
   }, false, backLabel)
+  const o = useUIStore.getState().flowReturn
+  if (o && !guided && activeSlidePanel === 'simparams') useUIStore.setState({ flowReturn: { ...o, goalBack: true } })
 }
 
-function openGoalNow(): void {
+/** The project's CO₂ limit, in the goal that holds it. */
+export function openCo2Limit(): void { withReturn(null, () => openGoalNow('co2')) }
+
+/** The share of energy that may go unserved: only the reliability goal has it. */
+export function openEnsTarget(): void { withReturn(null, () => openGoalNow('reliability')) }
+
+function openGoalNow(block: 'goal' | 'co2' | 'reliability' = 'goal'): void {
   const ui = useUIStore.getState()
-  ui.requestSolverBlock('goal')
+  ui.requestSolverBlock(block)
   if (ui.uiMode === 'guided') openSectionInGuided('scenarios')
   else openSectionInExpert('scenarios')
 }

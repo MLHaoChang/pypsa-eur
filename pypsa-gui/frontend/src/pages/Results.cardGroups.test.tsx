@@ -10,7 +10,7 @@ import { useUIStore } from '../store/uiStore'
 import type { FlowScopeRegistry } from '../api/flow'
 
 const { design, stub, status, getFlowScope, processView, runOutOfDate } = vi.hoisted(() => ({
-  design: { current: undefined as { answer: object | null } | undefined },
+  design: { current: undefined as { state?: string; answer: object | null } | undefined },
   runOutOfDate: { current: false },
   stub: (testid: string) => ({ default: () => <div data-testid={testid} /> }),
   status: { current: {} as Record<string, unknown> },
@@ -169,6 +169,31 @@ describe('the integrated design', () => {
       unmount()
       localStorage.clear()
     }
+  })
+
+  it('a tab kept from another project opens only with a result, and one picked here stays', async () => {
+    for (const [state, opens] of [['none', 'summary-stub'], ['current', 'design-stub']] as const) {
+      localStorage.setItem('results:active-tab', 'integrated_design')
+      design.current = { state, answer: state === 'none' ? null : {} }
+      const { unmount } = await renderResults()
+      expect(screen.getByTestId(opens)).toBeTruthy()
+      if (state === 'none') {
+        fireEvent.click(screen.getByTestId('design-line'))
+        expect(screen.getByTestId('design-stub')).toBeTruthy()
+      }
+      unmount()
+    }
+  })
+
+  it('a design that was run is shown and can be used outside the scope', async () => {
+    getFlowScope.mockResolvedValue(registry(['capacity', 'commercial']))
+    design.current = { state: 'current', answer: {} }
+    await renderResults()
+    fireEvent.click(screen.getByTestId('design-line'))
+    expect(screen.getByTestId('design-stub').closest('[inert]')).toBeNull()
+    expect(screen.queryByTestId('results-outside-scope')).toBeNull()
+    fireEvent.click(screen.getByTestId('results-cardtab-adequacy'))
+    expect(screen.getByTestId('results-outside-scope')).toBeTruthy()
   })
 
   it('is one click from Summary, and says nothing of the solve: no freshness, hours or band', async () => {

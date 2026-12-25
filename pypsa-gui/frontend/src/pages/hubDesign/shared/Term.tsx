@@ -12,7 +12,7 @@ export const TERM_FALLBACK = {
   hub_site:
     "Check what the study needs to know about the site: the grid connection, the load that must stay on, grid strength and how often equipment breaks.",
   hub_goal:
-    "Set how many hours of shortfall per year you can accept, then run the study.",
+    "The reliability study checks the site against these values. Set them, then run it.",
   hub_results:
     "Read what the study found: whether the goal is met, what it costs and the biggest risks.",
   hub_improve:

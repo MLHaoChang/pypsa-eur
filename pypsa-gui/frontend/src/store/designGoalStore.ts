@@ -6,6 +6,9 @@ import type { DesignGoalEdits } from '../api/integratedDesign'
 interface DesignGoalState {
   edits: Record<string, DesignGoalEdits>
   setEdits: (project: string, change: (old: DesignGoalEdits) => DesignGoalEdits) => void
+  /** A renamed project keeps what was typed in it; a deleted one does not hand it to the next of its name. */
+  rename: (from: string, to: string) => void
+  drop: (projects: readonly string[]) => void
   /** The id of the target to show and focus; '' for the goal as a whole. */
   request: string | null
   ask: (row: string | null) => void
@@ -22,6 +25,12 @@ export const useDesignGoalStore = create<DesignGoalState>(set => ({
     const next = change(old)
     return { edits: noEdits(next) ? others : { ...others, [project]: next } }
   }),
+  rename: (from, to) => set(s => {
+    const { [from]: moved, ...others } = s.edits
+    return moved && from !== to ? { edits: { ...others, [to]: moved } } : s
+  }),
+  drop: projects => set(s => (projects.some(p => p in s.edits)
+    ? { edits: Object.fromEntries(Object.entries(s.edits).filter(([p]) => !projects.includes(p))) } : s)),
   request: null,
   ask: request => set({ request }),
 }))

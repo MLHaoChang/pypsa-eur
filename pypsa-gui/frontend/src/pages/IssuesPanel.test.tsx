@@ -340,7 +340,7 @@ describe('IssuesPanel — the CO₂ limit refusal in the last-solve failure bann
     const refusal = await screen.findByTestId('results-co2-refusal')
     expect(refusal.textContent).toContain(SENTENCE)
     await userEvent.click(screen.getByRole('button', { name: 'Raise the limit in Solver settings ›' }))
-    expect(useUIStore.getState().solverBlockRequest).toBe('goal')
+    expect(useUIStore.getState().solverBlockRequest).toBe('co2')
   })
 
   it('adds nothing to the banner when the solve refused no CO₂ limit', async () => {

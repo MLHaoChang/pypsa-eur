@@ -8,6 +8,7 @@ import {
 import { projectsApi } from '../api/projects'
 import { networkApi } from '../api/network'
 import { formatApiDetail } from '../api/client'
+import { useDesignGoalStore } from '../store/designGoalStore'
 import { useUIStore } from '../store/uiStore'
 import {
   deleteProjectStoppingItsRun, invalidateNetworkQueries, saveProjectQuietly, switchToProject,
@@ -720,6 +721,7 @@ export default function ScenariosPanel() {
         invalidateNetworkQueries(qc, deletedActive)
         appLog('WARN', `Active project '${currentProject}' was deleted — network reset`)
       }
+      useDesignGoalStore.getState().drop(deleted)
       // Drop cached compare-state for every deleted project.
       for (const n of deleted) {
         qc.removeQueries({ queryKey: ['compare-state', n] })

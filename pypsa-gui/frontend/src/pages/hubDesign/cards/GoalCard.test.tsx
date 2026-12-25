@@ -343,7 +343,7 @@ describe('GoalCard on a plant with no load', () => {
     getFlowScope.mockResolvedValue(IPP_SCOPE(false))
     mount()
     expect(await screen.findByTestId('hub-goal-voll-fix')).toBeTruthy()
-    expect(screen.getByTestId('hub-card-goal').textContent).toContain('shortfall')
+    expect(screen.getByTestId('hub-card-goal').textContent).toContain('Price of undelivered energy')
   })
 })
 

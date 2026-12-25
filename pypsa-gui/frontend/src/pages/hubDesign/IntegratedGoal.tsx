@@ -88,7 +88,6 @@ function GoalOf({ project }: { project: string }) {
   const edits = useDesignGoalStore(s => s.edits[project] ?? NO_EDITS)
   const change = useDesignGoalStore(s => s.setEdits)
   const setEdits = useCallback((to: (old: DesignGoalEdits) => DesignGoalEdits) => change(project, to), [change, project])
-  useEffect(() => () => { if (useDesignGoalStore.getState().edits[project]) toast(GOAL_KEPT, { icon: 'ℹ️' }) }, [project])
   const [asked, setAsked] = useState(edits)
   useEffect(() => {
     const t = setTimeout(() => setAsked(edits), none(edits) ? 0 : CHECK_AFTER_MS)
@@ -121,6 +120,14 @@ function GoalOf({ project }: { project: string }) {
       invalidateReliabilityGoal(qc, project)
     },
   })
+  const saving = useRef(false)
+  useEffect(() => { saving.current = save.isPending })
+  useEffect(() => () => {
+    if (!saving.current && useDesignGoalStore.getState().edits[project]) toast(GOAL_KEPT, { icon: 'ℹ️' })
+  }, [project])
+  // A goal that cannot be read shows no target: the link that asked for one is not kept for a later visit.
+  const unread = !page && stored.isError
+  useEffect(() => { if (unread) useDesignGoalStore.getState().ask(null) }, [unread])
   const edit: Edit = change => {
     save.reset()
     setEdits(old => ({
@@ -194,7 +201,7 @@ export function IntegratedGoalView({ page, mode, edits = {}, edit = () => {}, di
     const to = PARTS.findIndex(p => p.id === partOf(page, asked))
     if (mode === 'guided' && to >= 0 && to !== at) { setAt(to); return }
     const row = document.getElementById(`integrated-goal-row-${asked}`)
-    const el = row?.querySelector<HTMLElement>('input[type=number]') ?? row?.querySelector('input') ?? document.getElementById('integrated-goal-sentence')
+    const el = row?.querySelector<HTMLElement>('input[type=number]:not(:disabled)') ?? row?.querySelector<HTMLElement>('input:not(:disabled)') ?? row ?? document.getElementById('integrated-goal-sentence')
     el?.scrollIntoView?.({ block: 'center' })
     el?.focus()
     useDesignGoalStore.getState().ask(null)
@@ -353,7 +360,7 @@ function Target({ row: r, typed, edit }: { row: GoalTarget; typed?: { on?: boole
   const on = typed?.on ?? r.on
   const set = (x: { on?: boolean; value?: string; confirmed?: boolean }) => edit({ rows: { [r.id]: x } })
   return (
-    <li id={`integrated-goal-row-${r.id}`} className={`rounded-control border bg-bg px-3 py-2 text-[12px] ${on ? 'border-text' : 'border-border'}`}>
+    <li id={`integrated-goal-row-${r.id}`} tabIndex={-1} className={`focus:outline-none rounded-control border bg-bg px-3 py-2 text-[12px] ${on ? 'border-text' : 'border-border'}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <label className="flex min-w-[10rem] flex-1 items-center gap-2.5 font-semibold text-text">
           <input type="checkbox" checked={on} disabled={locked} onChange={e => set({ on: e.target.checked })} className="accent-[var(--color-accent)]" />{r.name}

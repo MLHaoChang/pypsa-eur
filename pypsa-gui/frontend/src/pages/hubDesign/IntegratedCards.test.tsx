@@ -74,6 +74,17 @@ describe('what is typed in the goal', () => {
     expect(toast).not.toHaveBeenCalled()
   })
 
+  it('is not said to wait while its save is on the way', async () => {
+    http.put.mockReturnValue(new Promise(() => {}))
+    const page = show(<IntegratedGoalCard />)
+    fireEvent.change(await hours(), { target: { value: '7' } })
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save goal' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Save goal' }))
+    await screen.findByRole('button', { name: 'Saving…' })
+    page.unmount()
+    expect(toast).not.toHaveBeenCalled()
+  })
+
   it('belongs to its project alone', async () => {
     show(<IntegratedGoalCard />)
     fireEvent.change(await hours(), { target: { value: '7' } })
@@ -102,6 +113,20 @@ describe('a link to a target', () => {
       await waitFor(() => expect(document.activeElement?.id).toBe('integrated-goal-sentence'))
       cleanup()
     }
+  })
+
+  it('in a read-only project focuses the row, whose fields are locked', async () => {
+    useUIStore.setState({ readOnly: true })
+    openDesignGoal(SHARED_SHORTFALL)
+    show(<IntegratedGoalCard />)
+    await waitFor(() => expect(document.activeElement?.id).toBe(`integrated-goal-row-${SHARED_SHORTFALL}`))
+  })
+
+  it('is not kept for a later visit when the goal cannot be read', async () => {
+    readable = false
+    openDesignGoal(SHARED_SHORTFALL)
+    show(<IntegratedGoalCard />)
+    await waitFor(() => expect(useDesignGoalStore.getState().request).toBeNull())
   })
 })
 

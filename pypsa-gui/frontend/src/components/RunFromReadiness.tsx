@@ -2,7 +2,7 @@ import { Play } from 'lucide-react'
 import { useRunGate } from '../hooks/useRunGate'
 import { useUIStore } from '../store/uiStore'
 import { useVerdictStudyEntry } from '../hooks/useVerdictStudyEntry'
-import { RUN_THE_STUDY } from '../pages/hubDesign/runWords'
+import { OPTIMISATION_WHEN, RUN_THE_OPTIMISATION, RUN_THE_STUDY, STUDY_WHEN } from '../pages/hubDesign/runWords'
 
 /** The Run in section 9 (Readiness and run). Not a second Run: it asks the
  *  header's gated Run to start (`requestRunSolve`), so the same gate, save and
@@ -18,9 +18,12 @@ export function RunFromReadiness({ testId = 'readiness-run' }: { testId?: string
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
   if (gate.blocked || gate.checking) return null
   return (
+    <>
+    <span className="max-w-sm text-xs text-muted">{study ? STUDY_WHEN : OPTIMISATION_WHEN}</span>
     <button type="button" data-testid={testId} onClick={requestRunSolve}
       className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-[12px] font-semibold text-on-accent">
-      <Play size={12} /> {study ? RUN_THE_STUDY : 'Run the optimisation'}
+      <Play size={12} /> {study ? RUN_THE_STUDY : RUN_THE_OPTIMISATION}
     </button>
+    </>
   )
 }

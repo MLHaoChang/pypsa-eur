@@ -296,7 +296,7 @@
     "mc_seed": "Random seed of the Monte-Carlo sample — fix it to reproduce a certification exactly.",
     "hub_start": "Start from a ready-made example site, or use the network you already have.",
     "hub_site": "Check what the study needs to know about the site: the grid connection, the load that must stay on, grid strength and how often equipment breaks.",
-    "hub_goal": "Set how many hours of shortfall per year you can accept, then run the study.",
+    "hub_goal": "The reliability study checks the site against these values. Set them, then run it.",
     "hub_results": "Read what the study found: whether the goal is met, what it costs and the biggest risks.",
     "hub_improve": "Work through the study's recommendations, check what happens when equipment fails, and add hard conditions to test.",
     "site_type": "How the site relates to the grid: a strong grid you can always import from, a weak or limited connection, or no grid connection at all.",
