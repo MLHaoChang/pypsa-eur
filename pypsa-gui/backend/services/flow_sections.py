@@ -69,6 +69,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     # 3 Connection & grid: buses, branches, topology.
     "buses_empty": "connection",
     "bus_v_nom_invalid": "connection",
+    "bus_carrier_missing": BY_COMPONENT,
+    "bus_carrier_unknown": BY_COMPONENT,
     "bus_ref_missing": BY_COMPONENT,
     "bus_ref_unknown": BY_COMPONENT,
     "pf_no_slack": "connection",
@@ -90,6 +92,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     # 5 Assets & sizing: units, their sizing, UC and outage data.
     "asset_retired_before_periods": "assets",
     "asset_unbuildable_period": "assets",
+    "assumed_range_unreadable": "assets",
     "availability_may_include_outages": "assets",
     "curtailment_cost_on_thermal": "assets",
     "curtailment_cost_negative_prices": "assets",

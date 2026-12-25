@@ -724,12 +724,13 @@ def test_E11b_the_disclosure_names_what_is_NOT_in_the_fleet():
 def test_E12_the_reserve_margin_delegates_its_activity_mask(monkeypatch):
     """★ E12. With `activity.active_mask` patched to all-False the margin
     credits nothing: its `_active` calls the engines' function. Bite
-    (verified): the margin keeping its own copy of the six lines."""
+    (verified): the margin keeping its own copy of the six lines.
+    The loads stay on: with none in service the margin is skipped."""
     from services.solver_service import reserve_margin_facts
     n = activity_network(flat=True)
     monkeypatch.setattr(
         A, "active_mask",
-        lambda n_, comp, P: pd.Series(False, index=getattr(n_, comp).index, dtype=bool))
+        lambda n_, comp, P: pd.Series(comp == "loads", index=getattr(n_, comp).index, dtype=bool))
     facts = reserve_margin_facts(n, SolverConfig(reserve_margin=0.1))
     assert facts["stash"]["assets"] == []
     assert all(per.get("firm_fixed_mw", 0.0) == 0.0 for per in facts["stash"]["periods"].values())

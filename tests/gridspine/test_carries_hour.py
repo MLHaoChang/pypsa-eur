@@ -66,3 +66,24 @@ def test_a_missing_hour_is_named(tables):
     net, reg, dispatch, loads = tables
     with pytest.raises(ContractError, match="no rows for hour 5"):
         check_net_carries_hour(net, dispatch, loads, 5, reg)
+
+
+def test_an_empty_loads_table_is_right_only_for_a_net_without_a_load(tables):
+    """Integrated design 24: a generating plant has no load, and no other gap is let through."""
+    net, reg, dispatch, loads = tables
+    net = copy.deepcopy(net)
+    none = loads.iloc[0:0]
+    with pytest.raises(ContractError, match="no rows for hour"):
+        apply_snapshot(net, dispatch, none, HOUR, reg)
+    with pytest.raises(ContractError, match="no rows for hour"):
+        check_net_carries_hour(net, dispatch, none, HOUR, reg)
+    net.load.drop(index=net.load.index, inplace=True)
+    apply_snapshot(net, dispatch, none, HOUR, reg)
+    check_net_carries_hour(net, dispatch, none, HOUR, reg)
+    other_hours = loads.assign(hour=HOUR + 1)
+    with pytest.raises(ContractError, match="no rows for hour"):
+        apply_snapshot(net, dispatch, other_hours, HOUR, reg)
+    with pytest.raises(ContractError, match="no rows for hour"):
+        check_net_carries_hour(net, dispatch, other_hours, HOUR, reg)
+    with pytest.raises(ContractError, match="no rows for hour"):
+        check_net_carries_hour(net, dispatch.iloc[0:0], none, HOUR, reg)
