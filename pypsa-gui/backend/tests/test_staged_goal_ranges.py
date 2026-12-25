@@ -86,7 +86,10 @@ def test_a_missed_period_leaves_the_range_open_at_the_top():
     said = R._figures(1.0, [1.0, 2.0], 15.0, bad, "2035")
     assert said["lole_ci_h_per_year"] == [8.5, None]
     assert R._figures(30.0, [15.0, None], 15.0)["lole_ci_h_per_year"] == [1.0, None]
-    for word in ("pass", None):  # only a period that does not reach the goal can be open
+    for word in (
+        "pass",
+        None,
+    ):  # only a period that does not reach the goal can be open
         bad["stages"][1]["verdict"] = word
         assert read_stages(bad) is None
 

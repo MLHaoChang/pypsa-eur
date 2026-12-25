@@ -70,9 +70,7 @@ __all__ = [
 
 
 #: ``settle_reason`` where the two results of BATTERY-RELIEF-2 (B5) disagree.
-ONE_OF_TWO = (
-    "the goal is met by only one of the two results, with and without the batteries' help"
-)
+ONE_OF_TWO = "the goal is met by only one of the two results, with and without the batteries' help"
 
 
 #: ... and where a stop kept the second one from being ready.
@@ -553,7 +551,9 @@ def _held_by_also(goal: dict) -> str:
 
     said = ""
     if goal.get("held_by"):
-        said += f"Outages of {quoted(goal['held_by'])} are too rare to draw often enough. "
+        said += (
+            f"Outages of {quoted(goal['held_by'])} are too rare to draw often enough. "
+        )
     if "joint" in goal["held_by_also"]:
         said += "Units that rarely fail at the same time may cost more than the draws show. "
     if "start" in goal["held_by_also"]:
@@ -584,12 +584,16 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
         own = {k: v for k, v in goal.items() if k not in ("stages", "worst_stage")}
         own["range_h"] = worst["lole_ci_h_per_year"]
         figures = {**res, "lole_hours": worst["lole_h_per_year"], "goal": own}
-        return in_period(undecided_text(figures, target_h / years, 1.0), worst["period"])
+        return in_period(
+            undecided_text(figures, target_h / years, 1.0), worst["period"]
+        )
     if goal.get("settle_reason") == STAGE_MISSING:
         return f"Not decided: {STAGE_MISSING}, so the goal could not be checked in each one."
     if goal.get("settle_reason") in (OTHER_MISSING, CASE_MISSING):
         return f"Not decided: {goal['settle_reason']}. Run the study again to the end."
-    where = range_text({"range_h": [None if x is None else x / years for x in goal["range_h"]]}, 1.0)
+    where = range_text(
+        {"range_h": [None if x is None else x / years for x in goal["range_h"]]}, 1.0
+    )
     if goal.get("settle_reason") == ONE_OF_TWO:
         return (
             f"Not decided: {ONE_OF_TWO}. The shortfall is {where}/yr, and the goal is {target_h / years:.3g} h/yr."

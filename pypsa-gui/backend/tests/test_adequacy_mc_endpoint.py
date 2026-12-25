@@ -1057,7 +1057,13 @@ def test_every_case_of_the_check_is_simulated_as_the_first_one(
     def spy_rule(run, fleet=None, target=None, **kw):
         if "either" not in kw:  # the rule's own call for one of the two battery results
             return rule(run, **kw)
-        judged.append((fleet, target, {k: kw[k] for k in ("seed", "first", "every_stage", "either")}))
+        judged.append(
+            (
+                fleet,
+                target,
+                {k: kw[k] for k in ("seed", "first", "every_stage", "either")},
+            )
+        )
         return rule(run, fleet, target, **kw)
 
     def spy_steps(n, project_dir):
@@ -1072,7 +1078,12 @@ def test_every_case_of_the_check_is_simulated_as_the_first_one(
     assert len(ran) == 2 and {(seed, draws) for _f, seed, draws in ran} == {(5, 500)}
     assert [f for f, _t, _kw in judged] == [f for f, _s, _d in ran]
     assert judged[0][1:] == judged[1][1:]
-    assert judged[0][2] == {"seed": 5, "first": 200, "every_stage": True, "either": True}
+    assert judged[0][2] == {
+        "seed": 5,
+        "first": 200,
+        "every_stage": True,
+        "either": True,
+    }
     assert stepped == [ran[1][0]]
 
 

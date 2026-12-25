@@ -127,7 +127,9 @@ def worse_end(inputs, run):
 
     def how_bad(res):
         verdict = (res.get("goal") or {}).get("verdict")
-        return ("pass", "not_confident", "miss").index(verdict or "pass"), float(res["lole_hours"])
+        return ("pass", "not_confident", "miss").index(verdict or "pass"), float(
+            res["lole_hours"]
+        )
 
     if how_bad(second) > how_bad(first):
         return turned, second

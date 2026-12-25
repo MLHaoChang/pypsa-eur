@@ -53,7 +53,15 @@ from services.adequacy.mc import SHORTFALL_TOL
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.run_up import plan_of
 
-__all__ = ["LOOP_STREAM", "MAX_LOOP_DRAWS", "PlanDraws", "StageDraws", "draw_plan", "loop_seed", "study_seed"]
+__all__ = [
+    "LOOP_STREAM",
+    "MAX_LOOP_DRAWS",
+    "PlanDraws",
+    "StageDraws",
+    "draw_plan",
+    "loop_seed",
+    "study_seed",
+]
 
 #: The most draws a loop makes for one plan.
 MAX_LOOP_DRAWS = 256_000
@@ -84,7 +92,10 @@ def _short_without(p):
         yield tuple(names), math.prod(qs), load
         return
     for out in itertools.product((False, True), repeat=len(names)):
-        carried = sum((np.asarray(mw, dtype=float) for mw, x in zip(p.feeder_mw, out) if not x), np.zeros_like(load))
+        carried = sum(
+            (np.asarray(mw, dtype=float) for mw, x in zip(p.feeder_mw, out) if not x),
+            np.zeros_like(load),
+        )
         lost = np.clip(load - carried, 0.0, None)
         lost = np.where(lost > SHORTFALL_TOL, lost, 0.0)
         chance = math.prod(q if x else 1.0 - q for q, x in zip(qs, out))
@@ -105,9 +116,22 @@ def _pocket_lines(inputs) -> list[ro.RareOutage]:
         for _label, start, end in inputs.periods:
             step_h = None if inputs.step_h is None else inputs.step_h[start:end]
             if p.feeder_mw:
-                per_period.append(ro._state_chances(p.feeders, shorts[:, start:end], [x for x, _q, _l in states], step_h))
+                per_period.append(
+                    ro._state_chances(
+                        p.feeders,
+                        shorts[:, start:end],
+                        [x for x, _q, _l in states],
+                        step_h,
+                    )
+                )
             else:
-                per_period.append([ro.joint_chance(p.feeders, shorts[0, start:end].astype(float), step_h)])
+                per_period.append(
+                    [
+                        ro.joint_chance(
+                            p.feeders, shorts[0, start:end].astype(float), step_h
+                        )
+                    ]
+                )
         for j, (names, q, lost) in enumerate(states):
             chance = tuple(float(c[j]) for c in per_period)
             if not any(chance):
@@ -128,7 +152,9 @@ def _can_be_short(inputs, areas) -> list[bool]:
     counted as firm, which an event can take away."""
     demand = np.clip(np.asarray(inputs.residual, dtype=float), 0.0, None)
     for area in areas:
-        demand = demand + np.clip(np.asarray(area.firm_import_mw, dtype=float), 0.0, None)
+        demand = demand + np.clip(
+            np.asarray(area.firm_import_mw, dtype=float), 0.0, None
+        )
     for pocket in getattr(inputs, "pockets", ()) or ():
         demand = demand + np.clip(np.asarray(pocket.load, dtype=float), 0.0, None)
     counted = (demand > 0.0) & (np.asarray(inputs.weights, dtype=float) > 0.0)
@@ -169,16 +195,27 @@ class PlanDraws:
         # Everything that can fail: drawn often enough in every period at ``need`` draws, or never within the limit.
         # Per period, since an outage may matter in one of them only.
         pockets = _pocket_lines(inputs)
-        self._chances = [*ro.draw_chances(inputs, self.limit, areas=areas), *(p.chance for p in pockets)]
+        self._chances = [
+            *ro.draw_chances(inputs, self.limit, areas=areas),
+            *(p.chance for p in pockets),
+        ]
         self.need = self._needed_for(self._only)
         self.rare = ro.rare_outages(inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN)  # fmt: skip
         # A combination of feeders with a line of its own there is simulated, which holds what its load lacks (E4-37).
-        own = {(r.place[1], frozenset(r.place[2][0])) for r in self.rare if r.place[0] == "pockets"}
-        self.rare_pockets = [p for p in pockets if p.draws_needed > self.limit and p.place[1:] not in own]
+        own = {
+            (r.place[1], frozenset(r.place[2][0]))
+            for r in self.rare
+            if r.place[0] == "pockets"
+        }
+        self.rare_pockets = [
+            p for p in pockets if p.draws_needed > self.limit and p.place[1:] not in own
+        ]
         plan = plan_of(inputs, areas, stop_event=stop_event)
         left = {} if plan is None else plan.left
         #: per period, the hours the stores' level at the start can still change
-        self._start = [float(left.get(lab, (0.0, 0.0))[0]) for lab, _s, _e in inputs.periods]
+        self._start = [
+            float(left.get(lab, (0.0, 0.0))[0]) for lab, _s, _e in inputs.periods
+        ]
         self._joint_h = 0.0
         self.verdict: str | None = None
         self.settled = False
@@ -295,24 +332,42 @@ class PlanDraws:
     def _joint(self, hours) -> float:
         """Hours that outages which rarely come together may add at this look (``rare_outages.joint_line``)."""
         counts = [int(np.count_nonzero(x)) for x in hours]
-        if min((counts[k] for k in self._only if self._can_be_short[k]), default=ro.FADED) >= ro.FADED:
+        if (
+            min(
+                (counts[k] for k in self._only if self._can_be_short[k]),
+                default=ro.FADED,
+            )
+            >= ro.FADED
+        ):
             return 0.0
         n, mean, sem, event = self._at
-        low, high = lv.deciding_range(mean, sem, event, self._aim, self.width, self.line_h)
+        low, high = lv.deciding_range(
+            mean, sem, event, self._aim, self.width, self.line_h
+        )
         weights = np.asarray(self.inputs.weights, dtype=float)
-        mwh = weights * np.clip(np.asarray(self.inputs.residual, dtype=float), 0.0, None)
+        mwh = weights * np.clip(
+            np.asarray(self.inputs.residual, dtype=float), 0.0, None
+        )
         by_period = {}
         for k, (x, (lab, start, end)) in enumerate(zip(hours, self.inputs.periods)):
             width = self.width * float(np.std(x, ddof=1)) / math.sqrt(n)
             line = sum(r.hours[k] for r in self.lines) + self._start[k]
             # MWh decide nothing here, so their end is the most there can be.
-            by_period[lab] = {"lole_ci": [0.0, float(np.mean(x)) + width + line], "eue_ci": [0.0, float(mwh[start:end].sum())]}
+            by_period[lab] = {
+                "lole_ci": [0.0, float(np.mean(x)) + width + line],
+                "eue_ci": [0.0, float(mwh[start:end].sum())],
+            }
         look = {"n_samples": n, "lole_ci": [low, high], "eue_ci": [0.0, float(mwh.sum())], "by_period": by_period,
                 "short_draws": {"per_period": counts, "looks": len(self.counts)}}  # fmt: skip
-        raised = ro.with_joint_line(look, self.inputs, self.areas, error=self.joint_error)
+        raised = ro.with_joint_line(
+            look, self.inputs, self.areas, error=self.joint_error
+        )
         if len(self._only) < len(hours):
             label = self.inputs.periods[self._only[0]][0]
-            return float(raised["by_period"][label]["lole_ci"][1]) - by_period[label]["lole_ci"][1]
+            return (
+                float(raised["by_period"][label]["lole_ci"][1])
+                - by_period[label]["lole_ci"][1]
+            )
         return float(raised["lole_ci"][1]) - high
 
     def _sharpen(self) -> None:
@@ -336,7 +391,10 @@ class PlanDraws:
             "lole_hours": mean,
             "lole_ci": (mean, mean + 1.96 * sem),
             # The lines are read per period; their hours there don't depend on the figures.
-            "by_period": {lab: {"lole_ci": (0.0, 0.0), "years": 1.0} for lab, _s, _e in self.inputs.periods},
+            "by_period": {
+                lab: {"lole_ci": (0.0, 0.0), "years": 1.0}
+                for lab, _s, _e in self.inputs.periods
+            },
         }
         self.rare = ro.sharpened(
             stub, self.rare, self.inputs, self._run, areas=self.areas,
@@ -374,7 +432,9 @@ class PlanDraws:
     def _held_by(self) -> tuple[list[str], list[str]]:
         """What the draws don't show and that alone keeps the plan from passing, the largest first, until the rest
         fit: the outages too rare to draw by name, and ``"joint"`` (``_joint``) and ``"start"`` (the stores' level)."""
-        beside = [(self._hours_of(r), None, r.name.removeprefix("link:")) for r in self.lines]
+        beside = [
+            (self._hours_of(r), None, r.name.removeprefix("link:")) for r in self.lines
+        ]
         beside += [(self._joint_h, "joint", None), (self._start_h, "start", None)]
         beside.sort(key=lambda x: -x[0])
         names, others = [], []
@@ -397,7 +457,9 @@ class PlanDraws:
         if self.verdict is None:
             out["settle_draws"] = self.needed()
             if out["settle_draws"] is None:
-                names, others = self._held_by() if self._decide(0.0) == "pass" else ([], [])
+                names, others = (
+                    self._held_by() if self._decide(0.0) == "pass" else ([], [])
+                )
                 out["held_by"] = names
                 if others:
                     out["held_by_also"] = others
@@ -443,7 +505,9 @@ class StageDraws:
 
     def __init__(self, plan: PlanDraws, goal_h_per_year: float, years):
         self.plan, self.years = plan, [float(y) for y in years]
-        self.stages = [plan.of_stage(k, goal_h_per_year * y) for k, y in enumerate(self.years)]
+        self.stages = [
+            plan.of_stage(k, goal_h_per_year * y) for k, y in enumerate(self.years)
+        ]
         self.counts, self.first, self.limit = plan.counts, plan.first, plan.limit
         self.joint_error = plan.joint_error
         self.verdict: str | None = None
@@ -453,7 +517,14 @@ class StageDraws:
 
     def drew(self, n: int) -> None:
         # The stage that needs the most draws says how long it may still take.
-        self.plan.drew(n, wants=[s.needed() if s.looked else s.need for s in self.stages if s.verdict is None])
+        self.plan.drew(
+            n,
+            wants=[
+                s.needed() if s.looked else s.need
+                for s in self.stages
+                if s.verdict is None
+            ],
+        )
 
     @property
     def looked(self) -> int:
@@ -479,19 +550,27 @@ class StageDraws:
         for stage in self.stages:
             stage.rare = self.plan.rare
             stage(hours)
-            self.plan.rare = stage.rare  # a line that one stage lowered is lower for the next too
+            self.plan.rare = (
+                stage.rare
+            )  # a line that one stage lowered is lower for the next too
         words = [s.verdict for s in self.stages]
-        self.verdict = "miss" if "miss" in words else "pass" if set(words) == {"pass"} else None
+        self.verdict = (
+            "miss" if "miss" in words else "pass" if set(words) == {"pass"} else None
+        )
         self.plan.beside_stages(hours, self.verdict)
         return None not in words
 
     def goal(self, res: dict) -> dict:
         """The ``goal`` block of the stage that the verdict is about, with every stage's figures.
         ``range_h`` is over the horizon; a stage's own range is in its row."""
-        if any(label not in res["by_period"] for label, _s, _e in self.plan.inputs.periods):
+        if any(
+            label not in res["by_period"] for label, _s, _e in self.plan.inputs.periods
+        ):
             return self.plan.goal(res)
         blocks, rows = [], []
-        for stage, years, (label, _s, _e) in zip(self.stages, self.years, self.plan.inputs.periods):
+        for stage, years, (label, _s, _e) in zip(
+            self.stages, self.years, self.plan.inputs.periods
+        ):
             of = res["by_period"][label]
             block = stage.goal(of)
             blocks.append(block)
@@ -500,7 +579,12 @@ class StageDraws:
                 "lole_ci_h_per_year": [None if x is None else x / years for x in block["range_h"]],
                 "verdict": block["verdict"]})  # fmt: skip
         worst = lv.worst_stage(rows)
-        return {**blocks[rows.index(worst)], "range_h": self.plan._range(), "stages": rows, "worst_stage": worst}
+        return {
+            **blocks[rows.index(worst)],
+            "range_h": self.plan._range(),
+            "stages": rows,
+            "worst_stage": worst,
+        }
 
 
 def _batch(inputs) -> int:
@@ -517,7 +601,9 @@ def _with_pockets(inputs, closed, bound, res: dict) -> dict:
     from services.adequacy import critical_feeders as cf
 
     if closed:
-        res = cf.compose(res, list(closed), weights=inputs.weights, periods=inputs.periods)
+        res = cf.compose(
+            res, list(closed), weights=inputs.weights, periods=inputs.periods
+        )
     return res if bound is None else bound(res)
 
 
@@ -531,7 +617,17 @@ def _with_beside(simulate, once, with_pockets) -> dict:
     def beside(hub, sides, **sampling):
         res = simulate(hub, sides, **sampling, beside="until" in sampling)
         if "until" in sampling:
-            seen.update({k: res[k] for k in ("n_samples", "pocket_cut_cells_drawn", "pocket_states_drawn") if k in res})
+            seen.update(
+                {
+                    k: res[k]
+                    for k in (
+                        "n_samples",
+                        "pocket_cut_cells_drawn",
+                        "pocket_states_drawn",
+                    )
+                    if k in res
+                }
+            )
         return res
 
     res = once(beside)
@@ -542,13 +638,27 @@ def _with_beside(simulate, once, with_pockets) -> dict:
         return res
     if gc.either_h(res) is None:
         other = with_pockets({**seen, **batteries["beside"]})
-        return {**res, "batteries": {**batteries, "beside": _figures_of(other, batteries["beside"])}}
+        return {
+            **res,
+            "batteries": {
+                **batteries,
+                "beside": _figures_of(other, batteries["beside"]),
+            },
+        }
     try:
-        other = once(functools.partial(simulate, battery_help=gc.beside_helps(batteries)))
+        other = once(
+            functools.partial(simulate, battery_help=gc.beside_helps(batteries))
+        )
     except BatchStopped:
         return _stopped_before_the_other(res)
     figures = _figures_of(other, batteries["beside"])
-    both = {**res, "batteries": {**batteries, "beside": {**figures, "n_samples": other["n_samples"]}}}
+    both = {
+        **res,
+        "batteries": {
+            **batteries,
+            "beside": {**figures, "n_samples": other["n_samples"]},
+        },
+    }
     if "goal" not in res:
         return {**gc.span_both(both), "precise": res["precise"] and other["precise"],
                 "stopped": res["stopped"] or other["stopped"]}  # fmt: skip
@@ -569,10 +679,16 @@ def _stopped_before_the_other(res: dict) -> dict:
     """The goal may hang on the result beside, which a stop kept from being ready."""
     if "goal" not in res:
         return {**res, "stopped": True}
-    goal = {k: v for k, v in res["goal"].items() if k not in ("held_by", "held_by_also")}
+    goal = {
+        k: v for k, v in res["goal"].items() if k not in ("held_by", "held_by_also")
+    }
     goal |= {"verdict": "not_confident", "confident": False, "settle_draws": None, "stopped": True,
              "settle_reason": lv.OTHER_MISSING}  # fmt: skip
-    return {**res, "goal": goal | lv.undecided_stages(goal, "not_confident"), "lole_ci": goal["range_h"]}
+    return {
+        **res,
+        "goal": goal | lv.undecided_stages(goal, "not_confident"),
+        "lole_ci": goal["range_h"],
+    }
 
 
 def _of_both(one: dict, two: dict) -> dict:
@@ -586,7 +702,9 @@ def _of_both(one: dict, two: dict) -> dict:
     elif "not_confident" in words:
         out = (a if a["verdict"] == "not_confident" else b) | span
     else:
-        out = {k: v for k, v in a.items() if k not in ("held_by", "held_by_also")} | span
+        out = {
+            k: v for k, v in a.items() if k not in ("held_by", "held_by_also")
+        } | span
         out |= {"verdict": "not_confident", "confident": False, "settle_draws": None,
                 "settle_reason": lv.ONE_OF_TWO}  # fmt: skip
     if a.get("stopped") or b.get("stopped"):
@@ -630,20 +748,32 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
             draw_plan, inputs=inputs, target_h=target_h, areas=areas, first=first, seed=seed, stop_event=stop_event,
             progress=progress, seeded=seeded, closed=closed, bound=bound, keep_stopped=keep_stopped,
             cov_target=cov_target, limit=limit, every_stage=every_stage)  # fmt: skip
-        return _with_beside(simulate, once, functools.partial(_with_pockets, inputs, closed, bound))
+        return _with_beside(
+            simulate, once, functools.partial(_with_pockets, inputs, closed, bound)
+        )
 
     def missed(res):
         return res if bound is None else bound(res)
 
     def run(hub, sides, draws):
-        again = simulate(hub, sides, draws=draws, max_draws=draws, seed=seeded(seed), stop_event=stop_event)
+        again = simulate(
+            hub,
+            sides,
+            draws=draws,
+            max_draws=draws,
+            seed=seeded(seed),
+            stop_event=stop_event,
+        )
         return missed(again)
 
     cut_off = [cf.pocket_terms(list(closed), np.asarray(inputs.weights, dtype=float), slice(s, e))[0]
                for _lab, s, e in inputs.periods] if closed else None  # fmt: skip
     plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress, stop_event=stop_event,
                      cut_off=cut_off, cov_target=cov_target, limit=limit or MAX_LOOP_DRAWS)  # fmt: skip
-    years = [float(np.clip(inputs.weights[s:e], 0.0, None).sum()) / HOURS_PER_YEAR for _lab, s, e in inputs.periods]
+    years = [
+        float(np.clip(inputs.weights[s:e], 0.0, None).sum()) / HOURS_PER_YEAR
+        for _lab, s, e in inputs.periods
+    ]
     if every_stage and target_h is not None and len(years) > 1 and min(years) > 0.0:
         plan = StageDraws(plan, float(target_h) / sum(years), years)
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=seeded(seed),
@@ -655,20 +785,43 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
             raise BatchStopped
         plan.close()
     if closed:
-        res = cf.compose(res, list(closed), weights=inputs.weights, periods=inputs.periods)
+        res = cf.compose(
+            res, list(closed), weights=inputs.weights, periods=inputs.periods
+        )
     if target_h is None:
-        res = ro.with_rare_outages(missed(res), inputs, run, areas=areas, stop_event=stop_event)
-        return {**res, "precise": plan.settled, "stopped": stopped, "limit_draws": plan.limit}
+        res = ro.with_rare_outages(
+            missed(res), inputs, run, areas=areas, stop_event=stop_event
+        )
+        return {
+            **res,
+            "precise": plan.settled,
+            "stopped": stopped,
+            "limit_draws": plan.limit,
+        }
     lined = ro.raise_upper_end(res, plan.lines, inputs)
     if bound is not None:
         # ``bound`` has the feeders on the periods' ranges already, which stay the usual 95 % ones.
-        lined = {**lined, "by_period": ro.raise_upper_end(bound(res), plan.rare, inputs).get("by_period")}
+        lined = {
+            **lined,
+            "by_period": ro.raise_upper_end(bound(res), plan.rare, inputs).get(
+                "by_period"
+            ),
+        }
     res = lined
     res = ro.with_joint_line(res, inputs, areas, error=plan.joint_error)
     goal = plan.goal(res)
-    if every_stage and len(inputs.periods) > 1 and "stages" not in goal and goal["verdict"] == "pass":
+    if (
+        every_stage
+        and len(inputs.periods) > 1
+        and "stages" not in goal
+        and goal["verdict"] == "pass"
+    ):
         # A period without hours, or one the result lacks: the average alone is no pass (E4-11).
-        goal |= {"verdict": "not_confident", "confident": False, "settle_reason": lv.STAGE_MISSING}
+        goal |= {
+            "verdict": "not_confident",
+            "confident": False,
+            "settle_reason": lv.STAGE_MISSING,
+        }
     if stopped:
         goal["stopped"] = True
     return {**res, "lole_ci": goal["range_h"], "goal": goal}

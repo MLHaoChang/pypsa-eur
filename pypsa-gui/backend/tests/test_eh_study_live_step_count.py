@@ -303,7 +303,11 @@ def test_finished_record_takes_its_count_from_the_report(
     report."""
     from tests.test_eh_study_record_survives_reactivation import hub_project
 
-    monkeypatch.setattr(R, "_solves_publisher", lambda record, ctx, key="solves_consumed": lambda n: None)
+    monkeypatch.setattr(
+        R,
+        "_solves_publisher",
+        lambda record, ctx, key="solves_consumed": lambda n: None,
+    )
     hub_project(client, install_network, "live-missed")
     r = client.post(
         STUDY_URL, json={"archetype": "weak_flexible", "stages": list(_STAGES)}
