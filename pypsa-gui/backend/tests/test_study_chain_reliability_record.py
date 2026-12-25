@@ -417,6 +417,12 @@ def test_the_studys_own_verdict_stands_beside_it_everywhere(
     assert row["record"]["verdict"]["state"] == state
     assert (row["status"], row["state"]) == ("done", words)
     line = row["record"]["verdict"]["line"]
+    from services.adequacy.eh_review import review_report
+    from services.adequacy.verdict_line import verdict_line
+
+    held = case.ctx().solver_state["eh_study"]
+    told = verdict_line(review_report(held["report"], held)["summary"])
+    assert line == told.rstrip(".")
     assert line in row["covers"]
     error, _cards, told = _call(case.site, "study_chain_gate", {"stage": "ram"})
     assert error is None and words in told
