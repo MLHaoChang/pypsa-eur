@@ -383,7 +383,7 @@ def test_a_report_on_an_open_project_reads_whether_it_is_staged(
         network=staged() if staged_network else flat(),
         loaded_project="p1",
         project_uuid="other",
-        write_epoch=0,
+        write_epoch=SimpleNamespace(value=0),
         solver_state={},
         mutation_lock=threading.RLock(),
     )
