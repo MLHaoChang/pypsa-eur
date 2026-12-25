@@ -16,6 +16,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
+from services.adequacy import critical_load_gate
 from services.adequacy import study_rules
 from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample
@@ -241,6 +242,7 @@ def start_mc(
 
         ranged, alike = range_certificate.fleet_ranges(n, inputs)
         no_data = without_data(side, storage=inputs.storage)
+        load_note = critical_load_gate.short_note(project_dir)  # E6-04
         several = any(u.joint for u in inputs.units)
         fleet_with = _ram_steps(n, project_dir) if ranged or several else None
         # Phase 12d: computed HERE, from the network, under the lock — the
@@ -406,6 +408,7 @@ def start_mc(
                     metrics, at, cases, alike=same, goal_of=goal_of,
                     inputs=inputs, stop_event=stop_event, shown=shown)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
+            goal, assumed = critical_load_gate.withheld_goal(goal, assumed, load_note)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

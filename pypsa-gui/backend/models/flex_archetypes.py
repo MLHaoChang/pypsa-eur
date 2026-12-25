@@ -258,7 +258,9 @@ class DataCentreLoadSpec(BaseModel):
     ai_workload: AiWorkloadSpec | None = None
     ups_distribution_loss_share: float = Field(default=0.03, ge=0, le=0.2)
     redundancy: RedundancyTier
-    critical_share: float = Field(ge=0, le=1)
+    #: Share of the facility load on the critical bus; None = the bus carries the
+    #: IT load with its UPS and distribution losses, hour by hour (E6-04).
+    critical_share: float | None = Field(default=None, ge=0, le=1)
     curtailable_share: float = Field(ge=0, le=1)
     curtail_max_duration_h: float | None = Field(default=None, gt=0)
     #: DC-07 S2: what curtailing the curtailable share costs (EUR/MWh). None
@@ -314,6 +316,11 @@ class DataCentreLoadSpec(BaseModel):
     #: ``eh_templates.dc_load_spec`` (``services.dc_layout.Resolved``); never dumped.
     _layout_resolved: object = PrivateAttr(default=None)
 
+    def it_share_at_design(self) -> float:
+        """The IT load with its UPS and distribution losses as a share of the
+        facility load at the design PUE, the lowest PUE, where it is highest."""
+        return (1.0 + self.ups_distribution_loss_share) / self.pue_at_design
+
     @model_serializer(mode="wrap")
     def _omit_unstated_dates(self, handler):
         """A spec without the DC 27 dates (or the chain 02 CCGT, chain 42 SCGT and chain 03 fuel-cell toggles) dumps as it did before
@@ -345,7 +352,14 @@ class DataCentreLoadSpec(BaseModel):
 
     @model_validator(mode="after")
     def _shares(self) -> DataCentreLoadSpec:
-        if self.critical_share + self.curtailable_share > 1.0 + 1e-9:
+        critical = (min(1.0, self.it_share_at_design())
+                    if self.critical_share is None else self.critical_share)
+        if critical + self.curtailable_share > 1.0 + 1e-9 and self.critical_share is None:
+            raise ValueError(
+                f"the IT load with its losses takes {critical:.1%} of the facility load at a PUE of "
+                f"{self.pue_at_design:g}, so curtailable_share can be at most {1.0 - critical:.1%}, "
+                f"got {self.curtailable_share:.1%}")
+        if critical + self.curtailable_share > 1.0 + 1e-9:
             raise ValueError("critical_share + curtailable_share must be ≤ 1")
         cods = [p.cod for p in self.phases]
         if cods != sorted(cods):

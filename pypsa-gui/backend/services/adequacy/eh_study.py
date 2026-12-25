@@ -1042,9 +1042,19 @@ def _stage_mc_certify(st: _Study) -> None:
 
 def _stage_mc_certify_ranges(st: _Study) -> None:
     """The certificate, at both ends of every assumed range the plan's units take (``range_certificate``)."""
+    from services.adequacy import critical_load_gate
     from services.adequacy.range_certificate import certify
 
     certify(st, _stage_mc_certify, _fixed_plan)
+    # E6-04: a critical load below the IT load can miss the goal, never meet it. Last, over every case and stage.
+    status, payload, note = st.sections.get("certification") or (None, None, None)
+    held = critical_load_gate.withheld(payload, getattr(st, "critical_load_note", None))
+    if status != "ok" or held is payload:
+        return
+    if held["verdict"] != payload["verdict"]:
+        note, st.certified = held[critical_load_gate.FIELD], False
+        st.mark("mc_certify", "run", solves_charged=0, note=f"verdict {held['verdict']}")
+    st.sections["certification"] = (status, held, note)
 
 
 def _private_copy(network):
@@ -1889,6 +1899,7 @@ def _run_eh_study(
         pack_notes=pack_notes,
         common_cause_note=private.common_cause_note,
         maintenance_note=private.maintenance_note,
+        critical_load_note=private.critical_load_note,
         # The request the pack came from: the sizing section reads the grid
         # connection with it (issue template-e2e 61).
         request=request,

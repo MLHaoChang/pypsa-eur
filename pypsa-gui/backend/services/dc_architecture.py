@@ -622,7 +622,12 @@ def compare(
         .to_numpy(dtype=float)
     )
     pue_t = pue_series(spec, snaps, timezone)
-    critical = spec.critical_share
+    # The own load's hourly share holds for every variant, as with the cooling plant.
+    critical = (
+        (1.0 + spec.ups_distribution_loss_share) / pue_t
+        if spec.critical_share is None
+        else spec.critical_share
+    )
     plant_note = None
     chains = {
         pick: {a: chain(a, pack, pick=pick) for a in ARCHITECTURES}
@@ -644,7 +649,7 @@ def compare(
         critical = np.where(
             facility_own > 1e-9,
             it_heat / np.where(facility_own > 1e-9, facility_own, 1.0),
-            spec.critical_share,
+            critical,
         )
         plant_note = COOLING_PLANT_NOTE
 
@@ -855,8 +860,8 @@ def _price_mean(w, facility, rate) -> float | None:
 def _peak(n, island, facility, critical, unset, peak_check) -> dict[str, Any]:
     """The variant's peak against the energized import (``site_peak.peak_check``
     on a copy of the network with the variant's load; per snapshot, unweighted).
-    ``critical`` is the share on it_load: the spec's critical share, or with the
-    cooling plant on the own load's hourly it_load share."""
+    ``critical`` is the share on it_load: the spec's critical share, or without
+    one or with the cooling plant on the own load's hourly it_load share."""
     m = n.copy()
     p = m.loads_t.p_set
     p["it_load"] = critical * facility

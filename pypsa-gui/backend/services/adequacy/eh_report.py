@@ -1032,9 +1032,11 @@ def eh_reference_design_http_payload(
             report = None
     if report is None:
         return None, 204
+    from services.adequacy import critical_load_gate
     from services.adequacy.engine_revision import corrected_fields
 
-    body = mark_legacy_report(export_reference_design(report))
+    body = critical_load_gate.withheld_report(
+        mark_legacy_report(export_reference_design(report)), critical_load_gate.open_project_note())
     if isinstance(record, dict):
         body["stale"] = stale
         body["edited_since_study"] = record.get("edited_since_study")

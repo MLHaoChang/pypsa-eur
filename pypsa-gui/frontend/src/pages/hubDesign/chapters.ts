@@ -81,6 +81,8 @@ export interface ChapterInputs {
                  feederBound?: boolean
                  /** The goal is under the run's resolution floor (template-e2e 21). */
                  belowFloor?: boolean
+                 /** Set when the critical load studied is below the IT load (review `summary.critical_load_note`, E6-04). */
+                 criticalLoadShort?: boolean
                  /** Supply without failure data holds back a reached goal. */
                  noFailureData?: boolean
                  /** Both cases of assumed failure data (ASSUMED-RANGE-1): `lole` alone is the bad one. */

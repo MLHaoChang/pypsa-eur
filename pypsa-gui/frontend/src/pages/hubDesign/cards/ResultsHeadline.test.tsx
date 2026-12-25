@@ -419,6 +419,19 @@ describe('ReliabilityBullet', () => {
     expect(pill.className).not.toContain('text-success')
     expect(screen.getByTestId('hub-results-reliability-bar').className).not.toContain('bg-success')
   })
+  it('under the goal on a critical load that is too small: neutral, no pass green (E6-04)', () => {
+    render(<ReliabilityBullet lole={0.6} target={3} ci={null} stale={false} criticalLoadShort />)
+    const pill = screen.getByTestId('hub-results-reliability-against')
+    expect(pill.textContent).toBe(FEEDER_HELD_PILL)
+    expect(pill.className).toContain('text-muted')
+    expect(screen.getByTestId('hub-results-reliability-bar').className).not.toContain('bg-success')
+  })
+  it('the card passes a withheld critical load on to the chart (E6-04)', async () => {
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ summary: { verdict: 'inconclusive',
+      mc_lole_h_per_year: 0.6, target_lole_h: 3, critical_load_note: 'Too small.' } }))
+    mount()
+    expect((await screen.findByTestId('hub-results-reliability-against')).textContent).toBe(FEEDER_HELD_PILL)
+  })
   it('under the goal but held back by a feeder bound: neutral, not the pass green (UX 2, #1729)', () => {
     render(<ReliabilityBullet lole={0.6} target={3} ci={null} stale={false} feederBound />)
     const pill = screen.getByTestId('hub-results-reliability-against')

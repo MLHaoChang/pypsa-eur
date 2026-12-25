@@ -925,6 +925,8 @@ export interface CompareStudy {
   battery_notes?: string[]
   // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
+  // Why a pass is not shown (certified false, not a fail): the critical bus carries less than the IT load.
+  critical_load_note?: string | null
   // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
   verdict?: string | null
   worst_period?: string | null

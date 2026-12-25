@@ -178,13 +178,15 @@ export const BELOW_FLOOR_PILL = 'Too few runs to tell'
 export const ASSUMED_HELD_PILL = 'Verdict not decided'
 
 /** Shortfall against the goal: one bar, the goal as a marker, the study's interval when it gave one. */
-export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, freshnessUnknown = false, feederBound = false, belowFloor = false, noFailureData = false, assumed = null, period = null }: {
+export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, freshnessUnknown = false, feederBound = false, belowFloor = false, criticalLoadShort = false, noFailureData = false, assumed = null, period = null }: {
   /** The period of a staged plan the hours are for (E4-11). */
   period?: string | null
   lole: number; target: number | null; ci: [number, number] | null; stale: boolean; freshnessUnknown?: boolean
   /** The verdict is held back by a feeder bound (GK A F6'): under the goal is not a pass. */
   feederBound?: boolean
   belowFloor?: boolean
+  /** The critical load studied is below the IT load (E6-04): under the goal is not a pass. */
+  criticalLoadShort?: boolean
   /** The figure counts supply without failure data as never failing, so under the goal is not a pass. */
   noFailureData?: boolean
   /** Both cases of assumed failure data: the bar is the average where there is one, else the case that decides, or the
@@ -213,7 +215,7 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
     : `Expected shortfall ${shown}${period ? ` in the ${period} period` : ''}, no goal set`
   // The band is not the only cue: the result is also said in words (UX 23, 7).
   // Under the goal but held back by a feeder bound: neutral, never the pass green (UX 2, #1729).
-  const held = undecided || (pass && (feederBound || belowFloor))
+  const held = undecided || (pass && (feederBound || belowFloor || criticalLoadShort))
   const against = target == null ? null : undecided ? ASSUMED_HELD_PILL : held ? (belowFloor ? BELOW_FLOOR_PILL : FEEDER_HELD_PILL)
     : pass ? 'Within goal' : 'Above goal'
   return (
@@ -233,7 +235,7 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
             <div className="absolute inset-y-2 left-0 rounded-sm bg-success/15" style={{ width: x(target) }} />
           )}
           <div data-testid="hub-results-reliability-bar"
-            className={`absolute inset-y-2 left-0 rounded-sm ${target == null ? 'bg-accent' : undecided || (pass && belowFloor) ? 'bg-muted' : pass ? 'bg-success' : 'bg-danger'}`}
+            className={`absolute inset-y-2 left-0 rounded-sm ${target == null ? 'bg-accent' : undecided || (pass && (belowFloor || criticalLoadShort)) ? 'bg-muted' : pass ? 'bg-success' : 'bg-danger'}`}
             // A zero still shows a mark at the axis.
             style={{ width: x(lole), minWidth: 3 }} />
           {ci && (
@@ -347,7 +349,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
       {reliability.lole != null && (
         <ReliabilityBullet lole={reliability.lole} target={reliability.target} ci={ci}
           stale={reliability.stale === true} freshnessUnknown={freshnessUnknown}
-          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} noFailureData={reliability.noFailureData === true} assumed={reliability.assumed} period={reliability.period} />
+          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} criticalLoadShort={reliability.criticalLoadShort === true} noFailureData={reliability.noFailureData === true} assumed={reliability.assumed} period={reliability.period} />
       )}
       <StageGoalList stages={reliability.stages} worst={reliability.worstStage} goal={reliability.target != null} note={reliability.stagesNote} />
     </section>

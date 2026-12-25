@@ -220,6 +220,7 @@ export function ResultsCard() {
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
+    criticalLoadShort: !!summary.critical_load_note,
     noFailureData: summary.no_failure_data_holds === true,
     assumed: assumedCases(summary.assumed_ranges, summary.verdict),
     belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,

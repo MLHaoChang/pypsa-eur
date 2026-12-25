@@ -2339,8 +2339,10 @@ def get_eh_study():
     # C#14 (and LC-30): the panel reads this report first, so a report saved
     # before a basis change is marked here as `/eh_reference_design` marks it.
     if isinstance(out.get("report"), dict):
+        from services.adequacy import critical_load_gate
         from services.adequacy.eh_report import mark_legacy_report
-        out["report"] = mark_legacy_report(out["report"])
+        out["report"] = critical_load_gate.withheld_report(
+            mark_legacy_report(out["report"]), critical_load_gate.open_project_note())
     # P33b 10b: has the network been edited since this study started? null
     # (Unavailable) while running or for a record without a captured revision.
     out["edited_since_study"] = edited_since(st)

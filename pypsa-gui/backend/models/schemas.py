@@ -1308,6 +1308,9 @@ class CompareStudy(BaseModel):
     battery_notes: list[str] = Field(default_factory=list)
     #: True on a pass verdict, False on any other, None when no goal was set.
     certified: bool | None = None
+    #: Why a pass is not shown (``certified`` False, not a fail): the project's
+    #: critical bus carries less than its IT load (E6-04).
+    critical_load_note: str | None = None
     #: ``pass``, ``fail`` or ``inconclusive`` (not decided), None when no goal was set.
     verdict: str | None = None
     #: E4-11: the period of a staged plan the verdict comes from; ``mc_lole_h``

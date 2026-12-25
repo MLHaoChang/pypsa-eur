@@ -3148,6 +3148,11 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
           “{p.name}”: the cost comes from an older rule. Run the study again.
         </p>
       ))}
+      {[a, b].map((p, i) => p.eh_study?.critical_load_note && (
+        <p key={i} className="text-[11px] text-muted" data-testid="compare-study-critical-load">
+          “{p.name}”: {p.eh_study.critical_load_note} Correct it in the Data centre card, then run the study again.
+        </p>
+      ))}
     </Section>
   )
 }

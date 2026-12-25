@@ -38,6 +38,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from services.adequacy import critical_load_gate
 from services.adequacy.eh_report import mark_legacy_report
 from services.provenance_graph import pins, runs
 from services.provenance_graph.explain import TargetUnknown
@@ -227,8 +228,8 @@ class Record:
     assumptions: Any = ()
 
 
-def normalise(raw: Any) -> Record:
-    """The record as the graph reads it. Refused (`StudyNotRun`) when none is recorded or one is running."""
+def normalise(raw: Any, load_note: str | None = None) -> Record:
+    """The record as the graph reads it, its pass withheld for ``load_note`` (E6-04). Refused (`StudyNotRun`) when none is recorded or one is running."""
     if raw is None:
         raise StudyNotRun("no Energy Hub study has been run in this session")
     if not isinstance(raw, dict):
@@ -248,7 +249,11 @@ def normalise(raw: Any) -> Record:
         )
     report = raw.get("report")
     # Without the costs an older rule worked out, as the page shows the report.
-    report = mark_legacy_report(report) if isinstance(report, dict) else {}
+    report = (
+        critical_load_gate.withheld_report(mark_legacy_report(report), load_note)
+        if isinstance(report, dict)
+        else {}
+    )
     sections = report.get("sections")
     cert = sections.get("certification") if isinstance(sections, dict) else None
     payload = cert.get("payload") if isinstance(cert, dict) else None
@@ -517,7 +522,10 @@ def read(ctx=None) -> StudyRead:
     try:
         with getattr(ctx, "solver_state_lock", None) or contextlib.nullcontext():
             state = dict(getattr(ctx, "solver_state", None) or {})
-        record = normalise(state.get("eh_study"))
+        record = normalise(
+            state.get("eh_study"),
+            critical_load_gate.short_note(getattr(ctx, "storage_dir", None)),
+        )
         revision = runs._revision(ctx)
         if lock is not None and not got:
             return StudyRead(record, True, revision)

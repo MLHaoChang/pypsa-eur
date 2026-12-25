@@ -342,6 +342,8 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** Why no estimate of this project can pass (a critical load below the IT load, E6-04). */
+  withheld?: string
   /** Only one of the results with and without the batteries' help meets the goal, or the run stopped before the
    *  second one: `settle_reason` says which, and no draw count settles it. */
   undecided_by_battery?: boolean
@@ -1071,6 +1073,8 @@ export interface EhCertificationPayload {
   critical_pocket_bound_h_per_year?: number | null
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
+  /** Why a pass is withheld for a critical load below the IT load (E6-04). */
+  critical_load_note?: string
   rare_outages_held?: EhRareOutagesHeld | null
   metric?: string
   target_lole_h?: number | null
@@ -1351,6 +1355,7 @@ export type EhReview =
         batteries?: BatteryResult | null
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
+        critical_load_note?: string
         rare_outages_held?: EhRareOutagesHeld | null
         undecided_by_battery?: boolean
         assumed_ranges?: EhAssumedRanges | null

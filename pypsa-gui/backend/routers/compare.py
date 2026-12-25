@@ -352,6 +352,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
     (``study_state.edited_since``); so does one whose inherited template
     marker changed after it finished, or one an app update corrected the
     calculation of since."""
+    from services.adequacy import critical_load_gate
     from services.adequacy.eh_report import old_shortfall_cost
     from services.adequacy.engine_revision import outdated
     from services.adequacy.lole_verdict import read_stages
@@ -367,9 +368,12 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
     # The project is not open, so its network cannot prove the study unaffected.
     if edited is False and outdated(rec):
         edited = True
-    certified, hours = report.get("certified"), report.get("mc_lole_h")
+    # A project's own folder: its set-up, not the open one's (E6-04).
+    note = critical_load_gate.short_note(project_dir)
+    held = critical_load_gate.withheld_report(report, note)
+    certified, hours = held.get("certified"), report.get("mc_lole_h")
     # E4-11: a staged plan is judged on its worst period, so that is the figure beside the verdict.
-    at = report
+    at = held
     for key in ("sections", "certification", "payload"):
         at = at.get(key) if isinstance(at, dict) else None
     at = at if isinstance(at, dict) else {}
@@ -391,6 +395,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
         mc_lole_h=_safe_float(hours, None),
         battery_notes=_battery_notes(report),
         certified=certified if isinstance(certified, bool) else None,
+        critical_load_note=(critical_load_gate.stored_note(at) or None) if read is not None else None,
         worst_period=worst["period"] if worst else None,
         periods_unreadable=read is None,
         verdict=verdict if verdict in ("pass", "fail", "inconclusive") else None,

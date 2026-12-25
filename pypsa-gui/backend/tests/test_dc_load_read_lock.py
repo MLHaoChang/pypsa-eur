@@ -38,10 +38,10 @@ def test_the_inputs_are_still_read_under_the_project_lock(
     ctx = session_ctx(client)
     real, seen = dc_load_inputs.read_inputs, []
 
-    def read_inputs(*args):
+    def read_inputs(*args, **kwargs):
         with ThreadPoolExecutor(1) as other:
             seen.append(other.submit(study_chain._quiet, ctx).result())
-        return real(*args)
+        return real(*args, **kwargs)
 
     monkeypatch.setattr(dc_load_inputs, "read_inputs", read_inputs)
     r = client.get(f"/api/campus-electrical/{name}/dc-load")

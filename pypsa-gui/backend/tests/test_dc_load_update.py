@@ -979,7 +979,9 @@ def test_an_edit_replaces_the_stored_copy_of_its_own_series_only(
     for load in ("it_load", "cooling"):  # no provenance record, as in an older project
         ctx.user_ts_meta.pop(("loads", "p_set", load))
     url = f"/api/campus-electrical/{name}/dc-load"
-    assert client.put(url, json={"pue_at_design": 1.6}).status_code == 200
+    # The IT load moves both series; a PUE leaves a bus that follows it (E6-04).
+    r = client.put(url, json={"phases": [{"it_mw": 30.0}]})
+    assert r.status_code == 200, r.text
     changed = {k for k in kept if not ctx.user_ts[k].equals(kept[k])}
     assert set(ctx.user_ts) == set(kept)
     assert changed == {("loads", "p_set", "it_load"), ("loads", "p_set", "cooling")}

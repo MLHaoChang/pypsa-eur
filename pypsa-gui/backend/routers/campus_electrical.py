@@ -450,7 +450,8 @@ def save_dc_load(
     ``dc_series_edited``). The gas and fuel-cell candidates (DC COH 12b:
     ``ccgt_candidate``, ``scgt_candidate``, ``fuel_cell_candidate``) move each
     changed unit's generators, ledger rows and finance settings together, in
-    one undo step. 422 ``dc_load_invalid`` names the field; 409
+    one undo step.
+    422 ``dc_load_invalid`` names the field; 409
     ``project_not_open`` / ``study_running`` / ``dc_load_busy`` /
     ``dc_range_shortened`` (the snapshots leave out steps of the stored load) /
     ``dc_candidate_pack``; 500 ``dc_load_write_failed`` after a full rollback."""
@@ -482,6 +483,7 @@ def save_dc_load(
     resident = ctx.loaded_project == proj.name and ctx.network is not None
     project_dir = project_registry.project_dir(row)
     pushed = False
+
     try:
         with PyPSAService.get_lock():
             if resident and any(k in patch for k in (*SERIES_KEYS, *CANDIDATE_KEYS)):
@@ -566,6 +568,7 @@ def get_dc_load(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depe
     for a project that is not a data centre with a load spec."""
     from services import project_registry
     from services.adequacy.dc_backup import DcBackupError
+    from services.adequacy.eh_report import EH_REPORT_STORE_KEY
     from services.dc_load_inputs import read_inputs
     from services.pypsa_service import PyPSAService
 
@@ -574,7 +577,12 @@ def get_dc_load(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depe
     tpl = _eh_templates()  # slow to build: not under the lock, or other reads are refused as busy
     try:
         with PyPSAService.get_lock():
-            return read_inputs(project_registry.project_dir(_row(proj, db)), tpl, net)
+            return read_inputs(
+                project_registry.project_dir(_row(proj, db)),
+                tpl,
+                net,
+                studied=net is not None and bool(ctx.solver_state.get(EH_REPORT_STORE_KEY)),
+            )
     except DcBackupError as exc:
         raise HTTPException(status_code=422, detail={
             "error_kind": "dc_load_invalid", "message": str(exc), "field": exc.field}) from exc

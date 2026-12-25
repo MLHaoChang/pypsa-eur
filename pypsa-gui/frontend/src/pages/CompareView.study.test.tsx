@@ -118,6 +118,14 @@ describe('Compare: Guided study headline', () => {
       .toEqual(['“What if”: the cost comes from an older rule. Run the study again.'])
   })
 
+  it('a pass withheld for a critical load that is too small reads not decided, with the reason (E6-04)', async () => {
+    renderWith(study(), study({ certified: false, verdict: 'inconclusive', critical_load_note: 'The critical bus carries less than the IT load.' }))
+    expect(await screen.findByText('Not decided')).toBeTruthy()
+    expect(screen.queryByText('Fail')).toBeNull()
+    expect(screen.getAllByTestId('compare-study-critical-load').map(p => p.textContent)).toEqual([
+      '“What if”: The critical bus carries less than the IT load. Correct it in the Data centre card, then run the study again.'])
+  })
+
   it('names the one side that has results', async () => {
     renderWith(null, study())
     expect(await screen.findByText('Study: only What if has results')).toBeTruthy()

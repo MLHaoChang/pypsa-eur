@@ -211,7 +211,7 @@ def test_on_the_built_template_the_cap_stays_under_cooling_with_slope_and_ai_wor
     spec = T.dc_load_spec(
         tid,
         {
-            "curtailable_share": 0.25,
+            "curtailable_share": 0.2,  # at most 1 − 1.03 / 1.3 (E6-04)
             "curtailment_price_eur_per_mwh": 5.0,
             "pue_temperature_slope_per_k": 0.05,
         },
