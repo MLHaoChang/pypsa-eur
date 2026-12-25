@@ -90,7 +90,7 @@ export function wearWords(name: string, wear: BatteryWear[] | undefined, notChar
     out.line = `With this use${when} the cells last ${yearsText(w.life_years)} years, not ${yearsText(w.stated_years)}. `
       + `The sizing counts ${money(w.eur_per_year, 'EUR')} a year for this wear. `
       + 'It does not count that worn cells store less, so it expects too much from the battery in later years.'
-    out.details.push('This wear cost is not a payment. The investment case uses whole years.')
+    out.details.push('This wear cost is not a payment. The investment case uses whole years, and counts that worn cells store less.')
     if (w.life_years < 3) out.warnings.push("The cells last less than 3 years, so the wear cost is less exact. Check the battery's size and use.")
   }
   if (mine.some(x => x.may_be_too_small)) {

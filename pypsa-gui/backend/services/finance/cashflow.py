@@ -12,11 +12,13 @@ substituted 0 (ADR-0001).
 """
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from models.finance import ESCALATION_CLASSES
+from services.finance.money_year import first_instalments
 from services.finance.case import (
     CONTRACT_CLASS, UPFRONT_FROM_CAPITAL_COST, FinanceCase, Template, TemplateLine, cod_year_of,
     staged_assets,
@@ -25,6 +27,7 @@ from services.finance.replacements import (
     Replacement, TerminalTerm, on_axis, remaining_life_terms, schedule,
 )
 from services.finance.replacements import notes as replacement_notes
+from services.finance.degradation import capacity_by_year
 from services.finance.metrics import powers
 from services.finance.timeline import Timeline
 
@@ -105,6 +108,8 @@ class Operating:
     # A difference line's (price leg, reference leg) per year, degraded, summing to its
     # line (`_two_legs`): only for the revenue-by-stream reader (IPP ticket 05).
     legs: dict[str, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
+    # The lines a battery's wear reaches, before it (E5-23): the storage LCOS fades them in full.
+    unfaded: dict[str, np.ndarray] = field(default_factory=dict)
     # `Template.electricity_mwh` per year, degraded; None when no template states it.
     electricity_mwh: dict[str, np.ndarray | None] | None = None
 
@@ -153,15 +158,17 @@ def degradation_factor(spec, k: np.ndarray) -> np.ndarray:
     return np.where(k > 0, powers(1.0 - d, np.maximum(k - 1, 0)), 0.0)
 
 
-def _two_legs(ln: TemplateLine, r: float, r_ref: float | None, dy: int) -> tuple[float, float]:
+def _two_legs(ln: TemplateLine, r: float, r_ref: float | None, dy: int, dy_ref: int
+              ) -> tuple[float, float]:
     """A difference line's two legs escalated `dy` years from its money year, before
     degradation: the price leg (price × volume) at the contract's rate `r`, the
     reference leg (the rest of the amount, −ref × volume) at the market's `r_ref`
-    (REFERENCE_CLASS). The cash is their sum; the revenue-by-stream reader shows them
+    (REFERENCE_CLASS) for `dy_ref` years: a market price is in base-year money in every
+    template, as the export price is, while a contract's price is indexed to its template's. The cash is their sum; the revenue-by-stream reader shows them
     apart (IPP tickets 01, 05)."""
     leg_p = ln.price_leg
     leg_r = ln.amount - leg_p
-    return leg_p * (1.0 + r) ** dy, leg_r * (1.0 + (r_ref or 0.0)) ** dy
+    return leg_p * (1.0 + r) ** dy, leg_r * (1.0 + (r_ref or 0.0)) ** dy_ref
 
 
 def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
@@ -182,7 +189,13 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     money_year = [(t.money_year if t.money_year is not None else case.base_year) for t in by_year]
     deg_cache: dict[str | None, np.ndarray | None] = {None: np.where(op, 1.0, 0.0)}
 
+    storages = {name for t in case.templates for name in t.storage}
+
     def degr(asset: str | None) -> np.ndarray | None:
+        if asset not in deg_cache and asset in storages:
+            # No rate and no curve: nothing says that it fades, so it does not.
+            fade = capacity_by_year(case, tl, asset)
+            deg_cache[asset] = deg_cache[None] if fade is None else fade
         if asset not in deg_cache:
             spec = fin.degradation_by_asset.get(asset)
             # Operating year k from the asset's own COD (P5: a later stage is
@@ -206,6 +219,9 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         for ln in t.lines:
             keys.setdefault(ln.key, ln)
     ends: dict[str, int] = {}
+    # E5-23: what the batteries bring in each year with no wear, and what the wear takes off each line.
+    brings = np.zeros(tl.n)
+    lost: list[tuple[str, int, float, float]] = []
     for key, first in keys.items():
         arr = np.zeros(tl.n)
         ok = True
@@ -213,7 +229,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
             if not op[i]:
                 continue
             ln = line_by_year[i].get(key)
-            if ln is None or ln.amount == 0.0:
+            if ln is None or ln.inert:
                 continue
             if ln.source == "extra_asset_fom" and y < cod_year_of(case, ln.source_id, tl.cod_year):
                 continue        # a later extra's fixed O&M starts in its COD year (P5; campus-IC 04)
@@ -240,22 +256,56 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                 break
             my = ln.money_year if ln.money_year is not None else money_year[i]
             leg_p = ln.price_leg
+            r_ref = fin.escalation.get(REFERENCE_CLASS)
+            if leg_p is not None and r_ref is None and ln.amount - leg_p != 0.0:
+                reasons["operating"].append(f"escalation_missing:{REFERENCE_CLASS}:{key}")
+                ok = False
+                break
+
+            def grown(part) -> tuple[float, float] | None:
+                """(price leg, the rest) of the line, or of a battery's part of it, in year `y`."""
+                if ln.amount_by_year:
+                    v = dict(part.amount_by_year).get(int(y))
+                    return None if v is None else (0.0, v)
+                if leg_p is not None:
+                    # Two legs in one line: the price leg at the contract's rate, the
+                    # reference leg at the market's (REFERENCE_CLASS).
+                    whole = dataclasses.replace(ln, amount=part.amount, price_qty_mwh=part.price_qty_mwh)
+                    return _two_legs(whole, r, r_ref, int(y) - my, int(y) - case.base_year)
+                return 0.0, part.amount * (1.0 + r) ** (int(y) - my)
+
+            got = grown(ln)
+            if got is None:
+                reasons["operating"].append(f"year_not_priced:{key}:{int(y)}")
+                ok = False
+                break
+            arr[i] = sum(got) * f_deg[i]
             if leg_p is not None:
-                # Two legs in one line: the price leg at the contract's rate, the
-                # reference leg at the market's (REFERENCE_CLASS).
-                r_ref = fin.escalation.get(REFERENCE_CLASS)
-                if r_ref is None and ln.amount - leg_p != 0.0:
-                    reasons["operating"].append(f"escalation_missing:{REFERENCE_CLASS}:{key}")
-                    ok = False
-                    break
-                p_esc, r_esc = _two_legs(ln, r, r_ref, int(y) - my)
-                arr[i] = (p_esc + r_esc) * f_deg[i]
                 pl, rl = legs.setdefault(key, (np.zeros(tl.n), np.zeros(tl.n)))
-                pl[i], rl[i] = p_esc * f_deg[i], r_esc * f_deg[i]
-            else:
-                arr[i] = ln.amount * (1.0 + r) ** (int(y) - my) * f_deg[i]
+                pl[i], rl[i] = got[0] * f_deg[i], got[1] * f_deg[i]
+            for part in ln.battery:
+                p_leg, rest = (v * f_deg[i] for v in grown(part) or (0.0, 0.0))
+                brings[i] += p_leg + rest
+                gone = degr(part.asset)[i] - 1.0
+                lost.append((key, i, p_leg * gone, rest * gone))
         lines[key] = arr if ok else None
         meta[key] = first
+    unfaded = {key: lines[key] for key, *_ in lost if lines.get(key) is not None}
+    lines.update({key: arr.copy() for key, arr in unfaded.items()})
+    # A year in which the batteries' whole contribution is a loss: a smaller battery would lose less,
+    # so an owner would stop those cycles, and the wear must not raise the value. Nothing fades.
+    losing = brings < -1e-6
+    worn = False
+    for key, i, p_leg, rest in lost:
+        if losing[i] or lines.get(key) is None:
+            worn = worn or p_leg != 0.0 or rest != 0.0
+            continue
+        lines[key][i] += p_leg + rest
+        if key in legs:
+            legs[key][0][i] += p_leg
+            legs[key][1][i] += rest
+    if losing.any() and worn:
+        flags.append(f"battery_fade_losing_years:{'+'.join(str(int(y)) for y in years[losing])}")
     flags.extend(f"contract_ends:{cid}:{year}" for cid, year in sorted(ends.items()))
     flags.extend(f"asset_lifetime_unknown:{a.name}" for a in case.assets
                  if a.lifetime_years is None)
@@ -307,7 +357,8 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     if fin.contingency_share is None:
         reasons["capex"].append("contingency_share_missing")
     r_capex = fin.escalation.get("capex")
-    if stages and r_capex is None:
+    instalments = first_instalments(fin, tl)
+    if r_capex is None and (stages or total and any(v is None for _y, v in instalments)):
         reasons["capex"].append("escalation_missing:capex")
     stage_capex = np.zeros(tl.n)
     stage_items: list[tuple[str, int, int, float]] = []
@@ -315,9 +366,9 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
         capex = None
     else:
         total *= 1.0 + fin.contingency_share
-        idx = tl.construction_years or [tl.y0]
-        for y, share in zip(idx, fin.capex_phasing):
-            capex[tl.index(y)] += total * share
+        if total:
+            for y, paid in instalments:
+                capex[tl.index(y)] += total * paid
         # Each later stage: its overnight cost with contingency, escalated by
         # `capex` from the base year to its capex year, `stage_capex_lead_years`
         # before its COD (the timeline refuses a year before financial close).
@@ -398,4 +449,4 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                      replacement_items=tuple(items), terminal_terms=terminal_terms,
                      stage_capex=stage_capex, stage_items=tuple(stage_items),
                      legs={k: v for k, v in legs.items() if lines.get(k) is not None},
-                     electricity_mwh=electricity)
+                     electricity_mwh=electricity, unfaded=unfaded)

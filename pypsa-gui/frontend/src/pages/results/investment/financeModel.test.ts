@@ -386,6 +386,12 @@ describe('project finance flags in plain words', () => {
       'bess charges from 4.50 MWh of surplus generation, valued at the export price.',
     ])
   })
+  it('says what a contract at a market price needs, and what of it grows (E5-08)', () => {
+    expect(projectFlagWords(['contract_market_growth_missing:ppa_1', 'ppa_bounds_not_indexed:ppa_1'])).toEqual([
+      'Contract “ppa_1” pays a market price, but no growth rate is stated for export prices, so its later years have no amount. Set “Escalation export” in the finance inputs (0 is allowed) and run the case again.',
+      "The floor and cap of contract “ppa_1” stay as typed in every year. Its market price grows with the export price, and its premium with the contract's own indexation.",
+    ])
+  })
   it('words the battery degradation flags, naming the asset and what is not applied or costed', () => {
     expect(projectFlagWords([
       'degradation_dispatch_not_established:bess_new',
@@ -545,6 +551,34 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       'bess charges from 47.83 GWh of surplus generation, valued at the export price.',
     ])
     expect(words.join(' ')).not.toMatch(/_|bill:/)
+  })
+
+  it('says where the wear of a battery is not counted, and why (E5-23)', () => {
+    expect(projectFlagWords([
+      'battery_fade_losing_years:2034',
+      'battery_fade_losing_years:2034+2035+2036',
+      'battery_fade_losing_years:2030+2034',
+      'battery_fade_not_established:bess:supply_price:several_priced_generators',
+      'battery_fade_other_owner:bess',
+      'battery_fade_site_needs_it:bess:1460.2',
+      'battery_fade_straight_line:resale',
+      'battery_fade_straight_line:energy',
+    ])).toEqual([
+      'In 2034 the batteries cost this owner more than they bring in, so their wear is not counted in that year: a smaller battery would lose less.',
+      'From 2034 to 2036 the batteries cost this owner more than they bring in, so their wear is not counted in those years: a smaller battery would lose less.',
+      'In 2030, 2034 the batteries cost this owner more than they bring in, so their wear is not counted in those years: a smaller battery would lose less.',
+      'The wear of bess is not counted, because a price or a flow without it is not known, so later years are optimistic.',
+      "Bess belongs to another owner. Its wear is not counted in this owner's figures.",
+      "The site's connection cannot replace 1.46 GWh a year from bess. That part is not reduced as it loses capacity, so later years are optimistic.",
+      'In some hours the battery turns the site from buying to selling at a price above the import price. There the value of a worn battery is an estimate and can be a little high.',
+      'The tariff item “energy” gets cheaper with volume, so the value of a worn battery on it is an estimate and can be a little high.',
+    ])
+  })
+
+  it('tells the seller why its market sales are lower', () => {
+    expect(projectFlagWords(['market_sales_less_contract:ppa_pv'])).toEqual([
+      "Market sales leave out the energy sold under contract “ppa_pv”: it earns the contract's price only.",
+    ])
   })
 
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
