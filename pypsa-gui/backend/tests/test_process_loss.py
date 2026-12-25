@@ -138,6 +138,17 @@ def test_a_product_without_a_tonne_factor_has_every_field_and_no_figure():
     assert p == {**dict.fromkeys(whole), **known}
 
 
+def test_a_product_without_a_tonne_factor_has_every_yearly_field_and_no_figure():
+    n = _supplied(_net())
+
+    def row():
+        return _one(expected_outage_loss(n, "imp", 12.0, 0.001)["by_period"]["_"], "products")
+
+    whole = row()
+    n.buses.loc["nh3", "mwh_per_t"] = float("nan")
+    assert row() == {**dict.fromkeys(whole), "product": "nh3", "flag": "tonne_factor_missing"}
+
+
 def test_a_shortfall_generator_without_a_price_leaves_the_one_that_has_one():
     n = _net()
     n.add("Generator", "a_free", bus="nh3", p_nom=100.0, marginal_cost=0.0)
