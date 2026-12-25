@@ -3,7 +3,7 @@
 
 # E4-16 — The outage sweep prices lost production on the dispatch of its last outage, not on the plan
 
-Status: done (branch claude/sweep-counts-what-was-built)
+Status: done (#3430)
 Rank: A
 Area: E4
 

@@ -3,7 +3,7 @@
 
 # E4-17 — The outage sweep leaves out a link whose size the solve chose, and does not say so
 
-Status: done (branch claude/sweep-counts-what-was-built)
+Status: done (#3430)
 Rank: A
 Area: E4
 
