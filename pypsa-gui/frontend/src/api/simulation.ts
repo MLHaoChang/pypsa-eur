@@ -1849,9 +1849,11 @@ export function isPricesWithheld(x: unknown): x is PricesWithheld {
   return !!x && typeof x === 'object' && (x as { status?: unknown }).status === 'unavailable'
 }
 
-/** The reactive demand the AC power flow gave each load, and where it came from (LOAD-PF-2). */
+/** The reactive demand the AC power flow gave each load and each link that draws power, and where it came from (LOAD-PF-2). */
 export interface LoadPfRow {
   load: string
+  /** Only on a link that draws power (an electrolyser). */
+  component?: 'Link'
   source: 'project' | 'load' | 'campus file' | 'assumed'
   /** At the load's peak MW; negative = leading; null = the load never draws power. */
   pf: number | null
@@ -1865,10 +1867,10 @@ export interface LoadPfRow {
 }
 export interface LoadPfStatus {
   /** null = a run from before the loads' power factors were recorded. */
-  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean, links?: string[] } | null
+  load_mvar?: { rows: LoadPfRow[], error: string | null, campus_file: boolean, /** An older run: counted at power factor 1. */ links?: string[] } | null
   /** Loads whose power factor in the campus file changed since the run. */
   load_pf_changed?: string[]
-  /** Loads an older run counted at power factor 1, because nothing gave one. */
+  /** Loads, or beside a table the links, that an older run counted at power factor 1, because nothing gave one. */
   loads_at_pf_one?: string[]
   /** "Assumes a power factor for 3 of 5 loads.", for the places that show a figure of the flow elsewhere. */
   load_pf_assumed?: string | null

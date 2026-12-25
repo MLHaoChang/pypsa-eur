@@ -19,8 +19,8 @@ _NOT_PASS = ("not_converged", "unresolved", "failed", "aborted")
 #: before, by a loop that left it out (`chosen_sheet.cost_left_out` reads that on a kept pick).
 COST_RULE = "transformer_included"
 #: How a load without a reactive demand counts in the converter sizing (LOAD-PF-2). A row without the key was made
-#: before, with such a load at power factor 1.
-LOAD_RULE = "power_factor"
+#: before, with such a load at power factor 1. An earlier value: Links that draw power counted at 1.
+LOAD_RULE = "power_factor_links"
 
 
 def _unit(key: str) -> str:

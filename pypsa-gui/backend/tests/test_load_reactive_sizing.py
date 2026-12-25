@@ -183,10 +183,11 @@ def test_a_link_that_draws_power_behind_the_connection_is_named(folder):
     n.add("Bus", "h2", carrier="H2")
     n.add("Link", ["electrolyser", "elsewhere"], bus0=["campus", "grid"], bus1="h2")
     assert _note(n) == (
-        "“electrolyser” counts at power factor 1, so the converters and the STATCOM can be too small"
+        "the power factor of 1 of 2 loads and links that draw power behind the connection is assumed "
+        "(“electrolyser” 0.95)"
     )
     n.links.at["elsewhere", "bus0"] = "campus"
-    assert _note(n).startswith("“electrolyser” and “elsewhere” count at")
+    assert "(“electrolyser” 0.95 and “elsewhere” 0.95)" in _note(n)
 
 
 def test_a_plain_solve_keeps_the_note_with_the_sizes(tmp_path):
@@ -357,13 +358,13 @@ def test_the_note_names_what_is_not_counted_and_says_the_effect_once(folder):
     n.add("Bus", "h2", carrier="H2")
     n.add("Link", "electrolyser", bus0="campus", bus1="h2", p_nom=5.0)
     assert _note(n) == (
-        "the power factor of 1 of 2 loads behind the connection is assumed (“dc” 0.95). "
-        f"“electrolyser” counts at power factor 1, and {far}"
+        "the power factor of 2 of 3 loads and links that draw power behind the connection is assumed (“dc” 0.95 "
+        f"and “electrolyser” 0.95). {far[0].upper()}{far[1:]}"
     )
     for k in range(6):
         n.add("Load", f"h{k}", bus="it", p_set=1.0)
     said = _note(n)
-    assert "“h3” 0.95 and 2 more). " in said
+    assert "“h3” 0.95 and 3 more). " in said
     assert "“it”, “h0”, “h1”, “h2”, “h3” and 2 more is not counted" in said
 
 
