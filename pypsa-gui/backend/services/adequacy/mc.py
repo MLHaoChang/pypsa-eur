@@ -59,7 +59,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pandas as pd
 
-from services.adequacy.battery_relief import Relief, ReliefControl, Split
+from services.adequacy.battery_relief import Relief, ReliefControl, Split, refuse_unknown_order
 from services.adequacy.grid_connection import battery_field, beside_helps, with_range_note
 
 logger = logging.getLogger(__name__)
@@ -2598,6 +2598,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     ``stop_event`` is read after each batch and in every step of one. A batch
     stopped on the way is dropped; ``BatchStopped`` if it was the first.
     """
+    refuse_unknown_order(inputs)
     simulate_blocks = _simulate_blocks if blocks_fn is None else blocks_fn
     seq = seed if isinstance(seed, np.random.SeedSequence) \
         else np.random.SeedSequence(seed)

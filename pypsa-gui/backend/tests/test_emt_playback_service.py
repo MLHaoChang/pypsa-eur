@@ -853,6 +853,8 @@ def test_a_project_file_nested_too_deep_is_said(site, name):
     else:
         assert status["chain_record"] == {"reason": E.MARKER_UNREADABLE}
         assert status["emt_playback"] == {"windows": 0, "reason": E.MARKER_UNREADABLE}
+    # the projects folder is shared: a test that lists every project must not meet this file
+    (site.root / name).unlink()
 
 
 def test_an_error_without_words_still_gives_a_reason(site, monkeypatch):
