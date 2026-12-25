@@ -263,7 +263,7 @@ def last_run_note(network, status: str | None, dispatch: str, cfg) -> str | None
     if said is None or dispatch not in ("fresh", "none"):
         return None
     if dispatch == "none":
-        return f"{said} There are no results yet."
+        return f"{said} {earlier_results.NONE}"
     if earlier_results.RULE in solve_rules.outdated(network, cfg):
         return None
     return f"{said} {earlier_results.KEPT}"

@@ -32,7 +32,7 @@ RULE = "earlier_results_stay_whole"
 VERSION = 1
 
 KEPT = "The results shown are still those of the earlier run."
-NONE = "This run has no results, and there are none of an earlier run."
+NONE = "There are no results yet."
 
 
 def _varying(component) -> list[str]:
