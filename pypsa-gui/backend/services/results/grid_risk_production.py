@@ -551,8 +551,10 @@ def _beside(products) -> dict:
     """What stands beside an N-1 row's tonnes: all the output lost, and the tonnes with every outage of exactly the
     mean length (`process_loss.expected_outage_loss`), None when any product's is."""
     out = {}
-    for key, source in (("gross_t_per_year", "gross_t_per_year"),
-                        ("t_per_year_at_mean_length", "lost_t_per_year_at_mean_length")):
+    for key, source in (
+        ("gross_t_per_year", "gross_t_per_year"),
+        ("t_per_year_at_mean_length", "lost_t_per_year_at_mean_length"),
+    ):
         parts = [p.get(source) for p in products]
         out[key] = None if None in parts else sum(parts)
     return out
@@ -586,7 +588,9 @@ def _n_1(n, lost_load, periods) -> dict:
                         "occurrence_per_year": v["occurrence_per_year"],
                         "outage_hours": v["outage_hours"],
                         "products": v["products"],
-                        "flags": list(v["flags"]),  # a copy: the screen's list is never changed
+                        "flags": list(
+                            v["flags"]
+                        ),  # a copy: the screen's list is never changed
                         **_cell(*_fold(v["products"])),
                         **_beside(v["products"]),
                     }

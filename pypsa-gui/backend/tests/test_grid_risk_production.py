@@ -913,24 +913,32 @@ def test_a_rows_flag_of_one_period_sits_in_that_periods_row_cell_only(monkeypatc
     ra, rb = n1["rows"]
     assert G.PL.TANK_NOT_REPEATING in ra["by_period"]["2030"]["flags"]
     assert G.PL.TANK_NOT_REPEATING not in ra["by_period"]["2040"]["flags"]
-    assert all(G.PL.TANK_NOT_REPEATING not in c["flags"] for c in rb["by_period"].values())
+    assert all(
+        G.PL.TANK_NOT_REPEATING not in c["flags"] for c in rb["by_period"].values()
+    )
     assert G.PL.TANK_NOT_REPEATING not in ra["flags"]  # never the row-level flags
     assert ra["flags"] == [
         "no_inventory_credit"
     ]  # the row-level flags as the screen gave them
     assert n1["flags"] == ["no_inventory_credit"] and n1["status"] == "ok"
-    assert G.LOWER_BOUND not in n1["flags"]  # an outage longer than the period is counted to its end
+    assert (
+        G.LOWER_BOUND not in n1["flags"]
+    )  # an outage longer than the period is counted to its end
     assert _SCREEN_FLAGS == {
         "line": ["no_inventory_credit"],
         "period": ["feedstock_inventory_not_credited"],
     }
 
 
-def test_all_the_output_lost_and_the_average_outage_stand_beside_a_row(net_b, monkeypatch):
+def test_all_the_output_lost_and_the_average_outage_stand_beside_a_row(
+    net_b, monkeypatch
+):
     beside = {"gross_t_per_year": 5.0, "lost_t_per_year_at_mean_length": 1.5}
     a = [{**_prod(2.0, 20.0), **beside}, {**_prod(1.0, 10.0, product="acid"), **beside}]
     b = [{**_prod(2.0, 20.0), **beside, "gross_t_per_year": None}]
-    _fake_loss(monkeypatch, {"site_trafo": {"_": (a, None)}, "site_trafo_b": {"_": (b, None)}})
+    _fake_loss(
+        monkeypatch, {"site_trafo": {"_": (a, None)}, "site_trafo_b": {"_": (b, None)}}
+    )
     ra, rb = (r["by_period"]["_"] for r in _n1(net_b)["rows"])
     assert (ra["gross_t_per_year"], ra["t_per_year_at_mean_length"]) == (10.0, 3.0)
     assert (rb["gross_t_per_year"], rb["t_per_year_at_mean_length"]) == (None, 1.5)

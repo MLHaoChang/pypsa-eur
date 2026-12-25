@@ -301,7 +301,11 @@ def test_the_n_1_rows_say_what_stands_beside_their_tonnes(monkeypatch):
     """E4-16: all the output lost and the average outage, then the period's flags in words."""
     from tests.test_grid_risk_production import _fake_loss, _prod, _two_trafos
 
-    prod = {**_prod(2.0, 200.0), "gross_t_per_year": 1250.0, "lost_t_per_year_at_mean_length": 0.0}
+    prod = {
+        **_prod(2.0, 200.0),
+        "gross_t_per_year": 1250.0,
+        "lost_t_per_year_at_mean_length": 0.0,
+    }
     _fake_loss(
         monkeypatch,
         {
@@ -365,10 +369,10 @@ def test_the_spread_of_the_repairs_is_named_as_assumed_where_the_line_stands(tra
     text = " ".join(
         _collect(grid_risk=_section(_network(trafo=trafo))).required_disclosures
     )
+    assert (f"{G.LABELS['n_1']} assumes that some repairs take longer" in text) is trafo
     assert (
-        f"{G.LABELS['n_1']} assumes that some repairs take longer" in text
-    ) is trafo
-    assert text.count("assumes that some repairs take longer") == trafo  # of no other line
+        text.count("assumes that some repairs take longer") == trafo
+    )  # of no other line
 
 
 def test_the_disclosures_join_with_a_colon_never_an_em_dash(net, tmp_path):
