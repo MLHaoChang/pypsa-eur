@@ -361,10 +361,9 @@ KEEP_NOTE = "Only this check was run again with these units."
 
 def _sections_text(block) -> str:
     """The loss of each section of a board in two: where it fails, what is not checked, and what no result covers."""
-    from gridspine.schema.campus import quoted
-    from gridspine.static.section_loss import SECTION_RULE
+    from services.campus_island_verdict import section_loss
 
-    if block["rule"] != SECTION_RULE:
+    if block["rule"] != section_loss.SECTION_RULE:
         return OLD_RULE_TEXT
     said = [f"{block['hours_judged']} of {block['hours_total']} hours judged."]
     for item in block["list"]:
@@ -376,7 +375,7 @@ def _sections_text(block) -> str:
         if not (fails or open_):
             said.append(f"{name} fails in no hour.")
         if item["apart"]:
-            said.append(f"{quoted(item['apart'])} would then run on a source of its own, which is not checked.")
+            said.append(f"{section_loss.quoted(item['apart'])} would then run on a source of its own, which is not checked.")
     return " ".join([*said, *map(str, block["beside"])])
 
 

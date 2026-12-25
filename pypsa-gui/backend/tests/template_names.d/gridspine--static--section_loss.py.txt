@@ -1,0 +1,7 @@
+raise ContractError(f"{where}.ups must be the name of a UPS")
+x: set(b["it_load"])
+f"“{load}” stays, but the UPS that carries it is lost",
+return units, set(), f"it is not stated which UPS then carries “{load}”"
+why = f"“{load}” changes over after {change.after_s:g} s, and what its UPS does until then is not calculated"
+if scenario == "ups_bridged"
+small = f"UPS {u.name}: rated {u.p_n:.4g} MW, below its IT load of {u.ups['it_mw']:.4g} MW"
