@@ -22,6 +22,6 @@
     "replacement_rule_conflict", "part_lifetime_too_short", "campus_renewal_before_cod",
     "scale_capex_part_fixed_replacement", "scale_capex_part_without_asset", "scale_capex_unknown_asset",
     "scale_capex_unknown_part", "campus_assets_invalid", "campus_assets_money_year_mismatch",
-    "baseline_solve", "baseline_not_established"
+    "baseline_solve", "baseline_not_established", "plan_method_unknown"
   ]
 }

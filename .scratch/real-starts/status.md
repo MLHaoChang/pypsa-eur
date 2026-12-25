@@ -75,3 +75,17 @@ An old, separate finding: the report's frontier table marks the knee by its plac
 - Fixed from the reviews: a stopped plan with an unknown gap is compared with the relaxed sizes and decides no ranking (`UNKNOWN_GAP`); the island's own relaxed plan counts as relaxed; one hour limit also beside other committable units; the case says when its precision is not known, names idle units after a relaxed plan, and no longer says "cannot run"; front, design map and supply systems respect the gaps (`undecided_with`, `knee_open`); price sentence covers whole-number units and stands in the hydrogen and ammonia cost notes; settings texts; assumptions of both examples.
 - Not done, say so in the PR: the tornado does not mark a swing smaller than the gaps; `flags` codes are retyped in `baseline_text` and `financeModel.ts`.
 - Concentrator at 0.01 %: 1 h limit, 0.102 % reached. Next: mutants, prepush, PR text; #3213 is on master (merged into the branch, 81afba35).
+
+## 25 December, 02:15Z: paused by the coordinator (usage limit, go on only when told)
+
+#3416 is at 576df25a. Everything newer is on `claude/wip-real-starts` only, without a pre-push check: the shared deadline, UX asks 1 to 6, a warning for plans over 2 % from the best one, and the two CI failures of 576df25a (a refusal code without words, a template word in an engine). When told to go on, in this order:
+
+1. GK A's three asks (comment on the PR of 01:54Z):
+   - `solve_plan`'s `floor`: the relaxed cost is a bound only when the relaxed method is `linearised`. For `plain` (window base) keep the solver's own bound; without one the gap is not known. Test with a ramp limit on the window base (minimum load 50 %, ramp 10 % per hour, cheap power 2 hours of 8: plain 19,320, real 240).
+   - The relaxed solve keeps the time limit while its model still has whole-number variables (blocks bought in whole numbers), and its bound is that solve's bound, not its cost.
+   - `Gap.relative` with cost 0 and bound 0 is 0, not infinite.
+2. GK A on the deadline: one search to 0.01 % is right. Give the main plan its full hour first and share the rest among the others (about 23 min each at 30 solves). This differs from the coordinator's words of 01:10Z (a share, not a fixed hour); a full hour still ends within the one 24 h deadline: tell the coordinator.
+3. #3396 has a clock of the same kind (`services/solver/run_deadline.py`). Whoever lands second joins the two. Tell its builder (session_01G7qCujjHeZbTFZ2ns8JWbG); not told yet. Add it to `plan.md`.
+4. Pictures still missing: Results after a fallback in the new warning colour, the Prices tab, the study report with an undecided option: `npm run build`, then `shots.mjs` (about 30 min; the study part takes most of it). `card-shots.mjs` makes the supply systems card.
+5. Merge master, pre-push check, push to `claude/real-starts`, PATCH the PR body from `pr.md`. Reviews of the new head: GK A, GK finance, second pass, UX, Security.
+6. Time a real concentrator study with `study_time.py` (the 4 h in the PR is an estimate).

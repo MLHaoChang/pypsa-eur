@@ -116,7 +116,7 @@ def _checked(n, check: dict | None) -> tuple[str, list[str]]:
 
 #: Beside the tables of a study whose main plan was made without real starts.
 UNCHECKED_TABLES = (
-    "The costs of the study's comparisons (frontier, levers, redundancy, data-centre planning) come from "
+    "The costs of the study's comparisons (frontier, levers, redundancy, contingency planning) come from "
     "plans made the same way, which were not checked."
 )
 
