@@ -17,6 +17,9 @@ const NOT_EVALUATED_WORDS: ReadonlyArray<[RegExp, string]> = [
   [/did not complete/i, 'the harmonic scan of this run did not complete, so no filter is designed'],
 ]
 
+/** The line for a run without a filter because two links may be one connection; the scan above it gives the reason. */
+export const FILTER_OPEN_CONNECTION = 'Not judged: two links may be one connection, so no filter is designed.'
+
 export function notEvaluatedWords(note: string | null | undefined): string {
   const hit = NOT_EVALUATED_WORDS.find(([re]) => re.test(note ?? ''))
   return hit ? hit[1] : FILTER_GENERIC_NOT_EVALUATED

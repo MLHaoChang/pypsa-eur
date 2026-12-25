@@ -39,6 +39,7 @@ from services import (
 from services.adequacy import grid_readiness as G
 from services.adequacy import island_config as IC
 from services.adequacy import island_survival as S
+from services.adequacy.dtc import GRID_LOSS
 from services.adequacy.metrics import horizon_years
 from tests import test_run_action_island_survival as MG
 from tests.test_assistant_tasks_study_brief import helpers_state, session  # noqa: F401
@@ -333,6 +334,7 @@ def test_k_is_counted_at_freeze_shown_on_the_card_and_bound_in_the_digest(
     assert frozen["contingencies"] == {
         "count": run_profiles.MG_CONTINGENCIES,
         "links": ["subsea_tie"],
+        "cases": ["subsea_tie"],
     }
     args = frozen["args"]
     assert args["archetype"] == "off_grid" and "dtc_stress" in args["stages"]
@@ -346,6 +348,7 @@ def test_k_is_counted_at_freeze_shown_on_the_card_and_bound_in_the_digest(
         "tool": "run_eh_study",
         "contingencies": 1,
         "links": ["subsea_tie"],
+        "cases": ["subsea_tie"],
         "budget_solves": 3,
     }
     # The step's card is in the task view the user approves from.
@@ -373,9 +376,16 @@ def test_k_is_whatever_the_project_has_and_the_budget_is_never_capped_down(tmp_p
     frozen = run_eh.freeze(
         _ctx(tmp_path, network=n), profile, run_profiles.MG_BUDGET_SOLVES
     )
+    # both ties at once, then each alone
     assert (
-        frozen["contingencies"]["count"] == 2 and frozen["args"]["budget_solves"] == 4
+        frozen["contingencies"]["count"] == 3 and frozen["args"]["budget_solves"] == 5
     )
+    assert frozen["contingencies"]["cases"] == [
+        GRID_LOSS,
+        "subsea_tie alone",
+        "second_tie alone",
+    ]
+    assert frozen["contingencies"]["links"] == ["subsea_tie", "second_tie"]
     # Never only the first K: too few solves left refuses the freeze outright.
     with pytest.raises(run_eh.FreezeError, match="needs 3 solves"):
         run_eh.freeze(_ctx(tmp_path), profile, 2)
@@ -707,7 +717,7 @@ def test_the_staged_microgrid_keeps_its_staged_planning():
 
 @pytest.fixture
 def ties(request):
-    """The extra mainland ties on the run's network (K = 1 + ties)."""
+    """The extra mainland ties on the run's network (K = 1 without any, else 2 + ties: all at once, then each alone)."""
     return getattr(request, "param", 0)
 
 
@@ -964,7 +974,7 @@ def test_the_card_names_k_and_the_grant_holds_the_budget_it_sets(
     from tests.test_harness_run_skeleton import start
     from tests.test_harness_runner import task_path
 
-    k = 1 + ties
+    k = 2 + ties  # every tie at once, then each of the 1 + ties alone
     task = start(run={"profile": "eh_microgrid@1", "mode": "stepwise"})
     assert (
         f"K = {k} islanding contingencies" in task["envelope"]["detail"]
@@ -1056,8 +1066,8 @@ def test_a_k_changed_after_the_card_refuses_the_grant(session, site, detached, t
     path = task_path(site[1], task)
     card = run_envelope.read_for_card(path, json.loads(path.read_text()))
     assert (
-        card["contingencies"]["count"] == 2
-        and "K = 2 islanding contingencies" in card["detail"]
+        card["contingencies"]["count"] == 3
+        and "K = 3 islanding contingencies" in card["detail"]
     )
     _second_tie(_live().network, "late_tie")
     with pytest.raises(HTTPException) as exc:
@@ -1099,7 +1109,7 @@ def _solve_entry(path, used, loop=True):
     run_envelope._save(path, envelope)
 
 
-@pytest.mark.parametrize("ties", [2], indirect=True)
+@pytest.mark.parametrize("ties", [1], indirect=True)
 def test_an_l2_pass_the_solves_left_cannot_finish_never_starts(session, site, ties):
     """Q1-i: K = 3, a pass is 1 + (2 + 3) + 1 = 7 solves; with 6 left the
     round's pass is refused `eh_budget`: no step of it, no DTC, nothing spent."""
@@ -1158,10 +1168,7 @@ def test_an_l2_pass_the_solves_left_cannot_finish_never_starts(session, site, ti
 def test_a_stress_that_covered_only_some_contingencies_is_never_read(hub, monkeypatch):
     """Q1-i: the K the run's study was frozen with, all of them, or no evidence."""
     rule = _rules("eh_microgrid@1")["mg.island.critical_served"]
-    rows = [
-        {"contingency": c, "status": "ok", "critical_unserved_mwh": 0.0}
-        for c in ("subsea_tie", "tie_2")
-    ]
+    rows = _stress_rows(GRID_LOSS, "subsea_tie")
     task = {
         "steps": [
             {
@@ -1171,7 +1178,8 @@ def test_a_stress_that_covered_only_some_contingencies_is_never_read(hub, monkey
                 "frozen": {
                     "contingencies": {
                         "count": 3,
-                        "links": ["subsea_tie", "tie_2", "tie_3"],
+                        "links": ["subsea_tie", "tie_2"],
+                        "cases": [GRID_LOSS, "subsea_tie", "tie_2"],
                     }
                 },
             }
@@ -1188,9 +1196,7 @@ def test_a_stress_that_covered_only_some_contingencies_is_never_read(hub, monkey
             and result["facts"][0]["value"] == "partial"
         ), result
         assert run_gates.passed([result]) is False
-    full = rows + [
-        {"contingency": "tie_3", "status": "ok", "critical_unserved_mwh": 0.0}
-    ]
+    full = _stress_rows(GRID_LOSS, "subsea_tie", "tie_2")
     MG._eh(
         monkeypatch, {"status": "ok", "note": None, "payload": {"contingencies": full}}
     )
@@ -1201,7 +1207,7 @@ def test_a_stress_that_covered_only_some_contingencies_is_never_read(hub, monkey
 def test_a_k_whose_one_pass_is_above_the_cap_is_refused_on_the_card(tmp_path):
     """Q1-ii: K = 17 needs 1 + (2 + 17) + 1 = 21 > 20 solves for one pass."""
     n = T.build_eh_microgrid()
-    for i in range(16):
+    for i in range(15):  # 16 ties: all at once, then each alone
         _second_tie(n, f"tie_{i + 2}")
     held = run_envelope.counted(
         run_profiles.resolve("eh_microgrid@1"), _ctx(tmp_path, network=n)
@@ -1232,7 +1238,7 @@ def test_a_k_whose_one_pass_is_above_the_cap_is_refused_on_the_card(tmp_path):
     ) in card["detail"]
 
 
-@pytest.mark.parametrize("ties", [16], indirect=True)
+@pytest.mark.parametrize("ties", [15], indirect=True)
 def test_the_grant_of_a_pass_above_the_cap_is_refused_by_its_kind(session, site, ties):
     from fastapi import HTTPException
 
@@ -1257,7 +1263,6 @@ def _capped_lole(tmp_path):
     left, and after it the coupling loop's reservation gets 1 of its 3."""
     n = T.build_eh_microgrid()
     _second_tie(n, "tie_2")
-    _second_tie(n, "tie_3")
     profile = run_profiles.resolve("eh_microgrid@1")
     held = run_envelope.counted(profile, _ctx(tmp_path, network=n))
     assert (held["count"], held["solves"]) == (3, 20)
@@ -1413,7 +1418,13 @@ def _stress_task(*frozen_links, superseded=None):
             "tool": "run_eh_study",
             "status": "completed",
             "frozen": (
-                {"contingencies": {"count": len(links), "links": list(links)}}
+                {
+                    "contingencies": {
+                        "count": len(links),
+                        "links": [x for x in links if x != GRID_LOSS],
+                        "cases": list(links),
+                    }
+                }
                 if links is not None
                 else {}
             ),
@@ -1425,8 +1436,15 @@ def _stress_task(*frozen_links, superseded=None):
 
 
 def _stress_rows(*names):
+    """Rows as `dtc.run_dtc_stress` writes them: the first is the grid loss."""
     return [
-        {"contingency": c, "status": "ok", "critical_unserved_mwh": 0.0} for c in names
+        {
+            "contingency": c,
+            "kind": "connection" if i else "grid_loss",
+            "status": "ok",
+            "critical_unserved_mwh": 0.0,
+        }
+        for i, c in enumerate(names)
     ]
 
 
@@ -1461,6 +1479,98 @@ def test_a_stress_of_a_study_that_counted_no_contingencies_is_read_as_it_stands(
     assert result["verdict"] == "pass" and result["facts"][0]["value"] == 0.0, result
 
 
+def test_the_loss_of_one_connection_never_counts_as_island(hub, monkeypatch):
+    """Only the grid loss is read: what is unserved with one tie of two lost adds nothing, solved or not, and the
+    tie that is left never hides what the island lacks."""
+    rule = _rules("eh_microgrid@1")["mg.island.critical_served"]
+    names = [GRID_LOSS, "subsea_tie", "tie_2"]
+    rows = _stress_rows(*names)
+    for lost, value, verdict in ((0.0, 0.0, "pass"), (7.5, 7.5, "fail")):
+        rows[0]["critical_unserved_mwh"] = lost
+        rows[1]["critical_unserved_mwh"] = 3.0
+        rows[2]["status"] = "error"
+        payload = {"contingencies": rows}
+        MG._eh(monkeypatch, {"status": "ok", "note": None, "payload": payload})
+        [result] = run_gates.evaluate([rule], MG._env(hub, _stress_task(names)))
+        assert result["verdict"] == verdict, result
+        assert result["facts"][0]["value"] == value
+
+
+def test_a_study_without_the_grid_loss_is_no_evidence(hub, monkeypatch):
+    """A study that cut some of the ties, and one frozen and solved before the grid loss was a contingency (its rows
+    state no kind and its step holds link names)."""
+    rule = _rules("eh_microgrid@1")["mg.island.critical_served"]
+    old = [
+        {k: v for k, v in x.items() if k != "kind"}
+        for x in _stress_rows("subsea_tie", "tie_2")
+    ]
+    before = _stress_task(["subsea_tie", "tie_2"])
+    del before["steps"][0]["frozen"]["contingencies"]["cases"]
+    some = [{**x, "kind": "connection"} for x in _stress_rows("subsea_tie")]
+    now = _stress_task([GRID_LOSS, "subsea_tie", "tie_2"])
+    for rows, task in (
+        (old, before),
+        (some, _stress_task(None)),
+        (old, now),
+        (_stress_rows(GRID_LOSS), before),
+    ):
+        payload = {"contingencies": rows}
+        MG._eh(monkeypatch, {"status": "ok", "note": None, "payload": payload})
+        [result] = run_gates.evaluate([rule], MG._env(hub, task))
+        assert result["verdict"] == "not_evaluated", result
+        assert result["facts"][0]["value"] == "partial"
+        assert run_gates.passed([result]) is False
+
+
+def test_a_stress_the_grid_still_fed_is_no_evidence_and_names_the_way(hub, monkeypatch):
+    rule = _rules("eh_microgrid@1")["mg.island.critical_served"]
+    rows = [{**_stress_rows("subsea_tie alone")[0], "kind": "connection"}]
+    payload = {"contingencies": rows, "grid_still_feeds": "Line “cable_2”"}
+    MG._eh(monkeypatch, {"status": "ok", "note": None, "payload": payload})
+    env = MG._env(hub, _stress_task(["subsea_tie alone"]))
+    [result] = run_gates.evaluate([rule], env)
+    assert result["verdict"] == "not_evaluated"
+    said = run_gates._mg_critical_served(env)
+    assert "still reaches the site through Line “cable_2”" in str(vars(said))
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"status": "error"},
+        {"status": "infeasible"},
+        {"critical_unserved_mwh": None},
+        {"critical_unserved_mwh": float("nan")},
+        {"critical_unserved_mwh": "0"},
+        {"critical_unserved_mwh": False},
+    ],
+)
+def test_a_grid_loss_that_was_not_solved_is_no_evidence(hub, monkeypatch, row):
+    rule = _rules("eh_microgrid@1")["mg.island.critical_served"]
+    rows = _stress_rows(GRID_LOSS, "subsea_tie", "tie_2")
+    rows[0].update(row)
+    MG._eh(
+        monkeypatch, {"status": "ok", "note": None, "payload": {"contingencies": rows}}
+    )
+    [result] = run_gates.evaluate(
+        [rule], MG._env(hub, _stress_task([GRID_LOSS, "subsea_tie", "tie_2"]))
+    )
+    assert result["verdict"] == "not_evaluated", result
+    assert result["facts"][0]["value"] == "not_solved"
+    assert run_gates.passed([result]) is False
+
+
+def test_the_card_of_an_older_step_shows_its_links():
+    """A step approved before the cases were named holds only its links."""
+    from harness import run_eh
+
+    held = {"count": 2, "links": ["subsea_tie", "tie_2"]}
+    assert run_eh.card({"contingencies": held})["cases"] == ["subsea_tie", "tie_2"]
+    held["cases"] = [GRID_LOSS, "subsea_tie", "tie_2"]
+    assert run_eh.card({"contingencies": held})["cases"] == held["cases"]
+    assert run_eh.lost_in({"count": None}) == []
+
+
 def test_a_superseded_eh_step_holds_no_k_for_the_stress(hub, monkeypatch):
     """G1: the K is the latest current EH step's; a superseded one, with
     another K, is history and never makes the stress partial."""
@@ -1488,7 +1598,7 @@ def test_a_k_whose_one_pass_is_exactly_the_cap_is_still_offered(tmp_path):
     """Q1-ii: K = 16, one pass is 1 + (2 + 16) + 1 = 20, the cap itself:
     offered (capped), never refused."""
     n = T.build_eh_microgrid()
-    for i in range(15):
+    for i in range(14):  # 15 ties: all at once, then each alone
         _second_tie(n, f"tie_{i + 2}")
     held = run_envelope.counted(
         run_profiles.resolve("eh_microgrid@1"), _ctx(tmp_path, network=n)
@@ -1498,13 +1608,13 @@ def test_a_k_whose_one_pass_is_exactly_the_cap_is_still_offered(tmp_path):
 
 
 def test_the_card_names_the_contingency_links_and_the_budget_k_sets(tmp_path):
-    """G1, Q1-iii: K = 2 on the card names both links, and its budget line is
+    """G1, Q1-iii: K = 3 on the card names what is lost, and its budget line is
     the K's budget held to the cap (20), not the profile's own (19)."""
     profile = run_profiles.resolve("eh_microgrid@1")
     n = T.build_eh_microgrid()
     _second_tie(n)
     held = run_envelope.counted(profile, _ctx(tmp_path, network=n))
-    assert (held["needed"], held["solves"]) == (22, 20)
+    assert (held["needed"], held["solves"]) == (25, 20)
     assert profile["envelope"]["budget"]["solves"] == 19
     path, task = _task(tmp_path)
     run_envelope.propose(path, task, profile, held)
@@ -1512,7 +1622,7 @@ def test_the_card_names_the_contingency_links_and_the_budget_k_sets(tmp_path):
     assert envelope["contingencies"] == held
     detail = run_envelope.describe(envelope)["detail"]
     assert (
-        "K = 2 islanding contingencies on this project (subsea_tie, second_tie)"
+        f"K = 3 islanding contingencies on this project ({GRID_LOSS}, subsea_tie alone, second_tie alone)"
         in detail
     )
     assert "- Up to 20 solves" in detail
@@ -1531,11 +1641,11 @@ def test_k_is_stored_at_propose_and_a_later_k_on_the_card_is_the_one_granted(
 
     task = start(run={"profile": "eh_microgrid@1", "mode": "stepwise"})
     path = task_path(site[1], task)
-    assert envelope_of(path)["contingencies"]["count"] == 2
+    assert envelope_of(path)["contingencies"]["count"] == 3
     _second_tie(_live().network, "late_tie")
     card = run_envelope.read_for_card(path, json.loads(path.read_text()))
-    assert "K = 3 islanding contingencies" in card["detail"]
-    assert envelope_of(path)["contingencies"]["count"] == 3
+    assert "K = 4 islanding contingencies" in card["detail"]
+    assert envelope_of(path)["contingencies"]["count"] == 4
     # The brief reviewed again on the new inputs (SC-11), so only K is at stake.
     record = json.loads(path.read_text())
     record["fingerprint"] = assistant_tasks._fingerprint()
@@ -1545,7 +1655,7 @@ def test_k_is_stored_at_propose_and_a_later_k_on_the_card_is_the_one_granted(
     )
     envelope = envelope_of(path)
     assert envelope["state"] == "granted"
-    assert envelope["contingencies"]["count"] == 3
+    assert envelope["contingencies"]["count"] == 4
     assert envelope["budget"]["solves"] == run_envelope.CAPS["solves"]
 
 
@@ -1666,6 +1776,20 @@ def test_a_frozen_k_whose_count_is_not_its_links_is_never_admitted(tmp_path):
     assert not [a for a in run_envelope._load(path)["audit"] if "reserved" in a]
 
 
+def test_a_step_with_one_connection_from_before_the_cases_were_named_is_admitted(
+    tmp_path,
+):
+    ctx = _ctx(tmp_path)
+    frozen = run_eh.freeze(
+        ctx, run_profiles.resolve("eh_microgrid@1"), run_profiles.MG_BUDGET_SOLVES
+    )
+    del frozen["contingencies"]["cases"]
+    path, task = _task(tmp_path)
+    _grant(path, eh_study=frozen)
+    step = _eh_step(frozen)
+    assert run_eh.admit(path, task, step, step["args"], ctx) is None
+
+
 def test_a_changed_k_refusal_names_the_links_the_project_has_now(tmp_path):
     """G1: the refusal says what the card showed and the project's new links."""
     ctx = _ctx(tmp_path)
@@ -1679,7 +1803,10 @@ def test_a_changed_k_refusal_names_the_links_the_project_has_now(tmp_path):
     kind, message = run_eh.admit(path, task, step, step["args"], ctx)
     assert kind == run_eh.CONTINGENCY_KIND
     assert "showed 1 islanding contingencies (subsea_tie)" in message
-    assert "the project now has 2 (subsea_tie, second_tie)" in message
+    assert (
+        f"the project now has 3 ({GRID_LOSS}, subsea_tie alone, second_tie alone)"
+        in message
+    )
 
 
 @pytest.mark.parametrize(

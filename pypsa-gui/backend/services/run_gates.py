@@ -266,7 +266,9 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes",
                # E4-14: the import Links whose site side was assumed.
-               "site_assumed")
+               "site_assumed",
+               # E4-11: the loop judged a staged plan's goal on the average over its years.
+               "judges_the_average")
 
 FIRM_IMPORT_NOTE = "grid import taken as never failing"
 
@@ -284,6 +286,14 @@ def _assumption_words(loop):
     firm = [n for n in (notes or ()) if isinstance(n, str) and n.startswith(FIRM_IMPORT_NOTE)]
     taken = ("the verdict rests on an import taken as firm: " + "; ".join(firm)) if firm else ""
     return "; ".join(filter(None, (site, taken)))
+
+
+def _loop_note(loop):
+    """What the loop's verdict rests on (``_assumption_words``) and the average of a staged plan; "" for neither."""
+    from services.adequacy.lole_verdict import LOOP_JUDGES_THE_AVERAGE
+    average = LOOP_JUDGES_THE_AVERAGE if loop.get("judges_the_average") is True else ""
+    return " ".join(w for w in (average, _assumption_words(loop)) if w)
+
 
 # Adequacy loops 04 (D3, GK A (25)): a loop whose nearest plan sits at or
 # below the goal without confidence, within one more sampled draw of it.
@@ -1325,11 +1335,12 @@ def _mg_critical(env):
 
 
 def _mg_critical_served(env):
-    """GK A Q4, B6: the critical load's unserved energy on island, MWh,
-    summed over the islanding contingencies of the reliability study's
-    off-grid stress (`dtc.run_dtc_stress`, weighted there by the snapshot
-    weightings), from the run's own EH study record while it is current;
-    each contingency named. A contingency left unsolved is no evidence.
+    """GK A Q4, B6: the critical load's unserved energy on island, MWh: the
+    row of the reliability study's off-grid stress with every grid connection
+    lost at once (`dtc.run_dtc_stress`, weighted there by the snapshot
+    weightings), from the run's own EH study record while it is current. The
+    rows that lose one connection of several are no island and never counted;
+    a study without the grid loss, or one left unsolved, is no evidence.
     B6's currency is the EH record's revision alone: the stress reads the
     network's own tags, never the island sidecar."""
     record = _eh_record(env)
@@ -1353,16 +1364,19 @@ def _mg_critical_served(env):
     if payload.get("budget_exhausted") or payload.get("aborted") or (held is not None and names != held):
         return NoEvidence("partial", f"the off-grid stress covered {', '.join(names)} of "
                                      f"{', '.join(held) if held is not None else 'its contingencies'}")
-    total, detail = 0.0, []
-    for row in rows:
-        name = str((row or {}).get("contingency"))
-        value = (row or {}).get("critical_unserved_mwh")
-        if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
-                or (row or {}).get("status") not in ("ok", "optimal")):
-            return NoEvidence("not_solved", f"the off-grid stress did not solve the contingency {name}")
-        total += float(value)
-        detail.append(f"{name}: {float(value):.4g} MWh")
-    return Detailed(total, detail)
+    lost = [row for row in rows if (row or {}).get("kind") == "grid_loss"]
+    if payload.get("grid_still_feeds"):
+        return NoEvidence("partial", f"the grid still reaches the site through {payload['grid_still_feeds']} in the "
+                                     "off-grid stress, so it shows no loss of the grid; draw every grid connection as "
+                                     "a link marked as grid import and run the reliability study again")
+    if len(lost) != 1:
+        return NoEvidence("partial", f"the off-grid stress covered {', '.join(names)}, not the loss of every grid "
+                                     "connection at once; run the reliability study again")
+    name, value = names[rows.index(lost[0])], lost[0].get("critical_unserved_mwh")
+    if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+            or lost[0].get("status") not in ("ok", "optimal")):
+        return NoEvidence("not_solved", f"the off-grid stress did not solve the contingency {name}")
+    return Detailed(float(value), [f"{name}: {float(value):.4g} MWh"])
 
 
 def _eh_contingencies(task):
@@ -1372,7 +1386,10 @@ def _eh_contingencies(task):
     step = next((s for s in reversed(task.get("steps") or []) if run_eh.is_eh_step(s) and not s.get("superseded")),
                 None)
     held = ((step or {}).get("frozen") or {}).get("contingencies")
-    return list(held["links"]) if isinstance(held, dict) and isinstance(held.get("links"), list) else None
+    if not isinstance(held, dict):
+        return None
+    names = held.get("cases") or held.get("links")   # a step frozen before the cases were named holds the links
+    return list(names) if isinstance(names, list) else None
 
 
 def _mg_frequency(env):
@@ -1814,8 +1831,8 @@ def evaluate(rules: list[dict], env: Env) -> list[dict]:
             result["facts"][0]["rows"] = scored.rows
         if looped is not None:
             result["facts"][0]["loop"] = looped.record
-            if _assumption_words(looped.record):
-                result["note"] = _assumption_words(looped.record)
+            if said := _loop_note(looped.record):
+                result["note"] = said
         if detailed is not None:
             result["facts"][0]["detail"] = list(detailed.detail)
             if detailed.basis:
