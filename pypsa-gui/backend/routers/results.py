@@ -895,6 +895,14 @@ def get_lcoh():
     return _not_solved() if payload is None else payload
 
 
+def _load_table(value) -> dict | None:
+    """The stored table of the loads' reactive demand as the status holds it, long names cut."""
+    if (table := stored_flow.load_table(value)) is None:
+        return None
+    rows = [{**r, "load": stored_flow.names([r["load"]])[0]} for r in table["rows"]]
+    return {**table, "rows": rows, "links": stored_flow.names(table["links"])}
+
+
 @results_router.get("/ac_pf/status")
 def get_ac_pf_status():
     """
@@ -938,10 +946,10 @@ def get_ac_pf_status():
         # DGS-SEED-1: non-empty when the flow was seeded by lpf() because
         # these transformers shift phase.
         "seeded_by": s.get("ac_pf_seeded_by") or [],
-        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file, links}; null for a flow from before it.
-        "load_mvar": s.get("ac_pf_load_mvar"),
+        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file, links}; null for a flow from before it, and for a stored one that can't be read.
+        "load_mvar": _load_table(s.get("ac_pf_load_mvar")),
         # Loads whose campus file power factor changed since the run, and those an older run took at power factor 1.
-        "load_pf_changed": load_reactive.campus_changed(ctx, s),
+        "load_pf_changed": stored_flow.names(load_reactive.campus_changed(ctx, s)),
         "load_pf_assumed": load_reactive.assumed_line(s),
         "load_pf_outdated": load_reactive.outdated(ctx, s) is not None,
         "load_pf_defaults": load_reactive.defaults(),

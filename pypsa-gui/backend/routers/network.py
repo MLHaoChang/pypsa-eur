@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -673,8 +674,6 @@ def _range_flags_payload(ctx) -> dict:
     With no lock, an edit can also remove a row mid-sweep. A sweep that
     raises is logged and gives ``flags: None``, meaning "read again"; the
     read never becomes a 500."""
-    import logging
-
     from services import dirty_state
     from services.asset_schema import ranges
 
@@ -845,7 +844,8 @@ def get_assumed_ranges() -> dict:
 def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
     """The fields whose unit follows this asset's bus (t/h, t and per-tonne costs on a tonne bus); the rest keep
     the class-level unit from `asset_schema/{component}`. With `bus` the asset need not exist: the creation form
-    asks what a new asset attached to that bus would read (`name` is then only a label)."""
+    asks what a new asset attached to that bus would read (`name` is then only a label). For a Load also
+    ``reactive``: what counts while its power factor is empty (`load_reactive.card_basis`)."""
     if component not in CLASS_ATTR:
         raise HTTPException(400, f"No asset schema for '{component}'.")
     n = PyPSAService.get_network()
@@ -856,8 +856,18 @@ def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
             raise HTTPException(400, "bus must not be empty.")
         if bus not in n.buses.index:
             raise HTTPException(404, f"Bus '{bus}' not found")
-    return {"component": component, "name": name, "units": asset_fields.size_units(n, component, name, bus),
-            "costs": asset_fields.cost_units(n, component, name, bus)}
+    out = {"component": component, "name": name, "units": asset_fields.size_units(n, component, name, bus),
+           "costs": asset_fields.cost_units(n, component, name, bus)}
+    if component == "Load" and bus is None:
+        from services import load_reactive
+
+        with PyPSAService.get_lock():
+            try:
+                out["reactive"] = load_reactive.card_basis(PyPSAService.get_active_context(), name)
+            except Exception:  # noqa: BLE001 - the card keeps its units; the field then says nothing
+                logging.getLogger(__name__).warning("reactive demand not read for the load card", exc_info=True)
+                out["reactive"] = None
+    return out
 
 
 @router.get("/asset_schema/{component}/table_units")

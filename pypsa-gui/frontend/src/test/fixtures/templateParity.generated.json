@@ -7181,7 +7181,7 @@
      "short_circuit": "uses"
     },
     "group": "electrical",
-    "guide": "## What it means\n\nThis is the reactive-power demand, used by the AC power flow only. Leave it at zero if you are not running a load-flow study or the load is close to unity power factor.\n\n## Example\n\nA hall with 0.4 MVAr of reactive demand.\n",
+    "guide": "## What it means\n\nThis is the reactive-power demand, used by the AC power flow, the converter sizing and the campus study. At zero, those use the power factor of the load instead, entered or assumed.\n\n## Example\n\nA hall with 0.4 MVAr of reactive demand.\n",
     "id": "load.reactive_demand",
     "kind": "number",
     "legacy_group": "size",
@@ -7200,6 +7200,42 @@
     "short_help": "Reactive-power demand.",
     "unit_display": "MVAr",
     "unit_storage": "MVAr"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "basic",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "grid_compliance": "uses",
+     "load_flow": "uses",
+     "short_circuit": "uses"
+    },
+    "group": "electrical",
+    "guide": "## What it means\n\nThe share of the load's apparent power that does work. Below 1, the load also draws reactive power, which loads the lines and lowers the voltage. The AC power flow, the converter sizing and the campus study use the number entered here instead of the assumed one: 0.98 for an IT load and 0.95 for any other. Leave it empty to keep the assumed value.\n\nA reactive demand entered on the load counts first. A power factor in the campus file counts only while this field is empty.\n\n## Example\n\nA 10 MW chiller plant at a power factor of 0.9 draws 4.8 MVAr.\n",
+    "id": "load.power_factor_of_this_load",
+    "kind": "number",
+    "legacy_group": "size",
+    "model_name": "load_pf",
+    "options": [],
+    "options_plain": [],
+    "order": 5,
+    "part": null,
+    "plain_name": "Power factor of this load",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "Load",
+    "short_help": "Used instead of the assumed value.",
+    "unit_display": "",
+    "unit_storage": ""
    },
    {
     "aliases": [],
@@ -7223,7 +7259,7 @@
     "model_name": "sign",
     "options": [],
     "options_plain": [],
-    "order": 5,
+    "order": 6,
     "part": null,
     "plain_name": "Sign",
     "range": null,
@@ -7259,7 +7295,7 @@
     "model_name": "rated_mva",
     "options": [],
     "options_plain": [],
-    "order": 6,
+    "order": 7,
     "part": null,
     "plain_name": "Rated apparent power",
     "range": null,
@@ -7313,7 +7349,7 @@
      "Burst-fire control",
      "Thyristor stack"
     ],
-    "order": 7,
+    "order": 8,
     "part": null,
     "plain_name": "Harmonic source",
     "range": null,
@@ -7347,7 +7383,7 @@
     "model_name": "harmonic_spectrum",
     "options": [],
     "options_plain": [],
-    "order": 8,
+    "order": 9,
     "part": null,
     "plain_name": "Harmonic spectrum",
     "range": null,
@@ -11106,7 +11142,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "c61eea9baf087842b12528913de7d460ad695aa11e888f8aea3d56d37c5285da"
+  "version": "149f22d8a14320d4f6b0e37ae05d36732ac8f9fe75a68b68a53e81522635eada"
  },
  "schemas": {
   "Bus": {
@@ -14266,6 +14302,24 @@
        "technical_name": "q_set",
        "unit_display": "MVAr",
        "unit_storage": "MVAr"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "size",
+       "help": "Used instead of the assumed value. The load then draws reactive power: 10 MW at 0.9 draws 4.8 MVAr. For a load that supplies reactive power, enter a negative reactive demand instead.",
+       "key": "load_pf",
+       "key_param": false,
+       "kind": "number",
+       "label": "Power factor of this load",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 1.0,
+       "technical_name": "load_pf",
+       "unit_display": "",
+       "unit_storage": ""
       }
      ],
      "id": "size",

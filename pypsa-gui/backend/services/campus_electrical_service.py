@@ -121,7 +121,7 @@ try:
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
-    from gridspine.ingest.load_pf import stated_demands
+    from gridspine.ingest.load_pf import CARD, demand_sources, pf_on_loads, stated_demands
     from gridspine.producers.campus import state_default_load_pf
     from gridspine.static.campus_compliance import UNSOLVED
     from gridspine.static import harmonic_filter as hf
@@ -1801,6 +1801,8 @@ def get_state(project) -> dict:
         "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
         # The reactive demand the project states on a load now, for the form: {name: {pf, p_mw, q_mvar, q_leading_mvar}}.
         "site_load_demands": _site_demands_or_none(project) if campus.is_file() else {},
+        # The loads of which the project says nothing now: a number the draft took from it no longer counts.
+        "site_loads_open": _site_loads_open(project) if campus.is_file() else [],
         "site_values": _site_values_or_none(project) if campus.is_file() else {},
         "site_missing": _site_missing_or_none(project, campus) if campus.is_file() else {},
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
@@ -3058,6 +3060,8 @@ def _read_site_demands(nc_key: tuple) -> dict:
     with _netcdf_lock():
         n = cs.load_solved_network(nc_key[0])
     rows = stated_demands(n)[["pf", "p_mw", "q_mvar", "q_leading_mvar"]].to_dict("index")
+    sources = demand_sources(n)
+    rows = {name: {**d, "typed": sources[name] == CARD} for name, d in rows.items()}
     return {name: d for name, d in rows.items() if all(_as_json(v) for v in d.values())}
 
 
@@ -3074,6 +3078,20 @@ def _site_demands_or_none(project) -> dict:
     except Exception:                                          # noqa: BLE001 - logged; the run itself refuses by name
         logger.warning("campus load demands not read for %s", project.name, exc_info=True)
         return {}
+
+
+@functools.lru_cache(maxsize=32)
+def _read_pf_on_loads(nc_key: tuple) -> dict:
+    with _netcdf_lock():
+        return pf_on_loads(cs.load_solved_network(nc_key[0]))
+
+
+def _site_loads_open(project) -> list[str]:
+    try:
+        return [name for name, pf in _read_pf_on_loads(_file_key(_network(project))).items() if pf is None]
+    except Exception:                                          # noqa: BLE001 - logged; the form then says nothing
+        logger.warning("campus loads not read for %s", project.name, exc_info=True)
+        return []
 
 
 @functools.lru_cache(maxsize=32)
@@ -4153,8 +4171,9 @@ def _saved_link(path: Path, name: str, network_sha256: str | None) -> dict | Non
 
 def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
     """``(state, state_reason)`` of the pick. ``stale``: ``inputs`` when the run's network or grid code differs, else
-    ``transformer_cost`` when its comparison left the transformer out of the costs (`chosen_sheet.cost_left_out`).
-    An older pick whose costs cannot be checked is ``unknown`` with ``transformer_cost``, never ``fresh``."""
+    ``transformer_cost`` when its comparison left the transformer out of the costs (`chosen_sheet.cost_left_out`), else
+    ``load_power_factor`` when it counted loads without a reactive demand at power factor 1 (`_sized_at_pf_one`).
+    An older pick that cannot be checked for one of the two is ``unknown`` with that reason, never ``fresh``."""
     from services.compare import chosen_sheet
 
     network, grid_code = _run_pins(project)
@@ -4165,7 +4184,44 @@ def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
     left_out = chosen_sheet.cost_left_out(chosen, lambda name: _saved_link(pdir / NETWORK_FILE, name, ran))
     if left_out is None:
         return chosen_sheet.UNKNOWN, "transformer_cost"
-    return (chosen_sheet.STALE, "transformer_cost") if left_out else (state, None)
+    if left_out:
+        return chosen_sheet.STALE, "transformer_cost"
+    try:
+        if "load_rule" in (chosen.get("row") or {}):
+            return state, None
+        at_one = _sized_at_pf_one(pdir, chosen_sheet.grid_link(chosen), ran)
+    except (AttributeError, TypeError):     # a damaged row, as `cost_left_out` reads one
+        at_one = None
+    if at_one is None:
+        return chosen_sheet.UNKNOWN, "load_power_factor"
+    return (chosen_sheet.STALE, "load_power_factor") if at_one else (state, None)
+
+
+@functools.lru_cache(maxsize=16)
+def _read_sized_at_pf_one(pdir: Path, link: str, _network_sha256: str) -> bool:
+    import pypsa
+
+    from services import load_reactive
+
+    with _netcdf_lock():        # the caller holds it already
+        n = pypsa.Network(pdir / NETWORK_FILE)
+    return bool(load_reactive.solve_tags(n, link, pdir))
+
+
+def _sized_at_pf_one(pdir: Path, link: str | None, network_sha256: str | None) -> bool | None:
+    """Whether a comparison from before LOAD-PF-2 sized the converters with a load of the connection at power factor 1
+    for want of a reactive demand, or left out one on another bus behind it. None when that cannot be read now: another network, or it is being written."""
+    lock = _netcdf_lock()
+    if link is None or network_sha256 is None or not lock.acquire(blocking=False):
+        return None
+    try:
+        if _file_digest(pdir / NETWORK_FILE) != network_sha256:
+            return None
+        return _read_sized_at_pf_one(pdir, link, network_sha256)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):     # as `_saved_link`
+        return None
+    finally:
+        lock.release()
 
 
 def control_settings_sheet(project) -> dict:

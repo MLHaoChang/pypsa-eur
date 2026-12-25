@@ -825,6 +825,7 @@ n = _without_technology(T.BUILDERS["eh_datacenter"]())
 def before(data):
     heads = _heads(data)
     heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
+    heads["Loads"].remove("Power factor of this load")  # LOAD-PF-3: a field added since
     return heads
 print(json.dumps([_h(before(X.template_bytes())),
                   _h(before(X._write(n, None, template=False))),

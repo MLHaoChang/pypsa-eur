@@ -186,7 +186,7 @@ import yaml
 
 from gridspine.ingest.campus import Campus, build_campus
 from gridspine.ingest.harmonic_sources import HARMONIC_RULE, harmonic_units, synchronous_generation  # noqa: F401  (the GUI reads it here)
-from gridspine.ingest.load_pf import stated_demands
+from gridspine.ingest.load_pf import pf_on_loads, refuse_unusable_demand, stated_demands, with_project_pf
 from gridspine.netcdf_lock import netcdf_lock
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads not_built and the *_by_pypsa_name maps through here)
     CampusDraft, campus_hourly, check_connections, draft_campus, is_solved, not_built, period_weightings,
@@ -401,7 +401,10 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     ``units``, ``hours_per_period``."""
     network_path = Path(network_path)
     build_campus(campus)                                   # refuse before writing
+    given = yaml.safe_dump(campus, sort_keys=False)        # what the run is held to: the file as it is stored
     n = load_solved_network(network_path)
+    refuse_unusable_demand(n)
+    campus = with_project_pf(campus, pf_on_loads(n))
     check_connections(n, campus)
     unstated = unstated_connections(n, campus)
     hourly, pcc = campus_hourly(n, campus)
@@ -410,7 +413,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     spans, span_source = period_spans(periods, weightings)
     campus_text = yaml.safe_dump(campus, sort_keys=False)
     manifest = {
-        "campus_sha256": hashlib.sha256(campus_text.encode()).hexdigest(),
+        "campus_sha256": hashlib.sha256(given.encode()).hexdigest(),
         "network_path": str(network_path),
         "network_sha256": _sha256_file(network_path),
         "periods": periods,
