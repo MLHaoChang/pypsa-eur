@@ -91,15 +91,13 @@ def draws_diagram(proj: AuthorizedProject) -> bool | None:
 
 def _of_open_network(proj: AuthorizedProject, read, closed):
     """``read(network)``; ``closed()`` for a project that is not open; None while it is busy, so that the chain's read
-    is never refused for it."""
-    from routers.campus_electrical import _quiet_read
-
+    is never refused for it and never waits (the pages poll it)."""
     ctx = study_chain._resident(proj.name, proj.registry_key)
     if getattr(ctx, "network", None) is None:
         return closed()
     try:
-        return _quiet_read(ctx, lambda n, _tz: read(n))
-    except HTTPException:
+        return study_chain.quiet_read(ctx, lambda: read(ctx.network), wait=False)
+    except study_chain.NetworkBusy:
         return None
 
 
