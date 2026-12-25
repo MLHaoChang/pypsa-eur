@@ -160,4 +160,5 @@ def test_no_merge_drops_a_rule():
         "margin_branch_limits",
         "margin_rings",
         "margin_battery_control",
+        "smoothing_per_period",
     ]
