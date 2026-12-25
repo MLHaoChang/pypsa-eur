@@ -215,6 +215,7 @@ from gridspine.static.campus_flow import (
     held_transformers,
     size_transformers,
     solve_cases,
+    trafo_groups,
 )
 from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
                                               size_compensation, supplier_rating)
@@ -230,7 +231,8 @@ from gridspine.static.campus_ratings import (
     choose_cable,
     choose_switchgear,
     join_flags,
-    thermal_current,
+    bus_thermal_currents,
+    cable_ith_ka,
 )
 from gridspine.static.campus_sc import NO_SUPPLY_ANYWHERE, campus_fault_levels, position_fault_levels
 from gridspine.static.switches import SWITCH_COLUMNS, at_connection_point, switched_over
@@ -257,12 +259,18 @@ CAMPUS_MANIFEST = "campus_manifest.json"
 UNSTATED = "unstated_connections"
 #: The compliance checks whose result rests on how the flow splits over the two links of such a pair.
 SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor", "switch_loading",
-                "cable_loading")
+                "cable_loading", "q_v_droop", "poc_pq_band")
 #: The checks of a fault level, which two links in parallel make higher, never lower.
 SPLIT_FAULT_CHECKS = ("switchgear", "switch_fault_level")
 #: What a result says before the reason (``unstated_reason``): a pass that does not count, and a fail that stays.
 UNJUDGED_NOTE = "Not judged: "
 SPLIT_FAIL_NOTE = "The split of the flow over two links may be the only cause: "
+#: The same on compensation that is bought: as one connection the site can need more or less of it.
+SPLIT_SIZE_NOTE = "Sized for the flow over the links as drawn; the size can go up or down once this is stated: "
+#: The same on a row of a screen that reads impedances and fault levels: a clear that does not count, and the rest.
+SPLIT_BAYS_NOTE = "Bays are counted for the links as drawn; there can be fewer once this is stated: "
+SCREEN_UNJUDGED_NOTE = "Not judged: links that may be one connection count as two"
+SCREEN_SPLIT_NOTE = "Links that may be one connection count as two here, which may be the only cause"
 SPLIT_FAULT_NOTE = "Links that may be one connection count as two here, which gives the higher fault level."
 #: Between the reason and a row's own figures.
 AS_DRAWN = " As drawn: "
@@ -488,9 +496,46 @@ def run_unstated(run_dir) -> dict:
     return unstated_connections(n, _run_campus_spec(run_dir, run_unstated))
 
 
+def _sizing_not_judged(campus, sizing: pd.DataFrame, unstated: dict) -> pd.DataFrame:
+    """The sizing table with no group called adequate that has a transformer
+    of ``unstated`` (``run_unstated``): ``adequate`` is empty and the added
+    ``note`` says why. A group that is too small stays so, with the note; one
+    that is only short of a result (an hour without a solution or without
+    supply) is not. No unit size is recommended for either."""
+    if not unstated or sizing.empty:
+        return sizing
+    out = sizing.assign(adequate=sizing["adequate"].astype(object), note="")
+    for i, group in out["group"].items():
+        pair = {m: unstated[m] for m in trafo_groups(campus)[group] if m in unstated}
+        if pair:
+            fits = not sizing.at[i, "utilisation"] > 1.0 + 1e-9
+            out.at[i, "note"] = f"{UNJUDGED_NOTE if fits else SPLIT_FAIL_NOTE}{unstated_reason(pair)}"
+            out.at[i, "recommended_unit_mva"] = math.nan
+            if fits:
+                out.at[i, "adequate"] = None
+    return out
+
+
 def _unstated_summary(unstated: dict) -> dict:
     """What a stage's summary says of ``run_unstated``: the reason and the first pair's links; {} without a pair."""
     return {UNSTATED: {"reason": unstated_reason(unstated), "links": list(next(iter(unstated.values())))}} if unstated else {}
+
+
+def _unjudged_note(unstated: dict) -> str:
+    """The reason among a screen's notes, which are joined into sentences: without its full stop."""
+    return f"{UNJUDGED_NOTE}{unstated_reason(unstated)}".rstrip(".")
+
+
+def _screen_not_judged(rows: pd.DataFrame) -> pd.DataFrame:
+    """A screen's rows on a run with ``run_unstated``: a "clear" reads "not evaluated", any other verdict
+    stays, each with its note. The figures stay, calculated with the links as drawn."""
+    out, clear = rows.copy(), rows["verdict"] == "clear"
+    said = clear | rows["verdict"].isin(("flag", "check"))
+    out["note"] = out["note"].astype(object)
+    out.loc[said, "note"] = [_join_note(SCREEN_UNJUDGED_NOTE if v != "flag" else SCREEN_SPLIT_NOTE, n)
+                             for v, n in zip(out.loc[said, "verdict"], out.loc[said, "note"])]
+    out.loc[clear, "verdict"] = "not evaluated"
+    return out
 
 
 def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
@@ -527,6 +572,62 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
                 out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why}" + (f"{AS_DRAWN}{said}" if said else "")
     out.loc[judged, both] = out.loc[judged, both].replace("pass", "unknown")
     return out
+
+
+def _reactive_not_judged(run_dir, out: dict) -> None:
+    """The investment's reactive need under the same rule (``out`` is
+    changed): "not needed" is a pass and becomes an open need with the
+    reason; what is bought stays, with the reason added. What stays
+    unresolved, and a load flow that does not solve, says that the split may
+    be the cause."""
+    unstated = run_unstated(run_dir)
+    if not unstated:
+        return
+    table, why = out["investment"], unstated_reason(unstated)
+    of = table["need"] == "reactive"
+    idle, bought = of & (table["status"] == "not_needed"), of & (table["status"] == "chosen")
+    if idle.any():
+        table.loc[idle, ["status", "reason"]] = ["unresolved", f"{UNJUDGED_NOTE}{why}"]
+        out["unresolved"] = [*out["unresolved"], {"need": "reactive", "reason": f"{UNJUDGED_NOTE}{why}"}]
+    table.loc[bought, "reason"] = [_join_note(f"{SPLIT_SIZE_NOTE}{why}", r) for r in table.loc[bought, "reason"]]
+    open_ = table["need"].isin(_SPLIT_NEEDS) & (table["status"] == "unresolved") & ~idle
+    table.loc[open_, "reason"] = [_split_cause(r, why) for r in table.loc[open_, "reason"]]
+    out["unresolved"] = [{**u, "reason": _split_cause(u["reason"], why)} if u["need"] in _SPLIT_NEEDS else u
+                         for u in out["unresolved"]]
+
+
+#: The needs that rest on the voltages and the reactive power of the whole campus.
+_SPLIT_NEEDS = ("reactive", "load flow")
+
+
+def _split_cause(reason, why: str) -> str:
+    """An unresolved ``reason`` with the open question before the parts it can cause: the PCC voltage is the grid's
+    own, and a reason that already carries the question is left as it is."""
+    parts = reason.split(" | ")
+    grid = [p for p in parts if p.startswith("pcc_voltage:")]
+    rest = " | ".join(p for p in parts if p not in grid)
+    if not rest or why in rest:
+        return reason
+    return " | ".join([*grid, _join_note(f"{SPLIT_FAIL_NOTE}{why}", rest)])
+
+
+def split_buses(spec: dict, unstated: dict) -> set:
+    """The buses at the ends of the elements of ``unstated`` (``run_unstated``) in a campus file's ``campus``:
+    each has a switchgear bay for every link as drawn."""
+    ends = ("hv_bus", "lv_bus", "from_bus", "to_bus")
+    return {str(e[k]) for section in ("transformers", "cables") for eid, e in (spec.get(section) or {}).items()
+            if str(eid) in unstated for k in ends if k in e}
+
+
+def _bays_as_drawn(run_dir, table: pd.DataFrame) -> None:
+    """The switchgear bought at the ends of a connection that is not stated says that its bays count both links
+    (``table`` is changed). The rating stays: it is chosen for the fault level, which is the higher side as drawn."""
+    unstated = run_unstated(run_dir)
+    if unstated:
+        at = {f"switchgear {b}" for b in split_buses(_run_campus_spec(run_dir)["campus"], unstated)}
+        bought = table["need"].isin(at) & (table["status"] == "chosen")
+        table.loc[bought, "reason"] = [_join_note(f"{SPLIT_BAYS_NOTE}{unstated_reason(unstated)}", r)
+                                       for r in table.loc[bought, "reason"]]
 
 
 def _require(run_dir: Path, name: str) -> Path:
@@ -1262,12 +1363,14 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             _write_text_atomic(run_dir / name, table().to_csv(index=False))
         else:
             (run_dir / name).unlink(missing_ok=True)
-    _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / REACTIVE_CSV, q.to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))
     _write_text_atomic(run_dir / REQUIREMENT_JSON, json.dumps(requirement, indent=2))
     _write_text_atomic(run_dir / SHORT_CIRCUIT_CSV, short_circuit.to_csv(index=False))
-    compliance = _compliance_not_judged(run_dir, compliance)
+    if run_unstated(run_dir):
+        compliance = _compliance_not_judged(run_dir, compliance)
+        sizing = _sizing_not_judged(campus, sizing, run_unstated(run_dir))
+    _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
     # the IBR capability, and the requirements no steady-state check can show.
@@ -1307,13 +1410,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
-    ith: dict[str, float] = {}   # per bus, the largest Ith over the clearing time; a bus with none is absent
-    for r in short_circuit.itertuples(index=False):
-        ikss, ip = pd.to_numeric(pd.Series([r.ikss_max_ka, r.ip_max_ka]), errors="coerce")
-        if not (math.isfinite(ikss) and math.isfinite(ip)):
-            continue                                # not evaluated there: never 0, never nan-poisoned
-        x = thermal_current(float(ikss), float(ip), f_hz, cables.t_clear_s, switchgear.n)
-        ith[str(r.bus)] = max(x, ith.get(str(r.bus), x))
+    ith = bus_thermal_currents(short_circuit, f_hz, cables.t_clear_s, switchgear.n)
     names = net.bus["name"].astype(str)
     # with switches: fault levels of some positions only, and hours that a cut-off board leaves without a current
     some_positions = some_hours = None
@@ -1336,8 +1433,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
                                                              else "no load flow reached this cable"), "flag": "not_rated"})
             continue
         top = mine.loc[mine["i_ka"].idxmax()]
-        # the larger end governs; either end unknown leaves the withstand not evaluated
-        ith_ka = max(ith[fb], ith[tb]) if fb in ith and tb in ith else math.nan
+        ith_ka = cable_ith_ka(ith, fb, tb)
         c = choose_cable(lib, vn_kv=row["vn_kv"], length_km=row["length_km"], i_ka=float(top.i_ka), ith_ka=ith_ka,
                          margin=criteria.margin, a=cables, f_hz=f_hz)
         flag = ("no_library_cable" if c["chosen_id"] is None
@@ -1374,13 +1470,15 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
 def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
                   pf: float | None = None, profile_dirs=(), pcc_switchgear: bool = True,
                   method: str = "least_cost", progress=None, should_stop=None,
-                  parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus") -> dict:
+                  parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus",
+                  cables: CableAssumptions = CableAssumptions()) -> dict:
     """Least-cost electrical assets for a ranked run, AC-checked (module
     docstring). ``library`` is a path, or None for the shipped library;
     ``profile`` may be a project profile in ``profile_dirs``, as for
     ``size_campus``. ``pcc_switchgear`` False leaves the PCC's switchgear to
     the grid operator (``select_assets``); the choice is written with the
-    results.
+    results. ``cables`` are the assumptions of ``rate_campus``: a bought cable
+    passes the same checks.
     Writes the investment files and returns ``{"investment", "cost",
     "compliance", "history", "dispatch", "spec", "unresolved", "scope"}``.
 
@@ -1417,12 +1515,18 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     choose = select_assets_milp if method == "milp" else select_assets
     hooks = {"progress": progress, "should_stop": should_stop} if method == "milp" else {}
     manifest = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text())
+    # YAML reads the name ``1:`` as a number; every table of the study has names as text
+    spec["campus"].update({k: {str(name): e for name, e in spec["campus"][k].items()}
+                           for k in ("buses", "transformers", "cables", "units") if spec["campus"].get(k)})
     out = choose(spec, hourly, selection, lib, req, grid_code, criteria,
-                 pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
+                 pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control, cables=cables,
                  period_years=manifest.get("period_weightings"), hours_of_run=len(pcc[["period", "hour"]].drop_duplicates()),
+                 not_judged={eid: f"{UNJUDGED_NOTE}{unstated_reason({eid: pair})}" for eid, pair in run_unstated(run_dir).items()},
                  **hooks)
     build_campus(out["spec"])                                # the invested file must build before it is written
     out["compliance"] = _compliance_not_judged(run_dir, out["compliance"])
+    _reactive_not_judged(run_dir, out)
+    _bays_as_drawn(run_dir, out["investment"])
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
@@ -1859,7 +1963,9 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     The orders that count are 6k +- 1 and every order a harmonic source's
     spectrum injects (vendor or demo default, as the harmonic screen takes
     them), read from the project network, which must be unchanged since the
-    run was prepared. Returns the ``ScanStudy``."""
+    run was prepared. While two links may be one connection (``run_unstated``)
+    no resonance reads "clear" (``_screen_not_judged``) and the notes say why.
+    Returns the ``ScanStudy``."""
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
 
@@ -1883,6 +1989,10 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
                      "orders and the known spectra only")
     study = hs.impedance_scan(campus.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
                               limit_h=limit, limit_assumed=not_code, notes=notes)
+    unstated = run_unstated(run_dir)
+    if unstated:
+        study = dataclasses.replace(study, resonance=_screen_not_judged(study.resonance),
+                                    notes=[_unjudged_note(unstated), *study.notes])
     for name, df in ((HARMONIC_SCAN_CSV, study.scan), (HARMONIC_ENVELOPE_CSV, study.envelope),
                      (HARMONIC_RESONANCE_CSV, study.resonance)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
@@ -1980,11 +2090,12 @@ def _filter_site(run_dir, profile, profile_dirs):
             notes.append(f"no transformer from {poc} to {mv} is in service, so no filter is tried at {mv}")
         else:
             buses.append((mv, int(hit[0]), float(net.bus.at[int(hit[0]), "vn_kv"]), z_tr))
-    background = load_background(run_dir)
+    background, unstated = load_background(run_dir), run_unstated(run_dir)
     site = hf.Site(units=harmonic_units(n, poc, ups=_ups_names(spec)), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
                    vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,
                    basis=(hf.EACH_LEVEL, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
                    background_pct=dict(background["orders_pct"]) if background else {},
+                   not_judged=_unjudged_note(unstated) if unstated else "",
                    generation=synchronous_generation(n), sk_max_mva=_stated_sk_max(pcc),
                    sk_min_stated=_is_stated(pcc["sk_min_mva"]),
                    limits=hm.limits_from_profile(code)[0])
@@ -2172,6 +2283,8 @@ class SstiScreens:
     #: DC study-chain 08: one band per torsional mode with its power-oscillation limit (``ssti_uif.band_limits``);
     #: empty when the campus gives no torsional modes.
     bands: list = dataclasses.field(default_factory=list)
+    #: ``_unstated_summary``: why no row reads clear; {} when every connection is stated.
+    unstated: dict = dataclasses.field(default_factory=dict)
 
 
 def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) -> SstiScreens:
@@ -2201,6 +2314,11 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     band (``subsync_scan.out_of_band_note``) is never judged by the scan: every
     series row and the screen's notes name it, and no series row reads
     ``clear`` while one is given (GC-08d).
+
+    While two links may be one connection (``run_unstated``) both screens rest
+    on a grid that may be drawn too strong: no row and no verdict reads
+    ``clear`` (``_screen_not_judged``), a series row left so shows no margin,
+    no torsional band gets a limit, and ``unstated`` says why.
     Screening only: the binding answer is the EMT study."""
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import series_caps as SC
@@ -2245,6 +2363,18 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
                 for b, _ in studies[1:] if name[b] not in crossed for v, n in [no_resonance(b)] for case in cases]
     if far_rows:
         resonance = pd.concat([resonance, pd.DataFrame(far_rows)], ignore_index=True)
+    unstated, band_rows = run_unstated(run_dir), uif.rows
+    if unstated:
+        was_clear = resonance["verdict"] == "clear"
+        resonance = _screen_not_judged(resonance)
+        resonance.loc[was_clear, "margin_hz"] = math.nan        # not judged, so no margin shown for it, as in _mode_coverage
+        worst = {k: "not evaluated" if getattr(uif, k) == "clear" else getattr(uif, k)
+                 for k in ("verdict", "island_verdict")}
+        uif = dataclasses.replace(uif, rows=_screen_not_judged(uif.rows), notes=[_unjudged_note(unstated), *uif.notes], **worst)
+        band_rows = uif.rows.assign(verdict="not evaluated")
+    bands = _bands(su, band_rows, modes, clearance, c_cited, code, resonance)
+    if unstated:
+        bands = [{**b, "not_judged": _unjudged_note(unstated)} for b in bands]
     sub = ss.SubsyncStudy(scan=scan, resonance=resonance, notes=studies[0][1].notes)
     series = sub.resonance[sub.resonance["kind"] == ss.SERIES]["verdict"]
     verdict = next(v for v in SUBSYNC_VERDICT_ORDER if v in set(series)) if len(series) else "not evaluated"
@@ -2253,8 +2383,7 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     return SstiScreens(uif=uif, subsync=sub, subsync_verdict=verdict,
                        threshold=su.DEFAULT_THRESHOLD if threshold is None else threshold, uif_threshold=t_cited,
                        clearance_hz=ss.DEFAULT_CLEARANCE_HZ if clearance is None else clearance,
-                       subsync_clearance=c_cited, bands=_bands(su, uif.rows, modes, clearance, c_cited, code,
-                                                               sub.resonance))
+                       subsync_clearance=c_cited, bands=bands, unstated=_unstated_summary(unstated))
 
 
 def _bands(su, rows, modes, clearance, c_cited, code, resonance) -> list:
@@ -2393,7 +2522,11 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
     without a load flow solution (``_imports``), at the max-import
     hour's lagging power factor; the source EMF is the lowest converged PCC
     voltage of the period when below 1.0 pu. ``profile`` is accepted with the
-    other screens' signature; the limits are the readiness rows'."""
+    other screens' signature; the limits are the readiness rows'.
+
+    The power factor and the voltage come from the load flow, so while two
+    links may be one connection the summary has ``unstated_connections``
+    (``_unstated_summary``) and a margin above its limit is not a pass."""
     from gridspine.static.island_sc_seq import c_factor
     from gridspine.static.voltage_stability import (
         SCREENING_BASIS,
@@ -2460,8 +2593,11 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
               "expansion's import in hours without a load flow solution; "
               "power factor from the max-import hour (lagging), else the default",
               "source EMF: 1.0 pu, or the period's lowest converged PCC voltage when lower"]
+    unstated = run_unstated(run_dir)
+    if unstated:
+        notes.insert(0, _unjudged_note(unstated))
     return {"ledger": ledger, "notes": notes, "basis": SCREENING_BASIS, "sk_min_mva": sk, "rx_min": rx,
-            "c": c, "vn_kv": vn}
+            "c": c, "vn_kv": vn, **_unstated_summary(unstated)}
 
 
 def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) -> dict:
@@ -2472,7 +2608,9 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
     equivalents (``campus_voltage_control_lf.csv``), and the scorecard rows
     (``campus_voltage_control.csv``). A setting the profile does not state
     makes its row "unknown"; a normally open tie or a PCC without S_k''
-    leaves the droop unrun, with the reason in its row."""
+    leaves the droop unrun, with the reason in its row. While two links may
+    be one connection (``run_unstated``) no row and no point of the chart
+    reads "pass" (``_compliance_not_judged``)."""
     import copy
 
     from gridspine.static.voltage_control import (
@@ -2518,11 +2656,16 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
                  f"{C_BRACKET_NOTE}")
     if float(eg["s_sc_max_mva"]) == float(eg["s_sc_min_mva"]):
         grid_note += ": no separate S_k''max entered, so the strong grid differs from the weak one only by c"
-    card = scorecard_rows(code, chart, outcomes, why, grid_note=grid_note)
+    card = _compliance_not_judged(run_dir, scorecard_rows(code, chart, outcomes, why, grid_note=grid_note))
     words = _chosen_hours_only(run_dir, outcomes[["period", "hour"]]) if len(outcomes) else ""
     if words:
         droop = card["check"] == "q_v_droop"
         card.loc[droop, "detail"] = card.loc[droop, "detail"] + f". {words}"
+    unstated = run_unstated(run_dir)
+    if unstated:
+        passed = chart["status"] == "pass"
+        chart.loc[passed, "detail"] = [f"{_unjudged_note(unstated)}. {d}" for d in chart.loc[passed, "detail"].fillna("")]
+        chart.loc[passed, "status"] = "unknown"
     _write_text_atomic(run_dir / POC_PQ_CSV, with_basis(chart, campus.net).to_csv(index=False))  # LG-05 (GK A R3)
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_LF_CSV, with_basis(outcomes, campus.net).to_csv(index=False))
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_CSV, card.to_csv(index=False))
@@ -2543,11 +2686,15 @@ IBR_KINDS = ("pv", "wind", "fuel_cell", "bess", "ups")
 #: Per-case verdicts in ``campus_planning.csv``.
 PLANNING_CASE_FAIL, PLANNING_CASE_PASS = "fail", "pass"
 #: A case that would pass on a campus with two links that may be one
-#: connection (``run_unstated``): neither a pass nor a fail.
+#: connection (``run_unstated``), and every case of a normally open
+#: connection: neither a pass nor a fail.
 PLANNING_CASE_NOT_JUDGED = "not_judged"
 #: Summary verdicts: "not_evaluated" when nothing was screened, and
 #: "incomplete" when a contingency was left out or not judged; neither is a pass.
 PLANNING_VERDICTS = ("pass", "fail", "incomplete", "not_evaluated")
+#: Why no case of a campus whose connection is normally open is judged (``pcc.tie_normally_open``).
+OPEN_TIE_PLANNING = ("the connection to the grid is normally open, and the outage check does not run on the island "
+                     "load flow yet.")
 NO_EMERGENCY_NOTE = "Judged on normal ratings: no emergency rating given"
 UNIT_Q_NOTE = ("converter Q held at 0 (unity power factor), as in the campus load flow: "
                "the campus spec gives no unit Q; load Q from each load's power factor")
@@ -2665,7 +2812,13 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     in every case: a case that would pass reads "not_judged" with the reason
     in its note (their count is the summary's ``not_judged``), a fail stays a
     fail with the reason added, and the summary's ``unstated_connections``
-    holds the ``reason`` and the first pair's ``links``."""
+    holds the ``reason`` and the first pair's ``links``.
+
+    A campus whose connection is normally open (``pcc.tie_normally_open``)
+    does not run on the load flow this screens: its cases are listed, each
+    "not_judged" and without a result, nothing is solved, and the summary's
+    ``not_judged_reason`` says why, also with no case to list. The verdict is
+    then "incomplete", or "not_evaluated" without a case."""
     from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.static.contingency import BaseCaseNotConverged
     from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
@@ -2677,6 +2830,7 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     unstated = run_unstated(run_dir)
     why = unstated_reason(unstated) if unstated else ""
     campus = load_run_campus(run_dir)
+    open_tie = campus.tie_normally_open
     hourly, _ = campus_tables(run_dir)
     if isinstance(contingencies, Path):
         contingencies = read_contingency_list(contingencies, campus.net)
@@ -2692,6 +2846,10 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     emergency = False
     lf_pcc, model = pd.read_csv(_require(run_dir, LF_PCC_CSV)), campus_tables(run_dir)[1]
     for period, hours in _gc03_hours(run_dir, periods).items():
+        if isinstance(hours, str) and open_tie:
+            notes.append(f"The load flow with the connection closed found no solution in period {period}; "
+                         "the site does not run that way.")
+            continue
         if left := _unsolved_note(_imports(lf_pcc, model, period)):
             notes.append(f"period {period}: {left}")
         if isinstance(hours, str):
@@ -2714,6 +2872,11 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
             if cset_h is None or len(cset_h) == 0:
                 notes.append(f"period {period} hour {hour}: no contingency to screen")
                 unscreened.append(f"period {period} hour {hour}")
+                continue
+            if open_tie:
+                rows.append(cset_h[["contingency_id", "kind"]].assign(
+                    period=period, hour_kind=which, hour=hour, verdict=PLANNING_CASE_NOT_JUDGED,
+                    note=UNJUDGED_NOTE + OPEN_TIE_PLANNING))
                 continue
             try:
                 res, _report = screen_planning(net, cset_h, dispatch, loads, hour, registry, profile=grid_code)
@@ -2748,12 +2911,13 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         verdict = "incomplete"
     else:
         verdict = "pass"
-    if not emergency:
-        notes.append(NO_EMERGENCY_NOTE)
-    notes.append(UNIT_Q_NOTE)
-    words = _chosen_hours_only(run_dir, table[["period", "hour"]])
-    if words:
-        notes.append(words)
+    if not open_tie:                          # what the figures rest on: an open connection has none
+        if not emergency:
+            notes.append(NO_EMERGENCY_NOTE)
+        notes.append(UNIT_Q_NOTE)
+        words = _chosen_hours_only(run_dir, table[["period", "hour"]])
+        if words:
+            notes.append(words)
     label = ("TSO list" + (f" {source}" if source else "")) if imported else "campus N-1 (branches and units)"
     out = {"verdict": verdict, "cases": cases, "failures": failures, "excluded": excluded,
            "not_converged": not_converged, "unscreened": unscreened, "source": label,
@@ -2762,6 +2926,8 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         out["unmatched"] = unmatched
     if why:
         out.update({"not_judged": not_judged, **_unstated_summary(unstated)})
+    if open_tie:
+        out.update({"not_judged": not_judged, "not_judged_reason": OPEN_TIE_PLANNING})
     return out
 
 

@@ -627,7 +627,11 @@ SOLVES = {
     (
         "services/solver/myopic.py",
         "_run_myopic_foresight",
-    ): 3,  # the same extra_fn, per period and operational step
+    ): 2,  # the same extra_fn, per period and operational step
+    (
+        "services/solver/myopic.py",
+        "secured_solve",
+    ): 1,  # the same extra_fn, a period with its outages
     (
         "services/solver/myopic.py",
         "_solve_once",
