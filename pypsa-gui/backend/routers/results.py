@@ -3481,7 +3481,7 @@ def get_investment_case_export():
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", project or report.case_id)[:40]
     # Same helper as the other download routes (test_download_headers forbids interpolating).
     return Response(
-        content=build_workbook(report, project=project),
+        content=build_workbook(report, project=project, state=get_investment_case()["report"]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
 
@@ -4319,6 +4319,8 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
         n = study["network"]
         if kept is None:
             study_solve.note_study_read()  # the workbook exports the study's solve (te 58)
+    from services.provenance_graph.runs import ISLAND_UNRECORDED, read
+
     latest = _workbook_run(user)
     if run_id is not None:
         _refuse_other_run(run_id, latest, user)
@@ -4328,6 +4330,7 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     if not freshness.get("results_current") and not stored:
         message = (WORKBOOK_RULES_CHANGED_MESSAGE if freshness.get("only_rules_changed")
                    else WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")
+                   else f"Out of date: {ISLAND_UNRECORDED}.{_LAST_RUN_AS_IT_IS}" if read(cached=True).island_unrecorded
                    else WORKBOOK_UNCONFIRMED_MESSAGE)
         # `stored_export`: the one stale refusal `stored=true` lifts, so the picker offers the stored run
         # (reports 09); the in-flight, kept-run and past-run refusals stand with stored=true too.
