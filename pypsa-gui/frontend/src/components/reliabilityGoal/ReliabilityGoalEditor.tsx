@@ -127,7 +127,7 @@ export function ReliabilityGoalEditor({
         ? <SharedValue mode={mode} label={label.target_lole_h} row={SHARED_SHORTFALL}
             value={shown('target_lole_h') ? `${shown('target_lole_h')} h a year` : 'No limit set'}
             testId={guided ? 'hub-goal-lole-shared' : 'solver-goal-lole-shared'}>
-            {lole && <LoleChip testId={guided ? 'hub-goal-lole' : 'solver-goal-lole'} standing={lole} />}
+            {lole && <LoleChip testId={guided ? 'hub-goal-lole' : 'solver-goal-lole'} standing={lole} field={false} />}
           </SharedValue>
         : guided
         ? <GoalInput testId="hub-goal-lole" {...common('target_lole_h')} />
@@ -176,7 +176,8 @@ function useLoleStanding(goal: ReliabilityGoal | null, edits: GoalEdits): LoleSt
   return assumed === null ? null : { typed: false, from: 'site_type', value: assumed, kept }
 }
 
-function LoleChip({ testId, standing }: { testId: string; standing: LoleStanding }) {
+/** `field`: the value is typed right above, so the chip says how. */
+function LoleChip({ testId, standing, field = true }: { testId: string; standing: LoleStanding; field?: boolean }) {
   const typed = standing.typed
   return (
     <span className="flex flex-col gap-0.5 text-[10px]">
@@ -184,10 +185,10 @@ function LoleChip({ testId, standing }: { testId: string; standing: LoleStanding
         confirmed={!standing.typed && standing.kept}
         source={standing.typed ? null : standing.from === 'template' ? 'Project template' : 'Site type'}
         note={standing.typed ? null : `${standing.value} h/yr`} />
-      <span data-testid={`${testId}-key`} className="text-muted">
+      {field && <span data-testid={`${testId}-key`} className="text-muted">
         {standing.typed ? GOAL_KEY_TYPED : standing.kept ? GOAL_KEY_KEPT
           : standing.from === 'template' ? GOAL_KEY_TEMPLATE : GOAL_KEY_SITE_TYPE}
-      </span>
+      </span>}
     </span>
   )
 }

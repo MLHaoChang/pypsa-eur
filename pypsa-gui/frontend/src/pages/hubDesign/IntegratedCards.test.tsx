@@ -152,6 +152,13 @@ describe('a value of both goals', () => {
     expect((await screen.findByTestId(`${id}-co2-shared`)).textContent).toContain('No limit ·')
   })
 
+  it('says where an assumed value comes from, not to type one where there is no field', async () => {
+    show(<ReliabilityGoalEditor mode="guided" goal={goal({ target_lole_h: [3, 'template'] })} edits={{}} onChange={vi.fn()} co2Limit={null} />)
+    const line = await screen.findByTestId('hub-goal-lole-shared')
+    expect(line.textContent).toContain('Assumed')
+    expect(line.textContent).not.toContain('Type a value')
+  })
+
   it('stays a field while the other goal cannot be read, and for a value handed over but not saved', async () => {
     editor('guided', { target_lole_h: '5' })
     await screen.findByTestId('hub-goal-co2-shared')

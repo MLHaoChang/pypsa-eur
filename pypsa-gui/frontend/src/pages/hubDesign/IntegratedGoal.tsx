@@ -220,7 +220,7 @@ export function IntegratedGoalView({ page, mode, edits = {}, edit = () => {}, di
     return (
       <Locked.Provider value={disabled}><div className="flex min-w-0 flex-col gap-3" data-testid="integrated-goal">
         {sentence}
-        <div className="grid items-start gap-3 lg:grid-cols-2">
+        <div className="grid items-start gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))]">
           <div className="flex min-w-0 flex-col gap-3">{cost}{reliability}</div>
           <div className="flex min-w-0 flex-col gap-3">{sustainability}{limits}</div>
         </div>
