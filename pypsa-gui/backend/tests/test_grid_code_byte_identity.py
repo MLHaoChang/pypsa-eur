@@ -27,15 +27,16 @@ def _digests(project, last_run):
         )
     card = G.grid_readiness_for(project, source="saved")
     payload = chapters.grid_readiness_payload(card)
+    settings = ce._settings(
+        {"k": 1}, ce.profiles(project), *([project] if _takes_project() else [])
+    )
+    # E2-10 added the usable cable current; every other setting is still master's, byte for byte.
+    assert settings.pop("cable_derating") == 0.8
     return {
         # Coherence 07 added the card's one `count`; every other key is still master's, byte for byte.
         "scorecard": _sha({k: v for k, v in card.items() if k != "count"}),
         "chapter": _sha(payload),
-        "settings": _sha(
-            ce._settings(
-                {"k": 1}, ce.profiles(project), *([project] if _takes_project() else [])
-            )
-        ),
+        "settings": _sha(settings),
     }
 
 
@@ -48,7 +49,7 @@ def _takes_project() -> bool:
 MASTER = {
     None: {
         # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3198 (E6-03: the two distortion rows read all of the site's equipment, not the drives and heaters alone)
-        "scorecard": "4f632a7128dfcddeec348f726b7a72400d37316abc318601a9bc622dd1517ac9",
+        "scorecard": "da58459d156c3e98d03592fc31ea1c9aa18f0069cacfd265351166d50f2f4a5c",
         # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code); and #2889 (DC40C-RAMP: with no ledger row the PoC ramp is the PQ profile's 30 MW/min, not 10 % of the connection); and #3198 (E6-03: the two distortion rows read all of the site's equipment, not the drives and heaters alone)
         "chapter": "9ccd362630fbdd1cd1fb4f6760f2b750525c6bb57e8d830de739e22a802e2491",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",

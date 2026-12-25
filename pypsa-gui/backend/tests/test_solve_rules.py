@@ -129,3 +129,34 @@ def test_the_flow_says_whether_a_rule_alone_made_the_run_out_of_date(
     # An edit is a cause of its own.
     _put(client, "generators", "g", marginal_cost=25.0)
     assert rules_only() == ("stale", None)
+
+
+def test_no_merge_drops_a_rule():
+    """Several branches add a line to the table. A new rule adds its name here."""
+    assert list(R.RULES) == [
+        "budget_single_period",
+        "budget_counts_additions",
+        "limits_per_period",
+        "power_flow_with_stages",
+        "n1_with_stages",
+        "whole_numbers_without_presolve",
+        "ramp_start_stop",
+        "module_units",
+        "candidate_start",
+        "ramp_limit_on_its_own_asset",
+        "always_on_before_a_window",
+        "clean_energy_converter",
+        "co2_hourly_efficiency",
+        "constant_load_growth",
+        "schedule_on_sized_link",
+        "electric_by_bus",
+        "converter_period_weights",
+        "stopped_solve_needs_a_valid_plan",
+        "battery_wear",
+        "shut_branch_opens_its_ring",
+        "sized_line_gets_its_impedance",
+        "line_losses_leave_the_rating",
+        "margin_counts_reach",
+        "margin_branch_limits",
+        "margin_rings",
+    ]

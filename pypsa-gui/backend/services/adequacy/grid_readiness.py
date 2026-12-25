@@ -1639,6 +1639,38 @@ def judge_bounded(periods: list[tuple], limit: float, rule: dict) -> tuple[str, 
     raise ValueError("no period to judge")
 
 
+#: What a screening row says before the reason, when it stays below its limit on links that may be one connection.
+SPLIT_SCREEN_NOTE = "Links that may be one connection count as two here, which may be the only cause: "
+
+#: What the run writes on a screen it did not evaluate for that reason (``campus_study.SCREEN_UNJUDGED_NOTE``).
+SPLIT_SCREEN_OPEN = "links that may be one connection count as two"
+
+
+def _links_not_stated(rows: list[dict], ce, run: pathlib.Path, meta: dict) -> list[dict]:
+    """The rows of a screen on a run that does not say whether two links are one connection (``meta``'s
+    ``unstated_connections``, or a run from before it was recorded): a pass reads unknown without its value, a
+    row over its limit stays, each with the reason and the way to the field that settles it."""
+    said = meta.get("unstated_connections")
+    said = said if isinstance(said, dict) else {}
+    why = said.get("reason")
+    if not why and any(r["verdict"] == "pass" for r in rows) and ce.unstated_not_recorded(run):
+        why = ce.UNSTATED_NOT_RECORDED
+    links = said.get("links")
+    for row in rows if why else ():
+        if row["verdict"] == "pass":
+            row.update(verdict="unknown", project_value=None, note=f"Not judged: {why}")
+            row.pop("project_value_is_lower_bound", None)
+        elif row["verdict"] in ("warn", "fail"):
+            row["note"] = f"{SPLIT_SCREEN_NOTE}{why} {row['note']}"
+        elif SPLIT_SCREEN_OPEN in row["note"]:           # the run already kept its "clear" from counting
+            row["note"] = f"Not judged: {why}"
+        else:
+            continue
+        if links:
+            row["target"] = _target("connection", "Link", str(links[0]), "physical_connection")
+    return rows
+
+
 def _vs_rows(inp: _Inputs) -> list[dict]:
     """The P–V and Q–V margins at the PoC (study harness issue 18, ``campus_study.voltage_stability_campus``),
     worst over the campus run's periods, each against its least margin: screening, so below warns."""
@@ -1703,7 +1735,7 @@ def _vs_rows(inp: _Inputs) -> list[dict]:
         row["project_value_is_lower_bound"] = bound
         row["period"] = period
         rows.append(row)
-    return rows
+    return _links_not_stated(rows, ce, run, _read_json(run / ce.VOLTAGE_STABILITY_META) or {})
 
 
 # ── the SSTI and sub-synchronous screens (grid-compliance GC-08, TRGC 19, 20) ──
@@ -2318,8 +2350,11 @@ def _ssti_judged(inp: _Inputs, read: dict) -> list[dict]:
         return _row(rid, _SSTI_REQ[rid], project_value=None, verdict="unknown",
                     note=_ssti_say(SSTI_RECORD_UNREADABLE), **common)
 
-    case = grid_case(inp)
-    uif = (_uif_row(inp, meta["uif"], read["uif"], common, case) if ssti_record(meta, "uif") is not None
+    case, (ce, run) = grid_case(inp), _gc03_run(inp)
+    screen = ssti_record(meta, "uif")
+    if screen is not None and isinstance(meta.get("unstated_connections"), dict):
+        screen = _uif_as_drawn(screen, read["uif"])
+    uif = (_uif_row(inp, screen, read["uif"], common, case) if ssti_record(meta, "uif") is not None
            else unreadable(SSTI_UIF))
     # an islanded project the run did not screen islanded: its grid rows count an infeed the island lacks
     if uif["verdict"] in ("pass", "warn") and uif_islanded(read["uif"], case) == "unscreened":
@@ -2329,7 +2364,21 @@ def _ssti_judged(inp: _Inputs, read: dict) -> list[dict]:
            if ssti_record(meta, "subsync") is not None else unreadable(SUBSYNC_SR))
     ssci = _row(SSCI, _SSTI_REQ[SSCI], project_value=None, verdict="unknown",
                 note=_ssti_say(SSCI_REASON), **common)
-    return [uif, sub, ssci]
+    return [*_links_not_stated([uif, sub], ce, run, meta), ssci]
+
+
+def _uif_as_drawn(screen: dict, table) -> dict:
+    """The run's UIF record with the verdicts its own figures give, where links that may be one connection kept
+    a clear from counting (``campus_study.ssti_screens_campus``): the row is then read as on any other run, so a
+    flag of one state is not lost behind the other, and ``_links_not_stated`` turns a pass into unknown."""
+    limit = _finite_number(screen.get("threshold"))
+    unfed = table is not None and "uif" in table and bool(table.loc[uif_island(table), "uif"].isna().any())
+    out = dict(screen)
+    for verdict, worst, blank in (("verdict", "worst_uif", False), ("island_verdict", "island_worst_uif", unfed)):
+        value = _finite_number(screen.get(worst))
+        if screen.get(verdict) == "not evaluated" and not blank and None not in (limit, value) and value <= limit:
+            out[verdict] = "clear"
+    return out
 
 
 def readiness_fact(card: dict, row_id: str):
@@ -2832,6 +2881,10 @@ def _lole_row(inp: _Inputs) -> dict:
     if payload.get("maintenance_note"):
         # DC chain 72 2b: nor its stored maintenance windows.
         why += f"; {payload['maintenance_note']}"
+    from services.adequacy.grid_connection import stored_notes
+
+    if notes := stored_notes(payload.get("batteries")):
+        why += "; " + " ".join(notes)
     # DC COH 03: a horizon summed from snapshot weights carries float noise
     # (4.000000000000004); it is a count of years, read as one.
     years = round(years, 6)
