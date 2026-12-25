@@ -40,11 +40,20 @@ def case(site, session_ctx):  # noqa: F811
     return made
 
 
+UNJUDGED = SR.NO_VERDICT.format(project="3")
+
+
 @pytest.fixture
 def study(monkeypatch, case):
     """Runs one study with a set verdict; ``during`` happens while it runs."""
     told = types.SimpleNamespace(
-        verdict="pass", lole=1.0, goal=3.0, during=None, studied=None, status=None
+        verdict="pass",
+        lole=1.0,
+        goal=3.0,
+        judged=True,
+        during=None,
+        studied=None,
+        status=None,
     )
 
     def engine(n, pack, cfg, *, lock, on_copy_locked, on_sidecars, on_private_copy, source_ctx, stop_event, store, **_):  # fmt: skip
@@ -71,7 +80,11 @@ def study(monkeypatch, case):
             "lole_h_per_year": told.lole,
         }
         return {
-            "sections": {"certification": {"status": "ok", "payload": cert}},
+            "sections": {
+                "certification": {"status": "ok", "payload": cert}
+                if told.judged
+                else {"status": "not_established", "payload": None}
+            },
             "input_stamp": stamp,
         }
 
@@ -79,7 +92,14 @@ def study(monkeypatch, case):
 
     def run(**set_):
         vars(told).update(
-            {"verdict": "pass", "during": None, "studied": None, "status": None} | set_
+            {
+                "verdict": "pass",
+                "judged": True,
+                "during": None,
+                "studied": None,
+                "status": None,
+            }
+            | set_
         )
         started = case.client.post("/api/results/eh_study", json={})
         assert started.status_code == 200, started.text
@@ -274,10 +294,11 @@ def _no_diagram(case, _study):
     [
         (_no_optimisation, {}, SR.NO_OPTIMISATION),
         (None, {"goal": 7.0}, "a goal of 7 h a year"),
-        (None, {"goal": None}, SR.NO_GOAL),
+        (None, {"goal": None}, UNJUDGED),
+        (None, {"judged": False}, UNJUDGED),
         (None, {"status": "error"}, SR.FAILED),
     ],
-    ids=["no optimisation", "other goal", "no goal", "failed"],
+    ids=["no optimisation", "other goal", "no goal judged", "no certificate", "failed"],
 )
 def test_a_study_that_cannot_mark_it_says_so_and_the_last_record_does_not_speak(
     case, study, prepare, ran, words, before
@@ -302,6 +323,18 @@ def test_a_study_that_cannot_mark_it_says_so_and_the_last_record_does_not_speak(
         _solve_again(case)
     study(goal=3.0)
     assert _row(case)["status"] == "done"
+
+
+@CENTRE
+def test_a_project_without_a_goal_is_told_to_set_one(case, study, monkeypatch):
+    limits = study_chain.stage_limits
+    monkeypatch.setattr(
+        study_chain,
+        "stage_limits",
+        lambda *a: {k: v | {"value": None} for k, v in limits(*a).items()},
+    )
+    study(goal=None)
+    assert _row(case)["attempt"]["reason"] == SR.NO_GOAL
 
 
 @CENTRE
@@ -725,6 +758,15 @@ def test_only_a_table_named_with_its_digest_is_looked_for(tmp_path):
     assert "has changed" in lost({"sha256": "0"})["ram"]
 
 
+WRONG = (5, 1.5, True, None, "text", math.nan, 10**400)
+#: Stored notes on the calculation that no study writes.
+ENGINES = [
+    *({"study_rules": v} for v in (*WRONG, {"a": 1}, [1], [None])),
+    *({"reliability_engine": v} for v in (1.5, True, None, "9", math.nan, 10**400, [], {})),
+    *({"assumed_range_ends": v} for v in (*WRONG, [], {"a": 1}, {"a": [True]}, {"a": [math.nan]}, {"a": [10**400]})),
+]  # fmt: skip
+
+
 def _pins(**new):
     return {"sizes": {"Generator g": 1.0}, "files": {"f": "d"}, "engine": {}} | new
 
@@ -734,10 +776,10 @@ def _pins(**new):
     [
         *(_pins(sizes=v) for v in (None, [], [["a", 1.0]], {"g": "1"}, {"g": True}, {"g": math.nan}, {"g": 10**400})),
         *(_pins(files=v) for v in (None, [], {"f": 1}, "")),
-        *(_pins(engine=v) for v in (None, [])),
+        *(_pins(engine=v) for v in (None, [], {"other": 1}, *ENGINES)),
         "text",
     ],
-    ids=str,
+    ids=lambda v: str(v)[:60],
 )  # fmt: skip
 def test_a_damaged_record_of_a_study_cannot_be_read(tmp_path, bad):
     def row(study, verdict):
@@ -757,6 +799,40 @@ def test_a_damaged_record_of_a_study_cannot_be_read(tmp_path, bad):
     assert row(bad, good) == "unreadable"
     for verdict in ([], "reached", {"state": "x", "line": "A"}, {"state": "missed"}):
         assert row(_pins(), verdict) == "unreadable"
+
+
+@CENTRE
+def test_the_pages_open_with_a_stored_value_they_cannot_read(case, study):
+    study()
+    path = project_meta.meta_path(case.folder)
+    kept = path.read_text()
+    for engine in ENGINES:
+        stored = json.loads(kept)
+        ram = stored[study_chain.META_KEY]["records"]["ram"]
+        ram["inputs"][R.STUDY_PINS]["engine"] |= engine
+        path.write_text(json.dumps(stored))
+        assert _row(case)["status"] == "unreadable", engine
+        r = case.client.get(f"/api/projects/{case.name}/flow")
+        assert r.status_code == 200, engine
+
+
+def test_a_calculation_that_cannot_be_compared_is_not_called_current(
+    tmp_path, monkeypatch
+):
+    from services.adequacy import engine_revision, study_rules
+
+    def refuse(*a):
+        raise TypeError("x")
+
+    monkeypatch.setattr(SR, "sizes", lambda n: {})
+    monkeypatch.setattr(front_runner, "study_basis_moved", lambda *a: [])
+    monkeypatch.setattr(study_rules, "outdated", refuse)
+    pinned = {
+        "sizes": {},
+        "files": {},
+        "engine": {engine_revision.ENGINE_KEY: engine_revision.ENGINE_REVISION},
+    }
+    assert SR.moved(tmp_path, types.SimpleNamespace(), pinned) == ([], True)
 
 
 def test_an_attempt_names_next_runs_only_when_it_failed():

@@ -50,6 +50,10 @@ NO_GOAL = (
     f"{RAN}the project has no availability goal, so there is nothing to plan for. "
     "Set the goal, then run the study again."
 )
+NO_VERDICT = (
+    RAN + "it gave no verdict on the project's goal of {project} h a year. "
+    "The study's page says why. Run the whole study again once that is solved."
+)
 OTHER_GOAL = (
     RAN
     + "with a goal of {study} h a year, and the project's saved goal is {project} h a year. "
@@ -150,11 +154,16 @@ def moved(project_dir, n, pinned: Mapping) -> tuple[list[str], bool]:
     files = study_basis_moved(project_dir, pinned["files"])
     because += sorted({setting_of(name) for name in files or ()})
     engine = pinned["engine"]
-    if (
-        engine.get(engine_revision.ENGINE_KEY) != engine_revision.ENGINE_REVISION
-        or assumed_ranges.ends_changed(engine)
-        or study_rules.outdated(engine, n)
-    ):
+    try:
+        corrected = (
+            engine.get(engine_revision.ENGINE_KEY) != engine_revision.ENGINE_REVISION
+            or assumed_ranges.ends_changed(engine)
+            or study_rules.outdated(engine, n)
+        )
+    except Exception:  # noqa: BLE001 - as for the sizes: it is not known
+        logger.warning("the study's calculation cannot be compared", exc_info=True)
+        corrected, unread = False, True
+    if corrected:
         because.append(R.STUDY_CODE)
     return because, unread or files is None
 
@@ -337,7 +346,7 @@ class StudyRecord:
         summary = review_report(report, self._record)["summary"]
         aimed = summary.get("target_lole_h")
         if aimed is None:
-            return NO_GOAL
+            return NO_VERDICT.format(project=f"{float(goal):g}")
         if not math.isclose(aimed, float(goal), rel_tol=1e-9):
             return OTHER_GOAL.format(study=f"{aimed:g}", project=f"{float(goal):g}")
         stamp = report.get("input_stamp") or {}

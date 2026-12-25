@@ -211,19 +211,46 @@ def same_sizes(a: Mapping[str, float], b: Mapping[str, float]) -> bool:
     )
 
 
+def _plain_number(value: Any) -> bool:
+    """A number that is neither NaN nor too long for a float."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and abs(value) < 1e300
+    )
+
+
+def _calculation(raw: Any) -> dict:
+    """What says which calculation a study was made with (``study_record._engine``)."""
+    from services.adequacy import assumed_ranges, engine_revision, study_rules
+
+    message = "the study's calculation cannot be read"
+    _need(isinstance(raw, Mapping), message)
+    readable = {
+        engine_revision.ENGINE_KEY: lambda v: _plain_number(v) and isinstance(v, int),
+        study_rules.KEY: lambda v: (
+            isinstance(v, list) and all(isinstance(rule, str) for rule in v)
+        ),
+        assumed_ranges.RECORD_KEY: lambda v: (
+            isinstance(v, Mapping)
+            and all(
+                isinstance(name, str)
+                and isinstance(ends, list)
+                and all(end is None or _plain_number(end) for end in ends)
+                for name, ends in v.items()
+            )
+        ),
+    }
+    _need(all(k in readable and readable[k](v) for k, v in raw.items()), message)
+    return dict(raw)
+
+
 def _study_pins(raw: Any) -> dict:
     _need(isinstance(raw, Mapping), f"inputs.{STUDY_PINS} must be an object")
     sizes, files, engine = (raw.get(k) for k in ("sizes", "files", "engine"))
     _need(
         isinstance(sizes, Mapping)
-        and all(
-            isinstance(k, str)
-            and isinstance(v, (int, float))
-            and not isinstance(v, bool)
-            and abs(v)
-            < 1e300  # a plain number, neither NaN nor one too long for a float
-            for k, v in sizes.items()
-        ),
+        and all(isinstance(k, str) and _plain_number(v) for k, v in sizes.items()),
         "the study's sizes must map an asset to its size",
     )
     _need(
@@ -231,11 +258,10 @@ def _study_pins(raw: Any) -> dict:
         and all(isinstance(v, str) for kv in files.items() for v in kv),
         "the study's settings files must map a name to a digest",
     )
-    _need(isinstance(engine, Mapping), "the study's calculation must be an object")
     return {
         "sizes": dict(sorted(sizes.items())),
         "files": dict(sorted(files.items())),
-        "engine": dict(engine),
+        "engine": _calculation(engine),
     }
 
 
