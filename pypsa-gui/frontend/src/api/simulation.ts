@@ -470,6 +470,8 @@ export interface ElccPortfolioBlock {
 export interface McStatus {
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** What that edit was, where the study can tell. */
   sites_marked?: string[]
   /** `aborted` since Phase 12e: stopped by `/results/mc/abort`, carrying the
@@ -572,6 +574,8 @@ export interface CouplingLoopPayload {
   status: CouplingLoopStatus
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** What that edit was, where the study can tell. */
   sites_marked?: string[]
   site_assumed?: SiteAssumed[]
@@ -688,6 +692,8 @@ export interface MarginLoopPayload {
   clock?: StepClock | null
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** What that edit was, where the study can tell. */
   sites_marked?: string[]
   site_assumed?: SiteAssumed[]
@@ -1140,6 +1146,8 @@ export interface EhReferenceDesignReport {
   stale?: boolean
   /** Export route only: the study record's `edited_since_study`. */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** Export route only: the study record's own. */
   corrected_since_study?: boolean
   /** The cause in words. */
@@ -1324,6 +1332,8 @@ export type EhReview =
       /** P33b: the network was edited since the study started (independent
        *  of `stale`); null when the record cannot say (Unavailable). */
       edited_since_study?: boolean | null
+      /** The server's reason when it is out of date with no edit; absent otherwise. */
+      out_of_date_note?: string | null
       summary: {
         archetype?: EhArchetype | null
         certified?: boolean | null
@@ -1409,6 +1419,8 @@ export interface EhStudyPayload {
   /** P33b: true when the network was edited since the study started; null
    *  while running or for a record that cannot say (Unavailable). */
   edited_since_study?: boolean | null
+  /** The server's reason when it is out of date with no edit; absent otherwise. */
+  out_of_date_note?: string | null
   /** True when an app update corrected the Monte Carlo since; absent otherwise. */
   corrected_since_study?: boolean
   /** The cause in words. */

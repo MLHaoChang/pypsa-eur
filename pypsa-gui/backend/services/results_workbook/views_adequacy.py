@@ -308,8 +308,10 @@ def _fmea(run) -> ViewData | None:
         notes.append("Rows are the last Energy Hub study's fmea_top ranking, as the report "
                      "lists them (class B, then class A, each ranked within its class)"
                      + (" — the network was edited since that study, so they are out of date"
-                        if p.get("edited_since_study") else "")
+                        if p.get("edited_since_study") and not p.get("out_of_date_note") else "")
                      + "; a contingency sweep run after the study replaces them.")
+        if p.get("out_of_date_note"):
+            notes.append(f"Out of date. {p['out_of_date_note']}")
     if said := statement_texts(p.get("scope")):  # E7-02
         notes.append("Class A rows, COPT screening: " + " ".join(said))
     if p.get("sweep_status"):
