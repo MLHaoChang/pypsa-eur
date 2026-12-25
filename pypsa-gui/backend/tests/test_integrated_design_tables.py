@@ -151,7 +151,7 @@ def test_first_dimensioning_and_upgrades_are_added_up():
     sets = M.rows(X.MISS, X.MISS, *[X.HIT] * 4, sizes=C.sizes_id(first))
     base = M.baseline(C.FIRST_DIMENSIONED, "its assets", sets[0], first)
     said = costs(M.result(sets, baseline=base))
-    one = said["Investment, first dimensioning"]
+    one = said["Investment, first sizing"]
     assert (one["before"], one["after"]) == ("€ 2 m", "€ 2 m")
     assert one["note"] == "Without “Switchboard”: no price yet."
     assert said["Investment in upgrades"]["before"] == "none"
@@ -195,7 +195,7 @@ def priced(first, upgrades, missing=()):
     said = {x["name"].removeprefix("Investment"): x for x in B._costs(t)}
     if assets:
         # Before the upgrades it is the first dimensioning alone.
-        assert said[", together"]["before"] == said[", first dimensioning"]["after"]
+        assert said[", together"]["before"] == said[", first sizing"]["after"]
     return {k: x["after"] for k, x in said.items()}
 
 
@@ -219,7 +219,7 @@ def test_a_sum_is_not_known_only_when_a_price_is_missing(
     first, upgrades, missing, one, two, together
 ):
     said = priced(first, upgrades, missing)
-    assert said[", first dimensioning"] == one
+    assert said[", first sizing"] == one
     assert said[" in upgrades"] == two
     assert said[", together"] == together
 
@@ -425,7 +425,7 @@ def test_without_upgrades_nothing_is_added():
     r = M.result(M.rows(*[X.HIT] * 6), C.NOT_NEEDED, 0)
     said = tables(r)
     # Both are the same site: one column, and no row for upgrades.
-    assert (said["before"], said["after"]) == (None, "As first dimensioned")
+    assert (said["before"], said["after"]) == (None, "As first sized")
     assert "Investment in upgrades" not in costs(r)
     assert (said["adds"]["rows"], said["adds"]["total"]) == ([], "")
 

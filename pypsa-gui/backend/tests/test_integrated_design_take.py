@@ -1132,6 +1132,21 @@ def test_a_file_with_odd_contents_never_ends_in_an_error(client, opened, which, 
         assert "The settings for running without the grid" in told["reason"]
 
 
+@pytest.mark.parametrize("site", [3, None, [], {"placements": 3}, {"asset_footprints": 3}])  # fmt: skip
+@pytest.mark.parametrize("where", ["sites", "scene"])
+def test_a_3d_file_of_an_odd_shape_never_ends_in_an_error(client, opened, monkeypatch, where, site):  # fmt: skip
+    from services import site_service
+    from services.site_scene import store as scenes
+
+    name, ctx, _ = opened("eh_datacenter", {"genset_new": 1})
+    if where == "sites":
+        (pathlib.Path(ctx.storage_dir) / site_service.SITES_FILE).write_text(json.dumps({"sites": [site]}))  # fmt: skip
+    else:
+        monkeypatch.setattr(scenes, "enabled_site_ids", lambda folder: ["s"])
+        monkeypatch.setattr(scenes, "read_scene", lambda folder, one: {"site": site} if isinstance(site, dict) else site)  # fmt: skip
+    assert listed(client, name)["ready"]
+
+
 def test_an_undo_that_fails_in_any_way_keeps_its_step(client, opened, monkeypatch):
     name, *_ = opened("eh_datacenter", {"genset_new": 1})
     assert use(client, name, listed(client, name)["seen"]).status_code == 200

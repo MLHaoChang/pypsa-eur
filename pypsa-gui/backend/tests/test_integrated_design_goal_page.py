@@ -573,6 +573,11 @@ def test_the_contract_of_each_period_is_shown():
     assert said(y2027=9000.0, y2030=9000.0) == "Contract: 9,000 t a year."
 
 
+def test_products_beyond_the_most_are_counted_without_quotes():
+    offer = dataclasses.replace(LOAD, left_out=(("3 more products", "a project can have at most 50"),))  # fmt: skip
+    assert page(offer=offer)["notes"] == ["3 more products cannot have a goal: a project can have at most 50."]  # fmt: skip
+
+
 def test_a_product_left_out_says_why():
     offer = dataclasses.replace(
         LOAD, left_out=(("H\ud8002", "it has no amount in 2030"),)

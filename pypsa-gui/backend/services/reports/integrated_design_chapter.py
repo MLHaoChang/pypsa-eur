@@ -43,8 +43,7 @@ _KEY = (
 def payload(view: Mapping | None) -> dict | None:
     """The chapter of a stored design, as blocks and tables of text; without a current result ``{"reason": …}``.
     None when nothing was stored: no chapter."""
-    # The page is not in the app's lists yet, so a project whose file cannot be read gets no chapter about it.
-    if not view or view["state"] in ("none", "unreadable"):
+    if not view or view["state"] == "none":
         return None
     if view["state"] != "current" or not view["answer"]:
         return {"reason": view["text"].rstrip(".")}
@@ -306,7 +305,9 @@ def _figure(x: Mapping, unit: str) -> str:
 
 def _note(x: Mapping) -> str:
     remedy = f"What would make it pass: {x['remedy']}" if x["remedy"] else ""
-    assumed = f"Assumed: {_all(x['assumed'])}" if x["assumed"]["rows"] else ""
+    of = x["assumed"]
+    n = len(of["rows"]) + of["more"]
+    assumed = f"{n} assumed value{'s' if n > 1 else ''}: {_all(of)}" if n else ""
     return _join(x["detail"], remedy, assumed)
 
 

@@ -256,6 +256,9 @@ INDEPENDENT, OTHER_CAUSES = "independent_outages", "other_common_causes"
 #: maintenance windows on hours that stand for the whole year. The engine names them where they apply.
 MUST_STAY_ON = ("must_stay_on_return", "must_stay_on_one_way")
 MAINTENANCE_SEASON = "maintenance_season"
+#: Reasons of a verdict that only sum up the grid checks: the page names each check instead.
+CHECKS_FAIL = "At least one grid check fails"
+CHECKS_OPEN = "Not every grid check is decided"
 #: What no run counts and has no size for, in the words the user reads. It stands right beside the word "validated"
 #: and does not refuse it (VALIDATED-1). ``OTHER_CAUSES`` applies where a common cause is stated, else ``INDEPENDENT``.
 NOT_MODELLED = {

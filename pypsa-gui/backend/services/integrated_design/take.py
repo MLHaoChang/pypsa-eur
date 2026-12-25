@@ -498,8 +498,8 @@ def _island_settings(project_dir) -> dict | None:
         validate(copy.deepcopy(found))
     except ContractError as exc:
         raise Refused(
-            "The settings for running without the grid do not hold as they are. Put them right there first. The check "
-            f"says: {W._sentence(exc)}"
+            "The settings for running without the grid are not valid yet. Correct them first, then use this design. "
+            f"The check says: {W._sentence(exc)}"
         ) from exc
     except Exception as exc:  # whatever is in the file, it is not these settings
         raise _unreadable(_ISLAND) from exc
@@ -680,6 +680,7 @@ def _in_3d(project_dir, plan: Plan) -> list[str]:
         for site in scenes.enabled_site_ids(folder):
             scene = scenes.read_scene(folder, site)
             shown += [scene, scene.get("site") or {}]
+        keys = {k for x in shown for part in ("asset_footprints", "placements") for k in x.get(part) or {}}  # fmt: skip
     except (
         OSError,
         ValueError,
@@ -688,7 +689,6 @@ def _in_3d(project_dir, plan: Plan) -> list[str]:
         TypeError,
     ):  # it cannot be read, so nothing in it is removed either
         return []
-    keys = {k for x in shown for part in ("asset_footprints", "placements") for k in x.get(part) or {}}  # fmt: skip
     return [x for c, df in _LEAVES.items() for x in plan.gone.get(df, ()) if f"{c}:{x}" in keys]  # fmt: skip
 
 

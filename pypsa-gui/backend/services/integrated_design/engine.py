@@ -762,8 +762,8 @@ def _compliance(site: _Site, judge: Judge, up: C.Upgrade, taken, run: job.Run) -
 def _reasons(compliance: C.Compliance) -> tuple[str, ...]:
     """Why this design is not validated."""
     told = {
-        C.FAIL: "At least one grid check fails",
-        C.OPEN: "Not every grid check is decided",
+        C.FAIL: C.CHECKS_FAIL,
+        C.OPEN: C.CHECKS_OPEN,
         C.NOT_RUN: f"The grid checks were not made: {compliance.reason}",
     }.get(compliance.status)
     flow = "No load flow of the outage states was made"

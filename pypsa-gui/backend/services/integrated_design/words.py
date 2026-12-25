@@ -100,7 +100,7 @@ WHOLE_RANGE = "The goal counts as reached when the whole likely range is within 
 SOURCE_UNKNOWN = "Other inputs can be assumed too; their source is not recorded."
 
 _BASELINES = {
-    C.FIRST_DIMENSIONED: "as first dimensioned",
+    C.FIRST_DIMENSIONED: "as first sized",
     C.AS_IS: "as it is today",
     C.BARE_SITE: "as the bare site",
 }
@@ -1028,6 +1028,8 @@ def _missing(t: _Told) -> list[dict]:
     # A reason that the records do not give in the same words is never dropped, even where another line says it too.
     given = {x.text for x in (*r.left_out, *held)}
     given |= {y for x in r.compliance.checks for y in (x.label, x.detail)}
+    # The lines above name each check, or say why there is no answer.
+    given |= {C.CHECKS_FAIL, C.CHECKS_OPEN}
     if not t.load_flow:
         # The mark says so, and the first line says more.
         given |= {NO_LOAD_FLOW, "no load flow of the outage states"}
@@ -1129,7 +1131,7 @@ def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
     for x in r.baseline.dimensioned:
         add(
             "others",
-            f"{_clean(x.asset, 60)}: first dimensioning",
+            f"{_clean(x.asset, 60)}: first sizing",
             f"{_plain(x.amount)} {x.unit}",
             x.source,
         )

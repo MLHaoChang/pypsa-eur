@@ -75,7 +75,7 @@ from models.report import (
 )
 from services.assurance_artifacts import canonical_sha256
 from services.atomic_io import atomic_write_text
-from services.reports import number_audit, store
+from services.reports import integrated_design_chapter, number_audit, store
 from services.reports.evidence import NumberFact
 
 COMMENTS_FILE = "comments.json"
@@ -87,6 +87,7 @@ _COMMENT_ID = re.compile(r"\A[0-9a-f]{16}\Z")
 NO_EDIT_TARGET = "no_edit_target"
 OUTSIDE_EDIT_SET = "outside_edit_set"
 EDIT_KIND_MISMATCH = "edit_kind_mismatch"
+CALCULATED_TEXT = "calculated_text"
 DRAFT_BUDGET = "draft_budget"
 DRAFT_UNAVAILABLE = "draft_unavailable"
 DRAFT_NO_MODEL = "draft_no_model"
@@ -96,6 +97,8 @@ REASON_TEXT = {
     "table, so no edit of the closed set can address it.",
     OUTSIDE_EDIT_SET: "The comment names a part a revision may not edit: a disclosure, gap "
     "or not-established box, a figure or a field.",
+    CALCULATED_TEXT: "The app writes this chapter from the stored design, so a comment cannot "
+    "change it. Run the design again to get a new one.",
     EDIT_KIND_MISMATCH: "The edit's kind does not fit the commented block.",
     "changes_number": "The edit changes a number. A revision may re-spell a number to an "
     "equal value, never round, convert, move or change it.",
@@ -306,8 +309,10 @@ def _anchor_sha(found: tuple[str, Any]) -> str | None:
     return None if what == "section" else canonical_sha256(obj.model_dump(mode="json"))
 
 
-def _unsupported_reason(found: tuple[str, Any]) -> str | None:
+def _unsupported_reason(found: tuple[str, Any], anchor: Anchor) -> str | None:
     what, obj = found
+    if anchor.section_id == integrated_design_chapter.ID:
+        return CALCULATED_TEXT  # a word less can turn its verdict around, with every number in place
     if what == "section":
         return NO_EDIT_TARGET
     if what == "block" and getattr(obj, "type", None) not in _ANCHOR_KINDS:
@@ -742,7 +747,7 @@ def add_comment(
                 "The comment's anchor names no section, block or table of the "
                 "report's latest version.",
             )
-        reason = _unsupported_reason(found)
+        reason = _unsupported_reason(found, anchor)
         now = _now()
         comment = Comment(
             comment_id=secrets.token_hex(8),
@@ -820,7 +825,7 @@ def address(
                 "commented block differs). Reload the latest version and try again; nothing "
                 "was written.",
             )
-        unsupported = _unsupported_reason(found)
+        unsupported = _unsupported_reason(found, comment.anchor)
         if unsupported:
             raise _keep_open(project_dir, report_id, comments, i, [unsupported])
         if not _fits(found, edit):
@@ -874,7 +879,7 @@ def draftable(project_dir, report_id: str, comment_id: str):
             409,
             "The commented block changed since the comment; no draft is made.",
         )
-    unsupported = _unsupported_reason(found)
+    unsupported = _unsupported_reason(found, comment.anchor)
     if unsupported:
         raise RevisionError(
             "report_revision_unsupported",
@@ -901,7 +906,7 @@ def preview(base: ReportDocument, anchor: Anchor, edit: Any) -> list[str]:
     found = _anchored(base, anchor)
     if found is None:
         return [NO_EDIT_TARGET]
-    unsupported = _unsupported_reason(found)
+    unsupported = _unsupported_reason(found, anchor)
     if unsupported:
         return [unsupported]
     if not _fits(found, edit):

@@ -19,7 +19,7 @@ from services.integrated_design import contracts as C
 from services.integrated_design import words as W
 
 BEFORE = {
-    C.FIRST_DIMENSIONED: "As first dimensioned",
+    C.FIRST_DIMENSIONED: "As first sized",
     C.AS_IS: "As it is today",
     C.BARE_SITE: "Bare site",
 }
@@ -179,7 +179,7 @@ def _costs(t: W._Told) -> list[dict]:
     part = _without(t.label(c) for c in row.unpriced)
     if first:
         cost = "not known" if open_ and not known else t.money(known)
-        add("Investment, first dimensioning", cost, cost, _without(open_))
+        add("Investment, first sizing", cost, cost, _without(open_))
     if not t.none:
         add("Investment in upgrades", "none", _upgrades(t), part)
     if first and not t.none:

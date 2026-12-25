@@ -59,7 +59,7 @@
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
    "upgrades": "Upgrades: Gas engine.",
-   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
     "more": 0
@@ -227,7 +227,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -332,8 +332,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0,
       "cost": "none",
@@ -512,7 +512,7 @@
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
    "upgrades": "Upgrades: Gas engine.",
-   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
     "more": 0
@@ -671,7 +671,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -776,8 +776,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0,
       "cost": "none",
@@ -1133,7 +1133,7 @@
    },
    "tables": {
     "before": null,
-    "after": "As first dimensioned",
+    "after": "As first sized",
     "baseline": "Its assets.",
     "figures": {
      "rows": [
@@ -1218,8 +1218,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": true,
       "amount": 0,
       "cost": "none",
@@ -1400,7 +1400,7 @@
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal, but one grid check fails",
    "upgrades": "Upgrades: Gas engine.",
-   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
     "more": 0
@@ -1572,7 +1572,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -1677,8 +1677,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0,
       "cost": "none",
@@ -1861,7 +1861,7 @@
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal, but one grid check fails",
    "upgrades": "Upgrades: Gas engine.",
-   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
     "more": 0
@@ -2041,7 +2041,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -2228,8 +2228,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0,
       "cost": "none",
@@ -2408,7 +2408,7 @@
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 4 of upgrades and units without a price reach the goal",
    "upgrades": "Upgrades: Diesel generator + Gas engine.",
-   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
     "more": 0
@@ -2590,7 +2590,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -2628,7 +2628,7 @@
     },
     "costs": [
      {
-      "name": "Investment, first dimensioning",
+      "name": "Investment, first sizing",
       "before": "€ 2",
       "after": "€ 2",
       "note": "Without “Switchboard”: no price yet."
@@ -2719,8 +2719,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0.0,
       "cost": "none",
@@ -3076,7 +3076,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -3239,8 +3239,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0,
       "cost": "none",
@@ -3557,7 +3557,7 @@
    },
    "tables": {
     "before": null,
-    "after": "As first dimensioned",
+    "after": "As first sized",
     "baseline": "Its assets.",
     "figures": {
      "rows": [
@@ -3824,7 +3824,7 @@
    },
    "tables": {
     "before": null,
-    "after": "As first dimensioned",
+    "after": "As first sized",
     "baseline": "Its assets.",
     "figures": {
      "rows": [
@@ -4180,7 +4180,7 @@
    },
    "tables": {
     "before": null,
-    "after": "As first dimensioned",
+    "after": "As first sized",
     "baseline": "Its assets.",
     "figures": {
      "rows": [
@@ -4587,7 +4587,7 @@
    },
    "tables": {
     "before": null,
-    "after": "As first dimensioned",
+    "after": "As first sized",
     "baseline": "Its assets.",
     "figures": {
      "rows": [
@@ -4693,7 +4693,7 @@
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "The simulation cannot decide yet whether € 4 of upgrades reach the goal",
    "upgrades": "Upgrades: Diesel generator.",
-   "text": "Expected shortfall of the critical load falls from 36.6, as first dimensioned, to < 0.1 h a year, range up to 3.1. The goal is at most 3.",
+   "text": "Expected shortfall of the critical load falls from 36.6, as first sized, to < 0.1 h a year, range up to 3.1. The goal is at most 3.",
    "why": {
     "rows": [
      {
@@ -4900,7 +4900,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -5005,8 +5005,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0,
       "cost": "none",
@@ -5406,7 +5406,7 @@
    },
    "tables": {
     "before": null,
-    "after": "As first dimensioned",
+    "after": "As first sized",
     "baseline": "Its assets.",
     "figures": {
      "rows": [
@@ -5519,8 +5519,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": true,
       "amount": 0,
       "cost": "none",
@@ -5782,7 +5782,7 @@
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
    "upgrades": "Upgrades: Gas engine.",
-   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
     "more": 0
@@ -6178,7 +6178,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -6283,8 +6283,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0,
       "cost": "none",
@@ -6469,7 +6469,7 @@
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
    "upgrades": "Upgrades: Gas engine.",
-   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
     "more": 0
@@ -6637,7 +6637,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -6742,8 +6742,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0,
       "cost": "none",
@@ -6924,7 +6924,7 @@
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
    "upgrades": "Upgrades: Gas engine.",
-   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
     "more": 0
@@ -7092,7 +7092,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -7197,8 +7197,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0,
       "cost": "none",
@@ -7377,7 +7377,7 @@
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 10 of upgrades reach the goal",
    "upgrades": "Upgrades: Gas engine.",
-   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, range 0.5 to 2.0. The goal is at most 3.",
    "why": {
     "rows": [],
     "more": 0
@@ -7545,7 +7545,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -7650,8 +7650,8 @@
     "count": "6 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0,
       "cost": "none",
@@ -7830,7 +7830,7 @@
    "goal": "Lowest investment with expected shortfall of the critical load of at most 3 h a year.",
    "headline": "€ 8.6 m of upgrades reach the goal",
    "upgrades": "Upgrades: Diesel generator + Gas engine.",
-   "text": "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.4 h a year, range 1.1 to 1.8. The goal is at most 3.",
+   "text": "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.4 h a year, range 1.1 to 1.8. The goal is at most 3.",
    "why": {
     "rows": [],
     "more": 0
@@ -8018,7 +8018,7 @@
     "note": ""
    },
    "tables": {
-    "before": "As first dimensioned",
+    "before": "As first sized",
     "after": "With upgrades",
     "baseline": "Its assets.",
     "figures": {
@@ -8136,8 +8136,8 @@
     "count": "9 designs simulated",
     "sets": [
      {
-      "name": "As first dimensioned",
-      "tag": "As first dimensioned",
+      "name": "As first sized",
+      "tag": "As first sized",
       "chosen": false,
       "amount": 0,
       "cost": "none",
@@ -8527,7 +8527,7 @@
    },
    "tables": {
     "before": null,
-    "after": "As first dimensioned",
+    "after": "As first sized",
     "baseline": "Its assets.",
     "figures": {
      "rows": [

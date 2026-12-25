@@ -112,7 +112,7 @@ def test_a_reached_goal_stands_beside_not_validated():
     ]
     assert a["headline"] == "€ 10 of upgrades reach the goal"
     assert a["text"] == (
-        "Expected shortfall of the critical load falls from 9.0, as first dimensioned, to 1.0 h a year, "
+        "Expected shortfall of the critical load falls from 9.0, as first sized, to 1.0 h a year, "
         "range 0.5 to 2.0. The goal is at most 3."
     )
     assert a["goal"] == (
@@ -236,7 +236,7 @@ def test_a_missed_goal_shows_the_closest_design_and_never_proposes_it():
     a = answer(made(*[MISS] * 5, (8.0, 7.0, 9.0), outcome=C.UNREACHABLE, chosen=5))
     assert a["text"].startswith("The closest design brings expected shortfall")
     assert "for € 24: Generator + 2 × Generator." in a["text"]
-    assert a["text"].endswith("As first dimensioned it is 9.0.")
+    assert a["text"].endswith("As first sized it is 9.0.")
     assert "The goal is not reached." in texts(a["missing"])
 
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -57,6 +58,7 @@ HINTS = {
     ("hours_below_contract", C.EXPORT): "Hours in which less is exported than promised, however little is missing.",
     ("co2", C.WHOLE_SITE): "The most CO₂ the site may emit in a year. It limits the cost optimisation too.",
 }  # fmt: skip
+_COUNTED = re.compile(r"\d+ more products?")
 MAKE_UP = "A missed delivery still counts if it is made up within"
 MAKE_UP_HINT = "Only what the plant really makes on top counts. What a store delivers during an outage is on time."
 MINIMISE = {
@@ -448,7 +450,8 @@ def view(config: Mapping, template: Mapping | None, offer: G.Offer, periods: tup
     minimise = edits.minimise or stored["minimise"]
     if edits.rows.keys() - {r.id for r in before}:
         notes.append(GONE)
-    notes += [f"“{W._clean(name)}” cannot have a goal: {W._sentence(why)}" for name, why in offer.left_out]  # fmt: skip
+    # Products beyond the most a project can have are counted, not named: no quotes around that.
+    notes += [f"{W._clean(name) if _COUNTED.fullmatch(name) else f'“{W._clean(name)}”'} cannot have a goal: {W._sentence(why)}" for name, why in offer.left_out]  # fmt: skip
 
     draft = W.Draft(C.Goal(C.CAPEX, (), _products(rows, offer)))
     told = {r.id: W._Of(_shape(r, draft.goal.products), draft) for r in rows}

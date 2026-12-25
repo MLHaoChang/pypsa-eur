@@ -286,6 +286,7 @@ export const DRAFT_NOT_APPLIED = 'Not applied'
 export const DRAFT_REASON_WORDS: Record<string, string> = {
   no_edit_target: 'The comment names a whole section, not one paragraph, bullet list or table, so no edit can address it.',
   outside_edit_set: 'The comment names a part a revision may not edit: a disclosure, gap or not-established box, a figure or a field.',
+  calculated_text: 'The app writes this chapter from the stored design, so a comment cannot change it. Run the design again to get a new one.',
   edit_kind_mismatch: "The edit's kind does not fit the commented block.",
   changes_number: 'The edit changes a number. A revision may re-spell a number to an equal value, never round, convert, move or change it.',
   drops_number: 'The edit drops a number the report states.',

@@ -198,13 +198,12 @@ def test_the_report_lists_every_assumed_input_and_the_page_the_first_fifty():
 # ── no figure without a current result ───────────────────────────────────────
 
 
-@pytest.mark.parametrize("name", ["none", "unreadable"])
-def test_without_a_stored_design_there_is_no_chapter_and_the_hash_holds(name):
-    assert D.ID not in collect(ALL[name]).sections
-    assert E.evidence_hash(collect(ALL[name])) == E.evidence_hash(collect(None))
+def test_without_a_stored_design_there_is_no_chapter_and_the_hash_holds():
+    assert D.ID not in collect(ALL["none"]).sections
+    assert E.evidence_hash(collect(ALL["none"])) == E.evidence_hash(collect(None))
 
 
-@pytest.mark.parametrize("name", ["out_of_date", "app_updated", "unknown", "other_version"])  # fmt: skip
+@pytest.mark.parametrize("name", ["out_of_date", "app_updated", "unknown", "other_version", "unreadable"])  # fmt: skip
 def test_a_result_that_may_not_fit_the_project_gives_the_reason_and_no_figure(name):
     view = ALL[name]
     doc, pngs = built(view)
@@ -327,17 +326,17 @@ def test_a_figure_without_a_goal_says_so():
     assert [row[n] for row in got["rows"]][:3] == ["at most 3 h a year", "no goal", "no goal"]  # fmt: skip
 
 
-@pytest.mark.parametrize(("name", "start"), [("reached", "As first dimensioned: "), ("no_upgrade", "As first dimensioned: ")])  # fmt: skip
+@pytest.mark.parametrize(("name", "start"), [("reached", "As first sized: "), ("no_upgrade", "As first sized: ")])  # fmt: skip
 def test_the_first_dimensioning_is_named(name, start):
     tables = ALL[name]["answer"]["tables"]
-    assert (tables["before"] or tables["after"]) == "As first dimensioned"
+    assert (tables["before"] or tables["after"]) == "As first sized"
     assert start + D._defuse(tables["baseline"]) in [b.get("paragraph") for b in collect(ALL[name]).sections[D.ID].payload["blocks"]]  # fmt: skip
 
 
 def test_the_chosen_design_is_named_in_the_table_of_designs():
     names = [row[0] for row in table(ALL["curve"], "designs")["rows"]]
     assert "Diesel generator + Gas engine (This design)" in names
-    assert "As first dimensioned" in names and "Gas engine" in names
+    assert "As first sized" in names and "Gas engine" in names
 
 
 def test_figures_stand_on_the_right_in_the_word_file():
@@ -417,7 +416,7 @@ def test_a_table_of_goals_needs_two_and_figures_stand_on_the_right():
     figures_ = tables("reached")[f"{D.ID}_figures"]
     # The names of these two come from the design.
     got = [figures_["columns"][i] for i in figures_["right"]]
-    assert got == [x for x in figures_["columns"] if x in ("As first dimensioned", "With upgrades")] != []  # fmt: skip
+    assert got == [x for x in figures_["columns"] if x in ("As first sized", "With upgrades")] != []  # fmt: skip
 
 
 def test_what_is_not_validated_or_fails_stands_in_the_summary():
