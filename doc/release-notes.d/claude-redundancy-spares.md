@@ -3,3 +3,4 @@
 * Fix(pypsa-gui): A redundancy option that enlarges a standing unit keeps that unit. The solve could drop it and its cost, so the option looked cheaper than no redundancy at all. The table, the study review and the report say what an option's cost leaves out.
 
 * Fix(pypsa-gui): Redundancy options that cost the same count as equal, and the study then recommends no extra equipment. The rounding of the solve used to pick a spare that brings nothing, as on both hydrogen hub templates. The study says when no option adds anything and which options it could not compare.
+* Fix(pypsa-gui): a supply beside a switched-off load no longer counts toward the reserve margin or the firm-power rule. A stored plan with a shortfall limit, a reserve margin or a firm-power rule and a switched-off load now reads out of date, because it may still count that load.

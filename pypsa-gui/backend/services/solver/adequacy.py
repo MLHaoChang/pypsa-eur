@@ -236,6 +236,18 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
     return wrapper
 
 
+def _ens_cap_permyriad(cfg) -> float | None:
+    """The configured shortfall limit, or None when no limit is set."""
+    try:
+        permyriad = getattr(cfg, "ens_cap_permyriad", None)
+        permyriad = float(permyriad) if permyriad is not None else None
+    except (TypeError, ValueError):
+        return None
+    if permyriad is None or not math.isfinite(permyriad) or permyriad <= 0:
+        return None
+    return permyriad
+
+
 def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
     """
     Compose the extra_functionality callback with the reliability target:
@@ -265,12 +277,8 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
     is set. Rolling/myopic strategies are blocked at preflight (each LP
     window would need its own demand denominator).
     """
-    try:
-        permyriad = cfg.ens_cap_permyriad
-        permyriad = float(permyriad) if permyriad is not None else None
-    except (TypeError, ValueError):
-        permyriad = None
-    if permyriad is None or not math.isfinite(permyriad) or permyriad <= 0:
+    permyriad = _ens_cap_permyriad(cfg)
+    if permyriad is None:
         return user_fn
 
     zone_multiple = None
@@ -770,14 +778,15 @@ def supply_paths(n, imports: list[str] | None) -> dict:
          "import_ways", "served"}
 
     A bus is reached when an open path leads from it, over buses of any
-    carrier, to a Load or an ``eh_critical`` bus. ``connected`` says when a
+    carrier, to a Load in service or an ``eh_critical`` bus. ``connected`` says when a
     supply counts at all: what an import lets in is the import cap's to say.
     A network with neither Load nor critical bus has nothing to reach, and
     every bus counts."""
+    from services.adequacy.demand import loads_in_service
     from services.adequacy.supply_reach import BRANCHES, open_hours, reach_through
     from services.solver.process_uc import flag_column
 
-    served = {str(b) for b in n.loads["bus"]} | {
+    served = {str(b) for b in n.loads.loc[loads_in_service(n), "bus"]} | {
         str(b) for b in n.buses.index[flag_column(n.buses, "eh_critical")]}
     targets = served or {str(b) for b in n.buses.index}
     imp = set(imports or ())
@@ -892,6 +901,23 @@ def reach_changes_the_margin(n, cfg) -> bool:
                 or ways and any((ends[0], b) not in ways for b in ends[1:] if b in elec_buses)):
             return True
     return False
+
+
+def switched_off_loads_change_the_plan(n, cfg) -> bool:
+    """Whether a plan that still counted switched-off loads can differ from
+    today's (``solve_rules``). The shortfall limit counted their electrical
+    demand; the reserve margin and the firm-power rule also took a load of any
+    carrier as something to supply."""
+    from services.adequacy.demand import loads_off
+    from services.solver import firm_power
+
+    off = loads_off(n)
+    if not off:
+        return False
+    if _prm_margin(cfg) is not None or firm_power.enabled(cfg):
+        return True
+    return _ens_cap_permyriad(cfg) is not None and bool(
+        set(n.loads.loc[off, "bus"].astype(str)) & _electrical_buses(n.buses))
 
 
 def _states(rows: list[np.ndarray], hours: np.ndarray) -> list[np.ndarray]:
