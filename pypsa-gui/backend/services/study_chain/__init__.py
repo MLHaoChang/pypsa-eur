@@ -118,11 +118,34 @@ def network_probe(name: str, registry_key: str) -> NetworkProbe:
     return context_probe(_resident(name, registry_key))
 
 
+def stored_probe(project_dir, name: str, registry_key: str) -> NetworkProbe:
+    """``network_probe`` when something stored is of a stage that reads the network. Else nothing is compared with it:
+    no fingerprint and no note, only what is cheap to say of the network (the Guided flow polls this on every solved
+    project, and the compare takes seconds on a large one)."""
+    stored, _problem = project_meta.read_key_checked(project_dir, META_KEY)
+    records, attempts, _problem = _parse(_without_design(stored))
+    if R.READS_NETWORK & {*records, *attempts}:
+        return network_probe(name, registry_key)
+    ctx = _resident(name, registry_key)
+    if ctx is None:
+        return NetworkProbe()
+    from services.solver.process_uc import counts_starts
+
+    return NetworkProbe(
+        None, None, **_shape(ctx.network), start_costs=counts_starts(ctx.network)
+    )
+
+
+def _shape(n) -> dict:
+    from services.adequacy.energization import has_flat_schedule
+    from services.period_utils import is_multi_period
+
+    return {"staged": is_multi_period(n), "scheduled": has_flat_schedule(n)}
+
+
 def context_probe(ctx) -> NetworkProbe:
     """``network_probe`` on a context already in hand (a study worker's
     pinned project); ``None`` reads as not open."""
-    from services.adequacy.energization import has_flat_schedule
-    from services.period_utils import is_multi_period
     from services.provenance_graph import runs
     from services.solver.process_uc import counts_starts
     from services.solver import solve_rules
@@ -130,10 +153,7 @@ def context_probe(ctx) -> NetworkProbe:
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
     settled, (fp, digests) = runs.settled_digest_set(ctx, lambda: _quiet(ctx))
-    has = {
-        "staged": is_multi_period(ctx.network),
-        "scheduled": has_flat_schedule(ctx.network),
-    }
+    has = _shape(ctx.network)
     if not settled:
         return NetworkProbe(None, BUSY, **has)
     if not fp:

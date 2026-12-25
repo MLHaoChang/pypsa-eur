@@ -441,6 +441,7 @@ def test_every_site_marks_it_and_keeps_it(site, held, session_ctx):  # noqa: F81
     [
         (["A"], "The assumption “A” was added after it ran."),
         (["A", "B"], "These assumptions were added after it ran: “A” and “B”."),
+        (list("ABC"), "These assumptions were added after it ran: “A”, “B” and “C”."),
         (list("ABCDE"), "These assumptions were added after it ran: “A”, “B”, “C” and 2 more."),
     ],
 )  # fmt: skip
@@ -536,7 +537,13 @@ def test_the_report_and_the_page_give_the_same_words(case, monkeypatch):
         page = case.stage(row["stage"])
         for key in ("status", "state", "covers", "marking"):
             assert row[key] == page[key], (row["stage"], key)
-    assert "Critical bus" in case.stage("ram")["marking"]["line"]
+    line = case.stage("ram")["marking"]["line"]
+    assert "Critical bus" in line
+    notes = {
+        s["stage"]: s["note"]
+        for s in chapters.study_stages_payload(read["study_chain"])["stages"]
+    }
+    assert notes["ram"] == line
 
 
 def test_an_undo_after_the_run_keeps_the_record(case):
@@ -575,3 +582,42 @@ def test_an_out_of_date_step_asks_for_the_optimisation_again(case, rows):
     assert items["study_chain_inputs"]["message"].endswith(
         "Run the optimisation again."
     )
+
+
+def test_rows_that_cannot_be_read_now_are_not_judged_and_a_nameless_one_has_its_key():
+    a, b = {"item": "A", "value": 1}, {"key": "b", "value": 2}
+    record = R.build_record(
+        "inputs", status=R.DONE, ledger=[a], records={}, all_rows=True
+    )
+    row = lambda rows: R.evaluate({"inputs": record}, rows)[0]  # noqa: E731
+    assert row([a])["freshness"] == R.FRESH
+    assert row(None)["freshness"] == R.UNKNOWN
+    (key,) = set(R.ledger_index([b]))
+    assert row([a, b])["stale_because"] == [f"ledger_new:{key}"]
+
+
+def test_a_read_compares_the_network_only_for_a_stage_that_reads_it(case, monkeypatch):
+    """The flow is polled, and the compare takes seconds on a large project."""
+    asked = []
+    real = study_chain.network_probe
+    monkeypatch.setattr(
+        study_chain, "network_probe", lambda *a: asked.append(a) or real(*a)
+    )
+
+    def read(what):
+        asked.clear()
+        got = case.client.get(f"/api/projects/{case.name}/{what}")
+        assert got.status_code == 200, got.text
+        return got.json(), len(asked)
+
+    assert read("flow")[1] == 0
+    case.run("queue")
+    _flow, compared = read("flow")
+    chain, compared_too = read("study-chain")
+    assert (compared, compared_too) == (0, 0)
+    assert chain["network"]["note"] is None and not chain["network"]["compared"]
+    fingerprint = study_chain.current_network_fingerprint(
+        case.name, case.ctx().registry_key
+    )
+    study_chain.record_stage(case.folder, "planning", network_fingerprint=fingerprint)
+    assert read("flow")[1] == 1 and read("study-chain")[1] == 1
