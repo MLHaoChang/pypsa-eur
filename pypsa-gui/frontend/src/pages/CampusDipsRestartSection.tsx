@@ -5,6 +5,7 @@
 // field (the form's own word, then ›) through the row-target path, so Back returns here. The timeline events
 // are Expert-only. Totals say "incomplete" or "lower bound" with the reason; demo dip statistics say "demo".
 // A unit whose restart, ride-through or motor field changed since the run reads out of date.
+import { NOT_CALCULATED } from '../api/campusElectrical'
 import type { DipsRestart, DipsRestartField, DipsRestartInputs, DipTripRow, RestartRow } from '../api/campusElectrical'
 import type { FlowTarget } from '../api/flow'
 import { PageSection, Tag } from '../components/PageKit'
@@ -199,9 +200,9 @@ export default function CampusDipsRestartSection({ dips, dc = false }: { dips: D
   if (dips.error !== undefined) {
     return (
       <PageSection title={DIPS_TITLE}>
-        <p data-testid="dips-error" className="px-4 py-3 text-[12px] text-warn">
-          The dip and restart screens could not run for this campus: {dips.error}. The sizing and checks above
-          still stand.
+        <p data-testid="dips-error" className={`px-4 py-3 text-[12px] ${dips.error === NOT_CALCULATED ? 'text-muted' : 'text-warn'}`}>
+          {dips.error === NOT_CALCULATED ? dips.error : <>The dip and restart screens could not run for this campus: {dips.error}. The sizing and checks above
+          still stand.</>}
         </p>
       </PageSection>
     )

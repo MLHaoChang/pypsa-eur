@@ -193,15 +193,15 @@ def test_drafting_again_never_drops_a_block_beside_the_campus(hub, blocks, named
     assert path.read_text() == text
 
 
-@pytest.mark.parametrize("beside", [False, True])
-def test_a_campus_with_switches_is_not_saved_and_not_run(hub, beside):
+@pytest.mark.parametrize("beside, says", [(False, "unknown bus 'A'"), (True, "switches stand beside “campus”")])
+def test_a_campus_with_wrong_switches_is_not_saved_and_not_run(hub, beside, says):
     path, text = _with_blocks(hub, **({} if beside else {"switches": SWITCHES}))
     if beside:
         path.write_text(text := text + yaml.safe_dump({"switches": SWITCHES}))
     for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
         with pytest.raises(HTTPException) as exc:
             action()
-        assert exc.value.status_code == 422 and "switches are not supported yet" in str(exc.value.detail)
+        assert exc.value.status_code == 422 and says in str(exc.value.detail)
     assert path.read_text() == text
     assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).exists()
     assert ce.get_state(hub)["campus_yaml"] == text
@@ -2137,6 +2137,18 @@ def test_a_run_says_which_cases_had_no_solution_and_whether_its_table_does(tmp_p
     assert got("N-1:TR1", True, "worst at MV", first) == {"out": True, "older": False}
     (tmp_path / ce.cs.LF_PCC_CSV).unlink()
     assert ce._unsolved(tmp_path) == {"out": True, "older": False}
+
+
+def test_a_new_run_with_an_hour_cut_off_by_a_switch_does_not_read_as_an_old_one(tmp_path):
+    def got(converged, no_supply):
+        pd.DataFrame({"case": "intact", "converged": converged, "no_supply": no_supply}).to_csv(
+            tmp_path / ce.cs.LF_PCC_CSV, index=False)
+        pd.DataFrame({"check": ["campus_voltage"], "detail": ["worst at MV"]}).to_csv(
+            tmp_path / ce.cs.COMPLIANCE_CSV, index=False)
+        return ce._unsolved(tmp_path)
+
+    assert got([True, False], ["", "DC_LOAD"]) is None
+    assert got([False, False], ["", "DC_LOAD"]) == {"out": False, "older": True}    # one hour has no solution
 
 
 def test_a_pass_after_the_measures_says_that_the_missing_solution_was_before_them():

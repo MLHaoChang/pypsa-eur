@@ -204,6 +204,22 @@ def test_a_cuts_file_of_an_earlier_run_is_read_and_its_cuts_can_be_taken_back(sa
 # ── the loop (owner QA) ─────────────────────────────────────────────────────
 
 
+def test_a_rerun_without_a_frequency_check_is_no_pass(saved):
+    """The campus file lost its island data since: the rerun writes none of the frequency check's files."""
+    _propose(saved, [_row()])
+    script = Script(saved, proposals=[])
+    script.objectives = [2000.0]
+
+    def rerun(project):
+        for path in (ce.campus_dir(project) / "run").glob("campus_freq*"):
+            path.unlink()
+
+    script.rerun = rerun
+    out = _loop(saved, script)
+    assert out["trials"][0]["verdict"] == "not judged. This campus run has no frequency check"
+    assert out["stopped"] == "this campus run has no frequency check"
+
+
 def test_a_case_that_fails_once_passes_after_one_cut(saved):
     _propose(saved, [_row()])
     script = Script(saved, proposals=[[]], objectives=[2000.0])

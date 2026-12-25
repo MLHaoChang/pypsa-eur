@@ -45,6 +45,15 @@ describe('CampusHarmonicFilterBlock', () => {
     expect(screen.queryByTestId('filter-rows')).toBeNull()
   })
 
+  it('says how many hours the reactive balance of the chosen set leaves out', () => {
+    const { unmount } = render(<CampusHarmonicFilterBlock filter={filter({ rows: [row({ hours_left_out: 1, hours_sized: 4 })] })} />)
+    expect(screen.getByTestId('filter-hours-left-out').textContent)
+      .toBe('The reactive balance with this filter leaves out 1 of 4 studied hours: the load flow found no solution there.')
+    unmount()
+    render(<CampusHarmonicFilterBlock filter={filter()} />)
+    expect(screen.queryByTestId('filter-hours-left-out')).toBeNull()
+  })
+
   it('shows a chosen set with a ✓ marker, its key and the Assumed key; Guided hides the branch detail', () => {
     mode('guided')
     render(<CampusHarmonicFilterBlock filter={filter()} />)

@@ -116,6 +116,8 @@ class HourFlow:
     #: Units with power on buses without supply (``static/switches.no_supply``). The case then has no figures and
     #: ``converged`` is False; whoever says why reads this first, because no load flow was tried.
     no_supply: str = ""
+    #: The buses ``no_supply`` names.
+    cut_buses: tuple = ()
     #: The buses without supply that no unit draws from or feeds in this case: not in ``bus``, never judged.
     not_supplied: tuple = ()
     #: Each switch contact's current (``static/switches.switch_flow``); empty when the campus has none.
@@ -184,10 +186,11 @@ def apply_hour(campus, rows: pd.DataFrame) -> None:
             net.sgen.at[i, "in_service"] = on
 
 
-def _not_converged(control=None, no_supply="") -> HourFlow:
+def _not_converged(control=None, no_supply="", cut=()) -> HourFlow:
     empty_t = pd.DataFrame(columns=["trafo", "s_mva", "loading_pct"])
     empty_b = pd.DataFrame(columns=["bus", "vm_pu"])
-    return HourFlow(False, math.nan, math.nan, math.nan, empty_t, empty_b, control=control, no_supply=no_supply)
+    return HourFlow(False, math.nan, math.nan, math.nan, empty_t, empty_b, control=control, no_supply=no_supply,
+                    cut_buses=cut)
 
 
 class PreparedFlows:
@@ -251,9 +254,9 @@ def copy_net(net):
 
 def _solve(net, ratings=None, flows=None) -> HourFlow:
     """The flow on ``net``; ``ratings`` as ``static/switches.switch_flow`` reads them, ``flows`` as ``solve_cases``."""
-    missing = no_supply(net, P_TOL_MW)
+    missing, cut = no_supply(net, P_TOL_MW)
     if missing:
-        return _not_converged(no_supply=missing)
+        return _not_converged(no_supply=missing, cut=cut)
     try:
         if flows is None:
             pp.runpp(net)
@@ -444,6 +447,11 @@ def units_text(ratings) -> str:
 
 #: A last column of ``size_transformers``, only for a campus with switches: why a group has no verdict.
 SIZING_REASON = "not_judged"
+
+
+def case_words(case) -> str:
+    """The case of a load flow in words: ``intact``, or what is out."""
+    return f"with “{case[4:]}” out" if case.startswith("N-1:") else case
 
 
 def _supply_reason(members, flows) -> str:

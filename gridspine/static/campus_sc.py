@@ -45,7 +45,7 @@ from typing import NamedTuple
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import allowed_positions, contacts, refuse_built
+from gridspine.schema.switches import positions_with_one_out, contacts, refuse_built
 from gridspine.static import voltage_factor as VF
 from gridspine.static.island_sc import machine_net
 from gridspine.static.island_sc_seq import NOT_SETTLED
@@ -183,22 +183,14 @@ def fault_positions(campus) -> tuple:
     interlocks forbid otherwise: any other one has one source more without it.
     ``total`` is None when there are too many to list.
     """
-    others = sorted({m for k in campus.interlocks.values() for m in k["members"]} - set(campus.switches))
-
-    def ways(most):
-        found = [(p, None) for p, _ in allowed_positions(campus, max_operations=most)]
-        intact = [p for p, _ in found]
-        for x in others:
-            found += [(p, x) for p, _ in allowed_positions(campus, out=[x], max_operations=most) if p not in intact]
-        return found
-
     try:
-        full = ways(None)
-    except ContractError:                              # more than allowed_positions lists
-        full = None
-    if full is not None and len(full) <= MAX_FAULT_POSITIONS:
-        return full, len(full)
-    return ways(1)[:MAX_FAULT_POSITIONS], None if full is None else len(full)
+        full, total = positions_with_one_out(campus, MAX_FAULT_POSITIONS)
+    except ContractError:                              # more combinations than are tried
+        full, total = [], None
+    if full:
+        return full, total
+    some, _ = positions_with_one_out(campus, math.inf, max_operations=1)
+    return some[:MAX_FAULT_POSITIONS], total
 
 
 def _elements(net) -> list:
@@ -211,8 +203,8 @@ def not_calculated(done, total) -> str:
     if done == total:
         return ""
     if total is None:
-        return f"only {done} switch positions are calculated, and there are too many to list, so this is not judged"
-    return f"{total - done} of {total} switch positions are not calculated, so this is not judged"
+        return f"Not judged: only {done} switch positions are calculated, because there are too many to list"
+    return f"Not judged: {total - done} of {total} switch positions are not calculated"
 
 
 def _in_position(campus, position, out):
@@ -301,7 +293,7 @@ def position_fault_levels(campus, installed) -> FaultLevels:
     all positions, which is within the rating exactly when every position is,
     and Ik'' min in the normal position (``ikss_min_position``). ``moved`` (JSON ``{switch:
     position}``) and ``out`` name the position with the highest utilisation of
-    either. A rated bus is adequate only when every position is calculated and
+    either, ``ikss_max_moved`` and ``ikss_max_out`` the one of Ik'' max. A rated bus is adequate only when every position is calculated and
     one gives it a figure. ``positions`` has every position that was
     calculated, ``switches`` one row per switch (:func:`_switch_rows`) in the
     position where it is closest to its rating; one that is closed nowhere
@@ -353,7 +345,9 @@ def position_fault_levels(campus, installed) -> FaultLevels:
             used = [_utilisation(r.ikss_max_ka, r.ip_max_ka, f_hz) for r in mine.itertuples()]
             top = mine.loc[used.index(max(used))]
             row.update(top[["ikss_max_ka", "ip_max_ka", "detail", "adequate", "moved", "out"]])
-            row.update(ikss_max_ka=mine["ikss_max_ka"].max(), ip_max_ka=mine["ip_max_ka"].max())
+            highest = mine.loc[mine["ikss_max_ka"].idxmax()]
+            row.update(ikss_max_ka=highest["ikss_max_ka"], ip_max_ka=mine["ip_max_ka"].max(),
+                       ikss_max_moved=highest["moved"], ikss_max_out=highest["out"])
             if rated and open_question and not mine["adequate"].eq(False).any():
                 row.update(adequate=None, detail=open_question)
         buses.append(row)

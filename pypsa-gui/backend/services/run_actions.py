@@ -1851,6 +1851,11 @@ def contingency(project, task, revision: int) -> dict:
             "state": "grid_code_changed",
             "reason": "the published campus run is not held to the run's grid-code profile",
         }
+    if ce.closed_now(run):
+        return {
+            "state": "no_invested_table",
+            "reason": "the purchases do not support switches yet, so there is no compliance table after the measures",
+        }
     if not (run / ce.cs.COMPLIANCE_INVESTED_CSV).is_file():
         # CT-2, E4: `invest` is frozen on, so no fallback to the as-is table.
         return {
@@ -2128,6 +2133,11 @@ def mg_frequency(project, task, revision) -> dict:
         return {
             "state": "edited",
             "reason": "the network was edited since the run's campus study read it",
+        }
+    if ce.closed_now(run):
+        return {
+            "state": "not_judged",
+            "reason": "the campus has switches now, and the island checks do not support them yet",
         }
     if _island_newer(_project_dir(project), run / ce.cs.FREQ_SUMMARY_JSON):
         return {
