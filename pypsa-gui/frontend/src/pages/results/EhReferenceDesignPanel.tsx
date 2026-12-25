@@ -3,6 +3,7 @@ import { AssumedDataLines } from './AssumedDataLines'
 import { readAssumedData, stagesNote } from './assumedData'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
+import { BatteryNote } from './BatteryNote'
 import { SizedDesignTable } from './SizedDesignTable'
 import { hasNoVerdict, NoVerdictNote } from '../hubDesign/noVerdict'
 import { CompletenessChips, statusTone as sharedStatusTone } from '../../components/CompletenessChips'
@@ -428,7 +429,7 @@ export function importModelLabel(payload: EhCertificationPayload | null): string
     case 'zonal':
       if (firmness === 'grid_limited' || firmness === 'outage_and_grid_limited') {
         return `${firmness === 'grid_limited' ? 'Links firm' : 'Link outages sampled'}; `
-          + `the grid gives no more than its generators have left, and has no outage data${capText}`
+          + `the grid gives no more than its generators have left after the grid's own loads, and has no outage data${capText}`
       }
       return firmness === 'grid_sampled'
         ? `grid-side surplus sampled; Links firm at their planning cap (two-area MC)${capText}`
@@ -465,7 +466,7 @@ export function gridAreasSummary(scope: EhFleetScope | null | undefined): string
   const parts = [`${areas.length} grid area${areas.length === 1 ? '' : 's'}, ${sampled.length} sampled`]
   const limited = areas.filter(a => a.limited)
   for (const a of limited) {
-    parts.push(`${a.links.join(', ')}: no more than the grid's generators have left (no outage data, so none fails)`)
+    parts.push(`${a.links.join(', ')}: no more than the grid's generators have left after the grid's own loads (no outage data, so none fails)`)
   }
   const stores = [...sampled, ...limited].flatMap(a => (a.storage_dispatched ? a.storage : []))
   if (stores.length > 0) parts.push(`grid storage dispatched: ${stores.join(', ')}`)
@@ -1817,6 +1818,7 @@ export function EhReferenceDesignPanel() {
               {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
               <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
 
+              <BatteryNote batteries={certification?.batteries} unit="h/yr" perYear stage={certification?.worst_stage} />
               <AssumedDataLines said={onAssumed.said} noData={onAssumed.noData} testId="eh-report-assumed-data" />
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">

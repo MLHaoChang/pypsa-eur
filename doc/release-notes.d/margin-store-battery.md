@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The reserve margin page names each battery that is drawn as a store with its own charger and discharger, and says that it counts as 0 MW there. Where a battery without a control keeps the margin out of reach, the message says what to do.
