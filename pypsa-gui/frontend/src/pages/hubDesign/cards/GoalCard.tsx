@@ -16,6 +16,9 @@ import { assumedLole, CFE_TARGET, CO2_LIMIT, goalPatchFromEdits, useReliabilityG
 import { CfeTargetField, Co2LimitField, ReliabilityGoalEditor } from '../../../components/reliabilityGoal/ReliabilityGoalEditor'
 import { VOLL_TEXT } from '../delegate'
 import { GOAL_VOLL_LABEL, NO_LOAD_INTRO } from './goalCardWords'
+import { useSharedGoal } from '../../../hooks/useSharedGoal'
+import { useDesignGoalStore } from '../../../store/designGoalStore'
+import { SHARED_SHORTFALL } from '../designGoalWords'
 import { CardShell, DelegateButton } from '../shared/CardShell'
 import { Term } from '../shared/Term'
 import { useGoalStudy } from '../useGoalStudy'
@@ -49,9 +52,13 @@ export function GoalCard() {
   // "Change in Scenarios & optimisation ›" from a Results study asks for the
   // goal (`openReliabilityGoal`): in Guided this card is its home.
   const blockRequest = useUIStore(s => s.solverBlockRequest)
+  const shared = useSharedGoal()
   useEffect(() => {
-    if (blockRequest === 'goal') useUIStore.getState().clearSolverBlockRequest()
-  }, [blockRequest])
+    if (blockRequest !== 'goal' || shared.reading) return
+    // The allowed shortfall is edited in the goal of the integrated design where that has it.
+    if (shared.shortfall) useDesignGoalStore.getState().ask(SHARED_SHORTFALL)
+    useUIStore.getState().clearSolverBlockRequest()
+  }, [blockRequest, shared.reading, shared.shortfall])
 
   // A link to the stress editor opens "More settings" once.
   const advancedRequested = useHubDesignStore(s => s.goalAdvancedRequested)
@@ -93,7 +100,7 @@ export function GoalCard() {
         fields={advanced ? ['target_lole_h', 'ens_cap_permyriad', 'mc_draws'] : ['target_lole_h']} />}
       {/* With no goal and no assumed one the field reads "not set", as Expert
           does; a typical value is only suggested here, never shown as a default. */}
-      {reliabilityOn && loleText.trim() === '' && (
+      {reliabilityOn && !shared.shortfall && loleText.trim() === '' && (
         <span className="text-[12px] text-muted" data-testid="hub-goal-empty-hint">
           No goal yet. Type how many hours per year without power you can accept (for example 3)
           to get a pass or fail answer.

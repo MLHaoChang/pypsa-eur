@@ -127,7 +127,7 @@ describe('flowState → rail and card (§5.4)', () => {
     expect(railStates()).toMatchObject({ results: 'todo', improve: 'blocked' })
     await user.click(readinessRail())
     expect((await screen.findByTestId('hub-run-error')).textContent).toContain('boom')
-    expect(screen.getByTestId('hub-run-start').textContent).toBe('Run again')
+    expect(screen.getByTestId('hub-run-start').textContent).toBe('Run the reliability study again')
     expect(resultsApi.getEhReview).not.toHaveBeenCalled()
   })
 

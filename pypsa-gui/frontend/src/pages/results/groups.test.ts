@@ -7,7 +7,7 @@ const ALL_TABS: ResultsTab[] = [
   'summary', 'overview', 'capex', 'dispatch', 'loadflow', 'prices', 'emissions',
   'economics', 'curtailment', 'lostload', 'adequacy', 'storage', 'asset', 'fmea', 'investment', 'flows', 'loadshape',
   'grid_code', 'electrical_design', 'island', 'grid_forming', 'grid_risk', 'products', 'bill', 'contracts_revenue',
-  'reports', 'exports', 'equipment_schedule', 'specialist_packet',
+  'integrated_design', 'reports', 'exports', 'equipment_schedule', 'specialist_packet',
 ]
 
 describe('Results groups (UX overhaul S3, owner decisions D1a / D2a)', () => {
@@ -31,7 +31,7 @@ describe('Results groups (UX overhaul S3, owner decisions D1a / D2a)', () => {
   it.each([
     ['capex', 'investment'], ['economics', 'investment'], ['prices', 'investment'], ['investment', 'investment'], ['bill', 'investment'], ['contracts_revenue', 'investment'],
     ['loadflow', 'grid_plan'], ['grid_code', 'grid_plan'], ['electrical_design', 'grid_plan'],
-    ['adequacy', 'reliability'], ['lostload', 'reliability'], ['fmea', 'reliability'],
+    ['integrated_design', 'reliability'], ['adequacy', 'reliability'], ['lostload', 'reliability'], ['fmea', 'reliability'],
     ['dispatch', 'operation'], ['flows', 'operation'], ['loadshape', 'operation'], ['storage', 'operation'], ['curtailment', 'operation'], ['emissions', 'operation'],
     ['summary', 'summary'], ['overview', 'summary'],
   ] as const)('files %s under %s', (tab, group) => {
@@ -68,7 +68,7 @@ describe('Results card groups (W10 R1)', () => {
       expect({ id: m[1], ...place }).toEqual({ id: m[1], group: card, cardTab })
       seen++
     }
-    expect(seen).toBe(23)
+    expect(seen).toBe(24)
   })
 })
 

@@ -1,6 +1,6 @@
 // Section 9 of an integrated design: the goal a run works for, the start, where the run is, and the stop. The same steps
 // stand above the result while a run goes on (`IntegratedRunSteps`). Why a run cannot start, or ended without a result,
-// is the backend's own sentence. It is not mounted until a design can be run.
+// is the backend's own sentence.
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Square } from 'lucide-react'
@@ -8,6 +8,8 @@ import { designGoalKey, designRunKey, integratedDesignApi, type DesignRun, type 
 import { formatApiDetail } from '../../api/client'
 import { Btn } from '../../components/PageKit'
 import { useDesignRun, useIntegratedDesign } from '../../hooks/useIntegratedDesign'
+import { useDesignGoalStore } from '../../store/designGoalStore'
+import { useSimulationStore } from '../../store/simulationStore'
 import { useUIStore } from '../../store/uiStore'
 import { runWhen } from '../results/runWhen'
 import { saveProjectQuietly } from '../../utils/projectActions'
@@ -20,6 +22,11 @@ export const RUN_WAITS = 'Waiting for its turn'
 export const RUN_ONE_AT_A_TIME = 'The app runs one design at a time. This one starts by itself.'
 /** The run has read its goal already; the page shows the project's goal of now. */
 export const RUN_ITS_GOAL = 'This run works for the goal at its start. A change counts for the next run.'
+/** When to use this run, beside the one of the reliability study. */
+export const RUN_WHEN = 'Use it to find the cheapest upgrades that reach your goal.'
+export const RUN_BESIDE = 'Other runs do not wait for this one, and you can go on working.'
+export const RUN_AFTER_SOLVE = 'A solve of this project is running. The integrated design can start when it ends.'
+export const RUN_GOAL_UNSAVED = 'You changed the goal and did not save it. A run uses the saved goal above.'
 /** Before the first step has begun, and while the last one is put away. */
 export const RUN_UNDER_WAY = 'The run is under way'
 export const RUN_NOT_VALIDATED = 'A run cannot end as “Validated” yet: it has no load flow of the outages. The best end today is “Reliability goal reached” with “Not validated” beside it.'
@@ -80,6 +87,7 @@ export function IntegratedRunSteps({ project, run }: { project: string; run: Des
             </h3>
           </div>
           {run.state === 'queued' && <p className={note}>{RUN_ONE_AT_A_TIME}</p>}
+          <p className={note}>{RUN_BESIDE}</p>
           {run.started_at && <p className={note}>{soFar(run.started_at)}</p>}
         </div>
         {!readOnly && !asked && (
@@ -142,6 +150,8 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
   const { data: run, isError, on, refetch } = useDesignRun(project)
   const goal = useQuery({ queryKey: designGoalKey(project), queryFn: () => integratedDesignApi.goal(project), retry: false })
   const result = useIntegratedDesign()
+  const typed = useDesignGoalStore(s => project in s.edits)
+  const solving = useSimulationStore(s => s.status === 'running')
   const unsaved = useRef(false)
   const started = useRef(false)
   const start = useMutation({
@@ -171,12 +181,14 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
   return (
     <section aria-labelledby="integrated-run" className="flex flex-col gap-3 rounded-card border border-border bg-panel p-4">
       <header className="flex flex-col gap-1">
-        <h2 id="integrated-run" className="text-[15px] font-semibold text-text">Run the integrated design</h2>
+        <h2 id="integrated-run" className="text-[15px] font-semibold text-text">Integrated design</h2>
+        <p className="text-[12px] text-muted">{RUN_WHEN}</p>
         <p className="text-[12px] text-text">
           {goal.data ? <><span className="font-semibold">Goal: </span>{goal.data.sentence}</> : goal.isError ? said(goal.error, 'The goal could not be read.') : 'Reading the goal…'}{' '}
           <button type="button" className={link} onClick={changeGoal}>Change the goal ›</button>
         </p>
         {run?.state === 'running' && <p className={note}>{RUN_ITS_GOAL}</p>}
+        {typed && <p className="text-[12px] text-warn">{RUN_GOAL_UNSAVED}</p>}
         {goal.data?.no_reliability && <p className="text-[12px] text-warn">{goal.data.no_reliability}</p>}
       </header>
       {isError && <p role="alert" className="flex flex-wrap items-center gap-2 text-[12px] text-warn">{RUN_READ_FAILED} <Btn onClick={() => void refetch()}>Read it again</Btn></p>}
@@ -188,10 +200,10 @@ function RunOf({ project, changeGoal, seeResult }: { project: string; changeGoal
           <p className={note}>{RUN_NOT_VALIDATED}</p>
           {run && !start.isError && <RunEnded run={run} />}
           <div className="flex flex-wrap items-center gap-3">
-            <Btn variant="primary" disabled={readOnly || !run || start.isPending} onClick={() => start.mutate()}>
-              <Play size={12} aria-hidden /> {start.isPending ? 'Starting…' : 'Run integrated design'}
+            <Btn variant="primary" disabled={readOnly || solving || !run || start.isPending} onClick={() => start.mutate()}>
+              <Play size={12} aria-hidden /> {start.isPending ? 'Starting…' : 'Run the integrated design'}
             </Btn>
-            <span className={note}>{readOnly ? 'This project is read-only.' : 'The project is saved first. A run can take half an hour or more; you can go on working.'}</span>
+            <span className={note}>{readOnly ? 'This project is read-only.' : solving ? RUN_AFTER_SOLVE : 'The project is saved first. A run can take half an hour or more; you can go on working.'}</span>
           </div>
           {start.isError && <p role="alert" className="text-[12px] text-warn">{unsaved.current && kind(start.error) === 'integrated_design_unsaved' ? RUN_NOT_SAVED : said(start.error, RUN_START_FAILED)}</p>}
         </>

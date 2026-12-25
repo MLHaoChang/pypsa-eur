@@ -14,6 +14,9 @@ import { VOLL_TEXT } from '../delegate'
 import { DC_TEMPLATE, readiness } from '../testFixtures'
 import { goal } from '../../../test/fixtures/reliabilityGoal'
 import { GoalCard } from './GoalCard'
+import designGoals from '../__fixtures__/integratedGoal.json'
+import { integratedDesignApi } from '../../../api/integratedDesign'
+import { useDesignGoalStore } from '../../../store/designGoalStore'
 import { CO2_LIMIT_HINT, CO2_LIMIT_ZERO } from '../../../components/reliabilityGoal/ReliabilityGoalEditor'
 import { CO2_LIMIT_ERROR } from '../../../hooks/useReliabilityGoal'
 import { CFE_TARGET_ERROR, CFE_TARGET_HELP, CFE_TARGET_HINT, CFE_TARGET_LABEL, CFE_TARGET_UNIT } from './goalCardWords'
@@ -218,6 +221,18 @@ describe('GoalCard goal (W3b-R: the one stored goal)', () => {
     useUIStore.setState({ solverBlockRequest: 'goal' })
     mount()
     await waitFor(() => expect(useUIStore.getState().solverBlockRequest).toBeNull())
+    expect(useDesignGoalStore.getState().request).toBeNull()
+  })
+
+  it('hands that request on to the goal of the integrated design where that holds the shortfall', async () => {
+    const read = vi.spyOn(integratedDesignApi, 'goal').mockResolvedValue(designGoals.confirmed as never)
+    useUIStore.setState({ solverBlockRequest: 'goal' })
+    mount()
+    await waitFor(() => expect(useDesignGoalStore.getState().request).toBe('lole/all_load//any'))
+    expect(useUIStore.getState().solverBlockRequest).toBeNull()
+    expect(screen.queryByTestId('hub-goal-empty-hint')).toBeNull()
+    read.mockRestore()
+    useDesignGoalStore.setState({ request: null })
   })
 })
 

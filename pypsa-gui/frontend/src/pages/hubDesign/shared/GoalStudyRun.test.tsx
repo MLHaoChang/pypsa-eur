@@ -252,7 +252,7 @@ describe('GoalStudyRun study states (from the study record, N2)', () => {
     expect(resultsApi.abortEhStudy).toHaveBeenCalled()
   })
 
-  it('aborting: the pill says "Aborting study…"; the Run button reads "Run study", disabled, no spinner (template-e2e 59 item 3)', async () => {
+  it('aborting: the pill says "Aborting study…"; the Run button names the study, disabled, no spinner (template-e2e 59 item 3)', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ status: 'running', budget_solves: 40 })
     vi.mocked(resultsApi.abortEhStudy).mockResolvedValue({ status: 'running', aborting: true })
     const user = mount()
@@ -262,7 +262,7 @@ describe('GoalStudyRun study states (from the study record, N2)', () => {
     expect(screen.getByTestId('hub-run-abort').textContent).toBe(' Aborting…')
     const run = screen.getByTestId('hub-run-start') as HTMLButtonElement
     expect(run.disabled).toBe(true)
-    expect(run.textContent).toBe('Run study')
+    expect(run.textContent).toBe('Run the reliability study')
     expect(run.querySelector('.animate-spin')).toBeNull()
     expect(document.body.textContent).not.toMatch(/has not run|Running study|Studying/)
   })
@@ -323,14 +323,14 @@ describe('GoalStudyRun study states (from the study record, N2)', () => {
     mount()
     await waitFor(() => expect(screen.getByTestId('hub-run-error').textContent)
       .toContain('solver infeasible'))
-    expect(screen.getByTestId('hub-run-start').textContent).toBe('Run again')
+    expect(screen.getByTestId('hub-run-start').textContent).toBe('Run the reliability study again')
   })
 
   it('aborted: says so and offers Run again', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ status: 'aborted', report: null })
     mount()
     await waitFor(() => expect(screen.getByTestId('hub-run-error').textContent).toMatch(/Stopped/))
-    expect(screen.getByTestId('hub-run-start').textContent).toBe('Run again')
+    expect(screen.getByTestId('hub-run-start').textContent).toBe('Run the reliability study again')
   })
 })
 

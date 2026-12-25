@@ -281,6 +281,15 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                checked_profiles=("copt-screening/1", "copt-screening/2"),
                units="h (LOLE), MWh (EUE) over the modelled horizon",
                card="reliability", sub_option="goal_study", card_tab="adequacy"),
+    ResultView("integrated_design", _RESULTS, "integrated_design", "Integrated design",
+               "the least-cost upgrades that reach the goal, and what is still missing for the "
+               "word validated", "adequacy",
+               (Read("get_integrated_design", MappingProxyType({}), empty_key="answer"),),
+               guided_label="Integrated design",
+               claim_limits="The figures are those of the design's own run, not of the project as it "
+                            "is now, and not of the reliability study. Say its state first.",
+               units="EUR, h/a, %",
+               card="reliability", sub_option="goal_study", card_tab="integrated_design"),
     ResultView("storage", _RESULTS, "storage", "Storage cycling",
                "storage cycles and state of charge", "results",
                (_r("get_results", result_kind="storage"),

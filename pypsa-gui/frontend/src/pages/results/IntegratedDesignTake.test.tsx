@@ -259,6 +259,6 @@ describe('TakeDesign', () => {
   it('Summary says that the design is in the project', async () => {
     design = { ...old, taken_at: '2026-12-24T10:00:00+00:00' }
     render(<QueryClientProvider client={new QueryClient()}><IntegratedDesignLine open={vi.fn()} /></QueryClientProvider>)
-    expect((await screen.findByTestId('design-summary-line')).textContent).toContain('(out of date, its units are in the project)')
+    expect((await screen.findByTestId('design-summary-line')).textContent).toContain('Out of date, its units are in the project · ')
   })
 })

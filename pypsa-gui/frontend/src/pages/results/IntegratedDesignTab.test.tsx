@@ -13,7 +13,7 @@ import { useUIStore } from '../../store/uiStore'
 const get = vi.hoisted(() => vi.fn())
 vi.mock('../../api/client', () => ({ default: { get } }))
 const nav = vi.hoisted(() => ({
-  withReturnFrom: vi.fn((jump: () => void, _label?: string) => jump()), openReliabilityGoalFrom: vi.fn(),
+  withReturnFrom: vi.fn((jump: () => void, _label?: string) => jump()), openDesignGoal: vi.fn(),
   openSectionInExpert: vi.fn(), openSectionInGuided: vi.fn(),
 }))
 vi.mock('../../layout/flowNavigation', () => nav)
@@ -208,7 +208,7 @@ describe('IntegratedDesignView', () => {
     expect(nav.openSectionInExpert).toHaveBeenLastCalledWith('scenarios')
     press('Reliability goal ›')
     fireEvent.click(screen.getByRole('button', { name: 'Change the goal ›' }))
-    expect(nav.openReliabilityGoalFrom.mock.calls).toEqual([['Integrated design'], ['Integrated design']])
+    expect(nav.openDesignGoal.mock.calls).toEqual([['', 'Integrated design'], ['', 'Integrated design']])
   })
 
   it('names no type of site', () => {
@@ -308,13 +308,13 @@ describe('IntegratedDesignTab', () => {
 })
 
 describe('IntegratedDesignLine', () => {
-  it.each([['reached', ''], ['out_of_date', ' (out of date)'], ['unknown', ' (not known to be current)']])(
+  it.each([['reached', ''], ['out_of_date', 'Out of date · '], ['unknown', 'Not known to be current · ']])(
     'is one line of marks with a link: %s', async (name, age) => {
       get.mockResolvedValue({ data: all[name] })
       const open = vi.fn()
       withClient(<IntegratedDesignLine open={open} />)
       const line = await screen.findByTestId('design-summary-line')
-      expect(line.textContent).toBe(`Integrated design${age}: ${all[name].answer!.marks.map(m => m.text).join(' · ')} ›`)
+      expect(line.textContent).toBe(`Integrated design: ${age}${all[name].answer!.marks.map(m => m.text).join(' · ')} ›`)
       fireEvent.click(line)
       expect(open).toHaveBeenCalledOnce()
     })

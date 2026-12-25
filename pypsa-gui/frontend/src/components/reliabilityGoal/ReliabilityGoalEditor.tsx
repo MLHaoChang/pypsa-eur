@@ -24,6 +24,9 @@ import { Term } from '../../pages/hubDesign/shared/Term'
 import { useGuide } from '../GuidedTour'
 import { InfoTip } from '../../layout/properties/cardKit'
 import { fmtCo2Tonnes } from '../../utils/format'
+import { useSharedGoal } from '../../hooks/useSharedGoal'
+import { openDesignGoal } from '../../layout/flowNavigation'
+import { DESIGN_GOAL_TITLE, SHARED_CO2, SHARED_SHORTFALL } from '../../pages/hubDesign/designGoalWords'
 
 /** The ENS target's hint, as Solver settings has always worded it. */
 export const ENS_HINT = "Caps unserved ELECTRICAL energy per investment period at this share (parts per ten thousand) of the period's demand. 0 = off. Adequate systems run ~0.1–1‱; GB's standard is 3 loss-of-load hours/yr. Requires a VOLL > 0."
@@ -39,6 +42,23 @@ const ALL_FIELDS: GoalNumberField[] = ['target_lole_h', 'ens_cap_permyriad', 'mc
 export const CO2_LIMIT_LABEL = 'CO₂ limit'
 export const CO2_LIMIT_HINT = `No CO₂ limit. Type the most CO₂ per year the site may emit, for example ${fmtCo2Tonnes(50_000)}.`
 export const CO2_LIMIT_ZERO = '0: the site may emit no CO₂ at all.'
+
+/** A value that the goal of the integrated design holds too: the figure, and the way to the one place that changes it. */
+function SharedValue({ mode, label, value, row, testId, children }: {
+  mode: 'guided' | 'expert'; label: ReactNode; value: string; row: string; testId: string; children?: ReactNode
+}) {
+  const guided = mode === 'guided'
+  return (
+    <div data-testid={testId} className="flex flex-col gap-1">
+      <span className={guided ? 'text-[12px] font-semibold text-text' : 'text-[10px] text-muted'}>{label}</span>
+      <p className={guided ? 'text-[12px] text-text' : 'text-xs text-text'}>
+        {value} · <button type="button" onClick={() => openDesignGoal(row)}
+          className="text-link underline underline-offset-2">Change it in “{DESIGN_GOAL_TITLE}” ›</button>
+      </p>
+      {children}
+    </div>
+  )
+}
 
 export function ReliabilityGoalEditor({
   mode, goal, edits, onChange, fields = ALL_FIELDS, disabled = false, co2Limit, cfeShare,
@@ -98,10 +118,18 @@ export function ReliabilityGoalEditor({
     onChange: (v: string) => onChange({ ...edits, [k]: v }),
   })
   const show = (k: GoalNumberField) => fields.includes(k)
+  // A value handed over by an Improve card is still typed here, so its field stays until it is saved.
+  const shared = useSharedGoal().shortfall && !('target_lole_h' in edits)
 
   return (
     <div className="flex flex-col gap-2">
-      {show('target_lole_h') && (guided
+      {show('target_lole_h') && (shared
+        ? <SharedValue mode={mode} label={label.target_lole_h} row={SHARED_SHORTFALL}
+            value={shown('target_lole_h') ? `${shown('target_lole_h')} h a year` : 'No limit set'}
+            testId={guided ? 'hub-goal-lole-shared' : 'solver-goal-lole-shared'}>
+            {lole && <LoleChip testId={guided ? 'hub-goal-lole' : 'solver-goal-lole'} standing={lole} />}
+          </SharedValue>
+        : guided
         ? <GoalInput testId="hub-goal-lole" {...common('target_lole_h')} />
         : <GoalInput testId="solver-goal-lole" {...common('target_lole_h')} />)}
       {show('ens_cap_permyriad') && (guided
@@ -222,6 +250,11 @@ export function Co2LimitField({ mode, co2Limit, edits, onChange, disabled = fals
   const guided = mode === 'guided'
   const testId = guided ? 'hub-goal-co2' : 'solver-goal-co2'
   const errorId = useId()
+  const shared = useSharedGoal().co2 && !(CO2_LIMIT in edits)
+  if (shared) {
+    return <SharedValue mode={mode} label={CO2_LIMIT_LABEL} row={SHARED_CO2} testId={`${testId}-shared`}
+      value={co2Limit == null ? 'No limit' : `${fmtCo2Tonnes(co2Limit)} t CO₂ a year`} />
+  }
   const value = edits[CO2_LIMIT] ?? (co2Limit == null ? '' : String(co2Limit))
   const v = value.trim()
   const error = goalPatchFromEdits({ [CO2_LIMIT]: value }).error

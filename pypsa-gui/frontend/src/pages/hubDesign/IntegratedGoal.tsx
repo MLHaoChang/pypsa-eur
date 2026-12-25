@@ -1,9 +1,10 @@
 // The goal of an integrated design: one stored goal in five parts. Guided shows one part at a time, Expert all of them
 // on one screen. The rows, the goal's sentence and what is wrong with a value come from the backend (`goal_page.py`), also
 // while the user types: this page holds what was changed, asks for the page with it, and stores the change the backend
-// names. It is not mounted until a design can be run.
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+// names. What was typed stays when the page is left (`designGoalStore`).
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import toast from 'react-hot-toast'
 import {
   designGoalKey, integratedDesignApi,
   type DesignGoalEdits, type GoalGroup, type GoalPage, type GoalPart, type GoalPlaceId, type GoalSource, type GoalTarget,
@@ -18,6 +19,7 @@ import { useIntegratedDesign } from '../../hooks/useIntegratedDesign'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { invalidateReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { openCfeTarget, openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
+import { NO_EDITS, noEdits as none, useDesignGoalStore } from '../../store/designGoalStore'
 import { useUIStore } from '../../store/uiStore'
 import { openSection } from '../results/IntegratedDesignTab'
 import { AssumptionsCard, assumedItems } from './AssumptionsCard'
@@ -29,6 +31,8 @@ export const GOAL_CHECKING = 'Checking what you typed…'
 export const GOAL_PROPOSED = 'Nothing new to save: the proposed goal counts as it stands.'
 export const GOAL_OWN = 'Nothing new to save: your goal counts as it stands.'
 export const GOAL_SAVE_FAILED = 'The goal was not saved. Try again.'
+/** The page was left with changes that are not saved. */
+export const GOAL_KEPT = 'The goal of the integrated design has changes that are not saved. They stay there until you save or undo them.'
 /** How long the page waits after a key before it asks the backend. */
 export const CHECK_AFTER_MS = 250
 
@@ -62,8 +66,6 @@ const focusOn = (part: string) => document.getElementById(`integrated-goal-${par
 
 type Edit = (change: DesignGoalEdits) => void
 
-const none = (e: DesignGoalEdits) => !e.minimise && !Object.keys(e.rows ?? {}).length && !Object.keys(e.make_up ?? {}).length
-
 /** Nothing can be changed: a read-only project, or a save on its way. Links stay usable. */
 const Locked = createContext(false)
 
@@ -83,7 +85,10 @@ function GoalOf({ project }: { project: string }) {
   const mode = useUIStore(s => s.uiMode)
   const readOnly = useUIStore(s => s.readOnly)
   const qc = useQueryClient()
-  const [edits, setEdits] = useState<DesignGoalEdits>({})
+  const edits = useDesignGoalStore(s => s.edits[project] ?? NO_EDITS)
+  const change = useDesignGoalStore(s => s.setEdits)
+  const setEdits = useCallback((to: (old: DesignGoalEdits) => DesignGoalEdits) => change(project, to), [change, project])
+  useEffect(() => () => { if (useDesignGoalStore.getState().edits[project]) toast(GOAL_KEPT, { icon: 'ℹ️' }) }, [project])
   const [asked, setAsked] = useState(edits)
   useEffect(() => {
     const t = setTimeout(() => setAsked(edits), none(edits) ? 0 : CHECK_AFTER_MS)
@@ -91,7 +96,7 @@ function GoalOf({ project }: { project: string }) {
   }, [edits])
   // Counts how often the changes were saved or undone: an answer about earlier ones is not shown for new ones.
   const [round, setRound] = useState(0)
-  const clear = () => { setEdits({}); setAsked({}); setRound(n => n + 1) }
+  const clear = () => { setEdits(() => NO_EDITS); setAsked(NO_EDITS); setRound(n => n + 1) }
 
   const key = designGoalKey(project)
   const stored = useQuery({ queryKey: key, queryFn: () => integratedDesignApi.goal(project), retry: false })
@@ -182,6 +187,18 @@ export function IntegratedGoalView({ page, mode, edits = {}, edit = () => {}, di
     if (mode === 'guided' && to !== at) go(to)
     else focusOn(part)
   }
+  // A link from elsewhere asks for one target: its part first, then the row itself.
+  const asked = useDesignGoalStore(s => s.request)
+  useEffect(() => {
+    if (asked == null) return
+    const to = PARTS.findIndex(p => p.id === partOf(page, asked))
+    if (mode === 'guided' && to >= 0 && to !== at) { setAt(to); return }
+    const row = document.getElementById(`integrated-goal-row-${asked}`)
+    const el = row?.querySelector<HTMLElement>('input[type=number]') ?? row?.querySelector('input') ?? document.getElementById('integrated-goal-sentence')
+    el?.scrollIntoView?.({ block: 'center' })
+    el?.focus()
+    useDesignGoalStore.getState().ask(null)
+  }, [asked, at, mode, page])
   const body = (part: Part) => (part === 'minimise' ? <Minimise page={page} edits={edits} edit={edit} />
     : part === 'missing' ? <Assumed /> : <Targets part={part} page={page} edits={edits} edit={edit} guided={mode === 'guided'} />)
   const sentence = (
@@ -336,7 +353,7 @@ function Target({ row: r, typed, edit }: { row: GoalTarget; typed?: { on?: boole
   const on = typed?.on ?? r.on
   const set = (x: { on?: boolean; value?: string; confirmed?: boolean }) => edit({ rows: { [r.id]: x } })
   return (
-    <li className={`rounded-control border bg-bg px-3 py-2 text-[12px] ${on ? 'border-text' : 'border-border'}`}>
+    <li id={`integrated-goal-row-${r.id}`} className={`rounded-control border bg-bg px-3 py-2 text-[12px] ${on ? 'border-text' : 'border-border'}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <label className="flex min-w-[10rem] flex-1 items-center gap-2.5 font-semibold text-text">
           <input type="checkbox" checked={on} disabled={locked} onChange={e => set({ on: e.target.checked })} className="accent-[var(--color-accent)]" />{r.name}

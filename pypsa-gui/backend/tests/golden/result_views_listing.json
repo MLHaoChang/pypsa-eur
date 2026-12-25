@@ -141,6 +141,13 @@
     "card": "reliability"
    },
    {
+    "id": "integrated_design",
+    "label": "Integrated design",
+    "data": "available",
+    "shown": false,
+    "card": "reliability"
+   },
+   {
     "id": "storage",
     "label": "Storage cycling",
     "data": "available",
@@ -340,6 +347,13 @@
     "card": "reliability"
    },
    {
+    "id": "integrated_design",
+    "label": "Integrated design",
+    "data": "available",
+    "shown": false,
+    "card": "reliability"
+   },
+   {
     "id": "storage",
     "label": "Storage cycling",
     "data": "available",
@@ -450,6 +464,13 @@
    {
     "id": "adequacy",
     "label": "Adequacy",
+    "data": "available",
+    "shown": false,
+    "card": "reliability"
+   },
+   {
+    "id": "integrated_design",
+    "label": "Integrated design",
     "data": "available",
     "shown": false,
     "card": "reliability"
@@ -656,6 +677,13 @@
    {
     "id": "adequacy",
     "label": "Adequacy",
+    "data": "available",
+    "shown": false,
+    "card": "reliability"
+   },
+   {
+    "id": "integrated_design",
+    "label": "Integrated design",
     "data": "available",
     "shown": false,
     "card": "reliability"

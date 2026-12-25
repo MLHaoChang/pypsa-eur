@@ -30,7 +30,7 @@ const show = () => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={qc}><IntegratedRun changeGoal={change} seeResult={see} /></QueryClientProvider>)
 }
-const start = () => screen.getByRole('button', { name: /^(Run integrated design|Starting…)$/ }) as HTMLButtonElement
+const start = () => screen.getByRole('button', { name: /^(Run the integrated design|Starting…)$/ }) as HTMLButtonElement
 const ready = () => waitFor(() => expect(start().disabled).toBe(false))
 const steps = () => within(screen.getByTestId('integrated-run-steps')).getAllByRole('listitem')
 
@@ -71,7 +71,7 @@ describe('IntegratedRun', () => {
     expect(saved.mock.invocationCallOrder[0]).toBeLessThan(http.post.mock.invocationCallOrder[0])
     expect(steps().map(x => x.textContent)).toEqual([
       expect.stringMatching(/Baseline.*Waiting$/), expect.stringMatching(/Upgrades.*Waiting$/), expect.stringMatching(/Grid checks.*Waiting$/)])
-    expect(screen.queryByRole('button', { name: 'Run integrated design' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Run the integrated design' })).toBeNull()
   })
 
   it.each([

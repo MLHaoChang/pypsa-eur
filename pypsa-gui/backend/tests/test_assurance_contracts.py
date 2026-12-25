@@ -686,7 +686,7 @@ V1_HASHES = {
     "get_run_evidence": "4abaac2419832365fa560a3c15252f7900510c90f2b42c052298b438a97032cb",
     "get_timeseries": "379ddbdecfeb262575eee58c147e81cb6ffa59905d2c8738d12519f3303a5c88",
     "list_components": "6e4521eb8f8ac1bc72ab54928c82adbab7b47bf4bb8f627ff00b10ceb2dfa353",
-    "ui_open_panel": "8eb2ea3bf3d789177bbde47a11397fb5e26445d013125eb56cd71fc1d510525f",  # LC-14: guided_step, panel_section widened the input (additive); guided-results 09: results_tab gains "products" (additive); AA 33: results_period, results_week added (additive); GC-10: panel_section gains grid_compliance (additive)
+    "ui_open_panel": "4a8e2c9491d1aef5e9b2593986d3b6db10f3efd207fcb1c5113779839f8412e4",  # LC-14: guided_step, panel_section widened the input (additive); guided-results 09: results_tab gains "products" (additive); AA 33: results_period, results_week added (additive); GC-10: panel_section gains grid_compliance (additive)
     "update_component": "620554ac6bc2ecc1d9abf2620676d5e050b7c0f5ad50d0c0d00c1de13f908734",
     "read_import_preview": "13b9bfcdb045ba5316e7b9cb18ddd4b58c3a16e0aa1f521ca82442e88e73f9de",  # project-io 05 S3: a new checked tool (additive)
     "get_results": "a3426a7049ef6d0dc51dc7ffdce649f93195f990245bd1fe9d2b367fc4fe47bd",  # assistant-assurance 30: a new checked tool, plausibility only (additive)

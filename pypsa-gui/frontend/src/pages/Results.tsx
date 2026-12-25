@@ -28,6 +28,8 @@ import AggregatedOverview from './results/AggregatedOverview'
 import Curtailment from './results/Curtailment'
 import LostLoadTab from './results/LostLoadTab'
 import AdequacyTab from './results/AdequacyTab'
+import IntegratedDesignTab, { IntegratedDesignLine } from './results/IntegratedDesignTab'
+import { useIntegratedDesign } from '../hooks/useIntegratedDesign'
 import FmeaTab from './results/FmeaTab'
 import InvestmentTab from './results/InvestmentTab'
 import BillTab from './results/BillTab'
@@ -97,7 +99,7 @@ const VALID_TABS: ReadonlySet<ResultsTab> = new Set<ResultsTab>([
   'summary', 'overview', 'capex', 'dispatch', 'loadflow', 'prices', 'emissions',
   'economics', 'curtailment', 'lostload', 'adequacy', 'storage', 'asset',
   'fmea', 'investment', 'flows', 'loadshape', 'grid_code', 'electrical_design',
-  'island', 'grid_forming', 'grid_risk', 'products', 'bill', 'contracts_revenue', 'reports', 'exports', 'equipment_schedule', 'specialist_packet',
+  'island', 'grid_forming', 'grid_risk', 'products', 'bill', 'contracts_revenue', 'integrated_design', 'reports', 'exports', 'equipment_schedule', 'specialist_packet',
 ])
 
 function loadInitialTab(): ResultsTab {
@@ -149,6 +151,7 @@ const RESULTS_TO_COMPARE_TAB: Record<ResultsTab, CompareTab> = {
   // No FMEA compare tab exists (yet) — alias to overview like `asset`.
   fmea: 'overview',
   products: 'overview',        // no compared frame for the product view: alias to overview like `asset`
+  integrated_design: 'overview',  // its units are not in the project, so no compared frame has them
   grid_risk: 'lost_load',      // G2P-13: the nearest compared frame is the lost production
   // No investment compare tab exists (IC P3 WP3.5) — alias to overview.
   investment: 'overview',
@@ -219,6 +222,7 @@ export default function Results() {
   const figuresOutOfDate = useOutOfDateFiguresServed()
   // Hand-off reads no figures of its own, yet its exports carry the run's: it says the run is out of date (UX 42).
   const runOutOfDate = useResultsOutOfDate()
+  const hasDesign = !!useIntegratedDesign().data?.answer
   const clearDiscussedRun = useUIStore(s => s.clearDiscussedRun)
   const requestIoModal = useUIStore(s => s.requestIoModal)
   const discussedRunStartedAt = useRunStartedAt(discussedRun?.runId)
@@ -705,6 +709,8 @@ export default function Results() {
   // The drawer sits over the last non-asset tab; a first load on 'asset' falls back to Summary.
   const bodyTab: ResultsTab = effectiveTab === 'asset' ? lastBodyTab.current : effectiveTab
   if (effectiveTab !== 'asset') lastBodyTab.current = effectiveTab
+  // The integrated design is a run of its own: how fresh the solve is, its hours and its periods say nothing about it.
+  const onDesign = bodyTab === 'integrated_design'
   const place = cardPlaceOf(bodyTab)
   const activeGroup: CardGroupId | null = emptyGroup ?? place?.group ?? null
   const shownGroup = CARD_GROUPS.find(g => g.id === activeGroup)
@@ -729,7 +735,9 @@ export default function Results() {
     if (cts.length === 0) { manualNavigation(); setRequestedTab(null); setEmptyGroup(g); return }
     const views = cts.flatMap(ct => ct.views.filter(v => visibleTabIds.has(v)))
     const remembered = lastInGroup.current[g]
-    pickTab(remembered && views.includes(remembered) ? remembered : views[0])
+    // The integrated design comes first, but opens by itself only when there is one to show.
+    const first = views.find(v => v !== 'integrated_design' || hasDesign) ?? views[0]
+    pickTab(remembered && views.includes(remembered) ? remembered : first)
   }
   const pickCardTab = (id: string) => {
     const ct = shownGroup!.tabs.find(t => t.id === id)!
@@ -780,7 +788,10 @@ export default function Results() {
 
   const renderBody = (t: ResultsTab) => (
     <>
-      {t === 'summary'     && <SummaryTab onOpenTab={pickTab} onOpenGroup={pickGroup} />}
+      {t === 'summary'     && <>
+        <div className="px-4 pt-3 empty:hidden"><IntegratedDesignLine open={() => pickTab('integrated_design')} /></div>
+        <SummaryTab onOpenTab={pickTab} onOpenGroup={pickGroup} />
+      </>}
       {t === 'overview'    && <AggregatedResultsBody />}
       {t === 'capex'       && <CapacityExpansion />}
       {t === 'dispatch'    && <Dispatch />}
@@ -791,6 +802,7 @@ export default function Results() {
       {t === 'curtailment' && <Curtailment />}
       {t === 'lostload'    && <LostLoadTab />}
       {t === 'adequacy'    && <AdequacyTab />}
+      {t === 'integrated_design' && <IntegratedDesignTab />}
       {t === 'fmea'        && <FmeaTab />}
       {t === 'storage'     && <StorageCycling />}
       {t === 'flows'       && <EnergyFlowsTab />}
@@ -938,7 +950,7 @@ export default function Results() {
         </button>}
       </div>
       {shownGroup && (
-        <GroupHeader group={shownGroup} status={status} outsideScope={outside}
+        <GroupHeader group={onDesign ? { ...shownGroup, fromStudy: true } : shownGroup} status={onDesign ? undefined : status} outsideScope={outside}
           pastRun={discussedRun ? { runId: discussedRun.runId, startedAt: discussedRunStartedAt } : null} />
       )}
       {shownGroup && groupTabs.length > 0 && !(shownGroup.id === 'summary') && (
@@ -966,7 +978,7 @@ export default function Results() {
       )}
 
       {/* ── Horizon filter (expandable) ──────────────────────────── */}
-      {!discussedRun && <div className={`shrink-0 border-b border-border bg-bg ${isFiltered ? 'bg-warn/5' : ''}`}>
+      {!discussedRun && !onDesign && <div className={`shrink-0 border-b border-border bg-bg ${isFiltered ? 'bg-warn/5' : ''}`}>
         <button
           onClick={() => setFilterOpen(o => !o)}
           className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] text-muted hover:text-text"
@@ -1043,7 +1055,7 @@ export default function Results() {
           Per-period entries narrow each tab to a single period for hourly
           deep-dive. Hidden on single-period (flat) snapshots: uniquePeriods
           is empty so no strip renders. */}
-      {!discussedRun && uniquePeriods.length > 0 && (
+      {!discussedRun && !onDesign && uniquePeriods.length > 0 && (
         <div className="shrink-0 border-b border-border bg-bg flex items-center gap-1 px-2 py-1.5">
           <Layers size={11} className="text-muted" />
           <span className="text-[10px] uppercase tracking-wider text-muted mr-1">Period</span>
@@ -1085,7 +1097,7 @@ export default function Results() {
           <ChartSourceProvider value={chartSource}>
           <div className="flex-1 min-w-0 overflow-hidden flex flex-col">
           {/* The last run's figures after an input edit (provenance-graph 14): one band above every tab. */}
-          {(figuresOutOfDate || (runOutOfDate && activeGroup === 'handoff')) && !discussedRun
+          {!onDesign && (figuresOutOfDate || (runOutOfDate && activeGroup === 'handoff')) && !discussedRun
             && <div className="shrink-0 px-4 pt-2"><ResultsOutOfDate figures={figuresOutOfDate} /></div>}
           <div className="flex-1 min-h-0 overflow-hidden">
             {(() => {

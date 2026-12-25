@@ -9,7 +9,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 import type { FlowScopeRegistry } from '../api/flow'
 
-const { stub, status, getFlowScope, processView, runOutOfDate } = vi.hoisted(() => ({
+const { design, stub, status, getFlowScope, processView, runOutOfDate } = vi.hoisted(() => ({
+  design: { current: undefined as { answer: object | null } | undefined },
   runOutOfDate: { current: false },
   stub: (testid: string) => ({ default: () => <div data-testid={testid} /> }),
   status: { current: {} as Record<string, unknown> },
@@ -31,6 +32,9 @@ vi.mock('./results/AggregatedOverview', () => stub('aggregated-stub'))
 vi.mock('./results/Curtailment', () => stub('curtailment-stub'))
 vi.mock('./results/LostLoadTab', () => stub('lostload-stub'))
 vi.mock('./results/AdequacyTab', () => stub('adequacy-stub'))
+vi.mock('./results/IntegratedDesignTab', () => ({ ...stub('design-stub'),
+  IntegratedDesignLine: ({ open }: { open: () => void }) => <button data-testid="design-line" onClick={open} /> }))
+vi.mock('../hooks/useIntegratedDesign', () => ({ useIntegratedDesign: () => ({ data: design.current }) }))
 vi.mock('./results/FmeaTab', () => stub('fmea-stub'))
 vi.mock('./results/StorageCycling', () => stub('storage-stub'))
 vi.mock('./results/EnergyFlowsTab', () => stub('flows-stub'))
@@ -86,12 +90,14 @@ function registry(groups: string[]): FlowScopeRegistry {
 
 async function renderResults() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={client}><Results /></QueryClientProvider>)
+  const page = render(<QueryClientProvider client={client}><Results /></QueryClientProvider>)
   await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+  return page
 }
 
 beforeEach(() => {
   localStorage.clear()
+  design.current = undefined
   status.current = { running: false, status: 'done', condition: 'optimal', objective: 5, solve_time: 1, dispatch: 'fresh' }
   getFlowScope.mockResolvedValue(registry(['capacity', 'grid', 'reliability', 'commercial', 'handoff']))
   processView.current = { products: [], process_units: [] }
@@ -148,6 +154,33 @@ describe('the group strip', () => {
     expect(tabs).toEqual(['Build', 'Operation', 'Curtailment', 'Costs & prices'])
     fireEvent.click(screen.getByTestId('results-cardtab-operation'))
     expect(screen.getByTestId('results-subviews').textContent).toContain('Dispatch')
+  })
+})
+
+describe('the integrated design', () => {
+  it.each(['guided', 'expert'] as const)('comes first in %s, and opens by itself only with a result', async uiMode => {
+    useUIStore.setState({ uiMode })
+    for (const [answer, opens] of [[null, 'adequacy-stub'], [{}, 'design-stub']] as const) {
+      design.current = { answer }
+      const { unmount } = await renderResults()
+      fireEvent.click(screen.getByTestId('results-group-reliability'))
+      expect(document.querySelector('[data-testid^="results-cardtab-"]')!.textContent).toBe('Integrated design')
+      expect(screen.getByTestId(opens)).toBeTruthy()
+      unmount()
+      localStorage.clear()
+    }
+  })
+
+  it('is one click from Summary, and says nothing of the solve: no freshness, hours or band', async () => {
+    runOutOfDate.current = true
+    await renderResults()
+    expect(screen.getByText('Horizon filter')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('design-line'))
+    expect(screen.getByTestId('design-stub')).toBeTruthy()
+    expect(screen.queryByText('Horizon filter')).toBeNull()
+    expect(screen.queryByTestId('results-ghead-freshness')).toBeNull()
+    fireEvent.click(screen.getByTestId('results-cardtab-adequacy'))
+    expect(screen.getByTestId('results-ghead-freshness')).toBeTruthy()
   })
 })
 

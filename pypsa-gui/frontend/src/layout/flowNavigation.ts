@@ -1,6 +1,7 @@
 import type { FlowTarget, FlowSectionId, SitePart } from '../api/flow'
 import { DC_LAYOUT_ANCHOR } from '../pages/hubDesign/dcLayout'
 import { useUIStore, type CanvasView, type EconomicsTab, type PropertiesEditRequest, type SitePartSelection, type SlidePanel } from '../store/uiStore'
+import { useDesignGoalStore } from '../store/designGoalStore'
 import { onManualNavigation } from '../utils/navigationEpoch'
 import { fieldWords } from '../utils/flowItems'
 import { RECIPE_FIELD } from '../pages/hubDesign/holdWords'
@@ -282,6 +283,16 @@ export function openReliabilityGoal(): void {
  *  (DC COH 03: "Back to Cost, reliability and CO₂ front"). */
 export function openReliabilityGoalFrom(backLabel: string): void {
   withReturn(null, openGoalNow, false, backLabel)
+}
+
+/** The goal of the integrated design (section 8), at one of its targets where `row` names one. */
+export function openDesignGoal(row = '', backLabel?: string): void {
+  withReturn(null, () => {
+    useDesignGoalStore.getState().ask(row)
+    if (useUIStore.getState().uiMode === 'guided') return openSectionInGuided('scenarios')
+    useUIStore.getState().requestSolverBlock('design_goal')
+    openSectionInExpert('scenarios')
+  }, false, backLabel)
 }
 
 function openGoalNow(): void {
