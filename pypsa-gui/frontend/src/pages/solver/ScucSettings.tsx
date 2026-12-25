@@ -29,7 +29,7 @@ export const DEFAULT_RESPONSE_MIN = 10
 export const SHOWN_AT_FIRST = 8
 /** The engine's automatic list (`scuc.auto_contingencies`): every on/off unit, battery and grid import. */
 export const NONE_PICKED =
-  'None picked: every unit with on/off decisions, every battery and every grid import are covered, one at a time.'
+  'None picked: every unit with on/off decisions, every battery and every grid import are covered, one at a time. A plant behind a grid import covers nothing: it counts as part of that import.'
 export const SOME_PICKED = 'Only the losses picked here are covered.'
 export const OFF_REASON = `Turn on ${SCUC_WORDS.title} to set these.`
 export const RESPONSE_REFUSAL = `${SCUC_WORDS.response}: enter a number of minutes above 0.`

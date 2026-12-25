@@ -32,7 +32,7 @@ export function OperatingReserveBlock({ draft, patch, onError }: {
       <div className="p-3">
         <p className="text-[10px] text-muted mb-2">
           Dispatchable generators and storage keep this much spare power every hour, as a share
-          of the load and of the solar and wind output, to cover a sudden drop. 0 means no reserve.
+          of the load and of the solar and wind output, to cover a sudden drop. 0 means no reserve. What stands behind a grid import, its plants and its loads, does not count.
         </p>
         <div className="flex flex-col gap-2">
           {(Object.keys(RESERVE_LABELS) as (keyof typeof RESERVE_LABELS)[]).map(k => (

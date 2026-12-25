@@ -11,8 +11,7 @@ credible contingency ``k`` (the loss of one generator, battery or grid import) a
   ports, for a grid import or a unit built as a Link. Only what it gives counts: an exporting import link has ``p < 0``, its row has a negative right-hand side and binds nothing.
 - ``R_op(t)`` is the operating-reserve requirement (`operating_reserve`: ``a·load + b·PV + c·wind``) when that
   reserve is on, else 0, so one unit of headroom never satisfies both rows (GK A S1).
-- ``r_j(t) ≥ 0`` is the post-contingency response of responder ``j``, which never includes ``k`` itself,
-  nor, at the loss of a grid import, a part whose power reaches the site only through grid imports:
+- ``r_j(t) ≥ 0`` is the post-contingency response of responder ``j``, which never includes ``k`` itself:
   - a dispatchable Generator (`operating_reserve.assets`): its headroom in the forms the operating reserve uses,
     per unit: committed ``status·p_nom·avail − p``; extendable ``p_nom·avail − p``; fixed ``p_nom·avail − p``;
     committable and extendable with a finite ``p_nom_max``: both ``p_nom·avail − p`` and
@@ -37,7 +36,8 @@ component names (Generator, StorageUnit or Link). Empty means the automatic list
   electricity (a fuel cell, a turbine); every responding battery StorageUnit (carrier names a battery or BESS). Each
   only when it has or can get a size: the largest one may stay off, or stand in another period, and then says nothing
   about the loss of those that run (E1-52). A bus whose carrier the app doesn't know counts as electric here;
-- every grid-import Link (``eh_role == "grid_import"``).
+- every grid-import Link (``eh_role == "grid_import"``). What stands behind one is on no list and holds no response
+  (`operating_reserve.behind_imports`): the site loses no more by it than the import.
 
 A loss is the whole output of one row of the network: a unit made of several modules is one loss, a string of single
 units one loss each. In a plan over several periods a part has its rows in the periods it is in service.
@@ -78,6 +78,10 @@ from services.solver.operating_reserve import (
     _load_mw,
     _sustain_bound,
     assets,
+    behind_imports,
+    grid_imports,
+    in_service,
+    most,
     products_of,
     shares_of,
 )
@@ -141,23 +145,8 @@ def _can_run(df, name, size="p_nom") -> bool:
     return float(df.at[name, col]) > 0
 
 
-def _in_service(n, comp: str) -> pd.DataFrame:
-    """The rows of ``comp`` that are not switched off."""
-    c = n.c[comp]
-    return c.static[~c.static.index.isin(c.inactive_assets)]
-
-
 def _batteries(n, units) -> list[str]:
     return [str(s) for s in units.index if is_battery(units.at[s, "carrier"])]
-
-
-def _most(n, comp: str, name: str, attr: str, *, least=False) -> float:
-    """The largest (or least) value ``attr`` takes over the run."""
-    c = n.c[comp]
-    values = c.dynamic[attr] if attr in c.dynamic else None
-    if values is not None and name in values.columns:
-        return float(values[name].min() if least else values[name].max())
-    return float(c.static.at[name, attr])
 
 
 def _power_buses(n) -> set[str]:
@@ -169,7 +158,7 @@ def _power_buses(n) -> set[str]:
 def _ports(n, name: str, elec: set[str]) -> list[str]:
     """The efficiency columns of the Link's outputs on electric buses."""
     links = n.links
-    imports = _imports(links)
+    imports = grid_imports(links)
     ends = [
         c
         for c in links.columns
@@ -182,81 +171,15 @@ def _ports(n, name: str, elec: set[str]) -> list[str]:
     ]
 
 
-def _imports(links: pd.DataFrame) -> list[str]:
-    """The grid-import Links (``eh_role == "grid_import"``), sorted."""
-    if "eh_role" not in links.columns:
-        return []
-    return sorted(
-        str(x) for x in links.index[links["eh_role"].astype(str) == "grid_import"]
-    )
-
-
-def _behind(n, link: str) -> set[str]:
-    """The buses on the far side of a grid import whose power reaches the site only through grid imports: nothing
-    there replaces what the import gave. A branch counts as a way round where it is open in every hour and period."""
-    imports = set(_imports(n.links))
-    start, site = (str(n.links.at[link, c]) for c in ("bus0", "bus1"))
-
-    def joined(always: bool) -> dict[str, set[str]]:
-        out: dict[str, set[str]] = {}
-        for comp in ("Line", "Transformer", "Link"):
-            df = _in_service(n, comp)
-            if always:
-                for p in n.investment_periods:
-                    df = df[n.get_active_assets(comp, p).reindex(df.index)]
-            for x in df.index.difference(imports) if comp == "Link" else df.index:
-                a, b = str(df.at[x, "bus0"]), str(df.at[x, "bus1"])
-                if comp != "Link" or _most(n, "Link", x, "p_max_pu", least=always) > 0:
-                    out.setdefault(a, set()).add(b)
-                if (
-                    comp != "Link"
-                    or _most(n, "Link", x, "p_min_pu", least=not always) < 0
-                ):
-                    out.setdefault(b, set()).add(a)
-        return out
-
-    def reached(ways: dict[str, set[str]], bus: str) -> set[str]:
-        seen, todo = {bus}, [bus]
-        while todo:
-            new = ways.get(todo.pop(), set()) - seen
-            seen |= new
-            todo += new
-        return seen
-
-    always = joined(True)
-    return {b for b in reached(joined(False), start) if site not in reached(always, b)}
-
-
-def reserve_changed(n, cfg) -> bool:
-    """Whether a run before issue 34 held its reserve on other parts (`solve_rules`): another list of electric buses,
-    or a supply behind a grid import that counted as response to its loss."""
-    from services.solver.renewable_fraction import reads_other_buses, target_of
-
-    cover = enabled(cfg)
-    if not cover and shares_of(cfg) is None and target_of(cfg) is None:
-        return False
-    if reads_other_buses(n):
-        return True
-    if not cover:
-        return False
-    sel = assets(n)
-    at = {
-        *n.generators.loc[sel["dispatchable"], "bus"].astype(str),
-        *n.storage_units.loc[sel["storage_units"], "bus"].astype(str),
-    }
-    lost = [x for c, x in contingencies(n, cfg) if c == "Link"]
-    return any(at & _behind(n, x) for x in lost if x in _imports(n.links))
-
-
 def supply_links(n) -> list[str]:
     """The Links in service that turn a fuel or another energy into electricity, or discharge a battery built as a
     Store: they give power to an electric bus and take none. A grid import is not one of them."""
-    links = _in_service(n, "Link")
+    links = in_service(n, "Link")
     elec, power = electric_buses(n), _power_buses(n)
     fed = set(
         classify(n)["source_links"]
     )  # from a fuel bus that doesn't say what it carries
-    imports = set(_imports(links))
+    imports = set(grid_imports(links))
     out = []
     for name in sorted(map(str, links.index)):
         if name in imports or not _can_run(links, name):
@@ -265,9 +188,9 @@ def supply_links(n) -> list[str]:
         bus0 = str(links.at[name, "bus0"])
         if ports:  # not a feeder between two electric buses
             gives = bus0 not in elec or name in fed
-            gives = gives and sum(_most(n, "Link", name, p) for p in ports) > 0
+            gives = gives and sum(most(n, "Link", name, p) for p in ports) > 0
         else:  # one link for both directions, drawn from the site
-            gives = bus0 in power and _most(n, "Link", name, "p_min_pu", least=True) < 0
+            gives = bus0 in power and most(n, "Link", name, "p_min_pu", least=True) < 0
         if gives:
             out.append(name)
     return out
@@ -280,36 +203,41 @@ def _on_off(df) -> pd.Index:
 def auto_contingencies(n) -> list[tuple[str, str]]:
     """``(component, name)`` of the automatic list (module docstring)."""
     gens, units, links = (
-        _in_service(n, c) for c in ("Generator", "StorageUnit", "Link")
+        in_service(n, c) for c in ("Generator", "StorageUnit", "Link")
     )
-    power = _power_buses(n)
+    site = _power_buses(n) - behind_imports(n)
     responding = set(assets(n)["storage_units"])
     on_off = set(_on_off(links))
     return [
         *(
             ("Generator", str(g))
             for g in sorted(_on_off(gens))
-            if str(gens.at[g, "bus"]) in power and _can_run(gens, g)
+            if str(gens.at[g, "bus"]) in site and _can_run(gens, g)
         ),
         *(
             ("StorageUnit", s)
             for s in sorted(_batteries(n, units))
             if s in responding and _can_run(units, s)
         ),
-        *(("Link", x) for x in supply_links(n) if x in on_off),
-        *(("Link", x) for x in _imports(links)),
+        *(("Link", x) for x in supply_links(n) if x in on_off and _joins(n, x, site)),
+        *(("Link", x) for x in grid_imports(links)),
     ]
+
+
+def _joins(n, link: str, buses: set[str]) -> bool:
+    """Whether the Link has a port on one of ``buses``."""
+    cols = [c for c in n.links.columns if c.startswith("bus") and c[3:].isdigit()]
+    return any(str(n.links.at[link, c]) in buses for c in cols)
 
 
 def not_covered(n) -> list[tuple[str, str]]:
     """``(component, name)`` of everything else that can give power to the site (module docstring). A supply behind a
     grid import is not named: the import is on the list."""
-    gens, units, stores, links = (
-        _in_service(n, c) for c in ("Generator", "StorageUnit", "Store", "Link")
+    gens, units, stores = (
+        in_service(n, c) for c in ("Generator", "StorageUnit", "Store")
     )
-    behind = set(links.loc[_imports(links), "bus0"].astype(str))
     fuel = set(n.links.loc[classify(n)["source_links"], "bus0"].astype(str))
-    site = _power_buses(n) - behind - fuel
+    site = _power_buses(n) - behind_imports(n) - fuel
     slack = slack_generator_mask(n.generators)
     draws = set(_withdrawing_generators(n))
     draws -= set(_two_way_withdrawers(n, draws))
@@ -333,16 +261,7 @@ def not_covered(n) -> list[tuple[str, str]]:
             for s in sorted(stores.index)
             if str(stores.at[s, "bus"]) in site and _can_run(stores, s, "e_nom")
         ),
-        *(
-            ("Link", x)
-            for x in supply_links(n)
-            if site
-            & {
-                str(links.at[x, c])
-                for c in links.columns
-                if c[3:].isdigit() and c.startswith("bus")
-            }
-        ),
+        *(("Link", x) for x in supply_links(n) if _joins(n, x, site)),
     ]
     listed = set(auto_contingencies(n))
     return [x for x in named if x not in listed]
@@ -385,7 +304,9 @@ def other_storage(n) -> list[str]:
 
 def pickable_links(n) -> list[dict[str, str]]:
     """The Links the picker of Losses to cover offers, each with its noun."""
-    parts = [("Link", x) for x in [*supply_links(n), *_imports(_in_service(n, "Link"))]]
+    parts = [
+        ("Link", x) for x in [*supply_links(n), *grid_imports(in_service(n, "Link"))]
+    ]
     return [
         {"kind": kind, "name": x}
         for kind, (_, x) in zip(_nouns(n, parts), parts, strict=True)
@@ -403,12 +324,12 @@ def cover_grew(n, cfg) -> bool:
         return True
     if _get(cfg, "scuc_contingencies", None):
         return False
-    gens = _in_service(n, "Generator")
+    gens = in_service(n, "Generator")
     batteries = [x for c, x in listed if c == "StorageUnit"]
     before = {
         *(("Generator", str(g)) for g in _largest(gens, list(_on_off(gens)))),
         *(("StorageUnit", s) for s in _largest(n.storage_units, batteries)),
-        *(("Link", x) for x in _imports(_in_service(n, "Link"))),
+        *(("Link", x) for x in grid_imports(in_service(n, "Link"))),
     }
     return before != set(listed)
 
@@ -446,7 +367,7 @@ def issues(n, cfg) -> list[tuple[str, str, str, str]]:
             words = [_WORDS[c] for c in hits]
             both = ", ".join(words[:-1]) + " and " + words[-1]
             msg = f"Losses to cover: \u201c{name}\u201d names both {both}. Rename one of them."
-        elif str(name) not in _in_service(n, hits[0]).index:
+        elif str(name) not in in_service(n, hits[0]).index:
             msg = (
                 f"Losses to cover: \u201c{name}\u201d is switched off, so the run doesn't cover its loss. "
                 "Switch it on or remove it from the list."
@@ -477,7 +398,7 @@ def contingencies(n, cfg) -> list[tuple[str, str]]:
         if name in gone:
             continue
         comp = next(c for c, attr in _COMPONENTS if name in getattr(n, attr).index)
-        if name in _in_service(n, comp).index:
+        if name in in_service(n, comp).index:
             out.append((comp, name))
     return out
 
@@ -844,17 +765,14 @@ def add_rows(
     m.add_constraints(held == -series(req_const), name=_AUX_T)
 
     added = 0
-    grid = set(_imports(n.links))
     for i, (comp, name) in enumerate(listed):
         on = _active(n, comp, sns, [name])[name] > 0
         if not on.any():
             continue  # in no period of this build: no loss
         loss = _loss(n, comp, name, gvar, svar, lvar, sns, da)
         lhs = spare
-        away = _behind(n, name) if name in grid and comp == "Link" else set()
-        for (kind, x), held_by in responders.items():
-            if (kind, x) == (comp, name) or str(n.static(kind).at[x, "bus"]) in away:
-                lhs = lhs - held_by
+        if (comp, name) in responders:
+            lhs = lhs - responders[(comp, name)]
         m.add_constraints(
             lhs - loss >= 0,
             name=f"{ROW}-{i}",

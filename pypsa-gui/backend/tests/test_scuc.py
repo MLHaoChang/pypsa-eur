@@ -9,7 +9,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from services.solver import scuc, scuc_view, solve_rules
+from services.solver import operating_reserve, scuc, scuc_view, solve_rules
 from services.solver.operational import run_windows
 from services.solver.runtime import ValidationRefused
 from services.solver_service import SolverConfig, build_lp_chain
@@ -1328,26 +1328,26 @@ def test_the_units_of_the_site_answer_the_loss_of_its_import_and_the_plant_behin
     on = (n.generators_t.status[units] * n.generators.p_nom[units]).sum(axis=1)
     spare = on - n.generators_t.p[units].sum(axis=1) + n.storage_units.p_nom["bess"]
     assert (spare >= -n.links_t.p1["poc"] - 1e-6).all()
-    assert scuc.reserve_changed(n, SolverConfig(**ON))
+    assert operating_reserve.reserve_changed(n, SolverConfig(**ON))
 
 
 def test_what_is_behind_an_import_is_what_reaches_the_site_only_through_it():
     n = _with_an_import()
-    assert scuc._behind(n, "poc") == {"grid"}
+    assert operating_reserve.behind_imports(n) == {"grid"}
     n.add("Bus", "farm", carrier="AC")
     n.add("Line", "overhead", bus0="grid", bus1="farm", s_nom=9.0, x=0.1)
     n.add("Link", "second", bus0="grid", bus1="site", p_nom=5.0, eh_role="grid_import")
     n.add("Link", "sale", bus0="site", bus1="grid", p_nom=5.0)
-    assert scuc._behind(n, "poc") == {"grid", "farm"}
+    assert operating_reserve.behind_imports(n) == {"grid", "farm"}
     n.add("Link", "cable", bus0="farm", bus1="site", p_nom=5.0)  # a way round
-    assert scuc._behind(n, "poc") == set()
+    assert operating_reserve.behind_imports(n) == set()
     n.links_t.p_max_pu["cable"] = [1.0, 0.0, 1.0, 1.0]  # shut in one hour
-    assert scuc._behind(n, "poc") == {"grid", "farm"}
+    assert operating_reserve.behind_imports(n) == {"grid", "farm"}
     n.links_t.p_max_pu = n.links_t.p_max_pu.drop(columns="cable")
     n.links.loc["cable", "active"] = False
-    assert scuc._behind(n, "poc") == {"grid", "farm"}
+    assert operating_reserve.behind_imports(n) == {"grid", "farm"}
     n.links.loc["sale", "p_min_pu"] = -1.0  # runs both ways
-    assert scuc._behind(n, "poc") == set()
+    assert operating_reserve.behind_imports(n) == set()
 
 
 def test_a_way_round_counts_only_where_it_is_there_in_every_period():
@@ -1356,18 +1356,40 @@ def test_a_way_round_counts_only_where_it_is_there_in_every_period():
     n.add("Link", "cable", bus0="grid", bus1="site", p_nom=5.0, build_year=2035)
     n.links["lifetime"] = 40.0
     n.links.loc["poc", "build_year"] = 2030
-    assert scuc._behind(n, "poc") == {"grid"}
+    assert operating_reserve.behind_imports(n) == {"grid"}
     n.links.loc["cable", "build_year"] = 2030
-    assert scuc._behind(n, "poc") == set()
+    assert operating_reserve.behind_imports(n) == set()
 
 
 def test_a_stored_plan_reads_out_of_date_only_where_its_reserve_was_held_elsewhere():
     cover, plain = SolverConfig(**ON), SolverConfig()
     reserve = SolverConfig(reserve_share_load=0.1)
+    target = SolverConfig(min_renewable_fraction=0.5)
     n = _with_an_import()
-    assert not scuc.reserve_changed(n, cover)
-    n.add("Load", "town", bus="grid", p_set=1.0)  # "far" counted as response
-    assert scuc.reserve_changed(n, cover) and not scuc.reserve_changed(n, reserve)
+    assert not operating_reserve.reserve_changed(n, cover)
+    n.add("Load", "town", bus="grid", p_set=1.0)  # "far" and the town counted
+    for cfg in (cover, reserve):
+        assert operating_reserve.reserve_changed(n, cfg)
+    assert not operating_reserve.reserve_changed(n, target)
     n = _named_by_voltage_beside_ac()
-    assert scuc.reserve_changed(n, reserve) and not scuc.reserve_changed(n, plain)
-    assert scuc.reserve_changed(n, SolverConfig(min_renewable_fraction=0.5))
+    assert operating_reserve.reserve_changed(
+        n, reserve
+    ) and not operating_reserve.reserve_changed(n, plain)
+    assert operating_reserve.reserve_changed(n, target)
+
+
+def test_what_stands_behind_an_import_is_not_the_sites():
+    """Its plant could answer the loss of a genset only as far as the import has room, so it answers none; the loss of
+    the plant is no more for the site than the loss of the import."""
+    n = _with_an_import()
+    n.add("Load", "town", bus="grid", p_set=10.0)
+    n.add("Generator", "park", bus="grid", carrier="solar", p_nom=9.0)
+    n.add("StorageUnit", "far_bess", bus="grid", carrier="battery", p_nom=9.0)
+    n.generators.loc["far", ["committable", "p_nom"]] = [True, 900.0]
+    sel = operating_reserve.assets(n)
+    assert sel["dispatchable"] == ["g1", "g2", "g3"] and sel["pv"] == []
+    assert sel["storage_units"] == ["bess"] and "town" not in sel["loads"]
+    listed = [x for _, x in scuc.auto_contingencies(n)]
+    assert listed == ["g1", "g2", "g3", "bess", "poc"] and scuc.not_covered(n) == []
+    n.add("Link", "cable", bus0="grid", bus1="site", p_nom=5.0)  # a way round
+    assert "far" in operating_reserve.assets(n)["dispatchable"]
