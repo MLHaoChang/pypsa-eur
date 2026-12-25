@@ -640,7 +640,11 @@ def test_the_comparison_bill_has_a_building_from_the_period_it_is_behind_the_met
     got, flags = _comparison(_with_building("later", at))
     assert got[2030] == pytest.approx(without[2030])
     assert got[2040] == pytest.approx(always[2040])
-    assert sum(got[2040].values()) < sum(without[2040].values()) - 1000.0
+    # 0.5 MW and 0.6 / 3 MW for the heat pump, at the energy price of 150, the levy of 20 and 108,000 per MW
+    more = {k: got[2040][k] - without[2040][k] for k in without[2040]}
+    assert more["bill:energy"] == pytest.approx(-0.7 * 8760 * 150)
+    assert more["bill:levy"] == pytest.approx(-0.7 * 8760 * 20)
+    assert more["bill:demand"] == pytest.approx(-0.7 * 108_000)
     assert not [f for f in flags if f.startswith("counterfactual_not_established")]
 
 
@@ -686,6 +690,33 @@ def test_the_site_of_today_sheds_and_buys_only_for_what_is_behind_the_meter(
     assert got[2040][purchase].amount == pytest.approx(
         -8760.0 * 1000.0 / lhv * price, rel=1e-6
     )
+
+
+@pytest.mark.live_solve
+def test_the_comparison_buys_the_heat_of_the_owners_heat_pump_only_from_that_period_on(
+    reset_backend,
+):
+    pump = {"component": "Link", "asset_id": "heat_pump", "owner": "site"}
+    bought = {
+        "load": "heat_load",
+        "price_eur_per_kg": 5.0,
+        "lhv_kwh_per_kg": 33.33,
+        "co2_t_per_kg": 0.0,
+        "source": "test",
+    }
+    owned = adapter.OWNED | {"asset_owners": [*adapter.OWNED["asset_owners"], pump]}
+    commercial = adapter._commercial(owned, reference_purchases=[bought])
+    n, cfg = adapter._solve(_with_building("later", "site"), commercial, multi=True)
+    started = dict.fromkeys(("pv", "bess", "heat_pump"), adapter.COD)
+    fin = adapter._fin(annualise=True, cod_by_asset=started)
+    case = adapter._case(n, cfg, fin)
+    paid = {
+        t.first_year: {k: x.amount for k, x in adapter._lines(t).items()}
+        for t in case.counterfactual
+    }
+    purchase = "counterfactual:purchase:heat_load"
+    assert not paid[2030].get(purchase)
+    assert paid[2040][purchase] == pytest.approx(-0.6 * 8760.0 * 1000.0 / 33.33 * 5.0)
 
 
 @pytest.mark.live_solve
