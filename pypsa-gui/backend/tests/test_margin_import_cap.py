@@ -144,14 +144,16 @@ def test_a_generator_with_a_plain_link_path_stays_uncapped():
     assert _per(f)["firm_fixed_mw"] == pytest.approx(99.0)
 
 
-def test_an_isolated_generator_is_credited_as_today():
+def test_an_isolated_generator_counts_nothing():
+    # E1-31: no path leads from it to a load, in any hour.
     n = _net()
     n.add("Bus", "island", carrier="AC")
     n.add("Generator", "lone", bus="island", carrier="gas", p_nom=10.0)
     _outage(n, "generators", "lone", 0.05)
     f = reserve_margin_facts(n, _cfg())
-    assert _per(f)["firm_fixed_mw"] == pytest.approx(40 * 0.99 * 0.998 + 9.5)
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(CAPPED)
     assert "cap" not in _asset(f, "lone")
+    assert f["cut_off"] == {"lone": []}
 
 
 def test_a_site_member_keeps_its_plain_credit():
@@ -678,12 +680,17 @@ def test_a_plain_link_is_a_path_only_toward_the_site(attrs, uncapped):
     assert _per(f)["firm_fixed_mw"] == pytest.approx(99.0 if uncapped else CAPPED)
 
 
-def test_a_plain_link_that_is_shut_for_an_hour_is_no_path():
+def test_a_plain_link_beside_the_import_counts_in_the_hours_it_is_open():
+    # E1-31, GK A (74): by the hour over the peak hours, all four here.
     n = _net()
     n.add("Link", "bypass", bus0="grid", bus1="site", p_nom=5.0, carrier="AC")
     n.links_t.p_max_pu["bypass"] = [1.0, 0.0, 1.0, 1.0]
     f = reserve_margin_facts(n, _cfg())
-    assert _per(f)["firm_fixed_mw"] == pytest.approx(CAPPED)
+    free = 100 * 0.99
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(0.75 * free + 0.25 * CAPPED)
+    cap = _asset(f, "up")["cap"]
+    assert cap["member_credit_mw"] == pytest.approx(0.75 * free + 0.25 * CAPPED)
+    assert cap["reason"].endswith("; behind the import in 1 of the 4 peak hours")
 
 
 def test_a_normally_open_import_credits_nothing_and_says_why():
@@ -917,7 +924,7 @@ def test_without_any_load_or_flag_the_link_bus1_side_is_the_site():
 
 def test_a_bus_fed_one_way_from_upstream_is_an_island():
     # grid -> zfar can only send away from the site: zfar's generator never
-    # reaches it, so it keeps its plain credit and joins no group.
+    # reaches it, so it counts nothing (E1-31) and joins no group.
     n = _net()
     n.add("Bus", "zfar", carrier="AC")
     n.add("Link", "out", bus0="grid", bus1="zfar", p_nom=50.0, carrier="AC")
@@ -925,7 +932,7 @@ def test_a_bus_fed_one_way_from_upstream_is_an_island():
     _outage(n, "generators", "far_g", 0.05)
     f = reserve_margin_facts(n, _cfg())
     assert "cap" not in _asset(f, "far_g")
-    assert _per(f)["firm_fixed_mw"] == pytest.approx(CAPPED + 9.5)
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(CAPPED)
 
 
 def test_a_one_way_feeder_into_the_upstream_side_joins_its_group():
@@ -1020,7 +1027,7 @@ def test_a_flagged_site_ignores_an_unflagged_load_bus_behind_its_own_import():
         ("Link", {"bus0": "grid", "bus1": "site", "p_nom": 0.0}, None),
         ("Line", {"s_nom": 0.0}, None),
         ("Line", {"s_nom": 100.0, "s_max_pu": 0.0}, None),
-        ("Line", {"s_nom": 100.0}, ("lines_t", "s_max_pu", [1.0, 0.0, 1.0, 1.0])),
+        ("Line", {"s_nom": 100.0}, ("lines_t", "s_max_pu", [0.0, 0.0, 0.0, 0.0])),
         ("Transformer", {"s_nom": 0.0}, None),
         ("Transformer", {"s_nom": 100.0, "s_max_pu": 0.0}, None),
         ("Line", {"s_nom": 0.0, "s_nom_extendable": True, "s_nom_max": 0.0}, None),
