@@ -17,7 +17,8 @@ import {
   refusedRunText, rowReason, series, staleText, stageText, streamGroups, yearReason,
 } from './businessCaseReport'
 import { pctText, VOLUME_LABEL } from './businessCaseModel'
-import { withoutOwnerWords, writeOffLines } from './financeModel'
+import { writeOffLines } from './financeModel'
+import WithoutOwnerLine from './WithoutOwnerLine'
 import { fmtAmount } from './valueFlows'
 
 const words = (id: string) => id.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
@@ -139,12 +140,11 @@ function ReportView({ report, breakEvenLine, draftYears, onRemoveYears }: {
 }) {
   const ccy = report.currency ?? ''
   const ignored = report.pnl?.volume_factor_ignored ?? []
-  const leftOut = withoutOwnerWords(report.flags)
   const stillStated = ignored.filter(y => draftYears.includes(String(y)))
   return (
     <div className="space-y-3" data-testid="bc-report">
       {report.basis && <p className="text-muted" data-testid="bc-basis">Basis: {report.basis.label}{ccy && ` · ${ccy}`}</p>}
-      {leftOut && <p role="note" className="text-warn" data-testid="bc-without-owner">{leftOut}</p>}
+      <WithoutOwnerLine flags={report.flags} section="business_case" testId="bc-without-owner" />
       {writeOffLines(report.flags).map(line => (
         <p key={line} className="text-muted" data-testid="bc-write-off">{line}</p>
       ))}

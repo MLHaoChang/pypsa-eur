@@ -32,6 +32,7 @@ import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
 import { openPanel } from '../openPanel'
 import { CellLifeNote } from './cellLife'
+import WithoutOwnerLine from './WithoutOwnerLine'
 import { openFinanceInputs, openInflationRate } from '../../../layout/flowNavigation'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
@@ -204,6 +205,7 @@ export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
     )}
     <PartyNpvBlock report={report} />
     <PartyViewBlock report={report} />
+    <WithoutOwnerLine flags={reportFlags(report, 'project')} section="case" testId="ic-without-owner" />
     {caveats.length > 0 && (
       <div role="note" className="text-warn space-y-0.5" data-testid="ic-baseline-caveat">
         {caveats.map(c => <p key={c}>{c}</p>)}

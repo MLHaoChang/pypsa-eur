@@ -553,8 +553,7 @@ export function baselineCaveats(report: InvestmentCaseReportPayload): string[] {
   const flags = new Set(reportFlags(report, 'project'))
   // A flag matches its key alone or with a `:<value>` suffix (counterfactual_shed_at_voll:<MWh>).
   const has = (key: string) => [...flags].some(f => f === key || f.startsWith(`${key}:`))
-  const leftOut = withoutOwnerWords([...flags])
-  return [...(leftOut ? [leftOut] : []), ...BASELINE_CAVEATS.filter(([f]) => has(f)).map(([, text]) => text)]
+  return BASELINE_CAVEATS.filter(([f]) => has(f)).map(([, text]) => text)
 }
 
 /** `built_without_owner:<asset>:<currency>:<purchase cost>`; an asset name may contain ':'. */
@@ -570,12 +569,14 @@ export function withoutOwnerWords(flags: unknown): string | null {
   if (items.length === 0) return null
   const [{ name, cost }] = items
   const many = items.length > 1, its = many ? 'their' : 'its'
-  const why = many
-    ? `${listUpToFive(items.map(i => `${i.name} (${i.cost ?? 'no purchase cost entered'})`))} are built but have no owner set, `
-      + 'so their purchase costs are not in this investment case.'
-    : cost ? `${name} is built but has no owner set, so its purchase cost of ${cost} is not in this investment case.`
-      : `${name} is built but has no owner set and no purchase cost entered, so this investment case leaves out what it cost to buy.`
-  return `${why} Choose ${its} owner under Commercial, Parties, Asset owners, then check ${its} COD and degradation in the finance inputs.`
+  const built = many
+    ? `${listUpToFive(items.map(i => `${i.name} (${i.cost ?? 'no purchase cost entered'})`))} are built but have no owner set. `
+      + 'This investment case leaves out their purchase costs.'
+    : cost ? `${name} is built but has no owner set. This investment case leaves out its purchase cost of ${cost}.`
+      : `${name} is built but has no owner set and no purchase cost entered. This investment case leaves out what it cost to buy.`
+  return `${built} The project and equity NPV and IRR also leave out what ${many ? 'they save or earn' : 'it saves or earns'}, `
+    + `so they can be too low or too high. Choose ${its} owner in Commercial & parties, under Parties, Asset owners, `
+    + `then check ${its} start date (COD) and degradation in the finance inputs.`
 }
 
 /** What the incremental figures are compared with, in a sentence, and the

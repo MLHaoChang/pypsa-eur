@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: MIT
 """A built asset that no owner entry names (DC study chain 61): the investment case reads an owner's purchases from the
 asset owners, so it leaves this one out. The case says so in a flag; the workbooks, the Word report and the assistant
-say the flag in the page's own sentence (`financeModel.ts` `withoutOwnerWords`; `builtWithoutOwner.json` pins both)."""
+say the flag in the page's own sentence (`financeModel.ts` `withoutOwnerWords`; `builtWithoutOwner.json` pins both).
+
+The site the case compares with keeps the asset too, so what it saves or earns is on both sides and drops out of the
+project and equity figures. The lifecycle-cost NPV is on the total cash: it holds that and lacks the cost alone."""
 
 from __future__ import annotations
 
@@ -35,25 +38,26 @@ def without_owner_words(flags: Iterable[str] | None) -> str | None:
         return None
     if len(items) == 1:
         name, cost = items[0]
-        why = (
-            f"{name} is built but has no owner set, so its purchase cost of {cost} is not in this investment case."
+        built = (
+            f"{name} is built but has no owner set. This investment case leaves out its purchase cost of {cost}."
             if cost
-            else f"{name} is built but has no owner set and no purchase cost entered, so this investment "
-            "case leaves out what it cost to buy."
+            else f"{name} is built but has no owner set and no purchase cost entered. This investment case leaves out "
+            "what it cost to buy."
         )
-        its = "its"
+        its, does = "its", "it saves or earns"
     else:
         said = [
             f"{name} ({cost or 'no purchase cost entered'})"
             for name, cost in items[:_NAMED]
         ]
         last = f"{len(items) - _NAMED} more" if len(items) > _NAMED else said.pop()
-        why = (
-            f"{', '.join(said)} and {last} are built but have no owner set, so their purchase costs are not in this "
-            "investment case."
+        built = (
+            f"{', '.join(said)} and {last} are built but have no owner set. This investment case leaves out their "
+            "purchase costs."
         )
-        its = "their"
+        its, does = "their", "they save or earn"
     return (
-        f"{why} Choose {its} owner under Commercial, Parties, Asset owners, then check {its} COD and degradation "
-        "in the finance inputs."
+        f"{built} The project and equity NPV and IRR also leave out what {does}, so they can be too low or too high. "
+        f"Choose {its} owner in Commercial & parties, under Parties, Asset owners, then check {its} start date (COD) "
+        "and degradation in the finance inputs."
     )

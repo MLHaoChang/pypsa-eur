@@ -55,12 +55,29 @@ export const fmtMwh = (v: number | null | undefined) =>
 export const fmtPrice = (v: number | null | undefined) =>
   (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 
+/** Bring the block into view; with `openAt`, unfold its editors and go on to that heading, which stands there once
+ *  they have loaded. */
+function showBlock(block: EconomicsTab, openAt?: string): void {
+  document.querySelector(`[data-testid="commercial-block-${block}"]`)?.scrollIntoView?.({ block: 'start' })
+  if (!openAt) return
+  const edit = document.querySelector<HTMLDetailsElement>(`[data-testid="commercial-edit-${block}"]`)
+  if (edit) edit.open = true
+  const toHeading = (tries: number) => {
+    const heading = document.getElementById(openAt)
+    if (heading) heading.scrollIntoView?.({ block: 'start' })
+    else if (tries > 0) setTimeout(() => toHeading(tries - 1), 100)
+  }
+  toHeading(30)
+}
+
 /** Link to a section-7 block (default 7a, the tariffs), with a Back pill to
  *  where it was clicked. Guided opens section 7 in place at that block; Expert
  *  opens the block's tab. */
 export function InputsLink({ block = 'prices', label = 'Tariffs and contracts ›', testId = 'commercial-inputs-link',
-  backTo = 'Results & reports', back }:
+  backTo = 'Results & reports', back, openAt }:
   { block?: EconomicsTab; label?: string; testId?: string; backTo?: string
+    /** The id of a heading in the block's editors to open at. */
+    openAt?: string
     /** The Results tab (and block) the link sits in, which Back shows again. */
     back?: { tab: string; section?: string } } = {}) {
   return (
@@ -69,12 +86,12 @@ export function InputsLink({ block = 'prices', label = 'Tariffs and contracts �
               if (useUIStore.getState().uiMode === 'guided') {
                 openSectionInGuided('commercial')
                 // The block renders on the next frame; bring it into view.
-                setTimeout(() => document.querySelector(`[data-testid="commercial-block-${block}"]`)
-                  ?.scrollIntoView?.({ block: 'start' }), 0)
+                setTimeout(() => showBlock(block, openAt), 0)
                 return
               }
               useUIStore.getState().requestEconomicsTab(block)
               openPanel('commercial', 'economics')
+              if (openAt) setTimeout(() => showBlock(block, openAt), 0)
             }, backTo)
             // Without it, Back reopens Results on its first tab (as showResultsTab's `back`).
             const o = useUIStore.getState().flowReturn

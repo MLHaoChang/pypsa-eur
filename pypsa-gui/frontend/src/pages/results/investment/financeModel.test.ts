@@ -313,10 +313,9 @@ describe('a built asset without an owner (DC study chain 61)', () => {
     expect(withoutOwnerWords(flags)).toBe(text)
   })
 
-  it('stands first beside the headlines, and not a second time in the list', () => {
+  it('has its own line, so neither list of flags repeats it', () => {
     const report = { sections: { project: { status: 'ok', payload: { flags: ['counterfactual_exceeds_connection', turbine] } } } } as never
-    expect(baselineCaveats(report)[0]).toBe(withoutOwnerWords([turbine]))
-    expect(baselineCaveats(report)).toHaveLength(2)
+    expect(baselineCaveats(report)).toHaveLength(1)
     expect(projectFlagWords([turbine])).toEqual([])
   })
 
