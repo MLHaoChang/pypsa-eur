@@ -151,6 +151,7 @@ def test_no_merge_drops_a_rule():
         "schedule_on_sized_link",
         "electric_by_bus",
         "converter_period_weights",
+        "build_years",
         "stopped_solve_needs_a_valid_plan",
         "battery_wear",
         "shut_branch_opens_its_ring",
