@@ -55,6 +55,14 @@ def with_next(note: str | None) -> str | None:
     return f"{note} {NEXT}" if note else None
 
 
+def stored_note(cert: dict) -> str:
+    """The note of a stored certification; "" when it holds none or no text. A
+    study travels with an imported project, so the field can hold anything."""
+    from services.adequacy.eh_review import _stored_text
+
+    return _stored_text(cert.get(FIELD), 1000)
+
+
 def _stages(judged: dict, undecided: str) -> dict:
     """What changes in a staged plan's periods (E4-11): none of them passes."""
 

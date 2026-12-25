@@ -197,6 +197,8 @@ def _action(tool: str, args: dict, effect: str) -> dict:
 def review_report(report: dict, record: dict | None = None,
                   template: dict | None = None) -> dict[str, Any]:
     """Findings + next steps for one stored EH report (see module doc)."""
+    from services.adequacy import critical_load_gate
+
     sections = report.get("sections") or {}
     completeness = report.get("completeness") or {}
     pipeline = report.get("pipeline") or {}
@@ -225,6 +227,7 @@ def review_report(report: dict, record: dict | None = None,
                 else cert.get("lole_h_per_year"))
     target = _num(cert.get("target_lole_h"))
     ci = cert.get("lole_ci")
+    load_note = critical_load_gate.stored_note(cert)
     # E4-11: a staged plan is judged on its worst stage, and so are the words
     # below; the average over all years stays in ``mc_lole_h_per_year``.
     read = read_stages(cert)
@@ -292,12 +295,12 @@ def review_report(report: dict, record: dict | None = None,
                          rerun.with_(add_stages=["dtc_stress", "dtc_planning"]),
                          "size the local capacity that islanded operation "
                          "needs (dtc_stress + dtc_planning)")])
-    elif verdict == "inconclusive" and cert.get("critical_load_note"):
+    elif verdict == "inconclusive" and load_note:
         # E6-04: the critical load the study read is too small; no draw or
         # outage figure can turn it into a pass.
         add("certification_inconclusive", "medium",
-            f"Certification not decided. {cert['critical_load_note']}",
-            {**ev, "critical_load_note": cert["critical_load_note"]},
+            f"Certification not decided. {load_note}",
+            {**ev, "critical_load_note": load_note},
             "Not a failure: with this critical load the study can show a miss, "
             "not a pass. Let the critical bus carry the IT load in the Data "
             "centre card and run the study again; more simulation draws do not "
@@ -724,8 +727,7 @@ def review_report(report: dict, record: dict | None = None,
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         # Why a pass is withheld for a critical load below the IT load (E6-04).
-        **({"critical_load_note": cert["critical_load_note"]}
-           if cert.get("critical_load_note") else {}),
+        **({"critical_load_note": load_note} if load_note else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"undecided_by_battery": True} if cert.get("undecided_by_battery") is True else {}),
         # BATTERY-RELIEF-2: how that figure counts the batteries, and the

@@ -2885,8 +2885,8 @@ def _lole_row(inp: _Inputs) -> dict:
                         f"{', '.join(map(str, p.get('feeders') or []))} could add "
                         + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
                            else "hours the study did not resolve, and its bound was not recorded"))
-    if payload.get("critical_load_note"):
-        why += (f"; {payload['critical_load_note']} Correct it in the Data centre card, "
+    if load_note := critical_load_gate.stored_note(payload):
+        why += (f"; {load_note} Correct it in the Data centre card, "
                 "then run the Energy Hub study again.")
     if payload.get("common_cause_note"):
         # DC chain 72 1b: the certification it reads did not model the

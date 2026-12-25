@@ -395,7 +395,7 @@ def _saved_study(project_dir: pathlib.Path, meta: dict, network) -> CompareStudy
         mc_lole_h=_safe_float(hours, None),
         battery_notes=_battery_notes(report),
         certified=certified if isinstance(certified, bool) else None,
-        critical_load_note=at.get(critical_load_gate.FIELD) if read is not None else None,
+        critical_load_note=(critical_load_gate.stored_note(at) or None) if read is not None else None,
         worst_period=worst["period"] if worst else None,
         periods_unreadable=read is None,
         verdict=verdict if verdict in ("pass", "fail", "inconclusive") else None,

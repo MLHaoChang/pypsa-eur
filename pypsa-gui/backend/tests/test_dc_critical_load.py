@@ -774,6 +774,49 @@ def test_every_reader_of_a_stored_study_withholds_its_pass(client, project):
     assert "inconclusive" not in json.dumps(why)
 
 
+@pytest.mark.parametrize("note", [7, ["x"], True, "\ud800"])
+def test_a_damaged_stored_note_is_left_out_and_breaks_no_reader(
+    project, tmp_path, monkeypatch, note
+):
+    """The note travels with an imported project, so it can hold anything."""
+    from routers import compare
+    from services.adequacy.eh_review import review_report
+    from tests import test_grid_readiness as GR
+
+    _name, ctx = project(share=0.85, typed=True)  # no note of its own
+    cert = {
+        "verdict": "inconclusive",
+        "critical_load_note": note,
+        "lole_h_per_year": 0.5,
+        "mc_lole_h": 0.5,
+        "target_lole_h": 3.0,
+        "lole_ci": [0.2, 0.8],
+        "horizon_years": 1.0,
+    }
+    section = {"status": "ok", "note": None, "payload": cert}
+    report = {"certified": False, "sections": {"certification": section}}
+    record = {"status": "done", "report": report}
+    review = review_report(report)
+    json.dumps(review, ensure_ascii=False).encode()
+    assert "critical_load_note" not in review["summary"]
+    assert not any("critical_load_note" in str(f) for f in review["findings"])
+
+    monkeypatch.setattr(
+        compare, "_saved_results_state", lambda _d: {"eh_study_record": record}
+    )
+    study = compare._saved_study(pathlib.Path(ctx.storage_dir), {}, ctx.network)
+    assert study.verdict == "inconclusive" and study.critical_load_note is None
+
+    grid = tmp_path / "grid"
+    grid.mkdir()
+    d, n = GR._project(grid, SINGLE)
+    row = GR._rows(
+        GR.G.grid_readiness(d, n, GR.PROFILE, eh_study=record, study_edited=False)
+    )["lole"]
+    row["note"].encode()
+    assert "Data centre card" not in row["note"]
+
+
 def test_a_monte_carlo_run_of_the_project_withholds_its_pass(
     client, project, decided_by_the_draws
 ):
