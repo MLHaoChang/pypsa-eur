@@ -102,9 +102,29 @@ def test_every_hour_of_the_shipped_day_has_a_solution(build):
     out = _solved(n)
     assert (out["ac_pf_converged_count"], out["ac_pf_total_snapshots"]) == (24, 24)
     volts = out["ac_pf_results"]["buses_t.v_mag_pu"]
-    assert 0.9 < volts.min(axis=None) and volts.max(axis=None) < 1.1
+    outside = ((volts <= 0.9) | (volts >= 1.1)).any(axis=1)
+    reactive = out["ac_pf_notes"]["reactive"]
+    assert reactive["unsettled"] == 0
+    # A machine at its published limit lets the voltage go (E2-21): only there may one leave the band, by a little.
+    q = out["ac_pf_results"]["generators_t.q"]
+    for row in reactive["at_limit"]:
+        total = q[row["generators"]].sum(axis=1)
+        outside &= ~((total - row["limit_mvar"]).abs() < 1e-3)
+    assert (
+        not outside.any()
+        and 0.88 < volts.min(axis=None)
+        and volts.max(axis=None) < 1.12
+    )
     share = _losses(out).sum() / n.loads_t.p.to_numpy().sum()
     assert 0.003 < share < 0.06
+
+
+@pytest.mark.parametrize("build", [_build.build_ieee14, _build.build_ieee39])
+def test_without_the_limits_every_voltage_of_the_day_stays_in_the_band(build):
+    n = build()
+    n.generators[["q_max_mvar", "q_min_mvar"]] = float("nan")
+    volts = _solved(n)["ac_pf_results"]["buses_t.v_mag_pu"]
+    assert 0.9 < volts.min(axis=None) and volts.max(axis=None) < 1.1
 
 
 @pytest.mark.parametrize(
