@@ -39,6 +39,7 @@ import { BatteryLine } from './BatteryNote'
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
+import LeftOutLine from './LeftOutLine'
 import { useOutOfDateReasons } from '../../components/ResultsOutOfDate'
 import { coptLimits, ScopeStatements } from './adequacy'
 import { openVollField } from '../../layout/flowNavigation'
@@ -266,6 +267,15 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         {sourceLine && (
           <p data-testid="fmea-source-line" className="text-[11px] text-muted mt-1">{sourceLine}</p>
         )}
+        {modesPayload?.study_rows_missing && (
+          <p data-testid="fmea-study-rows-missing" className="text-[10.5px] text-muted mt-1">{modesPayload.study_rows_missing}</p>
+        )}
+        {modesPayload?.sweep_set_aside && (
+          <p data-testid="fmea-sweep-set-aside" className="text-[10.5px] text-muted mt-1">{modesPayload.sweep_set_aside}</p>
+        )}
+        {modesPayload?.left_out && (
+          <div className="mt-1"><LeftOutLine leftOut={modesPayload.left_out} testId="fmea-left-out" /></div>
+        )}
         <ScopeStatements lines={modesPayload?.scope?.statements} testId="fmea-scope" ranking />
       </header>
 
@@ -361,7 +371,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           outage data (Properties → Adequacy); expert rows can be added below.
         </p>
       )) : guided ? (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto shrink-0">
           <table className="w-full text-[10.5px]" data-testid="fmea-table" data-guided="1">
             <thead>
               <tr className="text-left text-muted border-b border-border">
@@ -427,7 +437,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           </table>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto shrink-0">
           <table className="w-full text-[10.5px]" data-testid="fmea-table">
             <thead>
               <tr className="text-left text-muted border-b border-border">
@@ -526,7 +536,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         )}
       </div>
 
-      <FmecaSection />
+      <FmecaSection leftOutAbove={!!modesPayload?.left_out} />
 
       <StressScenariosPointer project={currentProject} />
     </div>

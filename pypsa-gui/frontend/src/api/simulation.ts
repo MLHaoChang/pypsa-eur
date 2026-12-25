@@ -473,6 +473,14 @@ export interface ElccPortfolioBlock {
 export interface McStatus {
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
+  /** dc-expert 02: set when the run cannot stand beside the COPT shown: it measured another solve, or
+   *  is from before runs named theirs. `solve_note` is the backend's sentence, printed as it comes. */
+  solve_match?: 'other' | 'unknown'
+  solve_note?: string
+  /** With `solve_match: 'other'`: the sentence for a panel with no COPT result to compare with. */
+  stale_note?: string
+  /** What the last study sized and this run's fleet leaves out, in the backend's sentence. */
+  left_out?: import('../pages/results/LeftOutLine').LeftOut
   /** The server's reason when it is out of date with no edit; absent otherwise. */
   out_of_date_note?: string | null
   /** What that edit was, where the study can tell. */
