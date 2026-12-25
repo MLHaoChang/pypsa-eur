@@ -611,3 +611,66 @@ def test_a_study_refused_at_its_start_does_not_leave_the_last_record_current(
         assert asked
     row = _row(case)
     assert (row["status"], row["record"]) == ("failed", kept)
+
+
+def _model(monkeypatch, theirs):
+    """`differences` with plain tables of (size, unavailability) for the two diagrams."""
+    from services.adequacy import rbd
+
+    def read(n):
+        if theirs is None:
+            raise ValueError("no diagram")
+        return theirs
+
+    monkeypatch.setattr(rbd, "period_rbds", read)
+    monkeypatch.setattr(SR, "_units", lambda models: models)
+
+
+def test_every_difference_from_the_studys_network_is_counted(monkeypatch):
+    ours = {f"u{i}": (1.0, 0.1) for i in range(6)}
+    _model(monkeypatch, {**ours, "u0": (2.0, 0.1)})
+    assert SR.differences(ours, object()) == (
+        "The study worked with “u0” with 2 MW instead of 1 MW; "
+        "the firm floor uses the project's own values."
+    )
+    _model(monkeypatch, {k: (1.0, 0.2) for k in ours} | {"u9": (1.0, 0.1)})
+    said = SR.differences(ours, object())
+    assert "“u0” with other failure data" in said and "“u2”" in said
+    assert "“u3”" not in said and "4 more" in said
+    three = {k: (1.0, 0.2) if k in ("u0", "u1", "u2") else v for k, v in ours.items()}
+    _model(monkeypatch, three)
+    assert "more" not in SR.differences(ours, object())
+    _model(monkeypatch, dict(ours))
+    assert SR.differences(ours, object()) is None
+    _model(monkeypatch, None)
+    for studied in (object(), None):
+        assert "could not be compared" in SR.differences(ours, studied)
+
+
+@pytest.mark.parametrize("which", ["revision", "ends", "rules"])
+def test_each_correction_of_the_calculation_counts(tmp_path, monkeypatch, which):
+    from services.adequacy import assumed_ranges, engine_revision, study_rules
+
+    n = types.SimpleNamespace()
+    monkeypatch.setattr(SR, "sizes", lambda n: {})
+    monkeypatch.setattr(front_runner, "study_basis_changed", lambda *a: [])
+    monkeypatch.setattr(assumed_ranges, "ends_changed", lambda e: which == "ends")
+    monkeypatch.setattr(study_rules, "outdated", lambda e, n: which == "rules")
+    revision = engine_revision.ENGINE_REVISION - (which == "revision")
+    pinned = {
+        "sizes": {},
+        "files": {},
+        "engine": {engine_revision.ENGINE_KEY: revision},
+    }
+    assert SR.moved(tmp_path, n, pinned) == ([R.STUDY_CODE], False)
+    assert SR.moved(tmp_path, None, pinned) == ([R.STUDY_CODE], True)
+
+
+def test_only_a_table_named_with_its_digest_is_looked_for(tmp_path):
+    def lost(artefact):
+        return SR.lost_tables(tmp_path, {"ram": {"artefacts": [artefact]}})
+
+    assert lost({"id": "from a copy's own run"}) == {}
+    assert "cannot be read" in lost({"sha256": "0"})["ram"]
+    (tmp_path / SR.TABLE_FILE).write_text("x")
+    assert "has changed" in lost({"sha256": "0"})["ram"]
