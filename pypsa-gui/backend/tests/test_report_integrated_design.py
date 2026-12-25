@@ -359,6 +359,14 @@ def test_a_line_ends_with_one_stop():
     assert [D._stop(x) for x in ("", "a", "a.", "a?")] == ["", "a.", "a.", "a?"]
 
 
+def test_a_check_counts_its_assumed_values_before_it_names_them():
+    of = {"detail": "Close.", "remedy": ""}
+    said = [D._note(of | {"assumed": {"rows": rows, "more": more}}) for rows, more in (([], 0), (["a"], 0), (["a", "b"], 13))]  # fmt: skip
+    assert "assumed" not in said[0]
+    assert "1 assumed value: a" in said[1]
+    assert "15 assumed values: a" in said[2] and "and 13 more" in said[2]
+
+
 def test_without_an_assumed_input_the_chapter_says_so_or_why():
     view, none = copy.deepcopy(ALL["reached"]), "No input is assumed."
     assert none not in printed(view)

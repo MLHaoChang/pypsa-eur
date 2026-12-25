@@ -1070,6 +1070,17 @@ def test_grid_checks_that_are_open_as_a_whole_give_the_reason():
     assert "The grid checks are not decided: no fault level." in texts(answer(r)["missing"])  # fmt: skip
 
 
+@pytest.mark.parametrize(("status", "sums_up"), [(C.FAIL, C.CHECKS_FAIL), (C.OPEN, C.CHECKS_OPEN)])  # fmt: skip
+def test_a_check_that_is_named_is_not_summed_up_as_well(status, sums_up):
+    x = C.Check("v", "Voltage", status, "why", "campus study", M.CALC, assumed=())
+    checks = M.compliance(M.design(M.G), status, checks=(x,), reason="open")  # fmt: skip
+    r = M.result(compliance=checks)
+    verdict = dataclasses.replace(r.verdict, reasons=(*r.verdict.reasons, sums_up, "Something else"))  # fmt: skip
+    said = texts(answer(dataclasses.replace(r, verdict=verdict))["missing"])
+    assert len([y for y in said if "grid check" in y.lower()]) == 1
+    assert "Something else." in said
+
+
 def test_a_site_whose_baseline_failed_says_why():
     sets = tuple(M.row(u, M.not_judged()) for u in M.SETS)
     base = M.baseline(C.FIRST_DIMENSIONED, "x", None, reason="the solve failed")

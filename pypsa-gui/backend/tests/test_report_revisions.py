@@ -339,19 +339,26 @@ def test_an_unsupported_comment_stays_open_with_its_reason(pdir, anchor, reason)
     assert store.load_meta(pdir, RID).latest_version == 1
 
 
-@pytest.mark.parametrize("block, table", [(0, None), (1, None), (None, "t")])
-def test_no_comment_changes_the_chapter_of_the_integrated_design(tmp_path, block, table):
-    """"Not reached" without its "not" has every number of the original."""
+@pytest.mark.parametrize("block, table", [(0, None), (1, None), (None, "t1")])
+def test_no_comment_changes_the_chapter_of_the_integrated_design(
+    tmp_path, block, table
+):
+    """ "Not reached" without its "not" has every number of the original."""
     from services.reports import integrated_design_chapter
 
     doc = _doc()
-    own = doc.sections[0].model_copy(update={"section_id": integrated_design_chapter.ID})
-    store.create_report(tmp_path, doc.model_copy(update={"sections": [own, *doc.sections[1:]]}))
-    table = next(b.table_id for b in own.blocks if b.type == "table") if table else None
+    own = doc.sections[0].model_copy(
+        update={"section_id": integrated_design_chapter.ID}
+    )
+    store.create_report(
+        tmp_path, doc.model_copy(update={"sections": [own, *doc.sections[1:]]})
+    )
     c = _comment(tmp_path, _anchor(own.section_id, block, table))
     assert (c.status, c.reason) == ("open", R.CALCULATED_TEXT)
     for refused in (
-        _refused(R.address, tmp_path, RID, c.comment_id, _digest(tmp_path), _para("Short.")),
+        _refused(
+            R.address, tmp_path, RID, c.comment_id, _digest(tmp_path), _para("Short.")
+        ),
         _refused(R.draftable, tmp_path, RID, c.comment_id),
     ):
         assert refused.reasons == [R.CALCULATED_TEXT]

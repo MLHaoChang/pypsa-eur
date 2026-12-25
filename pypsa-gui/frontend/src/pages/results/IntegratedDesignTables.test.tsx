@@ -77,6 +77,7 @@ describe('IntegratedDesignTables', () => {
     const lists = [...screen.getByTestId('design-checks').querySelectorAll('details')]
     expect(lists.map(x => [...x.querySelectorAll('li')].map(l => l.textContent))).toEqual(
       [['grid fault level'], ['cable length', 'transformer impedance']])
+    expect(lists.map(x => x.querySelector('summary')!.textContent)).toEqual(['1 assumed value', '2 assumed values'])
   })
 
   it('says how many rows the backend left out', () => {

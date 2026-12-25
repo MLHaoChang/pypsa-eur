@@ -1048,7 +1048,7 @@ def test_a_goal_that_is_left_out_says_why():
     assert S.goals_left_out(block, n) == (
         (
             "critical_load",
-            "no load in the network is known to be critical. Select its bus on the map and tick “Critical bus”",
+            "no load in the network is known to be critical. Select the bus of a critical load on the map and tick “Critical bus” in its properties",
         ),
         ("export", "the site cannot export"),
     )
