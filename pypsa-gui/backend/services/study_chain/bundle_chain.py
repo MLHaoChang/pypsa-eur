@@ -407,6 +407,7 @@ def _run_planning(r: StageRun) -> None:
         r.fork_dir,
         "planning",
         table=table,
+        network=r.ctx.network,
         ledger_keys=r.ledger_keys,
         network_fingerprint=r.network_fingerprint,
         artefacts=[{"kind": "table", "id": artefact_id, "label": "Lifecycle cost"}],
@@ -482,6 +483,7 @@ def run_fork(
                 status=R.SKIPPED,
                 reason=NO_RUNNER,
                 network_fingerprint=fp if stage in R.READS_NETWORK else None,
+                network=ctx.network,
             )
             continue
         study_chain.mark_attempt(fork_dir, stage, R.RUNNING)

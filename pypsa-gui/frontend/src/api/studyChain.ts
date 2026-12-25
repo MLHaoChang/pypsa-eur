@@ -145,7 +145,7 @@ export const studyBasisApi = {
 // the harness workflow `dc-study-chain` shares (`STAGE_LABELS`).
 
 export type StageStatus =
-  'not_run' | 'running' | 'done' | 'out_of_date' | 'failed' | 'skipped' | 'unreadable'
+  'not_run' | 'running' | 'done' | 'out_of_date' | 'failed' | 'skipped' | 'unreadable' | 'not_applicable'
 
 export type StageRun = 'optimisation' | 'reliability_study'
 

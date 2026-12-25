@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): On a site without a data-centre load, the study step "Load and load-side BESS" now reads "Does not apply", with the reason, and no longer holds up the steps after it. It never counts as done or passed. Where the app can't tell, the step stays open and says so. A load added later opens the step again and marks the steps after it out of date.

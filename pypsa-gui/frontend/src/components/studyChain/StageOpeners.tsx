@@ -48,7 +48,7 @@ export default function StageOpeners({ row, next, mode, controlInScope, holds, p
           className="text-link underline underline-offset-2">
           {row.stage === next && part === 'all' && !runs.length ? `Next: ${STAGE_INPUT_HOME[row.stage].label}` : STAGE_INPUT_HOME[row.stage].label} ›</button>
       )}
-      {settings && row.stage === 'load' && (
+      {settings && row.stage === 'load' && row.status !== 'not_applicable' && (
         <button type="button" data-testid="stage-load-pq" onClick={() => openPowerQuality(backLabel)}
           className="text-link underline underline-offset-2">Power quality ›</button>
       )}

@@ -884,7 +884,7 @@ def grid_risk_disclosures(payload: dict) -> list[str]:
 # the route.
 
 STAGE_STATUS_WORDS = {"done": "Done", "skipped": "Skipped", "failed": "Failed", "running": "Running",
-                      "not_run": "Not run yet", "out_of_date": "Out of date",
+                      "not_run": "Not run yet", "out_of_date": "Out of date", "not_applicable": "Does not apply",
                       "unreadable": "Not available for this run"}
 
 
@@ -1022,7 +1022,7 @@ def study_limitations_payload(chain_payload: dict | None, run_assumed: list[dict
     if chain_payload is None:
         return None
     gaps = [{"stage": st["label"], "status": _status_words(st),
-             "note": st["note"]} for st in chain_payload["stages"] if st["status"] != "done"]
+             "note": st["note"]} for st in chain_payload["stages"] if st["status"] not in marking.NEEDS_NO_MARK]
     assumed = [{"stage": st["label"], **a} for st in chain_payload["stages"] for a in st["assumed"]]
     assumed += [{"stage": "Study run", "item": r.get("label"), "value": r.get("shown"), "unit": None,
                  "moves_result": None} for r in run_assumed or [] if isinstance(r, dict) and r.get("label")]
@@ -1682,7 +1682,8 @@ def study_recommendations_payload(stages: dict | None, limits: dict | None, ram_
         if st["status"] != "done":
             findings.append(f"{st['label']}: {_status_words(st)}"
                             + (f". {st['note'].removesuffix('.')}" if st.get("note") else "") + ".")
-    ranked = sorted((st for st in stages["stages"] if st["status"] != "done" and st.get("state") != marking.UNTRACKED),
+    ranked = sorted((st for st in stages["stages"]
+                     if st["status"] not in marking.NEEDS_NO_MARK and st.get("state") != marking.UNTRACKED),
                     key=lambda st: _ACTION_RANK.get(st["status"], len(_ACTION_RANK)))
     actions = [st["again"] if st.get("again") else
                f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]

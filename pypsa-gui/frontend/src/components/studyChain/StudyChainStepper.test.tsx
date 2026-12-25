@@ -108,6 +108,31 @@ describe('StudyChainStepper', () => {
     expect(screen.getByTestId('stage-ram').textContent).toContain('Not run yet')
   })
 
+  it('says that a step does not apply, never Done or Next, and keeps the untracked steps folded', async () => {
+    const data = first()
+    data.stages[1] = { ...data.stages[1], status: 'not_applicable', state: 'Does not apply', marking: null,
+      covers: 'The project has no data-centre load.' }
+    mount(data)
+    const load = await screen.findByTestId('stage-load')
+    expect(load.textContent).toContain('Does not apply')
+    expect(load.textContent).not.toMatch(/Done|Next|Not tracked/)
+    expect(screen.getByTestId('stage-load-why').textContent).toBe('The project has no data-centre load.')
+    expect(screen.queryByTestId('stage-load-pq')).toBeNull()
+    const more = screen.getByTestId('study-chain-more')
+    expect(more.contains(load)).toBe(false)
+    expect(more.querySelector('summary')?.textContent).toBe('6 more steps, not tracked yet')
+    expect(nextStage(data.stages)).toBeNull()
+  })
+
+  it('says that it cannot tell whether a step applies', async () => {
+    const data = first()
+    data.stages[1] = { ...data.stages[1], covers: "The app can't tell whether this project has a data-centre load." }
+    mount(data)
+    expect((await screen.findByTestId('stage-load-why')).textContent)
+      .toBe("The app can't tell whether this project has a data-centre load.")
+    expect(screen.getByTestId('stage-load').textContent).toContain('Not tracked yet')
+  })
+
   it('sends an out-of-date inputs step to the optimisation, not to the inputs', async () => {
     const run = vi.fn()
     const data = first()

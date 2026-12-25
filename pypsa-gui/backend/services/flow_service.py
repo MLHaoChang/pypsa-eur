@@ -1284,6 +1284,7 @@ _STAGE_WORDS = {
     "running": ("info", "running."),
     "done": ("info", "done."),
     "skipped": ("info", "skipped: {reason}."),
+    "not_applicable": ("info", "does not apply."),
     "unreadable": ("warning", "its stored record cannot be read. Run it again."),
     "failed": ("warning", "failed: {reason}. Run it again."),
     "out_of_date": ("warning", "out of date: an input it used has changed. "
@@ -1331,6 +1332,8 @@ def study_chain_items(project_dir, *, name: str | None = None,
         elif (row["next_run"] or {}).get("text"):
             words = words.replace("Run it again.", row["next_run"]["text"])
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
+        if row.get("applies") and row["covers"]:
+            message += f" {row['covers']}"
         if row["freshness"] == "unknown":
             if probe.note:
                 message += " Not yet checked against the current network."

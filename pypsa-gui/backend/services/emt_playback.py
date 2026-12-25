@@ -247,7 +247,11 @@ def _chain_record(d: pathlib.Path, ctx) -> dict:
     out: dict = {"reason": NO_RECORD}
     for stage in reversed(R.STAGES[: R.STAGES.index(LAST_STAGE) + 1]):
         row = rows[stage]
-        if stage not in R.READS_NETWORK or row["status"] in (R.NOT_RUN, R.SKIPPED):
+        if stage not in R.READS_NETWORK or row["status"] in (
+            R.NOT_RUN,
+            R.SKIPPED,
+            R.NOT_APPLICABLE,
+        ):
             continue
         if row["status"] == R.DONE and row["freshness"] == R.FRESH:
             out = {"stage": stage, "fingerprint": R.record_fingerprint(row["record"])}

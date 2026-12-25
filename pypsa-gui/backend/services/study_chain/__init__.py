@@ -28,6 +28,7 @@ reads as nothing stored.
 from __future__ import annotations
 
 import functools
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -36,6 +37,8 @@ from collections.abc import Callable, Iterable, Mapping
 from services import project_meta
 from services.study_chain import basis as B
 from services.study_chain import record as R
+
+logger = logging.getLogger(__name__)
 
 META_KEY = "study_chain"
 BASIS_KEY = "basis"
@@ -69,6 +72,8 @@ class NetworkProbe:
     start_costs: bool = field(default=False, compare=False)
     #: The network itself, for a stage that pins more of it than its inputs (``study_record.moved``).
     network: Any = field(default=None, compare=False, repr=False)
+    #: The network while no write is in flight on it, for a cheap fact of the site (``applies``); else None.
+    still: Any = field(default=None, compare=False, repr=False)
     #: The solve rules that reach it today (``solve_rules.touching``).
     solve_rules: dict = field(default_factory=dict, compare=False)
     #: The same with the reserve margin that a firm floor adds (``solve_rules.touching_with_a_margin``), worked out
@@ -217,8 +222,17 @@ def stored_probe(project_dir, name: str, registry_key: str) -> NetworkProbe:
     from services.solver.process_uc import counts_starts
 
     return NetworkProbe(
-        None, None, **_shape(ctx.network), start_costs=counts_starts(ctx.network)
+        None,
+        None,
+        **_shape(ctx.network),
+        start_costs=counts_starts(ctx.network),
+        still=_still(ctx),
     )
+
+
+def _still(ctx) -> Any:
+    """The network while nothing is being written to it; a fingerprint can also be the last committed state's."""
+    return ctx.network if _quiet(ctx) is not None else None
 
 
 def _shape(n) -> dict:
@@ -242,12 +256,13 @@ def context_probe(ctx) -> NetworkProbe:
     if not settled:
         return NetworkProbe(None, BUSY, **has)
     if not fp:
-        return NetworkProbe(None, NO_FINGERPRINT, **has)
+        return NetworkProbe(None, NO_FINGERPRINT, **has, still=_still(ctx))
     return NetworkProbe(
         fp,
         None,
         digests,
         network=ctx.network,
+        still=_still(ctx),
         solve_rules=solve_rules.touching_in(ctx),
         floor_rules=functools.cache(
             functools.partial(solve_rules.touching_with_a_margin, ctx)
@@ -697,6 +712,23 @@ def stored_state(project_dir) -> str:
     return "readable"
 
 
+def applies(project_dir, network) -> dict[str, str]:
+    """``record.evaluate``'s ``applies``, the one place that says which stage the site does not need: without a
+    data-centre load there is no load with fast changes to study. ``network``: None when it cannot be read now."""
+    from services import site_facts
+
+    try:
+        has = site_facts.project_has_data_centre(project_dir, network)
+    except Exception:  # noqa: BLE001 - a damaged network, or one changed meanwhile: it is not known
+        logger.warning("the site's loads cannot be read", exc_info=True)
+        has, network = None, None
+    if has:
+        return {}
+    if has is None:
+        return {"load": R.UNREAD if network is None else R.UNDECIDED}
+    return {"load": R.ABSENT}
+
+
 def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
     """Every stage with its status, freshness, stored record and attempt.
 
@@ -731,6 +763,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         floor_rules=probe.floor_rules,
         study=lambda pinned: study_record.moved(project_dir, probe.network, pinned),
         lost=study_record.lost_tables(project_dir, records),
+        applies=applies(project_dir, probe.still),
     )
     if problem:
         problems = [problem]
@@ -887,6 +920,7 @@ def record_stage(
     all_rows: list | None = None,
     study: Mapping | None = None,
     verdict: Mapping | None = None,
+    network=None,
 ) -> dict:
     """Write ``stage``'s record on its success (done, or skipped with a
     reason), pinned to the ledger rows, the network and the upstream records
@@ -918,7 +952,11 @@ def record_stage(
     as it is now, and a stored record that already says the same stays as it
     is, its time included, so the stages after it stay current. ``study`` is what the
     project's own reliability study read beside its network (``record.STUDY_PINS``) and
-    ``verdict`` its answer on the goal."""
+    ``verdict`` its answer on the goal. ``network`` is the one the stage read: an upstream stage that its site does
+    not need is pinned as that (``applies``)."""
+    absent = []
+    if group is R.STUDY and set(R.MAY_NOT_APPLY) & set(group.upstream.get(stage, ())):
+        absent = [k for k, v in applies(project_dir, network).items() if v == R.ABSENT]
     ledger_keys = list(ledger_keys)
     ledger, ledger_problem = (
         _ledger(project_dir) if all_rows is None else (all_rows, None)
@@ -984,6 +1022,7 @@ def record_stage(
             all_rows=all_rows is not None,
             study=study,
             verdict=verdict,
+            absent=absent,
         )
         held = _valid_records(records, group).get(stage)
         if all_rows is None or not R.same_content(held, built):
