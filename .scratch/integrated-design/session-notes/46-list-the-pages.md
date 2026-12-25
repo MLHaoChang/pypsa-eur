@@ -20,3 +20,17 @@
 
 ## Done locally
 (b); "as first sized"; doubled check reasons; count first; "Critical bus"; quotes of "3 more products"; _in_3d.
+
+## Split in two (25 Dec)
+- PR 1: claude/integrated-design-ready (worktree $S/list), on #3397: what needs no page. (a), (b), (d) and the site type by
+  name are done (UX OK #3345 @b384c822 confirms (d)). UX's own words for the critical bus still to take over.
+- PR 2: claude/integrated-design-listed (worktree $S/show), on PR 1. Plan:
+  - `useSharedGoal`: the goal page has the row lole/all_load//any or co2/site//any -> GoalCard and Solver settings show a
+    line with a link instead of the field; a value handed over by an Improve card keeps the field.
+  - store `designGoalRequest` (row id): IntegratedGoalView brings the part up and focuses the input; `openGoalNow`
+    ('goal' block) leads there when the row exists.
+  - Expert: own tab in Solver settings (`simparams`); Run card in IssuesPanel under Findings.
+  - Unsaved changes: kept per project in a store, a toast on leaving, beforeunload, and a line on the Run card.
+  - Tab id `integrated_design`: resultTabs, groups (card reliability), Results.tsx (VALID_TABS, compare map, group click
+    must not open it without a result), RESULTS_TAB_ENUM, result_views + golden; harness README first.
+  - Summary line under the header, "Out of date" first. Header Run tooltip. Release note. Pictures.
