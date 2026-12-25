@@ -26,7 +26,7 @@ from fastapi import HTTPException
 from db.models import Project, User
 from project_templates._build import build_ieee39
 from services import gridspine_service as gs
-from services import project_registry
+from services import project_registry, saved_solve
 
 CONFIG = {"hours": 24, "k": 1, "window": 24, "overlap": 0, "screen": False}
 _NC = {}
@@ -180,3 +180,216 @@ def test_the_study_runs_from_the_projects_network_and_the_source_is_exclusive(us
     # … and "generate" clears both
     out = gs.set_dispatch_source(db, study, "generate", user=user)
     assert out["from_network"] is None and out["from_dispatch"] is None
+
+
+def _study_of(db, user, name, source):
+    gs.create_study(db, user, name, config={"k": 1, "screen": False})
+    row = db.query(Project).filter(Project.name == name).one()
+    gs.set_dispatch_source(db, row, source, user=user)
+    assert gs.run_pipeline(db, row, queued=False)["status"] == "completed"
+    return row
+
+
+def _refused_as_out_of_date(run):
+    with pytest.raises(HTTPException) as refused:
+        run()
+    assert refused.value.status_code == 409
+    assert refused.value.detail["error_kind"] == "saved_solve_out_of_date"
+
+
+def _files(row):
+    return {p.relative_to(gs.run_dir(row)): p.read_bytes() for p in gs.run_dir(row).rglob("*") if p.is_file()}
+
+
+def test_a_reused_dispatch_says_when_its_project_was_edited(user_and_db, study, solved):
+    """The project is found through the studies' own configs, also behind a reuse
+    of a reuse, and also when this run's manifest says otherwise."""
+    from gridspine.drivers.year_study import PROJECT_NOTES
+
+    db, user = user_and_db
+    first = _study_of(db, user, "First", {"from_project": "Solved 39"})
+    second = _study_of(db, user, "Second", {"from_dispatch": str(gs.run_dir(first))})
+    third = _study_of(db, user, "Third", {"from_dispatch": str(gs.run_dir(second))})
+
+    def said(row):
+        st = gs.get_stage_status(row)
+        return st["freshness"], st["source_unchecked"]
+
+    assert [said(row) for row in (first, second, third)] == [("current", [])] * 3
+    judged = open(_nc(solved), "rb").read()
+    with open(_nc(solved), "ab") as network:
+        network.write(b"saved again")
+    changed = ("stale", [PROJECT_NOTES["changed"]])
+    assert [said(row) for row in (first, second, third)] == [("stale", []), changed, changed]
+    # the project holds another solve: neither reuse is studied again (coherence 01)
+    for row in (second, third):
+        before = _files(row)
+        _refused_as_out_of_date(lambda row=row: gs.run_pipeline(db, row, queued=False))
+        assert _files(row) == before
+        assert said(row) == changed
+    # the study that read the project reads something else now: nothing to compare with
+    gs.set_dispatch_source(db, first, "generate", user=user)
+    assert said(second) == ("unknown", [PROJECT_NOTES["unknown"]])
+    assert said(third) == ("unknown", [PROJECT_NOTES["unknown"]])
+    # a study that names its own run comes to an end too
+    with open(_nc(solved), "wb") as network:
+        network.write(judged)
+    gs.update_config(first, {"from_dispatch": str(gs.run_dir(first))}, db=db, user=user)
+    assert said(second) == ("unknown", [PROJECT_NOTES["unknown"]])
+
+
+def test_the_queued_run_of_a_reuse_knows_the_project_behind_it(user_and_db, study, solved):
+    """`run_study_dir` is what the queue calls; `run_pipeline(queued=False)` is not."""
+    from gridspine.drivers.year_study import PROJECT_NOTES
+
+    db, user = user_and_db
+    first = _study_of(db, user, "First", {"from_project": "Solved 39"})
+    second = _study_of(db, user, "Second", {"from_dispatch": str(gs.run_dir(first))})
+
+    def written():
+        gs.run_study_dir(gs.gridspine_dir(second))
+        manifest = json.loads((gs.run_dir(second) / "manifest.json").read_text())
+        said = [note for note in PROJECT_NOTES.values() if note in manifest["ledger"]]
+        return manifest["dispatch_source"]["unchecked"], said
+
+    assert written() == ([], [])
+    with open(_nc(solved), "ab") as network:
+        network.write(b"saved again")
+    before = _files(second)
+    _refused_as_out_of_date(written)
+    assert _files(second) == before
+
+
+def test_a_reuse_of_a_reuse_made_before_the_solve_check_runs_and_says_so(user_and_db, study, solved):
+    """No run of the chain recorded a solve check, so nothing can be refused: the queued run finds the project
+    through the studies' configs, notes that it was saved since, and reads out of date."""
+    from gridspine.drivers.year_study import PROJECT_NOTES
+
+    db, user = user_and_db
+    first = _study_of(db, user, "First", {"from_project": "Solved 39"})
+    second = _study_of(db, user, "Second", {"from_dispatch": str(gs.run_dir(first))})
+    third = _study_of(db, user, "Third", {"from_dispatch": str(gs.run_dir(second))})
+    for row in (first, second, third):
+        (gs.run_dir(row) / saved_solve.CHECK_FILE).unlink()
+    with open(_nc(solved), "ab") as network:
+        network.write(b"saved again")
+
+    status = gs.run_study_dir(gs.gridspine_dir(third))
+
+    manifest = json.loads((gs.run_dir(third) / "manifest.json").read_text())
+    changed = PROJECT_NOTES["changed"]
+    assert manifest["dispatch_source"]["unchecked"] == [changed]
+    assert changed in manifest["ledger"]
+    assert (status["freshness"], status["source_unchecked"]) == ("stale", [changed])
+
+
+def test_demand_the_solve_did_not_serve_is_refused_with_both_causes_named(user_and_db, study, solved):
+    """Load shedding as the app solves it: priced generators at the loads, taken
+    out again before the network is saved, so the tables miss their power."""
+    from services.solver.assumptions import _apply_modelling_assumptions
+    from services.solver_service import SolverConfig
+
+    n = build_ieee39()
+    n.set_snapshots(n.snapshots[16:19])
+    n.generators["committable"] = False
+    n.generators["p_min_pu"] = 0.0
+    n.generators["p_nom"] *= 0.5
+    restore, captured = _apply_modelling_assumptions(n, SolverConfig(voll=10_000.0), lambda _m: None)
+    assert n.optimize(solver_name="highs") == ("ok", "optimal")
+    restore()
+    assert captured["lost_load_total_mwh"] > 1 and not n.generators.index.str.startswith("__voll").any()
+    n.export_to_netcdf(_nc(solved))
+
+    db, user = user_and_db
+    gs.set_dispatch_source(db, study, {"from_project": "Solved 39"}, user=user)
+    with pytest.raises(HTTPException) as exc:
+        gs.run_pipeline(db, study, queued=False)
+    assert exc.value.status_code == 422
+    status = gs.get_stage_status(study)
+    assert status["status"] == "failed" and status["error"]["stage"] == "dispatch"
+    cause = status["error"]["cause"]
+    assert "does not balance at hour" in cause and "gap -" in cause
+    assert "edited after the solve" in cause and "load shedding" in cause
+
+
+# --------------------------------------------------------------------------
+# what the app does around a solve (GridSpine coherence 10)
+# --------------------------------------------------------------------------
+
+
+def _solved_by_the_app(n, tmp_path, flow=False, **config):
+    """Solve `n` as the app does, save it, and read its tables as a study does."""
+    import queue
+    import threading
+
+    from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net
+    from gridspine.producers.pypsa_nodal import load_solved_network, tables_from_network
+    from services.ac_pf_service import run_ac_pf_stage
+    from services.solver_service import SolverConfig, run_simulation
+
+    cfg = SolverConfig(**config)
+    assert run_simulation(cfg, n, threading.Lock(), threading.Event(), queue.SimpleQueue())[0] == "ok"
+    if flow:
+        lp = n.generators_t.p.copy()
+        out = run_ac_pf_stage(n, cfg, queue.Queue())
+        assert out["ac_pf_converged_count"] == len(n.snapshots)
+        assert (out["ac_pf_results"]["generators_t.p"] - lp).abs().max().max() > 1.0
+    path = tmp_path / "network.nc"
+    n.export_to_netcdf(str(path))
+    net = load_case39_res()
+    return tables_from_network(load_solved_network(path), net, registry_from_net(net))
+
+
+def _three_hours():
+    n = build_ieee39()
+    n.set_snapshots(n.snapshots[16:19])
+    n.generators["committable"] = False
+    n.generators["p_min_pu"] = 0.0
+    return n
+
+
+def test_load_growth_per_carrier_is_studied_as_solved_and_named(tmp_path):
+    n = _three_hours()
+    n.set_investment_periods([2030, 2040, 2050])
+    first, *rest = n.loads.index
+    n.loads["carrier"] = "AC"
+    n.loads.loc[first, "carrier"] = "industry"
+    stated = n.loads_t.p_set.copy()
+    _, loads, record = _solved_by_the_app(
+        n, tmp_path, multi_investment_periods=True,
+        load_scalers_by_carrier={
+            "electrical": {"2030": 1.0, "2040": 1.1, "2050": 1.1},
+            "industry": {"2030": 1.0, "2040": 1.05, "2050": 1.1},
+        },
+    )
+    assert (n.loads_t.p_set == stated).all().all()     # the app put the stated demand back
+    assert record["balance"]["checked"] is True
+    said = "\n".join(record["notes"])
+    assert "2030" not in said and len(record["notes"]) == 3
+    assert f"Load “{first}” in period 2040: the project was solved with 1.05 times" in said
+    assert f"{len(rest)} loads of carrier AC (" in said and "in period 2040: the project was solved with 1.1 times" in said
+    assert "21 loads of carrier AC, industry (" in said and "in period 2050" in said
+    bus = n.loads.at[first, "bus"]
+    assert loads.loc[loads.bus == bus, "p_mw"].tolist()[3:6] == pytest.approx((stated[first].loc[2040] * 1.05).tolist())
+
+
+def test_losses_turned_off_and_solved_again_leave_none_behind(tmp_path):
+    n = _three_hours()
+    n.transformers["r"] = 0.01
+    _, _, lossy = _solved_by_the_app(n, tmp_path, transmission_losses=True)
+    _, _, record = _solved_by_the_app(n, tmp_path)
+    assert lossy["balance"]["checked"] is True and record["notes"] == []
+    assert record["balance"]["checked"] is True and abs(record["balance"]["largest_gap_mw"]) < 0.01
+
+
+def test_the_balance_reads_the_solve_after_an_ac_power_flow(tmp_path):
+    """The flow's own losses and slack output stay out of the saved dispatch."""
+    n = _three_hours()
+    n.transformers["r"] = 0.001
+    n.transformers["x"] *= 0.1      # the template's own flow does not converge
+    n.generators["control"] = "PV"
+    dispatch, loads, record = _solved_by_the_app(n, tmp_path, flow=True, transmission_losses=True)
+    assert record["balance"]["checked"] is True and record["notes"] == []
+    assert abs(record["balance"]["largest_gap_mw"]) < 0.1
+    surplus = dispatch.groupby("hour").p_mw.sum() - loads.groupby("hour").p_mw.sum()
+    assert (surplus > 1.0).all()

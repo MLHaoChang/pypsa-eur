@@ -8,6 +8,7 @@ patching ``project_terms`` (the read through ``dc_backup.project_spec`` is DC-06
 
 from __future__ import annotations
 
+import copy
 import queue
 import sys
 import threading
@@ -22,6 +23,7 @@ from models.flex_archetypes import DataCentreLoadSpec
 from services.adequacy import slack
 from services.pypsa_service import PyPSAService
 from services.solver import dc_curtailment as C
+from services.solver import partial_dispatch
 from services.solver_service import SolverConfig, reserve_margin_facts, run_simulation
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
@@ -816,10 +818,15 @@ def _infeasible(n):
 
 
 @pytest.mark.parametrize("failure", ["infeasible", "rolling_refusal"])
-def test_a_failed_run_keeps_no_record_of_the_last(monkeypatch, failure):
+def test_a_run_that_wrote_nothing_leaves_the_record_of_the_last(monkeypatch, failure):
+    """The last run's dispatch stays, so the record that describes it stays too (GridSpine coherence 01)."""
     n = _network()
     status, _, _, _ = _solve(n, monkeypatch, _terms(d=2.0))
     assert status in ("ok", "optimal") and C.META_KEY in n.meta
+    record = copy.deepcopy(n.meta[C.META_KEY])
+    series, flags = C.curtailment_series(n)
+    dispatch = n.generators_t.p.copy()
+    assert series.sum() > 0 and flags == []
     if failure == "infeasible":
         status, cond, _, _ = _solve(
             _infeasible(n), monkeypatch, _terms(d=2.0), voll=0.0
@@ -834,6 +841,35 @@ def test_a_failed_run_keeps_no_record_of_the_last(monkeypatch, failure):
             rolling_overlap=0,
         )
     assert status not in ("ok", "optimal"), cond
+    assert n.meta[C.META_KEY] == record
+    kept, flags = C.curtailment_series(n)
+    pd.testing.assert_series_equal(kept, series, check_exact=True)
+    assert flags == []
+    pd.testing.assert_frame_equal(n.generators_t.p, dispatch, check_exact=True)
+    assert not partial_dispatch.is_partial(n)
+
+
+def test_a_run_that_fails_after_its_first_window_keeps_no_record_of_the_last(
+    monkeypatch,
+):
+    n = _network()
+    status, _, _, _ = _solve(n, monkeypatch, _terms())
+    assert status in ("ok", "optimal")
+    assert C.curtailment_series(n)[0].sum() > 0
+    p_max = pd.Series(1.0, index=n.snapshots)
+    p_max.iloc[6:] = 0.05
+    n.generators_t.p_max_pu["grid"] = p_max
+    status, cond, _, _ = _solve(
+        n,
+        monkeypatch,
+        _terms(),
+        voll=0.0,
+        solve_strategy="rolling",
+        rolling_horizon=6,
+        rolling_overlap=0,
+    )
+    assert status not in ("ok", "optimal"), cond
+    assert partial_dispatch.is_partial(n)
     assert C.META_KEY not in n.meta
     assert C.curtailment_series(n) == (None, [C.NOT_ESTABLISHED])
 

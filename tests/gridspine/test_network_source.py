@@ -25,7 +25,7 @@ import pytest
 
 from gridspine.drivers.status import stage_status
 from gridspine.drivers.study import StudyConfig, run_study
-from gridspine.drivers.year_study import res_cf_for
+from gridspine.drivers.year_study import dispatch_from_network, res_cf_for
 from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net
 from gridspine.producers.pypsa_nodal import (
     COMMITMENT_INFERRED,
@@ -37,7 +37,7 @@ from gridspine.producers.pypsa_nodal import (
     to_loads_table,
     to_pypsa,
 )
-from gridspine.schema.contracts import ContractError
+from gridspine.schema.contracts import ContractError, SourceChanged
 
 HOURS = 24
 INDEX = pd.date_range("2030-01-01", periods=HOURS, freq="h")
@@ -88,10 +88,10 @@ def test_a_saved_network_reproduces_the_in_memory_tables(grid, solved):
     n, path = solved
     loaded = load_solved_network(path)
     assert not loaded.generators_t.status.empty        # this solve cycles units, so status was saved
-    dispatch, loads, commitment = tables_from_network(loaded, net, registry)
+    dispatch, loads, record = tables_from_network(loaded, net, registry)
     pd.testing.assert_frame_equal(dispatch, to_dispatch_table(n))
     pd.testing.assert_frame_equal(loads, to_loads_table(n, net))
-    assert commitment == COMMITMENT_SOLVED
+    assert record["commitment"] == COMMITMENT_SOLVED
 
 
 def test_without_a_saved_status_commitment_is_inferred_and_the_tables_are_the_same(grid, solved):
@@ -100,16 +100,30 @@ def test_without_a_saved_status_commitment_is_inferred_and_the_tables_are_the_sa
     n, path = solved
     loaded = load_solved_network(path)
     loaded.generators_t["status"] = loaded.generators_t.status.iloc[:, :0]
-    dispatch, _loads, commitment = tables_from_network(loaded, net, registry)
+    dispatch, _loads, record = tables_from_network(loaded, net, registry)
     pd.testing.assert_frame_equal(dispatch, to_dispatch_table(n))
-    assert commitment == COMMITMENT_INFERRED
+    assert record["commitment"] == COMMITMENT_INFERRED
 
 
 def test_an_unsolved_network_is_refused_before_anything_is_mapped(grid):
     net, registry = grid
     fresh = to_pypsa(net, snapshots=HOURS, res_cf=res_cf_for(net, HOURS))
-    with pytest.raises(ContractError, match="not solved"):
+    with pytest.raises(ContractError, match="generators_t.p does not cover every unit"):
         tables_from_network(fresh, net, registry)
+
+
+@pytest.mark.parametrize("hole", ["empty", "a unit without a column", "a unit without a value"])
+def test_a_solve_that_does_not_cover_every_unit_is_refused_as_not_solved(hole, grid, solved):
+    n = load_solved_network(solved[1])
+    p = n.generators_t.p
+    if hole == "empty":
+        n.generators_t["p"] = p.iloc[:, :0]
+    elif hole == "a unit without a column":
+        n.generators_t["p"] = p.iloc[:, 1:]
+    else:
+        n.generators_t.p.iloc[1, 0] = float("nan")
+    with pytest.raises(ContractError, match="generators_t.p does not cover every unit"):
+        tables_from_network(n, *grid)
 
 
 def test_a_missing_unit_is_named(grid, solved):
@@ -215,3 +229,34 @@ def test_an_unsolved_source_fails_in_the_dispatch_stage_with_an_artifact(grid, t
     error = json.loads((out / "error_dispatch.json").read_text())
     assert error["stage"] == "dispatch"
     assert not (out / "dispatch.csv").exists()
+
+
+@pytest.mark.parametrize("when", ["before the load", "during the load", "restored during the load"])
+def test_a_project_saved_while_the_study_reads_it_is_refused(solved, tmp_path, monkeypatch, when):
+    """The file is hashed before and after it is loaded: either hash alone misses one of these saves."""
+    from gridspine.drivers import year_study
+
+    path = tmp_path / "network.nc"
+    solved[0].export_to_netcdf(path)
+    judged = hashlib.sha256(path.read_bytes()).hexdigest()
+    real = year_study.load_solved_network
+
+    def save():
+        path.write_bytes(path.read_bytes() + b"saved again")
+
+    judged_bytes = path.read_bytes()
+
+    def load(src):
+        network = real(src)
+        if when == "during the load":
+            save()
+        if when == "restored during the load":  # the judged file is back, but another was read first
+            path.write_bytes(judged_bytes)
+        return network
+
+    if when != "during the load":
+        save()
+    monkeypatch.setattr(year_study, "load_solved_network", load)
+    with pytest.raises(SourceChanged):
+        dispatch_from_network(path, tmp_path / "run", network_sha256=judged)
+    assert not (tmp_path / "run" / "dispatch.csv").exists()

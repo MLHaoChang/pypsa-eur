@@ -144,14 +144,15 @@ def get_cuts(project) -> dict:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             with ce._netcdf_lock():
                 n = ce.cs.load_solved_network(ce._network(project))
-            for rec, est in zip(applicable, cut_estimates(n, island, applicable)):
+            for rec, est in zip(applicable, cut_estimates(n, island, applicable, ce._solver_config(project))):
                 estimates[id(rec)] = est
     for rec in proposed:
         est = estimates.get(id(rec))
         rec.update(candidate=est["candidate"] if est else None,
                    added_mw=est["added_mw"] if est else None,
                    estimate=est["estimate"] if est else None,
-                   label=est["label"] if est else "")
+                   label=est["label"] if est else "",
+                   estimate_note=est["estimate_note"] if est else "")
     state = _state(project)
     for trial in state["trials"]:
         # the file can come with an imported project: an entry that is no object is served as it is
@@ -278,13 +279,16 @@ def refresh_ratings(project) -> list[dict]:
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     from services import dc_layout
 
+    nc = ce._network(project)
+    solve = ce.checked_solve(project, nc)
     with ce._netcdf_lock():
         try:
             layout = ce.project_layout(project)
         except dc_layout.DcLayoutError as exc:
             raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
-        draft = ce.cs.draft_from_project(ce._network(project), island=island, layout=layout).spec["campus"]
+        draft = ce.cs.draft_from_project(nc, island=island, layout=layout).spec["campus"]
     ce.state_load_kinds(project, draft["units"])
+    ce._solve_unchanged(project, nc, solve)
     try:
         mine = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(campus["units"]).items()}
         drafted = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(draft["units"]).items()}
@@ -548,6 +552,8 @@ def _run_job(project, user_id, settings, record, project_id) -> None:
     except Exception as exc:                                    # noqa: BLE001 - recorded on the job
         logger.exception("campus island cuts job failed")
         detail = getattr(exc, "detail", None) or str(exc) or type(exc).__name__
+        if isinstance(detail, dict) and detail.get("message"):
+            detail = detail["message"]
         with _LOCK:
             record.update(state="failed", finished_at=time.time(), error=str(detail), message="failed")
 

@@ -16,6 +16,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
+from services.adequacy import study_rules
 from services.adequacy.demand import with_loads_off
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
@@ -182,6 +183,7 @@ def start_mc(
         # (`link_supply`): split at a trusted import Link, the hub side is
         # the fleet and the demand, the Link a sampled unit; the grid side
         # drops out instead of being netted as must-take on a copper plate.
+        from services.adequacy.island_config import project_island
         from services.adequacy.link_supply import (
             assemble_fleet,
             fleet_side,
@@ -216,7 +218,8 @@ def start_mc(
         try:
             inputs = assemble_fleet(
                 n, scope, side=side, vre_assets=vre_names,
-                cfg=solver_state.get("solver_config"))
+                cfg=solver_state.get("solver_config"),
+                island=project_island(project_dir))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         # DC chain 72: the project's common-cause groups, applied to the
@@ -238,7 +241,8 @@ def start_mc(
 
         ranged, alike = range_certificate.fleet_ranges(n, inputs)
         no_data = without_data(side, storage=inputs.storage)
-        fleet_with = _ram_steps(n, project_dir) if ranged else None
+        several = any(u.joint for u in inputs.units)
+        fleet_with = _ram_steps(n, project_dir) if ranged or several else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -304,6 +308,7 @@ def start_mc(
                     "ram_inputs_basis": ram_inputs_basis,
                     "common_cause_not_in_fleet": common_cause_block["not_in_fleet"],
                     FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
+                    **study_rules.mark(),
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
@@ -312,13 +317,15 @@ def start_mc(
         # outages sampled. Imported from the COPT so `/mc`'s lists and
         # `split_fleet`'s buckets cannot disagree about the same fleet.
         from services.adequacy.copt import is_flag_deterministic as _is_flag_deterministic, rate_is_zero as _rate_is_zero
+        from services.adequacy.grid_connection import span_both
         from services.adequacy.occurrence import RAM_NOTE, provenance_entry
         try:
             # The ONLY call in the codebase that may carry the flag: this
             # is the study's own baseline, not a replay of one. Every ELCC
             # and loop call passes `stop_event=None` (see `mc_adequacy`).
             metrics = mc_adequacy(inputs, draws=draws, seed=seed,
-                                  cov_target=cov_target, stop_event=stop_event)
+                                  cov_target=cov_target, stop_event=stop_event,
+                                  beside=True)
             # Phase 12c: the headline metrics ARE the baseline every ELCC
             # row needs, argument for argument; injected with a content key
             # the callee recomputes (the N+1 baseline, closed with CRN kept).
@@ -375,17 +382,29 @@ def start_mc(
 
             metrics = judged(metrics, inputs)
             goal, assumed = goal_of(metrics), None
-            if ranged:
+            if ranged or several:
+                cases, same = range_certificate.with_plants(ranged, alike, inputs)
+
                 def at(ends):
                     case = fleet_with(range_certificate.fleet_at(fleet, ends))
                     return judged(
                         mc_adequacy(case, draws=draws, seed=seed,
-                                    cov_target=cov_target, stop_event=stop_event),
+                                    cov_target=cov_target, stop_event=stop_event,
+                                    # B5: a goal needs both results where the
+                                    # app cannot tell which connection limits.
+                                    beside=bool(case.connection_unknown)),
                         case)
 
+                # The run above has the average joint failures of a plant's
+                # units, which the capacity credits start from; its hours are
+                # shown, the bad end decides.
+                shown = metrics if several else None
+                if several:
+                    metrics = at({k: r.bad or r.good for k, (r, _key) in cases.items()})
                 metrics, goal, assumed = range_certificate.check(
-                    metrics, at, ranged, alike=alike, goal_of=goal_of,
-                    inputs=inputs, stop_event=stop_event)
+                    metrics, at, cases, alike=same, goal_of=goal_of,
+                    inputs=inputs, stop_event=stop_event, shown=shown)
+            goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
@@ -400,13 +419,13 @@ def start_mc(
                     **({"process_loss": {"status": "not_established",
                                          "reason": "no_process_link_outages_in_sequential_mc"}}
                        if has_process else {}),
-                    "metrics": metrics,
+                    "metrics": span_both(metrics),
                     # Walkthrough 01/08: the goal this run is judged against
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
                     "goal": _with_maintenance(_with_common_cause(
                         goal, common_cause_block), maintenance_block),
                     **({"assumed_ranges": assumed} if assumed else {}),
-                    **({"no_failure_data": no_data} if no_data else {}),
+                    **({"no_failure_data": missing} if missing else {}),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
                     "elcc": rows,
@@ -620,21 +639,25 @@ def _sidecar_basis(project_dir) -> dict | None:
 
 
 def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
-    """``lole_verdict`` of this run against the project's goal, with the goal
+    """``plan_verdict`` of this run against the project's goal, with the goal
     in h/yr and where it came from (``default`` = the site type's assumed
     goal); None when no goal applies. Stored with the result, so a later
     goal change never re-labels it."""
     if target_horizon is None:
         return None
-    from services.adequacy.lole_verdict import lole_verdict
+    from services.adequacy.grid_connection import span_both, undecided
+    from services.adequacy.lole_verdict import plan_verdict
     from services.adequacy.mc import MAX_DRAWS
 
-    return {"target_lole_h": float(target["value"]),
-            "target_source": target["source"],
-            **lole_verdict(metrics["lole_hours"], metrics.get("lole_ci"),
-                           target_horizon, metrics.get("event_h"),
-                           metrics["n_samples"], MAX_DRAWS,
-                           metrics.get("rare_outages"))}
+    metrics = span_both(metrics)
+    goal = {"target_lole_h": float(target["value"]), "target_source": target["source"]}
+    if undecided(metrics):
+        return {**goal, "confident": False, "event_h": metrics.get("event_h"),
+                "settle_draws": None, "verdict": "not_confident",
+                "undecided_by_battery": True,
+                "settle_reason": "the run was stopped before the result with "
+                "the batteries' help was ready"}
+    return {**goal, **plan_verdict(metrics, target_horizon, MAX_DRAWS, both=True)}
 
 
 def _installed(n, name: str) -> dict | None:

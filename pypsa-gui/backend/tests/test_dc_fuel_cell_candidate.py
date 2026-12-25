@@ -851,8 +851,11 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         check=True,
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
-        "1943b585c67d9f64",
-        "edfb8916691892c9",
+        # moved by #3198 (E6-03: the storage units' three harmonic columns, beside those of #3185 and #3211) and by #3126
+        # (the five relief columns of a storage unit and of a store), and by #3376, which gives those five
+        # a name and a form field, so that an export carries them too
+        "ccc1deec7a2f503e",
+        "48aabc7549826680",
         "75156e8292596c79",
     ]
 

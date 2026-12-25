@@ -151,6 +151,19 @@ def test_a_proposed_cut_carries_its_primal_estimate(saved):
     assert cut["label"].startswith("estimate")
 
 
+def test_a_purchase_cost_is_spread_with_the_projects_own_rate_and_life(saved):
+    nc = ce._network(saved)
+    n = ce.cs.load_solved_network(nc)
+    n.storage_units.loc["bess", ["capital_cost", "overnight_cost"]] = [0.0, 1000.0]
+    n.export_to_netcdf(nc)
+    (project_registry.project_dir(saved) / ce.SOLVER_CONFIG_FILE).write_text(
+        json.dumps({"discount_rate": 0.0, "default_lifetime": 10}))
+    _propose(saved, [_row()])
+    (cut,) = cic.get_cuts(saved)["proposed"]
+    assert (cut["candidate"], cut["estimate_note"]) == ("bess", "")
+    assert cut["estimate"] == pytest.approx(10.0 * 1000.0 / 10)
+
+
 def test_a_cut_that_cannot_be_applied_is_shown_without_an_estimate(saved):
     _propose(saved, [_row(feasible=False, note="collapse: no grid-forming unit"),
                      _row(scenario="planned", hour=1)])
@@ -1288,6 +1301,24 @@ def test_a_failed_solve_fails_the_job_with_its_reason(saved, monkeypatch):
     cic.start_apply_job(saved, user_id=None)
     rec = _wait_done(saved)
     assert rec["state"] == "failed" and "infeasible" in rec["error"]
+
+
+@pytest.mark.parametrize("refusal, words", [
+    ({"error_kind": "k", "message": "The saved results are out of date."}, "The saved results are out of date."),
+    ({"error_kind": "k"}, "{'error_kind': 'k'}"),
+])
+def test_a_refused_study_fails_the_job_in_words(saved, monkeypatch, refusal, words):
+
+    _propose(saved, [_row()])
+    _ready(saved)
+
+    def refuse(project, user_id, stop):
+        raise HTTPException(409, refusal)
+
+    monkeypatch.setattr(cic, "_queue_solve", refuse)
+    cic.start_apply_job(saved, user_id=None)
+    rec = _wait_done(saved)
+    assert rec["state"] == "failed" and rec["error"] == words
 
 
 def test_the_solve_goes_through_the_queue_with_the_projects_config(saved, monkeypatch):

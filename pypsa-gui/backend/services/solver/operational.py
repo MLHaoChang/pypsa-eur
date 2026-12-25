@@ -36,9 +36,11 @@ from collections.abc import Iterator
 
 import pandas as pd
 
-from services.solver import inactive_parts
+from services.solver import inactive_parts, open_branches, partial_dispatch
 
 inactive_parts.install()
+open_branches.install()
+
 #: ``n.meta`` key of the last operational run's report (windows, opex, notes).
 META_KEY = "operational_run"
 
@@ -296,6 +298,22 @@ def non_cyclic(n) -> Iterator[list[str]]:
             live.loc[keep, col] = values.loc[keep]
 
 
+@contextlib.contextmanager
+def keep_initial_state(n) -> Iterator[None]:
+    """Restore the initial storage state PyPSA's rolling loop overwrites with
+    each window's start. It is the user's input: left changed, the next solve
+    starts from it, and undoing an edit no longer undoes it (coherence 01)."""
+    saved = {
+        comp: n.components[comp].static[attr].copy()
+        for comp, attr in INITIAL_ATTR.items()
+    }
+    try:
+        yield
+    finally:
+        for comp, values in saved.items():
+            n.components[comp].static[INITIAL_ATTR[comp]] = values
+
+
 def windows(
     snapshots: pd.Index, horizon: int, overlap: int
 ) -> list[tuple[int, int, int]]:
@@ -400,6 +418,9 @@ def run_windows(
         }
         records.append(record)
         if status != "ok":
+            partial_dispatch.note_write(
+                n
+            )  # blanking is a write too, in window 1 as well
             _blank_from(n, snapshots[start:])
             _record(record)
             raise OperationalWindowFailed(record)
@@ -413,7 +434,9 @@ def stitched_opex(n) -> float:
     PyPSA's per-snapshot opex (marginal and storage costs) weighted by the
     objective snapshot weightings, summed. Window objectives are never
     summed: the overlap would count twice."""
-    opex = n.statistics.opex(aggregate_time="sum")
+    from services.solver.periodized_costs import statistics_view
+
+    opex = statistics_view(n).statistics.opex(aggregate_time="sum")
     total = float(opex.sum()) if len(opex) else 0.0
     return total
 

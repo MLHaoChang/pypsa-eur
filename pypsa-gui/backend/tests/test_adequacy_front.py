@@ -1145,7 +1145,7 @@ def test_a_range_without_a_rare_outage_says_so_beside_the_front(monkeypatch, gri
     monkeypatch.setattr(eh_stages, "freeze_fixed_plan", lambda *a, **k: frozen)
     for engine, name in ((mc, "mc_adequacy"), (mc_zonal, "zonal_mc_adequacy")):
         monkeypatch.setattr(engine, name, lambda *a, **k: _mc_result(0.5))
-    rec, err = fr._mc_point("WORK", _cfg(), None, None, 7, 3)
+    rec, err = fr._mc_point(_hand(), _cfg(), None, None, 7, 3)
     assert err is None and rec["rare_outages_left_out"] is True
 
 
@@ -1168,6 +1168,10 @@ def test_the_front_names_the_points_whose_range_leaves_an_outage_out(monkeypatch
     )
 
 
+#: The project's island settings, which hold the unit sizes (E4-56).
+ISLAND = {"generators": {}}
+
+
 def test_the_mc_takes_the_pack_boundary_and_the_zonal_engine(monkeypatch):
     import types
 
@@ -1175,14 +1179,16 @@ def test_the_mc_takes_the_pack_boundary_and_the_zonal_engine(monkeypatch):
 
     seen = {}
     hub = _mc_inputs()
+    BOUNDARY = {"hub_buses": {"b"}}
     Z = types.SimpleNamespace(hub=hub, areas=())
 
     def hub_boundary_copy(work, pack):
         seen["pack"] = pack
-        return None, "BOUNDARY"
+        return None, BOUNDARY
 
-    def freeze(work, cfg, lock, overlay=None, boundary=None):
+    def freeze(work, cfg, lock, overlay=None, boundary=None, island=None):
         seen["freeze"] = (overlay, boundary)
+        seen["island"] = island
         return types.SimpleNamespace(mc_inputs=hub, zonal_inputs=Z, mc_error=None)
 
     def zonal(inputs, **kw):
@@ -1197,9 +1203,10 @@ def test_the_mc_takes_the_pack_boundary_and_the_zonal_engine(monkeypatch):
     monkeypatch.setattr(mc_zonal, "zonal_mc_adequacy", zonal)
     monkeypatch.setattr(mc, "mc_adequacy", single)
     pack = types.SimpleNamespace(import_overlay="OVERLAY")
-    out, err = fr._mc_point("WORK", _cfg(), None, pack, 40, 3)
+    out, err = fr._mc_point(_hand(), _cfg(), None, pack, 40, 3, island=ISLAND)
     assert err is None
-    assert seen["pack"] is pack and seen["freeze"] == ("OVERLAY", "BOUNDARY")
+    assert seen["pack"] is pack and seen["freeze"] == ("OVERLAY", BOUNDARY)
+    assert seen["island"] is ISLAND
     assert seen["zonal"] == (
         Z,
         {"draws": 40, "max_draws": 40, "batch": 40, "seed": 3, "cov_target": 0.05},
@@ -1217,7 +1224,9 @@ def test_the_mc_without_a_pack_uses_the_single_area_engine(monkeypatch):
     hub = _mc_inputs()
 
     def freeze(work, cfg, lock, **kw):
-        assert kw == {}
+        # E7-02: the site's own side of a marked grid link, no carrier guess.
+        assert set(kw) == {"overlay", "island"}
+        assert kw["overlay"].import_carriers == [] and kw["island"] is ISLAND
         return types.SimpleNamespace(mc_inputs=hub, zonal_inputs=None, mc_error=None)
 
     monkeypatch.setattr(eh_stages, "freeze_fixed_plan", freeze)
@@ -1228,7 +1237,7 @@ def test_the_mc_without_a_pack_uses_the_single_area_engine(monkeypatch):
         return _mc_result(0.5)
 
     monkeypatch.setattr(mc, "mc_adequacy", single)
-    out, err = fr._mc_point("WORK", _cfg(), None, None, 40, 3)
+    out, err = fr._mc_point(_hand(), _cfg(), None, None, 40, 3, island=ISLAND)
     assert err is None and out["below_floor"] is False
     assert seen["single"] == (
         hub,
@@ -1249,7 +1258,7 @@ def test_an_mc_that_cannot_run_is_an_error_not_a_zero(monkeypatch):
             mc_inputs=None, zonal_inputs=None, mc_error="no outage data"
         ),
     )
-    assert fr._mc_point("WORK", _cfg(), None, None, 40, 3) == (None, "no outage data")
+    assert fr._mc_point(_hand(), _cfg(), None, None, 40, 3) == (None, "no outage data")
 
 
 # --------------------------------------------------------------------------
@@ -1312,10 +1321,10 @@ def test_a_non_finite_mc_result_fails_that_point_only(monkeypatch):
         "mc_adequacy",
         lambda inputs, **kw: {**_mc_result(0.5), "eue_mwh": float("nan")},
     )
-    out, err = fr._mc_point("WORK", _cfg(), None, None, 40, 3)
+    out, err = fr._mc_point(_hand(), _cfg(), None, None, 40, 3)
     assert out is None and "MC result unreadable" in err
     monkeypatch.setattr(mc, "mc_adequacy", lambda inputs, **kw: {"lole_hours": 1.0})
-    out, err = fr._mc_point("WORK", _cfg(), None, None, 40, 3)
+    out, err = fr._mc_point(_hand(), _cfg(), None, None, 40, 3)
     assert out is None and "MC result unreadable" in err
 
 
@@ -1699,7 +1708,7 @@ def test_the_mc_record_reads_each_field(monkeypatch, patch, ok):
     monkeypatch.setattr(
         mc, "mc_adequacy", lambda i, **kw: {**_mc_result(0.25), **patch}
     )
-    out, err = fr._mc_point("W", _cfg(), None, None, 4, 0)
+    out, err = fr._mc_point(_hand(), _cfg(), None, None, 4, 0)
     if ok:
         assert err is None and out["below_floor"] is False
     else:
@@ -1874,7 +1883,7 @@ def test_an_mc_result_with_nan_lole_and_no_floor_is_unreadable(monkeypatch):
         "mc_adequacy",
         lambda i, **kw: {"lole_hours": float("nan"), "eue_mwh": 1.0, "n_samples": 5},
     )
-    out, err = fr._mc_point("W", _cfg(), None, None, 4, 0)
+    out, err = fr._mc_point(_hand(), _cfg(), None, None, 4, 0)
     assert out is None and err.startswith("MC result unreadable")
 
 
@@ -1927,4 +1936,64 @@ def test_the_front_says_its_shortfall_is_that_of_the_bad_case():
     assert note.endswith(
         "Every design is shown for the good case of the assumed failure data of “gas”, because there is no bad case. "
         "The real shortfall can be higher."
+    )
+
+
+def test_the_front_names_supply_without_failure_data_that_only_one_design_builds():
+    """GK A2: such a design looks more reliable than one of machines with data, so the comparison has to say it."""
+    n = _hand()
+    n.generators.loc["clean", ["outage_rate_value", "mttr_hours"]] = float("nan")
+    res = _run(n, lever="ens_cap", levels=[100.0], co2_caps_t=[None, 219_000.0])
+    points = _by_key(res)
+    assert "no_failure_data" not in points[(100.0, None)]["mc"]  # gas alone
+    assert points[(100.0, 219_000.0)]["mc"]["no_failure_data"] == ["clean"]
+    said = (
+        "Every design counts “clean” as never failing, because it has no failure data. The real shortfall can be "
+        "higher."
+    )
+    assert res["range_note"].endswith(said)
+
+
+def test_the_front_says_nothing_of_missing_data_where_none_is_missing():
+    res = _run(_hand(), lever="ens_cap", levels=[100.0])
+    assert "never failing" not in res.get("range_note", "")
+
+
+def test_the_front_names_no_machine_of_the_grid_side(monkeypatch):
+    """Only the hub's own supply decides the hub's hours: the grid's plants are not the user's to fill in."""
+    import types
+
+    from services.adequacy import archetypes, eh_stages, mc
+
+    frozen = types.SimpleNamespace(
+        mc_inputs=_mc_inputs(), zonal_inputs=None, mc_error=None
+    )
+    monkeypatch.setattr(eh_stages, "freeze_fixed_plan", lambda *a, **k: frozen)
+    monkeypatch.setattr(mc, "mc_adequacy", lambda *a, **k: _mc_result(0.5))
+    monkeypatch.setattr(
+        archetypes, "hub_boundary_copy", lambda *a: (None, {"hub_buses": {"b"}})
+    )
+    n = _hand()
+    n.add("Bus", "grid", carrier="AC")
+    for name, bus in (("Solar 1", "b"), ("Far plant", "grid")):
+        n.add("Generator", name, bus=bus, carrier="my source", p_nom=1.0)
+    pack = types.SimpleNamespace(import_overlay=None)
+    rec, err = fr._mc_point(n, _cfg(), None, pack, 40, 3)
+    assert err is None and rec["no_failure_data"] == ["Solar 1"]
+    rec, _err = fr._mc_point(n, _cfg(), None, None, 40, 3)
+    assert rec["no_failure_data"] == ["Solar 1", "Far plant"]
+
+
+def test_unreadable_island_settings_stop_the_outage_hours_but_no_solve(monkeypatch):
+    """They can name unit sizes, so the hours of a point cannot be told without them (E4-56)."""
+    from services.adequacy import island_config
+
+    def broken(_dir):
+        raise island_config.ContractError("island.json is not valid")
+
+    monkeypatch.setattr(island_config, "project_island", broken)
+    (point,) = _run(_hand(), lever="ens_cap", levels=[100.0])["points"]
+    assert point["status"] == "ok" and point["mc"] is None
+    assert point["mc_error"] == (
+        "the island settings, which can name unit sizes, could not be read: island.json is not valid"
     )

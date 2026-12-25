@@ -224,6 +224,14 @@ def test_the_event_takes_every_link_of_its_area_down():
     assert frozen.copt_metrics["lole_hours"] == pytest.approx(exact, rel=1e-9)
 
 
+def test_the_study_names_the_links_without_outage_data_per_grid_area():
+    """The battery rule reads from these names when such a link is in service."""
+    area = Z.single_area(_freeze(_two_firm_links_one_event()).zonal_inputs)
+    assert (sorted(area.firm_links), area.import_idx) == (["import_poc", "poc_2"], ())
+    sampled = Z.single_area(_freeze(_weak(rate=0.05, mttr=24.0)).zonal_inputs)
+    assert sampled.firm_links == () and len(sampled.import_idx) == 1
+
+
 @pytest.mark.parametrize("kw", [
     {"rate": 0.05, "mttr": 24.0},
     {"rate": 0.05, "mttr": 24.0, "grid_sampled": False},
