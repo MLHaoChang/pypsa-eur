@@ -383,13 +383,16 @@ def _fixed_plan(st: _Study):
     same fleet. ``st.network`` is the study's private copy and every stage
     before this one left its plan untouched (frontier runs on its own copy).
     """
+    from services.adequacy.island_config import project_island
+
     cached = getattr(st, "fixed_plan", None)
     if cached is not None:
         return cached
     _mc_net, boundary = arch.hub_boundary_copy(st.network, st.pack)
     frozen = stages_mod.freeze_fixed_plan(
         st.network, st.cfg, st.lock, overlay=st.pack.import_overlay,
-        boundary=boundary)
+        boundary=boundary,
+        island=project_island(getattr(st, "storage_dir", None)))
     st.fixed_plan = (boundary, frozen)
     return st.fixed_plan
 
@@ -412,16 +415,10 @@ def _max_mttr(frozen) -> float:
     return max(mttrs) if mttrs else 0.0
 
 
-def _holds_stores(inputs, zonal) -> bool:
-    """Whether the draws hold a battery or a tank, in the hub or in a grid area."""
-    grids = [area.grid for area in (getattr(zonal, "areas", None) or ())]
-    return bool(inputs.storage) or any(g is not None and g.storage for g in grids)
-
-
-def repair_note(inputs, max_mttr: float, stores: bool) -> str | None:
+def repair_note(inputs, max_mttr: float) -> str | None:
     """What a repair longer than the hours one period models does to the figures, or None. The refusal above it compares
     with the weighted horizon, so a week that stands for a year passes it (issue 32: a note, not a refusal).
-    ``stores``: ``_holds_stores``."""
+    Batteries and tanks carry on from repeat to repeat (E4-35); where a year or more is modelled they start full."""
     n = np.asarray(inputs.residual).size
     step = np.ones(n) if inputs.step_h is None else np.asarray(inputs.step_h, dtype=float)
     blocks = inputs.periods or (("ALL", 0, n),)
@@ -430,10 +427,7 @@ def repair_note(inputs, max_mttr: float, stores: bool) -> str | None:
         return None
     note = (f"The longest repair ({max_mttr:,.0f} h) is longer than the {modelled:,.0f} h modelled at a time. "
             "It is cut off at the end")
-    if stores:
-        return (note + ", and batteries and tanks start full again. The hours without supply can come out too low"
-                + ("; a full year avoids this." if max_mttr <= 8760 else "."))
-    return note + ". The yearly hours stay right on average."
+    return note + (". The yearly hours stay right on average." if modelled < 8760 else ".")
 
 
 def min_draws_to_resolve(resolution_floor_h, n_samples,
@@ -626,10 +620,12 @@ def _certify_block(st: _Study, res: dict, target_h, floor, years: float,
     is_below = below_floor(target_h, floor)
     # GK A F6': pockets with units of their own (or chained) can still break
     # a pass this run cannot see; their upper bound decides.
+    pockets = list(frozen.critical_pockets or [])
     verdict, note, feeder_bound = cf.bounded_verdict(
-        verdict, note, hi=float(res["lole_ci"][1]),
-        pockets=list(frozen.critical_pockets or []),
-        rows=feeders, weights=weights, target_h=target_h, years=years)
+        verdict, note, hi=float(res["lole_ci"][1]), pockets=pockets,
+        rows=feeders, weights=weights, target_h=target_h, years=years,
+        short=cf.parts_in((frozen.scope or {}).get("critical_parts"), pockets,
+                          weights, years))
     return {"verdict": verdict, "note": note, "feeder_bound": feeder_bound,
             "below_floor": is_below, "rare_held": rare_held, "by_battery": by_battery,
             "min_draws": (min_draws_to_resolve(floor, n_samples, target_h)
@@ -755,7 +751,6 @@ def _stage_mc_certify(st: _Study) -> None:
             mc_mod.transition_probs(q, mttr, name=name)
         except ValueError as exc:
             return _not_established(str(exc), dict(disclosure))
-    stores = _holds_stores(inputs, zonal)
     horizon_years = float(inputs.nyears)
     if not horizon_years > 0:
         return _not_established(
@@ -820,6 +815,7 @@ def _stage_mc_certify(st: _Study) -> None:
     from services.adequacy.rare_outages import (
         expected_pocket_outages,
         expected_state_outages,
+        lines_of_pockets,
         with_rare_outages,
     )
 
@@ -829,6 +825,10 @@ def _stage_mc_certify(st: _Study) -> None:
     # E4-06: the same per combination of feeders out, where their MW are known.
     state_draws = expected_state_outages(
         sampled_hub, res.get("pocket_states_drawn") or {}, res.get("n_samples") or 0)
+    # E4-37: outages with a line of their own, added below by `with_rare_outages`.
+    pocket_lines = lines_of_pockets(
+        sampled_hub, res.get("n_samples") or 0,
+        areas=() if zonal is None else zonal.areas)
     try:
         def with_pockets(figures):
             out = cf.compose(figures, list(frozen.critical_pockets or []),
@@ -838,7 +838,7 @@ def _stage_mc_certify(st: _Study) -> None:
             return cf.bound_undrawn(out, list(frozen.critical_pockets or []), feeders,
                                     weights=inputs.weights, periods=inputs.periods,
                                     years=horizon_years, expected=pocket_draws,
-                                    expected_states=state_draws)
+                                    expected_states=state_draws, lines=pocket_lines)
 
         res_mc, res = res, with_pockets(res)
         # BATTERY-RELIEF-2: the figure beside is of the same site, so it carries
@@ -868,7 +868,7 @@ def _stage_mc_certify(st: _Study) -> None:
         return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
                                 weights=inputs.weights, periods=inputs.periods,
                                 years=horizon_years, expected=pocket_draws,
-                                expected_states=state_draws)
+                                expected_states=state_draws, lines=pocket_lines)
 
     def _passes(r):
         def judge(row, target_h):
@@ -935,6 +935,7 @@ def _stage_mc_certify(st: _Study) -> None:
                                     inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
+    from services.adequacy.one_unit import one_unit
     from services.adequacy.range_text import without_data
     no_data = without_data(st.network, buses=set(boundary["hub_buses"]),
                            storage=inputs.storage)
@@ -974,6 +975,7 @@ def _stage_mc_certify(st: _Study) -> None:
         "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
         # E4-03: the steps' length, only when a reader needs it.
         **({"clock": res["clock"]} if "clock" in res else {}),
+        **({"run_up": res["run_up"]} if "run_up" in res else {}),  # E4-35
         **({"batteries": batteries} if batteries is not None else {}),
         # B5: only one of the two results meets the goal; no draw count and no
         # tighter plan settles it, the connection's data does.
@@ -983,9 +985,7 @@ def _stage_mc_certify(st: _Study) -> None:
                      else "sequential_mc"),
         **disclosure,
         # Only when there is one: a study without it keeps the keys it had.
-        # ``repair_low``: the figure can come out too low, so the note is a warning.
-        **({"repair_note": repairs, **({"repair_low": True} if stores else {})}
-           if (repairs := repair_note(inputs, max_mttr, stores)) else {}),
+        **({"repair_note": repairs} if (repairs := repair_note(inputs, max_mttr)) else {}),
         "verdict": verdict,
         "met_on_mean": met,
         "confident": confident,
@@ -995,8 +995,15 @@ def _stage_mc_certify(st: _Study) -> None:
         **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
         **({"rare_outages_held": rare_held} if rare_held else {}),
         **({"no_failure_data": no_data} if no_data else {}),
+        **one_unit((*inputs.units, *(
+            u for area in (getattr(zonal, "areas", None) or ())
+            if area.grid is not None for u in area.grid.units))),
         "critical_feeders": feeders,
-        "critical_feeder_note": cf.certification_note(feeders),
+        # E4-29: only when a part of the hub can be short or was not checked.
+        **({"critical_parts": dict(scope["critical_parts"])}
+           if scope.get("critical_parts") else {}),
+        "critical_feeder_note": cf.certification_note(
+            feeders, scope.get("critical_parts"), res.get("rare_outages") or ()),
         # Why a pass was withheld (F6'), or None: read by the review and the
         # Guided headline so they name the feeder, not "more draws".
         "feeder_bound": feeder_bound,

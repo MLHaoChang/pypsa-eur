@@ -312,6 +312,10 @@ MICROGRID_RUN_DEFAULTS = sorted([
     "assumed_run_outage_basis:Generator", "assumed_run_outage_basis:Link"])
 
 
+def _one_unit(names) -> list[str]:
+    return [f"assumed_run_unit_size:Generator:{name}" for name in names]
+
+
 FEEDER_ROWS = ["assumed_hospital_feeder_mttr", "assumed_hospital_feeder_outage_rate"]
 
 
@@ -338,7 +342,9 @@ def test_an_off_grid_section_keeps_its_defaults_out_of_scope(client, tmp_project
     # (WALK-IMPROVE-1 b).
     assert not [i for s in flow["sections"] for i in s["items"]
                 if i["code"] == "eh_outage_data_missing"]
-    assert _run_defaults(flow) == MICROGRID_RUN_DEFAULTS
+    # …and each diesel, whose unit size nobody entered (E4-56).
+    diesels = ["diesel_1", "diesel_2", "diesel_3", "diesel_new"]
+    assert _run_defaults(flow) == MICROGRID_RUN_DEFAULTS + _one_unit(diesels)
     # 21: 19 rows plus the off-grid dispatch limits (operating reserve,
     # minimum renewable fraction; RESERVE-SHOW-1), plus the hospital feeder's
     # outage rate and repair time (OUTAGE-DATA-2), plus the gensets' assumed
@@ -346,7 +352,7 @@ def test_an_off_grid_section_keeps_its_defaults_out_of_scope(client, tmp_project
     assert _feeder_rows(flow) == FEEDER_ROWS
     assert "Genset efficiency: 35% of the fuel's energy (assumed)" in " ".join(
         i["message"] for i in by_id["assets"]["items"])
-    assert by_id["readiness"]["summary"] == "0 to do, 23 to check"
+    assert by_id["readiness"]["summary"] == "0 to do, 27 to check"
     assert [i["target"]["entity"] for i in by_id["commercial"]["items"]
             if i["code"] == "assumed_default" and i["target"].get("entity") == "tax"] == ["tax"]
     # The assumed rows of the sections the project does need are still asked for.
@@ -371,12 +377,15 @@ def test_the_staged_microgrid_keeps_its_feeder_losses_counted(client, tmp_projec
     # inputs (template-e2e 08).
     assert not [i for s in flow["sections"] for i in s["items"]
                 if i["code"] == "eh_outage_data_missing"]
-    assert _run_defaults(flow) == MICROGRID_RUN_DEFAULTS
+    # …and each diesel, whose unit size nobody entered (E4-56).
+    diesels = ["diesel_1", "diesel_2", "diesel_3"]
+    diesels += [f"diesel_new_{year}" for year in (2027, 2030, 2035)]
+    assert _run_defaults(flow) == MICROGRID_RUN_DEFAULTS + _one_unit(diesels)
     # plus the tax rule as an assumption (WALK-IMPROVE-1 b), plus the two
     # dispatch limits (RESERVE-SHOW-1), plus the hospital feeder's outage rate
     # and repair time (OUTAGE-DATA-2), plus the gensets' efficiency (E5-34).
     assert _feeder_rows(flow) == FEEDER_ROWS
-    assert readiness["summary"] == "0 to do, 20 to check"
+    assert readiness["summary"] == "0 to do, 26 to check"
 
 
 def test_a_section_the_scope_leaves_out_says_so(client, tmp_projects_dir, monkeypatch):
@@ -503,3 +512,8 @@ def test_acknowledge_many_keeps_the_two_outage_notes_apart(tmp_path):
     S.acknowledge_many(tmp_path, items, [(assets["code"], None)])
     S._apply_acks(items, S.read_acks(tmp_path))
     assert conn["acknowledged"] is True and assets["acknowledged"] is True
+
+
+def test_a_running_cost_files_with_the_prices_not_with_its_asset():
+    assert S.ledger_section("diesel running cost") == "commercial"
+    assert S.ledger_section("existing diesel") == "assets"

@@ -132,7 +132,8 @@ def _lost(step, load, stores, eff=1.0, weights=None):
         nyears=1.0,
         step_h=None if np.all(step == 1.0) else step,
     )
-    lole, eue = M.simulate(inp, draws=1, seed=0)
+    # One pass over these steps from full stores, whatever they stand for.
+    lole, eue = M._run_blocks(inp, draws=1, seed=0)["ALL"]
     return pytest.approx(lole[0], abs=1e-9), pytest.approx(eue[0], abs=1e-9)
 
 

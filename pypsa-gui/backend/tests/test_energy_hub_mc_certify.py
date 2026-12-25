@@ -254,41 +254,33 @@ def test_a_repair_longer_than_the_modelled_week_is_noted_not_refused():
     sec = _cert(_run(n, _pack()))
     assert sec.status == "ok"
     assert "1,000 h) is longer than the 168 h modelled" in sec.payload["repair_note"]
-    assert "repair_low" not in sec.payload
     from services.reports.evidence import _t_certification
     assert "1,000 h" in str(_t_certification(sec.payload))
 
 
-def test_a_long_repair_beside_a_battery_is_marked_as_reading_low():
+def test_a_long_repair_beside_a_battery_is_right_on_average_too():
+    """E4-35: the battery enters the week as the week before left it."""
     n = _cert_network()
     n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
     n.generators["mttr_hours"] = 1000.0
     n.generators["outage_rate_value"] = 0.05
     n.add("StorageUnit", "bat", bus=n.generators.bus.iloc[0], p_nom=1.0, max_hours=2.0)
     payload = _cert(_run(n, _pack())).payload
-    assert payload["repair_low"] is True and "too low" in payload["repair_note"]
+    assert payload["repair_note"].endswith("The yearly hours stay right on average.")
+    assert payload["run_up"]["repeats"] >= 5 * 1000 / 168
 
 
-def test_the_repair_note_says_what_a_store_changes():
+def test_the_repair_note_goes_by_the_hours_modelled_at_a_time():
     from types import SimpleNamespace
     inputs = SimpleNamespace(residual=np.zeros(336), step_h=None, periods=(("a", 0, 168), ("b", 168, 336)))
-    assert S.repair_note(inputs, 168.0, False) is None
-    assert "right on average" in S.repair_note(inputs, 169.0, False)  # one period, not both
-    assert "too low; a full year avoids this" in S.repair_note(inputs, 169.0, True)
-    assert "full year" in S.repair_note(inputs, 8760.0, True)
-    assert "full year" not in S.repair_note(inputs, 8761.0, True)
+    assert S.repair_note(inputs, 168.0) is None
+    assert "right on average" in S.repair_note(inputs, 169.0)  # one period, not both
     inputs.step_h = np.full(336, 3.0)
-    assert S.repair_note(inputs, 504.0, False) is None and S.repair_note(inputs, 505.0, False)
+    assert S.repair_note(inputs, 504.0) is None and S.repair_note(inputs, 505.0)
     inputs.periods, inputs.step_h = (), None  # one block over the whole horizon, as the simulation reads it
-    assert S.repair_note(inputs, 336.0, False) is None and S.repair_note(inputs, 337.0, False)
-
-
-@pytest.mark.parametrize("hub, grids, holds", [
-    ((), None, False), (("b",), None, True), ((), [None, ()], False), ((), [None, ("b",)], True)])
-def test_a_store_in_the_hub_or_in_a_grid_area_counts(hub, grids, holds):
-    from types import SimpleNamespace as N
-    zonal = None if grids is None else N(areas=[N(grid=None if g is None else N(storage=g)) for g in grids])
-    assert S._holds_stores(N(storage=hub), zonal) is holds
+    assert S.repair_note(inputs, 336.0) is None and S.repair_note(inputs, 337.0)
+    inputs.residual = np.zeros(8760)  # a year starts with full batteries
+    assert "on average" not in S.repair_note(inputs, 9000.0)
 
 
 @pytest.mark.live_solve

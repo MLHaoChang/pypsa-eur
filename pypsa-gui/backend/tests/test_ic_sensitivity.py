@@ -612,6 +612,21 @@ def test_the_opex_step_reaches_the_solve_of_a_generator_with_a_fuel_curve(f, wan
     assert cost() == pytest.approx(want)
 
 
+def test_the_opex_step_moves_the_om_per_mwh_beside_a_fuel_curve():
+    from services import fuel_curve
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Generator", "ccgt", bus="b", p_nom=10.0)
+    cols = ["fuel_curve_slope", "fuel_curve_no_load", "fuel_price", "om_cost_per_mwh"]
+    n.generators.loc["ccgt", cols] = [1.7, 0.0, 60.0, 5.61]
+    fuel_curve.apply(n)
+    assert n.generators.at["ccgt", "marginal_cost"] == pytest.approx(107.61)
+    assert ics.opex_step(n, [("Generator", "ccgt")], 1.1, 0.07) == ["ccgt"]
+    assert fuel_curve.apply(n) == []  # the solve finds the derived cost as it is
+    assert n.generators.at["ccgt", "marginal_cost"] == pytest.approx(107.61 * 1.1)
+
+
 def test_the_opex_step_counts_an_asset_as_touched_only_when_a_cost_moved():
     import pandas as pd
 

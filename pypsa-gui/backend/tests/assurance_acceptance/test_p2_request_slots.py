@@ -473,6 +473,8 @@ def install_ac(ctx, converged, p0, q0, line="L12"):
         ac_pf_load_mvar={
             "rows": [],
             "error": None,
+            "campus_file": False,
+            "links": [],
         },  # what every flow records (LOAD-PF-2)
     )
     return ctx
