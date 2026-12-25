@@ -3481,7 +3481,7 @@ def get_investment_case_export():
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", project or report.case_id)[:40]
     # Same helper as the other download routes (test_download_headers forbids interpolating).
     return Response(
-        content=build_workbook(report, project=project),
+        content=build_workbook(report, project=project, state=get_investment_case()["report"]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
 
@@ -4319,6 +4319,8 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
         n = study["network"]
         if kept is None:
             study_solve.note_study_read()  # the workbook exports the study's solve (te 58)
+    from services.provenance_graph.runs import ISLAND_UNRECORDED, read
+
     latest = _workbook_run(user)
     if run_id is not None:
         _refuse_other_run(run_id, latest, user)
@@ -4328,6 +4330,7 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     if not freshness.get("results_current") and not stored:
         message = (WORKBOOK_RULES_CHANGED_MESSAGE if freshness.get("only_rules_changed")
                    else WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")
+                   else f"Out of date: {ISLAND_UNRECORDED}.{_LAST_RUN_AS_IT_IS}" if read(cached=True).island_unrecorded
                    else WORKBOOK_UNCONFIRMED_MESSAGE)
         # `stored_export`: the one stale refusal `stored=true` lifts, so the picker offers the stored run
         # (reports 09); the in-flight, kept-run and past-run refusals stand with stored=true too.
@@ -4969,10 +4972,11 @@ def preview_billing(body: BillingPreviewIn):
 
 
 @results_router.get("/cfe_score")
-def get_cfe_score():
+def get_cfe_score(hourly: bool = False):
     """Hourly 24/7 carbon-free matching of the site (P2 WP2.5,
     `services/results/cfe_score.py`). 204 before a solve or without a
-    commercial config."""
+    commercial config. ``?hourly=true`` adds each period's capped hourly rows
+    (DC 27 PR1); a plain bool, since the chat calls this handler directly."""
     from services.results.cfe_score import compute_cfe_score
 
     run = _results_run()
@@ -4983,7 +4987,7 @@ def get_cfe_score():
     if run is None:
         return _not_solved()
     n = run.network
-    payload = compute_cfe_score(n, run.cfg, result_df=run.result_df)
+    payload = compute_cfe_score(n, run.cfg, result_df=run.result_df, hourly=hourly is True)
     return _not_solved() if payload is None else payload
 
 
