@@ -1072,3 +1072,18 @@ def test_the_copy_a_solve_keeps_solves_for_itself(client, hub, session_ctx):
     assert with_load(snap.copy(), 20.0) < live[0]["grid_supply"].sum() / 1.5
     pd.testing.assert_frame_equal(n.generators_t.p, live[0])
     assert dict(n.meta) == live[1]
+
+
+def test_a_solve_outdated_only_by_a_solve_rule_is_refused_in_its_own_words(
+    hub, row, monkeypatch
+):
+    from services.solver import solve_rules
+
+    assert judged(row).state == "current"
+    monkeypatch.setattr(solve_rules, "outdated_in", lambda ctx: ("a new rule",))
+    assert (judged(row).state, judged(row).reason) == (
+        "out_of_date",
+        runs.RULES_CHANGED,
+    )
+    message = refused(lambda: ce.run(hub, RUN))
+    assert "the app now solves this project more accurately" in message

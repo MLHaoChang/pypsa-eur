@@ -66,9 +66,19 @@ def moved(name: str) -> HTTPException:
     )
 
 
+def refuse_flow_only(project_dir, name: str = "") -> None:
+    """A 422 for a project whose saved network holds only an AC power flow over investment periods, saved before the
+    app refused it (``saved_flow_only``): it is not solved, and the file's flow tables are no dispatch."""
+    from routers.projects import saved_flow_only
+
+    if why := saved_flow_only(Path(project_dir)):
+        whose = f"Project '{name}'" if name else "The source project"
+        raise HTTPException(status_code=422, detail=f"{whose} is not solved. {why}")
+
+
 def require(project_dir, name: str = "") -> SavedRun:
-    """The saved project's run; a 409 when its dispatch is out of date. ``none`` (never solved) and ``unknown``
-    (not verified) come back to the caller."""
+    """The saved project's run; a 409 when its dispatch is out of date, a 422 when it saved only a flow that is not
+    kept (``refuse_flow_only``). ``none`` (never solved) and ``unknown`` (not verified) come back to the caller."""
     from services.ic_sensitivity import StepStale
 
     try:
@@ -83,6 +93,8 @@ def require(project_dir, name: str = "") -> SavedRun:
         raise out_of_date(name, runs.UNREADABLE) from exc
     if run.state == "out_of_date":
         raise out_of_date(name, run.reason)
+    if run.state == "none":
+        refuse_flow_only(project_dir, name)
     return run
 
 
@@ -144,17 +156,25 @@ def read_check(run_dir) -> dict | None:
 def same_solve(check: dict, network) -> bool:
     """Whether ``network`` still holds the solve a run's ``check`` recorded: the same file, or a file saved
     again whose solve is current and was made from the same inputs (a finance edit)."""
-    if runs.file_sha256(network) == check.get("network_sha256"):
+    same_file = runs.file_sha256(network) == check.get("network_sha256")
+    # A run that recorded no dispatch is judged again: the gate refuses a flow saved alone, whatever the file.
+    if same_file and check.get("state") != "none":
         return True
-    if not check.get("solved"):
+    if not same_file and not check.get("solved"):
         return False
     try:
         now = require(Path(network).parent)
     except HTTPException as exc:
-        if exc.detail["error_kind"] == "saved_solve_moved":
+        # A refusal in plain words (not solved) and "try again" are the caller's answer.
+        if (
+            not isinstance(exc.detail, dict)
+            or exc.detail["error_kind"] == "saved_solve_moved"
+        ):
             raise
         return False
-    return now.solved is not None and list(now.solved) == list(check["solved"])
+    return same_file or (
+        now.solved is not None and list(now.solved) == list(check["solved"])
+    )
 
 
 def sentence(exc: BaseException) -> str:

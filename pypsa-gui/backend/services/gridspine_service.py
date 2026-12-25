@@ -266,6 +266,9 @@ def check_dispatch_source(config: StudyConfig, name: str = ""):
     sources = record["sources"] if record is not None else {}
     if record is not None and not {"from_network", "from_dispatch"} & set(sources):
         return None  # that study solved its own dispatch, or read a client's tables
+    # No check to go by: the project behind the chain still may hold nothing but a flow.
+    if behind := _project_file_behind(config):
+        saved_solve.refuse_flow_only(Path(behind).parent)
     if "from_network" in sources and _names_a_network(src.parent) and (
             "from_network" in stage_status_for_dir(src.parent).get("stale_inputs", [])):
         raise changed
@@ -639,17 +642,13 @@ def checked_dispatch_source(db, project, source, user=None) -> tuple[StudyConfig
 
 
 def _require_solved_source(config: StudyConfig, name: str) -> None:
-    """`check_dispatch_source`, plus a 422 for a source with no dispatch, with the reason when it saved only a flow
-    that is not kept (`saved_flow_only`)."""
+    """`check_dispatch_source`, plus a 422 for a source with no dispatch."""
     found = check_dispatch_source(config, name)
-    if found is None or found[0].state != "none":
-        return
-    from routers.projects import saved_flow_only
-
-    detail = f"Project '{name}' is not solved — solve it and save, then pick it as the source"
-    if why := saved_flow_only(found[1].parent):
-        detail = f"Project '{name}' is not solved. {why}"
-    raise HTTPException(status_code=422, detail=detail)
+    if found is not None and found[0].state == "none":
+        raise HTTPException(
+            status_code=422,
+            detail=f"Project '{name}' is not solved — solve it and save, then pick it as the source",
+        )
 
 
 def _project_for_network(db, project, path):

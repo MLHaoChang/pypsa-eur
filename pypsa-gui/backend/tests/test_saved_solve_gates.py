@@ -10,6 +10,7 @@ and the real solver.
 """
 
 import json
+import shutil
 import time
 import uuid
 from dataclasses import replace
@@ -26,6 +27,8 @@ from services import campus_island_cuts as cic
 from services import gridspine_service as gs
 from services import project_registry, saved_solve, solve_queue
 from services.provenance_graph import runs
+from services.validation_service import AC_PF_NO_STAGES
+from tests.test_ac_pf_no_stages import _save_with_a_flow
 from tests.test_campus_electrical_service import hub_network
 from tests.test_gridspine_network_source import (  # noqa: F401 — fixtures
     CONFIG,
@@ -536,7 +539,9 @@ def test_a_check_that_names_another_organizations_network_never_opens_it(
     """A check file can come in a bundle: naming another organization's network must not say whether it matches."""
     db, user = user_and_db
     now = datetime.now(UTC)
-    other = Organization(id=uuid.uuid4(), name="Other Org (saved solve gates)", created_at=now)
+    other = Organization(
+        id=uuid.uuid4(), name="Other Org (saved solve gates)", created_at=now
+    )
     db.add(other)
     db.flush()
     folder = tmp_path / "other-org" / "Theirs"
@@ -661,3 +666,135 @@ def test_the_edit_card_refuses_with_the_kind_and_the_read_back_does_not_judge_ag
     derate(client)
     save(client, "Grid")
     refused(lambda: edit_card.preview("gridspine_set_dispatch_source", args))
+
+
+# ── a saved project that holds only an AC power flow over investment periods ──
+
+FLOW_ONLY = f"is not solved. {AC_PF_NO_STAGES}"
+
+
+@pytest.fixture
+def flow_only(client, api_project, install_network, session_ctx, monkeypatch, row):
+    """A project saved, before the app refused it, with a flow over investment periods and no dispatch."""
+    name = api_project("staged")
+    _save_with_a_flow(
+        client, name, "on its own", monkeypatch, install_network, session_ctx
+    )
+    return row(name)
+
+
+def to_flow_only(target, source):
+    """Give ``target`` the saved solve of ``source``; its campus file stays."""
+    theirs = project_registry.project_dir(source)
+    mine = project_registry.project_dir(target)
+    for name in ("network.nc", "metadata.json", "results_state.pkl"):
+        (mine / name).unlink(missing_ok=True)
+        if (theirs / name).is_file():
+            shutil.copy(theirs / name, mine / name)
+
+
+def not_solved(call):
+    with pytest.raises(HTTPException) as err:
+        call()
+    assert err.value.status_code == 422, err.value.detail
+    assert err.value.detail.endswith(FLOW_ONLY), err.value.detail
+    return err.value.detail
+
+
+def chosen(study, source):
+    """``study`` as if it had chosen ``source`` before the app refused it."""
+    nc = project_registry.project_dir(source) / "network.nc"
+    gs._write_config(study, replace(gs.read_config(study), from_network=str(nc)))
+    return nc
+
+
+def test_the_gate_refuses_a_saved_flow_alone_in_the_words_of_the_campus_run(flow_only):
+    words = not_solved(
+        lambda: saved_solve.require(
+            project_registry.project_dir(flow_only), flow_only.name
+        )
+    )
+    assert words == f"Project '{flow_only.name}' {FLOW_ONLY}"
+
+
+def test_picking_a_saved_flow_alone_is_refused(user_and_db, study, flow_only):
+    db, user = user_and_db
+    words = not_solved(
+        lambda: gs.set_dispatch_source(
+            db, study, {"from_project": flow_only.name}, user=user
+        )
+    )
+    assert words == f"Project '{flow_only.name}' {FLOW_ONLY}"
+
+
+def test_a_study_that_had_chosen_a_saved_flow_alone_does_not_start(
+    user_and_db, study, flow_only, paused_queue
+):
+    db, user = user_and_db
+    chosen(study, flow_only)
+    before = len(paused_queue.list_jobs())
+    not_solved(lambda: gs.run_pipeline(db, study, user))
+    not_solved(lambda: gs.run_pipeline(db, study, user, queued=False))
+    assert len(paused_queue.list_jobs()) == before
+
+
+def test_the_worker_refuses_a_saved_flow_alone(study, flow_only):
+    chosen(study, flow_only)
+    not_solved(lambda: gs.run_study_dir(gs.gridspine_dir(study)))
+    assert not (gs.run_dir(study) / "dispatch.csv").exists()
+
+
+@pytest.mark.parametrize("check", [True, False], ids=["checked", "before the check"])
+def test_a_study_does_not_reuse_a_dispatch_of_a_saved_flow_alone(
+    user_and_db, study, flow_only, check
+):
+    db, user = user_and_db
+    nc = chosen(study, flow_only)
+    run_dir = gs.run_dir(study)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("dispatch.csv", "loads.csv"):  # the tables the run would have left
+        (run_dir / name).write_text("hour\n")
+    if check:  # as a run made on it recorded it
+        saved_solve.write_check(
+            run_dir, runs.SavedRun("none", None, runs.file_sha256(nc)), nc
+        )
+    created = gs.create_study(db, user, "Second", config=CONFIG)
+    second = db.get(Project, uuid.UUID(created["id"]))
+    source = {"from_dispatch": str(run_dir)}
+    not_solved(lambda: gs.set_dispatch_source(db, second, source, user=user))
+    gs._write_config(second, replace(gs.read_config(second), **source))
+    not_solved(lambda: gs.run_pipeline(db, second, user, queued=False))
+    not_solved(lambda: gs.run_study_dir(gs.gridspine_dir(second)))
+    assert not (gs.run_dir(second) / "dispatch.csv").exists()
+
+
+@pytest.mark.parametrize(
+    "way",
+    [
+        lambda p: ce.draft(p, overwrite=True),
+        cic.refresh_ratings,
+        lambda p: ce.enqueue_run(p, RUN),
+        lambda p: ce.run(p, RUN),
+    ],
+    ids=["draft", "ratings", "queue", "run"],
+)
+def test_the_campus_study_refuses_a_saved_flow_alone(hub, flow_only, paused_queue, way):
+    campus = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    before, jobs = campus.read_bytes(), len(paused_queue.list_jobs())
+    to_flow_only(hub, flow_only)
+    words = not_solved(lambda: way(hub))
+    assert words == f"Project 'Hub' {FLOW_ONLY}"
+    assert campus.read_bytes() == before and len(paused_queue.list_jobs()) == jobs
+
+
+def test_a_project_never_solved_passes_the_gate(
+    client, install_network, user_and_db, study, row
+):
+    """Never solved is not this refusal: the gate hands "none" back, and each study says what it needs."""
+    install_network(hub_network(solved=False, priced=True))
+    save(client)
+    project = row()
+    found = saved_solve.require(project_registry.project_dir(project), "Hub")
+    assert found.state == "none"
+    chosen(study, project)
+    assert gs.check_dispatch_source(gs.read_config(study))[0].state == "none"

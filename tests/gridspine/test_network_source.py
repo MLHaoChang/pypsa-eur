@@ -231,7 +231,7 @@ def test_an_unsolved_source_fails_in_the_dispatch_stage_with_an_artifact(grid, t
     assert not (out / "dispatch.csv").exists()
 
 
-@pytest.mark.parametrize("when", ["before the load", "during the load"])
+@pytest.mark.parametrize("when", ["before the load", "during the load", "restored during the load"])
 def test_a_project_saved_while_the_study_reads_it_is_refused(solved, tmp_path, monkeypatch, when):
     """The file is hashed before and after it is loaded: either hash alone misses one of these saves."""
     from gridspine.drivers import year_study
@@ -244,13 +244,17 @@ def test_a_project_saved_while_the_study_reads_it_is_refused(solved, tmp_path, m
     def save():
         path.write_bytes(path.read_bytes() + b"saved again")
 
+    judged_bytes = path.read_bytes()
+
     def load(src):
         network = real(src)
         if when == "during the load":
             save()
+        if when == "restored during the load":  # the judged file is back, but another was read first
+            path.write_bytes(judged_bytes)
         return network
 
-    if when == "before the load":
+    if when != "during the load":
         save()
     monkeypatch.setattr(year_study, "load_solved_network", load)
     with pytest.raises(SourceChanged):
