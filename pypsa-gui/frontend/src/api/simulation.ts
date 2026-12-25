@@ -171,8 +171,8 @@ export interface CostBreakdown {
 //   build_year       — optional; only present when the asset carries one.
 export type AssetCostMap = Record<string, Record<string, {
   // Annuitised INVESTMENT per unit of capacity per year (PyPSA's
-  // `capital_cost` accessor, no FOM).
-  capital_cost: number
+  // `capital_cost` accessor, no FOM). null: a switched-off part without one.
+  capital_cost: number | null
   // Fixed O&M per unit of capacity on the SAME basis as capital_cost: the
   // typed annual figure × the share of a year the model covers.
   fom_cost: number
@@ -180,9 +180,9 @@ export type AssetCostMap = Record<string, Record<string, {
   fom_cost_annual?: number
   // capital_cost + fom_cost — PyPSA's `periodized_cost`, the coefficient the
   // LP objective paid per unit of optimised capacity. This is the asset's
-  // fixed cost; the "Annualised" cost mode reads it so the per-asset table
+  // fixed cost, null without a capital cost; the "Annualised" cost mode reads it so the per-asset table
   // agrees with cost_breakdown.capex and the Economics tab's fixed cost.
-  fixed_cost: number
+  fixed_cost: number | null
   overnight_cost: number | null
   overnight_cost_pv: number | null
   overnight_cost_available?: boolean

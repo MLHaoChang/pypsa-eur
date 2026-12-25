@@ -5,6 +5,7 @@ import contextvars
 import json
 import pathlib
 import logging
+import math
 import queue
 import threading
 import time
@@ -1393,7 +1394,13 @@ def asset_costs():
     n = PyPSAService.get_network()
     cfg = _state["solver_config"]
     try:
-        return periodized_capital_costs(n, cfg)
+        costs = periodized_capital_costs(n, cfg)
+        # A switched-off part may lack a cost, and JSON has no NaN.
+        return {
+            comp: {name: {k: None if isinstance(v, float) and not math.isfinite(v) else v for k, v in row.items()}
+                   for name, row in rows.items()}
+            for comp, rows in costs.items()
+        }
     except Exception:
         # Return contract is deliberately unchanged (``{}``): the frontend
         # already treats a missing asset as "no cost recorded", and changing

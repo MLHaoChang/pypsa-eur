@@ -178,6 +178,7 @@ ISSUE_TITLES: dict[str, str] = {
     "commercial.link_price_and_tariff": "Connection is priced twice: its own cost and the tariff",
     "commercial.meter_bypass": "Power can bypass the commercial meter",
     "commercial.ppa_basis_risk": "PPA settles against a different price than export",
+    "commercial.ppa_generators_switched_off": "PPA not used in the run",
     "commercial.ppa_dispatch_not_contract_optimal": "PPA keeps paying when the plant curtails",
     "commercial.ppa_export_double_count": "PPA output may be sold twice",
     "commercial.preflight_incomplete": "Some commercial checks could not run",

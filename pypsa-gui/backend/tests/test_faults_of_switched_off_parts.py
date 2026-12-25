@@ -244,3 +244,84 @@ def test_a_contract_on_a_switched_off_generator_does_not_stop_the_run(reset_back
     # With one of its two generators on, the contract prices that one.
     assert solved(True, ["pv", "pv2"]) == pytest.approx(solved(True, ["pv2"]))
     assert solved(True, ["pv2"]) > solved(False, []) + 1
+
+
+@pytest.mark.parametrize("on", [[], ["pv2"], ["pv", "pv2"]])
+def test_the_check_names_a_contract_whose_generators_are_all_switched_off(on):
+    n = _network()
+    n.add("Generator", "pv2", bus="site", carrier="solar", p_nom=5.0)
+    n.generators.loc[["pv", "pv2"], "active"] = [g in on for g in ("pv", "pv2")]
+    commercial = _commercial(contracts=[{**PPA, "asset_ids": ["pv", "pv2"]}])
+    found = {
+        i.message
+        for i in validate_for_run(n, SolverConfig(commercial=commercial))
+        if i.code == "commercial.ppa_generators_switched_off"
+    }
+    text = f"“{PPA['id']}”: its generators are switched off, so this agreement is not used in the run."
+    assert found == (set() if on else {text})
+
+
+QUADRATIC = ["Generator", "Link", "StorageUnit", "Store"]
+
+
+@pytest.mark.parametrize("periods", [False, True], ids=["flat", "periods"])
+@pytest.mark.parametrize("own", [0.0, 0.5, NAN, INF])
+@pytest.mark.parametrize("component", QUADRATIC)
+def test_a_quadratic_cost_counts_for_the_parts_in_service_only(component, own, periods):
+    """PyPSA's objective reads the quadratic cost of every part, also of one that is not in the model."""
+
+    def solved(gone):
+        n = _net()
+        if periods:
+            n.set_investment_periods([2030, 2040])
+        costs = n.c[component].static
+        costs["marginal_cost_quadratic"] = 0.1
+        costs.loc["off", "marginal_cost_quadratic"] = own
+        if gone:
+            n.remove(component, "off")
+        assert _run(n, multi_investment_periods=periods) == ("ok", "optimal")
+        return n
+
+    n, without = solved(False), solved(True)
+    assert n.objective == pytest.approx(without.objective)
+    assert n.objective_constant == pytest.approx(without.objective_constant)
+
+
+def test_the_constant_of_the_objective_is_kept_on_the_network():
+    n = _net()
+    n.generators["marginal_cost_quadratic"] = 0.1
+    n.generators["p_nom_extendable"], n.generators["capital_cost"] = True, 3.0
+    n.generators["p_nom_max"] = 200.0
+    linear = n.copy()
+    linear.generators["marginal_cost_quadratic"] = 0.0
+    assert _run(n) == _run(linear) == ("ok", "optimal")
+    assert n.objective_constant == pytest.approx(linear.objective_constant)
+    assert n.objective_constant > 0
+
+
+def test_canary_pypsa_alone_still_reads_the_quadratic_cost_of_every_part(monkeypatch):
+    """Fails once PyPSA fixes this itself: then delete ``inactive_parts._objective``."""
+    from pypsa.optimization import optimize
+
+    monkeypatch.setattr(
+        optimize, "define_objective", optimize.define_objective.__wrapped__
+    )
+    n = _net()
+    n.generators["marginal_cost_quadratic"] = 0.1
+    with pytest.raises(KeyError, match="not all values found"):
+        n.optimize.create_model()
+
+
+def test_the_unit_costs_can_be_read_with_a_switched_off_part_without_a_cost(
+    client, install_network
+):
+    n = _net()
+    n.generators.loc["g", "capital_cost"] = 7.0
+    n.generators.loc["off", "capital_cost"] = NAN
+    install_network(n)
+    answer = client.get("/api/simulation/asset_costs")
+    assert answer.status_code == 200
+    rows = answer.json()["generators"]
+    assert rows["g"]["capital_cost"] == rows["g"]["fixed_cost"]
+    assert rows["g"]["capital_cost"] > 0
+    assert rows["off"]["capital_cost"] is None and rows["off"]["fixed_cost"] is None
