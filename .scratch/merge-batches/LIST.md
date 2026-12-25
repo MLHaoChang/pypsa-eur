@@ -31,17 +31,17 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 42 | 86 | a0591956 | #3080 #3099 #3131 #3133 #3159 |  |
-| 43 | 87 | 063e5c01 | #3115 #3128 #3158 #3239 #3371 |  |
-| 44 | 88 | d27fd520 | #3270 #3377 | #3377 @8f7fd290: four renewals (what changed since 293986ae: the workbook's verdict sentence, the page journeys' words, a declaration) |
-| 45 | 89 | 922e1af3 | #3077 #3323 #3354 #3366 |  |
-| 46 | 90 | 37bef67c | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
-| 47 | 91 | 50743152 | #3219 #3261 #3357 #3386 | complete |
-| 48 | 92 | 3ac0a308 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
-| 49 | 93 | e096e4a1 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
-| 50 | 94 | 8d5d5b7a | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | 1280bbf8 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
-| 52 | 96 | 0aeb7ad3 | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
+| 42 | 86 | bdf96443 | #3080 #3099 #3131 #3133 #3159 #3436 |  |
+| 43 | 87 | 72c9889d | #3115 #3128 #3158 #3239 #3371 |  |
+| 44 | 88 | fd9e90a3 | #3270 #3377 | #3377 @8f7fd290: four renewals (what changed since 293986ae: the workbook's verdict sentence, the page journeys' words, a declaration) |
+| 45 | 89 | 4c5e1bfa | #3077 #3323 #3354 #3366 |  |
+| 46 | 90 | 71fc028f | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
+| 47 | 91 | 20980871 | #3219 #3261 #3357 #3386 | complete |
+| 48 | 92 | e615025e | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
+| 49 | 93 | 8d8f7b60 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
+| 50 | 94 | c8882436 | #3180 #3344 #3353 #3359 #3413 |  |
+| 51 | 95 | 444bde46 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
+| 52 | 96 | 2bd4d90c | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
 
 ## Next steps, in order
 
