@@ -15,7 +15,7 @@ the solve the asset is read as if it already stood as them.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -37,6 +37,10 @@ RULE = (
     "The reserve margin is the reserve for failures. A battery without an automatic control can shave the planned "
     "peak, but the reserve above the peak has to come from what starts after a failure, so it counts as 0 MW."
 )
+
+
+#: The reasons that a stated automatic control would settle; any other names the field that is wrong or missing.
+NOT_STATED = ("no_control", "no_control_stated")
 
 
 def factor(use: BatteryUse | None) -> float:
@@ -148,9 +152,9 @@ class MarginBatteries:
         return notes
 
 
-def not_counted_text(stash: dict, period=None) -> str:
-    """The batteries that the margin counts for nothing, by name and why, for a margin that is not reached; "" with
-    none."""
+def not_counted_text(stash: dict, period=None, *, unreached=False) -> str:
+    """The batteries that the margin counts for nothing, by name and why; "" with none. ``unreached``: the margin
+    can't be reached, so it ends with what to do."""
     rows = [
         r
         for r in stash.get("assets") or []
@@ -161,9 +165,62 @@ def not_counted_text(stash: dict, period=None) -> str:
         return ""
     names = quoted(dict.fromkeys(r["battery"] for r in rows))
     more = f" And {len(why) - 3} more." if len(why) > 3 else ""
+    left_out = {r["battery"] for r in rows}
+    uses = (stash.get("batteries") or {}).get("uses") or []
+    settle = unreached and any(
+        u["code"] in NOT_STATED and u["battery"] in left_out for u in uses
+    )
     return (
         f"The reserve margin counts {names} as 0 MW, because a reserve has to start by itself after a failure. "
-        f"{' '.join(why[:3])}{more}"
+        f"{' '.join(why[:3])}{more}{' State an automatic control, or add other supply.' if settle else ''}"
+    )
+
+
+def drawn_as_stores(n, periods) -> list[str]:
+    """The batteries drawn as a store with a charger and a discharger that could deliver in ``periods``. The margin
+    reads storage units only, so it leaves them out."""
+    from services.carrier_kind import electric_buses
+    from services.solver import bess_roles
+    from services.solver.split_storage import _tagged
+
+    def shifts(name) -> bool:
+        try:
+            return bess_roles.hourly_credit(bess_roles.store_role(n.stores, name))
+        except ValueError:  # the solve refuses such a role by name
+            return True
+
+    tagged = _tagged(n)
+    electric = electric_buses(n)
+    links = n.links
+    ways = {}
+    for x in n.stores.index:
+        if not (
+            bess_roles.is_battery(n.stores.at[x, "carrier"])
+            or (tagged is not None and x in tagged.index)
+        ):
+            continue
+        bus = n.stores.at[x, "bus"]
+        charging = set(links.index[links["bus1"] == bus])
+        discharging = set(
+            links.index[(links["bus0"] == bus) & links["bus1"].isin(electric)]
+        )
+        if charging and discharging and shifts(x):
+            ways[x] = charging, discharging
+    if not ways:
+        return []
+    stages = _stages(n, "Store", n.stores.index)
+    _size, stores = _planned(n, "Store", "stores", stages)
+    _size, flows = _planned(n, "Link", "links", _stages(n, "Link", links.index))
+    on = [
+        (set(stores[P].index[stores[P]]), set(flows[P].index[flows[P]]))
+        for P in periods
+    ]
+    return list(
+        dict.fromkeys(
+            stages.get(str(x), str(x))
+            for x, (charging, discharging) in ways.items()
+            if any(x in held and f & charging and f & discharging for held, f in on)
+        )
     )
 
 
@@ -190,10 +247,15 @@ class _Components:
     def __getattr__(self, name):
         return getattr(self._components, name)
 
+    def __getitem__(self, name):
+        return self.links if name in ("Link", "links") else self._components[name]
+
 
 @dataclass(frozen=True)
 class _Active:
     by_period: dict
+    #: Without build years: `by_period` has them counted already (`period_utils.active_assets`).
+    static: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     def get_active_assets(self, period="ALL"):
         return self.by_period[period]
@@ -252,9 +314,10 @@ def _planned(
         for P, _start, _end in period_blocks(n.snapshots)
     }
     limits = _limits(n, component)
+    nom = "e_nom" if component == "Store" else "p_nom"
     size = {}
     for name in frame.index:
-        mw = float(np.nan_to_num(frame.at[name, "p_nom"], posinf=0.0))
+        mw = float(np.nan_to_num(frame.at[name, nom], posinf=0.0))
         if limits.get(name) and name not in stages.values():
             life = _most(frame.at[name, "lifetime"]) or math.inf
             opens = (
@@ -271,8 +334,8 @@ def _planned(
                     year <= P < year + life for year in opens
                 )
             mw = mw if mw > 0 else float(bool(opens))
-        elif bool(frame.at[name, "p_nom_extendable"]):
-            most = _most(frame.at[name, "p_nom_max"])
+        elif bool(frame.at[name, f"{nom}_extendable"]):
+            most = _most(frame.at[name, f"{nom}_max"])
             mw = most if math.isfinite(most) else max(mw, 1.0)
         size[name] = mw
     sizes = pd.Series(size, index=frame.index, dtype=float)

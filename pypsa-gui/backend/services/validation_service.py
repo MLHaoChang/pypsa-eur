@@ -26,10 +26,12 @@ from typing import Any, Literal, NamedTuple
 import numpy as np
 import pandas as pd
 
+from services import period_utils
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
 from services.solver import inactive_parts
 from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
+from services.solver.typed_topology import bus_controls
 
 inactive_parts.install()
 
@@ -421,7 +423,7 @@ def _check_pf(n) -> list[Issue]:
     # have multiple disconnected components it'll surface as a PyPSA error,
     # but the most common bug is "zero slacks anywhere" which we catch.
     if "control" in n.buses.columns:
-        slacks = n.buses[n.buses["control"].astype(str).str.lower() == "slack"]
+        slacks = n.buses[bus_controls(n).str.lower() == "slack"]
         if len(slacks) == 0 and len(n.buses) > 0:
             out.append(_err("pf_no_slack", "Bus", "",
                 "Non-linear PF needs at least one bus with control='Slack'."))
@@ -776,17 +778,19 @@ def _check_sclopf(n, cfg) -> list[Issue]:
     # If the user picked ALL passive branches, any radial subnet will have at
     # least one bridge whose outage islands part of the system → infeasible.
     try:
-        n.determine_network_topology()
-        for sn in n.sub_networks.obj:
-            n_buses = len(sn.buses())
-            n_branches = len(sn.branches())
-            if n_branches > 0 and n_branches <= n_buses - 1:
-                out.append(_warn("sclopf_radial_subnet", "", "",
-                    f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
-                    "looks radial — N-1 will island the network at some contingency "
-                    "and the LP will be infeasible there. Consider excluding radial "
-                    "branches from the outage set or adding redundancy."))
-                break
+        from services.adequacy.sweep import preserve_bus_topology
+        with preserve_bus_topology(n):  # E2-22: a check leaves the region labels and controls as typed
+            n.determine_network_topology()
+            for sn in n.sub_networks.obj:
+                n_buses = len(sn.buses())
+                n_branches = len(sn.branches())
+                if n_branches > 0 and n_branches <= n_buses - 1:
+                    out.append(_warn("sclopf_radial_subnet", "", "",
+                        f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
+                        "looks radial — N-1 will island the network at some contingency "
+                        "and the LP will be infeasible there. Consider excluding radial "
+                        "branches from the outage set or adding redundancy."))
+                    break
     except Exception:
         pass  # topology computation isn't critical; just skip the hint
     return out
@@ -1336,7 +1340,7 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
         if not n.generators.empty and "control" in n.generators.columns:
             gen_slack_count = int((n.generators["control"].astype(str).str.lower() == "slack").sum())
         if "control" in n.buses.columns:
-            bus_slack_count = int((n.buses["control"].astype(str).str.lower() == "slack").sum())
+            bus_slack_count = int((bus_controls(n).str.lower() == "slack").sum())
         if gen_slack_count == 0 and bus_slack_count == 0:
             out.append(_warn("stage2_no_explicit_slack", "", "",
                 "No generator or bus has control='Slack' and ac_pf_slack_bus is "
@@ -2241,37 +2245,7 @@ def _check_lopf(n, solver_config) -> list[Issue]:
                 "multi_investment_periods=True but n.investment_periods is empty. "
                 "Configure periods in Model Horizon."))
         else:
-            periods = list(n.investment_periods)
-            min_p, max_p = min(periods), max(periods)
-            for comp_name, df in [
-                ("Generator",   n.generators),
-                ("StorageUnit", n.storage_units),
-                ("Store",       n.stores),
-                ("Line",        n.lines),
-                ("Link",        n.links),
-                ("Transformer", n.transformers),
-            ]:
-                if df.empty:
-                    continue
-                if "build_year" not in df.columns or "lifetime" not in df.columns:
-                    continue
-                for name in df.index:
-                    by = df.at[name, "build_year"]
-                    lt = df.at[name, "lifetime"]
-                    if not _is_finite(by):
-                        continue  # treated as 0 by PyPSA — fine
-                    by_v = float(by)
-                    lt_v = float(lt) if _is_finite(lt) else float("inf")
-                    # Asset is buildable in some period iff
-                    # by ≤ max_period AND by + lifetime > min_period.
-                    if by_v > max_p:
-                        out.append(_warn("asset_unbuildable_period", comp_name, str(name),
-                            f"build_year={by_v:.0f} > max investment_period={max_p}. "
-                            "Asset will never be built."))
-                    elif by_v + lt_v <= min_p:
-                        out.append(_warn("asset_retired_before_periods", comp_name, str(name),
-                            f"build_year+lifetime={by_v+lt_v:.0f} ≤ min investment_period={min_p}. "
-                            "Asset is already retired in every period."))
+            out += _build_year_issues(n, solver_config)
 
     # Solver availability — only matters for lopf.
     try:
@@ -2288,6 +2262,57 @@ def _check_lopf(n, solver_config) -> list[Issue]:
 
 
 # ── public entry point ───────────────────────────────────────────────────────
+
+def _build_year_issues(n, cfg) -> list[Issue]:
+    """The assets of a staged project whose build year or lifetime says something the modeller may not expect: in
+    service in no investment period, without a build year (E1-47), or ended early only because no lifetime is entered
+    (E1-49)."""
+    years = period_utils.assumed_life(n, cfg)
+    ended = period_utils.ended_by_assumption(n, years=years)
+    no_life = {(a["frame"], a["name"]) for a in ended}
+    first, last = min(n.investment_periods), max(n.investment_periods)
+    out = []
+    for asset in period_utils.left_out(n, years=years):
+        year, until = asset["build_year"], asset["until"]
+        assumed = (asset["frame"], asset["name"]) in no_life
+        because = (f"No lifetime is entered, so {years:g} years are assumed (the project's default lifetime), and it "
+                   f"ends in {until:.0f}") if assumed else ""
+        if asset["why"] == "later":
+            code = "asset_unbuildable_period"
+            text = (f"Built in {year}, after the last investment period ({last}), so it takes no part in the plan. "
+                    "Enter an earlier build year, or add an investment period.")
+        elif asset["why"] == "retired":
+            code = "asset_retired_before_periods"
+            text = (f"Built in {year}. {because}, before the first investment period ({first}): it takes no part in "
+                    "the plan. If it still runs, enter its real lifetime.") if assumed else (
+                    f"Built in {year} and retired in {until:.0f}, before the first investment period ({first}), so it "
+                    "takes no part in the plan. If it still runs, enter a longer lifetime.")
+        else:
+            code = "asset_between_periods"
+            text = (f"Built in {year}. {because}. No investment period lies in between, so it takes no part in "
+                    "the plan. Enter its real lifetime, or change its build year.") if assumed else (
+                    f"In service from {year} until {until:.0f}, in none of the investment periods, so it takes no part "
+                    "in the plan. Change its build year or lifetime, or add an investment period.")
+        out.append(_warn(code, _CLASS_OF_FRAME[asset["frame"]], asset["name"], text))
+    named_above = {(_CLASS_OF_FRAME[a["frame"]], a["name"])
+                   for a in period_utils.left_out(n, years=years)}
+    leaving = [a for a in ended if (_CLASS_OF_FRAME[a["frame"]], a["name"]) not in named_above]
+    out += [_warn("asset_lifetime_assumed", "", "", note) for note in period_utils.assumed_life_notes(n, leaving)]
+    assumed = period_utils.assumed_years(n)
+    if assumed:
+        named = ", ".join(f"“{a['name']}” until {a['until']:.0f}" for a in assumed[:5])
+        more = f" and {len(assumed) - 5} more" if len(assumed) > 5 else ""
+        out.append(_warn("asset_build_year_assumed", "", "",
+            f"No build year is entered, so these are taken as in service from the first investment period ({first}) "
+            f"for their lifetime: {named}{more}. Enter a build year where that is wrong."))
+    return out
+
+
+_CLASS_OF_FRAME = {
+    "generators": "Generator", "storage_units": "StorageUnit", "stores": "Store",
+    "links": "Link", "lines": "Line", "transformers": "Transformer",
+}
+
 
 def _check_dsr_coherence(n, solver_config) -> list[Issue]:
     """
@@ -2707,7 +2732,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P)))),
+                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P, unreached=True)))),
             ))
 
     defaults = list(facts.get("carrier_default") or [])

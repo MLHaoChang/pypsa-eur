@@ -16,6 +16,13 @@ describe('intentDefaults', () => {
     })
     expect(d.critical).toEqual({ value: '55' })
   })
+  it('adds a load marked critical itself, once, on whatever bus it is', () => {
+    const d = intentDefaults({
+      buses: [bus('a', { eh_critical: true }), bus('b')], links: [], pstLimit: null, ...OK,
+      loads: [load('it', 'a', 30, { eh_critical: true }), load('cooling', 'b', 9, { eh_critical: true }), load('offices', 'b', 1)],
+    })
+    expect(d.critical).toEqual({ value: '39' })
+  })
   it('takes the lowest positive Sk of the PoC buses', () => {
     const d = intentDefaults({ buses: [bus('p1', { eh_poc: true, eh_sk_mva: 900 }), bus('p2', { eh_poc: true, eh_sk_mva: 600 }), bus('x', { eh_sk_mva: 10 })], loads: [], links: [], pstLimit: null, ...OK })
     expect(d.sk).toEqual({ value: '600' })

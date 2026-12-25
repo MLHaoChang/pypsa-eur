@@ -302,6 +302,14 @@ money of the first modelled year, like every other cost there. Left out, nothing
 `InvestmentCaseReport` the field `network_fingerprint: str | None = None`: the input fingerprint
 (`provenance_graph.runs.input_fingerprint`) of the network the case was built on. A caller that does not pass it
 builds the same report as before; the key is left out of the dump while None, so stored reports keep their bytes.
+**Changes (2026-12-22, microgrid walkthrough issues 04 and 14):** `finance.export_xlsx.build_workbook` gains the
+optional keyword `state=None` (whether the case is out of date, and what changed): the workbook then says so. Omitting
+it keeps the sheets as they were.
+
+**Additions (2026-12-22, CAMPUS-DEPR-1):** `ExtraOwnerAsset` gains the trailing keywords
+`voltage_kv: float | None = None`, a cable's rated voltage, from which the German pack takes its default useful life,
+and `only_plant: bool = False`, True for equipment that serves only a plant and so takes no default.
+None and False leave the asset as before. The case hash leaves both out: `source_hash` covers the files they come from.
 
 **Additions (2026-12-22, E6-13, #3208):** `ExtraOwnerAsset` gains the trailing
 keyword `stands_for: tuple[str, ...] = ()`: the names of the network elements the equipment was drawn from. When one of

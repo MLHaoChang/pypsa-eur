@@ -139,30 +139,17 @@ def start_mc(
     # so the network is free the moment the lock is released.
     from services.adequacy.activity import activity_summary as _activity_summary
 
-    n = PyPSAService.get_network()
-    population = None
-    snapshot_fp = None
-    margin_payload = None
-    from services import dirty_state
-    with PyPSAService.get_lock():
-        # STUDY-GATE-1 (issue 48): the gate reads the network this snapshot is
-        # taken from, inside the same hold; the worker only reads the arrays.
-        from services import site_location
-        from services.network_lengths import active_project_dir
+    from services import dirty_state, study_solve
+    from services.adequacy import range_certificate
 
-        _no_location = site_location.refusal(n, active_project_dir())
-        if _no_location:
-            raise HTTPException(422, _no_location)
-        # LC-37: the edit counter of the network this snapshot reads, as the
-        # EH study keeps it; `edited_since_study` compares it.
-        network_revision = dirty_state.revision()
-        # template-e2e 59 (2): and the solve sidecars this network goes with,
-        # snapshotted in the same hold, as the freshness basis the record
-        # carries (`study_state.edited_since`); the snapshot itself is not
-        # needed past the hold.
-        study_ctx = PyPSAService.get_active_context()
-        project_dir = getattr(study_ctx, "storage_dir", None)
-        sidecar_basis = _sidecar_basis(project_dir)
+    def snapshot(pair):
+        # dc-expert 02 (GK A M1, M2): everything the run takes from the network
+        # or its solve, from the one solve the COPT stands on. `read_pair` may
+        # call this twice, so it only reads and returns.
+        n = pair.network
+        population = None
+        snapshot_fp = None
+        margin_payload = margin_missing = None
         vre_names = [nm for kind, nm in assets if kind == "vre"]
         # Walkthrough asset-investment 01: the goal's LOLE on this horizon,
         # by the loops' one conversion, for the verdict the result carries.
@@ -183,6 +170,7 @@ def start_mc(
         # (`link_supply`): split at a trusted import Link, the hub side is
         # the fleet and the demand, the Link a sampled unit; the grid side
         # drops out instead of being netted as must-take on a copper plate.
+        from services.adequacy.island_config import project_island
         from services.adequacy.link_supply import (
             assemble_fleet,
             fleet_side,
@@ -217,7 +205,8 @@ def start_mc(
         try:
             inputs = assemble_fleet(
                 n, scope, side=side, vre_assets=vre_names,
-                cfg=solver_state.get("solver_config"))
+                cfg=pair.cfg,
+                island=project_island(project_dir))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         # DC chain 72: the project's common-cause groups, applied to the
@@ -234,12 +223,12 @@ def start_mc(
             capacity_credit=bool(assets) or want_portfolio)
         # Units on an assumed range: the same two steps on the fleet at other
         # ends, with the files of this hold.
-        from services.adequacy import range_certificate
         from services.adequacy.range_text import without_data
 
         ranged, alike = range_certificate.fleet_ranges(n, inputs)
         no_data = without_data(side, storage=inputs.storage)
-        fleet_with = _ram_steps(n, project_dir) if ranged else None
+        several = any(u.joint for u in inputs.units)
+        fleet_with = _ram_steps(n, project_dir) if ranged or several else None
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -265,7 +254,42 @@ def start_mc(
             )
             population = portfolio_population(side, inputs)
             snapshot_fp = network_fingerprint(n)
-            margin_payload = _copy.deepcopy(solver_state.get("last_reserve_margin"))
+            margin_payload = _copy.deepcopy(pair.state.get("last_reserve_margin"))
+            if margin_payload is None and study_ctx.solver_state.get("last_reserve_margin"):
+                margin_missing = (
+                    "The project's last reserve margin was calculated for another solve than the "
+                    "one this run measures. There is nothing to compare the portfolio credit with, "
+                    "so the ELCC rows stand alone.")
+        return (study_solve.solve_name(pair.state), pair.left_out, mc_goal, target_horizon, installed,
+                grid_side, inputs, common_cause_block, ram_inputs_basis, maintenance_block,
+                activity_block, has_process, population, snapshot_fp, margin_payload,
+                margin_missing, fleet, ranged, alike, no_data, several, fleet_with)
+
+    with PyPSAService.get_lock():
+        # STUDY-GATE-1 (issue 48): the gate reads the project's network inside
+        # the hold the snapshot is taken in; the worker only reads the arrays.
+        from services import site_location
+        from services.network_lengths import active_project_dir
+
+        study_ctx = PyPSAService.get_active_context()
+        project_dir = getattr(study_ctx, "storage_dir", None)
+        n = PyPSAService.get_network()
+        _no_location = site_location.refusal(n, active_project_dir())
+        if _no_location:
+            raise HTTPException(422, _no_location)
+        # LC-37: the edit counter of the network this snapshot reads, as the
+        # EH study keeps it; `edited_since_study` compares it.
+        network_revision = dirty_state.revision()
+        # template-e2e 59 (2): and the solve sidecars this network goes with,
+        # snapshotted in the same hold, as the freshness basis the record
+        # carries (`study_state.edited_since`); the snapshot itself is not
+        # needed past the hold.
+        sidecar_basis = _sidecar_basis(project_dir)
+        (solve_source, left_out, mc_goal, target_horizon, installed, grid_side, inputs,
+         common_cause_block, ram_inputs_basis, maintenance_block, activity_block,
+         has_process, population, snapshot_fp, margin_payload,
+         margin_missing, fleet, ranged, alike, no_data, several,
+         fleet_with) = study_solve.read_pair(study_ctx, snapshot, network=n)
 
     # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
     _refusal = nothing_to_sample(inputs)
@@ -300,6 +324,7 @@ def start_mc(
     record: dict = {"status": "running", "result": None, "error": None,
                     "goal_sources": goal_sources,
                     "network_revision": network_revision,
+                    "solve_source": solve_source,
                     "project_dir": project_dir,
                     "sidecar_digests": sidecar_basis,
                     "ram_inputs_basis": ram_inputs_basis,
@@ -308,6 +333,8 @@ def start_mc(
                     **study_rules.mark(),
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
+    if left_out is not None:  # what this fleet leaves out of the last study's (dc-expert 02)
+        record["left_out"] = left_out
 
     def worker():
         # Phase 12h: the rule that decides which profiled units had no
@@ -365,7 +392,8 @@ def start_mc(
                     inputs, population, margin_payload=margin_payload,
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
                     cov_target=cov_target, baseline=metrics, baseline_key=key,
-                    stop_event=stop_event, grid_side=grid_side)
+                    stop_event=stop_event, grid_side=grid_side,
+                    margin_missing=margin_missing)
             # The rows above replay the simulation's own figures; the goal is
             # judged, and the range shown, with the outages it drew too rarely
             # on the upper end.
@@ -380,7 +408,9 @@ def start_mc(
 
             metrics = judged(metrics, inputs)
             goal, assumed = goal_of(metrics), None
-            if ranged:
+            if ranged or several:
+                cases, same = range_certificate.with_plants(ranged, alike, inputs)
+
                 def at(ends):
                     case = fleet_with(range_certificate.fleet_at(fleet, ends))
                     return judged(
@@ -391,9 +421,15 @@ def start_mc(
                                     beside=bool(case.connection_unknown)),
                         case)
 
+                # The run above has the average joint failures of a plant's
+                # units, which the capacity credits start from; its hours are
+                # shown, the bad end decides.
+                shown = metrics if several else None
+                if several:
+                    metrics = at({k: r.bad or r.good for k, (r, _key) in cases.items()})
                 metrics, goal, assumed = range_certificate.check(
-                    metrics, at, ranged, alike=alike, goal_of=goal_of,
-                    inputs=inputs, stop_event=stop_event)
+                    metrics, at, cases, alike=same, goal_of=goal_of,
+                    inputs=inputs, stop_event=stop_event, shown=shown)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             write_if_current(
                 study_ctx, KEY, record,

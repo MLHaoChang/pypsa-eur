@@ -116,7 +116,8 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
 
-      {data && read && (
+      {data?.not_calculated && <p className="text-[12px] text-muted" data-testid="cuts-closed">{data.not_calculated}</p>}
+      {data && read && !data.not_calculated && (
         <>
           <ProposedTable rows={data.proposed} />
           <p className="text-[11px] text-muted italic mt-1" data-testid="cuts-estimate-note">
@@ -128,7 +129,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       )}
       {data && act && (
         <>
-          {!read && <p className="text-[12px] text-muted" data-testid="cuts-where">
+          {!read && !data.not_calculated && <p className="text-[12px] text-muted" data-testid="cuts-where">
             {data.proposed.length} cut{data.proposed.length === 1 ? '' : 's'} proposed by the last campus run.
             Review them in Results › Control › Island & ride-through.
           </p>}
@@ -165,7 +166,8 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
               {data.trials.map(t => (
                 <tr key={t.trial}>
                   <td className={TD}>{t.trial}</td>
-                  <td className={TD}>{t.added.map(c => `${kindWords(c.kind)} ${hourWords(c.period, c.hour)} ≥ ${num(c.required)}`).join('; ')}</td>
+                  <td className={TD}>{t.added.slice(0, IN_TRIAL).map(c => `${kindWords(c.kind)} ${hourWords(c.period, c.hour)} ≥ ${num(c.required)}`).join('; ')}
+                    {t.added.length > IN_TRIAL && `; and ${t.added.length - IN_TRIAL} more`}</td>
                   <td className={TD}>{cost(t.objective)}</td>
                   <td className={TD}>{(t.refreshed ?? []).map(refreshedText).join('; ') || 'none'}</td>
                   <td className={`${TD} whitespace-normal min-w-[260px]`}>{t.verdict}</td>
@@ -181,7 +183,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
           <h4 className="text-[12.5px] font-semibold">Applied cuts (the hub solve reads these)</h4>
           <table className="text-[12px] whitespace-nowrap">
             <tbody>
-              {data.applied.map(c => (
+              {data.applied.slice(0, SHOWN).map(c => (
                 <tr key={`${c.period}-${c.hour}-${c.kind}`}>
                   <td className={TD}>{kindWords(c.kind)}</td>
                   <td className={TD}>{hourWords(c.period, c.hour)}</td>
@@ -195,6 +197,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
               ))}
             </tbody>
           </table>
+          <More of={data.applied.length} what="The solve uses all of them." />
           {act && <Btn onClick={() => { if (window.confirm('Take every cut back, and the trials with them?')) clear.mutate() }}
                disabled={isRunning || clear.isPending}>
             <Trash2 size={12} /> Clear all cuts
@@ -205,11 +208,22 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
   )
 }
 
+/** Every hour is judged, so a long plan can have thousands of cuts. */
+const SHOWN = 200
+/** How many cuts a trial's own line names. */
+const IN_TRIAL = 10
+
+function More({ of, what }: { of: number; what: string }) {
+  if (of <= SHOWN) return null
+  return <p className="text-[12px] text-muted" data-testid="cuts-more">The first {SHOWN} of {of} cuts in time are shown. {what}</p>
+}
+
 function ProposedTable({ rows }: { rows: ProposedCut[] }) {
   if (rows.length === 0) {
     return <p className="text-[12px] text-muted">The last campus run proposes no cut: nothing it can fix fails.</p>
   }
   return (
+    <>
     <div className="max-h-[320px] overflow-auto border border-border rounded">
       <table className="text-[12px] whitespace-nowrap" data-testid="cuts-proposed">
         <thead className="sticky top-0 bg-bg-2 z-10">
@@ -220,7 +234,7 @@ function ProposedTable({ rows }: { rows: ProposedCut[] }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map(c => (
+          {rows.slice(0, SHOWN).map(c => (
             <tr key={`${c.period}-${c.hour}-${c.scenario}-${c.kind}`} data-applicable={c.applicable ? 'yes' : 'no'}>
               <td className={TD}>{hourWords(c.period, c.hour)}</td>
               <td className={TD}>{scenarioWords(c.scenario)}</td>
@@ -247,5 +261,7 @@ function ProposedTable({ rows }: { rows: ProposedCut[] }) {
         </tbody>
       </table>
     </div>
+    <More of={rows.length} what="Applying takes all that the solve can use." />
+    </>
   )
 }

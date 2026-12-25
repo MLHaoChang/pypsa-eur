@@ -44,6 +44,8 @@ export const FLAG_WORDS: Record<EquipmentFlag, { warn: boolean; words: (r: Equip
   withstand_not_evaluated: { warn: false, words: () => 'Short-circuit withstand not evaluated' },
   not_judged: { warn: false, words: () => 'One connection or two: not stated' },
   partly_evaluated: { warn: false, words: () => 'Rated on the periods with a fault level only' },
+  positions_not_calculated: { warn: false, words: () => 'Not all switch positions calculated' },
+  hours_without_supply: { warn: false, words: () => 'No supply in some hours' },
 }
 
 /** A row's flags: the backend joins several with "; ", most severe first. */

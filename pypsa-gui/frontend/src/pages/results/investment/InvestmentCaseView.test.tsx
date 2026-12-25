@@ -150,7 +150,7 @@ describe('InvestmentCaseView', () => {
     renderView()
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent)
-      .toMatch(/a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
+      .toMatch(/the tax pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
   })
 
   it('names the IC G3 staleness parts as the fallback text does', async () => {
@@ -263,7 +263,7 @@ describe('InvestmentCaseView', () => {
     api.getReport.mockResolvedValue(structuredClone(REPORT))
     const { container } = renderView()
     await screen.findByTestId('ic-report')
-    expect(screen.getByTestId('ic-stale').textContent).toMatch(/Out of date: finance, value flows changed/)
+    expect(screen.getByTestId('ic-stale').textContent).toMatch(/Out of date: the finance inputs, the value flows changed/)
 
     const h = (id: string) => screen.getByTestId(`ic-headline-${id}`).textContent ?? ''
     expect(h('project_irr_pre_tax')).toBe('8.50 %')
@@ -617,6 +617,13 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     expect(within(screen.getByTestId('ic-campus')).queryByText(/stale|changed|since/i)).toBeNull()
   })
 
+  it('says that the purchases of a campus with switches are not in the case', async () => {
+    await renderCampus({ campus_study: null }, ['campus_study_purchases_not_calculated'])
+    const line = screen.getByTestId('ic-campus-refusal')
+    expect(line.textContent).toContain('The grid study does not calculate purchases for a campus with switches yet, so the case does not include their cost.')
+    expect(within(line).queryAllByRole('button')).toHaveLength(0)
+  })
+
   it('a stale grid study points to running it again in Grid study', async () => {
     // A summary in the report is not read by the line (GK condition 5).
     await renderCampus({ campus_study: { study_method: 'milp', unresolved: [] } }, ['campus_study_stale'])
@@ -665,6 +672,21 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     fireEvent.click(within(note).getByRole('button', { name: 'See Electrical design ›' }))
     expect(openPanel).toHaveBeenCalledWith('results', 'results')
     expect(useUIStore.getState().resultsTabRequest).toBe('electrical_design')
+  })
+
+  it('an hour without a load flow solution is said beside the unmet needs, not as one of them', async () => {
+    const lost = { need: 'load flow', reason: 'the re-solve did not converge at (period, hour) [(2030, 1)]' }
+    const says = /^The load flow found no solution in at least one studied hour, so the grid study does not confirm this equipment or its cost\. See the hours in the grid study results\./
+    await renderCampus({ campus_study: { study_method: 'least_cost', unresolved: [lost] } }, ['campus_needs_unresolved'])
+    const note = screen.getByTestId('ic-campus-load-flow')
+    expect(note.textContent).toMatch(says)
+    expect(within(note).getByRole('button', { name: 'See Electrical design ›' })).toBeTruthy()
+    expect(screen.queryByTestId('ic-campus-unresolved')).toBeNull()
+    cleanup()
+    await renderCampus({ campus_study: { study_method: 'least_cost',
+                                         unresolved: [lost, { need: 'reactive', reason: 'why' }] } }, ['campus_needs_unresolved'])
+    expect(screen.getByTestId('ic-campus-load-flow').textContent).toMatch(says)
+    expect(screen.getByTestId('ic-campus-unresolved').textContent).toMatch(/no equipment for 1 need,/)
   })
 
   it('in Guided, unmet needs point to Grid study and Guided stays Guided', async () => {

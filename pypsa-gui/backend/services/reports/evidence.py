@@ -1513,6 +1513,13 @@ def evidence_hash(evidence: Evidence) -> str:
             "sections": shown,
             "tables": {t: v for t, v in evidence.tables.items() if t not in DISPLAY_ONLY_KINDS}})
     payload = _canonical(evidence.model_dump(mode="python"))
+    # A Monte Carlo run from before it named its solve says so (dc-expert 02), but that is no change of
+    # the evidence: a report stored before that sentence existed stays current.
+    mc = (payload["sections"].get("mc") or {}).get("payload") or {}
+    if mc.get("solve_match") == "unknown":
+        del mc["solve_match"]
+        note = mc.pop("solve_note")
+        payload["required_disclosures"] = [d for d in payload["required_disclosures"] if d != note]
     # Only when set (GK B3 P2): every other report's hash stays byte-equal.
     if evidence.no_reliability:
         payload["no_reliability"] = True
@@ -1626,6 +1633,9 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
     headline = {k: copy.deepcopy(v) for k, v in evidence.headline.items()
                 if k not in _BLOCK_SECTIONS or k == section_id}
     own_path = f"/sections/{section_id}"
+    own = section.payload or {}  # its own sentences name the section in words, not by id
+    left_out = own.get("left_out")  # the findings chapter keeps a count under this name
+    own_notes = (own.get("solve_note"), left_out.get("text") if isinstance(left_out, dict) else None)
     table_ids = [t.table_id for t in evidence.tables.values()
                  if t.source_path == own_path
                  or t.source_path.startswith(own_path + "/")
@@ -1641,7 +1651,7 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
         "payload": copy.deepcopy(section.payload),
         "headline": headline,
         "required_disclosures": [d for d in evidence.required_disclosures
-                                 if _mentions(d, section)],
+                                 if d in own_notes or _mentions(d, section)],
         "not_established": [d for d in evidence.not_established
                             if _mentions(d, section)],
         "table_ids": table_ids,

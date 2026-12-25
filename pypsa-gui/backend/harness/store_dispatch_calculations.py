@@ -55,6 +55,7 @@ import math
 
 from harness import answer_numbers, profile_common
 from harness.derived import NEAR_ZERO
+from services.period_utils import active_assets
 
 PROFILE = "store-dispatch/1"
 REFUSALS = frozenset(
@@ -208,7 +209,7 @@ def source(ctx, entity):
 def _active(n, entity, periods):
     """Per snapshot, whether the Store is active in its investment period."""
     by_period = {
-        str(p): bool(n.components.stores.get_active_assets(p).get(entity, True))
+        str(p): bool(active_assets(n, "Store", p).get(entity, True))
         for p in n.investment_periods
     }
     return [by_period[p] for p in periods]

@@ -96,7 +96,16 @@ import pandas as pd
 
 from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.frequency import kept_note, network_frequency
-from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, stated_demands
+from gridspine.ingest.load_pf import (
+    DRAWS_MW,
+    LOAD_PF,
+    PF_SAME,
+    default_load_pf,
+    left_out_mvar,
+    link_draws,
+    refuse_unusable_demand,
+    stated_demands,
+)
 from gridspine.schema.campus import (
     P_TOL_MW,
     PCC_TIE_OPEN,
@@ -1234,6 +1243,12 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             skipped.append(f"link {lname}: {where(b0 if b0 in cut else b1)}")
         elif not extra:
             skipped.append(f"link {lname}: between non-electrical buses")
+    # the study has one unit per link: what a source draws when it runs backwards is not in it (extra ports: above)
+    for lname, ports in link_draws(n).items():
+        p0 = n.links_t["p0"].get(lname)
+        for bus, share in ports:
+            if p0 is not None and bus == links.at[lname, "bus1"] and (share * p0).max() > DRAWS_MW:
+                skipped.append(f"link {lname}: the power it draws from bus {bus} is not in the study")
 
     ln = getattr(n, "lines", pd.DataFrame())
     for lname in _in_service(ln, "line", skipped):
@@ -1312,6 +1327,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         spec["units"][eid] = _storage_unit(su, sname, bus_ids[bus], p, island)
 
     loads = n.loads
+    refuse_unusable_demand(n)
     stated_q = stated_demands(n)
     for lname in _in_service(loads, "load", skipped):
         if tree is not None and lname in tree.loads.values():
@@ -1533,12 +1549,32 @@ def not_built(n, name) -> bool:
     return bool(tables) and not any(is_built(n, t, name) for t in tables)
 
 
+def _assumed_life(n) -> float:
+    """The years the solve took for an asset without an entered lifetime (the app's `period_utils.assumed_life`): 25
+    where the project file holds no number above 0."""
+    try:
+        years = float((n.meta or {}).get("assumed_lifetime"))
+    except (TypeError, ValueError, OverflowError):
+        return 25.0
+    return years if 0 < years < math.inf else 25.0
+
+
 def _active(n, tbl, name, period, multi):
     if _switched_off(getattr(n, tbl), name) or not is_built(n, tbl, name):
         return False
     if not multi or "build_year" not in getattr(n, tbl).columns:
         return True
-    return bool(n.get_active_assets(_COMPONENT[tbl], period)[name])
+    # A unit without a build year is in service from the first period, and one with an upfront cost and no lifetime for
+    # the years the solve assumed, as in the solve (the app's `period_utils.active_assets`); PyPSA takes the year 0 and
+    # the endless lifetime as entered.
+    row = getattr(n, tbl).loc[name]
+    built, life = float(row["build_year"]), float(row.get("lifetime", math.inf))
+    cost = float(row.get("overnight_cost", math.nan))
+    if not 0 < life < math.inf:  # none entered
+        priced = not math.isnan(cost) and cost != 0
+        life = _assumed_life(n) if priced else math.inf
+    start = built if 0 < built < math.inf else min(n.investment_periods)
+    return bool(row.get("active", True)) and start <= period < start + life
 
 
 def campus_hourly(n, campus):

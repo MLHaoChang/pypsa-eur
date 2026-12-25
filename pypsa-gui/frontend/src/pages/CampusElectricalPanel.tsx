@@ -43,7 +43,8 @@ import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
   campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, isWrongProjectKind, NO_LIMIT_DETAIL,
   type CampusRunJob, type CampusSettings, type CampusState, type EquipmentSchedule, type CheckStatus, type ComplianceRow,
-  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type TransformerSizing,
+  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type PsseBundle, type TransformerSizing,
+  NOT_CALCULATED,
 } from '../api/campusElectrical'
 import { solveQueueApi } from '../api/solveQueue'
 import { useUIStore } from '../store/uiStore'
@@ -83,7 +84,7 @@ import DcBackupSection from './DcBackupSection'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
 import CampusLibrarySection from './CampusLibrarySection'
 import { useCampusMilpJob } from './useCampusMilpJob'
-import { elapsed, failureLine, stageLabel, stepText, useTick } from './campusRunProgress'
+import { elapsed, failureLine, itemText, stageLabel, stepText, useTick } from './campusRunProgress'
 
 export const CAMPUS_KEY = (name: string) => ['campusElectrical', 'state', name] as const
 /** How often the state is re-read while a run goes on without an answer. */
@@ -329,6 +330,7 @@ function CampusFileSection({ name, state, onChange }: {
   const [text, setText] = useState(state.campus_yaml ?? '')
   const [refusal, setRefusal] = useState<string | null>(null)
   const [view, setView] = useState<'form' | 'text'>('form')
+  const expert = useUIStore(s => s.uiMode) === 'expert'
   useEffect(() => { setText(state.campus_yaml ?? '') }, [state.campus_yaml])
   // The form edits the YAML document in place (setIn / deleteIn), so comments and layout survive;
   // the text stays the one thing that is saved.
@@ -409,7 +411,7 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteValues={state.site_values} siteMissing={state.site_missing}
+        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteLoadsOpen={state.site_loads_open} siteValues={state.site_values} siteMissing={state.site_missing}
           onSet={(path, value) => editDoc(d => setInDocument(d, path, value))}
           onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (
@@ -421,6 +423,11 @@ function CampusFileSection({ name, state, onChange }: {
           onChange={e => setText(e.target.value)}
           placeholder="campus:\n  pcc: …"
         />
+      )}
+      {expert && has && (
+        <p data-testid="campus-file-switches" className="text-[11.5px] text-muted mt-1">
+          Switches can be entered in the file only; there are no fields for them yet.
+        </p>
       )}
       <div className="flex justify-end mt-2">
         <Btn onClick={() => save.mutate()} disabled={save.isPending || !text.trim() || (has && !dirty)}>
@@ -499,6 +506,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
   // ends the state is re-read so its results appear beside the least-cost ones.
   const milp = useCampusMilpJob(name, { onStarted: () => onChange(), onFinished: () => onChange() })
   const hasLeastCost = state.results?.investment != null
+  const closed = state.owner_assets_not_calculated === true
   const startMilp = () => {
     setRefusal(null)
     milp.start(settings()).catch(e => setRefusal(isNoAnswer(e)
@@ -535,7 +543,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
         <Btn
           onClick={startMilp}
           disabled={!hasLeastCost || busy || shareError != null}
-          title={hasLeastCost ? undefined : 'Run the study with assets bought from the library first'}
+          title={closed ? NOT_CALCULATED : hasLeastCost ? undefined : 'Run the study with assets bought from the library first'}
         >
           <Workflow size={13} /> {milp.isStarting ? 'Starting…' : 'Joint optimisation (MILP, slow — minutes)'}
         </Btn>
@@ -550,7 +558,8 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
         The joint optimisation chooses every asset together instead of one need at a time, starting from the
         least-cost choice and re-checking each step by AC load flow. It takes minutes on a real site and runs in the
         background; you can cancel it and keep the best choice found so far.
-        {!hasLeastCost && ' It needs a least-cost run first: run the study with assets bought from the library.'}
+        {closed ? ' The purchases and the joint optimisation do not support switches yet.'
+          : !hasLeastCost && ' It needs a least-cost run first: run the study with assets bought from the library.'}
       </p>
       {milp.record && (
         <MilpProgress record={milp.record} cancelling={milp.cancelling} onCancel={cancelMilp}
@@ -614,7 +623,7 @@ function MilpProgress({ record, cancelling, onCancel, stale }: {
   )
 }
 
-/** The run's job, in words: queued or running (please wait, the stage, Abort),
+/** The run's job, in words: queued or running (the stage, the time it takes, Abort),
  *  or how the last one ended. A finished run says nothing: its results show. */
 function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: () => void; aborting: boolean }) {
   useTick(isActiveRun(job))
@@ -633,7 +642,7 @@ function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: 
     return (
       <p className="mt-2 text-[12px]" data-testid="campus-run-status" role="status">
         <Tag tone="accent">running</Tag>{' '}
-        Recommending grid-forming settings from the island hours · {elapsed(job.started_at)}. The campus results
+        Recommending grid-forming settings{itemText(job) ? ` (${itemText(job)})` : ''} · {elapsed(job.started_at)}. The campus results
         below are current.{' '}
         <Btn onClick={onAbort} disabled={aborting}><Square size={12} /> Abort</Btn>
       </p>
@@ -655,7 +664,7 @@ function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: 
     return (
       <p className="mt-2 text-[12px]" data-testid="campus-run-status" role="status">
         <Tag tone="accent">running</Tag>{' '}
-        Running: {stageLabel(stage)}{step} · {elapsed(job.started_at)}. The study takes several minutes; please wait.
+        Running: {stageLabel(stage)}{step} · {elapsed(job.started_at)}. The study takes several minutes, and a few hours for a plan of a whole year.
         The results below are the previous run's until it finishes.{' '}
         <Btn onClick={onAbort} disabled={aborting}><Square size={12} /> Abort</Btn>
       </p>
@@ -698,18 +707,24 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
       {t.adequate === false ? <Tag tone="err">undersized</Tag> : <Tag tone="neutral">not judged</Tag>}{' '}
       <span className="text-muted">{t.adequate === false
         ? 'The split of the flow over two links may be the only cause.' : 'Two links may be one connection.'}</span>
+      {t.not_judged_short && <span className="block text-[11px] text-muted">{t.not_judged_short}</span>}
     </>
   )
-  const open = t.unconverged_hours > 0 && (t.adequate || (t.utilisation != null && t.utilisation <= 1))
+  const cut = !!t.not_judged && !(t.utilisation != null && t.utilisation > 1)
+  const open = cut || (t.unconverged_hours > 0 && (t.adequate || (t.utilisation != null && t.utilisation <= 1)))
   const verdict = open ? 'not confirmed' : t.adequate ? 'adequate' : 'undersized'
-  if (!bought) return <Tag tone={open ? 'warn' : t.adequate ? 'ok' : 'err'}>{verdict}</Tag>
+  const why = cut && <span className="block text-[11px] text-muted">{t.not_judged_short ?? t.not_judged}</span>
+  if (!bought) return <><Tag tone={open ? 'warn' : t.adequate ? 'ok' : 'err'}>{verdict}</Tag>{why}</>
   return (
+    <>
     <span className="whitespace-nowrap">
       <Tag tone="accent">planned</Tag>{' '}
       <span className="text-muted">
         (drafted rating {verdict} · bought as {bought.units} × <span title={bought.library_id ?? undefined}>{bought.library_id ? assetLabel(bought.library_id) : '—'}</span>{t.n_minus_1 ? ' for N-1' : ''})
       </span>
     </span>
+      {why}
+    </>
   )
 }
 
@@ -743,6 +758,70 @@ function oldCaseNotice(bundles: { load_kinds_known?: boolean | null; shunts?: st
 export const caseWhenAria = (b: { name: string, period: number | null, hour: number | null }): string =>
   caseWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')
 
+/** At most five, then how many more. */
+const firstFive = (words: string[]): string =>
+  words.length > 5 ? `${words.slice(0, 5).join(', ')} and ${words.length - 5} more` : words.join(', ')
+
+/** The hours for which the installed equipment does not reach the required reactive range, the largest gap first. */
+function PsseShortfall({ bundles }: { bundles: PsseBundle[] }) {
+  const gap = (b: PsseBundle) => b.reactive?.not_installed_mvar ?? 0
+  const short = bundles.filter(b => gap(b) !== 0).sort((a, b) => Math.abs(gap(b)) - Math.abs(gap(a)))
+  if (short.length === 0) return null
+  const size = (b: PsseBundle) => `${num(Math.abs(gap(b)))} Mvar`
+  const kind = (b: PsseBundle) => gap(b) > 0 ? 'capacitive' : 'inductive'
+  return (
+    <p data-testid="psse-shortfall" className="text-[12px] text-warn mb-2">
+      {short.length === 1
+        ? `In ${caseWhen(short[0])} the installed equipment is ${size(short[0])} (${kind(short[0])}) short of the required range. The case holds only what is installed.`
+        : `In ${short.length} cases the installed equipment is short of the required range: ${firstFive(short.map(b => `${caseWhen(b)} (${size(b)} ${kind(b)})`))}. These cases hold only what is installed.`}
+    </p>
+  )
+}
+
+/** The harmonic filter in the cases, which the study's reactive check does not count. Every case holds the same one. */
+function PsseFilter({ bundles }: { bundles: PsseBundle[] }) {
+  const filters = bundles.map(b => b.reactive?.filters ?? []).find(f => f.length > 0)
+  if (!filters) return null
+  return (
+    <p data-testid="psse-filter" className="text-[12px] text-warn mb-2">
+      The harmonic filter comes on top of the hour in each case: {firstFive(filters.map(f => `${f.name} at ${f.bus} (${num(f.q_mvar)} Mvar)`))}. The study's reactive check does not count it, so the exchange at the connection point differs from the study's results.
+    </p>
+  )
+}
+
+/** Why these cases are not corrected: one sentence for each reason, with its hours when there are several reasons. */
+function whyUncorrected(before: PsseBundle[]): string {
+  const hours = new Map<string, string[]>()
+  for (const b of before) {
+    const why = b.reactive ? b.reactive.why ?? 'The README says why.' : 'Run the study again to get the corrected hour.'
+    hours.set(why, [...(hours.get(why) ?? []), caseWhen(b)])
+  }
+  if (hours.size === 1) return [...hours.keys()][0]
+  return [...hours].map(([why, when]) => `${firstFive(when)}: ${why}`).join(' ')
+}
+
+/** Whether the cases are their hours before or after the study's reactive correction. */
+function PsseReactive({ bundles }: { bundles: PsseBundle[] }) {
+  const banks = (of: PsseBundle[]) => of.some(b => b.shunts === 'written')
+  const after = bundles.filter(b => b.reactive?.state === 'after')
+  if (after.length > 0 && after.length === bundles.length) return (
+    <p data-testid="psse-corrected" className="text-[12px] text-muted mb-2">
+      Each case holds its hour after reactive correction: {banks(after) && 'the steps of the capacitor banks and shunt reactors, and '}the converters' reactive power {banks(after) ? 'are those' : 'is that'} of the study's reactive check. The README names the values.
+    </p>
+  )
+  const before = bundles.filter(b => b.reactive?.state !== 'after' && (b.shunts === 'written' || b.shunts === 'none'))
+  if (before.length === 0) return null
+  const which = after.length === 0
+    ? 'Each case holds its hour before reactive correction:'
+    : `Before reactive correction: ${firstFive(before.map(caseWhen))}. In a case like this`
+  return (
+    <p data-testid="psse-uncorrected" className="text-[12px] text-warn mb-2">
+      {which} {banks(before) && 'the capacitor banks and shunt reactors are switched off, and '}the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study's results with the correction.
+      {' '}{whyUncorrected(before)}
+    </p>
+  )
+}
+
 export function CampusPsseSection({ name }: { name: string }) {
   const psse = useQuery({ queryKey: ['campus-psse', name], queryFn: () => campusApi.psse(name), retry: false })
   const guided = useUIStore(st => st.uiMode) === 'guided'
@@ -765,6 +844,7 @@ export function CampusPsseSection({ name }: { name: string }) {
           These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
+      {d.hours_note && <p data-testid="psse-hours-note" className="text-[12px] text-warn mb-2">{d.hours_note}</p>}
       {oldCases && (
         <p data-testid="psse-old-loads" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">{oldCases}</p>
       )}
@@ -773,11 +853,9 @@ export function CampusPsseSection({ name }: { name: string }) {
           A file of this run cannot be read, so a case may leave out capacitor banks and shunt reactors. Run the study again in the Grid study panel.
         </p>
       )}
-      {d.bundles.some(b => b.shunts === 'written' || b.shunts === 'none') && (
-        <p data-testid="psse-uncorrected" className="text-[12px] text-muted mb-2">
-          Each case holds its hour before reactive correction: {d.bundles.some(b => b.shunts === 'written') && 'the capacitor banks and shunt reactors are switched off, and '}the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study's results with the correction.
-        </p>
-      )}
+      <PsseReactive bundles={d.bundles} />
+      <PsseShortfall bundles={d.bundles} />
+      <PsseFilter bundles={d.bundles} />
       {sharedGap && (
         <p data-testid="psse-incomplete" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">{incompleteWords(d.bundles[0].incomplete, true)}</p>
       )}
@@ -910,6 +988,7 @@ export function CampusPowerFactorySection({ name }: { name: string }) {
           These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
+      {d.hours_note && <p data-testid="pf-hours-note" className="text-[12px] text-warn mb-2">{d.hours_note}</p>}
       <ul className="space-y-2">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`pf-bundle-${b.name}`} className="text-[12px]">
@@ -988,6 +1067,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
   // the "with measures" column is part one's recommendation, and some checks are not re-checked.
   const invested = r.compliance_invested != null
   const rows: ComplianceRow[] = r.compliance_invested ?? r.compliance
+  const noResult = rows.find(c => c.no_result)?.no_result
   // As is, the sizing judged every hour; the investment's own table solves the chosen ones.
   const everyHour = new Map(r.compliance.map(c => [c.check, c]))
   // What the grid code asks that no steady-state check here can show, each named once.
@@ -1009,6 +1089,11 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
               ?? "The campus file, the project or the app's own checks have changed since this run. Run the study again before using these numbers.")}
           {state.stale && state.grid_code_changed && ' '}
           {state.grid_code_changed && GRID_CODE_CHANGED}
+        </p>
+      )}
+      {r.not_calculated && (
+        <p data-testid="campus-not-calculated" role="status" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2">
+          {r.not_calculated}
         </p>
       )}
       {design && <CampusInvestmentSection state={state} />}
@@ -1036,8 +1121,10 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                 const w = c as InvestedComplianceRow
                 const now = everyHour.get(c.check) ?? c
                 const value = invested ? w.value_with_measures : c.value
-                const detail = invested
+                const whole = invested
                   ? (r.hours ? w.detail_with_measures?.replace(CHOSEN_HOURS, '') : w.detail_with_measures) : c.detail
+                // the same reason in every row: short here, whole once below the table
+                const detail = c.no_result ? whole?.replace(c.no_result, c.no_result_short ?? c.no_result) : whole
                 // the limit the displayed verdict used: the re-solved one when it was kept
                 const limit = invested ? (w.limit_with_measures ?? c.limit) : c.limit
                 const limitMin = invested ? (w.limit_min_with_measures ?? c.limit_min) : c.limit_min
@@ -1058,7 +1145,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                     <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} />
                       {invested && <HoursNote text={hoursText(w.hours_judged_with_measures, w.hours_failing_with_measures, w.hours_unsolved_with_measures, r.hours?.hours_total)} />}</td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
-                      {num(value, 3)} {c.unit} <span className="block text-muted">{at}</span>
+                      {value == null ? '—' : `${num(value, 3)} ${c.unit ?? ''}`} <span className="block text-muted">{at}</span>
                     </td>
                     <td data-testid={`compliance-limit-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums text-muted">
                     {/* a unitless row (the power factor) reads back from the CSV with a null unit */}
@@ -1067,7 +1154,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                       ? (limitMin < 0
                         ? `${bandEdge(limitMin)} to ${bandEdge(limitMax)} ${c.unit ?? ''}`
                         : `${num(limitMin, 3)}–${num(limitMax, 3)} ${c.unit ?? ''}`).trim()
-                      : limit == null ? 'no limit set' : `${num(limit, 3)} ${c.unit ?? ''}`.trim()}
+                      : limit == null ? (c.no_result && c.check === 'campus_voltage' || c.check.startsWith('switch_') ? '—' : 'no limit set') : `${num(limit, 3)} ${c.unit ?? ''}`.trim()}
                   </td>
                     <td className="align-top min-w-[16rem]">
                       <div>{c.links_note ? [c.links_note, c.as_drawn && `As drawn: ${c.as_drawn}`].filter(Boolean).join(' ') : detail}</div>
@@ -1087,6 +1174,9 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
             </tbody>
           </table>
         </TableScroll>
+        {noResult && (
+          <p data-testid="compliance-no-supply" className="text-[11px] text-muted mt-2">{noResult}</p>
+        )}
         {r.links_reason && rows.some(c => c.links_note) && (
           <p data-testid="compliance-links-reason" className="text-[12px] mt-2">{sentence(r.links_reason)}</p>
         )}
@@ -1130,8 +1220,13 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
 
       {grid && <CampusDipsRestartSection dips={r.dips_restart} dc={isDc} />}
 
-      {grid && <CampusPsseSection name={name} />}
-      {grid && <CampusPowerFactorySection name={name} />}
+      {grid && r.not_calculated && (
+        <PageSection title="PSS/E and PowerFactory cases">
+          <p data-testid="campus-cases-closed" className="text-[12px] text-muted">{NOT_CALCULATED}</p>
+        </PageSection>
+      )}
+      {grid && !r.not_calculated && <CampusPsseSection name={name} />}
+      {grid && !r.not_calculated && <CampusPowerFactorySection name={name} />}
 
       {design && <>
       <PageSection panelSection="electrical_design" title="Transformers" hint="worst hour, intact and N-1, with the design margin">
@@ -1196,6 +1291,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                 <th className="font-normal pr-3">Period</th><th className="font-normal pr-3">Bus</th>
                 <th className="font-normal pr-3">kV</th><th className="font-normal pr-3">Ik'' max</th>
                 <th className="font-normal pr-3">ip</th><th className="font-normal pr-3">Ik'' min</th>
+                <th className="font-normal pr-3" title="Voltage factors of IEC 60909-0:2016. Voltage tolerance at low voltage: 10 % (assumed). Taken from published descriptions of the standard, not from its text.">Ik'' min, hot cables</th>
                 <th className="font-normal pr-3">Rating</th><th className="font-normal">Verdict</th>
               </tr>
             </thead>
@@ -1204,18 +1300,35 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                 <tr key={`${f.bus}-${f.period}`} data-testid={`fault-${f.bus}-${f.period}`} className="border-t border-border">
                   <td className="py-1 pr-3">{f.period}</td><td className="pr-3">{f.bus}</td>
                   <td className="pr-3 tabular-nums">{num(f.vn_kv)}</td>
-                  <td className="pr-3 tabular-nums">{num(f.ikss_max_ka)} kA</td>
-                  <td className="pr-3 tabular-nums">{num(f.ip_max_ka)} kA</td>
-                  <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
+                  <td className="pr-3 tabular-nums">
+                    {f.position != null && f.ikss_max_ka == null ? 'No supply' : `${num(f.ikss_max_ka)} kA`}
+                    {f.position && <span className="block text-[11px] text-muted">Highest {f.position}</span>}
+                  </td>
+                  <td className="pr-3 tabular-nums">{numU(f.ip_max_ka, 'kA')}</td>
+                  <td className="pr-3 tabular-nums">{numU(f.ikss_min_ka, 'kA')}</td>
+                  <td className={`pr-3 ${f.ikss_min_end_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.ikss_min_end_ka == null ? 'Not calculated' : `${num(f.ikss_min_end_ka)} kA`}</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
-                  <td>{f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
+                  <td>{f.adequate == null && f.position != null && f.rated_ka != null
+                    ? <><Tag tone="neutral">not checked</Tag><span className="block text-[11px] text-muted">{f.detail}</span></>
+                    : f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
                     : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </TableScroll>
-        <SwitchgearRatingTable shown={schedule} />
+        {r.short_circuit.length > 0 && (
+          <p className="text-[11px] text-muted mt-1" data-testid="fault-minima-note">
+            {r.short_circuit.every(f => f.ikss_min_end_ka === null)
+              ? "Ik'' min has the cables at 90 °C. The minimum with hot cables is not calculated for a campus with switches."
+              : r.short_circuit.every(f => f.ikss_min_end_ka == null)
+              ? "This run is from before the change: its Ik'' min has the cables at 80 °C. Run the campus study again to get both minima."
+              : "Ik'' min has the cables at 90 °C, for figures of normal operation. The minimum with hot cables has them as hot as a fault of 1 s leaves them, copper assumed. Relays are judged with hot cables, each with its own clearing time."}
+          </p>
+        )}
+        {r.not_calculated ? (
+          <p data-testid="switchgear-closed" className="text-[12px] text-muted mt-3">Switchgear rating to buy. {NOT_CALCULATED}</p>
+        ) : <SwitchgearRatingTable shown={schedule} />}
       </PageSection>
 
       <PageSection title="Critical hours" count={r.selection.length} hint="selected per investment period">

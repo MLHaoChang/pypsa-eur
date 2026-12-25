@@ -167,6 +167,20 @@ def _diagnose_infeasibility(network, config, log_queue,
     except Exception:
         pass
 
+    # 2a) Assets whose own years put them in no investment period: the plan has to do without them (E1-47).
+    try:
+        from services.period_utils import assumed_life, left_out
+
+        out = left_out(n, years=assumed_life(n, config)) if getattr(config, "multi_investment_periods", False) else []
+        if out:
+            more = f" and {len(out) - 5} more" if len(out) > 5 else ""
+            emit(f"[INFEASIBLE]   • Not in service in any investment period, by their build year and lifetime: "
+                 f"{', '.join(a['name'] for a in out[:5])}{more}. If the plan needs one of them, change its build "
+                 "year or lifetime.")
+            hints += 1
+    except Exception:
+        pass
+
     # 2b) The firm-capacity standard, when one was enforced. Without this the
     #     user of a PRM-infeasible run gets "check binding capacity bounds,
     #     ramp limits, or a too-tight global constraint" — three wrong places
@@ -198,7 +212,7 @@ def _diagnose_infeasibility(network, config, log_queue,
                     "can meet that standard — raise a p_nom_max, add "
                     "candidate capacity, or lower the margin."
                 )
-                if text := not_counted_text(margin_targets, str(P)):
+                if text := not_counted_text(margin_targets, str(P), unreached=True):
                     emit(f"[INFEASIBLE]     {text}")
     except Exception:
         pass

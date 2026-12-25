@@ -523,7 +523,10 @@ def test_the_sizing_check_without_a_run_is_the_closed_form_exactly(monkeypatch):
     env = P.dynamic_envelope(_spec())
     closed = floors_from_envelope(env, RAMP)
     n = _network()
-    n.add("Store", "fast", bus="ac")
+    n.add("Bus", "dc")
+    n.add("Store", "fast", bus="dc", e_nom_extendable=True)
+    n.add("Link", "fast charger", bus0="ac", bus1="dc", p_nom_extendable=True)
+    n.stores["charger"] = "fast charger"
     n.stores["smoothing_tier"] = 1.0
     sizes = {"p_sm": 0.0, "e_sm": 0.0}
 

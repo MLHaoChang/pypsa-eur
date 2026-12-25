@@ -657,20 +657,18 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
     """
     Per hour ``(P[C_h < x_h], E[max(x_h − C_h, 0)])`` for the fleet
     ``units``, once per threshold array in ``xs`` — the COPT surface's own
-    recipe (``copt._screen_block``): split the fleet, net the units beyond
-    ``K_EXACT`` at expectation and the rate-zero profiled ones at full
-    availability, convolve the two-state units, mix the profiled ones
-    exactly. Units with a per-period capacity series are evaluated block by
+    recipe (``copt._screen_block``): split the fleet, net the rate-zero
+    profiled units at full availability, convolve the two-state units, mix
+    the profiled ones per hour. Units with a per-period capacity series are evaluated block by
     block at their constant block capacity, as ``screening_analysis`` does.
     The split and the table depend on the fleet only, so they are built
     ONCE per block and every threshold is read off them.
     """
-    from services.adequacy.activity import block_capacity
     from services.adequacy.copt import (
+        block_fleet,
         build_copt,
         deterministic_output,
-        mixture_hourly,
-        netted_expectation,
+        mixture_surfaces,
         split_fleet,
     )
 
@@ -684,24 +682,14 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
     out = [(np.zeros(H, dtype=np.float64), np.zeros(H, dtype=np.float64))
            for _ in xs]
     for _label, start, end in blocks:
-        block_units = []
-        for u in units:
-            cs = getattr(u, "capacity_series", None)
-            cap = block_capacity(u.capacity_mw, cs, start, end)
-            if cap <= 0.0:
-                continue
-            prof = (None if u.profile is None
-                    else np.asarray(u.profile, dtype=np.float64)[start:end])
-            block_units.append(dataclasses.replace(
-                u, capacity_mw=cap, capacity_series=None, profile=prof))
         hb = end - start
-        split = split_fleet(block_units)
-        shift = (netted_expectation(split.netted, hb)
-                 + deterministic_output(split.deterministic, hb))
+        split = split_fleet(block_fleet(units, start, end))
+        shift = deterministic_output(split.deterministic, hb)
         dist = build_copt(list(split.table))
-        for x, (lolp, es) in zip(xs, out):
-            lolp[start:end], es[start:end] = mixture_hourly(
-                dist, x[start:end] - shift, split.mixed)
+        read = mixture_surfaces(
+            dist, [x[start:end] - shift for x in xs], split.mixed)
+        for (chance, short), (lolp, es) in zip(read, out):
+            lolp[start:end], es[start:end] = chance, short
     return out
 
 
@@ -790,7 +778,7 @@ def exact_import_metrics(z: ZonalInputs, *,
     MW on integer data). With no hub or grid storage this equals the MC's
     expected LOLE / EUE (pinned against a 4000-draw MC).
     """
-    from services.adequacy.copt import _availability_mw
+    from services.adequacy.copt import _availability_mw, unit_levels
 
     hub = z.hub
     H = hub.residual.size
@@ -820,7 +808,8 @@ def exact_import_metrics(z: ZonalInputs, *,
         off_step(firm) or any(off_step(v) for _q, v in links)
         or (a.grid is not None and (
             off_step(a.grid.residual)
-            or any(off_step(_availability_mw(u, H)) for u in a.grid.units)
+            or any(off_step(_availability_mw(u, H) * part)
+                   for u in a.grid.units for part, _p in unit_levels(u))
             or not np.isin(a.delivery_ratio, (0.0, 1.0)).all()))
         for a, firm, links, _omax in specs)
 

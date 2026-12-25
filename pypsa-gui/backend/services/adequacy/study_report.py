@@ -41,9 +41,8 @@ from services.adequacy.scope_statements import statement_texts, warning_texts
 # prompt that a future edit can quietly drop.
 _SECTION_CAVEATS: dict[str, str] = {
     "copt": (
-        "screening only: an outage table, no storage, grid held to its "
-        "marked link, no other limits, no LP solve. NOT "
-        "comparable to a statutory standard"
+        "screening only: an outage table, no storage, and of all grid limits "
+        "only that of the marked link. Not comparable to a statutory standard"
     ),
     "adequacy": (
         "engine 'lp_proxy': a deterministic LP proxy for the enforced target, "
@@ -290,6 +289,11 @@ def _disclosures(sections: list[dict]) -> list[str]:
             note = _mc_disclosure(section["payload"])
             if note:
                 out.append(note.capitalize() + ".")
+            # dc-expert 02: the run measured another solve than the COPT section's, or did not say which.
+            if section["payload"].get("solve_note"):
+                out.append(section["payload"]["solve_note"])
+            elif section["payload"].get("left_out"):
+                out.append(section["payload"]["left_out"]["text"])
         if section["id"] == "copt" and section["status"] == "ok":
             # Its fixed sentence above already says no storage and no limits.
             said = statement_texts(section["payload"].get("scope"), but=("no_limits", "storage"))

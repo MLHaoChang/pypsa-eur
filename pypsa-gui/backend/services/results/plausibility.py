@@ -12,7 +12,7 @@ from numbers import Real
 
 from services.adequacy.energization import energization_mw, energized_links
 from services.adequacy.metrics import DEFAULT_SHED_THRESHOLD_MW
-from services.period_utils import snapshot_weights
+from services.period_utils import assumed_life, in_service, snapshot_weights
 
 RULE_IDS = (
     "lost_load",
@@ -40,6 +40,17 @@ def _groups(n):
             for p in n.snapshots.get_level_values(0).unique()
         ]
     return [(None, n.snapshots)]
+
+
+def _stands(n, table):
+    """``{period: which rows are in service in it}``, with ``_groups``' period names."""
+    if not isinstance(n.snapshots, pd.MultiIndex) or "build_year" not in table.columns:
+        return {str(p): {} for p, _ in _groups(n)}
+    periods = n.snapshots.get_level_values(0).unique()
+    return {
+        str(p): in_service(table, int(p), int(min(periods)), assumed_life(n))
+        for p in periods
+    }
 
 
 def _valid(frame):
@@ -267,6 +278,7 @@ def _branches(n, source, schedule_known=False):
     if source != "lopf":
         return [], ["No labelled LOPF results; AC PF apparent power is not covered."]
     for table, dynamic in ((n.lines, n.lines_t), (n.transformers, n.transformers_t)):
+        stands = _stands(n, table)
         for name, row in table.iterrows():
             rating = (
                 row.get("s_nom_opt")
@@ -274,9 +286,7 @@ def _branches(n, source, schedule_known=False):
                 else row.get("s_nom")
             )
             for period, sns in _groups(n):
-                if period is not None and not row.get("build_year", 0) <= int(
-                    period
-                ) < row.get("build_year", 0) + row.get("lifetime", np.inf):
+                if period is not None and not stands[period].get(name, True):
                     missing.append(
                         f"{name}, period {period}: outside build year/lifetime."
                     )
@@ -376,13 +386,12 @@ def _links(n, findings, missing, schedule_known):
         }
         for period, sns in _groups(n)
     }
+    stands = _stands(n, n.links)
     for name, row in n.links.iterrows():
         extendable = row.get("p_nom_extendable")
         rating = row.get("p_nom_opt") if extendable else row.get("p_nom")
         for period, sns in _groups(n):
-            if period is not None and not row.get("build_year", 0) <= int(
-                period
-            ) < row.get("build_year", 0) + row.get("lifetime", np.inf):
+            if period is not None and not stands[period].get(name, True):
                 missing.append(f"{name}, period {period}: outside build year/lifetime.")
                 continue
             schedule = None

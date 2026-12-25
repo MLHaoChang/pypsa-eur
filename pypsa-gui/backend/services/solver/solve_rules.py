@@ -83,13 +83,15 @@ def _n1_with_stages(n, cfg) -> bool:
 
 def _a_period_sizes_nothing(n) -> bool:
     """Whether a period has no asset to size that comes into service in it: the ones before it are fixed by then."""
+    from services.period_utils import active_assets
+
     sizing: set = set()
     for name in ("Generator", "Link", "Line", "Transformer", "StorageUnit", "Store"):
         c = n.c[name]
         if not len(c.extendables):
             continue
         in_service = pd.DataFrame(
-            {p: c.get_active_assets(p) for p in n.investment_periods}
+            {p: active_assets(n, name, p) for p in n.investment_periods}
         ).loc[c.extendables]
         sizing |= set(in_service[in_service.any(axis=1)].idxmax(axis=1))
     return bool(set(n.investment_periods) - sizing)
@@ -171,6 +173,17 @@ def _converter_period_weights(n, cfg) -> bool:
     )
 
 
+def _build_years(n, cfg) -> bool:
+    """E1-47, E1-49: a staged solve put an asset that is in service in no period into the first one, and ran one without
+    a build year past its lifetime, or one without a lifetime past the years its cost was worked out over."""
+    from services.period_utils import assumed_life, solved_otherwise
+
+    if not getattr(cfg, "multi_investment_periods", False):
+        return False
+    periods = getattr(cfg, "investment_periods", None) or None
+    return solved_otherwise(n, periods, assumed_life(n, cfg))
+
+
 def _shut_branch_opens_its_ring(n, cfg) -> bool:
     """E1-41: a line or transformer that can carry nothing in an hour kept its ring closed, and the others with
     it. The load flow after the solve let power through one that is not in a ring too."""
@@ -247,6 +260,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
+    "build_years": (1, _build_years),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),

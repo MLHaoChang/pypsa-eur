@@ -1,6 +1,7 @@
 // DC chain 72 (Expert, Step 4): the project's common-cause groups, which the
 // FMECA and the adequacy Monte Carlo read (GET/PUT /results/fmeca/common_cause).
 // A save states the version it was made against; a 409 asks for a reload.
+import { noDiagramWords } from './diagramRefusal'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
@@ -35,8 +36,7 @@ export const CC_REPLACEABLE = new Set(['cc_sidecar_unreadable', 'cc_sidecar_sche
 export const CC_NOT_FIXABLE_HERE = new Set(['cc_lock_unsafe', 'cc_no_project_folder'])
 export const CC_DIAGRAM = new Set(['cc_no_diagram', 'cc_diagram_invalid'])
 // UX (51) 8: no control here marks the bus, so the words say where it is done.
-export const NO_DIAGRAM_WORDS =
-  'Groups need the diagram, and the diagram needs exactly one critical bus. Select the bus on the map and tick “Critical bus” in its properties.'
+export const NO_DIAGRAM_WORDS = 'Groups need the diagram.'
 // review-ux: a link is marked “›”.
 export const CC_LINK_LABEL = 'Common-cause groups ›'
 export const STALE_WORDS = 'The groups changed since you opened them. Reload shows them and drops your unsaved changes.'
@@ -146,7 +146,7 @@ export default function CommonCauseSection() {
   if (q.isLoading) body = <SkeletonLines what="the groups" testId="cc-loading" />
   else if (refusal && CC_DIAGRAM.has(refusal.kind)) {
     body = <ResultState state="not_applicable"
-      reason={refusal.kind === 'cc_no_diagram' ? NO_DIAGRAM_WORDS : refusal.message} />
+      reason={refusal.kind === 'cc_no_diagram' ? `${NO_DIAGRAM_WORDS} ${noDiagramWords(q.error)}` : refusal.message} />
   } else if (refusal && !CC_REPLACEABLE.has(refusal.kind)) {
     // A folder refusal (lock link, no folder): the message names it; nothing here clears it.
     body = <p role="alert" className="text-[10.5px]" data-testid="cc-refused">{refusal.message}</p>
@@ -171,7 +171,7 @@ export default function CommonCauseSection() {
         {problem && <p role="alert" className="mt-1 text-danger">{problem}</p>}
       </div>)
   } else if (isAxiosError(q.error) && q.error.response?.status === 422) {
-    body = <ResultState state="not_applicable" reason={NO_DIAGRAM_WORDS} />
+    body = <ResultState state="not_applicable" reason={`${NO_DIAGRAM_WORDS} ${noDiagramWords(q.error)}`} />
   } else if (q.error || !q.data) {
     body = <ResultState state={failedReadState(q.error)} reason="The groups could not be read. Try again in a moment." />
   } else {

@@ -16,6 +16,7 @@ import math
 
 from services.asset_schema.access import upfront_parts
 from services.asset_schema.derive import number
+from services.period_utils import assumed_life, life_is_assumed
 
 #: Component -> (static frame, size) of every sizing decision that costs money. Same as `vintage_service`.
 CAPACITY_ATTRS = (
@@ -258,10 +259,10 @@ def outside_the_periods(n, cfg) -> list[str]:
         row = getattr(n, _FRAMES[comp]).loc[name]
         life = number(row.get("lifetime"))
         if life is None or not math.isfinite(life):
-            # The solve fills it only beside an upfront cost (`fill_periodized_cost_defaults`).
-            typed = number(row.get("overnight_cost")) is not None
-            life = float(cfg.default_lifetime) if typed else math.inf
-        # In no period at all: the solve moves it to the first one (`apply_modelling_assumptions`).
+            assumes = life_is_assumed(getattr(n, _FRAMES[comp]).loc[[name]]).iloc[0]
+            life = assumed_life(n, cfg) if assumes else math.inf
+        # In no period at all: without a build year it counts from the first one, whose budget covers it; with one
+        # it takes no part (`period_utils.assume_build_years`, `left_out`).
         if any((year or 0) <= p < (year or 0) + life for p in periods):
             out.append(_dated(comp, name, year))
     return out

@@ -1,4 +1,5 @@
-"""The campus PSS/E handoff, I8 PSS/E path (plan 2026-10-07-campus-island-operation).
+"""
+The campus PSS/E handoff, I8 PSS/E path (plan 2026-10-07-campus-island-operation).
 
 Oracles:
 * identity: every .dyr record and every gfm_models.csv row attaches to a
@@ -250,9 +251,11 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: DC 47 issue 83 (the PSS/E pack states each genset's ZX) re-recorded manifest.json
 #: (recomputed with DC 50 PR-1 merged), psse_v35/README.md and psse_v35/manifest.json;
 #: every .raw and .dyr is unchanged, since this genset's X''d is the 0.15 pu written before.
+#: The hour after its reactive correction: README.md, manifest.json, psse_v35/README.md and psse_v35/manifest.json
+#: say that this case is before it; every .raw and .dyr is unchanged.
 MASTER_SHA256 = {
     "model_assignment.csv": "20be58bd618fea0e66da8f419bf7d33cfa8a5fc197796f078433e248ba7fb829",
-    "README.md": "ae0f74ae6eca81c119bfc8d4aab857632ba39ed094769cb509ee0ed90e2263c4",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
+    "README.md": "2ee98300c5436c4e10aacae29aab3461efeb313d9d64c74541ccad75c9644849",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
     "TEST_HUB_h18.dyr": "bcb922af747ce3d9831b314c6fb48ee390c71919ba3d5b3f206c28a89b5decd2",
     "TEST_HUB_h18.raw": "e326b91847fc5ff6f943f6ccf7529ed9bf1e18a4b262b41619444047aef06ef7",
     "emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",  # DC 10: the converter control note; GC-14: README's source-impedance line states the c bracket; GC-14 follow-up: its basis is IEC 60909-0 Table 1; DC 50 PR-1: the network files
@@ -270,17 +273,17 @@ MASTER_SHA256 = {
     "emt/filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
     "emt/gensets.csv": "c3f9f15688f2c0b527af561171aacf8ef9b2732dde1debddcb84554441a6bb8e",
     "emt/insulation.csv": "28545e4d1ba616b621789a96554cdf91a8d23e555a4dbb6134665d9b47a3e940",
-    "emt/manifest.json": "998e6b57a029815a543a510393c3fb508a97e24dc130122f4c002b458f136aeb",  # DC 10: lists converter_controls.csv; GC-27: EMT pack_version 2 (data_hash unchanged); DC 50 PR-1: the network files
+    "emt/manifest.json": "0932e5fdb4c8f4378539cc235bf7f2fa6bea4647b31245fbd14dd0e70cc0f8ed",  # DC 10: lists converter_controls.csv; GC-27: EMT pack_version 2 (data_hash unchanged); DC 50 PR-1: the network files
     "emt/plant_units.csv": "6b419a3a3a03dd4179da259cb635987dce13ae850f95e0d2335aad2d5e0da542",
     "emt/protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
     "emt/thevenin_set.csv": "f6cde30356a138b0b6edeb34de8b9bbfb02fbfaef349f2a43017c0c9e19792d5",  # GC-14: c column, |Z| = c·Un²/Sk, C_NOTE; follow-up: IEC 60909-0 Table 1 basis
-    "emt/thevenin_set.json": "533a775cc47d37c4a7b213bf529360609045ec2333bb8492d854711b3857a8d2",  # GC-14: c per row, |Z| = c·Un²/Sk, C_NOTE; follow-up: IEC 60909-0 Table 1 basis
-    "emt/thevenin_stages.csv": "bf2bef4209441e202a650c3cbf0c6fb890be191746d2f94007fe645aef3c1365",
+    "emt/thevenin_set.json": "24ce7281cd71ec1a2b905b631876ec549a111c5c6263ae413e0aae004ea5fbc7",  # GC-14: c per row, |Z| = c·Un²/Sk, C_NOTE; follow-up: IEC 60909-0 Table 1 basis
+    "emt/thevenin_stages.csv": "170265815ae0d94a361463a39e801ff09fe342cdf936121bc0fbbe064a2ea39c",
     "emt/to_be_supplied.csv": "b79b25074b2bfb1082311371df8e452bc3830cd21c5cda67289b3c43621784d2",  # DC 50 PR-1: the network files
     "emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "manifest.json": "f0f405d24f3887d2972a2975527c5e479a2424e97334de618cb48b88380852a3",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
-    "psse_v35/README.md": "5e0dbf1190a49e6cbd7682bd7bcc74e8806de0057281487da4452e96dec8a078",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
+    "manifest.json": "09d7da43a2b3bcfa6cb8f32697af89fcb868b93c15c9d340173cf4a42b6e8ebe",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files; DC 50 PR-1: the network files
+    "psse_v35/README.md": "d99169a9996b87765f214f066ebccb7a7addfd8c359df8c23f7cbc4fc9094a77",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
     "psse_v35/TEST_HUB_h18.con": "e646da8c52d6c573434fc702d8af4f5f03c3dba47b2430bffab220d1d8302d63",
     "psse_v35/TEST_HUB_h18.conmap.csv": "4d343381be2bcda347d5fd9044ab9e6da9eb2f229a231eda4e39b1659df3d257",
     "psse_v35/TEST_HUB_h18.dyr": "034372b8b55df6846798a8796c1e91b990a41bdd4527f5442aa327bc1d88aa37",
@@ -288,7 +291,7 @@ MASTER_SHA256 = {
     "psse_v35/TEST_HUB_h18.raw": "f0a2da11ff28cb02890c6c905c43a84978e92908c5479563a980aa142487acd0",
     "psse_v35/TEST_HUB_h18.seq": "4a2e6414ffe78e19b299e7490bfe2dbc2516e2b4d3be86e65a596f425bea547d",
     "psse_v35/TEST_HUB_h18.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
-    "psse_v35/manifest.json": "b1154e0ba7faccbdc20ce87b3c23cf73d8d0d1b3ecc32bc7920d7e08bbcc10ec",
+    "psse_v35/manifest.json": "58d7243aff465fa484fb9c9ac1aefb346801ac39b9d43be6845e517f26bd701e",
 }
 
 #: One psspy script per case of the default test battery (GC-04), by name.
@@ -397,8 +400,11 @@ def test_a_bundle_given_the_plant_and_model_set_writes_repca1_scripts_and_the_ci
 
 
 def test_the_bundles_pack_manifest_is_the_one_write_psse_pack_writes(tmp_path):
-    """The writer -> bundle contract: the same plant and model set given to
-    ``write_psse_pack`` directly yield the same manifest."""
+    """
+    The writer -> bundle contract: the same plant and model set given to
+    ``write_psse_pack`` directly yield the same manifest.
+    """
+    from gridspine.handoff.hour_reactive import HourReactive, reactive_manifest
     from gridspine.handoff.psse_pack import write_psse_pack
     from tests.gridspine.test_psse_pack import _hour_campus
 
@@ -406,7 +412,7 @@ def test_the_bundles_pack_manifest_is_the_one_write_psse_pack_writes(tmp_path):
     b = _wired(tmp_path / "bundle")
     hc, case, lines, grid = _hour_campus(tmp_path / "direct")
     direct = write_psse_pack(tmp_path / "pack", hc, case, lines, grid, plant=plant, model_set=ms,
-                             variant="aggregated")
+                             variant="aggregated", reactive=reactive_manifest("h18", HourReactive()))
     assert json.loads(read(b, "manifest.json"))["psse_pack"] == direct
 
 

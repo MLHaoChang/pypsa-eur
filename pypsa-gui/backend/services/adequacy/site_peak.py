@@ -57,6 +57,7 @@ import numpy as np
 import pandas as pd
 
 from services.adequacy.demand import loads_in_service, loads_off
+from services.period_utils import assumed_life, life_is_assumed
 
 
 def import_links(n) -> list[str]:
@@ -204,14 +205,23 @@ def firm_genset_mw(n, island: dict | None, tier: str | None = None, *, period=No
     return best if best else (0.0, "the network has no snapshots")
 
 
-def in_service(df, name: str, year: int | None) -> bool:
-    """A component in service in ``year`` by its build year and lifetime (a
-    build year of 0 is always in service; no year: always)."""
+def in_service(df, name: str, year: int | None, first: int | None, assumed_years: float) -> bool:
+    """A component in service in ``year`` by its build year and lifetime (no
+    year: always). One without a build year is in service before the plan too,
+    and its life counts from ``first``, the plan's first period; without a plan
+    it is always in service. In a plan, one with an upfront cost and no lifetime
+    ends after ``assumed_years`` (`period_utils.assumed_life`), as in the solve."""
     if year is None:
         return True
     built = float(df.at[name, "build_year"]) if "build_year" in df.columns else 0.0
     life = float(df.at[name, "lifetime"]) if "lifetime" in df.columns else float("inf")
-    return built <= 0 or built <= year < built + life
+    if not life > 0:
+        life = float("inf")                     # none entered
+    if first is not None and life_is_assumed(df.loc[[name]]).iloc[0]:
+        life = assumed_years
+    if not built > 0:
+        return first is None or year < first + life
+    return built <= year < built + life
 
 
 def _storages(n) -> dict:
@@ -255,9 +265,10 @@ def committed_storage(n, names, year: int | None = None) -> tuple[list[str], lis
     fixed with a rating; unsized is extendable, sized by the run, which
     counts 0 as an extendable genset does."""
     entries = _storages(n)
+    first, assumed = min(n.investment_periods, default=None), assumed_life(n)
 
     def in_use(e) -> bool:   # a missing ``active`` column means active
-        return all(in_service(df, row, year) and ("active" not in df.columns or bool(df.at[row, "active"]))
+        return all(in_service(df, row, year, first, assumed) and ("active" not in df.columns or bool(df.at[row, "active"]))
                    for df, row in _rows(n, e))
 
     live = [u for u in names if u in entries and in_use(entries[u])]

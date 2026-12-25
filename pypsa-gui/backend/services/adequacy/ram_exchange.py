@@ -252,6 +252,11 @@ def _rows(floor: Mapping, derates: Mapping, run: str) -> list[dict]:
                 "run": run,
             }
         )
+        if floor.get("periods"):  # each period's own (E4-57)
+            rows[0]["by_period"] = [
+                {"period": r["period"], "value": r["cover_mw"], "k": r["k"]}
+                for r in floor["periods"]
+            ]
     for g, d in derates.items():
         rows.append(
             {

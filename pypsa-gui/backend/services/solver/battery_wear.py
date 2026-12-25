@@ -27,6 +27,8 @@ import math
 
 import pandas as pd
 
+from services.period_utils import active_assets
+
 from services.finance.degradation import (
     GENERIC_LFP,
     DegradationParams,
@@ -204,7 +206,7 @@ def add_rows(n, snapshots, cfg, emit=lambda msg: None) -> int:
         active = (
             units["active"].astype(bool)
             if p is None or not getattr(n, "_multi_invest", 0)
-            else n.get_active_assets("StorageUnit", p)
+            else active_assets(n, "StorageUnit", p)
         )
         keys += [(name, p) for name in found if bool(active[name])]
     if not keys:
@@ -447,7 +449,7 @@ def _read(n, record) -> list[dict]:
                 else n.snapshots.get_level_values(0).astype(str) == key
             )
             h = hours[mask]
-            if multi and not bool(n.get_active_assets("StorageUnit", int(key))[name]):
+            if multi and not bool(active_assets(n, "StorageUnit", int(key))[name]):
                 continue
             use = float((dis[mask] * h).sum() * HOURS_PER_YEAR / h.sum())
             cost = max(0.0, *(a * size + b * use for a, b in info["lines"]))

@@ -32,7 +32,7 @@ from models.finance import (
 from services.finance import irr_note
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.debt import CFADS_DEFINITION
-from services.finance.tax_layers import write_off_words
+from services.finance.tax_layers import write_off_notes
 
 NOT_ESTABLISHED = "not_established"
 _FORMULA_LEADS = ("=", "+", "-", "@", "\t", "\r")
@@ -157,7 +157,44 @@ def _currency_year(payload: dict) -> Any:
     return "not stated" if v is None else v
 
 
-def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) -> bytes:
+#: A `changed` part of the staleness block in the page's words (`stalePartLabel` in `financeModel.ts`; a test
+#: holds the two equal). A part not listed reads as its name with spaces, as there.
+STALE_PART_WORDS = {
+    "finance": "the finance inputs",
+    "value_flows": "the value flows",
+    "commercial": "the commercial terms",
+    "solver_config": "the solver settings",
+    "dispatch": "the dispatch",
+    "packs": "the tax pack",
+    "energization": "the connection's stages",
+    "degradation": "the battery's degradation curve",
+    "extra_assets": "the grid checks' equipment",
+    "run_source": "the run it reads",
+    "owner_assets": "the owner assets' investment columns",
+    "case_rules": "how the app works out this case",
+    "solve_rules": "how the app solves this project",
+}
+
+
+def _freshness(state: dict) -> str:
+    """The case's `investment_case_runner.staleness` in words."""
+    if not state.get("stale"):
+        return "Up to date with the project's inputs when exported"
+    if state.get("current_hash") is None:
+        return ("It could not be checked whether this case still fits the project. "
+                "Run the investment case again.")
+    changed = [STALE_PART_WORDS.get(k, k.replace("_", " ")) for k in state.get("changed") or []]
+    listed = " and ".join(filter(None, [", ".join(changed[:-1]), *changed[-1:]]))
+    cause = f"{listed} changed after this case ran" if changed else "the case no longer fits the project"
+    # The case alone would read the same old plan again.
+    again = ("Run the solve again, then the investment case." if "solve_rules" in (state.get("changed") or [])
+             else "Run the investment case again.")
+    return f"Out of date: {cause}. The figures in this file are the earlier run's. {again}"
+
+
+def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
+                   state: dict | None = None) -> bytes:
+    """The report as .xlsx bytes; `state`, its staleness, is said on the About sheet."""
     from openpyxl import Workbook
 
     wb = Workbook()
@@ -171,6 +208,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
         ["Reference design", report.reference_design_id],
         ["Assumptions hash", report.assumptions_hash],
         ["Generated at", datetime.now(timezone.utc).isoformat(timespec="seconds")],
+        *([["Results", _freshness(state)]] if state else []),
         ["CFADS", CFADS_DEFINITION],
         ["Shed cost", "excluded (an opportunity cost on both sides, disclosed)"
          if report.excludes_shed_cost else "included"],
@@ -213,7 +251,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
     # A flag matches its key alone or with a `:<value>` suffix (counterfactual_shed_at_voll:<MWh>).
     _rows(summary, [["Caveat", text] for f, text in BASELINE_CAVEATS
                     if any(x == f or x.startswith(f + ":") for x in flags)]
-          + [["Caveat", words] for words in map(write_off_words, sorted(flags)) if words]
+          + [["Caveat", words] for words in write_off_notes(sorted(flags))]
           + [["Caveat", f"{irr_note.NAMES[series]}: {text}"]
              for series, text in irr_note.stored_notes(project_payload).items()],
           summary.max_row + 1)

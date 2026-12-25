@@ -83,6 +83,9 @@ ISSUE_TITLES: dict[str, str] = {
     "multi_period_no_periods": "Multi-period planning on, but no periods defined",
     "asset_unbuildable_period": "Asset is built after the last investment period",
     "asset_retired_before_periods": "Asset retires before the first investment period",
+    "asset_between_periods": "Asset is in service in no investment period",
+    "asset_lifetime_assumed": "No lifetime entered: the default lifetime is used",
+    "asset_build_year_assumed": "No build year entered: the first period is used",
 
     # Myopic foresight
     "myopic_requires_multi_period": "Myopic foresight needs multi-period planning",
@@ -181,7 +184,8 @@ ISSUE_TITLES: dict[str, str] = {
     "commercial.meter_bypass": "Power can bypass the commercial meter",
     "commercial.ppa_basis_risk": "PPA settles against a different price than export",
     "commercial.ppa_dispatch_not_contract_optimal": "PPA keeps paying when the plant curtails",
-    "commercial.ppa_export_double_count": "PPA output may be sold twice",
+    "commercial.ppa_export_double_count": "PPA output also earns the export price",
+    "commercial.ppa_uncontracted_output_free": "Part of the plant's output has no price",
     "commercial.preflight_incomplete": "Some commercial checks could not run",
     "commercial.sleeved_commodity_double_count": "Sleeved PPA energy may be charged twice",
     "commercial.tariff_out_of_validity": "Run falls outside the tariff's valid dates",

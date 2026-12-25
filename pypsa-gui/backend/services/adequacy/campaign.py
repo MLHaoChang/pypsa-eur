@@ -290,6 +290,10 @@ def record(study: str, solves: int, *,
             "network_revision": network_revision,
             **study_rules.mark(),
         })
+        # dc-expert 02: the solve the study measured, as its record names it, for `edited_since`.
+        source = (ctx.solver_state.get(study) or {}).get("solve_source")
+        if source is not None:
+            active.entries[-1]["solve_source"] = source
         return _snapshot(active, ctx)
 
 

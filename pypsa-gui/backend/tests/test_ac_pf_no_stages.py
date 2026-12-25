@@ -181,6 +181,10 @@ READS_FOR_GRIDSPINE = {
         "services/campus_electrical_service.py",
         "_read_site_demands",
     ): "the demands as entered, no flow",
+    (
+        "services/campus_electrical_service.py",
+        "_read_pf_on_loads",
+    ): "the names and power factors of the loads, no flow",
     ("services/campus_island_cuts.py", "get_cuts"): _CAMPUS,
 }
 
@@ -441,12 +445,14 @@ def test_a_stored_flow_leaves_no_figure_of_a_project_that_is_not_open(
     from fastapi import HTTPException
 
     from services.campus_electrical_service import _job_network
-    from services.gridspine_service import _require_solved_network
+    from services.gridspine_service import StudyConfig, _require_solved_source
 
     row, saved = project_row(name), project_storage_dir(name) / "network.nc"
     for ask in (
         lambda: _job_network(row, None),
-        lambda: _require_solved_network(saved, row),
+        lambda: _require_solved_source(
+            StudyConfig(outdir=str(saved.parent), from_network=str(saved)), name
+        ),
     ):
         if beside:
             ask()
@@ -495,3 +501,9 @@ def test_one_period_in_which_everything_stands_has_a_flow(way):
     )
     early.lines.loc["new", "active"] = False
     assert _run(early, multi_investment_periods=True, **way)[0][0] == "ok"
+
+
+def test_a_line_without_a_year_stands_in_the_one_period():
+    n = _one_period(2040)
+    n.lines.loc["old", ["build_year", "lifetime"]] = [0, 25.0]
+    assert _run(n, multi_investment_periods=True, mode="pf")[0][0] == "ok"
