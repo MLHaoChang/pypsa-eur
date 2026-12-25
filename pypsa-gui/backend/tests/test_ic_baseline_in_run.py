@@ -37,7 +37,7 @@ CASE_ROW = {
 @pytest.fixture
 def fake_solve(monkeypatch):
     """`solve_baseline` on a fake network and solver; each call's statuses
-    are popped from `statuses` (one per LP)."""
+    are popped from `statuses` (one per LP): a status that is its own condition, or the two apart."""
     from services.pypsa_service import PyPSAService
 
     monkeypatch.setattr(B, "baseline_network", lambda n, plan, supplies: object())
@@ -52,7 +52,7 @@ def fake_solve(monkeypatch):
     def solve(conf, base, *a, **k):
         lps.append(1)
         status = statuses.pop(0)
-        return status, status
+        return status if isinstance(status, tuple) else (status, status)
 
     plan = B.BaselinePlan(removed=(), kept=(("Generator", "genset_1"),), flags=())
 
@@ -82,6 +82,40 @@ def test_the_island_relaxed_retry_reports_both_lps(fake_solve):
     got = run()
     assert got.solves == 2 == len(lps) <= run_envelope.CASE_BASELINE_SOLVES
     assert "baseline_island_rows_relaxed" in got.plan.flags
+
+
+@pytest.mark.parametrize("limit", ["time_limit", "iteration_limit"])
+def test_a_stop_at_a_limit_does_not_leave_the_island_rows_out(fake_solve, limit):
+    """It says nothing about whether the site can meet them (E1-56)."""
+    run, statuses, lps = fake_solve
+    statuses.extend([("warning", limit), "optimal"])
+    with pytest.raises(B.BaselineRefused) as err:
+        run()
+    assert err.value.code == f"baseline_not_established:{limit}"
+    assert "stopped at a limit" in err.value.detail
+    assert err.value.solves == 1 == len(lps)
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "island_refused: Island-gfm-bridge-Battery limit-2030: short by 4 MW",
+        "limits_per_period_broken: Battery limit 2030",
+    ],
+)
+def test_an_error_that_names_a_limit_is_no_stop_at_one(fake_solve, condition):
+    """The word is in an asset's name or in the refusal: the site is compared without the island rows as before."""
+    run, statuses, lps = fake_solve
+    statuses.extend([("error", condition), ("ok", "optimal")])
+    got = run()
+    assert got.solves == 2 == len(lps)
+    assert "baseline_island_rows_relaxed" in got.plan.flags
+
+    B._CACHE.clear()
+    statuses.extend([("error", condition), ("error", condition)])
+    with pytest.raises(B.BaselineRefused) as err:
+        run()
+    assert "stopped at a limit" not in err.value.detail
 
 
 def test_a_changed_input_after_a_hit_is_a_miss_again(fake_solve, monkeypatch):

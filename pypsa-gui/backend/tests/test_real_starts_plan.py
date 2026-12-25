@@ -155,6 +155,19 @@ def test_the_price_solve_sets_the_final_gap_only_when_it_fits(
 
 
 @pytest.mark.live_solve
+def test_a_plan_that_breaks_a_ramp_limit_is_no_result_and_no_reason_for_the_old_method(
+    reset_backend, monkeypatch
+):
+    from services.solver import ramp_limits
+
+    monkeypatch.setattr(ramp_limits, "steps_above", lambda n: ["link “hb” rises"])
+    _, (status, condition), _, lines = _run(_process_net())
+    assert (status, condition) == ("error", ramp_limits.BROKEN)
+    assert not any("for its sizes" in ln for ln in lines)
+    assert any("breaks a ramp limit: link “hb” rises" in ln for ln in lines)
+
+
+@pytest.mark.live_solve
 def test_a_chosen_binary_plan_never_falls_back(reset_backend, monkeypatch):
     _first_solve(monkeypatch, ("warning", "infeasible"))
     n, (status, _), _, _ = _run(_process_net(), process_uc="binary")

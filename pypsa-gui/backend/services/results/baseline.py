@@ -313,7 +313,7 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     state sink, inside a private solving context that shares only the project's
     storage folder (its island sidecar). Cached by its inputs: reading a case
     again does not re-solve. Refused `baseline_not_established:<condition>`
-    when the baseline does not solve. The result's `solves` (and a refusal's)
+    when the baseline does not solve, or stops at a limit without a plan. The result's `solves` (and a refusal's)
     is the LPs this call ran: 0 on a cache hit. `solve` replaces
     `run_simulation` in tests."""
     from services.pypsa_service import PyPSAService
@@ -352,7 +352,9 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     base, sink, status, condition = attempt(copy.copy(cfg))
     solves = 1
     relaxed: tuple[str, ...] = ()
-    if status not in ("ok", "optimal") and getattr(cfg, "island_constraints", False):
+    # A stop at a limit says nothing about whether the site can meet the island rows. An error may name one too.
+    limited = status == "warning" and "limit" in str(condition)
+    if status not in ("ok", "optimal") and not limited and getattr(cfg, "island_constraints", False):
         # The island rows are a requirement the plan's new builds meet (they
         # name its batteries and gensets); the site as it stands may not meet
         # them. Its comparison is then solved without them, disclosed.
@@ -368,6 +370,9 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
                     + real_starts.not_solved_reason(condition)
                     + ". Or plan the process units without real starts (Solver settings), for the plan and this "
                     "comparison together")
+        elif status == "warning" and "limit" in str(condition):
+            why = (f"the solve of the site without the plan's new builds stopped at a limit ({condition}) before "
+                   "it had a valid plan; raise or remove that limit in the solver settings")
         raise BaselineRefused(f"baseline_not_established:{condition or status}", why, solves=solves)
     if relaxed:
         plan = BaselinePlan(removed=plan.removed, kept=plan.kept,

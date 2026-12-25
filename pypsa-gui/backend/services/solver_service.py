@@ -147,6 +147,7 @@ from services.solver import battery_wear as _battery_wear
 from services.solver import co2_cap as _co2_cap
 from services.solver import process_uc as _process_uc
 from services.solver import real_starts as _real_starts
+from services.solver import ramp_limits as _ramp_limits
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
 # the LP-terms wrapper, re-exported with the rest of the solver seams.
 from services.commercial.lp_bindings import (  # noqa: F401
@@ -1591,7 +1592,7 @@ def run_simulation(
                         # only set linearized_unit_commitment=True, passed once.
                         def _solve_full(process_kwargs, options):
                             with full_solve_uc(network, config, process_kwargs, phase) as uc_kwargs:
-                                return (*network.optimize(
+                                status, condition = network.optimize(
                                     solver_name=config.solver_name,
                                     transmission_losses=tl_kwarg,
                                     multi_investment_periods=config.multi_investment_periods,
@@ -1606,7 +1607,13 @@ def run_simulation(
                                     # cost; just extra DataFrame writes after the solve.
                                     assign_all_duals=True,
                                     **uc_kwargs,
-                                ), uc_kwargs)
+                                )
+                                # Here, where an island's gensets are still marked as switched on and off and a
+                                # relaxed process unit as always on. A plan with real starts is checked when it is final.
+                                if uc_kwargs or _process_uc.planning_uc_mode(network, config) != "binary":
+                                    status, condition = _ramp_limits.broken_is_a_failure(
+                                        network, status, condition, phase)
+                                return status, condition, uc_kwargs
 
                         if _uc_mode == "binary":
                             # Process units with real starts and stops (E1-30, part 2):
@@ -1616,6 +1623,9 @@ def run_simulation(
                             status, condition = _real_plan.status, _real_plan.condition
                             plan_uc_kwargs, _uc_mode = _real_plan.uc_kwargs, _real_plan.mode
                             _plain = _uc_mode == "plain"
+                            if _real_plan.method != _real_starts.RELAXED:
+                                status, condition = _ramp_limits.broken_is_a_failure(
+                                    network, status, condition, phase)
                         else:
                             status, condition, plan_uc_kwargs = _solve_full(proc_uc_kwargs, merged_solver_options)
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
@@ -1637,6 +1647,8 @@ def run_simulation(
                                 _log_global_constraint_shadow_prices(network, log_queue)
                             except Exception as exc:
                                 phase(f"Post-solve diagnostic failed: {exc}")
+                    if use_myopic or use_rolling:
+                        status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                     # The mandatory binary operational check after a
                     # linearised (or year-base plain) plan with committable process units (design
                     # §2.3). On copies, before the restore so the solve-time
