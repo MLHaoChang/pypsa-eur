@@ -12,6 +12,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from models.process_unit import RELIEF_COLUMNS
 from services.adequacy.eh_columns import (
     coerce_eh_value,
     eh_columns_for,
@@ -21,6 +22,7 @@ from services.solver import bess_roles as R
 from services.solver.operating_reserve import _AUX, assets, operating_reserve_result
 from services.solver.split_storage import SplitStorageError, migrate_storage_unit
 from services.solver_service import SolverConfig, build_lp_chain
+from tests.test_margin_batteries import stated
 
 PRICES = [
     10.0,
@@ -111,7 +113,9 @@ def test_a_missing_role_value_reads_as_unset_and_bess_is_a_battery():
 
 
 def test_the_column_is_a_storage_unit_tag_and_refuses_an_unknown_role():
-    assert eh_columns_for("StorageUnit")["eh_bess_role"] == "bess_role"
+    columns = eh_columns_for("StorageUnit")
+    assert columns["eh_bess_role"] == "bess_role"
+    assert RELIEF_COLUMNS.items() <= columns.items()
     assert "eh_bess_role" not in eh_columns_for("Store")
     assert coerce_eh_value("StorageUnit", "eh_bess_role", " load_side ") == "load_side"
     assert coerce_eh_value("StorageUnit", "eh_bess_role", None) == ""
@@ -545,7 +549,9 @@ def test_the_dc_templates_load_side_units_drop_out_of_the_reserve_margin():
         factor = (at_mv + at_it / 0.99) / (rest + it / 0.99)
         return factor.min() * period["peak_mw"]
 
-    facts = reserve_margin_facts(n, cfg)
+    held = reserve_margin_facts(n, cfg)["terms"]["ALL"]
+    assert [m["name"] for m, _d in held] == ["genset_new"]  # no control is stated
+    facts = reserve_margin_facts(stated(n), cfg)
     period = facts["stash"]["periods"]["ALL"]
     assert [m["name"] for m, _d in facts["terms"]["ALL"]] == ["genset_new", "bess_new"]
     fixed = 81.2533845786776
@@ -675,8 +681,12 @@ def test_the_smoothing_candidate_is_pinned():
 
 
 @pytest.mark.live_solve
-def test_the_dc_template_objective_is_unchanged():
-    """Plain LP of the single-period template, HiGHS: 37,538,332.182 EUR on master and here (nothing built)."""
+def test_the_dc_template_objective_is_unchanged(monkeypatch):
+    """Plain LP of the single-period template, HiGHS: 37,538,332.182 EUR on master and here (nothing built).
+    Pinned before the gas engine (E5-31), so solved with the gensets of that time."""
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
+
+    before_the_engine(monkeypatch, _dc())
     n = _dc().BUILDERS["eh_datacenter"]()
     status, cond = n.optimize(solver_name="highs")
     assert (status, cond) == ("ok", "optimal")

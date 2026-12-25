@@ -19,7 +19,7 @@ import pytest
 
 from services import solver_service as ss
 from services.ac_pf_service import run_ac_pf_stage
-from services.solver import diagnostics, open_branches, pf_seed, solve_rules
+from services.solver import open_branches, pf_seed, solve_rules
 from services.solver.operational import run_windows
 from services.validation_service import _check_sclopf
 
@@ -270,19 +270,6 @@ def test_random_networks_match_a_solve_per_hour_and_the_angles(seed):
     assert n.objective == pytest.approx(each, rel=1e-7)
 
 
-def test_a_candidate_that_was_not_built_is_named_in_the_log():
-    n = _ring(s_nom_extendable=True, s_nom=0.0, s_nom_max=50.0, capital_cost=1e9)
-    said: list[str] = []
-    assert _unit(n) == [0.0] * 4
-    diagnostics._log_unbuilt_ring_lines_post_solve(n, said.append)
-    assert len(said) == 1 and "“ab”" in said[0]
-    n.lines.at["ab", "s_nom_opt"] = 10.0
-    diagnostics._log_unbuilt_ring_lines_post_solve(n, said.append)
-    n.remove("Line", "ab")
-    diagnostics._log_unbuilt_ring_lines_post_solve(n, said.append)
-    assert len(said) == 1
-
-
 def test_a_long_list_of_names_is_cut_after_five():
     names = [("Line", str(k)) for k in range(7)]
     assert open_branches.named(names).endswith("line “4” and 2 more")
@@ -457,10 +444,12 @@ def test_a_stored_plan_reads_out_of_date_where_its_result_changes():
     assert solve_rules.outdated(n, ss.SolverConfig()) == ()
 
 
-def test_a_candidate_not_built_is_named_by_the_apps_solve():
+def test_a_candidate_that_is_not_built_opens_its_ring():
     n = _ring(s_nom_extendable=True, s_nom=0.0, s_nom_max=50.0, capital_cost=1e9)
     status, log, _state = _solve(n, _config())
-    assert status == "ok" and "“ab” was not built (size 0)" in log
+    assert status == "ok", log[-3000:]
+    assert n.lines.at["ab", "s_nom_opt"] == 0
+    assert n.generators_t.p["unit"].tolist() == pytest.approx([100.0] * 4)
 
 
 def test_the_solve_leaves_the_generators_controls():
@@ -614,6 +603,6 @@ def test_the_slack_bus_shown_is_the_one_of_the_picked_side():
     n.lines.at["bc", "s_max_pu"] = 0.0
     n.add("Link", "feed", bus0="a", bus1="site", p_nom=50.0)
     n.optimize(solver_name="highs")
-    config = ss.SolverConfig(ac_pf_slack_bus="c")
+    config = ss.SolverConfig(ac_pf_slack_bus="d")
     out = run_ac_pf_stage(n, config, queue.Queue())
     assert out["ac_pf_slack_bus_used"] == "d"

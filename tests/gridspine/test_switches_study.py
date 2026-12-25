@@ -273,6 +273,17 @@ def test_the_fault_levels_are_judged_in_the_worst_position(tmp_path):
     assert ratings["assumptions"][-1]["name"] == "switch_position"
 
 
+def test_the_minimum_with_hot_cables_is_not_calculated_with_switches(tmp_path):
+    """The sequence networks behind it know none. The column is there, so the run does not read as an older one."""
+    spec = rated(mill("A"))
+    levels = pd.read_csv(study(tmp_path, spec, {0: {}})[0] / cs.SHORT_CIRCUIT_CSV)
+    assert levels["ikss_min_end_ka"].isna().all()
+    assert levels["ikss_min_ka"].notna().any()
+    campus = build_campus(spec, SIZE)
+    with pytest.raises(ContractError, match="not supported"):
+        campus_sc.campus_fault_levels(campus, set(), end_of_fault=True)
+
+
 def test_the_rating_of_a_board_without_any_fault_level_says_why(tmp_path):
     run, *_ = study(tmp_path, rated(mill("A")), {0: {}})
     levels = pd.read_csv(run / cs.SHORT_CIRCUIT_CSV)
@@ -285,6 +296,24 @@ def test_the_rating_of_a_board_without_any_fault_level_says_why(tmp_path):
     )
     assert chosen.at["PUMP_BOARD", "flag"] == "not_evaluated"
     assert "calculated switch position" not in chosen.at["A", "governing"]
+
+
+def test_the_bays_of_a_board_with_a_switch_say_that_the_switch_is_not_counted(tmp_path):
+    """The bay rule counts feeders; a missing bay must not read as a checked count (E6-10)."""
+    spec = rated(mill("A"))
+    run, *_ = study(tmp_path, spec, {0: {}})
+    notes = cs.rate_campus(run)["switchgear"].set_index("bus")["bays_note"]
+    at = {
+        str(bus)
+        for w in spec["campus"]["switches"].values()
+        for bus in [
+            *w.get("source_buses", ()),
+            *(w[k] for k in ("load_bus", "from_bus", "to_bus") if k in w),
+        ]
+    }
+    assert "PUMP_BOARD" in at and set(notes.index) - at
+    for bus, note in notes.items():
+        assert note.endswith(cs.SWITCH_BAYS) == (bus in at), (bus, note)
 
 
 def test_a_rating_from_some_positions_only_carries_a_flag(tmp_path, monkeypatch):
@@ -377,6 +406,7 @@ def test_a_study_opens_a_run_with_switches_only_under_its_own_name():
     assert named == {(n, n) for n in own} | {
         ("_compliance_not_judged", "run_unstated"),
         ("_size_context", "size_campus"),  # its worker processes
+        ("_with_bays", "rate_campus"),
     }
     mine = f"{cs.__name__}."
     assert {r.removeprefix(mine) for r in SWITCH_READERS if r.startswith(mine)} == {

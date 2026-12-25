@@ -83,11 +83,11 @@ def test_every_entry_carries_every_field_tagged():
                 assert set(e[f]) >= {"value", "source"}, (e["id"], f)
 
 
-#: sha256 of the shipped library: the defaults pack 2026-12-24 manifest pins the same bytes
+#: sha256 of the shipped library: the defaults pack 2026-12-26 manifest pins the same bytes
 #: (2026-10-23 .. 2026-10-30 pinned the library before the 220/110 kV units, 2026-11-06 .. 2026-11-10
 #: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2, 2026-12-19 before the 110/33 kV units,
-#: 2026-12-22 before the 33/11 kV prices of 16 to 40 MVA).
-SHIPPED_SHA256 = "0ca2fb5b6cc28c780212452dd41781bc3598da3b6a8a7bcb8a1b01743b793462"
+#: 2026-12-22 before the 33/11 kV prices of 16 to 40 MVA, 2026-12-24 and 2026-12-25 before the bays' rated current, E6-10).
+SHIPPED_SHA256 = "2b4041bc863b99d5dd2934c9081ff2c81710fe1ae110d7822f978c56c1db9872"
 #: How many cost fields of each kind are cited reference values (tag literature).
 LITERATURE_COUNTS = {
     ("transformers", "capex_eur"): 33,  # 36 before the 33/11 kV units of 16, 20 and 25 MVA (integrated design 06)
@@ -790,12 +790,51 @@ R_BASIS_LINE = ('    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per
                 'circuit at 20 °C"}\n')
 
 
+#: The library's sha256 as the defaults pack 2026-12-25 pins it, before the bays' rated current (E6-10).
+PRE_BAY_CURRENT_SHA256 = "0ca2fb5b6cc28c780212452dd41781bc3598da3b6a8a7bcb8a1b01743b793462"
+
+
+def _without_bay_current(text):
+    """The library text with E6-10's rated currents and their two sources taken out."""
+    src = text.index("#   [GE-GL31XS]")
+    text = text[:src] + text[text.index("#   [EI-NVL]", src):]
+    lines = text.splitlines(keepends=True)
+    assert sum(x.startswith("    i_rated_ka: ") for x in lines) == 13
+    return "".join(x for x in lines if not x.startswith("    i_rated_ka: "))
+
+
+def test_the_library_differs_from_the_2026_12_25_pin_only_in_the_bays_rated_current_and_its_citations():
+    text = _without_bay_current(DEFAULT_PATH.read_text(encoding="utf-8"))
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == PRE_BAY_CURRENT_SHA256
+
+
+def test_a_bays_rated_current_is_a_cited_datasheet_value_or_says_that_it_is_assumed():
+    for e in LIB["switchgear"]:
+        i, high = e["i_rated_ka"], value(e["vn_kv"]) > 36
+        assert (value(i), i["source"]) == ((3.15, "datasheet") if high else (1.25, "assumed")), e["id"]
+        assert ("[GE-GL31XS]" if high else "[ABB-UG]") in i["note"] and "gives no rated current" in i["note"]
+
+
+@pytest.mark.parametrize("bad", [0, -1.0, float("nan"), "2 kA"])
+def test_a_bays_rated_current_must_be_a_positive_number(tmp_path, bad):
+    data = yaml.safe_load(DEFAULT_PATH.read_text(encoding="utf-8"))
+    data["switchgear"][0]["i_rated_ka"]["value"] = bad
+    path = tmp_path / "lib.yaml"
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(ContractError, match="i_rated_ka"):
+        load_asset_library(path)
+    del data["switchgear"][0]["i_rated_ka"]                  # a library of its own may leave it out
+    path.write_text(yaml.safe_dump(data))
+    load_asset_library(path)
+
+
 #: The library's sha256 as the defaults pack 2026-12-19 pins it, before the 110/33 kV units.
 PRE_110_33_SHA256 = "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67"
 
 
 def _without_33_11_prices(text):
-    """The library text with the five 33/11 kV prices of 2026-12-24 back to the ones before them (integrated design 06)."""
+    """The library text with the five 33/11 kV prices of 2026-12-24 back to the ones before them (integrated design 06), and without E6-10's rated currents."""
+    text = _without_bay_current(text)
     para = text.index("# The 33/11 kV units of 16 to 40 MVA (2026-12-24, integrated design 06)")
     text = text[:para] + text[text.index("# The discount rate is unchanged", para):]
     own = ('{{value: {}, source: literature, note: "[EI-NVL] {}, 24-36/12 kV {} MVA, {} SEK (2022) -> EUR 2025"}}')
@@ -827,8 +866,8 @@ def _without_110_33(text):
     return text
 
 
-def test_the_library_differs_from_the_2026_12_19_pin_only_in_the_110_33_units_and_the_33_11_prices():
-    """GK GridSpine condition 13: taking both out gives the 2026-12-19 pin byte for byte."""
+def test_the_library_differs_from_the_2026_12_19_pin_only_in_the_110_33_units_the_33_11_prices_and_the_bays_current():
+    """GK GridSpine condition 13: taking them out gives the 2026-12-19 pin byte for byte."""
     text = _without_110_33(DEFAULT_PATH.read_text(encoding="utf-8"))
     assert hashlib.sha256(text.encode("utf-8")).hexdigest() == PRE_110_33_SHA256
 
@@ -933,3 +972,18 @@ def test_the_library_differs_from_the_previous_pin_only_in_the_220_110_losses_an
         if unit in SOURCED_LOSSES and line.startswith("    pfe_kw: "):
             lines[i] = f"    pfe_kw: {{value: {float(unit.rsplit('_', 1)[1]):.1f}, " + rule
     assert hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest() == PREV_SHA256
+
+
+def test_only_the_rated_current_of_a_bay_may_be_tagged_declared(tmp_path):
+    """The user's own value (owner decision BAY-RATING-1); a price or another rating keeps its tags."""
+    data = yaml.safe_load(DEFAULT_PATH.read_text())
+    entry, path = data["switchgear"][0], tmp_path / "lib.yaml"
+    entry["i_rated_ka"]["source"] = "declared"
+    path.write_text(yaml.safe_dump(data))
+    assert load_asset_library(path)["switchgear"][0]["i_rated_ka"]["source"] == "declared"
+    for field in ("ik_rated_ka", "capex_eur"):
+        entry[field]["source"] = "declared"
+        path.write_text(yaml.safe_dump(data))
+        with pytest.raises(ContractError, match=f"{field} has unknown source 'declared'"):
+            load_asset_library(path)
+        entry[field]["source"] = "assumed"

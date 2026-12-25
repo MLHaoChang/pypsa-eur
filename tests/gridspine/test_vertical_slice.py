@@ -97,6 +97,8 @@ def test_raw_carries_the_dispatched_hour_not_the_source_p_mw(slice_result):
 
     assert len(expected) > 0
     assert actual == expected
+    # no .dyr is written beside it: every machine keeps ZR 0, ZX 0.15 (DC 47, issue 83)
+    assert res.artifacts["raw"].read_text().count(" 0.00000,0.15000, 0.00000,") == len(pg)
 
 
 def test_stage_failure_writes_the_error_artifact_and_reraises(tmp_path, monkeypatch):

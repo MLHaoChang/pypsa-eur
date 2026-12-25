@@ -72,6 +72,7 @@ from gridspine.schema.campus import STANDARD_MVA
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
+from gridspine.static.campus_bays import FEEDER_COLUMNS, feeder_currents
 from gridspine.static.switches import (SWITCH_COLUMNS, dead_buses, hours_without_result, joined, never_supplied, no_supply,
                                        rated_currents, switch_flow)
 
@@ -113,6 +114,8 @@ class HourFlow:
     #: Each series capacitor's current (GC-01f, :func:`series_cap_flow`); empty when the campus has none.
     series_cap: pd.DataFrame = dataclasses.field(
         default_factory=lambda: pd.DataFrame(columns=list(SERIES_CAP_COLUMNS)))
+    #: Every feeder's current at its bus (``campus_bays.feeder_currents``), for the switchgear bays.
+    feeders: pd.DataFrame = dataclasses.field(default_factory=lambda: pd.DataFrame(columns=FEEDER_COLUMNS))
     #: Units with power on buses without supply (``static/switches.no_supply``). The case then has no figures and
     #: ``converged`` is False; whoever says why reads this first, because no load flow was tried.
     no_supply: str = ""
@@ -281,7 +284,7 @@ def _solve(net, ratings=None, flows=None) -> HourFlow:
     p_grid = float(net.res_ext_grid["p_mw"].sum())
     injected = float(net.res_sgen["p_mw"].sum()) - float(net.res_load["p_mw"].sum())
     return HourFlow(True, p_grid, float(net.res_ext_grid["q_mvar"].sum()), p_grid + injected, trafo, bus, line,
-                    series_cap=series_cap_flow(net),
+                    series_cap=series_cap_flow(net), feeders=feeder_currents(net),
                     not_supplied=tuple(sorted(str(net.bus.at[b, "name"]) for b in dead)),
                     switch=switch_flow(net, ratings or {}))
 

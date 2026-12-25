@@ -42,6 +42,7 @@ export const FLAG_WORDS: Record<EquipmentFlag, { warn: boolean; words: (r: Equip
   not_evaluated: { warn: false, words: () => 'Not evaluated: no fault level was computed here' },
   not_rated: { warn: false, words: () => 'Not rated: no load flow reached this cable' },
   withstand_not_evaluated: { warn: false, words: () => 'Short-circuit withstand not evaluated' },
+  not_judged: { warn: false, words: () => 'One connection or two: not stated' },
   partly_evaluated: { warn: false, words: () => 'Rated on the periods with a fault level only' },
 }
 
@@ -53,7 +54,7 @@ export function flagsOf(r: Pick<EquipmentScheduleRow, 'flag'>): string[] {
 /** The source chips, one style each (keyed in `ChipKey`). */
 const SOURCE: Record<EquipmentScheduleRow['source'], { tone: 'accent' | 'purple' | 'neutral'; label: string; means: string }> = {
   computed: { tone: 'accent', label: 'Computed', means: 'chosen by the study' },
-  declared: { tone: 'purple', label: 'Declared', means: 'typed into the campus file' },
+  declared: { tone: 'purple', label: 'Declared', means: 'given by you' },
   assumed: { tone: 'neutral', label: 'Assumed', means: 'a value the study does not know' },
   'not sized': { tone: 'neutral', label: 'Not sized', means: 'the study cannot size it yet' },
 }
@@ -61,6 +62,13 @@ const SOURCE: Record<EquipmentScheduleRow['source'], { tone: 'accent' | 'purple'
 export function SourceChip({ source }: { source: EquipmentScheduleRow['source'] }) {
   const s = SOURCE[source] ?? SOURCE.assumed
   return <Tag tone={s.tone}>{s.label}</Tag>
+}
+
+/** What an assumption's value rests on: the schedule's own sources, or a price list's or datasheet's. */
+export function AssumptionChip({ source }: { source: string }) {
+  if (source in SOURCE) return <SourceChip source={source as EquipmentScheduleRow['source']} />
+  const words: Record<string, string> = { datasheet: 'Datasheet', measured: 'Measured', literature: 'Published price' }
+  return <Tag tone="neutral">{words[source] ?? 'Source not known'}</Tag>
 }
 
 /** The warning chip: warn colour, in words, never the error red. */
@@ -133,8 +141,9 @@ export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** The Rating cell's words when there is no figure. */
 export function missingRating(r: EquipmentScheduleRow): string {
-  if (r.source === 'not sized') return 'Not sized yet'
   const flags = flagsOf(r)
+  if (flags.includes('not_judged')) return 'Not judged'
+  if (r.source === 'not sized') return 'Not sized yet'
   if (flags.includes('beyond_ladder') || flags.includes('no_library_cable')) return 'None large enough'
   return flags.includes('not_rated') ? 'Not rated' : 'Not evaluated'
 }

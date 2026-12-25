@@ -66,6 +66,7 @@ POST   /api/campus-electrical/{name}/milp/cancel  write path:name
 POST   /api/campus-electrical/{name}/psse/{bundle}/emt/judge  write path:name
 POST   /api/campus-electrical/{name}/psse/{bundle}/emt/results  write path:name
 POST   /api/campus-electrical/{name}/run  write path:name
+PUT    /api/campus-electrical/{name}/switchgear-bays  write path:name
 DELETE /api/changelog/  none the org's change log
 POST   /api/chat/import  write active
 POST   /api/chat/operations/{operation_id}/reconcile  allow controls the caller's own chat session; a confirmed write re-checks the role at execution (restrictions.require_current)
@@ -374,6 +375,7 @@ POST   /api/simulation/queue/{job_id}/requeue  write handler
 POST   /api/simulation/run  write active
 POST   /api/simulation/run_ac_pf  write active
 PUT    /api/simulation/solver_config  write active
+PUT    /api/simulation/unit_size/{component}/{name}  write active
 POST   /api/simulation/value_flows/template  write active
 POST   /api/spectrum/trace  none analyses an uploaded trace in memory; stores nothing
 POST   /api/workbook/import  none creates a new project the caller owns

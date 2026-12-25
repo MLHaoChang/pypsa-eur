@@ -384,6 +384,8 @@ _ISLAND_WORDS = {
     "bridge_s": ("UPS bridge", "s"),
     "fuel_autonomy_h": ("Fuel autonomy", "h"),
     "genset_redundancy_n": ("Genset redundancy (N+k)", ""),
+    "island_loss_mw": ("Losses of the island", "MW"),
+    "battery_reserve_s": ("Battery must last after an outage", "s"),
     "gfm_margin": ("Grid-forming margin", ""),
     "i_max_sensitivity_pu": ("Current limits tried", "pu"),
     "relay_sensitivity": ("Relay sensitivity", ""),
@@ -570,6 +572,7 @@ register("campus_set_island_config", Adapter("settings_edit", _island_preview, _
 _LIBRARY_GROUPS = {k: "list" for k in ("transformers", "cables", "capacitor_banks", "shunt_reactors", "statcoms",
                                        "switchgear")}
 _LIBRARY_NAME = "Equipment library"
+_OWN_COPY = "This saves the project's own copy of the library; Reset to default brings back the shipped one."
 _LIBRARY_KINDS = {"transformers": "Transformers", "cables": "Cables", "capacitor_banks": "Capacitor banks",
                   "shunt_reactors": "Shunt reactors", "statcoms": "STATCOMs", "switchgear": "Switchgear"}
 
@@ -613,8 +616,7 @@ def _library_preview(args: dict) -> list[dict]:
             _refuse("empty_edit", "The library already has these values.")
         rows = _capped(rows, _LIBRARY_NAME)
         if shipped:
-            rows.append(_note("Settings", _LIBRARY_NAME, "copy", "This saves the project's own copy of the library; "
-                                                                  "Reset to default brings back the shipped one."))
+            rows.append(_note("Settings", _LIBRARY_NAME, "copy", _OWN_COPY))
         return rows
 
     return _with_project(args, run, lock="write")
@@ -626,6 +628,57 @@ def _library_readback(args: dict, rows: list[dict]) -> list[Any]:
 
 
 register("campus_set_library", Adapter("settings_edit", _library_preview, _library_readback, section_id="assets"))
+
+
+# campus_set_switchgear_bays: the rated current of a bay per voltage, in the same copy of the library.
+
+_BAYS_NAME = "Switchgear bays"
+
+
+def _bays_now(project) -> dict[str, dict]:
+    from services import campus_bay_ratings as br
+
+    return {f"{lv['vn_kv']:g}": lv for lv in br.library_levels(project)}
+
+
+def _bays_preview(args: dict) -> list[dict]:
+    from services import campus_bay_ratings as br
+
+    def run(project, db, user):
+        with _as_card_refusal():
+            asked = br.by_voltage(args.get("levels"))
+            br.library_with_ratings(project, asked)  # every check of the save
+        now = _bays_now(project)
+        rows = []
+        for kv, new in asked.items():
+            old = now[f"{kv:g}"]
+            if old["i_rated_a"] == new and old["source"] == br.DECLARED:
+                continue
+            label = f"Rated current per switchgear bay at {kv:g} kV"
+            row = _settings_row(_BAYS_NAME, f"{kv:g}", label, old["i_rated_a"], float(new), "A")
+            if old["differs"]:
+                row["words"] = {"old": "not the same in every entry", "new": f"{new:g}"}
+            rows.append(row)
+        if not rows:
+            _refuse("empty_edit", "The switchgear bays already have these rated currents.")
+        if _stored_library(project)[1]:
+            rows.append(_note("Settings", _LIBRARY_NAME, "copy", _OWN_COPY))
+        rows.append(_note("Settings", _BAYS_NAME, "price", "The price per bay stays as it is. A bay with a higher rated "
+                                                         "current costs more: change the price in the equipment library."))
+        return rows
+
+    return _with_project(args, run, lock="write")
+
+
+def _bays_readback(args: dict, rows: list[dict]) -> list[Any]:
+    def run(project, db, user):
+        now = _bays_now(project)
+        return [None if r["role"] == "note" else (now.get(r["field"]) or {}).get("i_rated_a") for r in rows]
+
+    return _with_project(args, run)
+
+
+register("campus_set_switchgear_bays", Adapter("settings_edit", _bays_preview, _bays_readback, section_id="assets"))
 
 
 # ── campus_draft_campus: a new campus file drafted from the solved network ──

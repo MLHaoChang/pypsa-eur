@@ -192,7 +192,7 @@ def test_oj32_a_current_load_flow_is_asked_about_too(oj_grid):
     # its results row reads fresh, so a re-run is asked about before any card.
     with PyPSAService.get_solver_state_lock():
         PyPSAService.get_solver_state().update(ac_pf_results={'converged': True},
-                                               ac_pf_load_mvar={'rows': [], 'error': None},
+                                               ac_pf_load_mvar={'rows': [], 'error': None, 'campus_file': False, 'links': []},
                                                ac_pf_network_revision=dirty_state.revision())
     loadflow = next(e for e in chat_tools.project_readiness()['engines'] if e['kind'] == 'loadflow')
     assert loadflow['results_current'] is True

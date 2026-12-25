@@ -1,5 +1,5 @@
 // DC study chain 35: the start menu sends the open project, so the backend can
-// offer a template-bound workflow (the data-centre study chain) there only.
+// offer the site study there only.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const get = vi.fn()

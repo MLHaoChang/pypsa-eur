@@ -78,11 +78,13 @@ TOOLS = [
         "electrical assets from the project's asset library at least cost, "
         "re-checked by AC load flow at the critical and the worst hours: read the purchase "
         "with campus_get_investment. pcc_switchgear_by_operator (default "
-        "false) says the grid operator owns the PCC switchgear, so it is "
-        "neither bought nor costed: ask the user who owns it before assuming. "
+        "false) says the grid operator pays the bay of the grid connection, so it is "
+        "neither bought nor costed (the site's own bays are): ask the user who owns it before assuming. "
         "pcc_tap_control (campus|grid_operator, default campus) says who moves "
         "the on-load taps of the transformers at the PCC; with grid_operator "
         "they stay at the campus file's position. "
+        "cable_derating (default 0.8, assumed) is the share of its rated current "
+        "a library cable may carry as laid. "
         "422 without a campus file or a saved network, or for a bad "
         "setting. Safety: execution_long_running.",
         {
@@ -95,6 +97,7 @@ TOOLS = [
             "invest": {"type": "boolean"},
             "pcc_switchgear_by_operator": {"type": "boolean"},
             "pcc_tap_control": {"type": "string", "enum": ["campus", "grid_operator"]},
+            "cable_derating": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
         },
         ["project_id"],
     ),
@@ -227,7 +230,9 @@ TOOLS = [
     _t(
         "campus_island_cuts",
         "The frequency cuts of a hub project's island study (I7) and the apply "
-        "job: {limit, max_trials, proposed, applied, trials, job}. proposed: "
+        "job: {limit, max_trials, proposed, proposed_total, applied, applied_total, "
+        "trials, job}. Each list holds the first 3 cuts; its total says how many "
+        "there are, so name the total (the 3 are the earliest, not the worst). proposed: "
         "the cuts the last campus run's island frequency check needs at each "
         "failing hour, each with its kind (inertia MW·s, headroom_up / "
         "headroom_down MW, droop_gain MW/Hz), required against current, the "
@@ -266,7 +271,9 @@ TOOLS = [
         "not_run (none for the last campus run), ready, or stale (the campus "
         "run changed since: recommend again). recommendation (gridspine's "
         "heuristic screening, never a certificate): status (recommended, "
-        "unchanged, not_achievable, incomplete), settings per GFM unit "
+        "unchanged, not_achievable, incomplete), hours_limit (when there, "
+        "the settings pass only at the hours it names: say so with the status, "
+        "never that they pass at every hour), settings per GFM unit "
         "(current -> recommended droop_pct, tau_f_s or H_v_s, i_max_pu, "
         "H_equivalent_s), the cases before and after with their binding check, "
         "capacity (when not_achievable: the inertia, headroom or droop gain the "
@@ -289,12 +296,13 @@ TOOLS = [
         "campus_recommend_gfm_settings",
         "Recommend grid-forming settings for a hub project's island from its "
         "last campus run: one droop and one inertia (tau_f or H_v) per GFM "
-        "converter that make the island-hour events E1, E2, E3 and E5 pass with "
-        "margin, or the capacity needed when none within the bounds does (E4, "
+        "converter that make E1, E2, E3 and E5 pass with margin at every hour the "
+        "campus run could check (the result's hours_limit says when that is not "
+        "every hour of the plan), or the capacity needed when none within the bounds does (E4, "
         "the UPS-bridged genset start, has no GFM in it and is not a case). "
         "i_max stays at its value (hardware) unless allow_i_max (default "
         "false) lets it rise to 1.5 pu. It runs as a solve-queue job of kind "
-        "campus (seconds to a minute; the search caps its simulations): "
+        "campus (minutes, longer for a long plan; the search caps its checks): "
         "returns the queue job {id, kind, status, position}; follow it with "
         "wait_for_job, then read the result with campus_island_gfm_settings. "
         "422 when the last campus run has no island frequency check (run the "
@@ -330,7 +338,9 @@ TOOLS = [
         "reference value from a cited publication, not a quote), is_default}. is_default is true "
         "until the user saves a copy for the project. The shipped library's costs "
         "are reference values, not quotes: literature (a cited public source, "
-        "2025 EUR) or assumed where none was found. 409 for a project of another kind. "
+        "2025 EUR) or assumed where none was found. A switchgear entry's i_rated_ka is "
+        "the rated current of one bay in kA (the user's field is in A): a feeder above it "
+        "gets more bays. 409 for a project of another kind. "
         "Safety: read.",
         {"project_id": {"type": "string"}},
         ["project_id"],
@@ -346,7 +356,8 @@ TOOLS = [
         "asked, and keep every value's source tag honest: a price from a quote "
         "is datasheet or measured, a cost read from a cited publication is "
         "literature (only a cost may be; say the reference in its note), a "
-        "guess stays assumed. You must ask before replacing "
+        "guess stays assumed. The rated current per switchgear bay alone is set with "
+        "campus_set_switchgear_bays. You must ask before replacing "
         "a library the user already edited (is_default false), because that "
         "discards their copy. Results of an earlier run turn stale. "
         "Safety: write.",
@@ -368,8 +379,8 @@ TOOLS = [
         "quote value_with_measures with its own worst_period_with_measures, "
         "worst_hour_with_measures and worst_case_with_measures, not the as-is "
         "worst hour), "
-        "scope ({pcc_switchgear: campus|grid_operator}: whether the PCC switchgear "
-        "was costed to the campus or left to the grid operator, say which; "
+        "scope ({pcc_switchgear: campus|grid_operator}: whether the bay of the "
+        "grid connection was costed to the campus or left to the grid operator, say which; "
         "pcc_tap_control: campus|grid_operator, who moves the PCC transformer's "
         "taps), taps and tap_hours_moved (the on-load tap positions the re-check "
         "used per hour and case, and how many hours moved one), "

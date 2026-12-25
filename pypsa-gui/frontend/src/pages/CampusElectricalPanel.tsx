@@ -29,6 +29,7 @@
 import { CaseDownloadButton } from '../components/downloads/CampusCaseDownloads'
 import { EmtResults } from './CampusEmtResults'
 import { incompleteWords, ModelAssignment } from './CampusModelAssignment'
+import { criticalHourWords } from './criticalHourWords'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -42,7 +43,7 @@ import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
   campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, isWrongProjectKind, NO_LIMIT_DETAIL,
   type CampusRunJob, type CampusSettings, type CampusState, type EquipmentSchedule, type CheckStatus, type ComplianceRow,
-  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type TransformerSizing,
+  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type PsseBundle, type TransformerSizing,
 } from '../api/campusElectrical'
 import { solveQueueApi } from '../api/solveQueue'
 import { useUIStore } from '../store/uiStore'
@@ -51,7 +52,7 @@ import { openPanel } from './results/openPanel'
 import { ALL_TABS } from './results/resultTabs'
 import { withReturnFrom } from '../layout/flowNavigation'
 import { GridCodeSelect } from '../components/GridCodeSelect'
-import { settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } from '../store/campusSettingsDraft'
+import { cableShareError, settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } from '../store/campusSettingsDraft'
 import { isNotSolvedRefusal, NotSolvedRefusal } from './results/NotSolved'
 import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageKit'
 import EmptyState from '../components/EmptyState'
@@ -82,7 +83,7 @@ import DcBackupSection from './DcBackupSection'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
 import CampusLibrarySection from './CampusLibrarySection'
 import { useCampusMilpJob } from './useCampusMilpJob'
-import { elapsed, failureLine, stageLabel, stepText, useTick } from './campusRunProgress'
+import { elapsed, failureLine, itemText, stageLabel, stepText, useTick } from './campusRunProgress'
 
 export const CAMPUS_KEY = (name: string) => ['campusElectrical', 'state', name] as const
 /** How often the state is re-read while a run goes on without an answer. */
@@ -408,7 +409,7 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteValues={state.site_values} siteMissing={state.site_missing}
+        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands} siteLoadsOpen={state.site_loads_open} siteValues={state.site_values} siteMissing={state.site_missing}
           onSet={(path, value) => editDoc(d => setInDocument(d, path, value))}
           onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (
@@ -431,8 +432,8 @@ function CampusFileSection({ name, state, onChange }: {
 }
 
 /** The grid connection of the study (section 3): the grid code the PCC is held to,
- *  the connection-agreement power factor, and who owns the PCC switchgear and
- *  moves its taps. The study settings in section 8 read the same draft. */
+ *  the connection-agreement power factor, and who pays the bay of the grid connection
+ *  and moves the taps. The study settings in section 8 read the same draft. */
 function GridConnectionSection({ name, state }: { name: string; state: CampusState }) {
   const { draft, patch } = useCampusDraft(name, state.settings ?? DEFAULT_SETTINGS)
   return (
@@ -444,8 +445,8 @@ function GridConnectionSection({ name, state }: { name: string; state: CampusSta
           <input aria-label="Connection-agreement power factor" className={`${INPUT} w-[90px]`} inputMode="decimal" value={draft.pf}
                  placeholder="code" onChange={e => patch({ pf: e.target.value })} />
         </Field>
-        <Field label="PCC switchgear owned by the grid operator (not costed)" row>
-          <input type="checkbox" aria-label="PCC switchgear owned by the grid operator (not costed)" checked={draft.byOperator}
+        <Field label="Grid operator pays the bay of the grid connection (not costed)" row>
+          <input type="checkbox" aria-label="Grid operator pays the bay of the grid connection (not costed)" checked={draft.byOperator}
                  disabled={!draft.invest} onChange={e => patch({ byOperator: e.target.checked })} />
         </Field>
         <Field label="PCC transformer taps held by the grid operator (at the campus file's position)" row>
@@ -456,7 +457,7 @@ function GridConnectionSection({ name, state }: { name: string; state: CampusSta
       </div>
       {!draft.invest && (
         <p className="text-[11.5px] text-muted mt-2">
-          Who owns the PCC switchgear and moves its taps only matters when the study buys assets from the
+          Who pays the bay of the grid connection and moves the PCC taps only matters when the study buys assets from the
           library; that is set in the study settings.
         </p>
       )}
@@ -476,7 +477,8 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
   onRunLost: (settings: CampusSettings, why: string) => void
 }) {
   const { draft, patch } = useCampusDraft(name, state.settings ?? DEFAULT_SETTINGS)
-  const { k, margin, n1, invest } = draft
+  const { k, margin, n1, invest, cableShare } = draft
+  const shareError = cableShareError(draft)
   const [refusal, setRefusal] = useState<string | null>(null)
   // The grid connection (profile, power factor, PCC ownership) is edited in section 3.
   const settings = (): CampusSettings => settingsFromDraft(draft)
@@ -516,6 +518,10 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
         <Field label="Design margin (%)">
           <input aria-label="Design margin (%)" className={`${INPUT} w-[70px]`} inputMode="numeric" value={margin} onChange={e => patch({ margin: e.target.value })} />
         </Field>
+        <Field label="Usable cable current (% of rated)">
+          <input aria-label="Usable cable current (% of rated)" className={`${INPUT} w-[70px]`} inputMode="numeric" value={cableShare} onChange={e => patch({ cableShare: e.target.value })}
+                 aria-invalid={shareError != null || undefined} aria-describedby={shareError ? 'cable-share-error' : undefined} />
+        </Field>
         <Field label="Transformer N-1" row>
           <input type="checkbox" aria-label="Transformer N-1" checked={n1} onChange={e => patch({ n1: e.target.checked })} />
         </Field>
@@ -523,18 +529,23 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
           <input type="checkbox" aria-label="Buy assets from the library (least cost, AC-checked)" checked={invest}
                  onChange={e => patch({ invest: e.target.checked })} />
         </Field>
-        <Btn variant="primary" onClick={() => run.mutate(settings())} disabled={busy}>
+        <Btn variant="primary" onClick={() => run.mutate(settings())} disabled={busy || shareError != null}>
           <Play size={13} /> {run.isPending ? 'Queueing…' : isActiveRun(job) ? 'Running…' : 'Run study'}
         </Btn>
         <Btn
           onClick={startMilp}
-          disabled={!hasLeastCost || busy}
+          disabled={!hasLeastCost || busy || shareError != null}
           title={hasLeastCost ? undefined : 'Run the study with assets bought from the library first'}
         >
           <Workflow size={13} /> {milp.isStarting ? 'Starting…' : 'Joint optimisation (MILP, slow — minutes)'}
         </Btn>
       </div>
+      {shareError && <p id="cable-share-error" role="alert" className="text-[12px] text-warn mt-2">{shareError}</p>}
       {job != null && <RunJobStatus job={job} onAbort={() => abortRun.mutate(job.id)} aborting={abortRun.isPending} />}
+      <p className="text-[11.5px] text-muted mt-2">
+        Usable cable current: a library cable carries less than its rated current once laid, because of grouping, soil
+        and temperature. 80 % is an assumed planning value. A cable with its own current in the campus file keeps it.
+      </p>
       <p className="text-[11.5px] text-muted mt-2">
         The joint optimisation chooses every asset together instead of one need at a time, starting from the
         least-cost choice and re-checking each step by AC load flow. It takes minutes on a real site and runs in the
@@ -603,7 +614,7 @@ function MilpProgress({ record, cancelling, onCancel, stale }: {
   )
 }
 
-/** The run's job, in words: queued or running (please wait, the stage, Abort),
+/** The run's job, in words: queued or running (the stage, the time it takes, Abort),
  *  or how the last one ended. A finished run says nothing: its results show. */
 function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: () => void; aborting: boolean }) {
   useTick(isActiveRun(job))
@@ -622,7 +633,7 @@ function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: 
     return (
       <p className="mt-2 text-[12px]" data-testid="campus-run-status" role="status">
         <Tag tone="accent">running</Tag>{' '}
-        Recommending grid-forming settings from the island hours · {elapsed(job.started_at)}. The campus results
+        Recommending grid-forming settings{itemText(job) ? ` (${itemText(job)})` : ''} · {elapsed(job.started_at)}. The campus results
         below are current.{' '}
         <Btn onClick={onAbort} disabled={aborting}><Square size={12} /> Abort</Btn>
       </p>
@@ -644,7 +655,7 @@ function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: 
     return (
       <p className="mt-2 text-[12px]" data-testid="campus-run-status" role="status">
         <Tag tone="accent">running</Tag>{' '}
-        Running: {stageLabel(stage)}{step} · {elapsed(job.started_at)}. The study takes several minutes; please wait.
+        Running: {stageLabel(stage)}{step} · {elapsed(job.started_at)}. The study takes several minutes, and a few hours for a plan of a whole year.
         The results below are the previous run's until it finishes.{' '}
         <Btn onClick={onAbort} disabled={aborting}><Square size={12} /> Abort</Btn>
       </p>
@@ -681,6 +692,14 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
  *  A rating is never adequate while an hour has no load-flow solution; the
  *  solved hours are enough to show that it is undersized. */
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
+  // Its transformers may be parts of one connection: the reason below the table says which links to settle.
+  if (t.note) return (
+    <>
+      {t.adequate === false ? <Tag tone="err">undersized</Tag> : <Tag tone="neutral">not judged</Tag>}{' '}
+      <span className="text-muted">{t.adequate === false
+        ? 'The split of the flow over two links may be the only cause.' : 'Two links may be one connection.'}</span>
+    </>
+  )
   const open = t.unconverged_hours > 0 && (t.adequate || (t.utilisation != null && t.utilisation <= 1))
   const verdict = open ? 'not confirmed' : t.adequate ? 'adequate' : 'undersized'
   if (!bought) return <Tag tone={open ? 'warn' : t.adequate ? 'ok' : 'err'}>{verdict}</Tag>
@@ -724,6 +743,70 @@ function oldCaseNotice(bundles: { load_kinds_known?: boolean | null; shunts?: st
 export const caseWhenAria = (b: { name: string, period: number | null, hour: number | null }): string =>
   caseWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')
 
+/** At most five, then how many more. */
+const firstFive = (words: string[]): string =>
+  words.length > 5 ? `${words.slice(0, 5).join(', ')} and ${words.length - 5} more` : words.join(', ')
+
+/** The hours for which the installed equipment does not reach the required reactive range, the largest gap first. */
+function PsseShortfall({ bundles }: { bundles: PsseBundle[] }) {
+  const gap = (b: PsseBundle) => b.reactive?.not_installed_mvar ?? 0
+  const short = bundles.filter(b => gap(b) !== 0).sort((a, b) => Math.abs(gap(b)) - Math.abs(gap(a)))
+  if (short.length === 0) return null
+  const size = (b: PsseBundle) => `${num(Math.abs(gap(b)))} Mvar`
+  const kind = (b: PsseBundle) => gap(b) > 0 ? 'capacitive' : 'inductive'
+  return (
+    <p data-testid="psse-shortfall" className="text-[12px] text-warn mb-2">
+      {short.length === 1
+        ? `In ${caseWhen(short[0])} the installed equipment is ${size(short[0])} (${kind(short[0])}) short of the required range. The case holds only what is installed.`
+        : `In ${short.length} cases the installed equipment is short of the required range: ${firstFive(short.map(b => `${caseWhen(b)} (${size(b)} ${kind(b)})`))}. These cases hold only what is installed.`}
+    </p>
+  )
+}
+
+/** The harmonic filter in the cases, which the study's reactive check does not count. Every case holds the same one. */
+function PsseFilter({ bundles }: { bundles: PsseBundle[] }) {
+  const filters = bundles.map(b => b.reactive?.filters ?? []).find(f => f.length > 0)
+  if (!filters) return null
+  return (
+    <p data-testid="psse-filter" className="text-[12px] text-warn mb-2">
+      The harmonic filter comes on top of the hour in each case: {firstFive(filters.map(f => `${f.name} at ${f.bus} (${num(f.q_mvar)} Mvar)`))}. The study's reactive check does not count it, so the exchange at the connection point differs from the study's results.
+    </p>
+  )
+}
+
+/** Why these cases are not corrected: one sentence for each reason, with its hours when there are several reasons. */
+function whyUncorrected(before: PsseBundle[]): string {
+  const hours = new Map<string, string[]>()
+  for (const b of before) {
+    const why = b.reactive ? b.reactive.why ?? 'The README says why.' : 'Run the study again to get the corrected hour.'
+    hours.set(why, [...(hours.get(why) ?? []), caseWhen(b)])
+  }
+  if (hours.size === 1) return [...hours.keys()][0]
+  return [...hours].map(([why, when]) => `${firstFive(when)}: ${why}`).join(' ')
+}
+
+/** Whether the cases are their hours before or after the study's reactive correction. */
+function PsseReactive({ bundles }: { bundles: PsseBundle[] }) {
+  const banks = (of: PsseBundle[]) => of.some(b => b.shunts === 'written')
+  const after = bundles.filter(b => b.reactive?.state === 'after')
+  if (after.length > 0 && after.length === bundles.length) return (
+    <p data-testid="psse-corrected" className="text-[12px] text-muted mb-2">
+      Each case holds its hour after reactive correction: {banks(after) && 'the steps of the capacitor banks and shunt reactors, and '}the converters' reactive power {banks(after) ? 'are those' : 'is that'} of the study's reactive check. The README names the values.
+    </p>
+  )
+  const before = bundles.filter(b => b.reactive?.state !== 'after' && (b.shunts === 'written' || b.shunts === 'none'))
+  if (before.length === 0) return null
+  const which = after.length === 0
+    ? 'Each case holds its hour before reactive correction:'
+    : `Before reactive correction: ${firstFive(before.map(caseWhen))}. In a case like this`
+  return (
+    <p data-testid="psse-uncorrected" className="text-[12px] text-warn mb-2">
+      {which} {banks(before) && 'the capacitor banks and shunt reactors are switched off, and '}the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study's results with the correction.
+      {' '}{whyUncorrected(before)}
+    </p>
+  )
+}
+
 export function CampusPsseSection({ name }: { name: string }) {
   const psse = useQuery({ queryKey: ['campus-psse', name], queryFn: () => campusApi.psse(name), retry: false })
   const guided = useUIStore(st => st.uiMode) === 'guided'
@@ -746,6 +829,7 @@ export function CampusPsseSection({ name }: { name: string }) {
           These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
+      {d.hours_note && <p data-testid="psse-hours-note" className="text-[12px] text-warn mb-2">{d.hours_note}</p>}
       {oldCases && (
         <p data-testid="psse-old-loads" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">{oldCases}</p>
       )}
@@ -754,11 +838,9 @@ export function CampusPsseSection({ name }: { name: string }) {
           A file of this run cannot be read, so a case may leave out capacitor banks and shunt reactors. Run the study again in the Grid study panel.
         </p>
       )}
-      {d.bundles.some(b => b.shunts === 'written' || b.shunts === 'none') && (
-        <p data-testid="psse-uncorrected" className="text-[12px] text-muted mb-2">
-          Each case holds its hour before reactive correction: {d.bundles.some(b => b.shunts === 'written') && 'the capacitor banks and shunt reactors are switched off, and '}the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study's results with the correction.
-        </p>
-      )}
+      <PsseReactive bundles={d.bundles} />
+      <PsseShortfall bundles={d.bundles} />
+      <PsseFilter bundles={d.bundles} />
       {sharedGap && (
         <p data-testid="psse-incomplete" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">{incompleteWords(d.bundles[0].incomplete, true)}</p>
       )}
@@ -891,6 +973,7 @@ export function CampusPowerFactorySection({ name }: { name: string }) {
           These cases are out of date: the campus, the project or the app's own checks changed after this run. Run the study again before sending them.
         </p>
       )}
+      {d.hours_note && <p data-testid="pf-hours-note" className="text-[12px] text-warn mb-2">{d.hours_note}</p>}
       <ul className="space-y-2">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`pf-bundle-${b.name}`} className="text-[12px]">
@@ -1134,8 +1217,8 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   <td className="pr-3 tabular-nums">{num(t.max_s_intact_mva)} MVA</td>
                   <td className="pr-3 tabular-nums">{t.n_minus_1 ? `${num(t.max_s_n1_mva)} MVA` : '—'}</td>
                   <td className="pr-3 tabular-nums">{num(t.required_unit_mva)} MVA</td>
-                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.units} × {num(t.recommended_unit_mva)} MVA
-                    {t.unconverged_hours > 0 && <span className="block max-w-[11rem] whitespace-normal text-muted">
+                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.recommended_unit_mva == null ? '—' : `${t.units} × ${num(t.recommended_unit_mva)} MVA`}
+                    {t.recommended_unit_mva != null && t.unconverged_hours > 0 && <span className="block max-w-[11rem] whitespace-normal text-muted">
                       Not confirmed: {t.unconverged_hours === 1 ? '1 hour without a load-flow solution is'
                         : `${t.unconverged_hours} hours without a load-flow solution are`} left out.</span>}</td>
                   <td data-testid={`trafo-verdict-${t.group}`}><TrafoVerdict t={t} bought={boughtFor(r.investment, t.group)} /></td>
@@ -1144,6 +1227,9 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
             </tbody>
           </table>
         </TableScroll>
+        {r.links_reason && r.transformers.some(t => t.note) && (
+          <p data-testid="trafo-links-reason" className="text-[12px] mt-2">{sentence(r.links_reason)}</p>
+        )}
       </PageSection>
 
       <PageSection title="Reactive compensation" hint="after the inverters' own headroom, sized to the worst hour">
@@ -1174,6 +1260,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                 <th className="font-normal pr-3">Period</th><th className="font-normal pr-3">Bus</th>
                 <th className="font-normal pr-3">kV</th><th className="font-normal pr-3">Ik'' max</th>
                 <th className="font-normal pr-3">ip</th><th className="font-normal pr-3">Ik'' min</th>
+                <th className="font-normal pr-3" title="Voltage factors of IEC 60909-0:2016. Voltage tolerance at low voltage: 10 % (assumed). Taken from published descriptions of the standard, not from its text.">Ik'' min, hot cables</th>
                 <th className="font-normal pr-3">Rating</th><th className="font-normal">Verdict</th>
               </tr>
             </thead>
@@ -1185,6 +1272,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
                   <td className="pr-3 tabular-nums">{num(f.ikss_max_ka)} kA</td>
                   <td className="pr-3 tabular-nums">{num(f.ip_max_ka)} kA</td>
                   <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
+                  <td className={`pr-3 ${f.ikss_min_end_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.ikss_min_end_ka == null ? 'Not calculated' : `${num(f.ikss_min_end_ka)} kA`}</td>
                   <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
                   <td>{f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
                     : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
@@ -1193,6 +1281,15 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
             </tbody>
           </table>
         </TableScroll>
+        {r.short_circuit.length > 0 && (
+          <p className="text-[11px] text-muted mt-1" data-testid="fault-minima-note">
+            {r.short_circuit.every(f => f.ikss_min_end_ka === null)
+              ? "Ik'' min has the cables at 90 °C. The minimum with hot cables is not calculated for a campus with switches."
+              : r.short_circuit.every(f => f.ikss_min_end_ka == null)
+              ? "This run is from before the change: its Ik'' min has the cables at 80 °C. Run the campus study again to get both minima."
+              : "Ik'' min has the cables at 90 °C, for figures of normal operation. The minimum with hot cables has them as hot as a fault of 1 s leaves them, copper assumed. Relays are judged with hot cables, each with its own clearing time."}
+          </p>
+        )}
         <SwitchgearRatingTable shown={schedule} />
       </PageSection>
 
@@ -1200,7 +1297,7 @@ function ResultsSection({ state, pending, name, show = 'all', schedule }: {
         <ul className="text-[12px] space-y-0.5">
           {r.selection.map(s => (
             <li key={`${s.period}-${s.hour}`} className="tabular-nums">
-              {s.period} · h{s.hour} <span className="text-muted">— {s.reasons.join(', ')}</span>
+              {s.period} · h{s.hour} <span className="text-muted">— {s.reasons.map(criticalHourWords).join(', ')}</span>
             </li>
           ))}
         </ul>

@@ -164,6 +164,7 @@ WRITES = [(n, a) for n, a in [
     ("campus_reset_grid_limit", {"item": "oscillation"}), ("campus_cancel_island_cuts", {}),
     ("campus_remove_island_cut", {"period": 0, "hour": 0, "kind": "inertia"}),
     ("campus_clear_island_cuts", {}), ("campus_reset_library", {}),
+    ("campus_set_switchgear_bays", {"levels": [{"vn_kv": 11, "i_rated_a": 1000}]}),
 ]]
 
 

@@ -1,0 +1,1 @@
+* Fix(gridspine): In the PSS/E RAW files, each synchronous machine's source reactance ZX is now the X''d of its `.dyr` record, as PSS/E requires. It was 0.15 pu for every machine, so a dynamic run with a genset could start from a wrong state. Converters and the grid keep 0.15 pu (DC study chain, issue 83).

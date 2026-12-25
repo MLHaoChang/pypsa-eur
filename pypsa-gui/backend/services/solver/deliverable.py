@@ -20,6 +20,8 @@ same ones for all hours at once, with the sizes as variables and one factor for 
 
 **What it leaves out.** Reactive power. The angle of a phase-shifting transformer, which PyPSA's solve ignores too.
 The outage rates of ordinary branches. The power that hydrogen or heat demand takes from the plants on the way.
+A second pass over the same grid import: with an outage rate it would make the power count for less, a load could take
+more MW of it and relieve a ring. That is a gain of the counting only, up to 2 % in random networks.
 """
 
 from __future__ import annotations
@@ -82,6 +84,9 @@ class Program:
     )  # (terms, whose size bounds them or None, MW)
     loads: list[dict[int, float]] = field(default_factory=list)
     rings: list[dict[int, float]] = field(default_factory=list)
+    # Per ``rings`` row: its hour group and each branch's impedance. ``nets``: the columns of a branch's net flow.
+    ring_of: list[tuple[int, dict[str, float]]] = field(default_factory=list)
+    nets: dict[tuple[int, str], dict[int, float]] = field(default_factory=dict)
     limited: list = field(default_factory=list)
     factor: int = 0
 
@@ -225,11 +230,13 @@ def _add_group(out: Program, g: int, group: Group) -> None:
         }
         if row:
             out.rings.append(row)
+            out.ring_of.append((g, ring))
+            out.nets.update(((g, b), net[b]) for b in ring if b in net)
 
 
 def _reached(group: Group, leaving: dict[str, list[Arc]]) -> set[tuple[str, float]]:
     """The buses and weights that power reaches while it takes each grid import once at most. A second time
-    never delivers more, and in a loop the weights would have no end."""
+    brings no power that isn't there, and in a loop the weights would have no end."""
     taken: dict[tuple[str, float], list[frozenset]] = {}
     todo = [
         (s.bus, _weight(s.weight), frozenset())
