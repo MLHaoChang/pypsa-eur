@@ -1,4 +1,5 @@
 """E6-27: the staged data centre's worst hour again, and each cure (see NOTES.md). `python hour.py <run folder>`"""
+
 import copy
 import sys
 from pathlib import Path
@@ -30,7 +31,10 @@ def solve(campus, period, hour, ups=None, steps=0):
     d = dispatch[(dispatch.period == period) & (dispatch.hour == hour)]
     if ups is None:
         ups = float(d[d.kind == "inverters"].q_mvar.sum())
-    q = {"sgen_q": {"UPS_BATTERY": ups, "ROOFTOP_PV": 0.0}, "shunt_step": {"CAP_1": steps}}
+    q = {
+        "sgen_q": {"UPS_BATTERY": ups, "ROOFTOP_PV": 0.0},
+        "shunt_step": {"CAP_1": steps},
+    }
     out = solve_cases(campus, rows, setpoints=q)["N-1:SITE_TRANSFO"]
     return float(out.bus.set_index("bus").vm_pu["IT_BUS"]), out.pcc_q_mvar
 
@@ -51,4 +55,6 @@ for tag, campus, more in [
 low = {h: solve(asis, 2035, h)[0] for h in hourly[hourly.period == 2035].hour.unique()}
 low = {int(h): v for h, v in low.items() if v < 0.95}
 print(len(low), "hours below 0.95 pu:", sorted(low))
-print(f"lowest of them with one step of the bank: {min(solve(asis, 2035, h, steps=1)[0] for h in low):.5f} pu")
+print(
+    f"lowest of them with one step of the bank: {min(solve(asis, 2035, h, steps=1)[0] for h in low):.5f} pu"
+)
