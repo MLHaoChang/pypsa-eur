@@ -38,10 +38,10 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 | 46 | 90 | 37bef67c | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
 | 47 | 91 | 50743152 | #3219 #3261 #3357 #3386 | complete |
 | 48 | 92 | 3ac0a308 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
-| 49 | 93 | 512af31c | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
-| 50 | 94 | fe0e48c3 | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | 5cada99f | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
-| 52 | 96 | 32959e5e | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
+| 49 | 93 | e096e4a1 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
+| 50 | 94 | 8d5d5b7a | #3180 #3344 #3353 #3359 #3413 |  |
+| 51 | 95 | 1280bbf8 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
+| 52 | 96 | 0aeb7ad3 | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
 
 ## Next steps, in order
 
@@ -70,4 +70,4 @@ A landing may stop the run on master that is still going; the newest one counts 
 
 Every PR that lands in a batch carries the label `lands-in-batch` and gets its full test only there. #3367 and #3369 land in the same batch. The first group of 28 December follows FINISH-FIRST-1: approved changes first.
 
-To settle before batches 49 and 50: a reviewer reads 512af31c (batch 49: tests/test_out_of_date_readers.py records its solve inside the project, needed since #3153; test only). Batch 50 lacks the guide page load.critical_load.md, so tests/test_catalogue_guide.py fails there.
+To settle before batches 49 and 50: a reviewer reads 512af31c and e096e4a1 (batch 49: three test files record their solve inside the project, needed since #3153; tests only). Batch 50 lacks the guide page load.critical_load.md, so tests/test_catalogue_guide.py fails there.
