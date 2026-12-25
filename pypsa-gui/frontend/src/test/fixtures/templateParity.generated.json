@@ -3775,6 +3775,7 @@
      "grid_connection",
      "grid_connection_with_spare_transformer",
      "grid_connection_without_transformer",
+     "buried_cable",
      "own"
     ],
     "options_plain": [
@@ -3796,6 +3797,7 @@
      "Grid connection",
      "Grid connection with spare transformer",
      "Grid connection without transformer",
+     "Buried cable, 11 to 33 kV",
      "My own good and bad case"
     ],
     "order": 46,
@@ -6991,6 +6993,7 @@
      "grid_connection",
      "grid_connection_with_spare_transformer",
      "grid_connection_without_transformer",
+     "buried_cable",
      "own"
     ],
     "options_plain": [
@@ -7012,6 +7015,7 @@
      "Grid connection",
      "Grid connection with spare transformer",
      "Grid connection without transformer",
+     "Buried cable, 11 to 33 kV",
      "My own good and bad case"
     ],
     "order": 52,
@@ -7208,6 +7212,84 @@
     "short_help": "From the failure until the spare runs, or until a new transformer is delivered and installed.",
     "unit_display": "h",
     "unit_storage": "h"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": null,
+    "id": "link.cable_length",
+    "kind": "number",
+    "legacy_group": "performance",
+    "model_name": "cable_length_km",
+    "options": [],
+    "options_plain": [],
+    "order": 58,
+    "part": null,
+    "plain_name": "Cable length",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": {
+     "outage_range": [
+      "buried_cable"
+     ]
+    },
+    "scale": 1.0,
+    "scope": "Link",
+    "short_help": "Length of the cable route from one end to the other.",
+    "unit_display": "km",
+    "unit_storage": "km"
+   },
+   {
+    "aliases": [],
+    "blank": "clear",
+    "default": {
+     "source": "none",
+     "value": null
+    },
+    "depth": "advanced",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "needs"
+    },
+    "group": "reliability",
+    "guide": null,
+    "id": "link.shared_trench_or_board",
+    "kind": "enum",
+    "legacy_group": "performance",
+    "model_name": "shares_feeder_route",
+    "options": [
+     "yes",
+     "no"
+    ],
+    "options_plain": [
+     "Yes",
+     "No"
+    ],
+    "order": 59,
+    "part": null,
+    "plain_name": "Shared trench or board",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "Link",
+    "short_help": "Whether this cable runs in the same trench as another cable to the same loads, or ends on the same board.",
+    "unit_display": "",
+    "unit_storage": ""
    },
    {
     "aliases": [],
@@ -8671,6 +8753,7 @@
      "grid_connection",
      "grid_connection_with_spare_transformer",
      "grid_connection_without_transformer",
+     "buried_cable",
      "own"
     ],
     "options_plain": [
@@ -8692,6 +8775,7 @@
      "Grid connection",
      "Grid connection with spare transformer",
      "Grid connection without transformer",
+     "Buried cable, 11 to 33 kV",
      "My own good and bad case"
     ],
     "order": 29,
@@ -9756,6 +9840,7 @@
      "grid_connection",
      "grid_connection_with_spare_transformer",
      "grid_connection_without_transformer",
+     "buried_cable",
      "own"
     ],
     "options_plain": [
@@ -9777,6 +9862,7 @@
      "Grid connection",
      "Grid connection with spare transformer",
      "Grid connection without transformer",
+     "Buried cable, 11 to 33 kV",
      "My own good and bad case"
     ],
     "order": 22,
@@ -11121,7 +11207,7 @@
      "Fuel cell",
      "Redundancy study copy"
     ],
-    "order": 58,
+    "order": 60,
     "part": null,
     "plain_name": "Energy Hub role",
     "range": null,
@@ -11289,7 +11375,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "5d1098c338331ff912fb3545019fdce1e79f0c62963d6a9ab141c8e946827e0b"
+  "version": "d00d86b6ef0434d3cef02c1c7abaf9864b6b2c82f92e1debc31214a9e10127e3"
  },
  "schemas": {
   "Bus": {
@@ -12624,6 +12710,7 @@
         "grid_connection",
         "grid_connection_with_spare_transformer",
         "grid_connection_without_transformer",
+        "buried_cable",
         "own"
        ],
        "part": null,
@@ -14336,6 +14423,7 @@
         "grid_connection",
         "grid_connection_with_spare_transformer",
         "grid_connection_without_transformer",
+        "buried_cable",
         "own"
        ],
        "part": null,
@@ -14447,6 +14535,49 @@
        "technical_name": "replacement_hours",
        "unit_display": "h",
        "unit_storage": "h"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "Length of the cable route from one end to the other. A longer cable fails more often. Empty: not stated, and the bad case then assumes 44 hours out a year.",
+       "key": "cable_length_km",
+       "key_param": false,
+       "kind": "number",
+       "label": "Cable length",
+       "options": [],
+       "part": null,
+       "required": false,
+       "reveal_when": {
+        "outage_range": [
+         "buried_cable"
+        ]
+       },
+       "scale": 1.0,
+       "technical_name": "cable_length_km",
+       "unit_display": "km",
+       "unit_storage": "km"
+      },
+      {
+       "blank": "clear",
+       "derived": false,
+       "group": "performance",
+       "help": "Whether this cable runs in the same trench as another cable to the same loads, or ends on the same board. One fault can then stop both. While it is shared or not known, a goal that is reached only because they fail independently is not decided.",
+       "key": "shares_feeder_route",
+       "key_param": false,
+       "kind": "enum",
+       "label": "Shared trench or board",
+       "options": [
+        "yes",
+        "no"
+       ],
+       "part": null,
+       "required": false,
+       "reveal_when": null,
+       "scale": 1.0,
+       "technical_name": "shares_feeder_route",
+       "unit_display": "",
+       "unit_storage": ""
       }
      ],
      "id": "performance",
@@ -15242,6 +15373,7 @@
         "grid_connection",
         "grid_connection_with_spare_transformer",
         "grid_connection_without_transformer",
+        "buried_cable",
         "own"
        ],
        "part": null,
@@ -15828,6 +15960,7 @@
         "grid_connection",
         "grid_connection_with_spare_transformer",
         "grid_connection_without_transformer",
+        "buried_cable",
         "own"
        ],
        "part": null,
@@ -21206,21 +21339,20 @@
      "bus0": "island",
      "bus1": "hospital",
      "bus2": "",
+     "cable_length_km": 1.0,
      "capital_cost": 0.0,
      "carrier": "AC",
      "committable": false,
      "discount_rate": 0.07,
      "efficiency": 0.98,
      "efficiency2": 1.0,
-     "failures_per_year_bad": 0.031710031,
-     "failures_per_year_good": 0.020848976,
      "fom_cost": 0.0,
      "lifetime": null,
      "marginal_cost": 0.0,
      "min_down_time": 0,
      "min_up_time": 0,
      "name": "hospital_feeder",
-     "outage_range": "own",
+     "outage_range": "buried_cable",
      "overnight_cost": 0.0,
      "p_max_pu": 1.0,
      "p_min_pu": 0.0,
@@ -21230,8 +21362,6 @@
      "p_nom_min": 0.0,
      "ramp_limit_down": null,
      "ramp_limit_up": null,
-     "repair_hours_bad": 183.79578877,
-     "repair_hours_good": 93.450629634,
      "stand_by_cost": 0.0,
      "start_up_cost": 0.0
     }
@@ -21244,14 +21374,13 @@
      "bus0": "mainland",
      "bus1": "island",
      "bus2": "",
+     "cable_length_km": null,
      "capital_cost": 0.0,
      "carrier": "AC",
      "committable": false,
      "discount_rate": null,
      "efficiency": 0.97,
      "efficiency2": 1.0,
-     "failures_per_year_bad": null,
-     "failures_per_year_good": null,
      "fom_cost": 0.0,
      "lifetime": null,
      "marginal_cost": 0.0,
@@ -21268,8 +21397,6 @@
      "p_nom_min": 0.0,
      "ramp_limit_down": null,
      "ramp_limit_up": null,
-     "repair_hours_bad": null,
-     "repair_hours_good": null,
      "stand_by_cost": 0.0,
      "start_up_cost": 0.0
     }
@@ -21950,21 +22077,20 @@
      "bus0": "island",
      "bus1": "hospital",
      "bus2": "",
+     "cable_length_km": 1.0,
      "capital_cost": 0.0,
      "carrier": "AC",
      "committable": false,
      "discount_rate": 0.07,
      "efficiency": 1.0,
      "efficiency2": 1.0,
-     "failures_per_year_bad": 0.031710031,
-     "failures_per_year_good": 0.020848976,
      "fom_cost": 0.0,
      "lifetime": null,
      "marginal_cost": 0.0,
      "min_down_time": 0,
      "min_up_time": 0,
      "name": "hospital_feeder",
-     "outage_range": "own",
+     "outage_range": "buried_cable",
      "overnight_cost": 0.0,
      "p_max_pu": 1.0,
      "p_min_pu": 0.0,
@@ -21974,8 +22100,6 @@
      "p_nom_min": 0.0,
      "ramp_limit_down": null,
      "ramp_limit_up": null,
-     "repair_hours_bad": 183.79578877,
-     "repair_hours_good": 93.450629634,
      "stand_by_cost": 0.0,
      "start_up_cost": 0.0
     }
@@ -21988,14 +22112,13 @@
      "bus0": "mainland",
      "bus1": "island",
      "bus2": "",
+     "cable_length_km": null,
      "capital_cost": 0.0,
      "carrier": "AC",
      "committable": false,
      "discount_rate": null,
      "efficiency": 0.97,
      "efficiency2": 1.0,
-     "failures_per_year_bad": null,
-     "failures_per_year_good": null,
      "fom_cost": 0.0,
      "lifetime": null,
      "marginal_cost": 0.0,
@@ -22012,8 +22135,6 @@
      "p_nom_min": 0.0,
      "ramp_limit_down": null,
      "ramp_limit_up": null,
-     "repair_hours_bad": null,
-     "repair_hours_good": null,
      "stand_by_cost": 0.0,
      "start_up_cost": 0.0
     }

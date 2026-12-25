@@ -17,7 +17,7 @@ from dataclasses import fields, replace
 import numpy as np
 
 from services.adequacy import assumed_ranges as ranges
-from services.adequacy import gas_line, range_text
+from services.adequacy import feeder_pairs, gas_line, range_text
 
 #: Kinds of units turned alone at most; each costs two certificates. Past it no unit is named.
 MAX_TURNED = 12
@@ -267,13 +267,23 @@ def certify(st, once, fixed_plan) -> None:
     not decided (ASSUMED-RANGE-1)."""
     _certify(st, once, fixed_plan)
     status, payload, _note = st.sections.get("certification") or (None, None, None)
-    if status != "ok" or payload["verdict"] != "pass":
+    if status != "ok":
+        return
+    stated = feeder_pairs.stated_apart(
+        st.network, payload.get("critical_feeders") or []
+    )
+    if stated:
+        notes = (payload.get("critical_feeder_note"), stated)
+        payload["critical_feeder_note"] = " ".join(x for x in notes if x)
+    if payload["verdict"] != "pass":
         return
     missing = payload.get("no_failure_data")
     if missing:
         why = {**missing, "text": range_text.hold_text(missing["names"]), "holds": True}
     else:
         why = _only_with_gas(st, once, fixed_plan, payload)
+        if not why and not st.aborted:
+            why = _only_apart(st, once, fixed_plan, payload)
     if not why:
         return
     note = why["text"]
@@ -310,6 +320,30 @@ def _only_with_gas(st, once, fixed_plan, payload) -> dict | None:
         doubt,
         payload["lole_h_per_horizon"] / years,
         dry["lole_h_per_horizon"] / years if status == "ok" else None,
+    )
+
+
+def _only_apart(st, once, fixed_plan, payload) -> dict | None:
+    """Why the reached goal of ``payload`` is not decided: feeders of the same loads may fail together
+    (``feeder_pairs``). Judged without the gas the supplier may cut, so that both together are covered."""
+    doubt = feeder_pairs.in_doubt(st.network, payload.get("critical_feeders") or [])
+    if not doubt:
+        return None
+    boundary, _frozen = fixed_plan(st)
+    firm = gas_line.without_gas(st.network, boundary["hub_buses"])
+    case = copy.copy(st)
+    case.sections = {}
+    case.network, case.fixed_plan = feeder_pairs.as_one(firm, doubt), None
+    once(case)
+    st.aborted = case.aborted
+    status, one, _note = case.sections["certification"]
+    if status == "ok" and one["verdict"] == "pass":
+        return None
+    years = payload["horizon_years"]
+    return feeder_pairs.held(
+        doubt,
+        payload["lole_h_per_horizon"] / years,
+        one["lole_h_per_horizon"] / years if status == "ok" else None,
     )
 
 
@@ -544,4 +578,5 @@ def _unit(name: str, component: str, found: ranges.Range, key: str) -> dict:
         "published": bool(cls and cls.published),
         "good": ranges.end_row(found.good, cls.good_source if cls else own),
         "bad": ranges.end_row(found.bad, cls.bad_source if cls else own),
+        **({"no_length": True} if cls and cls.by_length and found == cls.range else {}),
     }

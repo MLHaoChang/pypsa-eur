@@ -1098,11 +1098,23 @@ def test_mc_pocket_specs_never_samples_a_chained_feeder(chained):
         assert (row["model"], pocket.bound) == ("sampled", False)
 
 
-def test_the_generic_site_template_certifies_on_its_two_feeders():
+def _site_feeders(n, said):
+    """The site's feeders at the rate these tests were worked out with, and what is stated of a shared trench."""
+    for feeder in ("critical_feeder", "critical_feeder_2"):
+        n.links.at[feeder, "outage_rate_value"] = 0.005
+        n.links.at[feeder, "outage_rate_basis"] = "EFORd"
+        n.links.at[feeder, "mttr_hours"] = 72.0
+    n.links["shares_feeder_route"] = said
+    return n
+
+
+@pytest.mark.parametrize(("said", "verdict"), [("no", "pass"), ("", "inconclusive")])
+def test_the_generic_site_template_certifies_on_its_two_feeders(said, verdict):
     # DC COH 29 (EH29-FEEDER-1): the generic site's critical bus hangs on two
     # N-1 feeders, each 0.005 unavailability and 72 h repair. Hand check: both
     # out together = 0.005**2 * 8760 = 0.22 h/yr, far under the 2 h/yr goal, so
-    # the sampled verdict is "pass". (With one feeder it read "fail" at ~43.8
+    # the sampled verdict is "pass" once the user has stated that they cannot
+    # fail together; as one they are out 43.8 h/yr. (With one feeder it read "fail" at ~43.8
     # h/yr, DC COH 28.) GK A F2: the sampled estimate here is exactly 0 with a
     # [0, 0] interval at 200, 1000 and 3000 draws. The study's sampled windows
     # (504 snapshots of an 18-year horizon) rarely hold a ~36 h double outage,
@@ -1127,11 +1139,11 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
     n = _former_machines(
         site.build_eh_site(site.site_params({"site_type": "hospital"}))
     )
-    report = _run(_sun_never_fails(n), pack)
+    report = _run(_sun_never_fails(_site_feeders(n, said)), pack)
     pay = report.sections["certification"].payload
     rows = {r["name"]: r["model"] for r in pay["critical_feeders"]}
     assert rows == {"critical_feeder": "sampled", "critical_feeder_2": "sampled"}
-    assert pay["verdict"] == "pass"
+    assert pay["verdict"] == verdict
     assert pay["feeder_bound"] is None
     # DC COH 29b: estimate 0, no outage drawn, the closed form on the upper end.
     assert pay["lole_h_per_year"] == 0.0
@@ -1175,7 +1187,7 @@ def test_the_generic_sites_closed_form_upper_end_withholds_a_pass_under_it():
     n = _former_machines(
         site.build_eh_site(site.site_params({"site_type": "hospital"}))
     )
-    pay = _run(n, pack).sections["certification"].payload
+    pay = _run(_site_feeders(n, "no"), pack).sections["certification"].payload
     assert pay["lole_h_per_year"] == 0.0
     [grid] = pay["rare_outages"]
     assert pay["lole_ci"][1] / pay["horizon_years"] == pytest.approx(
@@ -1202,7 +1214,7 @@ def test_the_generic_site_without_its_second_feeder_still_fails_certification():
         }
     )
     n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
-    n.remove("Link", "critical_feeder_2")
+    _site_feeders(n, "").remove("Link", "critical_feeder_2")
     pay = _run(n, pack).sections["certification"].payload
     assert {r["name"] for r in pay["critical_feeders"]} == {"critical_feeder"}
     assert pay["verdict"] == "fail"

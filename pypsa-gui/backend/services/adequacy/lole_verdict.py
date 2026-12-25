@@ -270,6 +270,11 @@ def not_confident_copy(
             f"shortfall{_span(years)}. Without gas it is short for {float(goal['without_gas_h']):,.0f} h. State under Gas "
             "supply whether the supplier may cut the gas. "
         )
+    elif goal.get("feeders_together"):
+        said = (
+            f"The plan at {lever} meets the goal of at most {target_h:g} h of shortfall{_span(years)} while its feeders "
+            f"fail independently. {goal['feeders_together']} "
+        )
     elif goal.get("limit_draws"):
         said = _undecided_text(mc, goal, target_h, lever, years)
     else:

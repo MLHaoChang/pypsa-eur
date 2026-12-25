@@ -3,7 +3,9 @@
 
 # The two critical feeders of an entered site have no sourced failure data
 
-Status: needs-triage
+Status: done (branch `claude/cable-length`)
+
+Decided with GK A2 and UX, 25 December 2026: both feeders are the class "Buried cable" without a length (good 1 km, bad 43.8 h/yr), the length is asked in Properties, and a goal that is reached only because the two feeders fail independently is not decided until the user states that they share neither trench nor board. No common-cause share is assumed: none is published.
 
 `project_templates/eh_site.py` gives each of the two critical feeders 0.5 % of the time out and 72 h to repair. The pair has no source and is one value, not a good and a bad case (found by GK A2 in the review of #3295).
 

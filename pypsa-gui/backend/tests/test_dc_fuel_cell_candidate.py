@@ -848,7 +848,8 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
     (``outage_range`` and its two cases) all three digests are master's. And again for OUTAGE-DATA-4: the
     template and the export gain the one column ``replacement_hours``, the schema that field and the new
     machine classes. On 24 December (E4-42) the sheet of buses gains the three columns of the gas supply in
-    the template and the export, and nothing else changes."""
+    the template and the export, and nothing else changes. On 25 December the sheet of links gains the two columns of
+    a buried cable, and the schema its machine class; without them all three are the ones before."""
     import subprocess
     import sys
 
@@ -861,9 +862,9 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
         check=True,
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
-        "6069b3593167fdd9",
-        "c2e560f38ffd438b",
-        "cb59330bc7669e4a",
+        "b1e2dbf5f0e3c0ea",
+        "c9e3c929dff453c9",
+        "aa4dfa233b216779",
     ]
 
 

@@ -87,7 +87,7 @@ export function rangeNote(entry: CatalogueEntry, raw: string | undefined, typeNa
 const WIDE_OPTION_CHARS = 12
 
 /** What an unset choice says where "unset" would hide what happens then. */
-const BLANK_CHOICE: Record<string, string> = { outage_range: 'Nothing' }
+const BLANK_CHOICE: Record<string, string> = { outage_range: 'Nothing', shares_feeder_route: 'Not known' }
 
 /**
  * A choice. The stored value is always the raw option; the catalogue's plain name is only

@@ -55,6 +55,8 @@ CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value", "lost_produc
                             "single_phase_share",
                             # Grid-to-process issue 18: the motor-start screen's columns.
                             "motor_kw", "start_method", "i_start_pu",
+                            # A buried cable without failure data of its own (services/adequacy/feeder_pairs.py).
+                            "cable_length_km", "shares_feeder_route",
                             # Grid-to-process issue 12b: the dip and restart screens' columns.
                             "ride_through_curve", "restart_time_h",
                             # Grid-to-process issue 15: a heat or steam device's reach.

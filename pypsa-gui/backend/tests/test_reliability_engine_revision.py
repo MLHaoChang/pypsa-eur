@@ -75,8 +75,29 @@ def test_the_gas_supply_line_marks_only_studies_from_before_it(monkeypatch):
     n = _net()
     n.generators.loc["g", "carrier"] = "gas"
     assert R.outdated(_record(**{R.ENGINE_KEY: 14}), n) is True
-    monkeypatch.setattr(R, "ENGINE_REVISION", 16)
+    monkeypatch.setattr(R, "ENGINE_REVISION", 29)
     assert R.outdated(_record(**{R.ENGINE_KEY: 15}), n) is False
+
+
+@pytest.mark.parametrize(
+    ("rows", "old"),
+    [
+        ([{"feeders": ["a", "b"]}, {"feeders": ["a", "b"]}], True),
+        ([{"feeders": ["a"]}], False),
+        ([], False),
+        (["odd"], True),
+    ],
+)
+def test_a_pass_behind_several_feeders_is_old(rows, old):
+    # Revision 28: they may fail together, which such a pass never asked.
+    def rec(verdict, made_with):
+        payload = {"verdict": verdict, "critical_feeders": rows}
+        sections = {"certification": {"payload": payload}}
+        return _record(report={"mc_lole_h": 1.0, "sections": sections}, **{R.ENGINE_KEY: made_with})  # fmt: skip
+
+    assert R.outdated(rec("pass", 27), _net()) is old
+    assert R.outdated(rec("inconclusive", 27), _net()) is False
+    assert R.outdated(rec("pass", 28), _net()) is False
 
 
 @pytest.mark.parametrize("rate", [0.01, float("nan")])

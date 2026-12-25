@@ -192,6 +192,7 @@ GRID_CONNECTION = "grid_connection"
 GRID_CONNECTION_WITHOUT_TRANSFORMER = "grid_connection_without_transformer"
 #: The hospital feeder's length (km). Assumed: the template has no drawing to read it from.
 HOSPITAL_FEEDER_KM = 1.0
+CABLE_LENGTH_SOURCE = "template assumption: there is no drawing to read the cable route from"
 
 
 def site_transformer_range():
@@ -202,20 +203,24 @@ def site_transformer_range():
     return Range(*TRANSFORMER)
 
 
-#: The feeder's bad case, as (failures a year, hours): cable per km and one termination
-#: (``.scratch/assumed-ranges/other-lines.md``, chosen by GK A2).
-_FEEDER_CABLE_BAD, _FEEDER_TERMINATION_BAD = (1 / 33.4, 168.0), (1 / 1130, 451.0)
-
-
 def hospital_feeder_range(length_km: float = HOSPITAL_FEEDER_KM):
-    """The hospital feeder, a buried cable and its two terminations: its good case from the balance-of-plant library
-    and its bad case."""
-    from services.adequacy.assumed_ranges import End, Range, together
-    from services.adequacy.bop import cable_feeder
+    """The hospital feeder's good and bad case (``assumed_ranges.cable_range``)."""
+    from services.adequacy.assumed_ranges import cable_range
 
-    per_year, hours = _FEEDER_CABLE_BAD
-    end = End(*_FEEDER_TERMINATION_BAD)
-    return Range(End(*cable_feeder(length_km)), together(End(per_year * length_km, hours), end, end))
+    return cable_range(length_km)
+
+
+def _enter_cable(n, link: str, length_km: float | None) -> None:
+    """``link`` as a buried cable of ``length_km``, marked as the template's assumption; None: nobody has stated it."""
+    from services.adequacy.assumed_ranges import LENGTH_COL
+    from services.asset_schema import provenance
+
+    _assume(n, "links", link, "buried_cable")
+    if LENGTH_COL not in n.links.columns:
+        n.links[LENGTH_COL] = float("nan")
+    if length_km is not None:
+        n.links.at[link, LENGTH_COL] = length_km
+        provenance.record(n, "Link", link, LENGTH_COL, status="default", source=CABLE_LENGTH_SOURCE)
 
 
 def _enter_range(n, component: str, name: str, found) -> None:
@@ -1917,7 +1922,7 @@ def build_eh_microgrid(load_spec=None, planning=None) -> pypsa.Network:
     n.links.at["subsea_tie", "eh_role"] = "grid_import"
     # Feeder outage data → a Class-B contingency for fmea_top once the tie
     # is islanded (the tie itself is closed by the pack).
-    _enter_range(n, "links", "hospital_feeder", hospital_feeder_range())
+    _enter_cable(n, "hospital_feeder", HOSPITAL_FEEDER_KM)
     # The existing island is in service and sunk: a typed overnight cost of 0
     # is an established 0 for the investment case (no capex), and an infinite
     # lifetime keeps it active. Neither row is extendable and 0 annuitises to

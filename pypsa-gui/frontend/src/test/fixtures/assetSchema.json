@@ -1440,6 +1440,7 @@
        "grid_connection",
        "grid_connection_with_spare_transformer",
        "grid_connection_without_transformer",
+       "buried_cable",
        "own"
       ],
       "required": false,
@@ -3306,6 +3307,7 @@
        "grid_connection",
        "grid_connection_with_spare_transformer",
        "grid_connection_without_transformer",
+       "buried_cable",
        "own"
       ],
       "required": false,
@@ -3417,6 +3419,49 @@
       "part": null,
       "blank": "clear",
       "technical_name": "replacement_hours"
+     },
+     {
+      "key": "cable_length_km",
+      "group": "performance",
+      "label": "Cable length",
+      "help": "Length of the cable route from one end to the other. A longer cable fails more often. Empty: not stated, and the bad case then assumes 44 hours out a year.",
+      "unit_display": "km",
+      "unit_storage": "km",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": {
+       "outage_range": [
+        "buried_cable"
+       ]
+      },
+      "part": null,
+      "blank": "clear",
+      "technical_name": "cable_length_km"
+     },
+     {
+      "key": "shares_feeder_route",
+      "group": "performance",
+      "label": "Shared trench or board",
+      "help": "Whether this cable runs in the same trench as another cable to the same loads, or ends on the same board. One fault can then stop both. While it is shared or not known, a goal that is reached only because they fail independently is not decided.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "enum",
+      "options": [
+       "yes",
+       "no"
+      ],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "clear",
+      "technical_name": "shares_feeder_route"
      }
     ]
    }
@@ -4301,6 +4346,7 @@
        "grid_connection",
        "grid_connection_with_spare_transformer",
        "grid_connection_without_transformer",
+       "buried_cable",
        "own"
       ],
       "required": false,
@@ -4887,6 +4933,7 @@
        "grid_connection",
        "grid_connection_with_spare_transformer",
        "grid_connection_without_transformer",
+       "buried_cable",
        "own"
       ],
       "required": false,

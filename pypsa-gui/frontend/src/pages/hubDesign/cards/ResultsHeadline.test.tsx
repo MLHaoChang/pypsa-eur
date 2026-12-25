@@ -357,13 +357,13 @@ describe('ReliabilityBullet', () => {
   })
 
   it('says nothing of missing data where the goal hangs on the gas supply: the verdict above does', () => {
-    const { container } = render(<ReliabilityBullet lole={3.2} target={25} ci={null} stale={false} noFailureData onlyWithGas />)
+    const { container } = render(<ReliabilityBullet lole={3.2} target={25} ci={null} stale={false} noFailureData heldByQuestion />)
     expect(container.textContent).not.toContain('never failing')
     expect(container.textContent).not.toContain('Under the goal')
     expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe('Verdict not decided')
   })
   it('says on which condition the goal is reached where nobody answered, without green', () => {
-    render(<ReliabilityBullet lole={3.2} target={25} ci={null} stale={false} noFailureData onlyWithGas reachedIf="Reached, if the gas supply is firm" />)
+    render(<ReliabilityBullet lole={3.2} target={25} ci={null} stale={false} noFailureData heldByQuestion reachedIf="Reached, if the gas supply is firm" />)
     const pill = screen.getByTestId('hub-results-reliability-against')
     expect(pill.textContent).toBe('Reached, if the gas supply is firm')
     expect(pill.className).not.toContain('text-success')

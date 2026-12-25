@@ -213,7 +213,7 @@ def review_report(report: dict, record: dict | None = None,
     rare_held = _rare_held(cert)
     assumed, no_data = _assumed(cert), _no_data(cert)
     data_holds = bool(no_data) and verdict == "inconclusive" and cert["no_failure_data"].get("holds") is True
-    from services.adequacy import gas_line
+    from services.adequacy import feeder_pairs, gas_line
     on_gas = data_holds and cert["no_failure_data"].get("cause") == gas_line.KEY
     # Read from a stored study: only text is a verdict.
     reached_if = cert["no_failure_data"].get("reached_if") if on_gas else None
@@ -225,7 +225,10 @@ def review_report(report: dict, record: dict | None = None,
     ev = {"verdict": verdict, "lole_h_per_year": lole, "target_lole_h": target,
           "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
           "converged": cert.get("converged")}
-    if data_holds:
+    if data_holds and cert["no_failure_data"].get("cause") == feeder_pairs.KEY:
+        add("certification_inconclusive", "medium",
+            "Certification not decided: feeders of the same load may fail together", ev, no_data)
+    elif data_holds:
         add("certification_inconclusive", "medium",
             reached_if or "Certification not decided: it depends on the gas supply" if on_gas
             else "Certification not decided: some supply has no failure data", ev, no_data)

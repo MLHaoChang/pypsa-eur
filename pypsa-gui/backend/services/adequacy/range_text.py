@@ -31,12 +31,23 @@ def figure(verdict: str | None, said: dict) -> str:
     return f"{good} h a year in the good case, {bad} in the bad case"
 
 
-def _enter(names: list[str]) -> str:
-    return (
+def _enter(names: list[str], no_length: list[str] = ()) -> str:
+    """``no_length``: the cables among them whose length nobody has stated."""
+    one = len(names) == 1
+    if one and no_length:
+        return "Enter its length, or its failure rate and repair time"
+    said = (
         "Enter its failure rate and repair time"
-        if len(names) == 1
+        if one
         else "Enter their failure rates and repair times"
     )
+    return f"{said}, or the length of {quoted(no_length)}" if no_length else said
+
+
+def _no_length(said: dict, named: list[str]) -> list[str]:
+    return [
+        u["name"] for u in said["units"] if u.get("no_length") and u["name"] in named
+    ]
 
 
 def _settles(said: dict) -> str:
@@ -64,7 +75,7 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
     if said["cause"] == "units":
         return (
             f"Not decided. It depends on {quoted(named)}: in the good case the goal is reached, in the bad case it is "
-            f"missed. {_enter(named)}. {_settles(said)}"
+            f"missed. {_enter(named, _no_length(said, named))}. {_settles(said)}"
         )
     if said["cause"] == "several":
         return (

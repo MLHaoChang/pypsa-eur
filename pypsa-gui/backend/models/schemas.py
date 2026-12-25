@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, WrapValidator, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
@@ -67,6 +68,19 @@ def _known_range(v):
 
 
 _PerYear = Annotated[float, Field(ge=0.0, allow_inf_nan=False)]
+
+
+def _cable_length(v):
+    """Empty and 0 are "not stated"."""
+    if v is None or v == "" or v == 0:
+        return None
+    try:
+        km = float(v)
+    except (TypeError, ValueError):
+        km = math.nan
+    if not 0.0 < km < math.inf:
+        raise ValueError("The length of the cable must be a number of km above 0.")
+    return km
 
 
 class _AssumedRange(BaseModel):
@@ -305,6 +319,8 @@ class LinkCreate(_AssumedRange):
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
     mttr_hours: MttrHours | None = None
+    cable_length_km: Annotated[float | None, BeforeValidator(_cable_length)] = None
+    shares_feeder_route: Annotated[Literal["yes", "no"] | None, BeforeValidator(lambda v: v or None)] = None
     bus0: str
     bus1: str
     bus2: str = ""

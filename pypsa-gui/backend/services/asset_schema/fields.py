@@ -168,6 +168,19 @@ def _assumed_range() -> tuple[FieldSpec, ...]:
     )
 
 
+def _cable() -> tuple[FieldSpec, ...]:
+    """Links only: beside ``_assumed_range``, for a class that asks for a length."""
+    cable = {_ranges.CLASS_COL: tuple(k for k, c in _ranges.CLASSES.items() if c.by_length)}
+    return (FieldSpec(
+        _ranges.LENGTH_COL, "performance", "Cable length", "Length of the cable route from one end to the other. A longer "
+        "cable fails more often. Empty: not stated, and the bad case then assumes 44 hours out a year.", "km", "km",
+        reveal_when=cable),
+        FieldSpec("shares_feeder_route", "performance", "Shared trench or board", "Whether this cable runs in the same trench "
+                  "as another cable to the same loads, or ends on the same board. One fault can then stop both. While it "
+                  "is shared or not known, a goal that is reached only because they fail independently is not decided.", kind="enum",
+                  options=("yes", "no"), options_plain=("Yes", "No")))
+
+
 def _outages(with_cf_flag: bool, assumed: bool = True) -> tuple[FieldSpec, ...]:
     rows = (
         _share("outage_rate_value", "performance", "Forced-outage rate", "Share of time the asset is out on a "
@@ -547,6 +560,7 @@ LINK: tuple[FieldSpec, ...] = (
               "device is rated for, gauge. It may not feed a steam bus whose header pressure is above it. Empty: "
               "no limit.", "barg", "barg"),
     *_outages(with_cf_flag=False),
+    *_cable(),
 )
 
 # ── Line (one part priced per MVA and km, S1c-2) ─────────────────────────────
@@ -775,7 +789,7 @@ _CLEAR = {"p_nom_max", "e_nom_max", "s_nom_max", "v_nom_0", "v_nom_1", "lifetime
           "ramp_limit_down", "e_sum_min", "e_sum_max",
           "outage_rate_value", "outage_rate_basis", "mttr_hours", "p_max_pu_includes_outages",
           _ranges.CLASS_COL, *_ranges.GOOD_COLS, *_ranges.BAD_COLS,
-          _ranges.REPLACEMENT_COL}
+          _ranges.REPLACEMENT_COL, _ranges.LENGTH_COL, "shares_feeder_route"}
 
 
 # M5: per class. `empty` sends "" (a text column the write model types `str = ""`: an emptied country or display

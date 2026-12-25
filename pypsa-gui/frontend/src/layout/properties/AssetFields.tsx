@@ -3,7 +3,7 @@ import type { AssetFieldSpec, AssetSchema, ProvenanceEntry } from '../../api/ass
 import { provenanceTitle, staleNote } from '../../components/ProvenanceChip'
 import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../components/AssumedChip'
 import { fuelSlopeHint } from './fuelSlopeHint'
-import { AssumedRangeNote, rangeName } from './AssumedRangeNote'
+import { AssumedRangeNote, CableLengthNote, rangeName } from './AssumedRangeNote'
 import type { Bus, Carrier } from '../../api/types'
 import { ReferenceApplyDrawer } from '../../pages/results/investment/ReferenceApplyDrawer'
 import { SuggestionChips, useParameterSuggestions } from '../../components/memory/ParameterMemory'
@@ -113,6 +113,12 @@ export function assetReadoutItems(schema: AssetSchema | undefined, asset: Record
     if (v !== null && v !== undefined && v !== '') push(f, { label: f.label, value: shown, tip: f.help })
   }
   return out
+}
+
+/** The higher voltage at a link's ends; null where a bus has none of its own (1 kV is what an unset one reads). */
+function linkVoltage(fs: FS, buses: Bus[]): number | null {
+  const at = [fs.bus0, fs.bus1].map(name => buses.find(b => b.name === name)?.v_nom ?? 0)
+  return at.some(v => !(v > 1)) ? null : Math.max(...at)
 }
 
 /** Each start method's name and default start current, × rated (equal to `gridspine.static.motor_start`). */
@@ -344,6 +350,11 @@ export function AssetFieldsEdit(props: FieldProps) {
   /** One field and what goes with it (references, money year, hints), as the card had them. */
   const field = (f: AssetFieldSpec, depth?: CatalogueDepth) => (
     <div key={f.key} className="contents" data-field={f.key}>
+      {f.key === 'shares_feeder_route' && !!schema.feeders_with?.length && (
+        <div className="col-span-2 -mt-0.5 text-[11px] text-text" data-testid="feeder-pair-question">
+          Do this cable and {schema.feeders_with.map(x => `“${x}”`).join(' and ')} share a trench or a board? The answer counts for {schema.feeders_with.length > 1 ? 'all of them' : 'both'}.
+        </div>
+      )}
       {f.key === firstPart ? (
         <>
           <PartsTable parts={parts} fs={fs} set={set} stamps={provenance} />
@@ -374,7 +385,8 @@ export function AssetFieldsEdit(props: FieldProps) {
           {fuelSlopeHint(fs.fuel_curve_slope)}</div>
       )}
       {f.key === 'i_start_pu' && <StartMultipleDefault fs={fs} />}
-      {f.key === 'outage_range' && <AssumedRangeNote fs={fs} />}
+      {f.key === 'outage_range' && <AssumedRangeNote fs={fs} kv={linkVoltage(fs, buses)} pair={!!schema.feeders_with?.length} />}
+      {f.key === 'cable_length_km' && <CableLengthNote fs={fs} />}
       {LIMIT_KEYS.has(f.key) && (fs[f.key] ?? '').trim() === '' && (
         <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`asset-no-limit-${f.key}`}>No limit</div>
       )}

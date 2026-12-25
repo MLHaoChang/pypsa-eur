@@ -5,7 +5,7 @@ import ResultState from '../../components/ResultState'
 import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
 import { CORRECTED_REASON, forStudy, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { assumedCases } from './assumedData'
-import { onlyWithGas, ReliabilityBullet } from '../hubDesign/cards/ResultsHeadline'
+import { heldByQuestion, ReliabilityBullet } from '../hubDesign/cards/ResultsHeadline'
 import { loleCi } from '../hubDesign/cards/ResultsCard'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
@@ -27,7 +27,7 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
     <div data-testid="ram-summary" className="mb-2 flex flex-col gap-1">
       {lole != null ? (
         <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale}
-          noFailureData={review?.summary?.no_failure_data_holds === true} onlyWithGas={onlyWithGas(review?.summary)}
+          noFailureData={review?.summary?.no_failure_data_holds === true} heldByQuestion={heldByQuestion(review?.summary)}
           reachedIf={review?.summary?.reached_if ?? null}
           assumed={assumedCases(review?.summary?.assumed_ranges, review?.summary?.verdict)} />
       ) : running ? (

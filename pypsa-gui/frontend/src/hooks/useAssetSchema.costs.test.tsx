@@ -49,6 +49,23 @@ describe('useAssetSchema cost units on a tonne bus (ui-modern 05d)', () => {
     expect(buildPatch([e.result.current.data!.groups[0].fields[0]], { overnight_cost: '123.4' }, { overnight_cost: 0 })).toEqual({ overnight_cost: 123400 })
   })
 
+  it('asks about a shared trench only where the loads have another cable', async () => {
+    useUIStore.setState({ currentProject: 'Demo' })
+    vi.mocked(assetSchemaApi.get).mockResolvedValue({
+      component: 'Link', groups: [{ id: 'performance', label: 'x', fields: [field('p_nom', 'MW', 1), field('shares_feeder_route', '', 1)] }],
+    } as never)
+    const read = async (name: string, feeders_with: string[]) => {
+      vi.mocked(assetSchemaApi.units).mockResolvedValue({ component: 'Link', name, units: {}, costs: {}, feeders_with })
+      const t = renderHook(() => useAssetSchema('Link', name), { wrapper: wrapper() })
+      await waitFor(() => expect(t.result.current.data).toBeTruthy())
+      return t.result.current.data!
+    }
+    const two = await read('a', ['b'])
+    expect([two.feeders_with, two.groups[0].fields.length]).toEqual([['b'], 2])
+    const one = await read('c', [])
+    expect([one.feeders_with, one.groups[0].fields.map(f => f.key)]).toEqual([undefined, ['p_nom']])
+  })
+
   const schema = { component: 'Generator', groups: [{ id: 'investment', label: 'x', fields: [field('overnight_cost', 'EUR/kW', 0.001)] }] } as never
 
   it('gives no schema, so no cost can be written under the class scale, while the units load or have failed', async () => {

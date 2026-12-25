@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { gasSupplyApi, type GasSupply } from '../../api/gasSupply'
 import { useUIStore } from '../../store/uiStore'
+import * as parameter from '../../catalogue/openParameter'
 import { GasSupplyCard, GasSupplyLine, WithGasSupplyLink, ownRecordProblem } from './GasSupplyCard'
 
 const STATE: GasSupply = {
@@ -129,6 +130,15 @@ describe('sentences that send the user to the card', () => {
     expect(document.body.textContent).toContain('In a year without any gas 212 h. State it under Gas supply ›')
     await userEvent.click(screen.getByTestId('open-gas-supply'))
     expect(useUIStore.getState().fieldDrawer?.field).toBe('gas_supply')
+  })
+
+  it('lead to the question at the first of two cables that may fail together', async () => {
+    const open = vi.spyOn(parameter, 'openParameter').mockReturnValue(true)
+    show(<WithGasSupplyLink text={'Not decided: the goal is reached only if “A 1” and “B” don\'t fail together, and that is not '
+      + 'stated. Without electricity 0.9 h a year if they never do, 88 h if they always do. Say whether they share a trench or a board.'} />)
+    expect(document.body.textContent).toContain('if they always do. Say whether they share a trench or a board ›')
+    await userEvent.click(screen.getByTestId('open-feeder-question'))
+    expect(open).toHaveBeenCalledWith({ entry: { scope: 'Link', model_name: 'shares_feeder_route' }, asset: 'A 1' })
   })
 
   it('stay as they are otherwise', () => {

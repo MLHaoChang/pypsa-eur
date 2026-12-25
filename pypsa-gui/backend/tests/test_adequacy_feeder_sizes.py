@@ -35,6 +35,8 @@ def _second(n, name="crit_feeder_2", **kw):
     n.links.at[name, "eh_role"] = ""
     n.links.at[name, "outage_rate_value"] = rate
     n.links.at[name, "mttr_hours"] = 8.0
+    # These tests are about sizes: what a shared trench does is in test_adequacy_feeder_pairs.
+    n.links["shares_feeder_route"] = "no"
     return n
 
 

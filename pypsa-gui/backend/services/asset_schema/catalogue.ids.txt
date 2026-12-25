@@ -144,6 +144,7 @@ line.yearly_capital_cost
 link.bad_case_failures_a_year
 link.bad_case_hours_to_repair
 link.build_year
+link.cable_length
 link.capacity
 link.carrier
 link.changes_per_minute
@@ -188,6 +189,7 @@ link.rated_apparent_power
 link.restart_time
 link.ride_through_curve
 link.running_cost
+link.shared_trench_or_board
 link.single_phase_share
 link.smallest_size
 link.specific_energy

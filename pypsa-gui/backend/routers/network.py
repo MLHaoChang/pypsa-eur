@@ -866,11 +866,15 @@ def get_asset_schema(component: str) -> dict:
 
 
 @router.get("/assumed_ranges")
-def get_assumed_ranges(replacement_hours: float | None = None) -> dict:
+def get_assumed_ranges(
+    replacement_hours: float | None = None, cable_length_km: float | None = None
+) -> dict:
     """The machine classes that can stand in for a missing outage rate: each with its good and its bad case and what
-    they rest on (services/adequacy/assumed_ranges.py). The same for every project. ``replacement_hours``: what the
-    user entered for the classes that ask for it, so that they have both cases too."""
-    return {"classes": assumed_ranges.class_rows(replacement_hours)}
+    they rest on (services/adequacy/assumed_ranges.py). The same for every project. ``replacement_hours``
+    and ``cable_length_km``: what the user entered for the classes that ask for it, so that they have both cases too."""
+    return {
+        "classes": assumed_ranges.class_rows(replacement_hours, cable_length_km)
+    }
 
 
 @router.get("/asset_schema/{component}/units/{name}")
@@ -880,6 +884,8 @@ def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
     asks what a new asset attached to that bus would read (`name` is then only a label)."""
     if component not in CLASS_ATTR:
         raise HTTPException(400, f"No asset schema for '{component}'.")
+    from services.adequacy.feeder_pairs import partners
+
     n = PyPSAService.get_network()
     if bus is None and name not in getattr(n, CLASS_ATTR[component]).index:
         raise HTTPException(404, f"{component} '{name}' not found")
@@ -889,7 +895,8 @@ def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
         if bus not in n.buses.index:
             raise HTTPException(404, f"Bus '{bus}' not found")
     return {"component": component, "name": name, "units": asset_fields.size_units(n, component, name, bus),
-            "costs": asset_fields.cost_units(n, component, name, bus)}
+            "costs": asset_fields.cost_units(n, component, name, bus),
+            "feeders_with": partners(n, name) if component == "Link" and bus is None else []}
 
 
 @router.get("/asset_schema/{component}/table_units")

@@ -1,0 +1,3 @@
+* Feat(pypsa-gui): A link without failure data can be a buried cable of a stated length. Both cases follow the length. Without one the good case assumes 1 km and the bad case 44 hours out of service a year. The two cables of a site you enter now use this instead of a fixed value without a source.
+
+* Fix(pypsa-gui): A reliability goal that is reached only because two cables to the same loads fail independently is no longer reported as reached. It is not decided until you state in Properties whether they share a trench or a board. The sizing loops follow the same rule, and older studies with such a result are marked as out of date.

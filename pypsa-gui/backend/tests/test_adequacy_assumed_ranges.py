@@ -347,6 +347,13 @@ HOURS_OUT = {
     "gas_engine": (50.245, 1080.28),
     "gas_turbine": (47.402, 1339.6725),
     "combined_cycle": (72.93, 792.765),
+    # No length stated: 1/49.4 x 95.5 + 2/3300 x 25 for 1 km, and half a percent of the year.
+    # Failures and hours are kept to nine digits.
+    "buried_cable": (
+        round(1 / 49.4 + 2 / 3300, 9)
+        * round((95.5 / 49.4 + 50 / 3300) / (1 / 49.4 + 2 / 3300), 9),
+        43.8,
+    ),
     # 1/65 x 1,178.5 + 1/48 x 15, and 0.0283 x 3,311 + 1/24 x 95.
     "grid_connection": (1178.5 / 65 + 15 / 48, 93.7013 + 95 / 24),
     # The example its note names, 192 h.
@@ -452,4 +459,5 @@ def test_fewer_failures_do_not_make_an_end_better():
 def test_a_class_reads_as_its_key_does():
     """The closed asset card names the choice from its key (``rangeName`` in AssumedRangeNote.tsx)."""
     for key, c in A.CLASSES.items():
-        assert c.label == key.replace("_", " ").capitalize()
+        said = {"buried_cable": "Buried cable, 11 to 33 kV"}  # named there too
+        assert c.label == said.get(key, key.replace("_", " ").capitalize())

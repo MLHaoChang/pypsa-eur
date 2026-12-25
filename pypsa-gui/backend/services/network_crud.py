@@ -18,6 +18,7 @@ import pandas as pd
 from fastapi import HTTPException
 
 from services import attribute_catalog, change_log_service, fuel_curve, vintage_service
+from services.adequacy.feeder_pairs import SHARED_COL, answer_together
 from services.adequacy.occurrence import BLANK_SPELLINGS as _BLANK_SPELLINGS
 from services.asset_schema.derive import (
     apply_parts,
@@ -75,7 +76,7 @@ def _serialize_component(
     # spells it — NaN before a save, "" after a netCDF round trip of a mixed
     # column (whole-branch review, M13) — so a row read here can be sent
     # back unchanged.
-    for col in ("outage_rate_basis", "outage_range"):
+    for col in ("outage_rate_basis", "outage_range", "shares_feeder_route"):
         if col not in df.columns:
             continue
         for row in rows:
@@ -981,6 +982,8 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
                    if k in after.columns and not _same_value(v, after.at[new_name, k])]
         if changed:
             asset_provenance.mark_customised(n, component_class, new_name, changed)
+            if component_class == "Link" and SHARED_COL in changed:
+                answer_together(n, new_name)
         _normalise_flag_column(n, attr)
     desc = (f"Renamed {component_class.lower()} '{name}' → '{new_name}'"
             if new_name != name else f"Updated {component_class.lower()} '{name}'")

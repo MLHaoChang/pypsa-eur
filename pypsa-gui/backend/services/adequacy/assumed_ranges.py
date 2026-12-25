@@ -37,6 +37,8 @@ GOOD_COLS = ("failures_per_year_good", "repair_hours_good")
 BAD_COLS = ("failures_per_year_bad", "repair_hours_bad")
 #: The user's hours until a failed part is replaced, for a class that asks for them (``MachineClass.replaced``).
 REPLACEMENT_COL = "replacement_hours"
+#: The route length of a link that is a cable, in km, for a class that asks for it (``MachineClass.by_length``).
+LENGTH_COL = "cable_length_km"
 
 PASS, FAIL, INCONCLUSIVE = "pass", "fail", "inconclusive"
 
@@ -140,15 +142,22 @@ class MachineClass:
     machine_mw: float | None = None
     #: The user states how long the replacement takes; ``range`` is then the example its ``note`` names.
     replaced: Replaced | None = None
+    #: The user states the length in km; None: not stated, and ``range`` is then this at None.
+    by_length: Callable[[float | None], Range] | None = None
 
 
 #: Beside a case's typed rate, on the copy a case runs on only (``range_certificate.network_at``).
 MACHINE_COL = "_outage_machine_mw"
 
 
+def machine_class(row) -> MachineClass | None:
+    """The class a component row names."""
+    return CLASSES.get(str(row.get(CLASS_COL)).strip())
+
+
 def machine_mw_of(row) -> float | None:
     """The size of one machine of the class a component row names."""
-    cls = CLASSES.get(str(row.get(CLASS_COL)).strip())
+    cls = machine_class(row)
     return cls.machine_mw if cls else None
 
 
@@ -192,6 +201,30 @@ _SWITCH_BAD = (
     "to 1977, in EUT report 93-E-276, tables 15 and 16, pp. 24 and 25)"
 )
 _CONNECTION_NOTE = "The line or cable to the grid is not counted. "
+
+#: A buried cable's bad case, as (failures a year, hours): cable per km and one termination
+#: (``.scratch/assumed-ranges/other-lines.md``, chosen by GK A2).
+_CABLE_BAD, _TERMINATION_BAD = (1 / 33.4, 168.0), (1 / 1130, 451.0)
+#: Out 43.8 h a year: what the bad case takes while nobody has stated the length (GK A2).
+_LENGTH_NOT_STATED = 0.005
+
+
+def cable_range(length_km: float | None) -> Range:
+    """A buried cable and its two terminations, its breakers not counted. Without a length the good case is one km, and
+    the bad case no better than half a percent of the year."""
+    from services.adequacy.bop import cable_feeder
+
+    def rounded(e: End) -> End:
+        return End(round(e.failures_per_year, 9), round(e.hours_to_repair, 9))
+
+    good = End(*cable_feeder(1.0 if length_km is None else length_km))
+    if length_km is None:
+        per_year = _LENGTH_NOT_STATED * HOURS_PER_YEAR / _CABLE_BAD[1]
+        return Range(rounded(good), End(per_year, _CABLE_BAD[1]))
+    end = End(*_TERMINATION_BAD)
+    cable = End(_CABLE_BAD[0] * length_km, _CABLE_BAD[1])
+    return Range(rounded(good), rounded(together(cable, end, end)))
+
 
 #: The ends GK A2 chose from ``.scratch/assumed-ranges/candidates.md``, fixed before any template ran with them.
 CLASSES: dict[str, MachineClass] = {
@@ -344,6 +377,17 @@ CLASSES: dict[str, MachineClass] = {
         _SWITCH_BAD,
         note=_CONNECTION_NOTE + _OWN_RECORDS,
     ),
+    "buried_cable": MachineClass(
+        "Buried cable, 11 to 33 kV",
+        cable_range(None),
+        "Per km one failure in 49.4 years, 95.5 h each (IEEE Gold Book 1991); per termination one in 3,300 years, 25 h (IEEE "
+        "survey 1972; both in EUT report 93-E-276, tables 42 and 46, pp. 94 and 99)",
+        "Per km one failure in 33.4 years, 168 h each; per termination one in 1,130 years, 451 h (IEEE Gold Book 1991 and IEEE "
+        "survey 1972, in EUT report 93-E-276, tables 42, 44 and 46, pp. 94 to 99). Without a length: 43.8 h a year, an "
+        "assumption without a source",
+        note="The breakers at both ends are not counted.",
+        by_length=cable_range,
+    ),
 }
 
 
@@ -389,15 +433,18 @@ def end_row(end: End | None, source: str) -> dict | None:
     }
 
 
-def class_rows(replacement_hours: float | None = None) -> list[dict]:
-    """The classes on the wire. ``replacement_hours``: the user's hours for a class that asks for them."""
+def class_rows(
+    replacement_hours: float | None = None, cable_length_km: float | None = None
+) -> list[dict]:
+    """The classes on the wire, with what the user entered for a class that asks for hours or a length."""
 
     def cases(key: str, c: MachineClass) -> Range | None:
         """None without the user's hours: there is then no case to show, only what it would rest on."""
-        if c.replaced is None:
+        if c.replaced is None and c.by_length is None:
             return c.range
+        said = {REPLACEMENT_COL: replacement_hours, LENGTH_COL: cable_length_km}
         try:
-            return range_of({CLASS_COL: key, REPLACEMENT_COL: replacement_hours})
+            return range_of({CLASS_COL: key, **said})
         except AssumedRangeError:
             return None
 
@@ -410,6 +457,7 @@ def class_rows(replacement_hours: float | None = None) -> list[dict]:
             "bad": end_row(r.bad, c.bad_source) if r else None,
             "note": c.note or None,
             "asks_replacement_hours": c.replaced is not None,
+            "asks_cable_length": c.by_length is not None,
         }
         for key, c in CLASSES.items()
     ]
@@ -435,6 +483,11 @@ def range_of(row) -> Range | None:
         if key not in CLASSES:
             raise AssumedRangeError(f"“{key}” is not a machine class the app knows")
         c = CLASSES[key]
+        if c.by_length is not None:
+            km = number(LENGTH_COL)
+            if km is not None and not 0.0 < km < math.inf:
+                raise AssumedRangeError("the length of the cable must be above 0 km")
+            return c.by_length(km)
         if c.replaced is None:
             return c.range
         hours = number(REPLACEMENT_COL)

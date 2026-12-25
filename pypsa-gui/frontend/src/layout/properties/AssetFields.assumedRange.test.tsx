@@ -6,6 +6,7 @@ import fixture from '../../test/fixtures/assetSchema.json'
 import type { AssetSchema } from '../../api/assetSchema'
 import { assumedRangesApi } from '../../api/assumedRanges'
 import { AssetFieldsEdit, assetReadoutItems } from './AssetFields'
+import type { Bus } from '../../api/types'
 import type { FS } from './cardKit'
 
 const SCHEMA = (fixture as Record<string, unknown>).Link as AssetSchema
@@ -14,10 +15,12 @@ const OWN: FS = {
   outage_range: 'own', failures_per_year_good: '1', repair_hours_good: '10', failures_per_year_bad: '4', repair_hours_bad: '100',
 }
 
-function card(fs: FS) {
+const bus = (name: string, v_nom: number) => ({ name, v_nom }) as Bus
+
+function card(fs: FS, buses: Bus[] = [], feeders_with: string[] = []) {
   const all = { ...BASE, ...fs }
   render(<QueryClientProvider client={new QueryClient()}><div>
-    <AssetFieldsEdit schema={SCHEMA} fs={all} set={() => {}} current={all} carriers={[]} buses={[]} />
+    <AssetFieldsEdit schema={{ ...SCHEMA, feeders_with }} fs={all} set={() => {}} current={all} carriers={[]} buses={buses} />
   </div></QueryClientProvider>)
 }
 
@@ -73,6 +76,57 @@ describe('the choice "Without failure data, assume"', () => {
     expect(screen.getByTestId('assumed-range-bad').textContent)
       .toBe('Bad case: 0.07 failures a year, 49 h to repair each AssumedSurvey B')
     expect(screen.queryByTestId('assumed-range-hours-missing')).toBeNull()
+  })
+
+  describe('a buried cable', () => {
+    beforeEach(() => {
+      vi.mocked(assumedRangesApi.classes).mockImplementation(async (_hours, km) => [
+        { key: 'buried_cable', label: 'Buried cable, 11 to 33 kV', note: 'The breakers are not counted.', asks_cable_length: true,
+          good: { failures_per_year: 0.021 * (km ?? 1), repair_hours: 95, source: 'Survey A' },
+          bad: { failures_per_year: km ? 0.032 * km : 0.261, repair_hours: km ? 184 : 168, source: 'Survey B' } }])
+    })
+
+    it('asks for the length, and says what stands in for it until then', async () => {
+      card({ outage_range: 'buried_cable' })
+      expect((await screen.findByTestId('assumed-range-length-missing')).textContent)
+        .toBe('Not stated: the good case assumes 1 km, the bad case 44 hours out of service a year.')
+      expect((await screen.findByTestId('assumed-range-bad')).textContent).toContain('0.261 failures a year, 168 h to repair each')
+    })
+
+    it('follows the length', async () => {
+      card({ outage_range: 'buried_cable', cable_length_km: '3' })
+      expect((await screen.findByTestId('assumed-range-good')).textContent).toContain('0.063 failures a year, 95 h to repair each')
+      expect(screen.queryByTestId('assumed-range-length-missing')).toBeNull()
+      expect(screen.getByText(/^Cable length/)).toBeTruthy()
+    })
+
+    it('refuses a length below 0', async () => {
+      card({ outage_range: 'buried_cable', cable_length_km: '-2' })
+      expect((await screen.findByTestId('assumed-range-length-wrong')).textContent).toBe('The length of the cable has to be above 0 km.')
+      expect(screen.queryByTestId('assumed-range-good')).toBeNull()
+    })
+
+    it('asks about a shared trench beside the other cable, one answer for both', async () => {
+      card({ outage_range: 'buried_cable', cable_length_km: '1' }, [], ['feeder B'])
+      expect(await screen.findByTestId('assumed-range-pair')).toBeTruthy()
+      expect(screen.getByTestId('feeder-pair-question').textContent)
+        .toBe('Do this cable and “feeder B” share a trench or a board? The answer counts for both.')
+      expect(screen.getByRole('option', { name: 'Not known' })).toBeTruthy()
+    })
+
+    it('says nothing of a second cable where there is none', async () => {
+      card({ outage_range: 'buried_cable', cable_length_km: '1' })
+      await screen.findByTestId('assumed-range-good')
+      expect(screen.queryByTestId('assumed-range-pair')).toBeNull()
+      expect(screen.queryByTestId('feeder-pair-question')).toBeNull()
+    })
+
+    it.each<[number, number, boolean]>([[11, 11, false], [10, 10, false], [110, 110, true], [1, 11, false], [6, 6, true]])(
+      'at %i and %i kV: the note on the voltage shows %s', async (from, to, shows) => {
+        card({ outage_range: 'buried_cable', cable_length_km: '1' }, [bus('mv', from), bus('ore', to)])
+        await screen.findByTestId('assumed-range-good')
+        expect(screen.queryByTestId('assumed-range-voltage') !== null).toBe(shows)
+      })
   })
 
   it('is not used while a rate is set, and keeps the choice', () => {

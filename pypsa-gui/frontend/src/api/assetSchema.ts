@@ -51,6 +51,8 @@ export interface AssetSchemaGroup {
 export interface AssetSchema {
   component: string
   groups: AssetSchemaGroup[]
+  /** Of one link: the other cables to the same loads that must stay on (`useAssetSchema`). */
+  feeders_with?: string[]
 }
 
 export interface ProvenanceEntry {
@@ -139,7 +141,9 @@ export const assetSchemaApi = {
   units: (component: string, name: string) =>
     client.get<{ component: string; name: string; units: Record<string, string>;
       /** Cost-field unit and scale on a tonne bus (EUR/t, scale 1); empty on an energy bus. */
-      costs?: Record<string, { unit: string; scale: number }> }>(
+      costs?: Record<string, { unit: string; scale: number }>
+      /** A link: the other cables to the same loads that must stay on. */
+      feeders_with?: string[] }>(
       `/network/asset_schema/${component}/units/${encodeURIComponent(name)}`).then(r => r.data),
   /** For a table: each asset on a tonne bus with its cost units (the card's unit and scale), the assets whose bus is
    *  unreadable (no per-unit claim) and the class's cost columns that follow the bus. */

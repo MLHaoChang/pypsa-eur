@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from services.adequacy import critical_feeders as cf
+from services.adequacy import feeder_pairs
 
 __all__ = ["Plan", "feeders_alone", "judged", "snapshot"]
 
@@ -38,6 +39,10 @@ class Plan:
     pockets: list = field(default_factory=list)
     #: The same plan without the machines whose gas contract is not stated; None without one.
     without_gas: Plan | None = None
+    #: The same plan with feeders that may fail together as one, without gas that may be cut; None without such feeders.
+    together: Plan | None = None
+    #: Those feeders (``feeder_pairs.in_doubt``).
+    doubt: dict = field(default_factory=dict)
     #: What a loop says of its gas machines when it ends without a plan.
     gas_note: str | None = None
 
@@ -86,16 +91,27 @@ def _feed(h, value) -> None:
 def snapshot(n, *, cfg=None) -> Plan:
     """The plan ``n`` holds now. Machines whose gas the supplier may cut count as nothing (GAS-CONTRACT-1). The
     solve may still buy them; a loop that ends without a plan says so (``gas_line.not_counted_in_a_loop``). Call under the PyPSAService lock."""
+    from services.adequacy.gas_line import without_gas
+    from services.adequacy.link_supply import loop_scope
+
+    away = loop_scope(n, keep_zero_capacity=True).excluded_buses
+    side = [str(b) for b in n.buses.index if str(b) not in away]
+    plan = _gas_plan(n, side, cfg)
+    doubt = feeder_pairs.in_doubt(n, plan.rows)
+    if not doubt:
+        return plan
+    one = feeder_pairs.as_one(without_gas(n, side), doubt)
+    return dataclasses.replace(plan, doubt=doubt, together=_snapshot(one, cfg))
+
+
+def _gas_plan(n, side: list[str], cfg) -> Plan:
     from services.adequacy.gas_line import (
         in_doubt,
         not_counted_in_a_loop,
         off_site,
         without_gas,
     )
-    from services.adequacy.link_supply import loop_scope
 
-    away = loop_scope(n, keep_zero_capacity=True).excluded_buses
-    side = [str(b) for b in n.buses.index if str(b) not in away]
     plan = dataclasses.replace(
         _snapshot(without_gas(n, side, ("yes",)), cfg),
         gas_note=not_counted_in_a_loop(n),
@@ -181,11 +197,22 @@ def feeders_alone(n, plan: Plan, target_h: float, years: float) -> str | None:
     per horizon."""
     fixed = [p for p in plan.added if not _can_change(n, p)]
     hours = plan._hours(fixed)
+    per_year = years if years > 0 else 1.0
     if not hours > target_h:
-        return None
+        if plan.together is None:
+            return None
+        same = {tuple(p.buses) for p in fixed}
+        one = [p for p in plan.together.added if tuple(p.buses) in same]
+        together = plan.together._hours(one)
+        if not together > target_h:
+            return None
+        why = feeder_pairs.held(plan.doubt, hours / per_year, together / per_year)
+        return (
+            f"No plan can be shown to reach the goal of at most {target_h / per_year:g} h a year. "
+            + why["text"]
+        )
     from services.adequacy.rare_outages import quoted
 
-    per_year = years if years > 0 else 1.0
     feeders = [f for p in fixed for f in p.feeders]
     buses = [b for p in fixed for b in p.buses]
     one = len(feeders) == 1
@@ -239,6 +266,23 @@ def judged(res: dict, plan: Plan, target_h: float) -> dict:
                 settle_reason="the hours behind a feeder can't be simulated",
             )
     return {**res, "lole_ci": goal["range_h"], "goal": goal}
+
+
+def only_apart(goal: dict, one: dict, plan: Plan, apart_h: float) -> dict:
+    """``goal`` of a plan that reaches it only while feeders of the same loads never fail together. ``one``: its result
+    with them as a single one, ``apart_h``: the hours over the horizon while they fail independently."""
+    years = float(plan.inputs.nyears) or 1.0
+    why = feeder_pairs.held(
+        plan.doubt, apart_h / years, float(one["lole_hours"]) / years
+    )
+    return {
+        **goal,
+        "verdict": "not_confident",
+        "confident": False,
+        "settle_draws": None,
+        "settle_reason": "it is not known whether these feeders can fail together",
+        "feeders_together": why["text"],
+    }
 
 
 def only_with_gas(goal: dict, dry: dict) -> dict:

@@ -44,7 +44,7 @@ import GridExtensionCard from '../../results/GridExtensionCard'
 import { FrontTile } from './FrontTile'
 import { genericCritical } from './SiteCard'
 import { hasNoVerdict, NoVerdictNote } from '../noVerdict'
-import { HEADLINED, onlyWithGas, ResultsHeadline } from './ResultsHeadline'
+import { HEADLINED, heldByQuestion, ResultsHeadline } from './ResultsHeadline'
 import { Co2LimitRefusal } from '../../results/Co2LimitRefusal'
 import { WhyThisNumber } from './WhyThisNumber'
 import { PlantResult } from './PlantResult'
@@ -215,7 +215,7 @@ export function ResultsCard() {
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
     noFailureData: summary.no_failure_data_holds === true,
-    onlyWithGas: onlyWithGas(summary),
+    heldByQuestion: heldByQuestion(summary),
     reachedIf: summary.reached_if ?? null,
     assumed: assumedCases(summary.assumed_ranges, summary.verdict),
     belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,

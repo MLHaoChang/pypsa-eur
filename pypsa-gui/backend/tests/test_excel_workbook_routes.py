@@ -892,6 +892,8 @@ FORM_COLUMNS = {
         "outage_rate_basis",
         "mttr_hours",
         *ASSUMED_RANGE,
+        "cable_length_km",
+        "shares_feeder_route",
     ],
 }
 

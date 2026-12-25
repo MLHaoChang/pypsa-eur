@@ -194,6 +194,7 @@ NAN_IS_UNSET = {
     ("Link", "failures_per_year_bad"),
     ("Link", "repair_hours_bad"),
     ("Link", "replacement_hours"),
+    ("Link", "cable_length_km"),
     ("Link", "outage_rate_value"),
     ("Link", "overnight_cost"),
     ("Link", "ramp_limit_down"),

@@ -104,6 +104,8 @@ _RELIABILITY = frozenset(
         "failures_per_year_bad",
         "repair_hours_bad",
         "replacement_hours",
+        "cable_length_km",
+        "shares_feeder_route",
         "p_max_pu_includes_outages",
         "criticality_tier",
         "restart_time_h",

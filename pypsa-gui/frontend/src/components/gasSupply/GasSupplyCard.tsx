@@ -8,6 +8,7 @@ import { gasSupplyApi, type GasCut, type GasSupply, type GasSupplyEdit } from '.
 import type { RangeEnd } from '../../api/assumedRanges'
 import { errorText } from '../../api/campusElectrical'
 import { useUIStore } from '../../store/uiStore'
+import { openParameter } from '../../catalogue/openParameter'
 import { openGasSupply } from '../../layout/flowNavigation'
 import { nk } from '../../utils/queryKeys'
 import { invalidateNetworkQueries } from '../../utils/projectActions'
@@ -191,7 +192,19 @@ export function GasSupplyLine({ origin }: { origin: string }) {
 const POINTS_HERE = /^(.*?)([^.]* under Gas supply)\.$/s
 
 /** A sentence of the server; one that ends by sending the user to the card carries the link in its place. */
+/** The same for two cables that may fail together: the question is at the first one named. */
+const POINTS_AT_CABLE = /^(.*only if “(.+?)”[ ,].*)(Say whether they share a trench or a board)\.\s*$/s
+
 export function WithGasSupplyLink({ text }: { text: string }) {
+  const cable = POINTS_AT_CABLE.exec(text)
+  if (cable) {
+    return (
+      <>{cable[1]}
+        <button type="button" data-testid="open-feeder-question" className="text-link underline underline-offset-2"
+          onClick={() => openParameter({ entry: { scope: 'Link', model_name: 'shares_feeder_route' }, asset: cable[2] })}>{cable[3]} ›</button>
+      </>
+    )
+  }
   const found = POINTS_HERE.exec(text)
   if (!found) return <>{text}</>
   return (

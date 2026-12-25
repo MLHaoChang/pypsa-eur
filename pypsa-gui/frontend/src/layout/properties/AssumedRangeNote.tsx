@@ -6,6 +6,7 @@ import type { FS } from './cardKit'
 /** The choice as its list names it; a test on the server holds each class's label to this form of its key. */
 export function rangeName(choice: string): string {
   if (choice === 'own') return 'My own good and bad case'
+  if (choice === 'buried_cable') return 'Buried cable, 11 to 33 kV'
   const words = choice.replace(/_/g, ' ')
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
@@ -19,7 +20,7 @@ function typed(fs: FS, key: string): number | null {
   return raw === '' || !Number.isFinite(n) ? null : n
 }
 
-const shown = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: v >= 100 ? 0 : 2 })
+const shown = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: v >= 100 ? 0 : v < 1 ? 3 : 2 })
 
 function CaseLine({ name, end }: { name: 'Good' | 'Bad'; end: RangeEnd }) {
   return (
@@ -48,13 +49,15 @@ export function ownCaseProblem(fs: FS): string | null {
   return null
 }
 
-/** What the studies assume for an asset without a forced-outage rate, under its "Without failure data, assume" choice. */
-export function AssumedRangeNote({ fs }: { fs: FS }) {
+/** `kv`: the voltage at the link's ends, null where it is not known; `pair`: its loads have another cable. What the studies assume for an asset without a forced-outage rate, under its "Without failure data, assume" choice. */
+export function AssumedRangeNote({ fs, kv = null, pair = false }: { fs: FS; kv?: number | null; pair?: boolean }) {
   const choice = (fs.outage_range ?? '').trim()
   const typedHours = typed(fs, 'replacement_hours')
   const hours = typedHours !== null && typedHours > 0 ? typedHours : null
+  const typedKm = typed(fs, 'cable_length_km')
+  const km = typedKm !== null && typedKm > 0 ? typedKm : null
   const { data } = useQuery({
-    queryKey: ['assumedRanges', hours], queryFn: () => assumedRangesApi.classes(hours),
+    queryKey: ['assumedRanges', hours, km], queryFn: () => assumedRangesApi.classes(hours, km),
     enabled: choice !== '' && choice !== 'own', staleTime: Infinity, gcTime: Infinity, placeholderData: keepPreviousData,
   })
   if ((fs.outage_rate_value ?? '').trim() !== '') {
@@ -77,15 +80,26 @@ export function AssumedRangeNote({ fs }: { fs: FS }) {
   const picked = data?.find(c => c.key === choice)
   if (!picked) return null
   const noHours = picked.asks_replacement_hours && hours === null
+  const badLength = picked.asks_cable_length && typedKm !== null && typedKm < 0
   return (
     <>
+      {picked.asks_cable_length && kv !== null && (kv < 10 || kv > 36) && (
+        <div className={`${LINE} text-warn`} role="note" data-testid="assumed-range-voltage">
+          This link is at {shown(kv)} kV. The figures are for cables of 11 to 33 kV.
+        </div>
+      )}
+      {picked.asks_cable_length && pair && (
+        <div className={`${LINE} text-muted`} role="note" data-testid="assumed-range-pair">
+          Two cables in one trench or on one board can fail together. Say below whether yours do.
+        </div>
+      )}
       {noHours && (
         <div className={`${LINE} text-warn`} role="note" data-testid="assumed-range-hours-missing">
           Enter the hours until the transformer is replaced. The reliability studies cannot run without them.
         </div>
       )}
-      {!noHours && picked.good && <CaseLine name="Good" end={picked.good} />}
-      {!noHours && picked.bad && <CaseLine name="Bad" end={picked.bad} />}
+      {!noHours && !badLength && picked.good && <CaseLine name="Good" end={picked.good} />}
+      {!noHours && !badLength && picked.bad && <CaseLine name="Bad" end={picked.bad} />}
       {picked.good && !picked.bad && (
         <div className={`${LINE} text-muted`} data-testid="assumed-range-bad">
           No bad case: no failures in operation are published. A goal that depends on this machine stays undecided.
@@ -93,5 +107,20 @@ export function AssumedRangeNote({ fs }: { fs: FS }) {
       )}
       {picked.note && <div className={`${LINE} text-muted`} data-testid="assumed-range-note">{picked.note}</div>}
     </>
+  )
+}
+
+/** Under the length of a cable: what is wrong with it, or what stands in for it. */
+export function CableLengthNote({ fs }: { fs: FS }) {
+  const km = typed(fs, 'cable_length_km')
+  if (km !== null && km > 0) return null
+  return km !== null && km < 0 ? (
+    <div className={`${LINE} text-warn`} role="note" data-testid="assumed-range-length-wrong">
+      The length of the cable has to be above 0 km.
+    </div>
+  ) : (
+    <div className={`${LINE} text-warn`} role="note" data-testid="assumed-range-length-missing">
+      Not stated: the good case assumes 1 km, the bad case 44 hours out of service a year.
+    </div>
   )
 }

@@ -555,9 +555,8 @@ def cyclic_per_period(n: pypsa.Network) -> None:
 BRIDGE_S = 600.0
 
 
-#: DC COH 29 (EH29-FEEDER-1): two N-1 feeders to the critical bus, each with the
-#: 0.005 unavailability and 72 h repair, so the pair is out together for about
-#: 0.005**2 * 8760 = 0.22 h/yr.
+#: DC COH 29 (EH29-FEEDER-1): two N-1 feeders to the critical bus, each a buried cable whose length nobody has stated
+#: (``assumed_ranges.cable_range``): out 43.8 h a year in the bad case, 1.95 h (1 km) in the good one.
 CRITICAL_FEEDERS = ("critical_feeder", "critical_feeder_2")
 
 
@@ -660,7 +659,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     n.links.at["grid_import", "eh_role"] = "grid_import"
     _T._assume(n, "links", "grid_import", _T.GRID_CONNECTION)
     for feeder in CRITICAL_FEEDERS:
-        _T._outage(n, "links", feeder, 0.005, 72.0)
+        _T._enter_cable(n, feeder, None)
 
     def candidates(net, y):
         if cand["genset"]["enabled"]:
@@ -950,13 +949,14 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
              "source": "assumed",
              "note": "on its own bus behind two loss-free N-1 feeders, served first (DtC per load)"},
             {"item": "feeder common-cause failure",
-             "value": "none: the two feeders fail independently (beta = 0)",
+             "value": "not stated whether one fault can stop both feeders",
              "source": "assumed",
-             "note": "Both feeders hang from the site's MV bus with no common-cause group, so "
-                     "the pair is out together for 0.005 \u00d7 0.005 \u00d7 8760 = 0.22 h/yr. A "
-                     "common-cause share beta adds 43.8 \u00d7 beta h/yr: beta 0.05 adds about "
-                     "2.2 h/yr, above a 2 h/yr goal. If the two feeders share a route or a "
-                     "switchboard, set their share in Common-cause groups in Results."},
+             "note": "Each feeder is taken as a buried cable whose length is not stated: out 1.95 h/yr in "
+                     "the good case (1 km) and 43.8 h/yr in the bad one. The simulation lets them fail "
+                     "independently, so both are out together for about 0.005 \u00d7 0.005 \u00d7 8760 = "
+                     "0.22 h/yr in the bad case. In one trench or on one board they can fail together. "
+                     "Until the properties of a feeder state that they do not, a goal that is reached only "
+                     "because they fail independently stays undecided."},
             *_T.grid_connection_ledger(),
             {"item": "discount rate", "value": f"{DISCOUNT_RATE:.0%} nominal, 4.90 % real after 2 % inflation",
              "source": "assumed",

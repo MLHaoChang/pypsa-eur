@@ -75,7 +75,7 @@ export interface ChapterInputs {
                  belowFloor?: boolean
                  /** Supply without failure data holds back a reached goal. */
                  noFailureData?: boolean
-                 onlyWithGas?: boolean
+                 heldByQuestion?: boolean
                  /** The verdict in short where only an unanswered question holds back a reached goal. */
                  reachedIf?: string | null
                  /** Both cases of assumed failure data (ASSUMED-RANGE-1): `lole` alone is the bad one. */

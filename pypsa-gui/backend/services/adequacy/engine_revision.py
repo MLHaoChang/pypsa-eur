@@ -28,6 +28,9 @@ Like revision 3 it can only take a "pass" away.
 Revision 15 (E4-42): the site's gas supply line can fail, and machines on gas give nothing where the supplier may cut
 it. The hours of a site with such machines change, so its older study is marked whatever it says.
 
+Revision 28: a "pass" of a load behind several feeders is not decided while they may fail together
+(``feeder_pairs``). It can only take a "pass" away.
+
 Beside the revisions: a study made with an assumed range (``assumed_ranges``)
 is marked when an update changed one of the ends it used, and only then.
 """
@@ -39,7 +42,7 @@ import numpy as np
 from services.adequacy.assumed_ranges import ends_changed
 from services.adequacy.gas_line import on_gas
 
-ENGINE_REVISION = 15
+ENGINE_REVISION = 28
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -85,6 +88,12 @@ def _calculation_corrected(record: dict, n) -> bool:
     if made_with < 5 and _may_have_passed(record["report"]):
         return True
     if made_with < 15 and _may_have_gas(n):
+        return True
+    if (
+        made_with < 28
+        and _may_have_passed(record["report"])
+        and _has_several_feeders(record["report"])
+    ):
         return True
     if made_with < 4 and _has_critical_feeders(record["report"]):
         return True
@@ -137,6 +146,22 @@ def _may_have_passed(report) -> bool:
             return True
         part = part.get(key)
     return part == "pass"
+
+
+def _has_several_feeders(report) -> bool:
+    """Whether a must-stay-on load of the certification has more than one feeder; rows that cannot be read may."""
+    part = report
+    for key in ("sections", "certification", "payload"):
+        part = (part or {}).get(key)
+        if part is not None and not isinstance(part, dict):
+            return True
+    rows = (part or {}).get("critical_feeders")
+    if not rows:
+        return False
+    try:
+        return any(len(r["feeders"]) > 1 for r in rows)
+    except (TypeError, KeyError):
+        return True
 
 
 def _has_critical_feeders(report) -> bool:

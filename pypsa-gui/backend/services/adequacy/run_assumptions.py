@@ -24,6 +24,8 @@ import math
 import re
 from typing import Any
 
+import pandas as pd
+
 from services.adequacy.assumed_ranges import SOURCE as RANGE_SOURCE
 
 GOAL_SECTION = "scenarios"
@@ -139,7 +141,10 @@ def _range_row(component: str, names: list[str], choice: str, found) -> dict:
     kind = CLASSES[choice].label if choice in CLASSES else None
 
     def case(end) -> str:
-        return f"{_number(end.failures_per_year)} failures a year, {_number(end.hours_to_repair)} h to repair each"
+        per_year, hours = end.failures_per_year, end.hours_to_repair
+        if choice in CLASSES and CLASSES[choice].by_length:  # calculated, not quoted
+            per_year, hours = float(f"{per_year:.3g}"), float(f"{hours:.3g}")
+        return f"{_number(per_year)} failures a year, {_number(hours)} h to repair each"
 
     if found is None:
         shown = "the good and bad case cannot be read"
@@ -398,6 +403,72 @@ def loads_off_rows(n) -> list[dict]:
     ]
 
 
+def cable_length_rows(n) -> list[dict]:
+    """The cables whose length nobody has stated, and those with a template's assumed length, one row each."""
+    from services.adequacy.assumed_ranges import LENGTH_COL, machine_class
+    from services.adequacy.occurrence import resolve_outage_params
+    from services.asset_schema import provenance
+
+    out = []
+    if "outage_range" not in n.links.columns:
+        return out
+    source = resolve_outage_params(n, "links")["source"]
+    for name in n.links.index[source == RANGE_SOURCE]:
+        cls = machine_class(n.links.loc[name])
+        if cls is None or cls.by_length is None:
+            continue
+        km = pd.to_numeric(n.links.loc[name].get(LENGTH_COL), errors="coerce")
+        said = provenance.get(n, "Link", str(name)).get(LENGTH_COL) or {}
+        if pd.notna(km) and said.get("status") != "default":
+            continue
+        bad = cls.range.bad.failures_per_year * cls.range.bad.hours_to_repair
+        out.append(
+            _row(
+                f"cable_length:{name}",
+                f"Length of the cable “{name}”",
+                None if pd.isna(km) else float(km),
+                "not stated" if pd.isna(km) else f"{_number(float(km))} km",
+                "assumed",
+                f"the good case assumes 1 km, the bad case {bad:.0f} hours out of service a year"
+                if pd.isna(km)
+                else "a longer cable fails more often",
+                ASSET_SECTION,
+                component="Link",
+                entity=str(name),
+                field=LENGTH_COL,
+            )
+        )
+    return out
+
+
+def feeder_pair_rows(n) -> list[dict]:
+    """The feeders of one must-stay-on load of which nobody has stated whether they can fail together."""
+    from services.adequacy.feeder_pairs import SHARED_COL, in_doubt
+    from services.adequacy.link_supply import loop_scope
+    from services.adequacy.rare_outages import quoted
+
+    try:
+        rows = loop_scope(n, keep_zero_capacity=True).critical_feeders
+    except Exception:  # noqa: BLE001 - the study itself reports a network it cannot read
+        return []
+    return [
+        _row(
+            f"feeders_together:{group[0]}",
+            f"Whether {quoted(group)} can fail together",
+            None,
+            "not stated",
+            "assumed",
+            "a goal that is reached only because they fail independently stays undecided",
+            ASSET_SECTION,
+            component="Link",
+            entity=group[0],
+            field=SHARED_COL,
+        )
+        for group, said in in_doubt(n, rows).items()
+        if not said
+    ]
+
+
 def gas_supply_rows(n) -> list[dict]:
     """What nobody has stated of the site's gas supply, one row each; empty without a machine on piped gas."""
     from services.adequacy import gas_line
@@ -448,6 +519,8 @@ def run_assumptions(n, cfg: Any, template: dict | None) -> list[dict]:
             + _efficiency_rows(n)
             + loads_off_rows(n)
             + gas_supply_rows(n)
+            + cable_length_rows(n)
+            + feeder_pair_rows(n)
         )
     return rows
 

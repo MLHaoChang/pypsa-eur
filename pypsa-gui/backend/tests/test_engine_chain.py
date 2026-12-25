@@ -289,6 +289,8 @@ def test_microgrid_a_changed_project_ends_where_a_new_one_does(
     """One input changed after the plan and the hub study, then each step again: the figures of
     a project that had the input from the start. The grid run follows once, to stay short."""
 
+    from services.adequacy.assumed_ranges import range_of
+
     def steps(name: str) -> dict:
         _solve(client, name)
         n = pypsa.Network(project_storage_dir(name) / "network.nc")
@@ -300,7 +302,8 @@ def test_microgrid_a_changed_project_ends_where_a_new_one_does(
         # run judges, whatever the units do: the certified outage hours cannot be below that.
         outage = hub["certification"]["payload"]["lole_h_per_year"]
         feeder = n.links.loc["hospital_feeder"]
-        out = feeder.failures_per_year_bad * feeder.repair_hours_bad
+        bad = range_of(feeder).bad
+        out = bad.failures_per_year * bad.hours_to_repair
         assert outage >= out * (1 - 1e-9) > 0
         return {"cost": cost, "outage": outage, "built": _built(n)}
 
