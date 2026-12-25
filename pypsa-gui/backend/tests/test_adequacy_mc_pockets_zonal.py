@@ -499,7 +499,7 @@ def _golden_zonal():
     return ZonalInputs(hub=hub, areas=(area,))
 
 
-def test_b5_the_zonal_result_without_pockets_is_masters_whole_dict():
+def test_b5_the_zonal_result_without_pockets_is_masters_whole_dict(monkeypatch):
     # GK A B5: blocks, trace and the mc_adequacy payload, pinned from master
     # 298c73bf (the generator ran this fixture there). E4-02 pinned the file
     # again: float64 sums move EUE figures by under 1e-4 MWh and no hour.
@@ -508,6 +508,8 @@ def test_b5_the_zonal_result_without_pockets_is_masters_whole_dict():
             Path(__file__).parent / "fixtures" / "dc_coh_28_zonal_no_pocket.json"
         ).read_text()
     )
+    # Its hours stand for 1.5 each: E4-35's run-up is left out, all else holds.
+    monkeypatch.setattr(mc_zonal, "run_up_plan", lambda *_a, **_k: None)
     z = _golden_zonal()
     trace: dict = {}
     blocks = simulate_zonal_blocks(z, draws=64, seed=11, trace=trace)

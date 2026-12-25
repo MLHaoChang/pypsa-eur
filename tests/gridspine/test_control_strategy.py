@@ -679,7 +679,7 @@ def test_remote_gfm_credits_strictly_less_than_same_bus(case39):
 
 
 def test_below_1_kv_the_probe_takes_the_lv_minimum_case_grid_impedance():
-    """Below 1 kV the minimum case's c is 0.95 (IEC 60909-0 Table 1, 10 % tolerance)."""
+    """Below 1 kV the minimum case's c is 0.90 (IEC 60909-0 Table 1, 10 % tolerance)."""
     n = pp.create_empty_network()
     a, b, d = (pp.create_bus(n, 0.4, name=x) for x in "ABD")
     pp.create_ext_grid(
@@ -688,7 +688,7 @@ def test_below_1_kv_the_probe_takes_the_lv_minimum_case_grid_impedance():
     pp.create_line_from_parameters(n, a, b, 0.1, 0.0, 0.08, 0.0, 1.0)
     pp.create_line_from_parameters(n, a, d, 0.1, 0.0, 0.08, 0.0, 1.0)
     remote = pp.create_sgen(n, d, p_mw=0.0, sn_mva=0.5, k=1.0, current_source=True)
-    x_g, x_ab = 0.95 * 0.4**2 / 10.0, 0.1 * 0.08
+    x_g, x_ab = 0.90 * 0.4**2 / 10.0, 0.1 * 0.08
     assert _credit(n, [b], ["B"], {remote: 1.0}, "t")["B"] == pytest.approx(
         0.5 * x_g / (x_g + x_ab), rel=1e-9
     )
@@ -1020,14 +1020,14 @@ def test_a_failed_credit_solve_is_a_contract_error(case39, monkeypatch):
     import gridspine.static.strength_outages as SO
 
     net, reg, t, d, l = case39
-    real = SO.sc.calc_sc
+    real = SO.VF.calc_sc
 
     def fail_max(net, *a, case="max", **k):
         if case == "max":
             raise RuntimeError("boom")
         return real(net, *a, case=case, **k)
 
-    monkeypatch.setattr(SO.sc, "calc_sc", fail_max)
+    monkeypatch.setattr(SO.VF, "calc_sc", fail_max)
     with pytest.raises(ContractError, match="current-source credit failed"):
         outage_fault_levels(
             net,

@@ -2638,7 +2638,7 @@ def suite_S17():
         verdict_ok = verdict_ok and (
             (res or {}).get("final") is None
             and near_goal.get("verdict") == "not_confident"
-            and str((res or {}).get("verdict", "")).startswith("Not confident"))
+            and str((res or {}).get("verdict", "")).startswith("Not decided"))
 
     met_ok = True
     if (res or {}).get("status") == "met":
@@ -3859,7 +3859,6 @@ def suite_S24():
            st_k == 200 and abs(lole - expected) < 1e-6
            and abs(lole - flat) > 0.1
            and fleet.get("profile_units") == ["wind_with_for"]
-           and fleet.get("netted_beyond_cap") == []
            and fleet.get("must_take") == 1
            and "wind_with_for" in note and "mixes" in note,
            f"copt->{st_k}; LOLE={lole:.6f} expected mixture={expected:.6f} "

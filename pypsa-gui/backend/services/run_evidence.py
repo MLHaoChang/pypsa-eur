@@ -1448,6 +1448,11 @@ def publish_study_run(study_key: str, record: dict) -> dict | None:
                 )
             elif record.get('not_decided'):
                 message = str(record['not_decided'])
+            elif raw == 'not_confident' and record.get('draws_limit'):
+                message = (
+                    f"The study finished without a decision: after {int(record['draws_limit']):,} draws, the "
+                    "most for one plan, it can't be said whether the nearest plan meets the goal."
+                )
             elif raw == 'not_confident':
                 message = (
                     'The study finished without a confident plan: the nearest '

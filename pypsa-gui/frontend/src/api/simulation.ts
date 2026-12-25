@@ -96,6 +96,8 @@ export interface CostBreakdown {
   // Already weighting-aware (snapshot × period years). Zero unless the
   // user set curtailment_cost > 0 on a renewable generator.
   curtailment_cost: number
+  /** What the converter (PCS) and STATCOM sizes rest on; empty without them. */
+  pcs_statcom_notes?: string[]
   // CAPEX-expansion bucket for StorageUnit + Store only — quick "how much
   // of the new investment goes into storage" KPI for the cost overview.
   fuel?: Array<{
@@ -261,6 +263,7 @@ export interface BatteryResult {
 export interface McMetrics {
   site_assumed?: SiteAssumed[]
   batteries?: BatteryResult
+  one_unit?: OneUnit | null
   lole_hours: number
   /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
   lole_ci: [number, number] | null
@@ -538,8 +541,9 @@ export interface CouplingMcBlock {
   engine: string
   fidelity: string
   lole_hours: number
-  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. */
-  lole_ci: [number, number] | null
+  /** [lo, hi] — an INTERVAL, not a half-width. May be asymmetric. The range that decided the plan
+   *  (E4-27; no upper end for a plan that misses), or a 95 % one in a loop without `draws_limit`. */
+  lole_ci: [number, number | null] | null
   eue_mwh: number
   eue_ci: [number, number] | null
   n_samples: number
@@ -567,6 +571,18 @@ export interface CouplingIteration {
 export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
+/** E4-27: where the plan being priced stands; `rare_runs` while outages too rare to draw are simulated on their own. */
+export type LoopDrawingState = LoopDraws | { rare_runs: true }
+
+export interface LoopDraws {
+  draws: number
+  /** The count at which it will probably be decided; null when no count would, as far as can be seen. */
+  expected_draws: number | null
+  limit_draws: number
+  seconds_left: number | null
+  seconds_left_at_most: number
+}
+
 export interface CouplingLoopPayload {
   study: 'coupling_loop'
   /** E4-03: the time steps' length; absent when every step is one hour. */
@@ -585,7 +601,12 @@ export interface CouplingLoopPayload {
   /** "hours_per_year" | "hours_per_horizon" — feeds `basisSuffix`. */
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   eps0: number
   max_solves: number
@@ -598,7 +619,7 @@ export interface CouplingLoopPayload {
    *  time limit), or `raised: …` when it raised. `base_restored` is false
    *  only when that final re-solve did not put the plan in place. */
   base_restore_status?: string | null
-  /** 95% CI upper bound cleared the target. Reported, never iterated for. */
+  /** The range's upper end cleared the target. Reported, never iterated for. */
   confident: boolean
   eps_star: number | null
   /** Smallest NONZERO LOLE these draws can resolve; null when unknowable. */
@@ -616,6 +637,7 @@ export interface CouplingLoopPayload {
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
   no_failure_data?: NoFailureData | null
+  one_unit?: OneUnit | null
   warning: string
   error: string | null
   started_at?: number
@@ -711,7 +733,12 @@ export interface MarginLoopPayload {
   target_lole_h: number
   basis: string
   horizon_years?: number | null
+  /** The first look at a plan; it is drawn further until it is decided. */
   draws: number
+  /** The most draws for one plan; absent on loops from before E4-27. */
+  draws_limit?: number
+  /** Set while outages are drawn, else null. */
+  drawing?: LoopDrawingState | null
   seed: number
   /** The margin the search STARTED from — measured by the probing solve
    *  (spec §2.3), never a user parameter. Null until the probe lands. */
@@ -756,6 +783,7 @@ export interface MarginLoopPayload {
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
   no_failure_data?: NoFailureData | null
+  one_unit?: OneUnit | null
   warning: string
   error: string | null
   started_at?: number
@@ -989,12 +1017,18 @@ export interface EhAssumedRanges {
   /** The shortfall of each case; no bad one where none is published or entered. The study's review gives them. */
   good_h_per_year?: number | null
   bad_h_per_year?: number | null
+  /** The hours at the average of how often a plant's units fail together: shown, while the two cases decide. */
+  average_h_per_year?: number | null
+  /** With an average: the two cases differ in assumed failure data too. */
+  failure_data?: boolean
   /** The periods the two cases are for, only where both miss the goal in different ones (the review gives them). */
   period?: string
   good_period?: string
   /** Which case the hours in the list of periods are for. */
   stages_note?: string
 }
+/** Plants whose unit size is only assumed, mostly as one unit; `text` stands right after the verdict. */
+export interface OneUnit { rows: { name: string; mw: number; units: number; sizes: string }[]; text: string }
 /** Supply without failure data, counted as never failing. */
 export interface NoFailureData {
   names: string[]; text: string
@@ -1051,9 +1085,8 @@ export interface EhCertificationPayload {
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
-  /** A repair longer than the hours modelled at a time is cut off; `repair_low` when the shortfall can come out too low. */
+  /** A repair longer than the hours modelled at a time is cut off. */
   repair_note?: string
-  repair_low?: boolean
   critical_feeders?: EhCriticalFeeder[]
   critical_pocket_lole_h_per_year?: number | null
   /** The bounded pockets' upper bound, h/yr (GK R1); null with none. */
@@ -1344,6 +1377,8 @@ export type EhReview =
         undecided_by_battery?: boolean
         assumed_ranges?: EhAssumedRanges | null
         no_failure_data?: string | null
+        /** Plants counted as one unit because no unit size was entered: ", if the 40 MW of … (assumed)". */
+        one_unit?: string | null
         /** The sentence above is the verdict: only this supply holds back a reached goal. */
         no_failure_data_holds?: boolean
         /** The average over all years; `worst_stage` holds what the verdict is about in a staged plan. */
@@ -1749,7 +1784,7 @@ export interface HeadlineCard {
   detail: string | null
   /** LCOE card only (guided-results 04): the year whose money the real LCOE is in; null when not stated. */
   money_year?: number | null
-  /** LCOE card only: its basis line, e.g. "investment case · real basis, 2024 EUR". */
+  /** LCOE card only: its basis line, e.g. "investment case · per MWh generated, after tax · real basis, 2024 EUR". */
   basis?: string
   /** LCOE card only (te-24, LCOE-CAVEAT-1): one sentence when the figure is above the owner's
    *  bound, e.g. "Above € 300/MWh, high for a hospital: …"; null at or below it. */
@@ -1827,11 +1862,15 @@ export function isPricesWithheld(x: unknown): x is PricesWithheld {
 /** The reactive demand the AC power flow gave each load, and where it came from (LOAD-PF-2). */
 export interface LoadPfRow {
   load: string
-  source: 'project' | 'campus file' | 'assumed'
+  source: 'project' | 'load' | 'campus file' | 'assumed'
   /** At the load's peak MW; negative = leading; null = the load never draws power. */
   pf: number | null
   /** What the campus file says where the project's own number won over it. */
   pf_campus_file: number | null
+  /** The number typed on the load where its own reactive demand counts first. */
+  pf_load?: number | null
+  /** The number typed on the load counts, not the grid file's 0 Mvar. */
+  file_zero?: boolean
   kind: string | null
 }
 export interface LoadPfStatus {
@@ -2185,8 +2224,8 @@ export const resultsApi = {
   startCouplingLoop: (body: CouplingLoopRequestBody) =>
     client.post('/results/coupling_loop', body).then(r => r.data),
   // Asks a running loop to stop. IDEMPOTENT and 200 even when the run is
-  // already finishing: the controller checks the stop event between iterates,
-  // so an abort costs at most the iterate in flight; the loop ran on a
+  // already finishing: the stop event is read before each solve and while
+  // outages are drawn, so an abort costs at most the solve in flight; the loop ran on a
   // private copy, so the user's network is left as it was. 404 only when no
   // loop has ever been recorded.
   // Phase 12e: every study can be stopped. Same contract as the loops' —
