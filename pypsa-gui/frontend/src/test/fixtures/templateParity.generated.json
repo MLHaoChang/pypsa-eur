@@ -1474,7 +1474,7 @@
      "dispatch": "uses"
     },
     "group": "general",
-    "guide": null,
+    "guide": "## What it means\n\nThis is how often a year the gas supply of the site fails, for all its machines on gas at once. It comes from your own record and counts only together with the hours without gas. Left empty, the reliability runs use a good and a bad case for the country of the bus.\n\n## Example\n\nThe site lost its gas twice in ten years. The value is 0.2 per year.\n",
     "id": "bus.gas_supply_failures",
     "kind": "number",
     "legacy_group": "identity",
@@ -1508,7 +1508,7 @@
      "dispatch": "uses"
     },
     "group": "general",
-    "guide": null,
+    "guide": "## What it means\n\nThis is how long the site is without gas on average each time the supply fails. It comes from your own record and counts only together with the failures of the gas supply a year.\n\n## Example\n\nThe two failures took 6 and 10 hours. The value is 8 h.\n",
     "id": "bus.hours_without_gas_per_failure",
     "kind": "number",
     "legacy_group": "identity",
@@ -11289,7 +11289,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "5d1098c338331ff912fb3545019fdce1e79f0c62963d6a9ab141c8e946827e0b"
+  "version": "83f617fb290c6ae1891f6659e819b6652ef3d8f65da80831a607cda2d96aa95a"
  },
  "schemas": {
   "Bus": {
