@@ -1367,7 +1367,7 @@ def _result(c8, prob, best, hist, c8_cost, stop):
     study = best.study
     open_ = [n for n in prob.st.needs if n.kind == NOT_JUDGED]
     investment, cost, horizon = _investment([*needs, *open_], added, spec, study, prob.library, prob.lib_by_id,
-                                            prob.st.periods, prob.built, *prob.st.horizon)
+                                            prob.st.periods, prob.built, prob.criteria, prob.cables, *prob.st.horizon)
     final = with_measures(prob.st.as_is, best.compliance)
     summary = {"method": "milp", "fallback": False, "reason": "", "stop": stop, "c8_cost": c8_cost,
                "milp_cost": best.cost, "c8_feasible": bool(prob.st.feasible),

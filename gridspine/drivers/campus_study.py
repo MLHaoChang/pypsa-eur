@@ -1574,9 +1574,6 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             "ibr_q_curve": curve, "reported_requirements": reported}
 
 
-#: The columns of the fault levels and where their high end stands (``campus_sc``).
-
-
 #: A declared rating that is enough for the stated motors, and too small if the whole load is motors.
 NOT_DECIDED_FLAG = "motors_not_decided"
 

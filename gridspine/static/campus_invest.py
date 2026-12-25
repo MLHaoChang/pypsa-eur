@@ -69,7 +69,8 @@ A cable or bus that first fails in a re-check becomes a need then.
   that pass the equipment schedule's checks (``campus_ratings.cable_checks``):
   the worst current with the margin on ``n`` times the usable current (the
   library's, derated as laid), the voltage drop and the short-circuit
-  withstand; costed per km times its length times n. The invested campus
+  withstand, with the whole load as motors (E2-06); the row names the cable
+  that the stated motors alone would need where it is cheaper. Costed per km times its length times n. The invested campus
   file carries the usable current, so every later check, the MILP and the
   hand-off files read the same one. The checks run again on the re-solved
   currents and fault levels (``cable_rule``).
@@ -726,6 +727,21 @@ def _smaller_switchgear(need, chosen, bays, library, lib_by_id) -> str:
             f"EUR {bays * (value(ours['capex_eur']) - value(then['capex_eur'])):,.0f} less. {SETTLE}")
 
 
+def _smaller_cable(need, chosen, study, library, lib_by_id, criteria, cables) -> str:
+    """The cable that the stated motors alone would need at the final study's current and fault levels (owner,
+    MOTOR-RANGE-1), where the whole load as motors is too much for it and it is cheaper; else empty."""
+    t, f_hz = need.target, float(study.campus.net.f_hz)
+    now = {**t, "i_ka": float(study.line.loc[study.line["cable"] == t["cable"], "i_ka"].max())}
+    high, stated = (_cable_candidates(library, {**now, "ith_ka": _cable_ith(study, t["cable"], cables, stated=x)},
+                                      criteria, f_hz, cables) for x in (False, True))
+    if not stated or stated[0] in high or stated[0].annual >= chosen.annual:
+        return ""
+    ours, then = (_priced_item(lib_by_id[lid], library, "cable", n, t["length_km"])["capex_eur"]
+                  for ((_, lid, n),) in (chosen.items, stated[0].items))
+    return (f"chosen for the whole load as motors; with the stated motors alone {stated[0].label} would do, "
+            f"EUR {ours - then:,.0f} less. {SETTLE}")
+
+
 def open_candidates(need, library, lib_by_id, criteria, f_hz, cables=CableAssumptions()):
     """Every candidate of ``need`` the library offers, before C8's adequacy
     filters: the same generators with a requirement of zero. Transformers
@@ -768,12 +784,13 @@ def _replace_reason(target) -> str:
     return f"replaces {what}: {target['failed']}" if names else ""
 
 
-def _cable_ith(study, name, cables) -> float:
+def _cable_ith(study, name, cables, stated=False) -> float:
     """The thermal equivalent current of cable ``name`` over the clearing time at the study's fault levels, kA, with
-    the whole load as motors, as the equipment schedule chooses its cables."""
+    the whole load as motors, as the equipment schedule chooses its cables; ``stated``: with the stated motors alone."""
     net = study.campus.net
     ln = net.line[net.line["name"].astype(str) == str(name)].iloc[0]
-    ith = bus_thermal_currents(with_all_motors(study.short_circuit), float(net.f_hz), cables.t_clear_s, SwitchgearAssumptions().n)
+    sc = study.short_circuit if stated else with_all_motors(study.short_circuit)
+    ith = bus_thermal_currents(sc, float(net.f_hz), cables.t_clear_s, SwitchgearAssumptions().n)
     return cable_ith_ka(ith, *(str(net.bus.at[int(ln[end]), "name"]) for end in ("from_bus", "to_bus")))
 
 
@@ -1396,7 +1413,7 @@ def _existing_rows(need, members, item_kind, hz, library, lib_by_id, status="kep
     return out
 
 
-def _investment(needs, added, spec, study, library, lib_by_id, periods, built, spans=None, span_source=None):
+def _investment(needs, added, spec, study, library, lib_by_id, periods, built, criteria, cables, spans=None, span_source=None):
     """The investment table, the cost per period and the horizon's scope
     (module docstring; plan C14 for the purchases)."""
     if spans is None:
@@ -1453,6 +1470,8 @@ def _investment(needs, added, spec, study, library, lib_by_id, periods, built, s
             if kind == "switchgear":
                 n = _bays(c, need.target["bus"], built)
                 base["reason"] = "; ".join(x for x in (base["reason"], _smaller_switchgear(need, cand, n, library, lib_by_id)) if x)
+            if kind == "cable":
+                base["reason"] = "; ".join(x for x in (base["reason"], _smaller_cable(need, cand, study, library, lib_by_id, criteria, cables)) if x)
             period = need.first_period
             if need.kind == "reactive":
                 mine = [next(names) for _ in range(n)]
@@ -1677,7 +1696,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             history.append({"iteration": it, "need": key, "from": before, "to": after, "check": check,
                             "detail": detail})
     investment, cost, horizon = _investment(needs, added, spec, study, library, lib_by_id, periods,
-                                            ever_built(installed), spans, span_source)
+                                            ever_built(installed), criteria, cables, spans, span_source)
     final = with_measures(as_is, compliance)
     unresolved = [{"need": n.key, "reason": n.unresolved} for n in needs if n.unresolved]
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
