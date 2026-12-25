@@ -110,6 +110,7 @@ ISSUE_TITLES: dict[str, str] = {
     "rolling_sizes_in_a_ring": "The rolling-horizon strategy can't choose a size in a ring",
     "sclopf_no_branches": "N-1 security needs at least one branch to check",
     "sclopf_large_contingency_set": "Many contingencies: the solve will be slow",
+    "sclopf_grid_changes": "N-1 security needs the same grid in every period of one solve",
     "sclopf_radial_subnet": "Radial network part: contingencies would island it",
     "sclopf_scope_invalid": "Security-constraint scope not recognised",
     "sclopf_scope_current_with_lf": "Security constraints ignore future periods",
