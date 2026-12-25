@@ -1244,3 +1244,16 @@ def test_the_picker_reads_the_links_of_the_project(client, install_network):
     answer = client.get("/api/results/scuc/links")
     assert answer.status_code == 200
     assert {"kind": "Unit", "name": "fuel cell"} in answer.json()["links"]
+
+
+def test_an_efficiency_that_varies_by_the_hour_counts_as_supply():
+    n = _fleet()
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "turbine", bus0="h2", bus1="site", p_nom=9.0, efficiency=0.0)
+    assert scuc.supply_links(n) == []
+    n.links_t.efficiency["turbine"] = [0.0, 0.0, 0.4, 0.0]
+    assert scuc.supply_links(n) == ["turbine"]
+    n.links.loc["turbine", ["bus0", "bus1"]] = ["site", "h2"]  # it takes power
+    assert scuc.supply_links(n) == []
+    n.links_t.p_min_pu["turbine"] = [0.0, -1.0, 0.0, 0.0]  # and gives it for an hour
+    assert scuc.supply_links(n) == ["turbine"]
