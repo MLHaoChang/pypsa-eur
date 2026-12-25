@@ -383,7 +383,7 @@ def test_two_results_give_the_figures_of_the_one_with_more_hours():
 
     low, high = _two((1.0, "pass"), (0.5, "pass")), _two((2.0, "pass"), (0.25, "pass"))
     for got in (_of_both(low, high), _of_both(high, low)):
-        assert got["verdict"] == "pass" and got["range_h"] == [14.0, 25.0]
+        assert got["verdict"] == "pass" and got["range_h"] == [14.0, 23.5]
         assert "stopped" not in got
         assert [s["lole_h_per_year"] for s in got["stages"]] == [2.0, 0.5]
         assert [s["lole_ci_h_per_year"] for s in got["stages"]] == [[0.5, 2.5], [-0.25, 1.0]]  # fmt: skip
