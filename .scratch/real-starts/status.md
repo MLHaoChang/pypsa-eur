@@ -89,3 +89,7 @@ An old, separate finding: the report's frontier table marks the knee by its plac
 4. Pictures still missing: Results after a fallback in the new warning colour, the Prices tab, the study report with an undecided option: `npm run build`, then `shots.mjs` (about 30 min; the study part takes most of it). `card-shots.mjs` makes the supply systems card.
 5. Merge master, pre-push check, push to `claude/real-starts`, PATCH the PR body from `pr.md`. Reviews of the new head: GK A, GK finance, second pass, UX, Security.
 6. Time a real concentrator study with `study_time.py` (the 4 h in the PR is an estimate).
+7. GK finance's three asks (PR comment of 25 December, about 02:20Z):
+   - The concentrator's LCOE (73.28) disappears because the one-hour plan buys 28.6 t of stockpile for 715 EUR. Product equipment under 1 % of the purchases must not withhold it. Add an LCOE column to the PR's table.
+   - Aim for 0.1 % for plans on the long window, 0.01 % elsewhere and for the comparison site; the one-hour limit stays. Solve the concentrator again (they get 186,045,748 EUR, no stockpile, LCOE 73.25). This probably also settles step 2: the main plan is then done in about 9 minutes.
+   - The investment case's sensitivities need the precision sentence too.
