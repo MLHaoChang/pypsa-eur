@@ -13,6 +13,7 @@ import { render, screen, cleanup, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { CutJobRecord, IslandCuts, ProposedCut } from '../api/campusElectrical'
+import { NOT_CALCULATED } from '../api/campusElectrical'
 import CampusIslandCutsSection from './CampusIslandCutsSection'
 
 const api = vi.hoisted(() => ({
@@ -177,6 +178,18 @@ describe('frequency cuts: the record', () => {
     expect(row.textContent).toContain('“GEN” is out of service in the study, because this solve does not build it')
   })
 
+  it('shows the first cuts of a long plan and says how many there are', async () => {
+    const many = Array.from({ length: 450 }, (_, hour) => cut({ hour }))
+    api.islandCuts.mockResolvedValue({ ...CUTS, proposed: many, applied: many, trials: [{ ...CUTS.trials[0], added: many }] })
+    renderSection()
+    expect((await screen.findByTestId('cuts-proposed')).querySelectorAll('tr')).toHaveLength(201)   // and the head
+    expect(screen.getByTestId('cuts-applied').querySelectorAll('tr, li')).toHaveLength(200)
+    expect(screen.getAllByTestId('cuts-more').map(e => e.textContent)).toEqual([
+      'The first 200 of 450 cuts in time are shown. Applying takes all that the solve can use.',
+      'The first 200 of 450 cuts in time are shown. The solve uses all of them.'])
+    expect(screen.getByTestId('cuts-trials').textContent).toContain('; and 440 more')
+  })
+
   it('takes one cut back, or all of them', async () => {
     renderSection()
     const user = userEvent.setup()
@@ -231,4 +244,14 @@ it.each([
   const table = await screen.findByTestId('cuts-proposed')
   expect(within(table).getByTitle(event).textContent).toBe(label)
   expect(table.textContent).toContain('down headroom')
+})
+
+describe('a campus with switches', () => {
+  it.each(['read', 'actions'] as const)('says why there are no cuts, not that nothing fails (%s)', async mode => {
+    api.islandCuts.mockResolvedValue({ ...CUTS, proposed: [], not_calculated: NOT_CALCULATED })
+    renderSection(mode)
+    expect((await screen.findByTestId('cuts-closed')).textContent).toBe(NOT_CALCULATED)
+    expect(screen.getByTestId('cuts-section').textContent).not.toMatch(/proposes no cut|0 cuts proposed/)
+    if (mode === 'actions') expect((screen.getByRole('button', { name: /Apply cuts/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
 })

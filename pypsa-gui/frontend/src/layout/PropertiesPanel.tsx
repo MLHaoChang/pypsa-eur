@@ -10,6 +10,7 @@ import { H2Icon } from '../components/AssetIcons'
 import { SkeletonLines } from '../components/Skeleton'
 import { AreaChart, Area, ResponsiveContainer, Tooltip } from 'recharts'
 import LoadSeriesEditor from '../components/series/LoadSeriesEditor'
+import { LoadPowerFactorHint, badLoadPf } from './properties/LoadPowerFactorHint'
 import { DcLoadCard } from '../pages/hubDesign/cards/DcLoadCard'
 import { DcLayoutFields } from '../pages/hubDesign/cards/DcLayoutFields'
 import AvailabilityEditor from '../components/series/AvailabilityEditor'
@@ -31,6 +32,7 @@ import { ingestRescale } from '../utils/rescaleActions'
 import type { RescalePreview } from '../utils/rescale'
 import { networkApi } from '../api/network'
 import ControlsBlock from './properties/ControlsBlock'
+import UnitSizeBlock from './properties/UnitSizeBlock'
 import { simulationApi } from '../api/simulation'
 import type { Bus, Carrier, Generator, Line, Link, LinkProfileMeta, Load, StorageUnit, Store, Transformer, LoadProfileMeta, GeneratorProfileMeta } from '../api/types'
 import { safeMax } from '../utils/numeric'
@@ -67,10 +69,13 @@ import {
   SetFS,
   NumInput,
   EhBusInputs,
+  EhLoadInputs,
   EhLinkInputs,
   EhStorageInputs,
   ehBusFS,
   ehBusPayload,
+  ehLoadFS,
+  ehLoadPayload,
   ehLinkPayload,
   ehStoragePayload,
   useGlobalDiscountRate,
@@ -238,6 +243,8 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
             <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note}
               action={saveAction(i.field, i.label)} />
           ))}
+          <Row label="Control in the last solve" value={gen.control_solved}
+            tip="What the solver took for this generator: one in each connected part of the grid is the slack. The AC control stays as you typed it." />
         </Section>
         {showChart && hasProfile && (
           <MiniProfileChart component="generators" attribute="p_max_pu" name={gen.name} unit="pu" />
@@ -747,6 +754,7 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
         payload.bus = (form.bus as string | undefined)?.trim() || load.bus
         payload.carrier = form.carrier || current.carrier
         Object.assign(payload, extrasPatch(form, loadExtras(editScope('Load'))))
+        Object.assign(payload, ehLoadPayload(form, current))
         return payload
   })
 
@@ -766,7 +774,7 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
   })
 
   const startEdit = () => {
-    setForm(seedExtras(load, seedForm(specs, asset), loadExtras(editScope('Load'))))
+    setForm({ ...seedExtras(load, seedForm(specs, asset), loadExtras(editScope('Load'))), ...ehLoadFS(load) })
     setOpen(true)
   }
 
@@ -842,13 +850,15 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
   }
 
   return (
-    <EditShell title={load.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending} saveDisabled={!schema}>
+    <EditShell title={load.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending} saveDisabled={!schema || badLoadPf(form.load_pf)}>
       {schema ? (
         <AssetFieldsEdit suggestions
           schema={schema} fs={form} set={setForm} current={asset} provenance={provenance} series={series}
           carriers={carriers as Carrier[]} buses={buses as Bus[]}
+          after={{ load_pf: <LoadPowerFactorHint load={load.name} text={form.load_pf} qSet={form.q_set} /> }}
         />
       ) : <FieldsPending failed={unitsFailed} onRetry={retryUnits} />}
+      <EhLoadInputs fs={form} set={setForm} />
       <SectionHdr title="Time Series" />
       <div className="flex items-center gap-2 py-1">
         <div className={`w-3 h-3 rounded-sm border flex items-center justify-center shrink-0 ${hasProfile ? 'bg-success border-success text-on-status' : 'bg-bg border-border'}`}>
@@ -1504,8 +1514,12 @@ function BusPanel({ name }: { name: string }) {
           ))}
           <Row label="Carrier"     value={bus.carrier}  tip={fieldHelp(schema, 'carrier')} />
           <Row label="Control"     value={bus.control}  tip={fieldHelp(schema, 'control')} />
+          <Row label="Control in the last solve" value={bus.control_solved}
+            tip="What the solver took for this bus, from the generators on it. The control above stays as you typed it." />
           <Row label="Country"     value={bus.country}  tip={fieldHelp(schema, 'country')} />
           <Row label="Sub-network" value={bus.sub_network || '—'} tip={fieldHelp(schema, 'sub_network')} />
+          <Row label="Connected part in the last solve" value={bus.sub_network_solved}
+            tip="Buses with the same number are connected by lines or transformers. The region clustering uses the sub-network above, as you typed it." />
           {/* isPlaced (utils/geo, D4-compliant single import) — not a bare
               `bus.x != null` check. PyPSA's Bus.x/y default to 0.0, so an
               unplaced bus always has non-null x/y and the old check rendered
@@ -1976,6 +1990,7 @@ export function LinkPanel({ name }: { name: string }) {
       {/* From and To bus lead LinkCard's own read-out: not repeated here. */}
       <LinkCard key={link.name} link={link} mode="detail" onRename={n => setSelectedComponent({ type: 'Link', name: n })} />
       {/* Sizing, then Controls: the unit's island control settings (control-strategy 02). */}
+      <UnitSizeBlock key={`units:${link.name}`} component="Link" name={link.name} />
       <ControlsBlock key={`controls:${link.name}`} name={link.name} />
       {currentProject && (
         <Section title="Availability">
@@ -2019,6 +2034,7 @@ function GeneratorPanel({ name }: { name: string }) {
       </Section>
       <GeneratorCard key={gen.name} gen={gen} mode="detail" onRename={n => setSelectedComponent({ type: 'Generator', name: n })} />
       {/* Sizing, then Controls: the unit's island control settings (control-strategy 02). */}
+      <UnitSizeBlock key={`units:${gen.name}`} component="Generator" name={gen.name} />
       <ControlsBlock key={`controls:${gen.name}`} name={gen.name} />
       {currentProject && editors && !editors.availability && (
         <Section title="Profile">

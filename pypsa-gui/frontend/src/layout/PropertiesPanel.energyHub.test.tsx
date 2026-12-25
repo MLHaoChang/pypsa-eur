@@ -12,7 +12,7 @@ import { networkApi } from '../api/network'
 import { useUIStore } from '../store/uiStore'
 import type { Bus, Link } from '../api/types'
 import PropertiesPanel from './PropertiesPanel'
-import { ehBusPayload, ehLinkPayload } from './properties/cardKit'
+import { ehBusPayload, ehLinkPayload, ehLoadFS, ehLoadPayload } from './properties/cardKit'
 
 vi.mock('../api/network', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/network')>()
@@ -68,6 +68,15 @@ afterEach(() => {
 })
 
 describe('EH payload helpers', () => {
+  it('sends the critical mark of a load only when it is set or was set before', () => {
+    const plain = { name: 'cooling' }
+    expect(ehLoadPayload(ehLoadFS(plain), plain)).toEqual({})
+    expect(ehLoadPayload({ eh_critical: 'true' }, plain)).toEqual({ eh_critical: true })
+    const marked = { name: 'cooling', eh_critical: true }
+    expect(ehLoadFS(marked)).toEqual({ eh_critical: 'true' })
+    expect(ehLoadPayload({ eh_critical: 'false' }, marked)).toEqual({ eh_critical: false })
+  })
+
   it('sends nothing for an untouched, untagged row', () => {
     expect(ehBusPayload({ eh_poc: 'false', eh_critical: 'false',
       eh_sk_mva: '', eh_ibr_mva: '' }, bus())).toEqual({})

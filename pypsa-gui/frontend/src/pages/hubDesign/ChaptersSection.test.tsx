@@ -119,6 +119,17 @@ describe('ChaptersSection', () => {
     expect(screen.getByTestId('hub-run-grid-checks-button')).toBeTruthy()
   })
 
+  it.each([['is still on its way', () => new Promise(() => {}), 'running'],
+    ['failed', () => Promise.reject(new Error('boom')), 'read_failed'],
+    ['was refused', () => Promise.reject({ response: { status: 409 } }), 'unavailable']])(
+    'grid checks whose read %s are not called "have not run"', async (_, read, state) => {
+      vi.mocked(campusApi.state).mockResolvedValue({ results: null, stale: false } as never)
+      vi.mocked(campusApi.gridReadiness).mockImplementation(read as never)
+      mount()
+      await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe(state))
+      expect(kpi('grid_plan').textContent).not.toContain('not run')
+    })
+
   it('the grid tile says what its count leaves out on a line of its own, not beside the figure', async () => {
     vi.mocked(campusApi.state).mockResolvedValue({ results: { compliance: [{}] }, stale: false } as never)
     vi.mocked(campusApi.gridReadiness).mockResolvedValue({ count:

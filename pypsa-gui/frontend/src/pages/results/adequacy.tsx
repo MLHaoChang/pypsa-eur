@@ -3,6 +3,7 @@
 // unit-testable without mounting SolverSettings or LostLoadTab.
 import { AlertTriangle, Target } from 'lucide-react'
 import type { ActivitySummary } from '../../api/simulation'
+import LeftOutLine, { type LeftOut } from './LeftOutLine'
 import { useUIStore } from '../../store/uiStore'
 import { displayName } from '../../utils/displayName'
 
@@ -166,9 +167,8 @@ export interface CoptPayload {
   fleet: {
     units: number; must_take: number; delta_mw: number
     /** Phase 12c-pre: units whose availability series rode INTO the sampled
-     *  fleet (outages sampled on the series; the COPT mixes them per hour),
-     *  the subset netted at expected output beyond the exact cap, and the
-     *  cap. Absent on payloads from before the phase. */
+     *  fleet (outages sampled on the series; the COPT mixes them per hour).
+     *  Absent on payloads from before the phase. */
     profile_units?: string[]
     /** Phase 12h: units whose STATIC `p_max_pu` was folded into capacity
      *  (no series), with the factor; and units whose outage rate was zeroed
@@ -177,8 +177,6 @@ export interface CoptPayload {
     folded_units?: { name: string; folded_constant: number; source: string }[]
     deterministic_units?: string[]
     rate_zero_units?: string[]
-    netted_beyond_cap?: string[]
-    k_exact?: number
     /** P7: per-unit outage-rate provenance (library vs asset override). */
     units_provenance?: RateProvenanceEntry[]
   }
@@ -194,6 +192,8 @@ export interface CoptPayload {
   /** P7 honesty: rate library + provenance only — not full RAM/CMMS. */
   ram_note?: string | null
   voll_eur_per_mwh: number
+  /** What an out-of-date study sized and this screening leaves out (dc-expert 02). */
+  left_out?: LeftOut
 }
 
 /** P7 rate-source ledger entry (COPT fleet / MC result). */
@@ -498,9 +498,6 @@ export function CoptChips({ copt, proxyEnsMwh }: {
           title={copt.fidelity_note}
         >
           {(copt.fleet.profile_units?.length ?? 0)} on a profile
-          {(copt.fleet.netted_beyond_cap?.length ?? 0) > 0
-            ? `, ${copt.fleet.netted_beyond_cap!.length} netted beyond the cap`
-            : ''}
         </span>
       )}
       {diverges && (
@@ -510,6 +507,9 @@ export function CoptChips({ copt, proxyEnsMwh }: {
         >
           screening ≫ proxy — storage/network carry the adequacy
         </span>
+      )}
+      {copt.left_out && (
+        <div className="basis-full"><LeftOutLine leftOut={copt.left_out} testId="copt-left-out" /></div>
       )}
       <ScopeStatements lines={copt.scope?.statements} testId="copt-scope" />
     </div>

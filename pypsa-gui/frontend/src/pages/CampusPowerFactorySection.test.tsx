@@ -108,6 +108,12 @@ describe('the PowerFactory case section of the grid-code results', () => {
     ])
   })
 
+  it('says how many failing hours have no case', async () => {
+    api.powerfactory.mockResolvedValue(listing({ hours_note: '1 more hour fails the frequency check. There are no files for it, because files are made for the critical hours only.' }))
+    renderSection()
+    expect((await screen.findByTestId('pf-hours-note')).textContent).toMatch(/^1 more hour fails/)
+  })
+
   it('lists up to five values with no fold', async () => {
     api.powerfactory.mockResolvedValue(listing({ bundles: [bundle({ not_written: 2, not_written_items: items(2) })] }))
     renderSection()

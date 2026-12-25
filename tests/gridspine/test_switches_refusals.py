@@ -27,7 +27,13 @@ ROOT = Path(__file__).resolve().parents[2] / "gridspine"
 
 #: They read the switches, or hand the campus only to functions that do.
 KNOWS = {
-    "schema/switches.py": {"refuse_built", "interlocks_hold", "allowed_positions"},
+    "schema/switches.py": {
+        "refuse_beside_island",
+        "refuse_built",
+        "interlocks_hold",
+        "allowed_positions",
+        "positions_with_one_out",
+    },
     "static/switches.py": {
         "at_connection_point",
         "rated_currents",
@@ -59,10 +65,20 @@ UNITS_ONLY = {
     "handoff/converter_controls.py": {"converter_controls", "csv_text"},
     "handoff/psse_pack.py": {"grid_following"},
     "handoff/test_battery.py": {"check_plant_ratings"},
-    "ingest/load_pf.py": {"load_mvar"},  # the loads' power factors, a table
+    "ingest/load_pf.py": {
+        "load_mvar",
+        "demand_sources",
+        "link_pf",
+        "link_mvar",
+    },  # the loads' and Links' power factors, a table
     "producers/campus.py": {"campus_hourly"},
     "static/campus_reactive.py": {"ibr_q_capability", "ibr_q_curve", "supplier_rating"},
-    "static/frequency.py": {"cold_gensets", "equipment"},
+    "static/frequency.py": {
+        "after_the_battery",
+        "cold_gensets",
+        "energy_assumed",
+        "equipment",
+    },
     "static/island_sc.py": {"converter_k", "genset_machine"},
     "static/island_sc_seq.py": {
         "grid_zero_seq",
@@ -221,15 +237,10 @@ NETS = {
         },
         "itself",
     ),
-    "static/island_sc.py:_island_min": (
-        {"current_source_fault"},
-        ("island_fault_levels",),
-    ),
     "static/island_sc.py:island_fault_levels": (
         {"current_source_fault", "series_caps"},
         "itself",
     ),
-    "static/island_sc.py:_relay_current": ({"current_source_fault"}, ("relay_check",)),
     "static/island_sc_seq.py:sequence_net": ({"fault_branches"}, "itself"),
     "static/ssti_uif.py:campus_uif": ({"fault_levels"}, "itself"),
     "static/voltage_control.py:control_case": ({"ppc_units", "share"}, "itself"),
@@ -291,9 +302,10 @@ def test_a_listed_reader_of_units_never_touches_the_net():
 
 #: Private and used in another module: the look-ups of one tagged value of the
 #: file, the island net, whose only borrower ``units_from_campus`` refuses, and
-#: the running units, which read unit data and whose borrower
-#: ``island_static_hour`` refuses; and one study of a campus, whose borrower
-#: ``load_pf_cases`` builds that campus through the gate.
+#: the running units and the units' ratings, which read unit data and whose
+#: borrowers ``island_static_hour`` and ``campus_fault_levels`` refuse; and one
+#: study of a campus, whose borrower ``load_pf_cases`` builds that campus
+#: through the gate.
 BORROWED = {
     ("static/campus_invest.py", "_study"),
     ("handoff/campus_bundle.py", "_source"),
@@ -301,6 +313,7 @@ BORROWED = {
     ("static/frequency.py", "_running_shares"),
     ("static/island_flow.py", "_build"),
     ("static/island_sc.py", "_param"),
+    ("static/island_sc.py", "_sources"),
     ("static/island_sc_seq.py", "_p"),
 }
 
@@ -341,6 +354,7 @@ def _net_calls():
         for _, f in FUNCTIONS
         if not f.name.startswith("_") and _args(f) & {"net", "base", "work"}
     }
+    # calc_sc is pandapower's own calculation with this package's voltage factor
     # copy_net keeps the switches as they are
     known = {
         "dead_buses",
@@ -348,6 +362,7 @@ def _net_calls():
         "no_supply",
         "switch_flow",
         "apply_setpoints",
+        "calc_sc",
         "copy_net",
     }
     out = {}
@@ -408,10 +423,10 @@ def test_who_is_named_as_refusing_does():
 
 
 @pytest.mark.parametrize("named", S.BLOCKS)
-def test_a_built_campus_is_refused_by_name_in_the_words_of_the_file(named):
+def test_a_built_campus_is_refused_in_the_words_of_the_file(named):
     campus = _campus(one_bar(two_bars()))
     setattr(campus, named, {"X": {}})  # interlocks without switches too
-    with pytest.raises(ContractError, match=f"{named} are not supported") as built:
+    with pytest.raises(ContractError, match=S.NOT_CALCULATED) as built:
         ppc_units(campus.net, campus)
     with pytest.raises(ContractError) as file:
         S.refuse_switches({"campus": {named: {"X": {}}}}, "some.reader")
@@ -421,3 +436,16 @@ def test_a_built_campus_is_refused_by_name_in_the_words_of_the_file(named):
 def test_a_campus_without_them_is_not_refused():
     S.refuse_built(_campus(one_bar(two_bars())))
     S.refuse_built(SimpleNamespace())
+
+
+def test_island_data_without_switches_is_not_refused():
+    from types import SimpleNamespace
+
+    from gridspine.schema import switches as sw
+
+    island = {"units": {"GEN": {}}, "requirements": None}
+    campus = SimpleNamespace(island=island, **{key: {} for key in sw.BLOCKS})
+    sw.refuse_beside_island(campus)
+    setattr(campus, next(iter(sw.BLOCKS)), {"S1": {}})
+    with pytest.raises(ContractError, match="island data"):
+        sw.refuse_beside_island(campus)

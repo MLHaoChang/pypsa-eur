@@ -341,6 +341,65 @@ def test_a_planning_bundle_keeps_its_kind_and_gridspine_but_not_its_source_paths
     assert project_row("pc_plan_dst").project_kind == gs.PLANNING_DYNAMICS
 
 
+@pytest.mark.parametrize("match, deep", [(True, False), (False, False), (True, True)])
+def test_an_imported_runs_solve_check_never_opens_the_path_it_names(
+    client,
+    api_project,
+    project_storage_dir,
+    project_row,
+    _auth_db,
+    tmp_path,
+    monkeypatch,
+    match,
+    deep,
+):
+    """The check beside a planning run names a file on the machine it came from (GridSpine coherence 01)."""
+    from db.models import Project
+    from services import gridspine_service as gs
+    from services import saved_solve
+    from services.provenance_graph import runs
+
+    if not gs.GRIDSPINE_AVAILABLE:
+        pytest.skip("gridspine is not in this build")
+    name = api_project("pc-check")
+    with _auth_db[1]() as db:
+        db.get(Project, project_row(name).id).project_kind = gs.PLANNING_DYNAMICS
+        db.commit()
+    outside = tmp_path / "outside" / "network.nc"
+    outside.parent.mkdir()
+    outside.write_bytes(b"not this user's file")
+    sha = runs.file_sha256(outside) if match else "0" * 64
+    run = project_storage_dir(name) / "gridspine" / "run"
+    run.mkdir(parents=True)
+    (run.parent / "config.json").write_text(json.dumps({"hours": 3}))
+    saved_solve.write_check(
+        run, runs.SavedRun("current", None, sha, ("a", "b")), outside
+    )
+    # A run imported before the import dropped the path still holds it: nothing outside a project is opened.
+    opened = []
+    monkeypatch.setattr(
+        runs, "file_sha256", lambda path: opened.append(str(path)) or sha
+    )
+    before = gs.StudyConfig(outdir=tmp_path / "out", from_dispatch=str(run))
+    found, _network = gs.check_dispatch_source(before)
+    assert (found.state, found.reason) == ("unknown", saved_solve.GONE)
+    assert not opened
+
+    if deep:
+        (run / saved_solve.CHECK_FILE).write_text("[" * 200_000)
+        assert saved_solve.read_check(run) is None
+    r = client.get(f"/api/projects/{name}/bundle")
+    r = _post(client, r.content, "pc_check_dst")
+    assert r.status_code in (200, 201), r.text
+
+    taken = project_storage_dir("pc_check_dst") / "gridspine" / "run"
+    assert str(outside) not in (taken / saved_solve.CHECK_FILE).read_text()
+    config = gs.StudyConfig(outdir=tmp_path / "out", from_dispatch=str(taken))
+    found, network = gs.check_dispatch_source(config)
+    assert (found.state, found.reason) == ("unknown", saved_solve.IMPORTED)
+    assert not network.is_file()
+
+
 def test_a_capacity_expansion_bundle_never_writes_gridspine(
     client, api_project, project_storage_dir, project_row
 ):

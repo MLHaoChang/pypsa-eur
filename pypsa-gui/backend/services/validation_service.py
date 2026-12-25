@@ -31,6 +31,7 @@ from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
 from services.solver import inactive_parts
 from services.solver.split_storage import size_conflicts, staged_members, tied_unpriced_members
+from services.solver.typed_topology import bus_controls
 
 inactive_parts.install()
 
@@ -422,7 +423,7 @@ def _check_pf(n) -> list[Issue]:
     # have multiple disconnected components it'll surface as a PyPSA error,
     # but the most common bug is "zero slacks anywhere" which we catch.
     if "control" in n.buses.columns:
-        slacks = n.buses[n.buses["control"].astype(str).str.lower() == "slack"]
+        slacks = n.buses[bus_controls(n).str.lower() == "slack"]
         if len(slacks) == 0 and len(n.buses) > 0:
             out.append(_err("pf_no_slack", "Bus", "",
                 "Non-linear PF needs at least one bus with control='Slack'."))
@@ -777,17 +778,19 @@ def _check_sclopf(n, cfg) -> list[Issue]:
     # If the user picked ALL passive branches, any radial subnet will have at
     # least one bridge whose outage islands part of the system → infeasible.
     try:
-        n.determine_network_topology()
-        for sn in n.sub_networks.obj:
-            n_buses = len(sn.buses())
-            n_branches = len(sn.branches())
-            if n_branches > 0 and n_branches <= n_buses - 1:
-                out.append(_warn("sclopf_radial_subnet", "", "",
-                    f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
-                    "looks radial — N-1 will island the network at some contingency "
-                    "and the LP will be infeasible there. Consider excluding radial "
-                    "branches from the outage set or adding redundancy."))
-                break
+        from services.adequacy.sweep import preserve_bus_topology
+        with preserve_bus_topology(n):  # E2-22: a check leaves the region labels and controls as typed
+            n.determine_network_topology()
+            for sn in n.sub_networks.obj:
+                n_buses = len(sn.buses())
+                n_branches = len(sn.branches())
+                if n_branches > 0 and n_branches <= n_buses - 1:
+                    out.append(_warn("sclopf_radial_subnet", "", "",
+                        f"Sub-network with {n_buses} bus(es) and {n_branches} branch(es) "
+                        "looks radial — N-1 will island the network at some contingency "
+                        "and the LP will be infeasible there. Consider excluding radial "
+                        "branches from the outage set or adding redundancy."))
+                    break
     except Exception:
         pass  # topology computation isn't critical; just skip the hint
     return out
@@ -1337,7 +1340,7 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
         if not n.generators.empty and "control" in n.generators.columns:
             gen_slack_count = int((n.generators["control"].astype(str).str.lower() == "slack").sum())
         if "control" in n.buses.columns:
-            bus_slack_count = int((n.buses["control"].astype(str).str.lower() == "slack").sum())
+            bus_slack_count = int((bus_controls(n).str.lower() == "slack").sum())
         if gen_slack_count == 0 and bus_slack_count == 0:
             out.append(_warn("stage2_no_explicit_slack", "", "",
                 "No generator or bus has control='Slack' and ac_pf_slack_bus is "
@@ -2729,7 +2732,7 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             where = "" if P == "ALL" else f" in period {P}"
             issues.append(_err(
                 "reserve_margin_unreachable", "", "",
-                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P)))),
+                " ".join(filter(None, (unreachable_text(n, margin, where, per), not_counted_text(facts["stash"], P, unreached=True)))),
             ))
 
     defaults = list(facts.get("carrier_default") or [])

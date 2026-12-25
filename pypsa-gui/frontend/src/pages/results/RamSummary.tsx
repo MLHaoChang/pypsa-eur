@@ -14,7 +14,7 @@ import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData
 export const spofCountWords = (n: number) =>
   n === 0 ? 'No single points of failure' : n === 1 ? '1 single point of failure' : `${n} single points of failure`
 
-export function RamSummary({ spofCount }: { spofCount: number | null }) {
+export function RamSummary({ spofCount, spofStage }: { spofCount: number | null; spofStage?: number | string }) {
   const { study, running } = useHubStudy()
   const { review } = useHubReview(studyHasResults(study))
   const report = useHubReport(study, running)
@@ -33,6 +33,8 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
           assumed={assumedCases(review?.summary?.assumed_ranges, review?.summary?.verdict)} period={review?.summary?.worst_stage?.period} />
       ) : running ? (
         <ResultState state="running" reason="The reliability study is running." />
+      ) : studyHasResults(study) ? (
+        <p data-testid="ram-summary-no-shortfall" className="text-[11px] text-muted">The last study has no expected shortfall figure.</p>
       ) : (
         <ResultState state="not_run" reason="The reliability study has not run. Run it to compare the expected shortfall (h/yr) with the goal." />
       )}
@@ -49,7 +51,7 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
       )}
       {spofCount != null && (
         <p data-testid="ram-summary-spof" className="text-[11px] text-text">
-          {spofCountWords(spofCount)}
+          {spofCountWords(spofCount)}{spofStage != null && ` in ${spofStage}`}
         </p>
       )}
     </div>

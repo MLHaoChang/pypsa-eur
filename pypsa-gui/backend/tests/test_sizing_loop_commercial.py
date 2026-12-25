@@ -399,3 +399,94 @@ def test_the_intent_comparison_refuses_a_demand_tariff_in_each_row_by_name():
             row["status"] == "failed"
             and "demand charges (peak_demand)" in row["verdict"]
         )
+
+
+# ── the entries only the finance case reads (integrated design, issue 40) ──────────────────────────────
+
+
+@pytest.fixture(scope="module")
+def hydrogen():
+    """The hydrogen hub on its first two days, its commercial block and the project's own solve."""
+    n = T.BUILDERS["eh_h2_hub"]()
+    n.set_snapshots(n.snapshots[:48])
+    config = {
+        k: v
+        for k, v in T.solver_config("eh_h2_hub").items()
+        if k in SolverConfig.__dataclass_fields__
+    }
+    solved = n.copy()
+    assert _project_solve(solved, SolverConfig(**copy.deepcopy(config))) == (
+        "ok",
+        "optimal",
+    )
+    return n, config, solved
+
+
+def _sizes(n) -> pd.Series:
+    return pd.concat(
+        [
+            n.generators.p_nom_opt,
+            n.links.p_nom_opt,
+            n.storage_units.p_nom_opt,
+            n.stores.e_nom_opt,
+        ]
+    )
+
+
+@pytest.mark.parametrize("key", ["co2_price", "reference_purchases"])
+def test_an_entry_only_the_finance_case_reads_changes_no_solve(hydrogen, key):
+    """The loop accepts these entries because the solve does not read them. Once it does, this fails."""
+    n, config, solved = hydrogen
+    assert config["commercial"][key]
+    without = copy.deepcopy(config)
+    without["commercial"].pop(key)
+    other = n.copy()
+    assert _project_solve(other, SolverConfig(**without)) == ("ok", "optimal")
+    assert solved.objective != 0
+    assert other.objective == pytest.approx(solved.objective, rel=1e-9)
+    pd.testing.assert_series_equal(_sizes(other), _sizes(solved), rtol=1e-6, atol=1e-6)
+
+
+def test_on_the_hydrogen_hub_the_loops_solve_is_the_project_solve(hydrogen):
+    n, config, _solved = hydrogen
+    n, cfg = n.copy(), SolverConfig(**copy.deepcopy(config))
+    link = config["commercial"]["poc_link"]
+    tag_pq_link(
+        n,
+        link,
+        x_pu=0.1,
+        pf=0.98,
+        s_n_mva=1000.0,
+        p_cap_mw=980.0,
+        pf_req=0.95,
+        statcom_capital_cost=8_000.0,
+    )
+    project = n.copy()
+    assert _project_solve(project, copy.deepcopy(cfg)) == ("ok", "optimal")
+    undo: list = []
+    try:
+        res = slr.solve_once(
+            n, cfg, _inputs(link=link), copy.deepcopy(NO_CUTS), reduce=False, undo=undo
+        )
+        assert res["status"] == "ok", res
+        assert res["cost_eur"] == pytest.approx(float(project.objective), rel=1e-6)
+        sizes = _sizes(res["network"])
+        # The loop's private copy still holds the helper units for unserved demand.
+        sizes = sizes[~sizes.index.str.startswith("__voll_")]
+        pd.testing.assert_series_equal(sizes, _sizes(project), rtol=1e-6, atol=1e-6)
+    finally:
+        slr._restore(undo)
+
+
+@pytest.mark.parametrize(
+    "tid, refused",
+    [(t, t == "eh_ipp_hybrid") for t in T.BUILDERS],
+)
+def test_which_templates_the_loop_takes(tid, refused):
+    """The hybrid plant's contracts and price series are not applied to the loop yet."""
+    config = T.solver_config(tid)
+    fields = SolverConfig.__dataclass_fields__
+    lines = slr.refusals(
+        SolverConfig(**{k: v for k, v in config.items() if k in fields})
+    )
+    assert bool(lines) is refused, lines

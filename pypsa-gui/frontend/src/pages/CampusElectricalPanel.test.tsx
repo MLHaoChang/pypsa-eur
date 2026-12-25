@@ -11,6 +11,7 @@ import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { parse } from 'yaml'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { NOT_CALCULATED } from '../api/campusElectrical'
 import type { CampusRunJob, CampusState, InvestmentRow, MilpJobRecord } from '../api/campusElectrical'
 import CampusElectricalPanel from './campusTestParts'
 import OnePart, { CampusResultsPanel as ResultsOnly, CampusStudyPanel as StudyOnly } from './CampusElectricalPanel'
@@ -616,6 +617,71 @@ describe('CampusElectricalPanel', () => {
     expect(bought).toContain('drafted rating not confirmed')
   })
 
+  it('says once which studies a campus with switches does not get, and each says so in its place', async () => {
+    const s = sized()
+    const all = 'This campus has switches. Not calculated yet: harmonics, purchases, equipment schedule.'
+    const closed = { error: NOT_CALCULATED }
+    api.state.mockResolvedValue({ ...s, owner_assets_not_calculated: true, results: { ...s.results!, not_calculated: all,
+      investment: null, compliance_invested: null, purchases: closed, harmonic_scan: closed as never,
+      harmonic_emission: closed as never, dips_restart: closed as never } })
+    const { unmount } = renderPanel()
+    expect((await screen.findByTestId('campus-not-calculated')).textContent).toBe(all)
+    for (const id of ['campus-purchases-closed', 'scan-error', 'emission-error', 'dips-error', 'campus-cases-closed'])
+      expect(screen.getByTestId(id).textContent).toBe(NOT_CALCULATED)
+    expect(screen.getByTestId('switchgear-closed').textContent).toContain(NOT_CALCULATED)
+    expect(screen.getByText(/do not support switches yet\.$/)).toBeTruthy()
+    expect(screen.queryByText(/needs a least-cost run first/)).toBeNull()
+    unmount()
+    api.state.mockResolvedValue(s)
+    renderPanel()
+    await screen.findByTestId('comp-capacitive')
+    for (const id of ['campus-not-calculated', 'campus-purchases-closed', 'campus-cases-closed', 'switchgear-closed'])
+      expect(screen.queryByTestId(id)).toBeNull()
+  })
+
+  it('says why hours have no result shortly in each row and whole once', async () => {
+    const s = sized()
+    const why = 'No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact. No supply: “DC_LOAD”.'
+    const row = { ...s.results!.compliance[0], no_result: why, no_result_short: 'No result in 1 of the 2 studied hours.', detail: `${why} At -5.2 Mvar.` }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, compliance_invested: null,
+      compliance: [row, { ...row, check: 'switch_loading', value: null, limit: null, limit_min: null, limit_max: null, detail: `${why} “BC”: 0.2 kA.` }] } })
+    renderPanel()
+    expect((await screen.findByTestId('compliance-no-supply')).textContent).toBe(why)
+    const shown = screen.getByTestId('compliance-switch_loading').textContent!
+    expect(shown).toContain('Current through switches')
+    expect(shown).toContain('No result in 1 of the 2 studied hours. “BC”: 0.2 kA.')
+    expect(shown).not.toContain('First one')
+    // a limit exists, it is only not known here
+    expect(screen.getByTestId('compliance-limit-switch_loading').textContent).toBe('—')
+  })
+
+  it('names the switch position of the highest fault current, and a bus without supply', async () => {
+    const s = sized()
+    const f = s.results!.short_circuit[0]
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, short_circuit: [
+      { ...f, bus: 'A', position: 'with “BC” closed and “TR1” out' }, { ...f, bus: 'B', position: '' },
+      { ...f, bus: 'C', position: '', ikss_max_ka: null as never, rated_ka: null, adequate: null },
+      { ...f, bus: 'D', position: '', rated_ka: 25, adequate: null, detail: 'Not judged: 4 of 8 switch positions are not calculated' }] } })
+    renderPanel()
+    const text = async (bus: string) => (await screen.findByTestId(`fault-${bus}-${f.period}`)).textContent!
+    expect(await text('A')).toContain('Highest with “BC” closed and “TR1” out')
+    expect(await text('B')).not.toContain('Highest')
+    expect(await text('C')).toContain('No supply')
+    expect(await text('D')).toContain('not checkedNot judged: 4 of 8 switch positions are not calculated')
+  })
+
+  it('does not call a transformer undersized that switches cut off', async () => {
+    const s = sized()
+    const t = { ...s.results!.transformers[0], adequate: false, utilisation: null as never,
+      not_judged: 'No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact.',
+      not_judged_short: 'No result in 1 of the 2 studied hours.' }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t, { ...t, group: 'OVER', utilisation: 1.2 }] } })
+    renderPanel()
+    expect((await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent)
+      .toBe('not confirmedNo result in 1 of the 2 studied hours.')
+    expect(screen.getByTestId('trafo-verdict-OVER').textContent).toContain('undersized')
+  })
+
   it('says when the compensation is sized without some of the hours', async () => {
     const s = sized()
     const why = 'The load flow found no solution in 1 of 4 hours, so the size is for the other hours only. First one: period 2030, hour 1.'
@@ -689,6 +755,34 @@ describe('CampusElectricalPanel', () => {
     // the Verdict says what follows from it, not "not rated" a second time
     expect(row.querySelector('td:last-child')!.textContent).toBe('nothing to judge against')
     expect((await screen.findByTestId('switchgear-IT_BUS')).textContent).toContain('31.5 kA')
+  })
+
+  it('Short circuit: says which minimum is for what, or that an older run has the cables at 80 °C', async () => {
+    const st = sized()
+    const row = st.results!.short_circuit[0]
+    st.results!.short_circuit = [{ ...row, ikss_min_end_ka: 6.4 }, { ...row, bus: 'B2' }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    expect((await screen.findByTestId('fault-IT_BUS-2030')).textContent).toContain('6.40 kA')
+    // one bus without the value in a new run is not an older run
+    expect(screen.getByTestId('fault-B2-2030').textContent).toContain('Not calculated')
+    const note = screen.getByTestId('fault-minima-note').textContent
+    expect(note).toContain('90 °C')
+    expect(note).toContain('Relays are judged with hot cables')
+    cleanup()
+
+    // a campus with switches: the run is current, and another one would not calculate it either
+    st.results!.short_circuit = [{ ...row, ikss_min_end_ka: null }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    expect((await screen.findByTestId('fault-minima-note')).textContent).toBe(
+      "Ik'' min has the cables at 90 °C. The minimum with hot cables is not calculated for a campus with switches.")
+    cleanup()
+
+    api.state.mockResolvedValue(sized())
+    renderPanel()
+    expect((await screen.findByTestId('fault-minima-note')).textContent).toBe(
+      "This run is from before the change: its Ik'' min has the cables at 80 °C. Run the campus study again to get both minima.")
   })
 
   it('lets the compliance, transformer and short-circuit tables scroll sideways rather than clip', async () => {
@@ -1062,13 +1156,13 @@ describe('the run is a solve-queue job (E2E demo plan 2026-10-14, D1)', () => {
   })
 
   it('says it is running, at which stage, asks the user to wait, and aborts through the queue', async () => {
-    api.state.mockResolvedValue({ ...sized(), run_job: job({}) })
+    api.state.mockResolvedValue({ ...sized(), run_job: job({ hours_done: 120, hours_total: 504 }) })
     queue.abort.mockResolvedValue({})
     renderPanel()
     const status = await screen.findByTestId('campus-run-status')
-    expect(status.textContent).toMatch(/island checks: the frequency sweep at the island hours/)
-    expect(status.textContent).toMatch(/step 3 of 5\)/)
-    expect(status.textContent).toMatch(/please wait/i)
+    expect(status.textContent).toMatch(/island checks: the frequency check at every hour/)
+    expect(status.textContent).toMatch(/step 3 of 5, 120 of 504 hours judged \(equal hours count once\)/)
+    expect(status.textContent).toMatch(/a few hours for a plan of a whole year/)
     expect(status.textContent).toMatch(/1:1[45]/)
     const runBtn = screen.getByRole('button', { name: /Running…/ }) as HTMLButtonElement
     expect(runBtn.disabled).toBe(true)

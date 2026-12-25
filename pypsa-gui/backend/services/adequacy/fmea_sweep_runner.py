@@ -44,7 +44,8 @@ def start_fmea_sweep(
     scenarios in the body — in a worker thread: a sweep is several LP
     solves and must never block a request. 409 while a sweep or a
     foreground solve is running. The sweep solves a private copy of the
-    network (template-e2e 59), so the network and the foreground results
+    network (template-e2e 59), or of the finished study's own solve when the
+    network has none (dc-expert 02), so the network and the foreground results
     stay as the user left them; ``state_update`` is not written.
     """
     # A missing site location blocks every solve-the-network run (STUDY-GATE-1,
@@ -70,10 +71,19 @@ def start_fmea_sweep(
     _preflight = {}
     preflight_revision = _dirty_state.capture(_preflight,
                                               PyPSAService.get_active_context())
-    cfg = solver_state.get("solver_config")
+    study_ctx = PyPSAService.get_active_context()
+    # The solve the FMECA and the COPT stand on, so the link outages measured here are ranked beside
+    # generator outages of the same solve (dc-expert 02): the finished study's own network and config
+    # when the live network has none, else the live pair. The record names it.
+    from services import study_solve
+
+    def solve(pair):
+        return pair.network, pair.cfg, study_solve.solve_name(pair.state)
+
+    n, cfg, solve_source = study_solve.read_pair(
+        study_ctx, solve, network=PyPSAService.get_network())
     if cfg is None or float(getattr(cfg, "voll", 0.0) or 0.0) <= 0:
         raise HTTPException(422, voll_refusal("the contingency sweep"))
-    n = PyPSAService.get_network()
     lock = PyPSAService.get_lock()
     from services.adequacy.engine_revision import battery_note_field
     from services.adequacy.grid_connection import SWEEP_NOTE
@@ -84,10 +94,9 @@ def start_fmea_sweep(
     record: dict = {"status": "running", "rows": [], "error": None,
                     "base_restored": None, "base_restore_status": None,
                     "network_revision": preflight_revision,
+                    "solve_source": solve_source,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event, **battery_note_field(n, SWEEP_NOTE)}
-
-    study_ctx = PyPSAService.get_active_context()
 
     def worker():
         import contextlib
@@ -203,12 +212,18 @@ def fmeca_roles(n, model) -> dict:
 
 class FmecaRefusal(ValueError):
     """The network has no RBD to analyse (no critical bus, or not one): the
-    route's 422. Any other error is a bug, never a 422."""
+    route's 422. Any other error is a bug, never a 422. ``plain``: the reason in the
+    app's words (``rbd.NoDiagram``)."""
+
+    def __init__(self, message: str, plain: str | None = None) -> None:
+        super().__init__(message)
+        self.plain = plain or message
 
 
 # What the About sheet says about the sweep cross-reference.
 SWEEP_REFERENCE_WORDS = {
     "current": "the last sweep describes the current network",
+    "other_solve": "the last sweep was run on an earlier state of the network, so its figures are not shown",
     "stale": "the network was edited since the last sweep, so its figures are not shown",
     "unknown": "it cannot be told whether the last sweep describes the current network, "
                "so its figures are not shown",
@@ -220,16 +235,19 @@ _BASIS_WORDS = {None: "per study horizon", "per_horizon": "per study horizon",
                 "per_event": "per event"}
 
 
-def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
+def _sweep_reference(sweep_record: dict | None, other_solve: bool = False) -> tuple[str, dict]:
     """``(state, {branch name: its class-B failure mode})``: the contingency
     sweep's measured rows, and whether they describe the current network
     ("current"), an edited one ("stale"), cannot tell ("unknown": a record
     with no captured revision, which is never taken as current), or there is
-    no finished sweep ("none")."""
+    no finished sweep ("none"). ``other_solve``: the sweep measured another
+    solve than the one read here (`study_solve.sweep_of_another_solve`)."""
     from services import study_state
 
     if not sweep_record or sweep_record.get("status") not in ("done", "aborted"):
         return "none", {}
+    if other_solve:
+        return "other_solve", {}
     edited = study_state.edited_since(sweep_record)
     if edited is None:
         return "unknown", {}
@@ -244,7 +262,8 @@ def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
 
 
 def build_fmeca_payload(
-    n, cfg, *, sweep_record: dict | None, groups=(), windows=()
+    n, cfg, *, sweep_record: dict | None, groups=(), windows=(),
+    sweep_other_solve: bool = False,
 ) -> dict:
     """The FMECA worksheet (``GET /results/fmeca`` and its xlsx): one row per
     failure mode of the site's template RBD (``fmeca.fmeca_table``), each row
@@ -278,50 +297,181 @@ def build_fmeca_payload(
     try:
         model = rbd.template_rbd(n)
     except ValueError as exc:
-        raise FmecaRefusal(str(exc)) from exc
-    roles = fmeca_roles(n, model)
+        raise FmecaRefusal(str(exc), rbd.plain_refusal(exc)) from exc
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
-    peak = float(model.assumptions["critical_peak_mw"])
     # Validated once, on the model (not its root), so a not-credited member is
     # refused by name before any row is built (GK A (54) 2).
-    availability = common_cause.availability(model, groups)
-    table = fmeca.fmeca_table(
-        model, critical_peak_mw=peak, voll_eur_per_mwh=voll, roles=roles,
-        groups=groups,
-    )
-    rows = table["rows"]
-    calendar = _maintenance_block(model, groups, windows) if windows else None
-    sweep_state, swept = _sweep_reference(sweep_record)
-    for r in rows:
-        fm = swept.get(r["name"]) or {}
-        # Only a per-year sweep figure sits under the per-year column; one on
-        # another basis is named, not shown (GK A F4: never merged).
-        per_year = fm.get("criticality_basis") == "annualised"
-        r["sweep_criticality_eur_per_year"] = (
-            fm.get("criticality_eur_per_year") if fm and per_year and priced else None)
-        r["sweep_criticality_basis"] = (
-            None if not fm else "per year, measured by the sweep" if per_year
-            else f"{_BASIS_WORDS.get(fm.get('criticality_basis'), 'another basis')}, not shown")
+    common_cause.availability(model, groups)
+    if windows:
+        _refuse_unknown_windows(model, windows)
+    sweep_state, swept = _sweep_reference(sweep_record, sweep_other_solve)
+
+    def figures(model) -> dict:
+        peak = float(model.assumptions["critical_peak_mw"])
+        there = {c.name for c in rbd.components(model.root)}
+        mine = _groups_there(groups, there)
+        table = fmeca.fmeca_table(
+            model, critical_peak_mw=peak, voll_eur_per_mwh=voll,
+            roles=fmeca_roles(n, model), groups=mine,
+        )
+        rows = table["rows"]
+        for r in rows:
+            fm = swept.get(r["name"]) or {}
+            # Only a per-year sweep figure sits under the per-year column; one on
+            # another basis is named, not shown (GK A F4: never merged).
+            per_year = fm.get("criticality_basis") == "annualised"
+            r["sweep_criticality_eur_per_year"] = (
+                fm.get("criticality_eur_per_year") if fm and per_year and priced else None)
+            r["sweep_criticality_basis"] = (
+                None if not fm else "per year, measured by the sweep" if per_year
+                else f"{_BASIS_WORDS.get(fm.get('criticality_basis'), 'another basis')}, not shown")
+        mw = [w for w in windows if w.component in there]
+        calendar = _maintenance_block(model, mine, mw) if windows else None
+        if len(mw) < len(windows):  # its component stands in another stage
+            calendar["windows_elsewhere"] = len(windows) - len(mw)
+        return {
+            "rows": rows,
+            "spofs": [r["name"] for r in rows if r["spof"]],
+            "critical_peak_mw": peak,
+            "system_availability": common_cause.availability(model, mine),
+            "truncated": table["truncated"],
+            "capped": table["capped"],
+            "not_credited": [dict(nc) for nc in model.not_credited],
+            # DC chain 18: the Expert RBD table, from the same model and the same refusal.
+            "rbd_rows": rbd.rbd_table(model),
+            **({"maintenance": calendar} if calendar is not None else {}),
+        }
+
+    staged = _by_stage(n, figures)
+    lead = staged.pop("lead", None) or figures(model)
     return {
-        "rows": rows,
-        "spofs": [r["name"] for r in rows if r["spof"]],
+        **lead,
         "critical_bus": model.assumptions.get("critical_bus"),
-        "critical_peak_mw": peak,
         "voll_eur_per_mwh": voll,
-        "system_availability": availability,
         "criticality_basis": fmeca.CRITICALITY_BASIS,
         "criticality_basis_text": fmeca.CRITICALITY_BASIS_TEXT,
-        "max_cut_order": table["max_order"],
-        "truncated": table["truncated"],
-        "capped": table["capped"],
+        "max_cut_order": fmeca.MAX_ORDER,
         "sweep_reference": sweep_state,
-        "not_credited": [dict(nc) for nc in model.not_credited],
-        # DC chain 18: the Expert RBD table, from the same model and the same refusal.
-        "rbd_rows": rbd.rbd_table(model),
         "assumptions": ([] if priced else [voll_missing_row()]) + loads_off_rows(n),
-        **({"maintenance": calendar} if calendar is not None else {}),
+        **staged,
     }
+
+
+#: One stage's figures without its tables: what a list of the stages shows.
+STAGE_KEYS = ("stage", "years", "critical_peak_mw", "downtime_h_per_year",
+              "system_availability", "spofs", "refused")
+
+
+def stage_lines(payload: dict) -> list[tuple[str, str]]:
+    """Every stage of a plan built in stages as ``(stage, its figures in words)``, for a
+    page without a table of its own; empty for a plan with one stage."""
+    out = []
+    for s in payload.get("stages") or []:
+        if "refused" in s:
+            words = f"no reliability diagram. {s['refused']}"
+        else:
+            words = (
+                f"{s['downtime_h_per_year']:.1f} hours a year without supply at a critical "
+                f"peak of {s['critical_peak_mw']:.1f} MW; single points of failure: "
+                f"{', '.join(s['spofs']) or 'none'}"
+            )
+            if s["stage"] == payload["stage"]:
+                words += ". The period with the most downtime: the figures here are for it"
+        out.append((f"Period {s['stage']}, {s['years']:g} years", words))
+    return out
+
+
+def damage_text(stages) -> str:
+    """How the yearly criticality of the periods adds up to one figure for the plan, and
+    which period it leaves out."""
+    gap = [str(s["stage"]) for s in stages if "refused" in s]
+    without = (
+        f", without {' and '.join(gap)}, which {'has' if len(gap) == 1 else 'have'} no diagram"
+        if gap else ""
+    )
+    return (
+        f"Criticality over the plan{without}: each period's criticality a year, at that "
+        "period's own load, times the years the period stands for, added without discounting."
+    )
+
+
+def damage_cells(payload: dict, mode: dict) -> list:
+    """One failure mode's yearly criticality per period; words where there is none."""
+    out = []
+    for s, eur in zip(payload["stages"], mode["eur_per_year"]):
+        if "refused" in s:
+            out.append("No diagram")
+        elif all(r["mode_id"] != mode["mode_id"] for r in s["rows"]):
+            out.append("Not in this period")
+        else:
+            out.append(eur)
+    return out
+
+
+def _groups_there(groups, there: set[str]) -> tuple:
+    """The common-cause groups among the elements of one stage; a group with fewer than
+    two of its members there shares nothing."""
+    import dataclasses
+
+    kept = (
+        dataclasses.replace(g, members=tuple(m for m in g.members if m in there))
+        for g in groups
+    )
+    return tuple(g for g in kept if len(g.members) > 1)
+
+
+def _by_stage(n, figures) -> dict:
+    """A plan built in stages (E4-55): every stage's figures, and the worst stage's (most
+    hours a year without supply) as ``lead``; nothing for a plan without stages. A stage
+    without a diagram gives its reason; a plan with none is refused."""
+    from services.adequacy import rbd
+    from services.adequacy.activity import period_blocks
+
+    labels = [b[0] for b in period_blocks(n.snapshots)]
+    if labels == ["ALL"]:
+        return {}
+    weights = n.investment_period_weightings
+    stages = []
+    for stage in labels:
+        years = float(weights["years"].get(stage, 1.0)) if "years" in weights else 1.0
+        try:
+            model = rbd.template_rbd(n, period=stage)
+        except ValueError as exc:
+            stages.append({"stage": stage, "years": years, "refused": rbd.plain_refusal(exc)})
+            continue
+        got = figures(model)
+        down = (1.0 - got["system_availability"]) * rbd.HOURS_PER_YEAR
+        stages.append({"stage": stage, "years": years, "downtime_h_per_year": down, **got})
+    shown = [s for s in stages if "refused" not in s]
+    if not shown:
+        why = " ".join(f"In {s['stage']}: {s['refused']}" for s in stages)
+        raise FmecaRefusal(why)
+    worst = max(shown, key=lambda s: s["downtime_h_per_year"])
+    own = ("stage", "years", "downtime_h_per_year")
+    return {
+        "lead": {k: v for k, v in worst.items() if k not in own},
+        "stage": worst["stage"],
+        "stages": stages,
+        "damage_by_stage": _damage_by_stage(stages),
+        "damage_text": damage_text(stages),
+    }
+
+
+def _damage_by_stage(stages) -> list[dict]:
+    """Per failure mode: its damage a year in each stage (None where the element is not
+    in the stage's diagram or nothing is priced) and over the plan."""
+    modes: dict = {}
+    for i, s in enumerate(stages):
+        for r in s.get("rows", ()):
+            m = modes.setdefault(r["mode_id"], {
+                "mode_id": r["mode_id"], "name": r["name"], "failure_mode": r["failure_mode"],
+                "eur_per_year": [None] * len(stages)})
+            m["eur_per_year"][i] = r["criticality_eur_per_year"]
+    for m in modes.values():
+        known = [e * s["years"] for e, s in zip(m["eur_per_year"], stages) if e is not None]
+        m["total_eur"] = sum(known) if known else None
+    return sorted(modes.values(), key=lambda m: -(m["total_eur"] or 0.0))
 
 
 #: What the FMECA's calendar block says it is (GK A (55) M5); the xlsx
@@ -333,15 +483,22 @@ MAINTENANCE_TEXT = (
 )
 
 
+def _refuse_unknown_windows(model, windows) -> None:
+    from services.adequacy import common_cause, rbd
+    from services.adequacy.ram_inputs import missing_components
+
+    root, refused = common_cause.diagram_root(model)
+    missing_components(windows, {c.name for c in rbd.components(root)}, refused)
+
+
 def _maintenance_block(model, groups, windows) -> dict:
     """The FMECA's ``maintenance`` block: the closed-form calendar
     availability and overlap hours of ``windows`` (``ram_inputs.Window``s)
     on ``model``. ``support={}``: the app keeps no planned hours per year,
     so the both-given refusal cannot fire from here (GK A (55) M6)."""
-    from services.adequacy import maintenance, rbd
-    from services.adequacy.ram_inputs import YEAR_H, missing_components, windows_map
+    from services.adequacy import maintenance
+    from services.adequacy.ram_inputs import YEAR_H, windows_map
 
-    missing_components(windows, {c.name for c in rbd.components(model.root)})
     availability, overlap_h = maintenance.calendar_availability(
         model, windows_map(windows), groups, hours=YEAR_H, support={}
     )
@@ -355,6 +512,24 @@ def _maintenance_block(model, groups, windows) -> dict:
 
 
 HEADER_ROW = 2
+
+
+def _stages_sheet(wb, payload: dict) -> None:
+    """Every failure mode's criticality in each period and over the plan (E4-55)."""
+    from services.results_workbook.cells import heading, put, width
+
+    ws = wb.create_sheet("Periods")
+    put(ws, 1, 1, f"The sheet FMECA is for {payload['stage']}, the period with the most downtime. "
+                  f"{payload['damage_text']}")
+    heading(ws, HEADER_ROW, ["Element", "Failure mode",
+                             *(f"Criticality €/yr in {s['stage']}" for s in payload["stages"]),
+                             "Criticality over the plan (€)"])
+    for i, m in enumerate(payload["damage_by_stage"], start=HEADER_ROW + 1):
+        for j, v in enumerate([m["name"], m["failure_mode"], *damage_cells(payload, m), m["total_eur"]],
+                              start=1):
+            put(ws, i, j, v)
+    width(ws, {"A": 34, "B": 30})
+    ws.freeze_panes = f"B{HEADER_ROW + 1}"
 
 
 def fmeca_workbook(payload: dict) -> bytes:
@@ -372,20 +547,27 @@ def fmeca_workbook(payload: dict) -> bytes:
     ws = wb.active
     ws.title = "FMECA"
     # GK A F4: the basis on the worksheet itself, above its header.
+    # What an out-of-date study sized and these rows leave out sits there too.
+    left_out = payload.get("left_out")
     put(ws, 1, 1, f"Criticality €/yr is an {fmeca.CRITICALITY_BASIS_TEXT}: "
-                  f"{fmeca.CRITICALITY_FORMULA_TEXT}.")
+                  f"{fmeca.CRITICALITY_FORMULA_TEXT}."
+                  + (f" {left_out['text']}" if left_out else ""))
     heading(ws, HEADER_ROW, [label for _key, label in fmeca.COLUMNS])
     for i, r in enumerate(payload.get("rows") or [], start=HEADER_ROW + 1):
         for j, v in enumerate(fmeca.worksheet_cells(r), start=1):
             put(ws, i, j, v)
     width(ws, {"A": 34, "B": 16, "C": 30, "D": 48, "L": 60})
     ws.freeze_panes = f"B{HEADER_ROW + 1}"
+    if payload.get("stages"):
+        _stages_sheet(wb, payload)
     about = wb.create_sheet("About")
     voll = payload.get("voll_eur_per_mwh")
     lines = [
         ("Worksheet", "FMECA of the site's reliability-block diagram, ranked by "
                       "criticality (€ per year), highest first"),
         ("Critical bus", payload.get("critical_bus")),
+        *stage_lines(payload),
+        *([("Critical load", payload["critical_load_note"])] if payload.get("critical_load_note") else []),
         ("Critical peak (MW)", payload.get("critical_peak_mw")),
         ("VoLL (€/MWh)", voll),
         ("System availability", payload.get("system_availability")),
@@ -415,6 +597,9 @@ def fmeca_workbook(payload: dict) -> bytes:
         lines += [
             ("Maintenance windows", f"{calendar['windows']} windows, "
                                     f"{calendar['maintenance_h']} h out per year"),
+            *([("Windows in other periods",
+                f"{calendar['windows_elsewhere']} more, for equipment that is not there in this period")]
+              if calendar.get("windows_elsewhere") else []),
             ("Calendar availability", calendar["availability"]),
             ("Overlap hours", calendar["overlap_h"]),
             ("Calendar note", calendar["text"]),

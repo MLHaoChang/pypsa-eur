@@ -281,6 +281,7 @@
     "certification": "pass = CI entirely below the target; fail = entirely above; inconclusive = straddles it.",
     "eh_poc": "Point of connection: the GRID-side bus of the import boundary. The hub is everything on the other side of the import Links.",
     "eh_critical": "Demand on this bus must be served when the import is lost (DtC stress / planning).",
+    "eh_critical_load": "This load must not be lost, wherever it is connected. Mark also what a critical load cannot run without, such as the cooling of servers. Every load on a critical bus counts without this mark.",
     "eh_sk_mva": "Grid short-circuit level at this PoC in MVA — the SCR gate's numerator.",
     "eh_ibr_mva": "Inverter-based capacity at this PoC in MVA — the SCR gate's denominator (defaults to installed IBR generators when blank).",
     "eh_role": "grid_import = the import the packs cap or island; electrolyser / fuel_cell / conversion = conversion units for redundancy and the multi-energy report.",

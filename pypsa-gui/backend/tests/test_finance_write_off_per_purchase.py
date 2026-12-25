@@ -129,7 +129,7 @@ def test_before_the_first_window_the_tax_is_not_established(cls):
     )
     assert res.layers == () and not [f for f in res.flags if "closed" in f]
     assert res.missing == [
-        "depreciation_class:pv:the tax pack does not hold the declining-balance rule for property bought before 2020-01-01"
+        "depreciation_class:pv: the tax pack does not hold the declining-balance rule for property bought before 2020-01-01"
     ]
 
 
@@ -305,7 +305,8 @@ def test_a_case_writes_a_stage_and_a_replacement_off_from_their_own_years():
     r = run_case(case, PACK["ca_federal"])
     assert not r.reasons.get("tax"), r.reasons
     dep = dict(zip(r.tl.years.tolist(), r.tax.depreciation["federal"], strict=True))
-    pv, stage, part = 1100.0, 550.0 * 1.02**3, 100.0 * 1.02**6
+    # `pv` is paid in 2030, a year before the case's money year (E5-24).
+    pv, stage, part = 1100.0 / 1.02, 550.0 * 1.02**3, 100.0 * 1.02**6
     assert dep[2031] == pytest.approx(0.75 * pv)
     assert dep[2035] == pytest.approx(0.25 * 0.3 * 0.7**3 * pv + 0.15 * stage)
     assert dep[2037] == pytest.approx(
@@ -325,7 +326,7 @@ def test_each_replacement_takes_the_allowance_of_its_own_year():
     )
     r = run_case(case, PACK["ca_federal"])
     dep = dict(zip(r.tl.years.tolist(), r.tax.depreciation["federal"], strict=True))
-    pv, early, late = 1100.0, 100.0 * 1.02**2, 100.0 * 1.02**5
+    pv, early, late = 1100.0 / 1.02, 100.0 * 1.02**2, 100.0 * 1.02**5
     stage = 550.0 * 1.02**3
     assert dep[2033] == pytest.approx(0.25 * 0.3 * 0.7 * pv + 0.55 * early)
     assert dep[2036] == pytest.approx(
@@ -366,7 +367,7 @@ def test_a_stage_may_take_the_us_bonus_of_its_own_year():
     r = run_case(case, PACK["us_federal"])
     dep = dict(zip(r.tl.years.tolist(), r.tax.depreciation["federal"], strict=True))
     assert dep[2035] == pytest.approx(
-        110.0 + 550.0 * 1.02**3
+        110.0 / 1.02 + 550.0 * 1.02**3
     )  # pv's tenth, the stage in full
 
 
@@ -440,7 +441,12 @@ def test_only_a_case_with_a_dated_write_off_reads_out_of_date(pack, classes, mov
             "asset_owners": [{"component": "StorageUnit", "asset_id": "bess"}]
         }
     }
-    finance = {"tax_pack_id": pack, "depreciation_class_by_asset": classes}
+    # No price growth of equipment, so E5-24's rule stays out.
+    finance = {
+        "tax_pack_id": pack,
+        "depreciation_class_by_asset": classes,
+        "escalation": {"capex": 0.0},
+    }
     rules = case_rules(commercial, finance)
     # `lcoe` marks every case with a commercial config (E5-02).
     assert rules == {"lcoe": 2, **({"write_off": 1} if moved else {})}
@@ -452,6 +458,7 @@ def test_a_campus_asset_without_a_class_counts_as_dated_in_germany():
     finance = {
         "tax_pack_id": "eu_de",
         "depreciation_class_by_asset": {"bess": "afa_20"},
+        "escalation": {"capex": 0.0},
     }
     base = dict(finance=finance, commercial=None, dispatch="d0", packs={})
     assert assumptions_digest(**base, extra_assets="x")[1]["case_rules"] == {

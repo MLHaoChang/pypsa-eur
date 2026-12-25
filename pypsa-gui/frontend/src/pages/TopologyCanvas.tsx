@@ -3046,7 +3046,7 @@ export default function TopologyCanvas() {
           CanvasResultsContext when ac_pf snapshot is missing for that hour),
           so this banner explains why the displayed numbers aren't the AC
           values the user asked for. */}
-      {resultsOverlayEnabled && acPfAvailable && resultSource === 'ac_pf' && currentSnapConvergence === true && (
+      {resultsOverlayEnabled && acPfAvailable && resultSource === 'ac_pf' && (currentSnapConvergence === true || currentSnapConvergence === 'unknown') && (
         <div className="absolute top-2 left-[260px] right-4 z-[850] flex justify-center pointer-events-none">
           <LoadPfShort className="bg-panel/95 border border-border rounded px-2 py-1" />
         </div>

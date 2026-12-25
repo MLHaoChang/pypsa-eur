@@ -530,6 +530,9 @@ def proposal(project) -> dict:
         "basis": None,
     }
     run, d = _run(project), ce.campus_dir(project)
+    if closed := ce.closed_now(run):
+        out["reason"] = closed["error"]
+        return out
     manifest = run / ce.cs.CAMPUS_MANIFEST
     table = run / ce.cs.STRENGTH_CSV
     kept = (manifest, table, run / ce.STRENGTH_META, run / ce.STRENGTH_ERROR)

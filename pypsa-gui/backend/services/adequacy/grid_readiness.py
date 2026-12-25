@@ -1687,12 +1687,12 @@ def _vs_rows(inp: _Inputs) -> list[dict]:
     from services import campus_electrical_service as ce
 
     run = inp.dir / ce.SUBDIR / "run"
-    error = _read_json(run / ce.VOLTAGE_STABILITY_ERROR)
+    error = ce.closed_now(run) or _read_json(run / ce.VOLTAGE_STABILITY_ERROR)
     reason, frame = None, None
     if isinstance(error, dict):
         text = str(error.get("error") or "")
         reason = ("No minimum short-circuit power entered at the PCC: the screen needs the grid's weakest state"
-                  if text == NO_SK_MIN else f"The P–V/Q–V screen could not run: {text}")
+                  if text == NO_SK_MIN else text if text == ce.NOT_CALCULATED else f"The P–V/Q–V screen could not run: {text}")
     elif not (run / ce.VOLTAGE_STABILITY_META).is_file() or not (run / VOLTAGE_STABILITY_CSV).is_file():
         reason = "No grid study with the voltage stability check yet: run the grid study"
     else:
@@ -2284,6 +2284,8 @@ def _ssti_read(project_dir: pathlib.Path) -> dict:
     from services import campus_electrical_service as ce
 
     run = pathlib.Path(project_dir) / ce.SUBDIR / "run"
+    if closed := ce.closed_now(run):
+        return {"state": "error", "reason": closed["error"]}
     error = _read_json(run / ce.SSTI_SCREENS_ERROR)
     if isinstance(error, dict) or (run / ce.SSTI_SCREENS_ERROR).exists():
         reason = error.get("error") if isinstance(error, dict) else None
@@ -3090,7 +3092,11 @@ def _gc03_run(inp: _Inputs):
 
 def _gc03_failed(what: str, error: dict) -> str:
     """The note of a GC-03 screen that could not run, with the run's reason when it gave one."""
+    from services import campus_electrical_service as ce
+
     why = error.get("error")
+    if why == ce.NOT_CALCULATED:
+        return why
     return (f"The {what} screen could not run: {why}" if isinstance(why, str) and why.strip()
             else f"The {what} screen could not run, and the run gave no reason")
 
@@ -3190,9 +3196,10 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     except ImportError as exc:  # pragma: no cover - build-shape branch
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=f"The planning screen needs gridspine ({exc})", **common)]
-    error = _read_json(run / ce.PLANNING_ERROR)
+    error = ce.closed_now(run) or _read_json(run / ce.PLANNING_ERROR)
     meta = _read_json(run / ce.PLANNING_META)
-    if (isinstance(error, dict) or isinstance(meta, dict)) and ce.contingency_list_changed(run.parent):
+    if ((isinstance(error, dict) or isinstance(meta, dict)) and ce.contingency_list_changed(run.parent)
+            and not ce.closed_now(run)):
         # GC-26: the run screened another list than the one stored now (or none): it no longer answers
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=ce.CONTINGENCY_CHANGED, **common)]
@@ -3303,7 +3310,7 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
         reason = f"The strength screen needs gridspine ({exc})"
     else:
         reason = None
-        error = _read_json(run / ce.STRENGTH_ERROR)
+        error = ce.closed_now(run) or _read_json(run / ce.STRENGTH_ERROR)
         meta = _read_json(run / ce.STRENGTH_META)
         tables = {}
         if isinstance(error, dict):
@@ -3674,7 +3681,9 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
     except ImportError:
         # A build without gridspine cannot read a run: one that is there reads unreadable, never "not run yet".
         return None, False, (d / "run").is_dir()
-    for name in (cs.COMPLIANCE_INVESTED_CSV, cs.COMPLIANCE_CSV):
+    # with switches in the file, the table with an earlier run's purchases is not this campus's
+    invested = () if ce.switches_now(d) else (cs.COMPLIANCE_INVESTED_CSV,)
+    for name in (*invested, cs.COMPLIANCE_CSV):
         f = d / "run" / name
         if f.is_file():
             try:

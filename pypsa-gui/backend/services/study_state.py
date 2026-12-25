@@ -221,7 +221,7 @@ def corrected_since(record, *, ctx=None) -> bool:
         except Exception:  # noqa: BLE001  no project proves nothing
             ctx = None
     n = getattr(ctx, "network", None)
-    if not outdated(record, n):
+    if not outdated(record, n, ctx):
         return n is not None and outdated(record) and _inputs_moved(record, ctx)
     return True
 
@@ -258,7 +258,7 @@ def corrected_since_field(record, *, ctx=None) -> dict:
         except Exception:  # noqa: BLE001  no project proves nothing
             ctx = None
     n = getattr(ctx, "network", None)
-    if n is not None and (proven := cause_text(record, n)) != text:
+    if n is not None and (proven := cause_text(record, n, ctx)) != text:
         # The network proves that the corrected calculation changes nothing here, if it is the study's own.
         if not _inputs_moved(record, ctx):
             text = proven
@@ -305,6 +305,10 @@ def edited_since(
     an MC record from before them read none, so it reads True once a groups
     file exists (GK A (55) Q2-1).
 
+    A record that names the solve it measured (``solve_source``: the sweep and
+    the MC) also reads True once the adequacy readers show another solve
+    (`study_solve.shown_state`).
+
     A study from before a rule that changes its figures reads True
     (``out_of_date_note``).
 
@@ -325,6 +329,14 @@ def edited_since(
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
+    # dc-expert 02: a sweep or an MC run names the solve it measured. When the readers now show another
+    # one (the study run again, or the user's own solve), it is stale without any edit.
+    if record.get("solve_source") is not None:
+        from services import study_solve
+
+        shown = study_solve.shown_state(ctx or PyPSAService.get_active_context())
+        if record["solve_source"] != study_solve.solve_name(shown):
+            return True
     if out_of_date_note(record, ctx=ctx, network=network):
         return True
     # The study record itself, not a campaign log entry of the same study
