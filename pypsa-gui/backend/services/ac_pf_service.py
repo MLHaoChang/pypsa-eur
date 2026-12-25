@@ -542,9 +542,10 @@ def run_ac_pf_stage(
     # The edit counter this PF reads (W4b freshness), taken under the caller's
     # network lock before any work: the SOLVING ctx when a worker bound one
     # (the queue solves a background project), else the request's own.
-    from services import dirty_state
+    from services import dirty_state, load_reactive
 
-    revision = dirty_state.revision(PyPSAService._transient_target(ensure=False))
+    ctx = PyPSAService._transient_target(ensure=False)
+    revision = dirty_state.revision(ctx)
 
     # Two gates, both required:
     #
@@ -610,7 +611,9 @@ def run_ac_pf_stage(
         **lopf_snapshot,
     }
     try:
-        return _flow_and_capture(network, config, phase, lopf_snapshot, revision)
+        # LOAD-PF-2: a load without a stated reactive demand gets the default of its kind, for this flow only
+        with load_reactive.applied(network, ctx, phase) as loads:
+            return {**_flow_and_capture(network, config, phase, lopf_snapshot, revision), **loads}
     finally:
         _restore_result_state(network, live_lp)
 

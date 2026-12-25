@@ -200,6 +200,19 @@
   "pack_overrides": {},
   "provenance": "synthetic illustrative data (IPP template); prices are assumed shapes",
   "recommended_archetype": "strong_grid",
+  "site": {
+    "goals": [
+      {
+        "index": "share_delivered",
+        "limit": 0.97,
+        "share_of": "no_failures",
+        "subject": "export",
+        "why": "97 % of what the plant as first sized delivers without failures, the app's default"
+      }
+    ],
+    "loads": [],
+    "products": []
+  },
   "stages": null,
   "study_notes": [
     "One hourly year: the battery is sized against the day-ahead price and the curtailment it can recover at the export limit.",

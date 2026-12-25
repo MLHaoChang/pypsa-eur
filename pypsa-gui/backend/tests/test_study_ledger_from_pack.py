@@ -374,26 +374,54 @@ def _dump(x):
         [_dump(v) for v in x] if isinstance(x, (list, tuple)) else x)
 
 
-def _bump_changes(pinned, newer) -> tuple[list[str], list[str]]:
+def _named_only() -> list[str]:
     """
-    (what the study reads that `newer` changes against `pinned`, by key and
-    field; the cost rows of `newer` the study does not read). Read: the rows
-    `_PACK_TECH_ROWS` maps and `_PACK_ROWS_NOT_SEEDED` names, the pack tariffs
-    (all of them reach the guided library) and the finance fields
-    `_load_defaults` reads.
+    The rows `_PACK_ROWS_NOT_SEEDED` names, of a technology the study seeds nothing of.
+    Both lists are the seeding code's own (`library._pack_technology` seeds
+    `_PACK_TECH_ROWS`), so a row the study starts to seed is compared by itself. A
+    named row of a seeded technology (the battery's upkeep) is not among them.
     """
     L = _L()
-    old = {v.key: v for v in pinned.cost_values}
-    new = {v.key: v for v in newer.cost_values}
-    read = [k for k, _ in L._PACK_TECH_ROWS] + sorted(L._PACK_ROWS_NOT_SEEDED)
+    seeded = {k.split(".")[0] for k, _ in L._PACK_TECH_ROWS}
+    return sorted(k for k in L._PACK_ROWS_NOT_SEEDED if k.split(".")[0] not in seeded)
+
+
+def _row_changes(old, new, keys) -> list[str]:
+    """Each compared field of the rows `keys` that differs, old and new value; a missing row."""
     changes: list[str] = []
-    for key in read:
+    for key in keys:
         if key not in new:
             changes.append(f"{key}: missing")
             continue
         a, b = old[key].model_dump(mode="json"), new[key].model_dump(mode="json")
         changes += [f"{key}.{f}: {a.get(f)!r} -> {b.get(f)!r}"
                     for f in _READ_ROW_FIELDS if a.get(f) != b.get(f)]
+    return changes
+
+
+def _named_only_changes(pinned, newer) -> list[str]:
+    """What `newer` changes in the rows the study names and does not use: printed, never a blocker."""
+    old, new = ({v.key: v for v in p.cost_values} for p in (pinned, newer))
+    return _row_changes(old, new, [k for k in _named_only() if k in new])
+
+
+def _bump_changes(pinned, newer) -> tuple[list[str], list[str]]:
+    """
+    (what blocks `newer` against `pinned`, by key and field; the cost rows of
+    `newer` the study neither seeds nor names). Compared field by field: the
+    rows `_PACK_TECH_ROWS` seeds, the named rows of the same technologies, the
+    pack tariffs (all of them reach the guided library) and the finance fields
+    `_load_defaults` reads. A row the study only names (`_named_only`) must be
+    there; its values reach no study
+    (`test_no_value_of_a_row_the_study_only_names_reaches_its_defaults`).
+    """
+    L = _L()
+    old = {v.key: v for v in pinned.cost_values}
+    new = {v.key: v for v in newer.cost_values}
+    read = [k for k, _ in L._PACK_TECH_ROWS] + sorted(L._PACK_ROWS_NOT_SEEDED)
+    named_only = _named_only()
+    changes = _row_changes(old, new, [k for k in read if k not in named_only])
+    changes += [f"{k}: missing" for k in named_only if k not in new]
     for f in _READ_FINANCE_FIELDS:
         a, b = _dump(getattr(pinned.finance, f)), _dump(getattr(newer.finance, f))
         if a != b:
@@ -414,8 +442,8 @@ def _bump_changes(pinned, newer) -> tuple[list[str], list[str]]:
 def _bump_blocker(newest: str, pack, pinned=None) -> str | None:
     """
     The bump tripwire's message, or None when a newer vendored pack leaves
-    everything the guided study READS as the pinned pack has it (rows it does
-    not read — e.g. a pack's campus equipment — never block).
+    everything the guided study READS as the pinned pack has it (a changed value of
+    a row it does not read — e.g. a pack's campus equipment — never blocks).
     """
     from services.library.defaults_pack.loader import load_defaults_pack
 
@@ -434,13 +462,14 @@ def _bump_blocker(newest: str, pack, pinned=None) -> str | None:
 
 def test_a_newer_vendored_pack_is_noticed_before_the_pin_is_bumped():
     """
-    The bump tripwire (redefined by the coordinating session, 2026-10-08):
-    every vendored pack newer than the pin must leave what the guided study
-    reads unchanged — the mapped and named cost rows (value, units, basis,
-    price basis, currency year, range, ...), the pack tariffs and the finance
-    fields — else fail here, by key and field, so a changed input is a
-    conscious U2 bump with its parity re-run. Rows the study does not read
-    pass; they are only reported.
+    The bump tripwire (redefined by the coordinating session, 2026-10-08 and
+    2026-12-24): every vendored pack newer than the pin must leave what the
+    guided study reads unchanged — the cost rows it seeds and the battery's
+    upkeep (value, units, basis, price basis, currency year, range, ...), the
+    pack tariffs and the finance fields — else fail here, by key and field, so a
+    changed input is a conscious U2 bump with its parity re-run. A row the study
+    only names must still be there; a change of its value passes and is printed,
+    old and new, as are the rows it does not name.
     """
     from services.library.defaults_pack.loader import available_versions, load_defaults_pack
 
@@ -451,6 +480,8 @@ def test_a_newer_vendored_pack_is_noticed_before_the_pin_is_bumped():
         pack = load_defaults_pack(version)
         message = _bump_blocker(version, pack, pinned)
         assert message is None, message
+        for change in _named_only_changes(pinned, pack):
+            print(f"defaults pack {version}, a row the guided study does not use: {change}")
         _changes, unread = _bump_changes(pinned, pack)
         print(f"defaults pack {version}: {len(unread)} row(s) the guided study does not read "
               f"(first: {unread[:5]})")
@@ -485,6 +516,61 @@ def test_the_bump_tripwire_guards_only_what_the_study_reads():
     # Unchanged, and the pin itself (refused at load by the strict loader).
     assert _bump_blocker(newer, pack, pack) is None
     assert _bump_blocker(_L().PACK_VERSION, added, pack) is None
+
+
+def _changed(pack, keys):
+    """`pack` with every compared field of the rows `keys` changed."""
+    return pack.model_copy(update={"cost_values": [
+        v.model_copy(update={f: _other(getattr(v, f)) for f in _READ_ROW_FIELDS})
+        if v.key in keys else v for v in pack.cost_values]})
+
+
+@pytest.mark.parametrize("key", ["battery.energy.fom_share", "solar-rooftop.investment.lifetime"])
+def test_a_changed_row_of_a_technology_the_study_seeds_blocks_the_bump(key):
+    """The battery's upkeep is named, not seeded, and stays compared."""
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    pack = load_defaults_pack(_L().PACK_VERSION)
+    message = _bump_blocker(_AFTER_PIN, _changed(pack, {key}), pack)
+    assert message and f"{key}.value:" in message
+
+
+def test_a_row_the_study_only_names_may_change_but_not_disappear():
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    pack, key = load_defaults_pack(_L().PACK_VERSION), "transformer.tr_33_11_16.investment.overnight"
+    assert key in _named_only()
+    rows = [v.model_copy(update={"value": 592200.0}) if v.key == key else v for v in pack.cost_values]
+    newer = pack.model_copy(update={"cost_values": rows})
+    assert _bump_blocker(_AFTER_PIN, newer, pack) is None
+    # Printed with the old and the new value.
+    assert _named_only_changes(pack, newer) == [f"{key}.value: 857200.0 -> 592200.0"]
+    gone = pack.model_copy(update={"cost_values": [v for v in rows if v.key != key]})
+    message = _bump_blocker(_AFTER_PIN, gone, pack)
+    assert message and f"{key}: missing" in message
+
+
+def test_no_value_of_a_row_the_study_only_names_reaches_its_defaults(monkeypatch):
+    """Why the tripwire lets them change: with all of them changed, the study's defaults are the same."""
+    from services.study import compile as C
+
+    L = _L()
+    pack = C.load_defaults_pack(L.PACK_VERSION)
+
+    def view(p):
+        monkeypatch.setattr(C, "load_defaults_pack", lambda version=None: p)
+        lib = L._load_defaults.__wrapped__(L.PACK_VERSION)
+        ledger = L.seed_ledger(_Q(), _intake(DE), lib)
+        return lib.technology, dict(lib.tariffs), dict(lib.finance), ledger.model_dump(mode="json")
+
+    before = view(pack)
+    changed = _changed(pack, set(_named_only()))
+    assert len(_named_only_changes(pack, changed)) >= len(_named_only()) > 200
+    assert view(changed) == before
+    # The comparison sees a change: one seeded row.
+    rows = [v.model_copy(update={"original_value": 99.0}) if v.key == "battery.power.lifetime" else v
+            for v in pack.cost_values]
+    assert view(pack.model_copy(update={"cost_values": rows})) != before
 
 
 # ── gate U2-WP8a Y3: every compared field is pinned, one at a time ───────
