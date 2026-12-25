@@ -277,6 +277,7 @@ HOW = {
     "gridspine/static/loadflow.py": BUILT,
     "gridspine/static/lodf.py": BUILT,
     "gridspine/static/planning_criteria.py": BUILT,
+    "gridspine/static/section_loss.py": BUILT,
     "gridspine/static/series_caps.py": BUILT,
     "gridspine/static/shortcircuit.py": BUILT,
     "gridspine/static/strength_outages.py": BUILT,
