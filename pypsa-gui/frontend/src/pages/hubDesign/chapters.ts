@@ -54,7 +54,9 @@ export interface ChapterTile {
 export interface ChapterInputs {
   investment: { study: InvestmentCaseStudy | null; report: InvestmentCaseReportPayload | null }
   /** `notHub`: the campus route answered that this project has no campus (409). */
-  grid: { campus: CampusState | null; notHub: boolean; count?: GridReadinessCount | null }
+  grid: { campus: CampusState | null; notHub: boolean; count?: GridReadinessCount | null
+          /** The count is still being read, or its read failed: neither means the checks have not run. */
+          countRead?: 'reading' | 'unavailable' | 'read_failed' }
   reliability: { hasResults: boolean; running: boolean; lole: number | null; target: number | null
                  verdict: 'pass' | 'fail' | 'inconclusive' | null
                  /** The project has its own solve; `false` marks the figure as the study's alone (G5). */
@@ -97,6 +99,12 @@ export function dispatchSolved(status: SimulationStatus | null | undefined): boo
 
 /** Why the Guided NPV tile shows the pre-tax figure: the one sentence for this cause (UX (32), (ah)). */
 export const NO_TAX_PACK_BASIS = 'No tax pack, so the after-tax figure is not established.'
+/** A pack is set and tax is still not established: for one of several causes the investment case names. */
+export const TAX_NOT_ESTABLISHED_BASIS =
+  'The after-tax figure is not established. The investment case says why.'
+/** Read from the report itself: a reopened project keeps it, not the run record. */
+export const preTaxBasis = (report: InvestmentCaseReportPayload | null | undefined) =>
+  report?.sections?.tax?.payload?.tax_pack_id ? TAX_NOT_ESTABLISHED_BASIS : NO_TAX_PACK_BASIS
 
 /** The hover text of a figure marked "From the study" (G5). */
 export const FROM_STUDY_HINT =
@@ -167,7 +175,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   const stale = studyStale(study).stale
   const equity = id === 'project_npv' ? equityNpvBeside(report) : null
   const currency = reportCurrency(report) ?? REPORT_CURRENCY
-  const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS
+  const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(report)
   return {
     // Which figure, by which one is established: the after-tax NPV, else (no tax pack) the
     // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.
@@ -178,7 +186,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   }
 }
 
-function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<ChapterTile, 'id' | 'group'> {
+function gridPlan({ campus, notHub, count, countRead }: ChapterInputs['grid']): Omit<ChapterTile, 'id' | 'group'> {
   // Results once there are some; before that, the settings that run the study.
   const open: ChapterOpen = { panel: ((campus?.results?.compliance_invested ?? campus?.results?.compliance)?.length ?? 0) > 0 ? 'campusResults' : 'campusStudy' }
   const label = 'Grid checks'
@@ -192,7 +200,14 @@ function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<Chapte
   const failed = failureLine(campus?.run_job)
   if (failed) return { label, value: '', state: 'unavailable', reason: failed, open }
   // The count is the backend's one grid-readiness count (coherence 07): its after-the-run rows are these checks.
+  if (countRead === 'reading') {
+    return { label, value: '', state: 'running', open, reason: 'Reading the grid-check results…' }
+  }
   const after = count?.after_run
+  if (countRead === 'read_failed' || countRead === 'unavailable') {
+    // The page's own read failed or was refused (409): the run may be fine.
+    return { label, value: '', state: countRead, open, reason: 'The grid-check results could not be read. Try again in a moment.' }
+  }
   if (after?.state === 'unreadable') {
     return { label, value: '', state: 'read_failed', open, reason: 'The grid-check results could not be read: run the study again.' }
   }

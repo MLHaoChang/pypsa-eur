@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from types import SimpleNamespace
 
 import pandas as pd
@@ -598,3 +600,35 @@ def test_a_build_without_gridspine_is_a_named_refusal_never_a_500(monkeypatch):
     emissions = [{"unit": "ups_rectifiers"}]
     with pytest.raises(pq_check.PqCheckError, match="gridspine"):
         P.network_emissions(emissions, _dc_network(it="5: 3"))
+
+
+def test_a_neighbouring_read_that_holds_the_lock_is_waited_out(
+    client, api_project, monkeypatch
+):
+    """The page sends ``GET .../dc-load`` with this one, and that read holds
+    the mutation lock for a moment: it is no write, so the check waits it out."""
+    url = _url(api_project)
+    ctx = SimpleNamespace(
+        network="net",
+        write_epoch=SimpleNamespace(value=0),
+        mutation_lock=threading.RLock(),
+    )
+    monkeypatch.setattr(study_chain, "_resident", lambda *a: ctx)
+    monkeypatch.setattr(
+        "services.profile_gen.apply.commercial_timezone", lambda ctx: "Europe/Berlin"
+    )
+    monkeypatch.setattr(P, "build", lambda *a: {"state": "read"})
+    held = threading.Event()
+
+    def neighbour():
+        with ctx.mutation_lock:
+            held.set()
+            time.sleep(0.15)
+
+    t = threading.Thread(target=neighbour)
+    t.start()
+    held.wait()
+    r = client.get(url)
+    t.join()
+    assert r.status_code == 200, r.json()
+    assert r.json() == {"state": "read"}

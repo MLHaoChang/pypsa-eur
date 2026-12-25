@@ -27,6 +27,7 @@ reads as nothing stored.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Iterable, Mapping
@@ -98,6 +99,84 @@ def _quiet(ctx) -> int | None:
         return None
     lock.release()
     return epoch if ctx.write_epoch.value == epoch else None
+
+
+#: How long one page read waits for the network to hold still, in all (s). A
+#: short read that holds the lock, such as ``GET .../dc-load``, lets go well
+#: within this.
+QUIET_WAIT_S = 1.0
+_QUIET_POLL_S = 0.02
+
+
+class NetworkBusy(Exception):
+    """The network never held still for a page read."""
+
+
+def replacements(ctx) -> int:
+    """The count ``superseded`` compares against; take it with ``ctx``."""
+    return getattr(getattr(ctx, "write_epoch", None), "replacements", 0)
+
+
+def superseded(ctx, since: int) -> bool:
+    """Whether another context has been published in ``ctx``'s place
+    (``set_network``, undo). The new one shares the lock and the write epoch,
+    so ``_quiet`` on the old one cannot tell. The count sees a replacement
+    after ``since``; the registry slot sees one that had already happened when
+    ``since`` was taken (undo re-keys the slot after it publishes)."""
+    from services.pypsa_service import PyPSAService
+
+    if replacements(ctx) != since:
+        return True
+    key = getattr(ctx, "registry_key", None)
+    current = PyPSAService.get_context(key) if key else None
+    return current is not None and current is not ctx
+
+
+def _may_wait(ctx, deadline: float) -> bool:
+    """Whether a page read may sleep for the lock: before ``deadline``, never
+    while this thread holds the lock, never behind a solve on the project's own
+    solver thread (a reliability loop's solve is not seen, so it is waited out)."""
+    from services.commercial.binding import _solve_running
+
+    owned = getattr(getattr(ctx, "mutation_lock", None), "_is_owned", None)
+    if time.monotonic() >= deadline or (owned is not None and owned()):
+        return False
+    return getattr(ctx, "solver_state_lock", None) is None or not _solve_running(ctx)
+
+
+def quiet_read(ctx, read):
+    """``read()`` while the context's network holds still (``_quiet`` before
+    and after, the same token) and ``ctx`` is still the published context, else
+    ``NetworkBusy``. ``read`` takes every input it pairs with the network, so
+    that none is older than the wait.
+
+    A read holds the mutation lock too, and a page sends its reads together, so
+    one refused try is no write: it is tried again until ``QUIET_WAIT_S`` has
+    passed, and at least twice. An answer is never kept across a wait: a REST
+    edit moves no epoch. What ``read`` raises on a network that held still is
+    its own, raised at once. For a page read only, from a plain ``def`` route:
+    the flow poll and the pins keep ``_quiet``, which never waits."""
+    deadline = time.monotonic() + QUIET_WAIT_S
+    since = replacements(ctx)
+    tries = 0
+    while True:
+        epoch = _quiet(ctx)
+        if superseded(ctx, since):
+            raise NetworkBusy
+        if epoch is not None:
+            try:
+                out = read()
+            except Exception:
+                if _quiet(ctx) == epoch and not superseded(ctx, since):
+                    raise
+            else:
+                if _quiet(ctx) == epoch and not superseded(ctx, since):
+                    return out
+        tries += 1
+        if _may_wait(ctx, deadline):
+            time.sleep(_QUIET_POLL_S)
+        elif tries >= 2:
+            raise NetworkBusy
 
 
 def network_probe(name: str, registry_key: str) -> NetworkProbe:

@@ -188,7 +188,8 @@ def review_report(report: dict, record: dict | None = None,
     target = _num(cert.get("target_lole_h"))
     ci = cert.get("lole_ci")
     ev = {"verdict": verdict, "lole_h_per_year": lole, "target_lole_h": target,
-          "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
+          "lole_ci_per_horizon": ci, "horizon_years": cert.get("horizon_years"),
+          "draws": cert.get("draws"),
           "converged": cert.get("converged")}
     if verdict == "fail":
         achieved0 = _num(report.get("achieved_ens_permyriad"))
