@@ -92,6 +92,38 @@ def _constant_load_growth(n, cfg) -> bool:
     return bool(scaled_constant_loads(n, cfg))
 
 
+def _schedule_on_sized_link(n, cfg) -> bool:
+    """E8-12: a solve from before did not hold a connection schedule in MW on a link that it sizes or builds in steps,
+    and neither did the binary check of its plan. An agreement with a fee per kW has the solve size a fixed link."""
+    import numpy as np
+
+    from services.adequacy import energization as en
+
+    held = [
+        link
+        for link in en.energized_links(n)
+        if bool(n.links.at[link, "active"])
+        and np.isfinite(en.energization_mw(n, link)).any()
+    ]
+    if any(
+        bool(n.links.at[link, "p_nom_extendable"]) or en.built_in_steps(n, link)
+        for link in held
+    ):
+        return True
+    commercial = getattr(cfg, "commercial", None)
+    if not held or not commercial:
+        return False
+    from services.commercial import lp_bindings
+
+    c = lp_bindings._parse(commercial)
+    return (
+        c.poc_link in held
+        and c.connection is not None
+        and c.connection.kind == "firm"
+        and c.connection.capacity_fee is not None
+    )
+
+
 def _converter_period_weights(n, cfg) -> bool:
     """Issue 39: a period-by-period solve charged converter and STATCOM sizes for one year of each period."""
     from services.solver.pcs_statcom import pcs_statcom_tags
@@ -156,8 +188,8 @@ def _margin_battery_control(n, cfg) -> bool:
 
 
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
-#: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
-#: the battery wear reaches them. A new rule that reaches such a year is added there too.
+#: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
+#: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
@@ -175,6 +207,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
+    "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
