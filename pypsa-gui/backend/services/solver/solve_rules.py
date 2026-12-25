@@ -19,9 +19,12 @@ from types import SimpleNamespace
 from typing import Any
 
 from services.solver import (
+    always_on,
     candidate_start,
     committable_ramp,
     earlier_results,
+    ramp_limits,
+    stopped_solves,
     whole_numbers,
 )
 from services.solver.cfe_constraint import converters_reach
@@ -88,6 +91,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    ramp_limits.RULE: (ramp_limits.VERSION, ramp_limits.touches),
+    always_on.RULE: (always_on.VERSION, always_on.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
@@ -95,6 +100,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "converter_period_weights": (1, _converter_period_weights),
     # A failed run in parts left a mix of its own results and earlier ones (E1-62).
     earlier_results.RULE: (earlier_results.VERSION, earlier_results.touches),
+    stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
 }
 
 
