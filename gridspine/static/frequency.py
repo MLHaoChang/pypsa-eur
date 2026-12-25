@@ -1737,6 +1737,7 @@ def _study_hour(c, hour_key):
     period, hour = hour_key
     campus, hourly, iu, load_step_mw, f0 = c["campus"], c["hourly"], c["iu"], c["load_step_mw"], c["f0"]
     campus = at_period(campus, int(period))
+    c = {**c, "campus": campus}
     limits, req, eq, kw, e4_cache = c["limits"], c["req"], c["eq"], c["kw"], c["e4_cache"]
     rv = req["values"]
     window, floor = rv["rocof_window_ms"], kw["floor"]
