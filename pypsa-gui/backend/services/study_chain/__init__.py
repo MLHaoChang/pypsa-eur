@@ -27,6 +27,7 @@ reads as nothing stored.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Iterable, Mapping
@@ -59,6 +60,12 @@ class NetworkProbe:
     fingerprint: str | None = None
     note: str | None = NOT_OPEN
     digests: frozenset = field(default=frozenset(), compare=False)
+    #: The network has investment periods (``record.evaluate``'s ``staged``).
+    staged: bool = field(default=False, compare=False)
+    #: It has one period and a connection schedule (``scheduled`` there).
+    scheduled: bool = field(default=False, compare=False)
+    #: Its start-up costs carry a weight (`process_uc.counts_starts`).
+    start_costs: bool = field(default=False, compare=False)
     #: The solve rules that reach it today (``solve_rules.touching``).
     solve_rules: dict = field(default_factory=dict, compare=False)
     #: The same with the reserve margin that a firm floor adds (``solve_rules.touching_with_a_margin``).
@@ -100,6 +107,85 @@ def _quiet(ctx) -> int | None:
     return epoch if ctx.write_epoch.value == epoch else None
 
 
+#: How long one page read waits for the network to hold still, in all (s). A
+#: short read that holds the lock, such as ``GET .../dc-load``, lets go well
+#: within this.
+QUIET_WAIT_S = 1.0
+_QUIET_POLL_S = 0.02
+
+
+class NetworkBusy(Exception):
+    """The network never held still for a page read."""
+
+
+def replacements(ctx) -> int:
+    """The count ``superseded`` compares against; take it with ``ctx``."""
+    return getattr(getattr(ctx, "write_epoch", None), "replacements", 0)
+
+
+def superseded(ctx, since: int) -> bool:
+    """Whether another context has been published in ``ctx``'s place
+    (``set_network``, undo). The new one shares the lock and the write epoch,
+    so ``_quiet`` on the old one cannot tell. The count sees a replacement
+    after ``since``; the registry slot sees one that had already happened when
+    ``since`` was taken (undo re-keys the slot after it publishes)."""
+    from services.pypsa_service import PyPSAService
+
+    if replacements(ctx) != since:
+        return True
+    key = getattr(ctx, "registry_key", None)
+    current = PyPSAService.get_context(key) if key else None
+    return current is not None and current is not ctx
+
+
+def _may_wait(ctx, deadline: float) -> bool:
+    """Whether a page read may sleep for the lock: before ``deadline``, never
+    while this thread holds the lock, never behind a solve on the project's own
+    solver thread (a reliability loop's solve is not seen, so it is waited out)."""
+    from services.commercial.binding import _solve_running
+
+    owned = getattr(getattr(ctx, "mutation_lock", None), "_is_owned", None)
+    if time.monotonic() >= deadline or (owned is not None and owned()):
+        return False
+    return getattr(ctx, "solver_state_lock", None) is None or not _solve_running(ctx)
+
+
+def quiet_read(ctx, read, *, wait: bool = True):
+    """``read()`` while the context's network holds still (``_quiet`` before
+    and after, the same token) and ``ctx`` is still the published context, else
+    ``NetworkBusy``. ``read`` takes every input it pairs with the network, so
+    that none is older than the wait.
+
+    A read holds the mutation lock too, and a page sends its reads together, so
+    one refused try is no write: it is tried again until ``QUIET_WAIT_S`` has
+    passed, and at least twice. An answer is never kept across a wait: a REST
+    edit moves no epoch. What ``read`` raises on a network that held still is
+    its own, raised at once. For a page read only, from a plain ``def`` route:
+    the flow poll and the pins keep ``_quiet``, which never waits. ``wait=False``
+    is for a read that a page polls: two tries, no waiting."""
+    deadline = time.monotonic() + (QUIET_WAIT_S if wait else 0)
+    since = replacements(ctx)
+    tries = 0
+    while True:
+        epoch = _quiet(ctx)
+        if superseded(ctx, since):
+            raise NetworkBusy
+        if epoch is not None:
+            try:
+                out = read()
+            except Exception:
+                if _quiet(ctx) == epoch and not superseded(ctx, since):
+                    raise
+            else:
+                if _quiet(ctx) == epoch and not superseded(ctx, since):
+                    return out
+        tries += 1
+        if _may_wait(ctx, deadline):
+            time.sleep(_QUIET_POLL_S)
+        elif tries >= 2:
+            raise NetworkBusy
+
+
 def network_probe(name: str, registry_key: str) -> NetworkProbe:
     """The current network fingerprint of project ``name``, compared only on
     its own resident context (``ctx.loaded_project == name``). It never waits
@@ -115,22 +201,31 @@ def network_probe(name: str, registry_key: str) -> NetworkProbe:
 def context_probe(ctx) -> NetworkProbe:
     """``network_probe`` on a context already in hand (a study worker's
     pinned project); ``None`` reads as not open."""
+    from services.adequacy.energization import has_flat_schedule
+    from services.period_utils import is_multi_period
     from services.provenance_graph import runs
+    from services.solver.process_uc import counts_starts
     from services.solver import solve_rules
 
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
     settled, (fp, digests) = runs.settled_digest_set(ctx, lambda: _quiet(ctx))
+    has = {
+        "staged": is_multi_period(ctx.network),
+        "scheduled": has_flat_schedule(ctx.network),
+    }
     if not settled:
-        return NetworkProbe(None, BUSY)
+        return NetworkProbe(None, BUSY, **has)
     if not fp:
-        return NetworkProbe(None, NO_FINGERPRINT)
+        return NetworkProbe(None, NO_FINGERPRINT, **has)
     return NetworkProbe(
         fp,
         None,
         digests,
-        solve_rules.touching_in(ctx),
-        solve_rules.touching_with_a_margin(ctx),
+        solve_rules=solve_rules.touching_in(ctx),
+        floor_rules=solve_rules.touching_with_a_margin(ctx),
+        **has,
+        start_costs=counts_starts(ctx.network),
     )
 
 
@@ -600,6 +695,8 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         attempts=attempts,
         store_problem=problem,
         basis=basis,
+        staged=probe.staged,
+        scheduled=probe.scheduled,
         solve_rules=probe.solve_rules,
         floor_rules=probe.floor_rules,
     )
@@ -617,7 +714,13 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         "started": stored is not None or problem is not None,
         "readable": problem is None,
         "problems": problems,
-        "network": {"compared": probe.fingerprint is not None, "note": probe.note},
+        "network": {
+            "compared": probe.fingerprint is not None,
+            "note": probe.note,
+            **({"staged": True} if probe.staged else {}),
+            **({"scheduled": True} if probe.scheduled else {}),
+            **({"start_costs": True} if probe.start_costs else {}),
+        },
         "ledger": {"compared": ledger is not None, "note": ledger_problem},
         "basis": _basis_view(project_dir, basis, basis_problem, basis_default, stored),
         "stages": stages,
@@ -742,6 +845,8 @@ def record_stage(
     solve_rules: Mapping[str, int] | None = None,
     guard=None,
     also=None,
+    by_period: Mapping | None = None,
+    schedule_counted: bool = False,
     group: R.StageGroup = R.STUDY,
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
@@ -766,9 +871,12 @@ def record_stage(
     that solves (``evaluate``). ``guard(stored)``, under the same lock, refuses the write by
     raising; ``also(stored, out)`` returns top-level keys written in the
     same write, beside the records (DC 32's round log, so a round and its
-    record land together or not at all). A step of the integrated design
-    (``group``) is written to its own part, with the ``files`` and ``pins``
-    it read."""
+    record land together or not at all). ``by_period`` is a staged network's
+    availability per investment period (``record.validate``);
+    ``schedule_counted`` marks one that counted the connection schedule of a
+    network with one period (``record.SCHEDULE_KEY``). A step of the
+    integrated design (``group``) is written to its own part, with the
+    ``files`` and ``pins`` it read."""
     ledger_keys = list(ledger_keys)
     ledger, ledger_problem = _ledger(project_dir)
     if ledger is None and ledger_keys:
@@ -816,6 +924,8 @@ def record_stage(
             reason=reason,
             basis=basis,
             criteria=criteria,
+            by_period=by_period,
+            schedule_counted=schedule_counted,
             solve_rules=solve_rules,
             group=group,
             files=files,

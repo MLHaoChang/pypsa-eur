@@ -60,7 +60,7 @@ from functools import partial
 import numpy as np
 import pandas as pd
 
-from services.adequacy.battery_relief import Relief, ReliefControl, Split
+from services.adequacy.battery_relief import Relief, ReliefControl, Split, refuse_unknown_order
 from services.adequacy.grid_connection import battery_field, beside_helps, with_range_note
 
 logger = logging.getLogger(__name__)
@@ -117,6 +117,11 @@ class StorageSpec:
     # power fraction block by block. None is the scalar path.
     capacity_series: np.ndarray | None = field(default=None, compare=False,
                                                hash=False, repr=False)
+    # MWh per modelled hour, ``(H,)``, where the energy does not follow the
+    # power fraction: a split storage whose Store or Links have a size of
+    # their own in each period. Comes with a ``capacity_series``.
+    energy_series: np.ndarray | None = field(default=None, compare=False,
+                                             hash=False, repr=False)
     # Whole-branch review, M6: ONE storage-outage rule across surfaces. The
     # reserve margin derates a store by its resolved outage rate (the
     # carrier default for a battery is 0.02) while the sampler dispatched it
@@ -494,18 +499,21 @@ def _su_availability(n, ctx, name: str, row, p_nom: float, series):
 
 
 def _split_capacity(n, ctx, e):
-    """``(p_nom_mw, capacity_series, p_activity_max)`` of a split storage.
+    """``(p_nom_mw, capacity_series, p_activity_max, energy_series)`` of a split storage.
     Per block, P is the charger's size and the discharger's size × its
     efficiency, each × its Link's lowest ``p_max_pu`` in the block (GK A,
     AS-11a), combined by ``ac_power`` (the smaller, unless they agree).
     ``p_activity_max`` is the same without ``p_max_pu``: the E scale. A
     block where availability is below the maximum carries proportionally
-    less energy (``block_store_arrays``' rule)."""
-    from services.adequacy.activity import _CONST_TOL, ActivityContext, split_power_by_period
+    less energy (``block_store_arrays``' rule). ``energy_series`` is None
+    unless a row of it has a size per period: then each block has the
+    Store's own MWh of that period, times the same availability share."""
+    from services.adequacy.activity import _CONST_TOL, ActivityContext, split_power_by_period, vintage_breakdown
     from services.solver.storage_inventory import ac_power
 
     # GK A (AS-11 slice 2): in service only while all three rows are.
-    power = split_power_by_period(n, e, ctx, ActivityContext(n, "stores", ctx.blocks))
+    store_ctx = ActivityContext(n, "stores", ctx.blocks)
+    power = split_power_by_period(n, e, ctx, store_ctx)
     act: list[float] = []
     caps: list[float] = []
     for (_label, start, end), (c, d_ac) in zip(ctx.blocks, power):
@@ -515,13 +523,24 @@ def _split_capacity(n, ctx, e):
     p_act = max(act) if act else 0.0
     cap_max = max(caps) if caps else 0.0
     if cap_max <= 0.0:
-        return 0.0, None, p_act
+        return 0.0, None, p_act, None
+
+    def hourly(values):
+        series = np.empty(ctx.H, dtype=np.float64)
+        for (_label, start, end), v in zip(ctx.blocks, values):
+            series[start:end] = v
+        return series
+
+    staged = [vintage_breakdown(n, comp, r, getattr(n, comp).loc[r])
+              for comp, r in (("links", e.charger), ("links", e.discharger), ("stores", e.name))]
+    if any(staged):
+        share = [c / a if a > 0 else 0.0 for c, a in zip(caps, act)]
+        top = max(share)
+        mwh = [m * s / top for m, s in zip(store_ctx.capacity_by_period(e.name, n.stores.loc[e.name]), share)]
+        return cap_max, hourly(caps), p_act, hourly(mwh)
     if all(abs(c - cap_max) <= _CONST_TOL * cap_max for c in caps):
-        return cap_max, None, p_act
-    series = np.empty(ctx.H, dtype=np.float64)
-    for (_label, start, end), c in zip(ctx.blocks, caps):
-        series[start:end] = c
-    return cap_max, series, p_act
+        return cap_max, None, p_act, None
+    return cap_max, hourly(caps), p_act, None
 
 
 def step_clock(snapshots, stores_weights, blocks) -> tuple:
@@ -590,7 +609,7 @@ def _hours_text(values) -> str:
 
 
 def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
-                    demand_scaled_in_place: bool = False) -> MCInputs:
+                    demand_scaled_in_place: bool = False, island=None) -> MCInputs:
     """
     Freeze a network into MCInputs. Call this ONCE under the PyPSAService lock;
     everything downstream is lock-free (spec §1).
@@ -624,7 +643,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     # is built (the fifteenth finding).
     units, residual, weights = fleet_and_residual(
         n, keep_zero_capacity=keep_zero_capacity, cfg=cfg,
-        demand_scaled_in_place=demand_scaled_in_place)
+        demand_scaled_in_place=demand_scaled_in_place, island=island)
     snapshots = n.snapshots
 
     # np.ascontiguousarray on .to_numpy(copy=True): no view onto a pandas block
@@ -679,7 +698,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
             # same activity context the generator walk uses; `p_nom_mw` is
             # the maximum over the blocks and the series carries the rest.
             if e.layout == SPLIT:
-                p_nom, su_series, p_act = _split_capacity(
+                p_nom, su_series, p_act, mwh_series = _split_capacity(
                     n, ctxs[e.power_component], e)
                 if p_nom <= 0 and p_act > 0:
                     # GK A (AS-11a): built, but a Link's availability is 0
@@ -693,6 +712,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                         notes.append(f"{e.name}: no block has both {e.charger} and {e.discharger} "
                                      "available (p_max_pu above 0) with its Store active; not counted")
             else:
+                mwh_series = None
                 p_nom, su_series = ctxs[e.power_component].capacity_series(e.power_row, row)
                 p_nom, su_series, p_act = _su_availability(
                     n, ctxs[e.power_component], e.power_row, row, p_nom, su_series)
@@ -706,6 +726,8 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                 # The SU rule: E follows P's max-over-blocks ratio (activity
                 # and vintages; E/P is the Store's solved ratio).
                 e_nom = (e.e_nom_mwh * (p_act / e.p_nom_mw)) if e.p_nom_mw > 0 else 0.0
+                if mwh_series is not None:
+                    e_nom = float(mwh_series.max())
                 occ_comp = "stores"
             else:
                 try:
@@ -740,6 +762,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                 eff_store=e.eff_store,
                 eff_dispatch=e.eff_dispatch,
                 capacity_series=su_series,
+                energy_series=mwh_series,
                 q=q_s,
                 basis=str(occ["basis"] or ""),
                 source=str(occ["source"]),
@@ -985,20 +1008,172 @@ def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
             out[h] = state
         row += 1
     if run_up:
-        seed = stream.bit_generator.seed_seq
-        rng = np.random.default_rng(np.random.SeedSequence(
-            entropy=seed.entropy, spawn_key=(*seed.spawn_key, _RUN_UP_KEY)))
+        rng = _run_up_stream(stream)
         for first, start in run_up:
             _run_up_chain(rng, u, first, start, out, step_h)
 
 
-def with_certain_outage(chain):
+def _plant_chain(stream, u, H, draws, blocks, step_h=None,  # noqa: N803
+                 run_up=()) -> np.ndarray:
+    """``(H, draws)``: the part of a plant's capacity that is up, from a chain
+    of each of its units and their joint failures (``plant_chain``, E4-56).
+    Every block starts from the stationary state of the units built by then.
+    It reads only the row's own ``stream``; the counted hours read it as if
+    there were no ``run_up``, whose steps are drawn back from them as in
+    ``_unit_chain``. With units that are down in every draw the whole block is
+    one chain, as in ``_certain_outage_chain``."""
+    from services.adequacy import plant_chain
+
+    out = np.empty((H, draws), dtype=np.float64)
+    before = {start: first for first, start in run_up}
+    back = None
+    marks = getattr(u, "certain_outage", None) or (0,) * len(blocks)
+    for (_label, start, end), level in zip(blocks, marks):
+        shares = plant_chain.shares_at(u, start) or (1.0,)
+        part = np.asarray(shares, dtype=np.float64) / math.fsum(shares)
+        hours = np.ones(end - start, dtype=bool)
+        if not level:
+            for at, to in before.items():
+                hours[max(to - start, 0):max(at - start, 0)] = False
+        hours = (start + np.flatnonzero(hours)).tolist()
+        laws = [plant_chain.law_at(u, len(shares), h, step_h) for h in hours]
+        first, laws = laws[0], laws[:-1]
+        steps = (_plant_steps(stream, first, laws, draws) if not level
+                 else _plant_steps_given(stream, first, laws, draws, level))
+        for h, down in zip(hours, steps):
+            # Exactly the whole when all are up, whatever the parts' rounding.
+            out[h] = np.where(down.any(axis=0), part @ ~down, 1.0)
+            if level or h not in before:
+                continue
+            back = back or _run_up_stream(stream)
+            earlier = range(h - 1, before[h] - 1, -1)
+            laws_back = [plant_chain.law_at(u, len(shares), t, step_h)
+                         for t in earlier]
+            for t, was in zip(earlier, _plant_steps_back(back, down, laws_back)):
+                out[t] = np.where(was.any(axis=0), part @ ~was, 1.0)
+    return out
+
+
+def _run_up_stream(stream):
+    """The run-up's own random numbers beside a chain's ``stream`` (E4-35)."""
+    seed = stream.bit_generator.seed_seq
+    return np.random.default_rng(np.random.SeedSequence(
+        entropy=seed.entropy, spawn_key=(*seed.spawn_key, _RUN_UP_KEY)))
+
+
+def _some(stream, m: int, count) -> np.ndarray:
+    """``(m, len(count))`` True for ``count`` of ``m`` units chosen at random."""
+    rank = stream.random((m, len(count))).argsort(axis=0).argsort(axis=0)
+    return rank < count
+
+
+def _pick(stream, chances, size: int) -> np.ndarray:
+    cum = np.cumsum(chances)
+    at = np.searchsorted(cum, stream.random(size) * cum[-1], side="right")
+    return np.minimum(at, np.flatnonzero(chances)[-1])
+
+
+def _plant_steps(stream, first, laws, draws):
+    """Each step's ``(units, draws)`` mask of the units that are down."""
+    m = first.m
+    down = _some(stream, m, _pick(stream, first.stationary, draws))
+    yield down
+    for law in laws:
+        u01 = stream.random((m, draws))
+        fails = u01 < law.p_alone
+        if law.events:
+            # At most one joint failure a step; the units it takes are any.
+            sizes, chances = zip(*law.events)
+            which = np.searchsorted(np.cumsum(chances), stream.random(draws),
+                                    side="right")
+            hit = np.flatnonzero(which < len(sizes))
+            if len(hit):
+                fails[:, hit] |= _some(stream, m, np.asarray(sizes)[which[hit]])
+        down = np.where(down, u01 >= law.p_repair, fails)
+        yield down
+
+
+def _plant_steps_given(stream, first, laws, draws, level):
+    """``_plant_steps`` given that ``level`` or more units are down at once in
+    every draw, at some step. How many are down is a chain of its own; until
+    the level is reached, each of its steps is weighted with the chance to
+    reach it from there (``plant_chain.reach_chances``). Which units they are
+    is any choice of that number."""
+    from services.adequacy import plant_chain
+
+    m = first.m
+    g = plant_chain.reach_chances(laws, level, m)
+    count = _pick(stream, first.stationary * g[0], draws)
+    down = _some(stream, m, count)
+    reached = count >= level
+    kept: dict = {}
+    yield down
+    for t, law in enumerate(laws):
+        then = np.empty(draws, dtype=np.int64)
+        for d in np.unique(count):
+            for sure in (False, True):
+                who = np.flatnonzero((count == d) & (reached == sure))
+                if len(who):
+                    row = law.transitions[d]
+                    then[who] = _pick(stream, row if sure else row * g[t + 1], len(who))
+        stays = _in_both(stream, law, count, then, kept)
+        down = _next_units(stream, down, count, then, stays)
+        count = then
+        reached = reached | (count >= level)
+        yield down
+
+
+def _in_both(stream, law, count, then, kept: dict) -> np.ndarray:
+    """Per draw, how many of the ``count`` units that are down still are one
+    step later, when ``then`` are. ``kept``: the chances worked out so far."""
+    from services.adequacy import plant_chain
+
+    both = np.empty(len(count), dtype=np.int64)
+    for d, d2 in set(zip(count.tolist(), then.tolist())):
+        who = np.flatnonzero((count == d) & (then == d2))
+        key = (id(law), d, d2)
+        if key not in kept:
+            kept[key] = plant_chain.stays_and_fails(law, d, d2)
+        both[who] = _pick(stream, kept[key], len(who))
+    return both
+
+
+def _next_units(stream, down, count, then, both) -> np.ndarray:
+    """``then`` units per draw, ``both`` of them among the ``count`` in ``down``:
+    any choice is as likely as another."""
+    # Ranked at random, the units that are down first: they take 0 .. count-1.
+    rank = (stream.random(down.shape) + ~down).argsort(axis=0).argsort(axis=0)
+    return np.where(down, rank < both, rank - count < then - both)
+
+
+def _plant_steps_back(stream, down, laws):
+    """The ``(units, draws)`` masks of the steps before ``down``, the nearest
+    first (E4-35); ``laws``: that of each step. How many units are down has not
+    the same chances in both directions, since joint failures come at once and
+    repairs one by one. So each step back takes them from the long run of its
+    law (Bayes), and which units they are is any choice of that number."""
+    count = down.sum(axis=0)
+    kept: dict = {}
+    for law in laws:
+        was = np.empty(len(count), dtype=np.int64)
+        for d in np.unique(count):
+            who = np.flatnonzero(count == d)
+            was[who] = _pick(
+                stream, law.stationary * law.transitions[:, d], len(who))
+        both = _in_both(stream, law, was, count, kept)
+        down = _next_units(stream, down, count, was, both)
+        count = was
+        yield down
+
+
+def with_certain_outage(chain, levels=True):
     """``chain`` (a unit, a common-cause or a common-mode event) marked so that
-    every draw holds an outage of it (``_certain_outage_chain``)."""
+    every draw holds an outage of it (``_certain_outage_chain``); for a plant,
+    ``levels`` or more of its units at once, per period (0: as it comes)."""
     import copy
 
     marked = copy.copy(chain)
-    object.__setattr__(marked, "certain_outage", True)
+    object.__setattr__(marked, "certain_outage", levels)
     return marked
 
 
@@ -1234,7 +1409,12 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
 
         # One block of uniforms per unit, consumed identically whether or not
         # the unit is included — that identity IS the bit-identity guarantee.
-        if q > 0.0:
+        level = None
+        if q > 0.0 and getattr(u, "shares", ()):
+            level = _plant_chain(children[i], u, H, draws, blocks, step_h,
+                                 **_with(run_up))
+            state_path.fill(True)
+        elif q > 0.0:
             _unit_chain(children[i], u, H, draws, blocks, state_path, step_h,
                         **_with(run_up))
         else:
@@ -1246,6 +1426,8 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
             # Out for maintenance in its windows (DC chain 72 PR 2a).
             state_path[out_mask] = False
         if included:
+            if level is not None:
+                cap = level * cap
             np.add(acc, cap, out=acc, where=state_path)
             for k in mine:
                 np.add(parts[k], cap, out=parts[k], where=state_path)
@@ -1742,6 +1924,9 @@ def block_store_arrays(stores, start: int, end: int, *, any_series: bool):
                 continue
             kept.append(s)
             p_l.append(c * _avail(s))
+            if s.energy_series is not None:
+                e_l.append(block_capacity(s.e_nom_mwh, s.energy_series, start, end) * _avail(s))
+                continue
             e_l.append((s.e_nom_mwh * (c / s.p_nom_mw) if s.p_nom_mw > 0 else 0.0)
                        * _avail(s))
         p = np.array(p_l, dtype=np.float64)
@@ -2503,6 +2688,8 @@ def _cov(mean: float, sem: float) -> float:
 def fleet_disclosures(inputs: MCInputs) -> dict:
     """What a result sampled on ``inputs`` says about its fleet; empty when
     there is nothing to say."""
+    from services.adequacy.one_unit import one_unit
+
     out: dict = {}
     if inputs.fleet_notes:
         out["fleet_notes"] = list(inputs.fleet_notes)
@@ -2510,7 +2697,7 @@ def fleet_disclosures(inputs: MCInputs) -> dict:
         out["site_assumed"] = [dict(row) for row in inputs.site_assumed]
     if inputs.loads_off:
         out["loads_off"] = list(inputs.loads_off)
-    return out
+    return out | one_unit(inputs.units)
 
 
 def _states_drawn(drawn: dict) -> dict:
@@ -2665,6 +2852,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     """
     from services.adequacy.run_up import disclosure, raised
 
+    refuse_unknown_order(inputs)
     simulate_blocks = _simulate_blocks if blocks_fn is None else blocks_fn
     seq = seed if isinstance(seed, np.random.SeedSequence) \
         else np.random.SeedSequence(seed)

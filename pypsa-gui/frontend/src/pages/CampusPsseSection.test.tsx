@@ -60,24 +60,73 @@ describe('the PSS/E case section of the grid-code results', () => {
     expect(screen.getByText(/From the run of 2026-11-24 08:00 UTC/)).toBeTruthy()
   })
 
-  it.each(['guided', 'expert'] as const)('says beside the download that the hour is before reactive correction (%s)', async mode => {
-    store.uiMode = mode
-    const show = (shunts: 'written' | 'none' | 'unknown') => {
-      api.psse.mockResolvedValue(listing({ bundles: [{ ...listing().bundles[0], shunts }] }))
+  it('says how many failing hours have no case, and nothing when none is left out', async () => {
+    api.psse.mockResolvedValue(listing({ hours_note: '2 more hours fail the frequency check. There are no files for them, because files are made for the critical hours only.' }))
+    renderSection()
+    expect((await screen.findByTestId('psse-hours-note')).textContent).toMatch(/^2 more hours fail/)
+    cleanup()
+    api.psse.mockResolvedValue(listing({ hours_note: null }))
+    renderSection()
+    await screen.findByTestId('psse-bundle-case_p2030_h12')
+    expect(screen.queryByTestId('psse-hours-note')).toBeNull()
+  })
+
+  it('says on the page why a case is not corrected and what the installed equipment is short of', async () => {
+    const [one] = listing().bundles
+    const hour = (h: number, reactive: PsseBundles['bundles'][number]['reactive']) =>
+      ({ ...one, name: `case_p2030_h${h}`, hour: h, shunts: 'none', reactive }) as const
+    const after = (mvar: number) => ({ state: 'after', text: '', not_installed_mvar: mvar }) as const
+    const before = (why: string) => ({ state: 'before', text: '', why }) as const
+    const shown = async (bundles: PsseBundles['bundles'], id: string) => {
+      cleanup()
+      api.psse.mockResolvedValue(listing({ bundles }))
       renderSection()
-      return screen.findByTestId('psse-bundle-case_p2030_h12')
+      return (await screen.findByTestId(id)).textContent
     }
-    const rest = 'the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study\'s results with the correction.'
-    await show('written')
-    expect(screen.getByTestId('psse-uncorrected').textContent).toBe(`Each case holds its hour before reactive correction: the capacitor banks and shunt reactors are switched off, and ${rest}`)
-    expect(screen.queryByTestId('psse-shunts-unknown')).toBeNull()
-    cleanup()
-    await show('none')
-    expect(screen.getByTestId('psse-uncorrected').textContent).toBe(`Each case holds its hour before reactive correction: ${rest}`)
-    expect(screen.queryByTestId('psse-shunts-unknown')).toBeNull()
-    cleanup()
-    await show('unknown')
-    expect(screen.getByTestId('psse-shunts-unknown').textContent).toBe('A file of this run cannot be read, so a case may leave out capacitor banks and shunt reactors. Run the study again in the Grid study panel.')
+    const uncovered = "The study's reactive check does not cover this hour. Run the study again."
+    const unsolved = "The study's reactive check found no solution for this hour."
+    expect(await shown([hour(1, before(unsolved)), hour(2, before(uncovered)), hour(3, before(unsolved))], 'psse-uncorrected'))
+      .toContain(`correction. Period 2030 · hour 1, Period 2030 · hour 3: ${unsolved} Period 2030 · hour 2: ${uncovered}`)
+    expect(screen.queryByTestId('psse-shortfall')).toBeNull()
+
+    expect(await shown([hour(12, after(0)), hour(13, after(3.25))], 'psse-shortfall'))
+      .toBe('In Period 2030 · hour 13 the installed equipment is 3.25 Mvar (capacitive) short of the required range. The case holds only what is installed.')
+    expect(screen.getByTestId('psse-corrected')).toBeTruthy()
+    expect(await shown([1, -9, 2, 3, 4, 5, 6].map((mvar, h) => hour(h, after(mvar))), 'psse-shortfall'))
+      .toBe('In 7 cases the installed equipment is short of the required range: Period 2030 · hour 1 (9 Mvar inductive), Period 2030 · hour 6 (6 Mvar capacitive), Period 2030 · hour 5 (5 Mvar capacitive), Period 2030 · hour 4 (4 Mvar capacitive), Period 2030 · hour 3 (3 Mvar capacitive) and 2 more. These cases hold only what is installed.')
+    await shown([hour(12, after(0))], 'psse-corrected')
+    expect(screen.queryByTestId('psse-shortfall')).toBeNull()
+    expect(screen.queryByTestId('psse-filter')).toBeNull()
+
+    const filters = [{ name: 'F1', bus: 'MV', q_mvar: 10 }, { name: 'F2', bus: 'MV', q_mvar: 2.25 }]
+    expect(await shown([hour(12, { ...after(0), filters }), hour(13, { ...after(0), filters })], 'psse-filter'))
+      .toBe("The harmonic filter comes on top of the hour in each case: F1 at MV (10 Mvar), F2 at MV (2.25 Mvar). The study's reactive check does not count it, so the exchange at the connection point differs from the study's results.")
+  })
+
+  it.each(['guided', 'expert'] as const)('says beside the download whether the hour is before or after reactive correction (%s)', async mode => {
+    store.uiMode = mode
+    const [one] = listing().bundles
+    const other = { ...one, name: 'case_p2030_h13', hour: 13 }
+    const after = { state: 'after', text: '' } as const, before = { state: 'before', text: '', why: "The study's reactive check found no solution for this hour." } as const
+    const shown = async (bundles: PsseBundles['bundles'], id: string) => {
+      cleanup()
+      api.psse.mockResolvedValue(listing({ bundles }))
+      renderSection()
+      return (await screen.findByTestId(id)).textContent
+    }
+    const rest = "the converters give no reactive power. Voltages and reactive power in the case can therefore differ from the study's results with the correction."
+    const off = 'the capacitor banks and shunt reactors are switched off, and '
+    const written = { ...one, shunts: 'written' } as const, none = { ...one, shunts: 'none' } as const
+    // a case from before the app kept the corrected hour
+    expect(await shown([written], 'psse-uncorrected')).toBe(`Each case holds its hour before reactive correction: ${off}${rest} Run the study again to get the corrected hour.`)
+    expect(await shown([none], 'psse-uncorrected')).toBe(`Each case holds its hour before reactive correction: ${rest} Run the study again to get the corrected hour.`)
+    expect(await shown([{ ...none, reactive: before }], 'psse-uncorrected')).toBe(`Each case holds its hour before reactive correction: ${rest} ${before.why}`)
+    expect(await shown([{ ...written, reactive: after }], 'psse-corrected')).toBe("Each case holds its hour after reactive correction: the steps of the capacitor banks and shunt reactors, and the converters' reactive power are those of the study's reactive check. The README names the values.")
+    expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+    expect(await shown([{ ...none, reactive: after }], 'psse-corrected')).toBe("Each case holds its hour after reactive correction: the converters' reactive power is that of the study's reactive check. The README names the values.")
+    expect(await shown([{ ...written, reactive: after }, { ...other, shunts: 'written', reactive: before }], 'psse-uncorrected'))
+      .toBe(`Before reactive correction: Period 2030 · hour 13. In a case like this ${off}${rest} ${before.why}`)
+    expect(await shown([{ ...one, shunts: 'unknown' }], 'psse-shunts-unknown')).toBe('A file of this run cannot be read, so a case may leave out capacitor banks and shunt reactors. Run the study again in the Grid study panel.')
     expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
     expect(screen.queryByTestId('psse-old-loads')).toBeNull()
     cleanup()
@@ -85,6 +134,7 @@ describe('the PSS/E case section of the grid-code results', () => {
     renderSection()
     await screen.findByTestId('psse-skipped')
     expect(screen.queryByTestId('psse-uncorrected')).toBeNull()
+    expect(screen.queryByTestId('psse-corrected')).toBeNull()
   })
 
   it('says a bundle from a run older than the last edit is stale', async () => {

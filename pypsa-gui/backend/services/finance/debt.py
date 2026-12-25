@@ -17,9 +17,8 @@ FIRST rate (a per-year rate list is the tenor's; flagged `idc_at_first_rate`
 when a list accrues IDC — review B3). Flagged `idc_axis_point_draws`: the usual
 mid-year approximation would accrue more. Operating year k's
 service falls at the operating point of year k; balance before the first
-service = the debt at COD. With COD in the financial-close year (no
-construction year) point 0 is both the draw and the first service (flagged
-`first_service_at_draw_point`: the lender's year is compressed, as on the axis).
+service = the debt at COD. The axis always has a construction year (`timeline`), so
+a loan is drawn at least a year before its first service.
 
 Debt-funded draws follow capex phasing (`amount`, `gearing` on capex, a
 sculpted tranche — their fees and DSRA are equity-funded, SAM) or the timing of
@@ -383,8 +382,6 @@ def build_debt(fin: FinanceInputs, op: Operating, tl: Timeline) -> Debt:
         flags.append("idc_axis_point_draws")
         if any(isinstance(r.tranche.rate, list) for r in results if r.idc.sum() > 0):
             flags.append("idc_at_first_rate")
-    if not c and float(draws.sum()) > 0:
-        flags.append("first_service_at_draw_point")
 
     def ratio(num, den):
         out = np.full(n, np.nan)

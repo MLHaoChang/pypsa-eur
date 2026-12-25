@@ -40,6 +40,8 @@ from dataclasses import dataclass, field
 
 from fastapi import HTTPException
 
+from services.adequacy import study_rules
+
 # The user-facing default, and the ceiling on an explicit override. 30 solves
 # is a frontier plus a reliability loop, or a full class-B sweep — a real
 # campaign in one sitting. Past ~4x that it is not a campaign but an overnight
@@ -286,6 +288,7 @@ def record(study: str, solves: int, *,
             "solves_charged": int(solves),
             "at": _iso(time.time()),
             "network_revision": network_revision,
+            **study_rules.mark(),
         })
         return _snapshot(active, ctx)
 

@@ -17,7 +17,7 @@ import pytest
 
 from services.adequacy import mc, run_up
 from services.adequacy import outage_frequency as of
-from services.adequacy.battery_relief import ReliefControl, Split
+from services.adequacy.battery_relief import BatteryOrderUnknown, ReliefControl, Split
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, mc_adequacy
 
@@ -787,17 +787,21 @@ def test_less_than_a_year_on_its_own_has_no_yearly_figure():
         ((True, False), {"import_idx": (0,), "connection_unknown": ("x",)}, True),
     ],
 )
-def test_batteries_that_can_take_turns_are_not_judged(controls, grid, judged):
+def test_batteries_that_can_take_turns_are_refused_by_the_run(controls, grid, judged):
     """Two level batteries, of which one may serve what a failure leaves missing,
-    trade places all the time: one outage would count as dozens of interruptions."""
+    trade places all the time: one outage would count as dozens of interruptions. The
+    run itself states no figure then."""
     control = ReliefControl(("cable",), 1.0, 0.1)
     stores = [
         replace(_battery(2, 5.0), name=f"b{i}", control=control if c else None)
         for i, c in enumerate(controls)
     ]
     x = _inputs([_unit("cable", 5.0), _rare(3.0, 12, 24)], stores, load=6.0, **grid)
-    got = _count(x)
-    assert (got == {"not_judged": of.BATTERIES_TAKE_TURNS}) is not judged
+    if judged:
+        assert "not_judged" not in _count(x)
+        return
+    with pytest.raises(BatteryOrderUnknown):
+        _count(x)
 
 
 def test_short_interruptions_are_not_judged_never_zero():

@@ -123,23 +123,64 @@ def effective_discount_rate(asset_rate: Any, project: Rates | float) -> float:
 
 def apply_parts(n, component_class: str, name: str, parts: Mapping[str, Any], *, discount_rate: float) -> None:
     """
-    Write a composite asset's parts and its derived columns onto an existing row. A no-op when `parts` prices
-    nothing, so an asset typed the old way (a bare `capital_cost`) is written exactly as before.
+    Write a composite asset's parts and its derived columns onto an existing row. When `parts` prices nothing,
+    its lifetimes and FOM shares are kept for the price to come and no cost column is touched, so an asset typed
+    the old way (a bare `capital_cost`) keeps its costs.
     """
     df = getattr(n, CLASS_ATTR[component_class])
     current = {c: df.at[name, c] for c in part_columns(component_class) if c in df.columns}
     merged = {**current, **{k: v for k, v in parts.items()}}
     if not has_parts(component_class, merged):
+        _write_parts(df, name, {c: v for c, v in merged.items() if number(v) is not None})
         return
     asset_lifetime = df.at[name, "lifetime"] if "lifetime" in df.columns else None
     derived = derive_composite(component_class, merged, scales=part_scales(component_class, df.loc[name]),
                                discount_rate=discount_rate, asset_lifetime=asset_lifetime)
-    for spec in composite_parts(component_class):
-        for field in spec.fields:
-            col = spec.column(field)
-            v = number(merged.get(col))
-            if col not in df.columns:
-                df[col] = float("nan")
-            df.at[name, col] = float("nan") if v is None else v
+    _write_parts(df, name, {c: merged.get(c) for c in part_columns(component_class)})
     for col, v in derived.items():
         df.at[name, col] = v
+
+
+def _write_parts(df, name: str, parts: Mapping[str, Any]) -> None:
+    for col, value in parts.items():
+        v = number(value)
+        if col not in df.columns:
+            df[col] = float("nan")
+        df.at[name, col] = float("nan") if v is None else v
+
+
+def upfront_zero_beside_yearly(row) -> bool:
+    """An upfront cost of 0 beside a yearly cost: the solve takes the 0 and ignores the yearly cost."""
+    return number(row.get("overnight_cost")) == 0 and bool(number(row.get("capital_cost")))
+
+
+def scale_purchase_cost(n, component_class: str, name: str, factor: float, *, discount_rate: float) -> bool:
+    """
+    Multiply an asset's purchase cost by `factor` where the solve reads it; False when it has none. A priced
+    composite asset moves each part's upfront cost, and its FOM share / `factor` so its fixed O&M stays put. A plain
+    asset moves `overnight_cost` and `capital_cost` together, since the solve ignores the second beside the first:
+    an upfront cost of 0 counts too, so nothing moves then.
+    """
+    df = getattr(n, CLASS_ATTR[component_class])
+    row = df.loc[name]
+    if has_parts(component_class, row):
+        parts: dict[str, float] = {}
+        for spec in composite_parts(component_class):
+            overnight = number(row.get(spec.column("overnight")))
+            if overnight is None:
+                continue
+            parts[spec.column("overnight")] = overnight * factor
+            share = number(row.get(spec.column("fom_share")))
+            if share:
+                parts[spec.column("fom_share")] = share / factor
+        apply_parts(n, component_class, name, parts, discount_rate=discount_rate)
+        return any(parts.get(s.column("overnight")) for s in composite_parts(component_class))
+    if number(row.get("overnight_cost")) == 0:
+        return False
+    moved = False
+    for col in ("capital_cost", "overnight_cost"):
+        value = number(row.get(col))
+        if value:
+            df.at[name, col] = value * factor
+            moved = True
+    return moved

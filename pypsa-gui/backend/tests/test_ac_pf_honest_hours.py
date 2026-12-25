@@ -19,7 +19,7 @@ import pytest
 
 from routers.results import _result_df
 from services import ac_pf_service
-from services.ac_pf_service import run_ac_pf_stage
+from services.ac_pf_service import _pick_ac_pf_slack_bus, run_ac_pf_stage
 from services.results import solved_hours
 from services.results.losses import compute_losses_summary
 from services.solver import pf_parts, pf_seed
@@ -153,7 +153,10 @@ def test_the_flow_runs_on_the_templates(tid):
     out = _solve(n)
     assert (out["ac_pf_converged_count"], out["ac_pf_total_snapshots"]) == (6, 6)
     assert (list(n.generators.index), list(n.buses.index)) == before[1:]
-    pd.testing.assert_series_equal(n.generators.dtypes, before[0])
+    # The flow's own controls stand beside the typed ones (E2-22); nothing else is added.
+    pd.testing.assert_series_equal(
+        n.generators.dtypes.drop("control_solved"), before[0]
+    )
     assert not [
         c
         for t in out["ac_pf_results"].values()
@@ -347,7 +350,8 @@ def test_the_slack_bus_shown_is_the_one_that_balanced_the_flow(off):
     if off:
         n.add("Generator", "backup", bus="far", p_nom=50, active=False)
     n.optimize(solver_name="highs")
-    config = SolverConfig(ac_pf_slack_bus="far")
+    config = SolverConfig()  # a bus without a unit in service can't be chosen
+    assert _pick_ac_pf_slack_bus(n, config) == "far"
     out = run_ac_pf_stage(n, config, queue.Queue())
     assert out["ac_pf_slack_bus_used"] == "site"
     (part,) = out["ac_pf_notes"]["without_generator"]

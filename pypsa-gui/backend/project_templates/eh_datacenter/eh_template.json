@@ -48,7 +48,7 @@
       "field": "eh_sk_mva",
       "item": "fault_level",
       "label": "Fault level at the connection point",
-      "note": "assumed: short-circuit power at the PoC (grid); the SCR and rapid-voltage-change screenings read it",
+      "note": "assumed: short-circuit power at the PoC (grid); the SCR and rapid-voltage-change screenings read it. Very weak for 132 kV, and below the 3,000 MVA the app assumes at this voltage when no value is given. The flicker result rests on it, and a low value is the safe side only there: for the switchgear a high one is. Ask the grid operator for the minimum and the maximum fault level",
       "panel": null,
       "section": "connection",
       "source": "assumed",
@@ -99,6 +99,18 @@
       "note": "ride-through is sub-hourly; issue 07. The UPS and the smoothing battery are load-side: the hourly plan and the adequacy Monte Carlo give them no discharge until the smoothing schedule sets one. Ride-through comes from the UPS: the smoothing battery is grid-following and does not carry the island",
       "source": "assumed",
       "value": "no hourly discharge credited"
+    },
+    {
+      "item": "gas price",
+      "note": "Not a published price: it follows from the 165 EUR/MWh of electricity that these templates assumed before, at 41 % efficiency. To use your own contract price, divide it by the efficiency, add the upkeep and enter the result as each genset's marginal cost. If your bill is per MWh on the higher heating value, multiply the price by 1.11 first. The running cost here is this price at the 48 % efficiency of a new gas engine (defaults pack 2026-12-25), assumed for the existing gensets too, plus 8.01 EUR/MWh of variable upkeep.",
+      "source": "assumed",
+      "value": "67.65 EUR/MWh of gas (lower heating value); the gensets run at 149 EUR/MWh of electricity"
+    },
+    {
+      "item": "methane of the gas gensets",
+      "note": "The CO2 figures count CO2 only: about 417 kg per MWh of electricity for the gensets. A gas engine also lets some methane through unburnt, 315 g per GJ of fuel (Danish Energy Agency), counted here as 28 times its weight in CO2. Together that is about 483 kg; a gas turbine at 41 % efficiency has about 488 kg.",
+      "source": "assumed",
+      "value": "not counted: about 66 kg of CO2-equivalent per MWh of electricity"
     },
     {
       "component": "Link",

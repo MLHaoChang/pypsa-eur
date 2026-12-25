@@ -848,11 +848,19 @@ def test_a_project_file_nested_too_deep_is_said(site, name):
     status = _bundles(site)
     assert status["bundles"] and "error" not in status
     if name == "metadata.json":
-        assert status["chain_record"] == {"reason": E.RECORD_UNREADABLE}
-        assert status["emt_playback"] == {"windows": 0, "reason": E.NETWORK_UNREADABLE}
+        # as for any other file that cannot be read (#3436)
+        assert status["chain_record"] == {"reason": "metadata.json cannot be read"}
+        assert status["emt_playback"]["windows"]
+        (site.root / name).write_text("{bad")
+        broken = _bundles(site)
+        assert {k: status[k] for k in ("chain_record", "emt_playback")} == {
+            k: broken[k] for k in ("chain_record", "emt_playback")
+        }
     else:
         assert status["chain_record"] == {"reason": E.MARKER_UNREADABLE}
         assert status["emt_playback"] == {"windows": 0, "reason": E.MARKER_UNREADABLE}
+    # the projects folder is shared: a test that lists every project must not meet this file
+    (site.root / name).unlink()
 
 
 def test_an_error_without_words_still_gives_a_reason(site, monkeypatch):
