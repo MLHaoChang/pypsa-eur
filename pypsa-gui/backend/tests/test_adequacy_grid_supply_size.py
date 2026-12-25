@@ -205,7 +205,8 @@ def test_a_site_where_nothing_can_fail_is_still_refused():
 # ── Which stored studies are marked ────────────────────────────────────────
 
 
-def _record(n, made_with=4, verdict="fail", **payload):
+def _record(n, made_with=4, verdict=None, **payload):
+    """A study without a goal: one with a verdict is marked whatever its grid is (E4-32)."""
     if n is not None:
         payload["fleet_scope"] = _freeze(n).scope
     pay = {"verdict": verdict, **payload}
@@ -246,7 +247,7 @@ def test_a_study_with_such_a_grid_is_out_of_date_and_one_without_stays(
     scope = _old_scope(n)
     assert scope["import_model"] == "sampled_unit"
     rec = _record(None, verdict=verdict, fleet_scope=scope)
-    assert R.outdated(rec, n) is old
+    assert R.outdated(rec, n) is (old or verdict is not None)  # E4-32 marks each verdict
     assert R.outdated(rec, None) is True  # no network at hand proves nothing
     rec[R.ENGINE_KEY] = R.ENGINE_REVISION
     assert R.outdated(rec, n) is False

@@ -504,7 +504,7 @@ def test_a_fail_stays_a_fail_there():
     assert sec.payload["verdict"] == "fail"
 
 
-@pytest.mark.parametrize("p_min, hours", [(0.0, 66.12), (-1.0, 60.88)])
+@pytest.mark.parametrize("p_min, hours", [(0.0, 52.30), (-1.0, 47.11)])
 def test_the_data_centre_with_a_large_battery_and_hardly_any_genset(p_min, hours):
     # The one change of the template in which the rule shows: with its gensets
     # the hub's 5 MW beside the IT bus are never the problem.
@@ -514,6 +514,8 @@ def test_the_data_centre_with_a_large_battery_and_hardly_any_genset(p_min, hours
     # 1.75 h of each are the peak hour of the week (49.83 MW) with the genset
     # out: the connection's 49.75 MW are full, and a battery without a stated
     # control does not relieve it (BATTERY-RELIEF-2). Same hours, draw by draw.
+    # E4-32: the goal is missed at the first look, here of 2,000 draws; the engine
+    # before it gives these hours for the same draws. With 32,000: 64.2 and 59.2 h.
     from project_templates import eh_templates as T
     from tests.test_energy_hub_critical_feeder import _dc_pack
 
@@ -535,7 +537,7 @@ def test_the_data_centre_with_a_large_battery_and_hardly_any_genset(p_min, hours
     sets = [x for x in n.generators.index if x.startswith("genset")]
     n.generators.loc[sets[1:], "active"] = False
     n.generators.loc[sets[:1], ["p_nom", "p_nom_extendable"]] = [1.0, False]
-    report = _run(n, _dc_pack())
+    report = _run(n, _dc_pack().model_copy(update={"mc_draws": 2000}))
     [row] = report.sections["certification"].payload["critical_feeders"]
     assert row["model"] == "sampled"
     assert report.mc_lole_h == pytest.approx(hours, abs=0.05)

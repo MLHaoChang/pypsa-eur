@@ -264,9 +264,20 @@ def test_goal_fields_prefer_the_nearest_iterate():
 
 
 def test_a_rare_outage_and_a_second_result_both_hold_a_pass_back():
-    """The rare outage's line decides while both results meet the goal; else the disagreement does."""
-    line = [{"name": "grid", "upper_h": 4.0, "draws_needed": 3000}]
-    agree = lole_verdict(0.0, (0.0, 4.5), 1.0, 0.1, 500, 5000, line, other_h=0.2)
-    assert agree["verdict"] == "not_confident" and agree["held_by"] == ["grid"]
-    differ = lole_verdict(0.0, (0.0, 4.5), 1.0, 0.1, 500, 5000, line, other_h=2.0)
+    """Two results, either of which may be the right one (E4-32): an outage too rare to draw in one keeps the plan
+    undecided and stays named, whatever the other says; decided on both sides, their disagreement is the reason."""
+    from services.adequacy.enough_draws import _of_both
+
+    def one(hours, verdict, held=()):
+        high = None if verdict == "miss" else hours + 4.5
+        goal = {"verdict": verdict, "confident": verdict == "pass", "range_h": [hours, high],
+                "settle_draws": None, "settle_reason": None, **({"held_by": list(held)} if held else {})}  # fmt: skip
+        return {"lole_hours": hours, "goal": goal}
+
+    held = one(0.0, "not_confident", ["grid"])
+    for other in (one(0.2, "pass"), one(2.0, "miss")):
+        for got in (_of_both(held, other), _of_both(other, held)):
+            assert got["verdict"] == "not_confident" and got["held_by"] == ["grid"]
+    differ = _of_both(one(0.0, "pass"), one(2.0, "miss"))
+    assert differ["verdict"] == "not_confident" and "held_by" not in differ
     assert "only one of the two results" in differ["settle_reason"]

@@ -63,6 +63,7 @@ __all__ = [
     "settle_text",
     "span",
     "stage_verdicts",
+    "in_period",
     "undecided_text",
     "worst_stage",
 ]
@@ -560,6 +561,15 @@ def _held_by_also(goal: dict) -> str:
     return said
 
 
+def in_period(why: str, period) -> str:
+    """``why`` of the period the verdict is about. "Not decided" stays in front: the page and the workbook put what a
+    verdict assumes right after it."""
+    head = "Not decided: "
+    if why.startswith(head):
+        return f"{head}in the {period} period, {why[len(head) :]}"
+    return f"In the {period} period: {why}"
+
+
 def undecided_text(res: dict, target_h: float, years: float) -> str:
     """Why a study could not decide a plan (E4-32), per year as its goal is set; of a staged plan, in the period that
     the verdict is about (E4-11)."""
@@ -569,7 +579,7 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
         own = {k: v for k, v in goal.items() if k not in ("stages", "worst_stage")}
         own["range_h"] = worst["lole_ci_h_per_year"]
         figures = {**res, "lole_hours": worst["lole_h_per_year"], "goal": own}
-        return f"In the {worst['period']} period: {undecided_text(figures, target_h / years, 1.0)}"
+        return in_period(undecided_text(figures, target_h / years, 1.0), worst["period"])
     if goal.get("settle_reason") == STAGE_MISSING:
         return f"Not decided: {STAGE_MISSING}, so the goal could not be checked in each one."
     if goal.get("settle_reason") == OTHER_MISSING:

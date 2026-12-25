@@ -245,6 +245,12 @@ describe('headline (§5.5)', () => {
       .toBe(`Reached even in the bad case. Shortfall: 1 h a year in the bad case, for a goal of 3 h a year${one_unit}.`)
   })
 
+  it('puts the assumed unit size after "Not decided" in the study\'s own sentence of a staged plan', () => {
+    const one_unit = ', if the 40 MW of “gas” are one unit (assumed)'
+    const undecided = 'Not decided: in the 2035 period, too few draws.'
+    expect(headline(review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3, one_unit }), report(cert({ undecided }))))
+      .toBe(`Not decided${one_unit}: in the 2035 period, too few draws.`)
+  })
   it('names the assumed unit size in an undecided verdict too, whatever leaves it open', () => {
     const one_unit = ', if the 40 MW of “gas” are one unit (assumed)'
     const undecided = { verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3, one_unit }

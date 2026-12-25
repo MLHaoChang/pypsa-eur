@@ -188,7 +188,8 @@ def test_what_the_start_of_the_storage_can_change_counts_in_its_stage(monkeypatc
     sec = _run(n, _pack(3.0)).sections["certification"]
     assert [s["verdict"] for s in sec.payload["stages"]] == ["pass", "inconclusive"]
     assert sec.payload["verdict"] == "inconclusive"
-    assert sec.note.startswith("In the 2035 period: ")
+    assert sec.note.startswith("Not decided: in the 2035 period, ")
+    assert sec.payload["undecided"] == sec.note
 
 
 def test_a_plan_with_one_stage_reads_as_before():

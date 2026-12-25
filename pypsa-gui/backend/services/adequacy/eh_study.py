@@ -521,7 +521,7 @@ def _judged(st: _Study, res: dict, target, inputs, frozen, feeders) -> tuple[dic
     """``(judged, stages, worst)``: ``{verdict, note, feeder_bound, rare_held}`` of the plan, and with more than one
     stage each one's row and the one that the verdict is about (E4-11). ``target`` in h/yr."""
     from services.adequacy import critical_feeders as cf
-    from services.adequacy.lole_verdict import stage_verdicts, worst_stage
+    from services.adequacy.lole_verdict import in_period, stage_verdicts, worst_stage
 
     goal, by_period = res.get("goal") or {}, res.get("by_period") or {}
     pockets = list(frozen.critical_pockets or [])
@@ -566,7 +566,7 @@ def _judged(st: _Study, res: dict, target, inputs, frozen, feeders) -> tuple[dic
     out = judged[worst["period"]]
     if out["verdict"] != "pass":
         why = out["note"] or f"{worst['lole_h_per_year']:.3g} h/yr against a goal of {float(target):g} h/yr"
-        out["note"] = f"In the {worst['period']} period: {why}"
+        out["note"] = in_period(why, worst["period"])
     return out, stages, worst
 
 
