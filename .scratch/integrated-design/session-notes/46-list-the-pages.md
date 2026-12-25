@@ -34,3 +34,11 @@
   - Tab id `integrated_design`: resultTabs, groups (card reliability), Results.tsx (VALID_TABS, compare map, group click
     must not open it without a result), RESULTS_TAB_ENUM, result_views + golden; harness README first.
   - Summary line under the header, "Out of date" first. Header Run tooltip. Release note. Pictures.
+
+## Found while reading (25 Dec): a third PR in between
+A result tab must be in RESULTS_TAB_ENUM (resultTabs.test.ts), and each id there needs a ResultView that reads through a
+real read tool (test_result_views.py). There is no chat tool for the design yet (issue 01-read-the-design-in-chat). So:
+1. claude/integrated-design-ready; 2. the assistant's read tool with its ResultView (card reliability), harness README first,
+drops the read route from not_via_chat; 3. the listing.
+- The design has its own lane in the solve queue: it waits for another design only, never for a study, and no study waits for
+  it. So "the other says what it waits for" = nothing to wait for; check with UX: "You can run both at the same time."
