@@ -40,8 +40,8 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 | 48 | 92 | 3ac0a308 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
 | 49 | 93 | c6b1d5d1 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
 | 50 | 94 | c3ae96d0 | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | (not pushed, 97e3ced1) | #3085 #3188 #3395 #3414 | tests run; joins to be read: #3085 with #3359, and #3395 |
-| 52 | 96 | (not pushed, c5ec055e) | #3081 | starts here; tests run; the join in solver_service.py is to be read |
+| 51 | 95 | 97e3ced1 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
+| 52 | 96 | c5ec055e | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
 
 ## Next steps, in order
 
