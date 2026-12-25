@@ -1,6 +1,6 @@
 # 01 Shard the Gridspine CI suite
 
-Status: needs-triage
+Status: ready-for-agent
 
 ## Problem
 
@@ -19,3 +19,5 @@ The slowest files on that run (seconds): `test_producer_year.py` 341, `test_year
 ## Comments
 
 2026-12-22, performance review: over 6 runs from 19 to 22 December the test step took a median of 36 min and at most 48.5 min, against the 60-minute cap. The suite collects 8,007 tests. Pack its shards by time, not by test count (`.scratch/performance-2026-12-22/issues/01-pack-shards-by-duration.md`).
+
+2026-12-25, builder. Measured from the job logs of five green runs (24-25 December, 10,002 to 10,388 test lines): test time 2,082 / 2,109 / 2,380 / 3,193 / 3,458 s (35 to 58 min). Slowest files on the slowest run: `test_producer_year.py` 186 s, `test_year_study.py` 173 s, `test_frequency_cuts.py` 101 s, `test_campus_milp.py` 96 s, `test_excel_workbook.py` 89 s. Local run of the whole suite with `-n 4 --dist loadfile` on a 4-core, 16 GB machine: 10,001 passed, 2 skipped, 1,193 s for 4,515 s of per-test time, at most about 2.5 GB of memory in use.
