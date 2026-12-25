@@ -185,6 +185,7 @@
   "Load": {
     "bus": "Connected to",
     "carrier": "Carrier",
+    "eh_critical": "Critical load",
     "harmonic_source": "Harmonic source",
     "harmonic_spectrum": "Harmonic spectrum",
     "load_pf": "Power factor of this load",

@@ -71,6 +71,7 @@ RULE_MODULES = (
             "grid_connection",
             "copt",
             "critical_feeders",
+            "critical_load",
             "link_supply",
             "lole_verdict",
             "occurrence",
@@ -119,7 +120,7 @@ RULE_HELPERS = {
     "services.process_products": ("is_product_bus", "_cell"),
     "services.solver.adequacy": ("_grid_imports",),
     "services.solver.envelope_floors": ("_flagged",),
-    "services.solver.process_uc": ("_fallback_truthy",),
+    "services.solver.process_uc": ("_fallback_truthy", "flag_column"),
     "services.solver.split_storage": ("_tagged",),
     "services.vintage_service": ("get_all_bounds",),
 }

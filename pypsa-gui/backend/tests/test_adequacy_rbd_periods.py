@@ -29,10 +29,12 @@ PERIODS = (2027, 2030, 2035)
 def staged():
     """The staged campus with a weaker grid import, its four gensets retired
     after 2027 and one genset built for 2035 (the review's modified case, at
-    the sizes its plan built)."""
+    the sizes its plan built). Only the servers are critical, as when these figures
+    were worked out: the template marks its cooling too (E4-54)."""
     from project_templates import eh_templates as T
 
     n = T.build_eh_datacenter_staged()
+    n.loads["eh_critical"] = False
     n.links.loc["grid_import", "p_nom"] *= 0.6
     for k in range(1, 5):
         n.generators.loc[f"genset_{k}", ["build_year", "lifetime"]] = [2010, 18]
@@ -268,16 +270,19 @@ def test_a_flat_network_refuses_in_its_own_words():
     n.storage_units.loc[n.storage_units.bus == "it_bus", "active"] = False
     with pytest.raises(ValueError) as exc:
         rbd.period_rbds(n)
-    assert type(exc.value) is ValueError and "ALL" not in str(exc.value)
+    assert type(exc.value) is rbd.NoDiagram and "ALL" not in str(exc.value)
 
 
 # ── the headline ──────────────────────────────────────────────────────────
 
 
 def flat():
+    """The one-period site with only its servers critical, as ``staged``."""
     from project_templates import eh_templates as T
 
-    return T.BUILDERS["eh_datacenter"]()
+    n = T.BUILDERS["eh_datacenter"]()
+    n.loads["eh_critical"] = False
+    return n
 
 
 def test_the_headline_is_the_worst_period_and_lists_every_one():

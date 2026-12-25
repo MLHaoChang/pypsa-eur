@@ -45,6 +45,7 @@
     "battery_fade_other_owner",
     "battery_fade_site_needs_it",
     "battery_fade_straight_line",
+    "critical_loads_differ",
     "degradation_bill_first_order",
     "degradation_bill_value_negative",
     "degradation_bill_volume_items_only",

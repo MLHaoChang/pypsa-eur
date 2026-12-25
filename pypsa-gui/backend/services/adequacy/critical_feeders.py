@@ -315,11 +315,11 @@ def critical_feeders(
     """The rows described in the module docstring, sorted by Link name;
     for ``pocket_series`` ``{(pocket buses, Link): MW per snapshot}`` and
     ``{pocket buses: Pocket.back}``; and the ``HubNet``."""
+    from services.adequacy import critical_load
     from services.adequacy.activity import period_blocks
     from services.adequacy.eh_stages import (
         _branch_edges,
         _components,
-        _truthy,
         link_attr_series,
     )
     from services.adequacy.occurrence import (
@@ -334,9 +334,10 @@ def critical_feeders(
     # supplying unit the fleet walk already samples, not a feeder.
     electric = demand_buses(n)
     buses = [str(b) for b in hub_buses if str(b) in electric]
-    if not buses or "eh_critical" not in n.buses.columns:
+    if not buses:
         return [], {}, {}, None
-    crit = {b for b in buses if _truthy(n.buses.at[b, "eh_critical"])}
+    # A marked load off the critical bus needs its own path too (E4-54).
+    crit = critical_load.fed_buses(n) & set(buses)
     ldf = getattr(n, "links", None)
     if not crit or ldf is None or ldf.empty:
         return [], {}, {}, None

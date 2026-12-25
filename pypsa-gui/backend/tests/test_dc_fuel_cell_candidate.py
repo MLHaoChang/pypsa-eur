@@ -848,6 +848,7 @@ before_the_smoothing_mark(n)
 blank = before(X.template_bytes())
 for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), ("Storage", "Smoothing tier")):
     blank[sheet].remove(mark)
+blank["Loads"].remove("Eh critical")  # E4-54: without the critical-load mark, master's sheet
 print(json.dumps([_h(blank),
                   _h(before(X._write(n, None, template=False))),
                   _h(schema_payload("Generator"))]))

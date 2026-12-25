@@ -502,7 +502,7 @@ def _study_ram_source(project: AuthorizedProject) -> dict[str, Any]:
             out["sweep_finished_at"] = before[2][0]
         return {"ram": out}
     except FmecaRefusal as exc:
-        return {"ram": {"state": "refused", "message": str(exc)}}
+        return {"ram": {"state": "refused", "message": exc.plain}}
     except HTTPException as exc:
         d = exc.detail if isinstance(exc.detail, dict) else {}
         logger.warning("reports: reliability model not read: %s", exc.detail)
