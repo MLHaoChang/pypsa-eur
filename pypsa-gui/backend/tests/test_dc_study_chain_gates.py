@@ -85,14 +85,10 @@ def test_every_stage_has_a_gate_whose_facts_exist():
         for rule in rules:
             assert run_gates.fact_for(rule["fact"]) is not None, rule["id"]
             assert rule["severity"] == "block" and rule["basis"]
-    assert "dc.chain.template" in [
-        r["id"] for r in run_profiles.DC_CHAIN_GATES["inputs"]
-    ]
 
 
 def test_a_fresh_project_fails_every_record_rule_as_not_run(proj):
     gate = _gate(proj, "inputs")
-    assert gate["dc.chain.template"]["verdict"] == "pass"
     assert gate["dc.chain.inputs.record"]["verdict"] == "fail"
     assert gate["dc.chain.inputs.record"]["facts"][0]["value"] == R.NOT_RUN
 
@@ -195,15 +191,6 @@ def test_the_records_are_read_once_per_gate(proj, monkeypatch):
     assert len(calls) == 1
 
 
-def test_the_chain_serves_both_data_centre_templates(proj):
-    assert run_profiles.DC_CHAIN_TEMPLATES == ("eh_datacenter", "eh_datacenter_staged")
-    marker = json.loads((proj / "eh_template.json").read_text())
-    (proj / "eh_template.json").write_text(
-        json.dumps({**marker, "id": "eh_datacenter_staged"})
-    )
-    assert _gate(proj, "inputs")["dc.chain.template"]["verdict"] == "pass"
-
-
 def test_an_unreadable_store_is_never_not_run(proj):
     (proj / "metadata.json").write_text(
         json.dumps({"name": "p", "study_chain": "garbage"})
@@ -213,10 +200,11 @@ def test_an_unreadable_store_is_never_not_run(proj):
     assert record["facts"][0]["value"] == R.UNREADABLE != R.NOT_RUN
 
 
-def test_a_project_of_another_template_fails_the_template_rule(proj):
+def test_a_project_of_another_template_has_the_same_gate(proj):
+    before = _gate(proj, "inputs")
     marker = json.loads((proj / "eh_template.json").read_text())
     (proj / "eh_template.json").write_text(json.dumps({**marker, "id": "eh_site"}))
-    assert _gate(proj, "inputs")["dc.chain.template"]["verdict"] == "fail"
+    assert _gate(proj, "inputs") == before
 
 
 def test_each_gate_reads_the_records_afresh(proj):

@@ -42,6 +42,9 @@ def ranked(tmp_path, *scale):
     n.links_t.p0["grid_import"], n.links_t.p1["grid_import"] = grid / 0.99, -grid
     n.export_to_netcdf(str(tmp_path / "network.nc"))
     spec = cs.draft_from_project(tmp_path / "network.nc").spec
+    for unit in spec["campus"]["units"].values():
+        if unit["kind"] == "load":
+            unit["pf"]["value"] = 0.98  # the hours below are picked at this power factor
     trafos = spec["campus"]["transformers"]
     name = next(iter(trafos))
     trafos[name]["sn_mva"]["value"], trafos[name]["vk_percent"]["value"] = 40.0, 16.0

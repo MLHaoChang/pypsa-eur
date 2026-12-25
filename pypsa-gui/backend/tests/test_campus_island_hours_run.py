@@ -101,7 +101,7 @@ def test_a_driver_refusal_is_a_422_with_its_reason(hub, monkeypatch):
     _sidecar(hub)
     _island_campus(hub)
 
-    def refuse(run_dir):
+    def refuse(run_dir, **_):
         raise ContractError("the island has no grid-forming unit")
 
     monkeypatch.setattr(ce.cs, "island_static_campus", refuse)

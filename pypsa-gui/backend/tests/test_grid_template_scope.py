@@ -9,7 +9,10 @@ template id the creation records in ``metadata.json``; the marker, and with it
 from __future__ import annotations
 
 import json
+import shutil
+from pathlib import Path
 
+import pypsa
 import pytest
 
 import project_templates._build as classic
@@ -164,3 +167,48 @@ def test_the_workbook_cover_names_a_grid_template_projects_preset(
     blank = about(None)
     assert blank["Workflow"] == "a blank project"
     assert blank["Template"].startswith("none")
+
+
+@pytest.fixture
+def old_files(monkeypatch, tmp_path):
+    """An installation updated by `git pull`: this version's code beside the network files of an older one."""
+    templates = tmp_path / "project_templates"
+    skip = shutil.ignore_patterns("__pycache__", "*.nc")
+    shutil.copytree(Path(classic.__file__).parent, templates, ignore=skip)
+    for tid in ("3bus", "ieee14", "ieee39", "belgium", "eh_microgrid"):
+        old = pypsa.Network()
+        old.add("Bus", "old")
+        (templates / tid).mkdir(exist_ok=True)
+        old.export_to_netcdf(str(templates / tid / "network.nc"))
+    monkeypatch.setattr(projects_router, "_PROJECT_TEMPLATES_DIR", templates)
+
+
+def _buses(client, tid):
+    r = client.post(f"/api/projects/from_template/{tid}", params={"name": f"n_{tid}"})
+    assert r.status_code == 200, r.text
+    return {row["name"] for row in client.get("/api/network/buses").json()}
+
+
+@pytest.mark.parametrize("tid", ["3bus", "ieee14", "ieee39", "eh_microgrid"])
+def test_a_template_file_of_an_older_version_is_not_used(client, old_files, tid):
+    build = {
+        "3bus": classic.build_3bus,
+        "ieee14": classic.build_ieee14,
+        "ieee39": classic.build_ieee39,
+    }.get(tid) or eh.BUILDERS[tid]
+    assert _buses(client, tid) == set(build().buses.index)
+
+
+def test_a_template_that_only_exists_as_a_file_is_read_from_it(client, old_files):
+    assert _buses(client, "belgium") == {"old"}
+
+
+def test_a_template_whose_builder_lacks_a_library_falls_back_to_its_file(
+    client, old_files, monkeypatch, caplog
+):
+    def lacks():
+        raise ImportError("no gridspine")
+
+    monkeypatch.setattr(projects_router, "_template_builder", lambda key: lacks)
+    assert _buses(client, "ieee39") == {"old"}
+    assert "its file is used" in caplog.text

@@ -44,7 +44,7 @@ import logging
 
 from fastapi import HTTPException
 
-from services import campus_electrical_service as ce
+from services import campus_electrical_service as ce, campus_island_sync
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +120,7 @@ def _state(project) -> dict:
                 "reason": f"The campus run changed since these settings were recommended; {again}"}
     if ce._stale(project, ce.campus_dir(project)):
         return {"state": "stale", "recommendation": rec,
-                "reason": "The campus file, the network or the library changed since the campus run "
+                "reason": "The campus file, the island settings, the network or the library changed since the campus run "
                           f"these settings come from; run the campus study, then {again}"}
     return {"state": "ready", "reason": "", "recommendation": rec}
 
@@ -167,7 +167,7 @@ def _limit_lines(run: Path) -> list[str]:
     import yaml
 
     try:
-        island = (yaml.safe_load((run / ce.cs.CAMPUS_YAML).read_text()) or {})["campus"]["island"]
+        island = (ce.load_yaml((run / ce.cs.CAMPUS_YAML).read_bytes()) or {})["campus"]["island"]
         limits, window = island["frequency_limits"], island.get("rocof_window_ms")
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
         return []
@@ -384,7 +384,7 @@ def _plan_apply(project) -> dict:
     campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE
     sidecar_path, study_path = ce._island_paths(project)
     old_sidecar = sidecar_path.read_text() if sidecar_path.is_file() else None
-    spec = yaml.safe_load(campus_path.read_text())
+    spec = ce.load_yaml(campus_path.read_bytes())
     units = spec["campus"]["units"]
     config = json.loads(old_sidecar) if old_sidecar is not None else None
     if config is None:
@@ -496,9 +496,10 @@ def apply_settings(project) -> dict:
     busy = _project_busy(project)
     if busy:
         raise HTTPException(status_code=409, detail=f"{busy}; wait for it before applying GFM settings")
-    plan = _plan_apply(project)
-    write_island_files(plan["sidecar_path"], plan["campus_path"], plan["study_path"], plan["old_sidecar"],
-                       plan["sidecar_text"], plan["campus_text"])
+    with ce.campus_file_lock(project):       # an edit saved meanwhile is not written over
+        plan = _plan_apply(project)
+        write_island_files(plan["sidecar_path"], plan["campus_path"], plan["study_path"], plan["old_sidecar"],
+                           plan["sidecar_text"], plan["campus_text"])
     record = record_applied(project, plan["changes"], from_basis="the recommendation's current value",
                             recommendation_mtime=plan["rec_path"].stat().st_mtime)
     return {"changes": plan["changes"], "hub_resolve_needed": record["hub_resolve_needed"]}
@@ -517,12 +518,16 @@ def write_island_files(sidecar_path: Path, campus_path: Path, study_path: Path, 
         atomic_write_text(campus_path, campus_text)
     except BaseException:
         try:
-            atomic_write_text(sidecar_path, old_sidecar)      # both or neither
+            if old_sidecar is None:
+                sidecar_path.unlink(missing_ok=True)
+            else:
+                atomic_write_text(sidecar_path, old_sidecar)  # both or neither
         except Exception:                                     # noqa: BLE001 - the original error wins
             logger.exception("GFM apply: the campus file write failed and the island sidecar could "
                              "not be restored; the two files may disagree")
         raise
     study_path.unlink(missing_ok=True)                        # made with the old inputs
+    campus_island_sync.follow_apply(campus_path.parent / campus_island_sync.SYNC_FILE, old_sidecar, sidecar_text)
 
 
 def record_applied(project, changes: list, *, ledger=(), **fields) -> dict:
@@ -623,9 +628,9 @@ def card_readback(project, rows: list[dict]) -> list:
     import yaml
 
     try:
-        units = yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())["campus"]["units"]
+        units = ce.load_yaml((ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes())["campus"]["units"]
         sidecar = json.loads(ce._island_paths(project)[0].read_text())["units"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
         return [None] * len(rows)
     out = []
     for row in rows:

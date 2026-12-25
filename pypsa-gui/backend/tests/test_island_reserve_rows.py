@@ -178,6 +178,13 @@ def test_without_an_amount_one_percent_of_the_peak_load_is_held():
     assert n._island_facts["reserve"]["loss_mw"] == {"None": 0.025}
 
 
+def test_only_a_site_that_opens_the_tie_without_warning_holds_its_losses():
+    n, island = _net(load=8.0), _sidecar(island_loss_mw=0.5)
+    req = island["requirements"]
+    assert I._loss_mw(n, n.snapshots, req) == 0.5
+    assert I._loss_mw(n, n.snapshots, {**req, "scenarios": ["planned"]}) == 0.0
+
+
 def _rows_of(n, island):
     """``{row: its right-hand side in the first hour}`` of the rows a solve adds."""
     n.optimize.create_model()

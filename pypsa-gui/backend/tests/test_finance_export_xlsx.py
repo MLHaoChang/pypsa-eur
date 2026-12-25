@@ -102,6 +102,17 @@ def test_the_summary_says_when_the_comparison_baseline_could_not_run():
     assert not [r for r in _values(clean["Summary"]) if r[0] == "Caveat"]
 
 
+def test_the_summary_says_an_irrs_note_and_no_code_of_it():
+    rep = _report()
+    payload = rep.sections["project"].payload
+    payload["flags"] = ["project_post_tax:irr_hangs_on_early_income:0.03:0.02:1", "kept"]
+    payload["irr_notes"] = {"project_post_tax": "Why."}
+    wb = openpyxl.load_workbook(io.BytesIO(build_workbook(rep)))
+    assert [r[1] for r in _values(wb["Summary"]) if r[0] == "Caveat"] == ["Project IRR, post-tax: Why."]
+    flags = [r[1] for r in _values(wb["About"]) if r[0] == "Flag"]
+    assert "kept" in flags and not [f for f in flags if "irr_hangs" in f]
+
+
 def test_the_summary_says_the_comparison_shed_is_valued_at_voll():
     """Owner decision 2026-10-15: the load above the comparison's connection is
     shed at the VoLL; the Summary says so (the flag carries its MWh)."""

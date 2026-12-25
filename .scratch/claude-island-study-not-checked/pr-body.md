@@ -21,6 +21,8 @@
 - In a staged project's own solve, the fuel need is met in each period, by the tanks there in that period and for its own critical peak. Master counted all tanks together against the highest peak, so 2030 could be left short of fuel (engine gatekeeper's two-period case: 0 and 300 MWh sized on master, 100 and 200 MWh here).
 - Follow-ups filed in `.scratch/claude-island-study-not-checked/issues/`: 01, the study of a fixed plan runs the survival check (M6); 02, a critical load that is switched off still counts in the island limits (same on master).
 
+**This branch contains `claude/batch-1222-28` at 0fce221f**, the PRs that land before it, so until they are on master the diff here also shows their changes. Merged by hand: `services/adequacy/island_survival.py` (the batch's `idle` shortfalls, with this PR's `INFEASIBLE` and "not checked" rule) and `CampusIslandSection.tsx` (both wrapping cells kept). `tests/test_island_shortfall_hint.py::_step_hub` now has 1 kW of critical load: without it the survival check checks nothing, and now says so.
+
 ### Before and after, every shipped template with an island sidecar
 
 Ride-through verdict and cost of island capability (EUR/a). "Fixed" is the same template with every size fixed.
@@ -49,7 +51,7 @@ Raw rows: `.scratch/claude-island-study-not-checked/tables/`. Shots (light and d
 ### Tests
 
 - Mutants on the changed lines of the five backend modules: 386 made on head 4a8ca193, 381 killed; one of the five survivors has a test now, and so does the generator efficiency of each period, which the script does not mutate. On the lines changed since: 40 made, 39 killed. Each of the five that are left is explained in the comment on the PR and makes no difference a user can meet.
-- Run locally (on the final commit: the run profile, gate word and grid-readiness pilot tests; the rest up to a few small commits earlier): the island, scorecard, workbook, island report, run separability, energization and staged-project test files, the contract tests, `tsc` and the mapped frontend tests, all passing. The full affected set in random order is left to CI.
+- Run locally on the merge of `claude/batch-1222-28`, all passing: 99 backend test files (island, scorecard, campus, reports, workbook, run profiles, pilot evaluation; 4,486 tests, 24 skipped), 94 mapped frontend test files and `tsc`. The full affected set in random order is left to CI.
 - CI on 85d96c5c also showed an old order dependency between two test files, the same on master: `test_solve_queue_concurrency.py` emptied the list of queue workers, so a reset could not retire the extra one, and `test_lc19_queue_retry_journey.py` then hung if it ran later in the same process. Fixed in the first file; no product code.
 
 ## Checklist

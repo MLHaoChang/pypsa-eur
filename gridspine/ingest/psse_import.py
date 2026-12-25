@@ -78,6 +78,7 @@ from gridspine.ingest.contingency_list import (
     _NetIndex,
     read_contingency_list,
 )
+from gridspine.ingest.frequency import set_frequency
 from gridspine.ingest.import_result import (
     Assumed,
     ImportFormatError,
@@ -85,6 +86,7 @@ from gridspine.ingest.import_result import (
     ImportResult,
     Unmapped,
 )
+from gridspine.ingest.load_pf import FROM_FILE, Q_SET_SOURCE
 from gridspine.ingest.psse_dyr_parse import (
     LAYOUTS,
     machine_id,
@@ -105,7 +107,10 @@ from gridspine.ingest.ratings import (
     source_column,
     total_load_mva,
 )
+from gridspine.producers import inactive_parts
 from gridspine.schema.contracts import ContractError
+
+inactive_parts.install()
 
 FORMAT_ID = "psse"
 THRSHZ = 1e-4  # PSS/E's zero-impedance threshold, pu
@@ -278,6 +283,11 @@ def build_network(case: RawCase):
     assumed: list[Assumed] = []
     warnings: list[str] = []
     t = case.tables
+    unstated = any(
+        parameter == "base frequency (Hz)" for _, parameter, *_ in case.assumed
+    )
+    if warning := set_frequency(n, case.basfrq, assumed=unstated):
+        warnings.append(warning)
 
     _refuse_repeats(t["load"], "load")
     _refuse_repeats(t["generator"], "generator")
@@ -328,6 +338,7 @@ def build_network(case: RawCase):
             p_set=p.values,
             q_set=q.values,
             active=[live(b, s) for b, s in zip(ld["I"], ld["STATUS"])],
+            **{Q_SET_SOURCE: FROM_FILE},
         )
         for col, src in (
             ("p_constant_power_mw", "PL"),

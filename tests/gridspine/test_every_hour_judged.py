@@ -205,6 +205,8 @@ def test_hours_with_the_same_inputs_are_run_once_and_each_has_its_rows(
     tmp_path, monkeypatch
 ):
     run = run_of(tmp_path / "run", [GOOD, UNSEEN["E2"], UNSEEN["E2"]])
+    steps = pd.read_csv(run / ISLAND_HOURLY_CSV).assign(dp_up_mw=2.0)
+    steps.to_csv(run / ISLAND_HOURLY_CSV, index=False)
     ran = spy_hours(monkeypatch)
     summary = D.island_frequency_campus(run)
     assert ran == [(2030, 0), (2030, 1)]
@@ -241,18 +243,23 @@ def test_every_column_of_an_hours_rows_counts(tmp_path, table):
     assert len(set(alike_hours(later, both, set()).values())) == 2
 
 
-@pytest.mark.parametrize("what", ["dispatch", "stored energy", "tie", "rerun"])
+@pytest.mark.parametrize(
+    "what", ["dispatch", "stored energy", "critical load", "tie", "rerun"]
+)
 def test_a_small_difference_makes_two_hours_of_it(tmp_path, monkeypatch, what):
     run = write_run(tmp_path / "run", several(1.25), genset_online=0.0)
     campus = D.load_run_campus(run)
     a, b = GOOD.copy(), GOOD.copy()
     units = pd.read_csv(run / ISLAND_UNIT_HOURLY_CSV)
+    island = pd.read_csv(run / ISLAND_HOURLY_CSV).assign(dp_up_mw=2.0)
     tie, rerun = [(2030, 0), (2030, 1)], []
     if what == "dispatch":
         b.loc[b["unit_id"] == "PV1", "p_mw"] += 1e-9
     if what == "stored energy":
         at = (units["hour"] == 1) & (units["unit_id"] == "UPS1")
         units.loc[at, "soc_start_mwh"] += 1e-9
+    if what == "critical load":
+        island.loc[island["hour"] == 1, "critical_load_mw"] += 1e-9
     if what == "tie":
         tie = [(2030, 0)]
     if what == "rerun":
@@ -264,6 +271,7 @@ def test_a_small_difference_makes_two_hours_of_it(tmp_path, monkeypatch, what):
         hourly,
         [(2030, 0), (2030, 1)],
         island_unit_hourly=units,
+        island_hourly=island,
         tie_open=tie,
         rerun_hours=rerun,
     )

@@ -151,7 +151,7 @@ export interface StageRow {
   stage: string
   label: string
   status: StageStatus
-  /** What moved since the record: `ledger:<key>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`. */
+  /** What moved since the record: `ledger:<key>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`, `all_periods`, `connection_schedule`. */
   stale_because: string[]
   problem: string | null
   /** A running or failed attempt; `reason` says why a run failed. */
@@ -242,9 +242,9 @@ export const powerQualityKey = (project: string | null) => nk(project, 'study-ch
 /** The assumptions summary's key: a recorded check's gaps join it (46c). */
 export const studyAssumptionsKey = (project: string | null) => nk(project, 'study-chain', 'assumptions')
 
-/** The refusals the card shows in place (no toast): not a data centre, not open. Any other failure keeps
- *  the app's error toast (review-ux al). */
-export const PQ_QUIET_KINDS: ReadonlySet<string> = new Set(['pq_not_dc', 'project_not_open'])
+/** The refusals the card shows in place (no toast): not a data centre, not known, not open. Any other failure keeps
+ *  the app's error toast (review-ux al). `network_busy` is tried again, then said in the card (`BusyRead`). */
+export const PQ_QUIET_KINDS: ReadonlySet<string> = new Set(['pq_not_dc', 'pq_dc_not_known', 'project_not_open', 'network_busy'])
 
 export const powerQualityApi = {
   get: (project: string) =>

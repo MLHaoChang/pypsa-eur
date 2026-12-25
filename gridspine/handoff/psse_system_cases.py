@@ -85,6 +85,7 @@ from gridspine.handoff.test_battery import (
     voltage_factor,
 )
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
 
 #: kind -> (psspy calls used, note)
@@ -617,6 +618,7 @@ def dispatch_ids(campus, label) -> RawIds:
     not finite, an in-service bus with no in-service grid source, and a grid
     source without its minimum short-circuit power and R/X.
     """
+    refuse_built(campus)
     from pandapower.topology import unsupplied_buses
 
     net = campus.net
@@ -676,23 +678,34 @@ ASSUMED = "assumed"
 SET = "replaced by each script"
 
 
-def _source_impedance(campus, name, mbase) -> str:
-    """Why a machine's ZR, ZX are assumed, against what the campus states."""
-    why = f"assumed 0 and {ZX_PU:g} pu on {mbase:g} MVA, the RAW's one value for every machine"
-    if name in campus.units.index and campus.units.at[name, "kind"] == "genset":
-        p = campus.params
-        xd = p[(p["element"] == name) & (p["param"] == "xd_pp")]["value"].iloc[0]
-        return f"{why}; its X''d in the .dyr is {float(xd):g} pu"
-    return why
+def _source_impedance(campus, name, mbase, xdpp) -> tuple:
+    """
+    The assumed part of a machine's source impedance, as ``(field, reason)``;
+    ``xdpp`` is the X''d the RAW has as its ZX, or None.
+    """
+    if xdpp is None:
+        return (
+            "ZR, ZX",
+            f"assumed 0 and {ZX_PU:g} pu on {mbase:g} MVA: it has no X''d in the .dyr",
+        )
+    p = campus.params
+    rx = p[(p["element"] == name) & (p["param"] == "rx_sc")]["value"].iloc[0]
+    return (
+        "ZR",
+        f"assumed 0; the pack's .seq has R = rx_sc X''d = {float(rx) * xdpp:g} pu for "
+        "this machine",
+    )
 
 
-def not_held(campus) -> list:
+def not_held(campus, xdpp) -> list:
     """
     The values ``write_raw`` fills that the dispatch point does not hold, as
     ``[{element, field, handling, reason}]``: those the power flow solves are
     starting values, the others are inputs every case runs on. Machines out of
-    service are left out: they act on nothing.
+    service are left out: they act on nothing. ``xdpp`` is ``write_raw``'s, the
+    X''d it writes as ZX.
     """
+    refuse_built(campus)
     net = campus.net
     raw = raw_elements(net)
     mbase = {(num, mid.strip()): mva for _, num, mid, mva, _ in machine_records(net)}
@@ -709,14 +722,16 @@ def not_held(campus) -> list:
         if not on or not raw.buses[bus][0]:
             continue
         element = f"{name} (bus {bus}, id '{mid}')"
+        if kind == "swing":
+            z = ("ZR, ZX", f"0 and {ZX_PU:g} pu; see the grid of each case")
+        else:
+            z = _source_impedance(campus, name, mbase[bus, mid], xdpp.get((bus, mid)))
         out.append(
             {
                 "element": element,
-                "field": "ZR, ZX",
+                "field": z[0],
                 "handling": SET if kind == "swing" else ASSUMED,
-                "reason": f"0 and {ZX_PU:g} pu; see the grid of each case"
-                if kind == "swing"
-                else _source_impedance(campus, name, mbase[bus, mid]),
+                "reason": z[1],
             }
         )
         if kind == "fixed":
