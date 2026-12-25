@@ -58,7 +58,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from services.adequacy.slack import is_slack_name
 from services.solver.bess_roles import is_battery
 from services.solver.operating_reserve import (
     FAST_RAMPED,
@@ -181,7 +180,6 @@ def not_covered(n) -> list[tuple[str, str]]:
         ("Generator", g)
         for g in sorted({*sel["dispatchable"], *sel["pv"], *sel["wind"]})
         if g in gens.index
-        and not is_slack_name(g)
         and str(gens.at[g, "bus"]) not in behind
         and _can_run(gens, g)
     ]

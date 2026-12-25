@@ -1077,8 +1077,14 @@ def test_what_is_not_covered_is_named():
     n.add("Generator", "always on", bus="site", carrier="gas", p_nom=10.0)
     n.add("Generator", "switched off", bus="site", p_nom=10.0, active=False)
     n.add("Generator", "__voll_dc", bus="site", carrier="load", p_nom=1e6)
+    # behind the grid import, whose loss is covered
+    n.add("Generator", "far pv", bus="grid", carrier="solar", p_nom=20.0)
+    n.add("Generator", "no size", bus="site", carrier="solar", p_nom=0.0)
+    n.add("StorageUnit", "no battery", bus="site", carrier="battery", p_nom=0.0)
+    n.add("Link", "own feeder", bus0="site", bus1="grid", p_nom=1.0)
     want = [("Generator", "always on"), ("Generator", "pv")]
-    assert scuc.not_covered(n) == want  # not "far": it is behind the grid import
+    assert scuc.not_covered(n) == want
+    assert ("StorageUnit", "no battery") not in scuc.auto_contingencies(n)
     _solve(n, ON)
     held = n.meta[scuc.META_KEY]["not_covered"]
     assert [(x["component"], x["name"]) for x in held] == want
