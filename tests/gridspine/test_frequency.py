@@ -86,6 +86,63 @@ def test_the_settled_frequency_is_the_step_over_the_sum_of_the_droop_gains():
     assert F.metrics(tr).df_qss_hz == pytest.approx(-6.0 / k, rel=1e-6)
 
 
+def _rolling(x, h, w=0.5):
+    """Own reading of the steepest ``w`` of ``x`` (step ``h``), nominal before the event."""
+    n = round(w / h)
+    y = np.concatenate([np.zeros(n), x])
+    return float(np.abs((y[n:] - y[:-n]) / w).max())
+
+
+def _own_swing(dp, fw, h=1e-4, t_end=10.0):
+    """Own Euler integration of the case below, Hz."""
+    m, k = 2 * 1.5 * 12.5 / F0, 10 / (0.04 * F0)
+    df = pm = pw = 0.0
+    x = np.zeros(int(t_end / h) + 1)
+    for i in range(len(x) - 1):
+        t = i * h
+        target = 0.0 if t < 0.1 else -math.copysign(min(fw, fw / 0.3 * max(0.0, abs(df) - 0.2)), df)
+        rate = (pm + pw - dp) / m
+        pw += min(max(target - pw, -fw / 0.7 * h), fw / 0.7 * h)
+        pm = min(pm + h * (-k * df - pm) / 0.5, 5 + 2 * t, 8.0)
+        df += h * rate
+        x[i + 1] = df
+    return x
+
+
+@pytest.mark.parametrize(("dp", "first", "steepest"), [(3.0, 0.15, 1.34), (4.0, 0.70, 2.32)])
+def test_a_dip_that_a_fast_battery_turns_round_shows_its_steepest_half_second(dp, first, steepest):
+    """E3-01: the fall and the rise cancel inside the first window."""
+    g = F.Unit("G", "genset", 2.0, 10.0, 12.5, p_max=10.0, r=0.04, h=1.5, t_g=0.5, step_mw=5.0, ramp_mw_per_s=2.0)
+    w = F.Unit("W", "gfl_fw", 0.0, 10.0, 10.0 / 0.95, p_min=-10.0, p_max=10.0,
+               fw={"k_mw_per_hz": 10.0 / 0.3, "deadband_hz": 0.2, "delay_s": 0.1, "ramp_mw_per_s": 10.0 / 0.7,
+                   "p_limit_mw": 10.0})
+    tr = F.simulate([g, w], F.step(dp), t_end=10.0)
+    assert abs(tr.df[500]) / 0.5 == pytest.approx(first, abs=5e-3)
+    m = F.metrics(tr)
+    assert abs(m.rocof_window_hz_per_s) == pytest.approx(steepest, abs=5e-3)
+    assert abs(m.rocof_window_hz_per_s) == pytest.approx(_rolling(_own_swing(dp, 10.0), 1e-4), rel=0.01)
+    limits = {k: {"rocof_hz_per_s": 1.0, "f_min_hz": 47.5, "f_max_hz": 51.5, "qss_band_hz": 1.0}
+              for k in ("transition", "steady_island")}
+    v = F.judge(m, limits)
+    assert not v.ok and v.binding.startswith(f"transition RoCoF {steepest:.2f} Hz/s over 500 ms")
+
+
+def _trace(df, dt=0.1):
+    df = np.asarray(df, float)
+    return F.Trace(np.arange(len(df)) * dt, df, {}, {}, None, 0.0)
+
+
+@pytest.mark.parametrize(("df", "rate"), [
+    ([0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7], -1.0),     # a steady fall reads as before
+    ([0, -0.6, -0.4, -0.2, 0, 0, 0, 0], -1.2),                 # before the event the frequency is nominal
+    ([0, 0, 0, 0, 0, 0, 0, 0.1, 0.4, 0.8], 1.6),               # a later change counts, with its sign
+    ([0, -0.5, -0.5, -0.5, -0.5, -0.5, 0.4], 1.8),             # and the rise after a dip
+    ([0, -0.2, -0.3], -0.6),                                   # a run shorter than the window
+])
+def test_the_rate_of_change_is_the_steepest_window_of_the_event(df, rate):
+    assert F.metrics(_trace(df)).rocof_window_hz_per_s == pytest.approx(rate)
+
+
 @pytest.mark.parametrize("model", ["gfm_droop", "gfm_vsm"])
 def test_darco_suul_the_native_droop_and_the_engine_agree(model):
     tr = F.simulate([gen(), bess(model)], F.step(4.0), t_end=5.0)
@@ -98,7 +155,9 @@ def test_darco_suul_the_native_droop_and_the_engine_agree(model):
     assert m500.df_qss_hz == pytest.approx(-0.40, abs=1e-4)
     # the plan's simulated values (re-review, I1 genset defaults)
     assert m100.rocof_window_hz_per_s == pytest.approx(-2.88, abs=5e-3)
-    assert m500.rocof_window_hz_per_s == pytest.approx(-1.09, abs=5e-3)
+    assert tr.df[500] / 0.5 == pytest.approx(-1.09, abs=5e-3)
+    # the steepest 500 ms ends at the nadir, 0.415 s: -0.555 Hz since nominal
+    assert m500.rocof_window_hz_per_s == pytest.approx(-1.11, abs=5e-3)
     assert m500.nadir_hz == pytest.approx(-0.555, abs=5e-4)
     assert m500.t_nadir_s == pytest.approx(0.415, abs=2e-3)
 
@@ -314,9 +373,9 @@ def test_judge_passes_inside_every_limit_and_checks_rocof_and_the_steady_band():
     m = F.metrics(tr, window_ms=500.0)
     assert F.judge(m, {"transition": _lim(rocof=2.0), "steady_island": _lim()}).ok
     tight = F.judge(m, {"transition": _lim(rocof=1.0), "steady_island": _lim(band=0.3)})
-    # 0.40 against 0.3 Hz is 33 % over; 1.09 against 1 Hz/s is 9 % over
+    # 0.40 against 0.3 Hz is 33 % over; 1.11 against 1 Hz/s is 11 % over
     assert tight.failures == ["steady island deviation 0.40 Hz against 0.3 Hz",
-                              "transition RoCoF 1.09 Hz/s over 500 ms against 1 Hz/s"]
+                              "transition RoCoF 1.11 Hz/s over 500 ms against 1 Hz/s"]
     assert tight.binding.startswith("steady island deviation")
 
 
@@ -426,17 +485,17 @@ def test_a_dip_that_recovers_into_an_overshoot_is_judged_on_both():
     m = _dip_then_overshoot()
     assert m.nadir_hz == m.df_min_hz == pytest.approx(-1.832, abs=1e-3)
     assert m.df_max_hz == pytest.approx(1.726, abs=1e-3) and abs(m.df_qss_hz) < 1.0
-    limits = {"transition": _lim(rocof=5.0), "steady_island": _lim()}
+    limits = {"transition": _lim(rocof=6.0), "steady_island": _lim()}
     v = F.judge(m, limits)
     assert not v.ok and v.failures == ["transition peak 51.73 Hz against 51.5 Hz"]
     assert F.judge(dataclasses.replace(m, df_min_hz=math.nan, df_max_hz=math.nan), limits).ok
-    ups = F.judge(m, {"transition": _lim(rocof=5.0, f_max=53.0), "steady_island": _lim()},
+    ups = F.judge(m, {"transition": _lim(rocof=6.0, f_max=53.0), "steady_island": _lim()},
                   equipment=[("UPS window", 47.5, 51.6)])
     assert ups.failures == ["UPS window, peak 51.73 Hz against 51.6 Hz"]
     # mirrored: the largest |Δf| is the peak, and the dip breaks a 48.5 Hz f_min
     w = _dip_then_overshoot(-1.0)
     assert w.nadir_hz == w.df_max_hz == pytest.approx(1.832, abs=1e-3)
-    low = F.judge(w, {"transition": _lim(rocof=5.0, f_min=48.5, f_max=52.0), "steady_island": _lim()},
+    low = F.judge(w, {"transition": _lim(rocof=6.0, f_min=48.5, f_max=52.0), "steady_island": _lim()},
                   equipment=[("chiller CH1 f_trip", 48.4, math.nan)])
     assert low.failures == ["transition nadir 48.27 Hz against 48.5 Hz",
                             "chiller CH1 f_trip, nadir 48.27 Hz against 48.4 Hz"]
@@ -452,3 +511,73 @@ def test_a_frequency_watt_pv_on_the_campus_has_no_headroom_above_its_dispatch():
     assert (pv.model, pv.p0, pv.p_min, pv.p_max) == ("gfl_fw", 10.0, 0.0, 10.0)
     assert pv.fw == {"k_mw_per_hz": 10.0, "deadband_hz": 0.2, "delay_s": 0.2, "ramp_mw_per_s": 20.0,
                      "p_limit_mw": 6.0}
+
+
+# ── the integration step, against the model written out ─────────────────────
+
+
+def _textbook_rk4(island, x, t, dt, dp_event, damping):
+    """One RK4 step with ``_Island.balance`` and ``_genset_bounds``, state by state."""
+    def deriv(state, tt):
+        rocof, _, _ = island.balance(state, tt, dp_event, damping)
+        if rocof is None:
+            return None
+        d = {"df": rocof}
+        for u, name, ikey, k, t_g, join, _ in island.gensets:
+            if tt < join:
+                d[name] = 0.0
+                continue
+            lo, hi, rate_lo, rate_hi = F._genset_bounds(u, tt)
+            p = state[name]
+            dp_dt = (-k * (state["df"] + (state[ikey] / F.ISO_TI_S if ikey else 0.0)) - p) / t_g
+            if p >= hi - 1e-12:
+                dp_dt = min(dp_dt, rate_hi)
+            if p <= lo + 1e-12:
+                dp_dt = max(dp_dt, rate_lo)
+            d[name] = dp_dt
+            if ikey:
+                d[ikey] = F._hold_integral(u, p, state["df"], tt)
+        return d
+
+    ks = [deriv(x, t)]
+    for h in (dt / 2, dt / 2, dt):
+        if ks[-1] is None:
+            return False
+        ks.append(deriv({k: v + h * ks[-1].get(k, 0.0) for k, v in x.items()}, t + h))
+    if ks[-1] is None:
+        return False
+    for k in ks[0]:
+        x[k] += dt / 6.0 * sum(w * d.get(k, 0.0) for w, d in zip((1, 2, 2, 1), ks))
+    return True
+
+
+@pytest.mark.parametrize("units", [
+    [gen(step_mw=1.0, ramp_mw_per_s=0.2), bess(p_max=1.0)],
+    [gen(isochronous=True), gen(name="G2", p0=9.0), F.Unit("M", "inertia", 0.0, 0.0, 5.0, h=2.0)],
+    [bess("gfm_vsm"), bess(name="B2", p_min=-0.5, p_max=0.5), gen(isochronous=True, join_s=0.05)],
+    [gen(p0=1.0, step_mw=0.5, ramp_mw_per_s=0.0), F.Unit("U", "ups", 0.0, 1.0)],
+])
+@pytest.mark.parametrize("dp", [6.0, -6.0])
+def test_the_integration_step_is_the_models_rk4(units, dp):
+    damping, dt, step = 0.5, 2e-3, F.step(dp)
+    island = F._Island(units, 50.0)
+    fast = island.stepper(step, damping)
+    x = {"df": 0.0}
+    for u in units:
+        x.update({u.name: 0.3 if u.model == "ups" else 0.0} if u.model in ("genset", "ups") else {})
+        x.update({f"{u.name}~i": 0.0} if u.isochronous else {})
+    y = dict(x)
+    for i in range(500):
+        t = i * dt
+        assert fast(x, t, dt, None) is _textbook_rk4(island, y, t, dt, step, damping) is True
+        assert x == pytest.approx(y, rel=1e-9, abs=1e-12)
+        island.clamp(x, t + dt)
+        island.clamp(y, t + dt)
+    assert abs(x["df"]) > 1e-3
+
+
+def test_a_step_that_loses_the_island_says_so():
+    # the only former reaches its limit: nothing turns, so there is no frequency to integrate
+    island = F._Island([bess(p_max=1.0)], 50.0)
+    x = {"df": 0.0}
+    assert island.stepper(F.step(4.0), 0.0)(x, 0.0, 1e-3, None) is False and x == {"df": 0.0}

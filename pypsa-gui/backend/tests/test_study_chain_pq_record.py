@@ -583,3 +583,19 @@ def test_a_bug_in_the_recompute_is_not_read_as_moved_inputs(
     _open(monkeypatch)
     with pytest.raises(KeyError):
         _post(client, api_project)
+
+
+def test_a_context_replaced_during_the_check_writes_nothing(
+    client, api_project, monkeypatch, canned
+):
+    _, writes = canned
+    _open(monkeypatch)
+    looks = []
+    # Published while the read ran: false for the two looks of the read itself.
+    monkeypatch.setattr(
+        study_chain, "superseded", lambda ctx, since: looks.append(1) or len(looks) > 2
+    )
+    r = _post(client, api_project)
+    assert r.status_code == 409
+    assert r.json()["detail"] == PQ_INPUTS_MOVED
+    assert PR.read(writes[0]) == (None, None)

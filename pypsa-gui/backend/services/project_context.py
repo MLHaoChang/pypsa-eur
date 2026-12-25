@@ -60,6 +60,10 @@ class WriteEpoch:
         self._cond = threading.Condition(threading.Lock())
         self._value = 0
         self._owner: int | None = None
+        #: How often a context sharing this epoch has been published in the
+        #: place of another (``set_network``, ``reset_network``). A page read
+        #: that holds the older one compares it (``study_chain.superseded``).
+        self.replacements = 0
 
     @property
     def value(self) -> int:
