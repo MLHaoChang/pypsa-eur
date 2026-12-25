@@ -104,6 +104,9 @@ def test_no_period_of_a_staged_plan_shows_a_pass():
     assert [s["verdict"] for s in held["stages"]] == ["inconclusive", "fail"]
     assert held["verdict"] == held["worst_stage"]["verdict"] == "fail"
     assert FIELD not in held  # a miss stays a miss, for its own reason
+    # No period passes: nothing to change, and nothing is copied.
+    cert = {"verdict": "fail", "stages": [missed], "worst_stage": missed}
+    assert withheld(cert, "short") is cert
 
 
 @pytest.mark.parametrize("odd", [3, "x", [1], [None], {"a": 1}])
@@ -152,8 +155,15 @@ def test_the_check_keeps_a_miss_and_any_other_reason():
         "undecided_by_battery": True,
         "settle_reason": "the goal is met by only one of the two results",
     }
+    said = _said("fail")
     for goal in (miss, battery, None):
-        assert withheld_goal(goal, None, "short") == (goal, None)
+        assert withheld_goal(goal, said, "short") == (goal, said)
+    assert withheld_goal({"verdict": "pass"}, None, "short")[1] is None
+    first, last = _stage("2030", "pass", 0.2), _stage("2040", "miss", 9.0)
+    staged = {**miss, "stages": [first, last], "worst_stage": last}
+    held = withheld_goal(staged, None, "short")[0]
+    assert [s["verdict"] for s in held["stages"]] == ["not_confident", "miss"]
+    assert held["verdict"] == "miss" and held["worst_stage"] == last
     draws = {"verdict": "not_confident", "settle_draws": 900, "settle_reason": None}
     assert withheld_goal(draws, None, None) == (draws, None)
     held = withheld_goal(draws, None, "short")[0]  # no draw count settles it
