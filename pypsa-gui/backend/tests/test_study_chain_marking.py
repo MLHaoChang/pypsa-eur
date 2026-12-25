@@ -215,7 +215,7 @@ def test_a_done_study_says_its_own_verdict(verdict, state):
     row["record"] = {"verdict": {"state": verdict, "line": "A line", "note": "A note."}}
     got = marking.words(row, None)
     assert (got["state"], got["next_run"]) == (state, None)
-    assert got["covers"].startswith("A line. A note. The firm floor")
+    assert got["covers"] == f"A line.\n{marking.FOR_PLANNING} A note."
     # an out-of-date record's verdict is not the project's
     assert marking.covers({**row, "status": "out_of_date"}) is None
 
