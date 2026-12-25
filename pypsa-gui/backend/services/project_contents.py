@@ -164,6 +164,7 @@ TABLE: tuple[Entry, ...] = (
             "run/campus_cost.csv",
             "run/campus_compliance_invested.csv",
             "run/campus_invest_scope.json",
+            "run/campus_branch_years.json",
             "island_study.json",
             # The project's grid code (GRID-04).
             "grid_code.json",

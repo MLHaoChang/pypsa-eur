@@ -37,6 +37,7 @@ both sides. It adds what a closed switch carries for a fault on either side.
 The calculation runs on a copy; ``campus.net`` is not changed. Allowed to
 import pandapower (``static/``).
 """
+import copy
 import json
 import math
 from typing import NamedTuple
@@ -98,13 +99,25 @@ def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):
     return True, f"Ik'' {ik_ka:.2f} kA and peak {ip_ka:.2f} kA within {rated_ka:g} kA / {peak_rated:.2f} kA"
 
 
+def _unfed(campus) -> set:
+    """The buses that the campus's period joins to the grid in no position of the switches."""
+    if campus.period is None:
+        return set()
+    net = copy.deepcopy(campus.net)
+    net.switch["closed"] = True
+    return dead_buses(net)
+
+
 def campus_fault_levels(campus, installed, *, island=False, minimum=True) -> pd.DataFrame:
     """One row per bus: ``bus``, ``vn_kv``, ``ikss_max_ka``, ``ip_max_ka``,
     ``ikss_min_ka``, ``rated_ka``, ``rating_source``, ``adequate``,
     ``detail``. ``island`` takes the grid out (GC-08b), and refuses
-    switches. Without ``minimum`` the min case is left out (NaN)."""
+    switches. Without ``minimum`` the min case is left out (NaN). A bus that
+    no branch in service joins to the grid in this period, in any position of
+    the switches, has no row: it has no fault level."""
     if island:
         refuse_built(campus)
+    unfed = _unfed(campus)
     dead = dead_buses(campus.net) if campus.switches else set()
     net = machine_net(campus, installed, island=island)
     sc.calc_sc(net, case="max", ip=True)
@@ -123,6 +136,8 @@ def campus_fault_levels(campus, installed, *, island=False, minimum=True) -> pd.
                 if bypassed else "")
     rows = []
     for i in net.bus.index:
+        if i in unfed:
+            continue
         name = str(net.bus.at[i, "name"])
         row = {"bus": name, "vn_kv": float(net.bus.at[i, "vn_kv"]),
                "ikss_max_ka": float(ik_max.at[i]), "ip_max_ka": float(ip_max.at[i]),

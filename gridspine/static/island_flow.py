@@ -65,7 +65,9 @@ import pandas as pd
 
 from gridspine.schema.island import CONVERTER_KINDS, GFM_CONTROLS
 from gridspine.schema.switches import refuse_built
-from gridspine.static.campus_flow import apply_hour
+from gridspine.static.branch_years import not_there
+from gridspine.static.campus_flow import P_TOL_MW, apply_hour
+from gridspine.static.switches import no_supply
 
 LABEL = "steady-state screening"
 #: The reference roles; "fixed" is a reference held at its P0 while an
@@ -255,6 +257,16 @@ def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandF
     return second if confirmed or early else first
 
 
+def cut_off(campus, rows) -> str:
+    """Why the hour has no island, or "": the period of ``campus`` leaves units with power without a way to the
+    others (``switches.no_supply``)."""
+    if campus.period is None:
+        return ""
+    hour = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
+    apply_hour(hour, rows)
+    return no_supply(hour.net, P_TOL_MW, not_there(campus))
+
+
 def _q_share(w, last, now):
     """The share of the next Q step: the secant through the last two rounds'
     law errors, at most the full step and at most twice the last share (a kink
@@ -272,6 +284,10 @@ def _solve(campus, rows, online, settings, damped):
     net, plan, (sgen_idx, load_idx) = _build(campus, rows, online, settings)
     f0 = float(net.f_hz)
     gen_idx = dict(zip(net.gen["name"], net.gen.index))
+    missing = cut_off(campus, rows)
+    if missing:
+        return _result(net, plan, settings, False, missing, math.nan, math.nan, dict.fromkeys(plan.index, "none"),
+                       converged=False), True, False
     refs = plan[plan["role"] == "reference"]
     saturated = {uid: "none" for uid in refs.index}
     if refs.empty:

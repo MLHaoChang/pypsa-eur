@@ -211,6 +211,44 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
   )
 }
 
+/** A transformer or cable of the campus: `campus.transformers.<id>` or `campus.cables.<id>`. */
+const isBranch = (path: Path) => path.length === 3 && path[0] === 'campus' && (path[1] === 'transformers' || path[1] === 'cables')
+const SERVICE_YEARS = ['build_year', 'lifetime']
+
+/** When a transformer or cable is in service. Both fields show in a project over several periods, also when the file
+ *  has no years yet: the study then counts the branch in every period. */
+function ServiceYears({ path, branch, project, onSet }: Pick<Edit, 'onSet'> & { path: Path; branch: Record<string, unknown>; project?: SiteValues[string][string] }) {
+  const field = (key: string) => {
+    const value = branch[key]
+    if (value !== undefined && !isTagged(value)) return <Scalar label={campusLabel(key)} path={[...path, key]} value={value} onSet={onSet} />
+    // the same component before and after the first digit, so that the cursor stays; the number and its source go in together
+    return (
+      <Tagged label={campusLabel(key)} path={[...path, key]} value={value ?? { value: undefined, source: 'user' }}
+              onSet={value !== undefined ? onSet : (p, v) => { if (p[p.length - 1] === 'value') onSet([...path, key], { value: v, source: 'user' }) }} />
+    )
+  }
+  const from = project?.build_year
+  const life = project?.lifetime
+  const years = !from ? '' : [from.value > 0 ? `from ${from.value}` : 'from the first period', ...(life ? [`until ${from.value + life.value}`] : [])].join(' ')
+  const missing = branch.build_year === undefined
+  return (
+    <>
+      {field('build_year')}
+      {/* the file takes no lifetime without a build year */}
+      {(!missing || branch.lifetime !== undefined) && field('lifetime')}
+      {missing && from && (
+        <div data-testid={`campus-years-${path[2]}`} className="text-[11.5px] text-muted self-end max-w-[340px]">
+          In the project it is in service {years}.{' '}
+          <button type="button" aria-label={`Use the project’s years for ${path[2]}`} className="text-link underline"
+                  onClick={() => onSet(path, { ...branch, build_year: from, ...(life ? { lifetime: life } : {}) })}>
+            Use the project’s years
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
 /** A unit of the campus that is a load: `campus.units.<id>` with `kind: load`. */
 const isLoadUnit = (path: Path, value: Record<string, unknown>) =>
   path.length === 3 && path[0] === 'campus' && path[1] === 'units' && value.kind === 'load'
@@ -241,6 +279,8 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
   }
   if (isObj(value)) {
     const load = isLoadUnit(path, value)
+    const inProject = isBranch(path) ? site[String(path[1])]?.[String(value.pypsa_name)] : undefined
+    const years = isBranch(path) && (inProject?.build_year !== undefined || SERVICE_YEARS.some(k => value[k] !== undefined))
     // a share of an element is the layout's: the project gives the whole, so there is nothing to compare
     const item = path[0] === 'campus' && value.pypsa_share === undefined && typeof value.pypsa_name === 'string'
       ? site[String(path[1])]?.[value.pypsa_name] : undefined
@@ -250,10 +290,11 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
       <fieldset className="border border-border rounded p-2 w-full" data-testid={`campus-form-${keyOf(path)}`}>
         <legend className="text-[11.5px] font-semibold px-1">{label}</legend>
         <div className="flex flex-wrap gap-3">
-          {Object.entries(value).filter(([k]) => !(load && k === 'load_kind')).map(([k, v]) => (
+          {Object.entries(value).filter(([k]) => !(load && k === 'load_kind') && !(years && SERVICE_YEARS.includes(k))).map(([k, v]) => (
             <Node key={k} name={k} path={[...path, k]} value={v} onSet={onSet} onRemove={onRemove} />
           ))}
           {load && <LoadKindField path={path} unit={value} onSet={onSet} />}
+          {years && <ServiceYears path={path} branch={value} project={inProject} onSet={onSet} />}
         </div>
       </fieldset>
       </SiteGone.Provider></SiteItem.Provider>

@@ -3078,11 +3078,13 @@ def _planning_counts(meta: dict, frame, older: bool) -> tuple[str | None, str]:
     with themselves or with its table is unreadable (verdict None). ``older``: judged before every hour was."""
     cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
     lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
-    # Both are written only while the project does not say whether two links are one connection: the cases that
-    # would have passed, and why they do not count.
-    open_, said = _count(meta.get("not_judged", 0)), meta.get("unstated_connections", {})
-    why = said.get("reason", "") if isinstance(said, dict) else None
-    if (None in (cases, failures, open_) or not isinstance(why, str)
+    # Written only while the project does not say whether two links are one connection, or the study has a branch
+    # in a period the project has not: the cases that would have passed, and why they do not count.
+    open_ = _count(meta.get("not_judged", 0))
+    split, years = (said.get("reason", "") if isinstance(said, dict) else None
+                    for said in (meta.get("unstated_connections", {}), meta.get("branch_years", {})))
+    why = " ".join(filter(None, (split, years))) if isinstance(split, str) and isinstance(years, str) else None
+    if (None in (cases, failures, open_) or why is None
             or not all(isinstance(v, list) for v in lists.values())):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
@@ -3117,9 +3119,9 @@ def _planning_counts(meta: dict, frame, older: bool) -> tuple[str | None, str]:
     if expect == "not_evaluated":
         words = ["No contingency was screened, so the screen cannot pass."]
     if open_:
-        words = [*words, f"{open_} not judged: {why}"] if failures else [f"Not judged: {why}"]
-    elif why and failures:
-        words.append(f"The split of the flow over two links may be the only cause: {why}")
+        words = [*words, f"{open_} not judged: {why}"] if open_ < cases else [f"Not judged: {why}"]
+    elif split and failures:
+        words.append(f"The split of the flow over two links may be the only cause: {split}")
     if nc:
         words.append("The load flow has no solution before any outage, which fails every outage of the hour "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")
@@ -3265,12 +3267,15 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
     target = _target("connection", "Bus", (inp.marking("fault_level") or {}).get("entity"), "eh_sk_mva")
     try:
         ce, run = _gc03_run(inp)
-        from gridspine.drivers.campus_study import CAMPUS_YAML, STRENGTH_CSV, STRENGTH_GROUPS_CSV
+        from gridspine.drivers.campus_study import CAMPUS_YAML, STRENGTH_CSV, STRENGTH_GROUPS_CSV, branch_differences
+        from gridspine.static.branch_years import no_year
     except ImportError as exc:  # pragma: no cover - build-shape branch
         ce = run = None
         reason = f"The strength screen needs gridspine ({exc})"
     else:
         reason = None
+        # a branch counted before it is built only makes the grid look stronger
+        lacking = no_year(branch_differences(run))
         error = _read_json(run / ce.STRENGTH_ERROR)
         meta = _read_json(run / ce.STRENGTH_META)
         tables = {}
@@ -3326,7 +3331,7 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
             rows.append(unknown(f"No converter is connected at any stage, so there is no {spec['what']} to judge"))
             continue
         kind = "PoC" if spec["where"] == "poc" else "group"
-        extra = []
+        extra = [f"Not judged as passed: {lacking}."] if lacking else []
         if hit["gap"] is not None:
             r, outage = hit["gap"]
             gap_at = _strength_at(spec, r) + (f" (worst outage {outage})" if outage is not None else "")

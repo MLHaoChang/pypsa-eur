@@ -97,8 +97,10 @@ from gridspine.schema.campus import quoted
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import CLOSED, OPEN
 from gridspine.static.campus_flow import SIZING_REASON, UNIT_RATINGS
+from gridspine.static.branch_years import differs
 from gridspine.static.campus_sc import NOT_CLOSED, SHARE_UNKNOWN
-from gridspine.static.switches import hours_without_result, named, never_supplied, position_text, unjudged
+from gridspine.static.switches import (at_connection_point, hours_without_result, named, never_supplied, nothing_drawn,
+                                       position_text, switched_over, unjudged)
 from gridspine.templates.grid_codes import band_for, q_band_at
 
 EQUIPMENT_CLAUSE = "equipment rating (not a grid-code clause)"
@@ -326,15 +328,17 @@ def _unknown(check, unit, clause, source, detail):
 
 
 class Supply(NamedTuple):
-    """What a study of a campus with switches adds to its tables. ``cases`` is
+    """What a study of a campus with switches, or with a branch that a studied
+    period does not have, adds to its tables. ``cases`` is
     one ``(period, hour, case, HourFlow)`` per case of the load flow,
     ``at_pcc`` the buses that are at the connection point
     (``static/switches.at_connection_point``): not judged inside the campus,
     ``over`` the transformers whose boards a switch can put on another one
-    (``static/switches.switched_over``)."""
+    (``static/switches.switched_over``), ``switches`` whether there are any."""
     cases: list
     at_pcc: frozenset = frozenset()
     over: tuple = ()
+    switches: bool = True
 
     def cut(self):
         """The cases that have units with power on buses without supply."""
@@ -343,6 +347,26 @@ class Supply(NamedTuple):
     def never(self, names, here):
         """Those of ``names`` that ``here(flow)`` holds in every case that converged."""
         return sorted(n for n in names if all(n in here(f) for *_, f in self.cases if f.converged))
+
+    def idle_in(self) -> list:
+        """``[(period, buses)]`` without supply in every solved case of a period, and with supply in another."""
+        solved = {}
+        for period, _, _, f in self.cases:
+            if f.converged:
+                solved.setdefault(period, []).append(set(f.not_supplied))
+        idle = {p: set.intersection(*seen) for p, seen in solved.items()}
+        always = set.intersection(*idle.values()) if idle else set()
+        return [(p, sorted(b - always)) for p, b in sorted(idle.items()) if b - always]
+
+
+def supply_of(campus, flows):
+    """The :class:`Supply` of ``flows`` = ``{(period, hour): solve_cases(...)}``, or None for a campus without
+    switches whose branches all stand in every studied period."""
+    switches = bool(campus.switches)
+    if not switches and not differs(campus, {p for p, _ in flows}):
+        return None
+    return Supply([(*key, case, f) for key, cases in flows.items() for case, f in cases.items()],
+                  at_connection_point(campus), tuple(switched_over(campus)) if switches else (), switches)
 
 
 def _not_supplied(rows, supply, trafo):
@@ -359,6 +383,10 @@ def _not_supplied(rows, supply, trafo):
         for r in rows:
             if r["check"] == "campus_voltage":
                 _hold_back(r, never_supplied("bus", buses))
+    for period, idle in supply.idle_in():
+        for r in rows:
+            if r["check"] == "campus_voltage":
+                r["detail"] = "; ".join(filter(None, (r["detail"], nothing_drawn(period, idle))))
     if len(trafo):
         tested = set(trafo.loc[trafo["loading_pct"].notna(), "trafo"])
         idle = sorted(set(trafo["trafo"]) - tested)
@@ -779,7 +807,8 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     passes. ``attrs["failing"]`` of the result is ``{check: its failing hours}``, and ``attrs["worst"]`` the same with
     the worst hours of the checks that weigh Q against P, which are at no end of either.
 
-    ``supply`` (:class:`Supply`) is given for a campus with switches, and only then are there rows on its switches.
+    ``supply`` (:class:`Supply`) is given for a campus with switches, and only then are there rows on its switches,
+    or for one with a branch that a studied period does not have.
     ``switch_faults`` are the ``switches`` of ``campus_sc.position_fault_levels``
     with their ``period``; ``short_circuit`` then holds its ``buses``.
     A sizing table of such a campus without ``supply`` is refused: nothing would
@@ -787,7 +816,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     on with rows that are not judged when no hour has a solution; else such a
     study is refused (``require_solved``)."""
     if supply is None and SIZING_REASON in sizing:
-        raise ContractError("campus_compliance: this campus has switches, so it needs supply")
+        raise ContractError("campus_compliance: this campus has switches, so it needs supply; one with build years too")
     cut = tuple(c[:3] for c in supply.cut()) if supply else ()
     if pcc is not None and "converged" in pcc and not trial:
         require_solved(pcc, cut)
@@ -883,7 +912,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
         for r in rows[-2:]:
             if r["clause"]:
                 r["clause"] += OPEN_TIE_CLAUSE
-    if supply is not None:
+    if supply is not None and supply.switches:
         rows.append(_switch_row(supply, measures))
         if switch_faults is not None:
             rows.append(_switch_fault_row(switch_faults))

@@ -366,9 +366,14 @@ def nearest_order(h_r: float, spectrum_orders=(), h_max: float = H_MAX, demo: bo
     return best, " and ".join(sets)
 
 
+#: The verdict of a resonance that keeps its distance, and of one that does so on a network that is not
+#: the project's in every period (``branch_years.no_year``).
+CLEAR, NOT_JUDGED = "clear", "not_judged"
+
+
 def judge(margin_h: float, limit_h: float) -> str:
     """``flag`` when the resonance is closer than ``limit_h`` to an order that counts, else ``clear``."""
-    return "clear" if margin_h >= limit_h - TOLERANCE else "flag"
+    return CLEAR if margin_h >= limit_h - TOLERANCE else "flag"
 
 
 def envelope(scan: pd.DataFrame, f0: float, h_max: float = H_MAX) -> pd.DataFrame:
@@ -448,10 +453,28 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
                      resonance=pd.DataFrame(res, columns=list(RESONANCE_COLUMNS)), notes=notes)
 
 
+def merge_states(studies: list, f0: float, h_max: float = H_MAX) -> ScanStudy:
+    """One study from ``[(state of the network, its ScanStudy)]``: the state stands in front of each row's
+    capacitor state, and the envelope holds every state."""
+    if len(studies) == 1 and not studies[0][0]:
+        return studies[0][1]
+
+    def named(df, text):
+        caps = df["cap_state"].astype(str)
+        return df.assign(cap_state=(f"{text};" + caps).where(caps != "none", text))
+
+    notes = list(dict.fromkeys(x for _, s in studies for x in s.notes))
+    scan = pd.concat([named(s.scan, t) for t, s in studies], ignore_index=True)
+    env = envelope(scan, f0, h_max)
+    env["note"], env["label"] = "; ".join(notes), LABEL
+    return ScanStudy(scan=scan, envelope=env.reindex(columns=list(ENVELOPE_COLUMNS)),
+                     resonance=pd.concat([named(s.resonance, t) for t, s in studies], ignore_index=True), notes=notes)
+
+
 def campus_cases(campus) -> tuple[int, dict, list]:
     """``(PoC bus index, {case: (s_sc_mva, rx)}, notes)`` of a built campus: max and min from its
     grid, normal from the optional ``pcc.sk_normal_mva`` / ``rx_normal`` (not scanned without it)."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     net = campus.net
     eg = _in_service(net.ext_grid)
     if eg.empty:

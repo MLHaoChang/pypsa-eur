@@ -8,9 +8,11 @@ import math
 import pandapower.topology as top
 import pandas as pd
 
+from gridspine.schema.campus import P_TOL_MW
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import CLOSED, OPEN, contacts, interlocks_hold
 from gridspine.static import series_caps as SC
+from gridspine.static.branch_years import named, years_text
 
 
 def joined(net) -> dict:
@@ -47,14 +49,6 @@ def dead_buses(net) -> set:
     return {int(b) for b in top.unsupplied_buses(net)}
 
 
-def named(names, most=5) -> str:
-    """``“A”, “B” and “C”``; beyond ``most`` names, how many more there are."""
-    shown = [f"“{n}”" for n in names[:most]]
-    if len(names) > most:
-        return f"{', '.join(shown)} and {len(names) - most} more"
-    return " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
-
-
 def never_supplied(kind, names) -> str:
     """
     Why the ``names`` (each a ``kind``: bus or transformer) are not judged:
@@ -64,6 +58,15 @@ def never_supplied(kind, names) -> str:
     ending = ("es" if kind == "bus" else "s") if many else ""
     have = "have" if many else "has"
     return f"Not judged: {kind}{ending} {named(names)} {have} no supply in any hour."
+
+
+def nothing_drawn(period, buses) -> str:
+    """What a period says of its ``buses`` without supply, where no unit draws or feeds in."""
+    many = len(buses) > 1
+    return (
+        f"in {period} nothing to judge at bus{'es' if many else ''} {named(buses)}: "
+        "no supply, and nothing draws there"
+    )
 
 
 def hours_without_result(count, total, first, why) -> str:
@@ -78,12 +81,25 @@ def hours_without_result(count, total, first, why) -> str:
     )
 
 
-def no_supply(net, tol_mw) -> str:
+def _absent_beside(net, dead, absent) -> list:
+    """The branches among ``absent`` with an end on a ``dead`` bus, each with its years."""
+    ends = (("trafo", "hv_bus", "lv_bus"), ("line", "from_bus", "to_bus"))
+    beside = {
+        str(name)
+        for table, a, b in ends
+        for name, x, y in zip(net[table]["name"], net[table][a], net[table][b])
+        if str(name) in absent and {int(x), int(y)} & dead
+    }
+    return [f"{b} ({years_text(absent[b])})" for b in sorted(beside)]
+
+
+def no_supply(net, tol_mw, absent=None) -> str:
     """
     Why the hour on ``net`` has no result, or "": units with power (above
     ``tol_mw``) stand on buses without supply. Names the buses, the units and
     the open switches beside them. A load that draws nothing in this hour has
-    no power in this hour only.
+    no power in this hour only. ``absent`` (``branch_years.not_there``) are the
+    branches the period leaves out; those beside the buses are named.
     """
     dead = dead_buses(net)
     if not dead:
@@ -108,7 +124,28 @@ def no_supply(net, tol_mw) -> str:
         f"{'have' if len(units) > 1 else 'has'} no way to the grid connection "
         "through closed switches."
     )
-    return f"{text} Open: {named(opened)}." if opened else text
+    if opened:
+        text = f"{text} Open: {named(opened)}."
+    missing = _absent_beside(net, dead, absent or {})
+    return (
+        f"{text} Not in service in this period: {named(missing)}." if missing else text
+    )
+
+
+def standing(campus, rows):
+    """
+    ``rows`` (``unit_id``, ``p_mw``, ``status``) with the idle units on a bus
+    that the campus's period leaves without supply out of service: they are
+    not joined to the others. One with power stays, so that the calculation
+    says it has no supply.
+    """
+    if campus.period is None:
+        return rows
+    bus = campus.net.bus["name"].astype(str)
+    dead = set(bus[bus.index.isin(dead_buses(campus.net))])
+    apart = set(campus.units.index[campus.units["bus"].isin(dead)])
+    idle = rows["unit_id"].isin(apart) & (rows["p_mw"].abs() <= P_TOL_MW)
+    return rows.assign(status=rows["status"].where(~idle, 0)) if idle.any() else rows
 
 
 #: Every pandapower table whose power a bus of a campus net can carry:

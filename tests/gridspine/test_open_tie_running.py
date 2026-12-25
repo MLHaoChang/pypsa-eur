@@ -594,6 +594,16 @@ def test_a_rerun_at_another_current_limit_neither_asks_for_advice_nor_refuses_it
     assert not base(st)["ok"].map(F.failed).any() and st.keep_running.empty
 
 
+def test_the_advice_is_the_same_where_the_branches_have_build_years():
+    """The study puts the campus into the hour's period, and the search for advice needs it there too."""
+    plain, years = spec_(), spec_()
+    years["campus"]["transformers"]["TR2"]["build_year"] = t(HOUR[0])
+    _, want = study(plain, alone())
+    _, got = study(years, alone())
+    assert got.keep_running["unit"].tolist() == ["GEN1"]
+    assert got.keep_running.equals(want.keep_running)
+
+
 def test_a_genset_the_others_cannot_make_room_for_is_not_advised():
     # GEN1's minimum load of 3 MW is more than the whole load
     _, st = study(spec_(blocks=40.0), rows_(load=2.0, pv=0.0, bess=2.0))

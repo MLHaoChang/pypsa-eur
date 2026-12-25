@@ -39,6 +39,8 @@ from gridspine.schema.switches import refuse_built
 from gridspine.static import island_flow as IF
 from gridspine.static import island_sc as SC
 from gridspine.static import island_sc_seq as SEQ
+from gridspine.static.branch_years import at_period
+from gridspine.static.switches import standing
 from gridspine.static.frequency import NOT_JUDGED, RUNNING_RULE, _running_campus, _running_shares, built, cold_gensets
 
 CASES = ("islanding", "steady")
@@ -296,6 +298,16 @@ def _two_values(rows, unclear, current, pickup, sees) -> list:
     return out
 
 
+def hold_back(study: IslandStatic, periods, why) -> IslandStatic:
+    """``study`` with every relay that sees its fault in ``periods`` not judged, because of ``why``: the network of
+    these periods is not known (``branch_years.no_year``). One that is blind stays blind."""
+    def held(df, sees):
+        hit = df["period"].isin(periods) & (df["verdict"] == sees)
+        return df.assign(verdict=df["verdict"].mask(hit, NOT_JUDGED), detail=df["detail"].mask(hit, why))
+
+    return dataclasses.replace(study, relays=held(study.relays, SC.SEES), earth_relays=held(study.earth_relays, SEQ.SEES_E))
+
+
 def not_judged_relay_hours(study: IslandStatic) -> list:
     """The relays not judged, by hour and case."""
     return sorted([list(x) for df in (study.relays, study.earth_relays)
@@ -306,7 +318,7 @@ def island_static_study(campus, hourly, hours, island_unit_hourly=None, unclear=
     """I4, I5 and I5b at ``hours``, ``[(period, hour)]``, from the campus
     hourly table and, when given, I3a's per-unit table (validated).
     ``unclear``: the relay requirements with two values (``_two_values``)."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)
     from gridspine.schema.island import validate_island_unit_hourly
 
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
@@ -314,10 +326,11 @@ def island_static_study(campus, hourly, hours, island_unit_hourly=None, unclear=
     kept: dict = {}
     for period, hour in hours:
         sel = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
-        rows = sel[["unit_id", "p_mw", "status"]].reset_index(drop=True)
+        here = at_period(campus, int(period))
+        rows = standing(here, sel[["unit_id", "p_mw", "status"]].reset_index(drop=True))
         urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
         key = {"period": int(period), "hour": int(hour)}
-        for name, part in island_static_hour(campus, rows, urows, key, kept).items():
+        for name, part in island_static_hour(here, rows, urows, key, kept).items():
             acc[name] += part
     if unclear:
         acc["relays"] = _two_values(acc["relays"], unclear, "relay_ka", "pickup_ka", SC.SEES)

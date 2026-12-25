@@ -510,6 +510,8 @@ export interface CampusResults {
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]
+  /** Where the campus file and the project have a transformer or cable in different periods, one sentence each. */
+  branch_years?: string[]
   /** The checks again at other load power factors (LOAD-PF-1); null for a run from before they were a stage. */
   load_pf?: LoadPfResults | null
   /** The harmonic impedance scan from the PCC (DC-SURFACE-1); null for a run from before it was a stage. */
@@ -650,8 +652,9 @@ export interface HarmonicResonance {
   order_set: string
   margin_h: number
   limit_h: number
-  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts. */
-  verdict: 'clear' | 'flag'
+  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts. `not_judged`
+   *  instead of `clear` while the study has a branch in a period the project has not; the note says why. */
+  verdict: 'clear' | 'flag' | 'not_judged'
   assumed: boolean
   note: string | null
 }

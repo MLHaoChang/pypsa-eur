@@ -222,7 +222,7 @@ def is_reciprocating(block) -> bool:
 
 def screen(campus) -> list:
     """A ``Screen`` for every reciprocating genset of ``campus`` with island data."""
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)  # reads the gensets only
     from gridspine.static import frequency as F
 
     f0, out = float(campus.net.f_hz), []
@@ -267,7 +267,7 @@ def frequency_notes(campus, f_min_hz) -> list:
     is not stable enough, and one that goes below ``f_min_hz`` with it while the check stays above
     (None: the project states two values for it, so nothing is held to it).
     """
-    refuse_built(campus)
+    refuse_built(campus, all_periods=True)  # reads the gensets only
     f0, out = float(campus.net.f_hz), []
     for s in screen(campus):
         if not s.fits:

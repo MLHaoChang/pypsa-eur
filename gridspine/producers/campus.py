@@ -94,7 +94,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
+from gridspine.ingest.campus import BUILD_YEAR, LIFETIME, LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.frequency import kept_note, network_frequency
 from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, stated_demands
 from gridspine.schema.campus import (
@@ -111,6 +111,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import ffr_sizing, preset_block, validate_unit_island
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.sources import ASSUMED, CALCULATED, PROJECT, RESULT
+from gridspine.static.branch_years import LINKS_WAY_ON, in_service, named, years_text
 from gridspine.static.campus_sc import default_lv_rating
 
 #: Power factor a transformer is sized at, from the MW the expansion chose.
@@ -655,6 +656,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, s
     (owner C4)."""
     kv = float(n.buses.at[tree.mv, "v_nom"])
     mv_id = bus_ids[tree.mv]
+    years = _years(n, n.links, tree.feeder)               # the unit tree stands while the feeder it replaces does
     bus_taken = set(bus_ids.values())
     peaks = {}
     for src, lname in tree.loads.items():
@@ -674,7 +676,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, s
         spec.setdefault("cables", {})[_claim(f"{u_}_FDR", taken, "the feeder")] = {
             "from_bus": mv_id, "to_bus": ub, "length_km": _t(layout["feeder_km"]),
             "r_ohm_per_km": _t(FEEDER_R), "x_ohm_per_km": _t(FEEDER_X), "c_nf_per_km": _t(FEEDER_C),
-            "max_i_ka": _t(group / (math.sqrt(3) * kv), CALCULATED)}
+            "max_i_ka": _t(group / (math.sqrt(3) * kv), CALCULATED), **years}
         for cls, c in classes.items():
             tag = LAYOUT_CLASS_TAG[cls]
             _, vkr = _trafo_class(c["mva"])
@@ -687,7 +689,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, s
                 spec["transformers"][_claim(f"{lb}_T", taken, "the transformer")] = {
                     "hv_bus": ub, "lv_bus": lb, "sn_mva": _t(c["mva"]), "vn_hv_kv": _t(kv),
                     "vn_lv_kv": _t(c["lv_kv"]), "vk_percent": _t(c["z_pct"]), "vkr_percent": _t(vkr),
-                    "pfe_kw": _t(PFE_KW_PER_MVA * c["mva"]), "i0_percent": _t(I0_PERCENT)}
+                    "pfe_kw": _t(PFE_KW_PER_MVA * c["mva"]), "i0_percent": _t(I0_PERCENT), **years}
                 stem = f"{u_}{tag}{k}"
                 for src, frac in c["loads"].items():
                     share = frac / c["count"]
@@ -1092,6 +1094,117 @@ def _source_unit(links, lname, bus, p, carrier_in):
     return u
 
 
+def _years(n, table, *names) -> dict:
+    """``build_year`` and ``lifetime`` of the ``links`` or ``lines`` rows ``names`` as one branch's fields, {} for a
+    project of one period. One without a build year stands from the first period, 0 in the file; its life counts from
+    there. Of several rows (the links of one connection) from the first one's start to the last one's end."""
+    if not isinstance(n.snapshots, pd.MultiIndex):
+        return {}
+    spans = []
+    for name in names:
+        build, life = (float(table.at[name, c]) if c in table.columns else d
+                       for c, d in (("build_year", 0.0), ("lifetime", math.inf)))
+        if not build > 0:
+            build = min(int(p) for p in n.investment_periods) if math.isfinite(life) else 0
+        spans.append((build, build + life if math.isfinite(life) and life > 0 else math.inf))
+    build, end = min(b for b, _ in spans), max(e for _, e in spans)
+    out = {"build_year": {"value": int(build), "source": PROJECT}}
+    if math.isfinite(end):
+        out["lifetime"] = _t(end - build, PROJECT)
+    return out
+
+
+def branch_year_differences(n, campus) -> dict:
+    """Where the campus file ``campus`` and the project ``n`` have a transformer or cable in different periods:
+    ``{"later": {branch: [periods]}, "notes": [text]}``, {} where there is none. ``later``: the file gives no
+    build year, so the study has the branch in every period, the project not in these. A file that states
+    years counts, and a note says what the project has. One note for each of the two cases. ``unused``: the
+    branches with years in the file of a project without investment periods, where PyPSA reads none either.
+    ``partly_there``, only where there is one: ``{branch: [periods]}`` of a connection of several links whose rating
+    counts one that does not stand in these periods.
+
+    A campus file with the expanded unit tree names no branch of the project, so nothing is compared there. That
+    tree has one feeder only, so no unit can draw or give power behind it before it is built."""
+    c, periods = campus["campus"], _periods(n)
+    if not isinstance(n.snapshots, pd.MultiIndex):
+        unused = [str(name) for block in ("transformers", "cables") for name, spec in (c.get(block) or {}).items()
+                  if BUILD_YEAR in spec or LIFETIME in spec]
+        return {"later": {}, "unused": unused, "notes": [
+            f"The campus file gives a build year or a lifetime for {named(unused)}. This project has no investment "
+            "periods, so the study does not use them and counts every transformer and cable."]} if unused else {}
+    later, partly, missing, other = {}, {}, [], []
+    for block in ("transformers", "cables"):
+        for name, spec in (c.get(block) or {}).items():
+            links = links_of(spec)
+            table = next((t for t in (n.links, n.lines) if links and set(links) <= set(t.index)), None)
+            stated = {} if table is None else _years(n, table, *links)
+            if not stated:
+                continue
+            here, there = _year_pair(spec), _year_pair(stated)
+            if len(links) > 1:
+                short = _links_missing(n, table, links, [p for p, _ in periods if in_service(here, p)])
+                if short:
+                    partly[name] = short
+            differ = [p for p, _ in periods if in_service(here, p) != in_service(there, p)]
+            if not differ:
+                continue
+            if BUILD_YEAR in spec:
+                other.append((name, f"{years_text(here)} in the campus file, {years_text(there)} in the project"))
+            else:
+                later[name] = differ
+                missing.append((name, years_text(there)))
+    notes = []
+    if missing:
+        one = len(missing) == 1
+        it = "it" if one else "them"
+        notes.append(f"In service in some periods only in the project: {_first(missing)}. The campus file gives {it} no "
+                     f"build year, so the study counts {it} in every period. Until "
+                     f"{'its build year is' if one else 'their build years are'} in the campus file, no check that "
+                     f"covers {_years_list(later)} reads as passed. Enter {'the year' if one else 'the years'} there and run the study again.")
+    if other:
+        notes.append(f"In service in other periods in the campus file than in the project: {_first(other)}. The study "
+                     "follows the campus file.")
+    if partly:
+        one = len(partly) == 1
+        notes.append(f"{'The connection' if one else 'The connections'} {named(list(partly))} {'stands' if one else 'stand'} "
+                     f"for several links, and not all of them are in service in {_years_list(partly)}. The study counts the "
+                     f"rating of all of them, so no check that covers {_years_list(partly)} reads as passed. {LINKS_WAY_ON}")
+    return {"later": later, **({"partly_there": partly} if partly else {}), "notes": notes} if notes else {}
+
+
+def _links_missing(n, links, names, periods) -> list:
+    """The ``periods`` in which the links ``names`` that stand carry less than all of them do."""
+    names = [x for x in names if not _switched_off(links, x) and _rating(links, x) > P_TOL_MW]
+    years = {x: _year_pair(_years(n, links, x)) for x in names}
+    if len(set(years.values())) < 2:
+        return []
+    there = {p: [x for x in names if in_service(years[x], p)] for p in periods}
+    whole = _connection_rating(n, names)
+    return [p for p, some in there.items() if not some or _connection_rating(n, some) < whole - P_TOL_MW]
+
+
+def _years_list(later) -> str:
+    """The periods of ``later`` as ``2030 and 2035``."""
+    years = [str(p) for p in sorted({p for ps in later.values() for p in ps})]
+    return " and ".join(filter(None, (", ".join(years[:-1]), years[-1])))
+
+
+def _first(pairs, most=5) -> str:
+    """The first ``most`` names of ``pairs`` ``(name, its years)``, those with the same years together, and how many
+    more there are."""
+    same = {}
+    for name, years in pairs[:most]:
+        same.setdefault(years, []).append(name)
+    shown = "; ".join(f"{named(names)} ({years})" for years, names in same.items())
+    return shown + (f" and {len(pairs) - most} more" if len(pairs) > most else "")
+
+
+def _year_pair(spec) -> tuple:
+    """``(build year, years of life or inf)`` of a branch of the campus file; one without a build year always stands."""
+    build, life = spec.get(BUILD_YEAR), spec.get(LIFETIME)
+    return (0 if build is None else build["value"]), (math.inf if life is None else life["value"])
+
+
 def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     """The campus description for a solved hub network ``n`` (see the module
     docstring for what becomes what). ``island`` is the hub sidecar as
@@ -1189,18 +1302,18 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             skipped.append(f"link {lname}: not drafted at its port {', '.join(extra)}")
         if in0 and in1:
             kv0, kv1 = float(buses.at[b0, "v_nom"]), float(buses.at[b1, "v_nom"])
-            stands_for = {"pypsa_name": lname}
+            stands_for, built = {"pypsa_name": lname}, [lname]
             members = [x for x in groups.get(lname, ()) if not _switched_off(links, x) and _rating(links, x) > P_TOL_MW]
             if len(members) > 1:
                 drafted.update(members)
-                p, stands_for = _connection_rating(n, members), {"pypsa_names": members}
+                p, stands_for, built = _connection_rating(n, members), {"pypsa_names": members}, members
             (eid,) = ids([_connection_of(links, lname) if len(members) > 1 else lname])
             if kv0 == kv1:
                 i_ka = p / SIZING_PF / (math.sqrt(3) * kv0)
                 spec["cables"][eid] = {"from_bus": bus_ids[b0], "to_bus": bus_ids[b1], **stands_for,
                                        "length_km": _t(TIE_KM), "r_ohm_per_km": _t(TIE_R),
                                        "x_ohm_per_km": _t(TIE_X), "c_nf_per_km": _t(TIE_C),
-                                       "max_i_ka": _t(i_ka, CALCULATED)}
+                                       "max_i_ka": _t(i_ka, CALCULATED), **_years(n, links, *built)}
                 continue
             hv, lv = (b0, b1) if kv0 > kv1 else (b1, b0)
             sn = _standard_mva(p / SIZING_PF)
@@ -1210,6 +1323,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
                 "sn_mva": _t(sn, CALCULATED), "vn_hv_kv": _t(max(kv0, kv1)), "vn_lv_kv": _t(min(kv0, kv1)),
                 "vk_percent": _t(vk), "vkr_percent": _t(vkr),
                 "pfe_kw": _t(PFE_KW_PER_MVA * sn), "i0_percent": _t(I0_PERCENT),
+                **_years(n, links, *built),
             }
         elif in0:
             (eid,) = ids([lname])
@@ -1248,6 +1362,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             "x_ohm_per_km": _t(float(ln.at[lname, "x"]) / length, per_km("x")),
             "c_nf_per_km": _t(float(ln.at[lname, "b"]) / (2 * math.pi * f0) / length * 1e9, per_km("b")),
             "max_i_ka": _t(s_nom / (math.sqrt(3) * kv), _sized(ln, lname, col="s_nom")),
+            **_years(n, ln, lname),
         }
 
     gens = n.generators

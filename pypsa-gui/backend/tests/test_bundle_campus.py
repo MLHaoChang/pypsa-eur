@@ -23,6 +23,7 @@ CAMPUS_FILES = {
     "campus_electrical/run/campus_cost.csv": "period,capex_eur\n2030,1\n",
     "campus_electrical/run/campus_compliance_invested.csv": "check,status_with_measures\npcc_reactive,pass\n",
     "campus_electrical/run/campus_invest_scope.json": '{"pcc_switchgear": "campus"}',
+    "campus_electrical/run/campus_branch_years.json": '{"later": {"T2": [2030]}}',
     "campus_electrical/island_study.json": '{"cost_of_seamless": 1000.0}',
     "campus_electrical/grid_code.json": '{"profile": "sagc_assumed"}',
     "campus_electrical/background/measurement.csv": "order,u_h_pct_p95\n5,1.0\n",
@@ -68,7 +69,8 @@ def test_the_tuple_names_the_services_files():
     assert f"{campus_dir}/{ce.CAMPUS_FILE}" in _BUNDLE_CAMPUS_FILES
     assert f"{campus_dir}/{ce.LIBRARY_FILE}" in _BUNDLE_CAMPUS_FILES
     assert f"{campus_dir}/run/{ce.USED_LIBRARY_FILE}" in _BUNDLE_CAMPUS_FILES
-    for const in (ce.cs.INVESTMENT_CSV, ce.cs.COST_CSV, ce.cs.COMPLIANCE_INVESTED_CSV, ce.cs.INVEST_SCOPE_JSON):
+    for const in (ce.cs.INVESTMENT_CSV, ce.cs.COST_CSV, ce.cs.COMPLIANCE_INVESTED_CSV, ce.cs.INVEST_SCOPE_JSON,
+                  ce.cs.BRANCH_YEARS_JSON):
         assert f"{campus_dir}/run/{const}" in _BUNDLE_CAMPUS_FILES, const
     assert f"{campus_dir}/{ce.ISLAND_STUDY_FILE}" in _BUNDLE_CAMPUS_FILES
     assert f"{campus_dir}/{ce.grid_code_setting.GRID_CODE_FILE}" in _BUNDLE_CAMPUS_FILES
