@@ -556,16 +556,17 @@ export function baselineCaveats(report: InvestmentCaseReportPayload): string[] {
   return BASELINE_CAVEATS.filter(([f]) => has(f)).map(([, text]) => text)
 }
 
-/** `built_without_owner:<asset>:<currency>:<purchase cost>`; an asset name may contain ':'. */
-const WITHOUT_OWNER = 'built_without_owner:'
-const WITHOUT_OWNER_PARTS = /^built_without_owner:(.*):([^:]*):([^:]*)$/
+/** `built_without_owner:<asset>:<currency>:<purchase cost>`; an asset name may contain ':'. With `_total` the case
+ *  compares with no site, so the savings are not on two sides. */
+const WITHOUT_OWNER_KEYS = ['built_without_owner', 'built_without_owner_total']
+const WITHOUT_OWNER = /^built_without_owner(_total)?:(.*):([^:]*):([^:]*)$/
 
 /** The built assets no owner entry names, whose purchase cost the case leaves out, in one sentence; null when there is
  *  none. The workbooks, the Word report and the assistant say the same (backend services/finance/without_owner.py;
  *  `builtWithoutOwner.json` pins both). */
 export function withoutOwnerWords(flags: unknown): string | null {
-  const items = [...new Set(Array.isArray(flags) ? flags as string[] : [])].map(f => WITHOUT_OWNER_PARTS.exec(f)).filter(m => m !== null)
-    .map(([, asset, currency, cost]) => ({ name: `“${assetLabel(asset)}”`, cost: cost ? money(Number(cost), currency) : null }))
+  const items = [...new Set(Array.isArray(flags) ? flags as string[] : [])].map(f => WITHOUT_OWNER.exec(f)).filter(m => m !== null)
+    .map(([, total, asset, currency, cost]) => ({ total, name: `“${assetLabel(asset)}”`, cost: cost ? money(Number(cost), currency) : null }))
   if (items.length === 0) return null
   const [{ name, cost }] = items
   const many = items.length > 1, its = many ? 'their' : 'its'
@@ -574,8 +575,9 @@ export function withoutOwnerWords(flags: unknown): string | null {
       + 'This investment case leaves out their purchase costs.'
     : cost ? `${name} is built but has no owner set. This investment case leaves out its purchase cost of ${cost}.`
       : `${name} is built but has no owner set and no purchase cost entered. This investment case leaves out what it cost to buy.`
-  return `${built} The project and equity NPV and IRR also leave out what ${many ? 'they save or earn' : 'it saves or earns'}, `
-    + `so they can be too low or too high. Choose ${its} owner in Commercial & parties, under Parties, Asset owners, `
+  const both = items.some(i => i.total) ? '' : ` The project and equity NPV and IRR also leave out what ${many ? 'they save or earn'
+    : 'it saves or earns'}, so they can be too low or too high.`
+  return `${built}${both} Choose ${its} owner in Commercial & parties, under Parties, Asset owners, `
     + `then check ${its} start date (COD) and degradation in the finance inputs.`
 }
 
@@ -1114,7 +1116,7 @@ function decliningBalanceWords(names: string[]): string {
 export const PROJECT_FLAG_KEYS: ReadonlySet<string> = new Set([
   ...Object.keys(PROJECT_FLAG_WORDS), ...BASELINE_CAVEATS.map(([code]) => code),
   LIFE_ENDS.slice(0, -1), NOT_REPLACED.slice(0, -1), AFTER_HORIZON.slice(0, -1), LIFETIME_UNKNOWN.slice(0, -1),
-  WITHOUT_OWNER.slice(0, -1),
+  ...WITHOUT_OWNER_KEYS,
 ])
 
 /** A no-load plant's `no_load_basis` -> the flag it states (backend baseline_text.NO_LOAD_BASIS). */
@@ -1223,7 +1225,7 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
     const colon = f.indexOf(':')
     const key = colon < 0 ? f : f.slice(0, colon)
     // Headline caveats and Counterfactual are both rendered in this report.
-    if (f.startsWith(WITHOUT_OWNER) || BASELINE_CAVEATS.some(([code]) => code === key)) return []
+    if (WITHOUT_OWNER_KEYS.includes(key) || BASELINE_CAVEATS.some(([code]) => code === key)) return []
     const words = PROJECT_FLAG_WORDS[key]
     return [line(words ? words(colon < 0 ? '' : f.slice(colon + 1)) : UNDESCRIBED_FLAG, f)]
   })

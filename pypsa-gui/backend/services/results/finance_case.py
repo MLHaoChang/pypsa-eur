@@ -2713,13 +2713,14 @@ def _in_service(n, comp: str, name: str) -> bool:
 
 
 def _without_owner_flags(n, parsed, vf, fin, extras: tuple[ExtraOwnerAsset, ...],
-                         discount_rate: float | None) -> list[str]:
+                         discount_rate: float | None, *, compared: bool) -> list[str]:
     """A `without_owner_flag` per asset of `_built_without_owner`. An element a study's extra asset stands for is in
     the case under that asset."""
     counted = {el for e in extras for name in e.stands_for for el in _drawn_from(n, e.kind, name)}
     left_out = [key for key in _built_without_owner(n, parsed, vf) if key not in counted]
     assets, _rates, _flags = _assets(n, left_out, discount_rate=discount_rate)
-    return [without_owner_flag(a.name, fin.currency, a.overnight_cost) for a in assets if a.overnight_cost != 0.0]
+    return [without_owner_flag(a.name, fin.currency, a.overnight_cost, compared=compared)
+            for a in assets if a.overnight_cost != 0.0]
 
 
 def _unowned_entries(n, commercial) -> list[dict]:
@@ -3167,7 +3168,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     _stage_rules(n, periods, info[_key(periods[0])][0], invest_list, dates, extras,
                  extra_dates, cod)
     flags += asset_flags + cod_flags + extra_flags + extra_cod_flags
-    flags += _without_owner_flags(n, parsed, vf, fin, extras, lp_rate)
+    flags += _without_owner_flags(n, parsed, vf, fin, extras, lp_rate,
+                                  compared=same_party(owner, inputs.site_party))
     # P5c: `asset_cod` names every invested asset only when they differ, so an
     # unstaged case keeps its hash. A later extra's fixed O&M starts in its period.
     asset_cod = {**dates, **extra_dates} if len({*dates.values(), *extra_dates.values()}) > 1 \

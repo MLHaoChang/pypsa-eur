@@ -44,6 +44,21 @@
  },
  {
   "flags": [
+   "cod_from_build_year:x",
+   "built_without_owner_total:scgt_new:EUR:11627898",
+   "built_without_owner_total:scgt_new:EUR:11627898"
+  ],
+  "text": "“scgt new” is built but has no owner set. This investment case leaves out its purchase cost of € 12 m. Choose its owner in Commercial & parties, under Parties, Asset owners, then check its start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
+   "built_without_owner_total:scgt_new:EUR:11627898",
+   "built_without_owner_total:pv:EUR:"
+  ],
+  "text": "“scgt new” (€ 12 m) and “pv” (no purchase cost entered) are built but have no owner set. This investment case leaves out their purchase costs. Choose their owner in Commercial & parties, under Parties, Asset owners, then check their start date (COD) and degradation in the finance inputs."
+ },
+ {
+  "flags": [
    "not_built:pv",
    "degradation_default:pv:EUR:5",
    "built_without_owner:pv"

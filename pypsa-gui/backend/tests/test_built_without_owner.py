@@ -14,6 +14,7 @@ import project_templates.eh_templates as T
 from models.flex_archetypes import DataCentreLoadSpec
 from services.finance.without_owner import without_owner_flag, without_owner_words
 from services.results.finance_case import _unowned_entries, owner_assets_digest
+from tests.test_finance_case_adapter import COD
 from tests.test_finance_case_extra_assets import _ext
 from tests.test_finance_case_storage_and_meters import (
     _build,
@@ -267,6 +268,28 @@ def test_an_asset_that_is_not_the_owners_to_buy_is_not_named(reset_backend):
            "asset_ids": ["pv"], "generator_owner": "site", "counterparty": "Solar BV"}  # fmt: skip
     for own in ({**ppa, "seller": "site", "buyer": "Solar BV"}, cfd):
         assert _unowned_entries(n, {**theirs, "contracts": [own]}) == named
+
+
+@pytest.mark.live_solve
+def test_a_case_that_compares_with_no_site_says_only_the_cost(reset_backend):
+    """A developer's case is its total cash, so the savings do not stand on two sides."""
+    import routers.results as R
+    from services.results.finance_case import build_finance_case
+
+    n = _site()
+    vf = _single_owner(n)
+    dev = {"id": "developer", "name": "Dev", "role": "developer"}
+    vf["participants"] = [*vf["participants"], dev]
+    vf["asset_owners"] = [
+        {"component": "Generator", "asset_id": "pv", "owner": "developer"}
+    ]
+    n, cfg = _solve(n, _commercial(vf))
+    fin = _fin(cod_by_asset={"pv": COD}, degradation_by_asset={"pv": 0.0})
+    case = build_finance_case(n, cfg, fin, owner="developer", result_df=R._result_df)
+    assert case.counterfactual == ()
+    (flag,) = _said(case)
+    assert flag.startswith("built_without_owner_total:bess:")
+    assert "NPV" not in without_owner_words([flag])
 
 
 @pytest.mark.live_solve
