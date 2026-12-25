@@ -106,6 +106,7 @@ export function outOfDateLines(row: StageRow, label: (s: string) => string): str
   const waiting = [...new Set(row.stale_because.map(waitingOn).filter((x): x is string => x !== null).map(label))]
   const lines: string[] = causes.map(c => `${c[0].toUpperCase()}${c.slice(1)}.`)
   if (waiting.length) lines.push(`Waiting on: ${waiting.join(', ')}.`)
+  if (needsOptimisation(row)) lines.push(`${lines.pop() ?? ''} ${RUN_AGAIN}.`.trim())
   return lines
 }
 
@@ -152,6 +153,12 @@ export function failedWords(reason: string): string {
 
 /** Whether the app has no way yet to mark this stage as done on this project. The study itself may have run. */
 export const untracked = (row: StageRow) => row.status === 'not_run' && !!row.marking && row.marking.where !== 'here'
+
+export const RUN_AGAIN = 'Run the optimisation again'
+
+/** Whether a stage is out of date and only the user's own optimisation brings it up to date. */
+export const needsOptimisation = (row: StageRow) =>
+  row.status === 'out_of_date' && !!row.marking?.by?.includes('optimisation')
 
 /** The rows shown, and the ones behind "N more steps": the untracked ones, while a single step is tracked. */
 export function foldStages(rows: StageRow[]): { shown: StageRow[], folded: StageRow[] } {

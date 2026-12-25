@@ -937,7 +937,8 @@ def _stage_note(row: dict, label: dict[str, str]) -> str:
                                      if c.startswith("upstream:") and not c.endswith(":changed")))
         text = f"Out of date: {causes[0]}." if causes else "Out of date."
         text += "".join(f" {c[0].upper()}{c[1:]}." for c in causes[1:])
-        return text + (f" Waiting on: {', '.join(waiting)}." if waiting else "")
+        text += f" Waiting on: {', '.join(waiting)}." if waiting else ""
+        return text + (f" {marking.RUN_AGAIN}" if marking.needs_optimisation(row) else "")
     if status == "skipped":
         reason = ((row.get("record") or {}).get("reason") or "").strip()
         return f"Skipped: {reason}" if reason else "Skipped."
@@ -961,7 +962,7 @@ def study_stages_payload(chain: dict | None) -> dict | None:
         record = row.get("record") if isinstance(row.get("record"), dict) else {}
         stages.append({
             "stage": row["stage"], "label": row.get("label") or row["stage"],
-            "status": row.get("status"), "state": row.get("state"), "freshness": row.get("freshness"),
+            "status": row.get("status"), "state": row.get("state"), "optimise": marking.needs_optimisation(row), "freshness": row.get("freshness"),
             "ran_at": record.get("ran_at"), "note": _stage_note(row, label),
             "assumed": [{"item": a.get("item"), "value": a.get("value"), "unit": a.get("unit"),
                          "moves_result": bool(a.get("moves_result"))}
@@ -1665,7 +1666,8 @@ def study_recommendations_payload(stages: dict | None, limits: dict | None, ram_
                             + (f". {st['note'].removesuffix('.')}" if st.get("note") else "") + ".")
     ranked = sorted((st for st in stages["stages"] if st["status"] != "done" and st.get("state") != marking.UNTRACKED),
                     key=lambda st: _ACTION_RANK.get(st["status"], len(_ACTION_RANK)))
-    actions = [f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]
+    actions = [marking.RUN_AGAIN if st.get("optimise") else
+               f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]
     actions += [f"Replace the assumed value of {F.fmt_text(a.get('item'))} ({a['stage']}) with a measured or "
                 "entered one." for a in limits["assumed"] if a.get("moves_result")]
     open_items = [f"{g['stage']}: {(g['note'] or 'not established').removesuffix('.')}." for g in limits["gaps"]]

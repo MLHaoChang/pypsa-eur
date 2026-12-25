@@ -67,6 +67,15 @@ describe('StudyChainWorkspace', () => {
     expect(within(more).getAllByTestId('study-chain-untracked')).toHaveLength(1)
   })
 
+  it('offers the optimisation again on an out-of-date inputs card', async () => {
+    const data = chain({ inputs: 'out_of_date' }, { inputs: ['ledger:x'] })
+    data.stages[0].marking = { where: 'here', by: ['optimisation'], line: null }
+    mount(data)
+    expect((await screen.findByTestId('stage-inputs-why')).textContent)
+      .toBe('An assumption it read has changed. Run the optimisation again.')
+    expect(screen.getAllByTestId('stage-inputs-run-again')).toHaveLength(1)
+  })
+
   it('shows every Guided sentence, state, why-line and the single opener', async () => {
     mount(chain({ inputs: 'done', ram: 'out_of_date' }, { ram: ['ledger:x'] }))
     await screen.findByTestId('study-chain-workspace')

@@ -108,6 +108,28 @@ describe('StudyChainStepper', () => {
     expect(screen.getByTestId('stage-ram').textContent).toContain('Not run yet')
   })
 
+  it('sends an out-of-date inputs step to the optimisation, not to the inputs', async () => {
+    const run = vi.fn()
+    const data = first()
+    data.stages[0] = { ...data.stages[0], status: 'out_of_date', state: null,
+      stale_because: ['ledger_new:PUE'], marking: { where: 'here', by: ['optimisation'], line: null } }
+    mount(data)
+    useUIStore.setState({ requestDispatchSolve: run } as never)
+    expect((await screen.findByTestId('stage-inputs-why')).textContent)
+      .toBe('The assumption “PUE” was added after it ran. Run the optimisation again.')
+    const again = screen.getByTestId('stage-inputs-run-again')
+    expect(again.textContent).toBe('Next: Run the optimisation again ›')
+    expect(screen.getByTestId('stage-inputs-inputs').textContent).toBe('Project inputs ›')
+    fireEvent.click(again)
+    expect(run).toHaveBeenCalledTimes(1)
+    cleanup()
+    // A "Three futures" copy marks its own records: its optimisation would not help.
+    data.stages[0].marking = { where: 'here', by: ['scenario_copy'], line: null }
+    mount(data)
+    expect((await screen.findByTestId('stage-inputs-why')).textContent).toBe('The assumption “PUE” was added after it ran.')
+    expect(screen.queryByTestId('stage-inputs-run-again')).toBeNull()
+  })
+
   it('does not call a project without assumptions simply done', async () => {
     const data = first()
     data.stages[0].state = 'Done, nothing to check'

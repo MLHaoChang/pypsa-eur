@@ -160,8 +160,8 @@ export interface StageRow {
   record?: { ran_at?: string | null } | null
   /** What a done stage does and does not say, where its name leaves that open. */
   covers?: string | null
-  /** `where`: whether the app tracks the stage on this project ("here"); `line`: what more there is to say about it. */
-  marking?: { where: string, line: string | null } | null
+  /** `where`: whether the app tracks the stage on this project ("here"), `by`: what marks it; `line`: what more there is to say about it. */
+  marking?: { where: string, by?: string[], line: string | null } | null
   /** The state to read in place of the status, where the status alone would mislead. */
   state?: string | null
 }

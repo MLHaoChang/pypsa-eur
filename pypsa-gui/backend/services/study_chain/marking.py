@@ -72,6 +72,16 @@ def state(row: dict, mark: dict | None) -> str | None:
     return None
 
 
+RUN_AGAIN = "Run the optimisation again."
+
+
+def needs_optimisation(row: dict) -> bool:
+    """Whether the stage is out of date and only the user's own optimisation brings it up to date. ``row`` is one of
+    ``shown``'s."""
+    by = (row.get("marking") or {}).get("by") or []
+    return row.get("status") == R.OUT_OF_DATE and OPTIMISATION in by
+
+
 def covers(row: dict) -> str | None:
     """What a done stage does and does not say, for the page, the chat and the report alike; None where the stage's
     name says it. ``row`` is the stage's row of ``chain_state``."""

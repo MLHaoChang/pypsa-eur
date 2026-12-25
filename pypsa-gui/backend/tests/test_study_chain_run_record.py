@@ -13,7 +13,7 @@ import uuid
 import pandas as pd
 import pytest
 
-from services import project_meta, solver_service, study_chain
+from services import flow_service, project_meta, solver_service, study_chain
 from services.reports import chapters
 from services.solve_queue import solve_queue
 from services.solver_service import SolverConfig
@@ -552,3 +552,26 @@ def test_an_undo_after_the_run_keeps_the_record(case):
     assert case.client.post("/api/network/undo").status_code == 200
     assert case.stage()["record"] == held["record"]
     assert case.stage()["status"] == "done"
+
+
+@pytest.mark.parametrize(
+    "rows", [[{**ROW, "value": 9}], [], [ROW, {**ROW, "item": "B"}]]
+)
+def test_an_out_of_date_step_asks_for_the_optimisation_again(case, rows):
+    """A changed, a removed and an added row alike, in the report and among the open items."""
+    case.run("queue")
+    case.rows(*rows)
+    chain = study_chain.chain_state(case.folder)
+    chain["stages"] = marking.shown(case.folder, chain["stages"])
+    stages = chapters.study_stages_payload(chain)
+    assert stages["stages"][0]["note"].endswith("ran. Run the optimisation again.") or (
+        stages["stages"][0]["note"].endswith("changed. Run the optimisation again.")
+    )
+    limits = chapters.study_limitations_payload(stages)
+    advice = chapters.study_recommendations_payload(stages, limits, [])
+    assert "Run the optimisation again." in json.dumps(advice)
+    assert "Re-run Inputs" not in json.dumps(advice)
+    items = {i["code"]: i for i in flow_service.study_chain_items(case.folder)}
+    assert items["study_chain_inputs"]["message"].endswith(
+        "Run the optimisation again."
+    )
