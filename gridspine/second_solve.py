@@ -3,7 +3,7 @@ Every solve with whole-number decisions is checked by a second one (E1-39).
 
 HiGHS can report a wrong optimum at gap 0 for such a model, or "infeasible" for one that has a plan: its presolve
 is the usual cause (1.14.0: 18 of 10,200 random runs; 1.16.1: 3 of 10,700, each a false "infeasible"; none of these
-runs without presolve: ``scripts/compare_highs_scip.py``). 1.14.0 also has wrong optima without presolve, in two small
+runs without presolve: ``scripts/compare_highs_scip.py``). 1.14.0 also has wrong optima without presolve, in three small
 plants found later, which 1.16.1 gets right (``test_whole_numbers.py``). So the model is solved once more without presolve, in a HiGHS object of its own, from the
 first plan where there is one: that saves time and hides nothing, since the second solve still looks for a cheaper
 plan and gives a lower bound of its own.

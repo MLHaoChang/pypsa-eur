@@ -31,6 +31,9 @@ KNOWN = {
     "three_modules_1066": 1066.0,
     "ramped_modules_88": 88.0,
     "ramped_modules_172": 172.0,
+    # One plan, its assets added in two orders.
+    "quarter_hours_2209a": 2209.10142742,
+    "quarter_hours_2209b": 2209.10142742,
     "random_plant_2030": 2030.0,
     "random_plant_22000": 22000.0,
 }
@@ -72,9 +75,17 @@ def test_no_wrong_answer_gets_through(name, tmp_path):
         assert stopped is not right, seed
 
 
-@pytest.mark.parametrize("name", ["ramped_modules_88", "ramped_modules_172"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ramped_modules_88",
+        "ramped_modules_172",
+        "quarter_hours_2209a",
+        "quarter_hours_2209b",
+    ],
+)
 def test_plants_that_the_old_solver_got_wrong_without_presolve(name, tmp_path):
-    """HiGHS 1.14.0 called 89 and 173 optimal here, with its presolve off."""
+    """HiGHS 1.14.0 called 89, 173 and up to 2,209.91 optimal here, with its presolve off."""
     for seed in range(5):
         h = _loaded(name, seed, tmp_path)
         h.setOptionValue("presolve", "off")

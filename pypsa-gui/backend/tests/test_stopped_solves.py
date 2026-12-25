@@ -132,7 +132,8 @@ def test_a_round_of_the_sizing_loop_says_so_in_its_own_words():
 def test_a_whole_number_run_keeps_the_plan_it_has():
     """Stopped at its first plan: valid, but not proven the cheapest."""
     n = _net(sized=False, committable=True, p_min_pu=0.4, start_up_cost=900.0)
-    options = {"mip_max_improving_sols": 1}
+    # With presolve HiGHS 1.16.1 has the cheapest plan before it searches.
+    options = {"mip_max_improving_sols": 1, "presolve": "off"}
     result, _said = _run(n, solver_options=options, mip_gap=0.0)
     assert result == ("ok", "terminated_by_limit")
     served = n.generators_t.p.sum(axis=1)
