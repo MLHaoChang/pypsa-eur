@@ -45,7 +45,7 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 
 ## Next steps, in order
 
-1. **Landing has stopped after batch 43, as agreed.** Batches 1 to 43 are live.
+1. **Landing has stopped after batch 43, as agreed.** Batches 1 to 43 are live, and the full test of master 4c565684 is green.
 2. Next is batch 44 (branch 88). Batch 44 needs four renewals on #3377, batch 50 a second pass on #3413; both wait for the coordinator or for 28 December, 17:00Z.
 
 A landing may stop the run on master that is still going; the newest one counts (MASTER-RUN-1). Look at its jobs before each landing.
