@@ -127,7 +127,7 @@ def _imported(folder: Path | None) -> list[str]:
             "import"
         ]["names"]
         return [str(x["name"]) for x in names if x.get("component") == "Load"]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError, RecursionError, KeyError, TypeError, AttributeError):
         return []
 
 
