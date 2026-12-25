@@ -457,7 +457,7 @@ def contract_channels(version) -> tuple:
     """The channel names of contract ``version``; an unknown version is refused."""
     if not isinstance(version, str) or version not in CONTRACT_CHANNELS:
         raise ContractError(
-            f"battery contract_version {version!r} is not one of {list(CONTRACT_VERSIONS)}"
+            f"battery contract_version {quoted(version)} is not one of {list(CONTRACT_VERSIONS)}"
         )
     return CONTRACT_CHANNELS[version]
 
@@ -849,8 +849,6 @@ def cases_from_json(text: str) -> tuple:
     if not isinstance(doc, dict):
         raise ContractError("battery JSON is not an object")
     version = doc.get("contract_version")
-    if not isinstance(version, str):
-        raise ContractError(f"battery contract_version {quoted(version)} is not a text")
     if doc.get("channels") != _contract_dict(version):
         raise ContractError("battery channel contract differs from this reader's")
     try:

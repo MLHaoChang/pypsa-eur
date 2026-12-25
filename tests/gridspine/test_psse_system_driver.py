@@ -854,7 +854,7 @@ def test_a_listed_name_that_is_no_plain_file_is_refused(fresh, name):
 
 @pytest.mark.parametrize("version", [["2"], {"2": 1}, 2])
 def test_a_battery_version_that_is_not_text_is_refused(version):
-    with pytest.raises(ContractError, match="contract_version .* is not a text"):
+    with pytest.raises(ContractError, match="contract_version .* is not one of"):
         RB.cases_from_json(json.dumps({"contract_version": version, "cases": []}))
 
 
@@ -873,8 +873,8 @@ def test_a_refusal_never_quotes_a_whole_value(fresh, tmp_path):
             chain_fingerprint=long,
         )
     assert len(str(exc.value)) < 300
-    _edit(fresh, lambda m: m.update(chain_fingerprint=CHAIN, chain_stage=long))
-    with pytest.raises(ContractError, match="chain_stage 'fff") as exc:
+    _edit(fresh, lambda m: m.update(chain_fingerprint=CHAIN, chain_stage=long.upper()))
+    with pytest.raises(ContractError, match="chain_stage 'FFF") as exc:
         read_manifest(fresh)
     assert len(str(exc.value)) < 300
     assert quoted("ab" * 32) == repr("ab" * 32)  # a hash is quoted whole
