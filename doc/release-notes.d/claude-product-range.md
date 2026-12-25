@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The range of a product's delivered share under outages includes losses that no simulated year has shown yet, and holds when the simulation draws on until a goal is decided. This is the third part of the simulation of a product's delivery while machines are out. No page shows a result of it yet.

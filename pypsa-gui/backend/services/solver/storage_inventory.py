@@ -67,7 +67,7 @@ def efficiency(row, col: str) -> float:
     return v if math.isfinite(v) and v > 0.0 else 1.0
 
 
-def _energy_capacity(row) -> float:
+def energy_capacity(row) -> float:
     """`solved_capacity`'s rule on a Store's e_nom columns."""
     from services.adequacy.copt import solved_capacity
     renamed = pd.Series({"p_nom": row.get("e_nom"), "p_nom_opt": row.get("e_nom_opt"),
@@ -125,7 +125,7 @@ def list_storages(n: pypsa.Network) -> list[StorageEntry]:
         out.append(StorageEntry(
             name=str(name), layout=SPLIT, bus=str(crow.get("bus0")), carrier=str(s.get("carrier") or ""),
             power_component="links", power_row=str(ch), p_nom_mw=ac_power(p_ch, p_dis),
-            e_nom_mwh=_energy_capacity(s), eff_store=efficiency(crow, "efficiency"), eff_dispatch=eff_d,
+            e_nom_mwh=energy_capacity(s), eff_store=efficiency(crow, "efficiency"), eff_dispatch=eff_d,
             standing_loss=_loss(s), p_charge_mw=p_ch, p_dispatch_mw=p_dis, charger=str(ch), discharger=str(dis)))
     return out
 
@@ -225,7 +225,7 @@ def state_of_charge(n: pypsa.Network, component: str, name: str) -> EnergyState 
         frame, col, eff = "storage_units_t", "state_of_charge", efficiency(row, "efficiency_dispatch")
     elif component == "Store":
         row = n.stores.loc[name]
-        e_nom, frame, col, eff = _energy_capacity(row), "stores_t", "e", 1.0
+        e_nom, frame, col, eff = energy_capacity(row), "stores_t", "e", 1.0
     else:
         raise ValueError(f"{component} is not a storage component")
     soc = getattr(getattr(n, frame, None), col, None)
