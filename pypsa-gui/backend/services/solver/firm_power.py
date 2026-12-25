@@ -590,7 +590,9 @@ def cost_split(n, cfg) -> dict:
     from services.solver.periodized_costs import periodized_capital_costs
 
     fixed_cost = periodized_capital_costs(n, cfg)
-    opex = n.statistics.opex(groupby=["name"])
+    from services.solver.periodized_costs import statistics_view
+
+    opex = statistics_view(n).statistics.opex(groupby=["name"])
     opex_of = {
         (str(c), str(a)): float(v)
         for (c, a), v in opex.items()

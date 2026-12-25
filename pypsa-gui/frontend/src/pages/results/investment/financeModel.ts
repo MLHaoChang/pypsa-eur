@@ -1012,12 +1012,18 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   generation_not_established: v => `Generation is not established for ${assetLabel(v)}.`,
   monthly_item_months_missing: v => {
     const split = v.lastIndexOf(':')
-    return `The monthly item ${v.slice(0, split)} covers ${v.slice(split + 1)} months; a full-year amount is not established.`
+    return `The monthly item ${v.slice(0, split)} covers ${v.slice(split + 1)} months; a full-year amount is not established. The solve estimates twelve months for monthly charges that apply all year. Turn on "Annualise a partial-year template" to estimate them here too.`
   },
   annualise_monthly_item_not_established: v => `A full-year amount cannot be established for monthly item ${v}.`,
   template_annualised_monthly: v => {
     const split = v.lastIndexOf(':')
-    return `Monthly item ${v.slice(0, split)} is scaled to a full year by a factor of ${v.slice(split + 1)}.`
+    const [item, factors] = [v.slice(0, split), v.slice(split + 1)]
+    if (!factors.includes('=')) return `Monthly item ${item} is scaled to a full year by a factor of ${factors}.`
+    const months = factors.split(',').map(x => {
+      const [month, factor] = x.split('=')
+      return `${new Date(`${month}-15`).toLocaleString('en', { month: 'long' })} counts ${Number(factor) === 0 ? 'less than 0.01' : factor} times`
+    })
+    return `Monthly item ${item} is estimated for a full year from the months covered: ${months.join(', ')}.`
   },
   ledger_conservation_failed: () => 'The cash ledger does not balance.',
   ledger_conservation_not_established: () => 'Whether the cash ledger balances is not established.',

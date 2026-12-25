@@ -620,6 +620,11 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
               ))
             }
           </div>
+          {cost.commercial?.demand_charge_note && (
+            <p className="mt-2 text-[11px] text-muted" data-testid="demand-charge-note">
+              {cost.commercial.demand_charge_note}
+            </p>
+          )}
         </section>
       )}
 
