@@ -12,8 +12,10 @@ import dataclasses
 import numpy as np
 import pytest
 
+from services.adequacy import elcc
 from services.adequacy import mc as M
 from services.adequacy import mc_zonal as Z
+from services.adequacy.battery_relief import BatteryOrderUnknown
 from services.adequacy.copt import CoptUnit
 from services.adequacy.grid_connection import BatteryUse
 
@@ -791,3 +793,89 @@ def test_a_profile_must_cover_every_hour_beside_a_capacity_series_that_does():
     )  # fmt: skip
     with pytest.raises(ValueError, match="profile has shape"):
         M._unit_capacity(unit, 3)
+
+
+# ── E4-60: several batteries, one of them with a control ───────────────────
+
+
+def _several(*stores, **kw):
+    """24 h, "a" of two connections out for 10 h, 130 MW against 120: 10 MW are planned and 60 come from the failure."""
+    load = np.where(np.arange(H) < 10, 130.0, 80.0)
+    return _inputs(TWO, load, stores, **kw)
+
+
+def test_the_hours_depend_on_which_battery_is_the_fullest(states):
+    """Why there is no figure: a 70 MW battery with a control and 100 MW without one. If the one with the control
+    serves the 60 MW and the other the 10, nothing is missing; the simulation has the fullest serve the 10."""
+    states(a=range(10))
+    got = {
+        mwh: _run(_several(_bat("held", 100.0, 1000.0), _bat("ctl", 60.0, mwh, control=_control())))[0][0]
+        for mwh in (900.0, 2000.0)
+    }  # fmt: skip
+    assert got[900.0] == 0.0 and got[2000.0] > 0.0
+
+
+@pytest.mark.parametrize("second", [None, _control(), _control(fails=0.5)])
+def test_several_batteries_with_a_control_get_no_hours(second):
+    inp = _several(_bat("one", control=_control()), _bat("two", control=second))
+    with pytest.raises(BatteryOrderUnknown, match="more than one battery"):
+        M.mc_adequacy(inp, draws=2)
+    grid = Z.ZonalInputs(hub=inp, areas=())
+    with pytest.raises(BatteryOrderUnknown):
+        Z.zonal_mc_adequacy(grid, draws=2)
+    with pytest.raises(BatteryOrderUnknown):
+        elcc.elcc_of_removal(inp, exclude={"b"}, nameplate_mw=60.0, seed=1, draws=2)
+
+
+def test_the_refusal_comes_before_the_first_draw(monkeypatch):
+    monkeypatch.setattr(M, "_simulate_blocks", lambda *a, **k: pytest.fail("drew"))
+    with pytest.raises(BatteryOrderUnknown):
+        M.mc_adequacy(_several(_bat("one", control=_control()), _bat("two")), draws=2)
+
+
+@pytest.mark.parametrize("change", [
+    {"storage": (_bat(control=_control()),)},
+    {"storage": (_bat("one"), _bat("two"))},
+    {"storage": (_bat("one", control=_control()), _bat("unbuilt", mw=0.0))},
+    {"storage": (_bat("one"), _bat("unbuilt", mw=0.0, control=_control()))},
+    {"import_idx": ()},
+    {"connection_unknown": (("no_outage_data", ("a",), ""),)},
+])  # fmt: skip
+def test_where_the_order_makes_no_difference_the_hours_stay(change):
+    """One battery, no control, one not built, off the grid, or a connection that is not known (no control counts)."""
+    inp = dataclasses.replace(
+        _several(_bat("one", control=_control()), _bat("two")), **change
+    )
+    assert M.mc_adequacy(inp, draws=2)["n_samples"] >= 2
+
+
+def test_a_connection_that_never_fails_counts_as_one():
+    inp = _inputs([_unit("g", 60.0)], 100.0, [_bat("one", control=_control()), _bat("two")], imports=(),
+                  import_firm=(("a", np.full(H, 60.0)),))  # fmt: skip
+    with pytest.raises(BatteryOrderUnknown):
+        M.mc_adequacy(inp, draws=2)
+
+
+def test_the_reason_names_the_batteries_and_the_way_out():
+    one = _several(_bat("one", control=_control()), _bat("two"))
+    with pytest.raises(BatteryOrderUnknown) as got:
+        M.mc_adequacy(one, draws=2)
+    assert str(got.value) == (
+        "Not decided: this site has more than one battery, and at least one (“one”) reacts to a failure by itself. The "
+        "app can't yet tell which of them covers the planned use, so it states no hours without supply. To get a "
+        "result, clear “Automatic overload control” on that battery. All batteries then count for planned use only, "
+        "which is on the safe side."
+    )
+    many = str(BatteryOrderUnknown([f"b{i}" for i in range(7)]))
+    assert (
+        "(“b0”, “b1”, “b2”, “b3”, “b4” and 2 more)" in many
+        and "on these batteries." in many
+    )
+
+
+def test_the_way_out_gives_a_result():
+    both = (_bat("one", control=_control()), _bat("two"))
+    cleared = tuple(dataclasses.replace(s, control=None) for s in both)
+    with pytest.raises(BatteryOrderUnknown):
+        M.mc_adequacy(_several(*both), draws=2)
+    assert M.mc_adequacy(_several(*cleared), draws=2)["lole_hours"] >= 0.0
