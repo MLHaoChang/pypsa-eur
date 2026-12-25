@@ -707,6 +707,7 @@ def _stage_mc_certify(st: _Study) -> None:
     """
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal as zonal_mod
+    from services.adequacy.battery_relief import BatteryOrderUnknown
     from services.adequacy.grid_connection import either_h, span_both
 
     pack = st.pack
@@ -791,6 +792,8 @@ def _stage_mc_certify(st: _Study) -> None:
                 beside=True)
     except mc_mod.BatchStopped:
         pass  # no figures; the stop itself is recorded below
+    except BatteryOrderUnknown as exc:
+        return _not_established(str(exc), dict(disclosure))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC certification failed")
         return _not_established(f"MC certification failed: {exc}",

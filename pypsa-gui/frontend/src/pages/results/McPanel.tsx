@@ -581,6 +581,11 @@ export function McPanel() {
                 Blocked: {blocked}
               </span>
             )}
+            {payload?.not_decided && (
+              <span className="text-[10px] text-warn" data-testid="mc-not-decided">
+                {payload.not_decided}
+              </span>
+            )}
             {payload?.error && payload.status !== 'aborted' && (
               <span className="text-[10px] text-danger" data-testid="mc-error">
                 {payload.error}
