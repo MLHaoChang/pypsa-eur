@@ -100,16 +100,38 @@ def deciding_outages(lines, excess_h) -> list[dict]:
 
 
 def lole_verdict(
-    lole_h, lole_ci, target_h, event_h, n_samples, max_draws, rare_outages=None
+    lole_h,
+    lole_ci,
+    target_h,
+    event_h,
+    n_samples,
+    max_draws,
+    rare_outages=None,
+    *,
+    other_h=None,
 ) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
     estimate against one goal (module docstring). All hours per horizon.
 
     ``rare_outages``: the lines of ``rare_outages.raise_upper_end``, already in
     ``lole_ci``. One more draw as heavy as the heaviest seen says nothing about
-    an outage that was not drawn, so their hours count on that arm too."""
+    an outage that was not drawn, so their hours count on that arm too.
+
+    ``other_h``: a second estimate that may be the right one as well
+    (BATTERY-RELIEF-2, B5): the goal is reached or missed only when both agree."""
     lole = float(lole_h)
     target = float(target_h)
+    if other_h is not None and (lole > target) != (float(other_h) > target):
+        return {
+            "confident": False,
+            "event_h": event_h,
+            "settle_draws": None,
+            "settle_reason": "the goal is met by only one of the two results, "
+            "with and without the batteries' help",
+            "verdict": "not_confident",
+        }
+    if other_h is not None:
+        lole = max(lole, float(other_h))
     hi = float(lole_ci[1]) if lole_ci is not None else math.nan
     confident = math.isfinite(hi) and hi <= target
     out = {
@@ -324,12 +346,19 @@ def read_stages(payload: dict) -> tuple[list[dict], dict | None] | None:
     return None if named is None else (stages, named)
 
 
-def plan_verdict(metrics: dict, target_h, max_draws) -> dict:
+def plan_verdict(metrics: dict, target_h, max_draws, *, both=False) -> dict:
     """``lole_verdict`` of an MC result against ``target_h`` over its horizon.
     A staged plan reaches the goal in every stage (E4-11): its verdict and the
     figures behind it are the worst stage's, over that stage's hours, with all
     ``stages`` listed and ``worst_stage`` the one the verdict is about. One stage is the horizon
-    itself. Stages that cannot be judged one by one leave no pass standing."""
+    itself. Stages that cannot be judged one by one leave no pass standing.
+
+    ``both``: the result beside counts as well where either may be the right one
+    (``grid_connection.either_h``), in each stage against that stage's own."""
+    from services.adequacy.grid_connection import either_h
+
+    by_period = metrics.get("by_period") or {}
+    label = {id(row): period for period, row in by_period.items()}
 
     def judge(row: dict, target: float) -> dict:
         return lole_verdict(
@@ -340,10 +369,10 @@ def plan_verdict(metrics: dict, target_h, max_draws) -> dict:
             metrics["n_samples"],
             max_draws,
             row.get("rare_outages"),
+            other_h=either_h(metrics, label.get(id(row))) if both else None,
         )
 
     whole = judge(metrics, float(target_h))
-    by_period = metrics.get("by_period") or {}
     if len(by_period) < 2:
         return whole
     years = sum(float(r.get("years") or 0.0) for r in by_period.values())

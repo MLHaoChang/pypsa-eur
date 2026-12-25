@@ -162,6 +162,9 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
     say so beside the number rather than relying on a preflight warning the
     user saw before the solve (Phase 12b shipped-code review, finding 1).
     """
+    from services.adequacy.engine_revision import battery_note_field
+    from services.adequacy.grid_connection import MARGIN_NOTE
+
     stash = targets or {}
     opt: dict[str, dict[str, float]] = {}
     for comp, kind in (("generators", "generator"), ("storage_units", "storage")):
@@ -477,6 +480,7 @@ def reserve_margin_payload(n, targets: dict, *, partial: bool = False) -> dict:
         "imports_without_data": list(stash.get("imports_without_data") or []),
         "warning": stash.get("warning"),
         "derating_bases": {b: len(names) for b, names in sorted(bases.items())},
+        **battery_note_field(n, MARGIN_NOTE),
     }
 
 
