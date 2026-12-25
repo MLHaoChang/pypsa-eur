@@ -24,7 +24,9 @@ def check_fingerprint(where, fingerprint) -> None:
 def check_stage(where, stage) -> None:
     """Refuse a stage that is not a plain lower-case name (``time_base``), by ``where``."""
     if not (isinstance(stage, str) and _STAGE.fullmatch(stage)):
-        raise ContractError(f"{where}: chain_stage {quoted(stage)} is not a stage's name")
+        raise ContractError(
+            f"{where}: chain_stage {quoted(stage)} is not a stage's name"
+        )
 
 
 def chain_record(where, fingerprint, stage) -> dict:
