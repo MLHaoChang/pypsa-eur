@@ -68,6 +68,16 @@ def test_on_the_shipped_templates_the_contingency_waits_for_the_users_bands(
         row = table.loc["campus_voltage"]
         assert row["hours_judged_with_measures"] == len(n.snapshots) == 504
         assert row["hours_failing_with_measures"] == 48
+        assert row["worst_hour_with_measures"] == 24
+        assert row["detail_with_measures"].startswith("worst at IT_BUS (")
+        # The bank is bought and stands at no step in that hour: set for a voltage it would help (0.953 pu with one
+        # step), so the reason doesn't say that it can't.
+        bought = pd.read_csv(run / ce.cs.INVESTMENT_CSV).set_index("need")
+        assert bought.at["reactive", "status"] == "unresolved"
+        assert (
+            "the study switches compensation on for the reactive power at the connection point only"
+            in bought.at["reactive", "reason"]
+        )
         return
     assert (
         result["verdict"] == "not_evaluated"

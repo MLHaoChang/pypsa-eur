@@ -3,3 +3,5 @@
 * Feat(pypsa-gui, gridspine): The joint optimisation optimises over a small set of hours, checks its choice at every hour, lets the worst failing hours join and chooses again. It says how many hours are in the set, and that the cost is optimal for those hours only. It stops after 5 rounds or one hour and then keeps the least-cost choice, itself checked at every hour.
 
 * Fix(pypsa-gui): N-1 results, purchases and joint optimisations from before this change read as out of date; run the study again. Stopping a study while it buys now leaves the earlier result as it was.
+
+* Fix(gridspine, pypsa-gui): With every hour judged, the campus study of the template "Data centre, staged" now fails the voltage check inside the campus: with one site transformer out, the IT bus is at 0.949 pu against a limit of 0.95 in 48 of 504 hours. It read "pass" before, because none of those hours was judged. Where buying more compensation does not change a voltage, the reason now says that the study switches compensation on for the reactive power at the connection point only.
