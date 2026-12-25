@@ -58,7 +58,7 @@ describe('buildAssetNodes over the fixture', () => {
   it('types, labels, colours and icons come from the shared taxonomy', () => {
     expect(byName('PV')).toMatchObject({ typeId: 'pv', typeLabel: 'PV field', color: 'var(--color-asset-pv)', icon: 'sun' })
     expect(byName('Gas')).toMatchObject({ typeId: 'thermal', typeLabel: 'Engine gensets (gas)' })
-    expect(byName('DataHall')).toMatchObject({ typeId: 'load', typeLabel: 'Data hall', icon: 'load_elec' })
+    expect(byName('DataHall')).toMatchObject({ typeId: 'dataHall', typeLabel: 'Data hall', icon: 'server' })
     expect(byName('H2 offtake')).toMatchObject({ typeId: 'offtake' })
     expect(byName('BESS')).toMatchObject({ typeId: 'bess', icon: 'battery' })
     expect(byName('H2 tank')).toMatchObject({ typeId: 'h2store', icon: 'hydrogen' })
@@ -97,7 +97,7 @@ describe('buildAssetNodes over the fixture', () => {
 
   it('legend rows: one per type present, in table order, with the shared colour and icon', () => {
     const rows = assetLegend(nodes)
-    expect(rows.map(r => r.id)).toEqual(['pv', 'thermal', 'flywheel', 'h2store', 'bess', 'electrolyser', 'chp', 'offtake', 'load'])
+    expect(rows.map(r => r.id)).toEqual(['pv', 'thermal', 'flywheel', 'h2store', 'bess', 'electrolyser', 'chp', 'offtake', 'dataHall'])
     expect(rows.find(r => r.id === 'thermal')?.label).toBe('Engine gensets (gas)')
     expect(rows.find(r => r.id === 'bess')).toMatchObject({ color: 'var(--color-asset-bess)', icon: 'battery' })
   })
@@ -108,6 +108,7 @@ describe('placement around the bus', () => {
     expect(zoneOf(byName('PV'))).toBe('north')
     expect(zoneOf(byName('Gas'))).toBe('north')
     expect(zoneOf(byName('DataHall'))).toBe('south')
+    expect(zoneOf({ typeId: 'dataHall', cls: 'Link' })).toBe('south')
     expect(zoneOf(byName('BESS'))).toBe('east')
     expect(zoneOf(byName('H2 tank'))).toBe('east')
     expect(zoneOf(byName('Electrolyser'))).toBe('west')

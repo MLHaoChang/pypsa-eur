@@ -22,6 +22,7 @@ import { networkApi } from '../api/network'
 import { useUIStore } from '../store/uiStore'
 import { invalidateNetworkQueries, formatRelativeTime } from '../utils/projectActions'
 import { nk } from '../utils/queryKeys'
+import { showImportNotes } from '../utils/importNotes'
 import { appLog } from '../store/simulationStore'
 import { Dialog } from '../components/Dialog'
 import { gridspineApi } from '../api/gridspine'
@@ -72,7 +73,7 @@ type Tab = NewProjectTab
 // the energy-hub rows of this same table.
 export const TEMPLATES = [
   { id: '3bus',    name: '3-Bus Tutorial', description: 'Minimal AC network — 3 buses, 3 lines, 1 generator. Best starting point for learning PyPSA.', buses: 3,  lines: 3,  badge: 'simple',    available: true },
-  { id: 'ieee14',  name: 'IEEE 14-Bus',    description: 'Classic test case. 14 buses, 20 lines, 5 generators. Stable baseline for benchmarking.',     buses: 14, lines: 20, badge: 'reference', available: true },
+  { id: 'ieee14',  name: 'IEEE 14-Bus',    description: 'Classic test case. 14 buses, 17 lines, 3 transformers, 5 generators. Stable baseline for benchmarking.',     buses: 14, lines: 17, badge: 'reference', available: true },
   { id: 'belgium', name: 'Belgium Grid',   description: "PyPSA-Eur's Belgian network — OSM-derived HV grid clustered to 5 regions, with wind, solar, nuclear, gas, batteries and H2. Solves out of the box.", buses: 10, lines: 6, badge: 'PyPSA-Eur', available: true },
   // Built by gridspine's own producer (project_templates/_build.py::build_ieee39),
   // so a project made from it, solved and saved, is a valid dispatch source for
@@ -456,6 +457,7 @@ function FromFileTab({ onClose }: { onClose: () => void }) {
       setProjectName(res.imported)
       appLog('INFO', `Imported '${res.imported}' via wizard (${res.summary.buses} buses)`)
       toast.success(`Opened project “${res.imported}”`)
+      showImportNotes(res.summary)
       onClose()
       openInWorkbench(res.imported)
     },
@@ -633,7 +635,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       setProjectName(res.saved)
       qc.invalidateQueries({ queryKey: ['projects'] })
       appLog('INFO', `Cloned '${sourceId}' → '${res.saved}' via wizard`)
-      toast.success(`Cloned to “${res.saved}”`)
+      if (!res.side_files_warning) toast.success(`Cloned to “${res.saved}”`)
       onClose()
       openInWorkbench(res.saved)
     },

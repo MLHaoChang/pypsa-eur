@@ -35,6 +35,7 @@ export function AuthModeProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const answered = useRef(false)
   const [failures, setFailures] = useState(0)
+  const asking = useRef(0)
 
   const enableAuth = useCallback(() => {
     setAuthEnabled(true)
@@ -42,6 +43,7 @@ export function AuthModeProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const retry = useCallback(async (): Promise<void> => {
+    asking.current += 1
     try {
       let body = takeBootAnswer('health')
       if (!body) {
@@ -67,6 +69,8 @@ export function AuthModeProvider({ children }: { children: ReactNode }) {
       // Not ready, so nothing behind the sign-in renders: without an answer
       // nobody knows whether this server has a login at all. Ask again.
       if (!answered.current) setFailures(n => n + 1)
+    } finally {
+      asking.current -= 1
     }
   }, [])
 
@@ -74,7 +78,8 @@ export function AuthModeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (failures === 0) return
-    const timer = setTimeout(() => void retry(), retryDelayMs(failures))
+    // While "Try again" still waits for its answer, that question is enough: if it fails, the next try is armed then.
+    const timer = setTimeout(() => { if (!asking.current) void retry() }, retryDelayMs(failures))
     return () => clearTimeout(timer)
   }, [failures, retry])
 

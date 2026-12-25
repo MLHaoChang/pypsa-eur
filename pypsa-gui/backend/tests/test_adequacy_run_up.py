@@ -21,6 +21,7 @@ import pytest
 from services.adequacy import elcc, mc, mc_zonal, rare_outages, run_up
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
+from services.adequacy.grid_connection import BatteryUse
 from services.adequacy.ram_inputs import window_copies
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec, simulate
 
@@ -182,6 +183,23 @@ def test_the_battery_of_a_grid_area_is_run_up_too():
     assert (got - full).mean() > 3.5 * (got - full).std() / 20000**0.5
 
 
+def test_what_the_grid_s_battery_did_is_summed_over_the_counted_hours():
+    # Behind a 13 MW Link: 84 hours with 2 MW more than it takes, then 84 hours
+    # 1 MW short of it. The battery gives 84 MWh a week and takes them back, in
+    # the run-up as well.
+    z = _two_areas()
+    hub = _week([_unit("link:poc", 13.0, 1e-12)], load=13.0)
+    plant = replace(_unit("plant", 15.0), capacity_series=np.repeat([15.0, 12.0], 84))
+    grid = _week([plant], [_store(10.0, 100.0)], load=0.0)
+    z = replace(z, hub=hub, areas=(replace(z.areas[0], grid=grid),))
+    trace: dict = {}
+    got = mc_zonal.simulate_zonal_blocks(z, draws=5, seed=1, trace=trace)
+    assert not got["ALL"][0].any()
+    [area] = trace["areas"]
+    assert area["support_mwh"] == pytest.approx(5 * 84.0)
+    assert area["charge_mwh"] == pytest.approx(5 * 84.0)
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_the_run_up_is_long_enough_to_forget_where_it_began(case):
     week = CASES[case]()
@@ -336,6 +354,25 @@ def test_what_the_start_can_still_change_goes_on_the_upper_end(monkeypatch):
     assert res["lole_hours"] < 200.0 and res["lole_ci"][1] > 233.0
 
 
+def test_with_a_grid_area_too_it_goes_on_the_upper_end(monkeypatch):
+    monkeypatch.setattr(run_up, "TRIAL_SHARE", 1.0)
+    z = _two_areas()
+    grid = _week([_unit("plant", 12.3, 0.2, 4.0)], [_store(10.0, 386.0)], load=0.0)
+    z = replace(z, areas=(replace(z.areas[0], grid=grid),))
+    hours, mwh = mc_zonal.run_up_plan(z).left["ALL"]
+    assert hours > 50.0
+    res = mc_zonal.zonal_mc_adequacy(z, draws=2000, max_draws=2000, seed=1)
+    assert res["run_up"]["start_can_add_h"] == hours
+    for ci, mean, more in (
+        ("lole_ci", "lole_hours", hours),
+        ("eue_ci", "eue_mwh", mwh),
+    ):
+        lo, hi = res[ci]
+        # Without the start the range is as wide above the mean as below it.
+        assert hi - res[mean] == pytest.approx(res[mean] - lo + more, rel=1e-9)
+        assert res["by_period"]["ALL"][ci] == pytest.approx([lo, hi])
+
+
 def test_a_level_nothing_settles_starts_empty():
     flat = _week([_unit("a", 10.0, 0.01)], [_store(10.0, 100.0)])
     plan = run_up.plan_of(flat)
@@ -409,6 +446,11 @@ def test_a_run_with_a_rare_outage_in_every_draw_has_a_run_up_of_its_own():
     base = mc.mc_adequacy(week, draws=500, max_draws=500, seed=1)
     res = rare_outages.with_rare_outages(base, week, run)
     assert [x["run_up"]["repeats"] for x in seen] == [repeats]
+    # Only some of its draws have the outage in the counted week, so it takes
+    # more of them, but no more steps than 500 draws of a year.
+    in_week = rare_outages.touch_probability(1e-6, 200.0, 168)
+    more = min(chance / in_week, 8760 / (168 * (repeats + 1)))
+    assert more > 1.5 and [x["n_samples"] for x in seen] == [math.ceil(500 * more)]
     assert res["rare_outages"][0]["upper_h"] == pytest.approx(
         chance * seen[0]["lole_ci"][1]
     )
@@ -611,6 +653,16 @@ def test_each_copy_of_the_week_has_the_windows_of_the_copies_before_it():
     }
 
 
+def test_a_run_up_longer_than_the_year_goes_round_it_again():
+    # Two copies, a window over the second, three repeats before each.
+    states = ((0.5, ()), (0.5, ((0, np.ones(4, dtype=bool)),)))
+    runs = run_up.histories(states, (0, 1), 3)
+    assert [(s, bool(own), [bool(x) for x in past]) for s, own, past in runs] == [
+        (0.5, False, [True, False, True]),
+        (0.5, True, [False, True, False]),
+    ]
+
+
 # ── outages the runs hardly hold ────────────────────────────────────────────
 
 
@@ -755,6 +807,38 @@ def test_the_steps_and_the_outages_with_two_weeks():
     assert np.array_equal(more[:, run_up.counted(x)], plain)
 
 
+def test_the_steps_of_a_grid_area_come_from_the_hub_s_two_weeks():
+    # The area's own inputs say nothing of the two weeks: the hub's do.
+    week = _two_weeks([_unit("a", 5.0)], [_store(5.0, 20.0)], hours=4)
+    area = replace(
+        _two_areas().areas[0],
+        grid=replace(week, stretches=()),
+        firm_import_mw=np.arange(8.0),
+        delivery_ratio=np.ones(8),
+    )
+    x, hub = run_up.extend_area(area, week, 2), run_up.extend(week, 2)
+    assert x.grid.run_up == hub.run_up == ((0, 8), (12, 20))
+    assert x.grid.stretches == (12,)
+    assert x.grid.residual.tolist() == [10.0] * 12 + [11.5] * 12
+    assert x.firm_import_mw.tolist() == [0.0, 1.0, 2.0, 3.0] * 3 + [4, 5, 6, 7] * 3
+
+
+def test_steps_of_two_lengths_keep_the_outages_of_the_counted_hours():
+    # A week in steps of 1 h, then one in steps of 6 h. Its first counted step
+    # follows the last one of 1 h, not the run-up step of 6 h before it.
+    units, one, six = (_unit("a", 5.0, 0.3, 10.0),), [1.0] * 4, [6.0] * 4
+    plain = mc.sample_capacity(units, 8, 4000, 5, step_h=np.array(one + six))
+    more = mc.sample_capacity(
+        units,
+        24,
+        4000,
+        5,
+        step_h=np.array(3 * one + 3 * six),
+        run_up=((0, 8), (12, 20)),
+    )
+    assert np.array_equal(more[:, [8, 9, 10, 11, 20, 21, 22, 23]], plain)
+
+
 def test_the_run_ups_of_two_weeks_have_outages_of_their_own():
     u = (_unit("a", 1.0, 0.3, 2.0),)
     up = mc.sample_capacity(u, 202, 4000, 1, run_up=((0, 100), (101, 201))) > 0
@@ -850,6 +934,7 @@ def test_every_series_is_repeated_and_only_where_the_hours_are():
             _store(5.0, 20.0, "plain"),
         ),
         planned_out=((2, np.array([True] + [False] * 5)),),
+        import_firm=(("cable", ramp + 1.0),),
     )
     week = np.array([0, 1, 2])
     index = np.concatenate([week, week, week, [3, 4, 5]])
@@ -862,6 +947,8 @@ def test_every_series_is_repeated_and_only_where_the_hours_are():
     assert np.array_equal(x.units[1].capacity_series, size[index])
     assert x.units[2] is unit and x.storage[1] is inputs.storage[1]
     assert np.array_equal(x.storage[0].capacity_series, size[index])
+    [(name, mw)] = x.import_firm
+    assert name == "cable" and np.array_equal(mw, index + 1.0)
     # Each repeat has the windows of its own copy, the counted hours theirs.
     out = {i: np.flatnonzero(m).tolist() for i, m in x.planned_out}
     assert out == {0: [0], 1: [5], 2: [6]}
@@ -893,6 +980,17 @@ def test_without_its_stores_a_result_has_no_run_up():
     assert "run_up" not in off
 
 
+def test_a_run_without_one_of_two_batteries_has_a_plan_of_its_own():
+    """Asked for one after the other on the same inputs, as the capacity credit does."""
+    unit = _unit("a", 12.0, 0.03)
+    small, large = _store(10.0, 10.0, "small"), _store(10.0, 200.0, "large")
+    week = _week([unit], [small, large])
+    both, without = (mc.run_up_plan(week, exclude_storage=x) for x in ((), {1}))
+    assert len(both.start["ALL"][0]) == 2 and len(without.start["ALL"][0]) == 1
+    alone = mc.run_up_plan(_week([unit], [small]))
+    assert without.repeats == alone.repeats
+
+
 def test_the_line_joins_the_notes_there_are():
     plan = run_up.Plan(53, {}, False, 8.0)
     out = run_up.disclosure(plan, {"clock": {"step_h": 3, "notes": ["Steps of 3 h."]}})
@@ -900,3 +998,148 @@ def test_the_line_joins_the_notes_there_are():
         "step_h": 3,
         "notes": ["Steps of 3 h.", run_up.NOT_REFILLED],
     }
+
+
+# ── with the battery rule (BATTERY-RELIEF-2) ────────────────────────────────
+
+
+def _control(fails):
+    return mc.ReliefControl(("a", "b"), response_s=1.0, failure_on_demand=fails)
+
+
+def _grid(control=None, q=0.05, size=60.0, **kw):
+    """Two connections of 6 MW for 10 MW, and a battery that refills in 30 h."""
+    units = [_unit("a", 6.0, q, 48.0), _unit("b", 6.0, q, 48.0)]
+    bat = replace(_store(10.0, size), control=control)
+    return _week(units, [bat], import_idx=(0, 1), **kw)
+
+
+@pytest.mark.parametrize("control", [None, _control(0.0), _control(0.3)])
+def test_a_week_with_a_held_battery_costs_what_52_in_a_row_cost(control):
+    week = _grid(control)
+    one, _ = simulate(week, draws=20000, seed=1)
+    year, _ = simulate(_in_a_row(week), draws=700, seed=2)
+    noise = np.hypot(one.std() / 20000**0.5, year.std() / 700**0.5)
+    assert abs(one.mean() - year.mean()) < 3.5 * noise
+
+
+def _relief(draws=2000, seed=5):
+    names = ("a", "b")
+    bat = replace(_store(10.0, 60.0), control=_control(0.5))
+    out = mc.Relief([bat], names, seed=seed, draws=draws)
+    out.start_block(("bat",))
+    return out
+
+
+def test_the_run_ups_length_does_not_move_the_controls_starts():
+    """An overload in step 0 of the counted ones, after 3 or 40 quiet or full ones before them."""
+    short, none = np.full(2000, 4.0), np.zeros(2000)
+    up, soc, p = np.ones((2, 2000), bool), np.full((1, 2000), 60.0), np.array([10.0])
+
+    def starts(before):
+        relief = _relief()
+        for k in range(before):
+            relief.step(short * (k % 2), none, up, soc, p, counted=False)
+        relief.step(none, none, up, soc, p, counted=False)
+        relief.step(short, none, up, soc, p)
+        return relief.failed["bat"].copy()
+
+    assert 0.45 < starts(0).mean() < 0.55
+    assert np.array_equal(starts(0), starts(3)) and np.array_equal(
+        starts(0), starts(40)
+    )
+    # Those of the run-up are others than the counted ones.
+    early, late = _relief(), _relief()
+    early.step(short, none, up, soc, p, counted=False)
+    late.step(short, none, up, soc, p)
+    assert 0.4 < (early.failed["bat"] == late.failed["bat"]).mean() < 0.6
+
+
+@pytest.mark.parametrize("areas", [False, True])
+def test_the_counted_steps_say_so_to_the_battery_rule(monkeypatch, areas):
+    seen, step = [], mc.Relief.step
+
+    def spy(self, *args, counted=True):
+        seen.append((self.draws, bool(counted)))
+        return step(self, *args, counted=counted)
+
+    monkeypatch.setattr(mc.Relief, "step", spy)
+    week = _grid(_control(0.3))
+    if areas:
+        area = mc_zonal.GridArea(
+            grid=None,
+            import_idx=(0, 1),
+            firm_import_mw=np.zeros(168),
+            delivery_ratio=np.ones(168),
+        )
+        z = mc_zonal.ZonalInputs(hub=week, areas=(area,))
+        plan = mc_zonal.run_up_plan(z)
+        mc_zonal.simulate_zonal_blocks(z, draws=7, seed=1)
+    else:
+        plan = run_up.plan_of(week)
+        simulate(week, draws=7, seed=1)
+    mine = [counted for draws, counted in seen if draws == 7]
+    assert mine == [False] * plan.repeats * 168 + [True] * 168
+
+
+@pytest.mark.parametrize("areas", [False, True])
+def test_an_overload_does_not_last_into_the_next_sampled_week(monkeypatch, areas):
+    """Two apart weeks, each overloaded from end to end: the control starts once in each week, not once in all. A draw
+    loses both, one or neither."""
+
+    def chain(stream, u, hours, draws, blocks, path, *step):
+        path[:] = u.name != "a"
+
+    monkeypatch.setattr(mc, "_unit_chain", chain)
+    monkeypatch.setattr(run_up, "make_plan", lambda *a, **k: None)
+    week = _grid(_control(0.5), size=1e6)
+    apart = replace(
+        week,
+        residual=np.full(336, 10.0),
+        weights=np.full(336, 26.0),
+        periods=(("ALL", 0, 336),),
+        stretches=(168,),
+    )
+    kw = {"draws": 4000, "seed": 3, "initial_soc_frac": 1.0}
+    if areas:
+        area = mc_zonal.GridArea(
+            grid=None,
+            import_idx=(0, 1),
+            firm_import_mw=np.zeros(336),
+            delivery_ratio=np.ones(336),
+        )
+        z = mc_zonal.ZonalInputs(hub=apart, areas=(area,))
+        lole, _ = mc_zonal.simulate_zonal_blocks(z, **kw)["ALL"]
+    else:
+        lole, _ = simulate(apart, **kw)
+    for hours, share in ((0.0, 0.25), (4368.0, 0.5), (8736.0, 0.25)):
+        assert np.mean(np.isclose(lole, hours)) == pytest.approx(share, abs=0.035)
+
+
+@pytest.mark.parametrize("areas", [False, True])
+def test_the_figure_beside_has_a_run_up_and_an_upper_end_of_its_own(monkeypatch, areas):
+    monkeypatch.setattr(run_up, "TRIAL_SHARE", 1.0)  # too short on purpose
+    use = BatteryUse("bat", "held", "no_control_stated", "No control is stated.")
+    week = _grid(q=0.2, size=386.0, load=9.3, battery_uses=(use,))
+    kw = {"draws": 400, "max_draws": 400, "seed": 1, "beside": True}
+    if areas:
+        area = mc_zonal.GridArea(
+            grid=None,
+            import_idx=(0, 1),
+            firm_import_mw=np.zeros(168),
+            delivery_ratio=np.ones(168),
+        )
+        z = mc_zonal.ZonalInputs(hub=week, areas=(area,))
+        res = mc_zonal.zonal_mc_adequacy(z, **kw)
+        plans = [mc_zonal.run_up_plan(z, battery_help=x) for x in (None, True)]
+    else:
+        res = mc.mc_adequacy(week, **kw)
+        plans = [mc.run_up_plan(week, battery_help=x) for x in (None, True)]
+    held, helped = (p.left["ALL"][0] for p in plans)
+    # A held battery stays full; one that helps is emptied and shows its start.
+    assert helped > held + 1.0
+    for row, more in ((res, held), (res["batteries"]["beside"], helped)):
+        lo, hi = row["lole_ci"]
+        mean = row["lole_hours"]
+        assert hi - mean == pytest.approx(mean - lo + more, rel=1e-9)
+        assert row["by_period"]["ALL"]["lole_ci"] == pytest.approx([lo, hi])

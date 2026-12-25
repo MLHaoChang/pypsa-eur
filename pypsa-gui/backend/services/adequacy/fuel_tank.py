@@ -86,6 +86,11 @@ def endless(inputs) -> list:
     return [x for x in inputs.fuel_units if x not in held]
 
 
+def only_if(inputs) -> str:
+    """What a goal that is met rests on; "" where nothing."""
+    return IF_LASTS if endless(inputs) else ""
+
+
 def with_endless(warning: str, inputs) -> str:
     """A study's standing warning, with ``ENDLESS`` where it holds."""
     return f"{warning} {ENDLESS}" if endless(inputs) else warning

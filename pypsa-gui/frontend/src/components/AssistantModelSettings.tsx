@@ -642,7 +642,7 @@ export default function AssistantModelSettings() {
   // in api/llmSettings.ts.
   if (data == null) return null
 
-  const { profiles, active_profile_id, presets, roles } = data
+  const { profiles, active_profile_id, active_profile_problem, presets, roles } = data
   const takenIds = new Set(profiles.map(p => p.id))
 
   return (
@@ -653,6 +653,13 @@ export default function AssistantModelSettings() {
           Choose which model answers in the chat assistant, and manage its connection.
         </p>
       </div>
+
+      {active_profile_problem && (
+        <p role="alert" className="text-xs text-warn" data-testid="assistant-model-active-problem">
+          {active_profile_problem}. New chats get no answer until you choose another
+          model below.
+        </p>
+      )}
 
       <ul className="space-y-2">
         {profiles.map(p => (
@@ -683,7 +690,7 @@ export default function AssistantModelSettings() {
           onChange={e => roleMutation.mutate(e.target.value || null)}
           className="h-[22px] text-[10.5px] bg-bg border border-border rounded px-1 text-text"
         >
-          <option value="">{`The active model (${profiles.find(p => p.id === active_profile_id)?.label ?? active_profile_id})`}</option>
+          <option value="">{`The active model (${profiles.find(p => p.id === active_profile_id)?.label ?? 'none chosen'})`}</option>
           {profiles.map(p => <option key={p.id} value={p.id}>{`${p.label} · ${p.model}`}</option>)}
         </select>
       </label>

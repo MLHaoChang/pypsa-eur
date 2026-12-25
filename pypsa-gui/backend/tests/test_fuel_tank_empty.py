@@ -894,7 +894,7 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
     from services.adequacy import grid_readiness as G  # noqa: N812
     from services.adequacy.eh_review import review_report
     from services.adequacy.fuel_tank import IF_LASTS, met_only_if
-    from services.adequacy.mc_loop_runner import _goal_block
+    from services.adequacy.mc_loop_runner import _goal_block, resting
     from services.adequacy.verdict_line import verdict_line
     from services.reports.evidence import _t_certification
 
@@ -935,7 +935,7 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
             "the study's finding, which the chat reads": found["title"],
             "the grid checklist": G._lole_row(inp)["note"],
             "the report": rows["Verdict"],
-            "the Reliability tab": str(_goal_block(metrics, target, 3.0, inputs)),
+            "the Reliability tab": str(resting(_goal_block(metrics, target, 3.0), inputs)),
             "the loops": met_only_if("met", inputs),
         }
 
@@ -948,10 +948,12 @@ def test_every_surface_with_the_verdict_says_what_a_pass_rests_on():
     ).items():
         assert IF_LASTS not in said, where
     assert met_only_if("not_confident", inputs) == ""
-    missed = _goal_block(
-        {"lole_hours": 9.0, "lole_ci": [8.0, 10.0], "n_samples": 500},
-        {"value": 3.0, "source": "stored"},
-        3.0,
+    missed = resting(
+        _goal_block(
+            {"lole_hours": 9.0, "lole_ci": [8.0, 10.0], "n_samples": 500},
+            {"value": 3.0, "source": "stored"},
+            3.0,
+        ),
         inputs,
     )
     assert "holds" not in missed

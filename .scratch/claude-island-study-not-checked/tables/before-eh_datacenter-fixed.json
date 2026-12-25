@@ -1,0 +1,36 @@
+{
+ "template": "eh_datacenter",
+ "mode": "fixed",
+ "cost": {
+  "ups_bridged": 0.0
+ },
+ "variants": {
+  "baseline": {
+   "status": "ok",
+   "condition": "optimal",
+   "objective": 37538332.18217749,
+   "reason": null,
+   "fuel": null,
+   "missing": null,
+   "skipped": null
+  },
+  "ups_bridged": {
+   "status": "ok",
+   "condition": "optimal",
+   "objective": 37538332.18217749,
+   "reason": null,
+   "fuel": null,
+   "missing": null,
+   "skipped": "dispatch-only: nothing the rows can size is extendable"
+  }
+ },
+ "rows": [
+  {
+   "id": "ride_through:ups_bridged",
+   "verdict": "pass",
+   "project_value": "feasible",
+   "limit": "bridge 600 s on \u201cBESS new\u201d",
+   "note": "The plan, sized with the island rows, is feasible. The study is the stored one, re-run it after a network edit."
+  }
+ ]
+}

@@ -10,13 +10,15 @@ import math
 from dataclasses import replace
 
 import numpy as np
+import pypsa
 import pytest
 
 from services.adequacy import joint_outages as J
 from services.adequacy import mc, mc_zonal, rare_outages
 from services.adequacy.common_cause import SharedEvent
 from services.adequacy.copt import CoptUnit
-from services.adequacy.lole_verdict import lole_verdict
+from services.adequacy.grid_connection import BatteryUse, either_h, span_both
+from services.adequacy.lole_verdict import lole_verdict, plan_verdict
 from services.adequacy.mc import MCInputs, PocketSpec, StorageSpec
 
 
@@ -82,6 +84,37 @@ def test_the_line_names_them_and_what_settles_it():
     # A goal above the figure is met, and enough runs need no line.
     assert _judged(site, seed, goal=1.5)[2]["verdict"] == "pass"
     assert "rare_outages" not in _judged(site, 1, draws=9000)[1]
+
+
+def test_the_range_over_both_battery_results_keeps_the_line():
+    """The app cannot tell which connection limits the site, so the range covers the result with the battery's help
+    and the one without. Of the two units out together the first run saw nothing; both ends need the line."""
+    use = BatteryUse("bat", "connection_unknown", "connection_unknown", "Not known.")
+    # 20 MWh carry the 10 MW for two of about 100 hours together.
+    site = _two(
+        storage=(BAT,),
+        battery_uses=(use,),
+        connection_unknown=(("plain_link", ("tie",), True),),
+    )
+    for seed in range(40):
+        res = mc.mc_adequacy(site, draws=200, max_draws=200, seed=seed, beside=True)
+        both = span_both(res)
+        beside = both["batteries"].get("beside", both)
+        assert beside["lole_hours"] <= res["lole_hours"]
+        out = rare_outages.with_rare_outages(both, site, None)
+        assert out["lole_ci"][0] == min(res["lole_ci"][0], beside["lole_ci"][0])
+        assert out["lole_ci"][1] >= max(0.876 - 1e-9, beside["lole_ci"][1])
+        found = lole_verdict(
+            out["lole_hours"],
+            out["lole_ci"],
+            0.5,
+            out["event_h"],
+            200,
+            20_000,
+            out.get("rare_outages"),
+            other_h=either_h(out),
+        )
+        assert found["verdict"] != "pass"
 
 
 def test_one_unit_out_reads_as_before():
@@ -236,9 +269,11 @@ def test_a_must_stay_on_bus_is_never_underestimated(seed):
         assert mean < bound + 3.0 * error
 
 
+@pytest.mark.parametrize("rule", ["free", "held", "control"])
 @pytest.mark.parametrize("seed", range(8))
-def test_storage_only_takes_hours_away(seed):
-    """In every single draw of the simulation, whatever the site."""
+def test_storage_only_takes_hours_away(seed, rule):
+    """In every single draw of the simulation, whatever the site; where a grid connection in service holds the
+    batteries back too (BATTERY-RELIEF-2)."""
     rng = np.random.default_rng(100 + seed)
     hours = 96
     step = np.full(hours, 3.0) if seed % 2 else None
@@ -252,6 +287,11 @@ def test_storage_only_takes_hours_away(seed):
         StorageSpec(f"s{i}", rng.uniform(1, 8), rng.uniform(2, 50), 0.9, 0.9)
         for i in range(2)
     )
+    if rule != "free":
+        site = replace(site, import_idx=(0, 1))
+    if rule == "control":
+        control = mc.ReliefControl(("a", "b"), response_s=1.0, failure_on_demand=0.3)
+        stores = (replace(stores[0], control=control), stores[1])
     bare = mc.simulate(site, draws=500, seed=seed)
     with_it = mc.simulate(replace(site, storage=stores), draws=500, seed=seed)
     for x, y in zip(with_it, bare):
@@ -288,6 +328,31 @@ def test_a_must_stay_on_bus_by_hand():
     units = [_unit("big", 100.0, 0.0), _unit("genset", 3.0, 0.1)]
     [(hours, mwh)] = J.figures(_site(units, 5.0, 24, pockets=(pocket,)))
     assert (hours, mwh) == pytest.approx((2.4, 24 * 0.1 * 2.3))
+
+
+def test_the_units_of_a_must_stay_on_bus_do_not_carry_the_hub():
+    """Two hub units of 5 MW for 10 MW of load, each out 10 % of the time: short with either out. The 5 MW at the bus
+    never fail; they carry its own load, but nothing says that they reach the hub."""
+    pocket = PocketSpec("crit", (("f", 0.0, 8.0),), np.full(24, 5.0), ("genset",))
+    units = [_unit("a", 5.0, 0.1), _unit("b", 5.0, 0.1), _unit("genset", 5.0, 0.0)]
+    [(hours, mwh)] = J.figures(_site(units, 10.0, 24, pockets=(pocket,)))
+    assert (hours, mwh) == pytest.approx((24 * 0.19, 24 * 1.0))
+
+
+def test_a_feeder_carries_no_more_than_its_size():
+    """The bus needs 5 MW: 2 over its feeder and 3 from its genset, each out 10 % of the time. Short by 2 MW, by 3, or
+    with both out by 5."""
+    pocket = PocketSpec(
+        "crit",
+        (("f", 0.1, 8.0),),
+        np.full(24, 5.0),
+        ("genset",),
+        feeder_mw=(np.full(24, 2.0),),
+    )
+    units = [_unit("big", 100.0, 0.0), _unit("genset", 3.0, 0.1)]
+    [(hours, mwh)] = J.figures(_site(units, 5.0, 24, pockets=(pocket,)))
+    short = 0.09 * 2.0 + 0.09 * 3.0 + 0.01 * 5.0
+    assert (hours, mwh) == pytest.approx((24 * 0.19, 24 * short))
 
 
 def _area(**kw):
@@ -435,6 +500,30 @@ def test_the_line_goes_by_the_error_it_is_asked_for():
     assert least[0] == least[1] < least[2]
 
 
+def test_several_periods_share_the_error():
+    units = [_unit(x, 10.0, 0.05, 2.0) for x in "ab"]
+    five = _site(
+        units, hours=1000, periods=tuple((k, 200 * k, 200 * k + 200) for k in range(5))
+    )
+    asked = {"years": 200, "error": 0.025}
+    [alone] = J.figures(
+        _site(units, hours=200), counts=[0], **(asked | {"error": 0.005})
+    )
+    assert (alone < J.figures(_site(units, hours=200))[0]).all()  # the draws decide it
+    for period in J.figures(five, counts=[0] * 5, **asked):
+        assert period == pytest.approx(alone)
+
+
+def test_the_worst_start_of_a_chain_that_mostly_turns_round():
+    # Up fails with 0.42 and out is repaired with 0.98 in a step.
+    q, left = 0.3, -0.4
+    step = np.array([[1 - q * (1 - left), q * (1 - left)],
+                     [(1 - q) * (1 - left), 1 - (1 - q) * (1 - left)]])  # fmt: skip
+    for lag in range(5):
+        worst = np.linalg.matrix_power(step, lag)[:, 1].max()
+        assert J._Chain(q, left).out(lag) == pytest.approx(worst)
+
+
 def test_the_worst_start_is_not_exceeded_by_the_simulation():
     """Everything out in some hour: the hours short from there on."""
     units = [_unit("a", 10.0, 0.02, 20.0), _unit("b", 10.0, 0.05, 40.0)]
@@ -526,6 +615,41 @@ def test_several_periods_together_are_not_below_the_sum_of_theirs():
             assert line["upper_h_per_year"] == pytest.approx(more / 5.0)
     assert low > 10
     assert sum(x[0] for x in figures) == pytest.approx(4.38)
+
+
+def test_each_stage_of_a_plan_has_its_own_line():
+    """Two years of the hand case (E4-11). The first has a line of its own already."""
+    year = 8760
+    site = _two(
+        load=np.full(2 * year, 10.0),
+        hours=2 * year,
+        periods=(("2030", 0, year), ("2035", year, 2 * year)),
+        nyears=2.0,
+    )
+    runs = (mc.mc_adequacy(site, draws=200, max_draws=200, seed=k) for k in range(50))
+    res = next(r for r in runs if r["lole_ci"][1] == 0.0)  # it saw nothing
+    poc = rare_outages.RareOutage(
+        "link:poc", "rare", (1e-3, 0.0), (0.3, 0.0), (3.0, 0.0), 10_000
+    )
+    out = rare_outages.with_joint_line(
+        rare_outages.raise_upper_end(res, [poc], site), site
+    )
+    lines = {lab: row["rare_outages"] for lab, row in out["by_period"].items()}
+    several = rare_outages.SEVERAL
+    assert [x["name"] for x in lines["2030"]] == ["poc", several]
+    assert [x["name"] for x in lines["2035"]] == [several]
+    for lab, rest in (("2030", 0.876 - 0.3), ("2035", 0.876)):
+        row, line = out["by_period"][lab], lines[lab][-1]
+        assert row["lole_ci"][1] == pytest.approx(0.876)
+        assert row["drawn_lole_ci"] == [0.0, 0.0]
+        assert line["upper_h"] == pytest.approx(rest)
+        assert line["at_least_h"] == pytest.approx(0.876)
+        assert line["draws_needed"] == 6000 and line["expected_draws"] == 0.0
+    # A goal of 0.5 h a year: no stage passes, and the runs that settle it are named.
+    verdict = plan_verdict(out, 2 * 0.5, 20_000)
+    assert [s["verdict"] for s in verdict["stages"]] == ["not_confident"] * 2
+    assert plan_verdict(res, 2 * 0.5, 20_000)["verdict"] == "pass"
+    assert plan_verdict(out, 2 * 0.9, 20_000)["verdict"] == "pass"
 
 
 def test_a_period_with_enough_short_years_counts_with_its_own_end():
@@ -642,6 +766,39 @@ def test_a_result_without_counts_or_with_enough_short_years_has_no_line():
     )
     assert rare_outages.joint_line({**res, "lole_ci": None}, site) is None
     assert rare_outages.joint_line({**res, "n_samples": 0}, site) is None
+
+
+def test_one_period_with_few_short_draws_is_enough_to_count_them():
+    # Short with either unit out in the first period, with both in the second.
+    site = _site(
+        [_unit(x, 10.0, 0.1, 5.0) for x in "ab"],
+        np.repeat([15.0, 5.0], 48),
+        96,
+        periods=(("many", 0, 48), ("few", 48, 96)),
+    )
+    res = mc.mc_adequacy(site, draws=100, max_draws=100, seed=0)
+    many, few = res["short_draws"]["per_period"]
+    assert many > rare_outages.FADED > few
+
+
+@pytest.mark.parametrize("short, left_out", [([0], True), ([30], False)])
+def test_a_point_of_the_front_says_that_the_line_is_missing(
+    monkeypatch, short, left_out
+):
+    from types import SimpleNamespace
+
+    from services.adequacy import eh_stages, front
+    from tests.test_adequacy_front import _cfg
+
+    frozen = SimpleNamespace(mc_inputs=_two(), zonal_inputs=None, mc_error=None)
+    monkeypatch.setattr(eh_stages, "freeze_fixed_plan", lambda *a, **k: frozen)
+    drawn = {"per_period": short, "looks": 1}
+    runs = (mc.mc_adequacy(_two(), draws=200, max_draws=200, seed=k) for k in range(50))
+    res = next(r for r in runs if r["lole_ci"][1] == 0.0)  # it saw nothing
+    res = {**res, "short_draws": drawn}
+    monkeypatch.setattr(mc, "mc_adequacy", lambda *a, **k: res)
+    rec, err = front._mc_point(pypsa.Network(), _cfg(), None, None, 7, 3)
+    assert err is None and rec.get("rare_outages_left_out", False) is left_out
 
 
 def test_a_small_estimate_does_not_pass_below_the_figure():
