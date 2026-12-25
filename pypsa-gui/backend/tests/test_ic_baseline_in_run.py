@@ -13,6 +13,7 @@ from __future__ import annotations
 import threading
 from types import SimpleNamespace
 
+import pypsa
 import pytest
 from harness import run_ic
 from services import assistant_tasks, run_envelope, run_profiles
@@ -57,7 +58,7 @@ def fake_solve(monkeypatch):
 
     def run():
         return B.solve_baseline(
-            SimpleNamespace(),
+            pypsa.Network(),
             SimpleNamespace(island_constraints=True),
             plan,
             solve=solve,

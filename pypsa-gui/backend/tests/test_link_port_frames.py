@@ -217,6 +217,10 @@ _REACHED_THROUGH_RUN_SIMULATION = {
     ("services/solver/operational.py", "run_windows"),
     ("services/solver/operational_gap.py", "reference"),
     ("services/solver/process_uc.py", "_solve_window"),
+    ("services/solver_service.py", "_solve_full"),
+    # The sizing loop's round, on the private copy that `solve_once` repaired.
+    ("services/adequacy/sizing_loop_runner.py", "_solve_real_starts"),
+    ("services/adequacy/sizing_loop_runner.py", "solve"),
 }
 
 

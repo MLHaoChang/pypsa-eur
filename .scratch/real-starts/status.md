@@ -1,0 +1,77 @@
+# Where this stands, 24 December
+
+Contains master 4f40cbb7 (with #3259) and #3213 at 2c4bef9275 (its later head d9fee0ad is not merged here). No PR. The rules are in `plan.md`.
+
+## Done
+
+- `auto` plans process units with real starts (`process_uc.planning_uc_mode`), wherever one solve covers the horizon. Full year, rolling, myopic and line contingencies keep the old method.
+- `real_starts.solve_plan`: the on/off solve, the solve for the prices, then the fallback (relaxed sizes with real starts, then the relaxed plan). Used by `run_simulation` and the sizing loop's `solve_once`.
+- The record of the solve holds `plan_method`, `plan_why`, `reached_gap` and `prices`.
+- Precision 0.1 % unless `mip_gap_chosen` or another stored gap. The settings screen sets it.
+- Time limit 1,800 s a solve (`REAL_STARTS_LIMIT_S`): a placeholder.
+
+Tests that pass: real starts, solve path, sizing loop UC, solve validity, price readers, committable ramp, inactive parts, whole numbers. The other test files that name process units were stopped at 16 % with no failure: run them again (`grep -lE "process_uc|eh_ammonia|eh_concentrator|eh_process|mip_gap" tests/*.py`). Expect pins of both examples to move.
+
+## Measured (`plan_time.py`, a busy machine, no presolve because of E1-39)
+
+| Plan | Gap asked | Seconds | Cost, EUR | Gap reached |
+| --- | --- | --- | --- | --- |
+| Ammonia, comparison site | 0.01 % | 23 | 201,941,846 | 0.007 % |
+| Ammonia | 0.1 % | 68 | 126,590,793 | 0.08 % |
+| Concentrator | 0.1 % | 1,750 | 186,045,748 | 0.085 % |
+
+Concentrator: first plan (0.63 %) after 207 s, 0.15 % at 1,069 s, first bound after 76 s. One plan is already longer than the 300 s of its browser journey. The 117.87 m of GK A was measured before the real rate; the figure to compare with is 126,622,455.
+
+## Whole studies (`study_time.py`, a quiet machine)
+
+| Study | Method | Solves | Seconds | Plan cost, EUR |
+| --- | --- | --- | --- | --- |
+| Ammonia, 2 calculation steps (the browser journey) | real starts | 1 | 77 | 126,543,793 |
+| The same | relaxed | 1 | 39 | 124,500,486 |
+| Ammonia, default size | real starts | 6 or more | about 75 each | 126,543,793 |
+| Concentrator, 2 steps | real starts | being measured | | |
+
+## Built on 24 December, afternoon
+
+- `real_starts.with_the_plans_method`: the study's later solves, the comparison site and the sensitivities use the plan's method. `process_uc="relaxed"` for a relaxed plan. `"real_only"` for a plan with real starts: relaxed sizes may still be tried, but without a plan with real starts the solve fails with its reason.
+- This differs from the pair rule in `plan.md` (solve the plan again with the relaxed method when one comparison falls back): such a row now fails and says so. Put it to GK A.
+- Solve rule `real_starts`. Settings screen: "Use automatic" and the sentence on process units.
+- Price readers: all 27 files read; `test_mip_price_readers.py` lists the ten that do not ask the gate, with the reason.
+- The outage simulation of issue 16 (session_01G7qCuiZHbmcoUdyc56RkWJ) reads the solved network and needs `committable` and the limits of the process Links unchanged: tested.
+
+## Next
+
+1. The concentrator stays out of the short browser journey (one plan takes 9 minutes on a quiet machine); proven by a backend run and said in the PR. No reason to change the method (coordinator, 24 December).
+2. Built: plans and comparison sites aim for 0.01 % (limit 1 h), ranked options for 0.1 % (limit 30 min, `process_uc.RANKED`); costs closer than the gaps decide nothing. Measured at 0.01 %: ammonia plan 131 s, site 29 s; concentrator site 228 s, plan stopped by the 2 h limit of the background job after about 57 min without reaching it. Still to do: one concentrator plan with the 1 h limit, to see its gap.
+3. Done: possible error beside the NPV, "does not decide", idle plants with period and reason (`results/starts_flags.py`).
+4. Done: the report line (`adequacy/process_plan.py`), precision beside the cost, the price sentence.
+5. Done: the ramp-limit line is out of the tank test (the test still has to run).
+6. Done: `run_gates._binary_check` reads the plan's record (`real_starts.is_exact`).
+7. The wider tests on a still copy; moved pins.
+7b. GK A's five conditions of 24 December on failed comparison solves: built (`tests/test_not_compared.py`). Where the app ranks: redundancy, frontier knee, cheapest lever, supply systems, design map, tornado, front. Left for the PR text: the times.
+8. Release note with run times, nine examples before and after, both journeys, prepush, PR after #3213 is on master. Reviews: GK A, second pass, UX, GK finance.
+
+## Measured on 24 December, quiet machine, real starts at 0.1 %
+
+| Study | Solves | Time |
+| --- | --- | --- |
+| Ammonia, default | 9 (main 75 s, five of 72 to 82 s, then 118, 28 and 466 s) | 18 min |
+| Ammonia, 2 steps, relaxed method for comparison | 1 | 39 s against 77 s |
+| Concentrator, 2 steps | 2 (536 s and 545 s) | 18 min |
+
+An old, separate finding: the report's frontier table marks the knee by its place among all points, while the index counts the solved points only (`services/reports/evidence.py`, `_t_frontier`). Not changed here.
+
+## 24 December, evening (head after 24a2ce28)
+- Wide backend run: every failure fixed and passed since; master (631971ac) merged, not yet rerun as a whole on the merge.
+- Baseline check after a relaxed plan: done, flag `site_starts_check:ok|flagged|unverified`, words, tests.
+- New: a switch "Plan process units with real starts and stops" in Solver settings (`process_uc` auto/relaxed). The refusal text already pointed there, but the page had no such setting. UX and GK A to see it.
+- Browser journeys: ammonia with real starts does not fit 300 s, so both process-unit examples run their journey with `process_uc=relaxed` (`relaxed: true`; "linearised" is far slower on the concentrator, whose old method was "plain"). Ammonia passes, 119 s. Say so in the PR.
+- `template_numbers.py against` (before = master 4f40cbb7 + 2c4bef92, after = 6d94af86): seven examples unchanged except a new empty field `report.process_plan`; ammonia moves (plan 124,500,486 -> 126,543,793 EUR, gap 0.0084 %, ammonia 400.3 -> 411.4 EUR/t, IRR before tax 16.5 -> 16.2 %, redundancy choice now undecided).
+- Running: NPV, IRR, both solver costs, yearly cash of all nine (8 % WACC); concentrator at full length with the 1 h limit.
+- Every stage switched on for ammonia: 24 solves of 70 to 80 s each on a busy machine.
+
+## 24 December, late (after the two internal reviews)
+- Wide backend run on the merge f201a263+: 14,076 passed, 2 failed (allowed settings list, updated; `test_a_failing_fork_leaves_the_others_records` once "stopped" instead of "failed", passes twice alone, code not touched here). All frontend tests: 13,992 passed, 1 failed because its file was being edited, passes since.
+- Fixed from the reviews: a stopped plan with an unknown gap is compared with the relaxed sizes and decides no ranking (`UNKNOWN_GAP`); the island's own relaxed plan counts as relaxed; one hour limit also beside other committable units; the case says when its precision is not known, names idle units after a relaxed plan, and no longer says "cannot run"; front, design map and supply systems respect the gaps (`undecided_with`, `knee_open`); price sentence covers whole-number units and stands in the hydrogen and ammonia cost notes; settings texts; assumptions of both examples.
+- Not done, say so in the PR: the tornado does not mark a swing smaller than the gaps; `flags` codes are retyped in `baseline_text` and `financeModel.ts`.
+- Concentrator at 0.01 %: 1 h limit, 0.102 % reached. Next: mutants, prepush, PR text; #3213 is on master (merged into the branch, 81afba35).

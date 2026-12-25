@@ -50,6 +50,8 @@ type PricesPayload = TSPayload & {
   source?: 'lp' | 'fallback'
   fallback_per_snapshot?: number[]
   note?: string
+  // What the prices are, where the plan has whole-number choices (real starts and stops).
+  basis?: string
 }
 
 const PER_BUS_CHART_CAP = 12
@@ -276,6 +278,7 @@ export default function Prices() {
       {/* ── KPI strip ──────────────────────────────────────────── */}
       <section>
         <h3 className="text-h3 font-semibold text-text mb-2.5">System prices</h3>
+        {tsP.basis && <p className="text-[11px] text-muted -mt-1.5 mb-2.5" data-testid="prices-basis">{tsP.basis}</p>}
         <div className="grid grid-cols-4 gap-3">
           <KPI accent label="System mean"
                value={kpis ? `${kpis.systemMean.toFixed(2)} €/MWh` : '—'}

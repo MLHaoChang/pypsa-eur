@@ -22,6 +22,7 @@ import threading
 from typing import Any, Callable, Iterable
 
 from models.energy_hub import AvailabilityTarget, ImportOverlaySpec
+from services.solver.real_starts import MORE_TIME, left_open, reached_gap, too_close
 
 logger = logging.getLogger("pypsa_gui.redundancy")
 
@@ -128,6 +129,10 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
         raise RedundancyScenarioError(
             "cannot select from an aborted redundancy compare")
     options = list(table.get("options") or [])
+    if open_ := [str(o.get("scenario_id")) for o in options if left_open(o)]:
+        raise RedundancyScenarioError(
+            f"no option is chosen, because {', '.join(open_)} could not be compared: "
+            f"no plan was found in time. {MORE_TIME}.")
     feasible = [
         o for o in options
         if o.get("status") in ("ok", "optimal")
@@ -151,7 +156,10 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
         o for o in feasible
         if o.get("scenario_id") != selected_id
     ]
+    close = [str(o.get("scenario_id")) for o in dominated if too_close(o, selected)]
     return {
+        # Named, so nobody reads the choice as a finding: the cheaper of two plans within their gaps is open.
+        **({"undecided_with": close} if close else {}),
         "selected_id": selected_id,
         "selected": selected,
         "losers": losers,
@@ -651,6 +659,7 @@ def compare_redundancy_scenarios(
                 "status": status,
                 "condition": condition,
                 "cost_at_target_eur": cost.get("total_system_cost_eur"),
+                **({"reached_gap": gap} if (gap := reached_gap(nn)) is not None else {}),
                 "achieved_ens_mwh": achieved,
                 "cap_mwh": cap,
                 "binding": tgt.get("binding"),

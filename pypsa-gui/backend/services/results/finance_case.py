@@ -226,6 +226,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
+from services.results import starts_flags as _starts_flags
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
@@ -3008,6 +3009,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # on both sides of a site-today comparison.
     shortfall = _product_shortfall(n, inputs, accs, baseline if cf_lines else None)
     flags += _envelope_flags(n, parsed)
+    flags += _starts_flags.flags(n, baseline if cf_lines else None)
 
     # The storage LCOS's throughput and charging cost (owner decision 6).
     storage_years = _storage_years(n, parsed, P.classify_buses(n, parsed), owned_list,

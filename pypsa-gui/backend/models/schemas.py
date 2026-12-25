@@ -972,9 +972,10 @@ class SolverConfigSchema(BaseModel):
     # (the LP becomes a MILP). mip_gap is a relative tolerance; 0 = exact;
     # 0.01 = stop within 1 % of optimal. mip_time_limit_s = 0 disables the cap.
     mip_gap: float = 0.01
+    mip_gap_chosen: bool = False
     mip_time_limit_s: float = 0
-    # Process-unit commitment (grid-to-process ticket 03): auto | linearised | binary.
-    process_uc: Literal["auto", "linearised", "binary"] = "auto"
+    # Process-unit commitment (grid-to-process ticket 03): auto | relaxed | linearised | binary.
+    process_uc: Literal["auto", "relaxed", "linearised", "binary"] = "auto"
     # Capacity › sizing off (F1): dispatch on the last capacity run's sizes or
     # on the nameplate; "off" sizes as usual.
     fixed_sizes: Literal["off", "capacity_run", "nameplate"] = "off"

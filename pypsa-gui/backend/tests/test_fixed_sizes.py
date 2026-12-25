@@ -362,9 +362,10 @@ def test_a_fixed_run_performs_the_binary_check_and_leaves_the_plan(reset_backend
 
     n = _install(_process_net(load=1.0, store=False))
     n.links.loc["hb", ["p_nom_extendable", "capital_cost", "p_nom_max"]] = [True, 1.0, 20.0]
-    _solve()
+    relaxed = {"process_uc": "linearised"}  # the plan that is checked: one with real starts leaves nothing to check
+    _solve(**relaxed)
     plan = n.links.p_nom_opt.to_dict()
-    status, _, state, _ = _solve(fixed_sizes="capacity_run")
+    status, _, state, _ = _solve(fixed_sizes="capacity_run", **relaxed)
     assert status in ("ok", "optimal")
     assert state["last_process_uc_check"] is not None
     assert n.links.p_nom_opt.to_dict() == pytest.approx(plan, abs=EPS)

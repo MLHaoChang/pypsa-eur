@@ -19,6 +19,7 @@ import time
 from datetime import datetime, timedelta, UTC
 from types import SimpleNamespace
 
+import pypsa
 import pytest
 from harness import run_handoff, run_ic
 from services import assistant_tasks, ic_counterfactual, run_envelope, run_profiles
@@ -120,7 +121,7 @@ def test_the_baseline_runs_at_most_the_reserved_solves(monkeypatch):
     plan = B.BaselinePlan(removed=(), kept=(("Generator", "genset_1"),), flags=())
     cfg = SimpleNamespace(island_constraints=True)
     try:
-        B.solve_baseline(SimpleNamespace(), cfg, plan, solve=solve)
+        B.solve_baseline(pypsa.Network(), cfg, plan, solve=solve)
     except B.BaselineRefused:
         pass
     assert len(calls) == run_envelope.CASE_BASELINE_SOLVES == 2

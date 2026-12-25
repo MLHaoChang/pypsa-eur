@@ -255,6 +255,8 @@ class Baseline:
     # cache hit, else 1 or 2 (the retry without the island rows). A run's
     # case settles its reserved baseline solves from it.
     solves: int = 0
+    # The check of the process units with real starts and stops, on a site solved without them (`uc_check`).
+    starts_check: dict | None = None
 
 
 _CACHE: dict[str, Baseline] = {}
@@ -315,7 +317,13 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
     is the LPs this call ran: 0 on a cache hit. `solve` replaces
     `run_simulation` in tests."""
     from services.pypsa_service import PyPSAService
+    from services.solver import real_starts
+    from services.solver.process_uc import REAL_ONLY
 
+    try:
+        cfg = real_starts.with_the_plans_method(n, cfg)  # before the key: the method is part of the comparison
+    except real_starts.MethodUnknown as exc:
+        raise BaselineRefused("plan_method_unknown", str(exc)) from exc
     live = PyPSAService.solve_target_context()
     storage = getattr(live, "storage_dir", None) if live is not None else None
     supplies = reference_supplies(n, cfg)
@@ -337,7 +345,8 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
             status, condition = solve(conf, base, threading.Lock(), threading.Event(),
                                       queue.SimpleQueue(),
                                       state_update=lambda **kw: sink.update(kw),
-                                      uc_check=False)
+                                      # a site solved without real starts, as its plan: say how far that is off
+                                      uc_check=real_starts.is_relaxed(n))
         return base, sink, status, condition
 
     base, sink, status, condition = attempt(copy.copy(cfg))
@@ -355,15 +364,21 @@ def solve_baseline(n, cfg, plan: BaselinePlan, *, solve=None) -> Baseline:
         solves = 2
         relaxed = ("baseline_island_rows_relaxed",)
     if status not in ("ok", "optimal"):
-        detail = "the site without the plan's new builds does not solve"
-        if status == "warning" and "limit" in str(condition):
-            detail = (f"the solve of the site without the plan's new builds stopped at a limit ({condition}) before "
-                      "it had a valid plan; raise or remove that limit in the solver settings")
-        raise BaselineRefused(f"baseline_not_established:{condition or status}", detail, solves=solves)
+        why = "the site without the plan's new builds does not solve"
+        if getattr(cfg, "process_uc", None) == REAL_ONLY:
+            why += (". Its process units run with real starts and stops, as in the plan: "
+                    + real_starts.not_solved_reason(condition)
+                    + ". Or plan the process units without real starts (Solver settings), for the plan and this "
+                    "comparison together")
+        elif status == "warning" and "limit" in str(condition):
+            why = (f"the solve of the site without the plan's new builds stopped at a limit ({condition}) before "
+                   "it had a valid plan; raise or remove that limit in the solver settings")
+        raise BaselineRefused(f"baseline_not_established:{condition or status}", why, solves=solves)
     if relaxed:
         plan = BaselinePlan(removed=plan.removed, kept=plan.kept,
                             flags=plan.flags + relaxed, fixed=plan.fixed)
-    got = Baseline(network=base, lost_load=sink.get("last_lost_load"), plan=plan, digest=key)
+    got = Baseline(network=base, lost_load=sink.get("last_lost_load"), plan=plan, digest=key,
+                   starts_check=sink.get("last_process_uc_check") if real_starts.is_relaxed(n) else None)
     with _CACHE_LOCK:
         if len(_CACHE) >= _CACHE_MAX:
             _CACHE.pop(next(iter(_CACHE)))

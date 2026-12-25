@@ -284,6 +284,8 @@ def cell_of(i: int, j: int, table: dict, clipped: list[dict] | None = None) -> d
         # Every architecture solved (a winner is then the best of all of them).
         "all_solved": bool(rows) and all(r["status"] == "ok" for r in rows),
         "clipped": clipped or [],
+        # The architectures whose cost is within the plans' precision of the winner's.
+        **({"undecided_with": close} if (close := table.get("undecided_with")) else {}),
         "rows": rows,
     }
 

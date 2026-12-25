@@ -550,7 +550,16 @@ def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
         f"Cost of ammonia: fixed cost, VOM, electricity and H2 at their bus prices, divided by the NH3 made, over "
         f"{len(payload.get('rows') or [])} ammonia-synthesis Link(s), {total.get('nh3_t', 0.0):,.0f} t "
         f"({'; '.join(total.get('t_basis') or [])})")
+    block.lcoa_note += _price_basis(network)
     block.notes = f"{block.notes}; {block.lcoa_note}"
+
+
+def _price_basis(network) -> str:
+    """What the bus prices behind a unit cost are, where they come from a solve with fixed starts."""
+    from harness.solve_validity import FIXED_STARTS_SENTENCE, has_fixed_start_prices
+
+    return f". The bus prices: {FIXED_STARTS_SENTENCE[0].lower()}{FIXED_STARTS_SENTENCE[1:]}".rstrip(".") \
+        if has_fixed_start_prices(network) else ""
 
 
 def compute_tea(*, cost_eur: float | None,
@@ -642,6 +651,7 @@ def _fill_lcoh(block: TeaBlock, network, cfg) -> None:
                             + ", ".join(block.idle_electrolysers))
     if payload.get("unsure_links"):
         block.lcoh_note += f". {UNSURE_ELECTROLYSERS}{', '.join(payload['unsure_links'])}"
+    block.lcoh_note += _price_basis(network)
     block.notes = f"{block.notes}; {block.lcoh_note}"
 
 
@@ -659,6 +669,7 @@ def assemble_reference_design_report(
     certified: bool | None = None,
     cost_at_target_eur: float | None = None,
     battery_wear_eur: float | None = None,
+    process_plan: dict[str, Any] | None = None,
     period_basis: str | None = None,
     valued_to_year: int | None = None,
     tea: TeaBlock | None = None,
@@ -688,6 +699,7 @@ def assemble_reference_design_report(
         certified=certified,
         cost_at_target_eur=cost_at_target_eur,
         battery_wear_eur=battery_wear_eur,
+        process_plan=process_plan,  # type: ignore[arg-type]
         period_basis=period_basis,  # type: ignore[arg-type]
         valued_to_year=valued_to_year,
         sections=sections,
@@ -721,6 +733,8 @@ def export_reference_design(report: ReferenceDesignReport) -> dict[str, Any]:
     # without it keeps master's export shape.
     if raw.get("input_stamp") is not None:
         out["input_stamp"] = raw["input_stamp"]
+    if raw.get("process_plan") is not None:  # only a hub with process units has one
+        out["process_plan"] = raw["process_plan"]
     return out
 
 

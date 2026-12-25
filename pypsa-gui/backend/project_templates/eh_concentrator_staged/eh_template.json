@@ -179,9 +179,9 @@
     },
     {
       "item": "unit commitment in planning",
-      "note": "linearised UC on 26,280 snapshots did not finish within the 30-min budget on the year base, and on the window it took 166\u2013173 s per study solve against 42 s for the LP, so the plan dispatches the mills and flotation without their minimum load and min up / down; the binary operational check then re-solves two weeks inside each period's window (hours 173 and 688 of it) with them committable, and reports the gap. The 6 weeks solve side by side in worker processes, one per core less the plan's (at least 1)",
+      "note": "the plan runs the mills and flotation at or above their minimum load, or not at all. Measured 2026-12-24 on 4 cores: one plan took its limit of an hour, 0.10 % from the best possible one, and costs 186.08 M EUR; without real starts it takes 49 s and costs 185.37 M EUR",
       "source": "demo",
-      "value": "plan solved as LP; unit commitment checked in 2 sampled weeks per period"
+      "value": "real starts and stops (process_uc auto)"
     },
     {
       "item": "solver",
@@ -341,7 +341,7 @@
   "study_notes": [
     "Each period is one chronological window of 1030 hours (from early September), weighted to the year, so the concentrate shed fills over 21 days and empties at each vessel.",
     "The mills and flotation are fixed-size units; the plan sizes PV, BESS and the stockpile extension.",
-    "Planning dispatches the process units as a plain LP; the binary operational check after the solve re-solves two weeks of each period's window with their minimum load and min up / down.",
+    "The plan runs the mills and flotation with real starts and stops: at or above their minimum load, or not at all. One plan can take an hour.",
     "A shortfall at a vessel is lost concentrate, valued at 1,300 EUR/t.",
     "The 2027 curtailment events are outside the window; the year build holds them."
   ],

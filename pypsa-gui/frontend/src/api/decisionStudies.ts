@@ -545,6 +545,8 @@ export interface SupplyArchitecturesRecord {
   solves_charged?: number
   rows?: SupplyArchitectureRow[]
   best_architecture_id?: string | null
+  /** Systems whose cost is within the plans' precision of the cheapest one's. */
+  undecided_with?: string[]
   stale?: boolean
   error?: string | null
 }

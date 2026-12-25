@@ -400,6 +400,12 @@ export interface SolverConfig {
   // generator (the LP becomes a MILP). mip_gap = 0.01 = 1 % rel. tolerance,
   // a sensible default for UC. mip_time_limit_s = 0 disables the cap.
   mip_gap: number
+  /** Somebody set the gap: an untouched one is 0.01 % for a plan with process units. */
+  mip_gap_chosen?: boolean
+  /** How process units are planned: 'auto' = with real starts and stops, and without them only where no such plan is
+   *  found in time; 'relaxed' = without them, by the method that suits the horizon; 'linearised' = always by that
+   *  one, slow on a long horizon. */
+  process_uc?: 'auto' | 'relaxed' | 'linearised' | 'binary'
   mip_time_limit_s: number
   // Edge Investment Case commercial layer (P1 WP1.3). Mirrors
   // backend/models/commercial.py `CommercialConfig`; null = no commercial layer.

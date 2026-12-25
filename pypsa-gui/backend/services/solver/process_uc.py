@@ -3,11 +3,12 @@ Unit commitment for process units on the solve path (grid-to-process ticket 03, 
 
 A process unit is a Link with ``eh_process=True``. When one is committable:
 
-* **Planning** runs PyPSA's linearised UC (``linearized_unit_commitment=True``: u ∈ [0, 1],
-  p ≥ p_min_pu·p_nom·u, min up/down on u) under ``process_uc`` ``auto`` or ``linearised``. The
-  keyword is network-wide in PyPSA, so ``auto`` keeps a network binary when any other unit is
-  committable (a user's binary gensets must not be relaxed silently); an explicit ``linearised``
-  relaxes them and the phase line says so. This module writes nothing to the network: the units
+* **Planning** commits the units on or off (binary) under ``process_uc`` ``auto`` or ``binary``
+  (E1-30, part 2; `services/solver/real_starts.py` solves it, prices it and holds the fallback).
+  ``linearised``, the fallback, and ``auto`` on a full year, in windows (rolling), year by year
+  (myopic) or with line contingencies run PyPSA's linearised UC (``linearized_unit_commitment=True``:
+  u ∈ [0, 1], p ≥ p_min_pu·p_nom·u, min up/down on u). The keyword is network-wide in PyPSA, so only
+  an explicit ``linearised`` relaxes a user's other committable units, and the phase line says so. This module writes nothing to the network: the units
   are committable in the data. The island path (``solver/island.py:linearised_uc``) stays the
   only writer and restorer of ``committable``; ``merge_uc_kwargs`` passes the keyword once.
 * **The binary operational check** (``binary_check``) runs after every linearised plan whose result
@@ -24,8 +25,8 @@ A process unit is a Link with ``eh_process=True``. When one is committable:
   season of each period (``YEAR_WINDOW_DAYS``), each starting from the plan's store levels and
   unit states at its first hour, so a week mid-year is not refilled from nothing.
 * **The chronological window** (``stage_network(time_base="window")``, template-e2e 09 (b)): consecutive
-  hours weighted to the year, marked ``n.meta["time_base"] = "window"``. ``auto`` plans it ``plain`` as
-  the year (linearised UC on it does not fit the study's budget either; GK A (40)); the check solves two
+  hours weighted to the year, marked ``n.meta["time_base"] = "window"``. ``auto`` plans it with real
+  starts too; its fallback is ``plain`` as the year, and the check then solves two
   weeks spread inside each period's window (``_check_starts``), each from the plan's state. Keyed on the
   marker only: a weighted representative week stays ``linearised``.
 
@@ -43,12 +44,14 @@ unit's (it prices a restart as lost production) and any on a network with scenar
 """
 from __future__ import annotations
 
+import contextlib
 import math
 import multiprocessing
 import os
 import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor, wait
+from contextvars import ContextVar
 
 import numpy as np
 import pandas as pd
@@ -59,6 +62,18 @@ from services.solver.candidate_start import not_running
 
 inactive_parts.install()
 
+#: The ``process_uc`` value of a solve that must use the method without real starts, whatever ``auto`` would do:
+#: the switch in Solver settings, and the comparison site of a relaxed plan.
+RELAXED = "relaxed"
+#: The app's own as well: real starts, and no plan at all where none is found. For a solve that is compared with a
+#: plan with real starts.
+REAL_ONLY = "real_only"
+#: `REAL_ONLY` for one of several options ranked against each other: a coarser gap and a shorter limit, since a study
+#: solves many. A difference within the gaps then decides nothing (`real_starts.too_close`).
+RANKED = "ranked"
+#: The values under which the app, not the user, asks for real starts.
+_APPS_CHOICE = ("auto", REAL_ONLY, RANKED)
+_PLAN_AS: ContextVar[str | None] = ContextVar("process_uc_plan_as", default=None)
 #: Snapshots per period the binary check solves: one representative week at 1 h.
 CHECK_WINDOW = 168
 #: On the chronological year: the day of the period each checked week starts (mid-January, -April, -July and
@@ -170,17 +185,85 @@ def plain_note(n) -> str:
             "per period")
 
 
+def relaxed_uc_mode(n) -> str:
+    """The method without real starts: "linearised", or "plain" on the year and the window base. A network with
+    other committable units stays "binary": they are never relaxed silently."""
+    if sum(other_committable(n)):
+        return "binary"
+    return "plain" if is_year_base(n) or is_window_base(n) else "linearised"
+
+
+@contextlib.contextmanager
+def plan_as(mode: str | None):
+    """Inside, every reader of `planning_uc_mode` on this thread gets ``mode``, whatever the settings say: one
+    attempt of a plan (`real_starts.solve_plan`) is built with one method throughout, its ramp rows too."""
+    token = _PLAN_AS.set(mode)
+    try:
+        yield
+    finally:
+        _PLAN_AS.reset(token)
+
+
+def _one_solve(cfg) -> bool:
+    """One solve covers the whole horizon: not rolling, not year by year, no contingencies of lines."""
+    from services.solver.assumptions import dispatched_strategy
+
+    sclopf = bool(getattr(cfg, "sclopf", False))
+    return not sclopf and dispatched_strategy(cfg, sclopf=False) == "full"
+
+
 def planning_uc_mode(n, cfg) -> str | None:
-    """How the plan commits the process units: "linearised", "binary", "plain" (the year base under
-    ``auto``: no commitment in the plan, module docstring), or None without any."""
+    """How the plan commits the process units: "binary" (on or off: real starts and stops), "linearised", "plain"
+    (no commitment in the plan), or None without any. ``auto`` plans with real starts wherever one solve covers
+    the horizon, except on the full year (`relaxed_uc_mode` there; module docstring)."""
     if not len(process_committable(n)):
         return None
+    if (forced := _PLAN_AS.get()) is not None:
+        return forced
     mode = _setting(cfg)
-    if mode == "auto":
-        if sum(other_committable(n)):
-            return "binary"
-        return "plain" if is_year_base(n) or is_window_base(n) else "linearised"
-    return mode
+    if mode in _APPS_CHOICE and _one_solve(cfg) and not is_year_base(n):
+        return "binary"
+    return relaxed_uc_mode(n) if mode in (RELAXED, *_APPS_CHOICE) else mode
+
+
+#: The relative gap of a plan with process units while the project's own gap is untouched, and of the site it is
+#: compared with in an investment case (finance ruling: 0.01 %); and of the options of a study that are ranked against
+#: each other (0.1 % or better).
+REAL_STARTS_GAP = 1e-4
+RANKED_GAP = 1e-3
+#: The setting's default, which a project stores whether or not somebody chose it.
+DEFAULT_GAP = 0.01
+
+
+def plan_gap(n, cfg) -> float:
+    """The relative MIP gap a plan of ``n`` is solved to: the project's, except that an untouched one (the default)
+    becomes `REAL_STARTS_GAP`, or `RANKED_GAP`, for a plan with real starts of process units."""
+    gap = getattr(cfg, "mip_gap", DEFAULT_GAP)
+    if gap == DEFAULT_GAP and not getattr(cfg, "mip_gap_chosen", False) and planning_uc_mode(n, cfg) == "binary":
+        return RANKED_GAP if _setting(cfg) == RANKED else REAL_STARTS_GAP
+    return gap
+
+
+#: Seconds one on/off solve of a plan with process units may take while the project sets no limit of its own.
+#: A plan stopped there keeps its best result and shows the gap it reached.
+REAL_STARTS_LIMIT_S = 3600.0
+RANKED_LIMIT_S = 1800.0
+
+
+def plan_time_limit(n, cfg) -> float:
+    """Seconds the MIP of a plan may take, 0 for no limit: the project's own, else `REAL_STARTS_LIMIT_S` where the
+    app chose real starts. Beside other units that start and stop such a plan cannot fall back, and is limited too:
+    its gap is the app's as well."""
+    limit = float(getattr(cfg, "mip_time_limit_s", 0) or 0)
+    if limit > 0 or _setting(cfg) not in _APPS_CHOICE or planning_uc_mode(n, cfg) != "binary":
+        return limit
+    return RANKED_LIMIT_S if _setting(cfg) == RANKED else REAL_STARTS_LIMIT_S
+
+
+def may_fall_back(n, cfg) -> bool:
+    """Whether a plan that finds no real starts may solve the relaxed method: for its sizes, and under ``auto``
+    also as the plan. Never where that would relax a unit that is no process unit."""
+    return _setting(cfg) in _APPS_CHOICE and planning_uc_mode(n, cfg) == "binary" and relaxed_uc_mode(n) != "binary"
 
 
 def planning_uc_kwargs(n, cfg) -> dict:
@@ -199,9 +282,7 @@ def planning_uc_note(n, cfg) -> str | None:
         return (f"Process units: {plain_note(n)} ({k} process link(s); minimum load and min up / down are "
                 "not in the plan)")
     if mode == "binary":
-        why = (" (process_uc auto: other units are committable, so the plan stays binary)"
-               if _setting(cfg) == "auto" else "")
-        return f"Process units: binary UC on {k} process link(s){why}"
+        return f"Process units: planned with real starts and stops on {k} process link(s)"
     line = f"Process units: linearised UC on {k} process link(s)"
     if gens or links:
         line += (f"; WARN: also relaxes {gens} committable generator(s) and {links} other "

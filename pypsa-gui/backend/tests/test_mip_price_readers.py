@@ -448,3 +448,36 @@ def test_an_lp_record_does_not_open_an_unreadable_config(tmp_path):
         pickle.dumps({"last_solve_settings": {"voll_eur_per_mwh": 0.0}})
     )
     assert _price_limit(tmp_path, _process_unit_net()) == SOLVER_CONFIG_UNREADABLE
+
+
+#: Files that name the price table without asking the price gate, and why none of them shows a price.
+_NO_PRICE_SHOWN = {
+    "routers/projects.py": "names the table in a comment",
+    "services/ac_pf_service.py": "clears and restores the table around a power flow",
+    "services/asset_results/registry.py": "describes the series; compute.py serves it",
+    "services/checked_charts.py": "draws evidence that price_calculations.py has gated",
+    "services/dispatch_status.py": "asks whether the table is there, and hashes it",
+    "services/economics.py": "names the function in a comment",
+    "services/results/load_frames.py": "fetches the table for callers that ask the gate",
+    "services/results/solved_hours.py": "asks which hours have a price",
+    "services/solver/objective.py": "undoes the objective's scale on the table",
+    "services/user_timeseries.py": "names the table in a comment",
+}
+
+
+def test_every_file_that_reads_prices_asks_the_gate():
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    reads = re.compile(r"marginal_price|corrected_marginal_prices")
+    asks = re.compile(
+        r"price_limit|has_fixed_start_prices|DUALS_NOT_MARGINAL|classify\(|not_kept"
+    )
+    without = set()
+    for top in ("services", "routers", "harness"):
+        for path in (root / top).rglob("*.py"):
+            text = path.read_text(encoding="utf-8")
+            if reads.search(text) and not asks.search(text):
+                without.add(path.relative_to(root).as_posix())
+    assert without == set(_NO_PRICE_SHOWN)

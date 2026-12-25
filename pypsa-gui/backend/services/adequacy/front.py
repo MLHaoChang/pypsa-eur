@@ -35,6 +35,8 @@ import logging
 import math
 import queue
 
+from services.solver.real_starts import one_method, reached_gap, too_close
+
 logger = logging.getLogger(__name__)
 
 # A point is one capacity-expansion solve. The budget counts every LP solve
@@ -555,7 +557,7 @@ def _cfg_for(cfg, lever: str, level: float):
     # The front prices LP points only: an AC power flow after the LOPF would
     # rewrite the condition to `lopf+ac_pf_ok`, which no point reads as
     # optimal, and it would spend a power flow per point for nothing.
-    cfg = dataclasses.replace(cfg, run_ac_pf_after_lopf=False)
+    cfg = dataclasses.replace(one_method(cfg), run_ac_pf_after_lopf=False)
     # The front sweeps its own CO2 caps (`apply_co2_cap`) on its copy, so the
     # CO2 limit goal (DC review 02) must not add a second cap: with both, the
     # goal would refuse every point as `co2_cap_duplicate` (GK A C6).
@@ -594,6 +596,7 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
             "opex_eur_per_yr": opex,
             "total_eur_per_yr": total,
             "battery_wear_eur_per_yr": _wear_per_year(work),
+            **({"reached_gap": gap} if (gap := reached_gap(work)) is not None else {}),
             "lp_ens_mwh": _finite(metrics.get("ens_mwh")),
             "reliability_binding": _reliability_binding(lever, rep),
             "co2_t_per_yr": co2,
@@ -740,7 +743,14 @@ def mark_dominance(points: list[dict], basis: str) -> None:
             p["dominated_by"] = []
             p["on_front"] = None
             continue
-        by = [j for j, o in objs.items() if j != i and _dominates(o, objs[i])]
+        # A cost difference within the plans' own gaps decides nothing: such a point stays.
+        by = [
+            j
+            for j, o in objs.items()
+            if j != i
+            and _dominates(o, objs[i])
+            and not too_close(points[j]["point"], p["point"], "total_eur_per_yr")
+        ]
         p["dominated_by"] = by
         p["on_front"] = not by
 

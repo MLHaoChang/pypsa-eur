@@ -62,6 +62,7 @@ def start_frontier(
         FrontierBudgetError,
         FrontierConfigError,
         knee_index,
+        open_knee_step,
         ram_for_study,
         run_frontier_sweep,
     )
@@ -161,6 +162,7 @@ def start_frontier(
                 points=res["points"], warning=res["warning"],
                 ram={**ram, "applied": res.get("ram_floor")},
                 knee=knee_index(res["points"], voll),
+                **({"knee_note": note} if (note := open_knee_step(res["points"], voll)) else {}),
                 voll_eur_per_mwh=voll,
                 # Phase 12e: whether the user's plan is the network they
                 # hold, and the word why — here, always: the study never

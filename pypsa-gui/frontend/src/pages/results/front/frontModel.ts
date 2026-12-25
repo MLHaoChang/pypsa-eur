@@ -126,6 +126,7 @@ const label = (i: number) => `#${i + 1}`
 function failureWords(p: FrontPoint): string {
   const s = String(p.status ?? '')
   if (s.includes('infeasible')) return 'No design meets this level'
+  if (s === 'time_limit') return 'No plan was found in time; a longer time limit can help'
   if (s === 'error') return 'This point could not be solved'
   return 'This point did not solve'
 }

@@ -1005,6 +1005,8 @@ export interface EhFrontierPayload {
   knee_index?: number | null
   knee_status?: EhSectionStatus | null
   knee_note?: string | null
+  /** The plans do not decide where the knee is; `knee_note` says why in a full sentence. */
+  knee_open?: boolean
   period_basis?: string | null
   warning?: string | null
 }
@@ -1067,6 +1069,8 @@ export interface EhReferenceDesignReport {
   cost_note?: string | null
   /** The part of it sizing charged for the wear of battery cells: no payment. */
   battery_wear_eur?: number | null
+  /** How the plan runs its process units; absent without one, and in a report from before it. */
+  process_plan?: { state: 'real_starts' | 'passed' | 'flagged' | 'not_verified'; gap?: number | null; gap_eur?: number | null; text: string } | null
   period_basis?: string | null
   /** The year a multi-period study's cost runs to, recorded when it was solved (issue 28). */
   valued_to_year?: number | null
@@ -1333,7 +1337,8 @@ export interface EhRedundancyTable {
   options?: EhRedundancyOption[]
   comparable_solved?: number
   aborted?: boolean
-  selection?: { selected_id?: string | null } | null
+  /** `undecided_with`: options whose cost differs by less than the precision of the plans. */
+  selection?: { selected_id?: string | null; undecided_with?: string[] } | null
   selection_error?: string | null
 }
 

@@ -938,41 +938,7 @@ export default function SolverSettings() {
           UC the LP becomes a MILP and these knobs control how hard the
           solver works to close the gap between the best integer solution
           and the LP relaxation lower bound. */}
-      <section>
-        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Unit Commitment (MIP)</h3>
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <label className="text-[11px] text-muted w-28">MIP gap</label>
-            <input
-              type="number"
-              step="0.001"
-              min={0}
-              max={1}
-              value={draft.mip_gap ?? 0.01}
-              onChange={e => patch({ mip_gap: Math.max(0, Math.min(1, parseFloat(e.target.value || '0.01') || 0.01)) })}
-              className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
-            />
-            <span className="text-[10px] text-muted">relative tolerance (0.01 = 1 % of optimal)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <label className="text-[11px] text-muted w-28">Time limit</label>
-            <input
-              type="number"
-              step={60}
-              min={0}
-              value={draft.mip_time_limit_s ?? 0}
-              onChange={e => patch({ mip_time_limit_s: Math.max(0, parseFloat(e.target.value || '0') || 0) })}
-              className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
-            />
-            <span className="text-[10px] text-muted">seconds (0 = unlimited)</span>
-          </div>
-        </div>
-        <p className="text-[10px] text-muted mt-1.5">
-          Active only when at least one generator has a switch for “Must start and stop”.
-          Tightening the gap can multiply solve time; loosening can leave dispatched
-          units off that should be on. <code>0.01</code> is a sensible default.
-        </p>
-      </section>
+      <UnitCommitment draft={draft} patch={patch} />
 
       {/* ── Economic assumptions ─────────────────────────────── */}
       {/* Discount rate, default lifetime, CO2 price. Applied transiently at
@@ -1630,6 +1596,72 @@ function goalFromDraft(d: SolverConfig): ReliabilityGoal {
     mc_draws: pick(d.mc_draws, 500),
     site_archetype: pick(d.site_archetype, 'strong_grid' as const),
   }
+}
+
+export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (p: Partial<SolverConfig>) => void }) {
+  const relaxedStarts = draft.process_uc === 'relaxed' || draft.process_uc === 'linearised'
+  return (
+    <section>
+      <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Unit Commitment (MIP)</h3>
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <label className="text-[11px] text-muted w-28">MIP gap</label>
+          <input
+            type="number"
+            step="0.001"
+            min={0}
+            max={1}
+            value={draft.mip_gap ?? 0.01}
+            aria-label="MIP gap"
+            onChange={e => patch({ mip_gap: Math.max(0, Math.min(1, parseFloat(e.target.value || '0.01') || 0.01)), mip_gap_chosen: true })}
+            className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
+          />
+          <span className="text-[10px] text-muted">relative tolerance (0.01 = 1 % of optimal)</span>
+          {draft.mip_gap_chosen && (
+            <button type="button" onClick={() => patch({ mip_gap: 0.01, mip_gap_chosen: false })}
+              className="text-[10px] text-accent hover:underline">Use automatic</button>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="text-[11px] text-muted w-28">Time limit</label>
+          <input
+            type="number"
+            step={60}
+            min={0}
+            value={draft.mip_time_limit_s ?? 0}
+            onChange={e => patch({ mip_time_limit_s: Math.max(0, parseFloat(e.target.value || '0') || 0) })}
+            className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
+          />
+          <span className="text-[10px] text-muted">seconds (0 = automatic: no limit, or 1 hour for a plan with real starts and stops)</span>
+        </div>
+      </div>
+      <label className="mt-2 flex items-center gap-2 text-[11px] text-text">
+        <input
+          type="checkbox"
+          checked={!relaxedStarts}
+          onChange={e => patch({ process_uc: e.target.checked ? 'auto' : 'relaxed' })}
+          className="accent-accent"
+        />
+        Plan process units with real starts and stops
+      </label>
+      {relaxedStarts && (
+        <p className="text-[10px] text-warn mt-1" data-testid="process-units-relaxed">
+          Off: faster, but a plan can run a process unit below its minimum load, which it cannot do in reality.
+          No effect beside other units that must start and stop, such as a genset.
+        </p>
+      )}
+      <p className="text-[10px] text-muted mt-1.5" data-testid="process-units-precision">
+        With this on, process units (ammonia synthesis, for example) are planned to 0.01 %
+        (0.1 % for the options a study ranks) unless you set a MIP gap. If no such plan is found within the time limit,
+        the result says so. A plan over every hour of a year is always made without real starts.
+      </p>
+      <p className="text-[10px] text-muted mt-1.5">
+        The gap and the time limit count only with process units, or with a generator that has “Must start and stop” on.
+        Tightening the gap can multiply solve time; loosening can leave dispatched
+        units off that should be on. <code>0.01</code> is a sensible default.
+      </p>
+    </section>
+  )
 }
 
 // ReliabilityAssumptions lives under the Network tab. Single field (VOLL) —

@@ -588,6 +588,20 @@ describe('EhReferenceDesignPanel', () => {
     await openPanel()
     await screen.findByTestId('eh-report-cost')
     expect(screen.queryByTestId('eh-report-wear')).toBeNull()
+    expect(screen.queryByTestId('eh-report-precision')).toBeNull()
+    expect(screen.queryByTestId('eh-report-process-plan')).toBeNull()
+  })
+
+  it('says beside the cost how far a plan with real starts can be from the best one', async () => {
+    const process_plan = { state: 'real_starts', gap: 8.04e-4, gap_eur: 101_200, text: 'Process units are planned with real starts and stops.' }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report: { ...REPORT, process_plan },
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-cost')).textContent).toContain('at most 0.08 % above the best plan')
+    expect(screen.getByTestId('eh-report-process-plan').textContent).toBe(process_plan.text)
+    expect(reportSummaryCsvRows({ ...REPORT, process_plan } as never))
+      .toContainEqual(['headline', 'process_plan', process_plan.text])
   })
 
   it('renders report headlines and completeness when done', async () => {
@@ -1017,6 +1031,29 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       cost_at_target_eur: 2e6, built_p_nom_mw: 40,
     }],
   }
+
+  it('names the options that the chosen one is not decided against', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({
+      ...RED, selection: { ...RED.selection, undecided_with: ['n1'] },
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-redundancy-undecided')).textContent).toMatch(/not decided against n1/)
+  })
+
+  it('says why no redundancy option is chosen', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({
+      ...RED, selection: null, selection_error: 'no option is chosen, because n1 could not be compared',
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-redundancy-none')).textContent).toContain('n1 could not be compared')
+    expect(screen.queryByTestId('eh-redundancy-selected')).toBeNull()
+  })
 
   it('renders redundancy / levers / DtC tables when GETs return data', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
@@ -2241,6 +2278,16 @@ describe("owner's Q3 rule: the knee needs three solved points", () => {
     expect(screen.queryByTestId('eh-frontier-knee')).toBeNull()
     expect(screen.getByTestId('eh-frontier-knee-note').textContent)
       .toMatch(/Knee not established: a knee needs at least 3 solved points; 2 solved/)
+  })
+
+  it('says why the plans do not decide the knee, in the words of the study', async () => {
+    const note = 'No knee is read: between 10 ‱ and 5 ‱ the costs differ by less than the precision of the plans.'
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid',
+      report: frontier(3, { knee_index: null, knee_status: 'not_established', knee_note: note, knee_open: true }),
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-frontier-knee-note')).textContent).toBe(note)
   })
 
   it('marks the knee from three solved points', async () => {

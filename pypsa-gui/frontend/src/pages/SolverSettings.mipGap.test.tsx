@@ -1,0 +1,45 @@
+// The precision of a plan with on/off units (E1-30): 0.01 % with process units until somebody sets it.
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import type { SolverConfig } from '../api/types'
+import { UnitCommitment } from './SolverSettings'
+
+const draft = (over: Partial<SolverConfig> = {}) => ({ mip_gap: 0.01, mip_time_limit_s: 0, ...over }) as SolverConfig
+
+describe('Solver settings: the MIP gap', () => {
+  it('marks a typed gap as chosen, also the default itself', () => {
+    const patch = vi.fn()
+    render(<UnitCommitment draft={draft({ mip_gap: 0.02 })} patch={patch} />)
+    fireEvent.change(screen.getByLabelText('MIP gap'), { target: { value: '0.01' } })
+    expect(patch).toHaveBeenCalledWith({ mip_gap: 0.01, mip_gap_chosen: true })
+  })
+
+  it('offers the way back only once a gap is chosen', () => {
+    const patch = vi.fn()
+    const view = render(<UnitCommitment draft={draft()} patch={patch} />)
+    expect(screen.queryByRole('button', { name: 'Use automatic' })).toBeNull()
+    view.rerender(<UnitCommitment draft={draft({ mip_gap: 0.005, mip_gap_chosen: true })} patch={patch} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Use automatic' }))
+    expect(patch).toHaveBeenCalledWith({ mip_gap: 0.01, mip_gap_chosen: false })
+  })
+
+  it('can turn real starts off, says what that means, and turns them back on', () => {
+    const patch = vi.fn()
+    const view = render(<UnitCommitment draft={draft({ process_uc: 'auto' })} patch={patch} />)
+    const box = () => screen.getByRole('checkbox', { name: 'Plan process units with real starts and stops' })
+    expect((box() as HTMLInputElement).checked).toBe(true)
+    expect(screen.queryByTestId('process-units-relaxed')).toBeNull()
+    fireEvent.click(box())
+    expect(patch).toHaveBeenLastCalledWith({ process_uc: 'relaxed' })
+    view.rerender(<UnitCommitment draft={draft({ process_uc: 'relaxed' })} patch={patch} />)
+    expect(screen.getByTestId('process-units-relaxed').textContent).toMatch(/below its minimum load/)
+    fireEvent.click(box())
+    expect(patch).toHaveBeenLastCalledWith({ process_uc: 'auto' })
+  })
+
+  it('says how process units are planned', () => {
+    render(<UnitCommitment draft={draft()} patch={vi.fn()} />)
+    expect(screen.getByTestId('process-units-precision').textContent).toMatch(/are planned to 0\.01 %\s+\(0\.1 % for the options a study ranks\)/)
+    expect(screen.getByText(/1 hour for a plan with real starts and stops/)).toBeTruthy()
+  })
+})

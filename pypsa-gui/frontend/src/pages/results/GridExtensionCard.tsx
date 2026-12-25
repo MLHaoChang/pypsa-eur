@@ -347,6 +347,13 @@ export default function GridExtensionCard() {
       {stale && refusal}
       {rec.status === 'aborted' && <p className="text-[11px] text-muted">{W.aborted}</p>}
       <ArchitectureTable rows={rows} />
+      {!!rec.undecided_with?.length && (
+        <p data-testid="grid-ext-undecided" className="text-[11px] text-muted">
+          The cheapest system is not decided against{' '}
+          {rec.undecided_with.map(id => rows.find(r => r.architecture_id === id)?.label ?? id).join(', ')}: the costs
+          differ by less than the precision of the plans.
+        </p>
+      )}
       {!stale && <BreakEvenForm project={project} study={study!} rec={rec} />}
     </>,
   )

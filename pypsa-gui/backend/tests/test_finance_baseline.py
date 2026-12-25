@@ -298,7 +298,7 @@ def test_an_island_infeasible_baseline_is_solved_without_the_island_rows():
 
 
 def test_the_comparison_site_leaves_only_the_binary_check_out():
-    """Its check could reach nobody; the method and every solver setting are the plan's."""
+    """A plan with real starts leaves nothing to check; the method and every solver setting are the plan's."""
     from services.solver_service import SolverConfig
 
     n = _fixture()
@@ -313,3 +313,26 @@ def test_the_comparison_site_leaves_only_the_binary_check_out():
     B.solve_baseline(n, cfg, B.plan_baseline(n, OWNED), solve=solve)
     assert seen == [(cfg, False)]
     B.clear_cache()
+
+
+@pytest.mark.parametrize("mode, checked", [("linearised", True), ("binary", False)])
+def test_the_comparison_site_of_a_plan_that_fell_back_is_checked_with_real_starts(mode, checked):
+    from harness import solve_validity as V
+    from services.solver_service import SolverConfig
+
+    n = _fixture()
+    n.meta[V.APPLIED_KEY] = V.applied_record(
+        "highs", {}, {"linearized_unit_commitment": mode == "linearised"}, mode
+    )
+    seen, found = [], {"status": "ok", "flagged": True}
+
+    def solve(conf, *a, state_update, uc_check, **kw):
+        seen.append(uc_check)
+        state_update(last_process_uc_check=found)
+        return "ok", "optimal"
+
+    B.clear_cache()
+    got = B.solve_baseline(n, SolverConfig(), B.plan_baseline(n, OWNED), solve=solve)
+    B.clear_cache()
+    assert seen == [checked]
+    assert got.starts_check == (found if checked else None)

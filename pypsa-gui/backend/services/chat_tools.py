@@ -4262,11 +4262,14 @@ def get_supply_architectures(project: str, study_id: str) -> dict:
             for r in rec.get("rows") or []]
     return {"status": rec.get("status"), "stale": rec.get("stale"),
             "best_architecture_id": rec.get("best_architecture_id"),
+            **({"undecided_with": close} if (close := rec.get("undecided_with")) else {}),
             "renewable_fraction_basis": rec.get("renewable_fraction_basis"),
             "rows": rows, "error": rec.get("error"), "reason": rec.get("reason"),
             "note": ("A null figure was not computed (its reason is in unavailable): "
                      "never report it as 0. An infeasible, failed or not_reached row "
-                     "has no best system.")}
+                     "has no best system. undecided_with lists the systems whose cost is "
+                     "within the precision of the plans: do not call the best one cheaper "
+                     "than those.")}
 
 
 def compare_system_types(project: str, study_id: str, action: str = "start",
@@ -4320,7 +4323,8 @@ def get_system_type_map(project: str, study_id: str) -> dict:
                      "year and null when fewer than two architectures solved: never "
                      "report it as 0. A cell's clipped list names a solar or wind "
                      "multiplier held at nameplate and the share of the resource "
-                     "energy that removed.")}
+                     "energy that removed. A cell's undecided_with names the systems "
+                     "whose cost is within the precision of the plans of its winner's.")}
 
 
 def get_grid_extension_break_even(project: str, study_id: str, architecture_id: str,

@@ -333,7 +333,7 @@ def _solve(n, *, operational: bool) -> dict:
     from tests.conftest import install_network_into_backend
 
     install_network_into_backend(n)
-    cfg = SolverConfig()
+    cfg = SolverConfig(process_uc="linearised")  # the plan that is checked
     sim_router._state["solver_config"] = cfg
     live = PyPSAService.get_network()
     if operational:
@@ -490,7 +490,7 @@ def test_process_modelling_is_unit_commitment_only():
     from models.schemas import SolverConfigSchema
 
     mode = SolverConfigSchema.model_fields["process_uc"].annotation
-    assert set(typing.get_args(mode)) == {"auto", "linearised", "binary"}
+    assert set(typing.get_args(mode)) == {"auto", "relaxed", "linearised", "binary"}
 
 
 def test_flipping_sizing_off_is_refused_by_preflight(client, site, edit):

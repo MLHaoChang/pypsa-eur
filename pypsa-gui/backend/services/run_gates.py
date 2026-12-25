@@ -886,7 +886,7 @@ def _binary_check(env):
     the process units with binaries: that plan is exact. Results that predate
     the inputs are no evidence whatever the payload."""
     from harness.calculations import solve_matches_inputs
-    from services.solver import process_uc
+    from services.solver import real_starts
 
     def read(ctx):
         if not solve_matches_inputs(ctx):
@@ -895,7 +895,7 @@ def _binary_check(env):
         payload = state.get("last_process_uc_check")
         if payload is None:
             cfg = state.get("solver_config")
-            if process_uc.planning_uc_mode(ctx.network, cfg) == "binary":
+            if real_starts.is_exact(ctx.network, cfg):
                 return Detailed("ok", [], BINARY_EXACT_BASIS)
             return NoEvidence("no_check", "the run's solve left no binary check (no committable process unit, "
                                           "or a solve that did not finish optimal)")

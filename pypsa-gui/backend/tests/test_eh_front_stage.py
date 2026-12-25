@@ -584,6 +584,7 @@ def test_a_study_without_front_is_masters():
                 exclude={
                     "valued_to_year": True,
                     "battery_wear_eur": True,
+                    "process_plan": True,  # None: the site has no process unit
                     "tea": new,
                     "sections": {
                         "tea": {"payload": new},

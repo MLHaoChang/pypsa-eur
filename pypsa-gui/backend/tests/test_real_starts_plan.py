@@ -1,0 +1,408 @@
+"""A plan with process units is made with real starts and stops, priced by a second solve, and falls back only
+when no such plan is found (E1-30, part 2)."""
+
+import pytest
+
+from harness import solve_validity as V
+from services.solver import process_uc as PU
+from services.solver import real_starts as RS
+from tests.test_process_uc_solve_path import _process_net, _run
+
+
+def _record(n):
+    return V.applied_record_of(n)
+
+
+@pytest.fixture
+def half_on():
+    """Delivery 1.5 is below the unit's minimum product of 2 (0.4 x 10 x 0.5) and there is no tank to put the rest
+    in: relaxed it runs "half on" for nothing, for real it can't run."""
+    return _process_net(load=1.5, store=False)
+
+
+@pytest.mark.live_solve
+def test_auto_plans_with_real_starts_and_has_prices(reset_backend):
+    n, (status, cond), state, lines = _run(_process_net())
+    assert (status, cond) == ("ok", "optimal")
+    u, p = n.links_t.status["hb"], n.links_t.p0["hb"]
+    assert set(u.round(6).unique()) <= {0.0, 1.0}
+    assert (p >= 0.4 * 10.0 * u - 1e-6).all()
+    rec = _record(n)
+    assert (rec["process_uc_mode"], rec["plan_method"], rec["prices"]) == (
+        "binary",
+        RS.REAL,
+        V.FIXED_STARTS,
+    )
+    assert 0 <= rec["reached_gap"] <= PU.REAL_STARTS_GAP and "plan_why" not in rec
+    assert (n.buses_t.marginal_price["el"] > 0).all()
+    assert V.mip_price_limit(n, None) is None
+    assert "price_limit" not in state["last_solve_settings"]
+    assert (
+        state["last_process_uc_check"] is None
+    )  # nothing left to check: the plan is exact
+    assert any("real starts and stops" in ln for ln in lines)
+    # one plan, near enough: not compared with a second one, and its prices need no warning
+    assert not any("for its sizes" in ln or "prices are not" in ln for ln in lines)
+
+
+@pytest.mark.live_solve
+def test_a_unit_below_its_minimum_stays_off_and_the_relaxed_method_is_a_setting(
+    reset_backend, half_on
+):
+    n, (status, _), _, _ = _run(half_on.copy())
+    assert status == "ok" and n.links_t.p0["hb"].max() == pytest.approx(0, abs=1e-6)
+    real = n.objective
+    n, (status, _), state, _ = _run(half_on.copy(), process_uc="linearised")
+    assert status == "ok" and n.links_t.p0["hb"].max() > 1
+    assert n.objective < real and _record(n)["process_uc_mode"] == "linearised"
+    assert "plan_method" not in _record(n) and state["last_process_uc_check"]["flagged"]
+
+
+def _first_solve(monkeypatch, *answers):
+    """Replace the outcome of the on/off solves, in order; every other solve runs."""
+    import linopy
+
+    plain, left = linopy.Model.solve, list(answers)
+
+    def solve(m, *a, **k):
+        out = plain(m, *a, **k)
+        if RS.whole_variables(m) and left and (answer := left.pop(0)):
+            m.objective._value = float("nan")
+            return answer
+        return out
+
+    monkeypatch.setattr(linopy.Model, "solve", solve)
+
+
+@pytest.mark.live_solve
+def test_no_plan_in_time_uses_the_relaxed_sizes_with_real_starts(
+    reset_backend, monkeypatch
+):
+    best = _run(_process_net())[0].objective
+    _first_solve(monkeypatch, ("ok", "time_limit"))
+    n, (status, cond), state, _ = _run(_process_net())
+    rec = _record(n)
+    assert (status, cond) == ("ok", "optimal")
+    assert (rec["plan_method"], rec["plan_why"], rec["process_uc_mode"]) == (
+        RS.RELAXED_SIZES,
+        "time_limit",
+        "binary",
+    )
+    assert n.objective == pytest.approx(best, rel=2e-3)
+    assert set(n.links_t.status["hb"].round(6).unique()) <= {0.0, 1.0}
+    assert (
+        rec["prices"] == V.FIXED_STARTS
+        and rec["reached_gap"] >= 0
+        and state["last_process_uc_check"] is None
+    )
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "answer, why",
+    [
+        (("ok", "time_limit"), "time_limit"),
+        (("warning", "infeasible"), "infeasible"),
+    ],
+)
+def test_no_plan_at_all_falls_back_to_the_relaxed_one_and_checks_it(
+    reset_backend, monkeypatch, half_on, answer, why
+):
+    relaxed = _run(half_on.copy(), process_uc="linearised")[0]
+    cost, prices = relaxed.objective, relaxed.buses_t.marginal_price.copy()
+    _first_solve(monkeypatch, answer, answer)
+    n, (status, cond), state, lines = _run(half_on.copy())
+    rec = _record(n)
+    assert (status, cond) == ("ok", "optimal")
+    assert (rec["plan_method"], rec["plan_why"], rec["process_uc_mode"]) == (
+        RS.RELAXED,
+        why,
+        "linearised",
+    )
+    assert rec["linearized_unit_commitment"] and "reached_gap" not in rec
+    assert n.objective == pytest.approx(cost)
+    assert n.buses_t.marginal_price.round(4).equals(prices.round(4))
+    assert state["last_process_uc_check"]["flagged"] is True
+    assert any("no plan with real starts was found" in ln for ln in lines)
+
+
+@pytest.mark.live_solve
+def test_a_solve_the_user_stopped_starts_no_other(reset_backend, monkeypatch):
+    _first_solve(monkeypatch, ("aborted", "user_interrupt"))
+    _, (status, _), _, lines = _run(_process_net())
+    assert status not in ("ok", "optimal")
+    assert not any("for its sizes" in ln for ln in lines)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("ok", [True, False])
+def test_the_price_solve_sets_the_final_gap_only_when_it_fits(
+    reset_backend, monkeypatch, ok
+):
+    """It solves the same plan again, a little cheaper: that cost is the plan's. A failed one changes nothing."""
+    gap = RS.Gap(1000.0, 990.0)
+    monkeypatch.setattr(RS, "solved_gap", lambda n: gap)
+    monkeypatch.setattr(
+        RS,
+        "price_with_fixed_starts",
+        lambda n, **kw: RS.FixedStarts(ok, 1000.0, 990.0, gap, None if ok else "x"),
+    )
+    n, (status, _), _, lines = _run(_process_net())
+    assert status == "ok"
+    assert _record(n)["reached_gap"] == pytest.approx(0.0 if ok else gap.relative)
+    assert (_record(n).get("prices") == V.FIXED_STARTS) is ok
+    assert any("prices are not available" in ln for ln in lines) is not ok
+
+
+@pytest.mark.live_solve
+def test_a_plan_that_breaks_a_ramp_limit_is_no_result_and_no_reason_for_the_old_method(
+    reset_backend, monkeypatch
+):
+    from services.solver import ramp_limits
+
+    monkeypatch.setattr(ramp_limits, "steps_above", lambda n: ["link “hb” rises"])
+    _, (status, condition), _, lines = _run(_process_net())
+    assert (status, condition) == ("error", ramp_limits.BROKEN)
+    assert not any("for its sizes" in ln for ln in lines)
+    assert any("breaks a ramp limit: link “hb” rises" in ln for ln in lines)
+
+
+@pytest.mark.live_solve
+def test_a_chosen_binary_plan_never_falls_back(reset_backend, monkeypatch):
+    _first_solve(monkeypatch, ("warning", "infeasible"))
+    n, (status, _), _, _ = _run(_process_net(), process_uc="binary")
+    assert status not in ("ok", "optimal")
+
+
+@pytest.mark.live_solve
+def test_a_plan_far_from_the_best_one_is_compared_with_todays_sizes(
+    reset_backend, monkeypatch
+):
+    best = _run(_process_net())[0].objective
+    plain = RS.solved_gap
+    monkeypatch.setattr(
+        RS, "solved_gap", lambda n: RS.Gap((g := plain(n)).cost, g.cost * 0.9)
+    )
+    n, (status, _), _, lines = _run(_process_net())
+    rec = _record(n)
+    assert status == "ok" and n.objective == pytest.approx(best, rel=2e-3)
+    assert rec["prices"] == V.FIXED_STARTS and rec["process_uc_mode"] == "binary"
+    assert rec["reached_gap"] < 0.1  # the relaxed plan's cost is the better lower limit
+    assert any("still 10.0% from the best one" in ln for ln in lines)
+
+
+def test_a_stopped_plan_at_an_unknown_distance_is_compared_too(
+    reset_backend, monkeypatch
+):
+    plain, solved = RS._found, []
+    monkeypatch.setattr(RS, "solved_gap", lambda n: None)
+    whole = RS.solve_plan
+
+    def stopped(n, attempt, **kw):
+        def once(mode):
+            status, condition, kwargs = attempt(mode)
+            solved.append(mode)
+            return (
+                (status, "time_limit", kwargs)
+                if mode == "binary"
+                else (status, condition, kwargs)
+            )
+
+        return whole(n, once, **kw)
+
+    monkeypatch.setattr(RS, "solve_plan", stopped)
+    n, (status, _), _, lines = _run(_process_net())
+    assert status == "ok" and solved == ["binary", "linearised"] and plain(n, status)
+    assert any("best one is not known" in ln for ln in lines)
+    assert _record(n)["reached_gap"] < 0.1  # the relaxed plan's cost gives the bound
+
+
+@pytest.mark.parametrize(
+    "cfg, gap",
+    [
+        ({}, 1e-4),
+        ({"process_uc": "ranked"}, 1e-3),
+        ({"mip_gap": 0.01, "mip_gap_chosen": True}, 0.01),
+        ({"mip_gap": 0.02}, 0.02),
+        ({"mip_gap": 1e-5}, 1e-5),
+        ({"process_uc": "linearised"}, 0.01),
+    ],
+)
+def test_the_precision_is_the_apps_own_unless_somebody_chose_one(cfg, gap):
+    from services.solver_service import SolverConfig, plan_uc
+
+    n = _process_net()
+    assert PU.plan_gap(n, SolverConfig(**cfg)) == gap
+    assert plan_uc(n, SolverConfig(**cfg), {})[0]["mip_rel_gap"] == gap
+
+
+def test_a_network_without_process_units_keeps_its_gap():
+    from services.solver_service import SolverConfig
+
+    n = _process_net()
+    n.links["eh_process"] = False
+    assert (
+        PU.plan_gap(n, SolverConfig()) == 0.01
+        and PU.planning_uc_mode(n, SolverConfig()) is None
+    )
+
+
+@pytest.mark.parametrize(
+    "cfg, mode",
+    [
+        ({}, "binary"),
+        ({"process_uc": "relaxed"}, "linearised"),
+        ({"sclopf": True}, "linearised"),
+        ({"solve_strategy": "rolling"}, "linearised"),
+        ({"solve_strategy": "myopic", "multi_investment_periods": True}, "linearised"),
+    ],
+)
+def test_real_starts_wherever_one_solve_covers_the_horizon(cfg, mode):
+    from services.solver_service import SolverConfig
+
+    assert PU.planning_uc_mode(_process_net(), SolverConfig(**cfg)) == mode
+
+
+@pytest.mark.parametrize(
+    "cfg, limit",
+    [
+        ({}, PU.REAL_STARTS_LIMIT_S),
+        ({"mip_time_limit_s": 60}, 60),
+        ({"process_uc": "binary"}, 0),
+        ({"process_uc": "linearised"}, 0),
+    ],
+)
+def test_only_a_plan_that_can_fall_back_gets_a_time_limit_by_itself(cfg, limit):
+    from services.solver_service import SolverConfig, plan_uc
+
+    n = _process_net()
+    assert PU.plan_time_limit(n, SolverConfig(**cfg)) == limit
+    assert plan_uc(n, SolverConfig(**cfg), {})[0].get("time_limit", 0) == limit
+
+
+# ── the other solves use the plan's method ─────────────────────────────────
+
+
+def _planned(mode):
+    n = _process_net()
+    n.meta[V.APPLIED_KEY] = V.applied_record(
+        "highs", {}, {"linearized_unit_commitment": mode == "linearised"}, mode
+    )
+    return n
+
+
+@pytest.mark.parametrize(
+    "plan, setting, method",
+    [
+        ("binary", "auto", PU.REAL_ONLY),
+        ("linearised", "auto", PU.RELAXED),
+        ("plain", "auto", PU.RELAXED),
+        ("binary", "linearised", "linearised"),
+        ("linearised", "binary", "binary"),
+    ],
+)
+def test_a_compared_solve_uses_the_plans_method(plan, setting, method):
+    from services.solver_service import SolverConfig
+
+    cfg = SolverConfig(process_uc=setting)
+    assert RS.with_the_plans_method(_planned(plan), cfg).process_uc == method
+    assert cfg.process_uc == setting
+
+
+def test_without_a_record_or_process_units_the_settings_stay():
+    from services.solver_service import SolverConfig
+
+    chosen, cfg = SolverConfig(process_uc="linearised"), SolverConfig()
+    assert RS.with_the_plans_method(_process_net(), chosen) is chosen
+    n = _planned("binary")
+    n.links["eh_process"] = False
+    assert RS.with_the_plans_method(n, cfg) is cfg
+
+
+@pytest.mark.live_solve
+def test_a_compared_solve_without_real_starts_fails_instead_of_changing_the_method(
+    reset_backend, monkeypatch, half_on
+):
+    no = ("warning", "infeasible")
+    _first_solve(monkeypatch, no, no)
+    n, (status, cond), _, lines = _run(half_on.copy(), process_uc=PU.REAL_ONLY)
+    assert (status, cond) == ("warning", "infeasible")
+    assert V.applied_record_of(n) is None
+    assert any("no plan with real starts was found" in ln for ln in lines)
+
+
+@pytest.mark.live_solve
+def test_a_compared_solve_may_still_run_the_relaxed_sizes_for_real(
+    reset_backend, monkeypatch
+):
+    _first_solve(monkeypatch, ("ok", "time_limit"))
+    n, (status, _), _, _ = _run(_process_net(), process_uc=PU.REAL_ONLY)
+    assert status == "ok" and _record(n)["plan_method"] == RS.RELAXED_SIZES
+
+
+_UNIT = [
+    "committable",
+    "p_min_pu",
+    "min_up_time",
+    "min_down_time",
+    "ramp_limit_up",
+    "ramp_limit_down",
+    "ramp_limit_start_up",
+    "ramp_limit_shut_down",
+]
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("window", [False, True])
+@pytest.mark.parametrize("fails", [0, 1, 2])
+def test_the_units_own_data_come_through_every_way_a_plan_is_made(
+    reset_backend, monkeypatch, fails, window
+):
+    n = _process_net()
+    n.links.loc["hb", ["ramp_limit_up", "ramp_limit_down"]] = 0.9
+    if window:
+        n.meta["time_base"] = PU.WINDOW_TIME_BASE
+    before = n.links.loc["hb", _UNIT].copy()
+    _first_solve(monkeypatch, *[("ok", "time_limit")] * fails)
+    n, (status, _), _, _ = _run(n)
+    assert status == "ok"
+    assert _record(n)["plan_method"] == (RS.REAL, RS.RELAXED_SIZES, RS.RELAXED)[fails]
+    assert _record(n)["process_uc_mode"] == (
+        "binary" if fails < 2 else "plain" if window else "linearised"
+    )
+    assert n.links.loc["hb", _UNIT].equals(before) and "p_nom_opt" in n.links
+
+
+def test_only_plans_with_process_units_read_out_of_date():
+    from services.solver import solve_rules as R
+    from services.solver_service import SolverConfig
+
+    n = _process_net()
+    assert "real_starts" in R.outdated(n, SolverConfig())
+    R.record(n, SolverConfig())
+    assert "real_starts" not in R.outdated(n, SolverConfig())
+    for other in (
+        SolverConfig(process_uc="linearised"),
+        SolverConfig(process_uc="binary"),
+    ):
+        assert "real_starts" not in R.touching(n, other)
+    n.links["eh_process"] = False
+    assert "real_starts" not in R.touching(n, SolverConfig())
+
+
+def test_the_switch_in_solver_settings_keeps_the_method_of_the_horizon(client):
+    """Off is "relaxed": no commitment at all on a long window, where "linearised" would be far slower."""
+    from services.solver_service import SolverConfig
+    from project_templates import eh_templates as T
+
+    url = "/api/simulation/solver_config"
+    for value in ("relaxed", "auto"):
+        put = client.put(url, json={"process_uc": value})
+        assert put.status_code == 200, put.text
+        assert client.get(url).json()["process_uc"] == value
+    assert (
+        client.put(url, json={"process_uc": "real_only"}).status_code == 422
+    )  # the app's own
+    n = T.BUILDERS["eh_concentrator_staged"]()
+    assert PU.planning_uc_mode(n, SolverConfig()) == "binary"
+    assert PU.planning_uc_mode(n, SolverConfig(process_uc="relaxed")) == "plain"

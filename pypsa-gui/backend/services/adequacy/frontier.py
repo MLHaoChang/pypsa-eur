@@ -37,6 +37,8 @@ import math
 import queue
 import threading
 
+from services.solver.real_starts import left_open, one_method, reached_gap
+
 logger = logging.getLogger(__name__)
 
 # A frontier point costs one full capacity-expansion solve. Twelve is already
@@ -263,7 +265,7 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                 "unconstrained plan")
 
         warning = non_convexity_warning(network, cfg)
-        point_cfg, ram_floor = ram_planning_cfg(network, lock, cfg, ram_rows)
+        point_cfg, ram_floor = ram_planning_cfg(network, lock, one_method(cfg), ram_rows)
         points: list[dict] = []
         # Built up front and MUTATED in place so the record the exception path
         # hands back and the record the happy path returns are the same object.
@@ -310,6 +312,7 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                         "fidelity": rep["fidelity"],
                     },
                     "binding": rep["target"]["binding"],
+                    **({"reached_gap": gap} if (gap := reached_gap(network)) is not None else {}),
                     "period_basis": rep["cost"]["period_basis"],
                 })
         except BaseException as exc:
@@ -330,6 +333,11 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
         return result
 
 
+def left_open_targets(points: list[dict]) -> list[float]:
+    """The targets whose solve ran out of time: whether and at what cost they can be met is open."""
+    return [p.get("target_permyriad") for p in points if left_open(p)]
+
+
 def knee_index(points: list[dict], voll: float) -> int | None:
     """
     The economic knee: the last point where a step of tightening still buys
@@ -339,7 +347,33 @@ def knee_index(points: list[dict], voll: float) -> int | None:
     Returns an index into the OK points, or None when fewer than two are
     usable or the crossing never happens inside the swept range — saying
     "the knee is not in this range" beats inventing one at an endpoint.
+    None too while a target is open: its step would be skipped unseen.
     """
+    if left_open_targets(points) or open_knee_step(points, voll) is not None:
+        return None
+    return _crossing(points, voll)
+
+
+def open_knee_step(points: list[dict], voll: float) -> str | None:
+    """Why the knee can't be read off plans solved to a gap: up to the knee, a step whose cost and saving are closer
+    than the two plans' gaps may fall on either side. None where every step is decided."""
+    knee = _crossing(points, voll)
+    ok = [p for p in points if p.get("status") == "ok" and p.get("point")]
+    if len(ok) < 2 or not (math.isfinite(voll) and voll > 0):
+        return None
+    for a, b in list(zip(ok, ok[1:]))[: None if knee is None else knee + 1]:
+        pa, pb = a["point"], b["point"]
+        ca, cb = pa["total_system_cost_eur"], pb["total_system_cost_eur"]
+        saved = pa["achieved_ens_mwh"] - pb["achieved_ens_mwh"]
+        reach = (a.get("reached_gap") or 0.0) * abs(ca) + (b.get("reached_gap") or 0.0) * abs(cb)
+        if saved > 0 and reach > 0 and abs(cb - ca - voll * saved) <= reach:
+            return (f"No knee is read: between {a['target_permyriad']:g} ‱ and {b['target_permyriad']:g} ‱ the costs "
+                    "differ by less than the precision of the plans.")
+    return None
+
+
+def _crossing(points: list[dict], voll: float) -> int | None:
+    """The first step that costs more than it saves, as `knee_index` counts."""
     ok = [p for p in points if p.get("status") == "ok" and p.get("point")]
     if len(ok) < 2 or not (math.isfinite(voll) and voll > 0):
         return None

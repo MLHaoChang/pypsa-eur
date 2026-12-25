@@ -24,6 +24,7 @@ from models.energy_hub import (
     AvailabilityTarget,
     ImportOverlaySpec,
 )
+from services.solver.real_starts import reached_gap, too_close
 
 IMPORT_ROLES = EH_IMPORT_ROLES
 
@@ -461,6 +462,7 @@ def compare_lever_scenarios(
                 "status": status,
                 "condition": condition,
                 "cost_at_target_eur": cost.get("total_system_cost_eur"),
+                **({"reached_gap": gap} if (gap := reached_gap(nn)) is not None else {}),
                 "achieved_ens_mwh": achieved,
                 "cap_mwh": cap,
                 "binding_metric": "ens",
@@ -507,12 +509,16 @@ def compare_lever_scenarios(
 
 
 def _distinct_costs(solved: Iterable[dict[str, Any]]) -> list[float]:
-    """The options' costs, each once: two that differ only by the solver's rounding are one cost, not a choice."""
-    distinct: list[float] = []
-    for cost in sorted(float(o["cost_at_target_eur"]) for o in solved if o.get("cost_at_target_eur") is not None):
-        if not distinct or not math.isclose(cost, distinct[-1], rel_tol=1e-9):
-            distinct.append(cost)
-    return distinct
+    """The options' costs, each once: two that differ only by the solver's rounding, or by less than their plans'
+    gaps, are one cost, not a choice."""
+    distinct: list[dict[str, Any]] = []
+    priced = [o for o in solved if o.get("cost_at_target_eur") is not None]
+    for o in sorted(priced, key=lambda o: float(o["cost_at_target_eur"])):
+        cost = float(o["cost_at_target_eur"])
+        if not distinct or not (math.isclose(cost, float(distinct[-1]["cost_at_target_eur"]), rel_tol=1e-9)
+                                or too_close(o, distinct[-1])):
+            distinct.append(o)
+    return [float(o["cost_at_target_eur"]) for o in distinct]
 
 
 def levers_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
