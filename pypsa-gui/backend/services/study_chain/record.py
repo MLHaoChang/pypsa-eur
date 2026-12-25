@@ -219,7 +219,8 @@ def _study_pins(raw: Any) -> dict:
             isinstance(k, str)
             and isinstance(v, (int, float))
             and not isinstance(v, bool)
-            and math.isfinite(v)
+            and abs(v)
+            < 1e300  # a plain number, neither NaN nor one too long for a float
             for k, v in sizes.items()
         ),
         "the study's sizes must map an asset to its size",

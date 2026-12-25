@@ -674,3 +674,86 @@ def test_only_a_table_named_with_its_digest_is_looked_for(tmp_path):
     assert "cannot be read" in lost({"sha256": "0"})["ram"]
     (tmp_path / SR.TABLE_FILE).write_text("x")
     assert "has changed" in lost({"sha256": "0"})["ram"]
+
+
+def _pins(**new):
+    return {"sizes": {"Generator g": 1.0}, "files": {"f": "d"}, "engine": {}} | new
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        *(_pins(sizes=v) for v in (None, [], [["a", 1.0]], {"g": "1"}, {"g": True}, {"g": math.nan}, {"g": 10**400})),
+        *(_pins(files=v) for v in (None, [], {"f": 1}, "")),
+        *(_pins(engine=v) for v in (None, [])),
+        "text",
+    ],
+    ids=str,
+)  # fmt: skip
+def test_a_damaged_record_of_a_study_cannot_be_read(tmp_path, bad):
+    def row(study, verdict):
+        study_chain.record_stage(
+            tmp_path, "ram", network_fingerprint="n", study=_pins(), verdict=good
+        )
+        stored = json.loads(project_meta.meta_path(tmp_path).read_text())
+        ram = stored[study_chain.META_KEY]["records"]["ram"]
+        ram["inputs"][R.STUDY_PINS], ram["verdict"] = study, verdict
+        project_meta.meta_path(tmp_path).write_text(json.dumps(stored))
+        return study_chain.chain_state(tmp_path)["stages"][3]["status"]
+
+    good = {"state": "reached", "line": "A line."}
+    (tmp_path / "eh_template.json").write_text('{"id": "eh_site", "ledger": []}')
+    project_meta.meta_path(tmp_path).write_text("{}")
+    assert row(_pins(), good) != "unreadable"
+    assert row(bad, good) == "unreadable"
+    for verdict in ([], "reached", {"state": "x", "line": "A"}, {"state": "missed"}):
+        assert row(_pins(), verdict) == "unreadable"
+
+
+def test_an_attempt_names_next_runs_only_when_it_failed():
+    at = "2026-01-01T00:00:00+00:00"
+    good = {"status": "failed", "reason": "x", "at": at, R.NEXT_RUNS: ["a"]}
+    assert R.validate_attempt(good)[R.NEXT_RUNS] == ["a"]
+    for bad in ({"status": "running"}, *({R.NEXT_RUNS: v} for v in ([], "a", [1]))):
+        with pytest.raises(R.StageRecordError):
+            R.validate_attempt({**good, **bad})
+
+
+def test_a_project_that_was_never_saved_records_nothing():
+    record = SR.StudyRecord(types.SimpleNamespace(storage_dir=None), {})
+    record.read_inputs()
+    record.keep_network(None)
+    record.write("done", {})
+    record.write("failed")
+
+
+def test_only_the_studys_own_solve_is_compared_with(monkeypatch):
+    from services import study_solve
+
+    monkeypatch.setattr(study_solve, "run_id", lambda r: (r or {}).get("id"))
+    held = {study_solve.KEY: {"network": "n", "run_id": "a"}}
+    assert study_solve.network_of(held, {"id": "a"}) == "n"
+    for store, record in (
+        (held, {"id": "b"}), (held, None), (None, {"id": "a"}), ({study_solve.KEY: 1}, {"id": "a"}),
+    ):  # fmt: skip
+        assert study_solve.network_of(store, record) is None
+
+
+@CENTRE
+def test_a_curve_that_held_a_copys_floor_notices_when_it_is_replaced(case, study):
+    from services import study_state
+
+    study_chain.record_stage(case.folder, "ram", network_fingerprint="n")
+    held = R.record_fingerprint(study_chain.stored_records(case.folder)["ram"])
+    curve = {"ram": {"record_fingerprint": held}, "project_dir": case.folder}
+    assert study_state._ram_record_changed(curve) is False
+    study()
+    assert study_state._ram_record_changed(curve) is True
+
+
+@CENTRE
+def test_what_cannot_be_compared_is_never_called_current(case, study, monkeypatch):
+    study()
+    monkeypatch.setattr(SR, "moved", lambda *a: ([], True))
+    row = _row(case)
+    assert (row["status"], row["freshness"]) == ("done", "unknown")
