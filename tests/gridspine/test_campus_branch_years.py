@@ -448,7 +448,7 @@ def test_the_reasons_for_a_year_that_is_missing_and_for_links_that_do_not_stand(
     both = {"later": {"NEW": [2030]}, "partly_there": {"BR": [2035]}}
     assert BY.no_year(both) == (
         "the campus file gives no build year for “NEW”, which the project has in some periods only, and the study "
-        "counts links that are not in service yet or no longer in “BR”"
+        "counts links of “BR” before or after their years in service"
     )
     assert BY.no_year_periods(both) == {2030, 2035}
     assert BY.what_helps(both) == (

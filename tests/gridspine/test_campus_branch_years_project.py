@@ -382,7 +382,7 @@ def test_a_project_with_a_connection_that_grows_passes_nothing_in_the_early_year
     assert "pass" not in set(table["status_as_is"]) | set(table["status_with_measures"])
     loading = table.set_index("check").loc["campus_voltage"]
     assert (
-        "counts links that are not in service yet or no longer in" in loading["detail"]
+        "counts links of" in loading["detail"]
     )
 
 

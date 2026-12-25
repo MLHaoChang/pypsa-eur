@@ -90,7 +90,7 @@ def differs(campus, periods) -> bool:
 #: How the reason starts for a result that rests on a branch without a build year in the campus file.
 NO_YEAR = "the campus file gives no build year for"
 #: And for one that rests on a connection whose links do not all stand while it does.
-SOME_LINKS = "the study counts links that are not in service yet or no longer in"
+SOME_LINKS = "the study counts links of"
 
 
 def no_year(differences) -> str:
@@ -107,7 +107,9 @@ def no_year(differences) -> str:
             f"{NO_YEAR} {named(later)}, which the project has in some periods only"
             if later
             else "",
-            f"{SOME_LINKS} {named(split)}" if split else "",
+            f"{SOME_LINKS} {named(split)} before or after their years in service"
+            if split
+            else "",
         )
         if text
     )
