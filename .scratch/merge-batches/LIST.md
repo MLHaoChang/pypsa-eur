@@ -39,9 +39,9 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 | 47 | 91 | 1a40b9bc | #3219 #3261 #3357 #3386 | complete |
 | 48 | 92 | e5206e6a | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
 | 49 | 93 | ec6dec90 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 #3421 |  |
-| 50 | 94 | d5be9f87 | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | 608e7667 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
-| 52 | 96 | aff184d3 | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
+| 50 | 94 | 9b6e810d | #3180 #3344 #3353 #3359 #3413 |  |
+| 51 | 95 | 068589b1 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
+| 52 | 96 | bab094b4 | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
 
 ## Next steps, in order
 
@@ -54,8 +54,8 @@ A landing may stop the run on master that is still going; the newest one counts 
 
 - Ready for the next batch: #3365 #3384 #3397 (after #3351)
 - One verdict short: #3399, #3401 (after #3374), #3404 (after #3277 and others), #3411, #3291, #3418 (after #3411), #3060, #3186 (set its base to master)
-- New: #3431, #3429, #3426, #3428
-- Heads coming: #3092 · #3238 (joins the cable rule; not in 94) · #3374 · #3389 #3396 #3408 · #3392 · #3416 (joins #3396's clock) · #3419 · #3420 (after #3374) · #3422 (after #3320) · #3383 (after #3291)
+- New: #3431, #3429, #3426, #3428, #3445 (after #3428), #3443, #3444 (needs Security too), #3277 and #3299 (new heads)
+- Heads coming: #3092 · #3238 (joins the cable rule; not in 94) · #3374 at a9c617b7 (holds batch 52; lands after numbers 10 to 23, or those get numbers above its 24) · #3389 #3396 #3408 · #3392 · #3416 (joins #3396's clock) · #3419 · #3420 (after #3374) · #3422 (after #3320) · #3383 (after #3291)
 - After #3277: #3299 with #3230 and E4-32 · #3368 #3378 #3385 #3404 · #3324 · #3314 #3328 #3331 #3343 · #3295 #3317 #3390 #3391. #3277 and #3312 wait for the engine gatekeeper.
 - Approved, waiting for another PR: #3276 (after #3243), #3304, #3301 #3334, #3320, #3218 #3247 #3382, #3290 with #3352, #3267 #3296, #3224 #3256 #3272
 - #3427 (after #3195): not before the owner has seen its table of figures
