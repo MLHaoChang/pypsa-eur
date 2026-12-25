@@ -135,7 +135,9 @@ def _calculation_corrected(record: dict, n, ctx=None) -> bool:
     report = record["report"]
     return (
         (made < 2 and not _proved(_unaffected, n))
-        or (made < 8 and n is not None and (_plants_split(n, ctx) or _table_averaged(n)))
+        or (
+            made < 8 and n is not None and (_plants_split(n, ctx) or _table_averaged(n))
+        )
         or (made < 5 and n is not None and _loads_read_differently(n))
         or (made < 9 and (_may_have_passed(report) or _has_critical_feeders(report)))
         # After ``_may_have_passed``: the report is readable from here on.
