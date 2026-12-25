@@ -5,6 +5,7 @@
 // - each button sends the right request;
 // - each result table shows what the backend sent;
 // - the "stale" warning appears when the backend says so.
+import { criticalHourWords } from './criticalHourWords'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -619,8 +620,13 @@ describe('CampusElectricalPanel', () => {
     expect(tr.textContent).toContain('undersized')
     expect(screen.getByTestId('comp-capacitive').textContent).toContain('5')
     expect(screen.getByTestId('fault-IT_BUS-2030').textContent).toContain('23.41')
-    expect(screen.getByText(/max_consumption_mw/)).toBeTruthy()
+    expect(screen.getByText(/highest consumption \(with battery charging\)/)).toBeTruthy()
     expect(screen.getByText(/bess_new: built at 0 MW/)).toBeTruthy()
+  })
+
+  it('says in words why an hour is in the list, and keeps a name it does not know', () => {
+    expect(['max_no_supply_mw', 'max_trafo_TR1+TR2_mw', 'max_new_thing'].map(criticalHourWords)).toEqual(
+      ['most power without supply', 'most power through “TR1+TR2”', 'max_new_thing'])
   })
 
   it('Short circuit: a bus with no declared rating reads "Not declared", and the switchgear chosen sits under it', async () => {
@@ -638,6 +644,34 @@ describe('CampusElectricalPanel', () => {
     // the Verdict says what follows from it, not "not rated" a second time
     expect(row.querySelector('td:last-child')!.textContent).toBe('nothing to judge against')
     expect((await screen.findByTestId('switchgear-IT_BUS')).textContent).toContain('31.5 kA')
+  })
+
+  it('Short circuit: says which minimum is for what, or that an older run has the cables at 80 °C', async () => {
+    const st = sized()
+    const row = st.results!.short_circuit[0]
+    st.results!.short_circuit = [{ ...row, ikss_min_end_ka: 6.4 }, { ...row, bus: 'B2' }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    expect((await screen.findByTestId('fault-IT_BUS-2030')).textContent).toContain('6.40 kA')
+    // one bus without the value in a new run is not an older run
+    expect(screen.getByTestId('fault-B2-2030').textContent).toContain('Not calculated')
+    const note = screen.getByTestId('fault-minima-note').textContent
+    expect(note).toContain('90 °C')
+    expect(note).toContain('Relays are judged with hot cables')
+    cleanup()
+
+    // a campus with switches: the run is current, and another one would not calculate it either
+    st.results!.short_circuit = [{ ...row, ikss_min_end_ka: null }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    expect((await screen.findByTestId('fault-minima-note')).textContent).toBe(
+      "Ik'' min has the cables at 90 °C. The minimum with hot cables is not calculated for a campus with switches.")
+    cleanup()
+
+    api.state.mockResolvedValue(sized())
+    renderPanel()
+    expect((await screen.findByTestId('fault-minima-note')).textContent).toBe(
+      "This run is from before the change: its Ik'' min has the cables at 80 °C. Run the campus study again to get both minima.")
   })
 
   it('lets the compliance, transformer and short-circuit tables scroll sideways rather than clip', async () => {
@@ -1000,13 +1034,13 @@ describe('the run is a solve-queue job (E2E demo plan 2026-10-14, D1)', () => {
   })
 
   it('says it is running, at which stage, asks the user to wait, and aborts through the queue', async () => {
-    api.state.mockResolvedValue({ ...sized(), run_job: job({}) })
+    api.state.mockResolvedValue({ ...sized(), run_job: job({ hours_done: 120, hours_total: 504 }) })
     queue.abort.mockResolvedValue({})
     renderPanel()
     const status = await screen.findByTestId('campus-run-status')
-    expect(status.textContent).toMatch(/island checks: the frequency sweep at the island hours/)
-    expect(status.textContent).toMatch(/step 3 of 5\)/)
-    expect(status.textContent).toMatch(/please wait/i)
+    expect(status.textContent).toMatch(/island checks: the frequency check at every hour/)
+    expect(status.textContent).toMatch(/step 3 of 5, 120 of 504 hours judged \(equal hours count once\)/)
+    expect(status.textContent).toMatch(/a few hours for a plan of a whole year/)
     expect(status.textContent).toMatch(/1:1[45]/)
     const runBtn = screen.getByRole('button', { name: /Running…/ }) as HTMLButtonElement
     expect(runBtn.disabled).toBe(true)

@@ -36,7 +36,7 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
-import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS } from './islandWords'
+import { CONTROL_FIELD_WORDS, ISLAND_REQUIREMENT_DEFAULTS, ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, notSetWords, PIPELINE_HOLDS_LABEL, pipelineHoldsWords } from './islandWords'
 import type { IslandNote } from '../api/campusElectrical'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
@@ -68,7 +68,7 @@ const COLUMN_WORDS: Record<string, string> = {
   unit_id: 'Unit', control: 'Control mode', role: 'Role', p0_mw: 'Power before (MW)', p_mw: 'Power (MW)',
   q_mvar: 'Reactive power (MVAr)', k_mw_per_hz: 'Droop gain (MW/Hz)', saturated: 'At current limit',
   loading_pct: 'Loading (%)', bus: 'Bus', vm_pu: 'Voltage (pu)', in_band: 'In band', branch: 'Branch',
-  ikss_max_ka: 'Max fault current (kA)', ikss_min_ka: 'Min fault current (kA)',
+  ikss_max_ka: 'Max fault current (kA)', ikss_min_ka: 'Min fault current (kA)', ikss_min_end_ka: 'Min fault current, hot cables (kA)',
   ikss_min_n1_ka: 'Min fault current, one out (kA)', largest_out: 'Largest unit out', method_min: 'Min-current method',
   relay: 'Relay', fault_bus: 'Fault bus', timing: 'Timing', relay_ka: 'Relay current (kA)',
   initial_ka: 'Initial current (kA)', fault_total_ka: 'Total fault current (kA)', bypass_ka: 'Bypass current (kA)',
@@ -85,9 +85,9 @@ const COLUMN_WORDS: Record<string, string> = {
   rocof_window_hz_per_s: 'Rate of change over window (Hz/s)', nadir_hz: 'Lowest frequency (Hz)',
   t_nadir_s: 'Time to lowest (s)', df_qss_hz: 'Settled shift (Hz)', t_return_s: 'Time to return (s)',
   collapse_s: 'Collapse time (s)', trip_s: 'Trip time (s)', binding: 'Limiting check', worst: 'Worst case', emt: 'EMT check',
-  block: 'Block', t_block_s: 'Block time (s)', i4_viable: 'Island load flow viable', i4_reason: 'Reason',
+  block: 'Block', blocks: "Blocks for this hour's load", needed_for: 'Time needed for', t_block_s: 'Block time (s)', i4_viable: 'Island load flow viable', i4_reason: 'Reason',
   dp_ac_mw: 'AC power step (MW)', import_lossless_mw: 'Import, lossless (MW)', losses_mw: 'Losses (MW)',
-  e_mwh: 'Energy (MWh)', it_mw: 'IT load (MW)', autonomy_s: 'Autonomy (s)', needed_s: 'Needed (s)',
+  e_mwh: 'Energy (MWh)', it_mw: 'IT load (MW)', rating_mw: 'Rating (MW)', must_last_s: 'Battery must last (s)', lasts_min: 'Battery empty or full after (min)', autonomy_s: 'Autonomy (s)', needed_s: 'Needed (s)',
   pickup_complete: 'Pickup complete', ready_s: 'Ready after (s)', dropped: 'Dropped', energy_mwh: 'Energy used (MWh)',
   join_s: 'Joins after (s)', until_s: 'Holds until (s)', import_mw: 'Import (MW)', feasible: 'Feasible',
   ramp_s: 'Ramp time (s)', shortfall_mw: 'Shortfall (MW)', ups: 'UPS', drops: 'Drops', first_drop_s: 'First drop (s)',
@@ -101,7 +101,9 @@ const columnWords = (c: string) => COLUMN_WORDS[c] ?? (c.charAt(0).toUpperCase()
  *  reads as its name with spaces. A dotted field is a frequency limit of a named mode. */
 const FIELD_WORDS: Record<string, string> = {
   sustained_h: 'Sustained ride-through (h)', bridge_s: 'UPS bridge (s)', fuel_autonomy_h: 'Fuel autonomy (h)',
-  genset_redundancy_n: 'Genset redundancy (N+k)', gfm_margin: 'Grid-forming margin',
+  fuel_delivery_h: 'Time until a fuel delivery (h)', fuel_pipeline_holds: 'The fuel pipeline holds during a grid outage',
+  genset_redundancy_n: 'Genset redundancy (N+k)', island_loss_mw: 'Losses of the island (MW)',
+  battery_reserve_s: 'Battery must last after an outage (s)', gfm_margin: 'Grid-forming margin',
   i_max_sensitivity_pu: 'Current limits tried (pu)', relay_sensitivity: 'Relay sensitivity',
   gfl_min_case: 'Grid-following units in the minimum fault case',
   rocof_window_ms: 'Rate-of-change window (ms)', scenarios: 'Scenarios', linearised_uc: 'Linearised unit commitment',
@@ -147,6 +149,8 @@ const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 const LIMIT_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^island-n1-(up|down)-(.+)$/i, m => `Island N-1: loss of ${displayName(m[2])}, ${m[1].toLowerCase() === 'up' ? 'upward' : 'downward'} reserve`],
   [/^island-e2-up(?:-(.+))?$/i, m => `Island: largest load step, upward reserve${m[1] ? ` (${displayName(m[1])})` : ''}`],
+  [/^island-reserve-(?:energy(?:-start)?|(?:steady|e\d|n1)-up.*-(?:start|end))-(.+)$/i, m => `Island: energy kept in ${displayName(m[1])} for an outage`],
+  [/^island-reserve-(?:room(?:-start)?|(?:steady|e\d|n1)-down.*-(?:start|end))-(.+)$/i, m => `Island: room kept in ${displayName(m[1])} for an outage`],
   [/^island-e5-up$/i, () => 'Island: loss of the PV output, upward reserve'],
   [/^island-ups-bridge-(.+)$/i, m => `Island: UPS bridging, ${displayName(m[1])}`],
 ]
@@ -326,16 +330,23 @@ export default function CampusIslandSection({ name }: { name: string }) {
               return (
                 <div key={field} className="flex gap-2 items-center text-[12px]">
                   <span className="w-56">{label}</span>
-                  <span id={`island-${field}`} data-testid={`island-${field}-value`} className="w-28 font-mono">
-                    {tagged?.value ?? 'not set'}
+                  <span id={`island-${field}`} data-testid={`island-${field}-value`}
+                    className={tagged || !ISLAND_REQUIREMENT_DEFAULTS[field] ? 'w-28 font-mono' : 'flex-1 text-muted'}>
+                    {tagged?.value ?? notSetWords(field, req.scenarios)}
                   </span>
                   {tagged?.source === 'assumed' ? <Tag tone="warn">assumed</Tag>
                     : tagged && <span className="text-muted" data-testid={`island-${field}-source`}>{ISLAND_SOURCE_WORDS[tagged.source] ?? tagged.source}</span>}
                 </div>
               )
             })}
+            <div className="flex gap-2 items-center text-[12px]">
+              <span className="w-56">{PIPELINE_HOLDS_LABEL}</span>
+              <span className="flex-1 text-muted" data-testid="island-fuel_pipeline_holds-value">
+                {pipelineHoldsWords(req.fuel_pipeline_holds)}
+              </span>
+            </div>
             <p className="text-[11px] text-muted" data-testid="island-backup-home">
-              The backup numbers are edited in Assets &amp; sizing.{' '}
+              The backup requirements are edited in Assets &amp; sizing.{' '}
               <button type="button" className="text-link underline underline-offset-2" data-testid="island-backup-open"
                 onClick={() => openBackupInputs('Grid study')}>Edit them there ›</button>
             </p>

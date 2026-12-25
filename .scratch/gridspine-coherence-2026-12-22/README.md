@@ -30,7 +30,7 @@ Relayed by the coordinator.
 
 ## Ranked gaps
 
-Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for a plan or for someone to take them. 23 and 24 are new capability, so their place is not a ranking. 25 was added while 13 was built.
+Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for a plan or for someone to take them. 23, 24 and 30 are new capability, so their place is not a ranking. 25 was added while 13 was built.
 
 | # | Gap | Size | Status |
 |---|---|---|---|
@@ -59,6 +59,7 @@ Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for
 | 23 | [The planning study accepts a real project's grid](issues/23-planning-study-accepts-a-real-grid.md) | L | needs-triage |
 | 24 | [Grid findings return to the expansion plan](issues/24-grid-findings-return-to-the-expansion-plan.md) | L | needs-triage |
 | 25 | [An island solve before the first draft uses 50 Hz on a 60 Hz import](issues/25-island-solve-before-the-first-draft-uses-50-hz.md) | S | needs-triage |
+| 30 | [The planning study carries batteries and process links](issues/30-planning-study-carries-batteries-and-links.md) | L | needs-triage |
 | 31 | [A solver-settings edit leaves the results without an out-of-date label](issues/31-solver-settings-edit-leaves-results-unlabelled.md) | M | needs-triage |
 | 37 | [The Guided grid-checks tile cuts off "not checked"](issues/37-guided-grid-tile-cuts-off-its-count.md) | S | done |
 

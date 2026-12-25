@@ -44,11 +44,11 @@ import dataclasses
 import math
 
 import numpy as np
-import pandapower.shortcircuit as sc
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
+from gridspine.static import voltage_factor as VF
 from gridspine.static.cable_r import fault_basis
 from gridspine.static.contingency_set import branch_contingencies, n2_candidates, take_out
 from gridspine.static.island_sc import fold_k_g_on_shared_buses
@@ -98,16 +98,10 @@ def _sgen_indexes(sgen, by_name, what):
 
 def _solve(net, bus_idx, buses, what):
     try:
-        sc.calc_sc(net, fault="3ph", case=CASE, bus=bus_idx)
+        VF.calc_sc(net, fault="3ph", case=CASE, bus=bus_idx)
     except Exception as exc:  # noqa: BLE001 — re-raised as a contract error naming the outage
         raise ContractError(f"IEC 60909 failed for {what}: {exc}") from exc
     return pd.Series(net.res_bus_sc["skss_mw"].reindex(bus_idx).values, index=buses, dtype=float)
-
-
-#: IEC 60909-0 Table 1 voltage factors as pandapower applies them (lv_tol_percent 10 below 1 kV):
-#: the credit probe's grid impedance is put back to the minimum case's with c_max / c_min.
-C_MAX_HV, C_MIN_HV = 1.1, 1.0
-C_MAX_LV, C_MIN_LV = 1.1, 0.95
 
 
 def _credit(net, bus_idx, buses, sources, what):
@@ -128,13 +122,13 @@ def _credit(net, bus_idx, buses, sources, what):
     # the minimum case's grid impedance, so a remote transfer is not raised by the c factor.
     if "s_sc_max_mva" in eg.columns and len(eg):
         vn = probe.bus["vn_kv"].reindex(eg["bus"]).to_numpy(dtype=float)
-        eg["s_sc_max_mva"] = eg["s_sc_max_mva"].to_numpy(dtype=float) * np.where(
-            vn < 1.0, C_MAX_LV / C_MIN_LV, C_MAX_HV / C_MIN_HV)
+        eg["s_sc_max_mva"] = eg["s_sc_max_mva"].to_numpy(dtype=float) * np.array(
+            [VF.c_factor(v, "max") / VF.c_factor(v, "min") for v in vn])
     ikss = []
     for on in (True, False):
         probe.sgen.loc[list(sources), "in_service"] = on
         try:
-            sc.calc_sc(probe, fault="3ph", case="max", bus=bus_idx)
+            VF.calc_sc(probe, fault="3ph", case="max", bus=bus_idx)
         except Exception as exc:  # noqa: BLE001
             raise ContractError(f"IEC 60909 current-source credit failed for {what}: {exc}") from exc
         ikss.append(probe.res_bus_sc["ikss_ka"].reindex(bus_idx).values)
@@ -176,7 +170,7 @@ def _top_branches(faulted, bus_idx, n1, k):
         # bypassed series capacitor's): a KeyError. The prescreen reads no switch result.
         work.switch = work.switch.drop(columns=["in_ka"], errors="ignore")
         try:
-            sc.calc_sc(work, fault="3ph", case=CASE, bus=b, branch_results=True)
+            VF.calc_sc(work, fault="3ph", case=CASE, bus=b, branch_results=True)
         except Exception as exc:  # noqa: BLE001
             raise ContractError(f"IEC 60909 branch contributions failed at bus {b}: {exc}") from exc
         ranked = [id_of[key] for key in _contributions(work, b).index if key in id_of]

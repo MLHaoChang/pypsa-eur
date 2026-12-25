@@ -397,10 +397,11 @@ def test_the_template_cost_of_island_capability():
 
 
 @pytest.mark.parametrize(
-    ("nominal", "seamless"), [(True, 7.128e7), (False, 7.050e7)], ids=["before REAL-RATE-1", "real rate"]
+    ("nominal", "seamless"), [(True, 7.174e7), (False, 7.095e7)], ids=["before REAL-RATE-1", "real rate"]
 )
 def test_the_template_cost_of_seamless_with_the_bess_cap_lifted(nominal, seamless):
-    """seamless runs the site on its gensets: about 7.128e7 against 3.975e7
+    """seamless runs the site on its gensets: about 7.174e7 against 3.975e7 (7.128e7
+    before the site's losses and the batteries' energy were held, E3-10)
     (6.87e7 against 3.981e7 before genset_new was pack-priced, IC S3 seeds). The batteries' yearly
     cost is all that REAL-RATE-1 changed: at 7 % the old figure stands."""
     from tests.test_energy_hub_template_staged import at_the_nominal_rate

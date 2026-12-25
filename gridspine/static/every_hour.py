@@ -49,13 +49,15 @@ def out_of_date(summary: Mapping) -> bool:
     Whether the check that wrote ``summary`` ran under another rule, so that
     running it again gives more. Hours it could not judge do not make it so.
     """
-    return summary.get("hours_rule") != HOURS_RULE
+    return not isinstance(summary, Mapping) or summary.get("hours_rule") != HOURS_RULE
 
 
 def judged_every_hour(summary: Mapping) -> bool:
     """Whether the check that wrote ``summary`` judged every hour that was due."""
-    due = summary.get("hours_total")
-    return not out_of_date(summary) and bool(due) and summary.get("hours_judged") == due
+    if out_of_date(summary):
+        return False
+    due, judged = summary.get("hours_total"), summary.get("hours_judged")
+    return type(due) is type(judged) is int and 0 < due == judged
 
 
 def _whole(hours) -> list[Hour]:
@@ -198,7 +200,8 @@ def summarise(
     compares with its limit, or None.
 
     An hour that failed is ``failing`` also without a figure, and is then the
-    worst one. ``not_judged`` is an hour without a result, with the result
+    worst one. With failing hours, the worst hour is one of them, also where
+    an hour that holds has a worse figure (against another limit). ``not_judged`` is an hour without a result, with the result
     None, without a verdict, or said to hold without a figure. ``worst`` picks
     the worst of two values: ``max`` or ``min``. Among equal values the first
     hour is the worst one.
@@ -220,7 +223,8 @@ def summarise(
         if verdict or not pd.isna(figure):
             judged[h] = None if pd.isna(figure) else float(figure)
     bare = [h for h in judged if judged[h] is None]
-    at = bare[0] if bare else worst(judged, key=judged.__getitem__, default=None)
+    among = bare[:1] or failing or judged
+    at = worst(among, key=judged.__getitem__, default=None)
     return HoursFound(
         hours=len(due),
         judged=len(judged),

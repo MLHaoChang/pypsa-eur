@@ -55,7 +55,7 @@ const REPORT: IslandReport = {
       model: 'steady-state island load flow (pandapower)', caveat: CAVEAT,
       columns: ['period', 'hour', 'viable', 'assumed'],
       rows: [[0, 3, true, 'g.droop_pct'], [0, 5, false, null]], assumed_rows: [0] },
-    { id: 'freq_events', group: 'frequency', title: 'Frequency events at the island hours (E1–E6)',
+    { id: 'freq_events', group: 'frequency', title: 'Frequency events at every hour (E1–E6)',
       model: 'frequency screening', caveat: CAVEAT,
       columns: ['period', 'hour', 'event', 'ok'], rows: [[0, 3, 'E1', false]], assumed_rows: [] },
   ],
@@ -253,6 +253,7 @@ describe('island section: the form', () => {
     await user.click(screen.getByLabelText('Seamless'))
     // The backup numbers are read-only here; section 5 edits them.
     expect(screen.getByTestId('island-sustained_h-value').textContent).toBe('24')
+    expect(screen.getByTestId('island-fuel_pipeline_holds-value').textContent).toBe('no (fuel by pipeline is not checked)')
     await user.click(screen.getByLabelText(/Linearised unit commitment/))
     await user.click(screen.getByRole('button', { name: /Save island config/ }))
     await waitFor(() => expect(api.patchIsland).toHaveBeenCalledTimes(1))

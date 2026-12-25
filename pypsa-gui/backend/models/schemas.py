@@ -7,6 +7,7 @@ from pydantic import BaseModel, BeforeValidator, WrapValidator, ConfigDict, Fiel
 from models.commercial import CommercialConfig
 from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H
 from models.envelope_floors import EnvelopeFloors
+from models.process_unit import RELIEF_COLUMNS
 from services.adequacy import assumed_ranges as _ranges
 from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
 from services.adequacy.occurrence import VALID_BASES
@@ -270,8 +271,9 @@ GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_s
                                     # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
                                     "rated_mva", "harmonic_source", "harmonic_spectrum",
                                     "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
-LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectrum"})
-STORAGE_UNIT_LAZY_COLUMNS = LOAD_LAZY_COLUMNS
+LOAD_LAZY_COLUMNS = frozenset({"load_pf", "rated_mva", "harmonic_source", "harmonic_spectrum"})
+STORAGE_LAZY_COLUMNS = frozenset(RELIEF_COLUMNS)
+STORAGE_UNIT_LAZY_COLUMNS = (LOAD_LAZY_COLUMNS - {"load_pf"}) | STORAGE_LAZY_COLUMNS
 
 
 class LinkCreate(_AssumedRange):
@@ -555,6 +557,13 @@ class StorageUnitCreate(_AssumedRange):
     rated_mva: StrictFinite | None = None
     harmonic_source: str | None = None
     harmonic_spectrum: str | None = None
+    # The stated automatic control at the grid connection (BATTERY-RELIEF-2), written only when sent
+    # (`STORAGE_LAZY_COLUMNS`) and checked by `models/process_unit.py` RELIEF_COLUMNS.
+    relief_control: str | None = None
+    relief_protects: list[str] | str | None = None
+    relief_response_s: float | None = None
+    relief_failure_on_demand: float | None = None
+    relief_source: str | None = None
 
 
 class StoreCreate(_AssumedRange):
@@ -595,6 +604,13 @@ class StoreCreate(_AssumedRange):
     standing_loss: Finite = 0.0
     build_year: int = 0
     lifetime: _NoneToPosInf = Field(default=float("inf"))
+    # The stated automatic control at the grid connection (BATTERY-RELIEF-2), written only when sent
+    # (`STORAGE_LAZY_COLUMNS`) and checked by `models/process_unit.py` RELIEF_COLUMNS.
+    relief_control: str | None = None
+    relief_protects: list[str] | str | None = None
+    relief_response_s: float | None = None
+    relief_failure_on_demand: float | None = None
+    relief_source: str | None = None
 
 
 class LoadCreate(BaseModel):
@@ -610,6 +626,7 @@ class LoadCreate(BaseModel):
     q_set: Finite = 0.0
     sign: Finite = -1.0
     # DGS-EXTRAS-1: the harmonic screen's inputs, written only when sent (`LOAD_LAZY_COLUMNS`).
+    load_pf: StrictFinite | None = None    # LOAD-PF-3: empty is empty, never the assumed value
     rated_mva: StrictFinite | None = None
     harmonic_source: str | None = None
     harmonic_spectrum: str | None = None
@@ -1286,6 +1303,8 @@ class CompareStudy(BaseModel):
     ens_cap_permyriad: float | None = None
     #: Expected loss of load, h per year (Monte Carlo).
     mc_lole_h: float | None = None
+    #: How that figure counts the batteries after a failure (BATTERY-RELIEF-2); empty without a battery.
+    battery_notes: list[str] = Field(default_factory=list)
     #: True on a pass verdict, False on any other, None when no goal was set.
     certified: bool | None = None
     #: ``pass``, ``fail`` or ``inconclusive`` (not decided), None when no goal was set.
@@ -1349,6 +1368,8 @@ class CompareState(BaseModel):
     objective: float | None = None
     solve_time: float | None = None
     dispatch_status: str = "none"
+    # Why a saved project reads as not solved although it has results on disk.
+    unsolved_reason: str | None = None
     # Scenario-tree fields piped through unmodified for the compare view.
     parent_project: str | None = None
     scenario_description: str | None = None
@@ -1889,6 +1910,8 @@ class ResultsSummary(BaseModel):
     # The frontend uses this top-level flag to render a "scenario not
     # solved" badge instead of charts.
     has_solve: bool = False
+    # Why a saved project reads as not solved although it has results on disk.
+    unsolved_reason: str | None = None
     # True when the app now solves this project by a corrected rule that its
     # stored solve did not have (`services/solver/solve_rules.py`). Compare
     # says so above both sides: a plan from before a rule beside one from
