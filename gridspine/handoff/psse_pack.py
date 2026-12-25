@@ -419,12 +419,13 @@ def _check_source(c, point) -> None:
 def _check_corners(cases, dispatch_points) -> None:
     """
     Refuse an event that runs at one grid corner without saying why the other is
-    not run, and one that says so beside a case at that corner. An islanding runs
-    at the minimum corner only, and :data:`ISLANDED` is the reason.
+    not run, and one that says so beside a case at that corner. An islanding that
+    leaves no load and no machine on the grid runs at the minimum corner only, and
+    :data:`ISLANDED` is the reason.
     """
     events = {}
     for c in cases:
-        if _forms_island(c, dispatch_points[c.dispatch_point].campus.net):
+        if _off_the_grid(c, dispatch_points[c.dispatch_point].campus.net):
             for field, ok in (
                 ("grid_corner", c.grid_corner == "minimum"),
                 ("other_corner_not_run", not c.other_corner_not_run),
@@ -459,7 +460,7 @@ def _other(c) -> str:
 
 def _not_run(c, net) -> dict | None:
     """The grid corner ``c``'s event is not run at, with the reason; None when a case runs there."""
-    why = ISLANDED if _forms_island(c, net) else c.other_corner_not_run
+    why = ISLANDED if _off_the_grid(c, net) else c.other_corner_not_run
     return {"grid_corner": _other(c), "not_run": why} if why else None
 
 
@@ -602,16 +603,20 @@ def _write_system(out, cases, dispatch_points, ids, dyr, title, xdpp) -> tuple:
     return new, {"dispatch_points": points, "system_cases": rows}
 
 
-def _forms_island(c, net) -> bool:
-    """Whether ``c`` opens a branch and cuts a bus of ``net`` off the grid."""
-    return c.kind == "islanding" and _still_supplied(net, c.target) is None
+def _off_the_grid(c, net) -> bool:
+    """Whether ``c`` opens a branch and leaves no load and no machine of ``net`` on the grid."""
+    if c.kind != "islanding":
+        return False
+    cut, held, _path = _opened(net, c.target)
+    return bool(cut) and not held
 
 
-def _still_supplied(net, opened) -> list | None:
+def _opened(net, opened) -> tuple:
     """
-    None when the grid no longer reaches every in-service bus with the RAW
-    branch ``opened`` open. Otherwise the branches of a shortest other path
-    between its two ends; empty when each end has a grid source of its own.
+    What the RAW branch ``opened`` leaves behind when it opens: the in-service
+    buses the grid no longer reaches; the buses it still reaches that hold an
+    in-service load or a machine other than the grid's own; and the branches of
+    a shortest other path between its two ends, empty when there is none.
     """
     raw = raw_elements(net)
     live = {b for b, (on, _kv) in raw.buses.items() if on}
@@ -633,9 +638,19 @@ def _still_supplied(net, opened) -> list | None:
         return found
 
     grid = {b for (b, _), m in raw.machines.items() if m.kind == "swing" and m.on}
-    if not live <= set(paths(grid & live)):
-        return None
-    return paths([opened[0]]).get(opened[1], [])
+    reached = set(paths(grid & live))
+    holds = {b for (b, _), (on, _pl) in raw.loads.items() if on}
+    holds |= {b for (b, _), m in raw.machines.items() if m.on and m.kind != "swing"}
+    path = paths([opened[0]]).get(opened[1], [])
+    return sorted(live - reached), sorted(holds & reached), path
+
+
+#: Said of an opening that cuts no bus off; ``_event_name`` reads it.
+_NO_ISLAND = "forms no island"
+
+
+def _buses(nums) -> str:
+    return f"bus{'es' if len(nums) > 1 else ''} {', '.join(map(str, nums))}"
 
 
 def _case_notes(c, campus, ids) -> list:
@@ -643,12 +658,18 @@ def _case_notes(c, campus, ids) -> list:
     from gridspine.handoff.campus_bundle import steam_partner  # noqa: PLC0415 (cycle)
 
     notes = []
-    if c.kind == "islanding" and not _forms_island(c, campus.net):
-        path = _still_supplied(campus.net, c.target)
+    if c.kind == "islanding":
+        cut, held, path = _opened(campus.net, c.target)
         other = f"branch {', '.join(map(str, path))}" if path else "another grid source"
-        notes.append(
-            f"opening {c.target} forms no island; the site stays connected through {other}"
-        )
+        if not cut:
+            notes.append(
+                f"opening {c.target} {_NO_ISLAND}; the site stays connected through {other}"
+            )
+        elif held:
+            notes.append(
+                f"opening {c.target} cuts off {_buses(cut)}; {_buses(held)} "
+                f"stay{'s' if len(held) == 1 else ''} connected to the grid"
+            )
     if c.kind == "unit_trip":
         machines = raw_elements(campus.net).machines
         name = machines[c.target].name
@@ -1031,8 +1052,7 @@ def _cell(v) -> str:
 
 def _event_name(row) -> str:
     """A case row's kind for a reader; an opening that forms no island is none."""
-    corner = row["other_corner"] or {}
-    if row["kind"] == "islanding" and corner.get("not_run") != ISLANDED:
+    if row["kind"] == "islanding" and any(_NO_ISLAND in n for n in row["notes"]):
         return "branch opening"
     return row["kind"]
 
@@ -1097,8 +1117,8 @@ def _system_readme(m) -> list:
         "### Grid",
         "",
         "Each case runs at the grid corner its row names, and each event at both corners "
-        "unless the table says why one is not run. An islanding runs at the minimum corner "
-        "only. The corner is the dispatch point's own "
+        "unless the table says why one is not run. An islanding that leaves no load and no "
+        "machine on the grid runs at the minimum corner only. The corner is the dispatch point's own "
         "minimum or maximum short-circuit power Sk'', with the R/X and the voltage factor c of "
         "that corner; "
         f"each script replaces the RAW's own grid impedance ({ZX_PU:g} pu) with the one below. "

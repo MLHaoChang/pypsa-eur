@@ -58,6 +58,7 @@ SOLVE = "ab" * 32  # the solve's network file
 RUN = "cd" * 32  # the smoothing run a series was read from
 HOURS = {"peak": (2030, 18), "night": (2030, 3)}
 ISLANDED = "the grid is disconnected, so its strength does not affect this case"
+PART = "opening (2, 3, '1') cuts off bus 3; bus 2 stays connected to the grid"
 PATH = "forms no island; the site stays connected through branch (1, 2, '2')"
 REAL = {"other_corner_not_run": ""}  # a real islanding needs no reason
 WHY = "one corner is enough for this test"
@@ -1219,7 +1220,7 @@ def test_opening_one_of_two_parallel_paths_is_said_to_form_no_island(tmp_path, d
     hc, case, lines, grid = direct
     flipped = sys_case("islanding", case_id="flipped", target=(2, 1, "1"))
     plain = sys_case("islanding")
-    cable = sys_case("islanding", case_id="cable", target=CABLE, **REAL)
+    cable = sys_case("islanding", case_id="cable", target=CABLE)
     one = campus_at()
     one.net.trafo.loc[1, "in_service"] = False  # TR2 out: TR1 is the only path
 
@@ -1242,7 +1243,7 @@ def test_opening_one_of_two_parallel_paths_is_said_to_form_no_island(tmp_path, d
     assert notes(campus_at(), plain, flipped, cable) == {
         "sys_islanding": ([f"opening (1, 2, '1') {PATH}"], left_out),
         "flipped": ([f"opening (2, 1, '1') {PATH}"], left_out),
-        "cable": ([], island),
+        "cable": ([PART], left_out),
     }
     text = (tmp_path / "p" / "README.md").read_text()
     assert f"**sys_islanding**: opening (1, 2, '1') {PATH}" in text
@@ -1289,6 +1290,60 @@ def test_an_opening_that_forms_no_island_runs_at_both_corners(tmp_path, direct):
         write(one, said)
 
 
+def test_an_opening_that_cuts_off_a_part_runs_at_both_corners(tmp_path, direct):
+    """BESS1 and PV1 stay on the grid at bus 2, so the grid's strength still matters."""
+    hc, case, lines, grid = direct
+    both = [
+        sys_case("islanding", case_id=c, grid_corner=c, target=CABLE, **REAL)
+        for c in ("minimum", "maximum")
+    ]
+
+    def write(point, cases):
+        return PP.write_psse_pack(
+            tmp_path / "p",
+            hc,
+            case,
+            lines,
+            grid,
+            system_cases=cases,
+            dispatch_points={"peak": at(point)},
+        )["system_cases"]
+
+    rows_ = write(campus_at(), both).values()
+    assert [(c["notes"], c["other_corner"]) for c in rows_] == [([PART], None)] * 2
+    text = (tmp_path / "p" / "README.md").read_text()
+    assert "| `run_maximum.py` | islanding |" in text and ISLANDED not in text
+    with pytest.raises(ContractError, match="minimum: other_corner_not_run: no case"):
+        write(campus_at(), both[:1])
+    # each of what can stay on the grid's side is enough for both corners
+    bare = campus_at()
+    bare.net.sgen.loc[bare.net.sgen["name"].isin(["BESS1", "PV1"]), "in_service"] = (
+        False
+    )
+    (row,) = write(bare, both[:1]).values()
+    assert row["other_corner"] == {"grid_corner": "maximum", "not_run": ISLANDED}
+    assert row["notes"] == []
+    pp.create_load(bare.net, bare.net.load["bus"].iloc[0], 0.0, name="OTHER")
+    (row,) = write(bare, both[:1]).values()  # a load on the side that is cut off
+    assert row["other_corner"]["not_run"] == ISLANDED
+    mv1 = bare.net.trafo["lv_bus"].iloc[0]
+    held = pp.create_load(bare.net, mv1, 1.0, name="HELD")
+    assert [c["other_corner"] for c in write(bare, both).values()] == [None, None]
+    bare.net.load.loc[held, "in_service"] = False
+    with pytest.raises(ContractError, match="maximum: grid_corner: an islanding"):
+        write(bare, both)
+
+
+def test_an_opening_of_an_idle_site_with_another_path_is_no_islanding():
+    """Nothing runs, so nothing is held; the site is on the grid all the same."""
+    idle = campus_at()
+    for table in (idle.net.load, idle.net.sgen, idle.net.gen):
+        table["in_service"] = False
+    c = sys_case("islanding")
+    assert PP._opened(idle.net, c.target) == ([], [], [(1, 2, "2")])
+    assert not PP._off_the_grid(c, idle.net)
+
+
 def test_a_cases_notes_are_read_from_its_own_dispatch_point(tmp_path, direct):
     hc, case, lines, grid = direct
     one = campus_at()
@@ -1311,12 +1366,12 @@ def test_a_cases_notes_are_read_from_its_own_dispatch_point(tmp_path, direct):
 
 def test_a_grid_source_out_of_service_supplies_no_bus():
     camp = campus_at()
-    assert PP._still_supplied(camp.net, TR1) == [(1, 2, "2")]
+    assert PP._opened(camp.net, TR1) == ([], [2, 3], [(1, 2, "2")])
     camp.net.trafo.loc[1, "in_service"] = False
     second = pp.create_ext_grid(camp.net, 1, name="GRID2")  # on MV1, behind TR1
-    assert PP._still_supplied(camp.net, TR1) == []  # a grid source on each side
+    assert PP._opened(camp.net, TR1) == ([], [2, 3], [])  # a grid source on each side
     camp.net.ext_grid.loc[second, "in_service"] = False
-    assert PP._still_supplied(camp.net, TR1) is None
+    assert PP._opened(camp.net, TR1)[:2] == ([2, 3], [])
 
 
 def _combined_cycle(**island):

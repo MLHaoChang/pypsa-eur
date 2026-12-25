@@ -142,4 +142,10 @@ GK GridSpine (12) ruling on C1, an opening that forms no island, 2026-12-22, rec
 > - For a real islanding, the "not run" row gives the reason itself ("the grid is disconnected, so its strength does not affect this case"), not only "see its note". C8 is otherwise right as built.
 > - Tests: two parallel connections, one opened: two corners, the traces' source data differ, no sentence about grid strength; the second one already open: a real islanding, one corner.
 
+GK GridSpine (12) on C1, an opening that cuts off a part of the site, 2026-12-25 (PR #3448), recorded verbatim:
+
+> - One corner with `ISLANDED` only when no load and no machine in service, other than the grid's own, stays on the grid's side of the opening, at that dispatch point.
+> - Otherwise the rule for the other events holds: both corners, or a "not run" row with its own reason.
+> - The note then names both sides, for example "opening (2, 3, '1') cuts off bus 3; bus 2 stays connected to the grid". The kind can stay "islanding", because an island does form.
+
 PR 3 as built, 2026-12-22: `cs.psse_campus` takes the cases; the campus job passes none until issue 28 builds them.

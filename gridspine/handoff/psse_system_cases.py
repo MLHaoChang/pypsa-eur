@@ -40,8 +40,9 @@ constant MVA on top of the converted load (D3).
 **Grid.** Every script sets the source impedance of each in-service grid
 machine to its dispatch point's short-circuit data at the case's own
 ``grid_corner`` (:data:`GRID_CORNERS`), with the battery's formula. Every kind
-runs at both corners, but an islanding (:data:`ISLANDED`); a case without a twin
-at the other corner says why (``other_corner_not_run``).
+runs at both corners, but an islanding that leaves nothing on the grid
+(:data:`ISLANDED`); a case without a twin at the other corner says why
+(``other_corner_not_run``).
 
 **Playback** is a zero-order hold: at each sample time ``T_EVENT + t`` the
 script sets PL to the sample's value, then runs to the next sample (the last
@@ -276,9 +277,10 @@ GRID_CORNERS = {
 }
 #: Why an islanding runs at the minimum corner only. The grid machine is the
 #: power flow's swing and holds its own bus voltage, so both corners start from
-#: one campus state, and an opened connection leaves its impedance out. An
-#: opening that leaves another path to the grid is no islanding (``psse_pack``
-#: reads that from the dispatch point's network).
+#: one campus state, and an opened connection leaves its impedance out. That holds
+#: only when no load and no machine stays on the grid's side: an opening that cuts
+#: off a part of the site, or nothing, runs at both (``psse_pack`` reads that from
+#: the dispatch point's network).
 ISLANDED = "the grid is disconnected, so its strength does not affect this case"
 #: What a playback series was read from (``PlaybackSource.kind``).
 SOURCE_KINDS = ("hires_window", "smoothing_run")
