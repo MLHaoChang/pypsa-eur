@@ -5,10 +5,10 @@ bus.control
 bus.country
 bus.critical_bus
 bus.energy_per_tonne
-bus.failures_of_the_gas_supply
+bus.gas_supply_failures
 bus.grid_point_of_connection
 bus.header_pressure
-bus.hours_without_gas
+bus.hours_without_gas_per_failure
 bus.inverter_based_capacity
 bus.latitude
 bus.longitude
