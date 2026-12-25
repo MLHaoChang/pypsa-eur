@@ -109,7 +109,7 @@ export function outOfDateLines(row: StageRow, label: (s: string) => string): str
   const waiting = [...new Set(row.stale_because.map(waitingOn).filter((x): x is string => x !== null).map(label))]
   const lines: string[] = causes.map(c => `${c[0].toUpperCase()}${c.slice(1)}.`)
   if (waiting.length) lines.push(`Waiting on: ${waiting.join(', ')}.`)
-  if (row.again) lines.push(`${lines.pop() ?? ''} ${row.again.text}`.trim())
+  if (row.next_run?.text) lines.push(`${lines.pop() ?? ''} ${row.next_run.text}`.trim())
   return lines
 }
 
@@ -158,10 +158,6 @@ export function failedWords(reason: string): string {
 export const untracked = (row: StageRow) => row.status === 'not_run' && !!row.marking && row.marking.where !== 'here'
 
 export const RUN_AGAIN = 'Run the optimisation again'
-
-/** Whether the project's own reliability study is what brings this open stage forward. */
-export const needsStudy = (row: StageRow) =>
-  !['done', 'skipped', 'running'].includes(row.status) && !!row.marking?.by?.includes('reliability_study') && row.marking.where === 'here'
 
 /** The rows shown, and the ones behind "N more steps": the untracked ones, while a single step is tracked. */
 export function foldStages(rows: StageRow[]): { shown: StageRow[], folded: StageRow[] } {
@@ -217,8 +213,8 @@ export function StagePill({ row }: { row: StageRow }) {
   const pill = PILL[row.status]
   if (untracked(row)) return <span className="text-[11px] text-muted whitespace-nowrap">{row.state}</span>
   if (row.status === 'done') {
-    const open = row.record?.verdict && row.record.verdict.state !== 'reached'
-    return <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${open ? 'bg-warn/12 text-warn' : 'bg-success/12 text-success'}`}>{row.state ?? 'Done'}</span>
+    const short = row.record?.verdict && row.record.verdict.state !== 'reached'
+    return <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${short ? 'bg-warn/12 text-warn' : 'bg-success/12 text-success'}`}>{row.state ?? 'Done'}</span>
   }
   if (row.status === 'skipped') return <span className="text-[11px] text-muted">Skipped</span>
   if (row.status === 'failed' && row.state) {

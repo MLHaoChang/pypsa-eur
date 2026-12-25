@@ -147,6 +147,8 @@ export const studyBasisApi = {
 export type StageStatus =
   'not_run' | 'running' | 'done' | 'out_of_date' | 'failed' | 'skipped' | 'unreadable'
 
+export type StageRun = 'optimisation' | 'reliability_study'
+
 export interface StageRow {
   stage: string
   label: string
@@ -157,15 +159,15 @@ export interface StageRow {
   /** A running or failed attempt; `reason` says why a run failed. */
   attempt?: { status: string, reason: string | null, at?: string | null } | null
   /** The stage's stored record; `ran_at` is when it ran. */
-  record?: { ran_at?: string | null, verdict?: { state: 'reached' | 'missed' | 'not_decided', line: string } | null } | null
+  record?: { ran_at?: string | null, verdict?: { state: 'reached' | 'missed' | 'not_decided', line: string, note?: string } | null } | null
   /** What a done stage does and does not say, where its name leaves that open; or what is still missing after its study ran. */
   covers?: string | null
   /** `where`: whether the app tracks the stage on this project ("here"), `by`: what marks it; `line`: what more there is to say about it, `lines` the same with only that mode's place. */
   marking?: { where: string, by?: string[], line: string | null, lines?: { guided: string, expert: string } } | null
   /** The state to read in place of the status, where the status alone would mislead. */
   state?: string | null
-  /** What to run again to bring an out-of-date stage up to date, and the sentence that asks for it. */
-  again?: { run: string, text: string } | null
+  /** The user's own runs that bring an open stage forward, in order, and the sentence that asks for them on an out-of-date one. */
+  next_run?: { runs: StageRun[], text: string | null } | null
 }
 
 export interface StudyChainStages { started: boolean, readable: boolean, stages: StageRow[] }

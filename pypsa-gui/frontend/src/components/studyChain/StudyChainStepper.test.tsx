@@ -113,7 +113,7 @@ describe('StudyChainStepper', () => {
     const data = first()
     data.stages[0] = { ...data.stages[0], status: 'out_of_date', state: null,
       stale_because: ['ledger_new:PUE'], marking: { where: 'here', by: ['optimisation'], line: null },
-      again: { run: 'optimisation', text: 'Run the optimisation again.' } }
+      next_run: { runs: ['optimisation'], text: 'Run the optimisation again.' } }
     mount(data)
     useUIStore.setState({ requestDispatchSolve: run } as never)
     expect((await screen.findByTestId('stage-inputs-why')).textContent)
@@ -126,7 +126,7 @@ describe('StudyChainStepper', () => {
     cleanup()
     // A "Three futures" copy marks its own records: its optimisation would not help.
     data.stages[0].marking = { where: 'here', by: ['scenario_copy'], line: null }
-    data.stages[0].again = null
+    data.stages[0].next_run = null
     mount(data)
     expect((await screen.findByTestId('stage-inputs-why')).textContent).toBe('The assumption “PUE” was added after it ran.')
     expect(screen.queryByTestId('stage-inputs-run-again')).toBeNull()
@@ -134,7 +134,8 @@ describe('StudyChainStepper', () => {
 
   const ram = (over: Partial<StageRow>, mode: 'guided' | 'expert' = 'guided') => {
     const data = first()
-    data.stages[3] = { ...data.stages[3], state: null, marking: { where: 'here', by: ['reliability_study'], line: null }, ...over }
+    data.stages[3] = { ...data.stages[3], state: null, marking: { where: 'here', by: ['reliability_study'], line: null },
+      next_run: { runs: ['reliability_study'], text: null }, ...over }
     mount(data, mode)
   }
 
@@ -149,29 +150,32 @@ describe('StudyChainStepper', () => {
 
   it('says beside "Done" when the study missed the goal or did not decide it', async () => {
     const verdict = { state: 'missed' as const, line: 'Not certified: about 9.0 h/yr' }
-    ram({ status: 'done', marking: null, state: 'Done, goal missed', covers: `${verdict.line}. The firm floor fits.`,
+    ram({ status: 'done', marking: null, next_run: null, state: 'Done, goal missed', covers: `${verdict.line}. The firm floor fits.`,
       record: { ran_at: '2026-01-01T00:00:00', verdict } })
     const pill = await screen.findByText('Done, goal missed')
     expect(pill.className).toContain('text-warn')
     expect(screen.getByTestId('stage-ram-why').textContent).toBe('Not certified: about 9.0 h/yr. The firm floor fits.')
     expect(screen.queryByTestId('stage-ram-study')).toBeNull()
     cleanup()
-    ram({ status: 'done', marking: null, record: { verdict: { ...verdict, state: 'reached' } } })
+    ram({ status: 'done', marking: null, next_run: null, record: { verdict: { ...verdict, state: 'reached' } } })
     expect(within(await screen.findByTestId('stage-ram')).getByText('Done').className).toContain('text-success')
   })
 
   it('shows what is missing after a study that could not finish the step, and not a failure', async () => {
     const reason = 'The reliability study has run, but this step also needs the sizes of an optimisation: run it.'
-    ram({ status: 'failed', state: 'Not finished', covers: reason, attempt: { status: 'failed', reason } })
+    ram({ status: 'failed', state: 'Not finished', covers: reason, attempt: { status: 'failed', reason },
+      next_run: { runs: ['optimisation', 'reliability_study'], text: null } })
     expect((await screen.findByTestId('stage-ram-why')).textContent).toBe(reason)
     expect(screen.getByTestId('stage-ram').textContent).toContain('Not finished')
     expect(screen.getByTestId('stage-ram').textContent).not.toContain('Failed')
-    expect(screen.getByTestId('stage-ram-study')).toBeTruthy()
+    // the optimisation comes first
+    expect(screen.getByTestId('stage-ram-run-again').textContent).toBe('Next: Run the optimisation ›')
+    expect(screen.getByTestId('stage-ram-study').textContent).toBe('Reliability study ›')
   })
 
   it('names what changed since the study, and what to run', async () => {
     ram({ status: 'out_of_date', stale_because: ['sizes', 'study_settings', 'study_rules'],
-      again: { run: 'reliability_study', text: 'Run the reliability study again.' } })
+      next_run: { runs: ['reliability_study'], text: 'Run the reliability study again.' } })
     expect((await screen.findByTestId('stage-ram-why')).textContent).toBe(
       'The unit sizes differ from the ones the study used.A settings file the study read has changed.'
       + 'An app update changed the reliability calculation. Run the reliability study again.')

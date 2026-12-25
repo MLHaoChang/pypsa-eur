@@ -29,7 +29,7 @@ from collections.abc import Mapping
 
 from services import project_meta, study_chain
 from services.study_chain import bundle as B
-from services.study_chain import ram_stage
+from services.study_chain import marking, ram_stage
 from services.study_chain import record as R
 
 logger = logging.getLogger(__name__)
@@ -41,7 +41,6 @@ LABEL = "Firm floor and derates"
 STAGE = "ram"
 #: The ``stale_because`` codes that a new study settles without a new optimisation.
 STUDY_ALONE = (R.SIZES_CODE, R.SETTINGS_CODE, R.STUDY_CODE, "basis:")
-#: How a stage's reason starts when its study ran and could not mark it.
 RAN = "The reliability study has run, but "
 NO_OPTIMISATION = (
     f"{RAN}this step also needs the sizes of an optimisation that matches the project. "
@@ -194,19 +193,36 @@ def differences(models: Mapping, studied) -> str | None:
     return f"The study worked with {_and(said)}; the firm floor uses the project's own values."
 
 
+def _always_out(names: list[str]) -> str | None:
+    """Why the floor and the study can disagree on machines without failure data."""
+    from services.reports.evidence import _and
+
+    if not names:
+        return None
+    one = len(names) == 1
+    return (
+        f"{_and([f'“{n}”' for n in names])} {'has' if one else 'have'} no failure data: the firm floor counts "
+        f"{'it' if one else 'them'} as always out, the study as never failing, so the two can disagree."
+    )
+
+
 class StudyRecord:
     """One study's record on the project in ``ctx``; a project that was never saved records nothing."""
 
     def __init__(self, ctx, record: dict) -> None:
         self._ctx, self._record = ctx, record
-        folder = getattr(ctx, "storage_dir", None)
-        self._dir = pathlib.Path(folder) if folder else None
+        self._project = getattr(ctx, "project_uuid", None)
+        self._dir = self._folder()
         self._rows: list | None = None
         self._network = None
         self._left_out: tuple[list[dict], dict] = ([], {})
         self._limits: dict[str, dict] = {}
         self._optimised = False
         self._problem: Exception | None = None
+
+    def _folder(self) -> pathlib.Path | None:
+        folder = getattr(self._ctx, "storage_dir", None)
+        return pathlib.Path(folder) if folder else None
 
     def read_inputs(self) -> None:
         """Under the hold that copies the network: what the study finds in the project."""
@@ -239,6 +255,9 @@ class StudyRecord:
         """Mark the stage once the study has ended: ``report`` as stored, ``studied`` the network of its own solve."""
         if self._dir is None or status == "aborted":
             return
+        if getattr(self._ctx, "project_uuid", None) == self._project:
+            self._dir = self._folder() or self._dir  # renamed since the study started
+        runs = None  # what the user still has to run, once the study itself went well
         try:
             overrides, problem = project_meta.read_key_checked(
                 self._dir, B.OVERRIDES_KEY
@@ -247,7 +266,12 @@ class StudyRecord:
                 return  # a "Three futures" copy: its stages belong to its own run
             if problem:
                 raise study_chain.StudyChainStoreError(problem)
-            reason = FAILED if status != "done" else self._store(report or {}, studied)
+            reason = FAILED
+            if status == "done":
+                runs = [marking.RELIABILITY_STUDY]
+                reason = self._store(report or {}, studied)
+                if reason == NO_OPTIMISATION:
+                    runs = [marking.OPTIMISATION, *runs]
         except ProjectGone:
             logger.info("the study's project is gone; nothing recorded")
             return
@@ -258,7 +282,12 @@ class StudyRecord:
             return
         try:
             study_chain.mark_attempt(
-                self._dir, STAGE, R.FAILED, reason=reason, guard=self._still_there
+                self._dir,
+                STAGE,
+                R.FAILED,
+                reason=reason,
+                guard=self._still_there,
+                next_runs=runs,
             )
         except Exception:  # noqa: BLE001
             logger.exception("the reliability stage was not marked")
@@ -283,7 +312,18 @@ class StudyRecord:
         if not math.isclose(aimed, float(goal), rel_tol=1e-9):
             return OTHER_GOAL.format(study=f"{aimed:g}", project=f"{float(goal):g}")
         stamp = report.get("input_stamp") or {}
-        run_id = str(self._record["started_at"])
+        verdict = {
+            "state": _STATE.get(summary.get("verdict"), "not_decided"),
+            "line": (verdict_line(summary) or "Not decided").rstrip("."),
+        }
+        left_out, fields = self._left_out
+        study = {
+            "sizes": sizes(self._network),
+            "files": self._record.get("sidecar_digests") or {},
+            "engine": _engine(self._record),
+        }
+        # Named by what it read and found: the same study run again gives the same record, which then stays as it is.
+        run_id = R.fingerprint([stamp.get("digest"), goal, study, verdict, left_out])
         artefact_id = f"{TABLE_FILE}#{run_id}"
         try:
             ex = ram_stage.exchange(
@@ -295,11 +335,6 @@ class StudyRecord:
         except ram_stage.NothingHeld as held:
             cause = held.reason.removeprefix(f"{ram_stage.NO_FLOOR_HELD}: ")
             return f"{RAN}there is no firm floor to hand to planning: {cause}"
-        verdict = {
-            "state": _STATE.get(summary.get("verdict"), "not_decided"),
-            "line": (verdict_line(summary) or "Not decided").rstrip("."),
-        }
-        left_out, fields = self._left_out
         failed = sorted(
             {
                 name
@@ -308,7 +343,8 @@ class StudyRecord:
                 for name in m.assumptions.get("assumed_failed") or ()
             }
         )
-        if said := differences(ex.models, studied):
+        notes = [differences(ex.models, studied), _always_out(failed)]
+        if said := " ".join(filter(None, notes)):
             verdict["note"] = said
         table = json.dumps({**ex.table, **fields, "study_verdict": verdict}, indent=2)
         self._write_both(
@@ -334,11 +370,7 @@ class StudyRecord:
                 }
                 for name in failed
             ],
-            study={
-                "sizes": sizes(self._network),
-                "files": self._record.get("sidecar_digests") or {},
-                "engine": _engine(self._record),
-            },
+            study=study,
             verdict=verdict,
             **ex.record,
         )

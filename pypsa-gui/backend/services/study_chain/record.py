@@ -138,6 +138,8 @@ UNREADABLE = "unreadable"
 STATUSES = (NOT_RUN, RUNNING, DONE, OUT_OF_DATE, FAILED, SKIPPED, UNREADABLE)
 #: A record's own status: written only on success.
 RECORD_STATUSES = (DONE, SKIPPED)
+#: On a failed attempt whose run went well but could not settle its stage: what the user runs next, in order.
+NEXT_RUNS = "next_runs"
 #: An attempt's status: a stage under way or one whose last run failed.
 ATTEMPT_STATUSES = (RUNNING, FAILED)
 
@@ -570,13 +572,21 @@ def validate_attempt(raw: Any) -> dict:
         status in ATTEMPT_STATUSES,
         f"an attempt's status must be one of {', '.join(ATTEMPT_STATUSES)}, not {status}",
     )
-    reason = raw.get("reason")
+    reason, runs = raw.get("reason"), raw.get(NEXT_RUNS)
     if status == FAILED:
         _text(reason, "a failed stage's reason")
+    if runs is not None:
+        _need(
+            status == FAILED and isinstance(runs, list) and bool(runs),
+            "an attempt's next runs must be a list of names on a failed one",
+        )
+        for run in runs:
+            _text(run, "a next run")
     return {
         "status": status,
         "reason": reason if status == FAILED else None,
         "at": _when(raw.get("at"), "an attempt's time"),
+        **({NEXT_RUNS: list(runs)} if runs is not None else {}),
     }
 
 
@@ -671,9 +681,16 @@ def build_record(
 
 
 def build_attempt(
-    status: str, *, reason: str | None = None, now: _dt.datetime | None = None
+    status: str,
+    *,
+    reason: str | None = None,
+    next_runs: list[str] | None = None,
+    now: _dt.datetime | None = None,
 ) -> dict:
-    return validate_attempt({"status": status, "reason": reason, "at": _now(now)})
+    """``next_runs``: the stage's run itself went well, and these are what it still needs."""
+    return validate_attempt(
+        {"status": status, "reason": reason, "at": _now(now), NEXT_RUNS: next_runs}
+    )
 
 
 def _row(

@@ -25,9 +25,9 @@ logger = logging.getLogger(__name__)
 #: The app marks the stage on this project; only in the copies that a page makes from it; or not at all yet.
 HERE, ELSEWHERE, NOT_YET = "here", "elsewhere", "not_yet"
 FEEDBACK_RUN, SCENARIO_COPY = "feedback_run", "scenario_copy"
-OPTIMISATION, STUDY = "optimisation", "reliability_study"
+OPTIMISATION, RELIABILITY_STUDY = "optimisation", "reliability_study"
 #: The runs of the user's own that mark a stage on the project.
-_OWN = (OPTIMISATION, STUDY)
+_OWN = (OPTIMISATION, RELIABILITY_STUDY)
 _IN_COPIES = "only in the copies that “Three futures” makes, on the Scenarios page (in Guided: on the Improve card)"
 _NOT_YET = "not possible yet"
 UNTRACKED = "Not tracked yet"
@@ -53,7 +53,7 @@ def writers(stage: str) -> list[str]:
 
     return (
         [OPTIMISATION] * (stage in run_record.STAGES)
-        + [STUDY] * (stage == study_record.STAGE)
+        + [RELIABILITY_STUDY] * (stage == study_record.STAGE)
         + [FEEDBACK_RUN] * (stage == feedback_store.STAGE)
         + [SCENARIO_COPY] * (stage in bundle_chain.STAGE_RUNNERS)
     )
@@ -61,23 +61,25 @@ def writers(stage: str) -> list[str]:
 
 def shown(project_dir, rows: list[dict], diagram: bool | None = None) -> list[dict]:
     """The rows of ``chain_state`` as the page, the open items and the report show them, each with its ``marking``
-    (None once done), what it ``covers``, the ``state`` to read in place of its status, or None, and what to run
-    ``again``."""
+    (None once done), what it ``covers``, the ``state`` to read in place of its status, or None, and its
+    ``next_run``."""
     out = []
     for row in rows:
         mark = (
             None if row["status"] == R.DONE else of(project_dir, row["stage"], diagram)
         )
-        out.append(
-            {
-                **row,
-                "covers": covers(row),
-                "marking": mark,
-                "state": state(row, mark),
-                "again": again({**row, "marking": mark}),
-            }
-        )
+        out.append({**row, **words(row, mark)})
     return out
+
+
+def words(row: dict, mark: dict | None) -> dict:
+    """What every reader adds to a stage's row: its ``marking`` (``mark``), and what follows from the two."""
+    return {
+        "marking": mark,
+        "covers": covers(row),
+        "state": state(row, mark),
+        "next_run": next_run(row, mark),
+    }
 
 
 def state(row: dict, mark: dict | None) -> str | None:
@@ -104,30 +106,30 @@ BOTH_AGAIN = (
 )
 
 
-def again(row: dict) -> dict | None:
-    """``{"run", "text"}``: the user's own run that brings an out-of-date stage up to date, and the sentence that asks
-    for it; else None. ``row`` is one of ``shown``'s."""
+def next_run(row: dict, mark: dict | None) -> dict | None:
+    """``{"runs", "text"}``: the user's own runs that bring an open stage forward, in order, and the sentence that asks
+    for them where the stage is out of date; None where there is no such run, or the inputs come first."""
     from services.study_chain import study_record
 
-    by = (row.get("marking") or {}).get("by") or []
-    if row.get("status") != R.OUT_OF_DATE:
+    by, status = (mark or {}).get("by") or [], row["status"]
+    if (mark or {}).get("where") != HERE or status == R.RUNNING:
         return None
-    if OPTIMISATION in by:
-        return {"run": OPTIMISATION, "text": RUN_AGAIN}
-    if STUDY not in by:
+    if OPTIMISATION in by and status == R.OUT_OF_DATE:
+        return {"runs": [OPTIMISATION], "text": RUN_AGAIN}
+    if RELIABILITY_STUDY not in by:
         return None
-    alone = all(
-        c.startswith(study_record.STUDY_ALONE) for c in row.get("stale_because") or ()
-    )
-    return {"run": STUDY, "text": STUDY_AGAIN if alone else BOTH_AGAIN}
+    if status != R.OUT_OF_DATE:
+        asked = (row.get("attempt") or {}).get(R.NEXT_RUNS)
+        return {"runs": asked or [RELIABILITY_STUDY], "text": None}
+    if all(c.startswith(study_record.STUDY_ALONE) for c in row["stale_because"]):
+        return {"runs": [RELIABILITY_STUDY], "text": STUDY_AGAIN}
+    return {"runs": [OPTIMISATION, RELIABILITY_STUDY], "text": BOTH_AGAIN}
 
 
 def _study_says(row: dict) -> str | None:
     """Why the project's reliability study has run and left its stage open, or None."""
-    from services.study_chain import study_record
-
-    reason = (row.get("attempt") or {}).get("reason") or ""
-    return reason if reason.startswith(study_record.RAN) else None
+    attempt = row.get("attempt") or {}
+    return attempt.get("reason") if attempt.get(R.NEXT_RUNS) else None
 
 
 def covers(row: dict) -> str | None:
@@ -142,7 +144,7 @@ def covers(row: dict) -> str | None:
             [
                 f"{record['verdict']['line']}.",
                 *filter(None, [record["verdict"].get("note")]),
-                "The firm floor and the derates fit the sizes of the last optimisation.",
+                "The firm floor and the derates fit the sizes of the last optimisation. Planning does not use them yet.",
             ]
         )
     if row.get("stage") != "inputs" or row.get("status") != R.DONE:
@@ -187,8 +189,8 @@ def open_diagram(name: str, registry_key: str) -> bool | None:
 
 def of(project_dir, stage: str, diagram: bool | None = None) -> dict:
     """``{"where", "by", "reason", "note", "line"}`` of ``stage`` on the project: the reason as a clause, the note as
-    the whole statement, the line (``lines``, by the page's mode, where it names a place) as the short sentence under the stage on a page where there is more to say than that the
-    app does not track it; all None where the app marks it. ``diagram``: ``draws_diagram`` of the open network, None when it
+    the whole statement, the line as the short sentence under the stage on a page where there is more to say than that
+    the app does not track it (``lines``: by the page's mode, where it names a place); all None where the app marks it. ``diagram``: ``draws_diagram`` of the open network, None when it
     cannot be read now."""
     by = writers(stage)
     # A scenario copy holds the values it was made with; one that cannot be read is still a copy.

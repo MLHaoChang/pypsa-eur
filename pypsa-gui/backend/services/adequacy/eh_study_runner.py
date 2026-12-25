@@ -687,6 +687,7 @@ def start_eh_study(
                     dirty_state.capture(record, study_ctx)
                     stale = _stale_import_cap(cap_mw, archetype, n)
                 if stale is not None:
+                    chain_record.write("failed")
                     fail(stale)
                     return
             report = run_eh_study(

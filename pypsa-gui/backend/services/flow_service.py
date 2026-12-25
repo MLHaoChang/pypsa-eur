@@ -1328,8 +1328,8 @@ def study_chain_items(project_dir, *, name: str | None = None,
                   or (row["record"] or {}).get("reason") or "")
         if row["state"]:  # a step the app does not track is not one the user forgot
             words = f"{row['state'][0].lower()}{row['state'][1:]}."
-        elif row["again"]:
-            words = words.replace("Run it again.", row["again"]["text"])
+        elif (row["next_run"] or {}).get("text"):
+            words = words.replace("Run it again.", row["next_run"]["text"])
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
         if row["freshness"] == "unknown":
             if probe.note:

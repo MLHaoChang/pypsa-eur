@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import math
+import pathlib
+import re
 import types
 
 import pytest
@@ -114,7 +116,7 @@ def _resize(case, name="genset_new", by=1.0):
 @CENTRE
 def test_a_finished_study_marks_the_stage_with_what_a_copy_would_hand_on(case, study):
     assert _row(case)["status"] == "not_run"
-    assert _row(case)["marking"]["by"] == [marking.STUDY]
+    assert _row(case)["marking"]["by"] == [marking.RELIABILITY_STUDY]
     assert study()["status"] == "done"
     row = _row(case)
     assert (row["status"], row["freshness"], row["state"]) == ("done", "fresh", None)
@@ -178,10 +180,12 @@ def test_a_change_of_what_the_study_read_makes_it_out_of_date(
     assert code in row["stale_because"]
     only_study = {"sizes", "study_settings", "basis:availability"}
     alone = set(row["stale_because"]) <= only_study
-    assert row["again"] == {
-        "run": marking.STUDY,
-        "text": marking.STUDY_AGAIN if alone else marking.BOTH_AGAIN,
-    }
+    study_run, both = marking.RELIABILITY_STUDY, marking.OPTIMISATION
+    assert row["next_run"] == (
+        {"runs": [study_run], "text": marking.STUDY_AGAIN}
+        if alone
+        else {"runs": [both, study_run], "text": marking.BOTH_AGAIN}
+    )
 
 
 @CENTRE
@@ -215,13 +219,21 @@ def test_a_new_optimisation_on_the_same_inputs_keeps_it(case, study):
 
 
 @CENTRE
-@pytest.mark.parametrize("what", ["network", "size", "ledger"])
+@pytest.mark.parametrize("what", ["network", "size", "ledger", "goal", "settings"])
 def test_an_edit_during_the_study_leaves_it_out_of_date(case, study, what):
     def edit():
         if what == "network":
             case.ctx().network.generators["marginal_cost"] = 77.0
         elif what == "size":
             _resize(case)
+        elif (
+            what == "goal"
+        ):  # the app saves no project while its study runs; another copy of it may
+            config = case.folder / study_chain.SOLVER_FILE
+            held = json.loads(config.read_text())
+            config.write_text(json.dumps({**held, "target_lole_h": 5.0}))
+        elif what == "settings":
+            (case.folder / "island_config.json").write_text("{}")
         else:
             marker = case.folder / "eh_template.json"
             held = json.loads(marker.read_text())
@@ -275,6 +287,8 @@ def test_a_study_that_cannot_mark_it_says_so_and_the_last_record_does_not_speak(
     if words != SR.FAILED:
         assert row["state"] == "Not finished"
         assert row["covers"] == row["attempt"]["reason"]
+    first = [marking.OPTIMISATION] if words == SR.NO_OPTIMISATION else []
+    assert row["next_run"]["runs"] == [*first, marking.RELIABILITY_STUDY]
     # The next good study settles it.
     if prepare:
         _solve_again(case)
@@ -288,6 +302,78 @@ def test_a_study_the_user_stopped_leaves_the_stage_as_it_was(case, study):
     before = _row(case)
     assert study(status="aborted")["status"] == "aborted"
     assert _row(case) == before
+
+
+@CENTRE
+def test_the_same_study_again_leaves_the_record_as_it_was(case, study, monkeypatch):
+    """Its time included: a stage that read it stays current."""
+    study()
+    kept, table = _row(case)["record"], (case.folder / SR.TABLE_FILE).read_bytes()
+    monkeypatch.setattr(R, "_now", lambda now: "2031-01-01T00:00:00+00:00")
+    study()
+    assert _row(case)["record"] == kept
+    assert (case.folder / SR.TABLE_FILE).read_bytes() == table
+    study(verdict="fail", lole=9.0)
+    assert _row(case)["record"]["ran_at"].startswith("2031")
+
+
+@CENTRE
+def test_an_edit_that_is_taken_back_makes_it_current_again(case, study):
+    study()
+    n = case.ctx().network
+    before = n.generators["marginal_cost"].copy()
+    for costs, status in ((99.0, "out_of_date"), (before, "done")):
+        n.generators["marginal_cost"] = costs
+        case.ctx().network_revision += 1
+        assert _row(case)["status"] == status
+
+
+@CENTRE
+def test_a_project_renamed_during_its_study_gets_the_record(case, study, monkeypatch):
+    from services import project_registry
+
+    # as on the user's own computer, where the folder carries the name
+    monkeypatch.setattr(project_registry, "_may_move_directory", lambda *a: True)
+
+    def rename():
+        r = case.client.post(
+            f"/api/projects/{case.name}/rename", json={"new_name": f"{case.name}_new"}
+        )
+        assert r.status_code == 200, r.text
+
+    study(during=rename)
+    assert not (case.folder / SR.TABLE_FILE).exists()
+    new = Case(case.client, f"{case.name}_new", None, case.ctx).stage("ram")
+    assert new["status"] == "done"
+
+
+@pytest.mark.parametrize("site", ["eh_microgrid_staged"], indirect=True)
+def test_one_stage_without_a_floor_leaves_the_whole_step_open(case, study):
+    from services.adequacy.activity import period_blocks
+
+    n = case.ctx().network
+    last = int(period_blocks(n.snapshots)[-1][0])
+    for df in (n.generators, n.links, n.storage_units):
+        df["lifetime"] = (last - 1 - df["build_year"]).clip(lower=1).astype(float)
+    case.ctx().network_revision += 1
+    _solve_again(case)
+    study()
+    row = _row(case)
+    assert row["record"] is None and not (case.folder / SR.TABLE_FILE).exists()
+    assert str(last) in row["covers"] and row["state"] == "Not finished"
+
+
+@CENTRE
+def test_a_unit_without_failure_data_is_named_beside_the_floor(case, study):
+    n = case.ctx().network
+    n.generators.loc["genset_1", "carrier"] = "unknown"
+    n.generators.loc["genset_1", "outage_rate_value"] = float("nan")
+    case.ctx().network_revision += 1
+    _solve_again(case)
+    study()
+    row = _row(case)
+    assert "“genset_1” has no failure data" in row["covers"]
+    assert "genset_1" in str(row["record"]["assumptions"])
 
 
 @CENTRE
@@ -313,8 +399,13 @@ def test_a_site_whose_diagram_cannot_be_drawn_stores_nothing(case, study, monkey
 def test_the_studys_own_verdict_stands_beside_it_everywhere(
     case, study, verdict, lole, state, words
 ):
-    study(verdict=verdict, lole=lole)
+    _goal(case, 500.0)
+    study(verdict=verdict, lole=lole, goal=500.0)
     row = _row(case)
+    # the diagram's own check meets the goal and is never the answer
+    assert json.loads((case.folder / SR.TABLE_FILE).read_text())["check"][
+        "meets_target"
+    ]
     assert row["record"]["verdict"]["state"] == state
     assert (row["status"], row["state"]) == ("done", words)
     line = row["record"]["verdict"]["line"]
@@ -487,3 +578,36 @@ def test_a_step_that_reads_its_attempt_compares_no_network(case, study, monkeypa
     study(status="error")
     monkeypatch.setattr(study_chain, "network_probe", lambda *a: pytest.fail("read"))
     assert _row(case)["status"] == "failed"
+
+
+@pytest.mark.parametrize("code", [R.SIZES_CODE, R.SETTINGS_CODE, R.STUDY_CODE])
+def test_the_page_and_the_report_name_a_cause_in_the_same_words(code):
+    page = (
+        pathlib.Path(__file__).resolve().parents[2]
+        / "frontend/src/components/studyChain/stageChain.tsx"
+    ).read_text(encoding="utf-8")
+    said = chapters._because_words(code, {})
+    assert said != chapters._because_words("no such code", {})
+    assert re.search(rf"'{code}'.*'{re.escape(said)}'", page)
+
+
+@CENTRE
+def test_a_study_refused_at_its_start_does_not_leave_the_last_record_current(
+    case, study, monkeypatch
+):
+    from services.adequacy import eh_study_runner
+
+    study()
+    kept = _row(case)["record"]
+    with monkeypatch.context() as m:
+        asked = []
+        # the import limit is read on the request, then again as the worker starts
+        m.setattr(
+            eh_study_runner,
+            "_stale_import_cap",
+            lambda *a: asked.append(1) or "The import limit changed.",
+        )
+        study()
+        assert asked
+    row = _row(case)
+    assert (row["status"], row["record"]) == ("failed", kept)

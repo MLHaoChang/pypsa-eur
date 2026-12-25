@@ -10,7 +10,7 @@ import type { StageRow } from '../../api/studyChain'
 import { STAGE_LINE_WORDS } from './stageCardWords'
 import StageOpeners, { StageNoResult } from './StageOpeners'
 import {
-  BASIS_HOME, MoreSteps, StagePill, UntrackedLine, assumedCounts, foldStages, needsStudy, nextStage, outOfDateLines, showsAssumed, stageNote,
+  BASIS_HOME, MoreSteps, StagePill, UntrackedLine, assumedCounts, foldStages, nextStage, outOfDateLines, showsAssumed, stageNote,
   useStageChain,
 } from './stageChain'
 
@@ -37,7 +37,7 @@ export default function StudyChainStepper() {
           <span className="w-4 text-right text-muted">{data.stages.indexOf(row) + 1}</span>
           <span className="font-medium">{row.label}</span>
           <StagePill row={row} />
-          {row.stage === next && !STAGE_INPUT_HOME[row.stage] && !needsStudy(row) && (
+          {row.stage === next && !STAGE_INPUT_HOME[row.stage] && !row.next_run && (
             <span data-testid={`stage-${row.stage}-next`} className="text-[11px] text-muted whitespace-nowrap">Next</span>
           )}
           {showsAssumed(row, assumed) && (

@@ -81,10 +81,7 @@ def study_chain_gate(stage: str = "") -> dict:
             }
             for r in results
         ],
-        "marking": mark,
-        "state": marking.state(row, mark),
-        "covers": marking.covers(row),
-        "again": marking.again({**row, "marking": mark}),
+        **marking.words(row, mark),
         "status": row["status"],
         "freshness": row["freshness"],
         "stale_because": row["stale_because"],

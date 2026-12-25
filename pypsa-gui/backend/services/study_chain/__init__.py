@@ -904,7 +904,7 @@ def record_stage(
     its keys are the criteria pinned (a key outside ``STAGE_CRITERIA[stage]``,
     or a ``criteria`` that names others, is refused), and a criterion whose fingerprint changed since the read is
     refused, so a pin is never taken from a basis the runner did not see
-    (DC 40c). ``solve_rules`` are the rules that reached the solve of a stage
+    (DC 40c); with ``study`` the pin is taken from ``judged`` itself. ``solve_rules`` are the rules that reached the solve of a stage
     that solves (``evaluate``). ``guard(stored)``, under the same lock, refuses the write by
     raising; ``also(stored, out)`` returns top-level keys written in the
     same write, beside the records (DC 32's round log, so a round and its
@@ -953,7 +953,14 @@ def record_stage(
             basis, problem, _ = _basis_of(project_dir, stored)
             if basis is None:
                 raise StudyChainStoreError(f"{problem}; nothing recorded")
-            if judged is not None:
+            if study is not None and judged is not None:
+                # What the study read at its start; a goal changed since then leaves the stage out of date.
+                held = {
+                    cid: {k: v for k, v in c.items() if k != "label"}
+                    for cid, c in judged.items()
+                }
+                basis = {**basis, "criteria": {**basis["criteria"], **held}}
+            elif judged is not None:
                 _same_as_read(basis, judged)
         built = R.build_record(
             stage,
@@ -994,11 +1001,12 @@ def mark_attempt(
     reason: str | None = None,
     group: R.StageGroup = R.STUDY,
     guard=None,
+    next_runs: list[str] | None = None,
 ) -> dict:
     """Mark ``stage`` running, or failed with a reason. Its last successful
     record, artefacts included, is kept (STAMP-AT-SUCCESS-1). ``guard`` as in
-    ``record_stage``."""
-    attempt = R.build_attempt(status, reason=reason)
+    ``record_stage``; ``next_runs`` as in ``record.build_attempt``."""
+    attempt = R.build_attempt(status, reason=reason, next_runs=next_runs)
 
     def change(records: dict, attempts: dict, stored: Any) -> None:
         if guard is not None:

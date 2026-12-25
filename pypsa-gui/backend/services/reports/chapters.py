@@ -944,7 +944,7 @@ def _stage_note(row: dict, label: dict[str, str]) -> str:
         text = f"Out of date: {causes[0]}." if causes else "Out of date."
         text += "".join(f" {c[0].upper()}{c[1:]}." for c in causes[1:])
         text += f" Waiting on: {', '.join(waiting)}." if waiting else ""
-        return text + (f" {row['again']['text']}" if row.get("again") else "")
+        return text + (f" {asked}" if (asked := (row.get("next_run") or {}).get("text")) else "")
     if status == "skipped":
         reason = ((row.get("record") or {}).get("reason") or "").strip()
         return f"Skipped: {reason}" if reason else "Skipped."
@@ -968,7 +968,7 @@ def study_stages_payload(chain: dict | None) -> dict | None:
         record = row.get("record") if isinstance(row.get("record"), dict) else {}
         stages.append({
             "stage": row["stage"], "label": row.get("label") or row["stage"],
-            "status": row.get("status"), "state": row.get("state"), "again": (row.get("again") or {}).get("text"), "freshness": row.get("freshness"),
+            "status": row.get("status"), "state": row.get("state"), "again": (row.get("next_run") or {}).get("text"), "freshness": row.get("freshness"),
             "ran_at": record.get("ran_at"), "note": _stage_note(row, label),
             "assumed": [{"item": a.get("item"), "value": a.get("value"), "unit": a.get("unit"),
                          "moves_result": bool(a.get("moves_result"))}
