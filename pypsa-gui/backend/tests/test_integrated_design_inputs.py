@@ -43,6 +43,9 @@ OUTAGE_COLUMNS = (
     "repair_hours_good",
     "failures_per_year_bad",
     "repair_hours_bad",
+    "replacement_hours",
+    "cable_length_km",
+    "shares_feeder_route",
     "common_mode_rate",
     "common_mode_mttr_hours",
     "common_mode_basis",
@@ -62,6 +65,7 @@ RULE_MODULES = {
     "services.adequacy.range_text",
     "services.adequacy.common_cause",
     "services.adequacy.gas_line",
+    "services.adequacy.feeder_pairs",
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
     "services.adequacy.mc_zonal",
@@ -91,6 +95,9 @@ CHANGES_NO_FIGURE = {
         "_detach_solver_model": "frees the solver's memory before a copy"
     },
     "services.adequacy.worksheet": {"zero_reason": "the words beside a zero"},
+    "services.asset_schema": {
+        "provenance": "notes who set an answer, which is itself an input"
+    },
     "services.asset_schema.settings": {
         "eh_custom_columns": "the names of the tag columns, whose values are pinned"
     },

@@ -308,7 +308,7 @@ def _run_defaults(flow: dict) -> list[str]:
 def _microgrid_run_defaults(generators, batteries):
     """The run inputs nobody chose, and one row per kind of machine with assumed failure data (ASSUMED-RANGE-1),
     under its first machine's name."""
-    return sorted(["assumed_run_mc_draws", "assumed_run_site_archetype",
+    return sorted(["assumed_run_mc_draws", "assumed_run_site_archetype", "assumed_run_cable_length:hospital_feeder",
                    *(f"assumed_run_outage_range:Generator:{g}" for g in generators),
                    *(f"assumed_run_outage_range:StorageUnit:{b}" for b in batteries)])
 
@@ -347,12 +347,12 @@ def test_an_off_grid_section_keeps_its_defaults_out_of_scope(client, tmp_project
     # 21: 19 rows plus the off-grid dispatch limits (operating reserve,
     # minimum renewable fraction; RESERVE-SHOW-1), less the three rate rows of
     # the battery, the diesels and the feeder; plus one row each for the failure
-    # data of diesels, solar parks, wind farms, batteries and the feeder. Whether
+    # data of diesels, solar parks, wind farms, batteries and the feeder, and one for the feeder's length. Whether
     # the sun and wind profiles hold outages is a hint, not a row to check.
     [hint] = [i for i in by_id["assets"]["items"] if i["code"] == "profile_and_outage_modelled"]
     assert hint["severity"] == "info" and hint["target"]["entity"] == "pv_plant"
     assert _feeder_rows(flow) == FEEDER_ROWS
-    assert by_id["readiness"]["summary"] == "0 to do, 22 to check"
+    assert by_id["readiness"]["summary"] == "0 to do, 23 to check"
     assert [i["target"]["entity"] for i in by_id["commercial"]["items"]
             if i["code"] == "assumed_default" and i["target"].get("entity") == "tax"] == ["tax"]
     # The assumed rows of the sections the project does need are still asked for.
@@ -381,9 +381,9 @@ def test_the_staged_microgrid_keeps_its_feeder_losses_counted(client, tmp_projec
         ISLAND_MACHINES, ["island_battery"])
     # plus the tax rule as an assumption (WALK-IMPROVE-1 b), plus the two
     # dispatch limits (RESERVE-SHOW-1); 18 machines of four kinds are four rows,
-    # and the feeder's failure data are one.
+    # the feeder's failure data are one, and its length is one.
     assert _feeder_rows(flow) == FEEDER_ROWS
-    assert readiness["summary"] == "0 to do, 19 to check"
+    assert readiness["summary"] == "0 to do, 20 to check"
 
 
 def test_a_section_the_scope_leaves_out_says_so(client, tmp_projects_dir, monkeypatch):

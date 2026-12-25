@@ -56,12 +56,12 @@ def test_the_entered_years_are_not_the_shipped_ones():
 
 
 def _cases(link):
-    """``((failures a year, hours), ...)`` of the good and the bad case typed on a link."""
-    assert link["outage_range"] == "own"
-    assert pd.isna(link.get("outage_rate_value")) and pd.isna(link.get("mttr_hours"))
-    return (
-        (link["failures_per_year_good"], link["repair_hours_good"]),
-        (link["failures_per_year_bad"], link["repair_hours_bad"]),
+    """Both cases of a link, typed on it or of its class, as (failures a year, hours to repair)."""
+    from services.adequacy.assumed_ranges import range_of
+
+    found = range_of(link)
+    return tuple(
+        (e.failures_per_year, e.hours_to_repair) for e in (found.good, found.bad)
     )
 
 
