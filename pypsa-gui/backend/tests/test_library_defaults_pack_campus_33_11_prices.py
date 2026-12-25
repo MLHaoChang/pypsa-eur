@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import math
 import pathlib
 
@@ -132,6 +133,9 @@ def test_the_manifest_records_why_and_pins_the_library():
     assert seed["from"] == PREV and "33/11 kV" in seed["why"]
     pin, old_pin = seed["campus_equipment"], old_seed["campus_equipment"]
     text = CAMPUS_YAML.read_bytes().replace(b"\r\n", b"\n")
+    # Pack 2026-12-26 added the rated current of a bay and its two sources, and nothing else.
+    text = re.sub(rb"(?m)^    i_rated_ka: .*\n", b"", text)
+    text = re.sub(rb"(?ms)^#   \[GE-GL31XS\].*?Rev4\.pdf\n", b"", text)
     assert pin.pop("sha256") == hashlib.sha256(text).hexdigest()
     old_pin.pop("sha256")
     assert pin == old_pin
