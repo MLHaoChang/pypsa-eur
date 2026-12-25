@@ -579,3 +579,20 @@ def test_every_tax_reason_the_engine_writes_reads_in_words():
         assert tax_note([code]) == _TAX_WORDS[code], code
     assert tax_note(["tax_input_missing:x_y"]) == "the tax pack needs x y: set it in Finance inputs"
     assert tax_note(["tax_basis_invalid:x_y"]) == "the depreciation basis is not valid (x y)"
+
+
+@pytest.mark.parametrize("contract, rules", [
+    ({"type": "ppa", "kind": "pay_as_produced"}, set()),
+    ({"type": "ppa", "kind": "baseload"}, {"contract_market_part"}),
+    ({"type": "ppa", "kind": "sleeved", "pricing": "market_plus_premium"}, {"contract_market_part"}),
+    ({"type": "ppa", "settlement": "financial"}, {"contract_market_part"}),
+    ({"type": "cfd"}, {"contract_market_part"}),
+    ({"type": "ppa", "changes_dispatch": True, "share": 0.5}, {"contract_share"}),
+    ({"type": "ppa", "changes_dispatch": True}, set()),
+    ({"type": "ppa", "share": 0.5}, set()),
+    ({"type": "lease"}, set()),
+])
+def test_each_case_rule_reaches_only_the_contracts_it_can_move(contract, rules):
+    from services.finance.investment_case_runner import case_rules
+
+    assert case_rules({"contracts": [contract]}) == {"lcoe": 2} | {r: 1 for r in rules}

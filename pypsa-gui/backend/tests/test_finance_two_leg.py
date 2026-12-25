@@ -176,3 +176,114 @@ def test_a_contract_the_owner_buys_under_stays_a_cost(stream):
     paid = TemplateLine("contract:b1:x", stream, -1000.0, CONTRACT_CLASS, indexation=0.0, contract_id="b1")
     r = run_case(_case((merchant, paid)), layers=LAYER)
     assert added_costs(r.op, r.op_counterfactual).sum() == pytest.approx(1000.0 * YEARS)
+
+
+# ── the market part of a contract (engine check E5-08) ────────────────────────
+
+
+def _grown(case, **esc):
+    return dataclasses.replace(case, inputs=case.inputs.model_copy(
+        update={"escalation": {**case.inputs.escalation, **esc}}))
+
+
+def test_the_market_leg_grows_from_the_base_year_as_the_export_sales_do():
+    """A second template from 2041: its contract price is stated in 2041, its market price, like its
+    export price, in the base year 2031."""
+    q = SHARE * GEN
+    diff = _financial()[0]
+    sales = TemplateLine("export_price:export_price", "energy_export", REF * q, "export", money_year=2031)
+    case = _case((diff, sales))
+    first = case.templates[0]
+    case = _grown(dataclasses.replace(case, templates=(
+        dataclasses.replace(first, money_year=2031),
+        dataclasses.replace(first, first_year=2041, money_year=2041))), export=0.02)
+    op = run_case(case, layers=LAYER).op
+    for year, price_years in ((2040, 9), (2041, 0), (2045, 4)):
+        i = op.tl.index(year)
+        assert op.lines[sales.key][i] == pytest.approx(REF * q * 1.02 ** (year - 2031))
+        assert op.lines[diff.key][i] + op.lines[sales.key][i] == pytest.approx(P * q * (1 + INDEX) ** price_years)
+
+
+def test_two_legs_that_cancel_in_the_modelled_year_still_grow_apart():
+    q = SHARE * GEN
+    even = TemplateLine("contract:c1:ppa_energy", "ppa_settlement", 0.0, CONTRACT_CLASS, indexation=0.0,
+                        contract_id="c1", price=REF, price_qty_mwh=q)
+    r = run_case(_grown(_case((even,)), export=0.02), layers=LAYER)
+    assert r.op.lines[even.key][1] == pytest.approx(0.0)
+    assert r.op.lines[even.key][10] == pytest.approx(REF * q * (1 - 1.02 ** 9))
+
+
+def _yearly(**kw):
+    return TemplateLine("contract:c1:ppa_energy", "ppa_settlement", 100.0, CONTRACT_CLASS, indexation=0.05,
+                        contract_id="c1", amount_by_year=tuple((2031 + i, 100.0 + i) for i in range(YEARS)), **kw)
+
+
+def test_a_line_with_its_own_yearly_amounts_takes_them_as_they_are():
+    ln = _yearly(tenor_years=10)
+    r = run_case(_grown(_case((ln,)), export=0.02), layers=LAYER)
+    assert list(r.op.lines[ln.key][1:12]) == pytest.approx([100.0 + i for i in range(10)] + [0.0])
+
+
+def test_a_year_without_its_amount_is_not_established():
+    ln = dataclasses.replace(_yearly(), amount_by_year=((2031, 100.0),))
+    r = run_case(_case((ln,)), layers=LAYER)
+    assert r.op.lines[ln.key] is None
+    assert "year_not_priced:contract:c1:ppa_energy:2032" in r.op.reasons["operating"]
+
+
+def test_a_scaled_line_scales_every_part():
+    ln = _yearly(price_qty_mwh=7.0).scaled(0.5)
+    assert (ln.amount, ln.price_qty_mwh, ln.amount_by_year[:2]) == (50.0, 3.5, ((2031, 50.0), (2032, 50.5)))
+    gone = _yearly().scaled(None)
+    assert gone.amount is None and gone.amount_by_year == ()
+
+
+def test_the_price_solver_refuses_a_line_with_yearly_amounts():
+    out = solve_ppa(_case((_yearly(),), solve=SolvePpa(target_irr=0.08, target_year=YEARS)), layers=LAYER)
+    assert out["solve_ppa_status"] == "solve_ppa_price_unknown"
+
+
+def test_yearly_amounts_age_with_the_plant():
+    ln = _yearly(degrades_with="pv")
+    case = _case((ln,))
+    case = dataclasses.replace(case, inputs=case.inputs.model_copy(update={"degradation_by_asset": {"pv": 0.01}}))
+    paid = run_case(case, layers=LAYER).op.lines[ln.key]
+    assert list(paid[[1, 2, 11]]) == pytest.approx([100.0, 101.0 * 0.99, 110.0 * 0.99**10])
+
+
+def test_a_yearly_line_that_nets_to_zero_in_the_modelled_year_is_paid_in_the_others():
+    ln = dataclasses.replace(_yearly(), amount=0.0)
+    paid = run_case(_case((ln,)), layers=LAYER).op.lines[ln.key]
+    assert list(paid[1:4]) == pytest.approx([100.0, 101.0, 102.0])
+
+
+def test_a_zero_line_needs_no_growth_rate():
+    zero = TemplateLine("bill:x", "energy_import", 0.0, "fuel")
+    op = run_case(_case((*_physical(), zero)), layers=LAYER).op
+    assert not op.reasons["operating"] and not op.lines["bill:x"].any()
+
+
+def test_a_fixed_price_with_its_volume_needs_no_market_growth_rate():
+    q = SHARE * GEN
+    ln = dataclasses.replace(_financial()[0], amount=P * q)
+    case = _case((ln,))
+    esc = {k: v for k, v in case.inputs.escalation.items() if k != "export"}
+    case = dataclasses.replace(case, inputs=case.inputs.model_copy(update={"escalation": esc}))
+    assert run_case(case, layers=LAYER).op.lines[ln.key][2] == pytest.approx(P * q * 1.02)
+
+
+def _solved(lines):
+    return solve_ppa(_case(lines, solve=SolvePpa(target_irr=0.08, target_year=YEARS)), layers=LAYER)
+
+
+def test_the_price_solver_solves_a_contract_that_cancels_in_the_modelled_year():
+    even = dataclasses.replace(_financial()[0], amount=0.0, price=REF)
+    want, got = _solved(_financial()), _solved((even, _financial()[1]))
+    assert got["solve_ppa_status"] == want["solve_ppa_status"]
+    assert want["solved_ppa_price"] is not None
+    assert got["solved_ppa_price"] == pytest.approx(want["solved_ppa_price"], rel=1e-6)
+
+
+def test_the_price_solver_passes_over_a_line_that_pays_nothing():
+    nothing = TemplateLine("contract:c1:fee", "ppa_settlement", 0.0, CONTRACT_CLASS, contract_id="c1")
+    assert _solved((*_physical(), nothing)) == _solved(_physical())
