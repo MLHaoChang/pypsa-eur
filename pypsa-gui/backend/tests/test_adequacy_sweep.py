@@ -187,6 +187,21 @@ def test_a_link_the_solve_sized_gets_the_same_row_as_one_typed_in():
     assert got["tie2"] == pytest.approx(got["tie"], rel=1e-4) and got["tie"] > 0
 
 
+def test_a_stop_ends_the_lost_production_between_two_outages(monkeypatch):
+    """Each outage can take a minute (E4-16), so a stop must not wait for them all."""
+    from services.adequacy import process_loss
+    from services.solver import process_uc
+
+    stop = threading.Event()
+    monkeypatch.setattr(process_uc, "process_mask", lambda links: links.index == "tie")
+    monkeypatch.setattr(process_loss, "expected_outage_loss",
+                        lambda _n, name, _mttr, _q: {"name": name, **(stop.set() or {})})  # fmt: skip
+    outages = [{"id": x, "meta": {"name": x, "mttr_hours": 1.0, "q": 0.1}} for x in ("a", "b")]
+    assert set(S._process_losses(_network(), outages)) == {"a", "b"}
+    stop.clear()
+    assert set(S._process_losses(_network(), outages, stop)) == {"a"}
+
+
 def test_a_link_with_no_size_is_named_with_its_reason():
     n = _two_ties(_network())
     n.add("Link", "empty", bus0="bus_gen", bus1="bus_load", p_nom=0.0)
