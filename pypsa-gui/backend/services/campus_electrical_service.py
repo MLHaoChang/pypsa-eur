@@ -1342,8 +1342,8 @@ def _not_calculated(results: dict) -> str | None:
 
 def has_switches(spec) -> bool:
     """Whether the campus description ``spec`` has switches or interlocks, which some studies refuse."""
-    campus = (spec.get("campus") if isinstance(spec, dict) else None) or {}
-    return any(campus.get(key) for key in SWITCH_BLOCKS)
+    campus = spec.get("campus") if isinstance(spec, dict) else None
+    return isinstance(campus, dict) and any(campus.get(key) for key in SWITCH_BLOCKS)
 
 
 def switches_now(d: Path) -> bool:

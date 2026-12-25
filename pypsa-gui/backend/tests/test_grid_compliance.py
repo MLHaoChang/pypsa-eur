@@ -342,6 +342,9 @@ def test_freeze_stores_the_model_set_id_and_a_campus_edit_marks_it_stale(client,
     [
         ("campus: [unclosed\n", "UNREADABLE", "ParserError"),
         ("campus: {name: x}\n", "OFF_LAYOUT", "campus: missing 'pcc'"),
+        ("campus: [1]\n", "OFF_LAYOUT", "campus"),
+        ("campus: abc\n", "OFF_LAYOUT", "campus"),
+        ("campus: 7\n", "OFF_LAYOUT", "campus"),
         (
             CAMPUS.format(name="x").replace(
                 "  buses:", "    plant: {unit: PV1, transformer: TR9}\n  buses:"
