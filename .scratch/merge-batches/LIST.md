@@ -22,8 +22,8 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 39 | #3435 | ae27dd89 | #3342 #3345 #3358 #3362 | **live since 06:49Z**, master 00cbaa0a; removals checked |
 | 40 | #3438 | b3283388 | #3309 #3360 #3363 #3372 #3375 #3376 #3402 | **live since 08:01Z**, master 9a5bf2d7; removals checked |
 | 41 | #3440 | 71cf98c7 | #3177 #3227 #3294 #3310 | **live since 08:17Z**, master 4b5717fd; removals checked |
-| 42 | #3441 | 072a6b75 | #3080 #3099 #3131 #3133 #3159 #3436 | full test runs (run 51764701639); removals checked; lands next |
-| 43 | #3442 | d8830586 | #3115 #3128 #3158 #3239 #3371 | full test runs (run 51764706211); removals checked; lands after #3441 |
+| 42 | #3441 | 072a6b75 | #3080 #3099 #3131 #3133 #3159 #3436 | **live since 11:27Z**, master a8b91306; removals checked |
+| 43 | #3442 | d8830586 | #3115 #3128 #3158 #3239 #3371 | **live since 11:30Z**, master 4c565684; removals checked |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
@@ -45,9 +45,8 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 
 ## Next steps, in order
 
-1. Land #3441 (batch 42) when green.
-2. Land #3442 (batch 43) when green.
-3. **Stop after batch 43.** Batch 44 needs four renewals on #3377, batch 50 a second pass on #3413; both wait for the coordinator or for 28 December, 17:00Z.
+1. **Landing has stopped after batch 43, as agreed.** Batches 1 to 43 are live.
+2. Next is batch 44 (branch 88). Batch 44 needs four renewals on #3377, batch 50 a second pass on #3413; both wait for the coordinator or for 28 December, 17:00Z.
 
 A landing may stop the run on master that is still going; the newest one counts (MASTER-RUN-1). Look at its jobs before each landing.
 
@@ -72,4 +71,4 @@ Every PR that lands in a batch carries the label `lands-in-batch` and gets its f
 
 To settle before batches 49 and 50: a reviewer reads 512af31c and e096e4a1 (batch 49: three test files record their solve inside the project, needed since #3153; tests only). Batch 50 lacks the guide page load.critical_load.md, so tests/test_catalogue_guide.py fails there.
 
-Batches 42 and 43 are tested a second time with the same content: #3436 had brought master at batch 37 in, so premerge found two merge bases and counted batches 38 to 41 as changes on both sides. Master at batch 41 is now merged in. Before opening a batch PR, check that `git merge-base --all origin/master <head>` prints one commit; with more, compare the deletions against each.
+Batches 42 and 43 were tested twice with the same content: #3436 had brought master at batch 37 in, so premerge found two merge bases. Before opening a batch PR, check that `git merge-base --all origin/master <head>` prints one commit; with more, compare the deletions against each.
