@@ -790,6 +790,7 @@ def start_margin_loop(
         "iterations": [],
         "final": None,
         "nearest": None,
+        "not_decided": None,
         "verdict": None,
         "warning": with_loads_off(MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1 + sized_on + missing_note(no_data), inputs.loads_off),
         "error": None,
@@ -1092,8 +1093,10 @@ def start_margin_loop(
                 resolution_floor_h=eval_state["floor"],
                 base_restored=bool(base_restored),
                 base_restore_status=_restore_word[0],
-                verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
-                                      base_restored=bool(base_restored))
+                not_decided=(res or {}).get("not_decided"),
+                verdict=(res or {}).get("not_decided")
+                or _verdict_copy(status, m_star, rows_out, nearest_out,
+                                 base_restored=bool(base_restored))
                 + met_range_text(final_out, nyears)
                 + met_condition(status, missing),
                 no_failure_data=missing,
