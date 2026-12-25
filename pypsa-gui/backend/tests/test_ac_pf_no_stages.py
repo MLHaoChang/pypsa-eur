@@ -164,6 +164,10 @@ READS_FOR_GRIDSPINE = {
     ("gridspine/drivers/campus_study.py", "prepare_campus"): _CAMPUS,
     ("gridspine/drivers/campus_study.py", "_unchanged_project"): _CAMPUS,
     ("services/campus_island_sync.py", "_network_and_layout"): _CAMPUS,
+    (
+        "services/campus_island_cuts.py",
+        "refresh_ratings",
+    ): "the sizes for the campus file, no flow",
     ("services/campus_electrical_service.py", "_write_island_tables"): _CAMPUS,
     (
         "services/campus_electrical_service.py",
@@ -177,11 +181,11 @@ READS_FOR_GRIDSPINE = {
         "services/campus_electrical_service.py",
         "_read_site_demands",
     ): "the demands as entered, no flow",
-    ("services/campus_island_cuts.py", "get_cuts"): _CAMPUS,
     (
-        "services/campus_island_cuts.py",
-        "refresh_ratings",
-    ): "the sizes for the campus file, no flow",
+        "services/campus_electrical_service.py",
+        "_read_pf_on_loads",
+    ): "the names and power factors of the loads, no flow",
+    ("services/campus_island_cuts.py", "get_cuts"): _CAMPUS,
 }
 
 
@@ -441,12 +445,14 @@ def test_a_stored_flow_leaves_no_figure_of_a_project_that_is_not_open(
     from fastapi import HTTPException
 
     from services.campus_electrical_service import _job_network
-    from services.gridspine_service import _require_solved_network
+    from services.gridspine_service import StudyConfig, _require_solved_source
 
     row, saved = project_row(name), project_storage_dir(name) / "network.nc"
     for ask in (
         lambda: _job_network(row, None),
-        lambda: _require_solved_network(saved, row),
+        lambda: _require_solved_source(
+            StudyConfig(outdir=str(saved.parent), from_network=str(saved)), name
+        ),
     ):
         if beside:
             ask()

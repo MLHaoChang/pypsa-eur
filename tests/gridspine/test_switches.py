@@ -621,6 +621,42 @@ def test_the_allowed_positions_are_those_of_a_plain_search(out, ops):
     assert [k for _, k in got] == sorted(k for _, k in got)
 
 
+@pytest.mark.parametrize("ops", [None, 0, 1])
+@pytest.mark.parametrize("most_closed", [(1, 3, 1), (2, 3, 2), (2, 3, 1)])
+def test_the_positions_with_one_element_out_are_those_of_a_search_for_each(
+    ops, most_closed
+):
+    """Also with one element in two interlocks, and one alone in its own."""
+    members = (["S1", "S2", "T1"], ["S2", "TS-1", "T1", "C1"], ["S1", "S3", "T2"])
+    s = check(
+        {"S1": tie(), "S2": tie(), "TS-1": transfer(), "S3": tie(kind="tie")},
+        {
+            f"L{i}": {"members": m, "max_closed": k}
+            for i, (m, k) in enumerate(zip(members, most_closed))
+        },
+    )
+    want = [(p, None) for p, _ in S.allowed_positions(s, max_operations=ops)]
+    normal = list(want)
+    for x in ("C1", "T1", "T2"):
+        got = S.allowed_positions(s, out=[x], max_operations=ops)
+        want += [(p, x) for p, _ in got if (p, None) not in normal]
+    assert S.positions_with_one_out(s, len(want), ops) == (want, len(want))
+    assert S.positions_with_one_out(s, len(want) - 1, ops) == ([], len(want))
+    assert len(want) > len(normal) or ops == 0
+
+
+def test_the_combinations_are_tried_once_for_all_elements(monkeypatch):
+    """Not once for each element that an interlock names."""
+    s = check(
+        {"S1": tie(), "S2": tie()},
+        {"L": {"members": ["S1", "S2", "T1", "T2", "C1"], "max_closed": 3}},
+    )
+    calls, tries = [], S._tries
+    monkeypatch.setattr(S, "_tries", lambda *a: calls.append(a) or tries(*a))
+    assert S.positions_with_one_out(s, 100)[1] == 1 + 2 * 3
+    assert len(calls) == 1
+
+
 def test_the_order_does_not_depend_on_the_order_of_the_file():
     a, b = (
         {"S1": tie(), "S2": tie(), "TS-1": transfer()},

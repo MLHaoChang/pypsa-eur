@@ -3,6 +3,9 @@ import type { ReserveDirection, ReserveKind } from './reserves'
 export interface Bus {
   name: string; v_nom: number; carrier: string; x: number; y: number
   country: string; unit: string; control: string; sub_network: string
+  /** What the last solve found (absent before one); `control` and `sub_network` stay as typed. */
+  control_solved?: string | null
+  sub_network_solved?: string | null
   // Energy Hub tags (P14, custom columns — absent until first set).
   eh_poc?: boolean | null
   eh_critical?: boolean | null
@@ -85,6 +88,8 @@ export interface Generator {
   p_nom_opt?: number
   // PyPSA AC control mode. Consumed by n.pf() in Stage 2; defaults to 'PQ'.
   control: 'PQ' | 'PV' | 'Slack'
+  /** What the last solve found; `control` stays as typed. */
+  control_solved?: string | null
   marginal_cost: number; capital_cost: number; fom_cost: number
   overnight_cost: number | null
   discount_rate: number | null
@@ -148,10 +153,13 @@ export interface Store {
 }
 export interface Load {
   name: string; bus: string; carrier: string; p_set: number; q_set: number; sign: number
+  load_pf?: number | null
   // Read-only, from `_serialize_component`: the largest-magnitude value of
   // `loads_t.p_set[name]` when the load has a profile, else the static p_set,
   // else null. The Bus card's "Peak load" row reads it (bug 4).
   p_set_peak?: number | null
+  /** Critical wherever it is connected (custom column, absent until first set). */
+  eh_critical?: boolean | null
 }
 export interface Transformer {
   name: string; bus0: string; bus1: string; type: string; s_nom: number
@@ -499,6 +507,7 @@ export interface PpaContract extends ContractBase {
   floor?: number | null
   cap?: number | null
   tenor_years: number
+  start_year?: number | null
   seller: string
   buyer: string
   asset_ids: string[]
@@ -521,6 +530,7 @@ export interface CfdContract extends ContractBase {
   strike: number
   reference_price?: LibraryRef | null
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
   generator_owner?: string | null
   counterparty?: string | null
@@ -548,6 +558,7 @@ export interface LeaseContract extends ContractBase {
   lessee: string
   annual_payment: number
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
 }
 export interface EaasContract extends ContractBase {
@@ -557,6 +568,7 @@ export interface EaasContract extends ContractBase {
   fee_eur_per_mwh?: number | null
   fee_eur_per_year?: number | null
   tenor_years: number
+  start_year?: number | null
   asset_ids: string[]
 }
 export interface RetailContract extends ContractBase {
@@ -911,6 +923,8 @@ export interface CompareStudy {
   ens_cap_permyriad: number | null
   // Expected loss of load, h per year; the worst period's on a staged plan.
   mc_lole_h: number | null
+  // How the study counts the batteries, in its own words; empty without one.
+  battery_notes?: string[]
   // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
   // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
@@ -1056,6 +1070,8 @@ export interface CarrierEconomics {
   lost_load_cost_meur?: CarrierPeriodValue
   capex_meur: CarrierPeriodValue
   dispatch_gwh: CarrierPeriodValue
+  // null without output (a cost per MWh does not exist, so never 0) and when
+  // opex_meur is null; a period without output has no entry in by_period.
   lcoe_eur_per_mwh: CarrierPeriodValue | null
   // Grid-to-process shortfall at its lost-production value: lost revenue, not
   // part of opex_meur. null when the carrier has none, or (flagged
@@ -1638,4 +1654,21 @@ export interface GridRiskProduction {
   overlap_rule?: string; overlap_label?: string; lines?: GridRiskLine[]
   total?: { label: string; overlap_rule: string; incomplete: boolean; lower_bound_lines: string[];
             by_period: Record<string, GridRiskCell> }
+}
+
+/** What counts for a load while its field "Power factor of this load" is empty (LOAD-PF-3). */
+export interface LoadReactiveBasis {
+  load: string
+  source: 'project' | 'campus file' | 'assumed'
+  pf: number | null
+  /** Its reactive demand comes hour by hour. */
+  series: boolean
+  /** Its 0 Mvar come from a grid file. */
+  file_zero: boolean
+}
+
+/** A load whose power factor no study reads. */
+export interface LoadPfUnused {
+  load: string
+  unused: 'switched off' | 'not on an AC bus'
 }

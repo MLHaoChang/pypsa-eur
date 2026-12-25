@@ -418,20 +418,22 @@ SOLVE_FUNCTIONS = {
     ("routers/clustering.py", "_build_busmap"),
     ("services/ac_pf_service.py", "_make_slack"),
     ("services/adequacy/island_survival.py", "_solve"),
-    ("services/adequacy/sizing_loop_runner.py", "solve_once"),
+    ("services/adequacy/sizing_loop_runner.py", "solve"),
     ("services/solver/diagnostics.py", "_log_sclopf_post_solve"),
     ("services/solver/inactive_parts.py", "install"),
     ("services/solver/inactive_parts.py", "pypsa_topology"),
     ("services/solver/island.py", "_default_solve"),
     ("services/solver/myopic.py", "_run_myopic_foresight"),
-    ("services/solver/open_branches.py", "define_voltage_law"),
     ("services/solver/myopic.py", "secured_solve"),
+    ("services/solver/myopic.py", "_solve_once"),
+    ("services/solver/open_branches.py", "define_voltage_law"),
     ("services/solver/operational.py", "run_windows"),
     ("services/solver/operational_gap.py", "reference"),
     ("services/solver/pf_parts.py", "_parts"),
     ("services/solver/pf_seed.py", "_seeded_pf"),
     ("services/solver/pf_seed.py", "_supplied"),
     ("services/solver/process_uc.py", "_solve_window"),
+    ("services/solver_service.py", "_solve_once"),
     ("services/solver_service.py", "run_simulation"),
     ("services/validation_service.py", "_check_sclopf"),
     ("services/workflow_tools.py", "_walk_digests"),
@@ -1246,7 +1248,7 @@ def test_the_ac_stage_names_the_slack_bus_the_flow_used(picked):
     out = ac_pf_service.run_ac_pf_stage(n, SolverConfig(), log)
     lines = [str(line) for line in log.queue]
     assert any(f"Slack bus = '{picked}'" in line for line in lines)
-    assert n.sub_networks.at["0", "slack_bus"] == "a"
+    assert n.buses.index[n.buses["control_solved"] == "Slack"].tolist() == ["a"]
     assert out["ac_pf_slack_bus_used"] == "a"
     said = [line for line in lines if "The flow used slack bus" in line]
     assert len(said) == (picked == "b")

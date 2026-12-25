@@ -303,12 +303,11 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
         { ...row, n_peak_hours: 24, period: '2035' },
       ],
       imports_without_data: ['poc'],
-      warning: 'The margin can be too high.',
+      store_batteries: ['pack'],
       judged_by_average: true,
     })
     renderPanel()
     await screen.findByTestId('rm-deciding-2030')
-    expect(text('rm-warning')).toBe('The margin can be too high.')
     expect(text('rm-judged-by-average')).toContain('judged by the average over the peak hours')
     expect(text('rm-deciding-2030')).toBe(
       '2030: The hour 2030-01-07 18:00 decides: of the 24 peak hours, it is covered least. '
@@ -322,6 +321,8 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     expect(text('rm-weather-note')).toContain('The number of peak hours changes this average.')
     expect(text('rm-weather-note')).not.toContain('prm_peak_hours')
     expect(text('rm-imports-without-data')).toBe('Counted as always available, because no outage data was entered: “poc”.')
+    expect(text('rm-store-batteries')).toBe('“pack” is a battery drawn as a store with its own charger and discharger, so the reserve margin '
+      + 'counts it as 0 MW, also with an automatic control. The margin reads only batteries drawn as a storage unit.')
     const flat = { n_peak_hours: 24, peak_mw: 50, firm_mw: 40 }
     const dark = { ...deciding, reaches_mw: 0, next: null, shut: [], hours_short: 24 }
     expect(decidingHourText({ ...flat, deciding: dark })).toBe(
@@ -333,19 +334,16 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     expect(one).toBe('The peak hour 2030-01-07 18:00 decides. Nothing feeds the loads at “a” and “b” then. '
       + 'There is too little in the peak hour.')
     const ring = { ...deciding, next: null, shut: [], load_mw: 50, at_limit: ['ab'], split_by: ['ab'] }
-    expect(decidingHourText({ ...flat, deciding: { ...ring, resized: ['ab'] } })).toContain(
+    expect(decidingHourText({ ...flat, deciding: ring })).toContain(
       'On the way, “ab” is at its limit, where it holds back the connections beside it. In a ring, power splits by '
-      + "impedance and can't choose its way. There is too little in 1 of the 24 peak hours. “ab” was built at another "
-      + 'size than it has today. That changes how power splits, and the solve did not count this, '
-      + 'so the margin is missed although the solve met it. A higher margin or more supply near the load can close '
-      + 'the gap; run again to see.')
+      + "impedance and can't choose its way. There is too little in 1 of the 24 peak hours.")
     const next = { hour: '2030-01-08 18:00', firm_mw: 20, shut: [], at_limit: ['cd'], split_by: ['cd'] }
     const twice = decidingHourText({ ...flat, deciding: { ...ring, next } })!
     expect(twice.split("can't choose its way")).toHaveLength(2)
     expect(twice).toMatch(/“cd” is at its limit, where it holds back the connections beside it\.$/)
     expect(decidingHourText({ ...flat, deciding: { ...ring, split_by: [], next } })).toMatch(/can't choose its way\.$/)
-    expect(decidingHourText({ ...flat, deciding: { ...ring, at_limit: ['ab', 'cd', 'poc'], split_by: ['ab', 'cd'], resized: ['ab', 'cd'] } }))
-      .toMatch(/are at their limits, where “ab” and “cd” hold back the connections beside them\. .* were built at another size than they have today/)
+    expect(decidingHourText({ ...flat, deciding: { ...ring, at_limit: ['ab', 'cd', 'poc'], split_by: ['ab', 'cd'] } }))
+      .toMatch(/are at their limits, where “ab” and “cd” hold back the connections beside them\./)
     expect(marginPriceText({ price_eur_per_mw: null })).toBeNull()
     expect(marginPriceText({ price_eur_per_mw: 0 })).toBe('The margin adds no cost: the plan has this capacity anyway.')
     expect(marginPriceText({ price_eur_per_mw: 1000 })).toContain('EUR 1,000 a year.')
@@ -576,5 +574,30 @@ describe('ReserveMarginPanel — dispatch without its solve settings', () => {
     renderPanel()
     await vi.waitFor(() => expect(simulationApi.getStatus).toHaveBeenCalled())
     expect(await screen.findByTestId('reserve-margin-empty')).toBeTruthy()
+  })
+})
+
+describe('the batteries in the reserve margin (BATTERY-RELIEF)', () => {
+  const why = 'No automatic control is stated for “bess”.'
+  const rule = 'The reserve margin is the reserve for failures.'
+  const bess = { ...PAYLOAD.assets[2], name: 'bess', energy_limited: false, derate: 0, firm_mw: 0, battery_reason: why }
+  const show = (payload: ReserveMarginPayload) => {
+    vi.mocked(resultsApi.getReserveMargin).mockResolvedValue({ ...payload, configured: true } as never)
+    render(<QueryClientProvider client={new QueryClient()}><ReserveMarginPanel /></QueryClientProvider>)
+  }
+
+  it('says at the row and below the table why a battery counts for nothing, with the way to its field', async () => {
+    show({ ...PAYLOAD, assets: [...PAYLOAD.assets, bess], batteries: { rule_notes: 1, notes: [rule, why], connection_unknown: [],
+      uses: [{ battery: 'bess', use: 'held', code: 'no_control_stated', reason: why, missing: [], component: 'StorageUnit' }] } as never })
+    expect((await screen.findByTestId('rm-asset-battery-bess-ALL')).textContent).toBe(why)
+    expect(screen.queryByTestId('rm-asset-energy-limited-bess-ALL')).toBeNull()
+    expect(screen.getByRole('button', { name: 'State a control for bess' })).toBeTruthy()
+    expect(screen.getByTestId('battery-rule').textContent).toContain(rule)
+  })
+
+  it('still shows what an older result says about them', async () => {
+    show({ ...PAYLOAD, battery_note: 'The reserve margin still counts the batteries in full.' })
+    expect((await screen.findByTestId('battery-line')).textContent).toContain('in full')
+    expect(screen.queryByTestId('battery-note')).toBeNull()
   })
 })

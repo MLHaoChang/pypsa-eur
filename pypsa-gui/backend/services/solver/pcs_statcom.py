@@ -11,8 +11,9 @@ Tags (custom columns, so the rows survive the project's .nc round-trip and enter
   * `Store`: `pcs_r_max` (r, NaN = no oversize) and `pcs_capital_cost` (per MVA of S_x per year), on a split
     storage only. P is its charger p_nom, the AC-side MW (AS-02).
   * one grid-connection `Link` (bus0 grid, bus1 campus): `pq_x_pu`, `pq_pf`, `pq_s_n_mva`, `pq_p_cap_mw`,
-    `pq_pf_req` and `statcom_capital_cost` (per Mvar per year). Q_load(t) is the native `q_set` of the Loads on
-    bus1.
+    `pq_pf_req` and `statcom_capital_cost` (per Mvar per year). Q_load(t) is the reactive
+    demand of the Loads that bus1 feeds, itself included (`load_reactive.behind`: stated, or by a power factor, LOAD-PF-2),
+    and of the Links that draw power there, which follows their dispatch (`_drawn_by_links`).
   * optional on that Link: `pq_q_margin_mvar`, the sizing loop's PQ cut (AS-06), added to Q_load(t).
 
 `_wrap_with_pcs_statcom` adds:
@@ -57,6 +58,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from services import load_reactive
 from services.period_utils import active_assets, period_years_map, years_for_period
 from services.solver.periodized_costs import fom_horizon_factor
 from services.solver.runtime import _safe_log
@@ -324,8 +326,12 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
     k_loss = t["pq_x_pu"] * t["pq_p_cap_mw"] / (t["pq_pf"] ** 2 * t["pq_s_n_mva"])
     tan_req = math.tan(math.acos(t["pq_pf_req"]))
     link_on = [p for p in periods if stands(n, "Link", link, p)]
-    q_set = n.get_switchable_as_dense("Load", "q_set").loc[snapshots]
-    q_load = q_set[_loads_behind(n, link)].sum(axis=1)
+    q_all, loads, unread = load_reactive.behind(n, link)
+    linked = load_reactive.link_terms(n, link, loads)
+    n._pcs_statcom_loads = load_reactive.sizing_note(n, link, loads, unread)      # `persist_solution` keeps it
+    if n._pcs_statcom_loads:
+        emit(f"PCS/STATCOM: {n._pcs_statcom_loads}.")
+    q_load = q_all.loc[snapshots]
     margin = float(t.get("pq_q_margin_mvar", np.nan))
     if np.isfinite(margin) and margin > 0:
         q_load = q_load + margin
@@ -345,6 +351,7 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
         if "abs_neg" in ROWS:
             m.add_constraints(abs_p + p_tr >= 0, name="PQ-abs_neg")
             rows += 1
+    drawn = _drawn_by_links(n, snapshots, linked) if link_on and "pq" in ROWS else []
     cost = 0
     if "statcom_cost" in ROWS:
         for p in periods:
@@ -371,6 +378,8 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
             if on[period]:
                 here = pd.Index(on[period], name="Store")
                 lhs = lhs + (_as_array(r.map(credit), here) * s_x.sel(Store=here)).sum()
+            for q in drawn:
+                lhs = lhs - q.isel(snapshot=hours)
             # On the LP's own snapshot coordinate: a period-level (MultiIndex) snapshot index cannot be renamed
             # to the single name "snapshot".
             rhs = a.lower.copy(data=q_load.to_numpy(dtype=float)[hours])
@@ -379,6 +388,40 @@ def _add_rows(n, snapshots, stores: pd.DataFrame, link: str, emit) -> None:
     if not isinstance(cost, int):
         m.add_objective(m.objective.expression + cost, overwrite=True)
     emit(f"{rows} PCS/STATCOM rows on link {link} and {len(built)} store(s)")
+
+
+def _drawn_by_links(n, snapshots, terms: list) -> list:
+    """The Mvar that `load_reactive.link_terms` draw per hour, as terms of the LP. A Link that can run both ways draws
+    max(0, per_mw x p): a variable that nothing in the LP gains from raising above that, and that is 0 in an hour
+    where the Link feeds in, so feeding in never counts as Mvar supplied."""
+    import xarray as xr
+    p_all = n.model.variables["Link-p"]
+    low, high = (n.get_switchable_as_dense("Link", c) for c in ("p_min_pu", "p_max_pu"))
+    one_way, layers = {}, []            # {Link: Mvar per MW}; a second port of a Link needs a second layer
+    for name, per_mw in terms:
+        if name not in p_all.indexes["name"]:       # stands in none of the periods
+            continue
+        if min((per_mw * low[name]).min(), (per_mw * high[name]).min()) >= 0:
+            one_way[name] = one_way.get(name, 0.0) + per_mw
+            continue
+        layer = next((x for x in layers if name not in x), None)
+        if layer is None:
+            layers.append(layer := {})
+        layer[name] = per_mw
+
+    def mvar(rates: dict):
+        names = pd.Index(rates, name="name")
+        rate = np.column_stack([r.loc[snapshots].to_numpy(dtype=float) for r in rates.values()])
+        coords = {"snapshot": p_all.coords["snapshot"], "name": names}
+        return xr.DataArray(rate, dims=["snapshot", "name"], coords=coords) * p_all.sel(name=names), names
+
+    out = [mvar(one_way)[0].sum("name")] if one_way else []
+    for i, layer in enumerate(layers):
+        q, names = mvar(layer)
+        drawn = n.model.add_variables(lower=0, coords=[snapshots, names], name=f"PQ-link_q-{i}")
+        n.model.add_constraints(drawn - q >= 0, name=f"PQ-link_draws-{i}")
+        out.append(drawn.sum("name"))
+    return out
 
 
 #: The dimension of a STATCOM size over several periods.
@@ -452,6 +495,8 @@ LAST_SOLVE_BASIS = "last_solve"
 LPS_KEY = "pcs_statcom_lps"
 SKIPPED_KEY = "pcs_statcom_skipped_lps"
 PERIODS_KEY = "pcs_statcom_periods"
+#: `n.meta` key: what the sizes assumed of the loads' reactive demand (`load_reactive.sizing_note`), absent for nothing.
+LOADS_KEY = "pcs_statcom_loads"
 #: `n.meta` key: what stands in each investment period, after one solve over all of them or one per period,
 #: {"statcom": [[period, Mvar], ...], "stores": {name: [[period, MVA], ...]}}. A record without it (no periods,
 #: or older) is read as before.
@@ -467,7 +512,7 @@ def clear_solution(n: "pypsa.Network") -> None:
         for col in columns:
             if col in frame.columns:
                 frame[col] = np.nan
-    for key in (BASIS_KEY, LPS_KEY, SKIPPED_KEY, PERIODS_KEY, STANDING_KEY):
+    for key in (BASIS_KEY, LPS_KEY, SKIPPED_KEY, PERIODS_KEY, STANDING_KEY, LOADS_KEY):
         n.meta.pop(key, None)
 
 
@@ -549,6 +594,8 @@ def persist_solution(n: "pypsa.Network", basis: str = HORIZON_BASIS) -> list[str
         _set(n.stores, store, {"pcs_s_x_opt": s_x}, RESULT_STORE_COLUMNS)
     n.meta[BASIS_KEY] = basis
     n.meta[LPS_KEY] = len(readings)
+    if said := getattr(n, "_pcs_statcom_loads", None):
+        n.meta[LOADS_KEY] = said
     if skipped:
         n.meta[SKIPPED_KEY] = skipped
     if basis != MAX_BASIS and isinstance(n.snapshots, pd.MultiIndex):
@@ -613,6 +660,8 @@ def cost_notes(n: "pypsa.Network") -> list[str]:
         sized = frame.reindex(columns=list(cols)).loc[tagged.index].notna().all(axis=1)
         notes += [f"{what} {name}: tagged for PCS/STATCOM but no solved size; its cost is not counted"
                   for name in sized.index[~sized]]
+    if said := n.meta.get(LOADS_KEY):
+        notes.append(f"PCS/STATCOM sizes: {said}")
     if (_standing_read(n) or {}).get("unreadable"):
         notes.append("the record of the PCS/STATCOM sizes per period cannot be read; their cost is not counted. "
                      "Run again")

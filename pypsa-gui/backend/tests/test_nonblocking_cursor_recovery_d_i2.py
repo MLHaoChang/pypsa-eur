@@ -6,6 +6,7 @@ import json
 import pytest
 
 from services import chat_service
+from services.stream_access import DRAFT
 
 
 def _parse_sse(body: str) -> list[tuple[str, dict]]:
@@ -61,9 +62,9 @@ def test_after_cursor_replays_log_and_trims_unread(owned_session):
 def test_progress_sse_cursor_query_recovers_gap(
     client, owned_session, monkeypatch,
 ):
-    owned_session.append_detached_progress({'line': 'one', 'kind': 'INFO'})
-    owned_session.append_detached_progress({'line': 'two', 'kind': 'INFO'})
-    owned_session.append_detached_progress({'line': 'three', 'kind': 'INFO'})
+    owned_session.append_detached_progress({'line': 'one', 'kind': 'INFO', 'project_uuid': DRAFT})
+    owned_session.append_detached_progress({'line': 'two', 'kind': 'INFO', 'project_uuid': DRAFT})
+    owned_session.append_detached_progress({'line': 'three', 'kind': 'INFO', 'project_uuid': DRAFT})
     # Ordinary drain consumes the unread ring (simulates a dropped stream
     # that already delivered cursor=1).
     first = owned_session.drain_detached_progress()

@@ -15,10 +15,10 @@ import pytest
 from services.commercial import lp_bindings as lp
 from services.commercial import preflight
 from services.commercial.participants import meter_sides
-from services.results.billing import settlement_lines
+from services.results.billing import exported_under_contract, settlement_lines
 from services.results.cfe_converters import converters_per_period
 from services.results.cfe_score import compute_cfe_score, definition
-from services.results import finance_case
+from services.results import battery_fade, finance_case
 from services.results.finance_case import _site_generation, network_rules
 from services.results.value_flows import _export_split
 from services.solver import cfe_constraint, dc_curtailment, solve_rules
@@ -797,3 +797,59 @@ def test_a_stored_case_with_a_ppa_on_a_plant_away_from_the_meter_reads_out_of_da
     assert rules("as_consumed_btm", "pv") == rules("pay_as_produced", "outside") == {}
     n.generators.loc["outside", "active"] = False
     assert "site_boundary" not in rules("as_consumed_btm", "outside")
+
+
+def test_a_contract_takes_no_export_revenue_while_its_plant_is_not_behind_the_meter():
+    """E5-09: what a contract sells comes off the market revenue only where it can leave by the site's export."""
+    n = _ran()
+    n.links_t["p0"] = pd.DataFrame({COMMERCIAL["export_link"]: 6.0}, index=n.snapshots)
+    ppa = {
+        "type": "ppa",
+        "kind": "pay_as_produced",
+        "price": 20.0,
+        "tenor_years": 10,
+        "buyer": "town",
+        "seller": "site",
+        "id": "far",
+        "asset_ids": ["far_pv"],
+    }
+    commercial = {**COMMERCIAL, "contracts": [ppa]}
+    parsed = lp._parse(commercial)
+    amounts, unmatched = exported_under_contract(
+        n,
+        SolverConfig(commercial=commercial),
+        contracts=parsed.contracts,
+        price=np.full(len(n.snapshots), 50.0),
+        result_df=lambda n, frame, attr, _stage: getattr(n, frame).get(attr),
+        years=[2030],
+        in_force=lambda c, y: True,
+        outside=set(),
+        sellers={"far": ("site", np.ones(len(n.snapshots)))},
+    )
+    assert amounts["far", 2030][2030] == 0.0 and unmatched["far", 2030] == 0.0
+    assert amounts["far", 2035][2030] == pytest.approx(6.0 * 50.0 * HOURS)
+
+
+def test_a_battery_ages_the_sites_cash_only_from_the_period_it_is_behind_the_meter():
+    n = _ran()
+    n.add("StorageUnit", "bess", bus="far", p_nom=5.0, max_hours=2.0)
+    n.links["p_nom_opt"] = n.links["p_nom"]
+    others = n.generators.index.difference(n.generators_t.p.columns)
+    n.generators_t.p = n.generators_t.p.assign(**dict.fromkeys(others, 6.0))
+    ones = pd.DataFrame({"bess": 1.0}, index=n.snapshots)
+    n.storage_units_t["p_store"] = ones * 0.0
+    n.storage_units_t["p_dispatch"] = n.storage_units_t["p"] = ones
+    out = PARSED.export_link
+    flows = {**dict.fromkeys(lp.import_links(PARSED), 0.0), out: 6.0}
+    n.links_t["p0"] = pd.DataFrame(flows, index=n.snapshots)
+    n.links_t["p1"] = -n.links_t["p0"]
+    n.links_t["ic_energy_price"] = pd.DataFrame({out: -50.0}, index=n.snapshots)
+    n.meta["ic_links"] = {"priced": [out]}
+    batteries = [("StorageUnit", "bess")]
+    got = battery_fade.without(
+        n, PARSED, finance_case._stages(n, PARSED), batteries, battery_fade.live
+    )
+    assert not isinstance(got, str), got
+    assert got.share == {"2030": {"bess": 0.0}, "2035": {"bess": 1.0}}
+    left = got.frames["links_t", "p0"][out]
+    assert (left.loc[2030] == 6.0).all() and (left.loc[2035] == 5.0).all()

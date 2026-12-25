@@ -48,6 +48,21 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+describe('the critical load', () => {
+  const NOTE = "The electrical model counts “cooling” as critical, but the reliability figures don't."
+  it.each(['guided', 'expert'] as const)('names a differing electrical model in %s', async mode => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS, { critical_load_note: NOTE }) as never)
+    renderIt(mode)
+    expect((await screen.findByTestId('fmeca-critical-load-note')).textContent).toBe(NOTE)
+  })
+  it('says nothing when both agree', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    renderIt('guided')
+    await screen.findByTestId('fmeca-guided')
+    expect(screen.queryByTestId('fmeca-critical-load-note')).toBeNull()
+  })
+})
+
 describe('Expert FMECA table', () => {
   it('pins the headers in the xlsx order, with units in words', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
@@ -138,7 +153,7 @@ describe('states', () => {
       { status: 422, data: {}, statusText: '', headers: {}, config: { headers: new AxiosHeaders() } })
     vi.mocked(resultsApi.getFmeca).mockRejectedValue(err)
     renderIt('expert')
-    expect(await screen.findByText(/needs one bus marked as the critical load/)).toBeTruthy()
+    expect(await screen.findByText(/^The FMECA needs the diagram. The diagram needs one bus marked as critical, and every other critical load/)).toBeTruthy()
   })
 
   it('reads a failed fetch as unavailable', async () => {
@@ -212,7 +227,15 @@ describe('Step 4 RAM view (DC chain 18)', () => {
     await screen.findByTestId('fmeca-guided')
     expect(screen.getByTestId('ram-summary-spof').textContent).toBe('No single points of failure')
     expect(screen.queryByTestId('fmeca-fix-link')).toBeNull()
+    expect((await screen.findByTestId('ram-summary-no-shortfall')).textContent).toBe('The last study has no expected shortfall figure.')
+    expect(screen.queryByText(/has not run/)).toBeNull()
+  })
+  it('says the study has not run only when none has', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    hub(null, { status: 'failed' })
+    renderIt('guided')
     expect(await screen.findByText(/has not run/)).toBeTruthy()
+    expect(screen.queryByTestId('ram-summary-no-shortfall')).toBeNull()
   })
   it('says the shortfall is out of date when the network changed', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
@@ -222,5 +245,48 @@ describe('Step 4 RAM view (DC chain 18)', () => {
   })
   it('labels criticality as one shared label (POLISH-PW-2)', () => {
     expect(FMECA_HEADERS).toContain('Criticality €/yr')
+  })
+})
+
+describe('a plan built in stages (E4-55)', () => {
+  const one = [row({ name: 'site_transformer', spof: true, lowest_cut_order: 1 })]
+  const two = [...one, row({ name: 'grid_import', spof: true, lowest_cut_order: 1 })]
+  const stages = [
+    { stage: 2027, years: 3, critical_peak_mw: 17.04, downtime_h_per_year: 20.55, rows: one, spofs: ['site_transformer'], rbd_rows: [], not_credited: [], truncated: false },
+    { stage: 2030, years: 5, refused: 'The critical bus “it” has no load.' },
+    { stage: 2035, years: 10, critical_peak_mw: 51.13, downtime_h_per_year: 38.09, rows: two, spofs: ['site_transformer', 'grid_import'], rbd_rows: [], not_credited: [], truncated: false },
+  ]
+  const staged = payload(two, { stage: 2035, stages, damage_text: 'Added without discounting.',
+    damage_by_stage: [{ mode_id: 'rbd:grid_import', name: 'grid_import', failure_mode: 'forced outage in service', eur_per_year: [null, null, 4.5e6], total_eur: 4.5e7 },
+      { mode_id: 'rbd:gas', name: 'gas', failure_mode: 'forced outage in service', eur_per_year: [0.2, null, 30], total_eur: 300 }] })
+
+  it.each(['guided', 'expert'] as const)('%s: the worst stage leads, every stage is listed, a click shows its own', async mode => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged as never)
+    renderIt(mode)
+    const list = await screen.findByTestId('ram-stages')
+    expect(list.textContent).toContain('The figures below are for 2035, the period with the most downtime.')
+    expect(within(list).getAllByRole('row').slice(1).map(r => r.textContent)).toEqual([
+      '2027317.020.61', '20305No diagram. The critical bus “it” has no load.', '2035worst1051.138.12'])
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('2 single points of failure in 2035')
+    fireEvent.click(within(list).getByRole('button', { name: '2027' }))
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('1 single point of failure in 2027')
+    expect(screen.queryByText(/Grid import alone can cut supply/)).toBeNull()
+    expect(within(list).getByRole('button', { name: '2027' }).getAttribute('aria-pressed')).toBe('true')
+  })
+  it('expert: the damage of each stage and over the plan, with how it adds up', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(staged as never)
+    renderIt('expert')
+    const box = await screen.findByTestId('damage-by-stage')
+    expect(box.textContent).toContain('Not in this period')
+    expect(box.textContent).toContain('No diagram')
+    expect(box.textContent).toContain('under € 1')
+    expect(box.textContent).toContain('Added without discounting.')
+  })
+  it('a plan with one stage has no list of stages', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(two) as never)
+    renderIt('expert')
+    expect((await screen.findByTestId('ram-summary-spof')).textContent).toBe('2 single points of failure')
+    expect(screen.queryByTestId('ram-stages')).toBeNull()
+    expect(screen.queryByTestId('damage-by-stage')).toBeNull()
   })
 })

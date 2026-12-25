@@ -1,0 +1,8 @@
+{
+    "kinds": {
+        "chat_access_ended": {
+            "surface": "inline",
+            "why": "The turn's person may no longer use the sign-in, the account or the project it runs on. The turn ends with this `error` frame, which reaches the banner; no tool_error carries it."
+        }
+    }
+}

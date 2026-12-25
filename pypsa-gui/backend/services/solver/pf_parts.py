@@ -8,6 +8,8 @@ PyPSA 1.1.2 books the power that balances a part of the network on that part's s
 ``solve`` then runs the flow on a copy that has a neutral stand-in generator there, and copies the results back.
 The stand-in has no power of its own, so what it delivers is what the part needs and nothing in it supplies.
 
+The reactive power that Links draw stands on the copy too, as a load without MW at each bus: PyPSA gives a Link none.
+
 A switched-off generator counts as none where a link or a storage delivers power to its part. Where nothing does,
 the part keeps it: ``pf_seed.run_pf`` then refuses the flow by name when something there needs power.
 """
@@ -69,17 +71,31 @@ def _lacks_a_generator(network, part, delivered: pd.Series) -> bool:
     )
 
 
-def solve(network, pf) -> tuple[object, list[dict], pd.Series]:
+def _add_drawn(copy, drawn: pd.DataFrame) -> None:
+    for i, bus in enumerate(drawn.columns):
+        name = f"{_NAME}load {i}"
+        while name in copy.loads.index:
+            name += "_"
+        copy.add("Load", name, bus=bus, p_set=0.0, q_set=drawn[bus])
+
+
+def solve(
+    network, pf, drawn: pd.DataFrame | None = None
+) -> tuple[object, list[dict], pd.Series]:
     """``pf(network)``, on a repaired copy where PyPSA needs one; and the parts that no generator balances: the
     balancing bus, the number of buses, and the power (MW) that it had to make up in each snapshot; and per bus the
-    one that balanced its part (a line that is open in every snapshot leaves a balancing bus on each side)."""
+    one that balanced its part (a line that is open in every snapshot leaves a balancing bus on each side). ``drawn``:
+    the Mvar to draw at a bus besides the loads', a column per bus (`load_reactive.applied`)."""
+    extra = drawn is not None and bool(drawn.to_numpy().any())
     parts = _parts(network)
     delivered = _delivered(network)
     unbalanced = [_lacks_a_generator(network, part, delivered) for part in parts]
-    if not any(unbalanced):
+    if not any(unbalanced) and not extra:
         return pf(network), [], _slack_of(network)
 
     copy = copy_solved(network)
+    if extra:
+        _add_drawn(copy, drawn)
     names: dict[str, str] = {}
     for i, part in enumerate(parts):
         buses = list(part.buses_i())

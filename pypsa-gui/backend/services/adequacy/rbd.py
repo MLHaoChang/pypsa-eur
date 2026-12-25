@@ -474,18 +474,135 @@ class RBDModel:
     assumptions: dict = field(default_factory=dict)
 
 
-def _critical_peak(n, critical: set) -> float:
-    from services.adequacy.demand import loads_in_service
+class NoDiagram(ValueError):
+    """The network has no reliability diagram. ``plain``: why, and what to do, in the
+    app's words."""
 
-    loads = n.loads.loc[loads_in_service(n)]
-    loads = loads[loads.bus.isin(critical)]
-    total = pd.Series(0.0, index=n.snapshots)
-    for name, row in loads.iterrows():
-        if name in n.loads_t.p_set.columns:
-            total = total + n.loads_t.p_set[name].astype(float)
-        else:
-            total = total + float(row.get("p_set", 0.0) or 0.0)
-    return float(total.max()) if len(total) else 0.0
+    def __init__(self, message: str, plain: str) -> None:
+        super().__init__(message)
+        self.plain = plain
+
+
+def plain_refusal(exc: Exception) -> str:
+    return getattr(exc, "plain", None) or str(exc)
+
+
+#: ``RBDModel.assumptions`` key marking a diagram of a staged network's whole
+#: asset table: a catalogue of names and rates, never an availability
+#: (``refuse_all_periods``).
+ALL_PERIODS = "all_periods"
+
+
+class NoCriticalLoad(NoDiagram):
+    """The critical bus carries no load: there is nothing to supply."""
+
+
+class PeriodDiagramError(NoDiagram):
+    """Periods with critical load that have no diagram, each with its cause in
+    ``causes``. ``models`` holds the other periods, as ``period_rbds`` does."""
+
+    def __init__(self, causes: dict, models: dict):
+        self.causes = {p: str(why) for p, why in causes.items()}
+        self.models = dict(models)
+        super().__init__(
+            ", and ".join(f"in {p}, {why}" for p, why in self.causes.items()),
+            " ".join(f"In {p}: {plain_refusal(why)}" for p, why in causes.items()),
+        )
+
+
+def refuse_all_periods(model) -> None:
+    """Refuse a staged network's all-periods diagram as a figure: it counts
+    retired and future assets and the highest peak of the horizon."""
+    if (getattr(model, "assumptions", None) or {}).get(ALL_PERIODS):
+        raise ValueError(
+            "this diagram holds the assets of every investment period: "
+            "availability is read per period (rbd.period_rbds)"
+        )
+
+
+class _PeriodView:
+    """``n`` as one period block of the snapshot axis sees it, read-only and
+    without a copy (a solved network refuses one): the rows in service
+    (``activity``'s rule, vintages included), each branch or unit at that
+    period's capacity, a connection at no more than its energized MW, and the
+    period's own snapshots. Anything else is ``n``'s own. ``every_row`` keeps
+    the rows out of service too."""
+
+    #: Component frame -> (PyPSA class, capacity attribute, None for a load).
+    _FRAMES = {
+        "generators": ("Generator", "p_nom"),
+        "storage_units": ("StorageUnit", "p_nom"),
+        "links": ("Link", "p_nom"),
+        "lines": ("Line", "s_nom"),
+        "transformers": ("Transformer", "s_nom"),
+        "loads": ("Load", None),
+    }
+
+    def __init__(self, n, block: tuple, every_row: bool = False):
+        label, start, end = block
+        self._n = n
+        self._every_row = every_row
+        self.snapshots = n.snapshots[start:end]
+        for comp, (cls, attr) in self._FRAMES.items():
+            setattr(self, comp, self._in_service(comp, cls, attr, label))
+
+    def __getattr__(self, name):
+        return getattr(self._n, name)
+
+    def _in_service(self, comp: str, cls: str, attr: str | None, label):
+        from services.adequacy.activity import active_mask, period_capacities
+
+        df = getattr(self._n, comp)
+        if df.empty:
+            return df
+        keep = active_mask(self._n, comp, label).reindex(df.index).fillna(False)
+        keep = keep.astype(bool) | self._every_row
+        staged = isinstance(label, int)
+        if attr is None or not (staged or comp == "links"):
+            return df[keep]
+        # One period: every size is its row's own, and only a schedule caps it.
+        caps = period_capacities(self._n, comp, cls, attr, label) if staged else {}
+        # A vintage outlives its parent row, so a built one keeps the row.
+        for name, mw in caps.items():
+            keep[name] = keep[name] or mw > 0.0
+        df = df[keep].copy()
+        # After the rows are settled: a schedule caps a link, never revives it.
+        if comp == "links":
+            caps = self._energized(df, caps, label if staged else "all")
+        for name, mw in caps.items():
+            if name in df.index:
+                # Read back as given by ``solved_capacity`` and the branch rule.
+                df.loc[name, f"{attr}_opt"] = mw
+                df.loc[name, f"{attr}_extendable"] = True
+        return df
+
+    def _energized(self, df, caps: dict, label: int | str) -> dict:
+        """``caps`` with each scheduled link of ``df`` at no more than the
+        least MW its connection is energized for in the period (``"all"``:
+        a network with one period)."""
+        from services.adequacy.copt import solved_capacity
+        from services.adequacy.energization import (
+            energized_links,
+            energized_mw_by_period,
+        )
+
+        out = dict(caps)
+        for link in df.index.intersection(energized_links(self._n)):
+            mw = (energized_mw_by_period(self._n, link) or {}).get(str(label))
+            cap = out.get(link, solved_capacity(df.loc[link]))
+            if mw is not None and mw < cap:
+                out[link] = max(mw, 0.0)
+        return out
+
+    def get_switchable_as_dense(self, component: str, attr: str):
+        return self._n.get_switchable_as_dense(component, attr, self.snapshots)
+
+
+def _critical_peak(n, critical: set) -> float:
+    from services.adequacy import critical_load
+
+    at = [x for x, b in n.loads["bus"].items() if b in critical]
+    return float(critical_load.load_mw(n, at).max(initial=0.0))
 
 
 def _not_credited(name, component: str, cap: float, note: str) -> dict:
@@ -598,7 +715,7 @@ def _step_up_branches(n, src, crit, skip: set) -> tuple[dict, dict]:
     return out, refused
 
 
-def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
+def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
     """The site's RBD from its tags and topology, with no user input; no
     component is picked by its name.
 
@@ -607,7 +724,9 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
       criterion is its peak load (non-critical load is shed in an outage),
       read from the network's ``p_set`` as stored: a solver-side load
       scaling (a run's demand multiplier) is not applied here.
-      This version takes one such bus and refuses none or several.
+      This version takes one such bus and refuses none or several. A load marked
+      critical itself on the source bus adds to what the supply must deliver, not to
+      what the feeders carry; one on any other bus is refused.
     * **The feeders** are the rated branches between the site and one other
       bus, the **source bus**: links whose ``bus1`` is the site, and lines and
       transformers with an end there. Together they must carry the peak (a
@@ -635,7 +754,18 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     supply, MV switchgear, cooling, controls and protection blocks of issue
     14 are added (``bop.with_balance_of_plant``); without it the diagram is
     the network's own branches and units only.
+
+    ``period`` is a label of ``activity.period_blocks`` (an investment period,
+    or ``"ALL"`` on a flat axis): the diagram then holds only what is in
+    service in it, at its own peak and its connection's energized MW
+    (``_PeriodView``). Without it the diagram holds every asset of the table, on
+    a flat axis with the connection at its energized MW as well.
+    On a staged network that is a catalogue of names and rates, marked
+    ``ALL_PERIODS`` and refused as a figure; ``period_rbds`` gives the
+    diagrams a figure is read from.
     """
+    from services.adequacy import critical_load
+    from services.adequacy.activity import period_blocks
     from services.adequacy.copt import solved_capacity, static_fold_factor
     from services.adequacy.demand import loads_off, refuse_no_load
     from services.adequacy.eh_study import critical_buses
@@ -644,19 +774,39 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     from services.adequacy.slack import slack_generator_mask
     from services.solver.adequacy import _grid_imports
 
+    whole = n  # a period's view leaves out the loads that are switched off
+    blocks = {b[0]: b for b in period_blocks(n.snapshots)}
+    if period is not None:
+        n = _PeriodView(n, blocks[period])
+    elif "ALL" in blocks:
+        # A flat network's whole table is read as a figure too (the FMECA).
+        n = _PeriodView(n, blocks["ALL"], every_row=True)
     critical = critical_buses(n)
     if len(critical) != 1:
-        raise ValueError(
+        raise NoDiagram(
             "template RBD needs exactly one bus tagged "
-            f"eh_critical, found {sorted(critical)}"
+            f"eh_critical, found {sorted(critical)}",
+            f"Several buses are marked as critical: {critical_load.quoted(sorted(critical))}. "
+            "Keep the mark on one."
+            if critical
+            else "No bus is marked as critical. Select the bus on the map and tick "
+            "“Critical bus” in its properties.",
         )
     crit = critical[0]
     peak = _critical_peak(n, {crit})
-    here = n.loads.index[n.loads.bus == crit]
-    refuse_no_load(n, here, f"load on the critical bus {crit}")
-    off = [x for x in loads_off(n) if x in here]
+    here = whole.loads.index[whole.loads.bus == crit]
+    refuse_no_load(whole, here, f"load on the critical bus {crit}")
+    off = [x for x in loads_off(whole) if x in here]
+    # A marked load on another bus can run while this one has none: that is a load to
+    # supply without a diagram, not a period without one.
+    beside = sorted(critical_load.loads_beside(n))
     if peak <= 0.0:
-        raise ValueError(f"critical bus {crit} carries no load")
+        none = not critical_load.load_mw(n, beside).any()
+        raise (NoCriticalLoad if none else NoDiagram)(
+            f"critical bus {crit} carries no load",
+            f"The critical bus “{crit}” has no load. Mark the bus of the load that must "
+            "stay on.",
+        )
 
     params = {
         c: resolve_outage_params(n, c)
@@ -684,12 +834,18 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     ]
     feeders = [f for f in feeders if f[3] > 0.0 and f[2] != crit]
     if not feeders:
-        raise ValueError(f"no rated branch feeds the critical bus {crit}")
+        raise NoDiagram(
+            f"no rated branch feeds the critical bus {crit}",
+            f"Nothing with a capacity feeds the critical bus “{crit}”. Check the ratings of "
+            "the lines and transformers to it.",
+        )
     sources = {f[2] for f in feeders}
     if len(sources) != 1:
-        raise ValueError(
+        raise NoDiagram(
             "template RBD supports one source bus feeding the "
-            f"critical bus, found {sorted(sources)}"
+            f"critical bus, found {sorted(sources)}",
+            f"The critical bus “{crit}” is fed from several buses: "
+            f"{critical_load.quoted(sorted(sources))}. The diagram can only show a site fed from one.",
         )
     src = next(iter(sources))
     feeder_block = KofN(
@@ -700,7 +856,23 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
         ),
         threshold_mw=peak,
     )
-    source_demand = peak / min(f[4] for f in feeders)
+    # A marked load on the source bus (a data centre's cooling) is no part of what the
+    # feeders carry, but the supply must deliver it in the same hour (E4-54).
+    if far := [x for x in beside if str(n.loads.at[x, "bus"]) != src]:
+        one = len(far) == 1
+        raise NoDiagram(
+            "template RBD takes a critical load on the critical bus or on the source "
+            f"bus {src}: {', '.join(far)} is on neither",
+            f"The critical load{'' if one else 's'} {critical_load.quoted(far)} "
+            f"{'is' if one else 'are'} neither on the critical bus nor on the bus that "
+            f"supplies it, so the diagram cannot count {'it' if one else 'them'}. "
+            f"Move {'it' if one else 'them'} to one of these buses, or remove the mark.",
+        )
+    off += sorted(set(loads_off(whole)) & critical_load.loads_beside(whole))
+    site_mw = critical_load.load_mw(n, here)
+    beside_mw = critical_load.load_mw(n, beside)
+    source_demand = float((site_mw / min(f[4] for f in feeders) + beside_mw).max())
+    critical_peak = float((site_mw + beside_mw).max())
 
     gp = params.get("generators")
     # A slack row is a modelling device, not an asset (GK A (25), #1461 S1).
@@ -829,7 +1001,10 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
         )
         not_credited.append(_not_credited(s, "StorageUnit", cap, note))
     if not supply:
-        raise ValueError(f"nothing supplies the source bus {src}")
+        raise NoDiagram(
+            f"nothing supplies the source bus {src}",
+            f"Nothing supplies “{src}”, the bus that feeds the critical bus.",
+        )
 
     root = Series(
         "System",
@@ -844,7 +1019,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
         not_credited=tuple(not_credited),
         assumptions={
             "critical_bus": crit,
-            "critical_peak_mw": peak,
+            "critical_peak_mw": critical_peak,
             "source_bus": src,
             "source_demand_mw": source_demand,
             # Components taken as failed for want of outage data (C1).
@@ -853,6 +1028,7 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
             ],
             # Supply blocks behind an explicit step-up branch (issue 14).
             "explicit_step_ups": explicit_step_ups,
+            **({ALL_PERIODS: True} if period is None and "ALL" not in blocks else {}),
             **({"loads_off": off} if off else {}),
         },
     )
@@ -861,6 +1037,62 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     from services.adequacy.bop import with_balance_of_plant
 
     return with_balance_of_plant(model, n)
+
+
+def period_rbds(n, *, balance_of_plant: bool = True) -> dict:
+    """``{period: diagram}`` in axis order, the diagrams a figure is read
+    from: one per investment period, or the one ``"ALL"`` on a flat axis.
+
+    A period without critical load maps to None: there is nothing to supply,
+    so it has no availability. A period WITH critical load and no diagram
+    refuses them all, naming every such period (``PeriodDiagramError``), so a
+    figure never comes from the remaining ones. A flat network's refusal is
+    ``template_rbd``'s own."""
+    from services.adequacy.activity import period_blocks
+
+    labels = [b[0] for b in period_blocks(n.snapshots)]
+    if labels == ["ALL"]:
+        return {"ALL": template_rbd(n, balance_of_plant=balance_of_plant, period="ALL")}
+    out: dict = {}
+    causes: dict = {}
+    for p in labels:
+        try:
+            out[p] = template_rbd(n, balance_of_plant=balance_of_plant, period=p)
+        except NoCriticalLoad:
+            out[p] = None
+        except ValueError as exc:
+            causes[p] = exc
+    if causes:
+        raise PeriodDiagramError(causes, out)
+    if all(m is None for m in out.values()):
+        raise NoCriticalLoad(
+            "the critical bus carries no load in any period",
+            "The critical bus has no load in any period. Mark the bus of the load that "
+            "must stay on.",
+        )
+    return out
+
+
+def undrawn_generators(n, models: dict) -> list[str]:
+    """The firm generators in service only in periods ``models`` (a
+    ``period_rbds``) has no diagram for, so no diagram can derate them. One
+    with a ``p_max_pu`` series is left out: its output is not its nameplate."""
+    from services.adequacy.activity import period_blocks
+    from services.adequacy.copt import solved_capacity
+    from services.adequacy.slack import slack_generator_mask
+
+    drawn: set = set()
+    undrawn: list[str] = []
+    for block in period_blocks(n.snapshots):
+        gens = _PeriodView(n, block).generators
+        gens = gens[~slack_generator_mask(gens)]
+        names = [str(g) for g, row in gens.iterrows() if solved_capacity(row) > 0.0]
+        if models.get(block[0]) is None:
+            undrawn += names
+        else:
+            drawn |= set(names)
+    variable = set(n.generators_t.p_max_pu.columns)
+    return sorted(set(undrawn) - drawn - variable)
 
 
 # ── The Expert RBD table ──────────────────────────────────────────────────
@@ -930,7 +1162,11 @@ def rbd_table(model) -> list[dict]:
                 "balance-of-plant and protection values are assumed "
                 "(library defaults, issue 14)"
             )
-            fuel = model.assumptions["balance_of_plant"].get("fuel_notes") or []
+            placed = model.assumptions["balance_of_plant"]
+            fuel = [
+                *(placed.get("fuel_notes") or []),
+                *(placed.get("pools_sharing_the_load") or []),
+            ]
             bop_note = "; ".join(
                 [bop_note] + [f"{f['name']}: {f['reason']}" for f in fuel]
             )

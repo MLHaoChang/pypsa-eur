@@ -37,7 +37,7 @@ from models.schemas import (
 )
 from services import active_project, change_log_service
 from services import project_contents as PC
-from services import project_meta
+from services import project_meta, saved_solve
 from services.ac_pf_service import LP_DISPATCH_SAVED
 from services.atomic_io import (
     atomic_copy,
@@ -48,6 +48,7 @@ from services.atomic_io import (
 from services.results import solved_hours
 from services.dispatch_status import network_has_dispatch
 from services.project_context import RESULT_STATE_KEYS
+from services.provenance_graph.runs import SavedRun
 from services.pypsa_service import PyPSAService
 from services.reports import store as report_store
 from services.http_filenames import content_disposition
@@ -877,11 +878,12 @@ def _read_meta(project_dir: pathlib.Path) -> dict:
     if not p.exists():
         return {}
     try:
-        return json.loads(p.read_text())
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        data = json.loads(p.read_text())
+    except (OSError, ValueError, RecursionError):
         # Corrupted / unreadable metadata. Degrade gracefully rather than
         # propagating a 500 — the project's network.nc is still usable.
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _write_meta(project_dir: pathlib.Path, data: dict) -> None:
@@ -944,8 +946,9 @@ def _scenario_fields_from_meta(meta: dict) -> dict[str, str | None]:
     legacy `[type]` prefix off the description, so a bundle written before
     0004 imports with its category intact instead of as prose.
     """
-    description = meta.get("scenario_description")
-    stored_type = meta.get("scenario_type")
+    # Anything that is no text (a damaged file) counts as not given.
+    description, stored_type = (
+        v if isinstance(v, str) else None for v in (meta.get("scenario_description"), meta.get("scenario_type")))
     if stored_type:
         return {"scenario_type": stored_type, "scenario_description": description}
     legacy_type, remainder = _split_legacy_tag(description)
@@ -1553,6 +1556,14 @@ def _clear_gridspine_sources(staging: pathlib.Path) -> list[str]:
     return [f"gridspine.{f}" for f in cleared]
 
 
+def _forget_solve_check(staging: pathlib.Path) -> None:
+    """The planning run's solve check, when the bundle holds one, names a network file on the machine it came from:
+    that path is never opened here, so the run is not verified (GridSpine coherence 01)."""
+    run = staging / "gridspine" / "run"
+    if (run / saved_solve.CHECK_FILE).is_file():
+        saved_solve.write_check(run, SavedRun("unknown", saved_solve.IMPORTED, ""), "")
+
+
 def _stripped_note(fields: list[str]) -> str:
     """The import result's plain words for what it cleared (GK B 64, ask 3)."""
     paths = [f.removeprefix("gridspine.") for f in fields if f.startswith("gridspine.")]
@@ -1794,6 +1805,7 @@ async def import_bundle(
     try:
         _extract_bundle(zf, members, staging, incoming_reports)
         stripped_fields = _clear_gridspine_sources(staging)
+        _forget_solve_check(staging)
         staged_nc = staging / "network.nc"
         from services.commercial.settlement_inputs import reserved_buses_in_netcdf
 

@@ -20,7 +20,15 @@ from typing import Any
 
 import pandas as pd
 
-from services.solver import candidate_start, committable_ramp, whole_numbers
+from services.solver import (
+    always_on,
+    candidate_start,
+    committable_ramp,
+    module_units,
+    ramp_limits,
+    stopped_solves,
+    whole_numbers,
+)
 from services.solver.cfe_constraint import boundary_moved, converters_reach
 
 logger = logging.getLogger(__name__)
@@ -122,6 +130,38 @@ def _constant_load_growth(n, cfg) -> bool:
     return bool(scaled_constant_loads(n, cfg))
 
 
+def _schedule_on_sized_link(n, cfg) -> bool:
+    """E8-12: a solve from before did not hold a connection schedule in MW on a link that it sizes or builds in steps,
+    and neither did the binary check of its plan. An agreement with a fee per kW has the solve size a fixed link."""
+    import numpy as np
+
+    from services.adequacy import energization as en
+
+    held = [
+        link
+        for link in en.energized_links(n)
+        if bool(n.links.at[link, "active"])
+        and np.isfinite(en.energization_mw(n, link)).any()
+    ]
+    if any(
+        bool(n.links.at[link, "p_nom_extendable"]) or en.built_in_steps(n, link)
+        for link in held
+    ):
+        return True
+    commercial = getattr(cfg, "commercial", None)
+    if not held or not commercial:
+        return False
+    from services.commercial import lp_bindings
+
+    c = lp_bindings._parse(commercial)
+    return (
+        c.poc_link in held
+        and c.connection is not None
+        and c.connection.kind == "firm"
+        and c.connection.capacity_fee is not None
+    )
+
+
 def _converter_period_weights(n, cfg) -> bool:
     """Issue 39: a period-by-period solve charged converter and STATCOM sizes for one year of each period."""
     from services.solver.pcs_statcom import pcs_statcom_tags
@@ -154,6 +194,20 @@ def _shut_branch_opens_its_ring(n, cfg) -> bool:
     return bool(in_a_ring(n, n.snapshots))
 
 
+def _sized_line_gets_its_impedance(n, cfg) -> bool:
+    """E1-42: a line that the solve sized kept the impedance of the size it had before."""
+    from services.solver.built_rings import changes_a_plan
+
+    return changes_a_plan(n, cfg)
+
+
+def _line_losses_leave_the_rating(n, cfg) -> bool:
+    """E1-50: with line losses a line stopped at about 95 % of its rating."""
+    from services.solver.line_losses import touches
+
+    return touches(n, cfg)
+
+
 def _margin_counts_reach(n, cfg) -> bool:
     """E1-31: the reserve margin or the firm-power rule counted a supply that cannot reach a load."""
     from services.solver.adequacy import reach_changes_the_margin
@@ -175,9 +229,16 @@ def _margin_rings(n, cfg) -> bool:
     return ring_changes_the_margin(n, cfg)
 
 
+def _margin_battery_control(n, cfg) -> bool:
+    """BATTERY-RELIEF: the reserve margin counted a battery in full, also without an automatic control."""
+    from services.solver.adequacy import batteries_change_the_margin
+
+    return batteries_change_the_margin(n, cfg)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
-#: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
-#: the battery wear reaches them. A new rule that reaches such a year is added there too.
+#: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
+#: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
@@ -188,21 +249,29 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "n1_with_stages": (1, _n1_with_stages),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
+    module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
+    ramp_limits.RULE: (ramp_limits.VERSION, ramp_limits.touches),
+    always_on.RULE: (always_on.VERSION, always_on.touches),
     # The hourly carbon-free target counts what converters draw, not what they make.
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
+    "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
     "build_years": (1, _build_years),
     # The hourly carbon-free target walked through branches that are not in service, and counted loads that are off.
     "site_boundary": (1, boundary_moved),
+    stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
+    "sized_line_gets_its_impedance": (1, _sized_line_gets_its_impedance),
+    "line_losses_leave_the_rating": (1, _line_losses_leave_the_rating),
     "margin_counts_reach": (1, _margin_counts_reach),
     "margin_branch_limits": (1, _margin_branch_limits),
     "margin_rings": (1, _margin_rings),
+    "margin_battery_control": (1, _margin_battery_control),
 }
 
 
