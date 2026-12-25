@@ -304,6 +304,7 @@ def test_a_library_with_no_adequate_candidate_gives_an_unresolved_need_with_a_re
 
 def test_an_overloaded_cable_gets_the_cheapest_section_or_parallel_runs_that_carry_it(tmp_path):
     spec = campus_spec()                                  # CB1: 1.2 kA, loaded about 110 % at H7
+    spec["campus"]["units"]["DC_LOAD"]["motors_total_kw"] = t(0.0)      # by the current alone; motors: test_cable_rule
     i_worst = float(solve_direct(H7, [(40.0, 12.0)] * 2, lv_kv=21.0, cable_max_i=1.2).res_line.at[0, "i_ka"])
     lib = library(tmp_path, transformers=[tr("T63", 63.0, 1.0e6)],
                   cables=[cable("C240", 0.6, 100e3), cable("C400", 0.8, 150e3), cable("C630", 1.05, 200e3)])
