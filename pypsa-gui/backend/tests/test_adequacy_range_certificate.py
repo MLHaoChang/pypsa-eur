@@ -521,14 +521,21 @@ def _stopped_in_the_good_case(verdict, **more):
     return st, payload, note
 
 
+@pytest.mark.parametrize("before", [False, True])
 @pytest.mark.parametrize("verdict", ["pass", "fail"])
-def test_a_stop_between_the_cases_keeps_the_figures_that_were_ready(verdict):
+def test_a_stop_between_the_cases_keeps_the_figures_that_were_ready(verdict, before):
+    """``before``: the ready case is a miss that a stop left with an open period; it is still not the whole range."""
     row = {"period": "2035", "verdict": verdict, "lole_h_per_year": 7.0}
     word = {"pass": "pass", "fail": "miss"}[verdict]
     goal = {"verdict": word, "held_by": ["x"], "stages": [{**row, "verdict": word}]}
     goal["worst_stage"] = goal["stages"][0]
     st, payload, note = _stopped_in_the_good_case(
-        verdict, goal=goal, stages=[row], worst_stage=row, rare_outages=["x"]
+        verdict,
+        goal=goal | {"stopped": before},
+        stopped=before,
+        stages=[row],
+        worst_stage=row,
+        rare_outages=["x"],
     )
     assert (payload["verdict"], payload["confident"]) == ("inconclusive", False)
     assert st.certified is False
@@ -576,3 +583,40 @@ def test_the_check_keeps_the_case_that_was_ready_before_a_stop():
     assert R.stopped_short(bad, None, lambda m: None) == ({**bad, "stopped": True}, None)  # fmt: skip
     own = {"verdict": "not_confident", "stopped": True, "undecided": "own"}
     assert R.stopped_short(bad, None, lambda m: own)[1] == own
+    # Undecided at the last look, not by a stop: the case that is missing is the reason.
+    late = {"verdict": "not_confident", "settle_reason": "x"}
+    got = R.stopped_short(bad, None, lambda m: late)[1]
+    assert (got["stopped"], got["undecided"]) == (True, STOPPED)
+    missed = {"verdict": "miss", "stopped": True}
+    assert R.stopped_short(bad, None, lambda m: missed)[1]["undecided"] == STOPPED
+
+
+def test_the_periods_of_a_stopped_check_show_the_average_case():
+    def goal_of(m):
+        h = m["lole_hours"]
+        row = {"period": "2035", "verdict": "pass", "lole_h_per_year": h, "lole_ci_h_per_year": [h - 1, h + 1]}  # fmt: skip
+        return {"verdict": "pass", "stages": [row], "worst_stage": row}
+
+    def metrics(h):
+        return {"lole_hours": h, "lole_ci": [h - 1, h + 1], "eue_ci": None}
+
+    _m, goal = R.stopped_short(metrics(7.0), metrics(5.0), goal_of)
+    assert goal["worst_stage"]["lole_h_per_year"] == 5.0
+    assert goal["worst_stage"]["verdict"] == "not_confident"
+
+
+def test_an_undecided_case_and_a_stop_name_the_case_that_is_missing():
+    _st, payload, note = _stopped_in_the_good_case("inconclusive", undecided="own")
+    assert payload["undecided"] == note == STOPPED
+
+
+def test_a_good_case_that_fails_is_no_stop():
+    """The section says why; the bad case's figures alone would hide it."""
+
+    def figures(q, _h, _case):
+        if q["local0"] == pytest.approx(BAD.out):
+            return {"lole": 7.0, "verdict": "pass"}
+        return ("not_established", None, "MC failed")
+
+    st, _cases = _by_hand(_hub(local0="wide"), figures)
+    assert st.sections["certification"] == ("not_established", None, "MC failed")

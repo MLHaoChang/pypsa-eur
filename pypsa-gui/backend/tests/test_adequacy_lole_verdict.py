@@ -399,6 +399,10 @@ def test_a_stop_of_either_of_two_results_is_kept(which):
     pair = [_two((1.0, "not_confident"), (0.5, "pass")) for _ in range(2)]
     pair[which]["goal"]["stopped"] = True
     assert _of_both(*pair)["stopped"] is True
+    # The figures can be those of the one that was not stopped.
+    pair[which] = _two((9.0, "miss"), (0.5, "not_confident"))
+    pair[which]["goal"]["stopped"] = True
+    assert _of_both(*pair)["stopped"] is True
 
 
 def test_two_results_that_miss_in_periods_of_their_own_miss():

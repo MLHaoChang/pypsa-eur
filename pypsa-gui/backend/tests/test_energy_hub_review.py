@@ -666,6 +666,7 @@ def test_an_outage_too_rare_for_the_runs_offers_the_runs_it_needs_or_none():
     act = finding(1500)["actions"][0]
     assert act["args"]["mc"] == {"draws": 1500}
     _validate_action(act)
+    assert finding(2000)["actions"] and not finding(2001)["actions"]
     # E4-32: the study draws on by itself; only a stopped one is worth another run.
     assert finding(1500, limit_draws=256000)["actions"] == []
     [act] = finding(3585, limit_draws=256000, stopped=True)["actions"]

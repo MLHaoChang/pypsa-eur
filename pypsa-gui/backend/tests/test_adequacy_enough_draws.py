@@ -668,6 +668,12 @@ def test_an_outage_is_named_only_for_what_it_adds_to_the_start(monkeypatch):
     assert plan._held_by() == (["u0"], ["start"])
     plan.target = plan._aim = 0.0045
     assert plan._held_by() == (["u0"], [])
+    # The start alone is a reason too.
+    alone = E.PlanDraws(_plan(units=((10.0, 0.0),), feeders=()), 0.003, limit=500)
+    alone._at = (500, 0.0, 0.0, 0.0)
+    goal = alone.goal({"event_h": 0.0})
+    assert (goal["held_by"], goal["held_by_also"]) == ([], ["start"])
+    assert goal["settle_reason"] == "what the draws hardly show decides"
 
 
 # ── A plan in stages (E4-11) ───────────────────────────────────────────────
@@ -921,6 +927,11 @@ def test_without_a_goal_the_precision_stops_it_at_a_look():
     looks = [n for n in plan.counts if n <= 4000 and not plan([hours[:n]])]
     n, mean, sem, _event = plan._at
     assert looks and plan.settled and sem <= 0.05 * mean
+    # It is a share of the mean: hours a hundred times as long need no other number of draws.
+    long = E.PlanDraws(hub, None, cov_target=0.05)
+    assert [
+        k for k in plan.counts if k <= 4000 and not long([100.0 * hours[:k]])
+    ] == looks
     # The feeder's hours count as known; no shortfall drawn is not precise.
     assert E.PlanDraws(hub, None, cut_off=[100.0])([hours[:500]]) is True
     none = E.PlanDraws(hub, None, cut_off=[100.0])
@@ -1069,13 +1080,20 @@ def test_a_feeder_line_counts_only_the_hours_with_a_load():
     assert line.name == "a and b" and line.chance[1] == 0.0
     assert line.hours == pytest.approx((0.05**2 * 42, 0.0))
     assert line.mwh == pytest.approx((0.05**2 * 42 * 5.0, 0.0))
+    # Short by a rounding error is not short.
+    pocket = dataclasses.replace(
+        hub.pockets[0], feeder_mw=(np.full(168, 5.0 - 1e-12), np.full(168, 9.0))
+    )
+    lines = E._pocket_lines(dataclasses.replace(hub, pockets=(pocket,)))
+    assert [x.name for x in lines] == ["a and b"]
 
 
 def test_the_last_look_counts_what_units_out_together_may_add():
     """As a stop does, also where the draws end undecided; in the range and in the period's own."""
     plan = _plan(units=((10.0, 0.004), (10.0, 0.004)), feeders=())
     exact = 168 * 0.004**2
-    got = _draw(plan, 0.95 * exact, limit=1000)
+    got = _draw(plan, 0.95 * exact, limit=4000)
+    assert got["rare_outages"] == [] or "u0" not in str(got["rare_outages"])
     assert got["goal"]["verdict"] == "not_confident" and "stopped" not in got["goal"]
     assert got["goal"]["range_h"][1] >= exact
     assert got["by_period"]["ALL"]["lole_ci"][1] >= exact
@@ -1112,5 +1130,6 @@ def test_the_progress_of_a_staged_plan_is_that_of_its_open_periods():
     asked = []
     plan.drew = lambda n, wants: asked.append((n, wants))
     stages.stages[0].verdict = "miss"
+    stages.stages[0].need, stages.stages[1].need = 600, 700
     stages.drew(500)
-    assert asked == [(500, [stages.stages[1].need])]
+    assert asked == [(500, [700])]
