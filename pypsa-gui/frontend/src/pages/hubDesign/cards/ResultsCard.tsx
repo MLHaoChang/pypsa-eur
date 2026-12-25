@@ -24,7 +24,7 @@ import { SECTION_LABEL } from '../sectionLabels'
 import { costTileLabel, plainReason } from '../plainWords'
 import { SizedDesignTable } from '../../results/SizedDesignTable'
 import { useQuery } from '@tanstack/react-query'
-import { uncheckedKindsSentence, useUncheckedRunKinds } from '../../../hooks/useStaleRunKinds'
+import { uncheckedKindsSentence, useUncheckedReason, useUncheckedRunKinds } from '../../../hooks/useStaleRunKinds'
 import { networkApi } from '../../../api/network'
 import { simulationApi } from '../../../api/simulation'
 import { guidedCostWords } from '../../results/costBasis'
@@ -188,6 +188,7 @@ export function ResultsCard() {
   const noLoad = useNoLoadPlant()
   // Results that came with the project, never checked against its inputs (PG-12): never read as current.
   const uncheckedKinds = useUncheckedRunKinds()
+  const uncheckedReason = useUncheckedReason()
   // The four category tiles (UX S6, G4/G6), shown whether or not the study ran.
   const summary = review?.summary ?? {}
   const verdict = summary.verdict
@@ -273,7 +274,7 @@ export function ResultsCard() {
         // One visible mark per card, the header tooltip's words (PG-04b).
         <p data-testid="hub-results-unchecked"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {uncheckedKindsSentence(uncheckedKinds)}
+          {uncheckedKindsSentence(uncheckedKinds, uncheckedReason)}
         </p>
       )}
       {earlierSolve && (

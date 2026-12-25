@@ -148,6 +148,8 @@ export interface FlowSection {
   freshness?: FlowFreshness
   /** `results` only: one freshness per run kind (W4b); `study` is null for a
    *  project with no study. Never feeds `run_ready`. */
+  /** `results` only: why the optimisation reads `uncompared`, when its own record falls short. */
+  unchecked_reason?: string
   freshness_by_kind?: { optimisation: FlowFreshness, study: FlowFreshness | null, loadflow: FlowFreshness }
   /** `results` only: the optimisation is out of date because the app now solves the project more accurately,
    *  and no input changed; absent otherwise. */
