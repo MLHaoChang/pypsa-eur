@@ -86,6 +86,9 @@ export function rangeNote(entry: CatalogueEntry, raw: string | undefined, typeNa
 /** An option name longer than this does not fit the half-width column's closed dropdown (#08). */
 const WIDE_OPTION_CHARS = 12
 
+/** What an unset choice says where "unset" would hide what happens then. */
+const BLANK_CHOICE: Record<string, string> = { outage_range: 'Nothing' }
+
 /**
  * A choice. The stored value is always the raw option; the catalogue's plain name is only
  * what the list shows. A stored value that is not an option reads as itself, flagged,
@@ -105,7 +108,7 @@ function EnumInput({ spec, label, help, plain, fs, set, badge }: {
       </FieldLabel>
       <select value={value} onChange={e => set(p => ({ ...p, [spec.key]: e.target.value }))}
         className="bg-bg border border-border rounded px-1.5 py-0.5 text-[10px] font-mono focus:outline-none focus:border-accent w-full">
-        <option value="">unset</option>
+        <option value="">{BLANK_CHOICE[spec.key] ?? 'unset'}</option>
         {unknown && <option value={value}>{value}</option>}
         {spec.options.map(o => <option key={o} value={o}>{nameOf(o)}</option>)}
       </select>

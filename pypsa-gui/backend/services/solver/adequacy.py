@@ -41,6 +41,9 @@ from services.solver.runtime import _safe_log
 
 logger = logging.getLogger(__name__)
 
+#: Every electrical load is switched off: there is no demand to hold a standard against.
+NO_LOAD_IN_SERVICE = "Every load is switched off ({names}), so {so}."
+
 
 def _prm_margin(cfg) -> float | None:
     """The configured reserve margin, or None when no standard is asked for.
@@ -322,10 +325,16 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
 
         # Electrical demand per snapshot: static p_set overridden per-column
         # by loads_t.p_set where present, restricted to electrical buses.
-        elec_loads = [
-            str(l) for l in loads.index
-            if str(loads.at[l, "bus"]) in elec_buses
-        ]
+        from services.adequacy.demand import loads_in_service, off_words, with_loads_off
+        wired = [str(l) for l in loads.index if str(loads.at[l, "bus"]) in elec_buses]
+        on = set(map(str, loads_in_service(n)))
+        elec_loads = [l for l in wired if l in on]
+        if wired and not elec_loads:
+            # The limit stays, at 0 MWh as without these loads: a converter
+            # could else run on unserved supply.
+            _emit(NO_LOAD_IN_SERVICE.format(names=off_words(wired), so="no shortfall is allowed"))
+        elif len(elec_loads) < len(wired):
+            _emit(with_loads_off(None, [l for l in wired if l not in on]))
         demand = pd.Series(0.0, index=snapshots)
         p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
         for l in elec_loads:
@@ -1250,16 +1259,15 @@ def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) 
     # ── the demand series, built EXACTLY as _wrap_with_ens_cap builds it
     #    (electrical buses; loads_t.p_set overriding the static value per
     #    column) — the two standards must read the same demand.
-    elec_loads = [
-        str(l) for l in loads.index
-        if str(loads.at[l, "bus"]) in elec_buses
-    ]
+    from services.adequacy.demand import demand_frame_for, loads_in_service
+    wired = [str(l) for l in loads.index if str(loads.at[l, "bus"]) in elec_buses]
+    on = set(map(str, loads_in_service(n)))
+    elec_loads = [l for l in wired if l in on]
     demand = pd.Series(0.0, index=snapshots)
     # Phase 12c-0: the LP's demand basis. From a route (preflight, the
     # margin loop, the payload comparison) the frame is scaled through the
     # shared helper; inside the solve wrapper it is already scaled in place
     # and the caller says so.
-    from services.adequacy.demand import demand_frame_for
     p_set_t = demand_frame_for(
         n, cfg, demand_scaled_in_place=demand_scaled_in_place)
     for l in elec_loads:
@@ -1281,7 +1289,8 @@ def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) 
         period_of = pd.Series("ALL", index=snapshots)
         periods = ["ALL"]
     return {"snapshots": snapshots, "elec_buses": elec_buses, "demand": demand,
-            "period_of": period_of, "periods": periods}
+            "period_of": period_of, "periods": periods,
+            "off": [l for l in wired if l not in on], "all_off": bool(wired) and not elec_loads}
 
 
 class ReserveMarginError(ValueError):
@@ -1532,6 +1541,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     that, because the stash is solve-time truth and its lifetime is the
     solve's.
     """
+    from services.adequacy.demand import off_words, with_loads_off
     from services.adequacy.occurrence import basis_refusal, resolve_outage_params
 
     margin = _prm_margin(cfg)
@@ -1561,6 +1571,13 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                        demand_scaled_in_place=demand_scaled_in_place)
     if scope is None:
         return None
+    if scope["all_off"]:
+        if emit is not None:
+            emit(NO_LOAD_IN_SERVICE.format(
+                so="the reserve margin is skipped", names=off_words(scope["off"])))
+        return None
+    if scope["off"] and emit is not None:
+        emit(with_loads_off(None, scope["off"]))
     snapshots = scope["snapshots"]
     elec_buses = scope["elec_buses"]
     demand = scope["demand"]

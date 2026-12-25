@@ -4,6 +4,7 @@
 import ResultState from '../../components/ResultState'
 import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
 import { CORRECTED_REASON, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { assumedCases } from './assumedData'
 import { ReliabilityBullet } from '../hubDesign/cards/ResultsHeadline'
 import { loleCi } from '../hubDesign/cards/ResultsCard'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
@@ -25,7 +26,8 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
   return (
     <div data-testid="ram-summary" className="mb-2 flex flex-col gap-1">
       {lole != null ? (
-        <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale} />
+        <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale}
+          assumed={assumedCases(review?.summary?.assumed_ranges, review?.summary?.verdict)} />
       ) : running ? (
         <ResultState state="running" reason="The reliability study is running." />
       ) : (

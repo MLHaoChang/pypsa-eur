@@ -1619,3 +1619,33 @@ def test_an_outage_no_draw_holds_keeps_the_loop_from_saying_met(
     assert nearest["goal"]["held_by"] == ["connection"]
     assert body["status"] == "not_confident" and body["confident"] is False
     assert "too few outages of “connection”" in body["verdict"]
+
+
+def test_the_loop_says_from_start_to_end_that_it_uses_the_bad_case(client, install_network, monkeypatch):
+    from routers import results
+
+    started, publish = [], results._publish_study
+
+    def record_start(key, record, *a, **kw):
+        started.append(record["warning"])
+        return publish(key, record, *a, **kw)
+
+    monkeypatch.setattr(results, "_publish_study", record_start)
+    n = _network()
+    n.generators["outage_range"] = ""
+    n.generators.loc["firm", "outage_rate_value"] = float("nan")
+    n.generators.loc["firm", "outage_range"] = "own"
+    for col, v in (
+        ("failures_per_year_good", 1.0),
+        ("repair_hours_good", 5.0),
+        ("failures_per_year_bad", 4.0),
+        ("repair_hours_bad", 9.0),
+    ):
+        n.generators.loc["firm", col] = v
+    _install_stubs(monkeypatch, _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2))
+    _setup(client, install_network, n, reserve_margin=0.10)
+    _start(client, max_solves=2)
+    body = _poll(client)
+    said = "The bad case of the assumed failure data of “firm” is used throughout"
+    assert body["status"] == "met"
+    assert said in started[0] and said in body["warning"]

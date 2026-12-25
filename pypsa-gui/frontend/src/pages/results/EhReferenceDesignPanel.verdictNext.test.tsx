@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { resultsApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import {
+  CERTIFICATION_NEXT,
   certificationHeadline, EhReferenceDesignPanel, statusTone,
 } from './EhReferenceDesignPanel'
 
@@ -63,6 +64,18 @@ describe('certificationHeadline.next', () => {
     for (const held of [{}, { text: { a: 1 } }, 'x', 3]) {
       expect(certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
         rare_outages_held: held }))!.next).toBe(INCONCLUSIVE_NEXT)
+    }
+  })
+
+  it('assumed failure data → the study\'s own sentence, whatever the verdict', () => {
+    const said = { text: 'Reached even in the bad case.', figure: '8 h a year in the bad case', notes: [] }
+    expect(certificationHeadline(report({ verdict: 'pass', target_lole_h: 13, assumed_ranges: said }))!.next)
+      .toBe('Reached even in the bad case. Shortfall: 8 h a year in the bad case.')
+    expect(certificationHeadline(report({ verdict: 'fail', target_lole_h: 13,
+      assumed_ranges: { text: 'Not reached.', figure: '20 h a year even in the good case', notes: [] } }))!.next)
+      .toBe(`Not reached. Shortfall: 20 h a year even in the good case. ${CERTIFICATION_NEXT.fail}`)
+    for (const bad of [{}, 'x', { text: 3, figure: 'y', notes: [{ a: 1 }] }]) {
+      expect(certificationHeadline(report({ verdict: 'pass', target_lole_h: 13, assumed_ranges: bad }))!.next).toBeNull()
     }
   })
 
