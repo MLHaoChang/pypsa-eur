@@ -144,9 +144,7 @@ def _supply(n, inputs, hub, firm) -> list[_Unit]:
         sure = i not in together and not _fuel_limited(n, name)
         plant = u if getattr(u, "shares", ()) else None
         bus = _unit_bus(n, name, hub)
-        found.append(
-            _Unit(("unit", name), bus, float(u.q), mw, sure, True, plant)
-        )
+        found.append(_Unit(("unit", name), bus, float(u.q), mw, sure, True, plant))
     # Without outage data: netted off the load, at its hourly availability.
     names = [
         str(g) for g in must_take_generators(n) if n.generators.at[g, "bus"] in hub
