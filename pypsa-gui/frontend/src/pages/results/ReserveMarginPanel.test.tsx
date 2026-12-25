@@ -303,6 +303,11 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
         { ...row, n_peak_hours: 24, period: '2035' },
       ],
       imports_without_data: ['poc'],
+<<<<<<< HEAD
+=======
+      store_batteries: ['pack'],
+      warning: 'The margin can be too high.',
+>>>>>>> refs/tmp/3413
       judged_by_average: true,
     })
     renderPanel()
@@ -320,6 +325,8 @@ describe('ReserveMarginPanel — ★ the derating table is inspectable', () => {
     expect(text('rm-weather-note')).toContain('The number of peak hours changes this average.')
     expect(text('rm-weather-note')).not.toContain('prm_peak_hours')
     expect(text('rm-imports-without-data')).toBe('Counted as always available, because no outage data was entered: “poc”.')
+    expect(text('rm-store-batteries')).toBe('“pack” is a battery drawn as a store with its own charger and discharger, so the reserve margin '
+      + 'counts it as 0 MW, also with an automatic control. The margin reads only batteries drawn as a storage unit.')
     const flat = { n_peak_hours: 24, peak_mw: 50, firm_mw: 40 }
     const dark = { ...deciding, reaches_mw: 0, next: null, shut: [], hours_short: 24 }
     expect(decidingHourText({ ...flat, deciding: dark })).toBe(
