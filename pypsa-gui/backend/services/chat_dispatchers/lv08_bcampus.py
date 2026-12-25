@@ -95,6 +95,7 @@ def campus_start_milp(
     invest: bool | None = None,
     pcc_switchgear_by_operator: bool | None = None,
     pcc_tap_control: str | None = None,
+    cable_derating: float | None = None,
 ) -> dict:
     """`POST …/milp`: start the joint optimisation with these run settings
     (omitted ones take the route's defaults)."""
@@ -111,6 +112,7 @@ def campus_start_milp(
             ("invest", invest),
             ("pcc_switchgear_by_operator", pcc_switchgear_by_operator),
             ("pcc_tap_control", pcc_tap_control),
+            ("cable_derating", cable_derating),
         )
         if v is not None
     }
@@ -154,7 +156,15 @@ def campus_island_report(project_id: str, table: str | None = None) -> dict:
     tables = tables if isinstance(tables, list) else []
     available = [t["id"] for t in tables]
     if table is None:
-        return {**_b2b_fit(payload), "table_ids": available}
+        many = len(tables) > 2
+        # cut to two here: the fit works from the mean table, which the long ones raise
+        out = _b2b_fit({**payload, "tables": tables[:2]} if many else payload)
+        if many:
+            out["truncated"] = {
+                **out.get("truncated", {}),
+                "tables": {"total": len(tables), "shown": len(out["tables"])},
+            }
+        return {**out, "table_ids": available}
     if not isinstance(table, str) or table not in TABLE_IDS:
         raise HTTPException(
             status_code=422,

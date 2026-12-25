@@ -92,6 +92,7 @@ class RareOutage:
     place: tuple = ()
     counted: tuple = ()
     chain: object = dataclasses.field(default=None, compare=False, repr=False)
+    levels: tuple = ()  # of a plant: per period, how many of its units at once (0: not rare)
 
 
 def touch_probability(q: float, mttr_hours: float, steps: int, step_h=None) -> float:
@@ -269,18 +270,36 @@ def _chains(inputs, areas):
             )
 
 
-def _marked(chains, i: int) -> tuple:
+def _marked(chains, i: int, levels) -> tuple:
     from services.adequacy.mc import with_certain_outage
 
-    return tuple(with_certain_outage(c) if j == i else c for j, c in enumerate(chains))
+    return tuple(
+        with_certain_outage(c, levels) if j == i else c for j, c in enumerate(chains)
+    )
 
 
-def _touched(inputs, chain, k: int, repeats: int) -> float:
-    """The chance that a draw holds an outage of ``chain`` in period ``k`` or in ``repeats`` repeats before it."""
+def _touched(inputs, chain, k: int, repeats: int, level: int = 0) -> float:
+    """The chance that a draw holds an outage of ``chain`` in period ``k`` or in ``repeats`` repeats before it; of a
+    plant, one of ``level`` or more of its units at once."""
+    from services.adequacy.plant_chain import reach_probability
+
     _label, start, end = inputs.periods[k]
-    times = 1 + (repeats if repeated(inputs)[k] else 0)
+    repeats = repeats if repeated(inputs)[k] else 0
+    if level:
+        return reach_probability(chain, level, start, end, inputs.step_h, repeats)[0]
+    times = 1 + repeats
     step_h = None if inputs.step_h is None else np.tile(inputs.step_h[start:end], times)
     return touch_probability(chain.q, chain.mttr_hours, (end - start) * times, step_h)
+
+
+def _out_of_time(line: RareOutage, inputs, k: int) -> float:
+    """The share of period ``k`` that the outage of ``line`` lasts in the long run."""
+    from services.adequacy.plant_chain import reach_probability
+
+    if not line.levels:
+        return float(line.chain.q)
+    _label, start, end = inputs.periods[k]
+    return reach_probability(line.chain, line.levels[k], start, end, inputs.step_h)[1]
 
 
 def _in_run_up(line: RareOutage, inputs, plan) -> RareOutage:
@@ -288,8 +307,10 @@ def _in_run_up(line: RareOutage, inputs, plan) -> RareOutage:
     if plan is None:
         return dataclasses.replace(line, chance=line.counted)
     chance = tuple(
-        _touched(inputs, line.chain, k, plan.repeats) if p > 0.0 else 0.0
-        for k, p in enumerate(line.counted)
+        _touched(inputs, line.chain, k, plan.repeats, level) if p > 0.0 else 0.0
+        for k, (p, level) in enumerate(
+            zip(line.counted, line.levels or itertools.repeat(0))
+        )
     )
     return dataclasses.replace(line, chance=chance)
 
@@ -307,12 +328,14 @@ def _draws(n: int, rare, inputs, plan) -> int:
     return math.ceil(n * min(spread, max(1.0, HOURS_PER_YEAR / steps)))
 
 
-def _with_certain(inputs, areas, place: tuple) -> tuple:
-    """``(inputs, areas)`` with an outage of the chain at ``place`` in every draw."""
+def _with_certain(inputs, areas, place: tuple, levels: tuple = ()) -> tuple:
+    """``(inputs, areas)`` with an outage of the chain at ``place`` in every draw; of a plant,
+    of ``levels`` of its units at once."""
     where, *at = place
+    levels = levels or True
     if where in ("units", "common_cause"):
         return dataclasses.replace(
-            inputs, **{where: _marked(getattr(inputs, where), at[0])}
+            inputs, **{where: _marked(getattr(inputs, where), at[0], levels)}
         ), areas
     k, j = at
     if where == "pockets":
@@ -324,31 +347,61 @@ def _with_certain(inputs, areas, place: tuple) -> tuple:
     area = areas[k]
     if where == "grid":
         area = dataclasses.replace(
-            area, grid=dataclasses.replace(area.grid, units=_marked(area.grid.units, j))
+            area,
+            grid=dataclasses.replace(
+                area.grid, units=_marked(area.grid.units, j, levels)
+            ),
         )
     else:
-        area = dataclasses.replace(area, common_mode=_marked(area.common_mode, j))
+        area = dataclasses.replace(
+            area, common_mode=_marked(area.common_mode, j, levels)
+        )
     return inputs, tuple(area if i == k else a for i, a in enumerate(areas))
 
 
-def draw_chances(inputs, areas=()):
-    """Per period, the chance that one draw holds an outage of each thing in ``_chains`` in the counted hours."""
+def draw_chances(inputs, most: int, *, areas=(), least=DECIDE_DRAWN):
+    """Per period, the chance that one draw holds an outage of each thing in ``_chains`` in the counted hours. Of a
+    plant, the chance of the most units out at once that ``most`` draws hold ``least`` times: fewer are drawn more
+    often, and more have a line of their own (``rare_outages``); 0 where not even one unit is."""
+    from services.adequacy.plant_chain import units_built
+
     for _name, _kind, chain, _place, members in _chains(inputs, areas):
-        yield _period_chances(inputs, chain, members)
-
-
-def _period_chances(inputs, chain, members) -> list[float]:
-    out = []
-    for k, (_label, start, end) in enumerate(inputs.periods):
-        serves = not members or any(_serves(u, start, end) for u in members)
-        out.append(_touched(inputs, chain, k, 0) if serves else 0.0)
-    return out
+        plant, out = bool(getattr(chain, "shares", ())), []
+        for k, (_label, start, end) in enumerate(inputs.periods):
+            level = 0
+            if members and not any(_serves(u, start, end) for u in members):
+                out.append(0.0)
+                continue
+            if plant:
+                first = _first_rare(chain, most, start, end, inputs.step_h, least)[0]
+                level = first - 1 if first else units_built(chain, start)
+            out.append(_touched(inputs, chain, k, 0, level) if level or not plant else 0.0)
+        yield out
 
 
 def _all_certain(inputs, areas, rare) -> tuple:
     for line in rare:
-        inputs, areas = _with_certain(inputs, areas, line.place)
+        inputs, areas = _with_certain(inputs, areas, line.place, line.levels)
     return inputs, areas
+
+
+def _first_rare(
+    u, n: int, start: int, end: int, step_h, least=MIN_DRAWN
+) -> tuple[int, float]:
+    """``(j, chance)`` of a plant: the fewest units down at once that ``n`` draws hold fewer than ``least`` times.
+    More than j at once are part of it; fewer are drawn often enough."""
+    from services.adequacy.plant_chain import reach_probability, units_built
+
+    low, high = 1, units_built(u, start)
+    found = (0, 0.0)
+    while low <= high:
+        j = (low + high) // 2
+        chance = reach_probability(u, j, start, end, step_h)[0]
+        if n * chance < least:
+            found, high = (j, chance), j - 1
+        else:
+            low = j + 1
+    return found
 
 
 def rare_outages(
@@ -366,12 +419,26 @@ def rare_outages(
         q = float(chain.q)
         if q <= 0.0:
             continue
-        counted = [
-            p if 0.0 < n * p < least else 0.0
-            for p in _period_chances(inputs, chain, members)
-        ]
+        counted, levels = [], []
+        plant = bool(getattr(chain, "shares", ()))
+        for k, (_label, start, end) in enumerate(inputs.periods):
+            level = 0
+            if members and not any(_serves(u, start, end) for u in members):
+                p = 0.0
+            elif plant:
+                level, p = _first_rare(chain, n, start, end, inputs.step_h, least)
+            else:
+                p = _touched(inputs, chain, k, 0)
+            rare = 0.0 < n * p < least
+            counted.append(p if rare else 0.0)
+            levels.append(level if rare else 0)
         if any(counted):
             needed = math.ceil(least / min(p for p in counted if p > 0.0))
+            if plant:
+                fewest = min(x for x in levels if x)
+                name = str(name).removeprefix("link:")
+                if fewest > 1:
+                    name = f"{name}, {fewest} or more units at once"
             out.append(
                 RareOutage(
                     str(name),
@@ -383,6 +450,7 @@ def rare_outages(
                     place,
                     tuple(counted),
                     chain,
+                    tuple(levels) if plant else (),
                 )
             )
     if out and store:
@@ -395,8 +463,10 @@ def rare_outages(
 
     def bound(line):
         """At most every hour of a draw with an outage, without a store only the outage's own."""
-        q = float(line.chain.q)
-        per_hour = [p if store or p == 0.0 else q for p in line.chance]
+        per_hour = [
+            p if store or p == 0.0 else _out_of_time(line, inputs, k)
+            for k, p in enumerate(line.chance)
+        ]
         spans = [slice(a, b) for _label, a, b in inputs.periods]
         return dataclasses.replace(
             line,
@@ -713,7 +783,10 @@ def sharpened(
     for i in range(min(len(rare), runs_left)):
         if settled(rare):
             break
-        alone = simulated(*_with_certain(inputs, areas, rare[i].place), rare[i : i + 1])
+        alone = simulated(
+            *_with_certain(inputs, areas, rare[i].place, rare[i].levels),
+            rare[i : i + 1],
+        )
         if alone is None:
             break
         run_of_it, [line] = alone

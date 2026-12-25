@@ -19,6 +19,8 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.demand import with_loads_off
+from services.adequacy.island_config import project_island
+from services.adequacy.joint_ends import at_bad_ends, worse_end
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import _is_infeasible, snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
@@ -35,6 +37,7 @@ from services.adequacy.range_text import (
     sizing_note,
     without_data,
 )
+from services.network_lengths import active_project_dir
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -201,7 +204,7 @@ def start_coupling_loop(
 
     from services.adequacy.coupling import MAX_LOOP_SOLVES, run_coupling_loop
     from services.adequacy.lever_text import format_lever_value
-    from services.adequacy.grid_connection import battery_field
+    from services.adequacy.grid_connection import battery_field, plan_batteries_field
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
@@ -325,7 +328,8 @@ def start_coupling_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg)
+            island = project_island(active_project_dir())
+            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg, island=island)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
@@ -377,11 +381,13 @@ def start_coupling_loop(
 
     # ── the bindings (spec §3) ────────────────────────────────────────────
 
-    def _snapshot():
+    def _fleet():
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg)
+            return sampled_fleet(
+                n, keep_zero_capacity=True, cfg=base_cfg, island=island
+            )
 
     def _hash(mc_inputs) -> str:
         """sha256 over exactly what the MC reads — the sorted
@@ -405,7 +411,7 @@ def start_coupling_loop(
     plan_no_data: dict[float, dict | None] = {}
 
     def _note_missing(x: float) -> None:
-        storage = _snapshot().storage
+        storage = _fleet().storage
         with lock:
             plan_no_data[float(x)] = without_data(n, storage=storage)
 
@@ -474,25 +480,29 @@ def start_coupling_loop(
     eval_state: dict = {"floor": floor_h}
 
     def evaluate():
-        mc_inputs = _snapshot()
+        fleet = _fleet()
+        # The ends follow from the fleet, so its hash stands for both.
+        mc_inputs = at_bad_ends(fleet)
         # E4-27: every plan is drawn until it is decided, on the same random
         # numbers, so two plans share their draws up to the smaller count. A
         # stop raises: no plan is judged by the draws it left.
-        metrics = draw_plan(
-            lambda hub, _areas, **sampling: mc_adequacy(hub, **sampling),
-            mc_inputs, target, first=draws, seed=seed, stop_event=stop_event,
-            progress=on_drawing)  # fmt: skip
+        _, metrics = worse_end(
+            mc_inputs,
+            lambda fleet: draw_plan(
+                lambda hub, _areas, **sampling: mc_adequacy(hub, **sampling),
+                fleet, target, first=draws, seed=seed, stop_event=stop_event,
+                progress=on_drawing))  # fmt: skip
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:  # noqa: BLE001
             pass
-        return _hash(mc_inputs), metrics
+        return _hash(fleet), metrics
 
     def _plan_hash():
         """The duck-typed probe of spec v1.2 §1. The hash comes from the
         snapshot alone, so the controller can skip an MC on a plateau instead
         of running one and throwing the result away."""
-        return _hash(_snapshot())
+        return _hash(_fleet())
 
     evaluate.plan_hash = _plan_hash
 
@@ -835,6 +845,9 @@ def start_coupling_loop(
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields((res or {}).get("nearest"), (res or {}).get("final")),
+                **plan_batteries_field(
+                    record, (res or {}).get("nearest"), (res or {}).get("final")
+                ),
                 eps_star=eps_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],

@@ -84,7 +84,7 @@ class PlanDraws:
         # Everything that can fail: drawn often enough in every period at ``need`` draws, or never within the limit.
         # Per period, since an outage may matter in one of them only.
         pockets = _pocket_lines(inputs)
-        chances = [*ro.draw_chances(inputs, areas), *(p.chance for p in pockets)]
+        chances = [*ro.draw_chances(inputs, self.limit, areas=areas), *(p.chance for p in pockets)]
         self.need = max(
             (math.ceil(ro.DECIDE_DRAWN / p) for by_period in chances for p in by_period
              if p > 0.0 and ro.DECIDE_DRAWN / p <= self.limit), default=0)  # fmt: skip

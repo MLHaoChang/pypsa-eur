@@ -134,6 +134,7 @@ def lole_verdict(
             "settle_draws": None,
             "settle_reason": "the goal is met by only one of the two results, "
             "with and without the batteries' help",
+            "undecided_by_battery": True,
             "verdict": "not_confident",
         }
     if other_h is not None:

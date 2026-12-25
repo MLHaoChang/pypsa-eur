@@ -443,9 +443,9 @@ def test_the_compare_reads_a_corrected_study_out_of_date(monkeypatch, tmp_path):
         compare, "_saved_results_state", lambda _d: {"eh_study_record": rec}
     )
     monkeypatch.setattr(compare, "_inherited_marker_changed", lambda *_a: False)
-    assert compare._saved_study(tmp_path, {}).state == "out_of_date"
+    assert compare._saved_study(tmp_path, {}, pypsa.Network()).state == "out_of_date"
     rec[R.ENGINE_KEY] = R.ENGINE_REVISION
-    assert compare._saved_study(tmp_path, {}).state == "current"
+    assert compare._saved_study(tmp_path, {}, pypsa.Network()).state == "current"
 
 
 # ── The step note on every result that shows a Monte Carlo figure ──────────
@@ -515,19 +515,40 @@ def test_every_revision_has_its_rule(monkeypatch):
         2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
         5: ({"mc_lole_h": 1.0}, linked),
         7: ({"mc_lole_h": 1.0}, _battery_net()),
+        8: ({"mc_lole_h": 1.0}, _net(p_nom_mod=25.0)),
         9: ({"mc_lole_h": 1.0, "sections": fed}, _net()),
         10: ({"mc_lole_h": 1.0}, week),
         11: (passed("ALL"), _net()),
     }
     # 11 marks every "pass" and 9 every study with must-stay-on feeders, so 3, 4
-    # and 6 mark no study alone any more; 8 comes with another change.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 6, 8}
+    # and 6 mark no study alone any more.
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 6}
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for revision, (report, net) in marked_by.items():
         for made_with, old in ((revision - 1, True), (revision, False)):
             rec = _record(report=report, **{R.ENGINE_KEY: made_with})
             assert R.outdated(rec, net) is old, (revision, made_with)
+
+
+def test_only_a_plant_that_splits_marks_a_study(tmp_path):
+    """The size can come from the build step, the solver settings or the island settings (E4-56)."""
+    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 6})
+    assert not R.outdated(old, _net(p_nom_mod=100.0))
+    assert R.outdated(old, _net(p_nom_mod=50.0))
+    assert not R.outdated(old, _net(p_nom_mod=50.0, rate=0.0))
+    assert R.outdated(old, _net(p_nom_mod=500.0, p_nom_extendable=True))
+
+    def project(**sizes):
+        state = {"solver_config": types.SimpleNamespace(firm_power_unit_mw=sizes)}
+        return types.SimpleNamespace(solver_state=state, storage_dir=None)
+
+    assert R.outdated(old, _net(), project(g=25.0))
+    assert not R.outdated(old, _net(), project(g=100.0))
+    (tmp_path / "island_config.json").write_text("{")
+    assert R.outdated(
+        old, _net(), types.SimpleNamespace(solver_state={}, storage_dir=tmp_path)
+    )
 
 
 def test_a_staged_pass_names_the_rule_as_the_cause():
@@ -672,3 +693,22 @@ def test_the_battery_sentence_stands_beside_every_other_cause(monkeypatch, moved
         assert field["corrected_since_text"] == (
             f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}{said}"
         )
+
+
+def test_a_study_whose_table_took_plants_at_their_average_is_marked():
+    """More than eight plants with an hourly availability (E4-56)."""
+    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 7})
+    n = _net()
+    for i in range(9):
+        assert not R.outdated(old, n), i
+        n.add("Generator", f"farm{i}", bus=n.generators.bus.iloc[0], carrier="wind", p_nom=10.0,
+              outage_rate_value=0.05, outage_rate_basis="FOR", mttr_hours=50.0,
+              p_max_pu=[0.2 + 0.6 * (h % 2) for h in range(len(n.snapshots))])  # fmt: skip
+    assert R.outdated(old, n)
+    assert not R.outdated({**old, R.ENGINE_KEY: 8}, n)
+    # A fleet that cannot be read is in doubt, so it is marked; without a network at hand nothing shows that the study
+    # had no storage (revision 10).
+    assert R.outdated(old, None)
+    n = _net()
+    n.generators["outage_rate_value"] = 7.0
+    assert R._table_averaged(n)

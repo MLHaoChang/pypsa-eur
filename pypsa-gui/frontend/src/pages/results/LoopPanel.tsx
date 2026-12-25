@@ -13,6 +13,7 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { BatteryNote } from './BatteryNote'
 import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, ciRange, trim } from './McPanel'
@@ -421,7 +422,8 @@ export function LoopPanel() {
       >
         <Repeat size={11} /> Reliability-targeted planning loop {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} marksChanged={!!payload?.sites_marked?.length}
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.out_of_date_note}
+        marksChanged={!!payload?.sites_marked?.length}
         testId="loop-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
@@ -532,7 +534,7 @@ export function LoopPanel() {
                   data-testid="loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}
+                  {loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}{payload.one_unit?.text}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field
@@ -584,6 +586,7 @@ export function LoopPanel() {
                     : notHeldWord(payload)}
                 </span>}
               </div>
+              <BatteryNote batteries={payload.batteries} unit="h" />
               <SiteAssumedNote rows={payload.site_assumed} settled={payload.sites_marked} />
               {payload.status === 'not_confident' && !undecided && (
                 <p className="text-[10px] text-warn" data-testid="loop-not-confident-key">

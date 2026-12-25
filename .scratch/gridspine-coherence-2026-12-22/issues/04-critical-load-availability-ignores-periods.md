@@ -30,3 +30,32 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` o
 ## Comments
 
 **2026-12-22 · Owner answer, relayed by the coordinator.** STAGED-OUTAGE-1: the headline is the worst period, with every period listed.
+
+**2026-12-22 · GK A (67), plan verdict: GO, verbatim.**
+
+GK A (67): GO on "Staged availability" PR 1, with rulings A-C and conditions S1-S10. Record this verbatim under ## Comments in the issue file.
+
+RULINGS
+A: yes, your proposal. If any period that has critical load refuses the floor, no floor is handed on, and the RAM stage is skipped with a reason that names every refusing period. That follows GK A (53) on #2690: never done without its floor. The skipped record also lists the availability of each period, so the user sees more than a missing floor.
+B: yes. Each entry in `periods` carries that period's own single points of failure. It also carries that period's own `truncated` and `capped` flags, because a capped search never claims there are none.
+C: yes, in this same PR. On a staged network the all-periods diagram is marked in `assumptions`, and `system_metric` and `ram_exchange.constraints_out` refuse it by name. `feedback_template.ram()` calls `constraints_out` outside its try, so its change to the shared function must land in the same PR or that loop crashes. If the DC 32 session has not answered, you make that change and tell them.
+
+CONDITIONS
+S1 Connection dates. `template_rbd` counts the grid import at its full rating and never reads the energization schedule. The shipped eh_datacenter_staged has a 55 MW connection with only 15 MW energized in 2027. In a period view, an import's capacity is the smaller of its solved capacity and `energization.energized_mw_by_period` for that period. Test it with a period whose peak is above the energized MW. If this moves your 46.3 h/yr for 2027, report the new figure and why. Leave flat networks as they are and file the same gap there as a follow-up.
+S2 Vintages apply to every credited component, links and branches as well as generators, through the same `capacity_by_period` rule.
+S3 A flat network gets no new keys: `period` and `periods` appear only on a staged network. Pin the flat payloads of mix, RAM and FMECA against whole-dict literals recorded on master.
+S4 Worst period = lowest availability, and a tie goes to the earliest period. Each `periods` entry also has `eue_mwh_per_year`. A period without critical load is listed with its reason and never ranked.
+S5 Floor: the largest cover and the largest k are taken separately, because `with_ram_floor` reads the MW and `with_ram_k` reads k. The record names the period each came from.
+S6 Derates: a generator that serves only in periods with no diagram gets no derate, so planning would credit it at nameplate. Name it in the record, never leave it silent.
+S7 Old records. A RAM record, or a stored mix figure, written before this PR on a staged network holds the all-periods figure, and its network fingerprint still matches. It must not read as current. Show it as out of date with a plain reason. Test it with a stored old-form record.
+S8 Common-cause groups: a group with fewer than two members in service in a period is not applied in that period and is named; it never raises. The FMECA counts common cause and the mix figure does not, so their worst periods can differ. The payload says which basis it used.
+S9 The period view must be a real test, not the code against itself. Compare each period with a separately built single-period network, with a peak and an outage rate that differ per period. Mutants to kill: the wrong period's snapshots, the activity mask dropped for one component class, the best period instead of the worst, the refused period skipped, the schedule cap dropped.
+S10 In the PR body, a before/after table for all shipped staged templates and the modified case. If the diff passes about 1,500 lines, split it: engine, mix, RAM and DC 32 first, then FMECA and its readers.
+
+The PR needs a second pass, because it changes a headline figure. It needs no security review, unless a route's input or a file path changes.
+
+**2026-12-22 · Slice 1 is #3080; left for slice 2** (ruling B, S8, the FMECA part of S3, GK A2 (2) F1 on #3080).
+
+- [ ] The FMECA and the RBD panels still read `template_rbd(n)`. On a staged project they show the all-periods figure.
+- [ ] On a flat project with an inactive asset they still count that asset, while the mix and the RAM stage leave it out: 0.9945 against 0.8798 with `grid_supply` inactive on the flat data centre. On a flat network every availability figure must come from the same assets. Check that a stored common-cause group or maintenance window naming an inactive unit is still handled.
+- [ ] Test: the mix, RAM and FMECA figures of a flat network with one inactive unit are equal.

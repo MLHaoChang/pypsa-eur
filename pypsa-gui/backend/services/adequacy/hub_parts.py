@@ -15,7 +15,8 @@ fail out). A part is short in an hour when
   nothing back, the hub as one bus is short in that hour too, and the
   simulation has it.
 
-Every combination of outages of the units and Links involved is gone through,
+Every combination of outages of the units and Links involved is gone through
+(a plant of several units with each number of them out, E4-56),
 and each counts once, for the smallest part that is short, so nothing is added
 twice. Not counted are the parts the certification has already: a must-stay-on
 bus with a row of its own, and what such buses send back (``PocketSpec``).
@@ -42,6 +43,7 @@ from typing import NamedTuple
 import numpy as np
 
 from services.adequacy.critical_feeders import MAX_FEEDERS, Pocket
+from services.adequacy.plant_chain import same_units, states_at
 
 #: Groups of buses at most: 4,096 parts.
 MAX_GROUPS = 12
@@ -113,7 +115,8 @@ def _grids(n, zonal, hours: int) -> tuple[dict, dict]:
 
 
 class _Unit(NamedTuple):
-    """Something the simulation counts as supply, stores left out."""
+    """Something the simulation counts as supply, stores left out. ``plant``:
+    the unit of the simulation behind it when it stands for several (E4-56)."""
 
     key: tuple  # ("unit", name)
     bus: str | None
@@ -121,6 +124,7 @@ class _Unit(NamedTuple):
     mw: np.ndarray
     sure: bool  # carries an outage of any length
     drawn: bool  # among the simulation's units; else netted off the load
+    plant: object = None
 
 
 def _supply(n, inputs, hub, firm) -> list[_Unit]:
@@ -138,8 +142,10 @@ def _supply(n, inputs, hub, firm) -> list[_Unit]:
         if i in out_for:
             mw[np.asarray(out_for[i], dtype=bool)] = 0.0
         sure = i not in together and not _fuel_limited(n, name)
+        plant = u if getattr(u, "shares", ()) else None
+        bus = _unit_bus(n, name, hub)
         found.append(
-            _Unit(("unit", name), _unit_bus(n, name, hub), float(u.q), mw, sure, True)
+            _Unit(("unit", name), bus, float(u.q), mw, sure, True, plant)
         )
     # Without outage data: netted off the load, at its hourly availability.
     names = [
@@ -184,6 +190,8 @@ class _Hub:
         self.units: list[tuple] = []  # (key, group, MW)
         #: Per key what must be in service for it: itself, and its grid.
         self.needs: dict = {}
+        self.plants: dict = {}  # key: the plant of several units
+        self.periods = inputs.periods
         self.fleet = np.zeros(hours)
         self.residual = np.asarray(inputs.residual, dtype=float)
         behind, self.rate = _grids(n, zonal, hours)
@@ -203,6 +211,8 @@ class _Hub:
             if fails:
                 self.units.append((u.key, at, mw))
                 self.rate[u.key] = u.rate
+                if u.plant is not None:
+                    self.plants[u.key] = u.plant
                 self.needs[u.key] = needs
             else:
                 self.sure[at] += mw
@@ -223,6 +233,20 @@ class _Hub:
                 key = ("link", lk)
                 self.links.append((key, (a, b), into, net.lost(lk)))
                 self.rate[key], self.needs[key] = net.rate.get(lk, 1.0), (key,)
+
+    def states(self, key, step: int) -> tuple:
+        """``((part in service, chance), ...)`` of what can fail, at ``step``."""
+        if key in self.plants:
+            return states_at(self.plants[key], step)
+        return (1.0, 1.0 - self.rate[key]), (0.0, self.rate[key])
+
+    def bits(self, keys) -> float:
+        """Their combinations of outages, as so many things in service or out."""
+        return sum(
+            math.log2(len(self.plants[x].shares) + 1) if x in self.plants else 1.0
+            for x in keys
+            if self.rate[x] < 1.0
+        )
 
     def buses(self, part: int) -> list[str]:
         return sorted(b for i, g in enumerate(self.groups) if part >> i & 1 for b in g)
@@ -354,19 +378,31 @@ def _count(hub: _Hub, parts: list, rows: list[Pocket], fails: list) -> np.ndarra
     """Per part of ``[(part, snapshots it can be short in)]`` and snapshot its
     probability to be short, over every combination of outages of ``fails``;
     the first part that is counts."""
-    from services.adequacy.mc import SHORTFALL_TOL
-
-    risky = [x for x in fails if hub.rate[x] < 1.0]
-    n = len(risky)
-    # One row per combination; what is certain to be out stays 0.
-    on = np.zeros((1 << n, len(fails)))
-    chance = np.ones(1 << n)
-    for j, x in enumerate(risky):
-        in_service = (np.arange(1 << n) >> j & 1) == 0
-        on[:, fails.index(x)] = in_service
-        chance *= np.where(in_service, 1.0 - hub.rate[x], hub.rate[x])
     prob = np.zeros((len(parts), hub.hours))
     todo = np.flatnonzero(np.any([can for _, can in parts], axis=0))
+    for first, end in same_units(hub.plants.values(), hub.periods):
+        hours = todo[(todo >= first) & (todo < end)]
+        if len(hours):
+            _count_between(hub, parts, rows, fails, first, hours, prob)
+    return prob
+
+
+def _count_between(hub, parts, rows, fails, first: int, todo, prob) -> None:
+    """``_count`` in the snapshots ``todo``, with the units that stand at ``first``."""
+    from services.adequacy.mc import SHORTFALL_TOL
+
+    risky = [(x, hub.states(x, first)) for x in fails if hub.rate[x] < 1.0]
+    size = math.prod(len(states) for _, states in risky)
+    # One row per combination, the part in service of each; what is certain to
+    # be out stays 0.
+    on = np.zeros((size, len(fails)))
+    chance, each = np.ones(size), 1
+    for x, states in risky:
+        parts_up, chances = (np.array(v) for v in zip(*states))
+        which = np.arange(size) // each % len(states)
+        on[:, fails.index(x)] = parts_up[which]
+        chance *= chances[which]
+        each *= len(states)
     for start in range(0, len(todo), BLOCK):
         sl = todo[start : start + BLOCK]
         working = _working(hub.needs, fails, on, sl)
@@ -379,7 +415,6 @@ def _count(hub: _Hub, parts: list, rows: list[Pocket], fails: list) -> np.ndarra
                 short = part.short(working, hub.residual, sl) & ~seen
                 prob[i, sl] = chance @ short
                 seen |= short
-    return prob
 
 
 def short_parts(
@@ -415,9 +450,6 @@ def parts_of(hub: _Hub, net, pockets: list[Pocket]) -> tuple:
     everything = (1 << len(hub.groups)) - 1
     parts, names, cells = [], set(), 0
 
-    def risky(keys) -> int:
-        return sum(hub.rate[x] < 1.0 for x in keys)
-
     for mask in sorted(range(1, everything), key=lambda m: (m.bit_count(), m)):
         if hub.pieces(mask) != [mask] or any(
             mask & ~whole == 0 and mask & crit for whole, crit in counted.items()
@@ -452,13 +484,13 @@ def parts_of(hub: _Hub, net, pockets: list[Pocket]) -> tuple:
             parts.append((part, can))
             names |= set(fails)
             cells += int(can.sum())
-            if risky(names) > MAX_FEEDERS:
+            if hub.bits(names) > MAX_FEEDERS:
                 return [], (
                     f"more than {MAX_FEEDERS} units and Links inside the hub can fail "
                     "and matter here, too many to go through every combination of "
                     "outages. Fewer of them would settle it"
                 )
-            if cells * 2 ** risky(names) > MAX_CELLS:
+            if cells * 2.0 ** hub.bits(names) > MAX_CELLS:
                 return [], (
                     "too many parts of the hub can be short to go through every "
                     "combination of outages. Fewer Links between its buses would "
@@ -482,7 +514,7 @@ def parts_of(hub: _Hub, net, pockets: list[Pocket]) -> tuple:
             for f, mw in p.feeder_mw.items()
             if mw.any() and hub.rate["link", f] > 0.0
         }
-        if not p.sampled and p.feeder_mw and risky(names | own) <= MAX_FEEDERS:
+        if not p.sampled and p.feeder_mw and hub.bits(names | own) <= MAX_FEEDERS:
             rows.append(p)
             names |= own
     prob = _count(hub, parts, rows, sorted(names))

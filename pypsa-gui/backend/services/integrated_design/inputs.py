@@ -75,6 +75,11 @@ RULE_MODULES = (
             "lole_verdict",
             "occurrence",
             "rare_outages",
+            "plant_chain",
+            "joint_unit_failures",
+            "joint_ends",
+            "unit_sizes",
+            "one_unit",
             "hub_parts",
             "run_up",
             "joint_outages",
@@ -118,6 +123,7 @@ RULE_HELPERS = {
     "services.solver.envelope_floors": ("_flagged",),
     "services.solver.process_uc": ("_fallback_truthy",),
     "services.solver.split_storage": ("_tagged",),
+    "services.vintage_service": ("get_all_bounds",),
 }
 
 
