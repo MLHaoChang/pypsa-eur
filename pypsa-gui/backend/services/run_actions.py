@@ -2150,10 +2150,10 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
-    if isinstance(summary, dict) and summary.get("running_rule") != ce.RUNNING_RULE:
+    if isinstance(summary, dict) and (changed := ce.rule_changed(summary)):
         return {
             "state": "old_rule",
-            "reason": "the campus run judged the frequency under an earlier rule for which gensets count. "
+            "reason": f"the campus run judged the frequency under an earlier rule for {changed}. "
             "Run the campus study again",
         }
     try:
@@ -2165,6 +2165,7 @@ def mg_frequency(project, task, revision) -> dict:
         tie_open = sorted(
             {(int(p), int(h)) for p, h in summary.get(MG_FREQUENCY_TIE_OPEN, [])}
         )
+        unchecked = {(int(p), int(h)) for p, h in summary["not_checked_hours"]}
         # The limits with two values, one in the island settings and one in the campus file.
         two_values = [
             str(text).removeprefix("not judged: ")
@@ -2182,6 +2183,20 @@ def mg_frequency(project, task, revision) -> dict:
         return {
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
+        }
+    if unchecked - set(hours):
+        n, bad = len(unchecked - set(hours)), len(hours)
+        known = (
+            f"{bad} island hour{' fails' if bad == 1 else 's fail'} the frequency check, and {n} more"
+            if bad
+            else f"no island hour is known to fail the frequency check, but {n}"
+        )
+        return {
+            "state": "not_checked",
+            "reason": f"{known} could not be judged to the end: an event had not settled after {ce.EVENT_T_MAX:g} s, the stored "
+            "energy of a UPS or a battery is not known, or how long a battery has to last is not known or is more than "
+            f"{ce.EVENT_T_MAX:g} s. The report's table of events names the reason"
+            + (f". Not judged: {'; '.join(two_values)}" if two_values else ""),
         }
     out = {
         "hours": hours,

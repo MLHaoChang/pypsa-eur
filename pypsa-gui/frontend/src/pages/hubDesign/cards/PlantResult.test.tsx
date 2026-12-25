@@ -217,6 +217,29 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.getByTestId('hub-plant-npv').textContent).toMatch(/€\s*29\s*m/)
   })
 
+  it('a cost in another currency is warned about under the figures it changes (MONEY-YEAR-2)', async () => {
+    const said = '“Wind farm” has its cost in GBP, but this case is in EUR.'
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, sections: { project: { status: 'ok', payload: {
+      currency: 'EUR', money_conversion: { warning: said, converted: [], kept: [{ asset: 'w', item: 'investment', text: 'W' }] } } } } } as never)
+    mount()
+    const warning = await screen.findByTestId('hub-plant-npv-warning')
+    expect(warning.textContent).toBe(said)
+    expect(warning.className).toContain('text-warn')
+    expect(screen.getByTestId('hub-plant-npv').compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(warning.compareDocumentPosition(screen.getByTestId('hub-plant-ic-source')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('no such warning on a case that is out of date: its figures are not shown', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(
+      { ...IC_DONE, report: { present: true, stale: true, changed: ['finance'], verdict: { state: 'stale', broken: [] } } } as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, sections: { project: { status: 'ok', payload: {
+      currency: 'EUR', money_conversion: { warning: 'w', converted: [], kept: [{ asset: 'w', item: 'investment', text: 'W' }] } } } } } as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('stale'))
+    expect(screen.queryByTestId('hub-plant-npv-warning')).toBeNull()
+  })
+
   it('no equity NPV beside a pre-tax project NPV (no tax pack): never two tax bases side by side', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, npv_at_wacc: null,
@@ -398,6 +421,20 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.getByTestId('hub-plant-equity-npv').textContent).toContain(signedMoney(-11_189_722, 'report currency'))
     expect(screen.getByTestId('hub-plant-npv').textContent).not.toContain('€')
     expect(screen.getByTestId('hub-plant-equity-npv').textContent).not.toContain('€')
+  })
+
+  it('a refused case: the checklist says what to enter, the figures do not repeat it', async () => {
+    const said = 'Currency year: enter 2030 or earlier. 2031 is after the case\'s base year, 2030.'
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue({ ...IC_DONE, status: 'refused',
+      error_code: 'money_year_after_base_year:2031:2030', error: said } as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ created_at: 1, npv_at_wacc: null, sections: { project: {
+      status: 'not_established', note: `refused:money_year_after_base_year:2031:2030 (${said})`, payload: {} } } } as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('ic-needs').textContent).toContain(said))
+    for (const id of ['hub-plant-npv', 'hub-plant-irr']) {
+      expect(screen.getByTestId(id).getAttribute('data-state')).toBe('unavailable')
+      expect(screen.getByTestId(id).textContent).not.toMatch(/refused|Currency year/)
+    }
   })
 
   it('a refusal before the case can run comes back as its needs, at once (GK B3 P5)', async () => {

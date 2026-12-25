@@ -194,7 +194,7 @@ it('a table-sourced row names its file, sheet and cell, and a cost its money bas
     edit_card: { ...card, tool: 'apply_equipment_mapping', rows: [sourced] } } })
   render(<ConfirmationCard />)
   expect(screen.getByTestId('chat-edit-source').textContent).toBe('lines.csv \u203a B3 (400 MVA)')
-  expect(screen.getByTestId('chat-edit-money').textContent).toBe('EUR, 2025 money, not adjusted for inflation')
+  expect(screen.getByTestId('chat-edit-money').textContent).toBe('EUR, 2025 money, copied as stated')
 })
 
 it('a PDF-sourced row names its file, page and quote, a long quote clipped with the full text in the tooltip', () => {

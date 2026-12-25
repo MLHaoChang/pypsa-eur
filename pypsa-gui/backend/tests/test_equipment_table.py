@@ -277,7 +277,12 @@ def test_et10_cost_columns_state_their_money_and_a_different_base_year_needs_con
                money={"currency": "EUR", "money_year": 2020}, base_year=2025,
                fields=__import__("harness.edit_card", fromlist=["x"])._fields("StorageUnit"))
     assert p["missing"] == ["money_year"]
-    assert "2020 EUR price data, read as 2025 money: not adjusted for inflation." in p["needs"][0]["text"]
+    assert ("2020 EUR price data. The sizing reads it as 2025 money, not adjusted for inflation. The investment "
+            "case converts it if its “Currency year” is set.") in p["needs"][0]["text"]
+    # A cost the case does not convert, alone or beside one it does: no such promise.
+    for fields in (["marginal_cost"], ["marginal_cost", "overnight_cost"], []):
+        assert T.money_needs({2020: "EUR"}, 2025, fields=fields)[0][0]["disclosure"] == (
+            "2020 EUR price data, read as 2025 money: not adjusted for inflation.")
     with pytest.raises(HTTPException) as exc:
         T.require_confirmed(p)
     assert exc.value.detail["error_kind"] == "table_confirmation_needed"

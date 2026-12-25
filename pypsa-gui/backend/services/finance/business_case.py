@@ -75,6 +75,7 @@ from services.finance.irr_note import early_income_irr
 from services.finance.irr_note import note as irr_note
 from services.finance.irr_note import notes as irr_notes
 from services.finance.metrics import npv
+from services.finance.money_year import in_money_of
 from services.finance.report import _fallback_hash
 from services.finance.timeline import Timeline, build_timeline
 
@@ -232,6 +233,18 @@ def _volume_line(ln: LineItem, at: str = "volume_class") -> bool:
     raise VolumeFactorUnclassified(f"linked:{kind}")
 
 
+def _scaled_line(ln: TemplateLine, f: float) -> TemplateLine:
+    """The line × `f` in all its parts; not established when one overflows."""
+    out = ln.scaled(f)
+    parts = [
+        out.amount,
+        out.price_qty_mwh,
+        *(v for _y, v in out.amount_by_year),
+        *(b.amount for b in out.battery),
+    ]
+    return out if all(v is None or math.isfinite(v) for v in parts) else ln.scaled(None)
+
+
 def _ic_scaled(ln: TemplateLine, f: float) -> TemplateLine:
     """An IC row in a year whose volume factor is `f` < 1 (ruling 6)."""
     cls = STREAM_VOLUME_CLASS.get(ln.stream, "undetermined")
@@ -239,15 +252,10 @@ def _ic_scaled(ln: TemplateLine, f: float) -> TemplateLine:
         return ln
     q = ln.price_qty_mwh
     if cls == "scale":
-        # A difference line's quantity is scaled with it, so both legs move together.
-        return dataclasses.replace(
-            ln,
-            amount=_finite(ln.amount * f),
-            price_qty_mwh=None if q is None else _finite(q * f),
-        )
+        return _scaled_line(ln, f)
     # A zero row passes; a difference line nets to zero only in its money year, so its
     # quantity must be zero too.
-    if ln.amount == 0.0 and not q:
+    if ln.inert and not q:
         return ln
     raise VolumeFactorUnclassified(ln.stream)
 
@@ -320,12 +328,13 @@ def _refuse_clashes(ic: FinanceCase, inputs: BusinessCaseInputs, outputs: dict) 
     whose output the IC ledger already prices is `double_count` (G2, C4)."""
     keys = {ln.key for t in ic.templates for ln in t.lines}
     assets = {a.name for a in ic.assets}
-    # A difference line (a CfD, a financial PPA) prices its volume even when it nets to 0.
+    # A difference line (a CfD, a financial PPA) prices its volume even when it nets to 0, and so
+    # does a line with its own yearly amounts.
     valued = {
         ln.stream
         for t in ic.templates
         for ln in t.lines
-        if ln.amount != 0.0 or ln.price_qty_mwh is not None
+        if ln.amount != 0.0 or ln.price_qty_mwh is not None or ln.amount_by_year
     }
     for i, ln in enumerate(inputs.lines):
         if ln.name in keys or (ln.kind == "capex" and ln.name in assets):
@@ -488,12 +497,12 @@ def _drops(
 def _dropped(ln: TemplateLine, f: float | None) -> TemplateLine | None:
     """`ln` less the dropped share `f`: gone at 1, not established at None."""
     if f is None:
-        return dataclasses.replace(ln, amount=None)
+        return ln.scaled(None)
     if f >= 1.0:
         return None
     if ln.amount is None:
         return ln
-    return dataclasses.replace(ln, amount=_finite(ln.amount * (1.0 - f)))
+    return _scaled_line(ln, 1.0 - f)
 
 
 def _locked(ic: FinanceCase, tl: Timeline, drops: dict) -> tuple[LockedRow, ...]:
@@ -525,11 +534,7 @@ def _depreciation_class(ln: LineItem) -> str:
 def _to_base(v: float | None, money_year: int, base: int, r_capex: float | None):
     """Capex in another money year, in base-year money at the capex rate (GK B Q1). A
     missing rate is not established, never 0 %."""
-    if v is None or money_year == base:
-        return v
-    if r_capex is None:
-        return None
-    return v * (1.0 + r_capex) ** (base - money_year)
+    return in_money_of(v, money_year, base, r_capex)
 
 
 def _operating_line(

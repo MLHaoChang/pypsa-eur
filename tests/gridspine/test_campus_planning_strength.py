@@ -244,9 +244,9 @@ def test_a_poc_below_1_kv_carries_c_min_and_says_so():
     spec["campus"]["units"]["PVL"] = _ibr("pv", "LV", 1.0)
     per_poc = _strength(spec)[0]
     lv, mv2 = _at(per_poc, "LV"), _at(per_poc, "MV2")
-    # a near-ideal transformer (1 % on 1000 MVA): the LV fault level is c_min = 0.95 over MV2's impedance
+    # a near-ideal transformer (1 % on 1000 MVA): the LV fault level is c_min = 0.90 over MV2's impedance
     z_tl = 0.01 / 1000.0 * 0.95 * 1.1 / (1 + 0.6 * 0.01)
-    assert lv["sk_intact_mva"] == pytest.approx(0.95 / (1 / SK_MV2 + z_tl), rel=5e-4)
+    assert lv["sk_intact_mva"] == pytest.approx(0.90 / (1 / SK_MV2 + z_tl), rel=5e-4)
     assert str(lv["note"]).count(LV_C_NOTE) == 1
     assert LV_C_NOTE not in str(mv2["note"])
 
@@ -390,6 +390,9 @@ def test_the_run_writes_both_csvs_and_islanding_is_never_skipped(sized):
     table = pd.read_csv(sized / PLANNING_CSV)
     # the hub imports in every hour, so its second hour is the least import, not an export
     assert set(table["hour_kind"]) == {"max_import", "min_import"}
+    n = len(table[["period", "hour"]].drop_duplicates())
+    hours = len(pd.read_csv(sized / "campus_pcc.csv"))
+    assert f"Judged at the chosen hours only, {n} of {hours}." in planning["notes"]
     trafo = table[table["contingency_id"] == "GRID-MV-1"]
     assert len(trafo) and (trafo["verdict"] == "fail").all() and trafo["islanded"].all()
     assert planning["verdict"] == "fail" and planning["failures"] == len(trafo)
@@ -646,7 +649,7 @@ def test_a_period_with_no_converged_hour_fails(sized):
     assert out["verdict"] == "fail" and out["not_converged"] == ["period 2040"]
 
 
-def test_a_poc_at_exactly_1_kv_carries_no_c_min():
+def test_a_poc_at_exactly_1_kv_is_low_voltage_and_says_so():
     spec = _spec(caps=())
     spec["campus"]["buses"]["LV"] = {"vn_kv": 1.0}
     spec["campus"]["transformers"]["TL"] = _trafo(
@@ -654,10 +657,10 @@ def test_a_poc_at_exactly_1_kv_carries_no_c_min():
     )
     spec["campus"]["units"]["PVL"] = _ibr("pv", "LV", 1.0)
     lv = _at(_strength(spec)[0], "LV")
-    # pandapower applies c_min = 0.95 strictly below 1 kV only
+    # E2-08: 1 kV is low voltage in every study, so c_min = 0.90 there
     z_tl = 0.01 / 1000.0 * 0.95 * 1.1 / (1 + 0.6 * 0.01)
-    assert lv["sk_intact_mva"] == pytest.approx(1 / (1 / SK_MV2 + z_tl), rel=5e-4)
-    assert LV_C_NOTE not in str(lv["note"])
+    assert lv["sk_intact_mva"] == pytest.approx(0.90 / (1 / SK_MV2 + z_tl), rel=5e-4)
+    assert str(lv["note"]).count(LV_C_NOTE) == 1
 
 
 def test_source_tags_come_from_the_spec():

@@ -432,22 +432,26 @@ def plan(n, table: dict, component_class: str, name_column: str, columns: dict, 
     for p in plans.values():
         if p["money_year"] is not None:
             years.setdefault(p["money_year"], p["currency"])
-    needs, notes = money_needs(years, base_year)
+    needs, notes = money_needs(years, base_year, fields=[c["field"] for c in cells if c["money_year"] is not None])
     return {"component_class": component_class, "source": src, "name_column": name_column,
             "targets": targets, "cells": cells, "unmapped": unmapped, "needs": needs,
             "missing": [x["confirmation"] for x in needs if x["confirmation"] not in set(confirm or ())],
             "notes": notes}
 
 
-def money_needs(years: dict[int, str], base_year: int | None, *, said: str = "the table states") -> tuple[list, list]:
+def money_needs(years: dict[int, str], base_year: int | None, *, fields=(),
+                said: str = "the table states") -> tuple[list, list]:
     """The `money_year` confirmations and notes for the money years (year → currency) a
-    plan's costs are in: a year other than the investment case's base year needs one."""
+    plan's costs are in: a year other than the investment case's base year needs one.
+    `fields`: the money fields the plan writes; the sentence says that the case converts
+    them only when it converts them all."""
     from services.library import reference_apply as R
 
     needs = []
+    converts = bool(fields) and set(fields) <= set(R.COST_FIELDS)
     for year in sorted(years):
         if base_year is not None and base_year != year:
-            text = R.money_disclosure(year, years[year], base_year)
+            text = R.money_disclosure(year, years[year], base_year, case_converts=converts)
             needs.append({"confirmation": "money_year", "reference_year": year, "read_as_year": base_year,
                           "disclosure": text, "text": f"{text} Compared with the investment case's base year "
                           f"({base_year}). Unconfirmed, nothing is applied."})

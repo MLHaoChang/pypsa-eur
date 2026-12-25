@@ -12,7 +12,7 @@ import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/gr
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
-import { headlines, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
+import { headlines, moneyConversion, payloadOf, reportCurrency, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
 import { FROM_EARLIER_SOLVE } from './flow'
@@ -47,6 +47,8 @@ export interface ChapterTile {
   state: ResultStateKind
   reason?: string
   open: ChapterOpen
+  /** A caveat that stands beside the figure, in the warning colour (a cost counted in the wrong currency). */
+  warning?: string
   /** The operation tile's control line (GFM-b): the grid-forming settings, and
    *  the re-solve an applied recommendation needs (owner decision 2026-10-15). */
   control?: { text: string; state: ResultStateKind; resolve?: boolean }
@@ -160,7 +162,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   const blocker = blockerOf(null, study)
   if (blocker) {
     const reason = blocker.kind === 'needs'
-      ? `${NEEDS_LEAD} ${blocker.needs.map(n => NEED_TEXT[n].item.charAt(0).toLowerCase() + NEED_TEXT[n].item.slice(1)).join('; ')}.`
+      ? blocker.detail ?? `${NEEDS_LEAD} ${blocker.needs.map(n => NEED_TEXT[n].item.charAt(0).toLowerCase() + NEED_TEXT[n].item.slice(1)).join('; ')}.`
       : couldNotFinish('guided', blocker.kind === 'unknown' ? blocker.detail : null, blocker.kind === 'unknown' && !!blocker.internal)
     return { lead, label, value: '', state: 'unavailable', reason, open }
   }
@@ -184,6 +186,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
     value: signedMoney(figure, currency), state: stale ? 'stale' : 'ready', open,
     basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity, currency)}` : npvBasis,
     reason: stale ? 'The inputs or the app’s calculation changed since the case ran.' : undefined,
+    warning: moneyConversion(report)?.warning ?? undefined,
   }
 }
 

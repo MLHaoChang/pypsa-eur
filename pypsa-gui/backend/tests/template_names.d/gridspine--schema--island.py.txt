@@ -14,6 +14,6 @@ raise ContractError(f"{where}.{name}.it_load names {short(bad)}, which are not l
 if "ups_bridged" in req["scenarios"]:
 _UPS_GOVERNED = frozenset({"walk_in_s", "f_window_hz", "transfers_on_islanding"})
 governed = _UPS_GOVERNED if kind == "ups" else _CONVERTER_GOVERNED
-"headroom_up_mw", "headroom_down_mw", "p_ups_it_mw")
+"headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", *ISLAND_ENERGY_COLUMNS)
 ups = [not _empty(v) for v in out["p_ups_it_mw"].tolist()]
 _numbers(out, "p_ups_it_mw", where, required=lambda i: False)

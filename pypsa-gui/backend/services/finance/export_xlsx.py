@@ -30,6 +30,7 @@ from models.finance import (
     IC_EXPORT_KEYS, IC_REPORT_SECTIONS, InvestmentCaseReport, export_investment_case,
 )
 from services.finance import irr_note
+from services.finance import money_text as T
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.debt import CFADS_DEFINITION
 from services.finance.tax_layers import write_off_words
@@ -157,6 +158,22 @@ def _currency_year(payload: dict) -> Any:
     return "not stated" if v is None else v
 
 
+def _money_conversion_rows(block: dict | None) -> list[list[Any]]:
+    """The costs recorded in another money year or currency (MONEY-YEAR-2, -3), one row each, in
+    `money_text`'s words."""
+    if not block:
+        return []
+
+    out: list[list[Any]] = []
+    warning = T.other_currency(block, every=True)
+    if warning:
+        out.append(["Warning: currency", warning])
+    if block["converted"]:
+        out.append([T.title(block), T.lead(block)])
+        out += [["Converted cost (assumed)", T.converted(c, block["to_year"])] for c in block["converted"]]
+    return out + [["Cost used as recorded", T.kept(c, block["to_year"])] for c in block["kept"]]
+
+
 def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) -> bytes:
     from openpyxl import Workbook
 
@@ -193,6 +210,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
         rows.append(["Extra asset", f"{e.get('name')}: {e.get('kind')}, {e.get('quantity')} "
                      f"{e.get('basis')}, overnight {e.get('overnight_cost')}, built "
                      f"{e.get('build_year')}, source {e.get('source')} ({e.get('source_hash')})"])
+    rows += _money_conversion_rows(project_payload.get("money_conversion"))
     for jur, h in sorted(report.packs.items()):
         rows.append([f"Pack {jur}", h])
     for name in IC_REPORT_SECTIONS:

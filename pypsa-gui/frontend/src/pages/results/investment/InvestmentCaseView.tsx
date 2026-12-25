@@ -5,7 +5,7 @@
 // the debt schedule with DSCR, the tax by layer, the completeness
 // chips — the stale marker, and the xlsx export. A figure the report does not
 // establish is shown as "not established", never as 0 or a blank (ADR-0001).
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { financeApi } from '../../../api/finance'
 import type { InvestmentCaseReportPayload, ShortLivedCells } from '../../../api/types'
@@ -19,7 +19,7 @@ import {
   AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
-  uncheckableReason, waccGate, campusEquipment, campusRefusal, unmetNeedsLink,
+  uncheckableReason, waccGate, campusEquipment, moneyConversion, campusRefusal, unmetNeedsLink,
   type CampusLink,
   type GateState, type Table,
 } from './financeModel'
@@ -30,6 +30,7 @@ import { PartyNpvBlock } from './PartyNpv'
 import { PartyViewBlock } from './PartyView'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
+import { AssumedChip } from '../../../components/AssumedChip'
 import { openPanel } from '../openPanel'
 import { CellLifeNote } from './cellLife'
 import { openFinanceInputs, openInflationRate } from '../../../layout/flowNavigation'
@@ -249,6 +250,70 @@ function CampusLinkButton({ link }: { link: CampusLink }) {
   )
 }
 
+/** Rows of a list before it folds behind "(N more) Show all". */
+const MONEY_ROWS = 5
+
+/** `rows` folded after `MONEY_ROWS`, and the button that shows the rest (null when nothing is hidden). */
+function useFold<T>(rows: T[], what: string): [T[], ReactNode] {
+  const [all, setAll] = useState(false)
+  if (all || rows.length <= MONEY_ROWS) return [rows, null]
+  return [rows.slice(0, MONEY_ROWS), (
+    <button type="button" aria-label={`(${rows.length - MONEY_ROWS} more) Show all ${what}`} className="text-link underline"
+            onClick={() => setAll(true)}>({rows.length - MONEY_ROWS} more) Show all</button>
+  )]
+}
+
+/** The costs recorded in another year's money (MONEY-YEAR-2, -3): what the case
+ *  converted, and what it used as recorded, with the reason. */
+function MoneyConversionBlock({ report }: { report: InvestmentCaseReportPayload }) {
+  const m = moneyConversion(report)
+  const project = useUIStore(s => s.currentProject)
+  // A template's escalation nobody changed is the default's, not the user's.
+  const finance = useQuery({ queryKey: nk(project, 'simulation', 'finance'), queryFn: () => financeApi.getFinance(),
+                             enabled: !!m?.lead })
+  const [converted, moreConverted] = useFold(m?.converted ?? [], 'converted costs')
+  const [kept, moreKept] = useFold(m?.kept ?? [], 'costs used as recorded')
+  if (!m) return null
+  const lead = finance.data?.assumed?.escalation?.current ? m.leadDefaultRate ?? m.lead : m.lead
+  return (
+    <section className="space-y-1" data-testid="ic-money-conversion">
+      <h3 className="text-[11px] font-semibold">{m.title}</h3>
+      {lead && <p data-testid="ic-money-lead">{lead}</p>}
+      {converted.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="text-[11px] w-full" data-testid="ic-money-converted">
+            <thead><tr>
+              <th scope="col" className="text-left">Asset</th>
+              <th scope="col" className="text-left">Cost</th>
+              <th scope="col" className="text-right">Recorded</th>
+              <th scope="col" className="text-left pl-3">Money year</th>
+              <th scope="col" className="text-right">In {m.to}</th>
+            </tr></thead>
+            <tbody>{converted.map(c => (
+              <tr key={c.id}>
+                <td className="text-left">{c.name}</td>
+                <td className="text-left">{c.item}</td>
+                <td className="text-right font-mono whitespace-nowrap">{c.amount}</td>
+                <td className="text-left pl-3">{c.year}
+                  {c.yearAssumed && <>, taken from its investment cost <AssumedChip bare /></>}</td>
+                <td className="text-right font-mono whitespace-nowrap">{c.converted}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {moreConverted}
+        </div>
+      )}
+      {kept.length > 0 && (
+        <div data-testid="ic-money-kept">
+          {m.converted.length > 0 && <p>Used as recorded:</p>}
+          <ul className="list-disc pl-4">{kept.map(t => <li key={t}>{t}</li>)}</ul>
+          {moreKept}
+        </div>
+      )}
+    </section>
+  )
+}
+
 /** The campus equipment the case took as owner capex (campus-IC 02), which
  *  campus result it came from, and the needs that study could not meet (05).
  *  The costs are the report's own, in its money year; no total and no
@@ -425,11 +490,15 @@ function Report({ report, sensitivities, cells }:
         <p className={basisStatement(report) ? '' : 'text-muted'} data-testid="ic-basis">
           Price basis: {basisStatement(report) ?? 'not stated'}</p>
         <Headlines report={report} />
+        {moneyConversion(report)?.warning && (
+          <p role="note" className="text-warn" data-testid="ic-currency-warning">{moneyConversion(report)?.warning}</p>
+        )}
         <CellLifeNote cells={cells} />
       </section>
       <SensitivitiesSection blocked={sensitivities} />
       <Counterfactual report={report} />
       <CampusEquipmentBlock report={report} />
+      <MoneyConversionBlock report={report} />
       <Cashflows report={report} />
       {/* Commercial & finance owns the revenue and capture tables (W4a; #515). */}
       <ScopeGate card="commercial" testId="ic-revenue-scope">
@@ -442,7 +511,7 @@ function Report({ report, sensitivities, cells }:
         <summary className="text-[11px]">More from the project section</summary>
         <SectionBlock report={report} name="project" title="Project" testId="ic-project"
                       omit={new Set([...HEADLINE_KEYS, 'flags', 'counterfactual_statement', 'revenue_streams',
-                                     'extra_assets', 'campus_study',
+                                     'extra_assets', 'campus_study', 'money_conversion',
                                      // DC chain 44: its Guided and Expert surfaces come with the study chain's views.
                                      'lifecycle_cost'])} />
       </details>

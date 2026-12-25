@@ -40,6 +40,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from services.finance.money_text import CURRENCY_YEAR
 from services.library import europe_reference as R
 from services.library import reference_catalogue as C
 
@@ -103,9 +104,13 @@ def _asset_period(n, frame, name: str) -> int | None:
     return years.pop() if len(years) == 1 else None
 
 
-def money_disclosure(price_year: int, currency: str, read_as: int) -> str:
-    """The one sentence for a value copied in another money year (the pack's wording)."""
-    return f"{price_year} {currency} price data, read as {read_as} money: not adjusted for inflation."
+def money_disclosure(price_year: int, currency: str, read_as: int, *, case_converts: bool = True) -> str:
+    """The one sentence for a value copied in another money year. `case_converts`: an investment or fixed
+    O&M cost (`COST_FIELDS`), which the investment case converts (MONEY-YEAR-2, -3); it converts no other."""
+    if not case_converts:
+        return f"{price_year} {currency} price data, read as {read_as} money: not adjusted for inflation."
+    return (f"{price_year} {currency} price data. The sizing reads it as {read_as} money, not adjusted for inflation. "
+            f"The investment case converts it if its {CURRENCY_YEAR} is set.")
 
 
 # The investment-cost fields whose provenance carries a money year.

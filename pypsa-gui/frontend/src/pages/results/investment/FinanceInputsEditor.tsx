@@ -210,6 +210,20 @@ function AssetMap({ title, unit, noun, path, map, kind, onChange, errors, report
             <Row label={`${heading}, ${asset}`} errors={errorsFor(errors, `${path}.${asset}`)}>
               {a => valueControl(asset, v, a)}
             </Row>
+            {kind === 'rateOrList' && v === 0 && (
+              <div className="text-muted">
+                If this is a battery, it still follows its wear curve at 0 %.{' '}
+                <button type="button" className={ACTION} aria-label={`No loss, ${asset}`}
+                        onClick={() => put(asset, [0])}>No loss</button>
+              </div>
+            )}
+            {kind === 'rateOrList' && Array.isArray(v) && v.length > 0 && v.every(x => x === 0) && (
+              <div className="text-muted">
+                No capacity is lost.{' '}
+                <button type="button" className={ACTION} aria-label={`Use the wear curve, ${asset}`}
+                        onClick={() => put(asset, 0)}>Use the wear curve</button>
+              </div>
+            )}
             {kind === 'text' && typeof v === 'string' && v.trim() !== '' && (
               <div className="text-muted" data-testid={`class-words-${asset}`}>
                 {depreciationName(v) ?? 'Unrecognised class'} · Source: <code>{v.trim()}</code>
@@ -425,7 +439,7 @@ function Form({ d, set, errors, report, assets }: {
         <legend className="font-semibold">Case dates and length</legend>
         <TextField label="Currency" hint="(ISO code; blank: EUR)" value={d.currency} errors={e('currency')}
                    onChange={v => set('currency', v ?? undefined)} />
-        <NumField label="Currency year" hint="(the year of the price data; costs are read as real money of the base year)" int
+        <NumField label="Currency year" hint="(the money year of the case; costs recorded in another year are converted to it)" int
                   value={d.currency_year} errors={e('currency_year')}
                   onChange={v => set('currency_year', v)} />
         <SelectField label="Price basis" value={d.price_basis} errors={e('price_basis')}

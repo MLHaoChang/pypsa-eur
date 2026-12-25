@@ -25,6 +25,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.adequacy import study_rules
 from services.adequacy.elcc import MAX_ELCC_ASSETS
 from services.adequacy.mc import MAX_DRAWS, MC_WARNING_V1
 
@@ -271,6 +272,7 @@ def test_post_runs_in_a_worker_and_serves_the_sibling_payload(
     assert "thread" not in body
     assert body["error"] is None
     assert isinstance(body.get("started_at"), float)
+    assert body[study_rules.KEY] == study_rules.mark()[study_rules.KEY]
 
     res = body["result"]
     assert res["engine"] == "mc"
@@ -939,6 +941,28 @@ def test_the_check_reaches_the_goal_only_at_the_bad_ends_too(client, install_net
     assert [u["name"] for u in result["assumed_ranges"]["units"]] == ["g1"]
 
 
+def test_the_check_shows_the_average_of_a_plants_joint_failures(
+    client, install_network
+):
+    """A plant of four units through the whole check (E4-56): both cases differ and the hours shown are neither's."""
+    n = _ranged()
+    n.remove("Generator", "g2")
+    n.loads["p_set"] = 60.0
+    n.loads_t["p_set"] = n.loads_t["p_set"].iloc[:, :0]
+    for column, value in {"p_nom_mod": 30.0, "outage_rate_value": 0.2,
+                          "outage_rate_basis": "FOR", "mttr_hours": 4.0}.items():  # fmt: skip
+        n.generators[column] = value
+    result = _check(client, install_network, n, target=100.0)
+    said = result["assumed_ranges"]
+    assert said["plants"] == [{"name": "g1", "units": 4, "good": "low", "bad": "high"}]
+    shown = result["metrics"]["lole_hours"] * 365
+    good, average, bad = (
+        said[k]["lole_h_per_year"] for k in ("good_case", "average_case", "bad_case")
+    )
+    assert shown == pytest.approx(average) and len({good, average, bad}) == 3
+    assert bad > good
+
+
 def test_a_fleet_at_other_ends():
     from services.adequacy import range_certificate as RC
     from services.adequacy.assumed_ranges import End
@@ -1078,3 +1102,30 @@ def test_a_battery_on_a_range_is_simulated_at_both_ends(client, install_network)
     said = _check(client, install_network, n, target=100.0)["assumed_ranges"]
     assert [u["name"] for u in said["units"]] == ["b1"]
     assert said["good_case"]["lole_h_per_year"] < said["bad_case"]["lole_h_per_year"]
+
+
+def test_every_case_with_an_unknown_connection_is_simulated_with_both_battery_results(
+    client, install_network, monkeypatch
+):
+    """BATTERY-RELIEF-2 (B5) beside a range: a case without the second result would read as a stopped run."""
+    from services.adequacy import mc
+
+    beside = []
+    simulate = mc.mc_adequacy
+
+    def spy(fleet, **kw):
+        out = simulate(fleet, **kw)
+        beside.append((kw.get("beside"), out["batteries"].get("matters")))
+        return out
+
+    monkeypatch.setattr(mc, "mc_adequacy", spy)
+    n = _ranged("g1")
+    n.remove("Generator", "g2")
+    n.add("StorageUnit", "batt", bus="b", p_nom=5.0, max_hours=2.0, outage_rate_value=0.0,
+          outage_rate_basis="FOR", mttr_hours=1.0)  # fmt: skip
+    n.buses["eh_poc"] = True
+    result = _check(client, install_network, n, target=100.0)
+    assert result["metrics"]["batteries"]["connection_unknown"]
+    assert len(beside) > 1 and all(told for told, _matters in beside)
+    assert any(matters for _told, matters in beside)
+    assert "stopped" not in str(result["goal"]["settle_reason"])

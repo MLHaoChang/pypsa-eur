@@ -3155,6 +3155,10 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
             outage_source=_cut(be.get("outage_source"), 120),
             needs_outage_duration=bool(be.get("needs_outage_duration")),
             text=_cut(be.get("text"), 300))
+    money = p.get("money_conversion")
+    if isinstance(money, dict):                    # MONEY-YEAR-2, -3: in the page's words
+        out["money"] = {k: _cut(money[k], 700) for k in ("lead", "warning") if money.get(k)} \
+            or {"lead": _cut(money.get("title"), 120)}
     gate = _section(report, "gates").get("payload") or {}
     consistent = gate.get("wacc_vs_discount_rate_consistent",
                           (report.get("gates") or {}).get("wacc_vs_discount_rate_consistent"))
@@ -4317,6 +4321,7 @@ def get_system_type_map(project: str, study_id: str) -> dict:
     return {"status": rec.get("status"), "stale": rec.get("stale"),
             "axes": rec.get("axes"), "cells": rec.get("cells"),
             "error": rec.get("error"), "reason": rec.get("reason"),
+            **{k: rec[k] for k in ("message", "notes") if rec.get(k)},
             "note": ("A cell with no winner had no architecture solved there; all_solved "
                      "false means some architecture did not solve in it. A gap is per "
                      "year and null when fewer than two architectures solved: never "
@@ -4622,8 +4627,9 @@ def get_adequacy_results(kind: str) -> Any:
     a lookup dict, a 400 on an unknown kind, and one path outlier.
     """
     handler = _resolve_adequacy_handler(kind)
-    result = handler()
-    return _adequacy_payload(kind, result)
+    from services.adequacy.grid_connection import shortened
+
+    return shortened(_adequacy_payload(kind, handler()))
 
 
 def adequacy_path_for(kind: str) -> str:

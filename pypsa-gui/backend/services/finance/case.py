@@ -32,6 +32,7 @@ from datetime import date
 import numpy as np
 
 from models.finance import FinanceInputs
+from services.finance.money_year import MoneyConversion
 
 # Escalation classes of a template line (plan C4): the six nominal classes, or
 # the line's own contract indexation.
@@ -40,6 +41,9 @@ CONTRACT_CLASS = "contract"
 # with the asset, −S·g not): part of the avoided-bill VALUE, never a cost of
 # the investment itself — the LCOE's asset costs skip it (WP4.6a review B1).
 DEGRADATION_SOURCE = "degradation"
+# The source of the line that takes the market revenue of a physical contract's energy off, while
+# the contract runs (E5-09): that energy earns the contract's price, not the market's as well.
+CONTRACT_MARKET_SOURCE = "contract_market"
 # The adapter's flag for an asset whose only cost is a `capital_cost`
 # back-calculation (IC S0b plan S1): its capex is not established, and the
 # engine gives this as the reason beside `overnight_cost_missing:<asset>`.
@@ -56,6 +60,22 @@ class FinanceRefused(ValueError):
 
 
 @dataclass(frozen=True)
+class BatteryPart:
+    """The part of a line that is there because of the storage `asset` (E5-23): the line with it less
+    the line without it, in the line's own terms. It follows the capacity the storage has left."""
+
+    asset: str
+    amount: float
+    price_qty_mwh: float | None = None
+    amount_by_year: tuple[tuple[int, float], ...] = ()
+
+    def scaled(self, f: float) -> BatteryPart:
+        return BatteryPart(self.asset, self.amount * f,
+                           None if self.price_qty_mwh is None else self.price_qty_mwh * f,
+                           tuple((y, v * f) for y, v in self.amount_by_year))
+
+
+@dataclass(frozen=True)
 class TemplateLine:
     """One operating-year cash line, in its template's money year, signed from
     the owner (+ = inflow). `amount` None = not established (plan C12).
@@ -68,9 +88,14 @@ class TemplateLine:
     amount: float | None
     esc_class: str                              # an escalation class or CONTRACT_CLASS
     indexation: float | None = None             # a contract's own rate per year (plan C4)
-    tenor_years: int | None = None              # operating years from COD (plan C14)
+    tenor_years: int | None = None              # operating years from `start_year` (plan C14)
+    #: The first year `tenor_years` counts (E5-20); None: the case's first operating year.
+    start_year: int | None = None
     contract_id: str | None = None
     degrades_with: str | None = None            # the asset whose degradation scales it (plan C5)
+    #: What each of the case's own batteries adds to `amount` (E5-23), included in it; `build_operating`
+    #: takes off what a worn battery no longer brings.
+    battery: tuple[BatteryPart, ...] = ()
     tariff_item: str | None = None
     counterparty: str = "external"
     source: str = "template"
@@ -108,6 +133,26 @@ class TemplateLine:
         """Its negative years lower the investment's value and are no cost of it: the C5 bill-effect
         pair and the settlement of a sale. The LCOE and the lifecycle cost both skip it."""
         return self.source == DEGRADATION_SOURCE or self.sale
+
+    # The line's amount in each operating year, `(year, amount)`, already grown and before
+    # degradation (E5-08): a market-plus-premium contract, whose floor and cap bind hour by
+    # hour, so no growth rate turns one year's sum into another's. Empty = `amount` grows.
+    amount_by_year: tuple[tuple[int, float], ...] = ()
+
+    def scaled(self, f: float | None) -> TemplateLine:
+        """The line × `f` in all its parts; None = not established."""
+        if f is None or self.amount is None:
+            return dataclasses.replace(self, amount=None, amount_by_year=(), price_qty_mwh=None, battery=())
+        return dataclasses.replace(
+            self, amount=self.amount * f,
+            price_qty_mwh=None if self.price_qty_mwh is None else self.price_qty_mwh * f,
+            amount_by_year=tuple((y, v * f) for y, v in self.amount_by_year),
+            battery=tuple(b.scaled(f) for b in self.battery))
+
+    @property
+    def inert(self) -> bool:
+        """A line of zero in all its parts."""
+        return self.amount == 0.0 and not self.price_leg and not self.amount_by_year and not self.battery
 
     @property
     def price_leg(self) -> float | None:
@@ -440,7 +485,9 @@ class ExtraOwnerAsset:
     mappings with those keys (the flag optional: the campus producer's
     `extra_owner_assets` shape), normalised to a tuple of `ExtraAssetPart`;
     `upfront_per_unit` per basis unit in the
-    case's `currency` and `currency_year` (the caller converts); `quantity` is units
+    case's `currency` and, with no `money_year`, its `currency_year`; `money_year` is the
+    year the prices and the renewals are stated in, which the case builder converts from
+    (`services.results.case_money`) and then clears; `quantity` is units
     (`lump`), km (`per_km`: units × length) or bays (`per_bay`); `build_year` the year
     it is built; `source_hash` sha256[:16] of the solved campus study that chose it.
     The name may contain ':' (§8's `campus:<library_id>#<k>`): reason codes that end in
@@ -484,6 +531,7 @@ class ExtraOwnerAsset:
     existing_renewal: bool = False
     #: The network's elements it was drawn from (E6-13): one with a cost of its own is the same equipment twice.
     stands_for: tuple[str, ...] = ()
+    money_year: int | None = None
 
     def __post_init__(self):
         def bad(field_: str, detail: str):
@@ -533,6 +581,10 @@ class ExtraOwnerAsset:
             fom = _real(p.fom_share)
             if fom is None or not 0.0 <= fom <= 1.0:
                 bad("fom_share", f"part {p.name!r}: {p.fom_share!r} is not a share in [0, 1]")
+        if self.money_year is not None and (
+                isinstance(self.money_year, bool) or not isinstance(self.money_year, numbers.Integral)
+                or not 1900 <= self.money_year <= 2200):
+            bad("money_year", f"{self.money_year} is not a year in 1900..2200")
         if not isinstance(self.existing_renewal, bool):
             bad("existing_renewal", f"{self.existing_renewal!r} is not a bool")
         if not isinstance(self.stands_for, tuple) or not all(isinstance(x, str) and x for x in self.stands_for):
@@ -623,8 +675,9 @@ class ProductShortfall:
 class FinanceCase:
     inputs: FinanceInputs
     owner: str
-    # Typed costs are real prices in base-year money, whatever `inputs.currency_year`
-    # states (convention: models/finance.py); escalation runs from here.
+    # The costs, in the case's own money (`money_conversions`), are read as real prices in
+    # base-year money, whatever `inputs.currency_year` states (convention:
+    # models/finance.py); escalation runs from here.
     base_year: int
     cod: date
     templates: tuple[Template, ...]
@@ -672,6 +725,11 @@ class FinanceCase:
     # Empty for a single party, and then left out of the case hash; read by
     # the report.
     party_scope: tuple[tuple[str, str | None], ...] = ()
+    # The costs recorded in another money year than the case's (MONEY-YEAR-2,
+    # `services.results.case_money`): `assets`, the upkeep lines and `extra_assets` hold
+    # the converted ones already; this is the record the report shows. Only the
+    # converted ones enter the case hash.
+    money_conversions: tuple[MoneyConversion, ...] = ()
     # The owner's equipment that makes another product (an electrolyser, a tank), bought in this
     # case or using more energy than on the comparison site, if there is one: no LCOE then
     # (E5-02, BC-LCOE-2). Not equipment that only stores electricity.
