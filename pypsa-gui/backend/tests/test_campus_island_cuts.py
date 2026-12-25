@@ -283,7 +283,7 @@ def test_the_events_have_the_panels_names():
     from services import campus_island_verdict as civ
 
     panel = Path(__file__).resolve().parents[2] / "frontend/src/pages/CampusIslandCutsSection.tsx"
-    words = dict(re.findall(r"(E[1-6]): '([^']+)'", panel.read_text()))
+    words = dict(re.findall(r"(E\d+): '([^']+)'", panel.read_text()))
     assert set(words) == set(civ.EVENT_WORDS)
     for event, label in words.items():
         assert civ.EVENT_WORDS[event].lower() == f"{label.removesuffix(' (islanding)')} ({event})".lower()

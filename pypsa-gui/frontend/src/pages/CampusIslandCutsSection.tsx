@@ -45,6 +45,7 @@ const hourWords = (period: number, hour: number) => `${period}, hour ${hour}`
 const EVENT_WORDS: Record<string, string> = {
   E1: 'Grid opens (islanding)', E2: 'Load step', E3: 'Unit trip',
   E4: 'Start from a dead bus', E5: 'PV loss', E6: 'Planned islanding',
+  E7: 'Loss of a board section',
 }
 const eventWords = (id: string) => EVENT_WORDS[id] ?? id
 const KIND_WORDS: Record<string, string> = {
