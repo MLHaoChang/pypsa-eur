@@ -215,7 +215,8 @@ def has_smoothing_battery(n: pypsa.Network) -> bool:
 
 
 #: What helps when a period has no smoothing battery.
-BUILD_ONE_EARLIER = "Plan one with a build year of {period} or earlier and a lifetime that covers it, or lower the load swing."
+BUILD_ONE_EARLIER = ("Plan one with a build year of {period} or earlier and a lifetime that covers these periods, or lower "
+                     "the load swing.")
 
 
 def periods_without_smoothing(n: pypsa.Network) -> list:

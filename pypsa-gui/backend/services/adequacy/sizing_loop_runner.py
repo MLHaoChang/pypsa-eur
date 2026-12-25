@@ -951,9 +951,11 @@ def _worst(rows: list[dict], key) -> tuple[dict, dict]:
 
 def _pq(n, inp, state, flow, s_n) -> tuple[dict, float]:
     """The reactive need at the connection against the converters' and the STATCOM's Mvar, in every period; the
-    period with the largest shortfall decides. Also the dynamic Mvar left free, the least of any period."""
+    period with the largest shortfall decides. Also the dynamic Mvar left free, the least of the periods in which the
+    load swings."""
     rows = [_pq_in(n, inp, flow, s_n, p) for p in _link_periods(n, inp.link)]
-    q_dyn_free = min(r["q_dyn_free"] for r in rows)
+    swings = sc.pst_periods(n, inp.link)
+    q_dyn_free = min(r["q_dyn_free"] for r in [r for r in rows if r["period"] in swings] or rows)
     r, shown = _worst(rows, lambda r: (r["short"], r["limit"] - r["value"]))
     # An existing transformer's own rating sets its losses; a sized one's are those of its library size.
     note = _assumed(inp).strip() if state["frozen"].get(inp.link) is None and _built_rating(n, inp) is not None else ""
@@ -1121,7 +1123,10 @@ def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
                       note=f"The load's swing of {swing:.4g} MW leaves a step of at least {left} MVA, and the limit "
                            f"allows {allowed} MVA. {batteries} Not counted: reactive power that swings against the "
                            "load and cancels the voltage step.")
-    step_lp = sc.pst_step_mva(swing, sizes["p_sm"], sizes["q_dyn"], tan_phi, inp.xr)
+    # As the row reads it: with the period that has the least dynamic reactive power.
+    q_dyn = (min(standing(n, p)["q_dyn"] for p in sc.pst_periods(n, inp.link)) if len(periods_of(n.snapshots)) > 1
+             else sizes["q_dyn"])
+    step_lp = sc.pst_step_mva(swing, sizes["p_sm"], q_dyn, tan_phi, inp.xr)
     rhs = sc.tightened_pst_rhs(state["cuts"].get("pst_rhs_mva", rhs0), step_lp_mva=step_lp, d_pct=d_pct,
                                d_lim_pct=d_lim_pct, sk_min_mva=sk_min)
     return _check("pst", False, cut={"pst_rhs_mva": max(rhs, least)}, value=pst, limit=inp.pst_limit,

@@ -467,6 +467,30 @@ def test_a_plan_from_before_reads_out_of_date_where_the_batteries_differ_by_peri
     assert not solve_rules._smoothing_per_period(_flat(), cfg)
 
 
+@pytest.mark.parametrize(
+    ("batteries", "swings", "old"),
+    [
+        # GK GridSpine: only 2035 swings and only "second" serves it; the plan from before bought 40 MW of "first".
+        ({"first": (2027, 8.0), "second": (2035, 30.0)}, (2035,), True),
+        # The same battery in both years that swing, another one in the year without the load.
+        ({"always": (2027, 30.0), "between": (2031, 4.0)}, (2027, 2035), True),
+        ({"always": (2027, 30.0)}, (2027, 2035), False),
+        ({"always": (2027, 30.0), "late": (2035, 30.0)}, (2035,), False),
+    ],
+)
+def test_a_plan_from_before_is_out_of_date_where_a_period_has_fewer_batteries_than_the_plan(
+    batteries, swings, old
+):
+    from services.solver import solve_rules
+
+    n = _staged(2027, 2031, 2035)
+    _hall(n, *swings)
+    for name, (year, lifetime) in batteries.items():
+        _candidate(n, name, False, year, lifetime=lifetime)
+    cfg = SimpleNamespace(envelope_floors={"power_floor_mw": 40.0})
+    assert solve_rules._smoothing_per_period(n, cfg) is old
+
+
 def test_a_battery_with_an_hour_without_power_reaches_nothing_however_large():
     n = _flat()
     _unit(n, p_max_pu=0.0)
@@ -862,7 +886,7 @@ def test_the_sizing_says_which_period_falls_short():
     n.storage_units.at["first", "build_year"] = 2035
     assert R._out_of_reach(n, 5.0) == (
         "No smoothing battery is in service in 2027. Plan one with a build year of 2027 or earlier and a lifetime "
-        "that covers it, or lower the load swing. " + EF.SWING_UNKNOWN
+        "that covers these periods, or lower the load swing. " + EF.SWING_UNKNOWN
     )
     assert R._out_of_reach(n, 0.0) is None
     n.storage_units.at["first", "build_year"] = 2027

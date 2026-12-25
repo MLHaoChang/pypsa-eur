@@ -50,9 +50,9 @@ import numpy as np
 import pandas as pd
 
 from services.adequacy.flicker_inputs import residual_swing, voltage_form_mva
-from services.solver.envelope_floors import smoothing_rows
+from services.solver.envelope_floors import smoothing_by_period, smoothing_rows
 from services.solver.pcs_statcom import LINK_COLUMNS as PQ_LINK_COLUMNS
-from services.solver.pcs_statcom import _p_nom
+from services.solver.pcs_statcom import _p_nom, periods_of, stands
 from services.solver.pcs_statcom import _tagged as _pq_tagged
 from services.solver.runtime import _safe_log
 
@@ -299,6 +299,16 @@ def _wrap_with_sizing_cuts(network: "pypsa.Network", user_fn, log_queue=None):
     return sizing_cuts_fn
 
 
+def pst_periods(n, link: str) -> list:
+    """The investment periods the flicker limit counts reactive power in: the load swings and the grid Link stands.
+    Every period when there is none; ``[None]`` without periods."""
+    periods = periods_of(n.snapshots)
+    if len(periods) == 1:
+        return periods
+    swings = smoothing_by_period(n)
+    return [p for p in periods if p in swings and stands(n, "Link", link, p)] or periods
+
+
 def _add_rows(n, snapshots, link: str, tags: dict, emit) -> None:
     m = n.model
     rows = 0
@@ -326,6 +336,8 @@ def _add_rows(n, snapshots, link: str, tags: dict, emit) -> None:
         p_res = m.add_variables(lower=0, name="Sizing-p_res")
         q_res = m.add_variables(lower=0, name="Sizing-q_res")
         q_dyn = m.variables["Statcom-q_dyn"] if "Statcom-q_dyn" in m.variables else 0
+        if "Statcom-q_dyn" in m.variables and q_dyn.ndim:      # one STATCOM size, and so one row, for each period
+            q_dyn = q_dyn.sel({q_dyn.dims[0]: pst_periods(n, link)})
         # One residual for the plan: the largest of any period, each with the batteries in service then.
         smoothed = smoothing_rows(n, m, snapshots, "EnvelopeFloor-p_smooth")
         for tag, _, p_sm in smoothed:

@@ -224,12 +224,14 @@ def _margin_battery_control(n, cfg) -> bool:
 
 
 def _smoothing_per_period(n, cfg) -> bool:
-    """E6-25: a floor or flicker limit was met by smoothing batteries of any year; now by those in service in each."""
+    """E6-25: a floor or flicker limit was met by every smoothing battery of the plan together; now by those in service
+    in each period that needs it. The two differ where such a period has fewer than all of them."""
     from services.solver import envelope_floors as ef
 
     if not len(n.investment_periods) or not ef._asks_smoothing(n, ef._floors(cfg)):
         return False
-    return len({tuple(names) for names in ef.smoothing_by_period(n).values()}) > 1
+    every = set(ef._tier_stores(n)) | set(ef._tier_units(n))
+    return any(set(names) != every for names in ef.smoothing_by_period(n).values())
 
 
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
