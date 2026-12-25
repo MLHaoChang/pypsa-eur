@@ -986,6 +986,20 @@ def test_the_time_to_make_up_is_in_days(days, said):
     assert values["Hydrogen delivered: time to make up"] == said
 
 
+def test_the_contract_of_each_period_is_told():
+    """The first period's amount alone would read as that of every year."""
+    p = R(M.H2, contract_by_period={"2027": 9000.0, "2030": 157680.4, "2035": 0.25})
+    r = of_a_product("Hydrogen", 0.985)
+    goal = R(r.goal)
+    object.__setattr__(goal, "products", (p,))
+    object.__setattr__(r, "goal", goal)
+    values = {x["name"]: x["value"] for x in W._assumed(W._Told(r))["rows"]}
+    each = "9,000 t a year in 2027, 157,680 in 2030 and 0.25 in 2035"
+    assert values["Hydrogen: contract"] == W.contract(p) == each
+    many = R(p, contract_by_period={str(2025 + i): 1e6 + i for i in range(20)})
+    assert W.contract(many).endswith(" in 2029 and 15 more")
+
+
 def test_a_product_stands_in_a_sentence_as_the_project_spells_it():
     r = of_a_product("Green H₂", 0.985)
     (_, sold) = (W._Of(t, r) for t in r.goal.targets)
@@ -1296,3 +1310,45 @@ def test_a_unit_on_offer_stands_with_its_label():
     assert t.machine(own) == "Generator" and "“g”" not in json.dumps(
         a, ensure_ascii=False
     )
+
+
+# --- a share of the demand -------------------------------------------------------------------------------------------
+
+
+def test_every_index_has_a_name():
+    assert set(W._INDICES) == set(C.INDICES)
+
+
+def test_a_goal_on_the_share_of_the_demand_is_told_as_one(tmp_path):
+    from tests import test_integrated_design_engine as E
+
+    r = E.design(tmp_path, E.site(), E.share(0.01)).result
+    critical = R(r.goal.targets[0], subject=C.CRITICAL_LOAD)
+    assert "energy not supplied of at most 1 % of the demand" in W.goal_sentence(r)
+    assert (
+        "energy not supplied of the critical load of at most 1 % of the demand"
+        in W.goal_sentence(
+            SimpleNamespace(
+                goal=R(r.goal, targets=(critical,)),
+                site=r.site,
+                short_interruption=None,
+            )
+        )
+    )
+    out = json.dumps(told(r), ensure_ascii=False)
+    assert re.search(
+        r"to 0\.\d{3} % of the demand, range 0\.\d{3} to 0\.\d{3}\. The goal is at most 1\.",
+        out,
+    )
+    assert "failure-free" not in out and "Export" not in out
+
+
+@pytest.mark.parametrize(
+    "limit, says",
+    [(1e-6, "0.00040"), (1.5e-6, "0.000400"), (1e-5, "0.0004"), (1e-2, "< 0.001")],
+)
+def test_a_small_share_of_the_demand_has_a_digit_more_than_its_limit(limit, says):
+    from tests import test_integrated_design_engine as E
+
+    site = SimpleNamespace(goal=C.Goal(C.CAPEX), short_interruption=None)
+    assert W._Of(E.share(limit), site).show(4e-6) == says

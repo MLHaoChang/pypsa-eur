@@ -199,7 +199,9 @@ def _costs(t: W._Told) -> list[dict]:
 
     def yearly(x: C.Evaluated) -> str:
         """A yearly cost of nothing is not known, not free, where a price is missing."""
-        unknown = (x.unpriced or unsure) and not x.annual_cost_eur
+        unknown = x.annual_cost_eur is None or (
+            (x.unpriced or unsure) and not x.annual_cost_eur
+        )
         return "not known" if unknown else t.money(x.annual_cost_eur)
 
     if row.annual_of == C.OF_DIFFERENCE:
@@ -388,9 +390,8 @@ def _check(x: C.Check) -> dict:
         "name": W._clean(x.label),
         "value": "" if x.value is None else f"{_measured(x)} {unit}".strip(),
         "limit": limit,
-        "detail": W._sentence(W._capital(W._clean(x.detail, 300)))
-        if x.detail and x.status != C.PASS
-        else "",
+        # Also of a pass: it can hold only on a value that is assumed.
+        "detail": W._sentence(W._capital(W._clean(x.detail, 300))) if x.detail else "",
         "remedy": W._sentence(W._capital(W._clean(x.remedy, 300))) if x.remedy else "",
         "assumed": W._rows(map(W._clean, x.assumed or ()), MOST_ASSUMED),
         "engine": W._clean(x.engine),

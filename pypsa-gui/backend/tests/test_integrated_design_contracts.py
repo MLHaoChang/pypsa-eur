@@ -1190,7 +1190,7 @@ def _many(prices, chosen, figures, outcome):
     units = [
         C.UnitSet(dict(zip("abc", k))) for k in itertools.product(range(3), repeat=3)
     ]
-    units.sort(key=lambda u: C._capex_key(u, prices))
+    units.sort(key=lambda u: C.capex_key(u, prices))
     place = units.index(C.UnitSet(chosen))
     sets = [
         row(
@@ -2311,6 +2311,76 @@ def test_a_share_of_a_contract_is_at_most_1_and_one_of_a_reference_need_not_be()
     assert C.target_state(target, of_reference(1.1, 1.06, 1.2)) == C.REACHED
 
 
+DEMAND = C.Amount(100_000.0, "MWh/yr")
+
+
+def of_demand(value, low, high, reference=DEMAND, **kw):
+    kw = {"name": "eens_share", "unit": "share", "share_of": C.OF_DEMAND, **kw}
+    return index(value, low, high, reference=reference, **kw)
+
+
+def missing_share(limit, subject=C.CRITICAL_LOAD, of=C.OF_DEMAND):
+    return C.Target("eens_share", subject, "<=", limit, "share", ASSUMED, share_of=of)
+
+
+def test_missing_energy_can_be_a_share_of_the_demand():
+    target = missing_share(1e-4)
+    assert C.target_state(target, of_demand(5e-5, 1e-5, 9e-5)) == C.REACHED
+    assert C.target_state(target, of_demand(5e-4, 2e-4, 9e-4)) == C.NOT_REACHED
+    assert C.target_state(target, of_demand(5e-5, 1e-5, 2e-4)) == C.NOT_DECIDED
+    # Nothing supplied at all is the worst there is.
+    of_demand(1.0, 0.9, 1.0)
+    # Missing energy adds up over its causes, as in MWh.
+    of_demand(5e-5, 1e-5, 9e-5, causes=(C.Cause(("unit",), 5e-5, 1e-5, 9e-5, True),))
+
+
+def test_a_share_of_the_demand_is_checked():
+    with refused("at most 1"):
+        missing_share(1.1)
+    with refused("at most 1"):
+        of_demand(1.0, 0.9, 1.1)
+    with refused("share of"):
+        missing_share(0.1, of=C.OF_CONTRACT)
+    with refused("share of"):
+        _delivered(C.EXPORT, 0.9, C.OF_DEMAND)
+    with refused("no meaning"):
+        missing_share(0.1, C.HEAT)
+    with refused("names its reference"):
+        of_demand(0.1, 0.0, 0.2, None)
+    with refused("MWh/yr"):
+        of_demand(0.1, 0.0, 0.2, C.Amount(1.0, "GWh/yr"))
+
+
+def test_the_share_and_the_energy_are_the_same_figure():
+    share = of_demand(5e-5, 1e-5, 9e-5)
+    row(G, share, index(5.0, 1.0, 9.0, "eens", unit="MWh/yr"))
+    with refused("the same figure"):
+        row(G, share, index(6.0, 1.0, 9.0, "eens", unit="MWh/yr"))
+
+
+def test_the_critical_loads_share_can_be_the_larger_one_but_not_its_energy():
+    """10 of 20,000 MWh are a larger share than 12 of 100,000, and less energy."""
+    small = C.Amount(20_000.0, "MWh/yr")
+    whole = of_demand(1.2e-4, 1e-4, 1.4e-4, subject=C.ALL_LOAD)
+    row(G, of_demand(5e-4, 4e-4, 6e-4, small), whole)
+    with refused("critical load is short only while"):
+        row(G, of_demand(7e-4, 6e-4, 8e-4, small), whole)
+    with refused("part of all demand"):
+        row(G, of_demand(1e-5, 0.0, 2e-5, C.Amount(2e5, "MWh/yr")), whole)
+    exact = dict(draws=None, proof="nothing can fail")
+    row(
+        G,
+        of_demand(4e-4, 4e-4, 4e-4, small, **exact),
+        of_demand(1.2e-4, 1.2e-4, 1.2e-4, subject=C.ALL_LOAD, **exact),
+    )
+    with refused("critical load is short only while"):
+        row(
+            G,
+            of_demand(0.01, 0.01, 0.01, small, **exact),
+            of_demand(1e-4, 1e-4, 1e-4, subject=C.ALL_LOAD, **exact),
+        )
+
+
 def test_a_share_names_its_reference_the_same_in_every_row_of_a_period():
     with refused("names its reference"):
         of_reference(0.9, 0.8, 1.0, None)
@@ -2626,7 +2696,7 @@ def test_the_outcome_is_what_every_value_of_the_missing_prices_shows():
         offered = [
             C.UnitSet(dict(zip("abc", k))) for k in itertools.product((0, 1), repeat=3)
         ]
-        offered.sort(key=lambda u: C._capex_key(u, prices))
+        offered.sort(key=lambda u: C.capex_key(u, prices))
         chances = draw.choice(((6, 1, 0), (6, 2, 0), (5, 2, 1)))
         found = draw.choices((MISS, HIT, UNSURE), chances, k=8)
         left_out = {k for k in range(8) if draw.random() < draw.choice((0, 0.1))}
@@ -3541,11 +3611,11 @@ def test_a_figure_without_a_bad_case_drops_no_other_from_the_curve(cause):
 def test_a_figure_without_a_bad_case_is_not_closer_than_one_that_has_it(cause):
     goal = C.Goal(C.CAPEX, (R(LOLE3, limit=1.0),))
     honest = row(SETS[2], index(4.0, 3.5, 4.5))
-    assert C._closer(row(SETS[1], index(3.0, 2.0, 4.0)), honest, goal)
+    assert C.closer(row(SETS[1], index(3.0, 2.0, 4.0)), honest, goal)
     good = _good_case_only(SETS[1], cause=cause)
-    assert not C._closer(good, honest, goal)
+    assert not C.closer(good, honest, goal)
     # The other way round it can be: an honest figure below a good case is better.
-    assert C._closer(row(SETS[2], index(2.0, 1.5, 2.5)), good, goal)
+    assert C.closer(row(SETS[2], index(2.0, 1.5, 2.5)), good, goal)
 
 
 def test_with_a_bad_case_for_every_machine_the_sets_stay_comparable():
