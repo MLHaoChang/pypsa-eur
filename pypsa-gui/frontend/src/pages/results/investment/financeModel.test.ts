@@ -117,6 +117,20 @@ describe('the report', () => {
     expect(projectFlagWords(flags, statedFlags(report({})))).toEqual(['The LCOE is not established.'])
   })
 
+  it('says in words why the grid supply has no one price', () => {
+    expect(projectFlagWords([
+      'counterfactual_commodity_omitted:supply_changes_between_periods',
+      'lcos_charge_price_not_established:supply_price:several_priced_generators',
+      'lcos_charge_price_not_established:import:bess',
+      'lcos_not_applicable:bess',
+    ])).toEqual([
+      'The comparison omits the commodity line: the priced supply on the grid side changes between the periods.',
+      'The storage charging price is not established: several priced plants on the grid side have different prices.',
+      'The storage charging price is not established: import:bess.',
+      'Levelised storage cost does not apply to bess: it is not on a site electricity bus in every period.',
+    ])
+  })
+
   it('an IRR that hangs on its early income stands last, with its note (IRR-NOTE-1)', () => {
     const flags = ['project_pre_tax:irr_hangs_on_early_income:0.03:0.09:1']
     const report = { project_irr_pre_tax: 0.24, project_irr_post_tax: 0.2, npv_at_wacc: 5, sections: { project: { status: 'ok' as const, payload: {

@@ -932,6 +932,17 @@ const STREAM_FLAG = (stream: string) => (check: string) => check === 'irr_multip
 /** ' in period 2031', or nothing for the single-period placeholder `_` (finance_case.py) that is no period name. */
 const inPeriod = (period: string) => (period && period !== '_' ? ` in period ${period}` : '')
 
+/** Why the grid supply has no one price (`finance_case._supply`), also with its `supply_price:` in front. */
+const SUPPLY_REASONS: Record<string, string> = {
+  supply_changes_between_periods: 'the priced supply on the grid side changes between the periods',
+  several_priced_generators: 'several priced plants on the grid side have different prices',
+  quadratic_cost: 'a plant on the grid side has a quadratic cost',
+}
+
+function supplyReason(v: string): string {
+  return SUPPLY_REASONS[v.replace(/^supply_price:/, '')] ?? v.replace(/_/g, ' ')
+}
+
 /** A solved energy figure for a sentence, scaled by `fmtEnergy`; the raw text when it is no number. */
 function energyWords(raw: string): string {
   const n = Number(raw)
@@ -983,16 +994,16 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   counterfactual_purchase_replaces: v => `The comparison's reference purchase replaces ${assetLabel(v)} instead of counting both.`,
   counterfactual_not_established: v => `The comparison site is not established: ${v.replace(/_/g, ' ')}.`,
   counterfactual_bill_not_established: v => `The comparison site's bill is not established${inPeriod(v)}.`,
-  counterfactual_commodity_omitted: v => `The comparison omits the commodity line: ${v.replace(/_/g, ' ')}.`,
+  counterfactual_commodity_omitted: v => `The comparison omits the commodity line: ${supplyReason(v)}.`,
   counterfactual_keeps_contract: v => `The comparison keeps contract ${v}, which exists without the owner's assets.`,
   baseline_removed: v => `The site-today baseline removes ${assetLabel(v)}.`,
   counterfactual_baseline_unserved: v => `The site-today baseline cannot serve ${assetLabel(v)}.`,
   counterfactual_baseline_shed_unknown: v => `Shed load in the site-today baseline is not established for ${assetLabel(v)}.`,
   counterfactual_shed_unpriced: v => `Shed load in the comparison is unpriced because no value of lost load is set${v.includes(':') ? ` (period ${v.slice(v.indexOf(':') + 1)})` : ''}.`,
   cod_from_build_year: v => `The commercial operation date of ${assetLabel(v)} comes from its build year.`,
-  lcos_not_applicable: v => `Levelised storage cost does not apply to ${assetLabel(v)}: it is not on a site electricity bus.`,
+  lcos_not_applicable: v => `Levelised storage cost does not apply to ${assetLabel(v)}: it is not on a site electricity bus in every period.`,
   lcos_dispatch_not_established: v => `Dispatch needed for the levelised storage cost of ${assetLabel(v)} is not established.`,
-  lcos_charge_price_not_established: v => `The storage charging price is not established: ${v.replace(/_/g, ' ')}.`,
+  lcos_charge_price_not_established: v => `The storage charging price is not established: ${supplyReason(v)}.`,
   lcos_surplus_price_floored: v => `Negative surplus charging prices for ${assetLabel(v)} are floored at zero.`,
   lcos_charge_from_surplus_unpriced: v => {
     const split = v.lastIndexOf(':')
