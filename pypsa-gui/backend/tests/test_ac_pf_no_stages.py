@@ -186,10 +186,6 @@ READS_FOR_GRIDSPINE = {
         "_read_pf_on_loads",
     ): "the names and power factors of the loads, no flow",
     ("services/campus_island_cuts.py", "get_cuts"): _CAMPUS,
-    (
-        "services/campus_island_cuts.py",
-        "refresh_ratings",
-    ): "the sizes for the campus file, no flow",
 }
 
 
