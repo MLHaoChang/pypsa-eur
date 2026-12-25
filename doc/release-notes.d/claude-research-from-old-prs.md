@@ -1,0 +1,1 @@
+* Docs: research and specs that documents on master cite, but that existed only on branches of unmerged pull requests, are now in the repository. Each is marked as research from October 2026, not a decision to build.
