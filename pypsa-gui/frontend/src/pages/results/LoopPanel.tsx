@@ -13,6 +13,7 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { SiteAssumedNote, siteTakenText } from './SiteAssumedNote'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, ciRange, trim } from './McPanel'
 import { signFirstEuro } from '../../utils/format'
@@ -404,7 +405,8 @@ export function LoopPanel() {
       >
         <Repeat size={11} /> Reliability-targeted planning loop {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="loop-edited" />
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} marksChanged={!!payload?.sites_marked?.length}
+        testId="loop-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -511,7 +513,7 @@ export function LoopPanel() {
                   data-testid="loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status)}
+                  {loopStatusWord(payload.status)}{siteTakenText(payload.site_assumed)}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field
@@ -563,6 +565,7 @@ export function LoopPanel() {
                     : notHeldWord(payload)}
                 </span>
               </div>
+              <SiteAssumedNote rows={payload.site_assumed} settled={payload.sites_marked} />
               {payload.status === 'not_confident' && (
                 <p className="text-[10px] text-warn" data-testid="loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}

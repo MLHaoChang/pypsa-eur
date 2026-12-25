@@ -143,8 +143,10 @@ from services.solver import linked_periods as _linked_periods
 from services.solver import firm_power as _firm_power
 from services.solver import scuc as _scuc
 from services.solver import contingency_dispatch as _contingency
+from services.solver import battery_wear as _battery_wear
 from services.solver import co2_cap as _co2_cap
 from services.solver import process_uc as _process_uc
+from services.solver import ramp_limits as _ramp_limits
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
 # the LP-terms wrapper, re-exported with the rest of the solver seams.
 from services.commercial.lp_bindings import (  # noqa: F401
@@ -338,7 +340,7 @@ class SolverConfig:
     # Per-investment-period load scaling. Keyed by period year as str (JSON
     # object keys are always strings), value is a multiplier (1.0 = 100 %,
     # unchanged). Applied transiently in _apply_modelling_assumptions: every
-    # value in n.loads_t.p_set for period P is multiplied by
+    # load, by profile or typed as one number, is multiplied in period P by
     # load_scalers[str(P)] before the LP and reverted after. Models load
     # growth across the horizon (e.g. {"2026": 1.0, "2027": 1.05,
     # "2030": 1.18}). Multi-period only; ignored for flat networks.
@@ -570,6 +572,9 @@ class SolverConfig:
     # (If-Match). Never an LP input: `goal_free_config` drops it, so it is in no
     # solve fingerprint, no config digest and no investment-case key (GK B C1).
     business_case: dict | None = None
+    # The goal of the integrated design (`services/integrated_design/goal.py`, which validates and reads it).
+    # Never an LP input (`reliability_goal.NOT_LP_FIELDS`). None = not set.
+    design_goal: dict | None = None
     # AS-03 envelope floors (`EnvelopeFloors` on the API schema). None = no rows.
     envelope_floors: dict | None = None
 
@@ -800,6 +805,9 @@ def build_lp_chain(network, config, log_queue):
     # CO2 limit goal (DC review 02): rebuild its cap rows so a generator with a per-snapshot
     # intensity (services.co2_override) counts at it. No-op when off.
     extra_fn = _co2_cap.wrap_lp(network, extra_fn, config, log_queue=log_queue)
+    # Battery wear (REAL-RATE issue 05): the cells' yearly cost at the life their use leaves them, as the
+    # finance step replaces them. No-op without priced cells or under a fixed replacement rule.
+    extra_fn = _battery_wear.wrap_lp(network, extra_fn, config, log_queue=log_queue)
     # Edge Investment Case LP-level commercial terms (peaks, ratchets,
     # tiers, group caps; spec §5.1). After the reserve margin, before the
     # objective scale, which must stay last.
@@ -1593,6 +1601,8 @@ def run_simulation(
                                 assign_all_duals=True,
                                 **uc_kwargs,
                             )
+                            # Here, where an island's gensets are still marked as switched on and off.
+                            status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                         status, condition = _no_solution_is_a_failure(network, status, condition, phase)
                         status, condition = _a_broken_budget_is_a_failure(network, config, status, condition, phase)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
@@ -1612,6 +1622,8 @@ def run_simulation(
                                 _log_global_constraint_shadow_prices(network, log_queue)
                             except Exception as exc:
                                 phase(f"Post-solve diagnostic failed: {exc}")
+                    if use_myopic or use_rolling:
+                        status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
                     # The mandatory binary operational check after a
                     # linearised (or year-base plain) plan with committable process units (design
                     # §2.3). On copies, before the restore so the solve-time
@@ -1645,6 +1657,7 @@ def run_simulation(
                     # DC 20: the built fleet's actual trip and the margin left after it.
                     if getattr(network, "objective", None) is not None:
                         _firm_power.finish(network)
+                        _battery_wear.finish(network)
                         # DC 26: the per-mode cost split, expected shortfall and scope, kept with the run.
                         # Inside the finally: a failure here is reported, never hides the solve's own error
                         # or skips the restores below.
@@ -1880,8 +1893,9 @@ def run_simulation(
                         pass
             elif config.mode == "pf":
                 phase("Solving non-linear AC power flow (Newton–Raphson)...")
+                from services.solver import pf_parts
                 from services.solver.pf_seed import run_pf as _run_pf
-                _run_pf(network, phase)
+                pf_parts.solve(network, lambda m: _run_pf(m, phase))
                 status, condition = "ok", "ok"
             solve_secs = time.time() - t_solve
             phase(
@@ -2033,7 +2047,8 @@ def run_simulation(
                     log_queue.put(f"ERROR: Stage 2 AC PF: {exc}")
                     for line in tb_str.rstrip().split("\n"):
                         log_queue.put(f"TRACEBACK: {line}")
-                    condition = f"{condition}; ac_pf_failed: {exc}"
+                    from services.run_grid_pf import flow_error
+                    condition = f"{condition}; ac_pf_failed: {flow_error(exc)}"
             if status in ("ok", "optimal"):
                 # Persist input provenance with results under the SAME solve
                 # lock. Axis alignment alone cannot detect parameter edits.

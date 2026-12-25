@@ -46,6 +46,9 @@ import threading
 from typing import Callable
 
 from services.adequacy.worksheet import zero_reason
+from services.solver import inactive_parts
+
+inactive_parts.install()
 
 logger = logging.getLogger(__name__)
 

@@ -170,10 +170,15 @@ def _read_sources(ctx, n, project_root: Any) -> dict | None:
 def _flow_token(ctx) -> dict:
     """The load flow chapter reads the AC power flow when one ran on the
     current edit counter (GK B B1), else the LP."""
+    from services import load_reactive
+
     state = ctx.solver_state or {}
-    if state.get("ac_pf_results") is not None and state.get(
-        "ac_pf_network_revision"
-    ) == int(getattr(ctx, "network_revision", 0) or 0):
+    if (
+        state.get("ac_pf_results") is not None
+        and state.get("ac_pf_network_revision")
+        == int(getattr(ctx, "network_revision", 0) or 0)
+        and load_reactive.outdated(ctx, state) is None
+    ):
         return {"solver_kind": "ac_pf"}
     return {}
 
@@ -446,6 +451,11 @@ def _load_flow(read: dict | None) -> dict | None:
             if isinstance(r, dict)
         ],
         "missing_evidence": list(read.get("missing_evidence") or []),
+        **(
+            {"load_power_factor": assumed}
+            if (assumed := (read.get("ac_pf") or {}).get("load_power_factor"))
+            else {}
+        ),
     }
 
 
@@ -508,6 +518,9 @@ def payloads(sources: dict) -> dict[str, tuple[dict | None, str | None]]:
 
 def disclosures(payload_by_id: dict[str, dict | None]) -> list[str]:
     lf = payload_by_id.get(LOAD_FLOW)
-    return (
-        [LOADFLOW_PROXY] if isinstance(lf, dict) and lf.get("source") != "ac_pf" else []
-    )
+    if not isinstance(lf, dict):
+        return []
+    if lf.get("source") != "ac_pf":
+        return [LOADFLOW_PROXY]
+    assumed = lf.get("load_power_factor")
+    return [f"Load flow: {assumed[0].lower()}{assumed[1:]}"] if assumed else []

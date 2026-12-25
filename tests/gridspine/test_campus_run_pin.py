@@ -26,8 +26,8 @@ import pytest
 import yaml
 
 #: Files a run gains with the ratings work; everything else is pinned.
-NEW_FILES = {"campus_lf_line.csv"}
-_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256")}
+NEW_FILES = {"campus_lf_line.csv", "campus_load_demands.csv"}
+_VOLATILE = {"campus_manifest.json": ("network_path", "network_sha256", "load_demands")}
 
 
 def _canon(x):
@@ -60,6 +60,13 @@ def _v(x):
     return {"value": x, "source": "assumed"}
 
 
+def _as_assumed(x):
+    """The marks a draft gave when the hashes were made (E7-07): the pin shows that nothing else in it changed."""
+    if isinstance(x, dict):
+        return _v(x["value"]) if set(x) == {"value", "source"} else {k: _as_assumed(v) for k, v in x.items()}
+    return x
+
+
 def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     from gridspine.drivers.campus_study import (
         draft_from_project,
@@ -72,7 +79,9 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
 
     nc = tmp / "n.nc"
     solved_hub(periods=[2030, 2040]).export_to_netcdf(str(nc))
-    spec = draft_from_project(nc).spec
+    spec = _as_assumed(draft_from_project(nc).spec)
+    # The draft's load power factor when the hashes were made. The pin is of the study, not of that default.
+    spec["campus"]["units"]["DC_LOAD"]["pf"] = _v(0.98)
     if cabled:
         c = spec["campus"]
         c["buses"]["MV2"] = {"vn_kv": 20.0}

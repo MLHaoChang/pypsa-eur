@@ -19,11 +19,11 @@ import { nk } from '../../../utils/queryKeys'
 import { RUN_NAME } from '../../../utils/runStatus'
 import { figureBasis, figureName } from '../../../utils/figureWords'
 import { guidedCostWords, netRevenueBasis } from '../../results/costBasis'
-import { fmtHeadline, HEADLINES, headlines } from '../../results/investment/financeModel'
+import { fmtHeadline, HEADLINES, headlines, reportCurrency, studyStale } from '../../results/investment/financeModel'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { useChapterTiles } from '../ChaptersSection'
-import { equityNpvBeside, NO_TAX_PACK_BASIS, npvFigure, type ChapterInputs } from '../chapters'
+import { equityNpvBeside, NO_TAX_PACK_BASIS, npvFigure, REPORT_CURRENCY, type ChapterInputs } from '../chapters'
 import { plainReason } from '../plainWords'
 
 const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
@@ -33,7 +33,7 @@ export const IC_NOT_RUN = 'NPV and IRR come from the investment case.'
 export const IC_WAITS = 'The optimisation is running. The investment case can run when it finishes.'
 // The NPV figure's way into the Investment case tab (its sensitivities, cash flows), as the
 // data-centre headline's NPV figure; Back returns here (business-case 20).
-const OPEN_CASE = { label: 'Investment case ›', onClick: () => showResultsTab('investment', { from: 'Results' }) }
+const OPEN_CASE = { label: 'Investment case ›', onClick: () => showResultsTab('investment', { section: 'case', from: 'Results' }) }
 export const IC_NEEDS_SOLVE = 'NPV and IRR come from the investment case. It can run once the optimisation has run.'
 // Expert's word map (review-ux: card labels reuse the owning panel's words).
 const IRR_POST = HEADLINES.find(h => h.id === 'project_irr_post_tax')!.label
@@ -47,9 +47,12 @@ function irrOf(report: IcReport) {
   const all = headlines(report)
   const post = all.find(h => h.id === 'project_irr_post_tax')
   const pre = all.find(h => h.id === 'project_irr_pre_tax')
-  if (post?.value != null) return { label: post.label, value: post.value, note: null }
-  if (pre?.value != null) return { label: pre.label, value: pre.value, note: null }
-  return { label: IRR_POST, value: null, note: post?.note ?? pre?.note ?? null }
+  const sound = [post, pre].find(h => h?.value != null && !h.aside)
+  if (sound) return { label: sound.label, value: sound.value, note: null, marked: null }
+  // An IRR that hangs on its early income is no headline: its note names it (IRR-NOTE-1).
+  const marked = [post, pre].find(h => h?.value != null)
+  if (marked) return { label: marked.label, value: null, note: null, marked: marked.aside! }
+  return { label: IRR_POST, value: null, note: post?.note ?? pre?.note ?? null, marked: null }
 }
 
 export function PlantResult({ reliability }: { reliability: ChapterInputs['reliability'] }) {
@@ -77,15 +80,19 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
   const icRun = useInvestmentCaseRun()
   const outOfDate = solved && !run!.current
   const why = useOutOfDateReasons()
-  // The case values the solved dispatch: out of date with it, or on its own (the tile's stale state).
-  const icOutOfDate = (outOfDate || tile?.state === 'stale') && !!icReport
+  // The case values the solved dispatch: out of date with it, or on its own. Read from the report's own
+  // verdict, as Expert does: after a failed re-run the tile says why it failed, not that the case is stale.
+  const icOutOfDate = (outOfDate || studyStale(icStudy).stale) && !!icReport
+  // A case that records no currency reads "report currency", as the report chapters do, never a silent €.
+  const icCurrency = (icReport && reportCurrency(icReport)) ?? REPORT_CURRENCY
   const npv = icReport ? npvFigure(icReport) : null
   // FIN-10 (owner): the equity NPV beside the project NPV when the cost of equity differs from the WACC.
   const equityNpv = icReport && npv?.id === 'project_npv' && npv.value != null ? equityNpvBeside(icReport) : null
   // Why the NPV is not established, in the case's own words (UX 35 #4).
   const npvNote = icReport ? headlines(icReport).find(h => h.id === 'npv_at_wacc')?.note ?? null : null
   const irr = icReport ? irrOf(icReport) : null
-  const finished = (icStudy as { finished_at?: number | null } | null)?.finished_at
+  // The report's own time, not the last run's: a failed or stopped run stored no case.
+  const finished = icReport?.created_at
   // The same stamp as the optimisation's source line (UX 35): ISO date and time.
   const icAt = finished ? runStamp(finished) : null
 
@@ -109,18 +116,19 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
     }
     return (<>
       <Kpi testId="hub-plant-npv" label={figureName(npv.id)}
-        value={npv.value != null ? signedMoney(npv.value, 'EUR') : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
+        value={npv.value != null ? signedMoney(npv.value, icCurrency) : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
         basis={npv.id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS}
         reason={npv.value != null ? undefined
           : npvNote ? `Not established: ${plainReason(npvNote)}.` : 'Not established: the investment case says why in Expert.'}
         link={OPEN_CASE} />
       <Kpi testId="hub-plant-irr" label={irr.label}
-        value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null ? 'ready' : 'unavailable'}
-        reason={irr.value != null ? undefined
+        value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null || irr.marked ? 'ready' : 'unavailable'}
+        caveat={irr.marked && `Not shown as a main figure. ${irr.marked}`}
+        reason={irr.value != null || irr.marked ? undefined
           : `Not established${irr.note ? `: ${plainReason(irr.note)}` : ''}.`} />
       {equityNpv != null && (
         <Kpi testId="hub-plant-equity-npv" label={figureName('equity_npv')}
-          value={signedMoney(equityNpv, 'EUR')} state="ready" basis={figureBasis('equity_npv')} link={OPEN_CASE} />
+          value={signedMoney(equityNpv, icCurrency)} state="ready" basis={figureBasis('equity_npv')} link={OPEN_CASE} />
       )}
     </>)
   }

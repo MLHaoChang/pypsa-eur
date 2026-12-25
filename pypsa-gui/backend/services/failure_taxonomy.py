@@ -108,6 +108,14 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "if it happens again, please report it with the log.",
     ),
     (
+        ("ramp_limit_exceeded",),
+        "ramp_limit_exceeded",
+        "Ramp limit not held",
+        "The plan changes an asset's output faster than its ramp limit allows, so it is not shown "
+        "as a result. This is a fault of the app, not of your model. Please report it with the log, "
+        "which names the asset, the step and the limit.",
+    ),
+    (
         ("validation_failed",),
         "validation",
         "Validation failed before solving",
@@ -152,10 +160,17 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         ("time_limit", "time limit", "timelimit"),
         "time_limit",
         "Solver time limit reached",
-        "The solver stopped at the configured time limit before finishing. "
+        "The solver stopped at the configured time limit before it had a valid plan. "
         "Increase the time limit (and, for unit-commitment / MIP runs, loosen "
         "the MIP gap), or shrink the model — fewer snapshots, or use "
         "representative periods — and re-run.",
+    ),
+    (
+        ("iteration_limit", "iteration limit"),
+        "iteration_limit",
+        "Solver iteration limit reached",
+        "The solver stopped at the iteration limit in the solver options before it had a valid plan. "
+        "Raise or remove that limit and re-run.",
     ),
     (
         ("singular", "numerical", "ill-conditioned", "ill conditioned",

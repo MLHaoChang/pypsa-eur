@@ -772,6 +772,9 @@ def _run_myopic_foresight(
                     **uc_kwargs,
                 )
             _rescale_results_for_objective(network)
+            op_status, op_condition = _no_solution_is_a_failure(network, op_status, op_condition, phase)
+            if op_status != "ok" and "limit" in str(op_condition):
+                return op_status, op_condition, iteration_undo
             if op_status != "ok":
                 phase(
                     f"Myopic period {current_period} is operationally INFEASIBLE "

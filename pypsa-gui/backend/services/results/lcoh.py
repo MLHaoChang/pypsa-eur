@@ -108,7 +108,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     import math
 
     import pandas as _pd
-    from services.compare.economics import hourly_marginal_cost, link_output_t, vom_t
+    from services.compare.economics import hourly_marginal_cost, link_efficiency_t, link_output_t, vom_t
     from services.solver_service import fom_per_horizon
     from services.solver.periodized_costs import periodized_cost_view
 
@@ -290,9 +290,12 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # part of H2 production cost.
         consume = disp.clip(lower=0)
         # H2 out, the same count as the Compare per-asset LCOH (`link_output_t`, issue 18).
-        h2_t = link_output_t(disp, eff, energy_weights)
+        eff_t = link_efficiency_t(n, name, eff, sns)
+        h2_t = link_output_t(disp, eff_t, energy_weights)
         h2_produced_mwh = float(h2_t.sum())
-        idle_below = _IDLE_SHARE * p_nom_opt * eff * energy_weights
+        if isinstance(eff_t, _pd.Series) and h2_produced_mwh > 0:     # the row shows the efficiency it ran at
+            eff = h2_produced_mwh / float((consume * energy_weights).sum())
+        idle_below = _IDLE_SHARE * p_nom_opt * eff_t * energy_weights
         # A built Link that made no H2 still carries its fixed cost into the fleet, as in the cost of
         # ammonia (finance ruling, 23 December 2026): it has no figure of its own.
 
