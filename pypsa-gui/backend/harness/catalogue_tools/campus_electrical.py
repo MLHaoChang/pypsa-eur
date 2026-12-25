@@ -85,6 +85,12 @@ TOOLS = [
         "they stay at the campus file's position. "
         "cable_derating (default 0.8, assumed) is the share of its rated current "
         "a library cable may carry as laid. "
+        "The other assumptions behind the cable and switchgear ratings, all assumed until the user states them: "
+        "cable_voltage_drop_pct (3) is the voltage drop allowed along one cable; cable_load_pf (0.95) the load's "
+        "power factor for it; fault_duration_s (1) how long a fault lasts, for cables and switchgear; "
+        "switchgear_rated_duration_s (1) the time its short-time rating holds for; breaking_current_factor (1) "
+        "is the share of the initial fault current left at breaking, fault_heat_factor (1) the share of its heat "
+        "that lasts over the fault; 1 is the safe side of both. "
         "422 without a campus file or a saved network, or for a bad "
         "setting. Safety: execution_long_running.",
         {
@@ -98,6 +104,12 @@ TOOLS = [
             "pcc_switchgear_by_operator": {"type": "boolean"},
             "pcc_tap_control": {"type": "string", "enum": ["campus", "grid_operator"]},
             "cable_derating": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+            "cable_voltage_drop_pct": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
+            "cable_load_pf": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+            "fault_duration_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 5},
+            "switchgear_rated_duration_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 5},
+            "breaking_current_factor": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+            "fault_heat_factor": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
         },
         ["project_id"],
     ),

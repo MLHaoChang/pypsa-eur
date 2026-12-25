@@ -120,6 +120,7 @@ class CableAssumptions:
     vd_limit_pct: float = 3.0  # steady-state voltage drop along one run
     pf: float = 0.95  # load power factor for the voltage drop
     t_clear_s: float = 1.0  # fault clearing time Tk for the withstand
+    n: float = 1.0  # AC-decay heat factor of the withstand's Ith, as the switchgear's
     conductor: str = "Al"  # the library's cables are aluminium; Cu gives the copper k
 
     def __post_init__(self):
@@ -127,6 +128,7 @@ class CableAssumptions:
         _number("vd_limit_pct", self.vd_limit_pct)
         _number("pf", self.pf, high=1.0)
         _number("t_clear_s", self.t_clear_s)
+        _number("n", self.n, high=1.0)
         if self.conductor not in K_FACTOR:
             raise ValueError(
                 f"conductor must be one of {sorted(K_FACTOR)}, got {self.conductor!r}"

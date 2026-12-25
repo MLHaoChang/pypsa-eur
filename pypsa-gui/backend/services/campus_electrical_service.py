@@ -186,7 +186,13 @@ SOLVER_CONFIG_FILE = "solver_config.json"
 MAX_CAMPUS_BYTES = 1_000_000
 MAX_LIBRARY_BYTES = 1_000_000
 DEFAULTS = {"k": 3, "pf": None, "profile": "eu_rfg_dcc_ce", "margin": 0.2, "n_minus_1": True, "invest": True,
-            "pcc_switchgear_by_operator": False, "pcc_tap_control": "campus", "cable_derating": 0.8}
+            "pcc_switchgear_by_operator": False, "pcc_tap_control": "campus", "cable_derating": 0.8,
+            "cable_voltage_drop_pct": 3.0, "cable_load_pf": 0.95, "fault_duration_s": 1.0,
+            "switchgear_rated_duration_s": 1.0, "breaking_current_factor": 1.0, "fault_heat_factor": 1.0}
+#: The assumptions behind the cable and switchgear ratings (E2-15), and the highest value of each; all are above 0.
+#: A cable's withstand counts no heat given off during the fault, which holds up to about 5 s.
+RATING_ASSUMPTIONS = {"cable_voltage_drop_pct": 100, "cable_load_pf": 1, "fault_duration_s": 5,
+                      "switchgear_rated_duration_s": 5, "breaking_current_factor": 1, "fault_heat_factor": 1}
 #: Who moves the PCC transformer's on-load taps (plan C15; the engine's ``PCC_TAP_CONTROL``).
 PCC_TAP_CONTROL = ("campus", "grid_operator")
 
@@ -1724,6 +1730,20 @@ def _inputs_changed(project, d: Path) -> bool:
     ])
 
 
+def _rating_assumptions(s: dict) -> dict:
+    """The engine's cable and switchgear assumptions of settings ``s``: one fault duration and one heating factor
+    hold for both."""
+    fault = {"n": float(s["fault_heat_factor"])}
+    return {
+        "cables": cs.CableAssumptions(
+            derating=float(s["cable_derating"]), vd_limit_pct=float(s["cable_voltage_drop_pct"]),
+            pf=float(s["cable_load_pf"]), t_clear_s=float(s["fault_duration_s"]), **fault),
+        "switchgear": cs.SwitchgearAssumptions(
+            mu=float(s["breaking_current_factor"]), tk_s=float(s["fault_duration_s"]),
+            tkr_s=float(s["switchgear_rated_duration_s"]), **fault),
+    }
+
+
 def _cable_bought_at_full_current(d: Path) -> bool:
     """The run bought a library cable before ``cable_derating`` was a setting, so at 100 % of its rated current."""
     saved = d / SETTINGS_FILE
@@ -2557,6 +2577,10 @@ def _settings(raw: dict, known: dict, project=None) -> dict:
     share = s["cable_derating"]
     if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 < share <= 1:
         raise HTTPException(status_code=422, detail=f"cable_derating must be above 0 and at most 1, got {share}")
+    for key, high in RATING_ASSUMPTIONS.items():
+        v = s[key]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= high:
+            raise HTTPException(status_code=422, detail=f"{key} must be above 0 and at most {high}, got {v!r}")
     return s
 
 
@@ -3453,7 +3477,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
     published = d / "run"
     work = d / _RUN_PARTIAL
     criteria = SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"])
-    cables = cs.CableAssumptions(derating=float(s["cable_derating"]))
+    ratings = _rating_assumptions(s)
     profile_dirs = (grid_codes_dir(project),)
     total = len(RUN_STAGES) if s["invest"] else len(RUN_STAGES) - 1
 
@@ -3493,7 +3517,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 from services.equipment_schedule import RATINGS_LIBRARY_FILE
                 kept = work / RATINGS_LIBRARY_FILE
                 kept.write_bytes(_effective_library(d).read_bytes())
-                cs.rate_campus(work, kept, criteria=criteria, cables=cables)
+                cs.rate_campus(work, kept, criteria=criteria, **ratings)
                 (work / PROFILE_USED_FILE).write_text(json.dumps(
                     {"profile": s["profile"], "sha256": profile_fingerprint(project, s["profile"])}))
                 stage("harmonic_scan")
@@ -3531,7 +3555,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                     cs.invest_campus(published, used if overridden or (d / LIBRARY_FILE).is_file() else None,
                                      criteria=criteria, profile=s["profile"], pf=s["pf"],
                                      profile_dirs=profile_dirs, pcc_switchgear=not s["pcc_switchgear_by_operator"],
-                                     pcc_tap_control=s["pcc_tap_control"], cables=cables)
+                                     pcc_tap_control=s["pcc_tap_control"], cables=ratings["cables"])
                     (published / COST_BASIS_FILE).write_text(json.dumps(basis))
                 except ContractError as exc:
                     _clear_investment(published)       # never half a purchase beside the new sizing
@@ -3709,7 +3733,10 @@ def _least_cost_fresh(project, d: Path, s: dict) -> bool:
     run_dir, saved = d / "run", d / SETTINGS_FILE
     if not (run_dir / cs.COMPLIANCE_CSV).is_file() or not (run_dir / cs.INVESTMENT_CSV).is_file():
         return False
-    if not saved.is_file() or json.loads(saved.read_text()) != s:
+    if not saved.is_file():
+        return False
+    # A run saved before the rating assumptions were settings used the suggested values.
+    if {**{key: DEFAULTS[key] for key in RATING_ASSUMPTIONS}, **json.loads(saved.read_text())} != s:
         return False
     return not _stale(project, d)
 
@@ -3922,7 +3949,7 @@ def start_milp_job(project, settings: dict) -> dict:
         kw = {"criteria": SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"]), "profile": s["profile"],
               "pf": s["pf"], "profile_dirs": (grid_codes_dir(project),),
               "pcc_switchgear": not s["pcc_switchgear_by_operator"], "pcc_tap_control": s["pcc_tap_control"],
-              "cables": cs.CableAssumptions(derating=float(s["cable_derating"]))}
+              "cables": _rating_assumptions(s)["cables"]}
         ctx = contextvars.copy_context()
         thread = threading.Thread(target=lambda: ctx.run(_run_milp_job, record, milp_dir, kw), daemon=True,
                                   name=THREAD_NAME)

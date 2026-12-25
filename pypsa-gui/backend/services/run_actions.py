@@ -456,7 +456,14 @@ SETTING_WORDS = {
     "pcc_switchgear_by_operator": "PCC switchgear owned by the operator",
     "pcc_tap_control": "PCC transformer taps moved by",
     "cable_derating": "Usable cable current, of rated",
+    "cable_voltage_drop_pct": "Voltage drop allowed along a cable",
+    "cable_load_pf": "Load power factor for the voltage drop",
+    "fault_duration_s": "Fault duration, cables and switchgear",
+    "switchgear_rated_duration_s": "Rated short-time duration of switchgear",
+    "breaking_current_factor": "Breaking current, of the initial fault current",
+    "fault_heat_factor": "Heat factor of the fault current",
 }
+RATING_UNITS = {"cable_voltage_drop_pct": " %", "fault_duration_s": " s", "switchgear_rated_duration_s": " s"}
 
 
 def _setting(key, value) -> str:
@@ -470,6 +477,8 @@ def _setting(key, value) -> str:
         return "not set"
     if isinstance(value, bool):
         return "yes" if value else "no"
+    if key in RATING_UNITS and isinstance(value, (int, float)):
+        return f"{value:g}{RATING_UNITS[key]}"
     return str(value).replace("_", " ")
 
 

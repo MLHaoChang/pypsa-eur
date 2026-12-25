@@ -96,6 +96,12 @@ def campus_start_milp(
     pcc_switchgear_by_operator: bool | None = None,
     pcc_tap_control: str | None = None,
     cable_derating: float | None = None,
+    cable_voltage_drop_pct: float | None = None,
+    cable_load_pf: float | None = None,
+    fault_duration_s: float | None = None,
+    switchgear_rated_duration_s: float | None = None,
+    breaking_current_factor: float | None = None,
+    fault_heat_factor: float | None = None,
 ) -> dict:
     """`POST …/milp`: start the joint optimisation with these run settings
     (omitted ones take the route's defaults)."""
@@ -113,6 +119,12 @@ def campus_start_milp(
             ("pcc_switchgear_by_operator", pcc_switchgear_by_operator),
             ("pcc_tap_control", pcc_tap_control),
             ("cable_derating", cable_derating),
+            ("cable_voltage_drop_pct", cable_voltage_drop_pct),
+            ("cable_load_pf", cable_load_pf),
+            ("fault_duration_s", fault_duration_s),
+            ("switchgear_rated_duration_s", switchgear_rated_duration_s),
+            ("breaking_current_factor", breaking_current_factor),
+            ("fault_heat_factor", fault_heat_factor),
         )
         if v is not None
     }

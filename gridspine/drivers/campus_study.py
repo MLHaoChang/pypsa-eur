@@ -1410,7 +1410,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
-    ith = bus_thermal_currents(short_circuit, f_hz, cables.t_clear_s, switchgear.n)
+    ith = bus_thermal_currents(short_circuit, f_hz, cables.t_clear_s, cables.n)
     names = net.bus["name"].astype(str)
     # with switches: fault levels of some positions only, and hours that a cut-off board leaves without a current
     some_positions = some_hours = None

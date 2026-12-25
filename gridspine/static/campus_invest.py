@@ -224,7 +224,7 @@ from gridspine.static.campus_flow import (
     units_text,
 )
 from gridspine.static.campus_ratings import (
-    WITHSTAND, CableAssumptions, SwitchgearAssumptions, bus_thermal_currents, cable_checks, cable_ith_ka, usable_i_ka,
+    WITHSTAND, CableAssumptions, bus_thermal_currents, cable_checks, cable_ith_ka, usable_i_ka,
 )
 from gridspine.static.campus_reactive import compensation_bus, reactive_need, size_compensation, supplier_rating
 from gridspine.static.campus_sc import campus_fault_levels, judge
@@ -758,7 +758,7 @@ def _cable_ith(study, name, cables) -> float:
     """The thermal equivalent current of cable ``name`` over the clearing time at the study's fault levels, kA."""
     net = study.campus.net
     ln = net.line[net.line["name"].astype(str) == str(name)].iloc[0]
-    ith = bus_thermal_currents(study.short_circuit, float(net.f_hz), cables.t_clear_s, SwitchgearAssumptions().n)
+    ith = bus_thermal_currents(study.short_circuit, float(net.f_hz), cables.t_clear_s, cables.n)
     return cable_ith_ka(ith, *(str(net.bus.at[int(ln[end]), "name"]) for end in ("from_bus", "to_bus")))
 
 

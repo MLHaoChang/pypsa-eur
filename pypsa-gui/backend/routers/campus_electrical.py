@@ -137,6 +137,13 @@ class RunSettings(BaseModel):
     pcc_tap_control: Literal["campus", "grid_operator"] = "campus"
     #: The share of its rated current a library cable may carry as laid, in the investment and the schedule.
     cable_derating: float = Field(ce.DEFAULTS["cable_derating"], gt=0, le=1)
+    #: The assumptions behind the cable and switchgear ratings (E2-15): ``campus_electrical_service``'s.
+    cable_voltage_drop_pct: float = Field(ce.DEFAULTS["cable_voltage_drop_pct"], gt=0, le=100)
+    cable_load_pf: float = Field(ce.DEFAULTS["cable_load_pf"], gt=0, le=1)
+    fault_duration_s: float = Field(ce.DEFAULTS["fault_duration_s"], gt=0, le=5)
+    switchgear_rated_duration_s: float = Field(ce.DEFAULTS["switchgear_rated_duration_s"], gt=0, le=5)
+    breaking_current_factor: float = Field(ce.DEFAULTS["breaking_current_factor"], gt=0, le=1)
+    fault_heat_factor: float = Field(ce.DEFAULTS["fault_heat_factor"], gt=0, le=1)
 
 
 class ExtractRequest(BaseModel):

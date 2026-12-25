@@ -29,6 +29,14 @@ export interface CampusSettings {
   pcc_tap_control: PccTapControl
   /** Share of its rated current a library cable may carry as laid; absent in a run saved before it existed. */
   cable_derating?: number
+  /** The assumptions behind the cable and switchgear ratings; absent in a run saved before they were settings,
+   *  which used the suggested values (`RATING_FIELDS`). */
+  cable_voltage_drop_pct?: number
+  cable_load_pf?: number
+  fault_duration_s?: number
+  switchgear_rated_duration_s?: number
+  breaking_current_factor?: number
+  fault_heat_factor?: number
 }
 
 export type PccTapControl = 'campus' | 'grid_operator'

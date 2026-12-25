@@ -5,6 +5,18 @@
 import { create } from 'zustand'
 import type { CampusSettings } from '../api/campusElectrical'
 
+/** The assumptions behind the cable and switchgear ratings: each above 0 and at most `max`, with the value the
+ *  study suggests (`campus_electrical_service.DEFAULTS`). */
+export const RATING_FIELDS = [
+  { key: 'cable_voltage_drop_pct', label: 'Voltage drop allowed along a cable (%)', suggested: 3, max: 100 },
+  { key: 'cable_load_pf', label: 'Load power factor for the voltage drop', suggested: 0.95, max: 1 },
+  { key: 'fault_duration_s', label: 'Fault duration (s)', suggested: 1, max: 5 },
+  { key: 'switchgear_rated_duration_s', label: 'Rated short-time duration of the switchgear (s)', suggested: 1, max: 5 },
+  { key: 'breaking_current_factor', label: 'Breaking-current factor', suggested: 1, max: 1 },
+  { key: 'fault_heat_factor', label: 'Heat factor of the fault current', suggested: 1, max: 1 },
+] as const
+export type RatingKey = (typeof RATING_FIELDS)[number]['key']
+
 /** What the panels edit: numbers as the user typed them. */
 export interface CampusDraft {
   k: string
@@ -17,7 +29,14 @@ export interface CampusDraft {
   tapsByOperator: boolean
   /** Usable share of a library cable's rated current, in percent. */
   cableShare: string
+  ratings: Record<RatingKey, string>
 }
+
+const ratingsOf = <T,>(value: (f: (typeof RATING_FIELDS)[number]) => T) =>
+  Object.fromEntries(RATING_FIELDS.map(f => [f.key, value(f)])) as Record<RatingKey, T>
+
+/** Every rating assumption at the value the study suggests. */
+export const SUGGESTED_RATINGS = ratingsOf(f => String(f.suggested))
 
 export function draftFromSettings(s: CampusSettings): CampusDraft {
   return {
@@ -26,6 +45,7 @@ export function draftFromSettings(s: CampusSettings): CampusDraft {
     // A run saved before these settings existed has neither: the defaults.
     byOperator: s.pcc_switchgear_by_operator ?? false, tapsByOperator: s.pcc_tap_control === 'grid_operator',
     cableShare: String(Math.round((s.cable_derating ?? 0.8) * 1000) / 10),
+    ratings: ratingsOf(f => String(s[f.key] ?? f.suggested)),
   }
 }
 
@@ -34,6 +54,7 @@ export function settingsFromDraft(d: CampusDraft): CampusSettings {
     k: Number(d.k), pf: d.pf.trim() === '' ? null : Number(d.pf), profile: d.profile, margin: Number(d.margin) / 100,
     n_minus_1: d.n1, invest: d.invest, pcc_switchgear_by_operator: d.byOperator,
     pcc_tap_control: d.tapsByOperator ? 'grid_operator' : 'campus', cable_derating: Number(d.cableShare) / 100,
+    ...ratingsOf(f => Number(d.ratings[f.key])),
   }
 }
 
@@ -41,6 +62,13 @@ export function settingsFromDraft(d: CampusDraft): CampusSettings {
 export function cableShareError(d: CampusDraft): string | null {
   const share = Number(d.cableShare)            // empty reads 0
   return share > 0 && share <= 100 ? null : 'Usable cable current must be above 0 and at most 100 %.'
+}
+
+/** What is wrong with the draft's rating assumptions, a sentence per field, or null. */
+export function ratingErrors(d: CampusDraft): Partial<Record<RatingKey, string>> | null {
+  const bad = RATING_FIELDS.filter(f => !(Number(d.ratings[f.key]) > 0 && Number(d.ratings[f.key]) <= f.max))
+  return bad.length === 0 ? null
+    : Object.fromEntries(bad.map(f => [f.key, `${f.label.replace(/ \(.+\)$/, '')} must be above 0 and at most ${f.max}.`]))
 }
 
 interface DraftStore {

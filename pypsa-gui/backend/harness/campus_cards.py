@@ -174,13 +174,22 @@ MILP_LABELS = {
     "pcc_switchgear_by_operator": "PCC switchgear owned by the grid operator (not costed)",
     "pcc_tap_control": "PCC transformer taps held by",
     "cable_derating": "Usable cable current, of rated",
+    "cable_voltage_drop_pct": "Voltage drop allowed along a cable",
+    "cable_load_pf": "Load power factor for the voltage drop",
+    "fault_duration_s": "Fault duration, cables and switchgear",
+    "switchgear_rated_duration_s": "Rated short-time duration of switchgear",
+    "breaking_current_factor": "Breaking current, of the initial fault current",
+    "fault_heat_factor": "Heat factor of the fault current",
 }
+RATING_UNITS = {"cable_voltage_drop_pct": " %", "fault_duration_s": " s", "switchgear_rated_duration_s": " s"}
 
 
 def _milp_words(key: str, value) -> str:
     """A setting's value as the run panel shows it."""
     if key in ("margin", "cable_derating") and isinstance(value, (int, float)):
         return f"{round(value * 100, 6):g}%"
+    if key in RATING_UNITS:
+        return f"{value:g}{RATING_UNITS[key]}"
     if key == "pf" and value is None:
         return "the grid code's widest range"
     if key == "pcc_tap_control":

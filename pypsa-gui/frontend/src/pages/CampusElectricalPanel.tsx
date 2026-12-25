@@ -52,7 +52,9 @@ import { openPanel } from './results/openPanel'
 import { ALL_TABS } from './results/resultTabs'
 import { withReturnFrom } from '../layout/flowNavigation'
 import { GridCodeSelect } from '../components/GridCodeSelect'
-import { cableShareError, settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } from '../store/campusSettingsDraft'
+import {
+  cableShareError, RATING_FIELDS, ratingErrors, settingsFromDraft, SUGGESTED_RATINGS, useCampusDraft, useCampusRunNotice, type LostRun,
+} from '../store/campusSettingsDraft'
 import { isNotSolvedRefusal, NotSolvedRefusal } from './results/NotSolved'
 import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageKit'
 import EmptyState from '../components/EmptyState'
@@ -479,6 +481,9 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
   const { draft, patch } = useCampusDraft(name, state.settings ?? DEFAULT_SETTINGS)
   const { k, margin, n1, invest, cableShare } = draft
   const shareError = cableShareError(draft)
+  const wrongRatings = ratingErrors(draft)
+  const wrong = shareError != null || wrongRatings != null
+  const changedRatings = RATING_FIELDS.filter(f => draft.ratings[f.key].trim() === '' || Number(draft.ratings[f.key]) !== f.suggested).length
   const [refusal, setRefusal] = useState<string | null>(null)
   // The grid connection (profile, power factor, PCC ownership) is edited in section 3.
   const settings = (): CampusSettings => settingsFromDraft(draft)
@@ -529,18 +534,45 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
           <input type="checkbox" aria-label="Buy assets from the library (least cost, AC-checked)" checked={invest}
                  onChange={e => patch({ invest: e.target.checked })} />
         </Field>
-        <Btn variant="primary" onClick={() => run.mutate(settings())} disabled={busy || shareError != null}>
+        <Btn variant="primary" onClick={() => run.mutate(settings())} disabled={busy || wrong}>
           <Play size={13} /> {run.isPending ? 'Queueing…' : isActiveRun(job) ? 'Running…' : 'Run study'}
         </Btn>
         <Btn
           onClick={startMilp}
-          disabled={!hasLeastCost || busy || shareError != null}
+          disabled={!hasLeastCost || busy || wrong}
           title={hasLeastCost ? undefined : 'Run the study with assets bought from the library first'}
         >
           <Workflow size={13} /> {milp.isStarting ? 'Starting…' : 'Joint optimisation (MILP, slow — minutes)'}
         </Btn>
       </div>
       {shareError && <p id="cable-share-error" role="alert" className="text-[12px] text-warn mt-2">{shareError}</p>}
+      <details className="mt-2 text-[11.5px]" open={wrongRatings != null || undefined}>
+        <summary className="cursor-pointer">
+          Assumptions for cables and switchgear{' '}
+          <span className="text-muted">({changedRatings === 0 ? 'suggested values, assumed' : `${changedRatings} changed`})</span>
+        </summary>
+        <div className="flex flex-wrap items-end gap-3 mt-2">
+          {RATING_FIELDS.map(f => {
+            const error = wrongRatings?.[f.key]
+            return (
+              <Field key={f.key} label={f.label} hint={`suggested: ${f.suggested}`}>
+                <input aria-label={f.label} className={`${INPUT} w-[70px]`} inputMode="decimal" value={draft.ratings[f.key]}
+                       onChange={e => patch({ ratings: { ...draft.ratings, [f.key]: e.target.value } })}
+                       aria-invalid={error != null || undefined} aria-describedby={error ? `rating-error-${f.key}` : undefined} />
+              </Field>
+            )
+          })}
+          {changedRatings > 0 && <Btn onClick={() => patch({ ratings: SUGGESTED_RATINGS })}>Back to the suggested values</Btn>}
+        </div>
+        {RATING_FIELDS.map(f => wrongRatings?.[f.key] && (
+          <p key={f.key} id={`rating-error-${f.key}`} role="alert" className="text-[12px] text-warn mt-2">{wrongRatings[f.key]}</p>
+        ))}
+        <p className="text-muted mt-2">
+          The fault duration is the time until the protection clears a fault. It counts for cables and switchgear, and a
+          cable&apos;s cross-section grows with its square root. The two factors say how much of the initial fault current
+          is left when the breaker opens, and how much of its heat lasts over the fault. 1 is the safe side.
+        </p>
+      </details>
       {job != null && <RunJobStatus job={job} onAbort={() => abortRun.mutate(job.id)} aborting={abortRun.isPending} />}
       <p className="text-[11.5px] text-muted mt-2">
         Usable cable current: a library cable carries less than its rated current once laid, because of grouping, soil

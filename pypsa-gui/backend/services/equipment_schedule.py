@@ -134,7 +134,7 @@ ASSUMPTION_LABELS = {
     "derating": "Usable cable current",
     "vd_limit_pct": "Voltage drop limit",
     "pf": "Power factor",
-    "t_clear_s": "Clearing time",
+    "t_clear_s": "Fault duration",
     "conductor": "Conductor",
     "k": "Conductor heat constant",
     "design_cases": "Design cases",

@@ -140,6 +140,12 @@ def _queue_want(tool: str, args: dict, project) -> dict:
             "pcc_switchgear_by_operator",
             "pcc_tap_control",
             "cable_derating",
+            "cable_voltage_drop_pct",
+            "cable_load_pf",
+            "fault_duration_s",
+            "switchgear_rated_duration_s",
+            "breaking_current_factor",
+            "fault_heat_factor",
         )
         if args.get(k) is not None
     }
@@ -209,6 +215,12 @@ def _file_plan(tool: str, args: dict, project) -> dict:
             "pcc_switchgear_by_operator",
             "pcc_tap_control",
             "cable_derating",
+            "cable_voltage_drop_pct",
+            "cable_load_pf",
+            "fault_duration_s",
+            "switchgear_rated_duration_s",
+            "breaking_current_factor",
+            "fault_heat_factor",
         )
         if args.get(k) is not None
     }
