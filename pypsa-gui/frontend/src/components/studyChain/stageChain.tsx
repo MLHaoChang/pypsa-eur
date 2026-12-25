@@ -266,8 +266,8 @@ export function useStageChain() {
     queryFn: () => studyStagesApi.get(project as string),
     enabled: !!project,
     // A running stage ends on the server (done, failed or stopped); nothing else tells this page, so poll
-    // while one runs and stop when none does.
-    refetchInterval: q => (q.state.data?.stages.some(r => r.status === 'running') ? RUNNING_REFETCH_MS : false),
+    // while one runs and stop when none does. The same while the project was too busy to say whether a stage applies.
+    refetchInterval: q => (q.state.data?.stages.some(r => r.status === 'running' || r.applies === 'unread') ? RUNNING_REFETCH_MS : false),
   })
   const assumptions = useQuery({
     queryKey: studyAssumptionsKey(project),

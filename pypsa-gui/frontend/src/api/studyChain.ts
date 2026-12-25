@@ -168,6 +168,8 @@ export interface StageRow {
   state?: string | null
   /** The user's own runs that bring an open stage forward, in order, and the sentence that asks for them on an out-of-date one. */
   next_run?: { runs: StageRun[], text: string | null } | null
+  /** Set on a stage that is not known to apply to the site: it does not, the app can't tell, or it can't check now. */
+  applies?: 'absent' | 'undecided' | 'unread'
 }
 
 export interface StudyChainStages { started: boolean, readable: boolean, stages: StageRow[] }

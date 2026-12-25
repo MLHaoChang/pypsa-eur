@@ -129,6 +129,18 @@ describe('StudyChainWorkspace', () => {
     expect(screen.queryByTestId('stage-inputs-run')).toBeNull()
   }, 10000)
 
+  it('asks again while the project was too busy to say whether a stage applies', async () => {
+    const busy = chain({ inputs: 'done' })
+    busy.stages[1] = { ...busy.stages[1], applies: 'unread' }
+    mount(busy)
+    await screen.findByTestId('study-chain-workspace')
+    vi.mocked(studyStagesApi.get).mockResolvedValue(chain({ inputs: 'done', load: 'not_applicable' }))
+    await waitFor(() => expect(screen.getByTestId('stage-load').getAttribute('data-status')).toBe('not_applicable'), { timeout: 6000 })
+    const asked = vi.mocked(studyStagesApi.get).mock.calls.length
+    await new Promise(r => setTimeout(r, 3500))
+    expect(studyStagesApi.get).toHaveBeenCalledTimes(asked)
+  }, 12000)
+
   it('does not poll a chain with no running stage', async () => {
     mount(chain({ inputs: 'done' }))
     await screen.findByTestId('study-chain-workspace')
