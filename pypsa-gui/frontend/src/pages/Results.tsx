@@ -1092,6 +1092,12 @@ export default function Results() {
           {/* The last run's figures after an input edit (provenance-graph 14): one band above every tab. */}
           {(figuresOutOfDate || (runOutOfDate && activeGroup === 'handoff')) && !discussedRun
             && <div className="shrink-0 px-4 pt-2"><ResultsOutOfDate figures={figuresOutOfDate} /></div>}
+          {/* A stopped or failed run leaves the earlier run's figures: say whose they are, also after opening the
+              project again (E1-62). The band above says so itself. */}
+          {status?.last_run_note && !status.running && !figuresOutOfDate && !runOutOfDate && !discussedRun && !isStudy
+            && <p role="status" data-testid="results-last-run-note" className="shrink-0 px-4 pt-2 text-[12px] text-muted">
+              {status.last_run_note}
+            </p>}
           <div className="flex-1 min-h-0 overflow-hidden">
             {(() => {
               // Overview is multi-period-only; if it's somehow the active tab on

@@ -2144,13 +2144,16 @@ def get_status():
     settings_kept = dispatch == "none" or not settings_not_kept(s)
     objective = s["objective"]
     basis_network = network
+    from services.failure_taxonomy import last_run_note
+
+    note = last_run_note(network, s["status"], dispatch, s.get("solver_config"))
     if dispatch == "none":
         # A finished Guided study's own solve is the latest run (template-e2e 30).
         from services import study_solve
 
         held = study_solve.fallback()
         if held is not None:
-            dispatch, objective = "fresh", held["objective"]
+            dispatch, objective, note = "fresh", held["objective"], None
             basis_network = held["network"]
     basis = (run_objective_basis(basis_network) if objective is not None and basis_network is not None
              else {"objective_basis": None, "objective_discounted_to": None})
@@ -2167,6 +2170,8 @@ def get_status():
         # success/abort or before any run). Lets a late poll / reload surface
         # the same "why it failed" card the SSE `done` event carries live.
         "failure": s.get("last_failure"),
+        # Whose results are shown after a run that was stopped or failed; None otherwise (E1-62).
+        "last_run_note": note,
         # 'fresh' | 'stale' | 'none' — see comment above.
         "dispatch": dispatch,
         "solved_at": solved_at,

@@ -84,6 +84,15 @@ describe('the Results header names the solve (template-e2e 58)', () => {
     expect(screen.getByTestId('results-solve-pill').textContent).toBe('running')
   })
 
+  // E1-62: beside the figures, and also when the project is opened again.
+  it('says after a stopped run whose results are shown', async () => {
+    const note = 'Run stopped. The results shown are still those of the earlier run.'
+    status.current = { running: false, status: 'aborted', condition: 'user_aborted', objective: null, solve_time: null, last_run_note: note }
+    decomposition.current = { n_objective: 100, served_from: 'live' }
+    await renderResults()
+    expect(screen.getByTestId('results-last-run-note').textContent).toBe(note)
+  })
+
   it('names the dispatch solve\'s condition when the live solve answered', async () => {
     status.current = { running: false, status: 'ok', condition: 'optimal', objective: 100, solve_time: 1.5 }
     decomposition.current = { n_objective: 100, served_from: 'live' }

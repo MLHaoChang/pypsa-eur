@@ -204,11 +204,10 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
     (
         ("suboptimal",),
         "suboptimal",
-        "Stopped at a suboptimal point",
-        "The solver returned a feasible but not provably-optimal solution "
-        "(it stopped early). Results exist but may not be the true least-cost "
-        "outcome. Tighten the MIP gap or remove the time limit to converge "
-        "fully, then re-run.",
+        "Stopped before a valid plan",
+        # Only for a stop whose point is no valid plan (`stopped_solves`): one with a valid plan is kept and is no failure.
+        "The solver stopped early, and the plan it had then does not meet every limit, "
+        "so it is not used. Raise the time limit or loosen the MIP gap, then run again.",
     ),
 )
 
@@ -253,6 +252,21 @@ def opened_run(network, meta: dict, has_results: bool) -> dict:
             if earlier_results.RULE in solve_rules.recorded(network):  # else they may be a mix from before the rule
                 card["hint"] = f"{card['hint']} {earlier_results.KEPT}"
     return out
+
+
+def last_run_note(network, status: str | None, dispatch: str, cfg) -> str | None:
+    """Whose results the pages show after a run that ended without a plan, now or when the project is opened again.
+    None for any other run, and for one that may have left a mix of its own and earlier results (from before E1-62)."""
+    from services.solver import earlier_results, solve_rules
+
+    said = {"aborted": "Run stopped.", "failed": "The last run failed."}.get(status or "")
+    if said is None or dispatch not in ("fresh", "none"):
+        return None
+    if dispatch == "none":
+        return f"{said} There are no results yet."
+    if earlier_results.RULE in solve_rules.outdated(network, cfg):
+        return None
+    return f"{said} {earlier_results.KEPT}"
 
 
 def classify_failure(status: str | None, condition: str | None) -> dict | None:

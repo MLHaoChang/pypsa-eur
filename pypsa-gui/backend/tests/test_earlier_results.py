@@ -305,9 +305,12 @@ def test_the_pages_show_the_earlier_run_once_its_inputs_are_back(
     assert _cost(client) is None  # the inputs are not those of the results
     _load(client, 50.0)
     assert _cost(client) == cost
+    said = {"aborted": "Run stopped.", "failed": "The last run failed."}[ended]
+    assert _note(client) == f"{said} {earlier_results.KEPT}"
 
     assert _reopen(client)[0] == ended
     assert _cost(client) == cost
+    assert _note(client) == f"{said} {earlier_results.KEPT}"
 
 
 @pytest.mark.parametrize("how", ENDS)
@@ -317,11 +320,35 @@ def test_the_pages_show_nothing_of_a_first_run_that_failed(
 ):
     ctx = project(kind)
     _fail_through_the_app(monkeypatch, client, ctx.network, kind, how)
+    assert _note(client).endswith("There are no results yet.")
     for _ in range(2):
         assert _cost(client) is None
         assert client.get("/api/results/generators").status_code == 204
         assert client.get("/api/results/headline_kpis").status_code == 204
         assert _reopen(client)[0] == "idle"
+
+
+def _note(client):
+    return client.get("/api/simulation/status").json()["last_run_note"]
+
+
+def test_a_run_with_a_plan_says_nothing_of_an_earlier_one(client, project):
+    project("one go")
+    assert _note(client) is None
+    assert _run(client)[0] == "completed"
+    assert _note(client) is None
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_possible_mix_from_before_is_not_called_the_earlier_run(
+    monkeypatch, client, project, kind
+):
+    ctx = project(kind)
+    assert _run(client)[0] == "completed"
+    _fail_through_the_app(monkeypatch, client, ctx.network, kind, "error")
+    ctx.network.meta[solve_rules.META_KEY].pop(earlier_results.RULE, None)
+    note = _note(client)
+    assert (note is None) is (kind != "one go")
 
 
 def _freshness(ctx):
