@@ -149,6 +149,55 @@ def test_no_unit_is_named_when_not_every_turn_could_be_run(monkeypatch):
     assert said["cause"] == "not_looked" and said["deciding"] == []
 
 
+def _without_data(n, name="Solar 1"):
+    n.add("Generator", name, bus="hub", carrier="my source", p_nom=1.0)
+    return n
+
+
+def test_a_goal_that_supply_without_failure_data_helps_to_reach_is_not_decided():
+    n = _hub()
+    n.generators["outage_rate_value"] = 0.0
+    assert _certificate(n, target=50.0)["verdict"] == "pass"
+    report = _run(_without_data(n), _pack(target=50.0))
+    payload = _cert(report).payload
+    assert payload["verdict"] == "inconclusive" and payload["confident"] is False
+    assert payload["no_failure_data"]["holds"] is True
+    assert payload["no_failure_data"]["names"] == ["Solar 1"]
+    assert report.certified is False
+
+
+def test_missing_data_leaves_a_missed_goal_missed():
+    """Counted as never failing it only helps, so a miss stays a miss."""
+    n = _hub(local0="poor")
+    n.remove("Generator", "local1")
+    payload = _certificate(_without_data(n), target=20.0)
+    assert payload["verdict"] == "fail"
+    assert "holds" not in payload["no_failure_data"]
+
+
+def test_missing_data_withdraws_reached_even_in_the_bad_case():
+    payload = _certificate(_without_data(_hub(local0="mild")), target=50.0)
+    assert payload["verdict"] == "inconclusive"
+    said = payload["assumed_ranges"]
+    assert said["text"] is None
+    assert "in the good case" in said["figure"] and "in the bad case" in said["figure"]
+    assert "This rests on assumed failure data for “local0”." in said["notes"]
+
+
+def test_the_reliability_check_follows_the_same_rule():
+    goal = {"verdict": "pass", "confident": True, "target_lole_h": 3.0}
+    missing = {"names": ["s"], "text": "x"}
+    held, _said, why = R.hold_check(goal, None, missing)
+    assert (held["verdict"], held["confident"], why["holds"]) == (
+        "not_confident",
+        False,
+        True,
+    )
+    assert R.hold_check(goal, None, None) == (goal, None, None)
+    miss = {**goal, "verdict": "miss"}
+    assert R.hold_check(miss, None, missing) == (miss, None, missing)
+
+
 @pytest.mark.parametrize("name, target", [("wide", 20.0), ("mild", 50.0)])
 def test_the_hours_a_year_of_both_cases_are_those_of_their_own_runs(name, target):
     """The study is one week long, so hours a year and hours of the horizon differ 52 times."""
@@ -312,6 +361,29 @@ def test_a_case_that_is_not_decided_gives_its_own_reason(undecided):
         "its note",
     )
     assert st.certified is False
+
+
+@pytest.mark.parametrize("undecided", ["bad", "good", None])
+def test_the_two_battery_results_are_the_reason_only_of_the_case_that_says_so(
+    undecided,
+):
+    """BATTERY-RELIEF-2 (B5): the bad case's own flag never explains the good case's or the range's verdict."""
+
+    def figures(q, _h, _c):
+        case = "bad" if q["local0"] == pytest.approx(BAD.out) else "good"
+        verdict = (
+            "inconclusive"
+            if case == undecided
+            else ("pass" if case == "good" else "fail")
+        )
+        flag = {"undecided_by_battery": True}
+        more = flag if case == "bad" and undecided != "good" else {}
+        return {"lole": 5.0, "verdict": verdict, "more": more, "note": "n"}
+
+    st, _cases = _by_hand(_hub(local0="wide"), figures)
+    payload = st.sections["certification"][1]
+    assert payload["verdict"] == "inconclusive"
+    assert payload.get("undecided_by_battery") == (True if undecided == "bad" else None)
 
 
 def test_a_range_that_decides_clears_the_reasons_of_the_single_cases():

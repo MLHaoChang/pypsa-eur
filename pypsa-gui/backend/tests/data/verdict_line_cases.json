@@ -5,5 +5,7 @@
   {"summary": {"verdict": "pass", "mc_lole_h_per_year": 0, "target_lole_h": 2}, "lead": "Certified: no shortfall expected, under the 2 h/yr goal."},
   {"summary": {"verdict": "inconclusive", "mc_lole_h_per_year": 1.9, "target_lole_h": 2, "feeder_bound": {"pockets": [{"buses": ["bus_a"], "feeders": ["feeder_1"], "bound_h_per_year": 3.2}]}}, "lead": "Not decided"},
   {"summary": {"verdict": "pass", "mc_lole_h_per_year": 1.2, "target_lole_h": null}, "lead": "No reliability goal was set: the study reports 1.2 h/yr of shortfall. Set a goal to certify."},
-  {"summary": {"verdict": null, "mc_lole_h_per_year": null, "target_lole_h": null}, "lead": "No reliability goal is set for this site, so the study did not certify it"}
+  {"summary": {"verdict": null, "mc_lole_h_per_year": null, "target_lole_h": null}, "lead": "No reliability goal is set for this site, so the study did not certify it"},
+  {"summary": {"verdict": "fail", "mc_lole_h_per_year": 2.92, "target_lole_h": 3, "worst_stage": {"period": "2035", "years": 10, "lole_h_per_year": 4.38, "lole_ci_h_per_year": [4.2, 4.6], "verdict": "fail"}}, "lead": "Not certified: about 4.4 h/yr of shortfall in the 2035 period vs a 3 h/yr goal"},
+  {"summary": {"verdict": "pass", "mc_lole_h_per_year": 0.5, "target_lole_h": 3, "worst_stage": {"period": "2035", "years": 10, "lole_h_per_year": 1.2, "lole_ci_h_per_year": [1.0, 1.4], "verdict": "pass"}}, "lead": "Certified: the goal of 3 h/yr is met in every period. The highest shortfall is about 1.2 h/yr, in the 2035 period."}
 ]

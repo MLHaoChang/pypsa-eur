@@ -58,12 +58,28 @@ def _parts_note(component: str) -> str:
     return f" Investment parts: {'; '.join(notes)}." if notes else ""
 
 
+#: An option list longer than this is printed once, in the first class that has it.
+_LONG_OPTIONS = 40
+
+
+def _class_entry(component: str, f: FieldSpec) -> str:
+    """``f``'s entry in ``component``'s line. A long option list that an earlier class prints in full is
+    named after that class ("harmonic_source=as Generator")."""
+    if f.kind == "enum" and f.options and len("|".join(f.options)) > _LONG_OPTIONS:
+        for earlier in known_components():
+            if earlier == component:
+                break
+            if any(g.key == f.key and g.kind == "enum" and g.options == f.options for g in fields_for(earlier)):
+                return f"{f.key}{'*' if f.required else ''}=as {earlier}"
+    return _entry(f)
+
+
 def class_line(component: str) -> str:
     """One class's attributes: typed ones in the card's order, then the derived ones."""
     specs = [f for f in fields_for(component) if f.key != "name" and f.key not in _SHARED]
     # Comma without a space: this text rides in the tool catalogue on every turn, and the 4000-character cap
     # (`test_the_docs_stay_compact`) is tight.
-    typed = ",".join(_entry(f) for f in specs if not f.derived)
+    typed = ",".join(_class_entry(component, f) for f in specs if not f.derived)
     derived = [f.key for f in specs if f.derived]
     tail = f"; derived: {','.join(derived)}" if derived else ""
     return f"{component}: {typed}{tail}.{_parts_note(component)}"
@@ -139,25 +155,25 @@ ATTRS_DOC = (
     "(years),build_year (year),discount_rate (fraction),fom_cost (EUR/MW/yr),marginal_cost "
     "(EUR/MWh),stand_by_cost (EUR/h),efficiency (fraction),efficiency2,efficiency3,efficiency4,p_min_pu "
     "(fraction),p_max_pu (fraction),committable (bool),ramp_limit_up (fraction),ramp_limit_down "
-    "(fraction),min_up_time (h),min_down_time (h),rated_mva "
-    "(MVA),harmonic_source=linear|6-pulse|12-pulse|18-pulse|active-front-end|phase-angle|burst|thyristor-stack,harmonic_spectrum,spectrum_post_filter"
-    " (bool),flicker_step_mva (MVA),flicker_changes_per_min (1/min),single_phase_share "
-    "(fraction),motor_kw (kW),start_method=dol|soft|vfd,i_start_pu (pu),ride_through_curve,restart_time_h"
-    " (h),max_supply_temp_c (°C),max_pressure_bar (barg),outage_rate_value "
+    "(fraction),min_up_time (h),min_down_time (h),rated_mva (MVA),harmonic_source=as "
+    "Generator,harmonic_spectrum,spectrum_post_filter (bool),flicker_step_mva "
+    "(MVA),flicker_changes_per_min (1/min),single_phase_share (fraction),motor_kw "
+    "(kW),start_method=dol|soft|vfd,i_start_pu (pu),ride_through_curve,restart_time_h "
+    "(h),max_supply_temp_c (°C),max_pressure_bar (barg),outage_rate_value "
     "(fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h); derived: "
     "capital_cost,start_up_cost,throughput_unit,specific_energy_kwh_per_t.\n"
-    "Load: carrier,bus*,p_set (MW),q_set (MVAr),sign,rated_mva "
-    "(MVA),harmonic_source=linear|6-pulse|12-pulse|18-pulse|active-front-end|phase-angle|burst|thyristor-stack,harmonic_spectrum.\n"
+    "Load: carrier,bus*,p_set (MW),q_set (MVAr),sign,rated_mva (MVA),harmonic_source=as "
+    "Generator,harmonic_spectrum.\n"
     "ShuntImpedance: bus*,g (S),b (S).\n"
     "StorageUnit: carrier,bus*,p_nom (MW),max_hours (h),p_nom_extendable (bool),p_nom_min (MW),p_nom_max "
     "(MW),inv_power_overnight (EUR/MW),inv_power_lifetime (years),inv_energy_overnight "
     "(EUR/MWh),inv_energy_lifetime (years),build_year (year),discount_rate (fraction),inv_power_fom_share"
     " (fraction),inv_energy_fom_share (fraction),marginal_cost (EUR/MWh),efficiency_store "
     "(fraction),efficiency_dispatch (fraction),standing_loss (fraction),cyclic_state_of_charge "
-    "(bool),state_of_charge_initial (MWh),inflow (MW),outage_rate_value "
-    "(fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h); derived: lifetime,capital_cost,fom_cost. "
-    "Investment parts: inv_power_* is the power part (EUR/MW); inv_energy_* is the energy part (EUR/MWh, "
-    "× max_hours).\n"
+    "(bool),state_of_charge_initial (MWh),inflow (MW),rated_mva (MVA),harmonic_source=as "
+    "Generator,harmonic_spectrum,outage_rate_value (fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h);"
+    " derived: lifetime,capital_cost,fom_cost. Investment parts: inv_power_* is the power part (EUR/MW); "
+    "inv_energy_* is the energy part (EUR/MWh, × max_hours).\n"
     "Store: carrier,bus*,e_nom (MWh),e_nom_extendable (bool),e_nom_min (MWh),e_nom_max "
     "(MWh),overnight_cost (EUR/MWh),lifetime (years),build_year (year),discount_rate (fraction),fom_cost "
     "(EUR/MWh/yr),marginal_cost (EUR/MWh),e_min_pu (fraction),e_max_pu (fraction),e_cyclic "
