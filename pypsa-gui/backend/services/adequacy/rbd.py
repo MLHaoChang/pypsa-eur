@@ -489,12 +489,14 @@ def plain_refusal(exc: Exception) -> str:
 
 def reasons_by_period(whys: dict) -> str:
     """``{period: reason}`` in one text; periods with the same reason share it."""
-    from services.reports.evidence import _and
-
     same: dict[str, list[str]] = {}
     for p, why in whys.items():
         same.setdefault(why, []).append(str(p))
-    return " ".join(f"In {_and(periods)}: {why}" for why, periods in same.items())
+    said = []
+    for why, (*first, last) in same.items():
+        periods = f"{', '.join(first)} and {last}" if first else last
+        said.append(f"In {periods}: {why}")
+    return " ".join(said)
 
 
 #: ``RBDModel.assumptions`` key marking a diagram of a staged network's whole
