@@ -71,6 +71,7 @@ from services.adequacy.mc import (
     block_store_arrays,
     clock_field,
     mc_adequacy,
+    missing_with_nothing_out,
     sample_capacity,
 )
 
@@ -701,7 +702,7 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
     ``mc.mc_adequacy`` on the two-area block function — the same
     batching, convergence rule, CI and payload keys as the single-area MC.
     """
-    from services.adequacy.run_up import disclosure
+    from services.adequacy.run_up import _quiet_areas, disclosure
 
     kw = {} if max_draws is None else {"max_draws": max_draws}
 
@@ -710,6 +711,9 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
 
     _blocks.counts_pockets = True  # DC COH 29b: it takes ``pocket_drawn``
     _blocks.run_up_plan = partial(run_up_plan, z)
+    _blocks.missing = missing_with_nothing_out(
+        z.hub, lambda hub, **kwargs: simulate_zonal_blocks(
+            ZonalInputs(hub=hub, areas=_quiet_areas(z.areas)), **kwargs), z.areas)
 
     res = mc_adequacy(z.hub, draws=draws, seed=seed, cov_target=cov_target,
                       batch=batch, stop_event=stop_event, blocks_fn=_blocks,

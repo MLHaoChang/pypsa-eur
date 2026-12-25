@@ -10,6 +10,11 @@ the failure (planned use, such as peak shaving) and the rest is held. With no co
 ``Relief`` is that decision, one step at a time, for the site's own balance in ``mc._simulate_blocks`` and
 ``mc_zonal.simulate_zonal_blocks``. Both say which connections are in service and what would be missing without a
 failure; the dispatch itself stays theirs. The rule and its conditions B1 to B13: ``.scratch/battery-relief/plan.md``.
+
+Which battery covers the planned use (E4-60, GK A2): the one more likely to be no help in a failure, so that the others
+stay free for it. First those without a control, then by the control's failure on demand, the highest first; equal ones
+share by power. That order holds in every step where the site has batteries with and without a control, and where every
+one has a control, while one of them has not started. Anywhere else the fullest goes first, as ever.
 """
 
 from __future__ import annotations
@@ -48,7 +53,8 @@ class ReliefControl:
 class Split:
     """One step's deficit, shared by two passes over the site's batteries (B3): all of them serve ``first``, then the
     ``free`` ones, with the power they have left, serve ``rest``. What ``rest`` leaves is held. ``mixed``: the draws
-    in which the two passes differ, where two batteries may trade places without end inside a step."""
+    in which the two passes differ, where two batteries may trade places without end inside a step. ``turns``: in the
+    draws ``fixed``, a deficit in ``first`` goes to the batteries in this order, not to the fullest first (E4-60)."""
 
     first: (
         np.ndarray
@@ -56,20 +62,24 @@ class Split:
     rest: np.ndarray  # (draws,)
     free: np.ndarray  # (S, draws) bool
     mixed: np.ndarray  # (draws,) bool
+    turns: np.ndarray | None = None  # (S,): 0 goes first; equal ones share by power
+    fixed: np.ndarray | None = None  # (draws,) bool
 
 
 class BatteryOrderUnknown(ValueError):
-    """E4-60: the hours short would depend on which battery happens to be the fullest. Every reader shows this as
-    "not decided" with the text, never as an error, 0 h or a missed goal."""
+    """E4-60: with the batteries without a control first, the planned use alone would be short, so the hours would
+    depend on an order nobody stated. Every reader shows this as "not decided" with the text, never as an error, 0 h or
+    a missed goal. ``names``: the batteries with a control."""
 
     def __init__(self, names):
         names = list(names)
         one = len(names) == 1
         #: Without the way out, for a note that has little room.
         self.short = (
-            f"Not decided: this site has more than one battery, and at least one ({quoted(names)}) reacts to a failure "
-            "by itself. The app can't yet tell which of them covers the planned use, so it states no hours without "
-            "supply."
+            f"Not decided: only some batteries of this site react to a failure by themselves ({quoted(names)}). If the "
+            "others cover the planned use first, they run empty too early and supply is missing even with nothing out "
+            "of service. The app can't tell which battery would then be left for a failure, so it states no hours "
+            "without supply."
         )
         super().__init__(
             f"{self.short} To get a result, clear “Automatic overload control” on "
@@ -78,15 +88,27 @@ class BatteryOrderUnknown(ValueError):
         )
 
 
-def refuse_unknown_order(inputs) -> None:
-    """Raise ``BatteryOrderUnknown`` where ``Split``'s two passes may go to different batteries. All with a control is
-    no way out: one of them may fail to start, or watch another connection."""
+def _built(p_nom) -> np.ndarray:
+    """Which batteries are there: a size left over by the solver is none."""
+    from services.adequacy.mc import SHORTFALL_TOL
+
+    return np.asarray(p_nom) > SHORTFALL_TOL
+
+
+def refuse_worse_order(inputs, missing) -> None:
+    """Raise ``BatteryOrderUnknown`` where the batteries without a control, going first, would leave more of the planned
+    use uncovered than the fullest going first. ``missing(by_level)``: the MWh short in the hours of ``inputs`` with
+    nothing out, in either order."""
+    from services.adequacy.mc import SHORTFALL_TOL
+
     if inputs.connection_unknown or not (inputs.import_idx or inputs.import_firm):
         return
-    built = [s for s in inputs.storage if s.p_nom_mw > 0.0]
+    built = [s for s in inputs.storage if _built(s.p_nom_mw)]
     controlled = [s.name for s in built if s.control is not None]
-    if len(built) > 1 and controlled:
-        raise BatteryOrderUnknown(controlled)
+    if 0 < len(controlled) < len(built):
+        least = missing(True)
+        if missing(False) > least + max(SHORTFALL_TOL, 1e-9 * least):
+            raise BatteryOrderUnknown(controlled)
 
 
 class Relief:
@@ -94,7 +116,8 @@ class Relief:
 
     ``stores``: the run's ``StorageSpec``s. ``connections``: the names of the site's grid connections, in the order of
     ``up``'s rows. ``unknown``: the app cannot tell which connection limits the site, so one counts as in service in
-    every step (B5). ``use_controls=False`` holds the controlled batteries too (the figure without the control)."""
+    every step (B5). ``use_controls=False`` holds the controlled batteries too (the figure without the control).
+    ``order_by_level``: the fullest battery always covers the planned use first (``refuse_worse_order``)."""
 
     def __init__(
         self,
@@ -105,7 +128,9 @@ class Relief:
         draws: int,
         unknown: bool = False,
         use_controls: bool = True,
+        order_by_level: bool = False,
     ):
+        self.order_by_level = bool(order_by_level)
         self.unknown = bool(unknown)
         self.draws = int(draws)
         self.names = tuple(connections)
@@ -156,7 +181,16 @@ class Relief:
                 < control.failure_on_demand
             )
             self.failed[name] = np.where(starts, fails, self.failed[name])
-        if not over.any():
+        there = _built(np.reshape(p_nom, (len(self.rows), -1))).any(axis=1)
+        ruled = np.array([name in self.controls for name in self.rows], dtype=bool)
+        # Whether the order can matter, and whether it holds in every step.
+        ordered = (
+            not (self.unknown or self.order_by_level)
+            and there.sum() > 1
+            and (there & ruled).any()
+        )
+        always = ordered and not ruled[there].all()
+        if not (always or over.any()):
             return None
         if not self.matters:
             able = ((soc > 0.0) & (np.reshape(p_nom, (len(self.rows), -1)) > 0.0)).any(
@@ -171,12 +205,24 @@ class Relief:
                 )
         # Where every battery may help, one pass is the whole of it.
         split = over & ~free.all(axis=0)
+        turns = fixed = None
+        if ordered:
+            fixed = over & ~free[there].all(axis=0)
+            last = [self.controls[x].failure_on_demand if x in self.controls else 1.0 for x in self.rows]  # fmt: skip
+            turns = np.unique(-np.array(last), return_inverse=True)[1]
+        if always:
+            # Every step has both parts; without an overload any battery may serve the second.
+            free |= ~over
+            split = fixed = np.ones(self.draws, dtype=bool)
         if not split.any():
             return None
         first = np.where(split, np.minimum(deficit, planned), deficit)
+        rest = np.where(split, deficit - first, 0.0)
         return Split(
             first,
-            np.where(split, deficit - first, 0.0),
+            rest,
             free & split,
-            split & free.any(axis=0),
+            split & free.any(axis=0) & (rest > 0.0),
+            turns,
+            fixed,
         )
