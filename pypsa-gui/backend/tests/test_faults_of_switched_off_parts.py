@@ -160,6 +160,31 @@ def test_the_other_ways_to_run_go_on_too(mode):
     assert _run(n, **config)[0] == "ok"
 
 
+def test_a_power_flow_refuses_the_line_in_service_and_notes_the_one_switched_off():
+    found = {}
+    for off in (False, True):
+        n = _net(off)
+        n.buses.loc["a", "control"] = "Slack"
+        n.lines.loc["off", "x"] = 0.0
+        issues = validate_for_run(n, SolverConfig(mode="pf"))
+        found[off] = {i.severity for i in issues if i.name == "off"}
+        assert (_run(n, mode="pf")[0] == "ok") is off
+    assert "error" in found[False] and found[True] == {"warning"}
+
+
+def test_what_was_a_note_already_keeps_its_words():
+    """Only a refusal says that it does not stop the run because the part is off."""
+    note, refusal = (
+        validation_service.Issue(severity, "x", "Generator", "off", "Text.")
+        for severity in ("warning", "error")
+    )
+    got = validation_service._notes_for_parts_that_are_off(_net(), [note, refusal])
+    assert got[0] == note
+    assert got[1].severity == "warning" and got[1].message.endswith(
+        "switch it on: Text."
+    )
+
+
 @pytest.mark.parametrize("component", ["Load", *SIZE])
 def test_a_missing_bus_stops_the_run_all_the_same(component):
     """PyPSA checks the buses of every part before it builds the model."""
