@@ -419,11 +419,9 @@ HELD = (
 )
 
 
-#: After another cause that alone holds the goal back.
-AS_WELL = (
-    "The worst chance measured that a generator fails to start holds the goal back as well: enter the chance your "
-    "generators have, or plan more supply."
-)
+#: After another cause that alone holds the goal back and what the worst values
+#: give, where those hold it back on their own too (UX (68)).
+AS_WELL = "That alone also keeps the goal from being confirmed: enter the chance your generators have, or plan more supply."
 
 
 def _way_on(draws: int, most: int, *, chance: bool) -> str:
