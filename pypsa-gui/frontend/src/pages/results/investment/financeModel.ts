@@ -558,13 +558,14 @@ export function baselineCaveats(report: InvestmentCaseReportPayload): string[] {
 }
 
 /** `built_without_owner:<asset>:<currency>:<purchase cost>`; an asset name may contain ':'. */
-const WITHOUT_OWNER = /^built_without_owner:(.*):([^:]*):([^:]*)$/
+const WITHOUT_OWNER = 'built_without_owner:'
+const WITHOUT_OWNER_PARTS = /^built_without_owner:(.*):([^:]*):([^:]*)$/
 
 /** The built assets no owner entry names, whose purchase cost the case leaves out, in one sentence; null when there is
  *  none. The workbooks, the Word report and the assistant say the same (backend services/finance/without_owner.py;
  *  `builtWithoutOwner.json` pins both). */
 export function withoutOwnerWords(flags: unknown): string | null {
-  const items = [...new Set(Array.isArray(flags) ? flags as string[] : [])].map(f => WITHOUT_OWNER.exec(f)).filter(m => m !== null)
+  const items = [...new Set(Array.isArray(flags) ? flags as string[] : [])].map(f => WITHOUT_OWNER_PARTS.exec(f)).filter(m => m !== null)
     .map(([, asset, currency, cost]) => ({ name: `“${assetLabel(asset)}”`, cost: cost ? money(Number(cost), currency) : null }))
   if (items.length === 0) return null
   const [{ name, cost }] = items
