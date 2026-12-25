@@ -40,6 +40,7 @@ NEW_FILES = {
     "campus_lf_line.csv",
     "campus_hours.json",
     "campus_load_demands.csv",
+    "campus_reactive_dispatch.json",
     "campus_study_hours.csv",
     "campus_workers.json",
 }
