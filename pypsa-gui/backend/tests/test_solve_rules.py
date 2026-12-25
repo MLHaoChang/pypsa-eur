@@ -150,6 +150,7 @@ def test_no_merge_drops_a_rule():
         "converter_period_weights",
         "unit_loss_cover",
         "reserve_buses",
+        "module_response",
         "stopped_solve_needs_a_valid_plan",
         "battery_wear",
         "shut_branch_opens_its_ring",

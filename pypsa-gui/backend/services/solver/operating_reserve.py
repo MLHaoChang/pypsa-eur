@@ -16,7 +16,7 @@ with ``a``, ``b``, ``c`` the shares in `SolverConfig` (``reserve_share_load``, `
   (VoLL, DSR, lost production) and not variable renewable (solar, PV, wind, run-of-river, wave, tidal); the same
   classification as the renewable fraction (`renewable_fraction.classify`). Their headroom is
   ``p_nom·status(t)·p_max_pu(t) − p(t)`` when committable (an off unit holds none: the reserve can make a genset
-  run), ``p_nom·p_max_pu(t) − p(t)`` otherwise, with ``p_nom`` the LP variable when extendable. A committable and
+  run; for a plant of modules ``p_nom_mod`` in place of ``p_nom``, since its status counts the modules that run), ``p_nom·p_max_pu(t) − p(t)`` otherwise, with ``p_nom`` the LP variable when extendable. A committable and
   extendable unit holds ``h ≤ p_nom·p_max_pu − p`` and ``h ≤ p_nom_max·status·p_max_pu − p`` (linear; it needs a
   finite ``p_nom_max``, and holds none without one, with a warning: 0 in the row and in the result, its output
   not subtracted). On a multi-period network a unit holds headroom only in the periods it is active (build year
@@ -210,6 +210,23 @@ def _ramp_frame(n, sns, names, response_min: float) -> pd.DataFrame:
     step = n.snapshot_weightings["stores"].reindex(sns).astype(float) * 60.0
     rf = ramp.mul(response_min / step.where(step > 0, np.nan), axis=0)
     return rf.where(np.isfinite(rf))
+
+
+def by_module(gens: pd.DataFrame, names) -> pd.Series:
+    """{unit: MW of one module} for the on/off units whose size counts in modules: PyPSA's status is then the number of
+    modules that run, whatever size the plan chooses (issue 33)."""
+    if "p_nom_mod" not in gens.columns or "committable" not in gens.columns:
+        return pd.Series(dtype=float)
+    g = gens.loc[names]
+    size = pd.to_numeric(g["p_nom_mod"], errors="coerce").fillna(0.0)
+    return size[g["committable"].fillna(False).astype(bool) & (size > 0)]
+
+
+def on_size(gens: pd.DataFrame, names) -> pd.Series:
+    """What one step of a unit's status stands for, MW: a module where it has them, else the whole unit."""
+    size = gens.loc[names, "p_nom"].astype(float)
+    size.update(by_module(gens, names))
+    return size
 
 
 def ramped_units(n, sns, names) -> list[str]:
@@ -480,7 +497,8 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
     gext = m.variables["Generator-p_nom"] if "Generator-p_nom" in m.variables else None
     every = names_in(gvar, sel["dispatchable"])
     # A committable and extendable unit without a finite p_nom_max holds none: it stays on the plain path below.
-    ext_all = set(names_in(gext, every))
+    # One that counts in modules is not sized by its p_nom here: its modules that run decide.
+    ext_all = set(names_in(gext, every)) - set(by_module(gens, every).index)
     no_max = {
         g
         for g in names_in(stat, every)
@@ -491,8 +509,8 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
     ramped = [g for g in ramped_units(n, sns, every) if g not in no_max]
     disp = [g for g in every if g not in set(ramped)]
     committed = names_in(stat, disp)
-    extendable = [g for g in names_in(gext, disp) if g not in committed]
-    both = [g for g in committed if g in set(names_in(gext, disp))]
+    extendable = [g for g in disp if g in ext_all and g not in committed]
+    both = [g for g in committed if g in ext_all]
     committed = [g for g in committed if g not in both]
     fixed = [
         g for g in disp if g not in committed and g not in extendable and g not in both
@@ -502,7 +520,7 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
     lhs = 0
     const = pd.Series(0.0, index=sns)
     if committed:
-        cap = avail[committed].mul(gens.loc[committed, "p_nom"])
+        cap = avail[committed].mul(on_size(gens, committed))
         lhs = lhs + (stat.sel(name=committed) * da(cap, committed)).sum("name")
     if extendable:
         lhs = lhs + (gext.sel(name=extendable) * da(avail, extendable)).sum("name")
@@ -672,13 +690,14 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
     rf = rf.where(rf.notna(), avail - _dense(n, "Generator", "p_min_pu", sns, ramped))
     is_com = set(ramped) & set(stat.indexes["name"] if stat is not None else [])
     is_ext = set(ramped) & set(gext.indexes["name"] if gext is not None else [])
+    is_ext -= set(by_module(gens, ramped).index)
     com = [g for g in ramped if g in is_com and g not in is_ext]
     ext = [g for g in ramped if g in is_ext]
     both = [g for g in ext if g in is_com]
     fix = [g for g in ramped if g not in is_com and g not in is_ext]
     tag = f"{ROW}{pr.tag}-Generator-ramped"
     if com:
-        p_nom = gens.loc[com, "p_nom"]
+        p_nom = on_size(gens, com)
         m.add_constraints(
             h.sel(name=com)
             + p.sel(name=com)
@@ -794,13 +813,19 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
     ramp_caps = {
         pr.key: _ramp_frame(n, sns, sorted(ramped), pr.response_min) for pr in products
     }
+    modules = by_module(gens, sel["dispatchable"])
     for g in sel["dispatchable"]:
-        if _committable(gens, g) and _unbounded_extendable(gens, g):
+        size = modules.get(g, _solved_p_nom(gens, g))
+        if (
+            g not in modules
+            and _committable(gens, g)
+            and _unbounded_extendable(gens, g)
+        ):
             continue  # holds none, as in the LP
         p = need(g, gp)
         if p is None:
             continue
-        cap = avail[g] * _solved_p_nom(gens, g)
+        cap = avail[g] * size
         on = 1.0
         if _committable(gens, g):
             st = need(g, status)
@@ -815,9 +840,7 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
             hold = room
             if g in ramped:
                 # What it can ramp within T (the LP's ramped variable is ≥ 0, so a negative room reads 0).
-                lim = (ramp_caps[pr.key][g] * _solved_p_nom(gens, g) * on).fillna(
-                    np.inf
-                )
+                lim = (ramp_caps[pr.key][g] * size * on).fillna(np.inf)
                 hold = np.minimum(room, lim).clip(lower=0.0)
             by[pr.key].append((str(g), "generator", hold.mask(hold.abs() <= _ABS, 0.0)))
     su = n.storage_units

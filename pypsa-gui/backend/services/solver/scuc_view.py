@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from services.solver.scuc import KIND, META_KEY
+from services.solver.scuc import KIND, META_KEY, MODULE
 
 TITLE = "Cover the loss of a unit"
 OFF = (
@@ -22,7 +22,7 @@ OFF = (
 )
 # One plain noun per contingency component; any other component reads as a plain "Asset", never its class name.
 # A record names the noun itself where the part has another one than its component.
-KINDS = {*KIND.values(), "Storage", "Energy store"}
+KINDS = {*KIND.values(), "Storage", "Energy store", MODULE}
 OTHER = "Asset"
 
 
