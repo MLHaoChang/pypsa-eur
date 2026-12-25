@@ -463,6 +463,10 @@ def _notes(uses, causes) -> list[str]:
             if more == 1
             else f"{more} more batteries count, each through its own automatic control."
         )
+    if controlled and held:
+        notes.append(
+            "Batteries without a control are counted as carrying the planned use first."
+        )
     if controlled:
         notes.append(
             "The start time is not compared with how long the connection can carry an overload."

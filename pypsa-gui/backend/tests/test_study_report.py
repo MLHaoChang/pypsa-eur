@@ -413,3 +413,24 @@ def test_the_system_prompt_routes_write_ups_here():
     assert "build_study_report" in prompt
     assert "evidence_gaps BEFORE the numbers" in prompt
     assert "not_established" in prompt
+
+
+@pytest.mark.parametrize("section, payload, why", [
+    ("mc", {"status": "done", "result": None, "not_decided": "Not decided: a reason."}, "Not decided: a reason."),
+    ("margin_loop", {"status": "not_confident", "not_decided": "Not decided: a reason."}, "Not decided: a reason."),
+    ("coupling_loop", {"status": "failed", "error": "no solver"}, "The run failed: no solver"),
+])  # fmt: skip
+def test_a_run_without_an_answer_is_listed_as_not_established(section, payload, why):
+    """E4-60: it ran, so it is not "never run", and its question stays open with the run's own reason."""
+    report = R.build_study_report(_network(), _read_with(**{section: payload}))
+    row = next(s for s in report["sections"] if s["id"] == section)
+    assert row["status"] == "not_established" and row["reason"] == why
+    [line] = [x for x in report["not_established"] if section in x]
+    assert line.endswith(why) and "never run" not in line
+    assert report["counts"]["sections_established"] == 0
+
+
+def test_a_search_without_a_confident_plan_is_still_an_answer():
+    read = _read_with(margin_loop={"status": "not_confident", "not_decided": None})
+    rows = {s["id"]: s for s in R.build_study_report(_network(), read)["sections"]}
+    assert rows["margin_loop"]["status"] == "ok"

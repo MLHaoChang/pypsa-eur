@@ -491,6 +491,29 @@ def test_a_store_alone_is_storage_too():
     assert R.outdated(_record(**{R.ENGINE_KEY: 9}), n)
 
 
+def _two_batteries(control="automatic", role="grid_import", **second):
+    n = _battery_net(role=role, relief_control=control)
+    n.add("StorageUnit", "second", bus="b", p_nom=10.0, **{"max_hours": 4.0} | second)
+    return n
+
+
+def test_only_several_batteries_with_a_control_mark_a_study_for_the_order():
+    """E4-60: made after every other correction, so only this rule is asked."""
+    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 26})
+    assert R.outdated(old, _two_batteries())
+    assert R.outdated(old, _two_batteries(control="", relief_control="automatic"))
+    assert not R.outdated(old, _two_batteries(control="none"))
+    assert not R.outdated(old, _battery_net(relief_control="automatic"))
+    assert not R.outdated(old, _battery_net(tie=None, relief_control="automatic"))
+    assert not R.outdated(old, None)
+    # A study that was refused has no hours, but its stage ran.
+    refused = {
+        "mc_lole_h": None,
+        "pipeline": {"stages": [{"stage": "mc_certify", "status": "run"}]},
+    }
+    assert R.outdated(_record(report=refused, **{R.ENGINE_KEY: 26}), _two_batteries())
+
+
 def test_every_revision_has_its_rule(monkeypatch):
     """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
     without a study that it alone marks is a rule lost on the way. Add yours here."""
@@ -519,10 +542,13 @@ def test_every_revision_has_its_rule(monkeypatch):
         9: ({"mc_lole_h": 1.0, "sections": fed}, _net()),
         10: ({"mc_lole_h": 1.0}, week),
         11: (passed("ALL"), _net()),
+        27: ({"mc_lole_h": 1.0}, _two_batteries()),
     }
     # 11 marks every "pass" and 9 every study with must-stay-on feeders, so 3, 4
     # and 6 mark no study alone any more.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, 4, 6}
+    # 12 to 26 come with other changes.
+    assert set(marked_by) == {*range(2, 12), 27} - {3, 4, 6}
+    assert max(marked_by) == R.ENGINE_REVISION
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for revision, (report, net) in marked_by.items():

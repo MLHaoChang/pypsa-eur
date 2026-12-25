@@ -678,6 +678,9 @@ def test_the_notes_on_controls_say_what_is_assumed():
     assert apart not in notes("controlled") and apart in notes(
         "controlled", "controlled"
     )
+    first = "Batteries without a control are counted as carrying the planned use first."
+    assert first in notes("held", "controlled")
+    assert first not in notes("held", "held") + notes("controlled", "controlled")
     alone = "The study assumes that the site can then run on its own;"
     assert notes("held")[1].startswith(alone) and not any(
         alone in x for x in notes("off_grid")
