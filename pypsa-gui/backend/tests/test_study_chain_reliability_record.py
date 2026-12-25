@@ -1,0 +1,459 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+The project's own reliability study marks the stage "Reliability" on its study chain (issue 78, PR 2).
+
+``study`` stands in for the study engine and calls the same hooks at the same moments, so that a test can change the
+project before, during and after a study. The last tests run the real engine.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import types
+
+import pytest
+
+from services import project_meta, study_chain
+from services.adequacy import eh_report, eh_study, front_runner
+from services.reports import chapters
+from services.study_chain import bundle as B
+from services.study_chain import bundle_chain, marking, ram_stage, study_record
+from services.study_chain import record as R
+from tests.test_study_chain_every_site import _call, site  # noqa: F401 - a fixture
+from tests.test_study_chain_run_record import Case, _wait
+
+SR = study_record
+CENTRE = pytest.mark.parametrize("site", ["eh_datacenter"], indirect=True)
+
+
+@pytest.fixture
+def case(site, session_ctx):  # noqa: F811
+    """A solved project; ``case.site`` is what the chat tools are called with."""
+    client = site["client"]
+    made = Case(client, site["name"], site["folder"], lambda: session_ctx(client))
+    made.site = site
+    made.run("direct")
+    return made
+
+
+@pytest.fixture
+def study(monkeypatch, case):
+    """Runs one study with a set verdict; ``during`` happens while it runs."""
+    told = types.SimpleNamespace(
+        verdict="pass", lole=1.0, goal=3.0, during=None, studied=None, status=None
+    )
+
+    def engine(n, pack, cfg, *, lock, on_copy_locked, on_sidecars, on_private_copy, source_ctx, stop_event, store, **_):  # fmt: skip
+        with lock:
+            on_copy_locked(n)
+            stamp = eh_report.input_stamp(source_ctx)
+            copied = eh_study._private_copy(n)
+        on_sidecars(front_runner.study_basis(case.folder))
+        on_private_copy(copied)
+        if told.during:
+            told.during()
+        if told.status == "error":
+            raise RuntimeError("no result")
+        if told.status == "aborted":
+            stop_event.set()
+        from services import study_solve
+
+        if told.studied:
+            told.studied(copied)
+        study_solve.keep(store, copied)
+        cert = {
+            "verdict": told.verdict,
+            "target_lole_h": told.goal,
+            "lole_h_per_year": told.lole,
+        }
+        return {
+            "sections": {"certification": {"status": "ok", "payload": cert}},
+            "input_stamp": stamp,
+        }
+
+    monkeypatch.setattr(eh_study, "run_eh_study", engine)
+
+    def run(**set_):
+        vars(told).update(
+            {"verdict": "pass", "during": None, "studied": None, "status": None} | set_
+        )
+        started = case.client.post("/api/results/eh_study", json={})
+        assert started.status_code == 200, started.text
+        state = case.ctx().solver_state
+        thread = state["eh_study"]["thread"]
+        thread.join(60)
+        assert not thread.is_alive()
+        return state["eh_study"]
+
+    return run
+
+
+def _row(case):
+    return case.stage("ram")
+
+
+def _goal(case, hours):
+    """The project's own goal, as the Goal card sets it."""
+    r = case.client.put("/api/simulation/solver_config", json={"target_lole_h": hours})
+    assert r.status_code == 200, r.text
+    r = case.client.post(f"/api/projects/{case.name}", params={"force": True})
+    assert r.status_code == 200, r.text
+
+
+def _solve_again(case):
+    case.run("direct")
+
+
+def _resize(case, name="genset_new", by=1.0):
+    n = case.ctx().network
+    n.generators.loc[name, "p_nom_opt"] += by
+
+
+@CENTRE
+def test_a_finished_study_marks_the_stage_with_what_a_copy_would_hand_on(case, study):
+    assert _row(case)["status"] == "not_run"
+    assert _row(case)["marking"]["by"] == [marking.STUDY]
+    assert study()["status"] == "done"
+    row = _row(case)
+    assert (row["status"], row["freshness"], row["state"]) == ("done", "fresh", None)
+    record = row["record"]
+    n = case.ctx().network
+    target = json.loads((case.folder / SR.TABLE_FILE).read_text())[
+        "target_availability"
+    ]
+    run = json.loads((case.folder / SR.TABLE_FILE).read_text())["run_id"]
+    copy = ram_stage.exchange(n, target, f"{SR.TABLE_FILE}#{run}", run)
+    assert record["constraints_out"] == [R._constraint(c) for c in copy.record["constraints_out"]]  # fmt: skip
+    assert record["inputs"]["study"]["sizes"] == SR.sizes(n) != {}
+    assert record["verdict"]["state"] == "reached"
+    assert row["covers"].startswith(record["verdict"]["line"])
+
+
+@CENTRE
+def test_the_numbers_are_a_three_futures_copys_bit_for_bit(case, study, tmp_path):
+    study()
+    mine = _row(case)["record"]
+    folder = tmp_path / "copy"
+    folder.mkdir()
+    for name in ("eh_template.json", "metadata.json"):
+        (folder / name).write_bytes((case.folder / name).read_bytes())
+    fork = bundle_chain.StageRun(
+        fork_dir=str(folder), fork_name="copy", run_id="r", ctx=case.ctx(),
+        network_fingerprint=mine["inputs"]["network"], ledger_keys=[], overrides={}, stop_event=None,
+    )  # fmt: skip
+    fork.stop_event = types.SimpleNamespace(is_set=lambda: False)
+    bundle_chain._run_ram(fork)
+    theirs = study_chain.stored_records(folder)["ram"]
+
+    def bare(rows):
+        return [{k: v for k, v in r.items() if k not in ("source", "run")} for r in rows]  # fmt: skip
+
+    assert bare(mine["constraints_out"]) == bare(theirs["constraints_out"])
+    assert mine.get("by_period") == theirs.get("by_period")
+    assert mine["inputs"]["basis"] == theirs["inputs"]["basis"]
+
+
+@CENTRE
+@pytest.mark.parametrize(
+    "change, code",
+    [
+        (lambda c: c.ctx().network.generators.__setitem__("marginal_cost", 99.0), "network"),
+        (_resize, "sizes"),
+        (lambda c: c.ctx().network.remove("StorageUnit", "bess_new"), "sizes"),
+(lambda c: _goal(c, 5.0), "basis:availability"),
+        (lambda c: (c.folder / "island_config.json").write_text("{}"), "study_settings"),
+    ],
+    ids=["network", "size", "asset", "goal", "settings"],
+)  # fmt: skip
+def test_a_change_of_what_the_study_read_makes_it_out_of_date(
+    case, study, change, code
+):
+    study()
+    change(case)
+    case.ctx().network_revision += 1
+    row = _row(case)
+    assert row["status"] == "out_of_date"
+    assert code in row["stale_because"]
+    only_study = {"sizes", "study_settings", "basis:availability"}
+    alone = set(row["stale_because"]) <= only_study
+    assert row["again"] == {
+        "run": marking.STUDY,
+        "text": marking.STUDY_AGAIN if alone else marking.BOTH_AGAIN,
+    }
+
+
+@CENTRE
+@pytest.mark.parametrize("share, same", [(5e-7, True), (1e-3, False)])
+def test_a_size_is_compared_with_a_tolerance_across_any_rounding_step(
+    case, study, share, same
+):
+    n = case.ctx().network
+    n.generators.loc["genset_new", "p_nom_opt"] = 12.3456785  # a rounding step
+    study()
+    _resize(case, by=12.3456785 * share)
+    assert (_row(case)["status"] == "done") is same
+
+
+def test_two_sizes_are_the_same_within_one_part_in_a_million():
+    def same(a, b):
+        return R.same_sizes({"x": a}, {"x": b})
+
+    assert same(1000.0, 1000.0009) and not same(1000.0, 1000.002)
+    assert same(0.0, 9e-7) and not same(0.0, 2e-6)
+    assert not R.same_sizes({"x": 1.0}, {"x": 1.0, "y": 0.0})
+
+
+@CENTRE
+def test_a_new_optimisation_on_the_same_inputs_keeps_it(case, study):
+    study()
+    before = _row(case)["record"]
+    _solve_again(case)
+    row = _row(case)
+    assert (row["status"], row["record"]) == ("done", before)
+
+
+@CENTRE
+@pytest.mark.parametrize("what", ["network", "size", "ledger"])
+def test_an_edit_during_the_study_leaves_it_out_of_date(case, study, what):
+    def edit():
+        if what == "network":
+            case.ctx().network.generators["marginal_cost"] = 77.0
+        elif what == "size":
+            _resize(case)
+        else:
+            marker = case.folder / "eh_template.json"
+            held = json.loads(marker.read_text())
+            held["ledger"].append({"item": "New", "value": 1, "provenance": "assumed"})
+            marker.write_text(json.dumps(held))
+        case.ctx().network_revision += 1
+
+    study(during=edit)
+    row = _row(case)
+    assert row["status"] == "out_of_date"
+    assert row["record"]["inputs"]["study"]["sizes"]["Generator genset_new"] > 0
+
+
+def _no_optimisation(case, _study):
+    case.ctx().network.generators["marginal_cost"] = 55.0
+    case.ctx().network_revision += 1
+
+
+def _no_diagram(case, _study):
+    n = case.ctx().network
+    n.buses["eh_critical"] = False
+    case.ctx().network_revision += 1
+    _solve_again(case)
+
+
+@CENTRE
+@pytest.mark.parametrize("before", [False, True], ids=["first", "after a record"])
+@pytest.mark.parametrize(
+    "prepare, ran, words",
+    [
+        (_no_optimisation, {}, SR.NO_OPTIMISATION),
+        (None, {"goal": 7.0}, "a goal of 7 h a year"),
+        (None, {"goal": None}, SR.NO_GOAL),
+        (None, {"status": "error"}, SR.FAILED),
+    ],
+    ids=["no optimisation", "other goal", "no goal", "failed"],
+)
+def test_a_study_that_cannot_mark_it_says_so_and_the_last_record_does_not_speak(
+    case, study, prepare, ran, words, before
+):
+    if before:
+        study()
+    kept = _row(case)["record"]
+    if prepare:
+        prepare(case, study)
+    study(**ran)
+    row = _row(case)
+    assert row["status"] == "failed"
+    assert words in row["attempt"]["reason"]
+    assert row["record"] == kept
+    if words != SR.FAILED:
+        assert row["state"] == "Not finished"
+        assert row["covers"] == row["attempt"]["reason"]
+    # The next good study settles it.
+    if prepare:
+        _solve_again(case)
+    study(goal=3.0)
+    assert _row(case)["status"] == "done"
+
+
+@CENTRE
+def test_a_study_the_user_stopped_leaves_the_stage_as_it_was(case, study):
+    study()
+    before = _row(case)
+    assert study(status="aborted")["status"] == "aborted"
+    assert _row(case) == before
+
+
+@CENTRE
+def test_a_site_whose_diagram_cannot_be_drawn_stores_nothing(case, study, monkeypatch):
+    def refuse(*a, **kw):
+        raise ram_stage.NothingHeld(ram_stage.NO_DIAGRAM, None, False)
+
+    monkeypatch.setattr(ram_stage, "exchange", refuse)
+    study()
+    row = _row(case)
+    assert row["record"] is None and not (case.folder / SR.TABLE_FILE).exists()
+    assert "there is no reliability diagram" in row["covers"]
+
+
+@CENTRE
+@pytest.mark.parametrize(
+    "verdict, lole, state, words",
+    [
+        ("fail", 9.0, "missed", "Done, goal missed"),
+        ("inconclusive", 3.0, "not_decided", "Done, goal not decided"),
+    ],
+)
+def test_the_studys_own_verdict_stands_beside_it_everywhere(
+    case, study, verdict, lole, state, words
+):
+    study(verdict=verdict, lole=lole)
+    row = _row(case)
+    assert row["record"]["verdict"]["state"] == state
+    assert (row["status"], row["state"]) == ("done", words)
+    line = row["record"]["verdict"]["line"]
+    assert line in row["covers"]
+    error, _cards, told = _call(case.site, "study_chain_gate", {"stage": "ram"})
+    assert error is None and words in told
+    probe = study_chain.context_probe(case.ctx())
+    chain = study_chain.chain_state(case.folder, probe)
+    chain["stages"] = marking.shown(case.folder, chain["stages"])
+    noted = chapters.study_stages_payload(chain)
+    assert line in noted["stages"][3]["note"]
+    assert noted["stages"][3]["state"] == words
+
+
+@CENTRE
+def test_a_study_on_other_sizes_says_which(case, study):
+    def shrink(n):
+        n.generators.loc["genset_1", ["p_nom", "p_nom_opt"]] = 4.0
+
+    study(studied=shrink)
+    note = _row(case)["record"]["verdict"]["note"]
+    assert "“genset_1” with 4 MW instead of 10 MW" in note
+    assert note in _row(case)["covers"]
+    study()
+    assert "note" not in _row(case)["record"]["verdict"]
+
+
+@CENTRE
+@pytest.mark.parametrize("damage", ["gone", "changed"])
+def test_a_record_without_its_own_table_is_never_done(case, study, damage):
+    study()
+    table = case.folder / SR.TABLE_FILE
+    table.unlink() if damage == "gone" else table.write_text("{}")
+    row = _row(case)
+    assert row["status"] == "unreadable"
+    assert case.client.get(f"/api/projects/{case.name}/flow").status_code == 200
+
+
+@CENTRE
+def test_a_refused_record_keeps_the_last_table_and_the_study(case, study, monkeypatch):
+    study()
+    table = (case.folder / SR.TABLE_FILE).read_bytes()
+    kept = _row(case)["record"]
+    real = R.build_record
+
+    def refuse(stage, **kw):
+        if stage == "ram":
+            raise R.StageRecordError("refused")
+        return real(stage, **kw)
+
+    monkeypatch.setattr(R, "build_record", refuse)
+    assert study(verdict="fail", lole=9.0)["status"] == "done"
+    assert (case.folder / SR.TABLE_FILE).read_bytes() == table
+    row = _row(case)
+    assert (row["status"], row["record"]) == ("failed", kept)
+    assert row["attempt"]["reason"] == SR.NO_EXCHANGE
+
+
+@CENTRE
+def test_a_project_that_is_gone_is_not_brought_back(case, study):
+    meta = project_meta.meta_path(case.folder)
+    study(during=meta.unlink)
+    assert not meta.exists() and not (case.folder / SR.TABLE_FILE).exists()
+
+
+@CENTRE
+def test_a_scenario_copy_keeps_the_record_of_its_own_run(case, study):
+    project_meta.update_key(case.folder, B.OVERRIDES_KEY, lambda _: {})
+    before = project_meta.read_key(case.folder, study_chain.META_KEY)
+    study()
+    assert project_meta.read_key(case.folder, study_chain.META_KEY) == before
+
+
+@CENTRE
+def test_a_corrected_calculation_makes_it_out_of_date(case, study, monkeypatch):
+    from services.adequacy import engine_revision
+
+    study()
+    monkeypatch.setattr(engine_revision, "ENGINE_REVISION", 1000)
+    assert _row(case)["stale_because"] == [R.STUDY_CODE]
+
+
+@CENTRE
+def test_saving_and_copying_the_project_keeps_the_record_and_its_table(case, study):
+    study()
+    record = _row(case)["record"]
+    save = f"/api/projects/{case.name}"
+    assert case.client.post(save, params={"force": True}).status_code == 200
+    assert _row(case)["record"] == record and _row(case)["status"] == "done"
+    copied = case.client.post(f"{save}_b", params={"force": True, "rebind": True})
+    assert copied.status_code == 200, copied.text
+    two = Case(case.client, f"{case.name}_b", None, case.ctx).stage("ram")
+    assert (two["status"], two["record"]) == ("done", record)
+
+
+@CENTRE
+def test_no_planning_study_takes_its_floor_or_turns_out_of_date(case, study):
+    """The curve and the sizing loops hold a stored floor; the project's own study must not change them unasked."""
+    from services import study_state
+    from services.adequacy.frontier import ram_for_study
+
+    before = ram_for_study(case.ctx(), case.folder)
+    planned = {"ram": before, "project_dir": case.folder}
+    study()
+    assert _row(case)["status"] == "done"
+    assert ram_for_study(case.ctx(), case.folder) == before
+    assert before["rows"] == [] and before["state"] == study_chain.RAM_NONE
+    assert study_state._ram_record_changed(planned) is False
+
+
+@CENTRE
+def test_the_feedback_runs_planning_record_stays_as_it_is(case, study):
+    """Its cuts and floors are its own: a new reliability record adds none and rewrites nothing."""
+    from services.study_chain import feedback_store
+    from tests.test_chain_feedback_store import DISPATCH, NET, RAM, _driver
+
+    out = feedback_store.run_and_persist(
+        case.folder, "run-1", _driver([RAM, DISPATCH]), network_fingerprint=NET
+    )
+    assert out["status"] == "converged"
+    before = study_chain.stored_records(case.folder)[feedback_store.STAGE]
+    study()
+    after = study_chain.stored_records(case.folder)
+    assert after[feedback_store.STAGE] == before
+    assert after["ram"]["constraints_out"]
+    assert not any(
+        c in before["constraints_out"] for c in after["ram"]["constraints_out"]
+    )
+
+
+@pytest.mark.parametrize("site", ["eh_microgrid", "eh_site"], indirect=True)
+def test_the_real_study_marks_it(case):
+    started = case.client.post("/api/results/eh_study", json={"mc": {"draws": 100}})
+    assert started.status_code == 200, started.text
+    state = case.ctx().solver_state
+    _wait(lambda: state["eh_study"]["status"] != "running", "the study", timeout=300)
+    assert state["eh_study"]["status"] == "done", state["eh_study"]["error"]
+    row = _row(case)
+    assert (row["status"], row["freshness"]) == ("done", "fresh"), row
+    assert row["record"]["verdict"]["state"] in R.VERDICTS
+    floor = row["record"]["constraints_out"][0]
+    assert floor["key"] == R.FIRM_FLOOR and math.isfinite(floor["value"])

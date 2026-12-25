@@ -1320,15 +1320,16 @@ def study_chain_items(project_dir, *, name: str | None = None,
                          "study_chain", "readiness", value="|".join(state["problems"])))
     if not state["readable"]:
         return out
-    for i, row in enumerate(marking.shown(project_dir, state["stages"]), start=1):
+    diagram = marking.open_diagram(name, cache_key) if name and cache_key else None
+    for i, row in enumerate(marking.shown(project_dir, state["stages"], diagram), start=1):
         status = row["status"]
         severity, words = _STAGE_WORDS[status]
         reason = ((row["attempt"] or {}).get("reason")
                   or (row["record"] or {}).get("reason") or "")
         if row["state"]:  # a step the app does not track is not one the user forgot
             words = f"{row['state'][0].lower()}{row['state'][1:]}."
-        elif marking.needs_optimisation(row):
-            words = words.replace("Run it again.", marking.RUN_AGAIN)
+        elif row["again"]:
+            words = words.replace("Run it again.", row["again"]["text"])
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
         if row["freshness"] == "unknown":
             if probe.note:

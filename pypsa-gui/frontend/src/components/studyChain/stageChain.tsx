@@ -74,6 +74,9 @@ export function becauseWords(code: string, label: (stage: string) => string): st
   if (code === 'solve_rules') return 'the app now solves this project more accurately'
   if (code.startsWith('ledger:')) return 'an assumption it read has changed'
   if (code.startsWith('basis:')) return 'a study-basis criterion it judged has changed'
+  if (code === 'sizes') return 'the unit sizes differ from the ones the study used'
+  if (code === 'study_settings') return 'a settings file the study read has changed'
+  if (code === 'study_rules') return 'an app update changed the reliability calculation'
   if (code === 'all_periods') return 'its availability was not worked out for each investment period'
   if (code === 'connection_schedule') return 'an app update corrected the availability, which left out the connection schedule. Run the RAM stage again'
   const m = /^upstream:([^:]+):(.+)$/.exec(code)
@@ -106,7 +109,7 @@ export function outOfDateLines(row: StageRow, label: (s: string) => string): str
   const waiting = [...new Set(row.stale_because.map(waitingOn).filter((x): x is string => x !== null).map(label))]
   const lines: string[] = causes.map(c => `${c[0].toUpperCase()}${c.slice(1)}.`)
   if (waiting.length) lines.push(`Waiting on: ${waiting.join(', ')}.`)
-  if (needsOptimisation(row)) lines.push(`${lines.pop() ?? ''} ${RUN_AGAIN}.`.trim())
+  if (row.again) lines.push(`${lines.pop() ?? ''} ${row.again.text}`.trim())
   return lines
 }
 
@@ -156,9 +159,9 @@ export const untracked = (row: StageRow) => row.status === 'not_run' && !!row.ma
 
 export const RUN_AGAIN = 'Run the optimisation again'
 
-/** Whether a stage is out of date and only the user's own optimisation brings it up to date. */
-export const needsOptimisation = (row: StageRow) =>
-  row.status === 'out_of_date' && !!row.marking?.by?.includes('optimisation')
+/** Whether the project's own reliability study is what brings this open stage forward. */
+export const needsStudy = (row: StageRow) =>
+  !['done', 'skipped', 'running'].includes(row.status) && !!row.marking?.by?.includes('reliability_study') && row.marking.where === 'here'
 
 /** The rows shown, and the ones behind "N more steps": the untracked ones, while a single step is tracked. */
 export function foldStages(rows: StageRow[]): { shown: StageRow[], folded: StageRow[] } {
@@ -214,9 +217,13 @@ export function StagePill({ row }: { row: StageRow }) {
   const pill = PILL[row.status]
   if (untracked(row)) return <span className="text-[11px] text-muted whitespace-nowrap">{row.state}</span>
   if (row.status === 'done') {
-    return <span className="rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-semibold text-success whitespace-nowrap">{row.state ?? 'Done'}</span>
+    const open = row.record?.verdict && row.record.verdict.state !== 'reached'
+    return <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${open ? 'bg-warn/12 text-warn' : 'bg-success/12 text-success'}`}>{row.state ?? 'Done'}</span>
   }
   if (row.status === 'skipped') return <span className="text-[11px] text-muted">Skipped</span>
+  if (row.status === 'failed' && row.state) {
+    return <span className="rounded-full bg-warn/12 px-2 py-0.5 text-[11px] font-semibold text-warn whitespace-nowrap">{row.state}</span>
+  }
   if (row.status === 'failed') {
     return <span className="rounded-full bg-danger/12 px-2 py-0.5 text-[11px] font-semibold text-danger whitespace-nowrap">Failed</span>
   }
@@ -225,14 +232,15 @@ export function StagePill({ row }: { row: StageRow }) {
 
 /** The sentence under a stage: why it is out of date, failed or unreadable, what a done one covers, or
  *  what more there is to say about an untracked one. */
-export function stageNote(row: StageRow, label: (s: string) => string): string[] | null {
+export function stageNote(row: StageRow, label: (s: string) => string, mode: Mode): string[] | null {
   if (row.status === 'out_of_date') return outOfDateLines(row, label).length ? outOfDateLines(row, label) : null
+  if (row.status === 'failed' && row.covers) return [row.covers]
   if (row.status === 'failed' && row.attempt?.reason) {
     return [failedWords(row.attempt.reason)]
   }
   if (row.status === 'unreadable') return [UNREADABLE_SENTENCE]
   if (row.status === 'done' && row.covers) return [row.covers]
-  if (row.status === 'not_run' && row.marking?.line) return [row.marking.line]
+  if (row.status === 'not_run' && row.marking?.line) return [row.marking.lines?.[mode] ?? row.marking.line]
   return null
 }
 

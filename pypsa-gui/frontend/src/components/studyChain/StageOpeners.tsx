@@ -4,7 +4,7 @@ import { openPowerQuality, openStageInputs, showResultsTab, STAGE_INPUT_HOME } f
 import { useUIStore } from '../../store/uiStore'
 import type { StageRow } from '../../api/studyChain'
 import { useProjectRun } from '../../hooks/useProjectRun'
-import { CONTROL_CHAPTER, RUN_AGAIN, STAGE_VIEW, needsOptimisation, resultElsewhereWords, type Mode } from './stageChain'
+import { CONTROL_CHAPTER, RUN_AGAIN, STAGE_VIEW, needsStudy, resultElsewhereWords, type Mode } from './stageChain'
 
 interface Props {
   row: StageRow
@@ -24,7 +24,7 @@ export default function StageOpeners({ row, next, mode, controlInScope, holds, p
   const settings = part !== 'results'
   const results = part !== 'settings'
   const view = STAGE_VIEW[mode][row.stage]
-  const again = needsOptimisation(row)
+  const again = row.again?.run === 'optimisation'
   const busy = useProjectRun() != null
   return (
     <>
@@ -33,6 +33,12 @@ export default function StageOpeners({ row, next, mode, controlInScope, holds, p
           onClick={() => useUIStore.getState().requestDispatchSolve()}
           className="text-link underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
           {row.stage === next && part === 'all' ? `Next: ${RUN_AGAIN}` : RUN_AGAIN} ›</button>
+      )}
+      {results && needsStudy(row) && (
+        <button type="button" data-testid={`stage-${row.stage}-study`}
+          onClick={() => showResultsTab('adequacy', { from: mode === 'expert' ? 'Study chain' : 'Results' })}
+          className="text-link underline underline-offset-2">
+          {row.stage === next && part === 'all' ? 'Next: Reliability study' : 'Reliability study'} ›</button>
       )}
       {settings && STAGE_INPUT_HOME[row.stage] && (
         <button type="button" data-testid={`stage-${row.stage}-inputs`}

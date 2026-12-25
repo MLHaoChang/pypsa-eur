@@ -82,7 +82,7 @@ export default function StudyChainWorkspace() {
       <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted">{g.title}</h4>
       <ol className="flex flex-col gap-2">
         {g.rows.map(row => {
-          const note = stageNote(row, label)
+          const note = stageNote(row, label, mode)
           return (
             <li key={row.stage} data-testid={`stage-${row.stage}`} data-status={row.status}
               className="flex flex-col gap-1 rounded border border-border bg-surface px-3 py-2">

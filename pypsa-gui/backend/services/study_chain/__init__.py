@@ -66,6 +66,8 @@ class NetworkProbe:
     scheduled: bool = field(default=False, compare=False)
     #: Its start-up costs carry a weight (`process_uc.counts_starts`).
     start_costs: bool = field(default=False, compare=False)
+    #: The network itself, for a stage that pins more of it than its inputs (``study_record.moved``).
+    network: Any = field(default=None, compare=False, repr=False)
     #: The solve rules that reach it today (``solve_rules.touching``).
     solve_rules: dict = field(default_factory=dict, compare=False)
     #: The same with the reserve margin that a firm floor adds (``solve_rules.touching_with_a_margin``).
@@ -242,6 +244,7 @@ def context_probe(ctx) -> NetworkProbe:
         fp,
         None,
         digests,
+        network=ctx.network,
         solve_rules=solve_rules.touching_in(ctx),
         floor_rules=solve_rules.touching_with_a_margin(ctx),
         **has,
@@ -697,6 +700,8 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
     problem, a malformed entry as that stage ``unreadable``, an unreadable
     template marker as a problem with its ledger compares ``unknown``. Never
     writes."""
+    from services.study_chain import study_record
+
     probe = probe or NetworkProbe()
     stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
     stored = _without_design(stored)
@@ -719,6 +724,8 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         scheduled=probe.scheduled,
         solve_rules=probe.solve_rules,
         floor_rules=probe.floor_rules,
+        study=lambda pinned: study_record.moved(project_dir, probe.network, pinned),
+        lost=study_record.lost_tables(project_dir, records),
     )
     if problem:
         problems = [problem]
@@ -759,12 +766,14 @@ def ram_exchange(project_dir, probe: NetworkProbe | None = None) -> dict:
     ``state`` is the RAM stage's freshness, ``fresh``, ``stale`` or
     ``unknown``, or ``RAM_NONE`` when it has no record. ``rows`` are the
     stored rows only when fresh; stale or unknown hands on none, and
-    ``because`` says why, so a reader can name what it left out."""
+    ``because`` says why, so a reader can name what it left out. The record of
+    the project's own study counts as none: no planning reads its floor yet
+    (issue 78), and a study that did would change with the order of the runs."""
     row = next(
         s for s in chain_state(project_dir, probe)["stages"] if s["stage"] == "ram"
     )
     record = row.get("record")
-    if record is None:
+    if record is None or R.from_own_study(record):
         return {
             "state": RAM_NONE,
             "because": "no RAM record",
@@ -871,6 +880,8 @@ def record_stage(
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
     all_rows: list | None = None,
+    study: Mapping | None = None,
+    verdict: Mapping | None = None,
 ) -> dict:
     """Write ``stage``'s record on its success (done, or skipped with a
     reason), pinned to the ledger rows, the network and the upstream records
@@ -900,7 +911,9 @@ def record_stage(
     ``files`` and ``pins`` it read. ``all_rows`` is the whole ledger as a run
     read it at its start: every row is pinned from it and not from the ledger
     as it is now, and a stored record that already says the same stays as it
-    is, its time included, so the stages after it stay current."""
+    is, its time included, so the stages after it stay current. ``study`` is what the
+    project's own reliability study read beside its network (``record.STUDY_PINS``) and
+    ``verdict`` its answer on the goal."""
     ledger_keys = list(ledger_keys)
     ledger, ledger_problem = (
         _ledger(project_dir) if all_rows is None else (all_rows, None)
@@ -957,6 +970,8 @@ def record_stage(
             files=files,
             pins=pins,
             all_rows=all_rows is not None,
+            study=study,
+            verdict=verdict,
         )
         held = _valid_records(records, group).get(stage)
         if all_rows is None or not R.same_content(held, built):
@@ -973,12 +988,16 @@ def mark_attempt(
     *,
     reason: str | None = None,
     group: R.StageGroup = R.STUDY,
+    guard=None,
 ) -> dict:
     """Mark ``stage`` running, or failed with a reason. Its last successful
-    record, artefacts included, is kept (STAMP-AT-SUCCESS-1)."""
+    record, artefacts included, is kept (STAMP-AT-SUCCESS-1). ``guard`` as in
+    ``record_stage``."""
     attempt = R.build_attempt(status, reason=reason)
 
     def change(records: dict, attempts: dict, stored: Any) -> None:
+        if guard is not None:
+            guard(stored)
         attempts[stage] = attempt
 
     _write(project_dir, stage, change, group=group)

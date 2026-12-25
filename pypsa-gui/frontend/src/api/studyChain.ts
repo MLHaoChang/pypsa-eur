@@ -151,19 +151,21 @@ export interface StageRow {
   stage: string
   label: string
   status: StageStatus
-  /** What moved since the record: `ledger:<key>`, `ledger_new:<the row's name>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`, `all_periods`, `connection_schedule`. */
+  /** What moved since the record: `ledger:<key>`, `ledger_new:<the row's name>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`, `all_periods`, `connection_schedule`, `sizes`, `study_settings`, `study_rules`. */
   stale_because: string[]
   problem: string | null
   /** A running or failed attempt; `reason` says why a run failed. */
   attempt?: { status: string, reason: string | null, at?: string | null } | null
   /** The stage's stored record; `ran_at` is when it ran. */
-  record?: { ran_at?: string | null } | null
-  /** What a done stage does and does not say, where its name leaves that open. */
+  record?: { ran_at?: string | null, verdict?: { state: 'reached' | 'missed' | 'not_decided', line: string } | null } | null
+  /** What a done stage does and does not say, where its name leaves that open; or what is still missing after its study ran. */
   covers?: string | null
-  /** `where`: whether the app tracks the stage on this project ("here"), `by`: what marks it; `line`: what more there is to say about it. */
-  marking?: { where: string, by?: string[], line: string | null } | null
+  /** `where`: whether the app tracks the stage on this project ("here"), `by`: what marks it; `line`: what more there is to say about it, `lines` the same with only that mode's place. */
+  marking?: { where: string, by?: string[], line: string | null, lines?: { guided: string, expert: string } } | null
   /** The state to read in place of the status, where the status alone would mislead. */
   state?: string | null
+  /** What to run again to bring an out-of-date stage up to date, and the sentence that asks for it. */
+  again?: { run: string, text: string } | null
 }
 
 export interface StudyChainStages { started: boolean, readable: boolean, stages: StageRow[] }

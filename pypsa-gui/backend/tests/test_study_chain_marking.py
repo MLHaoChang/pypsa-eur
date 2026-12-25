@@ -25,7 +25,7 @@ def test_the_stages_that_have_a_writer_and_the_ones_that_have_none():
         "inputs": ["optimisation", "scenario_copy"],
         "load": [],
         "time_base": [],
-        "ram": ["scenario_copy"],
+        "ram": ["reliability_study", "scenario_copy"],
         "planning": ["feedback_run", "scenario_copy"],
         "dispatch": [],
         "dynamics": [],
@@ -37,7 +37,7 @@ def test_the_fact_follows_the_runners(monkeypatch):
     monkeypatch.setitem(bundle_chain.STAGE_RUNNERS, "load", lambda r: None)
     assert marking.writers("load") == ["scenario_copy"]
     monkeypatch.delitem(bundle_chain.STAGE_RUNNERS, "ram")
-    assert marking.writers("ram") == []
+    assert marking.writers("ram") == ["reliability_study"]
 
 
 def test_the_feedback_run_records_the_stage_it_names(tmp_path, monkeypatch):
@@ -66,6 +66,7 @@ def test_no_other_module_records_a_study_stage():
             "services/study_chain/bundle_chain.py",
             "services/study_chain/feedback_store.py",
             "services/study_chain/run_record.py",
+            "services/study_chain/study_record.py",
         }
     )
 
@@ -74,7 +75,7 @@ def test_no_other_module_records_a_study_stage():
     "stage, where, words",
     [
         ("load", "not_yet", "yet. This is"),
-        ("ram", "elsewhere", "yet, only in the copies that “Three futures” makes"),
+        ("planning", "elsewhere", "yet, only in the copies that “Three futures” makes"),
         (
             "planning",
             "elsewhere",
@@ -98,18 +99,18 @@ def test_the_copies_are_named_only_where_a_page_makes_them(tmp_path):
     named = set()
     for template in TEMPLATES:
         (tmp_path / "eh_template.json").write_text(json.dumps({"id": template}))
-        if marking.of(tmp_path, "ram")["where"] == "elsewhere":
+        if marking.of(tmp_path, "planning")["where"] == "elsewhere":
             named.add(template)
     assert named == set(re.findall(r"'(\w+)'", offered[1]))
     (tmp_path / "eh_template.json").unlink()
-    assert marking.of(tmp_path, "ram")["reason"] == "not possible yet"
+    assert marking.of(tmp_path, "planning")["reason"] == "not possible yet"
 
 
 @pytest.mark.parametrize(
     "template, drawn",
     [("eh_datacenter", True), ("eh_ipp_hybrid", False), ("eh_h2_hub_staged", False)],
 )
-def test_the_copies_are_no_way_to_a_reliability_study_without_its_diagram(
+def test_no_run_can_mark_the_reliability_step_without_its_diagram(
     tmp_path, template, drawn
 ):
     from project_templates import eh_templates as T
@@ -117,11 +118,14 @@ def test_the_copies_are_no_way_to_a_reliability_study_without_its_diagram(
     assert marking.draws_diagram(T.BUILDERS[template]()) is drawn
     (tmp_path / "eh_template.json").write_text('{"id": "eh_datacenter"}')
     got = marking.of(tmp_path, "ram", drawn)
-    assert got["where"] == ("elsewhere" if drawn else "not_yet")
-    assert ("“Critical bus”" in got["reason"]) is (not drawn)
-    assert ("Three futures" in got["note"]) is drawn
-    # marking the bus is the user's to do
-    assert ("a limit of the app, not of your inputs" in got["note"]) is drawn
+    assert got["where"] == ("here" if drawn else "not_yet")
+    if drawn:
+        assert got["by"] == ["reliability_study"] and got["reason"] is None
+    else:
+        assert "“Critical bus”" in got["reason"]
+        assert "Three futures" not in got["note"]
+        # marking the bus is the user's to do
+        assert "a limit of the app, not of your inputs" not in got["note"]
     # the other stages of the copies do not need the diagram
     assert marking.of(tmp_path, "planning", drawn)["where"] == "elsewhere"
 
@@ -147,14 +151,17 @@ def test_the_line_on_the_page_says_only_what_the_state_does_not(tmp_path):
     line = lambda stage, *drawn: marking.of(tmp_path, stage, *drawn)["line"]  # noqa: E731
     (tmp_path / "eh_template.json").write_text('{"id": "eh_datacenter"}')
     assert line("load") is None
-    assert line("ram").startswith("The app tracks this step only in the copies that")
+    assert line("ram") is None
+    assert line("planning").startswith(
+        "The app tracks this step only in the copies that"
+    )
     assert line("ram", False) == (
         "The app can't track this step yet: its diagram needs one bus marked “Critical bus”, with one source."
     )
 
 
 def test_a_step_that_can_be_marked_here_is_open_and_not_untracked(tmp_path):
-    rows = [{"stage": s, "status": "not_run"} for s in ("ram", "load")]
+    rows = [{"stage": s, "status": "not_run"} for s in ("planning", "load")]
     states = lambda: [r["state"] for r in marking.shown(tmp_path, rows)]  # noqa: E731
     assert states() == ["Not tracked yet"] * 2
     (tmp_path / "metadata.json").write_text(json.dumps({B.OVERRIDES_KEY: {}}))

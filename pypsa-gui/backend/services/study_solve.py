@@ -94,6 +94,14 @@ def _is_run_of(held: dict, record: dict | None) -> bool:
     return rid is not None and held.get("run_id") == rid
 
 
+def network_of(store: dict | None, record: dict | None) -> Any:
+    """The network of the solve that ``record``'s own run kept, or None."""
+    held = (store or {}).get(KEY)
+    return (
+        held["network"] if isinstance(held, dict) and _is_run_of(held, record) else None
+    )
+
+
 def _held_for(state: dict) -> tuple[dict, dict] | None:
     """``(held solve, its study record)`` of a finished study, or None. The held solve must name the
     record's own run: one kept by any other run is no solve

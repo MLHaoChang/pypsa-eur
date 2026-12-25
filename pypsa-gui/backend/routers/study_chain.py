@@ -77,8 +77,8 @@ def _data_centre_load(proj: AuthorizedProject) -> bool | None:
 
 
 def draws_diagram(proj: AuthorizedProject) -> bool | None:
-    """``marking.draws_diagram`` of the open project; None while it is not open or busy."""
-    return _of_open_network(proj, marking.draws_diagram, lambda: None)
+    """``marking.open_diagram`` of the project."""
+    return marking.open_diagram(proj.name, proj.registry_key)
 
 
 def _of_open_network(proj: AuthorizedProject, read, closed):

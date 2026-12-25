@@ -112,7 +112,8 @@ describe('StudyChainStepper', () => {
     const run = vi.fn()
     const data = first()
     data.stages[0] = { ...data.stages[0], status: 'out_of_date', state: null,
-      stale_because: ['ledger_new:PUE'], marking: { where: 'here', by: ['optimisation'], line: null } }
+      stale_because: ['ledger_new:PUE'], marking: { where: 'here', by: ['optimisation'], line: null },
+      again: { run: 'optimisation', text: 'Run the optimisation again.' } }
     mount(data)
     useUIStore.setState({ requestDispatchSolve: run } as never)
     expect((await screen.findByTestId('stage-inputs-why')).textContent)
@@ -125,10 +126,68 @@ describe('StudyChainStepper', () => {
     cleanup()
     // A "Three futures" copy marks its own records: its optimisation would not help.
     data.stages[0].marking = { where: 'here', by: ['scenario_copy'], line: null }
+    data.stages[0].again = null
     mount(data)
     expect((await screen.findByTestId('stage-inputs-why')).textContent).toBe('The assumption “PUE” was added after it ran.')
     expect(screen.queryByTestId('stage-inputs-run-again')).toBeNull()
   })
+
+  const ram = (over: Partial<StageRow>, mode: 'guided' | 'expert' = 'guided') => {
+    const data = first()
+    data.stages[3] = { ...data.stages[3], state: null, marking: { where: 'here', by: ['reliability_study'], line: null }, ...over }
+    mount(data, mode)
+  }
+
+  it('sends a site without its reliability study to it, as the next step', async () => {
+    ram({})
+    const go = await screen.findByTestId('stage-ram-study')
+    expect(go.textContent).toBe('Next: Reliability study ›')
+    expect(within(screen.getByTestId('stage-ram')).queryByTestId('stage-ram-next')).toBeNull()
+    fireEvent.click(go)
+    expect(nav.showResultsTab).toHaveBeenCalledWith('adequacy', { from: 'Results' })
+  })
+
+  it('says beside "Done" when the study missed the goal or did not decide it', async () => {
+    const verdict = { state: 'missed' as const, line: 'Not certified: about 9.0 h/yr' }
+    ram({ status: 'done', marking: null, state: 'Done, goal missed', covers: `${verdict.line}. The firm floor fits.`,
+      record: { ran_at: '2026-01-01T00:00:00', verdict } })
+    const pill = await screen.findByText('Done, goal missed')
+    expect(pill.className).toContain('text-warn')
+    expect(screen.getByTestId('stage-ram-why').textContent).toBe('Not certified: about 9.0 h/yr. The firm floor fits.')
+    expect(screen.queryByTestId('stage-ram-study')).toBeNull()
+    cleanup()
+    ram({ status: 'done', marking: null, record: { verdict: { ...verdict, state: 'reached' } } })
+    expect(within(await screen.findByTestId('stage-ram')).getByText('Done').className).toContain('text-success')
+  })
+
+  it('shows what is missing after a study that could not finish the step, and not a failure', async () => {
+    const reason = 'The reliability study has run, but this step also needs the sizes of an optimisation: run it.'
+    ram({ status: 'failed', state: 'Not finished', covers: reason, attempt: { status: 'failed', reason } })
+    expect((await screen.findByTestId('stage-ram-why')).textContent).toBe(reason)
+    expect(screen.getByTestId('stage-ram').textContent).toContain('Not finished')
+    expect(screen.getByTestId('stage-ram').textContent).not.toContain('Failed')
+    expect(screen.getByTestId('stage-ram-study')).toBeTruthy()
+  })
+
+  it('names what changed since the study, and what to run', async () => {
+    ram({ status: 'out_of_date', stale_because: ['sizes', 'study_settings', 'study_rules'],
+      again: { run: 'reliability_study', text: 'Run the reliability study again.' } })
+    expect((await screen.findByTestId('stage-ram-why')).textContent).toBe(
+      'The unit sizes differ from the ones the study used.A settings file the study read has changed.'
+      + 'An app update changed the reliability calculation. Run the reliability study again.')
+    expect(screen.queryByTestId('stage-ram-run-again')).toBeNull()
+  })
+
+  it.each([['guided', 'on the Improve card'], ['expert', 'on the Scenarios page']] as const)(
+    'names only the place of the %s page for a step of the copies', async (mode, place) => {
+      const data = first()
+      data.stages[3].state = null
+      data.stages[3].marking = { where: 'here', line: null }
+      data.stages[4].marking = { where: 'elsewhere', line: 'Both places.',
+        lines: { guided: 'Only on the Improve card.', expert: 'Only on the Scenarios page.' } }
+      mount(data, mode)
+      expect((await screen.findByTestId('stage-planning-why')).textContent).toBe(`Only ${place}.`)
+    })
 
   it('does not call a project without assumptions simply done', async () => {
     const data = first()

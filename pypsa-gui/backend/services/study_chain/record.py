@@ -37,6 +37,7 @@ Fingerprints are ``harness.guards.fingerprint`` (sha256 of canonical JSON).
 from __future__ import annotations
 
 import datetime as _dt
+import math
 from typing import Any, NamedTuple
 from collections.abc import Callable, Iterable, Mapping
 
@@ -183,6 +184,73 @@ def ledger_key(row: Mapping) -> str | None:
     return None
 
 
+#: ``inputs`` key of what the project's own reliability study read beside its network (``study_pins``).
+STUDY_PINS = "study"
+#: ``stale_because`` codes of it: the sizes it studied, its settings files, and an app update to its calculation.
+SIZES_CODE, SETTINGS_CODE, STUDY_CODE = "sizes", "study_settings", "study_rules"
+#: ``verdict``: the study's own answer on the goal, which stands beside the record's figures and wins; its ``note`` says
+#: how the network the study worked with differs from the project's.
+VERDICTS = ("reached", "missed", "not_decided")
+#: Two sizes are the same within this share of the larger one, and never less than this many MW.
+SAME_SIZE_SHARE = SAME_SIZE_MW = 1e-6
+
+
+def from_own_study(record: Mapping) -> bool:
+    """Whether the project's own reliability study wrote this record, and not a "Three futures" copy's run."""
+    return STUDY_PINS in record["inputs"]
+
+
+def same_sizes(a: Mapping[str, float], b: Mapping[str, float]) -> bool:
+    """Whether two designs hold the same assets at the same sizes."""
+    return a.keys() == b.keys() and all(
+        math.isclose(a[k], b[k], rel_tol=SAME_SIZE_SHARE, abs_tol=SAME_SIZE_MW)
+        for k in a
+    )
+
+
+def _study_pins(raw: Any) -> dict:
+    _need(isinstance(raw, Mapping), f"inputs.{STUDY_PINS} must be an object")
+    sizes, files, engine = (raw.get(k) for k in ("sizes", "files", "engine"))
+    _need(
+        isinstance(sizes, Mapping)
+        and all(
+            isinstance(k, str)
+            and isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+            for k, v in sizes.items()
+        ),
+        "the study's sizes must map an asset to its size",
+    )
+    _need(
+        isinstance(files, Mapping)
+        and all(isinstance(v, str) for kv in files.items() for v in kv),
+        "the study's settings files must map a name to a digest",
+    )
+    _need(isinstance(engine, Mapping), "the study's calculation must be an object")
+    return {
+        "sizes": dict(sorted(sizes.items())),
+        "files": dict(sorted(files.items())),
+        "engine": dict(engine),
+    }
+
+
+def _verdict(raw: Any) -> dict:
+    _need(
+        isinstance(raw, Mapping) and raw.get("state") in VERDICTS,
+        f"a verdict must be one of {', '.join(VERDICTS)}",
+    )
+    return {
+        "state": raw["state"],
+        "line": _text(raw.get("line"), "a verdict's sentence"),
+        **(
+            {"note": _text(raw.get("note"), "a verdict's note")}
+            if raw.get("note") is not None
+            else {}
+        ),
+    }
+
+
 def same_content(a: Mapping | None, b: Mapping | None) -> bool:
     """Whether two valid records say the same, apart from when they ran."""
     return (
@@ -274,6 +342,8 @@ def _artefact(raw: Any) -> dict:
     out = {"kind": kind, "id": _text(raw.get("id"), "artefact id")}
     if raw.get("label") is not None:
         out["label"] = _text(raw.get("label"), "artefact label")
+    if raw.get("sha256") is not None:
+        out["sha256"] = _text(raw.get("sha256"), "artefact digest")
     return out
 
 
@@ -440,6 +510,9 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             pinned = _fp_map(_or_empty(inputs.get(name)), f"inputs.{name}")
             if pinned:
                 more[name] = pinned
+    if inputs.get(STUDY_PINS) is not None:
+        _need(stage == "ram", f"the {stage} stage pins no reliability study")
+        more[STUDY_PINS] = _study_pins(inputs[STUDY_PINS])
     if inputs.get(ALL_ROWS) is not None:
         _need(inputs[ALL_ROWS] is True, f"inputs.{ALL_ROWS} must be true or left out")
         more[ALL_ROWS] = True
@@ -474,6 +547,11 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             else {}
         ),
         **({SCHEDULE_KEY: True} if raw.get(SCHEDULE_KEY) is True else {}),
+        **(
+            {"verdict": _verdict(raw["verdict"])}
+            if raw.get("verdict") is not None
+            else {}
+        ),
     }
     if group.pins_inputs:
         # NaN and infinity are read from a file as numbers and have no fingerprint.
@@ -533,6 +611,8 @@ def build_record(
     files: Mapping[str, str] | None = None,
     pins: Mapping[str, str] | None = None,
     all_rows: bool = False,
+    study: Mapping | None = None,
+    verdict: Mapping | None = None,
 ) -> dict:
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on, the current upstream
@@ -541,7 +621,8 @@ def build_record(
     reached a stage that solves; a record that none reached has no such key. A
     step of the integrated design also pins the ``files`` it read and its other
     inputs (``pins``). ``all_rows``: the stage read the whole ``ledger``, so every
-    row is pinned and a row added later marks it out of date too."""
+    row is pinned and a row added later marks it out of date too. ``study``
+    (``STUDY_PINS``) and ``verdict`` come from the project's own reliability study."""
     _in_group(stage, group)
     _need(
         group.pins_inputs or not (files or pins),
@@ -576,12 +657,14 @@ def build_record(
                 "files": files,
                 "pins": pins,
                 **({ALL_ROWS: True} if all_rows else {}),
+                STUDY_PINS: study,
             },
             "artefacts": list(artefacts),
             "assumptions": list(assumptions),
             "constraints_out": list(constraints_out),
             "by_period": by_period,
             SCHEDULE_KEY: schedule_counted,
+            "verdict": verdict,
         },
         group,
     )
@@ -633,6 +716,8 @@ def evaluate(
     group: StageGroup = STUDY,
     files: Mapping[str, str | None] | None = None,
     pins: Mapping[str, str | None] | None = None,
+    study: Callable[[Mapping], tuple[list[str], bool]] | None = None,
+    lost: Mapping[str, str] | None = None,
 ) -> list[dict]:
     """Every stage, in order, with its effective status and freshness.
 
@@ -645,6 +730,10 @@ def evaluate(
     ``files`` and ``pins`` are the current values of what a design step pins,
     None for one that cannot be read now; a changed one is ``file:<name>`` or
     ``pin:<name>``, and one that is None or not given reads ``unknown``.
+
+    ``study(pinned)`` compares what the project's own reliability study read (``STUDY_PINS``): the codes of what
+    changed, and whether something could not be compared. ``lost`` names, by stage, why the table that a record
+    cites cannot stand behind it: the stage is then ``unreadable``.
 
     - No record and no attempt: ``not_run``. A record or attempt that does not
       validate: ``unreadable``, with the problem named.
@@ -697,6 +786,7 @@ def evaluate(
             problem = "the stored record does not fit the stage-record schema"
         if rec is not None and rec["stage"] != stage:
             rec, problem = None, "the stored record is filed under another stage"
+        problem = problem or (lost or {}).get(stage)
         try:
             attempt = validate_attempt(raw_attempt) if raw_attempt is not None else None
         except StageRecordError:
@@ -768,11 +858,19 @@ def evaluate(
         if scheduled and stage == "ram" and rec["reason"] != RAM_NO_TARGET:
             if not rec.get(SCHEDULE_KEY):
                 because.append(SCHEDULE_CODE)
-        if stage in SOLVES and rec["status"] == DONE:
+        studied = rec["inputs"].get(STUDY_PINS)
+        if studied is not None:
+            if study is None:
+                unknown = True
+            else:
+                moved, unread = study(studied)
+                because += moved
+                unknown = unknown or unread
+        if (stage in SOLVES or studied is not None) and rec["status"] == DONE:
             held = rec["inputs"].get("solve_rules", {})
             reached = {
                 **(solve_rules or {}),
-                **((floor_rules or {}) if has_floor else {}),
+                **((floor_rules or {}) if has_floor and stage in SOLVES else {}),
             }
             if any(held.get(k) != v for k, v in reached.items()):
                 because.append("solve_rules")

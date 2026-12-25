@@ -70,10 +70,18 @@ describe('StudyChainWorkspace', () => {
   it('offers the optimisation again on an out-of-date inputs card', async () => {
     const data = chain({ inputs: 'out_of_date' }, { inputs: ['ledger:x'] })
     data.stages[0].marking = { where: 'here', by: ['optimisation'], line: null }
+    data.stages[0].again = { run: 'optimisation', text: 'Run the optimisation again.' }
     mount(data)
     expect((await screen.findByTestId('stage-inputs-why')).textContent)
       .toBe('An assumption it read has changed. Run the optimisation again.')
     expect(screen.getAllByTestId('stage-inputs-run-again')).toHaveLength(1)
+  })
+
+  it('leads from an open reliability card to its study', async () => {
+    const data = chain({ inputs: 'done' })
+    data.stages[3].marking = { where: 'here', by: ['reliability_study'], line: null }
+    mount(data)
+    expect((await screen.findByTestId('stage-ram-study')).textContent).toBe('Reliability study ›')
   })
 
   it('shows every Guided sentence, state, why-line and the single opener', async () => {

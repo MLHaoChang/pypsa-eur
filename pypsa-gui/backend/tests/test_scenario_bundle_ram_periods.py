@@ -17,6 +17,7 @@ from services.reports import chapters as C
 from services.study_chain import availability as AV
 from services.study_chain import bundle as B
 from services.study_chain import bundle_chain as BC
+from services.study_chain import ram_stage as RS
 from services.study_chain import record as R
 from tests.test_adequacy_rbd_periods import (
     PERIODS,
@@ -95,7 +96,7 @@ def test_periods_without_a_diagram_skip_the_stage_by_name(made, monkeypatch):
 
 
 def test_the_skip_reasons_list_the_years_in_words():
-    assert BC._no_floor_in(
+    assert RS._no_floor_in(
         {
             2030: f"{X.FLEET_ALL_OUT} (no outage data for g1)",
             2035: X.FLEET_ALL_OUT,

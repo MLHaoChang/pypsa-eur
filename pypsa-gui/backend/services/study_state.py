@@ -378,6 +378,8 @@ def _ram_record_changed(record: dict) -> bool | None:
     if problem or parse_problem:
         return None
     now = study_chain._valid_records(records).get("ram")
+    if now is not None and R.from_own_study(now):
+        now = None  # as `study_chain.ram_exchange` reads it
     current = R.record_fingerprint(now) if now is not None else None
     return current != ram.get("record_fingerprint")
 
