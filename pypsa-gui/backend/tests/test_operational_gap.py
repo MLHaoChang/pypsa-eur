@@ -13,8 +13,10 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.pypsa_service import PyPSAService
 from services.solver import operational as OP
 from services.solver import operational_gap as G
+from services.solver import solve_rules
 from tests.test_fixed_sizes import _install, _solve
 
 TOL = 1e-5
@@ -201,7 +203,11 @@ def test_a_failed_window_is_counted_and_survives_its_own_run(reset_backend):
     out = _read(n)
     assert out["flag"] in (G.WINDOW_FAILED, G.STALE)
     assert out["metrics"] is None
-    # Read against the record directly with a matching fingerprint: failed, not missing.
+    # Read against the record directly with a matching fingerprint: failed, not missing. The solve that leaves the
+    # fingerprint leaves the solve rules with it.
+    solve_rules.record(
+        n, PyPSAService.get_active_context().solver_state["solver_config"]
+    )
     n.meta["assistant_solve_input_fingerprint"] = _live()
     out = _read(n)
     assert out["flag"] == G.WINDOW_FAILED

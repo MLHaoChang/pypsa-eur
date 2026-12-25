@@ -522,11 +522,12 @@ def _require_solved_network(nc: Path, row) -> None:
             detail=f"Project '{row.name}' has no saved network yet — save it first",
         )
     import pypsa
+    from services.solver.unsolved_hours import has_unsolved_hours
     from services.pypsa_service import PyPSAService
 
     with PyPSAService.get_netcdf_io_lock():
         n = pypsa.Network(str(nc))
-    if n.generators_t.p.empty:
+    if n.generators_t.p.empty or has_unsolved_hours(n):
         raise HTTPException(
             status_code=422,
             detail=f"Project '{row.name}' is not solved — solve it and save, then pick it as the source",

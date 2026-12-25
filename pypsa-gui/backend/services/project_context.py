@@ -414,6 +414,16 @@ def cleared_result_state() -> dict[str, None]:
     """
     return {key: None for key in RESULT_STATE_KEYS}
 
+def result_state_after_no_plan(earlier: dict, now: dict) -> dict:
+    """The `RESULT_STATE_KEYS` after a run that ended without a plan (E1-62): those of the run before it, which belong to
+    the results the network shows again, so that no reader takes a missing record for none, 0 or a goal that is met.
+    The failed run's own word on an unreachable CO2 limit stays."""
+    out = {key: earlier.get(key) for key in RESULT_STATE_KEYS}
+    if (now.get("last_co2_cap") or {}).get("refusal"):
+        del out["last_co2_cap"]
+    return out
+
+
 # The solve-time copy of the network (provenance-graph 14, `services/solve_snapshot.py`).
 # ★ Its own group because it fits none of the others: a solve replaces it
 # rather than resetting it (not LIFECYCLE), it is saved as `solve_snapshot.nc`

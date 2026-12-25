@@ -97,6 +97,7 @@ import pandas as pd
 from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.ingest.frequency import kept_note, network_frequency
 from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, stated_demands
+from gridspine.producers.unsolved_hours import has_unsolved_hours
 from gridspine.schema.campus import (
     P_TOL_MW,
     PCC_TIE_OPEN,
@@ -1471,7 +1472,9 @@ def _find(n, pypsa_name, kind, uid):
 
 
 def is_solved(n) -> bool:
-    """A network carries dispatch results if any dispatch frame has a column."""
+    """A network carries dispatch results if any dispatch frame has a column, for all its hours."""
+    if has_unsolved_hours(n):
+        return False
     frames = (("generators_t", "p"), ("storage_units_t", "p"), ("links_t", "p0"), ("loads_t", "p"))
     return any(len(getattr(getattr(n, ts, None), attr, pd.DataFrame()).columns) for ts, attr in frames)
 

@@ -1930,6 +1930,7 @@ class SolveQueue:
             from services.project_context import (
                 STUDY_LABELS as _STUDY_LABELS,
                 cleared_result_state,
+                result_state_after_no_plan,
                 running_study_key as _running_study_key,
             )
             with ctx.solver_state_lock:
@@ -1945,6 +1946,7 @@ class SolveQueue:
                 # after this block had released it, and a study POST landing
                 # in that gap was admitted and then solved over. One
                 # acquisition, check and claim.
+                _earlier_state = {key: ctx.solver_state.get(key) for key in cleared_result_state()}
                 ctx.solver_state.update(dict(
                 status="running", condition=None, objective=None, solve_time=None,
                 last_failure=None,
@@ -2015,6 +2017,8 @@ class SolveQueue:
                 condition = "superseded"
                 error = "Superseded by a newer run on the same project"
             else:
+                if final_status != "completed":
+                    ctx_state_update(**result_state_after_no_plan(_earlier_state, ctx.solver_state))
                 ctx_state_update(
                     status=final_status, condition=condition,
                     objective=objective, solve_time=solve_time, thread=None,

@@ -39,6 +39,7 @@ from models.schemas import (
     ResultsSummary,
 )
 from services.pypsa_service import PyPSAService
+from services.solver.earlier_results import drop_a_plan_with_gaps
 from services.serialization import safe_float as _safe_float
 
 
@@ -101,6 +102,7 @@ def get_compare_state(
     try:
         with PyPSAService.get_netcdf_io_lock():
             temp_n.import_from_netcdf(str(nc_path))
+            drop_a_plan_with_gaps(temp_n)
     except Exception as exc:  # noqa: BLE001 — surface PyPSA-side errors
         # Strip the absolute path prefix from the error message so the 500
         # body doesn't leak server FS layout to the client. Localhost-only
@@ -431,6 +433,7 @@ def get_results_summary(
     try:
         with PyPSAService.get_netcdf_io_lock():
             temp_n.import_from_netcdf(str(nc_path))
+            drop_a_plan_with_gaps(temp_n)
     except Exception as exc:  # noqa: BLE001
         msg = str(exc).replace(str(PROJECTS_DIR.resolve()), "<projects>")
         raise HTTPException(500, f"Failed to load project '{name}': {msg}")
@@ -676,6 +679,7 @@ def _load_project_network(directory: pathlib.Path):
     n = _pypsa.Network()
     with PyPSAService.get_netcdf_io_lock():
         n.import_from_netcdf(str(nc_path))
+        drop_a_plan_with_gaps(n)
     return n
 
 
@@ -705,6 +709,7 @@ def _network_from_bytes(data: bytes):
         copy_path.write_bytes(data)
         n = _pypsa.Network()
         n.import_from_netcdf(str(copy_path))
+        drop_a_plan_with_gaps(n)
     return n
 
 

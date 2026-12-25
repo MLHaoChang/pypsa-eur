@@ -8,6 +8,7 @@ import * as queueHook from '../../hooks/useSolveQueue'
 import * as hubData from '../../pages/hubDesign/useHubData'
 import * as projectRun from '../../hooks/useProjectRun'
 import * as flowNav from '../../layout/flowNavigation'
+import { simulationApi } from '../../api/simulation'
 import { runEstimateApi } from '../../api/runEstimate'
 import { outcomeFromJob, outcomeFromStudy, outcomeText, outcomeReason, runFromJob } from '../../utils/runStatus'
 import type { SolveJob } from '../../api/solveQueue'
@@ -145,6 +146,19 @@ describe('the strip after a run ends', () => {
     setQueue([job({ status: 'aborted' }), job({ id: 'job-2', status: 'running' })])
     s.rerender()
     expect(screen.queryByTestId('run-outcome')).toBeNull()
+  })
+
+  it('a stopped run says whose results are shown', async () => {
+    vi.spyOn(simulationApi, 'getStatus').mockResolvedValue({
+      running: false, status: 'aborted', condition: 'user_aborted', objective: null, solve_time: null,
+      last_run_note: 'Run stopped. The results shown are still those of the earlier run.',
+    })
+    setQueue([job({ status: 'running' })])
+    const s = renderStrip()
+    setQueue([job({ status: 'aborted' })])
+    s.rerender()
+    expect((await screen.findByTestId('run-outcome-note')).textContent)
+      .toBe('The results shown are still those of the earlier run.')
   })
 
   it('the Guided goal study ends the same way', () => {

@@ -24,6 +24,10 @@ from __future__ import annotations
 _SUCCESS_CONDITIONS = {"optimal", "lopf+ac_pf_ok", "ok"}
 _SUCCESS_STATUSES = {"ok", "optimal"}
 
+#: Of a project opened with results for its first hours only (`unsolved_hours`): saved after a first run that failed,
+#: before such a run was undone (`earlier_results`), or solved in part outside the app.
+RESULTS_FOR_SOME_HOURS = "results_for_some_hours"
+
 # Substring → (category, title, hint). Checked in ORDER, first match wins, so
 # more-specific combined cases (infeasible_or_unbounded) precede their parts.
 # Matched against a lowercased haystack built from condition (+ optional detail).
@@ -36,6 +40,13 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "The solve built a size outside the limits you set for a period, so its result "
         "is not used. This is a fault in the app, not in your project. Please report it "
         "with the lines below.",
+    ),
+    (
+        (RESULTS_FOR_SOME_HOURS,),
+        RESULTS_FOR_SOME_HOURS,
+        "The stored results cover only some of the hours",
+        "A run can end before it has a plan for every hour. Half a plan is no result, so nothing "
+        "is shown. Run it again.",
     ),
     (
         ("site_location_missing",),
@@ -194,11 +205,10 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
     (
         ("suboptimal",),
         "suboptimal",
-        "Stopped at a suboptimal point",
-        "The solver returned a feasible but not provably-optimal solution "
-        "(it stopped early). Results exist but may not be the true least-cost "
-        "outcome. Tighten the MIP gap or remove the time limit to converge "
-        "fully, then re-run.",
+        "Stopped before a valid plan",
+        # Only for a stop whose point is no valid plan (`stopped_solves`): one with a valid plan is kept and is no failure.
+        "The solver stopped early, and the plan it had then does not meet every limit, "
+        "so it is not used. Raise the time limit or loosen the MIP gap, then run again.",
     ),
 )
 
@@ -214,6 +224,50 @@ def _constraint_hints() -> list[dict]:
         return take_constraint_hints()
     except Exception:
         return []
+
+
+def saved_run_status(condition: str | None, objective) -> str:
+    """How the last run of an opened project ended, from what was saved with it. A run that found no plan is saved
+    with its condition and without an objective, beside the results of the run before it (E1-62)."""
+    condition = (condition or "").strip().lower()
+    if objective is not None or not condition or condition in _SUCCESS_CONDITIONS or "ac_pf" in condition:
+        return "completed"  # a power flow runs on a plan, whatever came of the flow
+    stopped = condition.startswith("user_aborted") or condition == "superseded"
+    return "aborted" if stopped else "failed"
+
+
+def opened_run(network, meta: dict, has_results: bool) -> dict:
+    """The run state of a project just opened: ``meta`` as saved with it, ``has_results`` as its network reads."""
+    from services.solver import earlier_results, solve_rules
+
+    out = {"status": "idle", "condition": None, "objective": None, "solve_time": None, "last_failure": None}
+    if getattr(network, "_plan_with_gaps", False):
+        out.update(status="failed", condition=RESULTS_FOR_SOME_HOURS)
+        out["last_failure"] = classify_failure("failed", RESULTS_FOR_SOME_HOURS)
+    elif has_results:
+        out.update({k: meta.get(k) for k in ("objective", "solve_time")})
+        out["condition"] = meta.get("condition") or "optimal"
+        out["status"] = saved_run_status(meta.get("condition"), out["objective"])
+        if out["status"] == "failed" and (card := classify_failure("failed", out["condition"])):
+            out["last_failure"] = card
+            if earlier_results.RULE in solve_rules.recorded(network):  # else they may be a mix from before the rule
+                card["hint"] = f"{card['hint']} {earlier_results.KEPT}"
+    return out
+
+
+def last_run_note(network, status: str | None, condition: str | None, dispatch: str, cfg) -> str | None:
+    """Whose results the pages show after a run that ended without a plan, now or when the project is opened again.
+    None for any other run, and for one that may have left a mix of its own and earlier results (from before E1-62)."""
+    from services.solver import earlier_results, solve_rules
+
+    said = {"aborted": "Run stopped.", "failed": "The last run failed."}.get(status or "")
+    if said is None or dispatch not in ("fresh", "none") or condition == RESULTS_FOR_SOME_HOURS:  # its card says all
+        return None
+    if dispatch == "none":
+        return f"{said} {earlier_results.NONE}"
+    if earlier_results.RULE in solve_rules.outdated(network, cfg):
+        return None
+    return f"{said} {earlier_results.KEPT}"
 
 
 def classify_failure(status: str | None, condition: str | None) -> dict | None:

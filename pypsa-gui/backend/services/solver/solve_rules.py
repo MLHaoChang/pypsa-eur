@@ -22,6 +22,7 @@ from services.solver import (
     always_on,
     candidate_start,
     committable_ramp,
+    earlier_results,
     ramp_limits,
     stopped_solves,
     whole_numbers,
@@ -120,6 +121,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "constant_load_growth": (1, _constant_load_growth),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
+    # A failed run in parts left a mix of its own results and earlier ones (E1-62).
+    earlier_results.RULE: (earlier_results.VERSION, earlier_results.touches),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "margin_counts_reach": (1, _margin_counts_reach),

@@ -3773,6 +3773,9 @@ def _project_inputs(project, profile: str | None, source: str):
         if nc.is_file():
             with ce._netcdf_lock():
                 n = pypsa.Network(str(nc))
+            from services.solver.earlier_results import drop_a_plan_with_gaps
+
+            drop_a_plan_with_gaps(n)  # its sizes are none either (E1-62)
     return d, n, profile, codes, unsaved
 
 

@@ -340,7 +340,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       )}
       {status && (
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[11px] text-muted" data-testid="summary-status">
-          <span>Solve: <span className="text-text font-medium">{status.condition ? solveWords(status.condition) : status.status ?? 'not run yet'}</span></span>
+          <span>{status.last_run_note ? 'Last run' : 'Solve'}: <span className="text-text font-medium">{status.condition ? solveWords(status.condition) : status.status ?? 'not run yet'}</span></span>
           {status.solve_time != null && <span>{Number(status.solve_time).toFixed(1)} s</span>}
           {/* Template-e2e 18: the run's figure (the solve toast's and the status bar's) with its basis, and
               why it is not the total system cost above, so the two never read as a contradiction. Where it is

@@ -95,6 +95,7 @@ from services.solver.periodized_costs import (  # noqa: F401
 )
 from services.validation_service import has_errors, validate_for_run
 from services.solver import capex_budget as _capex_budget
+from services.solver import earlier_results
 from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
@@ -912,6 +913,33 @@ def run_simulation(
     # once-guarded wrapper after the apply; stays None on the PF path / pre-apply.
     restore_modelling = None
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
+    _earlier = None  # E1-62: the results before this run, until it has a plan
+    _shown = None  # what to say of them after a run without a plan
+
+    @contextlib.contextmanager
+    def _earlier_results_unless_planned():
+        """For every way out without a plan, while the network's lock is still held: undo the run's assumptions, then
+        put the earlier results back. Later, a run or a reader that waits for the lock could come in between."""
+        nonlocal _shown
+        planned = False
+        try:
+            yield
+            planned = status in ("ok", "optimal")
+        finally:
+            if not planned and _earlier is not None:
+                try:
+                    if restore_modelling is not None:
+                        restore_modelling()
+                except Exception as _rexc:
+                    log_queue.put(f"[PHASE] WARN: modelling restore after a run without a plan failed: {_rexc}")
+                try:
+                    _shown = _earlier.put_back(network)
+                    if _earlier.published:  # stopped after the plan: what the run published goes with it
+                        from services.project_context import cleared_result_state
+                        _emit_state(**cleared_result_state())
+                except Exception as _eexc:
+                    log_queue.put(f"[PHASE] WARN: putting the earlier results back failed: {_eexc}")
+
     try:
         # Compile user code + curtailment wrapper INSIDE the try so a
         # ValueError (e.g. user-code disabled gate) or SyntaxError gets
@@ -925,7 +953,7 @@ def run_simulation(
             target=_tail_log_file, args=(tmp_log, log_queue, tail_stop), daemon=True
         )
         tail_thread.start()
-        with lock:
+        with lock, _earlier_results_unless_planned():
             # SP-1: held before the first lasting normalisation, so a reader
             # outside the lock hashes the inputs the solve started from until
             # `refresh()` below publishes the normalised ones: never a mix.
@@ -1108,6 +1136,7 @@ def run_simulation(
             # keeps. From here to the restore, readers outside the lock hash
             # them, never the transient transforms below.
             release_inputs.refresh()
+            _earlier = earlier_results.Earlier(network)
 
             # assistant-assurance 18: the options and commitment the solve call
             # applied, sealed next to the input fingerprints below. Stays None
@@ -1653,7 +1682,8 @@ def run_simulation(
                     # DC 22: stamp the SCUC solve time; report the runtime.
                     _scuc_rec = _scuc.finish(network)
                     # DC 20: the built fleet's actual trip and the margin left after it.
-                    if getattr(network, "objective", None) is not None:
+                    # Only of a plan: a run in parts that failed has an objective too, of its last good part (E1-62).
+                    if status in ("ok", "optimal") and getattr(network, "objective", None) is not None:
                         _firm_power.finish(network)
                         _battery_wear.finish(network)
                         # DC 26: the per-mode cost split, expected shortfall and scope, kept with the run.
@@ -1709,6 +1739,7 @@ def run_simulation(
                 # produced a dispatch (re-review #5: no rows mixing one run's
                 # prices with another run's dispatch).
                 if status in ("ok", "optimal"):
+                    _earlier.published = True
                     # AS-12: the PCS/STATCOM sizes live only in n.model; keep them on the network.
                     # Rolling and myopic rebuild the rows per LP; keep the largest size over them (AS-14).
                     for _warning in _persist_pcs_statcom(
@@ -1873,7 +1904,8 @@ def run_simulation(
                 # The lost-production capture (grid-to-process ticket 08) rides in the
                 # same record (`captured["lost_production"]`): saved, reloaded and
                 # handed to every reader with it.
-                if captured.get("lost_load_t") is not None or captured.get("lost_production"):
+                if status in ("ok", "optimal") and (
+                        captured.get("lost_load_t") is not None or captured.get("lost_production")):
                     try:
                         # Keyed to the network as restored, so a later edit reads it stale.
                         _lost_production.stamp(network, captured)
@@ -1921,6 +1953,9 @@ def run_simulation(
                     getattr(config, "solver_options", None) or {}))
                 phase(_co2["refusal"]["message"])
             _emit_state(last_co2_cap=_co2)
+
+            if status not in ("ok", "optimal"):
+                _earlier.put_back(network)  # after the diagnosis, before anything reads the network as a result
 
             # Post-process — PyPSA already populates the result DataFrames in
             # place during n.optimize() / n.pf(). We don't need to
@@ -2198,6 +2233,8 @@ def run_simulation(
         # boundary; shutdown joins the watcher thread).
         _abort_watcher.shutdown()
         _heartbeat.shutdown()
+        if _shown:
+            log_queue.put(f"[PHASE] {_shown}")
         release_inputs()  # issue 30: after every handler's restore; idempotent
         root_logger.removeHandler(queue_handler)
         tail_stop.set()
@@ -2213,7 +2250,10 @@ def run_simulation(
         # a taxonomy hiccup must never block the sentinel below.
         try:
             from services.failure_taxonomy import classify_failure
-            _emit_state(last_failure=classify_failure(status, condition))
+            _card = classify_failure(status, condition)
+            if _card and _shown:
+                _card["hint"] = f"{_card['hint']} {_shown}"
+            _emit_state(last_failure=_card)
         except Exception:
             pass
         # ALWAYS emit the SSE sentinel — without this the consumer

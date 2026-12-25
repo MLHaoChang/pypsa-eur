@@ -1038,6 +1038,9 @@ class PyPSAService:
         from services.network_global_constraints import repair_carrier_scoped_limits
 
         repair_carrier_scoped_limits(n)
+        from services.solver.earlier_results import drop_a_plan_with_gaps
+
+        drop_a_plan_with_gaps(n)  # E1-62: a first run that failed was saved as if it had a plan
 
     # ── Active-context solver state ──────────────────────────────────────────
     # The solver lifecycle + result state of the ACTIVE project. The simulation

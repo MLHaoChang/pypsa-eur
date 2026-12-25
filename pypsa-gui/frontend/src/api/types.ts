@@ -735,6 +735,8 @@ export interface SimulationStatus {
   running: boolean; status: string; condition: string | null
   objective: number | null; solve_time: number | null
   failure?: FailureInfo | null
+  /** Whose results are shown after a run that was stopped or failed, in one sentence; null otherwise. */
+  last_run_note?: string | null
   // Dispatch freshness: 'fresh' (results match topology), 'stale' (results
   // exist but columns diverge), 'none' (no/cleared results). A topology edit on
   // a solved network clears it → the UI flags "results invalidated, re-run".

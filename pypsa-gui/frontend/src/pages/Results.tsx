@@ -671,7 +671,8 @@ export default function Results() {
   const windowWords = `${stamp(fromIso || firstSnap16 || '') || 'start'} → ${stamp(toIso || lastSnap16 || '') || 'end'}`
   const periodWords = selectedPeriod === 'all' ? 'all periods' : `period ${selectedPeriod}`
   const chartSource: ChartSource = {
-    line: status?.condition ? `Latest solve · ${solved} · ${windowWords} · ${periodWords}` : null,
+    line: status?.last_run_note ? `Earlier solve · ${windowWords} · ${periodWords}`
+      : status?.condition ? `Latest solve · ${solved} · ${windowWords} · ${periodWords}` : null,
     stale: status?.dispatch === 'stale',
   }
   const filterValue = {
@@ -1092,6 +1093,12 @@ export default function Results() {
           {/* The last run's figures after an input edit (provenance-graph 14): one band above every tab. */}
           {(figuresOutOfDate || (runOutOfDate && activeGroup === 'handoff')) && !discussedRun
             && <div className="shrink-0 px-4 pt-2"><ResultsOutOfDate figures={figuresOutOfDate} /></div>}
+          {/* A stopped or failed run leaves the earlier run's figures: say whose they are, also after opening the
+              project again (E1-62). The band above says so itself, and so does the header's failure message. */}
+          {status?.last_run_note && !status.failure?.hint?.endsWith(status.last_run_note.replace(/^.*?\. /, '')) && !status.running && !figuresOutOfDate && !runOutOfDate && !discussedRun && !isStudy
+            && <p role="status" data-testid="results-last-run-note" className="shrink-0 px-4 pt-2 text-[12px] text-muted">
+              {status.last_run_note}
+            </p>}
           <div className="flex-1 min-h-0 overflow-hidden">
             {(() => {
               // Overview is multi-period-only; if it's somehow the active tab on
