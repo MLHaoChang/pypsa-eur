@@ -146,7 +146,7 @@ def survival(n, island, *, solve=None) -> dict:
     condition}``, for the caller that charges a solve budget; the function
     opens no solver context and writes neither ``n`` nor ``n.meta``. ``solve(n, extra_functionality, **kw)`` returns
     ``(status, condition)``; HiGHS by default."""
-    from services.adequacy.energization import apply_energization
+    from services.adequacy.energization import apply_energization, wrap_lp
     from services.solver import island as rows
     from services.solver.candidate_start import not_running
 
@@ -171,6 +171,9 @@ def survival(n, island, *, solve=None) -> dict:
         c = copy_network(n)
         if isinstance(n.snapshots, pd.MultiIndex):
             c.snapshots.name = "snapshot"  # PyPSA's copy() drops the MultiIndex name
+        c._island_facts = (
+            None  # the plan's own solve left its own: only this check's count
+        )
         # E1-38: what the plan built started from standstill, also with its size fixed here.
         not_running(c)
         out["fixed"] = fix_design(c)
@@ -191,7 +194,9 @@ def survival(n, island, *, solve=None) -> dict:
     try:
         with rows.linearised_uc(c, island) as kw:
             status, condition = (solve or _solve)(
-                c, rows.island_extra_functionality(island, check=True), **kw
+                c,
+                wrap_lp(c, rows.island_extra_functionality(island, check=True)),
+                **kw,
             )
     except rows.IslandRefusal as exc:
         short = getattr(exc, "short", None)
@@ -206,7 +211,7 @@ def survival(n, island, *, solve=None) -> dict:
         return {
             **out,
             "state": FAILS,
-            "reason": f"{exc.row}: the plan as built is short by {short:.4g}",
+            "reason": f"{exc.row}: the plan as built is short by {short:.4g}{exc.missing}",
         }
     except Exception as exc:  # noqa: BLE001 — a solver that broke is no verdict, in words
         return {
