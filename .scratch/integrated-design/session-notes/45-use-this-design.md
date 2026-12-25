@@ -46,3 +46,8 @@ Tests: case after the click = the design's list by unit and year, to the euro; t
 - #3313 is merged (batch 28, master d9a21851).
 - #3384 @84b4593a: GK app, FINANCE, SECURITY OK. #3397 @3f86371f: UX's four asks and finance's double name done; renewals asked.
 - With the next push (Security's two suggestions, optional): a JSON file that is no valid settings or is nested very deeply is told, not a general error (`_island_settings`, `_documents`, `_in_3d`; `RecursionError`); `apply_undo` keeps the step on every kind of error.
+
+## 25 Dec
+- #3365 @12da9c12, #3384 @72b3ad5c, #3397 @3b1aa191: all approved, out of draft; the merge lead plans batch 50 (claude/batch-1222-93). It waits for #3351 @925b8765 (its builder was told what is missing).
+- #3345 @a967fe99 is inside #3365.
+- Next push, optional: UX's plainer sentence for settings without the grid that are not valid yet.
