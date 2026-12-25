@@ -879,8 +879,9 @@ def _scenario_fields_from_meta(meta: dict) -> dict[str, str | None]:
     legacy `[type]` prefix off the description, so a bundle written before
     0004 imports with its category intact instead of as prose.
     """
-    description = meta.get("scenario_description")
-    stored_type = meta.get("scenario_type")
+    # Anything that is no text (a damaged file) counts as not given.
+    description, stored_type = (
+        v if isinstance(v, str) else None for v in (meta.get("scenario_description"), meta.get("scenario_type")))
     if stored_type:
         return {"scenario_type": stored_type, "scenario_description": description}
     legacy_type, remainder = _split_legacy_tag(description)

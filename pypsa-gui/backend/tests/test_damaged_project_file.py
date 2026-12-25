@@ -13,7 +13,9 @@ DAMAGED = {
     "nested": "[" * 200_000 + "]" * 200_000,
     "nested inside": '{"settings": ' + "[" * 200_000 + "]" * 200_000 + "}",
     "huge number": '{"network_revision": ' + "1" * 5_000 + "}",
-    "no object": "[]",
+    "no object": "[1]",
+    "scenario type a list": '{"scenario_type": ["base"], "scenario_description": {"a": 1}}',
+    "scenario text a list": '{"scenario_description": ["base"]}',
 }
 
 
@@ -44,16 +46,22 @@ def test_a_project_brought_in_with_a_damaged_file_is_listed_opened_and_saved(
             legacy_migrate.claim_legacy_project(db, "Old", org, user, [])
         db.commit()
 
-    def names():
+    def ids():
         listed = client.get("/api/projects/")
         assert listed.status_code == 200, listed.text
-        return {row["name"] for row in listed.json()}
+        return {row["name"]: row["id"] for row in listed.json()}
 
-    assert names() >= {"Sound", "Old"}
-    for act in (client.get, client.post):  # open, then save
-        done = act("/api/projects/Old")
-        assert done.status_code == 200, done.text
-    assert names() >= {"Sound", "Old"}
+    assert ids().keys() >= {"Sound", "Old"}
+    steps = (  # read it, open it, its flow, save it
+        (client.get, "Old"),
+        (client.post, f"{ids()['Old']}/activate"),
+        (client.get, "Old/flow"),
+        (client.post, "Old"),
+    )
+    for act, path in steps:
+        done = act(f"/api/projects/{path}")
+        assert done.status_code == 200, (path, done.text)
+    assert ids().keys() >= {"Sound", "Old"}
 
 
 @pytest.mark.parametrize("text", DAMAGED.values(), ids=DAMAGED.keys())
