@@ -366,9 +366,14 @@ def nearest_order(h_r: float, spectrum_orders=(), h_max: float = H_MAX, demo: bo
     return best, " and ".join(sets)
 
 
+#: The verdict of a resonance that keeps its distance, and of one that does so on a network that is not
+#: the project's in every period (``branch_years.no_year``).
+CLEAR, NOT_JUDGED = "clear", "not_judged"
+
+
 def judge(margin_h: float, limit_h: float) -> str:
     """``flag`` when the resonance is closer than ``limit_h`` to an order that counts, else ``clear``."""
-    return "clear" if margin_h >= limit_h - TOLERANCE else "flag"
+    return CLEAR if margin_h >= limit_h - TOLERANCE else "flag"
 
 
 def envelope(scan: pd.DataFrame, f0: float, h_max: float = H_MAX) -> pd.DataFrame:

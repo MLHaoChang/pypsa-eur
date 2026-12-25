@@ -1569,11 +1569,11 @@ def _grid_code_changed(project, d: Path) -> bool:
 def _read_later_branches(nc_key: tuple, campus_key: tuple) -> bool:
     with _netcdf_lock():
         n = cs.load_solved_network(nc_key[0])
-    return bool(cs.branch_year_differences(n, load_yaml(Path(campus_key[0]).read_bytes())).get("later"))
+    return bool(cs.no_year(cs.branch_year_differences(n, load_yaml(Path(campus_key[0]).read_bytes()))))
 
 
 def _later_branches(nc: Path, campus: Path) -> bool:
-    """Whether the project has a transformer or cable of the campus file in some periods only. Never fails the
+    """Whether the project has a transformer or cable of the campus file, or a link of one, in some periods only. Never fails the
     state: a file that cannot be read is said elsewhere."""
     try:
         return _read_later_branches(_file_key(nc), _file_key(campus))

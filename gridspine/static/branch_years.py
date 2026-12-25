@@ -89,21 +89,60 @@ def differs(campus, periods) -> bool:
 
 #: How the reason starts for a result that rests on a branch without a build year in the campus file.
 NO_YEAR = "the campus file gives no build year for"
+#: And for one that rests on a connection whose links do not all stand while it does.
+SOME_LINKS = "the study counts links that are not in service yet or no longer in"
 
 
 def no_year(differences) -> str:
-    """Why nothing that counts such a branch reads as passed, "" where the campus file lacks no year."""
-    names = list(differences.get("later") or {})
-    if not names:
-        return ""
-    return f"{NO_YEAR} {named(names)}, which the project has in some periods only"
+    """Why nothing that counts a branch, or more than a branch has, in a wrong period reads as passed; "" where
+    there is none."""
+    later, split = (
+        list(differences.get(key) or {}) for key in ("later", "partly_there")
+    )
+    return ", and ".join(
+        text
+        for text in (
+            f"{NO_YEAR} {named(later)}, which the project has in some periods only"
+            if later
+            else "",
+            f"{SOME_LINKS} {named(split)}" if split else "",
+        )
+        if text
+    )
+
+
+def is_no_year(text) -> bool:
+    """Whether ``text`` is a reason of :func:`no_year`."""
+    return any(start in str(text) for start in (NO_YEAR, SOME_LINKS))
 
 
 def no_year_periods(differences) -> set:
-    """The periods in which the study has a branch and the project does not."""
+    """The periods in which the study has a branch, or all links of a connection, and the project does not."""
     return {
-        int(p) for periods in (differences.get("later") or {}).values() for p in periods
+        int(p)
+        for key in ("later", "partly_there")
+        for periods in (differences.get(key) or {}).values()
+        for p in periods
     }
+
+
+def what_helps(differences) -> str:
+    """The way on from :func:`no_year`, a sentence for each case."""
+    return " ".join(
+        text
+        for key, text in (
+            ("later", "Enter the years there and run the study again."),
+            ("partly_there", LINKS_WAY_ON),
+        )
+        if differences.get(key)
+    )
+
+
+#: What helps where the links of one connection have different years.
+LINKS_WAY_ON = (
+    "If the links are one transformer or cable, give them the same build year and lifetime. If they are several, give "
+    "each its own text in “Physical connection”. Then select “Draft again” under Campus file and run the study again."
+)
 
 
 def withhold(
@@ -111,21 +150,24 @@ def withhold(
     differences,
     columns=("status_as_is", "status_with_measures"),
     word="unknown",
+    passed="pass",
+    reason_in="detail",
 ):
     """
-    ``table`` with every pass in ``columns`` turned into ``word`` while the
-    study has a branch in a period in which the project does not
-    (``producers.campus.branch_year_differences``). A fail stays a fail.
+    ``table`` with every ``passed`` in ``columns`` turned into ``word`` while
+    the study has a branch in a period in which the project does not
+    (``producers.campus.branch_year_differences``). A fail stays a fail. The
+    reason goes to ``reason_in``.
     """
-    if not differences.get("later"):
+    if not no_year(differences):
         return table
     out = table.copy()
     note = f"Not judged: {no_year(differences)}."
     for col in columns:
-        hit = out[col] == "pass"
+        hit = out[col] == passed
         out.loc[hit, col] = word
         withheld = f"detail_{col.removeprefix('status_')}"
-        detail = withheld if withheld in out else "detail"
+        detail = withheld if withheld in out else reason_in
         out.loc[hit, detail] = [
             d
             if note in str(d)

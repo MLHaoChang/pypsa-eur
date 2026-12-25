@@ -222,6 +222,7 @@ from gridspine.static.branch_years import (
     one_state,
     outside,
     states,
+    what_helps,
     withhold,
 )
 from gridspine.static.campus_flow import (
@@ -924,7 +925,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
     _check_running_rule(run_dir)
     if held := no_year(branch_differences(run_dir)):
-        raise ContractError(f"settings cannot be recommended: {held}. Enter the years there and run the study again")
+        raise ContractError(f"settings cannot be recommended: {held}. {what_helps(branch_differences(run_dir))}")
     not_judged = (json.loads((run_dir / FREQ_SUMMARY_JSON).read_text()).get("not_judged")
                   if (run_dir / FREQ_SUMMARY_JSON).is_file() else None)
     if not_judged:
@@ -1963,6 +1964,11 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
         (state, hs.impedance_scan(here.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
                                   limit_h=limit, limit_assumed=not_code, notes=notes))
         for state, here in states(campus, _run_periods(run_dir))], float(campus.net.f_hz))
+    later = branch_differences(run_dir)
+    if later:
+        study = dataclasses.replace(
+            study, resonance=withhold(study.resonance, later, ("verdict",), hs.NOT_JUDGED, hs.CLEAR, "note"),
+            notes=[*study.notes, *later["notes"]])
     for name, df in ((HARMONIC_SCAN_CSV, study.scan), (HARMONIC_ENVELOPE_CSV, study.envelope),
                      (HARMONIC_RESONANCE_CSV, study.resonance)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
@@ -2885,6 +2891,12 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         table["note"] = [f"{SPLIT_FAIL_NOTE if f else UNJUDGED_NOTE}{why} {t}".strip()
                          for f, t in zip(failed, table["note"].fillna(""))]
         table.loc[~failed, "verdict"] = PLANNING_CASE_NOT_JUDGED
+    later = branch_differences(run_dir)
+    held = no_year(later)
+    if held and len(table):                               # a fail stays a fail, and a branch too many can only hide one
+        hit = table["period"].isin(no_year_periods(later)) & (table["verdict"] != PLANNING_CASE_FAIL)
+        table.loc[hit, "verdict"] = PLANNING_CASE_NOT_JUDGED
+        table.loc[hit, "note"] = [f"Not judged: {held}. {t}".strip() for t in table.loc[hit, "note"].fillna("")]
     _write_text_atomic(run_dir / PLANNING_CSV, table.to_csv(index=False))
     cases = int(len(table))
     failures = int((table["verdict"] == PLANNING_CASE_FAIL).sum()) if cases else 0
@@ -2900,9 +2912,6 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     if cset is not None:
         whole = load_run_campus(run_dir)
         notes += [note for period in due for note in _with_what_stands(cset, whole, period)[1]]
-    later = branch_differences(run_dir)
-    if later.get("later") and verdict == "pass":
-        verdict = "incomplete"
     notes += later.get("notes", [])
     if not any(f.emergency for f in ran.values()):
         notes.append(NO_EMERGENCY_NOTE)
@@ -2917,6 +2926,8 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         out["unmatched"] = unmatched
     if why:
         out.update({"not_judged": not_judged, **_unstated_summary(unstated)})
+    if held:
+        out.update({"not_judged": not_judged, "branch_years": {"reason": f"{held}. {what_helps(later)}"}})
     return out
 
 

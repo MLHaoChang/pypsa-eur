@@ -26,6 +26,9 @@ LOADING = {
 }
 
 
+LOAD_MW = 40.0
+
+
 def staged_lines():
     n = pypsa.Network()
     n.set_snapshots([0])
@@ -33,7 +36,7 @@ def staged_lines():
     n.add("Bus", ["a", "b"], v_nom=110.0)
     n.buses["eh_poc"] = [True, False]
     n.add("Generator", "g", bus="a", carrier="grid", p_nom=100.0)
-    n.add("Load", "l", bus="b", p_set=40.0)
+    n.add("Load", "l", bus="b", p_set=LOAD_MW)
     for name, build in (("old", 2030), ("old2", 2030), ("new", 2040)):
         n.add(
             "Line",
@@ -46,10 +49,14 @@ def staged_lines():
             build_year=build,
             lifetime=50,
         )
-    n.generators_t.p = pd.DataFrame({"g": 40.0}, index=n.snapshots)
-    n.loads_t.p = pd.DataFrame({"l": 40.0}, index=n.snapshots)
+    n.generators_t.p = pd.DataFrame({"g": LOAD_MW}, index=n.snapshots)
+    n.loads_t.p = pd.DataFrame({"l": LOAD_MW}, index=n.snapshots)
     n.lines_t.p0 = pd.DataFrame(
-        {"old": [20.0, 40 / 3], "old2": [20.0, 40 / 3], "new": [0.0, 40 / 3]},
+        {
+            "old": [LOAD_MW / 2, LOAD_MW / 3],
+            "old2": [LOAD_MW / 2, LOAD_MW / 3],
+            "new": [0.0, LOAD_MW / 3],
+        },
         index=n.snapshots,
     )
     return n
@@ -258,7 +265,158 @@ def test_a_file_without_the_build_year_is_not_a_full_pass(tmp_path):
     assert loading["status_as_is"] == "unknown"
     assert "gives no build year" in loading["detail"] and "“NEW”" in loading["detail"]
     planning = D.planning_campus(run)
-    assert planning["verdict"] != "pass" and found["notes"][0] in planning["notes"]
+    assert (
+        planning["verdict"] == "incomplete" and found["notes"][0] in planning["notes"]
+    )
+    outages = pd.read_csv(run / D.PLANNING_CSV)
+    held = outages[outages["period"] == 2030]
+    assert len(held) == 3 and set(held["verdict"]) == {"not_judged"}
+    assert (
+        held["note"]
+        .str.startswith("Not judged: the campus file gives no build year for “NEW”")
+        .all()
+    )
+    assert set(outages.loc[outages["period"] == 2040, "verdict"]) == {"pass"}
+    assert planning["not_judged"] == 3 and planning["failures"] == 0
+    assert planning["branch_years"]["reason"].endswith(
+        "Enter the years there and run the study again."
+    )
+
+
+def test_an_outage_that_fails_stays_a_fail_without_the_build_year(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setitem(globals(), "LOAD_MW", 70.0)
+    run = prepared(tmp_path, build_year=None, lifetime=None)
+    D.size_campus(run)
+    planning = D.planning_campus(run)
+    outages = pd.read_csv(run / D.PLANNING_CSV)
+    assert planning["verdict"] == "fail" and planning["failures"]
+    assert set(outages.loc[outages["period"] == 2030, "verdict"]) == {"fail"}
+    assert planning["not_judged"] == 0
+
+
+def connected(*links, periods=(2030, 2040)):
+    """A site behind one stated connection of ``links`` = ``(MW, build year, lifetime, forward)``."""
+    n = pypsa.Network()
+    n.set_snapshots([0])
+    n.set_investment_periods(list(periods))
+    n.add("Bus", "grid", v_nom=110.0)
+    n.add("Bus", "mv", v_nom=20.0)
+    n.buses["eh_poc"] = [True, False]
+    n.add("Generator", "g", bus="grid", carrier="grid", p_nom=200.0)
+    n.add("Load", "l", bus="mv", p_set=20.0)
+    for i, (mw, build, life, forward) in enumerate(links):
+        n.add(
+            "Link",
+            f"link{i}",
+            bus0="grid" if forward else "mv",
+            bus1="mv" if forward else "grid",
+            p_nom=mw,
+            build_year=build,
+            lifetime=life,
+        )
+    n.links["physical_connection"] = "Transformer 1"
+    return n
+
+
+@pytest.mark.parametrize(
+    ("links", "want"),
+    [
+        # a second link in the same direction later: 2030 has the first one only
+        ([(42, 2030, 50, True), (60, 2040, 50, True)], [2030]),
+        # the first one ends before the second starts: 2040 has neither alone what both carry
+        ([(42, 2030, 10, True), (60, 2040, 50, True)], [2030, 2040]),
+        # an opposite pair, with the same years and with others that take no rating away
+        ([(42, 2030, 50, True), (42, 2030, 50, False)], []),
+        ([(42, 2030, 50, True), (30, 2040, 50, False)], []),
+        # the way back is the larger one and comes later
+        ([(42, 2030, 50, True), (60, 2040, 50, False)], [2030]),
+    ],
+)
+def test_a_connection_counts_only_the_links_that_stand(links, want):
+    n = connected(*links)
+    draft = draft_campus(n).spec
+    (name,) = draft["campus"]["transformers"]
+    found = D.branch_year_differences(n, draft)
+    assert found.get("partly_there", {}) == ({name: want} if want else {})
+    if want:
+        years = " and ".join(map(str, want))
+        assert found["notes"] == [
+            f"The connection “{name}” stands for several links, and not all of them are in service in {years}. The "
+            f"study counts the rating of all of them, so no check that covers {years} reads as passed. If the links "
+            "are one transformer or cable, give them the same build year and lifetime. If they are several, give each "
+            "its own text in “Physical connection”. Then select “Draft again” under Campus file and run the study "
+            "again."
+        ]
+    else:
+        assert not found
+
+
+def test_a_gap_between_two_links_of_a_connection_counts():
+    # the pair carries as much as either link, so only the year with neither is wrong
+    links = (42, 2030, 5, True), (42, 2040, 50, False)
+    n = connected(*links, periods=(2030, 2035, 2040))
+    found = D.branch_year_differences(n, draft_campus(n).spec)
+    assert next(iter(found["partly_there"].values())) == [2035]
+
+
+def test_a_project_with_a_connection_that_grows_passes_nothing_in_the_early_years(
+    tmp_path,
+):
+    n = connected((42, 2030, 50, True), (60, 2040, 50, True))
+    n.generators_t.p = pd.DataFrame({"g": 20.0}, index=n.snapshots)
+    n.loads_t.p = pd.DataFrame({"l": 20.0}, index=n.snapshots)
+    flow = {"link0": [20.0, 10.0], "link1": [0.0, 10.0]}
+    n.links_t.p0 = pd.DataFrame(flow, index=n.snapshots)
+    n.links_t.p1 = -n.links_t.p0
+    path = tmp_path / "network.nc"
+    n.export_to_netcdf(str(path))
+    run = tmp_path / "run"
+    spec = D.draft_from_project(path).spec
+    spec["campus"]["units"]["L"]["pf"] = {"value": 0.98, "source": "user"}
+    D.prepare_campus(run, spec, path)
+    D.rank_campus(run)
+    D.size_campus(run)
+    table = pd.read_csv(run / D.COMPLIANCE_CSV)
+    assert "pass" not in set(table["status_as_is"]) | set(table["status_with_measures"])
+    loading = table.set_index("check").loc["campus_voltage"]
+    assert (
+        "counts links that are not in service yet or no longer in" in loading["detail"]
+    )
+
+
+def test_no_resonance_reads_clear_while_a_year_is_missing(tmp_path, monkeypatch):
+    from gridspine.static import harmonic_scan as hs
+
+    def found(verdict):
+        row = dict.fromkeys(hs.RESONANCE_COLUMNS, "x") | {
+            "verdict": verdict,
+            "cap_state": "none",
+            "note": "n",
+        }
+        return row
+
+    real = hs.impedance_scan
+
+    def with_resonances(*args, **kwargs):
+        study = real(*args, **kwargs)
+        study.resonance = pd.DataFrame([found("clear"), found("flag")])
+        return study
+
+    monkeypatch.setattr(hs, "impedance_scan", with_resonances)
+    study = D.harmonic_scan_campus(prepared(tmp_path, build_year=None, lifetime=None))
+    assert list(study.resonance["verdict"]) == ["not_judged", "flag"]
+    clear, flag = study.resonance["note"]
+    assert clear.startswith(
+        "n. Not judged: the campus file gives no build year for “NEW”"
+    )
+    assert flag == "n"
+    assert any("gives it no build year" in note for note in study.notes)
+    whole = tmp_path / "with"
+    whole.mkdir()
+    states = D.harmonic_scan_campus(prepared(whole))
+    assert set(states.resonance["verdict"]) == {"clear", "flag"}
 
 
 def test_many_branches_of_one_case_are_one_sentence(tmp_path):

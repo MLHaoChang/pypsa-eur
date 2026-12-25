@@ -38,6 +38,14 @@ describe('CampusHarmonicScanSection', () => {
     expect(screen.getByTestId('scan-chart')).toBeTruthy()
   })
 
+  it('shows a resonance that could not be judged as unknown, never as passed, with the reason', () => {
+    const note = 'Not judged: the campus file gives no build year for “NEW”, which the project has in some periods only.'
+    render(<CampusHarmonicScanSection scan={scan({ resonance: [resonance({ verdict: 'not_judged', note })] })} />)
+    const row = screen.getByTestId('scan-resonance')
+    expect(within(row).getByTestId('gr-verdict').dataset.verdict).toBe('unknown')
+    expect(within(row).getByTestId('scan-note').textContent).toBe(note)
+  })
+
   it('writes the capacitor state in words, never as "MV_CAP=1/2"', () => {
     render(<CampusHarmonicScanSection scan={scan()} />)
     expect(screen.getByTestId('scan-resonance').textContent).toContain('Capacitor bank MV_CAP: 1 of 2 steps')

@@ -30,9 +30,9 @@ try:
     from gridspine.schema.island import ISLAND_HOURLY_CSV, SCENARIOS
     from gridspine.schema.refusal import load_yaml
     from gridspine.static import frequency as F
-    from gridspine.static.branch_years import NO_YEAR
+    from gridspine.static.branch_years import is_no_year
 except ImportError:  # a build without gridspine: ``judge`` answers 503
-    cs = F = ISLAND_HOURLY_CSV = load_yaml = NO_YEAR = None
+    cs = F = ISLAND_HOURLY_CSV = load_yaml = is_no_year = None
     SCENARIOS = ()
 
 #: The events in the words of the panel (``CampusIslandCutsSection``).
@@ -224,9 +224,9 @@ def _two_values(row) -> str:
 
 
 def _no_year(row) -> str:
-    """Why gridspine left the row open: a transformer or cable has no build year in the campus file."""
+    """Why gridspine left the row open: the study has a transformer or cable in a period the project has not."""
     why = _two_values(row)
-    return why if why.startswith(NO_YEAR) else ""
+    return why if is_no_year(why) else ""
 
 
 def _pickup_blocks(run, gaps) -> int | None:

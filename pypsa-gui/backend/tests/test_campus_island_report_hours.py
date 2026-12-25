@@ -333,7 +333,7 @@ def test_a_row_without_a_known_network_reads_not_judged_with_its_reason(saved):
         _row(cols, hour=5, ok=True, nadir_hz=49.9, **row)])
     t = _tables(island_report(saved))["freq_e1_hourly"]
     at = {c: i for i, c in enumerate(t["columns"])}
-    assert "0 of 4 rows; 1 not judged, a limit has two values; 2 not judged, the campus file lacks a build year" in t["title"]
+    assert "0 of 4 rows; 1 not judged, a limit has two values; 2 not judged, a transformer or cable is counted before or after its years" in t["title"]
     assert [r[at["ok"]] for r in t["rows"]] == ["not judged"] * 3 and t["rows"][0][at["binding"]] == why
 
 

@@ -418,7 +418,7 @@ def _freq_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers import campus_study as cs
         from gridspine.static import frequency as F
-        from gridspine.static.branch_years import NO_YEAR
+        from gridspine.static.branch_years import is_no_year
         from gridspine.static.cable_r import BASIS_COLUMN, display_note
     except ImportError:
         missing.append(FREQ_MISSING)
@@ -457,7 +457,7 @@ def _freq_tables(run_dir, missing) -> list:
             na = df[_tie_open_rows(df, F)].head(E1_ROWS_SHOWN)
             n_na = int(_tie_open_rows(df, F).sum())
             two = df[_two_value_rows(df, F)]
-            no_year = two["binding"].astype(str).str.contains(NO_YEAR, regex=False) if len(two) else pd.Series(dtype=bool)
+            no_year = two["binding"].map(is_no_year) if len(two) else pd.Series(dtype=bool)
             n_year, n_two = int(no_year.sum()), int((~no_year.astype(bool)).sum())
             df = df[df["ok"].map(F.failed)]
             failing = len(df)
@@ -473,7 +473,7 @@ def _freq_tables(run_dir, missing) -> list:
             if n_two:
                 title += f"; {n_two} not judged, a limit has two values"
             if n_year:
-                title += f"; {n_year} not judged, the campus file lacks a build year"
+                title += f"; {n_year} not judged, a transformer or cable is counted before or after its years"
             title += ")"
             df = pd.concat([df, na, two.head(E1_ROWS_SHOWN)])
         if "ok" in df.columns and "binding" in df.columns:

@@ -3078,11 +3078,13 @@ def _planning_counts(meta: dict, frame, older: bool) -> tuple[str | None, str]:
     with themselves or with its table is unreadable (verdict None). ``older``: judged before every hour was."""
     cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
     lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
-    # Both are written only while the project does not say whether two links are one connection: the cases that
-    # would have passed, and why they do not count.
-    open_, said = _count(meta.get("not_judged", 0)), meta.get("unstated_connections", {})
-    why = said.get("reason", "") if isinstance(said, dict) else None
-    if (None in (cases, failures, open_) or not isinstance(why, str)
+    # Written only while the project does not say whether two links are one connection, or the study has a branch
+    # in a period the project has not: the cases that would have passed, and why they do not count.
+    open_ = _count(meta.get("not_judged", 0))
+    split, years = (said.get("reason", "") if isinstance(said, dict) else None
+                    for said in (meta.get("unstated_connections", {}), meta.get("branch_years", {})))
+    why = " ".join(filter(None, (split, years))) if isinstance(split, str) and isinstance(years, str) else None
+    if (None in (cases, failures, open_) or why is None
             or not all(isinstance(v, list) for v in lists.values())):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
@@ -3117,9 +3119,9 @@ def _planning_counts(meta: dict, frame, older: bool) -> tuple[str | None, str]:
     if expect == "not_evaluated":
         words = ["No contingency was screened, so the screen cannot pass."]
     if open_:
-        words = [*words, f"{open_} not judged: {why}"] if failures else [f"Not judged: {why}"]
-    elif why and failures:
-        words.append(f"The split of the flow over two links may be the only cause: {why}")
+        words = [*words, f"{open_} not judged: {why}"] if open_ < cases else [f"Not judged: {why}"]
+    elif split and failures:
+        words.append(f"The split of the flow over two links may be the only cause: {split}")
     if nc:
         words.append("The load flow has no solution before any outage, which fails every outage of the hour "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")

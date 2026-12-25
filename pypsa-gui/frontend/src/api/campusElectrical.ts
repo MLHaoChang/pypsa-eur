@@ -652,8 +652,9 @@ export interface HarmonicResonance {
   order_set: string
   margin_h: number
   limit_h: number
-  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts. */
-  verdict: 'clear' | 'flag'
+  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts. `not_judged`
+   *  instead of `clear` while the study has a branch in a period the project has not; the note says why. */
+  verdict: 'clear' | 'flag' | 'not_judged'
   assumed: boolean
   note: string | null
 }

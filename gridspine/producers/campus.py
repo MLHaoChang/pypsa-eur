@@ -111,7 +111,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import ffr_sizing, preset_block, validate_unit_island
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.sources import ASSUMED, CALCULATED, PROJECT, RESULT
-from gridspine.static.branch_years import in_service, named, years_text
+from gridspine.static.branch_years import LINKS_WAY_ON, in_service, named, years_text
 from gridspine.static.campus_sc import default_lv_rating
 
 #: Power factor a transformer is sized at, from the MW the expansion chose.
@@ -1120,6 +1120,8 @@ def branch_year_differences(n, campus) -> dict:
     build year, so the study has the branch in every period, the project not in these. A file that states
     years counts, and a note says what the project has. One note for each of the two cases. ``unused``: the
     branches with years in the file of a project without investment periods, where PyPSA reads none either.
+    ``partly_there``, only where there is one: ``{branch: [periods]}`` of a connection of several links whose rating
+    counts one that does not stand in these periods.
 
     A campus file with the expanded unit tree names no branch of the project, so nothing is compared there. That
     tree has one feeder only, so no unit can draw or give power behind it before it is built."""
@@ -1130,7 +1132,7 @@ def branch_year_differences(n, campus) -> dict:
         return {"later": {}, "unused": unused, "notes": [
             f"The campus file gives a build year or a lifetime for {named(unused)}. This project has no investment "
             "periods, so the study does not use them and counts every transformer and cable."]} if unused else {}
-    later, missing, other = {}, [], []
+    later, partly, missing, other = {}, {}, [], []
     for block in ("transformers", "cables"):
         for name, spec in (c.get(block) or {}).items():
             links = links_of(spec)
@@ -1139,6 +1141,10 @@ def branch_year_differences(n, campus) -> dict:
             if not stated:
                 continue
             here, there = _year_pair(spec), _year_pair(stated)
+            if len(links) > 1:
+                short = _links_missing(n, table, links, [p for p, _ in periods if in_service(here, p)])
+                if short:
+                    partly[name] = short
             differ = [p for p, _ in periods if in_service(here, p) != in_service(there, p)]
             if not differ:
                 continue
@@ -1158,7 +1164,23 @@ def branch_year_differences(n, campus) -> dict:
     if other:
         notes.append(f"In service in other periods in the campus file than in the project: {_first(other)}. The study "
                      "follows the campus file.")
-    return {"later": later, "notes": notes} if notes else {}
+    if partly:
+        one = len(partly) == 1
+        notes.append(f"{'The connection' if one else 'The connections'} {named(list(partly))} {'stands' if one else 'stand'} "
+                     f"for several links, and not all of them are in service in {_years_list(partly)}. The study counts the "
+                     f"rating of all of them, so no check that covers {_years_list(partly)} reads as passed. {LINKS_WAY_ON}")
+    return {"later": later, **({"partly_there": partly} if partly else {}), "notes": notes} if notes else {}
+
+
+def _links_missing(n, links, names, periods) -> list:
+    """The ``periods`` in which the links ``names`` that stand carry less than all of them do."""
+    names = [x for x in names if not _switched_off(links, x) and _rating(links, x) > P_TOL_MW]
+    years = {x: _year_pair(_years(n, links, x)) for x in names}
+    if len(set(years.values())) < 2:
+        return []
+    there = {p: [x for x in names if in_service(years[x], p)] for p in periods}
+    whole = _connection_rating(n, names)
+    return [p for p, some in there.items() if not some or _connection_rating(n, some) < whole - P_TOL_MW]
 
 
 def _years_list(later) -> str:
