@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): One old project with a damaged settings file (`metadata.json`), nested extremely deep or with an extremely long number, no longer stops the import or the claim of the others. Its other files are kept, as for any other damaged settings file.
