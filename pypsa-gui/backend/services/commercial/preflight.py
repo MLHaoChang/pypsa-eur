@@ -45,6 +45,7 @@ stated before any solver time is spent.
     while another group member is extendable (it takes capacity fee-free).
   * `commercial.meter_bypass` (warning, P2 WP2.2c round 2): a grid-side bus
     of the meter is reachable from the site without the import or export Link.
+  * `commercial.ppa_generators_switched_off` (warning, E1-48): every generator of a PPA is switched off.
   * `commercial.preflight_incomplete` (warning): a check after binding raised;
     validation still returns, the solve applies its own checks.
 
@@ -343,7 +344,11 @@ def _contract_warnings(n, cfg, dsr: dict) -> list[tuple[str, str, str, str, str]
     active_dsr = ({str(b) for b in dsr.get("buses") or []}
                   if (dsr.get("price") or 0) > 0 and (dsr.get("share") or 0) > 0 else set())
     meter = set(_lp.import_links(cfg)) | ({cfg.export_link} if cfg.export_link else set())
+    off = set(n.generators.index[~n.generators["active"].fillna(True).astype(bool)].astype(str))
     for c in cfg.contracts:
+        if c.type == "ppa" and c.asset_ids and set(c.asset_ids) <= off:
+            out.append(("warning", "commercial.ppa_generators_switched_off", "", c.id,
+                        f"“{c.id}”: its generators are switched off, so this agreement is not used in the run."))
         financial = is_financial_ppa(c)
         if financial:
             # IPP ticket 01 (G2): settled as (price − ref) × share × gen, so the export
