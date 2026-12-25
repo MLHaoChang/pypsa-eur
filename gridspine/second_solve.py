@@ -4,9 +4,9 @@ Every solve with whole-number decisions is checked by a second one (E1-39).
 HiGHS can report a wrong optimum at gap 0 for such a model, or "infeasible" for one that has a plan: its presolve
 is the usual cause (1.14.0: 18 of 10,200 random runs; 1.16.1: 3 of 10,700, each a false "infeasible"; none of these
 runs without presolve: ``scripts/compare_highs_scip.py``). 1.14.0 also has wrong optima without presolve, in three small
-plants found later, which 1.16.1 gets right (``test_whole_numbers.py``). So the model is solved once more without presolve, in a HiGHS object of its own, from the
-first plan where there is one: that saves time and hides nothing, since the second solve still looks for a cheaper
-plan and gives a lower bound of its own.
+plants found later, which 1.16.1 gets right (``test_whole_numbers.py``). So the model is solved once more without
+presolve, in a HiGHS object of its own, from the first plan where there is one: that saves time and hides nothing,
+since the second solve still looks for a cheaper plan and gives a lower bound of its own.
 
 The two contradict each other if one's plan costs less than the other says a plan must cost, or if only one says that
 no plan exists. Two different costs within the allowed gap don't. A whole number may be 0.000001 off, which lets a big
@@ -424,6 +424,8 @@ def _solved(h, time_left: float, start, seed: int = 0) -> highspy.Highs | None:
         "log_file": "",
         "presolve": "off",
         "time_limit": float(time_left),
+        # HiGHS looks at no time limit in this step, and without presolve it can take many minutes. It only saves time.
+        "mip_detect_symmetry": False,
         "random_seed": seed,
     }.items():
         other.setOptionValue(key, value)

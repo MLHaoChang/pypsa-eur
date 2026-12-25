@@ -135,6 +135,16 @@ def test_the_second_solve_gets_the_time_the_first_left(monkeypatch):
     assert seen[-1] == 86_000.0
 
 
+def test_the_second_solve_leaves_out_the_step_that_ignores_the_time_limit():
+    """
+    The search for symmetries without presolve: more than 9 minutes at a limit of 1 second, for a year with 4 slow
+    modules.
+    """
+    h = _switch()
+    h.run()
+    assert two._solved(h, 1.0, None).getOptionValue("mip_detect_symmetry")[1] is False
+
+
 def test_a_second_solve_out_of_time_still_gives_its_bound(monkeypatch):
     h = _model()
     h.run()
