@@ -16,7 +16,7 @@ import math
 from typing import Any
 
 from services.finance.investment_case_runner import changed_words
-from services.finance.tax_layers import write_off_words
+from services.finance.tax_layers import write_off_notes
 from services.results_workbook.cells import heading, put, width
 from services.run_actions import _display_name
 
@@ -181,9 +181,7 @@ def write_business_case_sheet(wb, report: dict | None, state: dict | None) -> st
         # BC 18: each typed line's stated class, in the edit card's words (UX 30).
         rows.append((f"{VOLUME_CLASS_LABEL}: {name}", VOLUME_CLASS_WORDS.get(cls, cls)))
     # The page shows the same notes on a write-off that is not open to a line's purchase (E5-07).
-    rows += [
-        ("Caveat", w) for w in map(write_off_words, report.get("flags") or []) if w
-    ]
+    rows += [("Caveat", w) for w in write_off_notes(report.get("flags") or [])]
     r = 3
     for k, v in rows:
         _put(ws, r, 1, k)

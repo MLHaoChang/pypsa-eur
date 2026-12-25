@@ -32,7 +32,7 @@ from models.finance import (
 from services.finance import irr_note
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.debt import CFADS_DEFINITION
-from services.finance.tax_layers import write_off_words
+from services.finance.tax_layers import write_off_notes
 
 NOT_ESTABLISHED = "not_established"
 _FORMULA_LEADS = ("=", "+", "-", "@", "\t", "\r")
@@ -213,7 +213,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
     # A flag matches its key alone or with a `:<value>` suffix (counterfactual_shed_at_voll:<MWh>).
     _rows(summary, [["Caveat", text] for f, text in BASELINE_CAVEATS
                     if any(x == f or x.startswith(f + ":") for x in flags)]
-          + [["Caveat", words] for words in map(write_off_words, sorted(flags)) if words]
+          + [["Caveat", words] for words in write_off_notes(sorted(flags))]
           + [["Caveat", f"{irr_note.NAMES[series]}: {text}"]
              for series, text in irr_note.stored_notes(project_payload).items()],
           summary.max_row + 1)

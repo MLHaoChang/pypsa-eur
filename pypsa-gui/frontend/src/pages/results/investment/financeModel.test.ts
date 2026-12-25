@@ -452,6 +452,20 @@ it('says which write-off a later purchase takes when its own is closed (E5-07)',
   ])
 })
 
+it('says every assumed write-off of campus equipment in one sentence', () => {
+  const said = (names: string[]) => projectFlagWords(names.map(n => `depreciation_class_assumed:${n}:20`))
+  expect(said(['T1'])).toEqual(['The tax write-off of “T1” (20 years) is assumed from the German table for public energy supply, '
+    + 'by analogy: set its depreciation class to replace it. Equipment that serves only one plant follows that plant\'s life instead.'])
+  expect(projectFlagWords(['depreciation_class_assumed:T1:macrs_15'])).toEqual(['The tax write-off of “T1” (15 years) is assumed '
+    + 'from IRS asset class 00.4, a plant\'s own power distribution above 500 kW, by analogy: set its depreciation class to replace it, '
+    + 'for example for a smaller system. In this class the whole cost can be written off in the first year; as part of a building '
+    + '(39 years) it cannot. Equipment that serves only one plant follows that plant\'s class instead.'])
+  const [many, ...rest] = said(['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'])
+  expect(rest).toEqual([])
+  expect(many).toContain('“T5” (20 years) and 2 more is assumed')
+  expect(many).toContain('set their depreciation classes')
+})
+
 it('says that the German declining balance was taken as a default, and how to change it', () => {
   const said = (names: string[]) => projectFlagWords(names.map(n => `degressive_afa_elected:${n}`))
   expect(said(['rooftop_pv'])).toEqual(['“rooftop pv” has no depreciation class of its own, so it is written off on the German '

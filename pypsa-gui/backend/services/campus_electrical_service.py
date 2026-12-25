@@ -1871,6 +1871,8 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
          "build_year": int,   # the campus build_year (its invest_period for a table before plan C14)
          "source": "campus_study",
          "source_hash": str,  # campus_study_hash(project): the same for every entry
+         "voltage_kv": float | None,   # a cable's rated voltage, else None
+         "only_plant": bool,   # no load behind it, only plant (``campus_served``); False when not known
          "meta": {"need", "library_id", "units", "length_km", "currency", "price_year",
                   "provenance", "illustrative", "study_method", "action",
                   "purchase", "lineage", "replaces", "service_to", "commissioned_source",
@@ -1913,6 +1915,19 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     return _owner_assets(*_owner_source(project), replacements=replacements)
 
 
+def _only_plant(run_dir: Path, needs) -> set:
+    """The needs whose equipment serves only a plant, by the campus file the run used; none when it cannot be read."""
+    import networkx as nx
+
+    from services.campus_served import serving_only_plant
+
+    try:
+        return serving_only_plant(yaml.safe_load((run_dir / "campus.yaml").read_text(encoding="utf-8")), needs)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, KeyError, TypeError, AttributeError, nx.NodeNotFound) as exc:
+        logging.getLogger("pypsa_gui.campus").warning("what the campus equipment serves is not known: %r", exc)
+        return set()
+
+
 def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> list:
     table, used = run_dir / cs.INVESTMENT_CSV, run_dir / USED_LIBRARY_FILE
     if not table.is_file() or not used.is_file():
@@ -1927,6 +1942,7 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
     renewal = [r.get("action") == "renew" for r in bought]
     rows = [r for r, again in zip(bought, renewal) if not again]          # the first purchases keep their names
     rows += [r for r, again in zip(bought, renewal) if again and replacements]
+    only_plant = _only_plant(run_dir, {r["need"] for r in rows}) if rows else set()
     names: dict = {}
     drawn = drawn_as(cs._run_campus_spec(run_dir)) if rows and (run_dir / cs.CAMPUS_YAML).is_file() else {}
     for r in rows:
@@ -1968,6 +1984,8 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
                        "fom_share": float(entry["opex_frac"]["value"])}],
             "build_year": int(r["invest_period"]) if build_year is None else build_year,
             "source": OWNER_ASSET_SOURCE, "source_hash": digest,
+            "voltage_kv": float(entry["vn_kv"]["value"]) if kind == "cable" and "vn_kv" in entry else None,
+            "only_plant": r["need"] in only_plant,
             "meta": {"need": r["need"], "library_id": r["library_id"], "units": units,
                      "length_km": float(length) if basis == "per_km" else None,
                      "currency": lib["currency"], "price_year": lib["price_year"],

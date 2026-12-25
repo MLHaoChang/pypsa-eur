@@ -9,6 +9,7 @@ import type {
 } from '../../../api/businessCase'
 import { displayName } from '../../../utils/displayName'
 import { parseField, refusalWords } from './businessCaseModel'
+import { assetLabel } from './financeModel'
 import { fmtAmount } from './valueFlows'
 
 const words = (id: string) => id.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
@@ -190,9 +191,13 @@ export const REASON_CODE_WORDS: Record<string, (args: string[]) => string> = {
   replacement_outside_axis: () => 'replacements inside the analysis period',
   tax_basis_invalid: () => 'a valid tax basis',
   // A write-off names its asset, and why its class cannot be applied (`tax_layers._class_at`).
-  tax_input_missing: a => a[0] === 'depreciation_class' && a[1]
-    ? `a depreciation class for “${displayName(a[1])}”${a[2] ? ` (${a.slice(2).join(':')})` : ''}`
-    : plain(a[0]) || 'a tax input',
+  // ": " ends the name: a name ("campus:CB_33#1") and a reason may each hold a ":".
+  tax_input_missing: a => {
+    if (a[0] !== 'depreciation_class' || !a[1]) return plain(a[0]) || 'a tax input'
+    const [name, ...why] = a.slice(1).join(':').split(': ')
+    return `a depreciation class for “${name.startsWith('campus:') ? assetLabel(name) : displayName(name)}”`
+      + (why.length ? ` (${why.join(': ')})` : '')
+  },
   tax_layers_missing: () => 'the tax layers',
   tax_not_established: () => 'the tax section',
   tax_pack_missing: () => 'a tax pack',

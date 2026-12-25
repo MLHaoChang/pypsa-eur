@@ -51,6 +51,14 @@ def make_pack() -> JurisdictionPack:
                                                     "2026": 0.2, "2027": 0.0}},
             "26 U.S.C. §168(k)(1), (6)(A) as amended by Pub. L. 115-97 §13201 and Pub. L. 119-21 "
             "§70301 (2025)"),
+        # Campus electrical equipment (CAMPUS-DEPR-2, the owner's choice): one assumed class for all of
+        # it. 00.4 is worded for a plant's own system above 500 kW; a campus takes it by analogy, and
+        # the caveat says both. Not 49.14 (20 years): that is distribution of electricity for sale.
+        "macrs_campus_class": Rule(
+            "macrs_15",
+            "IRS Publication 946 (2025), Appendix B, Table B-1, asset class 00.4 (Industrial Steam and "
+            "Electric Generation and/or Distribution Systems, rated above 500 kilowatts, for use by the "
+            "taxpayer and not ordinarily available for sale): 15 years, by analogy"),
         # NOL: indefinite carryforward, deduction limited to 80 % of taxable
         # income (losses arising in tax years after 2017).
         "nol": Rule({"allowance": 0.0, "limit_share": 0.8, "years": None},

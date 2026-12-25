@@ -1037,6 +1037,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   lcoe_not_established: () => 'The LCOE is not established.',
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
+  depreciation_class_assumed: v => assumedWriteOffWords([v]),
   degressive_afa_elected: v => decliningBalanceWords(v ? [v] : []),
   // A write-off closed for a purchase (backend tax_layers.write_off_words says the same).
   depreciation_class_closed: v => {
@@ -1066,6 +1067,26 @@ function taxLayerLabel(layer: string): string {
 }
 
 const LIFETIME_UNKNOWN = 'asset_lifetime_unknown:'
+const ASSUMED_WRITE_OFF = 'depreciation_class_assumed:'
+
+/** The write-offs assumed for campus equipment, one sentence for all (backend tax_layers.write_off_notes says the same). */
+function assumedWriteOffWords(tails: string[]): string {
+  const names = tails.slice(0, 5).map(t => {
+    const at = t.lastIndexOf(':')      // an asset name may contain ':'
+    return `“${assetLabel(t.slice(0, at))}” (${t.slice(at + 1).replace('macrs_', '')} years)`
+  })
+  const said = listWords(tails.length > 5 ? [...names, `${tails.length - 5} more`] : names)
+  const which = tails.length > 1 ? 'their depreciation classes' : 'its depreciation class'
+  if (tails[0]?.includes(':macrs_')) {
+    return `The tax write-off of ${said} is assumed from IRS asset class 00.4, a plant's own power distribution above 500 kW, by analogy: `
+      + `set ${which} to replace it, for example for a smaller system. In this class the whole cost can be written off in the first year; `
+      + `as part of a building (39 years) it cannot. Equipment that serves only one plant follows that plant's class instead.`
+  }
+  return `The tax write-off of ${said} is assumed from the German `
+    + `table for public energy supply, by analogy: set ${which} to replace it. `
+    + 'Equipment that serves only one plant follows that plant\'s life instead.'
+}
+
 const DECLINING_BALANCE = 'degressive_afa_elected:'
 
 /** “a”, “b” and “c”; after five names, "and N more". */
@@ -1154,6 +1175,7 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
   const lifeEnds = flags.filter(f => f.startsWith(LIFE_ENDS))
     .map(f => f.slice(LIFE_ENDS.length).split(':').slice(0, -2).join(':'))
   const noLifetime = flags.filter(f => f.startsWith(LIFETIME_UNKNOWN)).map(f => assetLabel(f.slice(LIFETIME_UNKNOWN.length)))
+  const assumed = [...new Set(flags.filter(f => f.startsWith(ASSUMED_WRITE_OFF)).map(f => f.slice(ASSUMED_WRITE_OFF.length)))]
   const drawnFrom = new Map<string, string[]>()      // network element -> the study's units drawn from it
   for (const f of flags) {
     if (!f.startsWith(SAME_EQUIPMENT)) continue
@@ -1161,7 +1183,7 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
     drawnFrom.set(element, [...(drawnFrom.get(element) ?? []), asset])
   }
   const declining = [...new Set(flags.filter(f => f.startsWith(DECLINING_BALANCE)).map(f => f.slice(DECLINING_BALANCE.length)))]
-  let lifetimeSaid = false, decliningSaid = false
+  let lifetimeSaid = false, assumedSaid = false, decliningSaid = false
   const line = (text: string, code: string) =>
     ({ text, code: text === UNDESCRIBED_FLAG || text.includes(UNDESCRIBED_REASON) ? code : null })
   return flags.flatMap(f => {
@@ -1173,6 +1195,11 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
       const many = noLifetime.length > 1
       return [line(`No lifetime is stated for ${listWords(noLifetime)}: the case does not check whether ${many ? 'they need' : 'it needs'} `
         + 'replacing inside its horizon.', f)]
+    }
+    if (f.startsWith(ASSUMED_WRITE_OFF)) {
+      if (assumedSaid) return []
+      assumedSaid = true
+      return [line(assumedWriteOffWords(assumed), f)]
     }
     if (f.startsWith(SAME_EQUIPMENT)) {
       // One line for a network element, where its first unit stood: N-1 buys two or more units for one.

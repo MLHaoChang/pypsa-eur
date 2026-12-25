@@ -3177,6 +3177,8 @@ def _canon(o):
                 del out["service_to"]
             if o.existing_renewal is False:
                 del out["existing_renewal"]
+            # CAMPUS-DEPR-1: read from the study's library and campus file, which `source_hash` covers.
+            del out["voltage_kv"], out["only_plant"]
             if o.stands_for == ():
                 del out["stands_for"]
         # P5 (staged builds) likewise: a case without stages, at the default

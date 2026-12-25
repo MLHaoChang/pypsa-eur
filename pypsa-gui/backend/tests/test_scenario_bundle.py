@@ -858,9 +858,11 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
 # `ic_sensitivity._saved_key`) of each data-centre template, as master
 # (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit, and the second
 # version of the LCOE (`case_rules`, E5-02), which alone moved them from 48271a4a and 22aeaab8.
+# Moved once since, by the German tax pack's own hash alone: the pack gained the campus lives and
+# the earlier declining-balance windows (with the old pack the digests are 750fc3ee and aede56f4).
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "750fc3ee081658eb8030fb05532fb038",
-    "eh_datacenter_staged": "aede56f41e81e188788e9160be3ee5fe",
+    "eh_datacenter": "0c6ec99f17051756b318cefac0351344",
+    "eh_datacenter_staged": "7f93adcd87fb2b83def25847dad7c36b",
 }
 
 
