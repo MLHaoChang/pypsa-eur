@@ -268,7 +268,10 @@ def test_a_case_with_a_switched_off_part_beside_the_plants_reads_out_of_date():
     assert network_rules(n, commercial, {}) == {}
     n.loads.loc["hall", "active"] = False
     assert network_rules(n, commercial, {}) == SWITCHED
-    assert network_rules(None, commercial, {}) == {"switched_off_beside": 0}
+    assert network_rules(None, commercial, {}) == {
+        "switched_off_beside": 0,
+        "running_costs": 0,
+    }
 
 
 @pytest.mark.parametrize(
@@ -310,7 +313,13 @@ def test_the_key_of_a_case_asks_the_network_with_its_owners():
 
 
 def test_the_key_of_every_other_case_stays():
-    base = {"finance": {}, "commercial": None, "dispatch": "d", "packs": {}}
+    # No price growth of equipment, so E5-24's rule stays out.
+    base = {
+        "finance": {"escalation": {"capex": 0.0}},
+        "commercial": None,
+        "dispatch": "d",
+        "packs": {},
+    }
     assert assumptions_digest(**base) == assumptions_digest(**base, network_rules={})
     new, parts = assumptions_digest(**base, network_rules=SWITCHED)
     assert new != assumptions_digest(**base)[0]

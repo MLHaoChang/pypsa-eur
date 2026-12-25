@@ -22,7 +22,6 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from services import change_log_service, vintage_service
 from services.pypsa_service import PyPSAService
-from services.solver import own_controls
 
 router = APIRouter()
 
@@ -188,28 +187,16 @@ def _build_busmap(n: Any, req: ClusterRequest) -> pd.Series | None:
             # cluster that spans two auto-detected components — the lines
             # between them carry disagreeing `sub_network` values and PyPSA's
             # consense strategy rejects the disagreement.
-            saved_buses = n.buses["sub_network"].copy() if "sub_network" in n.buses.columns else None
-            saved_lines = n.lines["sub_network"].copy() if "sub_network" in n.lines.columns else None
-            saved_trafos = (
-                n.transformers["sub_network"].copy()
-                if "sub_network" in n.transformers.columns
-                else None
-            )
-            with own_controls.kept(n):
+            # The control types come back too: they are the user's.
+            from services.adequacy.sweep import preserve_bus_topology
+            with preserve_bus_topology(n):
                 n.determine_network_topology()
-            if "sub_network" not in n.buses.columns:
-                raise HTTPException(500, "Failed to determine sub-network topology.")
+                detected = n.buses["sub_network"].astype(str)
             # Auto labels prefixed with `auto:` so they can't collide with a
             # user-set bare integer (when has_typed is True we keep integers,
             # and a user typing "0" intentionally must not be merged with the
             # auto-detected SubNetwork id 0).
-            auto_labels = "auto:" + n.buses["sub_network"].astype(str).fillna("")
-            if saved_buses is not None:
-                n.buses["sub_network"] = saved_buses
-            if saved_lines is not None:
-                n.lines["sub_network"] = saved_lines
-            if saved_trafos is not None:
-                n.transformers["sub_network"] = saved_trafos
+            auto_labels = "auto:" + detected.fillna("")
         else:
             auto_labels = pd.Series("", index=n.buses.index, dtype=str)
 

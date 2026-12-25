@@ -369,7 +369,10 @@ NEW_RUN = "new_run"
 def _stale_cause(project, run: Path, judgment: dict, bundle) -> str | None:
     """None while the judgment matches the pack it names, else ``JUDGE_AGAIN`` or ``NEW_RUN``. It does not match
     when the bundle is gone, or its manifest's ``data_hash`` or contract version (or, for a rated pack, the
-    run's campus data hash) differ from the judgment's."""
+    run's campus data hash) differ from the judgment's, or when the campus file has switches since, which no pack
+    covers yet."""
+    if ce.closed_now(run):
+        return NEW_RUN
     header = judgment.get("header")
     if not isinstance(bundle, str) or not isinstance(header, dict):
         return JUDGE_AGAIN

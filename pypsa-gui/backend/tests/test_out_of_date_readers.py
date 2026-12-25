@@ -66,6 +66,7 @@ def _finance_edit(client, years=30):
 
 @pytest.fixture
 def solved_dc(client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx):
+    from services.pypsa_service import PyPSAService
     from services.workflow_tools import _record_solve_inputs
 
     name = _make(
@@ -76,7 +77,9 @@ def solved_dc(client, tmp_path, monkeypatch, tmp_projects_dir, session_ctx):
     _finance_edit(client, years=25)
     status, _ = ctx.network.optimize(solver_name="highs", log_to_console=False)
     assert status == "ok"
-    _record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
+    # As the app does: the fingerprint reads the project's island settings.
+    with PyPSAService.solving_context(ctx):
+        _record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
     return name
 
 
@@ -600,10 +603,13 @@ def _older(project, monkeypatch, what):
     """Leave the run without a check the app makes now, its inputs as they are."""
     if what == "chosen_hours":
         (ce.campus_dir(project) / "run" / ce.cs.HOURS_JSON).unlink()
-    elif what == "links_unchecked":
-        monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: True)
     else:
-        monkeypatch.setattr(ce, "_counted_unbuilt", lambda run: True)
+        check = {
+            "links_unchecked": "unstated_not_recorded",
+            "unit_not_built": "_counted_unbuilt",
+            "cable_full_current": "_cable_bought_at_full_current",
+        }[what]
+        monkeypatch.setattr(ce, check, lambda _: True)
 
 
 @pytest.mark.parametrize("what", sorted(sources.OLDER_THAN))

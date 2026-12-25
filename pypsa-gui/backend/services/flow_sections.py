@@ -217,6 +217,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "sclopf_large_contingency_set": "scenarios",
     "sclopf_no_branches": "scenarios",
     "sclopf_shut_by_the_hour": "scenarios",
+    "sclopf_grid_changes": "scenarios",
     "sclopf_sizes_in_a_ring": "scenarios",
     "sclopf_radial_subnet": "scenarios",
     "sclopf_scope_current_with_lf": "scenarios",

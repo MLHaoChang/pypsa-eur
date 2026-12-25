@@ -2,6 +2,7 @@
 // or a flagged resonance. One line whenever nothing is designed (never hidden); a chosen set shows its candidates
 // and, in Expert, its branches and its re-scan. An indicative best (IEEE 519 unknown, or a limit not judged) shows its rows with their
 // notes only, never as chosen (W1). Screening only: the filter is a candidate, not a vendor design.
+import { NOT_CALCULATED } from '../api/campusElectrical'
 import type { HarmonicFilterBranch, HarmonicFilterResults, HarmonicFilterRow } from '../api/campusElectrical'
 import { Tag } from '../components/PageKit'
 import { VerdictChip } from '../components/gridReadiness/GridReadinessScorecard'
@@ -9,7 +10,7 @@ import { useUIStore } from '../store/uiStore'
 import { TableScroll } from './CampusInvestmentSection'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
 import {
-  FILTER_FAILED, FILTER_NO_BACKGROUND, freshnessLine, kindWords, lacksBackground, notEvaluatedWords, notJudgedReasons, passFailWords, rowNoteWords, scanVerdictWords,
+  FILTER_FAILED, FILTER_NO_BACKGROUND, freshnessLine, kindWords, lacksBackground, notEvaluatedWords, notJudgedReasons, FILTER_OPEN_CONNECTION, passFailWords, rowNoteWords, scanVerdictWords,
 } from './harmonicFilterWords'
 
 const fig = (v: number | null | undefined, digits = 3): string =>
@@ -165,6 +166,7 @@ const judgedAt = (lo: number, hi: number) => (mva(lo) === mva(hi) ? `, judged at
 /** The state line: one sentence, in words. */
 function stateLine(f: HarmonicFilterResults, chosen: HarmonicFilterRow | undefined, branches: HarmonicFilterBranch[]): string {
   const status = f.rows[0]
+  if (f.error === NOT_CALCULATED) return f.error
   switch (f.state) {
     case 'chosen': {
       const orders = branches.map(b => fig(b.h_n)).join(' and ')
@@ -174,7 +176,7 @@ function stateLine(f: HarmonicFilterResults, chosen: HarmonicFilterRow | undefin
         + `${chosen?.sk_min_mva != null && chosen?.sk_max_mva != null ? judgedAt(chosen.sk_min_mva, chosen.sk_max_mva) : ''}.`
     }
     case 'no filter needed': return 'No filter needed: IEEE 519, the harmonic voltage limits and the resonance scan pass at every fault level.'
-    case 'not evaluated': return `Not evaluated: ${notEvaluatedWords(status?.note)}.`
+    case 'not evaluated': return f.open_links?.length ? FILTER_OPEN_CONNECTION : `Not evaluated: ${notEvaluatedWords(status?.note)}.`
     case 'no passing set': return 'No passing set: no candidate clears IEEE 519, the harmonic voltage limits, the resonance clearance and the capacitor duty at every fault level.'
     case 'indicative': return 'Indicative only: not a passing design. Nothing reaches the equipment schedule or the exports.'
     default: return FILTER_FAILED
@@ -215,8 +217,13 @@ export default function CampusHarmonicFilterBlock({ filter }: { filter: Harmonic
         </p>
       )}
       {filter.state !== 'indicative' && (
-        <p data-testid="filter-line" className={`text-[12px] ${filter.state === 'error' ? 'text-warn' : 'text-text'}`}>
+        <p data-testid="filter-line" className={`text-[12px] ${filter.state === 'error' && filter.error !== NOT_CALCULATED ? 'text-warn' : 'text-text'}`}>
           {stateLine(filter, chosen, picked)}
+        </p>
+      )}
+      {!!chosen?.hours_left_out && (
+        <p data-testid="filter-hours-left-out" className="text-[11px] text-muted">
+          The reactive balance with this filter leaves out {chosen.hours_left_out} of {chosen.hours_sized} studied hours: the load flow found no solution there.
         </p>
       )}
       {lacksBackground(filter.rows) && (
