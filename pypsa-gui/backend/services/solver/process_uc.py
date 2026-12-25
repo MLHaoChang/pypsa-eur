@@ -45,6 +45,7 @@ unit's (it prices a restart as lost production) and any on a network with scenar
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import math
 import multiprocessing
 import os
@@ -74,6 +75,7 @@ RANKED = "ranked"
 #: The values under which the app, not the user, asks for real starts.
 _APPS_CHOICE = ("auto", REAL_ONLY, RANKED)
 _PLAN_AS: ContextVar[str | None] = ContextVar("process_uc_plan_as", default=None)
+_CHAIN: ContextVar[_Chain | None] = ContextVar("process_uc_chain", default=None)
 #: Snapshots per period the binary check solves: one representative week at 1 h.
 CHECK_WINDOW = 168
 #: On the chronological year: the day of the period each checked week starts (mid-January, -April, -July and
@@ -258,6 +260,42 @@ def plan_time_limit(n, cfg) -> float:
     if limit > 0 or _setting(cfg) not in _APPS_CHOICE or planning_uc_mode(n, cfg) != "binary":
         return limit
     return RANKED_LIMIT_S if _setting(cfg) == RANKED else REAL_STARTS_LIMIT_S
+
+
+#: Seconds the solves of one study may take together (owner decision RUNTIME-24H-1), and the least one of them gets
+#: when that is used up: 0 would mean no limit.
+CHAIN_S = 24 * 3600.0
+_LEAST_S = 60.0
+
+
+@dataclasses.dataclass
+class _Chain:
+    ends: float
+    solves_left: int
+
+
+@contextlib.contextmanager
+def one_deadline(solves: int, seconds: float = CHAIN_S):
+    """Inside, the solves of one study share one deadline. ``solves`` is the most of them that can come."""
+    token = _CHAIN.set(_Chain(time.monotonic() + seconds, solves))
+    try:
+        yield
+    finally:
+        _CHAIN.reset(token)
+
+
+def next_time_limit(n, cfg) -> float:
+    """`plan_time_limit` of the solve that starts now. In a study (`one_deadline`) a limit the app chose is at most an
+    equal share of the time that is left, so what a quick solve does not use goes to the later ones. The share is
+    halved, because a plan can take two on/off solves (`real_starts.solve_plan`)."""
+    limit, chain = plan_time_limit(n, cfg), _CHAIN.get()
+    if chain is None:
+        return limit
+    share = (chain.ends - time.monotonic()) / (2 * max(chain.solves_left, 1))
+    chain.solves_left -= 1
+    if not limit or limit == float(getattr(cfg, "mip_time_limit_s", 0) or 0):
+        return limit  # none needed, or the user's own
+    return max(_LEAST_S, min(limit, share))
 
 
 def may_fall_back(n, cfg) -> bool:

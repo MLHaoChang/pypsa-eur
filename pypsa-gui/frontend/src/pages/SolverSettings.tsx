@@ -1632,7 +1632,7 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
             onChange={e => patch({ mip_time_limit_s: Math.max(0, parseFloat(e.target.value || '0') || 0) })}
             className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
           />
-          <span className="text-[10px] text-muted">seconds (0 = automatic: no limit, or 1 hour for a plan with real starts and stops)</span>
+          <span className="text-[10px] text-muted">seconds (0 = automatic: no limit, or 1 hour for a plan with real starts and stops, less where a study needs it to end within 24 hours)</span>
         </div>
       </div>
       <label className="mt-2 flex items-center gap-2 text-[11px] text-text">

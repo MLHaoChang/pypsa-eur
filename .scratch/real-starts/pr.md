@@ -47,8 +47,10 @@ Ammonia's yearly cash, with the reason for each group of years: `.scratch/real-s
 | Ammonia, default study, all at 0.1 % | 9 | 28 to 466 s | 18 min |
 | Concentrator, plan | 1 | 1 h, its limit; 0.10 % reached | 1 h (before: 49 s) |
 | Concentrator, a ranked option | 1 | about 9 min | |
-| Concentrator, every stage on | about 24 | 1 h + 23 × 9 min | about 4.5 h (estimate) |
-| The same if every ranked solve takes its 30 min limit, and the fallback's second solve as well | about 24 | 2 h + 23 × 1 h | about 25 h (upper bound, not seen) |
+| Concentrator, every stage on | about 24 | 24 min + 23 × 9 min | about 4 h (estimate) |
+| The same if every solve takes all the time it may, and the fallback's second solve as well | up to 30 | their share | 24 h, the study's deadline |
+
+The solves of a study share one deadline of 24 hours (RUNTIME-24H-1). A solve whose limit the app chose gets at most an equal share of the time that is left, halved for the fallback's second solve, so what quick solves leave goes to the later ones. The main plan aims for 0.01 % and stops at its share, 24 minutes with the usual 30 solves; it passes 0.1 % on the way, and the report shows the gap it reached. A plan on its own keeps its hour. A limit the user set stays as it is. Solves without whole numbers have no limit, but the time they take comes off the later shares.
 
 Measured on four cores. On the concentrator the finer gap costs an hour and finds no better plan than 9 minutes at 0.1 % did (186.04 million EUR).
 
@@ -58,7 +60,7 @@ Measured on four cores. On the concentrator the finer gap costs an hour and find
   **After:** it runs at or above its minimum load or not at all, and costs 126.6 million EUR. `test_a_unit_below_its_minimum_stays_off_and_the_relaxed_method_is_a_setting` shows both on a small site.
 - Pre-push check passes on 37a6d666 (two long backend steps were cut at 10 minutes without a failure).
 - Wide backend run before the last merge of master: 14,076 passed, 2 failed. One listed the allowed settings and names the new one now. The other, `test_a_failing_fork_leaves_the_others_records`, read "stopped" for "failed" once; its file passes twice alone and this branch does not touch that code.
-- All frontend tests: 13,992 passed.
+- All frontend tests, also before that merge: 13,992 passed, 1 failed because its file was being edited during the run; it passes since.
 - Browser journeys of ammonia (119 s) and the concentrator (167 s) pass **with the switch off**: with real starts a study does not fit their 300 s. `test_energy_hub_templates_e2e.py` asks for the old method on these two sites for the same reason. The default is covered by `test_real_starts_plan.py`, the ammonia template test and the runs above.
 - After the merge of #3213 and master f3af7ee1, eight of the nine examples were solved again: the same figures as in the table. The concentrator's are from before that merge.
 - Mutants on the changed lines of the four new or changed solver and report modules: every one that changes a figure, a method or a refusal is caught. What survives:

@@ -697,7 +697,7 @@ def plan_uc(network, config, solver_options: dict, phase=lambda _msg: None, *,
         # MIP knobs: only relevant when a unit is committable (the LP otherwise has no integer variables and the
         # solver ignores mip_gap / time_limit). Same dispatcher pattern as presolve.
         gap = _process_uc.plan_gap(network, config)
-        limit = _process_uc.plan_time_limit(network, config)
+        limit = _process_uc.next_time_limit(network, config)
         opts = _resolve_mip_kwargs(solver_name or config.solver_name, gap, limit, opts)
         phase(f"Unit commitment active: {gens} committable generator(s), {links} committable link(s), "
               f"MIP gap {gap:.3g}"

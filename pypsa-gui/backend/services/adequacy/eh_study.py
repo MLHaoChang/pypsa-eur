@@ -51,6 +51,7 @@ from services.adequacy import eh_stages as stages_mod
 # Spec decision 14 / P2 — the note is owned by ``eh_stages`` and re-exported
 # here for the tests and callers that import it from the driver.
 from services.adequacy.eh_stages import FMEA_TOP_LINK_PRIMARY_NOTE
+from services.solver import process_uc
 from services.solver.real_starts import MORE_TIME
 
 logger = logging.getLogger("pypsa_gui.eh_study")
@@ -1706,6 +1707,7 @@ def _run_eh_study(
         except Exception:
             pass
     study_ctx.solver_state["solver_config"] = cfg   # the cfg every stage solves with (G2)
+    _cleanup.enter_context(process_uc.one_deadline(budget_solves))   # RUNTIME-24H-1
 
     records: list[PipelineStageRecord] = []
     for name in DEFAULT_STAGES:
