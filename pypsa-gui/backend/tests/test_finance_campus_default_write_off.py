@@ -187,7 +187,9 @@ def test_a_case_with_campus_equipment_establishes_its_tax():
     r = run_case(case, DE)
     assert not r.reasons.get("tax"), r.reasons
     first = dict(zip(r.tl.years.tolist(), r.tax.depreciation["kst"], strict=True))[2031]
-    assert first == pytest.approx((1100.0 / 20 + 220.0 / 35) / 1.02)  # paid a year before (E5-24)
+    assert first == pytest.approx(
+        (1100.0 / 20 + 220.0 / 35) / 1.02
+    )  # paid a year before (E5-24)
     words = write_off_notes(r.flags)
     assert words == [
         "The tax write-off of “campus:CB#1” (35 years) is assumed from the German table for public energy supply, "

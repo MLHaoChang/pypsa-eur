@@ -69,6 +69,7 @@ from gridspine.static import fault_heat as FH
 from gridspine.static import island_sc as ISC
 from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import line_r20
+from gridspine.static.motor_fault import motor_sources
 from gridspine.static.voltage_factor import c_factor
 
 #: The operator a = e^(j 120 deg).
@@ -289,7 +290,7 @@ def genset_k(campus, uid, unit_trafo=None):
 
 
 def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", gfm_override=None,
-                 inside=None, theta=None) -> SeqNet:
+                 inside=None, theta=None, built=None) -> SeqNet:
     """The three sequence networks of the campus with ``sources`` online
     (``{unit: MVA}``, as ``ISC._sources``), islanded or grid-connected.
     ``inside`` is a fault bus inside a power station unit (a genset's own
@@ -427,6 +428,9 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
             if str(net.sgen.at[i, "name"]) in campus.units.index:
                 continue
             inj[at[int(net.sgen.at[i, "bus"])]] += float(net.sgen.at[i, "k"]) * float(net.sgen.at[i, "sn_mva"]) / sbase
+        for b, s in motor_sources(campus, built=built)[0].items():           # Z2 = Z1; no path to earth
+            y1[at[b], at[b]] += s / sbase
+            y2[at[b], at[b]] += s / sbase
 
     for name, row in campus.earthing_transformers.iterrows():
         bus = by_name[row["bus"]]
@@ -804,14 +808,14 @@ def unbalanced_fault_levels(campus, online=None, island=True, gfl_min_case=None,
     refuse_built(campus)
     gfl = _gfl_min_case(campus, gfl_min_case)
     sources = ISC._sources(campus, online)
-    nets = {case: sequence_net(campus, sources, island, case, gfl, gfm_override) for case in ("max", "min")}
+    nets = {case: sequence_net(campus, sources, island, case, gfl, gfm_override, built=online) for case in ("max", "min")}
     inner = _unit_buses(campus, sources)
     rows = []
     for bus in nets["max"].buses:
         row = {"bus": bus}
         notes = []
         for case in ("max", "min"):
-            sn = (sequence_net(campus, sources, island, case, gfl, gfm_override, inside=bus) if bus in inner
+            sn = (sequence_net(campus, sources, island, case, gfl, gfm_override, inside=bus, built=online) if bus in inner
                   else nets[case])
             for fault in FAULTS:
                 res = solve_fault(sn, bus, fault)

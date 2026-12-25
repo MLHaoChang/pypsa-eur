@@ -19,9 +19,18 @@ F = CS.PEAK_FACTOR[50]
 
 
 def boards(
-    n=2, rated=None, normal="open", vk=(12.0, 12.0), interlock=None, switch=None
+    n=2,
+    rated=None,
+    normal="open",
+    vk=(12.0, 12.0),
+    interlock=None,
+    switch=None,
+    motors=0.0,
 ):
-    """Boards M1..Mn at 20 kV, a 40 MVA transformer on M1 and M2; BC joins M1 and M2."""
+    """
+    Boards M1..Mn at 20 kV, a 40 MVA transformer on M1 and M2; BC joins M1 and
+    M2. ``motors``: the kW each load states in all, None for not stated.
+    """
     trafo = lambda lv, v: {  # noqa: E731
         "hv_bus": "PCC", "lv_bus": lv, "sn_mva": t(40.0), "vn_hv_kv": t(110.0), "vn_lv_kv": t(20.0),
         "vk_percent": t(v), "vkr_percent": t(0.4), "pfe_kw": t(20.0), "i0_percent": t(0.1)}  # fmt: skip
@@ -44,7 +53,13 @@ def boards(
         },
         "transformers": {"TA": trafo("M1", vk[0]), "TB": trafo("M2", vk[1])},
         "units": {
-            f"L{b}": {"kind": "load", "bus": b, "p_mw": t(5.0), "pf": t(0.95)}
+            f"L{b}": {
+                "kind": "load",
+                "bus": b,
+                "p_mw": t(5.0),
+                "pf": t(0.95),
+                **({} if motors is None else {"motors_total_kw": t(motors)}),
+            }
             for b in names
         },
         "switches": {
@@ -198,9 +213,9 @@ def test_figures_of_two_positions_are_judged_like_each_position(monkeypatch):
     def fake(campus, installed, **kw):
         found = real(campus, installed, **kw)
         closed = bool(campus.net.switch["closed"].iloc[0])
-        found[["ikss_max_ka", "ip_max_ka"]] = (
-            (10.0, 10.0 * F * 1.2) if closed else (11.0, 11.0)
-        )
+        found[["ikss_max_ka", "ip_max_ka"]] = found[
+            ["ikss_max_high_ka", "ip_max_high_ka"]
+        ] = (10.0, 10.0 * F * 1.2) if closed else (11.0, 11.0)
         return found
 
     monkeypatch.setattr(CS, "campus_fault_levels", fake)
@@ -216,6 +231,9 @@ def test_a_bus_counts_only_where_it_has_supply(monkeypatch):
     c = spec["campus"]
     c["buses"]["MV4"]["ik_rated_ka"] = t(25.0)
     c["units"]["G4"] = genset("MV4", 2.0)
+    for unit in c["units"].values():
+        if unit["kind"] == "load":
+            unit["motors_total_kw"] = t(0.0)
     row = bus(
         levels(spec), "MV4"
     )  # MV2 or MV3 feeds it in other positions: those count
@@ -411,7 +429,7 @@ def test_shares_that_do_not_add_up_are_not_used(monkeypatch, wrong):
 
 
 def test_the_share_is_judged_on_its_peak_too(monkeypatch):
-    monkeypatch.setattr(CS, "_shares", lambda *a: {"BC": (5.0, 12.0 * F * 1.01)})
+    monkeypatch.setattr(CS, "_shares", lambda *a, **k: {"BC": (5.0, 12.0 * F * 1.01)})
     assert (
         switch(levels(boards(normal="closed", switch={"ik_rated_ka": t(12.0)})))[
             "adequate"
@@ -422,6 +440,7 @@ def test_the_share_is_judged_on_its_peak_too(monkeypatch):
 
 def test_a_switch_without_a_rating_or_never_closed_is_not_judged():
     row = switch(levels(boards()))
+    assert not row["not_decided"]
     assert (row["adequate"], row["basis"]) == (None, "bus") and math.isnan(
         row["rated_ka"]
     )
@@ -491,3 +510,163 @@ def test_a_switch_closed_between_two_buses_without_supply_has_no_figure():
     assert "S34" not in {r["switch"] for r in rows}
     # in the position with S13 closed it has one
     assert switch(levels(spec), "S34")["ikss_max_ka"] > 0
+
+
+# --------------------------------------------------------------------------
+# motors: a low and a high end in every position (MOTOR-RANGE-1)
+
+
+def needs(row):
+    """The rating a row needs, by Ik'' and peak: with the stated motors, and with the whole load as motors."""
+    return tuple(
+        CS._utilisation(row[f"ikss_max{end}"], row[f"ip_max{end}"], 50)
+        for end in ("_ka", "_high_ka")
+    )
+
+
+def ends(found, moved):
+    """What M1 needs in one position."""
+    return needs(found.positions.query("bus == 'M1' and moved == @moved").iloc[0])
+
+
+CLOSED = '{"BC": "closed"}'
+
+
+def test_a_board_is_judged_at_both_ends_in_the_position_that_decides():
+    plain = levels(boards(motors=None))
+    apart, together = ends(plain, "{}"), ends(plain, CLOSED)
+    assert apart[0] < apart[1] < together[0] < together[1]
+    assert needs(bus(plain)) == together
+    for rating, want in (
+        (together[0] * 0.99, False),
+        (sum(together) / 2, None),
+        (together[1] * 1.01, True),
+    ):
+        row = bus(levels(boards(motors=None, rated=rating)))
+        assert (row["adequate"], row["moved"]) == (want, CLOSED)
+        assert row["detail"].startswith(CS.NOT_DECIDED) == (want is None)
+
+
+def test_the_high_end_may_decide_in_another_position_than_the_low_end(monkeypatch):
+    """Low end highest with the coupler open, high end with it closed: the board is not decided."""
+    real = CS.campus_fault_levels
+
+    def fake(campus, installed, **kw):
+        found = real(campus, installed, **kw)
+        closed = bool(campus.net.switch["closed"].iloc[0])
+        low, high = (10.0, 13.0) if closed else (11.0, 11.5)
+        found[["ikss_max_ka", "ip_max_ka"]] = low
+        found[["ikss_max_high_ka", "ip_max_high_ka"]] = high
+        for i in found.index[found["rated_ka"].notna()]:
+            verdict = CS.judge_range(
+                (low, low), (high, high), found.at[i, "rated_ka"], 50
+            )
+            found.at[i, "adequate"], found.at[i, "detail"] = verdict
+        return found
+
+    monkeypatch.setattr(CS, "campus_fault_levels", fake)
+    row = bus(levels(boards(motors=None, rated=12.0)))
+    assert row["adequate"] is None and row["moved"] == CLOSED
+    assert tuple(row[["ikss_max_ka", "ikss_max_high_ka"]]) == (11.0, 13.0)
+    # over the rating with the stated motors: that position decides
+    row = bus(levels(boards(motors=None, rated=10.5)))
+    assert (row["adequate"], row["moved"]) == (False, "{}")
+
+
+def test_a_board_without_supply_has_no_high_end_either():
+    """A machine on it, which nobody runs alone here, would give it a figure."""
+    spec = transfer_campus("open")
+    spec["campus"]["units"]["G4"] = genset("MV4", 2.0)
+    campus = _campus(spec)
+    found = campus_fault_levels(campus, set(campus.units.index))
+    row = found.set_index("bus").loc["MV4"]
+    assert row["detail"] == CS.NO_SUPPLY
+    ends = ["ikss_max_ka", "ip_max_ka", "ikss_max_high_ka", "ip_max_high_ka"]
+    assert row[ends].isna().all()
+
+
+def test_a_switch_is_judged_at_both_ends_on_its_own_share():
+    """The board of the coupler is over the rating, its share within it with the stated motors only."""
+
+    def coupled(rating):
+        campus = _campus(
+            boards(motors=None, normal="closed", switch={"ik_rated_ka": t(rating)})
+        )
+        there = set(campus.units.index)
+        found = campus_fault_levels(campus, there)
+        return CS._switch_rows(campus, there, found, 50)[0]
+
+    full, (low, high) = needs(coupled(100.0)), needs(coupled(12.0))
+    assert low < high < full[0]
+    # by hand: each side brings its transformer and its own load's motors, so half of the board
+    assert (low, high) == pytest.approx((full[0] / 2, full[1] / 2), rel=1e-3)
+    row = coupled((low + high) / 2)
+    assert (row["basis"], row["adequate"], row["not_decided"]) == ("share", None, True)
+    assert needs(row) == (low, high)
+    assert row["utilisation"] == pytest.approx(high / ((low + high) / 2))
+    row = coupled(high * 1.01)
+    assert (row["adequate"], row["not_decided"]) == (True, False)
+    row = coupled(low * 0.99)
+    assert (row["adequate"], row["not_decided"]) == (False, False)
+
+
+def test_a_switch_between_both_ends_is_also_calculated_with_each_element_out():
+    """Not decided with both transformers; with one out the stated motors alone are too much."""
+
+    def coupled(rating):
+        spec = boards(motors=None, normal="closed", switch={"ik_rated_ka": t(rating)})
+        spec["campus"]["pcc"] |= {"sk_max_mva": t(500.0), "sk_min_mva": t(400.0)}
+        campus = _campus(spec)
+        there = set(campus.units.index)
+        found = campus_fault_levels(campus, there)
+        normal = CS._switch_rows(campus, there, found, 50)[0]
+        return normal, switch(position_fault_levels(campus, there))
+
+    low, _ = needs(coupled(8.0)[0])
+    normal, row = coupled(low * 1.02)
+    assert normal["not_decided"] and row["adequate"] == False  # noqa: E712
+    assert row["out"] in ("TA", "TB")
+
+
+def test_a_switch_between_both_ends_is_not_judged_while_positions_are_missing(
+    monkeypatch,
+):
+    spec = many(3)
+    for unit in spec["campus"]["units"].values():
+        del unit["motors_total_kw"]
+    rating = sum(needs(bus(levels(spec)))) / 2
+    spec["campus"]["switches"]["T3"]["ik_rated_ka"] = t(rating)
+    monkeypatch.setattr(CS, "_shares", lambda *a, **k: {})
+    row = levels(spec).switches.set_index("switch").loc["T3"]
+    assert (row["basis"], row["adequate"], row["not_decided"]) == (
+        "share_unknown",
+        None,
+        True,
+    )
+    monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", 8)
+    row = levels(spec).switches.set_index("switch").loc["T3"]
+    assert (row["adequate"], row["not_decided"]) == (None, False)
+
+
+def test_a_switch_is_named_in_the_position_with_the_highest_high_end(monkeypatch):
+    """Within the rating with the stated motors in both positions, above it with all of them in one."""
+
+    def fake(campus, installed, found, f_hz):
+        closed = bool(campus.net.switch["closed"].iloc[0])
+        low, high = (10.0, 13.0) if closed else (11.0, 11.5)
+        return [
+            {
+                "switch": "BC",
+                "basis": "bus",
+                "ikss_max_ka": low,
+                "ip_max_ka": low,
+                "ikss_max_high_ka": high,
+                "ip_max_high_ka": high,
+                "adequate": None if closed else True,
+                "not_decided": closed,
+            }
+        ]
+
+    monkeypatch.setattr(CS, "_switch_rows", fake)
+    row = switch(levels(boards()))
+    assert (row["adequate"], row["not_decided"], row["moved"]) == (None, True, CLOSED)

@@ -161,7 +161,7 @@ describe('Hand-off › Equipment schedule', () => {
 
 describe('the flag word map', () => {
   const FLAGS: EquipmentFlag[] = ['declared_below_chosen', 'beyond_ladder', 'not_evaluated', 'not_rated',
-    'no_library_cable', 'withstand_not_evaluated', 'partly_evaluated', 'not_judged']
+    'no_library_cable', 'withstand_not_evaluated', 'partly_evaluated', 'not_judged', 'motors_not_decided']
   it('covers every flag the backend sends, each in words', () => {
     expect(Object.keys(FLAG_WORDS).sort()).toEqual([...FLAGS].sort())
     for (const f of FLAGS) {

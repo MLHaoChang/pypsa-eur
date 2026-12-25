@@ -12,7 +12,7 @@ import client, { formatApiDetail } from './client'
 import type { EditCard, EditReceipt } from '../components/EditCard'
 
 /** `unknown`: the profile sets no limit for the check (or its base is unknown), never pass or fail. */
-export type CheckStatus = 'pass' | 'fail' | 'not_rated' | 'not_rechecked' | 'unknown'
+export type CheckStatus = 'pass' | 'fail' | 'not_rated' | 'not_decided' | 'not_rechecked' | 'unknown'
 
 export interface CampusSettings {
   k: number
@@ -110,6 +110,11 @@ export interface FaultLevel {
   ikss_min_ka: number
   /** With the cables as hot as the fault leaves them (E2-07); absent on an older run, null for a campus with switches. */
   ikss_min_end_ka?: number | null
+  /** The maximum and the peak with everything that may be a motor counted as one (E2-06); absent on an older run. */
+  ikss_max_high_ka?: number
+  ip_max_high_ka?: number
+  /** The motors both ends of the maximum count, and what only the high end counts (E2-06); absent on an older run, null for a campus without a load. */
+  motor_note?: string | null
   rated_ka: number | null
   rating_source: string | null
   adequate: boolean | null
@@ -1488,7 +1493,7 @@ export interface GridReadinessCount {
     pass_after_mitigation: number; total: number }
   /** Figures are null until a run is read: not judged is never 0. */
   after_run: { state: 'not_run' | 'ready' | 'stale' | 'unreadable'; pass: number | null; judged: number | null
-    without_limit: number | null; not_checked: number | null }
+    without_limit: number | null; not_decided: number | null; not_checked: number | null }
   text: { guided: string; expert: string; headline: string }
 }
 
@@ -1596,7 +1601,7 @@ export interface DcArchitectureCompare {
 }
 
 /** One row of the equipment schedule (GET /campus-electrical/{name}/equipment-schedule). */
-export type EquipmentFlag = 'declared_below_chosen' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
+export type EquipmentFlag = 'declared_below_chosen' | 'motors_not_decided' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
   | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated' | 'not_judged'
 export interface EquipmentScheduleRow {
   kind: string; kind_label: string; asset: string; location: string | null

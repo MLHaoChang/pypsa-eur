@@ -112,6 +112,7 @@ from gridspine.schema.island import ffr_sizing, preset_block, validate_unit_isla
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.sources import ASSUMED, CALCULATED, PROJECT, RESULT
 from gridspine.static.campus_sc import default_lv_rating
+from gridspine.static.motor_start import START_METHODS
 
 #: Power factor a transformer is sized at, from the MW the expansion chose.
 SIZING_PF = 0.95
@@ -323,6 +324,17 @@ def _name_small(p, what, skipped):
     """Name an asset drafted below ``SMALL_MW``: meant, or left over by the solver."""
     if p < SMALL_MW:
         skipped.append(f"{what} is in the draft at {p * 1e3:g} kW: check whether it is meant")
+
+
+def _motor(links, lname) -> dict:
+    """The largest motor a process unit's Link states, as a campus load has it
+    (E2-06); empty where the rating or the start method is missing."""
+    kw, own = (pd.to_numeric(links[c].get(lname), errors="coerce") if c in links else math.nan
+               for c in ("motor_kw", "i_start_pu"))
+    method = str(links["start_method"].get(lname)) if "start_method" in links else ""
+    if not 0 < kw < math.inf or method not in START_METHODS:
+        return {}
+    return {"motor_kw": _t(kw), "start_method": method, **({"i_start_pu": _t(own)} if 0 < own < math.inf else {})}
 
 
 def _standard_mva(s):
@@ -1225,7 +1237,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         elif in0:
             (eid,) = ids([lname])
             spec["units"][eid] = {"kind": "load", "bus": bus_ids[b0], "pypsa_name": lname,
-                                  "p_mw": _t(p, _sized(links, lname)), "pf": _t(LOAD_PF)}
+                                  "p_mw": _t(p, _sized(links, lname)), "pf": _t(LOAD_PF), **_motor(links, lname)}
         elif in1:
             (eid,) = ids([lname])
             pypsa_ids[lname] = [eid]

@@ -3621,8 +3621,8 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
     ``before_run`` is the scorecard's own count (input checks, known before any
     solve); ``after_run`` counts the campus run's PCC grid checks with the
     proposed measures (``after_run_rows``: its compliance rows, None when no run
-    exists). An unknown row is neither passed nor judged; "no limit" and "not
-    checked" say why. ``text`` holds the sentences every reader shows."""
+    exists). An unknown row is neither passed nor judged; "no limit", "not
+    decided" and "not checked" say why. ``text`` holds the sentences every reader shows."""
     s = summary
     total = s["pass"] + s["warn"] + s["fail"] + s["unknown"]
     before = {"red_flags": s["red_flags"], "unknown": s["unknown"], "assumed": s["assumed"],
@@ -3631,16 +3631,21 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
     if unreadable or not rows:
         # Not judged is not zero: every figure is None, never 0 (GK B4); an unreadable run says so.
         after = {"state": "unreadable" if unreadable else "not_run", "pass": None, "judged": None,
-                 "without_limit": None, "not_checked": None}
+                 "without_limit": None, "not_decided": None, "not_checked": None}
     else:
         # Only a pass, warn or fail is judged; unknown, blank or NaN is not, and says why it was left out.
         judged = [r for r in rows if r.get("status_with_measures") in _JUDGED]
         no_limit = sum(str(r.get("detail") or "").startswith(_no_limit_details())
                        for r in rows if r.get("status_with_measures") not in _JUDGED)
+        # between the two ends of the motors nobody stated (MOTOR-RANGE-1): checked, but open
+        not_decided = sum(r.get("status_with_measures") == "not_decided" for r in rows)
         after = {"state": "stale" if stale else "ready",
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
-                 "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
+                 "without_limit": no_limit, "not_decided": not_decided,
+                 "not_checked": len(rows) - len(judged) - no_limit - not_decided}
     said = f"{after['pass']} of {after['judged']} pass" if after["judged"] else "none could be judged"
+    if after["not_decided"]:
+        said += f", {after['not_decided']} not decided until the motors are stated"
     if after["judged"] and after["not_checked"]:
         said += f", {after['not_checked']} not judged"
     late = {"not_run": "grid study not run yet",

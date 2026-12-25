@@ -9,7 +9,7 @@ import { countFixture } from './countFixture'
 
 const COUNT = countFixture({
   before_run: { red_flags: 2, unknown: 1, assumed: 3, pass: 6, pass_after_mitigation: 1, total: 9 },
-  after_run: { state: 'ready', pass: 4, judged: 5, without_limit: 1, not_checked: 0 },
+  after_run: { state: 'ready', pass: 4, judged: 5, without_limit: 1, not_decided: 0, not_checked: 0 },
   text: {
     guided: '2 things to look at · 1 not yet known · 1 pass with the battery or UPS · grid checks after the run: 4 of 5 pass',
     expert: '2 red flags · 1 unknown · 3 assumed · 1 pass with the battery or UPS · grid checks after the run: 4 of 5 pass',

@@ -31,10 +31,14 @@ End temperature from the fault itself, 90 °C start, at most 250 °C.
 - Grid strength, flicker and voltage dips describe normal operation: they take the minimum with cables at 90 °C. Relays take the end-of-fault figure. List every reader of `ikss_min_ka`.
 - E2-08: one shared voltage factor. Exactly 1 kV is low voltage, also on the pandapower route. The edition is named as "not verified".
 
-## PR 3: E2-06, the part without an owner choice
+## PR 3: E2-06
+
+- **MOTOR-RANGE-1** (owner): judge both ends, the stated motors alone and the whole load as motors. Fail if the low end fails, pass only if the high end passes, else "not decided".
+- **MOTOR-RANGE-2** (owner): IT load behind a stated UPS with electronics is left out of the high end and named. IT load without a stated UPS, cooling and offices count.
+- `motors_total_kw` states all motors of a load (0: none); then both ends are the same.
 
 - Motors with `motor_kw` and `start_method` count in the maximum and the peak, always, not in the minimum.
 - A soft-started motor counts with the motor's own start current, not the starter's limit.
-- A drive counts 0 only if it cannot feed back; not stated is named as assumed.
+- A drive counts 0 only if it cannot feed back; not stated counts 0 at the low end and as feeding back at the high end.
 - `motor_kw` may describe only the largest motor of a load; the rest stays "not stated".
 - A load without motor data is named beside the switchgear verdict.

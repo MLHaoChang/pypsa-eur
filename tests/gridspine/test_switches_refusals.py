@@ -77,6 +77,13 @@ UNITS_ONLY = {
         "line_zero_seq",
         "trafo_neutral_ohm",
     },
+    "static/motor_fault.py": {
+        "add_motors",  # on the net it is given: the load's own bus
+        "feeds_fault",
+        "has_range",
+        "motor_note",
+        "unstated_motors",
+    },
     "static/voltage_control.py": {"droop_from"},
 }
 #: They take a campus file, which ``refuse_switches`` checks.
@@ -222,6 +229,7 @@ NETS = {
     "static/campus_sc.py:campus_fault_levels": ({"series_caps"}, "itself"),
     "static/island_sc.py:machine_net": (
         {
+            "add_motors",
             "bypass_for_faults",
             "fault_basis",
             "fold_k_g_on_shared_buses",
@@ -229,9 +237,10 @@ NETS = {
         },
         "itself",
     ),
-    "static/island_sc.py:island_fault_levels": (
-        {"current_source_fault", "series_caps"},
-        "itself",
+    "static/island_sc.py:island_fault_levels": ({"series_caps"}, "itself"),
+    "static/island_sc.py:_island_max": (
+        {"current_source_fault"},
+        ("island_fault_levels",),
     ),
     "static/island_sc_seq.py:sequence_net": ({"fault_branches"}, "itself"),
     "static/ssti_uif.py:campus_uif": ({"fault_levels"}, "itself"),

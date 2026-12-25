@@ -7,7 +7,8 @@ This module holds the parts the campus and island short-circuit checks share:
 * ``current_source_fault(net, fault_bus, injections)``: a bolted fault fed
   only by current sources (converters) through the passive network. Every
   injected ampere ends in the fault (KCL; IEC 60909 neglects shunts), so
-  Ik'' is the sum of the injections referred to the fault bus voltage, and
+  Ik'' is the sum of the injections referred to the fault bus voltage (less
+  what running motors, given as ``shunts``, take past the fault), and
   each branch carries what the nodal solution gives it. This is the case
   pandapower cannot solve (an inverter-only island, plan spike 4).
   - Converter currents are added **in phase**: every converter is assumed to
@@ -41,6 +42,7 @@ from gridspine.static import fault_heat as FH
 from gridspine.static import series_caps as SC
 from gridspine.static import voltage_factor as VF
 from gridspine.static.cable_r import fault_basis
+from gridspine.static.motor_fault import add_motors, has_range, motor_sources
 
 #: The phase assumption behind adding converter currents.
 PHASE_RULE = ("converter fault currents are added in phase: every converter is "
@@ -135,10 +137,12 @@ def _nodes(net, sbase):
     return SC.fused(SC.fault_branches(net, sbase, "island fault levels"))
 
 
-def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
+def current_source_fault(net, fault_bus, injections, sbase=1.0, shunts=None) -> SourceFault:
     """The fault at ``fault_bus`` (a net bus index) fed by ``injections``
     (``{bus index: kA at that bus's nominal voltage}``), every current in
-    phase (``PHASE_RULE``)."""
+    phase (``PHASE_RULE``). ``shunts`` (``{bus index: MVA at nominal
+    voltage}``, complex) are impedances to earth beside the network, the
+    motors': they carry a part of the current past the fault."""
     every = _branches(net, sbase)
     node = _nodes(net, sbase)
     fault_bus = node.get(int(fault_bus), int(fault_bus))
@@ -146,6 +150,9 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
     for b, ka in injections.items():
         merged[node.get(int(b), int(b))] = merged.get(node.get(int(b), int(b)), 0.0) + ka
     injections = merged
+    loads = {}
+    for b, s in (shunts or {}).items():
+        loads[node.get(int(b), int(b))] = loads.get(node.get(int(b), int(b)), 0.0) + s
     # only the part of the network that is connected to the fault takes part
     adj = {}
     for _, _, i, j, _, _ in every:
@@ -170,6 +177,11 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
         y[b, b] += yb
         y[a, b] -= yb
         y[b, a] -= yb
+    ys = np.zeros(len(buses), dtype=complex)
+    for b, s in loads.items():
+        if b in pos:
+            ys[pos[b]] += s / sbase
+    y += np.diag(ys)
     inj = np.zeros(len(buses), dtype=complex)
     for b, ka in injections.items():
         inj[pos[int(b)]] += ka / ibase[int(b)]                             # pu, real: one phase reference
@@ -179,7 +191,7 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
     if keep:
         sub = y[np.ix_(keep, keep)]
         v[keep] = np.linalg.solve(sub, inj[keep])
-    ik_pu = inj.sum()                                                     # KCL: all of it reaches the fault
+    ik_pu = inj.sum() - (ys * v).sum()                                    # KCL: the rest reaches the fault
     rows = [{"branch": name, "kind": kind, "i_ka": 0.0} for name, kind, i, *_ in every if i not in pos]
     for name, kind, i, j, yb, vn_i in br:
         i_pu = yb * (v[pos[i]] - v[pos[j]])
@@ -194,7 +206,7 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
 GENSET_COS_PHI = 0.8
 #: How the minimum fault currents and the phase relays are calculated. A stored study made under another rule may
 #: hold a wrong relay verdict (E2-13), so it is marked: change this text with the rule.
-FAULT_RULE = "one-solve-end-of-fault-2"
+FAULT_RULE = "one-solve-end-of-fault-motors-3"
 METHOD_MIN = "converter-aware (not IEC 60909)"
 NOT_CALCULATED = "not calculated"
 
@@ -256,12 +268,15 @@ def genset_machine(campus, net, i):
     return g
 
 
-def machine_net(campus, installed, island=False, case="max", gfm_override=None):
+def machine_net(campus, installed, island=False, case="max", gfm_override=None, motors=True, high=False, built=None):
     """A copy of the campus net for IEC 60909: every installed genset a
     synchronous machine behind x''d (K_G, or K_S behind its own unit
     transformer), every installed converter a current source at its mode's
     k, the rest out of service. ``island`` takes the grid out, and refuses
-    switches."""
+    switches. The max case has the loads' stated motors, unless ``motors`` is
+    False, and with ``high`` the rest of each load as motors
+    (``add_motors``). ``built``: the units whose loads and UPSs exist, where
+    ``installed`` names the sources alone (None: ``installed``)."""
     if island:
         refuse_built(campus)
 
@@ -284,6 +299,8 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None):
             genset_machine(campus, net, i)
         else:
             net.sgen.at[i, "k"] = converter_k(campus, uid, case, gfm_override)
+    if case == "max" and motors:
+        add_motors(net, campus, high, installed if built is None else built)
     fold_k_g_on_shared_buses(net)
     return net
 
@@ -398,9 +415,32 @@ def _island_min(campus, sources, gfl_min_case, gfm_override, nets, hot=False):
     return out
 
 
+def _island_max(campus, sources, high=False, built=None) -> dict:
+    """``{bus: kA}``: the island's maximum, with the motors of ``add_motors``."""
+    net = machine_net(campus, sources, island=True, case="max", high=high,
+                      built=campus.units.index if built is None else built)
+    names = list(net.bus["name"].astype(str))
+    if net.gen["in_service"].astype(bool).any():
+        VF.calc_sc(net, case="max")
+        return dict(zip(names, map(float, net.res_bus_sc["ikss_ka"])))
+    inj = {}
+    for uid in sources:
+        i = net.sgen.index[net.sgen["name"] == uid][0]
+        bus = int(net.sgen.at[i, "bus"])
+        inj[bus] = inj.get(bus, 0.0) + float(net.sgen.at[i, "k"]) * sources[uid] / (
+            math.sqrt(3) * float(net.bus.at[bus, "vn_kv"]))
+    # pandapower needs a generator to see the island; the motors are a shunt and a current each here, and the
+    # two parts add up as amounts, as pandapower adds a converter's
+    shunts, emf = motor_sources(campus, high, built)
+    return {name: current_source_fault(net, int(b), inj, shunts=shunts).ik_ka
+            + (current_source_fault(net, int(b), emf, shunts=shunts).ik_ka if emf else 0.0)
+            for b, name in zip(net.bus.index, names)}
+
+
 def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=None) -> pd.DataFrame:
     """One row per bus of the islanded campus: ``ikss_max_ka`` (IEC 60909,
     or the current-source solve when no synchronous machine is online),
+    ``ikss_max_high_ka`` (the same with the whole load as motors),
     ``ikss_min_ka`` and ``ikss_min_n1_ka`` (converter-aware, with the largest
     source out: ``largest_out``), and ``method_min`` (why, where a minimum is
     not calculated and so NaN). ``ikss_min_end_ka`` is the minimum with the
@@ -417,20 +457,10 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
         from gridspine.static import island_sc_seq as SEQ   # its series-resonance guard (no cycle at import)
 
         for case in ("max", "min"):
-            SEQ.sequence_net(campus, sources, island=True, case=case)
-    net = machine_net(campus, sources, island=True, case="max", gfm_override=None)
-    names = list(net.bus["name"].astype(str))
-    if net.gen["in_service"].astype(bool).any():
-        VF.calc_sc(net, case="max")
-        ik_max = dict(zip(names, map(float, net.res_bus_sc["ikss_ka"])))
-    else:
-        inj = {}
-        for uid in sources:
-            i = net.sgen.index[net.sgen["name"] == uid][0]
-            bus = int(net.sgen.at[i, "bus"])
-            inj[bus] = inj.get(bus, 0.0) + float(net.sgen.at[i, "k"]) * sources[uid] / (
-                math.sqrt(3) * float(net.bus.at[bus, "vn_kv"]))
-        ik_max = {name: current_source_fault(net, int(b), inj).ik_ka for b, name in zip(net.bus.index, names)}
+            SEQ.sequence_net(campus, sources, island=True, case=case, built=online)
+    ik_max = _island_max(campus, sources, built=online)
+    ik_high = _island_max(campus, sources, high=True, built=online) if has_range(campus, online) else ik_max
+    names = list(ik_max)
     nets = {}
     ik_min = _island_min(campus, sources, gfl_min_case, gfm_override, nets)
     ik_end = _island_min(campus, sources, gfl_min_case, gfm_override, nets, hot=True)
@@ -445,7 +475,8 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
                   f"{METHOD_MIN}; with one out {NOT_CALCULATED}: {why_n1}" if why_n1 else METHOD_MIN)
         if ik_end[n][1] and ik_end[n][1] != why:
             method += f"; hot cables: {ik_end[n][1]}"
-        rows.append({"bus": n, "ikss_max_ka": ik_max[n], "ikss_min_ka": ik_min[n][0], "ikss_min_end_ka": ik_end[n][0],
+        rows.append({"bus": n, "ikss_max_ka": ik_max[n], "ikss_max_high_ka": ik_high[n],
+                     "ikss_min_ka": ik_min[n][0], "ikss_min_end_ka": ik_end[n][0],
                      "ikss_min_n1_ka": ik_n1[n][0],
                      "largest_out": largest, "method_min": method})
     return pd.DataFrame(rows)
@@ -508,7 +539,7 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None, as_bui
     sources = _sources(campus, online)
     largest = max(sorted(sources), key=lambda u: sources[u]) if sources else None
     rest = {u: v for u, v in sources.items() if u != largest}
-    grid = campus_fault_levels(as_built or campus, set(campus.units.index)).set_index("bus")
+    grid = campus_fault_levels(as_built or campus, set(campus.units.index), motors=False).set_index("bus")
     vn = dict(zip(campus.net.bus["name"].astype(str), campus.net.bus["vn_kv"].astype(float)))
     nets = {}
     rows = []

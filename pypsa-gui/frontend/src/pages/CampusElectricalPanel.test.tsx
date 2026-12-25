@@ -669,6 +669,53 @@ describe('CampusElectricalPanel', () => {
     expect(screen.getByText(/bess_new: built at 0 MW/)).toBeTruthy()
   })
 
+  it('Short circuit: names the motors the maximum counts, and says nothing on an older run', async () => {
+    const note = 'no motor data for MILL: motors there would raise this current'
+    const st = sized()
+    st.results!.short_circuit = [{ ...st.results!.short_circuit[0], motor_note: note }]
+    api.state.mockResolvedValue(st)
+    const { unmount } = renderPanel()
+    expect((await screen.findByTestId('fault-motor-note')).textContent).toBe(`Ik'' max and ip: ${note}.`)
+    unmount()
+    api.state.mockResolvedValue(sized())
+    renderPanel()
+    await screen.findByTestId('fault-IT_BUS-2030')
+    expect(screen.queryByTestId('fault-motor-note')).toBeNull()
+  })
+
+  it('Short circuit: a motor note that differs by period is shown once each, with its periods', async () => {
+    const st = sized()
+    const row = st.results!.short_circuit[0]
+    const at = (period: number, bus: string, motor_note: string) => ({ ...row, period, bus, motor_note })
+    st.results!.short_circuit = [at(2025, 'A', ''), at(2027, 'A', 'MILL1'), at(2027, 'B', 'MILL1'), at(2030, 'A', 'MILL1, MILL2'), at(2035, 'A', 'MILL1, MILL2')]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    expect((await screen.findAllByTestId('fault-motor-note')).map(p => p.textContent)).toEqual([
+      "2027: Ik'' max and ip: MILL1.", "2030, 2035: Ik'' max and ip: MILL1, MILL2."])
+  })
+
+  it('Short circuit: a rating between the two ends of the motors reads "not decided", with both currents', async () => {
+    const st = sized()
+    st.results!.short_circuit = [{ ...st.results!.short_circuit[0], adequate: null, ikss_max_high_ka: 26.04, ip_max_high_ka: 41.65 }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    const row = (await screen.findByTestId('fault-IT_BUS-2030')).textContent
+    expect(row).toContain('23.41 to 26.04 kA')
+    expect(row).toContain('not decided')
+    expect(row).not.toContain('nothing to judge against')
+    expect(row).not.toContain('41.65 to')
+  })
+
+  it('Short circuit: a rated bus whose current could not be calculated does not read "not decided"', async () => {
+    const st = sized()
+    st.results!.short_circuit = [{ ...st.results!.short_circuit[0], adequate: null, ip_max_ka: null as unknown as number }]
+    api.state.mockResolvedValue(st)
+    renderPanel()
+    const row = (await screen.findByTestId('fault-IT_BUS-2030')).textContent
+    expect(row).toContain('current not known')
+    expect(row).not.toContain('not decided')
+  })
+
   it('says in words why an hour is in the list, and keeps a name it does not know', () => {
     expect(['max_no_supply_mw', 'max_trafo_TR1+TR2_mw', 'max_new_thing'].map(criticalHourWords)).toEqual(
       ['most power without supply', 'most power through “TR1+TR2”', 'max_new_thing'])
