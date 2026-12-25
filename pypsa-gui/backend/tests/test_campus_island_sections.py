@@ -22,7 +22,7 @@ from tests.test_campus_island_cuts import (
     _loop,
     _propose,
     _row,
-    saved,
+    saved,  # noqa: F401
 )  # noqa: F401
 from tests.test_campus_island_service import _config, project, user_and_db  # noqa: F401
 
@@ -135,7 +135,11 @@ def test_the_sizing_ends_unresolved_while_a_section_still_fails(saved):  # noqa:
     ],
 )
 def test_a_run_that_does_not_say_it_of_the_design_as_it_is_leaves_it_open(
-    saved, sections, block, events, why
+    saved,  # noqa: F811
+    sections,
+    block,
+    events,
+    why,
 ):  # noqa: F811
     found = civ.judge(_run(saved, events, sections, block))
     assert not found.passes and any(why.lower() in g.lower() for g in found.gaps), (

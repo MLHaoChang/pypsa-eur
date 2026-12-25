@@ -242,6 +242,144 @@ def test_a_ups_lost_with_its_load_leaves_nothing_behind():
     assert (a["ok"], a["dp_mw"]) == (b["ok"], pytest.approx(b["dp_mw"]))
 
 
+def test_a_load_that_changes_over_late_is_still_waited_for():
+    """Without it the frequency is steady long before: that is not the end of the event."""
+    fed = dict(A, lost=["BESS1", "GEN1", "TR1"], second_feed={"L1": {"after_s": 60.0}})
+    _, st = study(site(), rows_(), sections=(fed,))
+    _, at_once = study(site(), rows_(), sections=(dict(fed, second_feed=["L1"]),))
+    row, now = e7(st).loc["A"], e7(at_once).loc["A"]
+    assert row["t_nadir_s"] > 60.0 and row["df_qss_hz"] == pytest.approx(
+        now["df_qss_hz"], rel=1e-3
+    )
+
+
+# ── what stands on the section left, and what does not ──────────────────────
+
+GRID_TOO = dict(A, lost=[*A["lost"], "TR2"])
+
+
+def with_trip(load):
+    s = site()
+    s["campus"]["units"][load].setdefault("island", {})["f_trip_hz"] = t(49.9)
+    return s
+
+
+@pytest.mark.parametrize("load, ok", [("L1", True), ("L2", False)])
+def test_only_the_equipment_left_can_trip(load, ok):
+    mw = rows_(BESS1=2.0, GEN1=5.0, L1=-4.0, BESS2=5.0, GEN2=4.0, L2=-12.0)
+    _, st = study(with_trip(load), mw, sections=(A,))
+    assert F.passed(e7(st).loc["A"]["ok"]) is ok
+
+
+def test_a_stopped_genset_is_not_there_when_the_grid_goes():
+    camp, st = study(site(), rows_(GEN2=0.0), sections=(GRID_TOO,), tie_open=())
+    row = e7(st).loc["A"]
+    assert row["rocof0_hz_per_s"] == pytest.approx(
+        hand(camp, ["BESS2"], row["dp_mw"])[0], rel=1e-9
+    )
+
+
+def test_the_standing_units_of_a_lost_genset_do_not_join_later():
+    s = site()
+    s["campus"]["units"]["GEN1"]["bus"] = "MV2"
+    s["campus"]["units"]["GEN1"]["island"]["unit_mw"] = t(2.5)
+    s["campus"]["units"]["GEN1"]["island"]["unit_mw"]["source"] = "datasheet"
+    gone = dict(GRID_TOO, lost=[*GRID_TOO["lost"], "CB1"])
+    camp, st = study(s, rows_(GEN1=2.0), sections=(gone,), tie_open=())
+    row = e7(st).loc["A"]
+    assert row["df_qss_hz"] == pytest.approx(
+        hand(camp, ["BESS2", "GEN2"], row["dp_mw"])[1], rel=1e-3
+    )
+
+
+def test_a_ups_that_transfers_carries_its_load_from_the_first_moment():
+    lost = dict(A, lost=[*LOST_UPS, "L1", "TR2"])
+    camp, st = study(
+        with_ups(), rows_(UPS1=0.0, UPS2=0.0), sections=(lost,), tie_open=()
+    )
+    row = e7(st).loc["A"]
+    assert row["rocof0_hz_per_s"] == pytest.approx(
+        hand(camp, ["BESS2", "GEN2"], row["dp_mw"] - 8.0)[0], rel=1e-9
+    )
+
+
+def test_a_full_battery_that_charges_does_not_help_by_stopping():
+    unit = pd.DataFrame(
+        {
+            "period": 2030,
+            "hour": 0,
+            "unit_id": ["BESS1", "BESS2", "GEN1", "GEN2"],
+            "soc_start_mwh": [1.0, 1.0, math.nan, math.nan],
+            "online": 1.0,
+            "headroom_up_mw": 5.0,
+            "headroom_down_mw": 5.0,
+            "p_ups_it_mw": math.nan,
+        }
+    )
+    unit["energy_out_mwh"], unit["energy_in_mwh"] = (
+        [9.0, 9.0, math.nan, math.nan],
+        [9.0, 0.0, math.nan, math.nan],
+    )
+    room = unit.assign(energy_in_mwh=[9.0, 9.0, math.nan, math.nan])
+    mw = rows_(BESS2=-3.0)
+    found = [
+        e7(
+            study(site(), mw, sections=(GRID_TOO,), tie_open=(), island_unit_hourly=u)[
+                1
+            ]
+        ).loc["A"]
+        for u in (unit, room)
+    ]
+    assert found[0]["dp_mw"] > 0
+    for x in ("rocof0_hz_per_s", "nadir_hz", "df_qss_hz"):
+        assert found[0][x] == pytest.approx(found[1][x], rel=1e-4)
+
+
+def test_an_island_that_does_not_form_before_the_fault_fails():
+    s = site(drop=("BESS1", "BESS2"))
+    _, st = study(
+        s,
+        rows_(BESS1=None, BESS2=None, GEN1=0.0, GEN2=0.0),
+        sections=(dict(A, lost=A["lost"][1:]),),
+    )
+    row = e7(st).loc["A"]
+    assert F.failed(row["ok"]) and row["binding"].startswith(F.NOT_VIABLE)
+
+
+def test_a_power_that_is_not_known_leaves_it_open():
+    camp = build_campus(site())
+    c = F._study_context(
+        camp, None, None, None, 1e-3, 20.0, 50.0, sections=S.read_sections([A])
+    )
+    mw = rows_()
+    p = dict(zip(mw["unit_id"], mw["p_mw"])) | {"L2": math.nan}
+    (row,) = S.section_rows(c, {}, camp, mw, [], p, 0.0, None, True, "seamless")
+    assert (
+        row["ok"] is None
+        and "power of a unit or load in this hour is not known" in row["binding"]
+    )
+
+
+def test_a_genset_of_several_machines_on_another_board_is_lost_whole():
+    s = site()
+    s["campus"]["units"]["GEN1"]["bus"] = "MV2"
+    s["campus"]["units"]["GEN1"]["island"]["unit_mw"] = t(2.5)
+    _, st = study(s, rows_(), sections=(dict(A, lost=[*A["lost"], "CB1"]),))
+    row = e7(st).loc["A"]
+    assert F.passed(row["ok"]) and "one machine" not in row["note"]
+
+
+def test_an_hour_open_in_one_scenario_is_not_counted_as_judged():
+    _, st = study(
+        site(scenarios=("seamless", "ups_bridged")),
+        rows_(),
+        sections=(GRID_TOO,),
+        tie_open=(),
+    )
+    block = S.judged(S.read_sections([GRID_TOO]), st.events, {HOUR})
+    assert (block["hours_judged"], block["hours_total"]) == (0, 1)
+
+
 # ── not checked ─────────────────────────────────────────────────────────────
 
 SEVERAL = "stands for several machines in one row"

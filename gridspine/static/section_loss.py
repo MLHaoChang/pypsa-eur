@@ -50,8 +50,10 @@ BESIDE = (
 
 @dataclasses.dataclass(frozen=True)
 class Changeover:
-    """How a load comes back on the section left: ``after_s`` seconds later, behind the UPS ``ups`` when its own is
-    lost."""
+    """
+    How a load comes back on the section left: ``after_s`` seconds later, behind the UPS ``ups`` when its own is
+    lost.
+    """
 
     after_s: float = 0.0
     ups: str | None = None
@@ -59,9 +61,11 @@ class Changeover:
 
 @dataclasses.dataclass(frozen=True)
 class Section:
-    """One section of the board at bus ``board``. ``lost``: every unit, line and transformer of the campus that a
+    """
+    One section of the board at bus ``board``. ``lost``: every unit, line and transformer of the campus that a
     fault of it takes away. ``second_feed``: the loads that also hang on the other section. ``apart``: of the lost
-    loads, those a source of their own still feeds."""
+    loads, those a source of their own still feeds.
+    """
 
     section: str
     board: str
@@ -109,8 +113,10 @@ def _changeover(where, value) -> Changeover:
 
 
 def read_sections(value) -> tuple[Section, ...]:
-    """The sections of ``value``, a list of ``{section, board, lost, second_feed, apart}`` in the campus's names,
-    checked. ``second_feed``: a list of loads that stay supplied without a gap, or ``{load: {after_s, ups}}``."""
+    """
+    The sections of ``value``, a list of ``{section, board, lost, second_feed, apart}`` in the campus's names,
+    checked. ``second_feed``: a list of loads that stay supplied without a gap, or ``{load: {after_s, ups}}``.
+    """
     if isinstance(value, (str, Mapping)) or not isinstance(value, Iterable):
         raise ContractError("the board sections must be a list")
     out = []
@@ -167,9 +173,11 @@ _BRANCHES = (
 
 @dataclasses.dataclass(frozen=True)
 class Site:
-    """What the campus says of the loss of ``section``, the same in every hour. ``why``: why it can't be checked at
+    """
+    What the campus says of the loss of ``section``, the same in every hour. ``why``: why it can't be checked at
     all, or ""; ``grid``: the section left still has a way to the grid; ``several``: gensets of several machines in
-    one row on this board, whose machines may stand on both sections; ``whole``: lost gensets without a unit size."""
+    one row on this board, whose machines may stand on both sections; ``whole``: lost gensets without a unit size.
+    """
 
     section: Section
     why: str = ""
@@ -243,8 +251,10 @@ def on_site(campus, section: Section) -> Site:
 
 
 def _moved(campus, units, site: Site, p):
-    """``(units, "")`` with the IT load of each lost UPS on the UPS named for it, or ``(units, why)`` where that is
-    not known."""
+    """
+    ``(units, "")`` with the IT load of each lost UPS on the UPS named for it, or ``(units, why)`` where that is
+    not known.
+    """
     s = site.section
     behind = {
         x: b["it_load"] for x, b in campus.island["units"].items() if b["kind"] == "ups"
@@ -369,7 +379,7 @@ def _run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run):
     away = [
         (x.after_s, p[load])
         for load, x in s.second_feed.items()
-        if x.after_s > 0.0 and load in there
+        if x.after_s > 0.0
     ]
     limits, eq, kw = c["limits"], F.equipment(campus, f0, without=s.lost), dict(c["kw"])
     kw["floor"] = F.trip_floor(limits, eq, f0)
@@ -422,8 +432,10 @@ def _run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run):
 
 
 def judged(sections, events, plan) -> dict:
-    """What the frequency summary keeps of E7: its rule, the ``sections`` it was run for, the hours of ``plan`` in
-    which every section has a result or no event, the hours due, what fails or is open per section, and ``BESIDE``."""
+    """
+    What the frequency summary keeps of E7: its rule, the ``sections`` it was run for, the hours of ``plan`` in
+    which every section has a result or no event, the hours due, what fails or is open per section, and ``BESIDE``.
+    """
     from gridspine.static import frequency as F
 
     names = {s.section for s in sections}
@@ -461,8 +473,10 @@ def judged(sections, events, plan) -> dict:
 
 
 def why_not_judged(summary: Mapping, sections) -> str:
-    """Why a frequency ``summary`` says nothing of the loss of ``sections``, the design's own now; "" where it does, or
-    where the design has no board in two."""
+    """
+    Why a frequency ``summary`` says nothing of the loss of ``sections``, the design's own now; "" where it does, or
+    where the design has no board in two.
+    """
     block = summary.get("sections")
     if not sections and block is None:
         return ""
