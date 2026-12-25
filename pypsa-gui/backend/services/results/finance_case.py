@@ -2923,7 +2923,6 @@ def _battery_lines(n, cfg, parsed, vf, owner: str, owned_list, storage_years, fa
     ran = {a for y in storage_years.values() for a, sy in y.items() if sy.discharge_mwh > 1e-6} - kept
     own = [(c, a) for c, a in owned_list if c in _STORAGE_FRAMES and a in ran]
     fees = {a for c in parsed.contracts if c.type in ("lease", "eaas") for a in getattr(c, "asset_ids", None) or ()}
-    sides = P.meter_sides(n, parsed)
     for o in vf.asset_owners:
         if o.component in _STORAGE_FRAMES and not same_party(o.owner, owner) and o.asset_id not in kept \
                 and can_degrade(n, o.component, o.asset_id) and not _switched_off(n, o.component, o.asset_id):
