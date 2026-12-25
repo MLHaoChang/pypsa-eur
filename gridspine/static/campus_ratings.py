@@ -213,8 +213,10 @@ _HIGH_END = {"ikss_max_ka": "ikss_max_high_ka", "ip_max_ka": "ip_max_high_ka"}
 
 
 def with_all_motors(short_circuit):
-    """The short-circuit table with the whole load as motors, which new equipment is chosen for; a table written
-    before has one end and stays as it is."""
+    """
+    The short-circuit table with the whole load as motors, which new equipment is chosen for; a table written
+    before has one end and stays as it is.
+    """
     return short_circuit.assign(
         **{c: short_circuit[h] for c, h in _HIGH_END.items() if h in short_circuit}
     )
