@@ -12,45 +12,55 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 28 | #3370 | 876567d1 | #3313 #3332 #3220 | **live since 17:47Z**, master d9a21851 |
 | - | #3044 | 19437a50 | #3044 alone | **live since 21:55Z**, master adeff468 |
 | 29 | #3403 | c0d0929b | #3325 #3298 #3321 #3380 #3381 #3387 #3388 #3373 | **live since 23:14Z**, master 2886bb70 |
+| 30 | #3405 | 737bb38c | #3213 #3257 #3340 #3341 #3348 #3398 #3400 | **live since 00:14Z, 25 December**, master f3af7ee1 |
+| 31 | #3406 | c75de8e3 | #3074 #3075 #3114 #3118 #3120 #3123 #3125 #3174 | **live since 01:56Z**, master c995519a; removals checked |
+| 32 | #3412 | d56d61dc | #3185 #3211 #3407 | **live since 02:00Z**, master 47b552ed; removals checked |
+| 33 + 34 | #3424 | 04ceb3c0 | #3164 #3264 #3326 #3337 · #3064 #3198 | full test runs (run 51705309534); removals checked. #3423 (batch 33 alone) is closed |
+| 35 + 36 | #3425 | 37bf0f63 | #3108 #3187 · #3280 #3308 #3319 | full test runs (run 51705638214); removals checked; lands after #3424 |
+
+A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
 ## Built (branches claude/batch-1222-NN), in landing order
 
-State of 24 December, 23:20Z. A PR goes into the next batch as soon as its reviews are in on its last version; one that is late moves back.
+State of 25 December, 02:00Z. The version is the branch's head; every branch passes `test/test_ci_backend_filter.py`.
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 30 | 74 | 737bb38c | #3213 #3257 #3340 #3341 #3348 #3398 #3400 | #3405: one job runs again, all others green |
-| 31 | 75 | c75de8e3 | #3074 #3075 #3114 #3118 #3120 #3123 #3125 #3174 | #3406: full test runs |
-| 32 | 77 | d56d61dc | #3185 #3211 #3407 | #3407 in review; its PR opens next |
-| 33 | 76 | 5c014a91 | #3164 #3264 #3326 #3337 |  |
-| 34 | 78 | 04ceb3c0 | #3064 #3198 |  |
-| 35 | 79 | d74233ce | #3108 #3187 |  |
-| 36 | 80 | 37bf0f63 | #3280 #3308 #3319 |  |
-| 37 | 81 | 7979ad30 | #3126 #3305 | **on hold**: one small change for sites with several batteries is being written |
-| 38 | 82 | 5ddb6c9b | #3248 #3333 #3346 #3361 #3367 #3369 | renewals of #3367 and #3369; #3389 #3396 #3408 may follow |
+| 37 | 81 | 7979ad30 | #3126 #3305 | **on hold**: must land together with #3415 (ef9d90c0; GK A2 and UX OK, second pass 18 open). Join #3415 into 81, carry it up |
+| 38 | 82 | 5ddb6c9b | #3248 #3333 #3346 #3361 #3367 #3369 | second pass (18) on #3367 @f103ce14 and #3369 @58f883b6 |
 | 39 | 83 | a67f2b2e | #3342 #3345 #3358 #3362 |  |
-| 40 | 84 | 323208c6 | #3309 #3360 #3363 #3372 #3375 #3376 #3402 | nothing |
+| 40 | 84 | 323208c6 | #3309 #3360 #3363 #3372 #3375 #3376 #3402 |  |
 | 41 | 85 | d0c88f0e | #3177 #3227 #3294 #3310 |  |
 | 42 | 86 | f3849b2c | #3080 #3099 #3131 #3133 #3159 |  |
 | 43 | 87 | 5f722026 | #3115 #3128 #3158 #3239 #3371 |  |
-| 44 | 88 | 07d6980c | #3270 #3377 | #3377: renewals |
-| 45 | 89 | 52e819f4 | #3077 #3323 #3354 #3366 |  |
-| 46 | 90 | 6fd682cc | #3142 #3197 #3199 #3204 #3212 #3215 | the join is being read |
-| 47 | 91 | 52f8ed6b | #3219 #3261 #3357 #3386 | renewals of #3219 and #3261 |
-| 48 | 92 | d6d12967 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | renewals of six |
-| 49 | 93 | 0588ef8d | #3379 | starts here; #3359 may follow |
+| 44 | 88 | b6c08b62 | #3270 #3377 | #3377 @9e721221: one more commit coming (page journeys accept the new verdict words), then four one-line renewals |
+| 45 | 89 | 70a6a4eb | #3077 #3323 #3354 #3366 |  |
+| 46 | 90 | 6657d5a2 | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
+| 47 | 91 | 96e9243d | #3219 #3261 #3357 #3386 | second pass (17) on #3219 and #3261 |
+| 48 | 92 | 6e440eed | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | second pass (17) on six |
+| 49 | 93 | ef4a4288 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
+| 50 | 94 | 369a7a8d | #3180 #3344 #3353 #3359 #3413 |  |
+| 51 | 95 | 5a910017 | #3085 | starts here; the join with #3359 is to be read by GK A2 |
+
+## Next steps, in order
+
+1. Land #3424, then #3425, each when green.
+2. Join #3415 into branch 81 and carry it up to 95. Known clashes above 85: `test_energy_hub_battery_rule.py`, `test_adequacy_front.py`, `LoopPanel.tsx`, `MarginLoopPanel.tsx`; keep both sides.
+3. Batches in pairs of up to about 8,500 lines: 37 + 38, 39 + 40, 41, and so on.
 
 ## Not in a batch yet
 
-- Heads or renewals coming: #3153 #3072 #3180 #3060 · #3081 #3085 #3092 #3068 · #3359 #3186 · #3389 #3396 #3408 · #3393 · #3395 · #3384 #3397 · #3374 #3401 · #3399 · #3291 · #3392
+- Ready for the next batch: #3414 (tests only), #3365 #3384 #3397 (after #3351)
+- One verdict short: #3188, #3399, #3401 (after #3374), #3404 (after #3277 and others), #3411, #3421 (test guard; three gate reviewers), #3081, #3291, #3395
+- Heads coming: #3060 · #3092 · #3186 · #3238 (joins the cable rule; not in 94) · #3374 · #3389 #3396 #3408 · #3392 · #3416 (joins #3396's clock) · #3418 (after #3411) · #3419 · #3420 (after #3374) · #3422 (after #3320) · #3383 (after #3291)
 - After #3277: #3299 with #3230 and E4-32 · #3368 #3378 #3385 #3404 · #3324 · #3314 #3328 #3331 #3343 · #3295 #3317 #3390 #3391. #3277 and #3312 wait for the engine gatekeeper.
 - Approved, waiting for another PR: #3276 (after #3243), #3304, #3301 #3334, #3320, #3218 #3247 #3382, #3290 with #3352, #3267 #3296, #3188 #3224 #3256 #3272
 - #3067, #3082, #3065, #3086
 
 ## Engine revision numbers
 
-4 = master · 5 = #3264 #3326 #3337 · 6 = #3164 · 7 = #3126 · 8 = E4-56 · 9 = #3270 · 10 = #3277 · 11 = #3299 · 12 = E4-32 · 13 = E4-38 · 14 = #3304 · 15 = E4-42 · 16 = #3301 · 17 = E4-34/36 · 18 = E4-52 · 19 = E4-40 · 20 = #3243 · 21 = E4-43 part 2 · 22 = DC-GAS-SOURCE-2 · 23 = issue 34 · next free: 24
+4 = master · 5 = #3264 #3326 #3337 · 6 = #3164 · 7 = #3126 · 8 = #3377 · 9 = #3270 · 10 = #3277 · 11 = #3299 · 12 = E4-32 · 13 = #3368 · 14 = #3304 · 15 = #3390 · 16 = #3301 · 17 = E4-34/36 · 18 = #3378 · 19 = #3385 · 20 = #3243 · 21 = E4-43 part 2 · 22 = DC-GAS-SOURCE-2 · 23 = #3391 · 24 = #3374 · 25 = #3404 · 26 = E4-17 and E4-16 · 27 = the full rule for several batteries · next free: 28
 
 ## Without a run of their own
 
-These get their full test only with their batch: #3367 #3369 (same batch), #3382, #3372, #3371 (name the green test on the PR), #3365, #3384. #3381 goes into batch 29 once approved; #3374 follows #3342.
+Every PR that lands in a batch carries the label `lands-in-batch` and gets its full test only there. #3367 and #3369 land in the same batch. The first group of 28 December follows FINISH-FIRST-1: approved changes first.
