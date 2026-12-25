@@ -17,8 +17,9 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 32 | #3412 | d56d61dc | #3185 #3211 #3407 | **live since 02:00Z**, master 47b552ed; removals checked |
 | 33 + 34 | #3424 | 04ceb3c0 | #3164 #3264 #3326 #3337 · #3064 #3198 | **live since 03:50Z**, master 9d57adb9; removals checked |
 | 35 + 36 | #3425 | 37bf0f63 | #3108 #3187 · #3280 #3308 #3319 | **live since 04:33Z**, master e79fa898; removals checked. One rerun: a test of #3108 leaves a file behind that another test trips over; the fix is in batch 37 |
-| 37 | #3432 | 0ef0a1ff | #3126 #3305 #3415 | full test runs (run 51715719515); removals checked; the two-line test fix is approved (GK A2); lands next |
-| 38 | #3434 | e64f99fb | #3248 #3333 #3346 #3361 #3367 #3369 | full test runs (run 51725247014); removals checked; lands after #3432 |
+| 37 | #3432 | 0ef0a1ff | #3126 #3305 #3415 | **live since 05:09Z**, master 2ef1382b; removals checked |
+| 38 | #3434 | e64f99fb | #3248 #3333 #3346 #3361 #3367 #3369 | full test runs (run 51725247014); removals checked; lands next |
+| 39 | #3435 | ae27dd89 | #3342 #3345 #3358 #3362 | full test runs (run 51729377545); removals checked; lands after #3434 |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
@@ -28,7 +29,6 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 39 | 83 | ae27dd89 | #3342 #3345 #3358 #3362 |  |
 | 40 | 84 | b3283388 | #3309 #3360 #3363 #3372 #3375 #3376 #3402 |  |
 | 41 | 85 | 71cf98c7 | #3177 #3227 #3294 #3310 |  |
 | 42 | 86 | a0591956 | #3080 #3099 #3131 #3133 #3159 |  |
@@ -38,15 +38,18 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 | 46 | 90 | 37bef67c | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
 | 47 | 91 | 50743152 | #3219 #3261 #3357 #3386 | complete |
 | 48 | 92 | 3ac0a308 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
-| 49 | 93 | 770f4080 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
-| 50 | 94 | 0ab94b98 | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | (not pushed, 84b77872) | #3085 #3188 #3395 #3414 | tests run; joins to be read: #3085 with #3359, and #3395 |
-| 52 | 96 | (not pushed, 81b1b0ee) | #3081 | starts here; tests run; the join in solver_service.py is to be read |
+| 49 | 93 | c6b1d5d1 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
+| 50 | 94 | c3ae96d0 | #3180 #3344 #3353 #3359 #3413 |  |
+| 51 | 95 | (not pushed, 97e3ced1) | #3085 #3188 #3395 #3414 | tests run; joins to be read: #3085 with #3359, and #3395 |
+| 52 | 96 | (not pushed, c5ec055e) | #3081 | starts here; tests run; the join in solver_service.py is to be read |
 
 ## Next steps, in order
 
-1. Land #3432 (batch 37), then #3434 (batch 38), each when green.
-2. After that, pairs of up to about 8,500 lines where the size allows. No new batch PR while two batch tests run.
+1. Land #3434 (batch 38), then #3435 (batch 39), each when green.
+2. Then batches 40 to 43, one at a time: any two together are over 8,500 lines. No new batch PR while two batch tests run.
+3. **Stop after batch 43.** Batch 44 needs four renewals on #3377, batch 50 a second pass on #3413; both wait for the coordinator or for 28 December, 17:00Z.
+
+A landing may stop the run on master that is still going; the newest one counts (MASTER-RUN-1). Look at its jobs before each landing.
 
 ## Not in a batch yet
 
