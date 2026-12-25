@@ -368,6 +368,7 @@ def test_the_spread_of_the_repairs_is_named_as_assumed_where_the_line_stands(tra
     assert (
         f"{G.LABELS['n_1']} assumes that some repairs take longer" in text
     ) is trafo
+    assert text.count("assumes that some repairs take longer") == trafo  # of no other line
 
 
 def test_the_disclosures_join_with_a_colon_never_an_em_dash(net, tmp_path):
