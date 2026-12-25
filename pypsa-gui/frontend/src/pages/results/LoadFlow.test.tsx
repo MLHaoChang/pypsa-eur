@@ -439,7 +439,7 @@ describe('AC PF figures that leave something out', () => {
     renderPage()
     expect(await screen.findByText("The voltage at “North” can't be held in 2 snapshots: “Gen 1” would have to give 113 Mvar at worst, and its maximum is 40 Mvar, so the real voltage there is lower than shown.")).toBeTruthy()
     expect(screen.getByText(/“Gen 2” and “Gen 3” would have to take in 16\.5 Mvar, and their minimum is −6 Mvar, .* higher than shown\.$/)).toBeTruthy()
-    expect(screen.getByText("In 1 snapshot no flow keeps every machine within its reactive limits, so it is shown without the limits. The bus that balances the grid always holds its voltage, whatever its limits. If a machine can do more, correct its limits. Otherwise add equipment for reactive power there: a capacitor where the voltage is too low, a reactor where it is too high.")).toBeTruthy()
+    expect(screen.getByText("In 1 snapshot no flow keeps every machine within its reactive limits, so it is shown without the limits. The bus that balances the grid always holds its voltage, whatever its limits. If a voltage moves too far: correct the machine's limits if it can do more, or add equipment for reactive power there, a capacitor where the voltage falls, a reactor where it rises.")).toBeTruthy()
     expect(screen.getByText('The voltage at “B1” falls to 0.961 p.u. at worst instead of 1.01 in 3 snapshots: “Gen 4” stands at its maximum of 20 Mvar.')).toBeTruthy()
     expect(screen.getByText(/^No full reactive limits are stated for “A”, “B”, “C”, “D”, “E” and 1 more\./)).toBeTruthy()
     cleanup()
@@ -457,6 +457,20 @@ describe('AC PF figures that leave something out', () => {
     renderPage()
     expect(await screen.findByText(/record is incomplete/)).toBeTruthy()
     expect(screen.queryByText(/reactive limits/)).toBeNull()
+  })
+
+  it('puts a moved voltage outside 0.95 to 1.05 p.u. first and in the warning colour, and tells close ones apart', async () => {
+  const emptyTs = { index: [], columns: [], data: [] }
+    const at = (bus: string, worst_pu: number, set_pu: number) => ({ bus, generators: ['G'], hours: 1, limit_mvar: 0, side: 'min', worst_pu, set_pu })
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: { ...empty, reactive: { beyond: [], unsettled: 0, not_stated: [],
+      at_limit: [at('B1', 1.0104, 1.01), at('B2', 1.05, 1.0), at('B3', 1.02, 1.0), at('B4', 1.03, 1.0), at('B5', 1.04, 1.0), at('B6', 1.0899, 1.0499)] } } } as never)
+    renderPage()
+    const bad = await screen.findByText('The voltage at “B6” rises to 1.09 p.u. instead of 1.05 in 1 snapshot: “G” stands at its minimum of 0 Mvar. This is outside 0.95 to 1.05 p.u.')
+    const fine = screen.getByText('The voltage at “B1” rises to 1.0104 p.u. instead of 1.01 in 1 snapshot: “G” stands at its minimum of 0 Mvar.')
+    expect(bad.className).toContain('text-warn')
+    expect(fine.className).not.toContain('text-warn')
+    expect(bad.compareDocumentPosition(fine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText(/^If a voltage moves too far: .* there, a reactor where the voltage rises\.$/)).toBeTruthy()
   })
 
   it('marks a voltage that the machines cannot hold, in the table and the CSV', async () => {

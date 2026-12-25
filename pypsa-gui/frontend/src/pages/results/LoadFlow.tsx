@@ -1157,7 +1157,7 @@ export default function LoadFlow() {
                       </td>
                     </tr>
                   )
-                  const outOfBand = b.min < 0.95 || b.max > 1.05
+                  const outOfBand = b.min < V_LOW || b.max > V_HIGH
                   return (
                     <tr key={b.name} className={i % 2 === 0 ? 'bg-bg' : 'bg-panel'}>
                       <td className="px-2 py-1 font-mono text-[11px]">
@@ -1165,8 +1165,8 @@ export default function LoadFlow() {
                       </td>
                       <td className="px-2 py-1 text-[11px] text-muted">{b.carrier}</td>
                       <td className="px-2 py-1 font-mono text-[11px] text-right">{b.v_nom}</td>
-                      <td className={`px-2 py-1 font-mono text-[11px] text-right ${b.min < 0.95 ? 'text-danger font-semibold' : ''}`}>{b.min.toFixed(4)}</td>
-                      <td className={`px-2 py-1 font-mono text-[11px] text-right ${b.max > 1.05 ? 'text-danger font-semibold' : ''}`}>{b.max.toFixed(4)}</td>
+                      <td className={`px-2 py-1 font-mono text-[11px] text-right ${b.min < V_LOW ? 'text-danger font-semibold' : ''}`}>{b.min.toFixed(4)}</td>
+                      <td className={`px-2 py-1 font-mono text-[11px] text-right ${b.max > V_HIGH ? 'text-danger font-semibold' : ''}`}>{b.max.toFixed(4)}</td>
                       <td className={`px-2 py-1 font-mono text-[11px] text-right ${outOfBand ? 'text-warn' : ''}`}>{b.mean.toFixed(4)}</td>
                     </tr>
                   )
@@ -1517,7 +1517,14 @@ function LossHoursNote({ hours }: { hours: LossHours }) {
 const mw = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 })
 /** As `mw`, with a minus sign: a machine that takes reactive power in gives a negative amount. */
 const mvar = (v: number) => `${v < 0 ? '−' : ''}${mw(Math.abs(v))}`
-const pu = (v: number) => String(Number(v.toFixed(3)))
+/** The voltage band this page judges by, p.u. */
+const V_LOW = 0.95, V_HIGH = 1.05
+/** `v` in per unit, to three digits, or to as many as tell it from `other`. */
+const pu = (v: number, other: number) => {
+  let digits = 3
+  while (digits < 6 && v.toFixed(digits) === other.toFixed(digits)) digits++
+  return String(Number(v.toFixed(digits)))
+}
 const snapshotsText = (k: number) => `${k} ${k === 1 ? 'snapshot' : 'snapshots'}`
 
 /** What the AC power flow did that the optimisation did not. */
@@ -1539,15 +1546,18 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
   // A generator above its limit is one line, with what it adds to the plan.
   const above = new Set(notes.above_rating.map(g => g.generator))
   const beyond = notes.reactive?.beyond ?? []
-  const atLimit = notes.reactive?.at_limit ?? []
+  const outside = (v: number) => v < V_LOW || v > V_HIGH
+  // The voltages outside the band come first, so that the fold can't hide one.
+  const atLimit = [...(notes.reactive?.at_limit ?? [])].sort((a, b) => Number(outside(b.worst_pu)) - Number(outside(a.worst_pu)))
   const unsettled = notes.reactive?.unsettled ?? 0
   const sides = new Set([...beyond, ...atLimit].map(r => r.side))
   const reactiveRemedy = sides.size === 0 ? null
     : (unsettled > 0 ? `In ${snapshotsText(unsettled)} no flow keeps every machine within its reactive limits, so ${unsettled === 1 ? 'it is' : 'they are'} shown without the limits. ` : '')
       + (beyond.some(r => r.balances) ? 'The bus that balances the grid always holds its voltage, whatever its limits. ' : '')
-      + 'If a machine can do more, correct its limits. Otherwise add equipment for reactive power there: '
-      + [...(sides.has('max') ? ['a capacitor where the voltage is too low'] : []),
-        ...(sides.has('min') ? [`a reactor where ${sides.has('max') ? 'it' : 'the voltage'} is too high`] : [])].join(', ') + '.'
+      + (atLimit.length > 0 ? "If a voltage moves too far: correct the machine's limits if it can do more, or add equipment for reactive power there, "
+        : 'If a machine can do more, correct its limits. Otherwise add equipment for reactive power there: ')
+      + [...(sides.has('max') ? [`a capacitor where the voltage ${atLimit.length > 0 ? 'falls' : 'is too low'}`] : []),
+        ...(sides.has('min') ? [`a reactor where ${sides.has('max') ? 'it' : 'the voltage'} ${atLimit.length > 0 ? 'rises' : 'is too high'}`] : [])].join(', ') + '.'
   const lines = [
     ...notes.above_rating.map(g => {
       const added = notes.balancing.find(b => b.generator === g.generator)?.max_mw ?? 0
@@ -1570,8 +1580,8 @@ function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; losses
     ...atLimit.map(r => {
       const most = r.side === 'max'
       return {
-        key: `at limit ${r.bus} ${r.side}`, tone: 'text-text',
-        text: `The voltage at ${quoted(r.bus)} ${most ? 'falls' : 'rises'} to ${pu(r.worst_pu)} p.u.${r.hours > 1 ? ' at worst' : ''} instead of ${pu(r.set_pu)} in ${snapshotsText(r.hours)}: ${nameList(r.generators)} ${r.generators.length === 1 ? 'stands at its' : 'stand at their'} ${most ? 'maximum' : 'minimum'} of ${mvar(r.limit_mvar)} Mvar.`,
+        key: `at limit ${r.bus} ${r.side}`, tone: outside(r.worst_pu) ? 'text-warn' : 'text-text',
+        text: `The voltage at ${quoted(r.bus)} ${most ? 'falls' : 'rises'} to ${pu(r.worst_pu, r.set_pu)} p.u.${r.hours > 1 ? ' at worst' : ''} instead of ${pu(r.set_pu, r.worst_pu)} in ${snapshotsText(r.hours)}: ${nameList(r.generators)} ${r.generators.length === 1 ? 'stands at its' : 'stand at their'} ${most ? 'maximum' : 'minimum'} of ${mvar(r.limit_mvar)} Mvar.${outside(r.worst_pu) ? ` This is outside ${V_LOW} to ${V_HIGH} p.u.` : ''}`,
       }
     }),
     ...(reactiveRemedy ? [{ key: 'reactive remedy', tone: 'text-text', text: reactiveRemedy, always: true }] : []),
