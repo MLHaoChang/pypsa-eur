@@ -305,6 +305,10 @@ def _only(spec, keys: list[str]):
     return spec.model_copy(update={k: None for k in KEYS if k not in keys})
 
 
+#: The finance fields that hold one entry per asset.
+_BY_ASSET = ("cod_by_asset", "degradation_by_asset", "depreciation_class_by_asset")
+
+
 def finance(cfg: dict, tpl, tid: str, planning, spec, keys: list[str]) -> dict:
     """The solver config's ``finance``/``commercial``/``finance_assumed`` with
     ``keys``' entries replaced by those ``spec`` offers; an unchanged unit's
@@ -312,7 +316,7 @@ def finance(cfg: dict, tpl, tid: str, planning, spec, keys: list[str]) -> dict:
     if not keys or not cfg.get("finance"):
         return cfg
     fin = copy.deepcopy(cfg["finance"])
-    for field in ("degradation_by_asset", "depreciation_class_by_asset"):
+    for field in _BY_ASSET:
         if isinstance(fin.get(field), dict):
             fin[field] = {a: v for a, v in fin[field].items() if not _is_unit(a, keys)}
     out = {
@@ -330,9 +334,7 @@ def finance(cfg: dict, tpl, tid: str, planning, spec, keys: list[str]) -> dict:
             "value_flows": {**vf, "asset_owners": owners},
         }
     only = _only(spec, keys)
-    return tpl._with_fuel_cell_owned(
-        tpl._with_ccgt_degradation(out, tid, planning, only), tid, planning, only
-    )
+    return tpl._with_candidates_owned(out, tid, planning, only)
 
 
 _CONFIG_FIELDS = ("finance", "commercial", "finance_assumed")
@@ -421,7 +423,7 @@ def _put_back(fields: dict, then: dict, keys: list[str]) -> dict:
     out = copy.deepcopy(fields)
     fin, was = out.get("finance"), then.get("finance") or {}
     if isinstance(fin, dict):
-        for f in ("degradation_by_asset", "depreciation_class_by_asset"):
+        for f in _BY_ASSET:
             if not isinstance(fin.get(f), dict):
                 continue
             kept = {a: v for a, v in fin[f].items() if not _is_unit(a, keys)}

@@ -560,7 +560,8 @@ def test_staleness_follows_each_input(client, install_network, session_ctx, monk
     st["solver_config"] = dataclasses.replace(
         cfg0, commercial={"poc_link": "x", "value_flows": {"participants": []}})
     rep = client.get(STUDY_URL).json()["report"]
-    assert rep["stale"] is True and set(rep["changed"]) == {"value_flows", "commercial"}
+    # Without owner entries the built plants have no owner: the case names them, so they are in its key (chain 61).
+    assert rep["stale"] is True and set(rep["changed"]) == {"value_flows", "commercial", "owner_assets"}
     st["solver_config"] = dataclasses.replace(
         cfg0, commercial={"poc_link": "x", "value_flows": None})
     assert set(client.get(STUDY_URL).json()["report"]["changed"]) == {"commercial"}

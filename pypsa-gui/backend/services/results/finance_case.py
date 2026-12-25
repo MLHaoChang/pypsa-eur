@@ -226,6 +226,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
+from services.finance.without_owner import without_owner_flag
 from services.solver import battery_wear
 from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
@@ -2183,14 +2184,17 @@ def owner_assets_digest(n, commercial) -> str:
     them, read without model parsing. Raw columns, not computed parts: the
     parts read the config `discount_rate`, which `solver_config` already names.
     An asset absent from the network is digested as `missing`, a malformed
-    entry as `invalid`; never raises. The caller holds the network lock."""
+    entry as `invalid`; never raises. The caller holds the network lock.
+    A built asset without an owner (`_built_without_owner`), which the case
+    names with its cost, is digested too; a network without one keeps its digest."""
     from services.finance.investment_case_runner import json_digest
 
     try:
         vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
         entries = vf.get("asset_owners") if isinstance(vf, dict) else None
         out = []
-        for o in entries if isinstance(entries, list) else ():
+        entries = entries if isinstance(entries, list) else []
+        for o in (*entries, *_unowned_of_raw(n, commercial)):
             comp = o.get("component") if isinstance(o, dict) else None
             name = o.get("asset_id") if isinstance(o, dict) else None
             frame = _frame_of(comp) if isinstance(comp, str) else None
@@ -2672,6 +2676,49 @@ def _extra_assets(extras: tuple[ExtraOwnerAsset, ...], owned_list, invest_list
     return tuple(out), flags
 
 
+def _built_without_owner(n, parsed, vf) -> list[tuple[str, str]]:
+    """The built assets with a purchase cost that no `asset_owners` entry names, on the site's side of the meter:
+    the case reads an owner's investments from those entries, so it leaves these out while the ledger books their
+    running costs on the site party. A grid-side asset cannot be owned."""
+    owned = {(o.component, o.asset_id) for o in vf.asset_owners}
+    sides = None
+    out = []
+    for comp, col in _CAPACITY_COLS.items():
+        df = getattr(n, _frame_of(comp))
+        cost = [c for c in ("overnight_cost", "capital_cost", *_schema.part_columns(comp))
+                if c in df.columns and not c.endswith(("_lifetime", "_fom_share"))]
+        priced = df.index[(df[cost].apply(pd.to_numeric, errors="coerce") > 0.0).any(axis=1)] if cost else ()
+        for name in priced:
+            if (comp, str(name)) in owned or not (_built_capacity(n, comp, name) or 0.0) > _RESIDUE_MW:
+                continue
+            sides = sides or P.classify_buses(n, parsed)
+            if P.asset_side(n, comp, str(name), sides)[0] != "grid":
+                out.append((comp, str(name)))
+    return out
+
+
+def _without_owner_flags(n, parsed, vf, fin, extras: tuple[ExtraOwnerAsset, ...],
+                         discount_rate: float | None) -> list[str]:
+    """A `without_owner_flag` per asset of `_built_without_owner`. An element a study's extra asset stands for is in
+    the case under that asset."""
+    counted = {el for e in extras for name in e.stands_for for el in _drawn_from(n, e.kind, name)}
+    left_out = [key for key in _built_without_owner(n, parsed, vf) if key not in counted]
+    assets, _rates, _flags = _assets(n, left_out, discount_rate=discount_rate)
+    return [without_owner_flag(a.name, fin.currency, a.overnight_cost) for a in assets if a.overnight_cost != 0.0]
+
+
+def _unowned_of_raw(n, commercial) -> list[dict]:
+    """`_built_without_owner` of the raw commercial config, each as an entry; none when it does not parse or has no
+    value flows (the case is refused then, so it names no asset)."""
+    try:
+        parsed = _lp._parse(commercial)
+        vf = P.parse_value_flows(parsed.value_flows)
+        found = _built_without_owner(n, parsed, vf) if vf is not None else []
+    except Exception:                               # noqa: BLE001 — a digest never raises
+        return []
+    return [{"component": comp, "asset_id": name} for comp, name in found]
+
+
 def _drawn_from(n, kind: str, name: str) -> list[tuple[str, str]]:
     """The network components a study asset of ``kind`` can be drawn from under ``name`` (components may share
     one): the campus draft makes its transformers from Links alone, its cables from Lines and from Links."""
@@ -3105,6 +3152,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     _stage_rules(n, periods, info[_key(periods[0])][0], invest_list, dates, extras,
                  extra_dates, cod)
     flags += asset_flags + cod_flags + extra_flags + extra_cod_flags
+    flags += _without_owner_flags(n, parsed, vf, fin, extras, lp_rate)
     # P5c: `asset_cod` names every invested asset only when they differ, so an
     # unstaged case keeps its hash. A later extra's fixed O&M starts in its period.
     asset_cod = {**dates, **extra_dates} if len({*dates.values(), *extra_dates.values()}) > 1 \

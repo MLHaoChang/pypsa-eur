@@ -313,7 +313,8 @@ export default function ParticipantsDesigner() {
 
       <section aria-labelledby="vf-d-assets" className="space-y-1">
         <h4 id="vf-d-assets" className="font-semibold">Asset owners</h4>
-        <p className="text-muted">Unassigned assets belong to {c.site_party}. Grid-side assets are the market's.</p>
+        <p className="text-muted">Unassigned assets belong to {c.site_party}, but the investment case leaves out what they
+          cost to buy. Grid-side assets are the market's.</p>
         {[...byBus.entries()].map(([bus, list]) => (
           <fieldset key={bus} className="border border-border rounded p-1">
             <legend>Bus {bus}</legend>

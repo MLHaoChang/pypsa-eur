@@ -1,7 +1,7 @@
 // The finance form and report mappings (IC P4 WP4.7a/b), without a DOM.
 import { describe, expect, it } from 'vitest'
 import {
-  assetLabel, projectFlagLines, projectFlagWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
+  assetLabel, projectFlagLines, projectFlagWords, withoutOwnerWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
   baselineCaveats, basisStatement, cashflowPivot, cashTotals, counterfactualStatement, errorKey, errorsFor, established, financeErrors, fmtCell,
   fmtHeadline, headlines, numOrNull, parseRateOrList, perYearLists, progressFraction, progressText,
   rateOrListText, studyProgress, studyStale, toTable, waccGate, withKey,
@@ -302,6 +302,37 @@ describe('baselineCaveats (#283 review)', () => {
   it('no such flag, or no report section: nothing', () => {
     expect(baselineCaveats(rep(['counterfactual_bill:x']))).toEqual([])
     expect(baselineCaveats({} as never)).toEqual([])
+  })
+})
+
+describe('a built asset without an owner (DC study chain 61)', () => {
+  const NB = '\u00a0'
+  const turbine = 'built_without_owner:scgt_new:EUR:11627898'
+
+  it('is named with its cost and what to set, first beside the headlines', () => {
+    const report = { sections: { project: { status: 'ok', payload: { flags: ['counterfactual_exceeds_connection', turbine] } } } } as never
+    const said = `“scgt new” is built but has no owner, so its purchase cost of €${NB}12${NB}m is not in this investment case. `
+      + 'Set its owner under Commercial, Parties.'
+    expect(withoutOwnerWords([turbine, turbine])).toBe(said)
+    expect(baselineCaveats(report)[0]).toBe(said)
+    expect(baselineCaveats(report)).toHaveLength(2)
+    expect(projectFlagWords([turbine])).toEqual([])   // not a second time in the list
+  })
+
+  it('says a cost that is not stated, and several assets in one sentence', () => {
+    expect(withoutOwnerWords(['built_without_owner:T: 1:EUR:']))
+      .toMatch(/^“T: 1” is built but has no owner, so its purchase cost \(not stated\) is not in this/)
+    expect(withoutOwnerWords([turbine, 'built_without_owner:pv:EUR:'])).toBe(
+      `“scgt new” (€${NB}12${NB}m) and “pv” (cost not stated) are built but have no owner, so their purchase costs `
+      + 'are not in this investment case. Set their owners under Commercial, Parties.')
+    const many = [1, 2, 3, 4, 5, 6, 7].map(i => `built_without_owner:u${i}:EUR:1`)
+    expect(withoutOwnerWords(many)).toMatch(/“u5” \(€\u00a01\) and 2 more are built/)
+    expect(withoutOwnerWords(many.slice(0, 5))).toMatch(/“u4” \(€\u00a01\) and “u5” \(€\u00a01\) are built/)
+  })
+
+  it('says nothing without one', () => {
+    expect(withoutOwnerWords(['not_built:pv'])).toBeNull()
+    expect(withoutOwnerWords(undefined)).toBeNull()
   })
 })
 

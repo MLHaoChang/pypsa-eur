@@ -68,6 +68,14 @@ function mount(study: BusinessCaseStudy | null, props: Partial<BusinessCaseRunPr
 beforeEach(() => { vi.clearAllMocks() })
 afterEach(() => cleanup())
 
+it('says when a built asset has no owner and is left out (DC study chain 61)', () => {
+  mount({ ...DONE, report: { ...REPORT, flags: ['built_without_owner:scgt_new:EUR:11627898'] } })
+  expect(screen.getByTestId('bc-without-owner').textContent).toMatch(/^“scgt new” is built but has no owner/)
+  cleanup()
+  mount(DONE)
+  expect(screen.queryByTestId('bc-without-owner')).toBeNull()
+})
+
 it('says when the write-off set for a line is not open to its purchase (E5-07)', () => {
   mount({ ...DONE, report: { ...REPORT, flags: ['depreciation_class_closed:plant:2031:afa_8', 'zinsschranke_simplified'] } })
   expect(screen.getAllByTestId('bc-write-off').map(e => e.textContent)).toEqual([

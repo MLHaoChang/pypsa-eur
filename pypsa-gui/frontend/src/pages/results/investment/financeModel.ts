@@ -14,7 +14,7 @@ import type {
 import type { CompletenessRow } from '../../../components/CompletenessChips'
 import type { FlowSectionId } from '../../../api/flow'
 import { fmtAmount } from './valueFlows'
-import { signedMoney, SYMBOL } from '../../../utils/money'
+import { money, signedMoney, SYMBOL } from '../../../utils/money'
 import { figureName } from '../../../utils/figureWords'
 import { fmtEnergy, joinFigure, kpiFigure } from '../../../utils/format'
 
@@ -553,7 +553,30 @@ export function baselineCaveats(report: InvestmentCaseReportPayload): string[] {
   const flags = new Set(reportFlags(report, 'project'))
   // A flag matches its key alone or with a `:<value>` suffix (counterfactual_shed_at_voll:<MWh>).
   const has = (key: string) => [...flags].some(f => f === key || f.startsWith(`${key}:`))
-  return BASELINE_CAVEATS.filter(([f]) => has(f)).map(([, text]) => text)
+  const leftOut = withoutOwnerWords([...flags])
+  return [...(leftOut ? [leftOut] : []), ...BASELINE_CAVEATS.filter(([f]) => has(f)).map(([, text]) => text)]
+}
+
+const WITHOUT_OWNER = 'built_without_owner:'
+
+/** The built assets no owner entry names, whose purchase cost the case leaves out, in one sentence; null when there is
+ *  none. The exports say the same (backend services/finance/without_owner.py). */
+export function withoutOwnerWords(flags: unknown): string | null {
+  const items = [...new Set(Array.isArray(flags) ? flags as string[] : [])].filter(f => f.startsWith(WITHOUT_OWNER))
+    .map(f => {
+      const segs = f.slice(WITHOUT_OWNER.length).split(':')      // an asset name may contain ':'
+      const cost = segs.pop() ?? '', currency = segs.pop() ?? ''
+      return { name: `“${assetLabel(segs.join(':'))}”`, cost: cost ? money(Number(cost), currency) : null }
+    })
+  if (items.length === 0) return null
+  if (items.length === 1) {
+    const [{ name, cost }] = items
+    return `${name} is built but has no owner, so its purchase cost ${cost ? `of ${cost}` : '(not stated)'} is not in this `
+      + 'investment case. Set its owner under Commercial, Parties.'
+  }
+  const said = items.slice(0, 5).map(i => `${i.name} (${i.cost ?? 'cost not stated'})`)
+  return `${listWords(items.length > 5 ? [...said, `${items.length - 5} more`] : said)} are built but have no owner, so `
+    + 'their purchase costs are not in this investment case. Set their owners under Commercial, Parties.'
 }
 
 /** What the incremental figures are compared with, in a sentence, and the
@@ -1087,6 +1110,7 @@ function decliningBalanceWords(names: string[]): string {
 export const PROJECT_FLAG_KEYS: ReadonlySet<string> = new Set([
   ...Object.keys(PROJECT_FLAG_WORDS), ...BASELINE_CAVEATS.map(([code]) => code),
   LIFE_ENDS.slice(0, -1), NOT_REPLACED.slice(0, -1), AFTER_HORIZON.slice(0, -1), LIFETIME_UNKNOWN.slice(0, -1),
+  WITHOUT_OWNER.slice(0, -1),
 ])
 
 /** A no-load plant's `no_load_basis` -> the flag it states (backend baseline_text.NO_LOAD_BASIS). */
@@ -1196,7 +1220,7 @@ export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = 
     const colon = f.indexOf(':')
     const key = colon < 0 ? f : f.slice(0, colon)
     // Headline caveats and Counterfactual are both rendered in this report.
-    if (BASELINE_CAVEATS.some(([code]) => code === key)) return []
+    if (f.startsWith(WITHOUT_OWNER) || BASELINE_CAVEATS.some(([code]) => code === key)) return []
     const words = PROJECT_FLAG_WORDS[key]
     return [line(words ? words(colon < 0 ? '' : f.slice(colon + 1)) : UNDESCRIBED_FLAG, f)]
   })
