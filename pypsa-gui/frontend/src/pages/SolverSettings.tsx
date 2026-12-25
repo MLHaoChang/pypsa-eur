@@ -759,7 +759,8 @@ export default function SolverSettings() {
           the row that triggered the failure before the solver can report it.
           Also disable it when a run stops because two solves contradict each other.
           Where decisions are whole numbers (on/off units, modules), HiGHS solves the
-          plan a second time without presolve and compares, whatever is set here.
+          plan a second time without presolve and compares, whatever is set here. The run
+          takes longer for it, at times more than twice as long.
         </p>
       </section>
 

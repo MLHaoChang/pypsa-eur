@@ -213,7 +213,7 @@ function IcSourceLine({ state }: { state: CampusState }) {
   const milp = state.milp?.results ? state.milp : null
   let why = ''
   if (method === 'least_cost' && milp) {
-    if (milp.stale) why = ' The joint optimisation is stale; run it again to use it.'
+    if (milp.stale) why = ' The joint optimisation is out of date; run it again to use it.'
     else if (milp.results!.fallback != null) why = ' The joint optimisation kept the least-cost choice.'
   }
   return (

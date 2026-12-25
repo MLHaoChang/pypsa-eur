@@ -860,7 +860,7 @@ describe('which result feeds the investment case', () => {
       owner_assets_count: 2, owner_assets_method: 'least_cost', milp: { status: null, stale: true, results: milpOf() } }))
     renderPanel()
     expect((await screen.findByTestId('invest-ic-source')).textContent)
-      .toBe('Investment case uses: least cost. The joint optimisation is stale; run it again to use it.')
+      .toBe('Investment case uses: least cost. The joint optimisation is out of date; run it again to use it.')
   })
 
   it('says why the least cost feeds it when the joint optimisation kept the least-cost choice', async () => {
