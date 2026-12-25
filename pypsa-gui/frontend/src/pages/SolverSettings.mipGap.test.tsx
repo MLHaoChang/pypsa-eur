@@ -23,6 +23,18 @@ describe('Solver settings: the MIP gap', () => {
     expect(patch).toHaveBeenCalledWith({ mip_gap: 0.01, mip_gap_chosen: false })
   })
 
+  it('shows an untouched gap as automatic, and a set one as its number', () => {
+    const patch = vi.fn()
+    const view = render(<UnitCommitment draft={draft()} patch={patch} />)
+    const field = () => screen.getByLabelText('MIP gap') as HTMLInputElement
+    expect([field().value, field().placeholder]).toEqual(['', 'Automatic'])
+    expect(screen.getByText('automatic: 0.01 % with process units, 1 % otherwise')).toBeTruthy()
+    view.rerender(<UnitCommitment draft={draft({ mip_gap: 0.02 })} patch={patch} />)
+    expect(field().value).toBe('0.02')
+    fireEvent.change(field(), { target: { value: '' } })
+    expect(patch).toHaveBeenLastCalledWith({ mip_gap: 0.01, mip_gap_chosen: false })
+  })
+
   it('can turn real starts off, says what that means, and turns them back on', () => {
     const patch = vi.fn()
     const view = render(<UnitCommitment draft={draft({ process_uc: 'auto' })} patch={patch} />)
@@ -32,7 +44,7 @@ describe('Solver settings: the MIP gap', () => {
     fireEvent.click(box())
     expect(patch).toHaveBeenLastCalledWith({ process_uc: 'relaxed' })
     view.rerender(<UnitCommitment draft={draft({ process_uc: 'relaxed' })} patch={patch} />)
-    expect(screen.getByTestId('process-units-relaxed').textContent).toMatch(/below its minimum load/)
+    expect(screen.getByTestId('process-units-relaxed').textContent).toMatch(/below its minimum load.*this switch has no effect: everything is then planned/)
     fireEvent.click(box())
     expect(patch).toHaveBeenLastCalledWith({ process_uc: 'auto' })
   })
@@ -40,6 +52,7 @@ describe('Solver settings: the MIP gap', () => {
   it('says how process units are planned', () => {
     render(<UnitCommitment draft={draft()} patch={vi.fn()} />)
     expect(screen.getByTestId('process-units-precision').textContent).toMatch(/are planned to 0\.01 %\s+\(0\.1 % for the options a study ranks\)/)
+    expect(screen.getByTestId('process-units-precision').textContent).toMatch(/up to an hour, and a study with several options several hours/)
     expect(screen.getByText(/1 hour for a plan with real starts and stops/)).toBeTruthy()
   })
 })

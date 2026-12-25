@@ -128,7 +128,7 @@ describe('GridExtensionCard: the comparison', () => {
     api.supplyArchitectures.mockResolvedValue({ ...DONE, undecided_with: ['genset'] })
     mount()
     expect((await screen.findByTestId('grid-ext-undecided')).textContent)
-      .toMatch(/^The cheapest system is not decided against Genset: the costs differ by less than/)
+      .toMatch(/^The cheapest system is not decided against “Genset”: the costs differ by less than/)
   })
 
   it('not run: the first press creates the bare study, sets its basis, and compares', async () => {

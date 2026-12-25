@@ -60,7 +60,14 @@ def _relaxed(n, rec: dict) -> str:
     why = _WHY.get(str(rec.get("plan_why")))
     if why is None and rec.get("plan_why") is not None:
         why = "no plan with real starts was found"
-    because = f", because {why}" if why else ""
+    whole_year = why is None and process_uc.is_year_base(n)
+    because = (
+        ", because it covers every hour of a year"
+        if whole_year
+        else f", because {why}"
+        if why
+        else ""
+    )
     text = f"This plan lets process units run below their minimum load{because}."
     if why:
         text += " How much more real starts would cost is not known."

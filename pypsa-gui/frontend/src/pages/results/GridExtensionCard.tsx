@@ -28,6 +28,7 @@ import { pointAtHeaderSave } from '../../site3d/SiteEntryAction'
 import { useUIStore } from '../../store/uiStore'
 import { ERROR_FALLBACK, errorCopy } from '../../utils/decisionVocabulary'
 import { money } from '../../utils/money'
+import { notDecidedNote } from '../../utils/realStarts'
 import { nk } from '../../utils/queryKeys'
 
 /** Every user-visible word of the card, so both homes and the tests read one list. */
@@ -348,10 +349,8 @@ export default function GridExtensionCard() {
       {rec.status === 'aborted' && <p className="text-[11px] text-muted">{W.aborted}</p>}
       <ArchitectureTable rows={rows} />
       {!!rec.undecided_with?.length && (
-        <p data-testid="grid-ext-undecided" className="text-[11px] text-muted">
-          The cheapest system is not decided against{' '}
-          {rec.undecided_with.map(id => rows.find(r => r.architecture_id === id)?.label ?? id).join(', ')}: the costs
-          differ by less than the precision of the plans.
+        <p data-testid="grid-ext-undecided" className="text-[11px] text-warn">
+          {notDecidedNote('The cheapest system', rec.undecided_with.map(id => rows.find(r => r.architecture_id === id)?.label ?? id))}
         </p>
       )}
       {!stale && <BreakEvenForm project={project} study={study!} rec={rec} />}

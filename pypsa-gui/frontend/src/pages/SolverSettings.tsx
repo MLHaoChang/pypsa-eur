@@ -1600,6 +1600,8 @@ function goalFromDraft(d: SolverConfig): ReliabilityGoal {
 
 export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (p: Partial<SolverConfig>) => void }) {
   const relaxedStarts = draft.process_uc === 'relaxed' || draft.process_uc === 'linearised'
+  // Untouched, the gap follows the plan: the stored 0.01 is not what a plan with process units uses.
+  const automaticGap = !draft.mip_gap_chosen && (draft.mip_gap ?? 0.01) === 0.01
   return (
     <section>
       <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Unit Commitment (MIP)</h3>
@@ -1611,13 +1613,21 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
             step="0.001"
             min={0}
             max={1}
-            value={draft.mip_gap ?? 0.01}
+            value={automaticGap ? '' : draft.mip_gap}
+            placeholder="Automatic"
             aria-label="MIP gap"
-            onChange={e => patch({ mip_gap: Math.max(0, Math.min(1, parseFloat(e.target.value || '0.01') || 0.01)), mip_gap_chosen: true })}
+            onChange={e => {
+              const typed = parseFloat(e.target.value)
+              patch(Number.isFinite(typed)
+                ? { mip_gap: Math.max(0, Math.min(1, typed)) || 0.01, mip_gap_chosen: true }
+                : { mip_gap: 0.01, mip_gap_chosen: false })
+            }}
             className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
           />
-          <span className="text-[10px] text-muted">relative tolerance (0.01 = 1 % of optimal)</span>
-          {draft.mip_gap_chosen && (
+          <span className="text-[10px] text-muted">{automaticGap
+            ? 'automatic: 0.01 % with process units, 1 % otherwise'
+            : 'relative tolerance (0.01 = 1 % of optimal)'}</span>
+          {!automaticGap && (
             <button type="button" onClick={() => patch({ mip_gap: 0.01, mip_gap_chosen: false })}
               className="text-[10px] text-accent hover:underline">Use automatic</button>
           )}
@@ -1647,18 +1657,20 @@ export function UnitCommitment({ draft, patch }: { draft: SolverConfig; patch: (
       {relaxedStarts && (
         <p className="text-[10px] text-warn mt-1" data-testid="process-units-relaxed">
           Off: faster, but a plan can run a process unit below its minimum load, which it cannot do in reality.
-          No effect beside other units that must start and stop, such as a genset.
+          {draft.process_uc === 'relaxed' && ' If the site also has other units that must start and stop, such as a genset, this switch has no effect: everything is then planned with real starts and stops.'}
         </p>
       )}
       <p className="text-[10px] text-muted mt-1.5" data-testid="process-units-precision">
         With this on, process units (ammonia synthesis, for example) are planned to 0.01 %
         (0.1 % for the options a study ranks) unless you set a MIP gap. If no such plan is found within the time limit,
-        the result says so. A plan over every hour of a year is always made without real starts.
+        the result says so. A plan over every hour of a year is always made without real starts. One plan with real starts
+        can take up to an hour, and a study with several options several hours. Set a time limit or switch real starts off
+        for a quicker, less exact plan.
       </p>
       <p className="text-[10px] text-muted mt-1.5">
         The gap and the time limit count only with process units, or with a generator that has “Must start and stop” on.
         Tightening the gap can multiply solve time; loosening can leave dispatched
-        units off that should be on. <code>0.01</code> is a sensible default.
+        units off that should be on.
       </p>
     </section>
   )

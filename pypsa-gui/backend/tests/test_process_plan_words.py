@@ -169,3 +169,49 @@ def test_a_flag_for_product_alone_names_no_eur(delta):
         _plan("linearised"), _check(_row(flagged=True, delta=delta, t=120.0))
     )
     assert "real starts and stops add 120 t less product in" in got["text"]
+
+
+def test_a_plan_over_a_whole_year_says_that_this_is_why(monkeypatch):
+    monkeypatch.setattr(P.process_uc, "is_year_base", lambda n: True)
+    text = P.summary(_plan("plain"), None)["text"]
+    assert "minimum load, because it covers every hour of a year." in text
+
+
+@pytest.mark.live_solve
+def test_the_results_and_the_readiness_of_the_users_own_site_say_it(
+    reset_backend, client, session_ctx
+):
+    """The Results page reads the sentence, and the readiness says before a study that its plans take long."""
+    from tests.test_process_uc_solve_path import _run
+
+    def said():
+        got = client.get("/api/results/objective_decomposition").json()
+        return got.get("process_plan", {})
+
+    _run(_process_net())
+    assert said()["state"] == P.REAL and "real starts and stops" in said()["text"]
+    _n, _result, state, _lines = _run(_process_net(), process_uc="relaxed")
+    assert said()["state"] == P.NOT_VERIFIED
+    kept = session_ctx(client).solver_state
+    kept["last_process_uc_check"] = state["last_process_uc_check"]
+    assert said()["state"] in (P.PASSED, P.FLAGGED)
+    assert "below their minimum load" in said()["text"]
+    plain = _process_net()
+    plain.links["committable"] = False
+    _run(plain)
+    assert said() == {}
+
+
+@pytest.mark.parametrize("process_uc, long", [("auto", True), ("relaxed", False)])
+def test_the_readiness_of_a_study_says_when_its_plans_take_long(process_uc, long):
+    from models.energy_hub import default_strong_grid_pack
+    from services.adequacy.eh_readiness import eh_readiness
+    from services.solver_service import SolverConfig
+
+    got = eh_readiness(
+        _process_net(),
+        default_strong_grid_pack(),
+        budget_solves=9,
+        cfg=SolverConfig(process_uc=process_uc),
+    )
+    assert got.get("real_starts", False) is long

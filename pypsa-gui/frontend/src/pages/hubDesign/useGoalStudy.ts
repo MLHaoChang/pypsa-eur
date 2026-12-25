@@ -9,6 +9,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { resultsApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import { blockerMessage } from '../../utils/blockerMessage'
+import { studyTimeNote } from '../../utils/realStarts'
 import { buildGoalFreeStudyBody, ehStudyQueryKeys, useDebounced } from '../results/EhReferenceDesignPanel'
 import { parseSteps, STEPS_INVALID, STEPS_MAX, stepsHint } from './studySteps'
 import { useStudyAbort } from '../../hooks/useStudyAbort'
@@ -86,7 +87,8 @@ export function useGoalStudy(enabled = true) {
     // the default site type's instead of the template's recommended one.
     templateUnknown: templateError && !template,
     voll, vollMissing, built, run, abort, aborting,
-    steps: { text: steps, value: stepsValue, set: setSteps, invalid: stepsInvalid, hint, recommended, recommendedShort, packSteps },
+    steps: { text: steps, value: stepsValue, set: setSteps, invalid: stepsInvalid, hint, recommended, recommendedShort, packSteps,
+      timeNote: studyTimeNote(hintSize !== null && atSize.readiness ? atSize.readiness : readiness) },
     problem: built.error ?? blocked,
   }
 }

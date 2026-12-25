@@ -326,7 +326,8 @@ def _pack_values(pack: ArchetypePack, net, links) -> dict[str, Any]:
 
 def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
                  stages=None, voll: float | None = None,
-                 dtc_attribution: str | None = None) -> dict[str, Any]:
+                 dtc_attribution: str | None = None,
+                 cfg=None) -> dict[str, Any]:
     """Readiness of ``network`` for an EH study of ``pack`` (see module doc)."""
     from services.adequacy import levers as lev
     from services.adequacy import scr_gate as scr_mod
@@ -493,6 +494,11 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
     roles = _bess_roles(net)
     if roles is not None:
         out["bess_roles"] = roles
+    from services.solver import process_uc
+    from services.solver_service import SolverConfig
+
+    if process_uc.may_fall_back(net, cfg if cfg is not None else SolverConfig()):
+        out["real_starts"] = True   # its plans take long: said before the study starts
     return out
 
 

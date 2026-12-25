@@ -1173,6 +1173,8 @@ export interface EhReadiness {
   mc_boundary: { ok: boolean; error: string | null; hub_buses?: string[] }
   budget_solves: number
   estimated_solves: number
+  /** Its plans run process units with real starts and stops, which takes long. */
+  real_starts?: boolean
   stages: { stage: string; prediction: string; solves: number; basis: string;
             reason: string | null }[]
   warnings: string[]

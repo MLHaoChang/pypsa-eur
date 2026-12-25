@@ -117,6 +117,16 @@ describe('Guided calculation steps', () => {
     expect(screen.getByTestId('hub-run-steps-hint').textContent).toBe('')
   })
 
+  it('says before the start that a study with real starts takes long, and nothing on other sites', async () => {
+    mount()
+    await waitFor(() => expect(start().disabled).toBe(false))
+    expect(screen.queryByTestId('hub-run-time')).toBeNull()
+    cleanup()
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({ real_starts: true, estimated_solves: 9 }))
+    mount()
+    expect((await screen.findByTestId('hub-run-time')).textContent).toMatch(/about 9 plans: it can take several hours/)
+  })
+
   it('hints, muted and polite, when the size cuts stages short, and not when it runs them all', async () => {
     const user = mount()
     const hint = screen.getByTestId('hub-run-steps-hint')

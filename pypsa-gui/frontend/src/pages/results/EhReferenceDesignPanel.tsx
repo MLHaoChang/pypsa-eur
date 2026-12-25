@@ -41,6 +41,7 @@ import { useChatStore } from '../../store/chatStore'
 import { figureBasis, figureName } from '../../utils/figureWords'
 import { idleElectrolysersNote } from '../../utils/idleElectrolysers'
 import { nk } from '../../utils/queryKeys'
+import { notDecidedNote, studyTimeNote } from '../../utils/realStarts'
 import { blockerMessage } from './McPanel'
 import { downloadCSV, downloadJSON, fmtCurrency, fmtEnergy, fmtMwhNumber, fmtPower } from './shared'
 import { GuideButton, useGuide } from '../../components/GuidedTour'
@@ -996,6 +997,7 @@ export function ReadinessSummary({ r }: { r: EhReadiness }) {
         {r.estimated_solves} / {r.budget_solves}
         <span className="text-muted"> · Class-B Links {r.class_b.k}</span>
       </span>
+      {studyTimeNote(r) && <span className="text-warn" data-testid="eh-readiness-time">{studyTimeNote(r)}</span>}
       {skipped.length > 0 && (
         <ul className="text-warn" data-testid="eh-readiness-skipped">
           {skipped.map(s => (
@@ -1843,7 +1845,7 @@ export function EhReferenceDesignPanel() {
               )}
               {!report.process_plan && report.tea?.lcoa_eur_per_t != null && (
                 <p className="text-[10px] text-muted" data-testid="eh-report-process-plan">
-                  This report is from an earlier version: it does not say whether its process units were checked against real starts and stops.
+                  This report is from an earlier version: it does not say whether its process units were checked against real starts and stops. Run the study again.
                 </p>
               )}
 
@@ -2309,7 +2311,7 @@ export function EhReferenceDesignPanel() {
                 )}
                 {(redTable.selection?.undecided_with?.length ?? 0) > 0 && (
                   <span className="text-[10px] text-warn" data-testid="eh-redundancy-undecided">
-                    not decided against {redTable.selection!.undecided_with!.join(', ')}: the costs differ by less than the precision of the plans
+                    {notDecidedNote('The selected option', redTable.selection!.undecided_with!)}
                   </span>
                 )}
                 {!selectedId && redTable.selection_error && (

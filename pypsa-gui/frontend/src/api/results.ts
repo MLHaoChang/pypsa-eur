@@ -76,6 +76,8 @@ export interface ObjectiveDecomposition {
   battery_wear_out_of_range?: Record<string, OutOfRange>
   /** The stored record of the wear is damaged: the results leave the wear out. */
   battery_wear_unreadable?: boolean
+  /** How the plan runs its process units, in words; absent without one. */
+  process_plan?: { state: 'real_starts' | 'passed' | 'flagged' | 'not_verified'; text: string }
   residual_gap_eur: number | null
   /** The auto period discount the solve applied (its stamp); null when it applied none, "unknown" for a
    *  result solved before the stamp. */

@@ -492,6 +492,7 @@ describe('EhReferenceDesignPanel', () => {
     const box = await screen.findByTestId('eh-readiness')
     expect(box.textContent).toMatch(/import/)
     expect(screen.getByTestId('eh-readiness-solves').textContent).toMatch(/14 \/ 30/)
+    expect(screen.queryByTestId('eh-readiness-time')).toBeNull()
     expect(screen.getByTestId('eh-readiness-boundary').textContent).toMatch(/eh_role/)
     expect(screen.getByTestId('eh-readiness-skipped').textContent)
       .toMatch(/fmea_top — skipped \(budget\): needs 21 solves/)
@@ -1040,7 +1041,7 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       ...RED, selection: { ...RED.selection, undecided_with: ['n1'] },
     } as never)
     await openPanel()
-    expect((await screen.findByTestId('eh-redundancy-undecided')).textContent).toMatch(/not decided against n1/)
+    expect((await screen.findByTestId('eh-redundancy-undecided')).textContent).toMatch(/^The selected option is not decided against “n1”/)
   })
 
   it('says why no redundancy option is chosen', async () => {

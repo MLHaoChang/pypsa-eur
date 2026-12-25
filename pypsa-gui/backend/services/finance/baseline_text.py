@@ -58,6 +58,11 @@ _SITE_CHECK = {
 }
 
 
+def _rough(x: float) -> float:
+    """An estimate to two digits, so it reads as one."""
+    return float(f"{x:.2g}")
+
+
 def starts_notes(flags, npv: float | None, currency: str) -> list[str]:
     """What the two solves behind the comparison say about it (`services.results.starts_flags`): the precision of
     the plan and of the site as it stands, against the case's own NPV, and each plant that site cannot run."""
@@ -69,7 +74,7 @@ def starts_notes(flags, npv: float | None, currency: str) -> list[str]:
         if code == "plan_precision_eur":
             error = float(rest)
             text = (f"The plan and the site as it stands are each solved to a small remaining gap. Together the gaps "
-                    f"can move the NPV by about {error:,.0f} {currency}.")
+                    f"can move the NPV by about {_rough(error):,.0f} {currency}.")
             if npv is not None and abs(npv) <= error:
                 text += " That reaches past zero, so this case does not decide whether the project pays."
             out.append(text)

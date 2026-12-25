@@ -641,6 +641,11 @@ def get_objective_decomposition():
     captured = None if run is None else run.state.get("last_lost_load")
     out["cost_before_shortfall_eur"] = None if run is None else cost_before_shortfall(n, captured)
     out["cost_before_shortfall_out_of_date"] = old_shortfall_capture(n, captured)
+    if run is not None:
+        from services.adequacy.process_plan import summary
+
+        if plan := summary(n, run.state.get("last_process_uc_check")):
+            out["process_plan"] = {"state": plan["state"], "text": plan["text"]}
     return out
 
 
@@ -4454,7 +4459,7 @@ def get_eh_readiness(archetype: str, budget_solves: int | None = None,
             budget_solves=budget,
             stages=stage_list,
             voll=getattr(cfg, "voll", None) if cfg is not None else None,
-            dtc_attribution=dtc_attribution)
+            dtc_attribution=dtc_attribution, cfg=cfg)
     except ValueError as exc:
         from services.adequacy.eh_study import readiness_refusal_classes
         if isinstance(exc, readiness_refusal_classes()):

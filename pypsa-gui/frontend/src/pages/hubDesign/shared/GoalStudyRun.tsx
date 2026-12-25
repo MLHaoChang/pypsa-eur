@@ -81,6 +81,7 @@ export function GoalStudyRun() {
   return (
     <div data-testid="hub-run" className="flex flex-col gap-2">
       <StepsField steps={steps} disabled={viewerReadOnly || running} />
+      {!running && steps.timeNote && <p data-testid="hub-run-time" className="text-[11px] text-warn">{steps.timeNote}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" data-testid="hub-run-start"
           onClick={() => run.mutate()}
