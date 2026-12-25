@@ -350,6 +350,7 @@ _NEEDS: dict[str, dict[str, str]] = {
     },
     "harmonic_spectrum": {_F.GRID_COMPLIANCE: "needs"},
     "flicker_step_mva": {_F.GRID_COMPLIANCE: "needs"},
+    "physical_connection": {_F.LOAD_FLOW: "uses", _F.GRID_COMPLIANCE: "uses"},
 }
 
 
@@ -395,6 +396,10 @@ SHORT_HELP: dict[Any, str] = {
         "Link",
         "criticality_tier",
     ): "How this unit's supply is ranked when it must be cut, from safety-critical to deferrable.",
+    (
+        "Link",
+        "physical_connection",
+    ): "Links with the same text are one cable or transformer: an outage takes them all.",
     ("Link", "p_nom"): "Rating on the input side.",
     (
         "Link",

@@ -54,6 +54,8 @@ CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value", "lost_produc
                             "ride_through_curve", "restart_time_h",
                             # Grid-to-process issue 15: a heat or steam device's reach.
                             "max_supply_temp_c", "max_pressure_bar",
+                            # Integrated design issue 24: the links of one cable or transformer.
+                            "physical_connection",
                             # PyPSA registers extra ports on first use (`pypsa.constants.RE_PORTS_GE_2`).
                             "bus2", "bus3", "bus4", "efficiency2", "efficiency3", "efficiency4"}}
 

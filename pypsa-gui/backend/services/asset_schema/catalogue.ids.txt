@@ -161,6 +161,7 @@ link.must_start_and_stop_unit_commitment
 link.name
 link.outage_rate_basis
 link.overnight_cost
+link.physical_connection
 link.port_2_bus
 link.port_2_efficiency
 link.port_3_bus

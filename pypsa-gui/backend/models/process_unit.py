@@ -59,7 +59,9 @@ PROCESS_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
              "flicker_changes_per_min": "float_nonneg",
              "single_phase_share": "fraction", "motor_kw": "float_nonneg", "start_method": "start_method",
              "i_start_pu": "float_nonneg", "ride_through_curve": "ride_through_curve",
-             "restart_time_h": "float_nonneg", "max_supply_temp_c": "float_signed", "max_pressure_bar": "float_nonneg"},
+             "restart_time_h": "float_nonneg", "max_supply_temp_c": "float_signed", "max_pressure_bar": "float_nonneg",
+             # Links with the same text are one cable or transformer (`gridspine.producers.campus`).
+             "physical_connection": "text"},
 }
 
 

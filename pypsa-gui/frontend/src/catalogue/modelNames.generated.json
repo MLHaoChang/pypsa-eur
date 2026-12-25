@@ -157,6 +157,7 @@
     "p_nom_extendable": "Let the optimiser size it",
     "p_nom_max": "Largest size",
     "p_nom_min": "Smallest size",
+    "physical_connection": "Physical connection",
     "ramp_limit_down": "Ramp-down limit",
     "ramp_limit_up": "Ramp-up limit",
     "rated_mva": "Rated apparent power",
