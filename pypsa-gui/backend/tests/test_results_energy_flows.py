@@ -13,12 +13,14 @@ import io
 import logging
 import pathlib
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pypsa
 import pytest
 
+from services.results import energy_flows as flows_module
 from services.results.energy_flows import (
     CSV_HEADER, GRID_IMPORT, REL_TOL, csv_text, energy_flows,
 )
@@ -545,3 +547,23 @@ def test_a_battery_that_gives_more_than_it_has_is_still_refused():
     p = energy_flows(n)
     assert p["status"] == "not_established"
     assert any("state of charge not reproduced for bat" in f for f in p["flags"])
+
+
+@pytest.mark.parametrize(
+    ("charge", "taken", "given"),
+    # the stock covers 10 x 0.9 ** 2 = 8.1 of the 8 x 2 / 0.8 = 20 MWh the discharge needs, the charging up to 11.9
+    [(5.0, 5.0, 9.0 * 0.8 / 2), (10.0, 11.9 / 0.9 / 2, 11.9 * 0.8 / 2), (0.0, 0.0, 0.0)],
+)
+def test_what_passes_through_counts_hours_losses_and_the_stock(charge, taken, given):
+    st = SimpleNamespace(eta_s=0.9, eta_d=0.8, sl=0.1, cyclic=False, soc0=0.0, soc=np.array([10.0, 0.0]),
+                         x=np.array([6.0, charge]), d=np.array([0.0, 8.0]))
+    got = flows_module._pass_through(st, np.array([2.0, 2.0]))
+    assert got[0] == pytest.approx([0.0, taken]) and got[1] == pytest.approx([0.0, given])
+
+
+@pytest.mark.parametrize("zero", ["eta_s", "eta_d"])
+def test_nothing_passes_through_a_storage_that_loses_all(zero):
+    st = SimpleNamespace(**{"eta_s": 0.9, "eta_d": 0.9, zero: 0.0}, sl=0.0, cyclic=False, soc0=0.0,
+                         soc=np.zeros(2), x=np.ones(2), d=np.ones(2))
+    taken, given = flows_module._pass_through(st, np.ones(2))
+    assert not taken.any() and not given.any()
