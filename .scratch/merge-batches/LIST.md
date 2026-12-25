@@ -17,7 +17,7 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 32 | #3412 | d56d61dc | #3185 #3211 #3407 | **live since 02:00Z**, master 47b552ed; removals checked |
 | 33 + 34 | #3424 | 04ceb3c0 | #3164 #3264 #3326 #3337 · #3064 #3198 | **live since 03:50Z**, master 9d57adb9; removals checked |
 | 35 + 36 | #3425 | 37bf0f63 | #3108 #3187 · #3280 #3308 #3319 | **live since 04:33Z**, master e79fa898; removals checked. One rerun: a test of #3108 leaves a file behind that another test trips over; the fix is in batch 37 |
-| 37 | #3432 | 0ef0a1ff | #3126 #3305 #3415 | **live since 05:09Z**, master 2ef1382b; removals checked |
+| 37 | #3432 | 0ef0a1ff | #3126 #3305 #3415 | **live since 05:06Z**, master 2ef1382b; removals checked |
 | 38 | #3434 | e64f99fb | #3248 #3333 #3346 #3361 #3367 #3369 | full test runs (run 51725247014); removals checked; lands next |
 | 39 | #3435 | ae27dd89 | #3342 #3345 #3358 #3362 | full test runs (run 51729377545); removals checked; lands after #3434 |
 
