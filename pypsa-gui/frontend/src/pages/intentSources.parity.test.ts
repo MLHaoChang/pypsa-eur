@@ -20,7 +20,7 @@ describe('SOURCE_WORDS', () => {
   })
   it('reads a job record source as the same word', () => {
     expect(usedWord('request')).toBe('entered here')
-    expect(usedWord('assumed: a typical load power factor')).toBe('assumed')
+    expect(usedWord('assumed: a typical power factor at the grid transformer')).toBe('assumed')
     expect(usedWord("the DC load's dynamic envelope")).toBe('load envelope')
     expect(usedWord('project')).toBe('project')
   })

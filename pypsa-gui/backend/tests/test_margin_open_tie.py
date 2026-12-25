@@ -12,6 +12,7 @@ import queue
 
 import pytest
 
+from services.adequacy.rare_outages import SEVERAL
 from services.solver.adequacy import not_counted_message
 from services.solver_service import _wrap_with_reserve_margin, reserve_margin_facts
 from services.validation_service import _check_reserve_margin
@@ -534,8 +535,13 @@ def test_the_margin_loop_runs_on_the_shipped_microgrid(client, install_network):
     )
     assert r.status_code in (200, 202), r.text
     body = _poll(client)
-    assert body["status"] == "met", body
-    assert body["lever_star"] > 0
+    # It runs and finds the plan: 0 h short in 50 runs. Those show no moment with
+    # several gensets out, and only that keeps it from "met" (E4-39).
+    assert body["status"] == "not_confident", body
+    nearest = body["nearest"]
+    assert nearest["lever_value"] > 0 and nearest["mc"]["lole_hours"] == 0.0
+    assert nearest["mc"]["by_period"]["ALL"]["drawn_lole_ci"] == [0.0, 0.0]
+    assert nearest["mc"]["goal"]["held_by"] == [SEVERAL]
 
 
 def test_the_report_lists_the_supply_at_zero_firm_mw():

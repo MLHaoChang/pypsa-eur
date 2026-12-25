@@ -201,13 +201,13 @@ def test_from_template_creates_both_with_their_blocks(client, tmp_path, monkeypa
 
 # ── the plan solves ─────────────────────────────────────────────────────────
 
-def _solve(tid, monkeypatch, tmp_path):
+def _open(tid, monkeypatch, tmp_path):
+    """The template as a project of the app: its own solver settings and island file. ``(network, settings)``."""
     import routers.simulation as sim_router
     from routers.projects import _solver_config_from_dict
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
     from services.pypsa_service import PyPSAService
     from services.solver import island as I
-    from services.solver_service import run_simulation
     from tests.conftest import install_network_into_backend
 
     if tid in T.ISLAND_CONFIG:
@@ -218,7 +218,14 @@ def _solve(tid, monkeypatch, tmp_path):
     install_network_into_backend(T.BUILDERS[tid]())
     cfg = _solver_config_from_dict(T.solver_config(tid))
     sim_router._state["solver_config"] = cfg
-    n = PyPSAService.get_network()
+    return PyPSAService.get_network(), cfg
+
+
+def _solve(tid, monkeypatch, tmp_path):
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import run_simulation
+
+    n, cfg = _open(tid, monkeypatch, tmp_path)
     state: dict = {}
     status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
                                   queue.SimpleQueue(), state_update=lambda **k: state.update(k))
@@ -317,7 +324,10 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     # baseline or the solver changes, never loosen the tolerance.
     # REAL-RATE-1: sized at 4.9 % real; on the nominal basis 7 823 212 comes back exactly, and below 11 440 773.
     # Cell wear in the sizing: 6 485 704 before it.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(7_990_327.0, rel=0.01)
+    # E5-24: 7 990 327 before it, and below 11 667 705. The first investment of 77 899 331 is paid in 2029 money, a
+    # 1.02nd less (1 527 438), and 1 069 359 less of it is left in 2044, worth 387 584 at 7 %: both rise by 1 139 853.
+    # E5-23 leaves both: the hub buys no new battery.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(9_130_180.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -332,7 +342,7 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(11_667_705.0, rel=0.01)
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(12_807_558.0, rel=0.01)
 
 
 @pytest.mark.live_solve
@@ -383,7 +393,9 @@ def test_the_microgrid_case_compares_with_the_island_as_it_stands_today(reset_ba
     # 43,231,055 before it, 43,857,725 before the seamless event rows; 37,279,553
     # until the sizing paid for cell wear, 2026-12-22):
     # re-derive it if the plan or the solver changes, never loosen the tolerance.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(40_168_839.0, rel=0.01)
+    # E5-24: 40,168,839 before it. The first stage of 15,809,873 is paid in 2026 money, a 1.02nd less (309,998), and
+    # 143,062 less of it is left after 18 years, worth 42,328 at 7 %.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(40_436_509.0, rel=0.01)
 
 
 

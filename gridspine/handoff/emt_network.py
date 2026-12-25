@@ -19,7 +19,8 @@ A value an EMT study needs that the network does not hold (zero sequence of a
 line, a vector group, a P, Q or vm setpoint) is left empty and listed for
 ``to_be_supplied.csv``; it is never written as 0. A campus hour sets P and status
 only (``campus_flow.apply_hour`` puts 0 in every unit's Q, and a bank keeps the step 0
-it was built with), so with ``hour=True`` those cells are empty and listed too; a
+it was built with), so with ``hour=True`` those cells are empty and listed too, unless the
+study's reactive dispatch of the hour is on the network (``emt_pack``'s ``corrected``); a
 load's Q, from its power factor, stays. Tap columns are empty for a transformer
 without a tap changer, or with one the RAW does not apply (not "Ratio"). A table this export does not model
 (:data:`UNMODELLED`, a non-capacitor ``impedance``, a closed bus-bus switch with an
@@ -654,8 +655,7 @@ transformer switch takes out is still live there. Values are ohm and microsiemen
 element; a transformer's R and X are in ohm on its rated HV winding voltage (`vn_hv_kv`), and
 its tap is given only in the tap and WINDV columns; its magnetising data are `pfe_kw` and
 `i0_percent`. Its `sn_mva` and `pfe_kw` are for one of its `parallel` units, not the total.
-The dispatch hour holds P and status only: each unit's Q and each shunt's step is an empty
-cell, listed in `to_be_supplied.csv`, and is not 0; a load's Q comes from its power factor.
+{{hour}}
 Injections use pandapower signs (load P consumed positive,
 generation P produced positive) times `scaling`, as the RAW writes them; a shunt's Q is per step,
 absorbed positive, at its `vn_kv`. Harmonic filters are in `filters.csv`, not here. A
@@ -676,9 +676,17 @@ def tied_to(chain_stage) -> str:
     return TIED.format(stage=chain_stage.replace("_", " "))
 
 
-def readme_note(chain_stage=None) -> str:
-    """The network's README note, with what `tied_to` says."""
-    return README_NOTE.format(chain=tied_to(chain_stage))
+HOUR_ONLY = """The dispatch hour holds P and status only: each unit's Q and each shunt's step is an empty
+cell, listed in `to_be_supplied.csv`, and is not 0; a load's Q comes from its power factor."""
+HOUR_CORRECTED = """The hour is after the study's reactive correction: each unit's Q and each shunt's step is
+the one of the study's reactive check; a load's Q comes from its power factor."""
+
+
+def readme_note(chain_stage=None, corrected=False) -> str:
+    """The network's README note, with what `tied_to` says and whether the hour holds its reactive correction."""
+    return README_NOTE.format(
+        chain=tied_to(chain_stage), hour=HOUR_CORRECTED if corrected else HOUR_ONLY
+    )
 
 
 def builder_text() -> str:

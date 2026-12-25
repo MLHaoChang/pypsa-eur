@@ -280,7 +280,9 @@ def test_the_load_on_a_batterys_own_bus_counts_and_the_bus_is_known():
         ("brine", "heat", False),
     ],
 )
-def test_only_a_plan_that_reads_differently_is_out_of_date(bus, load, marked):
+def test_only_a_plan_that_reads_differently_is_out_of_date(
+    monkeypatch, bus, load, marked
+):
     n = _site(bus, load)
     assert reads_differently(n) is marked
     assert ("electric_by_bus" in solve_rules.touching(n, SolverConfig())) is marked
@@ -290,6 +292,8 @@ def test_only_a_plan_that_reads_differently_is_out_of_date(bus, load, marked):
         "mc_lole_h": 0.0,
         "sections": {"certification": {"payload": {"fleet_scope": alone}}},
     }
+    # Revision 10 would mark one without its network, as that may hold storage.
+    monkeypatch.setattr(E, "_proved", lambda rule, n: True)
     old = {"study": "eh_study", E.ENGINE_KEY: 4, "report": report}
     assert E.outdated(old, n) is marked
     # Without its network nobody can say that it has no battery (revision 7).
