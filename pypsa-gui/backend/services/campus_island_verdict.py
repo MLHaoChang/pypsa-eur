@@ -30,9 +30,10 @@ try:
     from gridspine.schema.island import SCENARIOS
     from gridspine.schema.refusal import load_yaml
     from gridspine.static import frequency as F
+    from gridspine.static import section_loss
     from gridspine.static.every_hour import judged_every_hour
 except ImportError:  # a build without gridspine: ``judge`` answers 503
-    cs = F = judged_every_hour = load_yaml = None
+    cs = F = judged_every_hour = load_yaml = section_loss = None
     SCENARIOS = ()
 
 #: The events in the words of the panel (``CampusIslandCutsSection``).
@@ -43,6 +44,7 @@ EVENT_WORDS = {
     "E4": "start from a dead bus (E4)",
     "E5": "PV loss (E5)",
     "E6": "planned islanding (E6)",
+    "E7": "loss of a board section (E7)",
 }
 #: The events that need the island load flow at their hour.
 FLOW_EVENTS = ("E2", "E3", "E5")
@@ -277,7 +279,21 @@ def _stopped_early(events, blocks) -> dict:
     )
 
 
-def _not_covered(scenarios, hours, events, planned, losses) -> list[str]:
+def _sections(run, summary, gaps) -> tuple:
+    """The sections of the design's boards in two that the run judged; one it did not judge as the design is now is a
+    gap."""
+    try:
+        sections = cs.board_sections(run)
+    except (OSError, ValueError):
+        gaps.append("the list of the board's sections cannot be read")
+        return ()
+    if why := section_loss.why_not_judged(summary, sections):
+        gaps.append(why)
+        return ()
+    return sections
+
+
+def _not_covered(scenarios, hours, events, planned, losses, sections=()) -> list[str]:
     """What the run should have checked at ``hours``, all of the plan, and has no row for."""
     from services.adequacy.grid_readiness import SCENARIO_WORDS
 
@@ -303,6 +319,16 @@ def _not_covered(scenarios, hours, events, planned, losses) -> list[str]:
     }
     if left:
         gaps.append(f"{EVENT_WORDS['E1']} has no result {_at(left)}")
+    for s in sections:
+        left = hours - {
+            _hour(r)
+            for r in events
+            if r["event"] == section_loss.EVENT and r["unit"] == s.section
+        }
+        if left:
+            gaps.append(
+                f"the loss of board section “{s.section}” has no result {_at(left)}"
+            )
     return gaps
 
 
@@ -457,6 +483,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
     for row in events:
         hour, event = _hour(row), row["event"]
         words = EVENT_WORDS.get(event, event)
+        if event == section_loss.EVENT:
+            words = f"loss of board section “{row['unit']}” (E7)"
         note = F.told_beside(row["note"]) if isinstance(row["note"], str) else ""
         if note and F.passed(row["ok"]):
             _add(beyond if F.leaves_open(note) else beside, (words, note), hour)
@@ -475,7 +503,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 )
         elif row["binding"] == F.TIE_OPEN_NA and not F.failed(row["ok"]):
             tie_open.add(hour)
-        elif row["binding"] == F.NO_CRITICAL_LOAD:
+        elif row["binding"] in (F.NO_CRITICAL_LOAD, *section_loss.NOT_APPLICABLE):
             continue
         elif str(row["binding"]).startswith(F.NOT_CHECKED):
             why = str(row["binding"]).removeprefix(f"{F.NOT_CHECKED}: ")
@@ -489,7 +517,10 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 hour,
                 row["ok"],
                 words,
-                cut=key in can_fix and (*key, event) not in infeasible,
+                # no cut says on which section the new unit would stand
+                cut=event != section_loss.EVENT
+                and key in can_fix
+                and (*key, event) not in infeasible,
                 why=_two_values(row),
             )
 
@@ -590,9 +621,10 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 else:
                     _add(as_island, because, hour)
 
+    sections = _sections(run, summary, gaps) if not unreadable else ()
     if not unreadable:
         gaps += _not_covered(
-            scenarios, {_hour(r) for r in pcc}, events, planned, losses
+            scenarios, {_hour(r) for r in pcc}, events, planned, losses, sections
         )
         # A requirement with two values is said by the results held to it, and
         # matters to no other; a scenario only one of the two files has, by none.

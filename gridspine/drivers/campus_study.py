@@ -368,6 +368,8 @@ FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_rule
                      "not_viable_hours", "keep_running")
 #: One more, only in a run where a requirement has two values (``island_frequency_campus``' ``differences``).
 FREQ_TWO_VALUES_KEYS = ("not_judged",)
+#: And one only in a run whose design has a board in two sections (``section_loss.judged``).
+FREQ_SECTIONS_KEYS = ("sections",)
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
 METHODS = ("least_cost", "milp")
@@ -459,8 +461,13 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     _write_text_atomic(run_dir / LOAD_DEMANDS_CSV, demand_table(campus, stated_demands(n)).to_csv(index=False))
     # The island tables (plan I3a) belong to the solve the run was prepared
     # from; whoever writes them does so after this, so an earlier run's go.
-    from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_RESERVE_JSON, ISLAND_UNIT_HOURLY_CSV
-    for name in (ISLAND_UNIT_HOURLY_CSV, ISLAND_HOURLY_CSV, ISLAND_RESERVE_JSON):
+    from gridspine.schema.island import (
+        BOARD_SECTIONS_JSON,
+        ISLAND_HOURLY_CSV,
+        ISLAND_RESERVE_JSON,
+        ISLAND_UNIT_HOURLY_CSV,
+    )
+    for name in (ISLAND_UNIT_HOURLY_CSV, ISLAND_HOURLY_CSV, ISLAND_RESERVE_JSON, BOARD_SECTIONS_JSON):
         (run_dir / name).unlink(missing_ok=True)
     return {"periods": periods, "units": manifest["units"], "hours_per_period": manifest["hours_per_period"]}
 
@@ -699,6 +706,22 @@ def _plan_reserve(run_dir: Path, periods) -> dict | None:
                             "the run again") from exc
 
 
+def board_sections(run_dir) -> tuple:
+    """The sections of the run's boards in two (``BOARD_SECTIONS_JSON``,
+    ``section_loss.read_sections``); none without the file. One that cannot
+    be read is refused: a site with one board would be taken for it."""
+    from gridspine.schema.island import BOARD_SECTIONS_JSON
+    from gridspine.static import section_loss
+
+    path = Path(run_dir) / BOARD_SECTIONS_JSON
+    if not path.is_file():
+        return ()
+    try:
+        return section_loss.read_sections(json.loads(path.read_text()))
+    except (ValueError, RecursionError) as exc:                  # a ContractError is a ValueError
+        raise ContractError(f"{BOARD_SECTIONS_JSON} of the run cannot be read ({exc}); prepare the run again") from exc
+
+
 #: The longest reason for the reserve's time that a run keeps ("genset <name>").
 RESERVE_FOR_CHARS = 200
 
@@ -853,7 +876,7 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
     summary names them (``not_judged``, only then; the hours it leaves open
     are in ``not_judged_hours``). Returns the summary it writes."""
     from gridspine.static import frequency as F
-    from gridspine.static import parallel
+    from gridspine.static import parallel, section_loss
     from gridspine.static.governor import frequency_notes
 
     run_dir = Path(run_dir)
@@ -873,11 +896,12 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
     scenarios = campus.island["requirements"]["scenarios"]
     f0 = float(campus.net.f_hz)
     unclear = F.two_values(differences or {})
+    sections = board_sections(run_dir)
 
     def check(hours, reruns, progress=None):
         return F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
                                         should_stop=should_stop, tie_open=tie_open, rerun_hours=reruns, progress=progress,
-                                        unclear=unclear, island_hourly=hourly_island)
+                                        unclear=unclear, island_hourly=hourly_island, sections=sections)
 
     counted = [0, 0]
 
@@ -944,6 +968,8 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None,
     one_sided = F.scenarios_on_one_side(differences or {})
     if unclear or one_sided:
         summary["not_judged"] = [*(str(t) for t in unclear.values()), *one_sided]
+    if sections:
+        summary["sections"] = section_loss.judged(sections, study.events, plan)
     _write_text_atomic(run_dir / FREQ_SUMMARY_JSON, json.dumps(summary, indent=2))
     return summary
 

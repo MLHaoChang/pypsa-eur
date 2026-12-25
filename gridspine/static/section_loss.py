@@ -83,7 +83,11 @@ class Section:
 
 
 def _names(where, value) -> frozenset[str]:
-    names = None if isinstance(value, (str, Mapping)) or not isinstance(value, Iterable) else list(value)
+    names = (
+        None
+        if isinstance(value, (str, Mapping)) or not isinstance(value, Iterable)
+        else list(value)
+    )
     if names is None or not all(isinstance(x, str) and x for x in names):
         raise ContractError(f"{where} must be a list of names")
     return frozenset(names)
@@ -118,22 +122,37 @@ def read_sections(value) -> tuple[Section, ...]:
         if not isinstance(item, Mapping):
             raise ContractError(f"{where} must be a mapping")
         if unknown := set(item) - {f.name for f in dataclasses.fields(Section)}:
-            raise ContractError(f"{where} has fields that are not known: {quoted(sorted(map(str, unknown)))}")
+            raise ContractError(
+                f"{where} has fields that are not known: {quoted(sorted(map(str, unknown)))}"
+            )
         for field in ("section", "board"):
             if not (isinstance(item.get(field), str) and item[field]):
                 raise ContractError(f"{where} needs {field}, a name")
         feed = item.get("second_feed") or {}
         if isinstance(feed, Mapping):
-            feed = {str(x): _changeover(f"{where}.second_feed.{x}", v) for x, v in feed.items()}
+            feed = {
+                str(x): _changeover(f"{where}.second_feed.{x}", v)
+                for x, v in feed.items()
+            }
         else:
-            feed = dict.fromkeys(sorted(_names(f"{where}.second_feed", feed)), Changeover())
+            feed = dict.fromkeys(
+                sorted(_names(f"{where}.second_feed", feed)), Changeover()
+            )
         lost = _names(f"{where}.lost", item.get("lost", ()))
         if both := lost & set(feed):
-            raise ContractError(f"{where} names {quoted(sorted(both))} as lost and as fed from both sections")
+            raise ContractError(
+                f"{where} names {quoted(sorted(both))} as lost and as fed from both sections"
+            )
         out.append(
-            Section(item["section"], item["board"], lost, feed, _names(f"{where}.apart", item.get("apart") or ()))
+            Section(
+                item["section"],
+                item["board"],
+                lost,
+                feed,
+                _names(f"{where}.apart", item.get("apart") or ()),
+            )
         )
-    if len({(s.board, s.section) for s in out}) != len(out):
+    if len({s.section for s in out}) != len(out):
         raise ContractError("a board section is given twice")
     return tuple(out)
 
@@ -175,13 +194,23 @@ def on_site(campus, section: Section) -> Site:
         return Site(section, f"the campus file does not have {quoted(sorted(unknown))}")
     if section.board not in bus:
         return Site(section, f"the campus file has no bus “{section.board}”")
-    if other := [x for x in section.second_feed if x not in units.index or units.at[x, "kind"] != "load"]:
-        return Site(section, f"{quoted(sorted(other))} is fed from both sections but is no load")
+    if other := [
+        x
+        for x in section.second_feed
+        if x not in units.index or units.at[x, "kind"] != "load"
+    ]:
+        return Site(
+            section, f"{quoted(sorted(other))} is fed from both sections but is no load"
+        )
     joined, todo = {bus[section.board]}, True
     while todo:
         todo = False
         for name, ends in branches:
-            if name not in section.lost and joined & set(ends) and not set(ends) <= joined:
+            if (
+                name not in section.lost
+                and joined & set(ends)
+                and not set(ends) <= joined
+            ):
                 joined |= set(ends)
                 todo = True
     grid = bool(joined & set(net.ext_grid["bus"]))
@@ -191,17 +220,23 @@ def on_site(campus, section: Section) -> Site:
         if x not in named and bus[str(units.at[x, "bus"])] not in joined
     ]
     if cut:
-        return Site(section, f"{quoted(sorted(cut))} has no way to the section left, but is not named as lost")
+        return Site(
+            section,
+            f"{quoted(sorted(cut))} has no way to the section left, but is not named as lost",
+        )
 
     def machine(x):
-        size = (campus.island["units"].get(x) or {"values": {}})["values"].get("unit_mw", math.nan)
+        size = (campus.island["units"].get(x) or {"values": {}})["values"].get(
+            "unit_mw", math.nan
+        )
         return float(size), float(units.at[x, "p_mw"])
 
     gensets = [str(x) for x in units.index if units.at[x, "kind"] == "genset"]
     several = [
         x
         for x in gensets
-        if units.at[x, "bus"] == section.board and machine(x)[0] < machine(x)[1] * (1.0 - 1e-9)
+        if units.at[x, "bus"] == section.board
+        and machine(x)[0] < machine(x)[1] * (1.0 - 1e-9)
     ]
     whole = [x for x in gensets if x in section.lost and math.isnan(machine(x)[0])]
     return Site(section, grid=grid, several=tuple(several), whole=tuple(whole))
@@ -212,9 +247,7 @@ def _moved(campus, units, site: Site, p):
     not known."""
     s = site.section
     behind = {
-        x: b["it_load"]
-        for x, b in campus.island["units"].items()
-        if b["kind"] == "ups"
+        x: b["it_load"] for x, b in campus.island["units"].items() if b["kind"] == "ups"
     }
     for load in sorted({x for u in s.lost & set(behind) for x in behind[u]} - s.lost):
         if any(load in behind[u] for u in set(behind) - s.lost):
@@ -225,7 +258,10 @@ def _moved(campus, units, site: Site, p):
         if change.ups not in set(behind) - s.lost:
             return units, f"it is not stated which UPS then carries “{load}”"
         if change.after_s > 0.0:
-            return units, f"“{load}” changes to another UPS only after {change.after_s:g} s"
+            return (
+                units,
+                f"“{load}” changes to another UPS only after {change.after_s:g} s",
+            )
         units = [
             dataclasses.replace(u, ups={**u.ups, "it_mw": u.ups["it_mw"] - p[load]})
             if u.name == change.ups
@@ -235,7 +271,9 @@ def _moved(campus, units, site: Site, p):
     return units, ""
 
 
-def section_rows(c, key, campus, rows, start, p, dp_grid, i4, tie_open, scenario) -> list:
+def section_rows(
+    c, key, campus, rows, start, p, dp_grid, i4, tie_open, scenario
+) -> list:
     """
     E7 of one hour, one row (``frequency.EVENT_COLUMNS``) per section.
 
@@ -247,32 +285,70 @@ def section_rows(c, key, campus, rows, start, p, dp_grid, i4, tie_open, scenario
 
     out = []
     there = F.built(rows)
-    loads = [x for x in campus.units.index if campus.units.at[x, "kind"] == "load" and x in there]
+    loads = [
+        x
+        for x in campus.units.index
+        if campus.units.at[x, "kind"] == "load" and x in there
+    ]
     for site in c["sections"]:
         s = site.section
 
         def not_run(why, na=False, s=s):
-            return F._not_applicable(key, EVENT, F.EVENT_COLUMNS, why if na else f"{F.NOT_CHECKED}: {why}", unit=s.section)
+            return F._not_applicable(
+                key,
+                EVENT,
+                F.EVENT_COLUMNS,
+                why if na else f"{F.NOT_CHECKED}: {why}",
+                unit=s.section,
+            )
 
         left = [p[x] for x in loads if x not in s.lost]
         if site.why:
             out.append(not_run(site.why))
         elif site.grid and not tie_open:
             out.append(not_run(GRID_HOLDS, na=True))
-        elif any(math.isnan(p[x]) for x in there if campus.units.at[x, "kind"] != "ups"):
+        elif any(
+            math.isnan(p[x]) for x in there if campus.units.at[x, "kind"] != "ups"
+        ):
             out.append(not_run("the power of a unit or load in this hour is not known"))
         elif not -sum(left) > 1e-9:
             out.append(not_run(NO_LOAD, na=True))
         elif site.several:
-            out.append(not_run(f"{quoted(site.several)} stands for several machines in one row, and it is not stated on "
-                               "which section each stands"))
+            out.append(
+                not_run(
+                    f"{quoted(site.several)} stands for several machines in one row, and it is not stated on "
+                    "which section each stands"
+                )
+            )
         elif scenario != "seamless":
-            out.append(not_run("the start of only the other section's gensets from a dead bus is not calculated"
-                               if scenario == "ups_bridged" else "the site is not set to go over to island operation without a break"))
+            out.append(
+                not_run(
+                    "the start of only the other section's gensets from a dead bus is not calculated"
+                    if scenario == "ups_bridged"
+                    else "the site is not set to go over to island operation without a break"
+                )
+            )
         elif tie_open and not i4.viable:
-            out.append(not_run("", s=s) | {"ok": False, "binding": f"{F.NOT_VIABLE}: {i4.reason}"})
+            out.append(
+                not_run("", s=s)
+                | {"ok": False, "binding": f"{F.NOT_VIABLE}: {i4.reason}"}
+            )
         else:
-            out.append(_run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run))
+            out.append(
+                _run(
+                    c,
+                    key,
+                    campus,
+                    start,
+                    site,
+                    p,
+                    there,
+                    dp_grid,
+                    i4,
+                    tie_open,
+                    not_run,
+                )
+            )
     return out
 
 
@@ -280,12 +356,21 @@ def _run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run):
     from gridspine.static import frequency as F
 
     s, f0 = site.section, c["f0"]
-    us, why = _moved(campus, [u for u in start if u.name.removesuffix(F.STANDING) not in s.lost], site, p)
+    us, why = _moved(
+        campus,
+        [u for u in start if u.name.removesuffix(F.STANDING) not in s.lost],
+        site,
+        p,
+    )
     if why:
         return not_run(why)
     dp = dp_grid + sum(p[x] for x in s.lost & there)
     # a load that changes over is away until then
-    away = [(x.after_s, p[load]) for load, x in s.second_feed.items() if x.after_s > 0.0 and load in there]
+    away = [
+        (x.after_s, p[load])
+        for load, x in s.second_feed.items()
+        if x.after_s > 0.0 and load in there
+    ]
     limits, eq, kw = c["limits"], F.equipment(campus, f0, without=s.lost), dict(c["kw"])
     kw["floor"] = F.trip_floor(limits, eq, f0)
     if not tie_open:
@@ -294,16 +379,99 @@ def _run(c, key, campus, start, site, p, there, dp_grid, i4, tie_open, not_run):
     def event(t):
         return dp + sum(mw for after, mw in away if t < after)
 
-    trace = F.settled_run(us, lambda t, h: F.simulate(us, event, islanding=not tie_open, **{**kw, "t_end": t, "dt": h}),
-                          max([kw["t_end"], *(after + kw["t_end"] for after, _ in away)]), kw["dt"])
-    row = F._event_row(key, EVENT, dp, trace, limits, c["req"]["values"]["rocof_window_ms"], eq, f0, unit=s.section,
-                       dp_source=None if tie_open else "I4 ΔP_AC" if i4.viable else "lossless import")
+    trace = F.settled_run(
+        us,
+        lambda t, h: F.simulate(
+            us, event, islanding=not tie_open, **{**kw, "t_end": t, "dt": h}
+        ),
+        max([kw["t_end"], *(after + kw["t_end"] for after, _ in away)]),
+        kw["dt"],
+    )
+    row = F._event_row(
+        key,
+        EVENT,
+        dp,
+        trace,
+        limits,
+        c["req"]["values"]["rocof_window_ms"],
+        eq,
+        f0,
+        unit=s.section,
+        dp_source=None if tie_open else "I4 ΔP_AC" if i4.viable else "lossless import",
+    )
     for u in us:
-        if u.model == "ups" and any(x.ups == u.name for x in s.second_feed.values()) and F.overloaded(u.ups["it_mw"], u.p_n):
+        if (
+            u.model == "ups"
+            and any(x.ups == u.name for x in s.second_feed.values())
+            and F.overloaded(u.ups["it_mw"], u.p_n)
+        ):
             small = f"UPS {u.name}: rated {u.p_n:.4g} MW, below its IT load of {u.ups['it_mw']:.4g} MW"
             if small not in (row["binding"] or ""):
-                row |= {"ok": False, "binding": "; ".join(filter(None, [row["binding"] if F.failed(row["ok"]) else "", small]))}
+                row |= {
+                    "ok": False,
+                    "binding": "; ".join(
+                        filter(
+                            None, [row["binding"] if F.failed(row["ok"]) else "", small]
+                        )
+                    ),
+                }
     if site.whole:
         one = f"{quoted(site.whole)} counted as one machine, because no unit size is stated"
         row["note"] = "; ".join(filter(None, [row["note"], one]))
     return row
+
+
+def judged(sections, events, plan) -> dict:
+    """What the frequency summary keeps of E7: its rule, the ``sections`` it was run for, the hours of ``plan`` in
+    which every section has a result or no event, the hours due, what fails or is open per section, and ``BESIDE``."""
+    from gridspine.static import frequency as F
+
+    names = {s.section for s in sections}
+    rows = events[events["event"] == EVENT]
+    done: dict = {}
+    fails: dict = {}
+    open_: dict = {}
+    for r in rows.to_dict("records"):
+        hour = int(r["period"]), int(r["hour"])
+        if F.failed(r["ok"]):
+            fails.setdefault(r["unit"], set()).add(hour)
+        elif not F.passed(r["ok"]) and r["binding"] not in NOT_APPLICABLE:
+            open_.setdefault(r["unit"], {}).setdefault(
+                str(r["binding"]).removeprefix(f"{F.NOT_CHECKED}: "), set()
+            ).add(hour)
+            continue
+        done.setdefault(hour, set()).add(r["unit"])
+    left_open = {h for by in open_.values() for hours in by.values() for h in hours}
+    return {
+        "rule": SECTION_RULE,
+        "list": [s.record() for s in sections],
+        "hours_judged": sum(
+            1 for h in plan if done.get(h) == names and h not in left_open
+        ),
+        "hours_total": len(plan),
+        "failing_hours": {
+            x: [list(h) for h in sorted(hours)] for x, hours in sorted(fails.items())
+        },
+        "not_checked": {
+            x: {why: len(hours) for why, hours in by.items()}
+            for x, by in sorted(open_.items())
+        },
+        "beside": list(BESIDE),
+    }
+
+
+def why_not_judged(summary: Mapping, sections) -> str:
+    """Why a frequency ``summary`` says nothing of the loss of ``sections``, the design's own now; "" where it does, or
+    where the design has no board in two."""
+    block = summary.get("sections")
+    if not sections and block is None:
+        return ""
+    if not sections:
+        return "the design no longer has a board in two sections"
+    if block is None:
+        return "the loss of a board section is not checked in this run"
+    if not isinstance(block, Mapping) or block.get("rule") != SECTION_RULE:
+        return "an app update changed how the loss of a board section is checked after this run"
+    if block.get("list") != [s.record() for s in sections]:
+        return "the board's sections changed after this run"
+    return ""

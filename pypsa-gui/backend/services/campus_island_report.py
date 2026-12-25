@@ -359,11 +359,32 @@ KEEP_NONE_TEXT = "keeping a single genset running is not enough, whatever the nu
 KEEP_NOTE = "Only this check was run again with these units."
 
 
+def _sections_text(block) -> str:
+    """The loss of each section of a board in two: where it fails, what is not checked, and what no result covers."""
+    from gridspine.schema.campus import quoted
+    from gridspine.static.section_loss import SECTION_RULE
+
+    if block["rule"] != SECTION_RULE:
+        return OLD_RULE_TEXT
+    said = [f"{block['hours_judged']} of {block['hours_total']} hours judged."]
+    for item in block["list"]:
+        name = item["section"]
+        fails, open_ = block["failing_hours"].get(name, []), block["not_checked"].get(name, {})
+        parts = [f"fails in {len(fails)} hour{'' if len(fails) == 1 else 's'} ({_hours_text(fails)})"] if fails else []
+        parts += [f"not checked in {n} hour{'' if n == 1 else 's'}: {why}" for why, n in open_.items()]
+        apart = quoted(item["apart"]) if item["apart"] else ""
+        said.append(f"Loss of section “{name}”: {'; '.join(parts) or 'no failure'}.")
+        if apart:
+            said.append(f"{apart} would then run on a source of its own, which is not checked.")
+    return " ".join([*said, *map(str, block["beside"])])
+
+
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
 _SUMMARY_TEXT = {
     "frequency": {"running_rule": _rule_text, "event_rule": _event_rule_text, "hours_rule": _hours_rule_text,
                   "not_judged_hours": _not_judged_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text,
-                  "plan_reserve": _plan_reserve_text, "reserve_short": _reserve_short_text, "after_the_battery": _entries},
+                  "plan_reserve": _plan_reserve_text, "reserve_short": _reserve_short_text, "after_the_battery": _entries,
+                  "sections": _sections_text},
     "static": {"running_rule": _static_rule_text},
 }
 
@@ -533,7 +554,7 @@ def _freq_tables(run_dir, missing) -> list:
         summary = {}
     model = summary.get("label") or F.LABEL
     tables = [_summary_table("freq_summary", "Island frequency: what fails", summary,
-                             (*cs.FREQ_SUMMARY_KEYS, *cs.FREQ_TWO_VALUES_KEYS), "frequency")]
+                             (*cs.FREQ_SUMMARY_KEYS, *cs.FREQ_TWO_VALUES_KEYS, *cs.FREQ_SECTIONS_KEYS), "frequency")]
     keep = summary.get("keep_running")
     if any(isinstance(e, list) and len(e) > 2 and e[2] is not None for e in (keep if isinstance(keep, list) else ())):
         tables[0]["note"] = KEEP_NOTE
