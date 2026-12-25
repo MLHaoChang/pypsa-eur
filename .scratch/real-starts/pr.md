@@ -54,6 +54,9 @@ Measured on four cores. On the concentrator the finer gap costs an hour and find
 
 ## Evidence
 
+- **Before:** the ammonia plan runs its synthesis below the minimum load in some hours and costs 124.5 million EUR.
+  **After:** it runs at or above its minimum load or not at all, and costs 126.6 million EUR. `test_a_unit_below_its_minimum_stays_off_and_the_relaxed_method_is_a_setting` shows both on a small site.
+- Pre-push check passes on 37a6d666 (two long backend steps were cut at 10 minutes without a failure).
 - Wide backend run before the last merge of master: 14,076 passed, 2 failed. One listed the allowed settings and names the new one now. The other, `test_a_failing_fork_leaves_the_others_records`, read "stopped" for "failed" once; its file passes twice alone and this branch does not touch that code.
 - All frontend tests: 13,992 passed.
 - Browser journeys of ammonia (119 s) and the concentrator (167 s) pass **with the switch off**: with real starts a study does not fit their 300 s. `test_energy_hub_templates_e2e.py` asks for the old method on these two sites for the same reason. The default is covered by `test_real_starts_plan.py`, the ammonia template test and the runs above.
