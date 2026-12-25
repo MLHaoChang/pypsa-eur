@@ -3,7 +3,7 @@
 
 # 61 CCGT and SCGT candidates missing from the investment case's asset owners
 
-Status: needs-triage
+Status: done (#3433)
 Review: GK B
 Size: S
 Source: follow-up from issue 03 (fuel-cell candidate), pre-existing on master 95c83b2d
