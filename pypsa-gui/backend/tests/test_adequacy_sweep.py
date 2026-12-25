@@ -158,6 +158,91 @@ def test_class_b_contingencies_select_occurrence_bearing_links_only():
     assert cons[0]["meta"]["q"] == pytest.approx(LINK_Q)
 
 
+def _two_ties(n):
+    """`_network` with its tie split in two: half fixed, half sized by the solve."""
+    n.links.at["tie", "p_nom"] = LOAD_MW / 2
+    n.add("Link", "tie2", bus0="bus_gen", bus1="bus_load", p_nom_extendable=True, p_nom_max=LOAD_MW / 2,
+          capital_cost=1.0)
+    for col in ("outage_rate_value", "outage_rate_basis", "mttr_hours"):
+        n.links.at["tie2", col] = n.links.at["tie", col]
+    return n
+
+
+@pytest.mark.live_solve
+def test_a_link_the_solve_sized_gets_the_same_row_as_one_typed_in():
+    """E4-17: it was dropped without a word, as its typed size is 0 MW."""
+    from services.solver_service import run_simulation
+
+    n = _two_ties(_network())
+    PyPSAService.set_network(n)
+    assert S.class_b_unsized(n) == [{"name": "tie2", "code": S.SIZE_NOT_KNOWN,
+                                     "reason": "the size is not known yet"}]
+    assert run_simulation(_cfg(), n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(),
+                          state_update=lambda **k: None)[0] == "ok"
+    assert float(n.links.at["tie2", "p_nom_opt"]) == pytest.approx(LOAD_MW / 2)
+    rows, facts = S.run_class_b_sweep(n, PyPSAService.get_lock(), _cfg(), restore_base=False)
+    assert "unsized" not in facts
+    got = {r["meta"]["name"]: r["delta_eue_mwh"] for r in rows}
+    assert set(got) == {"tie", "tie2"}
+    assert got["tie2"] == pytest.approx(got["tie"], rel=1e-4) and got["tie"] > 0
+
+
+def test_a_stop_ends_the_lost_production_between_two_outages(monkeypatch):
+    """Each outage can take a minute (E4-16), so a stop must not wait for them all."""
+    from services.adequacy import process_loss
+    from services.solver import process_uc
+
+    stop = threading.Event()
+    monkeypatch.setattr(process_uc, "process_mask", lambda links: links.index == "tie")
+    monkeypatch.setattr(process_loss, "expected_outage_loss",
+                        lambda _n, name, _mttr, _q: {"name": name, **(stop.set() or {})})  # fmt: skip
+    outages = [{"id": x, "meta": {"name": x, "mttr_hours": 1.0, "q": 0.1}} for x in ("a", "b")]
+    assert set(S._process_losses(_network(), outages)) == {"a", "b"}
+    stop.clear()
+    assert set(S._process_losses(_network(), outages, stop)) == {"a"}
+
+
+def test_a_link_with_no_size_is_named_with_its_reason():
+    n = _two_ties(_network())
+    n.add("Link", "empty", bus0="bus_gen", bus1="bus_load", p_nom=0.0)
+    n.add("Link", "no_data", bus0="bus_gen", bus1="bus_load", p_nom=0.0)
+    for col in ("outage_rate_value", "outage_rate_basis", "mttr_hours"):
+        n.links.at["empty", col] = n.links.at["tie", col]
+    codes = lambda: {e["name"]: e["code"] for e in S.class_b_unsized(n)}  # noqa: E731
+    assert codes() == {"tie2": S.SIZE_NOT_KNOWN, "empty": S.NO_CAPACITY}
+    # Solved, saved and opened again: the file drops the columns that are 0 throughout.
+    n.generators_t.p = pd.DataFrame(50.0, index=n.snapshots, columns=["big_cheap"])
+    n.links_t.p0 = pd.DataFrame(50.0, index=n.snapshots, columns=["tie"])
+    n.links.at["tie2", "p_nom_opt"] = 1e-6       # what a frozen solve may leave on it
+    assert codes() == {"tie2": S.NOT_BUILT, "empty": S.NO_CAPACITY}
+    assert [c["meta"]["name"] for c in S.class_b_contingencies(n)] == ["tie"]
+    assert S.unsized_text(S.class_b_unsized(n)) == (
+        "Nothing to test, because the last solve did not build it: “tie2”. "
+        "Nothing to test, because the capacity is 0 MW: “empty”")
+    many = [{"name": f"c{i}", "code": S.SIZE_NOT_KNOWN} for i in range(7)]
+    assert S.unsized_text(many) == (
+        "Not tested, because the size is not known yet: “c0”, “c1”, “c2”, “c3”, “c4” and 2 more. "
+        "Solve the plan, then run this again")
+    assert "did not build them: “c0”, “c1”" in S.unsized_text(
+        [{**e, "code": S.NOT_BUILT} for e in many])
+    # With a basis no study reads as well: named for its size, never nowhere.
+    n.links.at["empty", "outage_rate_basis"] = "EAF"
+    assert codes()["empty"] == S.NO_CAPACITY and S.class_b_scan(n)[1] == []
+    n.links.at["tie2", "p_nom_opt"] = 40.0
+    assert codes() == {"empty": S.NO_CAPACITY}
+    assert [c["meta"]["name"] for c in S.class_b_contingencies(n)] == ["tie", "tie2"]
+
+
+def test_more_links_than_the_ranking_takes_are_refused_with_both_numbers():
+    n = _network()
+    for i in range(S.MAX_CLASS_B_LINKS):
+        n.add("Link", f"t{i}", bus0="bus_gen", bus1="bus_load", p_nom=1.0)
+        for col in ("outage_rate_value", "outage_rate_basis", "mttr_hours"):
+            n.links.at[f"t{i}", col] = n.links.at["tie", col]
+    with pytest.raises(S.SweepBudgetError, match="21 links have outage data, and this ranking takes at most 20"):
+        S.class_b_scan(n)
+
+
 def test_class_b_rows_price_outages_first_order():
     """criticality €/yr = q × ΔEUE_full × VoLL / horizon_years (the whole-
     horizon hold integrates over event timing; LC-30 scales the horizon to a

@@ -287,6 +287,7 @@ it('says a stopped sweep is stopped, and says it only then', async () => {
   renderTab()
   await screen.findByText('g1')
   expect(screen.queryByTestId('sweep-aborted')).toBeNull()
+  expect(screen.queryByTestId(/^sweep-unsized/)).toBeNull()
   cleanup()
 
   vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
@@ -295,6 +296,35 @@ it('says a stopped sweep is stopped, and says it only then', async () => {
   const note = (await screen.findByTestId('sweep-aborted')).textContent ?? ''
   expect(note).toMatch(/stopped/i)
   expect(note).toMatch(/absent, not harmless/i)
+})
+
+// E4-17: a link with outage data and no size used to be missing from the table without a word.
+it('names the links the sweep did not test, with the reason', async () => {
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+    per_mode: [COMPUTED], sweep_status: 'done', sweep_error: null,
+    sweep_unsized: [{ name: 'cable 2', code: 'no_capacity', reason: 'the capacity is 0 MW' },
+      { name: 'cable 3', code: 'size_not_known', reason: 'the size is not known yet' }] })
+  renderTab()
+  const open = await screen.findByTestId('sweep-unsized-size_not_known')
+  expect(open.textContent)
+    .toBe('Not tested, because the size is not known yet: “cable 3”. Solve the plan, then run this again.')
+  expect(open.className).toContain('text-warn')
+  const done = screen.getByTestId('sweep-unsized-no_capacity')
+  expect(done.textContent).toBe('Nothing to test, because the capacity is 0 MW: “cable 2”.')
+  expect(done.className).not.toContain('text-warn')
+  cleanup()
+
+  // Folds after five (UX #1332).
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+    per_mode: [COMPUTED], sweep_status: 'done', sweep_error: null,
+    sweep_unsized: Array.from({ length: 7 }, (_, i) => (
+      { name: `c${i}`, code: 'not_built', reason: 'the last solve did not build it' })) })
+  renderTab()
+  const list = await screen.findByTestId('sweep-unsized-not_built')
+  expect(list.textContent).toBe('Nothing to test, because the last solve did not build them: '
+    + '“c0”, “c1”, “c2”, “c3”, “c4” and 2 more.Show all')
+  fireEvent.click(screen.getByText('Show all'))
+  expect(list.textContent).toContain('“c6”.')
 })
 
 // template-e2e 59 (GK A (53) @15a43dfb ask 1): the sweep runs on a private

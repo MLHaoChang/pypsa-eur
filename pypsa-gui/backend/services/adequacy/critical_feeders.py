@@ -347,6 +347,9 @@ def critical_feeders(
     relevant = {lk for lk, hit in on_path.items() if hit}
     cut = set(usable) | relevant | empty
     rows: list[dict] = []
+    demand = n.get_switchable_as_dense("Load", "p_set").abs().max()
+    on = n.loads["active"].astype(bool) & (demand.reindex(n.loads.index) > 0)
+    loaded = {str(b) for b in n.loads.bus[on]}
     feeder_mw: dict = {}
     comp, groups = comps(cut)
     fed = {i for i, g in groups.items() if g & supplied}
@@ -510,6 +513,7 @@ def critical_feeders(
                     # A feeder whose far side is never supplied: always out.
                     # Only when so, so every other row is as it was (GK A B1).
                     **({"dead": True} if lk in dead else {}),
+                    **({} if g & loaded else {"no_load": True}),
                     **({"too_many": True} if too_many else {}),
                     **(
                         {"fails_with": tagged}
@@ -1352,6 +1356,51 @@ def certification_note(rows: list[dict]) -> str | None:
     if not sampled and parts:
         parts = ["; ".join(parts)]
     return "Must-stay-on feeders: " + ". ".join(parts + said) + "."
+
+
+def left_out_feeders(rows: list[dict], pockets: list[Pocket], inputs) -> list[dict]:
+    """What a view of the fleet alone leaves out, one entry per pocket with load:
+    ``{feeders, buses, h_per_year, known}``. Pass the pockets after
+    ``mc_pocket_specs``. ``known``: ``exact`` (nothing of its own to run on),
+    ``at_most`` (its own units are not credited) or ``no`` (a chain, or a feeder
+    without outage data), then without hours."""
+    years = float(getattr(inputs, "nyears", 0.0) or 0.0)
+    w = np.asarray(inputs.weights, dtype=float)
+    out = []
+    for p in pockets:
+        hours, _ = pocket_terms([p], w)
+        if not (p.load > 0).any() or (hours == 0.0 and not (p.bound or p.no_data)):
+            continue
+        known = (
+            "no"
+            if p.no_data or years <= 0
+            else "at_most"
+            if p.bound or p.sampled
+            else "exact"
+        )
+        out.append(
+            {
+                "feeders": sorted({*p.feeders, *p.no_data}),
+                "buses": list(p.buses),
+                "h_per_year": None if known == "no" else hours / years,
+                "known": known,
+            }
+        )
+    chained = {
+        tuple(r["pocket_buses"]): r
+        for r in rows
+        if r.get("chained") and not r.get("no_load")
+    }
+    out += [
+        {
+            "feeders": sorted({*r["feeders"], *r["no_data_feeders"]}),
+            "buses": list(r["buses"]),
+            "h_per_year": None,
+            "known": "no",
+        }
+        for r in chained.values()
+    ]
+    return out
 
 
 def loop_note(rows: list[dict]) -> str | None:

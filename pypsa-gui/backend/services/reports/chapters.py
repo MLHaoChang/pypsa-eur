@@ -217,7 +217,8 @@ def island_payload(source: dict | None) -> dict | None:
     report = source.get("report") if isinstance(source.get("report"), dict) else None
     gfm = source.get("gfm") if isinstance(source.get("gfm"), dict) else None
     tables = {t["id"]: {"title": t.get("title"), "model": t.get("model"), "columns": list(t.get("columns") or []),
-                        "rows": [list(r) for r in t.get("rows") or []]}
+                        "rows": [list(r) for r in t.get("rows") or []],
+                        **({"hours_note": t["hours_note"]} if t.get("hours_note") else {})}
               for t in (report or {}).get("tables") or [] if t.get("id") in ISLAND_TABLES}
     rec = (gfm or {}).get("recommendation") if gfm else None
     # the last apply's record outlives the run's recommendation (#310 review)
@@ -254,7 +255,8 @@ def island_tables(payload: dict, source_path: str) -> dict:
                  for v in r] for r in t["rows"]]
         out[f"island_{tid}"] = EvidenceTable(
             table_id=f"island_{tid}", columns=t["columns"], rows=rows,
-            caption=f"{t['title']} ({t['model']})" if t.get("model") else t["title"],
+            caption=(f"{t['title']} ({t['model']})" if t.get("model") else t["title"])
+            + (f". {t['hours_note']}" if t.get("hours_note") else ""),
             source_path=f"{source_path}/tables/{tid}")
     gfm = payload.get("gfm") or {}
     rows = []
@@ -634,8 +636,10 @@ GRID_RISK_FLAG_WORDS = {
     "stale": "out of date",
     "lost_production_value_missing": "no lost-production value",
     "several_shortfall_products": "several products, so the EUR cannot be given one value",
-    "outage_longer_than_period": "the outage is longer than the period, so this is a lower bound",
     "feedstock_inventory_not_credited": "feedstock tanks are not credited",
+    "tank_standing_loss_counted": "the standing loss of the tank is counted in full, so the real loss can be a little lower",
+    "tank_level_not_repeating": "a tank ends the period at another level than it starts from, though the period is "
+                                "taken to repeat, so the figure can be too high or too low",
     "mttr_missing": "no mean time to repair",
     "lost_production_capture_stale": "the network changed since the solve",
     "role_from_name": "the shortfall is read from its name",
@@ -717,18 +721,23 @@ def _grid_risk_cell(c: Any) -> dict:
 
 
 def _grid_risk_row_cell(c: Any) -> dict:
-    """A sub-row's cell; an N-1 row also keeps its period's flags (a lower bound is per period)."""
+    """A sub-row's cell; an N-1 row also keeps its period's flags."""
     cell = _grid_risk_cell(c)
     if isinstance(c, dict) and isinstance(c.get("flags"), list):
         cell["flags"] = list(c["flags"])
+    if isinstance(c, dict):
+        cell.update({k: _num(c[k]) for k in GRID_RISK_BESIDE_WORDS if _num(c.get(k)) is not None})
     return cell
 
 
-def _sub_row_flags(flags: list[str]) -> list[str]:
-    """A line's or sub-row's flags to word, once each. A bound from an outage longer than the period is not one from
-    unknown units, so the generic lower-bound words are left out beside it (the tab's `subRowFlags`)."""
-    out = list(dict.fromkeys(flags))
-    return [f for f in out if f != "lower_bound"] if "outage_longer_than_period" in out else out
+#: The figures beside an N-1 row's tonnes, in the tab's words (`besideWords`).
+GRID_RISK_BESIDE_WORDS = {"gross_t_per_year": "all output lost",
+                          "t_per_year_at_mean_length": "if every repair took exactly the average time"}
+
+
+def grid_risk_beside(cell: dict | None) -> str:
+    return " · ".join(f"{words}: {fmt_tonnes_year(cell[k])}" for k, words in GRID_RISK_BESIDE_WORDS.items()
+                      if (cell or {}).get(k) is not None)
 
 
 #: The lines whose rows the table lists under them (the island's two, one per N-1 site transformer).
@@ -819,15 +828,15 @@ def grid_risk_table(payload: dict, source_path: str):
             stamp = _stamp_words(ln["stamp"])
             if stamp:
                 source = f"{source} ({stamp})"
-            notes = "; ".join(grid_risk_flag_words(f) for f in _sub_row_flags(ln["flags"]) if f != "stale")
+            notes = "; ".join(grid_risk_flag_words(f) for f in dict.fromkeys(ln["flags"]) if f != "stale")
             rows.append([*lead, F.fmt_text(ln["label"]), t, eur, _grid_risk_status(ln), notes, source])
             if ln["key"] in GRID_RISK_SUB_ROW_LINES and missing is None:
                 for r in ln["rows"]:
                     rc = r["by_period"].get(p)
                     rt, reur = _grid_risk_values(rc)
-                    rflags = _sub_row_flags([*r["flags"], *((rc or {}).get("flags") or [])])
+                    rflags = dict.fromkeys([*r["flags"], *((rc or {}).get("flags") or [])])
                     rows.append([*lead, f"– {r['label']}", rt, reur, "",
-                                 "; ".join(grid_risk_flag_words(f) for f in rflags), ""])
+                                 "; ".join(x for x in (grid_risk_beside(rc), *(grid_risk_flag_words(f) for f in rflags)) if x), ""])
         tt, teur = _grid_risk_values(payload["total"]["by_period"].get(p))
         status = "upper bound" + (", incomplete" if payload["total"]["incomplete"] else "")
         rows.append([*lead, "Total", tt, teur, status, "the lines may overlap", ""])
@@ -835,12 +844,6 @@ def grid_risk_table(payload: dict, source_path: str):
     return EvidenceTable(table_id=GRID_RISK, columns=columns, rows=rows,
                          caption="Grid risk to production: lost tonnes, then EUR, per year",
                          source_path=f"{source_path}/lines")
-
-
-def _bound_reason(flags: list[str]) -> str:
-    """Why a line is a lower bound, in the tile's words (the tab's `boundReason`)."""
-    return ("the outage is longer than the period" if "outage_longer_than_period" in flags
-            else "some units are not known")
 
 
 def grid_risk_disclosures(payload: dict) -> list[str]:
@@ -854,9 +857,11 @@ def grid_risk_disclosures(payload: dict) -> list[str]:
         out.append(f"{head}: incomplete, {n} {'line is' if n == 1 else 'lines are'} missing ("
                    + "; ".join(f"{ln['label']}: Missing: {', '.join(ln['missing_words'] or ['input'])}"
                                for ln in missing) + "). A missing line is not 0.")
-    partial = [f"{ln['label']} ({_bound_reason(ln['flags'])})" for ln in lines if ln["status"] == "partial"]
+    partial = [f"{ln['label']} (some units are not known)" for ln in lines if ln["status"] == "partial"]
     if partial:
         out.append(f"{head}: lower bound for {' · '.join(partial)}.")
+    out += [f"{head}: {ln['label']} assumes that the outages' lengths are spread around the repair time, with the same "
+            "chance of a repair in every hour, so most outages are shorter than the average and a few much longer." for ln in lines if ln.get("key") == "n_1" and ln["status"] != "missing"]
     stale = [ln["label"] for ln in lines if ln["stale"]]
     if stale:
         out.append(f"{head}: out of date for {' · '.join(stale)} (the inputs changed since the run).")
@@ -893,6 +898,11 @@ def _because_words(code: str, label: dict[str, str]) -> str:
         return "an assumption it read has changed"
     if code.startswith("basis:"):
         return "a study-basis criterion it judged has changed"
+    if code == "all_periods":
+        return "its availability was not worked out for each investment period"
+    if code == "connection_schedule":
+        return ("an app update corrected the availability, which left out the connection schedule. "
+                "Run the RAM stage again")
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
@@ -1215,6 +1225,8 @@ def _record_value(value: Any) -> str:
 def ram_record_lines(src: dict | None) -> list[str]:
     """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
     check. None (no file) adds nothing; a file that could not be read says so."""
+    from services.study_chain.record import SCHEDULE_KEY, lists_periods
+
     if not isinstance(src, dict):
         return []
     rec = src.get("record")
@@ -1222,6 +1234,22 @@ def ram_record_lines(src: dict | None) -> list[str]:
         return ["The study-chain RAM stage record (scenario_bundle_ram.json) could not be read."]
     out = [f"Study-chain RAM stage record, run {_stored(rec.get('run_id'))}, artefact "
            f"{_stored(rec.get('artefact_id'))}, as stored: not covered by the report's staleness check."]
+    per = rec.get("by_period")
+    listed = lists_periods(per)
+    counted = bool(rec.get(SCHEDULE_KEY))
+    if not listed and not counted and "staged" in src and src["staged"] is None:
+        out.append("Not checked: the project is not open or its study chain could not be read, so the report cannot "
+                   "tell whether it has investment periods or a connection schedule. If it has either, run the RAM "
+                   "stage again.")
+    elif not listed and src.get("staged"):
+        out.append("Out of date: its availability was not worked out for each investment period. Run the RAM "
+                   "stage again.")
+    elif src.get("scheduled") and not counted:
+        out.append("Out of date: an app update corrected the availability, which left out the connection schedule. "
+                   "Run the RAM stage again.")
+    elif listed and per.get("not_derated"):
+        names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
+        out.append(f"No derate, because in service only in periods without critical load: {names}.")
     for key, label in _RAM_RECORD_KEYS:
         v = rec.get(key)
         form = "" if key == "target_availability" or v is None or isinstance(v, dict) \

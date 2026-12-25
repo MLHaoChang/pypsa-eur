@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { GridRiskLine, GridRiskProduction } from '../../api/types'
-import { GridRiskBody, boundReason, moneyForGridRisk, fmtTonnesYear, flagWords, missingWord } from './GridRiskTab'
+import { GridRiskBody, besideWords, moneyForGridRisk, fmtTonnesYear, flagWords, missingWord } from './GridRiskTab'
 
 const nav = vi.hoisted(() => ({ openFlowTarget: vi.fn(), openFlowTargetInPlace: vi.fn(), showResultsTab: vi.fn() }))
 vi.mock('../../layout/flowNavigation', () => nav)
@@ -50,7 +50,7 @@ describe('Grid risk to production (G2P-13)', () => {
     expect(bound.textContent).toContain('upper bound')
     expect(bound.textContent).toContain('the lines may overlap')
     expect(screen.queryByTestId('grid-risk-total-incomplete')).toBeNull()
-    expect(screen.getByTestId('grid-risk-n_1').textContent).toContain('from the N-1 screen')
+    expect(screen.getByTestId('grid-risk-n_1').textContent).toContain('from the N-1 screen. Assumed: some repairs take longer than the average, others less')
     // Guided names no file; Expert's table does.
     expect(screen.queryByText(/network\.nc/)).toBeNull()
     expect(screen.queryByTestId('grid-risk-table')).toBeNull()
@@ -214,34 +214,30 @@ describe('Grid risk to production (G2P-13)', () => {
     render(<GridRiskBody data={data([line('n_1', { status: 'missing', by_period: {}, rows })])} mode="expert" />)
     expect(screen.queryByTestId('grid-risk-row-n_1-trafo_a')).toBeNull()
   })
-  it('a sub-row bounded by an outage longer than the period never also says units are unknown', () => {
+  it.each(['guided', 'expert'] as const)('the N-1 tile says what it would be if every repair took the average time (%s)', mode => {
+    const by_period = { _: { ...cell(161, 7000), t_per_year_at_mean_length: 0 } }
+    const { unmount } = render(<GridRiskBody data={data([line('n_1', { by_period })])} mode={mode} />)
+    expect(screen.getByTestId('grid-risk-n_1-at-mean').textContent?.replace(/\u00a0/g, ' '))
+      .toBe('If every repair took exactly the average time: 0 t/yr.')
+    unmount()
+    render(<GridRiskBody data={data([line('n_1')])} mode={mode} />)
+    expect(screen.queryByTestId('grid-risk-n_1-at-mean')).toBeNull()
+  })
+  it('a sub-row says all output lost and the average outage before its flags (E4-16)', () => {
     const n1 = line('n_1', {
       rows: [{ key: 'trafo_a', label: 'trafo_a out of service', flags: [],
-        by_period: { _: { ...cell(70, 7000), flags: ['outage_longer_than_period', 'lower_bound'] } } }],
+        by_period: { _: { ...cell(70, 7000), gross_t_per_year: 1250, t_per_year_at_mean_length: 0, flags: ['tank_level_not_repeating'] } } }],
     })
     render(<GridRiskBody data={data([n1])} mode="expert" />)
-    const notes = screen.getByTestId('grid-risk-row-n_1-trafo_a').children[5].textContent
-    expect(notes).toBe('the outage is longer than the period, so this is a lower bound')
+    expect(screen.getByTestId('grid-risk-row-n_1-trafo_a').children[5].textContent?.replace(/\u00a0/g, ' '))
+      .toBe('all output lost: 1.25 kt/yr · if every repair took exactly the average time: 0 t/yr; '
+        + 'a tank ends the period at another level than it starts from, though the period is taken to repeat, so the figure can be too high or too low')
+    expect(besideWords(cell(70, 7000) as unknown as Record<string, unknown>)).toBe('')
   })
-  it('the N-1 line bounded by an outage longer than the period says so, in Expert and in Guided (G2P-13)', () => {
-    const n1 = line('n_1', { status: 'partial', flags: ['no_inventory_credit', 'outage_longer_than_period', 'lower_bound'] })
-    const { unmount } = render(<GridRiskBody data={data([n1])} mode="expert" />)
-    expect(screen.getByTestId('grid-risk-row-n_1').children[5].textContent)
-      .toBe('no inventory credit, so it is conservative; the outage is longer than the period, so this is a lower bound')
-    unmount()
-    render(<GridRiskBody data={data([n1, line('ride_through', { status: 'partial', flags: ['lower_bound'] })])} mode="guided" />)
-    const tile = screen.getByTestId('grid-risk-n_1').textContent
-    expect(tile).toContain('lower bound')
-    expect(tile).toContain('the outage is longer than the period')
-    expect(tile).not.toContain('some units are not known')
-    expect(screen.getByTestId('grid-risk-ride_through').textContent).toContain('some units are not known')
-    expect(screen.getByTestId('grid-risk-ride_through').textContent).not.toContain('the outage is longer')
-  })
-  it('a lower-bound line without that reason keeps the generic words in Expert (GK A N28-4)', () => {
+  it('a lower-bound line says that some units are not known, in Expert and in Guided', () => {
     render(<GridRiskBody data={data([line('ride_through', { status: 'partial', flags: ['lower_bound'] })])} mode="expert" />)
     expect(screen.getByTestId('grid-risk-row-ride_through').children[5].textContent)
       .toBe('some units are not known, so this is a lower bound')
-    expect(boundReason(['lower_bound'])).toBe('some units are not known')
-    expect(boundReason(['outage_longer_than_period', 'lower_bound'])).toBe('the outage is longer than the period')
+    expect(screen.getByTestId('grid-risk-ride_through').textContent).toContain('some units are not known')
   })
 })

@@ -31,33 +31,36 @@ import {
   unpricedModeCount,
   unpricedNote,
   setVollText,
+  unsizedLines,
   type WorksheetRow,
   type WorksheetSidecar,
   CRITICALITY_PER_YEAR_LABEL,
 } from './fmea'
+import { BatteryLine } from './BatteryNote'
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
 import { useOutOfDateReasons } from '../../components/ResultsOutOfDate'
+import { coptLimits, ScopeStatements } from './adequacy'
 import { openVollField } from '../../layout/flowNavigation'
 
+const COPT_TIP = (scopeMode?: string) =>
+  `COPT screening (analytic convolution): ${coptLimits(scopeMode)}. Not comparable to a statutory standard.`
+
 const FIDELITY_TIP: Record<string, string> = {
-  analytic_convolution:
-    'COPT screening (analytic convolution): thermal-only, storage-excluded, ' +
-    'network-free. Not comparable to a statutory standard.',
   deterministic_scenario:
     'LP proxy (deterministic, perfect foresight, one realisation). Not ' +
     'comparable to a statutory standard.',
   expert_judgement: 'Expert-entered — not computed from the model.',
 }
 
-function EngineBadge({ engine, fidelity }: { engine: string; fidelity: string }) {
+function EngineBadge({ engine, fidelity, scopeMode }: { engine: string; fidelity: string; scopeMode?: string }) {
   const cls = engine === 'expert'
     ? 'bg-warn/10 text-warn'
     : 'bg-accent/10 text-accent'
   return (
     <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono ${cls}`}
-      title={FIDELITY_TIP[fidelity] ?? fidelity}>
+      title={fidelity === 'analytic_convolution' ? COPT_TIP(scopeMode) : FIDELITY_TIP[fidelity] ?? fidelity}>
       {engine}
     </span>
   )
@@ -175,6 +178,8 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
   const sweepRunning =
     (modes as ModesPayload | null | undefined)?.sweep_status === 'running' ||
     sweep.isPending
+  const unsized = (modes as ModesPayload | null | undefined)?.[studyRows ? 'study_unsized' : 'sweep_unsized'] ?? []
+  const [allUnsized, setAllUnsized] = useState(false)
   type SortK = 'name' | 'occurrence_per_year' | 'severity_eur' | 'criticality_eur_per_year'
   const { rows: filtered, search, setSearch, sortKey, sortDir, onSortClick } =
     useFilterableTable<WorksheetRow, SortK>({
@@ -264,18 +269,21 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         {sourceLine && (
           <p data-testid="fmea-source-line" className="text-[11px] text-muted mt-1">{sourceLine}</p>
         )}
+        <ScopeStatements lines={modesPayload?.scope?.statements} testId="fmea-scope" ranking />
       </header>
 
       {studyRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-study-stale">
-          <ResultState state="stale" reason={why.reason} />
+          <ResultState state="stale" reason={modesPayload?.out_of_date_note || why.reason} />
         </div>
       )}
       {sweepRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-sweep-out-of-date">
-          <ResultState state="stale" reason={why.reason} />
+          <ResultState state="stale" reason={modesPayload?.sweep_out_of_date_note || why.reason} />
         </div>
       )}
+
+      <BatteryLine text={modesPayload?.battery_note} />
 
       {unpricedCount > 0 ? (
         <p data-testid="fmea-unpriced-line" className="text-[11px] text-muted">
@@ -331,6 +339,16 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             {(modes as ModesPayload).sweep_error}
           </span>
         )}
+        {unsizedLines(unsized).map(l => (
+          <span key={l.code} className={`text-[10px] ${l.open ? 'text-warn' : 'text-muted'}`} data-testid={`sweep-unsized-${l.code}`}>
+            {l.lead} {(allUnsized ? l.names : l.names.slice(0, 5)).join(', ')}
+            {!allUnsized && l.names.length > 5 && ` and ${l.names.length - 5} more`}.{l.then}
+            {l.names.length > 5 && (
+              <button type="button" onClick={() => setAllUnsized(v => !v)} aria-expanded={allUnsized}
+                className="ml-1 underline">{allUnsized ? 'Show fewer' : 'Show all'}</button>
+            )}
+          </span>
+        ))}
         <button onClick={exportCsv}
           className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-accent hover:text-accent transition-colors">
           <Download size={11} /> CSV
@@ -470,7 +488,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
                       }}
                     />
                   </td>
-                  <td className="py-1 pr-2"><EngineBadge engine={r.engine} fidelity={r.fidelity} /></td>
+                  <td className="py-1 pr-2"><EngineBadge engine={r.engine} fidelity={r.fidelity} scopeMode={modesPayload?.scope?.mode} /></td>
                   <td className="py-1 text-right">
                     {r.editable && (
                       <button onClick={() => deleteManual(r)} title="Delete expert row"

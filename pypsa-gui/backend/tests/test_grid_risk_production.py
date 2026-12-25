@@ -263,6 +263,12 @@ def test_n_1_is_expected_outage_loss_of_the_site_transformer(net):
     assert [r["key"] for r in n1["rows"]] == ["site_trafo"]  # never the PoC import Link
     assert n1["by_period"]["_"]["t_per_year"] == pytest.approx(want)
     assert want > 0
+    at_mean = sum(
+        p["lost_t_per_year_at_mean_length"] for p in ref["by_period"]["_"]["products"]
+    )
+    assert n1["by_period"]["_"]["t_per_year_at_mean_length"] == pytest.approx(
+        at_mean
+    )  # the tile says it
 
 
 def test_n_1_without_a_site_transformer_is_missing():
@@ -754,7 +760,7 @@ _SCREEN_FLAGS = {
 
 
 def _fake_loss(monkeypatch, by_link):
-    """Stand in for the process-loss screen: ``by_link[link]`` is {period key: (products, bound)}."""
+    """Stand in for the process-loss screen: ``by_link[link]`` is {period key: (products, a flag of that period or None)}."""
     monkeypatch.setattr(G.PL, "units_cut_off", lambda n, link, period=None: ["mill"])
 
     def loss(n, link, mttr, q, lost_load=None):
@@ -766,10 +772,11 @@ def _fake_loss(monkeypatch, by_link):
                     "occurrence_per_year": 1.0,
                     "outage_hours": mttr,
                     "products": prods,
-                    "flags": _SCREEN_FLAGS["period"],
-                    **({"bound": bound} if bound else {}),
+                    "flags": [*_SCREEN_FLAGS["period"], flag]
+                    if flag
+                    else _SCREEN_FLAGS["period"],
                 }
-                for k, (prods, bound) in by_link[link].items()
+                for k, (prods, flag) in by_link[link].items()
             },
         }
 
@@ -832,7 +839,10 @@ def test_each_site_transformer_is_a_row_with_its_own_fold_and_the_line_folds_the
         assert (
             cell["products"] == prods and cell["occurrence_per_year"] == 1.0
         )  # existing keys untouched
-    assert n1["by_period"]["_"] == _fold_ref(a + b)  # exact bits, as master computes it
+    line = {
+        k: n1["by_period"]["_"][k] for k in ("t_per_year", "eur_per_year", "eur_flag")
+    }
+    assert line == _fold_ref(a + b)  # exact bits, as master computes it
     assert G.LOWER_BOUND not in n1["flags"]  # no row is a lower bound
     rows = [r["by_period"]["_"] for r in n1["rows"]]
     assert n1["by_period"]["_"]["t_per_year"] == pytest.approx(
@@ -898,85 +908,49 @@ def test_the_last_unpriced_products_flag_wins_and_no_flag_reads_missing_value(
     assert ra["eur_flag"] == G.LPV_MISSING and rb["eur_flag"] == "mttr_missing"
 
 
-def test_a_rows_lower_bound_sits_in_that_periods_row_cell_only(monkeypatch):
+def test_a_rows_flag_of_one_period_sits_in_that_periods_row_cell_only(monkeypatch):
     n = _two_trafos(periods=[2030, 2040])
     p = [_prod(1.0, 10.0)]
     _fake_loss(
         monkeypatch,
         {
-            "site_trafo": {"2030": (p, "lower"), "2040": (p, None)},
+            "site_trafo": {"2030": (p, G.PL.TANK_NOT_REPEATING), "2040": (p, None)},
             "site_trafo_b": {"2030": (p, None), "2040": (p, None)},
         },
     )
     n1 = _n1(n)
     ra, rb = n1["rows"]
-    assert G.LOWER_BOUND in ra["by_period"]["2030"]["flags"]
-    assert G.LOWER_BOUND not in ra["by_period"]["2040"]["flags"]
-    assert all(G.LOWER_BOUND not in c["flags"] for c in rb["by_period"].values())
-    assert G.LOWER_BOUND not in ra["flags"]  # never the row-level flags
+    assert G.PL.TANK_NOT_REPEATING in ra["by_period"]["2030"]["flags"]
+    assert G.PL.TANK_NOT_REPEATING not in ra["by_period"]["2040"]["flags"]
+    assert all(
+        G.PL.TANK_NOT_REPEATING not in c["flags"] for c in rb["by_period"].values()
+    )
+    assert G.PL.TANK_NOT_REPEATING not in ra["flags"]  # never the row-level flags
     assert ra["flags"] == [
         "no_inventory_credit"
     ]  # the row-level flags as the screen gave them
-    assert G.LOWER_BOUND in n1["flags"]  # the line still says so
-    assert _SCREEN_FLAGS == {
-        "line": ["no_inventory_credit"],
-        "period": ["feedstock_inventory_not_credited"],
-    }
-
-
-def test_the_n_1_line_names_why_it_is_a_lower_bound(monkeypatch):
-    """G2P-13: the line's bound comes from an outage longer than the period, so its flags say that."""
-    p = [_prod(1.0, 10.0)]
-    _fake_loss(
-        monkeypatch,
-        {"site_trafo": {"_": (p, "lower")}, "site_trafo_b": {"_": (p, "lower")}},
-    )
-    n1 = _n1(_two_trafos())
-    assert n1["flags"] == [
-        "no_inventory_credit",
-        G.PL.OUTAGE_LONGER_THAN_PERIOD,
-        G.LOWER_BOUND,
-    ]  # the reason once, before the bound it explains
-    assert n1["status"] == "partial"
-    _fake_loss(
-        monkeypatch,
-        {"site_trafo": {"_": (p, None)}, "site_trafo_b": {"_": (p, None)}},
-    )
-    n1 = _n1(_two_trafos())
     assert n1["flags"] == ["no_inventory_credit"] and n1["status"] == "ok"
+    assert (
+        G.LOWER_BOUND not in n1["flags"]
+    )  # an outage longer than the period is counted to its end
     assert _SCREEN_FLAGS == {
         "line": ["no_inventory_credit"],
         "period": ["feedstock_inventory_not_credited"],
     }
 
 
-def test_one_long_outage_period_flags_the_line_once_and_moves_no_figure(monkeypatch):
-    """GK A N28-2: one transformer, one of two periods bounded; the figures are those of the unbounded line."""
-    p = [_prod(1.0, 10.0)]
-
-    def run(bound):
-        _fake_loss(monkeypatch, {"site_trafo": {"2030": (p, bound), "2040": (p, None)}})
-        return _n1(_network(periods=[2030, 2040]))
-
-    n1, plain = run("lower"), run(None)
-    assert n1["flags"].count(G.PL.OUTAGE_LONGER_THAN_PERIOD) == 1
-    assert n1["flags"].count(G.LOWER_BOUND) == 1 and n1["status"] == "partial"
-    assert G.PL.OUTAGE_LONGER_THAN_PERIOD not in plain["flags"]
-    assert G.LOWER_BOUND not in plain["flags"] and plain["status"] == "ok"
-    assert n1["by_period"] == plain["by_period"]  # no figure moves with the flag
-    assert {
-        k: (c["t_per_year"], c["eur_per_year"]) for k, c in n1["by_period"].items()
-    } == {
-        "2030": (1.0, 10.0),
-        "2040": (1.0, 10.0),
-    }
-    cell = n1["rows"][0]["by_period"]
-    assert cell["2030"]["flags"] == ["feedstock_inventory_not_credited", G.LOWER_BOUND]
-    assert cell["2040"]["flags"] == ["feedstock_inventory_not_credited"]
-    assert _SCREEN_FLAGS == {
-        "line": ["no_inventory_credit"],
-        "period": ["feedstock_inventory_not_credited"],
-    }  # the screen's own lists are never changed
+def test_all_the_output_lost_and_the_average_outage_stand_beside_a_row(
+    net_b, monkeypatch
+):
+    beside = {"gross_t_per_year": 5.0, "lost_t_per_year_at_mean_length": 1.5}
+    a = [{**_prod(2.0, 20.0), **beside}, {**_prod(1.0, 10.0, product="acid"), **beside}]
+    b = [{**_prod(2.0, 20.0), **beside, "gross_t_per_year": None}]
+    _fake_loss(
+        monkeypatch, {"site_trafo": {"_": (a, None)}, "site_trafo_b": {"_": (b, None)}}
+    )
+    ra, rb = (r["by_period"]["_"] for r in _n1(net_b)["rows"])
+    assert (ra["gross_t_per_year"], ra["t_per_year_at_mean_length"]) == (10.0, 3.0)
+    assert (rb["gross_t_per_year"], rb["t_per_year_at_mean_length"]) == (None, 1.5)
 
 
 def test_a_skipped_transformer_gets_no_row_and_the_basis_says_so(monkeypatch):
@@ -989,7 +963,7 @@ def test_a_skipped_transformer_gets_no_row_and_the_basis_says_so(monkeypatch):
     n1 = _n1(n)
     assert [r["key"] for r in n1["rows"]] == ["site_trafo"]
     assert (
-        "credited. It covers only the transformers listed. Not counted: site_trafo_b ("
+        "is not counted. It covers only the transformers listed. Not counted: site_trafo_b ("
         in n1["basis"]
     )
     assert "—" not in n1["basis"]

@@ -79,6 +79,68 @@ def test_a_link_marks_it_with_outage_data_or_without(rate):
     assert R.outdated(_record(), n) is True
 
 
+def _battery_net(tie=100.0, role="grid_import", **bess):
+    n = _net()
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="b",
+        carrier="battery",
+        p_nom=10.0,
+        max_hours=4.0,
+        **bess,
+    )
+    if tie is not None:
+        n.add("Link", "tie", bus0="c", bus1="b", p_nom=tie, carrier="AC", eh_role=role)
+    return n
+
+
+@pytest.mark.parametrize(
+    "net, marked",
+    [
+        (lambda: None, True),
+        (lambda: object(), True),
+        (_battery_net, True),
+        (lambda: _battery_net(tie=0.0), False),  # the open tie of an island
+        (lambda: _battery_net(tie=None), False),  # no sign of a grid
+        (lambda: _battery_net(eh_bess_role="load_side"), False),  # serves no hours
+        (lambda: _net(p_nom=33.3), False),  # no battery; revision 6 had the rest
+    ],
+)
+def test_the_battery_rule_marks_a_study_of_the_revision_before_it(net, marked):
+    assert R.outdated(_record(**{R.ENGINE_KEY: 6}), net()) is marked
+
+
+@pytest.mark.parametrize("made_with, marked", [(6, True), (7, False), (8, False)])
+def test_a_later_revision_leaves_the_battery_rules_studies_alone(
+    monkeypatch, made_with, marked
+):
+    """Revision 7 is the battery rule: once a higher one exists, a study made with 7 or 8 has it."""
+    monkeypatch.setattr(R, "ENGINE_REVISION", 9)
+    assert R.outdated(_record(**{R.ENGINE_KEY: made_with}), _battery_net()) is marked
+
+
+def test_the_battery_rule_marks_a_study_the_first_correction_spares():
+    """A site with a grid supply but no import link: only the unknown connection can change its figures."""
+    n = _battery_net(tie=None)
+    assert R.outdated(_record(), n) is False
+    n.add("Generator", "supply", bus="b", carrier="grid", p_nom=100.0, outage_rate_value=0.0,
+          outage_rate_basis="FOR", mttr_hours=5.0)  # fmt: skip
+    assert R._unaffected(n) and R.outdated(_record(), n) is True
+
+
+def test_the_note_on_batteries_needs_a_network_where_the_rule_matters():
+    assert R.battery_note_field(_battery_net(), "x") == {"battery_note": "x"}
+    assert R.battery_note_field(_net(), "x") == R.battery_note_field(None, "x") == {}
+
+
+def test_the_words_name_the_battery_rule_only_where_it_can_matter():
+    record = _record(**{R.ENGINE_KEY: 6})
+    assert R.battery_cause(record, _net()) == R.battery_cause(record, None) == ""
+    assert R.battery_cause(record, _battery_net()) == R.BATTERY_TEXT
+    assert R.battery_cause(_record(**{R.ENGINE_KEY: 7}), _battery_net()) == ""
+
+
 def test_the_step_is_read_per_period():
     # 8 h of one period then 8 h of the next: no step is longer than 1 h.
     n = _net()
@@ -387,9 +449,9 @@ def test_the_compare_reads_a_corrected_study_out_of_date(monkeypatch, tmp_path):
         compare, "_saved_results_state", lambda _d: {"eh_study_record": rec}
     )
     monkeypatch.setattr(compare, "_inherited_marker_changed", lambda *_a: False)
-    assert compare._saved_study(tmp_path, {}).state == "out_of_date"
+    assert compare._saved_study(tmp_path, {}, pypsa.Network()).state == "out_of_date"
     rec[R.ENGINE_KEY] = R.ENGINE_REVISION
-    assert compare._saved_study(tmp_path, {}).state == "current"
+    assert compare._saved_study(tmp_path, {}, pypsa.Network()).state == "current"
 
 
 # ── The step note on every result that shows a Monte Carlo figure ──────────
@@ -411,6 +473,63 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
 
 
+#: A study with a ranking of link outages and no Monte Carlo figure.
+RANKED = {
+    "mc_lole_h": None,
+    "sections": {"fmea_top": {"status": "ok", "payload": {"rows": [], "k_links": 1}}},
+}
+
+
+def _sized_link_net(**kw):
+    """`_net` with a Link that has outage data and that the solve sizes."""
+    n = _net()
+    data = {"outage_rate_value": 0.01, "outage_rate_basis": "FOR", "mttr_hours": 5.0}
+    n.add(
+        "Link",
+        "cable",
+        bus0="c",
+        bus1="b",
+        carrier="x",
+        **{"p_nom_extendable": True, **data, **kw},
+    )
+    return n
+
+
+@pytest.mark.parametrize(
+    "net, marked",
+    [
+        (_sized_link_net, True),
+        (lambda: _sized_link_net(p_nom=5.0), False),  # its typed size gave it a row
+        (lambda: _sized_link_net(p_nom_extendable=False), False),  # never one: 0 MW
+        (lambda: _sized_link_net(outage_rate_value=float("nan")), False),
+        (lambda: _sized_link_net(outage_rate_basis="EAF"), False),  # named, no row
+        (_net, False),
+        (lambda: None, False),  # its hours stand; no network, nothing to say
+        (lambda: object(), True),  # unreadable
+    ],
+)
+def test_an_older_ranking_that_lacks_a_link_the_solve_sized_is_marked(net, marked):
+    assert R.outdated(_record(report=RANKED, **{R.ENGINE_KEY: 25}), net()) is marked
+    assert R.outdated(_record(report=RANKED, **{R.ENGINE_KEY: 26}), net()) is False
+
+
+def test_a_missing_link_is_the_calculation_also_beside_changed_ranges():
+    """A study with simulated figures too; the calculation goes first where the assumed ranges changed as well."""
+    from services.adequacy.assumed_ranges import RECORD_KEY
+
+    kw = {R.ENGINE_KEY: 25, RECORD_KEY: {"gone": []}}
+    rec = _record(report={**RANKED, "mc_lole_h": 1.0}, **kw)
+    assert R.cause_text(rec, _sized_link_net()) == R.CORRECTED_TEXT
+    assert R.cause_text(rec, _net()) == R.RANGE_TEXT
+    assert R.outdated({**rec, RECORD_KEY: None}, _sized_link_net()) is True
+
+
+@pytest.mark.parametrize("report", [None, {}, {"sections": None}, {"sections": {}}])
+def test_a_study_without_a_ranking_lacks_no_link(report):
+    rec = _record(report=report, **{R.ENGINE_KEY: 25})
+    assert R.outdated(rec, _sized_link_net()) is False
+
+
 def test_every_revision_has_its_rule(monkeypatch):
     """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
     without a study that it alone marks is a rule lost on the way. Add yours here."""
@@ -430,15 +549,38 @@ def test_every_revision_has_its_rule(monkeypatch):
         4: ({**passed("ALL"), "sections": fed}, _net()),
         5: (passed("ALL"), _net()),
         6: (passed("2030", "2035"), _net()),
+        7: ({"mc_lole_h": 1.0}, _battery_net()),
+        8: ({"mc_lole_h": 1.0}, _net(p_nom_mod=25.0)),
+        26: (RANKED, _sized_link_net()),
     }
-    # 3 marked every "pass", as 5 does, so no study is marked by it alone any more.
-    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3}
+    # 3 marked every "pass", as 5 does, so no study is marked by it alone any more; 9 to 25 come with other changes.
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1)) - {3, *range(9, 26)}
     # Each rule names its own number: a later revision marks no study again.
     monkeypatch.setattr(R, "ENGINE_REVISION", R.ENGINE_REVISION + 1)
     for revision, (report, net) in marked_by.items():
         for made_with, old in ((revision - 1, True), (revision, False)):
             rec = _record(report=report, **{R.ENGINE_KEY: made_with})
             assert R.outdated(rec, net) is old, (revision, made_with)
+
+
+def test_only_a_plant_that_splits_marks_a_study(tmp_path):
+    """The size can come from the build step, the solver settings or the island settings (E4-56)."""
+    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 6})
+    assert not R.outdated(old, _net(p_nom_mod=100.0))
+    assert R.outdated(old, _net(p_nom_mod=50.0))
+    assert not R.outdated(old, _net(p_nom_mod=50.0, rate=0.0))
+    assert R.outdated(old, _net(p_nom_mod=500.0, p_nom_extendable=True))
+
+    def project(**sizes):
+        state = {"solver_config": types.SimpleNamespace(firm_power_unit_mw=sizes)}
+        return types.SimpleNamespace(solver_state=state, storage_dir=None)
+
+    assert R.outdated(old, _net(), project(g=25.0))
+    assert not R.outdated(old, _net(), project(g=100.0))
+    (tmp_path / "island_config.json").write_text("{")
+    assert R.outdated(
+        old, _net(), types.SimpleNamespace(solver_state={}, storage_dir=tmp_path)
+    )
 
 
 def test_a_staged_pass_names_the_rule_as_the_cause():
@@ -562,3 +704,41 @@ def test_a_network_that_proves_the_calculation_right_leaves_the_range_as_the_cau
     monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: True)
     field = study_state.corrected_since_field(old, ctx=ctx)
     assert field["corrected_since_text"] == R.CORRECTED_TEXT
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_the_battery_sentence_stands_beside_every_other_cause(monkeypatch, moved):
+    """It is about the batteries as they are now, so a network that has moved on keeps it."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(study_state, "_inputs_moved", lambda *_: moved)
+    sections = {
+        "certification": {
+            "payload": {"verdict": "pass", "by_period": {"2030": {}, "2035": {}}}
+        }
+    }
+    staged = _record(report={"mc_lole_h": 1.0, "sections": sections}, **{R.ENGINE_KEY: 5})  # fmt: skip
+    for net, said in ((_battery_net(), f" {R.BATTERY_TEXT}"), (_net(), "")):
+        ctx = SimpleNamespace(network=net)
+        field = study_state.corrected_since_field(staged, ctx=ctx)
+        assert field["corrected_since_text"] == (
+            f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}{said}"
+        )
+
+
+def test_a_study_whose_table_took_plants_at_their_average_is_marked():
+    """More than eight plants with an hourly availability (E4-56)."""
+    old = _record(report={"mc_lole_h": 1.0}, **{R.ENGINE_KEY: 7})
+    n = _net()
+    for i in range(9):
+        assert not R.outdated(old, n), i
+        n.add("Generator", f"farm{i}", bus=n.generators.bus.iloc[0], carrier="wind", p_nom=10.0,
+              outage_rate_value=0.05, outage_rate_basis="FOR", mttr_hours=50.0,
+              p_max_pu=[0.2 + 0.6 * (h % 2) for h in range(len(n.snapshots))])  # fmt: skip
+    assert R.outdated(old, n)
+    assert not R.outdated({**old, R.ENGINE_KEY: 8}, n)
+    # No network at hand proves nothing; a fleet that cannot be read is in doubt, so it is marked.
+    assert not R.outdated(old, None)
+    n = _net()
+    n.generators["outage_rate_value"] = 7.0
+    assert R._table_averaged(n)

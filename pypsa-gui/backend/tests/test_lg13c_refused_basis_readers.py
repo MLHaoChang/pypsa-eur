@@ -279,12 +279,19 @@ def test_a_refused_basis_never_reads_as_a_missing_rate(basis, tmp_path):
 def test_grid_risk_with_a_usable_basis_reads_as_on_master(basis, tmp_path):
     out = _risk(_risk_net(poc=basis, trafo=basis), tmp_path)
     lines = {ln["key"]: ln for ln in out["lines"]}
-    assert _digest([lines["island"], lines["n_1"]]) == RISK_MASTER
+    assert _digest(lines["island"]) == RISK_MASTER
+    # The N-1 line counts the whole outage since E4-16 (master cut 72 h to the 6 h week that repeats). By hand: the
+    # transformer is out for 0.5 % of the year, and its mill makes 4 t/h in 5 of 6 hours.
+    n1 = lines["n_1"]
+    assert n1["status"] == "ok" and n1["flags"] == []
+    assert n1["by_period"]["_"]["t_per_year"] == pytest.approx(
+        8760.0 * 0.005 * 4.0 * 5 / 6
+    )
 
 
-# sha256 of the island and N-1 lines on master c7f1842d: one figure for
-# FOR, EFORd and unset alike.
-RISK_MASTER = "d552b1cfe88ca3738ec40a383cea8cb63a6145c4cd0b821f7c70a716f381fee1"
+# sha256 of the island line on master c7f1842d: one figure for FOR, EFORd and
+# unset alike.
+RISK_MASTER = "87e8935057c72ce1653f265bb0d313182430617446ae0cd0f54c6797186f504e"
 
 
 # ── the readiness scan, its card and the setup suggestions ───────────────
@@ -441,6 +448,121 @@ def test_a_sweep_record_without_a_refused_link_has_no_key(solved):
         assert "basis_refused" not in R.get_fmea_sweep()
     finally:
         _state.pop("fmea_sweep", None)
+
+
+def _with_unbuilt(n):
+    """A second Link with outage data that the solve may build and does not: it costs money and adds nothing."""
+    n.add(
+        "Link",
+        "spare",
+        bus0="bus_gen",
+        bus1="bus_load",
+        p_nom_extendable=True,
+        p_nom_max=5.0,
+        capital_cost=1e6,
+        outage_rate_value=Q,
+        mttr_hours=MTTR,
+    )
+    return n
+
+
+UNBUILT = {
+    "name": "spare",
+    "code": "not_built",
+    "reason": "the last solve did not build it",
+}
+
+
+def test_the_sweep_record_and_the_worksheet_name_a_link_without_a_size(solved):
+    """E4-17: a Link the solve did not build has no row, and the record, both sources of the worksheet and the
+    study's note say which and why."""
+    import routers.results as R
+    from routers.simulation import _state
+    from services.adequacy import copt_endpoint as CE
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    n = _with_unbuilt(_sweep_net({"good": "FOR"}))
+    n.generators_t.p = pd.DataFrame(7.0, index=n.snapshots, columns=n.generators.index)
+    PyPSAService.set_network(n)
+    _state.pop("fmea_sweep", None)
+    _state["solver_config"] = SolverConfig(voll=VOLL)
+    _state["status"] = "idle"
+    try:
+        R.post_fmea_sweep(body=R.FmeaSweepRequest())
+        _state["fmea_sweep"]["thread"].join(timeout=60)
+        wire = R.get_fmea_sweep()
+    finally:
+        _state.pop("fmea_sweep", None)
+    assert [r["meta"]["name"] for r in wire["rows"]] == ["good"]
+    assert wire["unsized"] == [UNBUILT]
+    assert CE._sweep_refused(_record(unsized=[UNBUILT])) == {"sweep_unsized": [UNBUILT]}
+    payload = {
+        "rows": [
+            {
+                "mode_id": "link:good:forced_outage",
+                "name": "good",
+                "criticality_eur_per_year": 1.0,
+            }
+        ],
+        "unsized": [UNBUILT],
+    }
+    assert CE._study_fmea_modes(payload, 2.0, None)["study_unsized"] == [UNBUILT]
+    del payload["unsized"]
+    assert "study_unsized" not in CE._study_fmea_modes(payload, 2.0, None)
+
+
+@pytest.mark.parametrize("fixed", [{"good": "FOR"}, {}])
+def test_an_eh_report_names_a_link_without_a_size(stage, fixed):
+    n = _with_unbuilt(_sweep_net(fixed))
+    n.generators_t.p = pd.DataFrame(7.0, index=n.snapshots, columns=n.generators.index)
+    st = _FakeStudy(n)
+    stage._stage_fmea_top(st)
+    status, payload, note = st.sections["fmea_top"]
+    assert status == ("ok" if fixed else "not_established")
+    assert payload["unsized"] == [UNBUILT]
+    assert ". Nothing to test, because the last solve did not build it: “spare”" in note
+    assert "no Link carries occurrence data" not in note
+
+
+def test_the_readiness_estimate_counts_a_link_that_has_no_size_yet():
+    """The study solves before it ranks, so such a Link can still get its own solve: at most base + 1 + 1."""
+    from services.adequacy.eh_readiness import _stage_estimate
+
+    def estimate(k, code):
+        unsized = [{"name": "spare", "code": code, "reason": "why"}]
+        ctx = {"voll_ok": True, "class_b": {"k": k, "error": None, "unsized": unsized}}
+        return _stage_estimate("fmea_top", None, None, ctx)
+
+    assert estimate(1, "size_not_known") == estimate(1, "not_built")
+    assert estimate(1, "not_built") == (3, "upper_bound", None)
+    assert estimate(0, "not_built") == (2, "upper_bound", None)
+    assert estimate(1, "no_capacity") == (2, "exact", None)
+    assert estimate(0, "no_capacity") == (
+        0,
+        "exact",
+        "no Class-B Link evaluated. Nothing to test, because the capacity is 0 MW: “spare”",
+    )
+
+
+def test_the_readiness_of_a_site_knows_its_link_without_a_size():
+    """At most the base, "good" and "spare": three solves, and two on a site whose Links all have a size."""
+    from models.energy_hub import default_strong_grid_pack
+    from services.adequacy.eh_readiness import eh_readiness
+
+    def ranking(n):
+        out = eh_readiness(
+            n,
+            default_strong_grid_pack(),
+            budget_solves=30,
+            voll=VOLL,
+            stages=["apply_pack", "ens_solve", "fmea_top"],
+        )
+        (row,) = [r for r in out["stages"] if r["stage"] == "fmea_top"]
+        return row["solves"]
+
+    n = _sweep_net({"good": "FOR"})
+    assert ranking(_with_unbuilt(n.copy())) == ranking(n) + 1
 
 
 def _record(**extra):
@@ -722,7 +844,12 @@ def _evidence(bases):
 
 
 def test_the_run_evidence_of_a_for_only_sweep_is_masters(solved):
-    assert _digest(_evidence({"good": "FOR", "other": "FOR"})) == EVIDENCE_MASTER
+    from services.adequacy import study_rules
+
+    out = _evidence({"good": "FOR", "other": "FOR"})
+    # Every new record also names the rules it ran under; all else is master's.
+    assert {study_rules.KEY: out.pop(study_rules.KEY)} == study_rules.mark()
+    assert _digest(out) == EVIDENCE_MASTER
 
 
 def test_the_run_evidence_keeps_the_refused_links_verbatim(solved):
@@ -770,6 +897,9 @@ def test_an_old_record_without_the_key_reads_as_on_master():
     )
     live.pop("edited_since_sweep")
     study.pop("edited_since_sweep")
+    live.pop(
+        "scope"
+    )  # what the rows count: worked out on each view, not stored (E7-02)
     assert _digest([live, study]) == OLD_RECORD_MASTER
 
 

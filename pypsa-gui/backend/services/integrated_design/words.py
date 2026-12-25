@@ -219,6 +219,23 @@ def _plain(value: float, digits: int = 6) -> str:
     return f"{Decimal(text):,f}"
 
 
+def _whole(amount: float) -> str:
+    """An amount worked out from the model: no more digits than it has a meaning in."""
+    return _plain(round(amount) if amount >= 1000 else amount, 4)
+
+
+def contract(p: C.Product) -> str:
+    """The amount promised in a year, or that of each period."""
+    unit = _UNITS.get(p.contract_unit, _clean(p.contract_unit, 20))
+    amounts = {k: _whole(x) for k, x in (p.contract_by_period or {}).items()}
+    if len(set(amounts.values())) < 2:
+        return f"{_whole(p.contract)} {unit}"
+    return _and(
+        f"{x}{'' if i else f' {unit}'} in {_clean(k, 20)}"
+        for i, (k, x) in enumerate(amounts.items())
+    )
+
+
 def _decimals(text: str) -> int:
     return len(text.partition(".")[2])
 
@@ -1079,7 +1096,7 @@ def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
             out[kind, name, value, source.kind, source.text] = {
                 "kind": kind,
                 "name": _clean(name, most),
-                "value": _clean(value),
+                "value": _clean(value, most),
                 "source": _source(source),
             }
 
@@ -1124,8 +1141,9 @@ def _assumed(t: _Told, most: int = MOST_ROWS) -> dict:
         add(
             "goal",
             f"{_clean(p.label, 60)}: contract",
-            f"{_plain(p.contract)} {p.contract_unit}",
+            contract(p),
             p.source,
+            2 * MOST_NAME,
         )
     if r.short_interruption is not None:
         b = r.short_interruption

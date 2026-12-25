@@ -75,6 +75,8 @@ def start_fmea_sweep(
         raise HTTPException(422, voll_refusal("the contingency sweep"))
     n = PyPSAService.get_network()
     lock = PyPSAService.get_lock()
+    from services.adequacy.engine_revision import battery_note_field
+    from services.adequacy.grid_connection import SWEEP_NOTE
 
     scenarios = list(getattr(body, "scenarios", None) or [])
 
@@ -83,7 +85,7 @@ def start_fmea_sweep(
                     "base_restored": None, "base_restore_status": None,
                     "network_revision": preflight_revision,
                     "started_at": time.time(), "thread": None,
-                    "stop_event": stop_event}
+                    "stop_event": stop_event, **battery_note_field(n, SWEEP_NOTE)}
 
     study_ctx = PyPSAService.get_active_context()
 
@@ -130,8 +132,9 @@ def start_fmea_sweep(
                     rows = rows + rows_c
             # LG-13c: the Links class B did not evaluate (a refused outage
             # basis), named on the record; the key only when there is one.
-            named = ({"basis_refused": _restore_b["basis_refused"]}
-                     if _restore_b.get("basis_refused") else {})
+            # The same for the Links that have no size (E4-17).
+            named = {k: _restore_b[k] for k in ("basis_refused", "unsized")
+                     if _restore_b.get(k)}
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

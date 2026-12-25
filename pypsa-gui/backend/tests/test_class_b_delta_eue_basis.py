@@ -428,7 +428,6 @@ def test_criticality_is_master_s_to_the_last_bit(monkeypatch):
             "base_restored": True,
         },
     )
-    monkeypatch.setattr(S, "_process_loss_rows", lambda *a, **k: None)
     rows, _ = S.run_class_b_sweep(
         _three_year_network(), None, SolverConfig(voll=8123.4)
     )
