@@ -19,8 +19,11 @@ hour of both templates E1 and the bridge read "not applicable: tie open",
 none failing, and the summary says they were not evaluated.
 
 OFFGRID-DIESEL-1 (2026-12-22): a diesel that stands still no longer counts.
-The passes above rested on such diesels: 4 results failed then; ``FAILS`` lists
-those that still do (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
+The passes above rested on such diesels. Since E3-09 the check judges every
+island hour, not the critical ones only, and since E3-02 a battery counts only
+with the energy it has stored: 117 results in 70 of 168 hours fail in
+``eh_microgrid`` and 830 in 399 of 504 in ``eh_microgrid_staged``, exactly those
+in ``FAILS`` (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
 templates pass again, is
 ``.scratch/offgrid-running-diesels/issues/04-microgrid-templates-fail-their-own-frequency-check.md``.
 """
@@ -40,18 +43,29 @@ from tests.test_eh_staged_hubs import H, T, _solve
 from tests.test_microgrid_gfm_demo import _frequency_check
 
 MICROGRIDS = ("eh_microgrid", "eh_microgrid_staged")
-#: ``(event, period, hour)`` of every result that fails today; empty once issue 04 is done.
+#: ``{(event, period): hours}`` of every result that fails today; empty once issue 04 is done.
 #: Which hours the diesels of ``eh_microgrid`` stand still is a tie: other hours cost
 #: the same. A change of costs may move the hours; issue 04 says how to check that.
+# fmt: off
 FAILS = {
-    "eh_microgrid": [
-        ("E2", 2030, 45),
-        ("E2", 2030, 69),
-        ("E3", 2030, 45),
-        ("E3", 2030, 69),
-    ],
-    "eh_microgrid_staged": [],  # one until the sizing used the real rate (2026-12-23)
+    "eh_microgrid": {
+        ("E2", 2030): [1, 5, 6, 7, 14, 17, 40, 43, 45, 69, 71, 74, 75, 78, 80, 81, 90, 91, 92, 93, 94, 95, 102, 103, 104, 110, 113, 136, 149, 150, 151, 161, 162],
+        ("E3", 2030): [0, 1, 2, 5, 6, 11, 12, 13, 14, 15, 16, 17, 31, 37, 38, 39, 40, 43, 45, 62, 69, 71, 74, 75, 78, 80, 87, 88, 90, 91, 93, 94, 95, 102, 107, 108, 109, 110, 111, 112, 113, 126, 133, 134, 135, 136, 149, 150, 151, 152, 153, 161, 162],
+        ("E5", 2030): [6, 7, 10, 11, 14, 17, 40, 80, 81, 82, 83, 84, 85, 86, 90, 91, 102, 103, 104, 106, 107, 110, 113, 136, 155, 156, 157, 158, 159, 161, 162],
+    },
+    "eh_microgrid_staged": {
+        ("E2", 2027): [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 29, 30, 31, 32, 33, 41, 69, 70, 71, 73, 74, 75, 78, 79, 80, 81, 82, 83, 84, 85, 86, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 125, 126, 127, 128, 129, 138, 144, 145, 147, 148, 149, 150, 151, 152, 153, 154, 155, 163, 164, 165, 166, 167],
+        ("E2", 2030): [1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 28, 29, 30, 31, 32, 33, 34, 41, 42, 55, 63, 71, 72, 73, 74, 75, 76, 77, 79, 80, 81, 82, 83, 84, 85, 87, 88, 91, 92, 93, 94, 95, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 125, 126, 127, 128, 129, 130, 137, 138, 143, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 164, 165, 166, 167],
+        ("E2", 2035): [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 34, 41, 42, 47, 55, 63, 64, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92, 93, 94, 95, 96, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 116, 117, 118, 119, 120, 121, 122, 123, 125, 126, 127, 128, 129, 130, 137, 138, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 160, 161, 163, 164, 165, 166, 167],
+        ("E3", 2027): [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 37, 38, 39, 40, 41, 56, 62, 63, 64, 69, 70, 71, 73, 74, 75, 78, 79, 80, 81, 82, 83, 84, 85, 91, 92, 93, 94, 95, 96, 97, 98, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 116, 117, 118, 119, 120, 121, 122, 123, 125, 126, 127, 128, 133, 134, 135, 136, 137, 138, 144, 145, 147, 148, 149, 150, 151, 152, 153, 154, 160, 163, 164, 165, 166, 167],
+        ("E3", 2030): [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 38, 39, 40, 41, 42, 55, 62, 63, 64, 71, 72, 73, 74, 76, 77, 78, 79, 80, 81, 82, 83, 84, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 134, 135, 136, 137, 138, 143, 146, 147, 148, 149, 150, 151, 152, 153, 154, 160, 161, 164, 165, 166, 167],
+        ("E3", 2035): [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 38, 39, 40, 41, 42, 51, 55, 61, 62, 63, 64, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 89, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 114, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 135, 136, 137, 138, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 156, 160, 161, 165, 166, 167],
+        ("E5", 2027): [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 30, 31, 32, 33, 34, 35, 36, 40, 41, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 126, 127, 128, 129, 130, 131, 136, 138, 151, 152, 153, 154, 155, 156, 157, 158, 159],
+        ("E5", 2030): [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 61, 63, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 126, 127, 128, 129, 130, 131, 132, 136, 137, 138, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160],
+        ("E5", 2035): [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 55, 58, 60, 61, 62, 63, 64, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 116, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161],
+    },
 }
+# fmt: on
 
 
 @pytest.mark.parametrize("tid", MICROGRIDS)
@@ -130,15 +144,15 @@ def test_the_template_fails_the_island_frequency_check_only_where_issue_04_says(
     assert summary["island_hours"]  # the check judged some hours
     events = pd.read_csv(run / "campus_freq_events.csv")
     failing = events[events["ok"].map(failed) & events["i_max_pu"].isna()]
-    assert (
-        sorted(zip(failing["event"], failing["period"], failing["hour"])) == FAILS[tid]
-    )
+    expected = sorted((e, p, h) for (e, p), hours in FAILS[tid].items() for h in hours)
+    assert sorted(zip(failing["event"], failing["period"], failing["hour"])) == expected
     assert summary["failing_hours"] == [
-        list(x) for x in sorted({(p, h) for _, p, h in FAILS[tid]})
+        list(x) for x in sorted({(p, h) for _, p, h in expected})
     ]
     assert summary["planned_infeasible_hours"] == []
     # SH40-BRIDGE-2: the subsea tie is open (p_max_pu 0), so there is no
     # islanding step: E1 and the bridge are not judged, never failing.
     assert summary["bridge_failing_hours"] == []
-    assert summary["tie_open_hours"] == summary["island_hours"]
-    assert summary["e1_bridge_note"] == "not evaluated (tie open on every island hour)"
+    assert summary["hours_judged"] == summary["hours_total"] == len(n.snapshots)
+    assert len(summary["tie_open_hours"]) == summary["hours_total"]
+    assert summary["e1_bridge_note"] == "not evaluated (tie open in every hour)"

@@ -3,7 +3,7 @@
   "missing": [
     "campus run with island tables",
     "island steady state and short circuit at the island hours",
-    "island frequency check at the island hours"
+    "island frequency check"
   ],
   "tables": [
     {

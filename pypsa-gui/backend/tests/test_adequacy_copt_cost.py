@@ -37,11 +37,10 @@ IDX = pd.RangeIndex(H)
 W = pd.Series(np.ones(H), index=IDX)
 
 
-def _direct_reference(units, dist, residual_load, *, weights, mixed=(), netted=()):
+def _direct_reference(units, dist, residual_load, *, weights, mixed=()):
     """ΔEUE per unit by the SHIPPED mixture path, with the deconvolve call
     already removed — `attribute_criticality` before Phase 12e's binning."""
     mixed = tuple(mixed)
-    netted = tuple(netted)
     r = residual_load.to_numpy(dtype=np.float64)
     w = weights.reindex(residual_load.index).fillna(0.0).to_numpy(dtype=np.float64)
 
@@ -57,9 +56,6 @@ def _direct_reference(units, dist, residual_load, *, weights, mixed=(), netted=(
         out[u.name] = max(base - _eue(C._shift_deterministic(without, u.capacity_mw), r), 0.0)
     for i, u in enumerate(mixed):
         out[u.name] = max(base - _eue(dist, r, fixed_up=frozenset({i})), 0.0)
-    for u in netted:
-        out[u.name] = max(
-            base - _eue(dist, r - float(u.q) * C._availability_mw(u, r.shape[0])), 0.0)
     return out
 
 
@@ -70,12 +66,9 @@ def _fleet(n, *, k=0, cap=100.0, q=0.05, seed=7, spread=True):
             for i in range(n)]
 
 
-def _split_and_table(units, *, k_exact=C.K_EXACT, delta=1.0, residual=None):
-    split = C.split_fleet(units, k_exact=k_exact)
-    res = residual
-    if split.netted:
-        res = res - pd.Series(C.netted_expectation(split.netted, H), index=res.index)
-    return split, res, C.build_copt(list(split.table), delta_mw=delta)
+def _split_and_table(units, *, delta=1.0, residual=None):
+    split = C.split_fleet(units)
+    return split, residual, C.build_copt(list(split.table), delta_mw=delta)
 
 
 # ── F2: binning is exact, ON THE BINNED PATH ────────────────────────────
@@ -83,11 +76,10 @@ def _split_and_table(units, *, k_exact=C.K_EXACT, delta=1.0, residual=None):
 F2_CASES = {
     # off the Δ grid: `ceil(x − 1e-12) == floor(x)` on integers, so an
     # on-grid residual makes the `floor` bite vacuous (plan v4 §4).
-    "off_grid": dict(n=30, k=4, level=1650.4999687, delta=1.0, k_exact=C.K_EXACT),
-    "delta_2_5": dict(n=20, k=3, level=1100.3, delta=2.5, k_exact=C.K_EXACT),
-    "mixed_and_netted": dict(n=30, k=6, level=1650.4999687, delta=1.0, k_exact=2),
-    "empty_table": dict(n=3, k=3, level=300.7, delta=1.0, k_exact=C.K_EXACT),
-    "fold": dict(n=4, k=2, level=5000.0, delta=1.0, k_exact=C.K_EXACT),
+    "off_grid": dict(n=30, k=4, level=1650.4999687, delta=1.0),
+    "delta_2_5": dict(n=20, k=3, level=1100.3, delta=2.5),
+    "empty_table": dict(n=3, k=3, level=300.7, delta=1.0),
+    "fold": dict(n=4, k=2, level=5000.0, delta=1.0),
     # Every other case weights the hours equally, which makes `w` a constant
     # factor that cancels out of the comparison — so nothing here pinned the
     # per-hour weight entering the cells at all (shipped-code review, finding
@@ -95,7 +87,7 @@ F2_CASES = {
     # including exact zeros: a zero-weight hour must contribute nothing to
     # either side, and the two paths must still agree row for row.
     "weighted": dict(n=30, k=4, level=1650.4999687, delta=1.0,
-                     k_exact=C.K_EXACT, weights="ramp_with_zeros"),
+                     weights="ramp_with_zeros"),
 }
 
 
@@ -114,7 +106,7 @@ def _weights(kind):
 def test_F2_the_binned_path_equals_the_direct_one(case):
     """★ F2. Every criticality row from the binned evaluator equals the
     direct mixture path's, BY NAME, to rel 1e-8 — on an off-grid residual, a
-    Δ ≠ 1 table, a fleet with netted units, an empty table (all units mixed)
+    Δ ≠ 1 table, an empty table (all units mixed)
     and a residual far beyond the table (the fold).
 
     The binned implementation is called DIRECTLY, not through the switch: the
@@ -131,9 +123,9 @@ def test_F2_the_binned_path_equals_the_direct_one(case):
     res = pd.Series(np.full(H, cfg["level"]) + 40 * np.sin(np.linspace(0, 9, H)),
                     index=IDX)
     split, res, dist = _split_and_table(
-        units, k_exact=cfg["k_exact"], delta=cfg["delta"], residual=res)
+        units, delta=cfg["delta"], residual=res)
     ref = _direct_reference(list(split.table), dist, res, weights=wts,
-                            mixed=split.mixed, netted=split.netted)
+                            mixed=split.mixed)
 
     r = res.to_numpy(dtype=np.float64)
     w = wts.reindex(res.index).fillna(0.0).to_numpy(dtype=np.float64)
@@ -149,10 +141,8 @@ def test_F2_the_binned_path_equals_the_direct_one(case):
         got[u.name] = max(base - C._eue_binned(dist, C._eue_cells(
             r, split.mixed, w, dist.delta_mw, fixed_up=frozenset({i}))), 0.0)
 
-    assert set(got) <= set(ref)
+    assert set(got) == set(ref)
     for name, want in ref.items():
-        if name not in got:                      # netted rows keep the direct path
-            continue
         if want == 0.0:
             assert got[name] == pytest.approx(0.0, abs=1e-9), name
         else:
@@ -233,56 +223,10 @@ def test_F2h_a_negative_availability_still_bins_exactly():
     assert abs(binned - direct) / direct < 1e-9, (binned, direct)
 
 
-def test_F2i_a_netted_row_is_right_even_though_only_its_base_is_binned():
-    """★ F2i (shipped-code review, finding 8). A netted unit's counterfactual
-    shifts the RESIDUAL, so it changes every cell and keeps the direct path
-    even when the call is binned. That makes its ΔEUE asymmetric —
-    `base_binned − perfect_direct`, one side from each evaluator — and nothing
-    pinned it: F2 compares only the rows it recomputes and skips the netted
-    ones outright.
-
-    Here the whole payload, netted rows included, is checked against a
-    fully-direct reference on a fixture that provably takes the binned path.
-    Bite (verified): make the binning approximate — e.g. bin with `floor`
-    instead of the grid rule — and the netted rows move, because the
-    approximation lands on their base with nothing to cancel it.
-    """
-    units = _fleet(30, k=6)
-    res = pd.Series(np.full(H, 1650.4999687) + 40 * np.sin(np.linspace(0, 9, H)),
-                    index=IDX)
-    split, res, dist = _split_and_table(units, k_exact=2, residual=res)
-    assert split.netted, "fixture must have netted units"
-    assert len(split.mixed) >= C.BIN_MIN_MIXED, "fixture must take the binned path"
-
-    ref = _direct_reference(list(split.table), dist, res, weights=W,
-                            mixed=split.mixed, netted=split.netted)
-    got = {r["name"]: r["delta_eue_mwh"]
-           for r in C.attribute_criticality(
-               list(split.table), dist, res, weights=W, voll=0.0,
-               mixed=split.mixed, netted=split.netted)}
-
-    netted_names = [u.name for u in split.netted]
-    assert set(netted_names) <= set(got)
-    assert all(ref[nm] > 0.0 for nm in netted_names), \
-        "fixture must give every netted row a non-zero ΔEUE to compare"
-    # The netted rows FIRST, so the bite names one of them rather than
-    # tripping on a table row and leaving this claim untested.
-    for name in netted_names:
-        assert abs(got[name] - ref[name]) / ref[name] < 1e-8, \
-            (name, got[name], ref[name])
-    for name, want in ref.items():
-        if want == 0.0:
-            assert got[name] == pytest.approx(0.0, abs=1e-9), name
-        else:
-            assert abs(got[name] - want) / abs(want) < 1e-8, (name, got[name], want)
-
-
-def test_F2c_the_attribution_makes_no_deconvolve_calls_and_one_mixture_pass_per_netted_unit(
-        monkeypatch):
+def test_F2c_the_attribution_makes_no_deconvolve_calls_and_no_mixture_pass(monkeypatch):
     """★ F2c. The claim, counted rather than timed: on a `k ≥ 2` fixture (so
     the switch takes the BINNED path — named, because the count depends on it)
-    the attribution calls `deconvolve` zero times, and `mixture_hourly` once
-    per netted unit and no more. Wall time is printed, never asserted — a
+    the attribution calls neither `deconvolve` nor `mixture_hourly`. Wall time is printed, never asserted — a
     timing gate cannot fail on a fast machine and cannot pass on a slow one.
     Bite (verified): restore the per-unit mixture loop."""
     calls = {"deconvolve": 0, "mixture": 0}
@@ -296,13 +240,12 @@ def test_F2c_the_attribution_makes_no_deconvolve_calls_and_one_mixture_pass_per_
 
     units = _fleet(40, k=6)
     res = pd.Series(np.full(H, 2200.5) + 30 * np.sin(np.linspace(0, 9, H)), index=IDX)
-    split, res, dist = _split_and_table(units, k_exact=4, residual=res)
+    split, res, dist = _split_and_table(units, residual=res)
     assert len(split.mixed) >= C.BIN_MIN_MIXED, "fixture must take the binned path"
-    assert split.netted, "fixture must have netted units for the count to be non-zero"
     C.attribute_criticality(list(split.table), dist, res, weights=W, voll=0.0,
-                            mixed=split.mixed, netted=split.netted)
+                            mixed=split.mixed)
     assert calls["deconvolve"] == 0
-    assert calls["mixture"] == len(split.netted)
+    assert calls["mixture"] == 0
 
 
 def test_F2c2_a_fleet_below_the_switch_uses_the_direct_path_and_still_makes_no_deconvolve_call(
@@ -323,15 +266,15 @@ def test_F2c2_a_fleet_below_the_switch_uses_the_direct_path_and_still_makes_no_d
     split, res, dist = _split_and_table(units, residual=res)
     assert len(split.mixed) < C.BIN_MIN_MIXED
     C.attribute_criticality(list(split.table), dist, res, weights=W, voll=0.0,
-                            mixed=split.mixed, netted=split.netted)
+                            mixed=split.mixed)
     assert calls["deconvolve"] == 0
     assert calls["mixture"] == 1 + len(split.table) + len(split.mixed)
 
 
 def test_F2d_the_switch_picks_the_path_it_claims_to(monkeypatch):
     """★ F2d. `BIN_MIN_MIXED` is the whole switch, and the test OBSERVES which
-    path ran rather than restating the fixture: the binned path calls
-    `mixture_hourly` once per netted unit only, the direct path once per
+    path ran rather than restating the fixture: the binned path never calls
+    `mixture_hourly`, the direct path calls it once per
     counterfactual plus the base. A fleet below the threshold takes the
     direct path, one above it the binned path, and both give the same
     numbers.
@@ -346,7 +289,6 @@ def test_F2d_the_switch_picks_the_path_it_claims_to(monkeypatch):
         units = _fleet(15, k=k)
         res = pd.Series(np.full(H, 830.25), index=IDX)
         split, res, dist = _split_and_table(units, residual=res)
-        assert not split.netted, "fixture must have no netted units"
 
         calls = {"n": 0}
         real_mix = C.mixture_hourly
@@ -362,7 +304,7 @@ def test_F2d_the_switch_picks_the_path_it_claims_to(monkeypatch):
 
         direct_calls = 1 + len(split.table) + len(split.mixed)
         if want_binned:
-            assert calls["n"] == 0, (k, calls["n"])          # netted-only, none here
+            assert calls["n"] == 0, (k, calls["n"])
         else:
             assert calls["n"] == direct_calls, (k, calls["n"])
 

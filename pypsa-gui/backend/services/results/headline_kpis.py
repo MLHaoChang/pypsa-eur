@@ -580,4 +580,9 @@ def headline_kpis(
                 template=template,
                 n=ctx.network,
             )
+        if c["id"] == "system_cost" and c["state"] == "ready":
+            from services.solver.module_stages import plan_caveat
+
+            if (said := plan_caveat(ctx.network)) is not None:
+                c["caveat"] = said
     return {"kind": kind, "cards": cards}

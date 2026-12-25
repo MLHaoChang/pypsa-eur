@@ -217,7 +217,8 @@ def island_payload(source: dict | None) -> dict | None:
     report = source.get("report") if isinstance(source.get("report"), dict) else None
     gfm = source.get("gfm") if isinstance(source.get("gfm"), dict) else None
     tables = {t["id"]: {"title": t.get("title"), "model": t.get("model"), "columns": list(t.get("columns") or []),
-                        "rows": [list(r) for r in t.get("rows") or []]}
+                        "rows": [list(r) for r in t.get("rows") or []],
+                        **({"hours_note": t["hours_note"]} if t.get("hours_note") else {})}
               for t in (report or {}).get("tables") or [] if t.get("id") in ISLAND_TABLES}
     rec = (gfm or {}).get("recommendation") if gfm else None
     # the last apply's record outlives the run's recommendation (#310 review)
@@ -229,6 +230,7 @@ def island_payload(source: dict | None) -> dict | None:
     if rec:
         out["gfm"] = {
             "state": gfm.get("state"), "status": rec.get("status"), "label": rec.get("label"),
+            **({"hours_limit": rec["hours_limit"]} if rec.get("hours_limit") else {}),
             "simulations": rec.get("simulations"), "max_simulations": rec.get("max_simulations"),
             "margin_pct": _pct(rec.get("margin")),
             "settings": rec.get("settings") or {}, "capacity": list(rec.get("capacity") or []),
@@ -254,7 +256,8 @@ def island_tables(payload: dict, source_path: str) -> dict:
                  for v in r] for r in t["rows"]]
         out[f"island_{tid}"] = EvidenceTable(
             table_id=f"island_{tid}", columns=t["columns"], rows=rows,
-            caption=f"{t['title']} ({t['model']})" if t.get("model") else t["title"],
+            caption=(f"{t['title']} ({t['model']})" if t.get("model") else t["title"])
+            + (f". {t['hours_note']}" if t.get("hours_note") else ""),
             source_path=f"{source_path}/tables/{tid}")
     gfm = payload.get("gfm") or {}
     rows = []
@@ -301,6 +304,8 @@ def island_disclosures(payload: dict) -> list[str]:
     gfm = payload.get("gfm") or {}
     if gfm.get("status"):
         line = f"Islanding and control — {gfm.get('label') or 'heuristic screening'}: {_GFM_STATUS.get(gfm['status'], gfm['status'])}"
+        if gfm.get("hours_limit"):
+            line += f" {gfm['hours_limit']}"
         if gfm.get("state") == "stale":
             line += " (the campus run changed since; the settings are the last recommendation's)"
         out.append(line + ".")
@@ -893,6 +898,11 @@ def _because_words(code: str, label: dict[str, str]) -> str:
         return "an assumption it read has changed"
     if code.startswith("basis:"):
         return "a study-basis criterion it judged has changed"
+    if code == "all_periods":
+        return "its availability was not worked out for each investment period"
+    if code == "connection_schedule":
+        return ("an app update corrected the availability, which left out the connection schedule. "
+                "Run the RAM stage again")
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
@@ -1215,6 +1225,8 @@ def _record_value(value: Any) -> str:
 def ram_record_lines(src: dict | None) -> list[str]:
     """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
     check. None (no file) adds nothing; a file that could not be read says so."""
+    from services.study_chain.record import SCHEDULE_KEY, lists_periods
+
     if not isinstance(src, dict):
         return []
     rec = src.get("record")
@@ -1222,6 +1234,22 @@ def ram_record_lines(src: dict | None) -> list[str]:
         return ["The study-chain RAM stage record (scenario_bundle_ram.json) could not be read."]
     out = [f"Study-chain RAM stage record, run {_stored(rec.get('run_id'))}, artefact "
            f"{_stored(rec.get('artefact_id'))}, as stored: not covered by the report's staleness check."]
+    per = rec.get("by_period")
+    listed = lists_periods(per)
+    counted = bool(rec.get(SCHEDULE_KEY))
+    if not listed and not counted and "staged" in src and src["staged"] is None:
+        out.append("Not checked: the project is not open or its study chain could not be read, so the report cannot "
+                   "tell whether it has investment periods or a connection schedule. If it has either, run the RAM "
+                   "stage again.")
+    elif not listed and src.get("staged"):
+        out.append("Out of date: its availability was not worked out for each investment period. Run the RAM "
+                   "stage again.")
+    elif src.get("scheduled") and not counted:
+        out.append("Out of date: an app update corrected the availability, which left out the connection schedule. "
+                   "Run the RAM stage again.")
+    elif listed and per.get("not_derated"):
+        names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
+        out.append(f"No derate, because in service only in periods without critical load: {names}.")
     for key, label in _RAM_RECORD_KEYS:
         v = rec.get(key)
         form = "" if key == "target_availability" or v is None or isinstance(v, dict) \

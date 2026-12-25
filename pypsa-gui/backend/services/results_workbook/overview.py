@@ -216,7 +216,8 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
         econ_line("capex_annualised", "Capex, annualised (incl. fixed O&M)", "capex_meur"),
         econ_line("opex", "Opex", "opex_meur",
                   "variable + storage charging + curtailment + lost load"),
-        econ_line("opex_variable", "  of which variable opex (marginal cost)", "gen_cost_meur"),
+        econ_line("opex_variable", "  of which variable opex (marginal cost)", "gen_cost_meur",
+                  "output at its marginal cost, plus stand-by, start and stop costs"),
         econ_line("opex_storage_charging", "  of which storage charging", "storage_charge_cost_meur"),
         econ_line("opex_curtailment", "  of which curtailment", "curtailment_cost_meur"),
         econ_line("opex_lost_load", "  of which lost load", "lost_load_cost_meur"),
@@ -243,10 +244,13 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
     lines[at:at] = apart
     lcoe: dict[str, tuple[float | None, dict[str, float | None]]] = {}
     for carrier in sorted(by_carrier):
-        cell = by_carrier[carrier].get("lcoe_eur_per_mwh") or {}
-        disp = _finite((by_carrier[carrier].get("dispatch_gwh") or {}).get("total"))
-        if not disp:
-            continue  # a carrier that served no energy has no LCOE row
+        cell = by_carrier[carrier].get("lcoe_eur_per_mwh") or {}  # None without output, or withheld
+        row = by_carrier[carrier]
+        # A carrier that cost nothing and served no energy has no row; one that was paid for has a row
+        # without a figure (E5-14).
+        if not any(_finite((row.get(k) or {}).get("total"))
+                   for k in ("dispatch_gwh", "capex_meur", "gen_cost_meur")):
+            continue
         lcoe[carrier] = (_finite(cell.get("total")),
                          {p: _finite((cell.get("by_period") or {}).get(p)) for p in periods})
     return OverviewFigures(periods, lines, lcoe, notes)
