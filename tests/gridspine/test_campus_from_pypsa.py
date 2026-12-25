@@ -251,6 +251,20 @@ def test_a_lines_values_are_the_projects_only_where_it_has_them(line, length, r,
     assert c["max_i_ka"]["value"] == pytest.approx(30.0 / (3**0.5 * 33.0))
 
 
+@pytest.mark.parametrize(("s_nom", "times", "said"), [(30.0, 2.0, "result"), (0.0, 1.0, "project")])
+def test_a_line_that_the_solve_sized_has_the_impedance_of_its_size(s_nom, times, said):
+    """Twice the size is half the ohms and twice the charging. Without a size today, the entered ones stay."""
+    n = hub()
+    n.add("Bus", "far", v_nom=33.0, carrier="AC")
+    n.add("Line", "ohl", bus0="dc_mv", bus1="far", x=0.4, r=0.2, b=1e-5, length=2.0, s_nom=s_nom, s_nom_extendable=True)
+    n.lines["s_nom_opt"] = 60.0
+    c = _by_pypsa(draft_campus(n).spec["campus"]["cables"])["ohl"][1]
+    assert c["max_i_ka"]["value"] == pytest.approx(60.0 / (3**0.5 * 33.0))
+    assert c["x_ohm_per_km"] == {"value": pytest.approx(0.2 / times), "source": said}
+    assert c["r_ohm_per_km"] == {"value": pytest.approx(0.1 / times), "source": said}
+    assert c["c_nf_per_km"]["value"] == pytest.approx(1e-5 * times / (2 * np.pi * 50.0) / 2.0 * 1e9)
+
+
 def test_names_are_canonical_unique_and_keep_the_project_name():
     c = draft_campus(hub()).spec["campus"]
     names = [*c["transformers"], *c["units"], *c.get("cables", {})]
@@ -438,11 +452,12 @@ def test_a_stated_frequency_drafts_at_that_frequency_and_agrees_with_the_network
     assert draft_campus(n, f_hz=60).spec["campus"]["f_hz"] == 60
 
 
-def test_a_stated_frequency_that_differs_from_the_networks_is_refused_naming_both():
+def test_a_stated_frequency_wins_over_the_networks_and_the_note_names_both():
     n = _feeder(60)
     n.meta["f_hz"] = 50
-    with pytest.raises(ContractError, match=r"f_hz=60.*meta\['f_hz'\] is 50"):
-        draft_campus(n, f_hz=60)
+    draft = draft_campus(n, f_hz=60)
+    assert draft.spec["campus"]["f_hz"] == 60
+    assert "f_hz 60 kept from the campus file (the imported network states 50 Hz)" in draft.skipped
 
 
 def test_the_draft_says_when_it_assumed_50_hz():
@@ -450,7 +465,9 @@ def test_the_draft_says_when_it_assumed_50_hz():
     n = _feeder(50)
     n.meta["f_hz"] = 50
     assert not any("f_hz" in s for s in draft_campus(n).skipped)
-    assert not any("f_hz" in s for s in draft_campus(_feeder(50), f_hz=50).skipped)
+    # a redraft cannot tell a 50 the user typed from one the first draft assumed, so it names where it is from
+    kept = [s for s in draft_campus(_feeder(50), f_hz=50).skipped if "f_hz" in s]
+    assert kept == ["f_hz 50 kept from the campus file (no frequency on the network)"]
 
 
 @pytest.mark.parametrize("stated", [False, True])

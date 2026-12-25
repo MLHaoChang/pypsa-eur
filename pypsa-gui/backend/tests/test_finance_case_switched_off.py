@@ -7,6 +7,7 @@ and a plant of a fixed size the case of a project without it.
 from __future__ import annotations
 
 import copy
+import threading
 from datetime import date
 
 import pandas as pd
@@ -14,7 +15,10 @@ import pytest
 
 from services.finance.engine import run_case
 from services.period_utils import in_the_run
-from services.results.finance_case import owner_assets_digest
+from routers.results import _ic_assumptions
+from services.finance.investment_case_runner import assumptions_digest
+from services.solver_service import SolverConfig
+from services.results.finance_case import network_rules, owner_assets_digest
 from tests.test_finance_case_adapter import OWNED, _case, _edge7, _fin, _refused
 from tests.test_value_flow_reconciliation import _commercial, _network, _solve
 
@@ -78,6 +82,7 @@ def _money(n, cfg, cods=None) -> dict:
         "cod": case.cod,
         "stages": case.asset_cod,
         "assets": case.assets,
+        "flags": sorted(f for f in case.flags if not f.startswith("switched_off:")),
         "metrics": result.metrics,
         "lines": {
             (i, line.key): line.amount
@@ -110,7 +115,7 @@ def test_a_plant_switched_off_after_a_run_is_as_one_never_on(
 
 
 def _same(got: dict, want: dict) -> None:
-    for key in ("cod", "stages", "assets"):
+    for key in ("cod", "stages", "assets", "flags"):
         assert got[key] == want[key], key
     for key in ("metrics", "lines"):
         assert list(got[key]) == list(want[key]), key
@@ -144,6 +149,90 @@ def test_a_switched_off_plant_of_a_fixed_size_is_as_one_left_out(
     )
 
 
+GAS = [
+    ("Bus", "gas", {"carrier": "gas"}, True),
+    (
+        "Generator",
+        "gas_supply",
+        {"bus": "gas", "p_nom": 50.0, "marginal_cost": 5.0},
+        True,
+    ),
+]
+ENGINE = {"bus0": "gas", "bus1": "site", "efficiency": 0.4, "p_nom": 5.0}
+H2 = [("Bus", "h2", {"carrier": "H2"}, True)]
+#: Parts that stand beside the plants: ``(class, name, values, whether it is on)``.
+BESIDE = {
+    "a gas engine": [*GAS, ("Link", "engine", ENGINE, False)],
+    "a generator of someone else": [
+        ("Generator", "theirs", {"bus": "site", "p_nom": 5.0}, False)
+    ],
+    "a load": [("Load", "hall_load", {"bus": "site", "p_set": 1.0}, False)],
+    "an electric boiler with its own load": [
+        ("Bus", "heat", {"carrier": "heat"}, True),
+        ("Link", "boiler", {"bus0": "site", "bus1": "heat", "p_nom": 1.0}, False),
+    ],
+    "a second supply": [
+        (
+            "Generator",
+            "dear",
+            {"bus": "grid", "p_nom": 50.0, "marginal_cost": 90.0},
+            False,
+        )
+    ],
+    "a second connection": [
+        ("Link", "tie", {"bus0": "grid", "bus1": "site", "p_nom": 50.0}, False)
+    ],
+    "a line past the meter": [
+        (
+            "Line",
+            "past",
+            {"bus0": "grid", "bus1": "site", "x": 0.1, "s_nom": 50.0},
+            False,
+        )
+    ],
+    "a feeder with losses to a load": [
+        ("Bus", "hall", {"carrier": "AC"}, True),
+        ("Load", "hall_load", {"bus": "hall", "p_set": 1.0}, True),
+        ("Link", "clean", {"bus0": "site", "bus1": "hall", "p_nom": 5.0}, True),
+        (
+            "Link",
+            "lossy",
+            {"bus0": "site", "bus1": "hall", "p_nom": 5.0, "efficiency": 0.9},
+            False,
+        ),
+    ],
+    "an electrolyser of an engine's fuel": [
+        *GAS,
+        ("Link", "engine", ENGINE, True),
+        ("Link", "maker", {"bus0": "site", "bus1": "gas", "p_nom": 1.0}, False),
+    ],
+    "the supply of a fuel cell": [
+        *H2,
+        ("Link", "maker", {"bus0": "site", "bus1": "h2", "p_nom": 1.0}, True),
+        ("Link", "cell", {"bus0": "h2", "bus1": "site", "p_nom": 1.0}, True),
+        ("Generator", "h2_supply", {"bus": "h2", "p_nom": 5.0}, False),
+    ],
+}
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("staged", [False, True], ids=["one stage", "two stages"])
+@pytest.mark.parametrize("beside", BESIDE)
+def test_a_switched_off_part_beside_the_plants_is_as_one_left_out(
+    reset_backend, beside, staged
+):
+    """The export split, the supply's price, the meter and the losses are read from the parts in the run."""
+
+    def money(off: bool) -> dict:
+        n = _net(staged)
+        for component, name, values, on in BESIDE[beside]:
+            if on or off:
+                n.add(component, name, active=on, **values)
+        return _money(*_solved(n, staged))
+
+    _same(money(True), money(False))
+
+
 @pytest.mark.live_solve
 def test_a_case_with_every_plant_off_is_refused_in_words(reset_backend):
     n = _net(False)
@@ -163,3 +252,66 @@ def test_only_a_case_with_a_switched_off_plant_reads_out_of_date():
     assert owner_assets_digest(n, commercial) == stored
     n.storage_units["active"] = False
     assert owner_assets_digest(n, commercial) != stored
+
+
+SWITCHED = {"switched_off_beside": 1}
+
+
+def test_a_case_with_a_switched_off_part_beside_the_plants_reads_out_of_date():
+    """The part changed the case before; the owner's own plants are in `owner_assets_digest`."""
+    commercial = _commercial(copy.deepcopy(OWNED))
+    n = _net(False)
+    n.add("Load", "hall", bus="site", p_set=1.0)
+    assert network_rules(n, commercial, {}) == {}
+    for plant, component in PLANTS.items():
+        n.c[component].static.loc[plant, "active"] = False
+    assert network_rules(n, commercial, {}) == {}
+    n.loads.loc["hall", "active"] = False
+    assert network_rules(n, commercial, {}) == SWITCHED
+    assert network_rules(None, commercial, {}) == {"switched_off_beside": 0}
+
+
+@pytest.mark.parametrize(
+    "component",
+    ["Load", "Generator", "Link", "Line", "Transformer", "Store", "StorageUnit"],
+)
+def test_every_kind_of_part_beside_the_plants_counts(component):
+    n = _net(False)
+    ends = {"bus0": "grid", "bus1": "site"}
+    n.add(
+        component,
+        "beside",
+        active=False,
+        **(ends if component in ("Link", "Line", "Transformer") else {"bus": "site"}),
+    )
+    assert network_rules(n, _commercial(copy.deepcopy(OWNED)), {}) == SWITCHED
+    # Nobody owns anything: the same part, and no plant to leave to the other digest.
+    assert network_rules(n, None, None) == SWITCHED
+
+
+def test_the_key_of_a_case_asks_the_network_with_its_owners():
+    """The call the routes and the runner go through."""
+    cfg = SolverConfig(commercial=_commercial(copy.deepcopy(OWNED)))
+    n = _net(False)
+
+    def key():
+        return _ic_assumptions(cfg, n, lock=threading.RLock(), extra_assets=None)
+
+    before, parts = key()
+    assert SWITCHED.items() - (parts.get("case_rules") or {}).items()
+    n.storage_units.loc["bess", "active"] = False  # the owner's own
+    assert SWITCHED.items() - (key()[1].get("case_rules") or {}).items()
+    n.storage_units.loc["bess", "active"] = True
+    assert key()[0] == before
+    n.add("StorageUnit", "other", bus="site", active=False)
+    after, parts = key()
+    assert after != before
+    assert SWITCHED.items() <= parts["case_rules"].items()
+
+
+def test_the_key_of_every_other_case_stays():
+    base = {"finance": {}, "commercial": None, "dispatch": "d", "packs": {}}
+    assert assumptions_digest(**base) == assumptions_digest(**base, network_rules={})
+    new, parts = assumptions_digest(**base, network_rules=SWITCHED)
+    assert new != assumptions_digest(**base)[0]
+    assert parts["case_rules"] == SWITCHED

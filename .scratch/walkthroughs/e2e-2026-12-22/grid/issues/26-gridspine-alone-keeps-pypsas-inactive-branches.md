@@ -1,6 +1,6 @@
 # gridspine run without the app keeps PyPSA's switched-off branches
 
-Status: needs-triage
+Status: fixed (claude/gridspine-alone-inactive)
 Severity: minor
 Review: GK A
 Area: grid (e2e walkthrough 2026-12-22)

@@ -59,3 +59,12 @@ def test_a_valid_solved_network_still_starts(client, site, bound_ctx):
         assert RS.loadflow_verdict() == {"ready": True, "deferred": False, "blocker": None}
     assert client.post("/api/simulation/run_ac_pf").status_code == 200
     assert _wait_idle(client)["status"] == "completed"
+
+
+def test_a_slack_bus_without_a_generator_is_refused(client, site, bound_ctx, set_cfg, edit):
+    site(_line_network(), name="pf_slack")
+    _solve(client)
+    with edit() as n:
+        bus = n.buses.index.difference(n.generators["bus"])[0]
+    set_cfg(ac_pf_slack_bus=str(bus))
+    _refused(client, bound_ctx, "stage2_slack_bus_no_generator")
