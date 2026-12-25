@@ -213,11 +213,11 @@ def test_the_not_confident_copy_names_the_settle_and_the_network_left():
     from services.adequacy.lole_verdict import not_confident_copy
 
     text = not_confident_copy(_nc_mc(), 2.0, "ε = 0.035‱")
-    assert text.startswith("Not confident")
+    assert text.startswith("Not decided")
     assert (
         "one more sampled draw as heavy as the heaviest seen would put it above" in text
     )
-    assert "About 1200 draws would settle it, if the estimate and its range" in text
+    assert "About 1,200 draws would settle it, if the estimate and its range" in text
     assert "not a pass" in text
     assert "so your network is unchanged and does not hold that plan" in text
 
@@ -252,19 +252,166 @@ def test_goal_fields_prefer_the_nearest_iterate():
         "event_h": 0.73,
         "settle_draws": 1200,
         "settle_reason": None,
+        "range_h": None,
     }
     assert goal_fields(None, final)["event_h"] == 0.1
     assert goal_fields(None, None) == {
         "event_h": None,
         "settle_draws": None,
         "settle_reason": None,
+        "range_h": None,
     }
 
 
 def test_a_rare_outage_and_a_second_result_both_hold_a_pass_back():
-    """The rare outage's line decides while both results meet the goal; else the disagreement does."""
-    line = [{"name": "grid", "upper_h": 4.0, "draws_needed": 3000}]
-    agree = lole_verdict(0.0, (0.0, 4.5), 1.0, 0.1, 500, 5000, line, other_h=0.2)
-    assert agree["verdict"] == "not_confident" and agree["held_by"] == ["grid"]
-    differ = lole_verdict(0.0, (0.0, 4.5), 1.0, 0.1, 500, 5000, line, other_h=2.0)
+    """Two results, either of which may be the right one (E4-32): an outage too rare to draw in one keeps the plan
+    undecided and stays named, whatever the other says; decided on both sides, their disagreement is the reason."""
+    from services.adequacy.enough_draws import _of_both
+
+    def one(hours, verdict, held=()):
+        high = None if verdict == "miss" else hours + 4.5
+        goal = {"verdict": verdict, "confident": verdict == "pass", "range_h": [hours, high],
+                "settle_draws": None, "settle_reason": None, **({"held_by": list(held)} if held else {})}  # fmt: skip
+        return {"lole_hours": hours, "goal": goal}
+
+    held = one(0.0, "not_confident", ["grid"])
+    for other in (one(0.2, "pass"), one(2.0, "miss")):
+        for got in (_of_both(held, other), _of_both(other, held)):
+            assert got["verdict"] == "not_confident" and got["held_by"] == ["grid"]
+    differ = _of_both(one(0.0, "pass"), one(2.0, "miss"))
+    assert differ["verdict"] == "not_confident" and "held_by" not in differ
     assert "only one of the two results" in differ["settle_reason"]
+
+
+# ── E4-32: what a study says of a plan it could not decide, word for word ──
+
+
+def _undecided(*, draws=256000, hours=5.6, **goal):
+    from services.adequacy.lole_verdict import undecided_text
+
+    block = {"verdict": "not_confident", "range_h": [5.0, 6.4], "settle_draws": None, "settle_reason": None}  # fmt: skip
+    return undecided_text(
+        {"n_samples": draws, "lole_hours": hours, "goal": block | goal}, 6.0, 2.0
+    )
+
+
+_AT_THE_END = (
+    "Not decided: too few draws. 256,000 simulated draws are the most there are. The estimate is 2.8 h/yr without "
+    "supply, almost surely between 2.5 and 3.2 h/yr, and the goal is 3 h/yr. "
+)
+_STOPPED = _AT_THE_END.replace(
+    "too few draws. 256,000 simulated draws are the most there are.",
+    "stopped after 4,000 simulated draws.",
+)
+_RARE = "Outages of “grid” are too rare to draw often enough. "
+_JOINT = "Units that rarely fail at the same time may cost more than the draws show. "
+_START = (
+    "How full the storage is at the start of the modelled time can still change the result: model a longer time, or "
+    "plan a little more supply. "
+)
+_CHECK = "Check their outage data, or plan supply for such an outage."
+
+
+@pytest.mark.parametrize(
+    "goal, said",
+    [
+        ({"settle_draws": 900000}, _AT_THE_END + "About 900,000 draws would decide it. Plan a little more supply, or allow more shortfall."),
+        ({"settle_draws": 9000, "stopped": True, "draws": 4000}, _STOPPED + "About 9,000 draws would decide it. Run the study again to the end."),
+        ({}, _AT_THE_END + "The estimate lies on the goal itself, so more draws would not decide it. Plan a little more supply, or allow more shortfall."),
+        ({"held_by": ["grid"]}, _AT_THE_END + _RARE + _CHECK),
+        ({"held_by_also": ["joint"]}, _AT_THE_END + _JOINT + _CHECK),
+        ({"held_by_also": ["joint"], "stopped": True, "draws": 4000}, _STOPPED + _JOINT + _CHECK + " Or run the study again to the end: more draws can show it."),
+        ({"held_by_also": ["start"], "stopped": True, "draws": 4000}, _STOPPED + _START.rstrip()),
+        ({"held_by_also": ["start"]}, _AT_THE_END + _START.rstrip()),
+        ({"held_by": ["grid"], "held_by_also": ["joint", "start"]}, _AT_THE_END + _RARE + _JOINT + _START + _CHECK),
+    ],
+)  # fmt: skip
+def test_an_undecided_study_says_why_and_what_to_do(goal, said):
+    goal = dict(goal)
+    assert _undecided(draws=goal.pop("draws", 256000), **goal) == said
+
+
+def test_an_undecided_study_names_what_else_kept_it_open():
+    from services.adequacy import lole_verdict as lv
+
+    where = "The shortfall is almost surely between 2.5 and 3.2 h/yr, and the goal is 3 h/yr."
+    assert _undecided(settle_reason=lv.ONE_OF_TWO) == f"Not decided: {lv.ONE_OF_TWO}. {where}"  # fmt: skip
+    assert _undecided(settle_reason=lv.OTHER_MISSING) == (
+        f"Not decided: {lv.OTHER_MISSING}. Run the study again to the end."
+    )
+    assert _undecided(settle_reason=lv.STAGE_MISSING) == (
+        f"Not decided: {lv.STAGE_MISSING}, so the goal could not be checked in each one."
+    )
+
+
+def test_an_undecided_staged_study_speaks_of_its_worst_period():
+    """The period's hours are per year already; "Not decided" stays in front of it."""
+    worst = {"period": "2035", "lole_h_per_year": 2.8, "lole_ci_h_per_year": [2.5, 3.2]}
+    said = _undecided(hours=1.0, range_h=[0.5, 1.5], stages=[worst], worst_stage=worst)
+    assert said.startswith(
+        "Not decided: in the 2035 period, too few draws. 256,000 simulated draws are the most there are. "
+        "The estimate is 2.8 h/yr without supply, almost surely between 2.5 and 3.2 h/yr, and the goal is 3 h/yr. "
+    )
+
+
+def test_only_a_missed_period_may_have_an_open_range():
+    from services.adequacy.lole_verdict import read_stages
+
+    def read(verdict, high):
+        row = {"period": "2035", "years": 10.0, "verdict": verdict, "lole_h_per_year": 4.0,
+               "lole_ci_h_per_year": [3.5, high]}  # fmt: skip
+        return read_stages({"stages": [row], "worst_stage": row}) is not None
+
+    assert read("fail", None) and read("pass", 4.5) and read("fail", 4.5)
+    assert not read("pass", None) and not read(None, None)
+    assert not read("fail", 3.0)  # the ends the wrong way round
+
+
+def _two(*rows):
+    """A result with the hours and the verdict of each period; its own verdict as the engine gives it."""
+    words = [w for _h, w in rows]
+    word = "miss" if "miss" in words else "pass" if set(words) == {"pass"} else "not_confident"  # fmt: skip
+    stages = [{"period": str(2025 + 10 * k), "years": 10.0, "lole_h_per_year": h, "verdict": w,
+               "lole_ci_h_per_year": [h - 0.5, None if w == "miss" else h + 0.5]}
+              for k, (h, w) in enumerate(rows)]  # fmt: skip
+    hours = 10.0 * sum(h for h, _w in rows)
+    goal = {"verdict": word, "confident": word == "pass", "range_h": [hours - 1, None if word == "miss" else hours + 1],
+            "settle_draws": None, "settle_reason": None, "stages": stages, "worst_stage": stages[0]}  # fmt: skip
+    return {"lole_hours": hours, "goal": goal}
+
+
+def test_two_results_give_the_figures_of_the_one_with_more_hours():
+    from services.adequacy.enough_draws import _of_both
+
+    low, high = _two((1.0, "pass"), (0.5, "pass")), _two((2.0, "pass"), (0.25, "pass"))
+    for got in (_of_both(low, high), _of_both(high, low)):
+        assert got["verdict"] == "pass" and got["range_h"] == [14.0, 23.5]
+        assert "stopped" not in got
+        assert [s["lole_h_per_year"] for s in got["stages"]] == [2.0, 0.5]
+        assert [s["lole_ci_h_per_year"] for s in got["stages"]] == [[0.5, 2.5], [-0.25, 1.0]]  # fmt: skip
+        assert got["worst_stage"]["lole_h_per_year"] == 2.0
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_a_stop_of_either_of_two_results_is_kept(which):
+    from services.adequacy.enough_draws import _of_both
+
+    pair = [_two((1.0, "not_confident"), (0.5, "pass")) for _ in range(2)]
+    pair[which]["goal"]["stopped"] = True
+    assert _of_both(*pair)["stopped"] is True
+    # The figures can be those of the one that was not stopped.
+    pair[which] = _two((9.0, "miss"), (0.5, "not_confident"))
+    pair[which]["goal"]["stopped"] = True
+    assert _of_both(*pair)["stopped"] is True
+
+
+def test_two_results_that_miss_in_periods_of_their_own_miss():
+    """Whichever is right, the plan misses; no period is a miss in both, so the periods are those of one result."""
+    from services.adequacy.enough_draws import _of_both
+
+    a = _two((9.0, "miss"), (0.5, "pass"))
+    apart = _of_both(a, _two((0.5, "pass"), (8.0, "miss")))
+    assert apart["verdict"] == "miss" and apart["stages"] == a["goal"]["stages"]
+    same = _of_both(a, _two((8.0, "miss"), (0.6, "miss")))
+    assert [s["verdict"] for s in same["stages"]] == ["miss", "not_confident"]
+    assert same["stages"][0]["lole_ci_h_per_year"] == [7.5, None]

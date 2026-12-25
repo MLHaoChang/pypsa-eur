@@ -39,6 +39,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "adequacy/eh_study.py": (2, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
                                 "weights in hours); a repair of up to 8760 h fits in a full year "
                                 "(repair_note), in hours — units"),
+    "adequacy/lole_verdict.py": (1, "E4-27: the hours modelled = years × 8760 in a sentence (years is Σ weights / 8760, "
+                                    "weights in hours) — a unit"),
     "adequacy/sizing_loop_runner.py": (1, "AS-06: a RangeIndex has no step, so the tsam view reads it as hourly "
                                           "(documented in _PeriodView); a timestamped index keeps its own step"),
     "adequacy/levers.py": (2, "annualise to MWh/yr: Σ w·p × 8760 / Σ w and p_nom × 8760 — "
@@ -66,6 +68,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "harness/pending_readback.py": (1, "AA 42: a generated profile covers at least one weather year, so "
                                        "its artifact has at least 8760 rows at any resolution of hourly "
                                        "or finer — hours per year as a lower bound, not a step"),
+    "adequacy/enough_draws.py": (1, "BATCH_CELLS: how many draws times hours are simulated at once, a size of the "
+                                    "computer's memory and no length of a step (E4-32)"),
     "study_chain/data_request.py": (2, "the h and h/yr range [0, 8760] in the request sheet's allowed ranges "
                                        "(DC chain 41) — hours per year, a unit, not a step"),
     "study_chain/basis.py": (1, "the availability criterion's LOLE range [0, 8760] h/yr "
@@ -233,6 +237,8 @@ def test_the_inventory_is_pinned():
     # REAL-RATE-1: results/finance_case.py +1, cycles a year for the note on short-lived cells.
     # Integrated design P0: integrated_design/contracts.py (1), the [0, 8760] h/yr bound of its records.
     # Integrated design slice 1: adequacy/eh_study.py +1, a repair longer than a full year (repair_note).
-    assert sum(c for c, _ in ALLOWED.values()) == 126
-    assert len(ALLOWED) == 66
+    # E4-27: adequacy/lole_verdict.py (1), the hours modelled in a loop's verdict.
+    # E4-32: adequacy/enough_draws.py (1), the memory one batch of draws takes.
+    assert sum(c for c, _ in ALLOWED.values()) == 128
+    assert len(ALLOWED) == 68
     assert all(reason for _, reason in ALLOWED.values())

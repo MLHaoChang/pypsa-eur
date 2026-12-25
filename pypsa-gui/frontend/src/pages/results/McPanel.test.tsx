@@ -18,7 +18,7 @@ import { resultsApi } from '../../api/simulation'
 import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
 import {
   McPanel, blockerMessage, ciRange, loleStatement, elccShare, capMessage,
-  elccSize, elccShareBase, mcGoalText,
+  elccSize, elccShareBase, mcGoalText, drawsNote,
 } from './McPanel'
 import type {
   McMetrics, McStatus, ElccRow, ElccCandidatesPayload,
@@ -462,7 +462,7 @@ describe('McPanel', () => {
     const user = await openPanel()
     expect(screen.queryByLabelText(/draws/i)).toBeNull()
     await waitFor(() => expect(screen.getByTestId('mc-goal-values').textContent).toBe(
-      'allowed shortfall not set · MC draws 250 first, then more until the estimate\'s spread is under 5 %, up to 2,000'))
+      'allowed shortfall not set · first look at 500 draws, then more until it is clear whether the goal is met (without a goal: until the estimate\'s spread is under 5 %), up to 256,000'))
     expect(screen.getByTestId('mc-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
     await user.click(screen.getByRole('button', { name: /run study/i }))
     await waitFor(() => expect(resultsApi.startMc).toHaveBeenCalledWith({}))
@@ -544,11 +544,30 @@ describe('mcGoalText', () => {
     expect(mcGoalText({ ...g, verdict: 'pass' })).toBe('Target met: at or under the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'miss' })).toBe('Goal missed: above the 3 h/yr goal')
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_draws: 4200 }))
-      .toBe('Not confident: at or under the 3 h/yr goal, but not by enough to call it a pass; '
+      .toBe('Not decided: at or under the 3 h/yr goal, but not by enough to call it a pass; '
         + 'about 4,200 draws would settle it')
     // A goal nobody set: the same words; the panel marks it with the chip.
     expect(mcGoalText({ ...g, verdict: 'miss', target_source: 'default' }))
       .toBe('Goal missed: above the 3 h/yr goal')
+  })
+})
+
+describe('drawsNote', () => {
+  const m = { n_samples: 4000, converged: false } as never as McMetrics
+  const g = { target_lole_h: 3, target_source: 'stored' as const, verdict: 'miss' as const, confident: false,
+    settle_draws: null, settle_reason: null, range_h: [5, null] as [number, null] }
+  it('says what ended the drawing, once', () => {
+    expect(drawsNote({ ...m, converged: true, precise: true })).toBeNull()
+    expect(drawsNote({ ...m, precise: false })).toBe('Not more precise after 4,000 draws, the most there are')
+    expect(drawsNote({ ...m, precise: false, stopped: true })).toBe('Stopped after 4,000 draws')
+    expect(drawsNote(m, { ...g, stopped: true })).toBe('Stopped after 4,000 draws')
+    // The goal's own words say it already.
+    expect(drawsNote(m, { ...g, verdict: 'not_confident', undecided: 'Not decided: stopped', stopped: true })).toBeNull()
+    expect(drawsNote(m, g)).toBeNull()
+  })
+  it('keeps the old words for a run from before', () => {
+    expect(drawsNote(m)).toContain('draw cap reached')
+    expect(drawsNote(m, { ...g, range_h: undefined })).toContain('draw cap reached')
   })
 })
 
@@ -640,6 +659,22 @@ describe('McPanel goal verdict', () => {
       'allowed shortfall not set · MC draws 400 first, then more until the estimate\'s spread is under 2.5 %, up to 1,600'))
   })
 
+  it('an undecided run says why in the study\'s words, a missed one has no upper end (E4-32)', async () => {
+    const goal = { target_lole_h: 3, target_source: 'stored' as const, confident: false, settle_draws: null, settle_reason: null }
+    expect(mcGoalText({ ...goal, verdict: 'not_confident', undecided: 'Not decided: too few draws.' })).toBe('Not decided: too few draws.')
+    expect(ciRange([12, null], 'h/yr')).toBe('above 12 h/yr')
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...DONE.result!, elcc_draws: 2000 } })
+    await openPanel()
+    expect((await screen.findByTestId('elcc-own-run')).textContent).toMatch(/a simulation of its own, with 2,000 draws/)
+  })
+
+  it('shows where the drawing stands while it runs', async () => {
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ status: 'running', result: null, error: null,
+      drawing: { draws: 4000, expected_draws: 16000, limit_draws: 256000, seconds_left: 40, seconds_left_at_most: 700 } })
+    await openPanel()
+    expect((await screen.findByTestId('mc-drawing')).textContent).toMatch(/4,000 draws so far.*decided at 16,000/)
+  })
+
   it('shows no verdict when no goal applies', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue(DONE)
     await openPanel()
@@ -693,6 +728,14 @@ describe('EngineComparison', () => {
       + ' · LOLE 12.5 h/yr on average (50 h over 4 years), storage not counted')
     expect(screen.getByTestId('cmp-value-mc').textContent).toContain('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
       + ', 95% CI 250–350 MWh/yr · LOLE 10 h/yr on average (40 h over 4 years), 95% CI 9–11 h/yr')
+    cleanup()
+    // With a goal the hours carry the range that decided it; a missed goal's is open at the top.
+    const goal = { ...DONE.result!.goal, target_lole_h: 3, verdict: 'miss', range_h: [36, null] }
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...over(DONE.result!, 40, { lole_ci: [36, null] }), goal } } as never)
+    await openPanel()
+    await screen.findByText(/300 MWh\/yr on average.*storage not counted/)
+    expect(screen.getByTestId('cmp-value-mc').textContent).toContain('(40 h over 4 years), range above 9 h/yr')
+    expect(screen.getByTestId('mc-lole-ci').textContent).toContain('Range above 36 h')
     cleanup()
     // No hour short in any draw: below what the draws can resolve, never 0.
     vi.mocked(resultsApi.getMc).mockResolvedValue(mc(0, { resolution_floor_h: 2, eue_ci: null, lole_ci: null }))

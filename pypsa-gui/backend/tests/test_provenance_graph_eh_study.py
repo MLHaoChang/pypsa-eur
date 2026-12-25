@@ -359,7 +359,9 @@ def test_the_goal_compares_exactly_never_after_rounding(study, recorded, current
 
 def test_changed_draws_read_stale(study):
     _goal(study, mc_draws=1000)
-    assert _broken_labels(explain_study_figure("expected_shortfall")) == {"MC draws"}
+    assert _broken_labels(explain_study_figure("expected_shortfall")) == {
+        "Draws at the first look"
+    }
 
 
 def test_a_changed_horizon_reads_stale_exactly(study):
@@ -435,7 +437,7 @@ def test_a_request_mc_override_equal_to_the_record_reads_current(
 
 @pytest.mark.parametrize(
     "mc, label",
-    [({"draws": 800}, "MC draws"), ({"seed": 3}, "MC seed")],
+    [({"draws": 800}, "Draws at the first look"), ({"seed": 3}, "MC seed")],
     ids=["draws", "seed"],
 )
 def test_a_request_mc_override_other_than_the_record_reads_stale(
@@ -469,7 +471,7 @@ def test_with_neither_request_mc_nor_goal_draws_and_seed_read_as_the_pack(
     assert explain_study_figure("expected_shortfall")["outcome"]["state"] == "fresh"
     _payload(study).update(draws=500, seed=0)
     assert _broken_labels(explain_study_figure("expected_shortfall")) == {
-        "MC draws",
+        "Draws at the first look",
         "MC seed",
     }
 

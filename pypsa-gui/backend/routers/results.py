@@ -896,6 +896,14 @@ def get_lcoh():
     return _not_solved() if payload is None else payload
 
 
+def _load_table(value) -> dict | None:
+    """The stored table of the loads' reactive demand as the status holds it, long names cut."""
+    if (table := stored_flow.load_table(value)) is None:
+        return None
+    rows = [{**r, "load": stored_flow.names([r["load"]])[0]} for r in table["rows"]]
+    return {**table, "rows": rows, "links": stored_flow.names(table["links"])}
+
+
 @results_router.get("/ac_pf/status")
 def get_ac_pf_status():
     """
@@ -939,10 +947,10 @@ def get_ac_pf_status():
         # DGS-SEED-1: non-empty when the flow was seeded by lpf() because
         # these transformers shift phase.
         "seeded_by": s.get("ac_pf_seeded_by") or [],
-        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file, links}; null for a flow from before it.
-        "load_mvar": s.get("ac_pf_load_mvar"),
+        # LOAD-PF-2: {rows: [{load, source, pf, pf_campus_file, kind}], error, campus_file, links}; null for a flow from before it, and for a stored one that can't be read.
+        "load_mvar": _load_table(s.get("ac_pf_load_mvar")),
         # Loads whose campus file power factor changed since the run, and those an older run took at power factor 1.
-        "load_pf_changed": load_reactive.campus_changed(ctx, s),
+        "load_pf_changed": stored_flow.names(load_reactive.campus_changed(ctx, s)),
         "load_pf_assumed": load_reactive.assumed_line(s),
         "load_pf_outdated": load_reactive.outdated(ctx, s) is not None,
         "load_pf_defaults": load_reactive.defaults(),
@@ -2062,11 +2070,14 @@ def get_mc_elcc_candidates():
     client's "never fetched" case and leave an empty box on screen.
     """
     from services.adequacy.elcc import MAX_ELCC_ASSETS, elcc_candidates
+    from services.adequacy.island_config import project_island
+    from services.network_lengths import active_project_dir
 
     n = PyPSAService.get_network()
     with PyPSAService.get_lock():
         try:
-            assets = elcc_candidates(n, cfg=_state.get("solver_config"))
+            assets = elcc_candidates(
+                n, cfg=_state.get("solver_config"), island=project_island(active_project_dir()))
         except ValueError as exc:
             # The same walk `/copt` and `/mc` refuse through (S1's
             # `OutageRateError`); the fix review found this route letting it
@@ -2116,8 +2127,8 @@ def post_coupling_loop_abort():
     """
     Ask a running coupling loop to stop (spec §3, plan [S8]).
 
-    200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight; the loop
+    200 sets the record's stop event; it is read before each solve and while
+    outages are drawn, so an abort costs at most the solve in flight; the loop
     runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing or finished: "stop" on something that has stopped is
     satisfied, and a 409 there would make the button flicker into an error at
@@ -2211,8 +2222,8 @@ def post_margin_loop_abort():
     """
     Ask a running margin loop to stop (the coupling loop's contract, §2).
 
-    200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight; the loop
+    200 sets the record's stop event; it is read before each solve and while
+    outages are drawn, so an abort costs at most the solve in flight; the loop
     runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing: "stop" on something that has stopped is satisfied.
     404 only when no run has ever been recorded.
@@ -4958,10 +4969,11 @@ def preview_billing(body: BillingPreviewIn):
 
 
 @results_router.get("/cfe_score")
-def get_cfe_score():
+def get_cfe_score(hourly: bool = False):
     """Hourly 24/7 carbon-free matching of the site (P2 WP2.5,
     `services/results/cfe_score.py`). 204 before a solve or without a
-    commercial config."""
+    commercial config. ``?hourly=true`` adds each period's capped hourly rows
+    (DC 27 PR1); a plain bool, since the chat calls this handler directly."""
     from services.results.cfe_score import compute_cfe_score
 
     run = _results_run()
@@ -4972,7 +4984,7 @@ def get_cfe_score():
     if run is None:
         return _not_solved()
     n = run.network
-    payload = compute_cfe_score(n, run.cfg, result_df=run.result_df)
+    payload = compute_cfe_score(n, run.cfg, result_df=run.result_df, hourly=hourly is True)
     return _not_solved() if payload is None else payload
 
 

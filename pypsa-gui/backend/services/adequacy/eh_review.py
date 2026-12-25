@@ -75,6 +75,8 @@ def _assumed(cert: dict) -> dict | None:
 
     return {"good_h_per_year": hours("good_case"),
             "bad_h_per_year": None if said.get("cause") == "no_bad_end" else hours("bad_case"),
+            **({"average_h_per_year": average, "failure_data": bool(said.get("units"))}
+               if (average := hours("average_case")) is not None else {}),
             "text": _stored_text(said.get("text"), 2000) or None, "figure": _stored_text(said.get("figure"), 200),
             **({"period": hours_period, "good_period": good_period}
                if (hours_period := _stored_text(said.get("period"), 40))
@@ -86,6 +88,12 @@ def _no_data(cert: dict) -> str:
     """The certification's sentence on units without failure data; "" without one."""
     said = cert.get("no_failure_data")
     return _stored_text(said.get("text"), 2000) if isinstance(said, dict) else ""
+
+
+def _one_unit(cert: dict) -> str:
+    """What the verdict says of plants whose unit size nobody entered; "" without one."""
+    said = cert.get("one_unit")
+    return _stored_text(said.get("text"), 500) if isinstance(said, dict) else ""
 
 
 def _rare_lines(cert: dict) -> list[dict]:
@@ -211,6 +219,7 @@ def review_report(report: dict, record: dict | None = None,
     verdict = cert.get("verdict")
     rare_held = _rare_held(cert)
     assumed, no_data = _assumed(cert), _no_data(cert)
+    one_unit = _one_unit(cert)
     data_holds = bool(no_data) and verdict == "inconclusive" and cert["no_failure_data"].get("holds") is True
     lole = _num(report.get("mc_lole_h") if report.get("mc_lole_h") is not None
                 else cert.get("lole_h_per_year"))
@@ -355,18 +364,31 @@ def review_report(report: dict, record: dict | None = None,
     elif verdict == "inconclusive" and rare_held:
         # An outage the runs hardly hold: only enough runs, or none within
         # the cap, settle it; doubling them blindly does not.
-        from services.adequacy.rare_outages import quoted
+        from services.adequacy.rare_outages import outages_of
 
         need = rare_held["draws_needed"]
         draws = int(cert.get("draws") or 500)
-        acts = ([_action("run_eh_study", rerun.with_(mc={"draws": need}),
-                         f"set simulation runs per check to {need} (was {draws})")]
-                if need and need <= _MC_MAX_DRAWS else [])
+        acts = []
+        if cert.get("stopped"):
+            acts = [_action("run_eh_study", rerun.with_(),
+                            "run the study again and let it finish")]
+        elif "limit_draws" not in cert and need and need <= _MC_MAX_DRAWS:
+            acts = [_action("run_eh_study", rerun.with_(mc={"draws": need}),
+                            f"set simulation runs per check to {need} (was {draws})")]
         add("certification_inconclusive", "medium",
             "Certification not decided: the runs hold too few outages"
-            + (f" of {quoted(rare_held['names'])}" if rare_held["names"] else ""),
+            + (f" {outages_of(rare_held['names'])}" if rare_held["names"] else ""),
             {**ev, "rare_outages": _rare_lines(cert)},
             "Not a failure. " + rare_held["text"], acts)
+    elif verdict == "inconclusive" and cert.get("undecided"):
+        # E4-32: the study draws on by itself, so no larger number of runs is
+        # left to offer; a stopped one can be run to its end.
+        add("certification_inconclusive", "medium",
+            "Certification not decided", {**ev, "goal": cert.get("goal")},
+            "Not a failure. " + cert["undecided"],
+            [_action("run_eh_study", rerun.with_(),
+                     "run the study again and let it finish")]
+            if cert.get("stopped") else [])
     elif verdict == "inconclusive" and cert.get("below_floor") is True:
         # template-e2e 21: the target sits under what this many draws can
         # resolve; doubling cannot settle a floor many times the target. The
@@ -714,6 +736,7 @@ def review_report(report: dict, record: dict | None = None,
         **({"worst_stage": worst, "stages": stages} if worst else {}),
         **({"assumed_ranges": assumed} if assumed else {}),
         **({"no_failure_data": no_data} if no_data else {}),
+        **({"one_unit": one_unit} if one_unit else {}),
         **({"no_failure_data_holds": True} if data_holds else {}),
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,

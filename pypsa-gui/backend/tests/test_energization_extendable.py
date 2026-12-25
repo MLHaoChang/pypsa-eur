@@ -670,6 +670,7 @@ SOLVES = {
     ("services/adequacy/product_dispatch.py", "_in_steps"): 8,
     # Not a network's solve: numpy's, and the runner a fork's stage is given.
     ("services/adequacy/mc.py", "ctmc_stationary"): 1,
+    ("services/adequacy/plant_chain.py", "stationary"): 1,
     ("services/study_chain/bundle_chain.py", "_run_planning"): 1,
 }
 

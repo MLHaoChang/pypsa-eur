@@ -308,6 +308,14 @@ describe('Results headline', () => {
 })
 
 describe('ReliabilityBullet', () => {
+  it('a missed goal\'s range has no upper end: the line runs to the edge and the words say above (E4-32)', () => {
+    render(<ReliabilityBullet lole={9} target={3} ci={[6, null]} stale={false} />)
+    expect(screen.getByTestId('hub-results-reliability-ci-words').textContent).toBe('The line marks the likely range: above 6.0 h/yr.')
+    expect(screen.getByTestId('hub-results-reliability-ci').className).toContain('border-l')
+    // From 6 to the edge of the axis (1.2 × 9 = 10.8): 1 − 6/10.8.
+    expect(screen.getByTestId('hub-results-reliability-ci').style.width).toBe('calc(44.4444%)')
+  })
+
   it('puts the numbers in the title and marks the goal and the interval', () => {
     render(<ReliabilityBullet lole={12.38} target={3} ci={[10, 14.5]} stale={false} />)
     const frame = screen.getByTestId('hub-results-reliability-chart')
@@ -356,6 +364,23 @@ describe('ReliabilityBullet', () => {
       .toContain('Goal missed in both cases, in different periods: 8 h/yr in 2035 in the good case, 9 h/yr in 2030 in the bad case')
     expect(screen.queryByTestId('hub-results-reliability-ci')).toBeNull()
   })
+  it('shows the average of joint failures while both cases decide', () => {
+    const assumed = assumedCases({ text: null, figure: 'x', notes: [], good_h_per_year: 1, bad_h_per_year: 5, average_h_per_year: 2 }, 'inconclusive')
+    render(<ReliabilityBullet lole={2} target={3} ci={[1, 5]} stale={false} assumed={assumed} />)
+    const chart = screen.getByTestId('hub-results-reliability-chart').textContent ?? ''
+    expect(chart).toContain('Expected shortfall 2')
+    expect(chart).not.toContain('Expected shortfall 1')
+    expect(screen.getByTestId('hub-results-reliability-against').textContent).toBe('Verdict not decided')
+    expect(screen.getByTestId('hub-results-reliability-ci-words').textContent!.replace(/\.0/g, '')).toBe(
+      'The bar is the average. The line runs from the good case (1 h/yr) to the bad case (5 h/yr) of how often several units fail at the same time.')
+  })
+  it('names both assumptions where the cases differ in both', () => {
+    const assumed = assumedCases({ text: null, figure: 'x', notes: [], good_h_per_year: 1, bad_h_per_year: 5, average_h_per_year: 2, failure_data: true }, 'inconclusive')
+    render(<ReliabilityBullet lole={2} target={3} ci={[1, 5]} stale={false} assumed={assumed} />)
+    expect(screen.getByTestId('hub-results-reliability-ci-words').textContent).toContain(
+      'of the assumed failure data and of how often several units fail at the same time.')
+  })
+
   it('assumed failure data without a bad case: under the goal is not a reached goal', () => {
     const assumed = assumedCases({ text: null, figure: '3.2 h a year in the good case', notes: [], good_h_per_year: 3.2, bad_h_per_year: null }, 'inconclusive')
     render(<ReliabilityBullet lole={3.2} target={25} ci={null} stale={false} assumed={assumed} />)

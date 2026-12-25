@@ -2772,10 +2772,18 @@ def _certification(inp: _Inputs) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _ends(ci, years: float = 1.0) -> tuple[float | None, float | None]:
+    """Both ends of a stored range per year; ``math.inf`` for a missed goal's, which is open at the top (E4-32)."""
+    if not isinstance(ci, (list, tuple)) or len(ci) != 2:
+        return None, None
+    lo, hi = _num(ci[0]), math.inf if ci[1] is None else _num(ci[1])
+    return (None, None) if lo is None or hi is None else (lo / years, hi / years)
+
+
 def _lole_rank(stage: dict, limit: float) -> tuple:
     """How bad one stage of the certification is against ``limit``: fail over
     undecided over pass (``_lole_row``'s rule), then the most hours per year."""
-    lo, hi = map(_num, stage["lole_ci_h_per_year"])
+    lo, hi = _ends(stage["lole_ci_h_per_year"])
     bound = _num(stage.get("critical_pocket_bound_h_per_year")) or 0.0
     word = 2 if lo > limit else (0 if hi + bound <= limit else 1)
     return word, _num(stage.get("lole_h_per_year"))
@@ -2821,8 +2829,9 @@ def _lole_row(inp: _Inputs) -> dict:
     if inp.study_edited is not False:
         return unknown("Stale: the network was edited since the study, re-run it" if inp.study_edited
                        else "The study's network revision is not known")
-    ci = payload.get("lole_ci") or []
-    lo, hi = (_num(ci[0]) / years, _num(ci[1]) / years) if len(ci) == 2 and None not in map(_num, ci) else (None, None)
+    lo, hi = _ends(payload.get("lole_ci"), years)
+    if hi == math.inf and not payload.get("goal"):
+        lo = hi = None  # only a study that draws until it is decided leaves the top open
     # GK R1 (shared gate): the certification's own feeder bound counts toward
     # "within the goal", a chained feeder has none, and a verdict the
     # certification withheld is never read as a pass here.
@@ -2836,7 +2845,7 @@ def _lole_row(inp: _Inputs) -> dict:
     stage = max(stages, key=lambda s: _lole_rank(s, limit), default=None)
     if stage is not None:
         mean = _num(stage.get("lole_h_per_year"))
-        lo, hi = map(_num, stage["lole_ci_h_per_year"])
+        lo, hi = _ends(stage["lole_ci_h_per_year"])
         bound = _num(stage.get("critical_pocket_bound_h_per_year"))
         years = _num(stage.get("years"))
     chained = sorted(str(f.get("name")) for f in payload.get("critical_feeders") or []
@@ -2867,7 +2876,7 @@ def _lole_row(inp: _Inputs) -> dict:
             # pocket's bound as hours of that expectation the study did not resolve.
             where = "within" if hi <= limit else ("above" if lo > limit else "around")
             why += (f"; expected shortfall {mean:.3g} h/yr is {where} the {limit:g} h/yr goal, "
-                    f"with a CI of {lo:.3g} to {hi:.3g} h/yr")
+                    + (f"with a CI above {lo:.3g} h/yr" if hi == math.inf else f"with a CI of {lo:.3g} to {hi:.3g} h/yr"))
             for p in pockets:
                 pb = _num(p.get("bound_h_per_year"))
                 why += (f"; {', '.join(map(str, p.get('buses') or []))} behind "
@@ -2890,7 +2899,8 @@ def _lole_row(inp: _Inputs) -> dict:
     years = round(years, 6)
     return _row("lole", req, limit=limit, unit="h/yr", source=source,
                 project_value={"lole_h_per_year": round(mean, 4),
-                               "ci_h_per_year": None if hi is None else [round(lo, 4), round(hi, 4)],
+                               "ci_h_per_year": (
+                                   None if hi is None else [round(lo, 4), None if hi == math.inf else round(hi, 4)]),
                                "horizon_years": years,
                                **({} if stage is None else {"period": stage["period"]})},
                 verdict=verdict, assumed=assumed,

@@ -224,16 +224,13 @@ def raw_shunts(net) -> list[RawShunt]:
 #: What the manifest and the README say of the network's own shunts.
 SHUNTS_BASIS = ("one FIXED SHUNT record each, with GL (MW) and BL (Mvar, positive for a capacitor) at 1.0 pu voltage, "
                 "for the steps that are in at this hour; one with no step in has status 0 and holds all its steps")
-SHUNTS_DISPATCH = ("the .raw is the hour before any reactive correction: the steps are those of the campus's own load "
-                   "flow of the hour, and the converters give 0 Mvar")
 SHUNTS_DGS = "PowerFactory: the .dgs file does not hold the active power of a capacitor bank or reactor"
 
 
 def shunts_manifest(net) -> dict:
     """The manifest's ``shunts``, or nothing for a network without one."""
     shunts = [s._asdict() for s in raw_shunts(net)]
-    return {"shunts": {"records": shunts, "basis": SHUNTS_BASIS, "dispatch": SHUNTS_DISPATCH, "dgs": SHUNTS_DGS}
-            } if shunts else {}
+    return {"shunts": {"records": shunts, "basis": SHUNTS_BASIS, "dgs": SHUNTS_DGS}} if shunts else {}
 
 
 def shunts_readme(manifest) -> list[str]:
@@ -245,7 +242,7 @@ def shunts_readme(manifest) -> list[str]:
             *(f"- {s['name']}: bus {s['bus']}, ID '{s['id']}', {'on' if s['on'] else 'off (status 0)'}, "
               f"{s['steps']} of {s['max_steps']} steps in, GL {s['gl_mw']:g} MW, BL {s['bl_mvar']:g} Mvar"
               for s in m["records"]), "",
-            *(f"{m[k][0].upper()}{m[k][1:]}." for k in ("basis", "dispatch", "dgs")), ""]
+            *(f"{m[k][0].upper()}{m[k][1:]}." for k in ("basis", "dgs")), ""]
 
 
 def trafo_impedance(net, tr):

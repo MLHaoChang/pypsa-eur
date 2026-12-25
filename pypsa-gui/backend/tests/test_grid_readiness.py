@@ -1626,6 +1626,27 @@ def test_the_lole_row_names_stored_windows_the_study_did_not_model(tmp_path):
     assert cc < row["note"].index(note)
 
 
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_missed_goals_range_has_no_upper_end(tmp_path, staged):
+    """E4-32: a fail on the lower end, and a row that JSON can carry; without a goal block it is no range at all."""
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _study(4.0, [35.0, None], years=10.0)
+    payload = study["report"]["sections"]["certification"]["payload"]
+    payload.update(verdict="fail", goal={"verdict": "miss"})
+    if staged:
+        stage = {"period": "2030", "years": 10.0, "lole_h_per_year": 4.0, "lole_ci_h_per_year": [3.5, None], "verdict": "fail"}
+        payload.update(stages=[stage], worst_stage=stage)
+
+    def row():
+        return _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+
+    assert row()["verdict"] == "fail"
+    assert row()["project_value"]["ci_h_per_year"] == [3.5, None]
+    if not staged:
+        del payload["goal"]
+        assert row()["verdict"] == "warn" and row()["project_value"]["ci_h_per_year"] is None
+
+
 @pytest.mark.parametrize("late, verdict", [((4.38, 4.2, 4.6), "fail"), ((2.8, 2.5, 3.2), "warn"), ((2.0, 1.8, 2.2), "pass")])
 def test_lole_row_judges_a_staged_plan_on_its_worst_period(tmp_path, late, verdict):
     """E4-11: the average of 2030 (5 years, no shortfall) and 2035 (10 years) would pass each time."""

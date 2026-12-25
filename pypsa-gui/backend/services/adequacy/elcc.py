@@ -136,7 +136,7 @@ def unit_nameplate_mw(u) -> float:
     return nameplate if math.isfinite(nameplate) else 0.0
 
 
-def elcc_candidates(n, cfg=None) -> list[dict]:
+def elcc_candidates(n, cfg=None, island=None) -> list[dict]:
     """
     Every asset in ``n`` whose capacity credit this module can price, as
     ``[{kind, name, nameplate_mw}, …]`` sorted by nameplate DESCENDING with
@@ -187,7 +187,8 @@ def elcc_candidates(n, cfg=None) -> list[dict]:
     scope = loop_scope(n)
     side = fleet_side(n, scope)
     must_take = must_take_generators(side)
-    inputs = assemble_fleet(n, scope, side=side, vre_assets=must_take, cfg=cfg)
+    inputs = assemble_fleet(n, scope, side=side, vre_assets=must_take, cfg=cfg,
+                            island=island)
 
     # Phase 12c-pre: a profiled unit's nameplate for the bracket is its
     # best hour, max_h(a_{i,h}) — the firm block then dominates the unit
@@ -290,6 +291,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     set — the v2 review's MINOR 10, closed by construction rather than by
     trust. Content, never ``id()``.
     """
+    from services.adequacy.plant_chain import plant_key
+
     h = hashlib.sha256()
     for u in inputs.units:
         prof = getattr(u, "profile", None)
@@ -302,6 +305,7 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         # review, finding 4).
         h.update(b"" if cs is None else np.asarray(cs, dtype=np.float64).tobytes())
         h.update(b"\x1e")
+        h.update(plant_key(u))
     h.update(b"\x1d")
     for st in inputs.storage:
         cs = getattr(st, "capacity_series", None)
@@ -316,6 +320,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())
     h.update(np.ascontiguousarray(inputs.weights, dtype=np.float64).tobytes())
     h.update(repr(tuple(inputs.periods)).encode())
+    if starts := getattr(inputs, "stretches", ()):  # E4-35, only when there are any
+        h.update(f"\x17{tuple(int(x) for x in starts)}".encode())
     # DC chain 72: the common-cause events, only when there are any, so a key
     # without groups is the key it always was; two groupings with the same β
     # differ by their members, rates and repair times.
@@ -330,6 +336,10 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         h.update(np.ascontiguousarray(p.load, dtype=np.float64).tobytes())
         for mw in p.feeder_mw:  # E4-06
             h.update(np.ascontiguousarray(mw, dtype=np.float64).tobytes())
+        if p.back_mw:  # E4-28
+            h.update(f"\x1bback\x1f{tuple(p.outlets)!r}".encode())  # repr-ok: key
+            for mw in (*p.back_mw, *p.back_eff):
+                h.update(np.ascontiguousarray(mw, dtype=np.float64).tobytes())
     # DC chain 72 PR 2a (GK A (55) M2): the planned outages, only when there
     # are any, so a key without windows is the key it always was.
     for i, m in getattr(inputs, "planned_out", ()) or ():

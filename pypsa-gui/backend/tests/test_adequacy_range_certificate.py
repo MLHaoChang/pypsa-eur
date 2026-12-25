@@ -207,7 +207,9 @@ def test_the_hours_a_year_of_both_cases_are_those_of_their_own_runs(name, target
     said = payload["assumed_ranges"]
     assert said["bad_case"]["lole_h_per_year"] == pytest.approx(payload["mc_lole_h"])
     lo, hi = said["bad_case"]["lole_ci_h_per_year"]
-    assert lo <= said["bad_case"]["lole_h_per_year"] <= hi
+    # A missed goal's range has no upper end (E4-32).
+    assert (hi is None) is (payload["verdict"] != "pass" and name == "wide")
+    assert lo <= said["bad_case"]["lole_h_per_year"] <= (hi or float("inf"))
     lo, hi = said["good_case"]["lole_ci_h_per_year"]
     assert lo <= said["good_case"]["lole_h_per_year"] <= hi
 
@@ -339,7 +341,7 @@ def test_a_case_that_is_not_decided_gives_its_own_reason(undecided):
     def figures(q, _h, _c):
         case = "bad" if q["local0"] == pytest.approx(BAD.out) else "good"
         if case == undecided:
-            more = {"min_draws": 9000, "below_floor": True}
+            more = {"undecided": case, "goal": {"verdict": case}}
             return {
                 "lole": 5.0,
                 "verdict": "inconclusive",
@@ -355,9 +357,9 @@ def test_a_case_that_is_not_decided_gives_its_own_reason(undecided):
     st, _cases = _by_hand(_hub(local0="wide"), figures)
     _status, payload, note = st.sections["certification"]
     assert payload["assumed_ranges"]["cause"] == "draws"
-    assert (payload["min_draws"], payload["below_floor"], note) == (
-        9000,
-        True,
+    assert (payload["undecided"], payload["goal"], note) == (
+        undecided,
+        {"verdict": undecided},
         "its note",
     )
     assert st.certified is False
@@ -394,7 +396,8 @@ def test_a_range_that_decides_clears_the_reasons_of_the_single_cases():
             "rare_outages_held": True,
             "feeder_bound": {"h": 1.0},
         }
-        more |= {"below_floor": True, "min_draws": 9000}
+        word = "miss" if bad else "pass"
+        more |= {"undecided": "u", "goal": {"verdict": word, "held_by": ["x"]}}
         return {
             "lole": 50.0 if bad else 1.0,
             "verdict": "fail" if bad else "pass",
@@ -406,11 +409,13 @@ def test_a_range_that_decides_clears_the_reasons_of_the_single_cases():
     _status, payload, note = st.sections["certification"]
     assert payload["verdict"] == "inconclusive" and note is None
     assert "rare_outages" not in payload and "rare_outages_held" not in payload
-    assert [payload[k] for k in ("feeder_bound", "below_floor", "min_draws")] == [
-        None,
-        False,
-        None,
-    ]
+    assert payload["feeder_bound"] is None and "undecided" not in payload
+    assert payload["goal"] == {
+        "verdict": "not_confident",
+        "confident": False,
+        "settle_draws": None,
+        "settle_reason": "it depends on assumed failure data",
+    }
 
 
 @pytest.mark.parametrize(
@@ -428,9 +433,7 @@ def test_the_study_takes_the_verdict_and_the_bad_cases_hours(verdict, certified)
 
 
 def test_a_case_without_figures_is_the_studys_own_section():
-    def figures(q, _h, case):
-        if q["local0"] == pytest.approx(BAD.out):
-            return {"lole": 7.0, "verdict": "pass"}
+    def figures(_q, _h, case):
         case.aborted = True
         return ("not_established", None, "stopped in the good case")
 
@@ -495,3 +498,125 @@ def test_a_miss_shows_the_goal_block_of_the_good_case():
         stop_event=threading.Event(),
     )
     assert goal == {"verdict": "miss", "of": 40.0}
+
+
+STOPPED = (
+    "Not decided: the run was stopped before every case of the assumed failure data was ready. "
+    "Run the study again to the end."
+)
+
+
+def _stopped_in_the_good_case(verdict, **more):
+    def figures(q, _h, case):
+        if q["local0"] == pytest.approx(BAD.out):
+            return {"lole": 7.0, "verdict": verdict, "note": "its note", "more": more}
+        case.aborted = True
+        return ("not_established", None, "stopped")
+
+    st, _cases = _by_hand(_hub(local0="wide"), figures)
+    status, payload, note = st.sections["certification"]
+    assert (status, st.aborted, st.mc_lole_h) == ("ok", True, 7.0)
+    assert payload["stopped"] is True and payload["lole_ci"] == [7.0, 7.0]
+    assert "assumed_ranges" not in payload
+    return st, payload, note
+
+
+@pytest.mark.parametrize("before", [False, True])
+@pytest.mark.parametrize("verdict", ["pass", "fail"])
+def test_a_stop_between_the_cases_keeps_the_figures_that_were_ready(verdict, before):
+    """``before``: the ready case is a miss that a stop left with an open period; it is still not the whole range."""
+    row = {"period": "2035", "verdict": verdict, "lole_h_per_year": 7.0}
+    word = {"pass": "pass", "fail": "miss"}[verdict]
+    goal = {"verdict": word, "held_by": ["x"], "stages": [{**row, "verdict": word}]}
+    goal["worst_stage"] = goal["stages"][0]
+    st, payload, note = _stopped_in_the_good_case(
+        verdict,
+        goal=goal | {"stopped": before},
+        stopped=before,
+        stages=[row],
+        worst_stage=row,
+        rare_outages=["x"],
+    )
+    assert (payload["verdict"], payload["confident"]) == ("inconclusive", False)
+    assert st.certified is False
+    assert payload["undecided"] == note == STOPPED
+    assert "rare_outages" not in payload
+    assert payload["worst_stage"]["verdict"] == "inconclusive"
+    assert payload["goal"]["verdict"] == "not_confident"
+    assert payload["goal"]["worst_stage"]["verdict"] == "not_confident"
+    assert payload["goal"]["stopped"] is True and "held_by" not in payload["goal"]
+
+
+def test_a_stop_in_the_bad_case_keeps_its_own_reason():
+    st, payload, note = _stopped_in_the_good_case(
+        "inconclusive", stopped=True, undecided="own"
+    )
+    assert (payload["verdict"], payload["undecided"], note) == (
+        "inconclusive",
+        "own",
+        "its note",
+    )
+    assert st.certified is False
+
+
+def test_a_stop_between_the_cases_without_a_goal_says_so():
+    st, payload, note = _stopped_in_the_good_case(None)
+    assert payload["verdict"] is None and st.certified is None
+    assert note.startswith("its note; the run was stopped before every case")
+
+
+def test_the_check_keeps_the_case_that_was_ready_before_a_stop():
+    bad = {"lole_hours": 7.0, "lole_ci": [6.0, 8.0], "eue_ci": [1.0, 2.0]}
+
+    def goal_of(m):
+        return {"verdict": "pass", "range_h": m["lole_ci"], "held_by": ["x"]}
+
+    metrics, goal = R.stopped_short(bad, None, goal_of)
+    assert metrics == bad
+    assert (goal["verdict"], goal["stopped"]) == ("not_confident", True)
+    assert goal["undecided"] == STOPPED and "held_by" not in goal
+    # The hours shown are those at the average of a plant's joint failures.
+    shown = {"lole_hours": 5.0, "lole_ci": [4.0, 6.0], "eue_ci": [0.5, 1.0]}
+    metrics, _goal = R.stopped_short(bad, shown, goal_of)
+    assert (metrics["lole_hours"], list(metrics["lole_ci"])) == (5.0, [4.0, 8.0])
+    # No goal, no verdict; a stop within the case itself keeps its own words.
+    assert R.stopped_short(bad, None, lambda m: None) == ({**bad, "stopped": True}, None)  # fmt: skip
+    own = {"verdict": "not_confident", "stopped": True, "undecided": "own"}
+    assert R.stopped_short(bad, None, lambda m: own)[1] == own
+    # Undecided at the last look, not by a stop: the case that is missing is the reason.
+    late = {"verdict": "not_confident", "settle_reason": "x"}
+    got = R.stopped_short(bad, None, lambda m: late)[1]
+    assert (got["stopped"], got["undecided"]) == (True, STOPPED)
+    missed = {"verdict": "miss", "stopped": True}
+    assert R.stopped_short(bad, None, lambda m: missed)[1]["undecided"] == STOPPED
+
+
+def test_the_periods_of_a_stopped_check_show_the_average_case():
+    def goal_of(m):
+        h = m["lole_hours"]
+        row = {"period": "2035", "verdict": "pass", "lole_h_per_year": h, "lole_ci_h_per_year": [h - 1, h + 1]}  # fmt: skip
+        return {"verdict": "pass", "stages": [row], "worst_stage": row}
+
+    def metrics(h):
+        return {"lole_hours": h, "lole_ci": [h - 1, h + 1], "eue_ci": None}
+
+    _m, goal = R.stopped_short(metrics(7.0), metrics(5.0), goal_of)
+    assert goal["worst_stage"]["lole_h_per_year"] == 5.0
+    assert goal["worst_stage"]["verdict"] == "not_confident"
+
+
+def test_an_undecided_case_and_a_stop_name_the_case_that_is_missing():
+    _st, payload, note = _stopped_in_the_good_case("inconclusive", undecided="own")
+    assert payload["undecided"] == note == STOPPED
+
+
+def test_a_good_case_that_fails_is_no_stop():
+    """The section says why; the bad case's figures alone would hide it."""
+
+    def figures(q, _h, _case):
+        if q["local0"] == pytest.approx(BAD.out):
+            return {"lole": 7.0, "verdict": "pass"}
+        return ("not_established", None, "MC failed")
+
+    st, _cases = _by_hand(_hub(local0="wide"), figures)
+    assert st.sections["certification"] == ("not_established", None, "MC failed")

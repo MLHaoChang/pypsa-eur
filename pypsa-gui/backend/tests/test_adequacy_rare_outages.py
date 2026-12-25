@@ -15,6 +15,7 @@ from services.adequacy import mc
 from services.adequacy import mc_zonal as Z
 from services.adequacy import rare_outages as R
 from services.adequacy.copt import CoptUnit
+from tests._against_goal import against_goal
 from services.adequacy.lole_verdict import (
     deciding_outages,
     lole_verdict,
@@ -67,10 +68,17 @@ def test_the_chance_follows_steps_of_different_length():
 
 def test_the_grid_connection_is_drawn_in_six_of_two_thousand_weeks():
     [line] = R.rare_outages(_inputs([_unit()], storage=(_store(),)), 2000)
-    assert line.chance[0] == pytest.approx(0.0027898, abs=1e-7)
+    assert line.counted[0] == pytest.approx(0.0027898, abs=1e-7)
     assert line.draws_needed == 3585
-    # With a store: the chance x all hours, and x the load of the period.
-    assert line.hours[0] == pytest.approx(24.4385, abs=1e-4)
+    # E4-35: with a store an outage in the weeks before counts too: 16 of them
+    # for 5 x 509.2 h of repair and one to refill. Up in the first of 18 x 168
+    # hours and through the other 3,023, 1 - (1 - q) (1 - q / (1 - q) / 509.2)^3023.
+    assert line.chance[0] == pytest.approx(
+        1 - (1 - Q) * (1 - Q / (1 - Q) / REPAIR) ** 3023, abs=1e-9
+    )
+    assert line.chance[0] == pytest.approx(0.0144964, abs=1e-7)
+    # That chance x all hours, and x the load of the period.
+    assert line.hours[0] == pytest.approx(126.988, abs=1e-3)
     assert line.mwh[0] == pytest.approx(4.0 * line.hours[0])
     inputs = _inputs([_unit()], storage=(_store(),))
     assert R.rare_outages(inputs, 3585) == [] != R.rare_outages(inputs, 3584)
@@ -169,11 +177,11 @@ def test_common_events_and_the_grid_side_are_read_too():
 def test_a_battery_on_the_grid_side_counts_as_a_store():
     # With a store anywhere, the line is the chance x all hours, not the hours out.
     hub = _inputs([_unit()])
-    area = SimpleNamespace(
+    area = Z.GridArea(
         grid=_inputs([], storage=(_store(),)),
         import_idx=(),
         firm_import_mw=np.zeros(168),
-        common_mode=(),
+        delivery_ratio=np.zeros(168),
     )
     [alone] = R.rare_outages(hub, 500)
     [line] = R.rare_outages(hub, 500, areas=(area,))
@@ -290,7 +298,7 @@ def test_a_rare_unit_that_cannot_matter_does_not_take_the_pass_away():
     inputs = _inputs(units, storage=(_store(), _store("other", e=9.0)))
     res = _simulate(inputs, 500)
     passes = lambda r: r["lole_ci"][1] <= 3.0  # noqa: E731
-    assert _raw(res, inputs)["lole_ci"][1] == pytest.approx(24.4385, abs=1e-3)
+    assert _raw(res, inputs)["lole_ci"][1] == pytest.approx(126.988, abs=1e-3)
     out = R.with_rare_outages(res, inputs, _run, passes=passes)
     assert out["lole_ci"] == pytest.approx([0.0, 0.0])
     assert out["rare_outages"][0]["upper_h_per_year"] == 0.0
@@ -302,8 +310,10 @@ def test_a_rare_unit_that_matters_takes_it_away_at_its_own_hours():
     assert res["lole_hours"] == 0.0
     passes = lambda r: r["lole_ci"][1] <= 3.0  # noqa: E731
     out = R.with_rare_outages(res, inputs, _run, passes=passes)
-    # 18.40 h/yr out, less at most two hours of battery per outage.
-    assert 17.5 < out["lole_ci"][1] < 20.0
+    # 18.40 h/yr out, less at most two hours of battery per outage. The upper
+    # end of 580 draws, of which one in 5.2 is out in the counted week and not
+    # only before it: 1.96 / sqrt(111) of their spread, about 3 h.
+    assert 17.5 < out["lole_ci"][1] < 22.0
 
 
 def _goal(hours):
@@ -444,7 +454,7 @@ def test_the_extra_runs_have_a_limit_and_take_the_largest_lines_first(stores, fi
 def test_the_chance_that_all_feeders_are_out_together(step_h):
     feeders = (("a", 0.2, 8.0), ("b", 0.1, 20.0))
     load = np.array([0.0] * 6 + [1.0] * 18)
-    [one] = [R._joint_chance(feeders[:1], np.ones(24), step_h)]
+    [one] = [R.joint_chance(feeders[:1], np.ones(24), step_h)]
     assert one == pytest.approx(R.touch_probability(0.2, 8.0, 24, step_h))
     draws, paths = 400_000, []
     for k, (name, q, mttr) in enumerate(feeders):
@@ -454,7 +464,7 @@ def test_the_chance_that_all_feeders_are_out_together(step_h):
         mc._unit_chain(rng, unit, 24, draws, (("ALL", 0, 24),), path, step_h)
         paths.append(~path)
     seen = (paths[0] & paths[1])[load > 0].any(axis=0).mean()
-    assert R._joint_chance(feeders, load, step_h) == pytest.approx(seen, abs=0.003)
+    assert R.joint_chance(feeders, load, step_h) == pytest.approx(seen, abs=0.003)
 
 
 def test_no_run_is_made_when_the_result_is_a_pass_anyway():
@@ -490,10 +500,10 @@ def test_a_loop_does_not_pass_on_an_outage_it_never_drew():
         m.get("rare_outages"),
     )
     assert judge(res, 3.0)["verdict"] == "pass"
-    got = judge(R.against_goal(res, inputs, 3.0, seed=22), 3.0)
+    got = judge(against_goal(res, inputs, 3.0, seed=22), 3.0)
     assert got["verdict"] == "not_confident"
     assert got["settle_draws"] is None and "2000" in got["settle_reason"]
-    assert judge(R.against_goal(res, inputs, 20.0, seed=22), 20.0)["verdict"] == "pass"
+    assert judge(against_goal(res, inputs, 20.0, seed=22), 20.0)["verdict"] == "pass"
     # One more draw as heavy as the heaviest seen is no help either.
     heavy = {
         **res,
@@ -524,7 +534,7 @@ def test_the_reason_says_what_settles_it():
     text = R.rare_text([_line(drawn=5.58, need=2000)], 2000, 2000)
     assert "so rare that only about 6 of the 2,000 runs hold one." in text
     assert text.endswith(
-        "Raise the simulation runs per check to at least 2,000 to settle it."
+        "Run the study again to the end: at least 2,000 runs can settle it."
     )
     assert "about 1 of the 200 runs holds one" in R.rare_text(
         [_line(drawn=1.0)], 200, 2000
@@ -564,29 +574,29 @@ def test_a_plan_that_misses_the_goal_is_not_simulated_again(monkeypatch):
     res = _simulate(inputs, 100)
     assert R.rare_outages(inputs, 100) and res["lole_hours"] > 3.0
     monkeypatch.setattr(mc, "mc_adequacy", None)
-    assert R.against_goal(res, inputs, 3.0, seed=0) is res
+    assert against_goal(res, inputs, 3.0, seed=0) is res
 
 
 def test_the_reliability_check_shows_the_line_beside_a_missed_goal():
     # Its range is what the user reads, so it counts the outage there too.
     inputs = _inputs([_unit("own", cap=5.0, q=0.3, mttr=4.0), _unit("grid")])
     res = _simulate(inputs, 200, seed=2)
-    out = R.against_goal(res, inputs, 1e-9, seed=2, skip_miss=False)
+    out = against_goal(res, inputs, 1e-9, seed=2, skip_miss=False)
     assert [x["name"] for x in out["rare_outages"]] == ["grid"]
     assert out["lole_hours"] == res["lole_hours"]
 
 
-def test_the_joint_chance_of_two_feeders_by_hand():
+def test_thejoint_chance_of_two_feeders_by_hand():
     # Two steps, repair 2 h: up fails with 1/18 (q 0.1) and 1/8 (q 0.2), down stays with 1/2.
     a, b = 1 / 18, 1 / 8
     first = 0.1 * 0.2
     later = 0.9 * 0.8 * a * b + 0.9 * 0.2 * a / 2 + 0.1 * 0.8 * b / 2
     feeders = (("x", 0.1, 2.0), ("y", 0.2, 2.0))
-    got = R._joint_chance(feeders, np.ones(2))
+    got = R.joint_chance(feeders, np.ones(2))
     assert got == pytest.approx(first + later, rel=1e-12)
-    assert R._joint_chance(feeders, np.array([1.0, 0.0])) == pytest.approx(first)
+    assert R.joint_chance(feeders, np.array([1.0, 0.0])) == pytest.approx(first)
     # Without load at the first step, it counts at the second only.
-    assert R._joint_chance(feeders, np.array([0.0, 1.0])) == pytest.approx(0.02)
+    assert R.joint_chance(feeders, np.array([0.0, 1.0])) == pytest.approx(0.02)
 
 
 def test_the_loops_text_blames_a_rare_outage_only_when_it_decides():
@@ -658,7 +668,7 @@ def test_one_rare_unit_takes_one_run_and_a_pass_with_the_lines_none():
 
 def test_without_a_goal_the_range_still_counts_the_outage():
     inputs = _inputs([_unit()])
-    out = R.against_goal(_simulate(inputs, 500, seed=22), inputs, None, seed=22)
+    out = against_goal(_simulate(inputs, 500, seed=22), inputs, None, seed=22)
     assert out["lole_ci"][1] >= Q * 8760 * 0.9
 
 
@@ -702,7 +712,7 @@ def test_a_pockets_expected_joint_outages_follow_the_period_with_the_fewest():
     # The second period never cuts it off; the third has load at its first step only.
     assert R.expected_pocket_outages(inputs, 500)["p"] == pytest.approx(500 * 0.02)
     inputs.periods = ((0, 0, 24),)
-    want = 500 * R._joint_chance(feeders, np.ones(24), steps[:24])
+    want = 500 * R.joint_chance(feeders, np.ones(24), steps[:24])
     assert R.expected_pocket_outages(inputs, 500)["p"] == pytest.approx(want)
 
 
@@ -722,12 +732,12 @@ def test_the_second_of_two_areas_is_the_one_forced():
 
 
 def test_a_loop_stops_simulating_once_the_goal_holds(monkeypatch):
-    # The connection's plain line, 24.4 h, is within a goal of 30 h.
+    # The connection's plain line, 127.0 h, is within a goal of 130 h.
     inputs = _inputs([_unit()], storage=(_store(),))
     res = _simulate(inputs, 500, seed=22)
     monkeypatch.setattr(mc, "mc_adequacy", None)
-    out = R.against_goal(res, inputs, 30.0, seed=22)
-    assert out["lole_ci"][1] == pytest.approx(24.4385, abs=1e-3)
+    out = against_goal(res, inputs, 130.0, seed=22)
+    assert out["lole_ci"][1] == pytest.approx(126.988, abs=1e-3)
 
 
 @pytest.mark.parametrize(
@@ -770,8 +780,8 @@ def test_a_pocket_with_many_feeders_counts_as_too_rarely_drawn_at_once():
     assert expected([*many[:39], ("sure", 0.0, 24.0)], load) == 0.0
     # The short way out is never above the exact chance, and one feeder fewer is still exact.
     feeders = [(f"f{i}", 0.6, 5.0) for i in range(most + 1)]
-    assert R._joint_chance(feeders, load) == pytest.approx(0.6 ** (most + 1))
-    assert R._joint_chance(feeders[:most], np.ones(200)) > 5 * 0.6**most
+    assert R.joint_chance(feeders, load) == pytest.approx(0.6 ** (most + 1))
+    assert R.joint_chance(feeders[:most], np.ones(200)) > 5 * 0.6**most
 
 
 def test_a_stop_reaches_the_runs_a_loop_makes(monkeypatch):
@@ -787,6 +797,6 @@ def test_a_stop_reaches_the_runs_a_loop_makes(monkeypatch):
         return real(*a, **kw)
 
     monkeypatch.setattr(mc, "mc_adequacy", pressed)
-    out = R.against_goal(res, inputs, 1e-9, seed=2, stop_event=stop, skip_miss=False)
+    out = against_goal(res, inputs, 1e-9, seed=2, stop_event=stop, skip_miss=False)
     assert seen == [stop]
     assert out["lole_ci"] == _raw(res, inputs)["lole_ci"]

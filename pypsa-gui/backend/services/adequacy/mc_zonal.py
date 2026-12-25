@@ -46,6 +46,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 from dataclasses import dataclass
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
@@ -64,6 +65,7 @@ from services.adequacy.mc import (
     _no_failure_capacity,
     _PocketRun,
     _relief,
+    _run_up_kw,
     _sample_capacity,
     _trade,
     block_store_arrays,
@@ -207,9 +209,12 @@ def _charge_only(surplus, soc, p_rem, e_nom, eff_s, eff_d):
 
 
 def _step_kw(inputs) -> dict:
-    """``step_h`` for a sampler call, only when the steps are not one hour
-    (as ``mc._simulate_blocks`` passes it)."""
-    return {} if inputs.step_h is None else {"step_h": inputs.step_h}
+    """``step_h`` for a sampler call, only when the steps are not one hour, and
+    ``run_up``, only where there is one (as ``mc._run_blocks`` passes them)."""
+    return {
+        **({} if inputs.step_h is None else {"step_h": inputs.step_h}),
+        **({"run_up": inputs.run_up} if inputs.run_up else {}),
+    }
 
 
 def _same_steps(a, b) -> bool:
@@ -290,12 +295,12 @@ class _AreaState:
         self.draws = draws
         self.step_h = hub.step_h
 
-    def start_block(self, start, end):
+    def start_block(self, start, end, level=None):
         (self.n_s, self.p_nom, self.e_nom, self.eff_s,
          self.eff_d) = block_store_arrays(self.stores, start, end,
                                           any_series=self.any_series)
-        self.soc = (np.repeat((self.e_nom * self.soc_frac)[:, None],
-                              self.draws, axis=1)
+        level = self.e_nom * self.soc_frac if level is None else level
+        self.soc = (np.repeat(level[:, None], self.draws, axis=1)
                     if self.n_s else np.zeros((0, self.draws)))
 
     def offer(self, h):
@@ -429,7 +434,7 @@ def _in_service(hub, areas, offers, h) -> np.ndarray:
 def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                           storage_enabled: bool = True,
                           grid_storage_enabled: bool = True,
-                          initial_soc_frac: float = 1.0,
+                          initial_soc_frac: float | None = None,
                           trace: dict | None = None,
                           pocket_drawn: dict | None = None,
                           battery_help: bool | None = None,
@@ -456,12 +461,64 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     MWh summed over draws and MODELLED hours (unweighted) for step 1, step 4
     and step 5 (charge = SoC gained). It never changes the result.
     ``pocket_drawn`` (DC COH 29b) and ``stop_event``: as
-    ``mc._simulate_blocks``'s.
+    ``mc._simulate_blocks``'s, and so are the run-up and ``initial_soc_frac``.
     ``battery_help`` and ``relief_seen``: too. They concern the hub's stores
     only; the grid's own work as described above. A connection is in service
     while its Link is and something can come through it, and a shortage inside
     the grid area counts like a full connection.
     """
+    from services.adequacy import run_up
+
+    kw = {"storage_enabled": storage_enabled,
+          "grid_storage_enabled": grid_storage_enabled,
+          "battery_help": battery_help}
+    plan = run_up_plan(z, from_level=initial_soc_frac, stop_event=stop_event, **kw)
+    if plan is not None:
+        z = ZonalInputs(
+            hub=run_up.extend(z.hub, plan.repeats),
+            areas=tuple(run_up.extend_area(a, z.hub, plan.repeats) for a in z.areas))
+    return _run_zonal(
+        z, draws=draws, seed=seed, trace=trace, pocket_drawn=pocket_drawn,
+        relief_seen=relief_seen, stop_event=stop_event, start=None if plan is None else plan.start,
+        initial_soc_frac=1.0 if initial_soc_frac is None else initial_soc_frac, **kw)
+
+
+def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True,
+                grid_storage_enabled: bool = True, battery_help=None,
+                stop_event=None):
+    """``run_up.make_plan`` on the zonal simulation."""
+    from services.adequacy.run_up import kept, make_plan
+
+    def run(hub, areas, start, end, sizes, draws):
+        return _run_zonal(ZonalInputs(hub=hub, areas=areas), draws=draws, seed=0,
+                          start=start, end=end, sizes=sizes,
+                          storage_enabled=storage_enabled,
+                          grid_storage_enabled=grid_storage_enabled,
+                          battery_help=battery_help, stop_event=stop_event)
+
+    if not (_active_storage(z.hub, storage_enabled, ()) or (
+            grid_storage_enabled
+            and any(a.grid is not None and a.grid.storage for a in z.areas))):
+        return None
+    # On the hub: each caller wraps the same hub and areas in a ``ZonalInputs``
+    # of its own. The areas are kept with the plan, so their ids stay theirs.
+    key = (from_level, storage_enabled, grid_storage_enabled, battery_help,
+           *map(id, z.areas))
+    return kept(z.hub, key, lambda: (make_plan(
+        z.hub, run, areas=z.areas, from_level=from_level), z.areas))[0]
+
+
+def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True,
+               grid_storage_enabled: bool = True, initial_soc_frac: float = 1.0,
+               trace: dict | None = None, pocket_drawn: dict | None = None,
+               battery_help: bool | None = None, relief_seen: dict | None = None,
+               stop_event=None, start: dict | None = None, end: dict | None = None,
+               sizes: dict | None = None) -> dict:
+    """``simulate_zonal_blocks`` on the steps as they are; ``start``, ``end``
+    and ``sizes``: as ``mc._run_blocks``'s, the hub first, then each area."""
+    from services.adequacy.run_up import counted, stretches_in
+
+    is_counted = counted(z.hub)
     hub = z.hub
     if hub.common_cause or any(
             getattr(getattr(a, "grid", None), "common_cause", ())
@@ -495,7 +552,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                                        _fresh(ss), exclude=all_imp,
                                        periods=hub.periods,
                                        **_step_kw(hub))
-        run.count_drawn(pocket_drawn)  # DC COH 29b, as ``_simulate_blocks``
+        run.count_drawn(pocket_drawn, is_counted)  # DC COH 29b, as ``_simulate_blocks``
     all_stores = _active_storage(hub, storage_enabled, ())
     relief = _relief(hub, all_stores, battery_help, seed=ss, draws=draws)
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
@@ -523,23 +580,39 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
 
     by_time = hub.step_h is not None  # as ``mc._simulate_blocks``
     out: dict = {}
-    for label, start, end in hub.periods:
+    for label, first, last in hub.periods:
         n_store, p_nom, e_nom, eff_s, eff_d = block_store_arrays(
-            all_stores, start, end, any_series=any_series)
+            all_stores, first, last, any_series=any_series)
         single_order = np.zeros((1, draws), dtype=np.intp) if n_store == 1 else None
         lole = np.zeros(draws, dtype=np.float64)
         eue = np.zeros(draws, dtype=np.float64)
-        soc = np.repeat((e_nom * float(initial_soc_frac))[:, None], draws,
-                        axis=1) if n_store else np.zeros((0, draws))
-        for a in areas:
-            a.start_block(start, end)
+        places = stretches_in(hub, label, first, last)
+        place = soc = None
+
+        def levels():
+            return [x[:, 0].copy() if draws == 1 else x.copy()
+                    for x in (soc, *(a.soc for a in areas))]
+
         if run is not None:
-            run.start_block(all_stores, start, end, any_series=any_series)
-        if relief is not None:
-            relief.start_block(_block_store_names(all_stores, start, end,
-                                                  any_series=any_series))
-        for h in range(start, end):
+            run.start_block(all_stores, first, last, any_series=any_series)
+        names = _block_store_names(all_stores, first, last, any_series=any_series)
+        for h in range(first, last):
             _check_stop(stop_event)
+            if h in places:
+                if place is not None and end is not None:
+                    end[place] = levels()
+                place = places[h]
+                level = (e_nom * float(initial_soc_frac) if start is None
+                         else start[place][0])
+                soc = (np.repeat(level[:, None], draws, axis=1) if n_store
+                       else np.zeros((0, draws)))
+                for k, a in enumerate(areas):
+                    a.start_block(first, last,
+                                  None if start is None else start[place][k + 1])
+                if relief is not None:
+                    relief.start_block(names)
+            for a in areas:
+                a.track = trace is not None and bool(is_counted[h])
             offers = [a.offer(h) for a in areas]
             # Summed in Link-position order, like sample_capacity's: the
             # hub's units, then each area's import — so unbound areas replay
@@ -557,7 +630,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                     planned = run.planned(h, planned)
                 split = relief.step(deficit, planned,
                                     _in_service(hub, areas, offers, h), soc,
-                                    p_nom)
+                                    p_nom, counted=is_counted[h])
             w_h = weights[h]
             if by_time:
                 def flows(busy):
@@ -607,6 +680,12 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             lole += w_h * short
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
+        if end is not None:
+            end[place] = levels()
+        if sizes is not None:
+            sizes.update({
+                x: [y.copy() for y in (e_nom, *(a.e_nom for a in areas))]
+                for x in places.values()})
     if relief is not None and relief_seen is not None and relief.matters:
         relief_seen["matters"] = True
     if trace is not None:
@@ -622,22 +701,26 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
     ``mc.mc_adequacy`` on the two-area block function — the same
     batching, convergence rule, CI and payload keys as the single-area MC.
     """
+    from services.adequacy.run_up import disclosure
+
     kw = {} if max_draws is None else {"max_draws": max_draws}
 
     def _blocks(_inputs, *, draws, seed, **kwargs):
         return simulate_zonal_blocks(z, draws=draws, seed=seed, **kwargs)
 
     _blocks.counts_pockets = True  # DC COH 29b: it takes ``pocket_drawn``
+    _blocks.run_up_plan = partial(run_up_plan, z)
 
     res = mc_adequacy(z.hub, draws=draws, seed=seed, cov_target=cov_target,
                       batch=batch, stop_event=stop_event, blocks_fn=_blocks,
                       **kw, **sim_kwargs)
     # E4-03: the step note names the grid side's fast repairs too.
-    res.update(clock_field(z.hub, [
+    clock = clock_field(z.hub, [
         x for a in z.areas for x in (
             *(a.grid.units if a.grid is not None else ()),
             *(SimpleNamespace(name=f"common-mode event of {cm.link}", q=cm.q,
-                              mttr_hours=cm.mttr_hours) for cm in a.common_mode))]))
+                              mttr_hours=cm.mttr_hours) for cm in a.common_mode))])
+    res.update(disclosure(_blocks.run_up_plan(**_run_up_kw(sim_kwargs)), clock))
     if (z.hub.import_idx or z.hub.import_firm) and _a_battery_counts(res) and any(
             a.grid is not None for a in z.areas):
         res["batteries"]["notes"].append(GRID_AREA_NOTE)
@@ -657,20 +740,18 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
     """
     Per hour ``(P[C_h < x_h], E[max(x_h − C_h, 0)])`` for the fleet
     ``units``, once per threshold array in ``xs`` — the COPT surface's own
-    recipe (``copt._screen_block``): split the fleet, net the units beyond
-    ``K_EXACT`` at expectation and the rate-zero profiled ones at full
-    availability, convolve the two-state units, mix the profiled ones
-    exactly. Units with a per-period capacity series are evaluated block by
+    recipe (``copt._screen_block``): split the fleet, net the rate-zero
+    profiled units at full availability, convolve the two-state units, mix
+    the profiled ones per hour. Units with a per-period capacity series are evaluated block by
     block at their constant block capacity, as ``screening_analysis`` does.
     The split and the table depend on the fleet only, so they are built
     ONCE per block and every threshold is read off them.
     """
-    from services.adequacy.activity import block_capacity
     from services.adequacy.copt import (
+        block_fleet,
         build_copt,
         deterministic_output,
-        mixture_hourly,
-        netted_expectation,
+        mixture_surfaces,
         split_fleet,
     )
 
@@ -684,24 +765,14 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
     out = [(np.zeros(H, dtype=np.float64), np.zeros(H, dtype=np.float64))
            for _ in xs]
     for _label, start, end in blocks:
-        block_units = []
-        for u in units:
-            cs = getattr(u, "capacity_series", None)
-            cap = block_capacity(u.capacity_mw, cs, start, end)
-            if cap <= 0.0:
-                continue
-            prof = (None if u.profile is None
-                    else np.asarray(u.profile, dtype=np.float64)[start:end])
-            block_units.append(dataclasses.replace(
-                u, capacity_mw=cap, capacity_series=None, profile=prof))
         hb = end - start
-        split = split_fleet(block_units)
-        shift = (netted_expectation(split.netted, hb)
-                 + deterministic_output(split.deterministic, hb))
+        split = split_fleet(block_fleet(units, start, end))
+        shift = deterministic_output(split.deterministic, hb)
         dist = build_copt(list(split.table))
-        for x, (lolp, es) in zip(xs, out):
-            lolp[start:end], es[start:end] = mixture_hourly(
-                dist, x[start:end] - shift, split.mixed)
+        read = mixture_surfaces(
+            dist, [x[start:end] - shift for x in xs], split.mixed)
+        for (chance, short), (lolp, es) in zip(read, out):
+            lolp[start:end], es[start:end] = chance, short
     return out
 
 
@@ -782,7 +853,8 @@ def exact_import_metrics(z: ZonalInputs, *,
 
     where ``D_h = Σ_areas up_cm · min(Σ s_i·cap_i,h + firm_h,
     ratio_h·(C_grid,h − r_grid,h)⁺)``. Per area: every Link state
-    combination (2^m, m sampled Links in the area), the grid survival
+    combination (2^m, m sampled Links in the area; more where a Link stands for
+    several units, E4-56), the grid survival
     ``P[D ≥ j·δ] = P[C_grid ≥ r + j·δ/ratio]`` from the area's own COPT, the
     common-mode event (WP4) as a point mass at 0; areas are independent and
     convolved per hour. ``D`` is rounded DOWN to the level grid (≤ δ MW
@@ -790,7 +862,8 @@ def exact_import_metrics(z: ZonalInputs, *,
     MW on integer data). With no hub or grid storage this equals the MC's
     expected LOLE / EUE (pinned against a 4000-draw MC).
     """
-    from services.adequacy.copt import _availability_mw
+    from services.adequacy.copt import _availability_mw, unit_levels
+    from services.adequacy.plant_chain import same_units, states_at
 
     hub = z.hub
     H = hub.residual.size
@@ -802,10 +875,10 @@ def exact_import_metrics(z: ZonalInputs, *,
     for a in z.areas:
         firm = np.asarray(a.firm_import_mw, dtype=np.float64)
         firm_total = firm_total + firm
-        links = [(float(hub.units[i].q), _availability_mw(hub.units[i], H))
+        links = [(hub.units[i], _availability_mw(hub.units[i], H))
                  for i in a.import_idx]
         omax = float(firm.max(initial=0.0)) + sum(float(v.max(initial=0.0))
-                                                  for _q, v in links)
+                                                  for _u, v in links)
         total_max += omax
         specs.append((a, firm, links, omax))
     delta = max(1.0, total_max / float(max_levels)) if total_max > 0 else 1.0
@@ -817,10 +890,13 @@ def exact_import_metrics(z: ZonalInputs, *,
 
     # The import is rounded down only where it can take a value between two steps.
     rounded = any(
-        off_step(firm) or any(off_step(v) for _q, v in links)
+        off_step(firm) or any(off_step(v[start:end] * part) for u, v in links
+                              for start, end in same_units([u], hub.periods)
+                              for part, _p in states_at(u, start))
         or (a.grid is not None and (
             off_step(a.grid.residual)
-            or any(off_step(_availability_mw(u, H)) for u in a.grid.units)
+            or any(off_step(_availability_mw(u, H) * part)
+                   for u in a.grid.units for part, _p in unit_levels(u))
             or not np.isin(a.delivery_ratio, (0.0, 1.0)).all()))
         for a, firm, links, _omax in specs)
 
@@ -848,18 +924,20 @@ def exact_import_metrics(z: ZonalInputs, *,
                     # A dead Link (ratio 0) passes nothing: survival 0.
                     S[:, j] = np.where(finite, 1.0 - lp, 0.0)
         pk = np.zeros((H, L + 1), dtype=np.float64)
-        for bits in itertools.product((0, 1), repeat=len(links)):
-            p = 1.0
-            o = firm.copy()
-            for (q, avail), b in zip(links, bits):
-                p *= (1.0 - q) if b else q
-                if b:
-                    o = o + avail
-            if p <= 0.0:
-                continue
-            J = np.floor(o / delta + 1e-9).astype(np.int64)      # (H,)
-            capped = np.where(js[None, :] <= J[:, None], S, 0.0)  # (H, L+2)
-            pk += p * (capped[:, :-1] - capped[:, 1:])
+        for start, end in same_units([u for u, _ in links], hub.periods):
+            for found in itertools.product(
+                    *(states_at(u, start)[::-1] for u, _ in links)):
+                p = 1.0
+                o = firm[start:end].copy()
+                for (_u, avail), (part, chance) in zip(links, found):
+                    p *= chance
+                    if part:
+                        o = o + part * avail[start:end]
+                if p <= 0.0:
+                    continue
+                J = np.floor(o / delta + 1e-9).astype(np.int64)      # (h,)
+                capped = np.where(js[None, :] <= J[:, None], S[start:end], 0.0)
+                pk[start:end] += p * (capped[:, :-1] - capped[:, 1:])
         q_cm = _area_common_mode_q(a)
         if q_cm > 0.0:
             pk *= (1.0 - q_cm)

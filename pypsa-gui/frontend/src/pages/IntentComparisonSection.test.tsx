@@ -43,7 +43,7 @@ const job = (rows: IntentRow[], over: Partial<IntentJob> = {}): IntentJob => ({
 
 const PQ = {
   x_pu: { value: 0.12, source: 'assumed: a typical transformer short-circuit reactance', kind: 'assumed' as const },
-  pf: { value: 0.95, source: 'assumed: a typical load power factor', kind: 'assumed' as const },
+  pf: { value: 0.95, source: 'assumed: a typical power factor at the grid transformer', kind: 'assumed' as const },
   pf_req: { value: 0.95, source: 'assumed: no grid code value', kind: 'assumed' as const },
   s_n_mva: { value: 40, source: "assumed: the connection's rating", kind: 'assumed' as const },
   p_cap_mw: { value: 40, source: "assumed: the connection's rating", kind: 'assumed' as const },
@@ -533,13 +533,13 @@ describe('IntentComparisonSection prefill from the project (walkthrough bug 06)'
   it('says which inputs a finished run took from where', async () => {
     api.get.mockResolvedValue(job([row('B'), row('C')], { inputs: { values: {}, sources: {
       link: 'project', ramp_mw_per_min: 'Template assumption: 10%', envelope: "the DC load's dynamic envelope",
-      pq: { x_pu: 'request', pf: 'assumed: a typical load power factor' }, xr: 'assumed' } } }))
+      pq: { x_pu: 'request', pf: 'assumed: a typical power factor at the grid transformer' }, xr: 'assumed' } } }))
     renderIt()
     await waitFor(() => expect(screen.getByTestId('intent-inputs-used')).toBeTruthy())
     const text = screen.getByTestId('intent-inputs-used').textContent
     expect(text).toContain('Grid ramp limit assumed')
     expect(text).toContain('transformer reactance entered here')
-    expect(text).toContain('load power factor assumed')
+    expect(text).toContain('power factor at the grid transformer assumed')
   })
 
   // DC chain 19 PR 3: one backup string's reliability feeds stage 4 of the battery table; all three or none.

@@ -281,15 +281,17 @@ def test_the_figure_beside_holds_the_critical_feeder_too():
 
 def test_the_simulations_goal_names_the_second_figure():
     from services.adequacy.mc_loop_runner import _goal_block
-    from tests.test_adequacy_grid_connection import _hidden
+    from tests.test_adequacy_grid_connection import _decided, _hidden
 
     goal = {"value": 2.0, "source": "project"}
-    out = _goal_block(_hidden(3.0, [2.8, 3.2], 1.0, [0.9, 1.1]), goal, 2.0)
+    run = _decided(_hidden(3.0, [2.8, 3.2], 1.0, [0.9, 1.1]), 2.0)
+    out = _goal_block(run, goal, 2.0)
     assert out["verdict"] == "not_confident"
     assert "met by only one of the two results" in out["settle_reason"]
     assert out["settle_draws"] is None
     assert out["undecided_by_battery"] is True
-    plain = _goal_block(_hidden(3.0, [2.8, 3.2], 2.9, [2.7, 3.1]), goal, 2.0)
+    run = _decided(_hidden(3.0, [2.8, 3.2], 2.9, [2.7, 3.1]), 2.0)
+    plain = _goal_block(run, goal, 2.0)
     assert plain["verdict"] == "miss" and "undecided_by_battery" not in plain
 
 
@@ -370,44 +372,33 @@ def test_a_period_both_results_miss_fails_the_plan():
     assert cert["met_on_mean"] is False
 
 
-def test_the_simulations_goal_reads_both_results_in_each_period():
-    from services.adequacy.lole_verdict import plan_verdict
-    from tests.test_staged_goal import _stage
+def test_the_goal_reads_both_results_in_each_period():
+    from services.adequacy.enough_draws import _of_both
 
-    def run(late, other, unknown=True):
-        rows = lambda x: {"2030": _stage(5, 0.0), "2035": _stage(10, x)}  # noqa: E731
-        whole = lambda r: {k: r["2035"][k] for k in ("lole_hours", "lole_ci")}  # noqa: E731
-        beside = {"id": "battery_help", **whole(rows(other)), "by_period": rows(other)}
-        m = {**whole(rows(late)), "by_period": rows(late), "n_samples": 400, "batteries": {
-            "connection_unknown": [{"cause": "no_link"}] if unknown else [], "beside": beside}}  # fmt: skip
-        return plan_verdict(m, 15 * 3.0, 2000, both=True)
+    def one(early, late):
+        rows = [{"period": p, "years": y, "lole_h_per_year": h, "lole_ci_h_per_year": [h, None if w == "miss" else h],
+                 "verdict": w} for p, y, (h, w) in (("2030", 5.0, early), ("2035", 10.0, late))]  # fmt: skip
+        word = "miss" if "miss" in (early[1], late[1]) else "pass"
+        return {"lole_hours": 5 * early[0] + 10 * late[0], "goal": {
+            "verdict": word, "range_h": [0.0, None if word == "miss" else 1.0], "settle_draws": None,
+            "stages": rows, "worst_stage": rows[1 if late[1] == word else 0]}}  # fmt: skip
 
-    # 3.6 and 2.4 h/yr in 2035 are 36 and 24 h, both under the 45 h of the whole horizon.
-    out = run(3.6, 2.4)
+    ok, bad = (1.0, "pass"), (4.0, "miss")
+    out = _of_both(one(ok, bad), one(ok, ok))
+    assert [s["verdict"] for s in out["stages"]] == ["pass", "not_confident"]
     assert out["verdict"] == "not_confident" and out["worst_stage"]["period"] == "2035"
     assert "only one of the two results" in out["settle_reason"]
-    assert run(3.6, 3.2)["verdict"] == "miss" and run(2.0, 1.0)["verdict"] == "pass"
-    assert run(3.6, 2.4, unknown=False)["verdict"] == "miss"
-
-
-def test_a_period_is_compared_with_its_own_second_result():
-    """GK A2 on #3126: the second result of the whole horizon in its place would read as a miss."""
-    from services.adequacy.lole_verdict import plan_verdict
-    from tests.test_staged_goal import _stage
-
-    def rows(early, late):
-        by = {"2030": _stage(5, early), "2035": _stage(10, late)}
-        hours = sum(r["lole_hours"] for r in by.values())
-        ci = [sum(r["lole_ci"][k] for r in by.values()) for k in (0, 1)]
-        return {"lole_hours": hours, "lole_ci": ci, "by_period": by}
-
-    beside = {"id": "battery_help", **rows(2.0, 2.4)}
-    batteries = {"connection_unknown": [{"cause": "no_link"}], "beside": beside}
-    m = {**rows(2.8, 3.6), "n_samples": 400, "batteries": batteries}
-    out = plan_verdict(m, 15 * 3.0, 2000, both=True)
-    assert out["verdict"] == "not_confident"
-    assert out["worst_stage"]["period"] == "2035"
-    assert [s["verdict"] for s in out["stages"]] == ["pass", "not_confident"]
+    assert out["stages"][1]["lole_ci_h_per_year"] == [1.0, None]
+    both = _of_both(one(ok, bad), one(ok, (3.5, "miss")))
+    assert both["verdict"] == "miss" and both["worst_stage"]["lole_h_per_year"] == 4.0
+    assert _of_both(one(ok, ok), one(ok, ok))["verdict"] == "pass"
+    # Each result misses it in another period: missed either way.
+    apart = _of_both(one(bad, ok), one(ok, bad))
+    assert apart["verdict"] == "miss" and apart["worst_stage"]["verdict"] == "miss"
+    # GK A2 on #3126: a period is compared with its own second result; that of the whole horizon would read as a miss.
+    own = _of_both(one((2.8, "pass"), (3.6, "miss")), one((2.0, "pass"), (2.4, "pass")))
+    assert own["verdict"] == "not_confident" and own["worst_stage"]["period"] == "2035"
+    assert [s["verdict"] for s in own["stages"]] == ["pass", "not_confident"]
 
 
 def test_several_batteries_with_a_control_get_a_reason_and_no_hours():

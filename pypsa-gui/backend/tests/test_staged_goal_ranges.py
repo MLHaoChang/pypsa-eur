@@ -14,11 +14,11 @@ from services.adequacy import assumed_ranges as A
 from services.adequacy import range_certificate as R
 from services.adequacy.eh_review import review_report
 from services.adequacy.lole_verdict import (
-    plan_verdict,
     read_stages,
     stages_at_both_ends,
     undecided_stages,
 )
+from tests._against_goal import plan_verdict
 
 GOAL = 3.0
 YEARS = {"2030": 5.0, "2035": 10.0}
@@ -71,6 +71,27 @@ def test_a_miss_at_the_good_end_is_a_miss():
     assert _words(out) == {"2030": "inconclusive", "2035": "fail"}
     # 2030 has more hours at the bad end, but only 2035 is missed whatever the data.
     assert out["worst_stage"]["period"] == "2035"
+
+
+def test_a_missed_period_leaves_the_range_open_at_the_top():
+    """A miss is settled before every rare outage was drawn, so it has no upper end (E4-32)."""
+    bad, good = _case(y2030=1.0, y2035=9.0), _case(y2030=0.6, y2035=1.0)
+    bad["stages"][1]["lole_ci_h_per_year"][1] = None
+    out = _both(bad, good, "inconclusive")
+    assert [s["lole_ci_h_per_year"] for s in out["stages"]] == [
+        [pytest.approx(0.1), 1.5],
+        [0.5, None],
+    ]
+    assert read_stages(out) is not None and read_stages(bad) is not None
+    said = R._figures(1.0, [1.0, 2.0], 15.0, bad, "2035")
+    assert said["lole_ci_h_per_year"] == [8.5, None]
+    assert R._figures(30.0, [15.0, None], 15.0)["lole_ci_h_per_year"] == [1.0, None]
+    for word in (
+        "pass",
+        None,
+    ):  # only a period that does not reach the goal can be open
+        bad["stages"][1]["verdict"] = word
+        assert read_stages(bad) is None
 
 
 def test_no_period_is_decided_where_the_ends_do_not_settle_it():
@@ -197,7 +218,11 @@ BOTH = (
 
 @pytest.mark.parametrize("study", ["certificate", "check"])
 def test_both_cases_miss_in_different_periods(monkeypatch, study):
-    """A missed goal never shows hours that reach it (UX (68))."""
+    """A missed goal never shows hours that reach it (UX (68)). Only unlike stores can make the bad case the
+    better one in a period; elsewhere that is a fault (E4-32)."""
+    from services.adequacy import rare_outages
+
+    monkeypatch.setattr(rare_outages, "_stores_alike", lambda _storage: False)
     if study == "check":
         said = _checked(_metrics(y2030=9.0, y2035=1.0), _metrics(y2030=1.0, y2035=8.0))[
             2

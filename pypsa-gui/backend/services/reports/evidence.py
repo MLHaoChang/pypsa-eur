@@ -545,6 +545,13 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
         source_path="/sections")
 
 
+def _open_interval(ci, unit: str) -> str:
+    """A LOLE interval; a missed goal's range is open at the top (E4-32)."""
+    if isinstance(ci, (list, tuple)) and len(ci) == 2 and ci[1] is None and finite(ci[0]) is not None:
+        return f"above {F.fmt_number(ci[0], digits=2)} {unit}"
+    return F.fmt_ci(ci, unit=unit)
+
+
 def _battery_rows(payload: dict) -> list[tuple[str, str]]:
     """BATTERY-RELIEF-2: how the study counts the batteries, and the figure the
     other way where it differs; no row without a battery."""
@@ -580,7 +587,7 @@ def _stage_rows(payload: dict) -> list[tuple[str, str]]:
     return [
         (f"Period {s.get('period')}" + (" (worst, gives the verdict)" if s.get("period") == worst else ""),
          f"{F.fmt_number(s.get('lole_h_per_year'), unit='h/yr', digits=2)}, "
-         f"{F.fmt_ci(s.get('lole_ci_h_per_year'), unit='h/yr')}, "
+         f"{_open_interval(s.get('lole_ci_h_per_year'), 'h/yr')}, "
          f"over {s['years']:.3g} {'year' if s['years'] == 1 else 'years'}"
          + (f": {_GOAL_WORDS.get(s['verdict'], 'not checked')}" if s.get("verdict") else ""))
         for s in stages
@@ -590,8 +597,10 @@ def _stage_rows(payload: dict) -> list[tuple[str, str]]:
 def _t_certification(payload: dict) -> EvidenceTable:
     # The sampler's interval and EUE count the whole horizon; the LOLE and its target are per year.
     years, ci = finite(payload.get("horizon_years")) or 0.0, payload.get("lole_ci")
-    ends = [finite(x) for x in ci] if isinstance(ci, (list, tuple)) else []
-    ci = None if None in ends or not ends else [x / years for x in ends] if years > 0 else ends
+    ends = [finite(x) for x in ci] if isinstance(ci, (list, tuple)) and len(ci) == 2 else []
+    # Only the top may be open, and only when it is stored so.
+    ci = None if None in ends and not (ends[0] is not None and ci[1] is None) or not ends else [
+        None if x is None else x / years if years > 0 else x for x in ends]
     whole = f" over {years:g} years" if years > 0 and years != 1 else ""
     # E4-11: no verdict stands on periods that cannot be read.
     verdict = None if read_stages(payload) is None else payload.get("verdict")
@@ -602,13 +611,14 @@ def _t_certification(payload: dict) -> EvidenceTable:
         (FW.name("expected_shortfall"),
          F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)
          + average),
-        ("LOLE interval", F.fmt_ci(ci, unit="h/yr" if years > 0 else "h over the whole horizon")
+        ("LOLE interval", _open_interval(ci, "h/yr" if years > 0 else "h over the whole horizon")
          + (average if ci and years > 0 else "")),
         # E4-11: a staged plan is judged period by period; the figure above is the average.
         *_stage_rows(payload),
         (f"EUE{whole}", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
         (f"EUE interval{whole}", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
-        ("Draws (sampled / requested)",
+        ("Draws (sampled / at the first look)" if "limit_draws" in payload
+         else "Draws (sampled / requested)",
          f"{F.fmt_number(payload.get('n_samples'))} / "
          f"{F.fmt_number(payload.get('draws_requested'))}"),
         ("Converged", F.fmt_number(payload.get("converged"))),

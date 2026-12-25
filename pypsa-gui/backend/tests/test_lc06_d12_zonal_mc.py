@@ -41,7 +41,7 @@ from tests.test_lc06_d05_foresight import seam  # noqa: F401
 from tests.test_workflow_tools import helpers_state  # noqa: F401
 
 VOLL = 10000.0
-SEED, DRAWS = 3, 200
+SEED, DRAWS = 3, 500  # the study's first look (E4-32)
 HUB_LOAD = [120.0, 120.0, 120.0, 120.0, 120.0, 120.0, 50.0, 50.0]
 GRID_LOAD = [50.0, 50.0, 180.0, 180.0, 200.0, 200.0, 50.0, 50.0]
 LINK_P_NOM, LINK_EFF = 50.0, 0.9
