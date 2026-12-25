@@ -344,7 +344,7 @@ def recorded_template_id(project_dir: str | pathlib.Path | None) -> str | None:
         meta = json.loads(
             (pathlib.Path(project_dir) / "metadata.json").read_text("utf-8")
         )
-    except (OSError, ValueError, UnicodeDecodeError):
+    except (OSError, ValueError, RecursionError):
         return None
     tid = meta.get("template_id") if isinstance(meta, dict) else None
     return tid if isinstance(tid, str) else None

@@ -878,11 +878,12 @@ def _read_meta(project_dir: pathlib.Path) -> dict:
     if not p.exists():
         return {}
     try:
-        return json.loads(p.read_text())
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        data = json.loads(p.read_text())
+    except (OSError, ValueError, RecursionError):
         # Corrupted / unreadable metadata. Degrade gracefully rather than
         # propagating a 500 — the project's network.nc is still usable.
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _write_meta(project_dir: pathlib.Path, data: dict) -> None:
@@ -945,8 +946,9 @@ def _scenario_fields_from_meta(meta: dict) -> dict[str, str | None]:
     legacy `[type]` prefix off the description, so a bundle written before
     0004 imports with its category intact instead of as prose.
     """
-    description = meta.get("scenario_description")
-    stored_type = meta.get("scenario_type")
+    # Anything that is no text (a damaged file) counts as not given.
+    description, stored_type = (
+        v if isinstance(v, str) else None for v in (meta.get("scenario_description"), meta.get("scenario_type")))
     if stored_type:
         return {"scenario_type": stored_type, "scenario_description": description}
     legacy_type, remainder = _split_legacy_tag(description)
