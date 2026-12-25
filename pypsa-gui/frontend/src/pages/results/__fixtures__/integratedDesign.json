@@ -4134,7 +4134,7 @@
      {
       "kind": "goal",
       "name": "Concentrate: contract",
-      "value": "80,000 t/yr",
+      "value": "80,000 t a year",
       "source": "Assumed, template value"
      },
      {
@@ -5363,7 +5363,7 @@
      {
       "kind": "goal",
       "name": "Low-carbon product for the long-term customers at the north…: contract",
-      "value": "9,000 t/yr",
+      "value": "9,000 t a year",
       "source": "Assumed, template value"
      },
      {

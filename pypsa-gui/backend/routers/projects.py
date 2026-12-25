@@ -38,6 +38,7 @@ from models.schemas import (
 from services import active_project, change_log_service
 from services import project_contents as PC
 from services import project_meta
+from services.ac_pf_service import LP_DISPATCH_SAVED
 from services.atomic_io import (
     atomic_copy,
     atomic_write_bytes,
@@ -748,10 +749,6 @@ def _restore_results_state(project_dir: pathlib.Path, project_name: str) -> None
         _keep_lp_dispatch({}, project_name, project_dir)
 
 
-# metadata.json key of a save whose network.nc holds the LP's tables after an
-# AC power flow (PF-SAVE-1). A save without it predates the restore (GK A 3).
-LP_DISPATCH_SAVED = "lp_dispatch_saved"
-
 # (project dir, network.nc mtime) pairs whose load-flow dispatch was already
 # disclosed: one warning per saved file, not one per background probe.
 _FLOW_DISPATCH_DISCLOSED: set[tuple[str, int]] = set()
@@ -767,11 +764,12 @@ def _keep_lp_dispatch(data: dict, project_name: str, project_dir: pathlib.Path, 
     ctx = ctx or PyPSAService.get_active_context()
     lp = data.get("lopf_results")
     with ctx.mutation_lock:
-        if isinstance(lp, dict) and lp and data.get("ac_pf_results"):
+        saved_lp = isinstance(lp, dict) and lp and data.get("ac_pf_results")
+        if saved_lp:
             from services.ac_pf_service import keep_lp_tables
             keep_lp_tables(ctx.network, lp)
-            return
-        if _read_meta(project_dir).get(LP_DISPATCH_SAVED) is True:
+        staged = _drop_staged_flow(ctx, project_dir, bool(saved_lp))
+        if saved_lp or staged or _read_meta(project_dir).get(LP_DISPATCH_SAVED) is True:
             return
         # The saved condition names the last solve: `ac_pf` in it is a flow
         # (standalone or chained), anything else is an LP-only solve, whose
@@ -798,6 +796,74 @@ def _keep_lp_dispatch(data: dict, project_name: str, project_dir: pathlib.Path, 
             "the AC power flow, not the LP, and its LP dispatch was not kept. "
             "Re-run the solve to see the LP dispatch.",
         )
+
+
+def _drop_staged_flow(ctx, project_dir: pathlib.Path, saved_lp: bool) -> bool:
+    """Take a stored flow over investment periods out of a loaded project (`without_staged_flow`). ``network.nc``
+    holds that flow's own tables when no LP table was kept and the last solve was a flow."""
+    from services.ac_pf_service import saved_from_flow, without_staged_flow
+
+    tables_from_flow = not saved_lp and saved_from_flow(_read_meta(project_dir))
+    with ctx.solver_state_lock:
+        changes = without_staged_flow(ctx.network, ctx.solver_state, tables_from_flow)
+        ctx.solver_state.update(changes)
+    return bool(changes)
+
+
+def _saved_results_state(project_dir: pathlib.Path) -> dict:
+    """The project's ``results_state.pkl`` data; ``{}`` when there is none
+    or it cannot be read."""
+    results_path = project_dir / "results_state.pkl"
+    if not results_path.exists():
+        return {}
+    try:
+        raw = _safe_unpickle_results(results_path.read_bytes())
+    except Exception:
+        return {}
+    data = _unwrap_results_state(raw)
+    return data if isinstance(data, dict) else {}
+
+
+def _drop_unopened_staged_flow(n, project_dir: pathlib.Path) -> tuple[dict, str | None]:
+    """The same for a project whose saved ``network.nc`` was read into ``n`` without opening it: its metadata as opening
+    it would leave them, and why it reads as not solved when nothing but that flow was saved."""
+    from services.ac_pf_service import drop_saved_staged_flow
+    from services.period_utils import has_stages
+
+    meta = _read_meta(project_dir)
+    if not has_stages(n):
+        return meta, None
+    changes = drop_saved_staged_flow(n, meta, _saved_results_state(project_dir))
+    if "status" in changes:
+        return meta | {k: changes[k] for k in ("condition", "objective", "solve_time")}, changes["ac_pf_error"]
+    return meta | ({"condition": _saved_condition(meta, n)} if meta.get("condition") else {}), None
+
+
+def saved_flow_only(project_dir: pathlib.Path) -> str | None:
+    """Why the saved ``network.nc`` holds no solve that a study may read: only a flow over investment periods. Reads
+    the network only when its metadata leave that open."""
+    from services.ac_pf_service import saved_from_flow
+
+    if not saved_from_flow(_read_meta(project_dir)):
+        return None
+    import pypsa
+
+    try:
+        with PyPSAService.get_netcdf_io_lock():
+            n = pypsa.Network(str(project_dir / "network.nc"))
+    except Exception:  # noqa: BLE001 - the study reads the file next and says what is wrong with it
+        logger.warning("whether %s holds only a power flow is not known", project_dir, exc_info=True)
+        return None
+    return _drop_unopened_staged_flow(n, project_dir)[1]
+
+
+def _saved_condition(meta: dict, n) -> str:
+    """The saved solve's condition. A flow over investment periods is not kept (`without_staged_flow`): the
+    optimisation before it stands."""
+    from services.period_utils import has_stages
+
+    condition = meta.get("condition") or "optimal"
+    return "optimal" if condition in ("ac_pf_ok", "lopf+ac_pf_ok") and has_stages(n) else condition
 
 
 def _read_meta(project_dir: pathlib.Path) -> dict:
@@ -2004,7 +2070,7 @@ def _open_imported_bundle(db: DBSession, session: SessionRow | None, _imported_p
     if has_dispatch_bundle and meta_bundle.get("has_results"):
         _sim_state_update(
             status="completed",
-            condition=meta_bundle.get("condition") or "optimal",
+            condition=_saved_condition(meta_bundle, n),
             objective=meta_bundle.get("objective"),
             solve_time=meta_bundle.get("solve_time"),
         )
@@ -4210,7 +4276,7 @@ def _hydrate_context_from_disk(ctx, src: pathlib.Path, name: str, *, allow_netwo
     if has_dispatch:
         meta = _read_meta(src)
         ctx.solver_state["status"] = "completed"
-        ctx.solver_state["condition"] = meta.get("condition") or "optimal"
+        ctx.solver_state["condition"] = _saved_condition(meta, nctx)
         ctx.solver_state["objective"] = meta.get("objective")
         ctx.solver_state["solve_time"] = meta.get("solve_time")
     else:
@@ -4673,7 +4739,7 @@ def load_project(
     if has_dispatch:
         _sim_state_update(
             status="completed",
-            condition=meta.get("condition") or "optimal",
+            condition=_saved_condition(meta, n),
             objective=meta.get("objective"),
             solve_time=meta.get("solve_time"),
         )
@@ -5470,16 +5536,20 @@ def get_results_bundle(
         msg = str(exc).replace(str(PROJECTS_DIR.resolve()), "<projects>")
         raise HTTPException(500, f"Failed to load project '{name}': {msg}")
 
+    meta, unsolved_reason = _drop_unopened_staged_flow(temp_n, project_dir)
+
     # AC-PF dispatch (+ convergence) live ONLY in results_state.pkl — the netcdf
     # can't carry them. None when the project never ran Stage 2. Same shape as
     # _state["ac_pf_results"]: a {'<accessor>_t.<attr>': DataFrame} dict.
+    from services.period_utils import has_stages
+
     ac_pf_snap: dict | None = None
     ac_pf_convergence_list = None
     results_path = project_dir / "results_state.pkl"
     if results_path.exists():
         try:
             data = _unwrap_results_state(_safe_unpickle_results(results_path.read_bytes()))
-            if isinstance(data, dict):
+            if isinstance(data, dict) and not has_stages(temp_n):
                 snap = data.get("ac_pf_results")
                 ac_pf_snap = snap if isinstance(snap, dict) else None
                 ac_pf_convergence_list = data.get("ac_pf_convergence_list")
@@ -5511,7 +5581,8 @@ def get_results_bundle(
     )
     ac_pf_available = isinstance(ac_pf_snap, dict) and len(ac_pf_snap) > 0
 
-    if not any(v is not None for v in frames.values()) and not (lopf_available or ac_pf_available):
+    if not any(v is not None for v in frames.values()) and not (
+        lopf_available or ac_pf_available or unsolved_reason):
         return Response(status_code=204)
 
     # Carrier map so the client can group/colour the generation stack without a
@@ -5520,7 +5591,6 @@ def get_results_bundle(
     if not temp_n.generators.empty and "carrier" in temp_n.generators.columns:
         carriers = {str(k): str(v) for k, v in temp_n.generators["carrier"].items()}
 
-    meta = _read_meta(project_dir)
     return {
         "available": any(v is not None for v in frames.values()),
         "source": src,
@@ -5528,6 +5598,7 @@ def get_results_bundle(
         "objective": meta.get("objective"),
         "condition": meta.get("condition"),
         "solve_time": meta.get("solve_time"),
+        "unsolved_reason": unsolved_reason,
         "ac_pf_convergence_list": ac_pf_convergence_list if src == "ac_pf" else None,
         "carriers": carriers,
         "generators": frames.get("generators"),

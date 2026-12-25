@@ -629,7 +629,9 @@ def test_g3_an_owner_asset_investment_column_marks_the_report_stale(client, inst
         old = df.at[name, col]
         df.at[name, col] = val
         rep = client.get(STUDY_URL).json()["report"]
-        assert rep["stale"] is True and rep["changed"] == ["owner_assets"], (col, rep)
+        # The battery starts in the year of the close; in another year E5-12's rule does not reach the case.
+        want = ["case_rules", "owner_assets"] if col == "build_year" else ["owner_assets"]
+        assert rep["stale"] is True and rep["changed"] == want, (col, rep)
         df.at[name, col] = old
         assert client.get(STUDY_URL).json()["report"]["stale"] is False, col
     # A non-owner asset's investment columns are not the case's.

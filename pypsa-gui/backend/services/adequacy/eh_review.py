@@ -21,6 +21,7 @@ import math
 from typing import Any
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
+from services.adequacy.grid_connection import stored_notes
 from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
@@ -74,6 +75,8 @@ def _assumed(cert: dict) -> dict | None:
 
     return {"good_h_per_year": hours("good_case"),
             "bad_h_per_year": None if said.get("cause") == "no_bad_end" else hours("bad_case"),
+            **({"average_h_per_year": average, "failure_data": bool(said.get("units"))}
+               if (average := hours("average_case")) is not None else {}),
             "text": _stored_text(said.get("text"), 2000) or None, "figure": _stored_text(said.get("figure"), 200),
             **({"period": hours_period, "good_period": good_period}
                if (hours_period := _stored_text(said.get("period"), 40))
@@ -85,6 +88,12 @@ def _no_data(cert: dict) -> str:
     """The certification's sentence on units without failure data; "" without one."""
     said = cert.get("no_failure_data")
     return _stored_text(said.get("text"), 2000) if isinstance(said, dict) else ""
+
+
+def _one_unit(cert: dict) -> str:
+    """What the verdict says of plants whose unit size nobody entered; "" without one."""
+    said = cert.get("one_unit")
+    return _stored_text(said.get("text"), 500) if isinstance(said, dict) else ""
 
 
 def _rare_lines(cert: dict) -> list[dict]:
@@ -210,6 +219,7 @@ def review_report(report: dict, record: dict | None = None,
     verdict = cert.get("verdict")
     rare_held = _rare_held(cert)
     assumed, no_data = _assumed(cert), _no_data(cert)
+    one_unit = _one_unit(cert)
     data_holds = bool(no_data) and verdict == "inconclusive" and cert["no_failure_data"].get("holds") is True
     lole = _num(report.get("mc_lole_h") if report.get("mc_lole_h") is not None
                 else cert.get("lole_h_per_year"))
@@ -407,6 +417,13 @@ def review_report(report: dict, record: dict | None = None,
             {**ev, "resolution_floor_h": cert.get("resolution_floor_h"),
              "min_draws": need},
             why, acts)
+    elif verdict == "inconclusive" and cert.get("undecided_by_battery") is True:
+        # BATTERY-RELIEF-2 (B5): the connection's data settles it, not draws.
+        notes = stored_notes(cert.get("batteries"))
+        add("certification_inconclusive", "medium",
+            "Certification inconclusive: the goal is met by only one of the two "
+            "results, with and without the batteries' help",
+            ev, f"Not a failure: {' '.join(notes)}" if notes else "Not a failure.")
     elif verdict == "inconclusive":
         draws = int(cert.get("draws") or 500)
         more = min(_MC_MAX_DRAWS, max(draws * 2, draws + 1))
@@ -481,7 +498,8 @@ def review_report(report: dict, record: dict | None = None,
         elif "eh_critical" in low or "critical bus" in low or "no critical" in low:
             rec = ("Tag the bus(es) whose demand must survive islanding as "
                    "critical (Properties → Energy Hub → Critical bus, or "
-                   "update_component Bus attrs {eh_critical: true}).")
+                   "update_component Bus attrs {eh_critical: true}). A single "
+                   "load elsewhere can be marked on its own card.")
         elif "eh_sk_mva" in low or "scr" in low:
             rec = ("Enter the grid short-circuit level (eh_sk_mva) and the "
                    "inverter capacity (eh_ibr_mva) on the PoC bus(es) named in "
@@ -616,7 +634,7 @@ def review_report(report: dict, record: dict | None = None,
                 {"lossy_links": stress.get("priority_caveat_links"),
                  "line_losses": stress.get("priority_caveat_line_losses")},
                 "Critical Loads behind the named lossy Links may be shed first; "
-                "read their per-Load numbers with that caveat.")
+                "their unserved energy is then too high, never too low.")
     if planning:
         solved = [c for c in planning.get("contingencies") or []
                   if c.get("status") in ("ok", "optimal")]
@@ -697,10 +715,16 @@ def review_report(report: dict, record: dict | None = None,
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": rare_held} if rare_held else {}),
+        **({"undecided_by_battery": True} if cert.get("undecided_by_battery") is True else {}),
+        # BATTERY-RELIEF-2: how that figure counts the batteries, and the
+        # figure the other way; None without a battery.
+        "batteries": (cert.get("batteries")
+                      if isinstance(cert.get("batteries"), dict) else None),
         "mc_lole_h_per_year": average,
         **({"worst_stage": worst, "stages": stages} if worst else {}),
         **({"assumed_ranges": assumed} if assumed else {}),
         **({"no_failure_data": no_data} if no_data else {}),
+        **({"one_unit": one_unit} if one_unit else {}),
         **({"no_failure_data_holds": True} if data_holds else {}),
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,

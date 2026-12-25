@@ -23,7 +23,7 @@ FMECA_SPOF_CAP = 50
 
 def get_study_chain(stage: str | None = None) -> dict:
     from routers.study_chain import get_study_chain as _h
-    from services.study_chain.chat_scope import dc_project
+    from services.study_chain.chat_scope import chain_project
     from services.chat_tools import _route
     from services.study_chain import record as R
 
@@ -35,7 +35,7 @@ def get_study_chain(stage: str | None = None) -> dict:
                 "message": f"stage must be one of {', '.join(R.STAGES)}, not {stage}.",
             },
         )
-    out = _route(_h, proj=dc_project())
+    out = _route(_h, proj=chain_project())
     if stage is None:
         return out
     return {**out, "stages": [s for s in out["stages"] if s["stage"] == stage]}
@@ -43,10 +43,10 @@ def get_study_chain(stage: str | None = None) -> dict:
 
 def get_study_chain_assumptions() -> dict:
     from routers.study_chain import get_assumptions as _h
-    from services.study_chain.chat_scope import dc_project
+    from services.study_chain.chat_scope import chain_project
     from services.chat_tools import _route
 
-    return _route(_h, proj=dc_project())
+    return _route(_h, proj=chain_project())
 
 
 def get_fmeca(top: int | None = None) -> dict:
@@ -72,12 +72,15 @@ def get_fmeca(top: int | None = None) -> dict:
     try:
         out = _route(_h)
     except HTTPException as exc:
-        if exc.status_code == 422 and isinstance(exc.detail, str):
+        why = exc.detail
+        if isinstance(why, dict) and why.get("error_kind") == "no_diagram":
+            why = why["message"]
+        if exc.status_code == 422 and isinstance(why, str):
             raise HTTPException(
                 422,
                 detail={
                     "error_kind": "fmeca_unavailable",
-                    "message": f"The FMECA worksheet cannot be built: {exc.detail}. "
+                    "message": f"The FMECA worksheet cannot be built: {why}. "
                     "The diagram is built from the one bus marked critical (its "
                     "eh_critical field) and the rated branches feeding it from one "
                     "source bus; fix that with update_component on the bus or the "
@@ -85,6 +88,8 @@ def get_fmeca(top: int | None = None) -> dict:
                 },
             ) from exc
         raise
+    from services.adequacy.fmea_sweep_runner import STAGE_KEYS
+
     rows, spofs = out["rows"], out["spofs"]
     shown = rows[:top]
     truncation = None
@@ -96,7 +101,13 @@ def get_fmeca(top: int | None = None) -> dict:
         )
     return {
         # The RBD table is the Expert view's (DC chain 18); chat reads the worksheet.
-        **{k: v for k, v in out.items() if k != "rbd_rows"},
+        **{k: v for k, v in out.items() if k not in ("rbd_rows", "damage_by_stage")},
+        # E4-55: the rows are the worst stage's; the others give their figures only.
+        **(
+            {"stages": [{k: s[k] for k in STAGE_KEYS if k in s} for s in out["stages"]]}
+            if "stages" in out
+            else {}
+        ),
         "rows": shown,
         "rows_total": len(rows),
         "rows_shown": len(shown),

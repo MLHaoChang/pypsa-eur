@@ -1,7 +1,8 @@
 """Short-circuit levels on the campus, against its switchgear (plan C4c).
 
 ``campus_fault_levels(campus, installed)`` runs IEC 60909 at every bus. The
-max case gives Ik'' and the peak ip; the min case gives Ik''. Every unit in
+max case gives Ik'' and the peak ip; the min case gives Ik'', and on request
+the same with the cables as hot as the fault leaves them. Every unit in
 ``installed`` (those that exist in the period being checked) is energised,
 whatever its dispatch, because a converter or a running genset feeds the
 fault whether or not it is producing. Every other unit is out.
@@ -41,12 +42,13 @@ import json
 import math
 from typing import NamedTuple
 
-import pandapower.shortcircuit as sc
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import allowed_positions, contacts, refuse_built
+from gridspine.static import voltage_factor as VF
 from gridspine.static.island_sc import machine_net
+from gridspine.static.island_sc_seq import NOT_SETTLED
 from gridspine.static.series_caps import PROTECTION, series_caps
 from gridspine.static.switches import dead_buses, joined, with_position
 
@@ -98,21 +100,45 @@ def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):
     return True, f"Ik'' {ik_ka:.2f} kA and peak {ip_ka:.2f} kA within {rated_ka:g} kA / {peak_rated:.2f} kA"
 
 
-def campus_fault_levels(campus, installed, *, island=False, minimum=True) -> pd.DataFrame:
+def _end_of_fault_ka(campus, installed, island, net) -> dict:
+    """``{bus index: (kA, settled)}``: the minimum at each bus with the cables as hot as
+    ``fault_heat.CLEARING_S`` of that fault leave them. The temperatures come
+    from the sequence networks (``island_sc_seq.hot_net``), the current from
+    the minimum case of ``net``, as ``ikss_min_ka``."""
+    from gridspine.static import fault_heat as FH
+    from gridspine.static import island_sc_seq as SEQ
+    from gridspine.static.island_sc import _sources
+
+    sources, cache, out = _sources(campus, installed), {}, {}
+    names = net.line["name"].astype(str)
+    for i in net.bus.index:
+        _, theta, settled = SEQ.hot_net(campus, sources, island, SEQ._gfl_min_case(campus, None), str(net.bus.at[i, "name"]),
+                                  "3ph", FH.CLEARING_S, cache)
+        net.line["endtemp_degree"] = [theta.get(n, FH.THETA_START_C) for n in names]
+        VF.calc_sc(net, case="min", bus=i)
+        out[i] = float(net.res_bus_sc["ikss_ka"].at[i]), settled
+    return out
+
+
+def campus_fault_levels(campus, installed, *, island=False, minimum=True, end_of_fault=False) -> pd.DataFrame:
     """One row per bus: ``bus``, ``vn_kv``, ``ikss_max_ka``, ``ip_max_ka``,
     ``ikss_min_ka``, ``rated_ka``, ``rating_source``, ``adequate``,
     ``detail``. ``island`` takes the grid out (GC-08b), and refuses
-    switches. Without ``minimum`` the min case is left out (NaN)."""
-    if island:
+    switches. Without ``minimum`` the min case is left out (NaN).
+    ``end_of_fault`` adds ``ikss_min_end_ka``, the minimum for protection with
+    the cables as hot as the fault leaves them, and refuses switches too;
+    ``ikss_min_ka`` has them at their operating limit."""
+    if island or end_of_fault:
         refuse_built(campus)
     dead = dead_buses(campus.net) if campus.switches else set()
     net = machine_net(campus, installed, island=island)
-    sc.calc_sc(net, case="max", ip=True)
+    VF.calc_sc(net, case="max", ip=True)
     ik_max = net.res_bus_sc["ikss_ka"].copy()
     ip_max = net.res_bus_sc["ip_ka"].copy()
     if minimum:
-        sc.calc_sc(net, case="min")
+        VF.calc_sc(net, case="min")
     ik_min = net.res_bus_sc["ikss_ka"].copy() if minimum else ik_max * math.nan
+    ik_end = _end_of_fault_ka(campus, installed, island, net) if end_of_fault else {}
     p = campus.params
     ratings = p[p["param"] == "ik_rated_ka"].set_index("element")
     f_hz = int(round(float(net.f_hz)))
@@ -126,7 +152,7 @@ def campus_fault_levels(campus, installed, *, island=False, minimum=True) -> pd.
         name = str(net.bus.at[i, "name"])
         row = {"bus": name, "vn_kv": float(net.bus.at[i, "vn_kv"]),
                "ikss_max_ka": float(ik_max.at[i]), "ip_max_ka": float(ip_max.at[i]),
-               "ikss_min_ka": float(ik_min.at[i]),
+               "ikss_min_ka": float(ik_min.at[i]), **({"ikss_min_end_ka": ik_end[i][0]} if end_of_fault else {}),
                "rated_ka": math.nan, "rating_source": None, "adequate": None, "detail": "no switchgear rating given"}
         if name in ratings.index:
             rated = float(ratings.at[name, "value"])
@@ -135,6 +161,8 @@ def campus_fault_levels(campus, installed, *, island=False, minimum=True) -> pd.
         if i in dead:                 # its machines are no supply: nobody runs them alone here
             row.update(ikss_max_ka=math.nan, ip_max_ka=math.nan, ikss_min_ka=math.nan, adequate=None, detail=NO_SUPPLY)
         row["detail"] += cap_note
+        if end_of_fault and not ik_end[i][1]:
+            row["detail"] += f"; {NOT_SETTLED}"
         rows.append(row)
     return pd.DataFrame(rows)
 
@@ -221,7 +249,7 @@ def _shares(campus, installed) -> dict:
         if sw.at[i, "name"] in own and node[a] != node[b]:
             alone.append(i)
     sw["z_ohm"] = SWITCH_OHM * net.bus.loc[sw["bus"], "vn_kv"].to_numpy() ** 2
-    sc.calc_sc(net, case="max", ip=True, branch_results=True, return_all_currents=True)
+    VF.calc_sc(net, case="max", ip=True, branch_results=True, return_all_currents=True)
     out = {}
     for i in alone:
         a, b = ways[i]

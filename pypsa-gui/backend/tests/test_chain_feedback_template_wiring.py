@@ -280,7 +280,7 @@ def test_the_ram_check_reads_the_planned_capacities():
 )
 def test_a_ram_result_on_assumed_values_names_them_in_its_source(assumptions, note):
     model = type("Model", (), {"assumptions": assumptions})()
-    assert FT._assumed(model) == note
+    assert FT._assumed({"ALL": model}) == note
 
 
 def test_the_plan_reads_the_project_sidecars_from_storage_dir(tmp_path):
@@ -381,7 +381,7 @@ def test_a_refused_firm_floor_is_named_as_not_evaluated(monkeypatch, refused, ex
     monkeypatch.setattr(
         FT.X,
         "constraints_out",
-        lambda model, gens, target, run: {
+        lambda model, gens, target, run, judged=None: {
             "rows": [],
             "floor": {"refused": refused},
             "check": {"meets_target": True, "availability": 0.995},
