@@ -191,7 +191,7 @@ def supply_links(n) -> list[str]:
         if name in imports or not _can_run(links, name):
             continue
         ports = _ports(n, name, elec)
-        if str(links.at[name, "bus0"]) not in elec or name in fed:
+        if (not (str(links.at[name, 'bus0']) not in elec or name in fed)):
             gives = sum(_most(n, "Link", name, p) for p in ports) > 0
         else:  # one link for both directions, drawn from the site
             gives = not ports and _most(n, "Link", name, "p_min_pu", least=True) < 0
