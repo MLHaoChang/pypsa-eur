@@ -2,7 +2,7 @@
 // Grid-forming tab's section and the asset form's Controls block, so the two say the
 // same thing about a unit (UX rule: one cause sentence per reason, pinned by a test).
 // No engine terms here: the strength is "grid strength", the modes are words.
-import type { ControlStrategyPoc, ControlStrategyRow, ControlStrategyState } from '../api/campusElectrical'
+import type { ControlStrategyPoc, ControlStrategyRow, ControlStrategyState, LossVerdict } from '../api/campusElectrical'
 import { controlModeLabel } from '../plainNames'
 
 export const CONTROL_STRATEGY_KEY = (name: string) => ['campusElectrical', 'controlStrategy', name] as const
@@ -140,8 +140,7 @@ function busList(buses: string[]): string {
 }
 
 const CUT_OFF_SHOWN = 5
-/** The buses that an outage cuts off from the grid, one sentence each, and what is not checked there
- *  (UX (68)). Null without one; past five buses the rest are counted, and the ledger names them all. */
+/** The buses that an outage cuts off from the grid, one sentence each (UX (68)). Null without one; past five buses the rest are counted, and the ledger names them all. */
 export function cutOffWords(cutOff: ControlStrategyState['cut_off']): string | null {
   if (!cutOff.length) return null
   const said = cutOff.slice(0, CUT_OFF_SHOWN).map(({ bus, outages }) => {
@@ -150,7 +149,30 @@ export function cutOffWords(cutOff: ControlStrategyState['cut_off']): string | n
   })
   const more = cutOff.length - said.length
   const rest = more ? `, and ${more} more ${more === 1 ? 'bus is' : 'buses are'} cut off by an outage` : ''
-  return `${said.join('. ')}${rest}. These settings are not checked for island operation.`
+  return `${said.join('. ')}${rest}.`
+}
+
+/** What the island check of the last run says about that loss: the server's own reason
+ *  (services/control_strategy_loss.py). */
+export function lossWords(loss: ControlStrategyState['loss'], guided = false): string {
+  const reason = loss ? loss.reason : 'This loss is not judged.'
+  return guided ? guidedAction(reason) : reason
+}
+
+/** Beside a proposal that changes settings: the ones in use are known to fail (UX (68)). */
+export const inUseFailsWords = (cause: LossVerdict['cause']): string =>
+  `With the settings in use now, the island screening fails${cause === 'fails_part'
+    ? '. It checks the whole site; this loss cuts off only a part of it.' : ' for this loss.'}`
+/** Under the values from before an apply. */
+export const GO_BACK = 'To go back, enter them in the Controls block of the unit, then run the campus study again.'
+
+const BEFORE_WORDS = { passes: 'Before, it passed.', fails: 'Before, it failed too.', not_judged: 'Before, it was not judged.' }
+/** The study after an apply fails this loss (UX (68)). */
+export function appliedWords(applied: NonNullable<ControlStrategyState['applied']>): string {
+  const day = applied.at === null ? '' :
+    ` on ${new Date(applied.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`
+  const before = applied.before ? ` ${BEFORE_WORDS[applied.before.verdict]}` : ''
+  return `The island screening fails with the settings applied${day}.${before} The values before were:`
 }
 
 /** Why the last run has no grid-strength result, by the server's `cause`: its `NO_STRENGTH` sentences
@@ -164,7 +186,7 @@ export const NO_STRENGTH_WORDS: Record<NonNullable<ControlStrategyState['cause']
   no_results: 'Not yet available: the last campus run has no grid-strength results. Run the campus study again.',
 }
 /** Guided names the action as its button does (RunGridChecks). */
-export const guidedAction = (words: string) => words.replace('Run the campus study again.', 'Run the grid checks again.')
+export const guidedAction = (words: string) => words.replace(/([Rr])un the campus study again\.$/, '$1un the grid checks again.')
 /** The words of the failed sentence that link to the scorecard, which has the study's own message. */
 export const READINESS_LIST = 'grid readiness list'
 /** The refusal of a campus file, run or strength record that cannot be read, and its sentence. */
@@ -175,7 +197,7 @@ const NOT_SHOWN = 'Not available: the state of this proposal could not be read.'
 
 /** The one sentence a non-ready state shows: the precondition or the next action (UX (aa), (ag)). */
 export function controlStrategyStateWords(
-  s: Pick<ControlStrategyState, 'state' | 'missing' | 'cause'>, guided = false,
+  s: Pick<ControlStrategyState, 'state' | 'missing' | 'cause' | 'not_judged'>, guided = false,
 ): string | null {
   switch (s.state) {
     case 'not_run': return s.cause && s.cause in NO_STRENGTH_WORDS ? NO_STRENGTH_WORDS[s.cause] : 'Not yet available: run the campus study first.'
@@ -186,6 +208,7 @@ export function controlStrategyStateWords(
       if (!s.cause || !(s.cause in NO_STRENGTH_WORDS)) return NOT_SHOWN
       return guided ? guidedAction(NO_STRENGTH_WORDS[s.cause]) : NO_STRENGTH_WORDS[s.cause]
     case 'incomplete':
+      if (s.not_judged) return `Not judged: ${s.not_judged}`
       return s.missing.length
         ? `Not yet available: the grid-strength study gave no fault level at ${busList(s.missing)}, so their control cannot be proposed.`
         : 'Not yet available: the grid-strength study left some buses without a fault level, so their control cannot be proposed.'

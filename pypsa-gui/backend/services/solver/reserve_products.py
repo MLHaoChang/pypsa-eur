@@ -273,6 +273,7 @@ def _derive_dc(
     or None when the roles cannot be read)."""
     from project_templates import eh_templates as tpl
     from services.adequacy import dc_backup
+    from services.adequacy.demand import loads_in_service
     from services.adequacy.site_peak import named_load
 
     if project_dir is None:
@@ -306,8 +307,9 @@ def _derive_dc(
             )
             if e is not None and math.isfinite(float(e)) and float(e) >= 0:
                 out.update({s: float(e) for s in strings})
-    # No critical load in the network: P_crit is unknown, so no UPS floor (never 0).
-    named = [x for x in dc_backup.critical_loads(island) if x in n.loads.index]
+    # No critical load in service: P_crit is unknown, so no UPS floor (never 0).
+    on = loads_in_service(n)
+    named = [x for x in dc_backup.critical_loads(island) if x in on]
     peak = (
         float(np.max(np.asarray(critical, dtype=float)))
         if named and np.size(critical)

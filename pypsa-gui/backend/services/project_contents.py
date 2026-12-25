@@ -195,6 +195,12 @@ TABLE: tuple[Entry, ...] = (
         "converter settings applied to this grid model and not solved since",
         group=CAMPUS,
     ),
+    _f(
+        "campus_electrical/control_applied.json",
+        {SAVE_AS, FORK},
+        "the converter settings from before the control strategy was applied",
+        group=CAMPUS,
+    ),
     *(
         Entry(
             f"campus_electrical/{d}",

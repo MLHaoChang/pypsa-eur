@@ -22,12 +22,12 @@ import { errorKind } from '../api/memory'
 import type { FlowSectionId } from '../api/flow'
 import { Btn } from '../components/PageKit'
 import { EditCardTable, EditReceiptLine, type EditCard, type EditCardRow, type EditReceipt } from '../components/EditCard'
-import { openFlowTarget, openFlowTargetInPlace, showGridReadinessFrom, withReturnFrom } from '../layout/flowNavigation'
+import { openFlowTarget, openFlowTargetInPlace, showGridReadinessFrom, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { controlModeLabel } from '../plainNames'
 import { ISLAND_REPORT_KEY } from './CampusIslandSection'
 import {
-  BAND_WORDS, CONTROL_STRATEGY_KEY, READINESS_LIST, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords,
+  BAND_WORDS, CONTROL_STRATEGY_KEY, READINESS_LIST, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords, appliedWords, lossWords, GO_BACK, inUseFailsWords,
   UNREADABLE_KIND, UNREADABLE_WORDS, controlStrategyWords, cutOffWords, guidedAction, modeWords, noteLines, pocWords, qModeWords,
 } from './controlStrategyWords'
 
@@ -45,12 +45,21 @@ const num = (v: number | null | undefined) =>
 const range = (r: [number, number] | null) =>
   !r ? '—' : r[0] === r[1] ? num(r[0]) : `${num(r[0])}–${num(r[1])}`
 
-/** A control-mode row in the Controls block's words, which Guided shows instead of the engine's mode
+/** A control-mode row in the Controls block's words, which Guided shows instead of the engine's
  *  keys; the card's digest is unchanged, as the rows are only displayed. */
 const modeLabel = (v: EditCardRow['old']) => (typeof v === 'string' ? controlModeLabel(v) : v)
-const modeWordsRow = (r: EditCardRow): EditCardRow =>
-  r.field === 'control' && !r.words ? { ...r, words: { old: modeLabel(r.old), new: modeLabel(r.new) } } : r
-const worded = <T extends { rows: EditCardRow[] }>(c: T): T => ({ ...c, rows: c.rows.map(modeWordsRow) })
+/** Q(V) points as pairs in both modes, "(0.9, 0.33) (0.97, 0)": as one string they run together, and would
+ *  not wrap in Guided's narrow column. */
+const pairs = <T,>(v: T): T | string =>
+  Array.isArray(v) ? v.map(p => `(${Array.isArray(p) ? p.join(', ') : p})`).join(' ') : v
+const wordedRow = (r: EditCardRow): EditCardRow =>
+  r.field === 'control' && !r.words ? { ...r, words: { old: modeLabel(r.old), new: modeLabel(r.new) } }
+    : r.field === 'qu_points' ? { ...r, old: pairs(r.old), new: pairs(r.new), readback: pairs(r.readback) } : r
+const worded = <T extends { rows: EditCardRow[] }>(c: T): T => ({ ...c, rows: c.rows.map(wordedRow) })
+
+/** The card's notes with the action named as Guided's button names it. */
+const guidedNotes = (c: EditCard): EditCard =>
+  ({ ...c, rows: c.rows.map(r => (r.role === 'note' && r.note ? { ...r, note: guidedAction(r.note) } : r)) })
 
 /** Open the unit's properties, mode-aware, with Back naming where the section sits (`back`). */
 function openUnit(component: string, entity: string, back: string) {
@@ -132,6 +141,13 @@ export default function CampusControlStrategySection(
   const ready = data?.state === 'ready'
   const poc = ready ? pocWords(data.poc, data.reachable) : null
   const cutOff = ready ? cutOffWords(data.cut_off) : null
+  const fails = data?.loss?.verdict === 'fails'
+  // a known fail of the settings in use never waits behind the Review button
+  const inUseFails = !fails && data?.loss?.current.verdict === 'fails' ? inUseFailsWords(data.loss.current.cause) : null
+  const islandLink = (
+    <button type="button" data-testid="cs-island" className="text-link underline underline-offset-2"
+      onClick={() => showResultsTab('island', { from: backLabel })}>Open the island results</button>
+  )
 
   return (
     <div className="mt-2" data-testid="cs-section">
@@ -162,7 +178,21 @@ export default function CampusControlStrategySection(
           {guided
             ? <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening">{SCREENING_LINE}</p>
             : <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening-expert">{SCREENING_LINE_EXPERT}</p>}
-          {cutOff && <p className="text-[11.5px] text-muted mt-1" data-testid="cs-cut-off">{cutOff}</p>}
+          {cutOff && <p className="text-[11.5px] text-muted mt-1" data-testid="cs-cut-off">
+            {cutOff}{' '}
+            {inUseFails && <><span className="text-warn" data-testid="cs-in-use-fails">{inUseFails}</span> {islandLink} </>}
+            <span className={fails ? 'text-warn' : ''} data-testid="cs-loss">{lossWords(data.loss, guided)}</span>
+            {(fails || data.loss?.cause === 'gaps') && <> {islandLink}</>}
+          </p>}
+          {data.applied && (
+            <div className="mt-2" data-testid="cs-applied">
+              <p className="text-[12px] text-warn mb-1">{appliedWords(data.applied)}</p>
+              <EditCardTable guided={guided} labels={{ header: '', caption: 'Values from before the apply', old: 'Before', new: 'In use now' }}
+                card={worded({ version: 1, kind: 'settings_edit', tool: 'campus_control_strategy', rows: data.applied.rows,
+                  says: '', complete: true, digest: '' })} />
+              <p className="text-[11.5px]" data-testid="cs-go-back">{guided ? guidedAction(GO_BACK) : GO_BACK}</p>
+            </div>
+          )}
           {!guided && <ExpertDetail rows={data.rows} ledger={data.ledger} />}
         </div>
       )}
@@ -176,7 +206,7 @@ export default function CampusControlStrategySection(
       )}
       {card && (
         <div className="mt-2 space-y-2" data-testid="cs-card">
-          <EditCardTable card={card} guided={guided} />
+          <EditCardTable card={guided ? guidedNotes(card) : card} guided={guided} />
           <div className="flex gap-2">
             <Btn onClick={() => apply.mutate(card.digest)} disabled={apply.isPending} data-testid="cs-apply">
               <Check size={13} /> Apply to the island data and the campus file

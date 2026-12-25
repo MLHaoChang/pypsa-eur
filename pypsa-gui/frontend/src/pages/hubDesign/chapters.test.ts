@@ -45,6 +45,22 @@ describe('chapterTiles', () => {
       basis: 'Not certified: the goal is 3 h/yr · Monte Carlo, 8 760 h', open: { panel: 'results', tab: 'adequacy' } })
   })
 
+  it.each([
+    ['pass', '41', 'In the bad case. Certified: the goal is 25 h/yr · Monte Carlo'],
+    ['fail', '3.2', 'Even in the good case. Not certified: the goal is 25 h/yr · Monte Carlo'],
+    ['inconclusive', '3.2–41.0', 'Good to bad case. Not decided: the goal is 25 h/yr · Monte Carlo'],
+  ] as const)('reliability on assumed failure data, %s: the figure of the case that decides', (verdict, value, basis) => {
+    const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 41, target: 25, verdict,
+      assumed: { good: 3.2, bad: 41, verdict } } })
+    expect(t.reliability).toMatchObject({ value, basis, unit: 'h/yr' })
+  })
+
+  it('reliability on assumed failure data without a bad case: the good case, named as the only one', () => {
+    const t = byId({ ...NONE, reliability: { hasResults: true, running: false, lole: 3.2, target: 25, verdict: 'inconclusive',
+      assumed: { good: 3.2, bad: null, verdict: 'inconclusive' } } })
+    expect(t.reliability).toMatchObject({ value: '3.2', basis: 'Good case only. Not decided: the goal is 25 h/yr · Monte Carlo' })
+  })
+
   it('reliability: the basis names the hours the study modelled (N10)', () => {
     const basis = (horizonYears?: number | null) => byId({ ...NONE, reliability: {
       hasResults: true, running: false, lole: 1, target: 3, verdict: 'pass', horizonYears } }).reliability.basis
@@ -245,6 +261,10 @@ describe('chapterTiles', () => {
       // an unchanged result that evaluated cases is still a pass with margin
       expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
         simulations: 12 }) })).toMatchObject({ state: 'ready', text: expect.stringMatching(/pass with margin/) })
+      const part = 'at the 96 of 168 hours that could be checked'
+      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ status: 'unchanged', changed: false, settings: {},
+        simulations: 12, hours_limit: part }) })!.text).toContain(`pass with margin ${part}`)
+      expect(ctl({ state: 'ready', reason: '', recommendation: rec({ hours_limit: part }) })!.text).toContain(`they pass ${part}`)
     })
     it('not run, recommended, not achievable, stale', () => {
       expect(ctl({ state: 'not_run', reason: '', recommendation: null })).toMatchObject(
@@ -282,7 +302,7 @@ describe('chapterTiles: the campus run in progress', () => {
   it('running: the stage, the step and the elapsed time', () => {
     const t = grid(job({ started_at: Date.now() / 1000 - 125 }))
     expect(t.state).toBe('running')
-    expect(t.reason).toMatch(/island checks.*frequency sweep at the island hours/)
+    expect(t.reason).toMatch(/island checks.*frequency check at every hour/)
     expect(t.reason).toMatch(/step 3 of 5/)
     expect(t.reason).toMatch(/2:0\d\./)
   })

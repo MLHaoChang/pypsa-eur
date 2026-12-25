@@ -9,7 +9,7 @@
 // that inline, so every call passes `skipErrorToast`: a toast is the wrong
 // surface for an expected answer.
 import client, { formatApiDetail } from './client'
-import type { EditCard, EditReceipt } from '../components/EditCard'
+import type { EditCard, EditCardRow, EditReceipt } from '../components/EditCard'
 
 /** `unknown`: the profile sets no limit for the check (or its base is unknown), never pass or fail. */
 export type CheckStatus = 'pass' | 'fail' | 'not_rated' | 'not_rechecked' | 'unknown'
@@ -27,11 +27,19 @@ export interface CampusSettings {
   /** Who moves the PCC transformer's on-load taps (plan C15); absent in a run
    *  saved before it existed, which means the campus. */
   pcc_tap_control: PccTapControl
+  /** Share of its rated current a library cable may carry as laid; absent in a run saved before it existed. */
+  cable_derating?: number
 }
 
 export type PccTapControl = 'campus' | 'grid_operator'
 
 export interface ComplianceRow {
+  /** Why the check is not judged although it ran: two links may be one connection. */
+  not_judged?: string
+  /** On a check that rests on two links that may be one connection: what that means for its two verdicts, and
+   *  the row's own figures. The whole reason is `CampusResults.links_reason`. */
+  links_note?: string
+  as_drawn?: string
   check: 'pcc_reactive' | 'pcc_voltage' | 'campus_voltage' | 'transformer_loading' | 'switchgear' | 'cable_loading'
     | 'pcc_q_band' | 'pcc_power_factor'
   status_as_is: CheckStatus
@@ -48,6 +56,11 @@ export interface ComplianceRow {
    *  absent in an older run. */
   limit_min?: number | null
   limit_max?: number | null
+  /** How many hours the check judged, in how many of them it fails as is, and in how many a case it reads has no
+   *  load-flow solution; null for a check of no hour, absent in a run from before every hour was judged. */
+  hours_judged?: number | null
+  hours_failing?: number | null
+  hours_unsolved?: number | null
   clause: string
   source: 'code' | 'assumed'
   detail: string
@@ -56,12 +69,20 @@ export interface ComplianceRow {
 export interface TransformerSizing {
   group: string
   units: number
+  /** The smallest unit's. */
   unit_rating_mva: number
+  /** "63 + 5" when the group's units differ in size; absent or empty when they are equal. */
+  unit_ratings_mva?: string | null
   max_s_intact_mva: number
   max_s_n1_mva: number
   required_unit_mva: number
   recommended_unit_mva: number | null
-  adequate: boolean
+  /** Empty while the group's transformers may be parts of one connection; `not_judged` says why. */
+  adequate: boolean | null
+  not_judged?: string
+  note?: string
+  /** The largest load over the rating with the margin, 1 = just adequate; absent in an older run. */
+  utilisation?: number
   worst_period: number | null
   worst_hour: number | null
   unconverged_hours: number
@@ -76,6 +97,8 @@ export interface CompensationSizing {
   worst_period: number | null
   worst_hour: number | null
   margin: number
+  /** Why the size stands for some hours only; absent when every hour has a result. */
+  not_judged?: string | null
 }
 
 export interface FaultLevel {
@@ -85,6 +108,8 @@ export interface FaultLevel {
   ikss_max_ka: number
   ip_max_ka: number
   ikss_min_ka: number
+  /** With the cables as hot as the fault leaves them (E2-07); absent on an older run, null for a campus with switches. */
+  ikss_min_end_ka?: number | null
   rated_ka: number | null
   rating_source: string | null
   adequate: boolean | null
@@ -128,6 +153,10 @@ export interface InvestmentRow {
   existing: boolean
   status: InvestStatus
   reason: string | null
+  /** Why nothing is bought for the need: two links may be one connection. */
+  not_judged?: string
+  /** Switchgear with a bay for each link as drawn: the short note, shown in place of `reason`. */
+  bays_as_drawn?: string
   action?: InvestAction | '' | null
   // Plan C14, one row per purchase; absent in a run from before it.
   /** 0 for a kept existing asset, 1 for the first buy, k for later ones. */
@@ -172,6 +201,22 @@ export interface InvestedComplianceRow extends ComplianceRow {
   limit_with_measures?: number | null
   limit_min_with_measures?: number | null
   limit_max_with_measures?: number | null
+  hours_judged_with_measures?: number | null
+  hours_failing_with_measures?: number | null
+  hours_unsolved_with_measures?: number | null
+}
+
+/** What the sizing judged and what the run's per-hour tables keep of it. */
+export interface CampusHours {
+  hours_total: number
+  /** Those with a load-flow solution. */
+  hours_judged: number
+  hours_per_period: Record<string, number>
+  ranked: number
+  studied_further: number
+  rows_kept_of_hours: number
+  /** Failing hours whose rows are not kept, per check; the counts above include them. */
+  failing_hours_left_out: Record<string, number>
 }
 
 /** One row of a case's `model_assignment.csv` (DC 48). `status` is gridspine's word as written:
@@ -209,6 +254,13 @@ export interface PsseBundle {
   /** PSS/E cases only: whether the case holds the campus's capacitor banks and shunt reactors. `left_out`: written
    *  before it could; `none`: the campus has none; `unknown`: the case or its campus cannot be read. */
   shunts?: 'written' | 'left_out' | 'none' | 'unknown'
+  /** PSS/E cases only: whether the case is its hour before or after the study's reactive correction, and why, in the
+   *  README's words; null for a case written before this was recorded, which is the hour before it. `why`: whole
+   *  sentences, before the correction only. `not_installed_mvar`: what the installed equipment is short of the
+   *  required range (+ capacitive, - inductive), after it only. `filters`: the harmonic filter branches in the
+   *  file, which the reactive check does not count. */
+  reactive?: { state: 'before' | 'after'; text: string; why?: string | null; not_installed_mvar?: number | null
+    filters?: { name: string; bus: string; q_mvar: number }[] | null } | null
 }
 
 /** Why a PSS/E pack gives no frequency result: gensets written without a governor, and without any dynamic model. */
@@ -222,6 +274,8 @@ export interface PsseBundles {
   bundles: PsseBundle[]
   skipped: string | null
   error: string | null
+  /** How many failing hours have no case (cases exist at the critical hours only); null when none. */
+  hours_note?: string | null
   /** The control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a). */
   control_settings: ControlSettingsSheet
 }
@@ -239,7 +293,7 @@ export interface ControlSettingsSheet {
   state: 'fresh' | 'stale' | 'unknown'
   /** Why it is stale or unknown: the run's network or grid code differs, or the compared costs left out the
    *  transformer (`unknown`: cannot be told). */
-  state_reason?: 'inputs' | 'transformer_cost' | null
+  state_reason?: 'inputs' | 'transformer_cost' | 'load_power_factor' | null
   intent: string | null
   outcome: string | null
   sheet_ok: boolean | null
@@ -297,7 +351,8 @@ export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles' | 'cont
 }
 
 export interface HistoryRow { iteration: number; need: string; from: string; to: string; check: string; detail: string }
-export interface UnresolvedNeed { need: string; reason: string }
+/** `not_judged`: open because two links may be one connection, not because the library has no answer. */
+export interface UnresolvedNeed { need: string; reason: string; not_judged?: string }
 
 /** A tolerance of the parallel rules, tagged as every engine figure is. */
 export interface TaggedRule { value: number; source: string; note?: string }
@@ -443,11 +498,18 @@ export interface LoadPfResults {
 }
 
 export interface CampusResults {
+  /** Why some checks are not judged: two links may be one connection. Absent in every other run. */
+  links_reason?: string
   selection: SelectedHour[]
   transformers: TransformerSizing[]
   compensation: CompensationSizing[]
   short_circuit: FaultLevel[]
   compliance: ComplianceRow[]
+  /** Cases without a load flow solution, null when there is nothing to say. `out`: the shown table names one with
+   *  equipment out. `older`: the study had such a case and is from before its table said so. */
+  unsolved?: { out: boolean; older: boolean } | null
+  /** Absent in a run from before every hour was judged. */
+  hours?: CampusHours | null
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]
@@ -567,8 +629,9 @@ export interface HarmonicResonance {
   order_set: string
   margin_h: number
   limit_h: number
-  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts. */
-  verdict: 'clear' | 'flag'
+  /** gridspine `harmonic_scan.judge`: `flag` when closer than the clearance to an order that counts;
+   *  `not evaluated` in place of `clear` while two links may be one connection (`note` says so). */
+  verdict: 'clear' | 'flag' | 'not evaluated'
   assumed: boolean
   note: string | null
 }
@@ -591,7 +654,7 @@ export type HarmonicFilterState =
 
 /** One candidate filter set (`gridspine.static.harmonic_filter.COLUMNS`); a status row (no filter needed, not
  *  evaluated) carries only `verdict`, `note`, `tdd_before_pct`. `verdict`: `chosen`, `pass` (passes, a smaller
- *  set was chosen), `fail`, `unknown` (IEEE 519 unknown: indicative, never chosen). */
+ *  set was chosen), `reject`, `unknown` (IEEE 519 unknown or a limit not judged: indicative, never chosen). */
 export interface HarmonicFilterRow {
   candidate?: number | null
   kind?: string | null
@@ -604,6 +667,12 @@ export interface HarmonicFilterRow {
   tdd_limit_pct?: number | null
   worst_order?: number | null
   tdd_verdict?: string | null
+  /** The harmonic voltage at the connection point with the set in place, against the grid code's limits. */
+  voltage_verdict?: string | null
+  /** The range of fault levels it is judged over; an end is null when nobody stated it. */
+  sk_min_mva?: number | null
+  sk_max_mva?: number | null
+  not_judged?: string | null
   h_p?: number | null
   resonance_verdict?: string | null
   duty_verdict?: string | null
@@ -654,6 +723,8 @@ export type HarmonicFilterFreshness = 'fresh' | 'stale' | 'unknown'
 
 /** `results.harmonic_filter`: the design, its freshness against today's inputs, and the record it was read with. */
 export interface HarmonicFilterResults {
+  /** The pairs of links that may be one connection, when no filter is designed because of them. */
+  open_links?: [string, string][]
   state: HarmonicFilterState
   label?: string | null
   /** The stored reason of a design that could not run (`state: error`). */
@@ -675,8 +746,14 @@ export interface HarmonicFilterResults {
 export interface HarmonicEmissionRow {
   level: 'poc' | 'unit'
   poc?: string | null
+  /** The element's class (Load, Link, ...); absent in runs from before E6-03. */
+  component?: string | null
   unit?: string | null
   label?: string | null
+  /** The sources without inputs at a connection point, as the run's table holds them: "[]" for none. */
+  no_input_units?: string | string[] | null
+  /** Where a source's spectrum comes from: "declared linear" for one that emits nothing. */
+  spectrum_source?: string | null
   u_h_pct?: Record<string, number> | string | null
   thd_pct?: number | null
   thd_limit_pct?: number | null
@@ -813,6 +890,8 @@ export interface CampusState {
   site_load_kinds?: Record<string, string>
   /** The reactive demand the project states on a load now, by element name; `pf` is at its peak MW, negative when leading. */
   site_load_demands?: Record<string, SiteLoadDemand>
+  /** The loads of which the project gives no reactive demand and no power factor now. */
+  site_loads_open?: string[]
   /** What a draft made now would take from the project and its solve, by section, element name and field. */
   site_values?: SiteValues
   /** The file's units that the project no longer has, or that its last solve no longer builds, by element name. */
@@ -825,6 +904,8 @@ export interface CampusState {
   settings: CampusSettings | null
   results: CampusResults | null
   stale: boolean
+  /** The run is from before the sizing judged every hour; it reads stale too. */
+  chosen_hours_only?: boolean
   /** The run's grid-code profile was published again with other content since (SCORECARD-STALE-1). */
   grid_code_changed?: boolean
   /** Null, with `hub_cost_reason`, when the hub's cost cannot be computed. */
@@ -839,6 +920,8 @@ export interface CampusState {
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
+  /** Those of them that are not judged, because two links may be one connection. */
+  owner_assets_not_judged?: number
   /** The joint optimisation's job and results (plan C12). */
   milp?: CampusMilp
   /** A study run is going on in the backend now (its own request, another
@@ -852,7 +935,7 @@ export interface CampusState {
 
 export type SiteMissing = Record<string, 'removed' | 'unbuilt'>
 export type SiteValues = Record<string, Record<string, Record<string, { value: number; source: 'result' | 'project' | 'calculated' }>>>
-export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number }
+export interface SiteLoadDemand { pf: number; p_mw: number; q_mvar: number; q_leading_mvar: number; /** Typed as a power factor on the load. */ typed?: boolean }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
 export type CampusRunStage = 'prepare' | 'rank' | 'island_checks' | 'cuts' | 'size' | 'harmonic_scan' | 'voltage_stability' | 'dips_restart' | 'ssti_screens' | 'planning' | 'strength' | 'invest'
@@ -871,6 +954,9 @@ export interface CampusRunJob {
   stage?: CampusRunStage | null
   stage_done?: number | null
   stage_total?: number | null
+  /** The hours done and to do of a stage that runs hour by hour; in the cuts and the settings search, the events. */
+  hours_done?: number | null
+  hours_total?: number | null
 }
 
 export const isActiveRun = (j: CampusRunJob | null | undefined): boolean =>
@@ -1043,6 +1129,8 @@ export interface IslandTable {
    *  shown as the whole line; present only when a cable has `r_basis`
    *  (LG-05, GK A R3). */
   cable_r_basis?: string
+  /** That the verdicts rest on chosen hours only; on the group's "what fails" table. */
+  hours_note?: string
   /** A sentence on how to read the table, shown above it (below a summary). */
   note?: string
 }
@@ -1090,8 +1178,11 @@ export interface ProposedCut {
   reason: string
   candidate: string | null
   added_mw: number | null
+  /** Per year: investment and fixed O&M. */
   estimate: number | null
   label: string
+  /** What the figure alone does not say (no cost entered, beyond the unit's limit, why there is none). */
+  estimate_note?: string
 }
 
 /** A cut the hub solve reads (`island_cuts.json`). */
@@ -1102,6 +1193,7 @@ export type RefreshedRating =
   | { unit: string; field: 'p_mw' | 's_mva' | 'e_mwh'; from: number | null; to: number }
   | { unit: string; added: true }
   | { unit: string; added: false; reason: string }
+  | { unit: string; built: false; reason: string }
 
 export interface CutTrial {
   trial: number
@@ -1130,6 +1222,8 @@ export interface GfmRecommendation {
   label: string
   ledger: string[]
   status: GfmStatus
+  /** Where a pass holds when not every hour could be checked, in words that follow "pass with margin"; '' or absent: every hour. */
+  hours_limit?: string
   achievable: boolean | null
   changed: boolean
   settings: Record<string, { model: string; current: GfmUnitSettings; recommended?: GfmUnitSettings }>
@@ -1201,6 +1295,13 @@ export interface ControlStrategyPoc {
   note: string
 }
 
+export interface LossVerdict {
+  verdict: 'passes' | 'fails' | 'not_judged'
+  /** A key of the server's WORDS (services/control_strategy_loss.py). */
+  cause: 'passes' | 'fails' | 'fails_part' | 'no_check' | 'settings' | 'part' | 'earthing' | 'planned_only' | 'always_open' | 'gaps' | 'out_of_date'
+  reason: string
+}
+
 /** `GET …/island/control-strategy` (DC 12 slice 12b): the proposal from the last campus run's grid strength. */
 export interface ControlStrategyState {
   state: 'not_run' | 'stale' | 'unknown' | 'not_evaluated' | 'incomplete' | 'ready'
@@ -1216,9 +1317,15 @@ export interface ControlStrategyState {
   ledger: string[]
   /** The buses with no worst-case fault level (state `incomplete`). */
   missing: string[]
+  /** Why the grid strength was not judged at all: links that may be one connection (state `incomplete`). */
+  not_judged?: string
   k_gfm_assumed: string[]
-  /** The buses that an outage cuts off from the grid: their settings are not checked for island operation. */
+  /** The buses that an outage cuts off from the grid. */
   cut_off: { bus: string; outages: string[] }[]
+  /** What the last run's island check found for those outages; null without one. */
+  loss: (LossVerdict & { outages: string[]; current: LossVerdict }) | null
+  /** The values from before the last apply, when the study after it fails this loss; else null. */
+  applied: { at: number | null; before: Pick<LossVerdict, 'verdict' | 'cause'> | null; rows: EditCardRow[] } | null
   basis?: unknown
 }
 
@@ -1323,8 +1430,11 @@ export interface GridReadinessHarmonics {
   worst_order: number | null
   worst_u_h_pct: number | null
   failing_orders: number[]
+  /** The first five names; the count is of all. */
   no_input_units: string[]
+  no_input_count?: number
   demo_spectrum_units: string[]
+  demo_spectrum_count?: number
 }
 
 export type GridLimitItem = 'connection_ramp' | 'oscillation' | 'fault_level'
@@ -1498,7 +1608,7 @@ export interface DcArchitectureCompare {
 
 /** One row of the equipment schedule (GET /campus-electrical/{name}/equipment-schedule). */
 export type EquipmentFlag = 'declared_below_chosen' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
-  | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated'
+  | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated' | 'not_judged'
 export interface EquipmentScheduleRow {
   kind: string; kind_label: string; asset: string; location: string | null
   rating: number | null; unit: string | null; quantity: number | null
@@ -1512,6 +1622,11 @@ export interface EquipmentScheduleRow {
   capex_eur: number | null
   /** Switchgear only: the rated peak (ip) of the chosen rating, kA. */
   rated_peak_ka?: number | null
+  /** Switchgear only: the quantity counts two links that may be one connection. */
+  bays_as_drawn?: boolean
+  /** Two links may be one connection: the row's short text in place of `governing`, and the reason, shown once. */
+  links_note?: string
+  links_reason?: string
 }
 export interface EquipmentScheduleAssumption {
   applies_to: string; name: string; label: string; value: unknown; unit: string; source: string
@@ -1687,7 +1802,8 @@ export interface DcHiresSettings {
 }
 
 /** GET .../dc-cooling-plant: `plant` null with the plant off. `basis` is `solved` or an unsolved
- *  estimate (never screen text); `run_state` is null before a solve. */
+ *  estimate (never screen text); `run_state` is null before a solve and `not_compared` when no solve
+ *  recorded the inputs of the results on the network. */
 export type DcCoolingPlantView = { plant: null } | {
   plant: {
     pue_hourly: (number | null)[]
@@ -1696,7 +1812,7 @@ export type DcCoolingPlantView = { plant: null } | {
     notes: string[]
   }
   basis: string
-  run_state: 'fresh' | 'out_of_date' | null
+  run_state: 'fresh' | 'out_of_date' | 'not_compared' | null
   cooling_plant_note: string
 }
 
