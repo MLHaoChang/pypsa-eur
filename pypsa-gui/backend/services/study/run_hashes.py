@@ -30,16 +30,23 @@ run before WP8, whose forks may predate the engine's LP or case) or a fork
 whose blocks were edited since (an Expert edit of its solver config) never
 matches, so the case and the findings refuse 409
 ``engine_inputs_changed_since_run`` and the report reads stale.
+
+**The solve rules (E1-23).** The run also records the versions of the solve
+rules that can reach a study (:data:`STUDY_RULES`). :func:`rules_current` is
+False for a run that solved an option such a rule reaches before the rule was
+there, or under an earlier version of it: that is an earlier version of the
+app, with the same refusal and the same stale reason.
 """
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 __all__ = ["compiled_hash", "compiled_matches", "engine_inputs_digest", "engine_recorded",
            "file_hash", "fork_engine_digest", "fork_file_hash", "fork_matches", "intake_hash",
-           "intake_matches", "ledger_matches", "recorded_ledger_hash"]
+           "intake_matches", "ledger_matches", "recorded_ledger_hash", "rules_current",
+           "solved_options", "study_rules"]
 
 #: The solver-config blocks that are the engine's inputs (plan §2 C10).
 ENGINE_BLOCKS = ("commercial", "finance")
@@ -51,6 +58,44 @@ EARLIER_VERSION = (
     "This study was run by an earlier version of the app, which priced its options and "
     "valued their investment cases differently, so its results are out of date and are "
     "not shown. Run the study again to bring them up to date.")
+
+
+def _holds_battery(option) -> bool:
+    from services.study import questions
+
+    return questions.BATTERY in option.free_assets
+
+
+#: The solve rules (`solver.solve_rules.RULES`) that can reach a study's option, each with the options it reaches.
+#: A new rule that does is added here; the others reach nothing a study has (one flat year, no growth, CO2 price,
+#: investment budget, limits per period or whole-number decision).
+STUDY_RULES: dict[str, Callable[[Any], bool]] = {"battery_wear": _holds_battery}
+
+
+def study_rules() -> dict[str, int]:
+    """The version of each study rule in this app: what a run records."""
+    from services.solver.solve_rules import RULES
+
+    return {name: RULES[name][0] for name in STUDY_RULES}
+
+
+def solved_options(findings: Mapping[str, Any]) -> list[str]:
+    """The ids of the options a stored run solved."""
+    return [o.get("option_id") for o in findings.get("options") or []
+            if o.get("solve_status") == "ok"]
+
+
+def rules_current(hashes: Mapping[str, Any] | Any, question, option_ids: Iterable[str]) -> bool:
+    """
+    Whether the run solved these options under today's rules. Only a rule
+    that reaches one of them counts, so a run without a battery stays
+    current. An option the question no longer has counts as reached.
+    """
+    known = {o.option_id: o for o in question.options} if question is not None else {}
+    options = [known.get(i) for i in option_ids]
+    held = _field(hashes, "solve_rules", None) or {}
+    return all(held.get(name) == version for name, version in study_rules().items()
+               if any(o is None or STUDY_RULES[name](o) for o in options))
 
 
 def not_engine_solved(options) -> str:

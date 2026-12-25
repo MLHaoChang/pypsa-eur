@@ -572,6 +572,24 @@ describe('EhReferenceDesignPanel', () => {
     await waitFor(() => expect(resultsApi.abortEhStudy).toHaveBeenCalledTimes(1))
   })
 
+  it('names the battery wear inside the study cost, and nothing when there is none', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report: { ...REPORT, battery_wear_eur: 107_455 },
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-cost')).textContent).toMatch(/incl\. €.*battery wear, not a payment/)
+    expect(screen.getByTestId('eh-report-lcoe').textContent).toContain('incl. wear')
+    expect(reportSummaryCsvRows({ ...REPORT, battery_wear_eur: 107_455 } as never))
+      .toContainEqual(['headline', 'battery_wear_eur', 107_455])
+    cleanup()
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'strong_grid', report: REPORT,
+    } as never)
+    await openPanel()
+    await screen.findByTestId('eh-report-cost')
+    expect(screen.queryByTestId('eh-report-wear')).toBeNull()
+  })
+
   it('renders report headlines and completeness when done', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'strong_grid', report: REPORT,

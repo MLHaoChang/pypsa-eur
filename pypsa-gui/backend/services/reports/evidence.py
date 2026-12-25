@@ -367,6 +367,9 @@ def _headline(eh_report: dict | None) -> dict[str, Any]:
         headline["tea"] = None
     if isinstance(note := eh_report.get("cost_note"), str) and note:  # why the cost at target is withheld
         headline["cost_note"] = note
+    # Only where there is some, so a report without battery wear keeps its content and hash.
+    if isinstance(wear := eh_report.get("battery_wear_eur"), (int, float)) and wear:
+        headline["battery_wear_eur"] = wear
     return headline
 
 
@@ -471,6 +474,9 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
     if cost != F.NOT_ESTABLISHED:
         cost += (f" ({_period_basis(headline.get('period_basis'))}; "
                  f"excludes load-shedding cost)")
+        if headline.get("battery_wear_eur"):
+            cost += (f"; {F.fmt_number(headline['battery_wear_eur'], unit='€')} of it is the wear of battery "
+                     "cells, not a payment")
     elif headline.get("cost_note"):
         cost = headline["cost_note"].removeprefix("The cost at target is ")
     lcoh = F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)

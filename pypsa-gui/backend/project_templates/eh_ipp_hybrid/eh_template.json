@@ -57,7 +57,7 @@
     },
     {
       "item": "battery",
-      "note": "battery power and energy parts from defaults pack 2026-10-26; throughput cost 2 EUR per MWh discharged (illustrative)",
+      "note": "battery power and energy parts from defaults pack 2026-10-26; the sizing charges the wear of the cells by their use",
       "source": "pack",
       "value": "candidate 0\u201350 MW at 2 h, round trip 0.88"
     },

@@ -1065,6 +1065,8 @@ export interface EhReferenceDesignReport {
   cost_at_target_eur?: number | null
   /** Why the cost at target is withheld: an older rule worked it out. */
   cost_note?: string | null
+  /** The part of it sizing charged for the wear of battery cells: no payment. */
+  battery_wear_eur?: number | null
   period_basis?: string | null
   /** The year a multi-period study's cost runs to, recorded when it was solved (issue 28). */
   valued_to_year?: number | null
@@ -1455,6 +1457,10 @@ export interface ReserveMarginAsset {
    *  net-load window. A SECOND PROXY, never a correction. null when the row
    *  has no varying profile or the period has no `ok` net window. */
   derate_net?: number | null
+  /** In how many of the period's peak hours it reaches the site (E1-31). Absent on an older result. */
+  peak_hours_reached?: number | null
+  /** Its way to the site crosses another carrier and then a grid import: not counted. */
+  over_other_carrier?: boolean
 }
 
 /** Phase 12b — the net-load window for one period. ALWAYS present on a
@@ -2302,9 +2308,10 @@ export interface StorageUnitEconomicsRow {
   discharge_revenue_eur: number | null
   charge_cost_eur: number | null
   vom_cost_eur: number
+  wear_cost_eur?: number              // cells' wear the sizing charged by use; absent from an older backend
   fixed_cost_eur: number | null
   fom_cost_eur: number | null
-  net_profit_eur: number | null       // discharge_revenue − charge_cost − vom − fixed
+  net_profit_eur: number | null       // discharge_revenue − charge_cost − vom − wear − fixed
   lcos_eur_per_mwh: number | null
   spread_eur_per_mwh: number | null
   avg_discharge_price_eur_per_mwh: number | null
@@ -2318,6 +2325,7 @@ export interface StorageUnitEconomicsRow {
     fixed_cost_eur: number | null
     fom_cost_eur: number | null
     vom_cost_eur: number
+    wear_cost_eur?: number
     net_profit_eur: number | null
     lcos_eur_per_mwh: number | null
     spread_eur_per_mwh: number | null
