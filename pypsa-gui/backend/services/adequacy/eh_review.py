@@ -240,7 +240,8 @@ def review_report(report: dict, record: dict | None = None,
         lole = _num(worst.get("lole_h_per_year"))
     where = f" in the {worst['period']} period" if worst else ""
     ev = {"verdict": verdict, "lole_h_per_year": lole, "target_lole_h": target,
-          "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
+          "lole_ci_per_horizon": ci, "horizon_years": cert.get("horizon_years"),
+          "draws": cert.get("draws"),
           "converged": cert.get("converged")}
     if worst is not None:
         ev["stages"] = stages

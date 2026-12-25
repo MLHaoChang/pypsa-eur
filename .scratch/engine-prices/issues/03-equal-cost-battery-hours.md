@@ -15,5 +15,6 @@ a capacitor bank that doesn't help and reads "unresolved".
 Solved as the app does, with the template's settings and island rows, the study reads the same with both genset prices and the check passes
 (0.9528 pu), so the shipped example is not affected. A user's own project can be.
 
-To decide: should the plan prefer the lower peak among equal costs (a very small cost on battery use, or a second solve
-at fixed cost), or should the campus study check the design against the battery at its full charging power?
+Recommended by GK GridSpine (#3357): leave the solve alone, because even a small cost on battery use would change every
+project's plan. Instead the campus result says it, when a check misses its limit while a battery recharges: another hour
+may be as cheap.

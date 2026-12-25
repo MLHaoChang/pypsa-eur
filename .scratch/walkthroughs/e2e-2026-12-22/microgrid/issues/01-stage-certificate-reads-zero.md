@@ -1,6 +1,6 @@
 # Staged projects: the certificate's per-stage shortfall is 0 while the total is 87.6 h/yr
 
-Status: ready-for-human
+Status: done (#3057)
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-22)
 
