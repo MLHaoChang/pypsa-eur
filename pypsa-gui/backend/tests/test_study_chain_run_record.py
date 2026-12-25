@@ -430,7 +430,9 @@ def test_every_site_marks_it_and_keeps_it(site, held, session_ctx):  # noqa: F81
     assert copied.status_code == 200, copied.text
     assert one.stage()["record"] == row["record"]
     two = Case(client, f"{one.name}_b", None, one.ctx).stage()
-    assert two["status"] in ("done", "out_of_date")
+    assert two["record"] == row["record"]
+    if two["status"] != "done":  # the copy's own reasons are named, never the rows
+        assert two["stale_because"] == []
 
 
 @pytest.mark.parametrize(
@@ -512,3 +514,40 @@ def test_the_report_says_that_the_app_does_not_track_a_stage_and_not_to_run_it(c
     advice = json.dumps(chapters.study_recommendations_payload(stages, limits, []))
     assert "Not run yet" not in advice and "Run " not in advice
     assert "Not tracked yet" in advice
+    assert ".." not in advice and ".)" not in advice
+
+
+def test_the_report_and_the_page_give_the_same_words(case, monkeypatch):
+    """Also for reliability, where the copies can't draw this network's diagram."""
+    from routers import reports
+
+    read = {}
+    real = reports._current_chapter_sources
+    monkeypatch.setattr(
+        reports,
+        "_current_chapter_sources",
+        lambda project: read.update(real(project)) or read,
+    )
+    case.run("queue")
+    made = case.client.post(f"/api/projects/{case.name}/reports", json={})
+    assert made.status_code < 300, made.text
+    for row in read["study_chain"]["stages"]:
+        page = case.stage(row["stage"])
+        for key in ("status", "state", "covers", "marking"):
+            assert row[key] == page[key], (row["stage"], key)
+    assert "Critical bus" in case.stage("ram")["marking"]["line"]
+
+
+def test_an_undo_after_the_run_keeps_the_record(case):
+    assert (
+        case.client.post(
+            "/api/network/buses", json={"name": "later", "carrier": "AC"}
+        ).status_code
+        < 300
+    )
+    case.run("queue")
+    held = case.stage()
+    assert held["status"] == "done"
+    assert case.client.post("/api/network/undo").status_code == 200
+    assert case.stage()["record"] == held["record"]
+    assert case.stage()["status"] == "done"

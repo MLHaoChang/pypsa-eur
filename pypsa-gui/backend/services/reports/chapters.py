@@ -1662,13 +1662,13 @@ def study_recommendations_payload(stages: dict | None, limits: dict | None, ram_
     for st in stages["stages"]:
         if st["status"] != "done":
             findings.append(f"{st['label']}: {_status_words(st)}"
-                            + (f" ({st['note']})" if st.get("note") else "") + ".")
+                            + (f". {st['note'].removesuffix('.')}" if st.get("note") else "") + ".")
     ranked = sorted((st for st in stages["stages"] if st["status"] != "done" and st.get("state") != marking.UNTRACKED),
                     key=lambda st: _ACTION_RANK.get(st["status"], len(_ACTION_RANK)))
     actions = [f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]
     actions += [f"Replace the assumed value of {F.fmt_text(a.get('item'))} ({a['stage']}) with a measured or "
                 "entered one." for a in limits["assumed"] if a.get("moves_result")]
-    open_items = [f"{g['stage']}: {g['note'] or 'not established'}." for g in limits["gaps"]]
+    open_items = [f"{g['stage']}: {(g['note'] or 'not established').removesuffix('.')}." for g in limits["gaps"]]
     open_items += [f"{n}: not established." for n in ram_missing]
     if limits.get("uncompared"):
         open_items.append("Freshness could not be compared for: " + ", ".join(limits["uncompared"]) + ".")

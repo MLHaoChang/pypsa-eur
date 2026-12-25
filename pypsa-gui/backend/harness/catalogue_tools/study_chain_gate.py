@@ -31,9 +31,11 @@ TOOLS = [
         "study_chain_gate",
         "Check one stage of the site study chain on the active project: "
         "{stage, passed, rules: [{rule, verdict ('pass', 'fail' or 'not_evaluated'), "
-        "value, reason, basis}], marking, covers, status, freshness, stale_because, skip_reason}. "
+        "value, reason, basis}], marking, state, covers, status, freshness, stale_because, skip_reason}. "
         "marking.note says when the app itself can't mark the stage as done here: "
         "tell the user that, not that their inputs are wrong. "
+        "state, when given, is what to tell the user in place of status: not tracked yet means "
+        "that the study may have run on its own page. "
         "covers says what a done stage does and does not say: pass it on. "
         "A stage is done only when passed is true: its record is current (no input "
         "it read changed since) and every stage it reads is settled; dynamics may "

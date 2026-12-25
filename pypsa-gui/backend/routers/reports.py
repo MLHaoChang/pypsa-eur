@@ -682,6 +682,7 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         # The Study chain's stages, as GET /study-chain returns them (DC chain 33); a chain that cannot be
         # read is a chapter stated not established.
         from services import study_chain
+        from routers.study_chain import draws_diagram
         from services.study_chain import marking
 
         try:
@@ -693,7 +694,8 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
             logger.warning("reports: study chain not read", exc_info=True)
             out["study_chain"] = {}
         else:
-            out["study_chain"]["stages"] = marking.shown(d, out["study_chain"]["stages"])
+            out["study_chain"]["stages"] = marking.shown(
+                d, out["study_chain"]["stages"], draws_diagram(project))
         out.update(_study_load_sources(project, d))
         out.update(_study_time_base_source(project))
         out.update(_study_ram_source(project))

@@ -58,12 +58,13 @@ def shown(project_dir, rows: list[dict], diagram: bool | None = None) -> list[di
             None if row["status"] == R.DONE else of(project_dir, row["stage"], diagram)
         )
         out.append(
-            {**row, "covers": covers(row), "marking": mark, "state": _state(row, mark)}
+            {**row, "covers": covers(row), "marking": mark, "state": state(row, mark)}
         )
     return out
 
 
-def _state(row: dict, mark: dict | None) -> str | None:
+def state(row: dict, mark: dict | None) -> str | None:
+    """The words to read in place of the row's status, where the status alone would mislead; else None."""
     if row["status"] == R.NOT_RUN and mark["where"] != HERE:
         return UNTRACKED  # the study itself may have run, on its own page
     if row["status"] == R.DONE and covers(row) == NO_ROWS:
