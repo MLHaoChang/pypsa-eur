@@ -386,6 +386,12 @@ describe('project finance flags in plain words', () => {
       'bess charges from 4.50 MWh of surplus generation, valued at the export price.',
     ])
   })
+  it('says what a contract at a market price needs, and what of it grows (E5-08)', () => {
+    expect(projectFlagWords(['contract_market_growth_missing:ppa_1', 'ppa_bounds_not_indexed:ppa_1'])).toEqual([
+      'Contract “ppa_1” pays a market price, but no growth rate is stated for export prices, so its later years have no amount. Set “Escalation export” in the finance inputs (0 is allowed) and run the case again.',
+      "The floor and cap of contract “ppa_1” stay as typed in every year. Its market price grows with the export price, and its premium with the contract's own indexation.",
+    ])
+  })
   it('words the battery degradation flags, naming the asset and what is not applied or costed', () => {
     expect(projectFlagWords([
       'degradation_dispatch_not_established:bess_new',
@@ -545,6 +551,12 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       'bess charges from 47.83 GWh of surplus generation, valued at the export price.',
     ])
     expect(words.join(' ')).not.toMatch(/_|bill:/)
+  })
+
+  it('tells the seller why its market sales are lower', () => {
+    expect(projectFlagWords(['market_sales_less_contract:ppa_pv'])).toEqual([
+      "Market sales leave out the energy sold under contract “ppa_pv”: it earns the contract's price only.",
+    ])
   })
 
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {

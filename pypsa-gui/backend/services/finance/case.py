@@ -40,6 +40,9 @@ CONTRACT_CLASS = "contract"
 # with the asset, −S·g not): part of the avoided-bill VALUE, never a cost of
 # the investment itself — the LCOE's asset costs skip it (WP4.6a review B1).
 DEGRADATION_SOURCE = "degradation"
+# The source of the line that takes the market revenue of a physical contract's energy off, while
+# the contract runs (E5-09): that energy earns the contract's price, not the market's as well.
+CONTRACT_MARKET_SOURCE = "contract_market"
 # The adapter's flag for an asset whose only cost is a `capital_cost`
 # back-calculation (IC S0b plan S1): its capex is not established, and the
 # engine gives this as the reason beside `overnight_cost_missing:<asset>`.
@@ -108,6 +111,20 @@ class TemplateLine:
         """Its negative years lower the investment's value and are no cost of it: the C5 bill-effect
         pair and the settlement of a sale. The LCOE and the lifecycle cost both skip it."""
         return self.source == DEGRADATION_SOURCE or self.sale
+
+    # The line's amount in each operating year, `(year, amount)`, already grown and before
+    # degradation (E5-08): a market-plus-premium contract, whose floor and cap bind hour by
+    # hour, so no growth rate turns one year's sum into another's. Empty = `amount` grows.
+    amount_by_year: tuple[tuple[int, float], ...] = ()
+
+    def scaled(self, f: float | None) -> TemplateLine:
+        """The line × `f` in all its parts; None = not established."""
+        if f is None or self.amount is None:
+            return dataclasses.replace(self, amount=None, amount_by_year=(), price_qty_mwh=None)
+        return dataclasses.replace(
+            self, amount=self.amount * f,
+            price_qty_mwh=None if self.price_qty_mwh is None else self.price_qty_mwh * f,
+            amount_by_year=tuple((y, v * f) for y, v in self.amount_by_year))
 
     @property
     def price_leg(self) -> float | None:

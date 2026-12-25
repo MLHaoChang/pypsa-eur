@@ -218,11 +218,11 @@ from services.commercial import participants as P
 from services.commercial.lp_bindings import same_party
 from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
-    CONTRACT_CLASS, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
+    CONTRACT_CLASS, CONTRACT_MARKET_SOURCE, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
     ExtraOwnerAsset, FinanceCase, FinanceRefused, LpBasis, ProductShortfall, StorageYear, Template,
     TemplateLine,
 )
-from services.finance.cashflow import esc_class_for
+from services.finance.cashflow import REFERENCE_CLASS, esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
@@ -234,6 +234,8 @@ ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
 COMMODITY_REL_TOL = 1e-9                # … or relative, for a large ledger (review round 1)
 _EPS_MW = 1e-6
+#: Contract MWh a year that need not have left the site in the same interval: rounding (E5-09).
+UNMATCHED_MWH = 1.0
 BUILD_YEAR_MIN, BUILD_YEAR_MAX = 1900, 2200     # a COD from build_year (S3): `currency_year`'s bounds
 
 _CAPACITY_COLS = {"Generator": "p_nom", "StorageUnit": "p_nom", "Store": "e_nom", "Link": "p_nom",
@@ -397,17 +399,28 @@ def _indexed_price(c, year: int) -> float | None:
     return _K.indexed(c.price, c.indexation_pct_per_year, c.base_year, year)
 
 
+def _settles_against_market(c) -> bool:
+    """A financial or baseload PPA: its energy line is (price − ref) × q."""
+    return getattr(c, "type", None) == "ppa" and (_K.is_financial_ppa(c) or c.kind == "baseload")
+
+
+def _is_market_plus_premium(c) -> bool:
+    return getattr(c, "type", None) == "ppa" and getattr(c, "pricing", "fixed") == "market_plus_premium"
+
+
 def _is_difference_contract(c) -> bool:
-    """A financial PPA or a CfD: its lines settle (price − ref) × q (IPP ticket 01)."""
-    return c is not None and (getattr(c, "type", None) == "cfd" or _K.is_financial_ppa(c))
+    """A contract whose lines hold the market price: it grows with the market, the rest of the
+    line with the contract (IPP ticket 01; baseload and market plus premium, E5-08)."""
+    return c is not None and (getattr(c, "type", None) == "cfd" or _settles_against_market(c)
+                              or _is_market_plus_premium(c))
 
 
 def _difference_price(c, stream_p2: str, year: int) -> float | None:
     """The strike or price of a DIFFERENCE line ((price − ref) × q; IPP ticket 01): a
-    financial PPA's energy line or a CfD's difference, indexed to the money year. None
-    for any other line."""
+    financial or baseload PPA's energy line or a CfD's difference, indexed to the money
+    year. None for any other line."""
     t = getattr(c, "type", None)
-    if stream_p2 == "ppa_energy" and _K.is_financial_ppa(c):
+    if stream_p2 == "ppa_energy" and _settles_against_market(c):
         return _K.indexed(c.price, c.indexation_pct_per_year, c.base_year, year)
     if t == "cfd" and stream_p2 == "cfd_difference":
         return _K.indexed(c.strike, c.indexation_pct_per_year, c.base_year, year)
@@ -565,6 +578,65 @@ def _settled_qty(inputs, source_id: str, owner: str) -> float | None:
     return None
 
 
+def _exported_under_contract(n, cfg, parsed, vf, fin, invest_list, *, result_df, years, base_year: int,
+                             factors: dict[str, float]) -> dict:
+    """{(contract, period): {year: market revenue}} of the physical PPAs whose seller also receives
+    the export revenue of the same MWh (E5-09; `billing.exported_under_contract`), grown with the
+    export price. Refused when they sell a buyer outside the site energy that did not leave it in
+    the same interval (into a battery, or used on site): the case cannot say what it earned. With
+    plant of several owners, the export of an interval is each one's by the ledger's own split. A year is None without
+    a growth rate, a price per interval or a known flow, never a silent double payment. Left out: a baseload PPA
+    (settled against the market), `as_consumed_btm` (paid only for what is not exported)."""
+    from services.results.billing import exported_under_contract
+    from services.results.value_flows import export_share
+
+    items = parsed.import_tariff.items if parsed.import_tariff is not None else []
+    if parsed.export_link not in n.links.index or not (
+            parsed.export_price_ref is not None
+            or any(i.measured_on in ("export", "net") for i in items)):
+        return {}
+    site = {*_lp.site_generators(n, parsed), *_lp.site_generating_links(n, parsed)}
+    owners = {o.asset_id: o.owner for o in vf.asset_owners}
+    receiver = {a: owners.get(a, parsed.site_party) if vf.export_revenue_to == "asset_owner"
+                else parsed.site_party for a in site}
+    twice = [c for c in parsed.contracts
+             if c.type == "ppa" and c.kind in ("pay_as_produced", "sleeved")
+             and not _K.is_financial_ppa(c)
+             and any(a in site and same_party(c.seller, receiver[a]) for a in c.asset_ids)]
+    if not twice:
+        return {}
+    start = min(_asset_cods(n, fin, invest_list)[0].values(), default=date(base_year, 1, 1)).year
+    price = _committed_price(n, parsed.export_link, n.meta.get(_lp.META_LINKS) or {})
+    away = {c.id for c in twice if not same_party(c.buyer, parsed.site_party)}
+    parties = {c.id: c.seller.strip().casefold() for c in twice}
+    share = {who: np.ones(len(n.snapshots)) if vf.export_revenue_to != "asset_owner" else
+             export_share(n, parsed, {a for a in site if same_party(receiver[a], who)},
+                          rest=same_party(who, parsed.site_party)) for who in set(parties.values())}
+    amounts, unmatched = exported_under_contract(
+        n, cfg, contracts=twice, result_df=result_df, years=years,
+        price=np.zeros(len(n.snapshots)) if price is None else -price,
+        in_force=lambda c, y: y - start < c.tenor_years, outside=away,
+        sellers={i: (who, share[who]) for i, who in parties.items()})
+    gaps = {(i, p): v * factors["_" if p is None else str(p)] for (i, p), v in unmatched.items()
+            if i in away}
+    for p in {p for _i, p in gaps}:
+        if sum(v for (_i, q), v in gaps.items() if q == p) > UNMATCHED_MWH:
+            named = {i: v for (i, q), v in gaps.items() if q == p and v > 0}
+            listed = [f"Contract “{i}” sells {v:,.0f} MWh a year" for i, v in sorted(named.items())[:5]]
+            if len(named) > 5:
+                listed.append("1 more contract sells energy" if len(named) == 6
+                              else f"{len(named) - 5} more contracts sell energy")
+            raise FinanceRefused(
+                f"ppa_not_matched:{','.join(sorted(named))}",
+                " and ".join(listed)
+                + " that did not leave the site in the same hour, or that counts as another owner's "
+                  "export, so the case cannot say what that energy earned. Settle the contract as financial, or lower the share of the "
+                  "output it covers")
+    growth = fin.escalation.get(REFERENCE_CLASS)
+    return {key: {y: None if growth is None or price is None or not math.isfinite(v) else v * (1.0 + growth) ** (y - base_year)
+                  for y, v in by_year.items()} for key, by_year in amounts.items()}
+
+
 def _is_commodity(acc: _Acc) -> bool:
     return acc.source == "asset" and "commodity_from_grid_side_generator" in acc.flags
 
@@ -574,8 +646,13 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                     contracts: dict, fin, gen: dict[str, float | None],
                     site_gens: list[str], gen_links: list[str], flags: list[str],
                     other_output: Collection[tuple[str, str]] = (),
-                    products: Collection[str] = ()) -> list[TemplateLine]:
-    """The owner's template lines of one period. Money years (review B4):
+                    products: Collection[str] = (),
+                    premium_years: dict | None = None,
+                    exported: dict | None = None) -> list[TemplateLine]:
+    """The owner's template lines of one period. `premium_years` is
+    `billing.market_premium_years`' result, None without a market growth rate; `exported` is
+    `_exported_under_contract`'s.
+    Money years (review B4):
     contract lines stay in the template's (the period year — P2 indexes their
     prices to it); every other line is in the BASE year (P2 does not escalate
     tariffs, connection fees, export prices or costs between periods)."""
@@ -586,13 +663,12 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
         base = dict(stream=a.stream, esc_class=a.esc_class, tariff_item=a.tariff_item,
                     counterparty=a.counterparty, source=a.source, source_id=a.source_id,
                     period=k)
-        if a.contract_id is not None and _is_difference_contract(contracts.get(a.contract_id)) \
-                and (a.source != "contract" or a.qty is None):
+        c = contracts.get(a.contract_id) if a.contract_id is not None else None
+        if _is_difference_contract(c) and (a.source != "contract" or a.qty is None):
             # Its volume did not reach the line (an allocation split, an unknown leg): the
             # whole difference escalates in one class (gatekeeper, #461; disclosed).
             flags.append(f"difference_line_single_class:{key}")
         if a.source == "contract":
-            c = contracts.get(a.contract_id)
             linked, asset, on_owner = _contract_link(c, owner_gens)
             amount = a.amount
             if linked and asset is None:
@@ -612,12 +688,51 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                 # need the volume; without it the line keeps no price (never a wrong
                 # scaling).
                 price, qty = (diff, a.qty) if a.qty is not None else (None, None)
+            by_year: tuple[tuple[int, float], ...] = ()
+            if stream_p2 == "ppa_energy" and _is_market_plus_premium(c) and amount is not None and a.qty:
+                if premium_years is None:
+                    flags.append(f"contract_market_growth_missing:{c.id}")
+                    amount = None
+                else:
+                    # Owner-signed as the settled volume is.
+                    by_year = tuple((y, math.copysign(1.0, a.qty) * v) for y, v in
+                                    sorted(premium_years.get((c.id, None if k == "_" else int(k)), {}).items()))
+                    if c.floor is not None or c.cap is not None:
+                        flags.append(f"ppa_bounds_not_indexed:{c.id}")
+                    if not by_year:
+                        amount = None
             lines.append(TemplateLine(
-                key=key, amount=amount, contract_id=a.contract_id, degrades_with=asset,
+                key=key, amount=amount, amount_by_year=by_year,
+                contract_id=a.contract_id, degrades_with=asset,
                 indexation=None if pct is None else float(pct) / 100.0,
                 tenor_years=getattr(c, "tenor_years", None) if c is not None else None,
                 price=price, price_qty_mwh=qty, sale=_is_sale(c, stream_p2, owner),
                 changes_dispatch=bool(getattr(c, "changes_dispatch", False)), **base))
+            if stream_p2 == "ppa_energy" and not linked and c is not None and c.kind != "baseload" \
+                    and same_party(c.buyer, owner):
+                # Someone else's plant: the payment, what the energy earns and the bill it saves all
+                # stay at the modelled year's energy.
+                flags.append(f"bought_energy_not_aged:{c.id}")
+            earned = (exported or {}).get((a.contract_id, None if k == "_" else int(k))) \
+                if stream_p2 == "ppa_energy" else None
+            # Off for the seller, who receives the export revenue; the site that buys the energy
+            # owns it, so what it earns is the site's. A buyer outside sells it outside the case.
+            sign = 0.0 if earned is None else -1.0 if same_party(c.seller, owner) \
+                else 1.0 if same_party(c.buyer, owner) and same_party(owner, inputs.site_party) else 0.0
+            if sign < 0:
+                flags.append(f"market_sales_less_contract:{c.id}")
+            if sign:
+                # E5-09: the same MWh earn the export price in the case. One price counts, the
+                # contract's: the market's comes off here, as long as the contract runs, from
+                # the market sales (`revenue_streams`: the market price × the rest).
+                known = amount is not None and None not in earned.values()
+                lines.append(TemplateLine(**{
+                    **base, "key": f"{key}:market", "stream": "energy_export", "esc_class": REFERENCE_CLASS,
+                    "source": CONTRACT_MARKET_SOURCE, "money_year": base_year,
+                    "amount": sign * earned[min(earned)] if known else None,
+                    "amount_by_year": tuple((y, sign * v) for y, v in sorted(earned.items())) if known else (),
+                    "contract_id": a.contract_id, "degrades_with": asset, "sale": True,
+                    "tenor_years": getattr(c, "tenor_years", None)}))
             continue
         base["money_year"] = base_year
         sid = "export_price" if a.source == "export_price" else a.source_id
@@ -1674,7 +1789,7 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
                 hash_connection.setdefault(k, []).append([ln.key, ln.amount])
             elif ln.source == "asset" and ln.key in not_owned:
                 lines.append(ln)
-            elif ln.source == "contract":
+            elif ln.source in ("contract", CONTRACT_MARKET_SOURCE):
                 c = contracts.get(ln.contract_id)
                 on_owner = c is not None and any(
                     (comp, a) in owned for a in (getattr(c, "asset_ids", None) or [])
@@ -1884,6 +1999,12 @@ def _import_value(side: _Side, k: str, s_items: set) -> float | None:
     return total - sum(a.amount for a in commodity)
 
 
+def _has_fixed_fee(c) -> bool:
+    """Whether a contract pays an amount that its plant's output does not set."""
+    return c.type == "lease" or c.type == "eaas" and c.fee_eur_per_year is not None \
+        or c.type == "ppa" and c.kind == "baseload"
+
+
 def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs, owner,
                              lost_load, base_year: int, flags: list[str],
                              actual: dict[str, list[TemplateLine]] | None = None
@@ -1907,9 +2028,9 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
     analytic basis: the site today could not serve it and nothing prices it."""
     from services.adequacy.eh_report import _live_result_df
 
-    from services.results.baseline import SUPPLY_PREFIX
+    from services.results.baseline import SUPPLY_PREFIX, without_contracts
 
-    side = _build_finance_case(baseline.network, cfg, fin, result_df=_live_result_df,
+    side = _build_finance_case(baseline.network, without_contracts(cfg, baseline.plan), fin, result_df=_live_result_df,
                                lost_load=baseline.lost_load, owner=owner, side_only=True)
     # The reference supplies only steer the baseline's dispatch (#312, option
     # 1): their LP cost is not cash. The purchase is priced below, per
@@ -1922,6 +2043,10 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
                          for k, v in side.actual.items()},
                  electricity=side.electricity)
     flags += ["counterfactual_basis:site_today", *baseline.plan.flags]
+    # E5-26: whether a contract on standing plant was signed for the project is not known.
+    paid = {ln.contract_id for v in side.actual.values() for ln in v if ln.contract_id and ln.amount != 0.0}
+    flags += [f"counterfactual_keeps_contract_fee:{c.id}" for c in parsed.contracts
+              if c.id in paid and _has_fixed_fee(c)]
     if "baseline_island_rows_relaxed" in baseline.plan.flags:
         # The critical load the island capability carries (owner decision
         # 2026-10-15): with the user's outage hours, the break-even per MWh.
@@ -2280,10 +2405,7 @@ def _scale(lines, f: float, monthly: dict[str, float | None] | None = None
     out = []
     for ln in lines:
         fx = monthly[ln.tariff_item] if ln.tariff_item in monthly else f
-        amount = None if (ln.amount is None or fx is None) else ln.amount * fx
-        # A difference line's volume scales with its amount (IPP ticket 01).
-        qty = None if (ln.price_qty_mwh is None or fx is None) else ln.price_qty_mwh * fx
-        out.append(dataclasses.replace(ln, amount=amount, price_qty_mwh=qty))
+        out.append(ln.scaled(fx))
     return tuple(out)
 
 
@@ -2883,6 +3005,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     battery cycle-life curve `degradation.apply` sets each cycling battery's
     life from; None leaves every stated life as it is, with no degradation
     report and no cycling flag (a degradation-free basis)."""
+    from services.results.billing import market_premium_years
     from services.results.value_flows import value_flow_ledger
 
     try:
@@ -2894,6 +3017,12 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                              "no commercial config, no value_flows, or no solve")
     inputs, vf, ledger, conservation = got
     parsed = _lp._parse(cfg.commercial)
+    if _lp.ppa_priced_without_share(parsed, n.meta.get(_lp.META_LINKS)):
+        # The whole site ran on a wrong price, so no owner's figures stand on it (E5-10).
+        partly = ", ".join(f"“{c.id}”" for c in _lp.dispatch_ppas(parsed) if c.share != 1.0)
+        raise FinanceRefused("ppa_recipe_changed",
+                             f"A new solve. The last one charged contract {partly} on the plant's "
+                             "whole output, though it covers only a part")
     owner, owned_list = _resolve_owner(vf, owner)
     owned = set(owned_list)
     owner_gens = {name for comp, name in owned_list if comp == "Generator"}
@@ -2972,6 +3101,14 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     products = {x.name for x in inputs.assets if P._product_role(x) is not None}
     accs: dict[str, dict[str, _Acc]] = {}
     actual: dict[str, list[TemplateLine]] = {}
+    growth = fin.escalation.get(REFERENCE_CLASS)
+    last = fin.financial_close.year + len(fin.capex_phasing) + (fin.analysis_years or 0)
+    premium_years = None if growth is None else market_premium_years(
+        n, cfg, result_df=result_df, years=range(min(base_year, fin.financial_close.year), last),
+        base_year=base_year, market_growth=growth)
+    exported = _exported_under_contract(
+        n, cfg, parsed, vf, fin, invest_list, result_df=result_df, base_year=base_year, factors=factors,
+        years=range(min(base_year, fin.financial_close.year), last))
     for p in periods:
         k = _key(p)
         accs[k] = _owner_lines(ledger, inputs, owner, k, flags, contracts=contracts,
@@ -2980,7 +3117,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                                     inputs=inputs, vf=vf, owner=owner, owned=owned,
                                     owner_gens=owner_gens, contracts=contracts, fin=fin,
                                     gen=gens[k], site_gens=site_gens, gen_links=gen_links,
-                                    other_output=other_output, products=products, flags=flags)
+                                    other_output=other_output, products=products, flags=flags,
+                                    premium_years=premium_years, exported=exported)
     if side_only:
         return _Side(inputs=inputs, accs=accs, actual=actual, electricity=electricity)
 
@@ -3216,6 +3354,9 @@ def _canon(o):
         # A line that is no sale under a contract (E5-01) keeps its hash.
         if isinstance(o, TemplateLine) and not o.sale:
             del out["sale"]
+        # A line that grows at a rate (E5-08) keeps its hash.
+        if isinstance(o, TemplateLine) and o.amount_by_year == ():
+            del out["amount_by_year"]
         # E5-02 likewise: a line that buys no product, a hand case's templates, an analytic basis.
         if isinstance(o, TemplateLine) and not o.product:
             del out["product"]
