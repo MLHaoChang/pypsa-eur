@@ -156,6 +156,9 @@ class MCInputs:
     # E4-14: ``FleetScope.site_assumed`` rows, for the screens that let the
     # user settle which side of a grid Link is the site.
     site_assumed: tuple = ()
+    # The loads that are switched off and so not in ``residual``
+    # (``demand.loads_off``); every result built on this fleet names them.
+    loads_off: tuple = ()
     # Issue 15: common-cause events (``common_cause.mc_inputs``), each a
     # two-state chain with ``name``, ``q``, ``mttr_hours`` and ``members``
     # (indices into ``units``, whose rates already carry (1 − β)). Empty: the
@@ -545,7 +548,8 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
     depth: the day a slack store appears it must not be counted as a resource.
     """
     from services.adequacy.copt import fleet_and_residual
-    from services.adequacy.metrics import electrical_columns, horizon_years
+    from services.adequacy.metrics import horizon_years
+    from services.carrier_kind import electric_buses
     from services.adequacy.slack import is_slack_carrier, is_slack_name
 
     # Phase 12c-0: the LP's demand basis, threaded to the one place demand
@@ -577,7 +581,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
             refuse_bases,
             resolve_outage_params,
         )
-        elec_buses = set(electrical_columns(n, list(n.buses.index)))
+        elec_buses = electric_buses(n)
         # AS-11: a split storage (Store + charger/discharger Links) is read
         # like the equal StorageUnit: power is the charger's row, so its
         # activity and vintages come from the links frame; its outage rate
@@ -1940,6 +1944,8 @@ def fleet_disclosures(inputs: MCInputs) -> dict:
         out["fleet_notes"] = list(inputs.fleet_notes)
     if inputs.site_assumed:
         out["site_assumed"] = [dict(row) for row in inputs.site_assumed]
+    if inputs.loads_off:
+        out["loads_off"] = list(inputs.loads_off)
     return out
 
 
@@ -2102,8 +2108,13 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
 
     lole_mean, lole_ci, _ = _mean_ci(lole_all)
     eue_mean, eue_ci, _ = _mean_ci(eue_all)
+    from services.adequacy.lole_verdict import event_hours
+    from services.adequacy.metrics import HOURS_PER_YEAR
+
     by_period = {}
-    for lab in labels:
+    for lab, a, b in inputs.periods:
+        w_lab = inputs.weights[int(a):int(b)]
+        w_lab = w_lab[w_lab > 0]
         p_lole = np.concatenate(parts[lab][0])
         p_eue = np.concatenate(parts[lab][1])
         # Phase 12c: the period's own interval, from the same per-draw
@@ -2113,12 +2124,20 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         by_period[lab] = {"lole_hours": float(p_lole.mean()),
                           "eue_mwh": float(p_eue.mean()),
                           "lole_ci": _mean_ci(p_lole)[1],
-                          "eue_ci": _mean_ci(p_eue)[1]}
+                          "eue_ci": _mean_ci(p_eue)[1],
+                          # E4-11: what a verdict on this stage alone needs:
+                          # its years, one more draw as heavy as its own
+                          # heaviest, and what its draws can resolve.
+                          "years": float(w_lab.sum()) / HOURS_PER_YEAR,
+                          "event_h": event_hours(w_lab, n_total, p_lole),
+                          "resolution_floor_h": (
+                              float(w_lab.min()) / n_total
+                              if w_lab.size and n_total else None)}
 
     from services.adequacy.metrics import resolve_time_basis
 
     nyears = float(inputs.nyears)
-    from services.adequacy.lole_verdict import event_hours
+    from services.adequacy.demand import with_loads_off
 
     # A horizon of unknown length cannot state a floor; None says so instead of
     # dividing by zero or printing an infinity into the payload.
@@ -2141,7 +2160,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # snapshot — on the weights LOLE was accumulated with and the very
         # per-draw array `lole_mean` is the mean of. What `lole_verdict` reads.
         "event_h": event_hours(inputs.weights, n_total, lole_all),
-        "warning": MC_WARNING_V1,
+        "warning": with_loads_off(MC_WARNING_V1, inputs.loads_off),
         # DC COH 29b: per pocket, the (hour, draw) cells drawn cut off with
         # load; 0 is "no outage was drawn" (``critical_feeders``).
         **({"pocket_cut_cells_drawn": {k: v for k, v in drawn.items()

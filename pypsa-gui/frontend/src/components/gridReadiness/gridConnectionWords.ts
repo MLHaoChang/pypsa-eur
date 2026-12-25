@@ -37,5 +37,10 @@ export const STATUS_TEXT: Record<CheckStatus, string> = {
   pass: 'pass', fail: 'fail', not_rated: 'not rated', not_rechecked: 'not re-checked', unknown: 'not checked',
 }
 
+/** A verdict as written: one that rests on an assumed value is never a bare "pass" or "fail" (INPUT-ASSUMED-1). */
+export function statusText(s: CheckStatus, onAssumed?: string | null): string {
+  return (s === 'pass' || s === 'fail') && onAssumed ? `${STATUS_TEXT[s]}, on 1 assumed value` : STATUS_TEXT[s]
+}
+
 /** A check the map does not know yet reads generically, never as its raw key. */
 export const GENERIC_CHECK_LABEL = 'Grid check'
