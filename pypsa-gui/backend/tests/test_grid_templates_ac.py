@@ -102,19 +102,18 @@ def test_every_hour_of_the_shipped_day_has_a_solution(build):
     out = _solved(n)
     assert (out["ac_pf_converged_count"], out["ac_pf_total_snapshots"]) == (24, 24)
     volts = out["ac_pf_results"]["buses_t.v_mag_pu"]
-    outside = ((volts <= 0.9) | (volts >= 1.1)).any(axis=1)
-    reactive = out["ac_pf_notes"]["reactive"]
-    assert reactive["unsettled"] == 0
-    # A machine at its published limit lets the voltage go (E2-21): only there may one leave the band, by a little.
-    q = out["ac_pf_results"]["generators_t.q"]
-    for row in reactive["at_limit"]:
-        total = q[row["generators"]].sum(axis=1)
-        outside &= ~((total - row["limit_mvar"]).abs() < 1e-3)
-    assert (
-        not outside.any()
-        and 0.88 < volts.min(axis=None)
-        and volts.max(axis=None) < 1.12
-    )
+    outside = (volts <= 0.9) | (volts >= 1.1)
+    assert out["ac_pf_notes"]["reactive"]["unsettled"] == 0
+    # With the published limits kept (E2-21), one hour of the 39-bus day leaves the band: the lightest one, with
+    # machines at their minimum of 140 and 150 Mvar.
+    left = {
+        hour.hour: set(volts.columns[row])
+        for hour, row in outside.iterrows()
+        if row.any()
+    }
+    light = {3: {"BUS_02", "BUS_25", "BUS_26"}}
+    assert left == (light if build is _build.build_ieee39 else {})
+    assert volts.max(axis=None) == pytest.approx(1.1069, abs=1e-3) or not left
     share = _losses(out).sum() / n.loads_t.p.to_numpy().sum()
     assert 0.003 < share < 0.06
 

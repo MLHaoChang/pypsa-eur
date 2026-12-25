@@ -24,6 +24,8 @@ TOL_MVAR = 0.01
 _TOL_PU = 1e-6
 #: Rounds of fixing and releasing before a snapshot counts as one without a settled answer.
 _ROUNDS = 12
+#: What a flow says of each snapshot.
+_FIGURES = ("n_iter", "error", "converged")
 
 
 def limits(n) -> dict[str, pd.Series]:
@@ -113,14 +115,15 @@ def _put_rows(n, tables: dict, rows) -> None:
 
 
 class _Fixed:
-    """The machines of some buses give a fixed reactive power, each its own limit, while the flow runs."""
+    """The machines of some buses give a fixed reactive power while the flow runs: each its own limit, and one that
+    isn't in ``there`` (not built yet, or retired) nothing. It has to be fixed too, or it would hold the voltage."""
 
-    def __init__(self, n, pins: frozenset, machines: dict):
+    def __init__(self, n, pins: frozenset, machines: dict, there: frozenset):
         self.n, self.values = n, {}
         sides = limits(n)
         for bus, side in pins:
             for name in machines[bus]:
-                self.values[name] = float(sides[side][name])
+                self.values[name] = float(sides[side][name]) if name in there else 0.0
 
     def __enter__(self):
         gens, dyn = self.n.generators, self.n.generators_t
@@ -171,6 +174,8 @@ def run(n, pf) -> tuple[object, dict]:
         .groupby(n.generators["bus"][holds])
     }
     free = _outputs(n)
+    first = {key: result[key].copy() for key in _FIGURES}
+    exists = n.c.generators.get_activity_mask()[list(holds.index[holds])]
     controls = n.buses[["control", "generator"]].copy()
     target = n.get_switchable_as_dense("Bus", "v_mag_pu_set")[buses]
     pins = {sn: {} for sn in open_}
@@ -181,14 +186,15 @@ def run(n, pf) -> tuple[object, dict]:
         if not changed:
             break
         pins.update((sn, wanted[sn]) for sn in changed)
-        groups: dict[frozenset, list] = {}
+        groups: dict[tuple, list] = {}
         for sn in changed:
-            groups.setdefault(frozenset(pins[sn].items()), []).append(sn)
-        for pattern, rows in groups.items():
+            there = frozenset(exists.columns[exists.loc[sn].to_numpy()])
+            groups.setdefault((frozenset(pins[sn].items()), there), []).append(sn)
+        for (pattern, there), rows in groups.items():
             index = n.snapshots[n.snapshots.isin(rows)]
-            with _Fixed(n, pattern, machines):
+            with _Fixed(n, pattern, machines, there):
                 again, _seeded = pf(index)
-            for key in ("n_iter", "error", "converged"):
+            for key in _FIGURES:
                 result[key].loc[index] = again[key].loc[index].to_numpy()
             failed += list(index[~_solved(again, index).to_numpy()])
         open_ = open_[~open_.isin(failed)]
@@ -204,7 +210,8 @@ def run(n, pf) -> tuple[object, dict]:
     if failed:
         rows = n.snapshots[n.snapshots.isin(failed)]
         _put_rows(n, free, rows)
-        result["converged"].loc[rows] = True  # the flow without limits, which solved
+        for key in _FIGURES:
+            result[key].loc[rows] = first[key].loc[rows].to_numpy()
     said["unsettled"] = failed
     said["at_limit"] = {
         sn: pins[sn] for sn in n.snapshots if pins.get(sn) and sn not in set(failed)
