@@ -547,6 +547,7 @@ def engine_record(ctx, study, job):
     its origin is that handle's (C8, #1038). A stranger loop in the slot, an
     empty slot (the process restarted) or a running record whose worker died
     is "lost": its status is never this step's."""
+    from services.adequacy import study_rules
     from services.adequacy.coupling import LOOP_STATUSES
     from services.run_gates import LOOP_FIELDS
     lock = getattr(ctx, "solver_state_lock", None)
@@ -563,7 +564,8 @@ def engine_record(ctx, study, job):
             return "lost", None
         status = record.get("status")
         thread = record.get("thread")
-        copy = {k: record[k] for k in LOOP_FIELDS if k in record}
+        # The rules it ran under are for `engine_applied`; `settle_engine` keeps them out of the step.
+        copy = {k: record[k] for k in (*LOOP_FIELDS, study_rules.KEY) if k in record}
     if status in LOOP_STATUSES:
         return "ended", copy
     if status == "running" and (not isinstance(thread, threading.Thread) or thread.is_alive()
@@ -601,7 +603,9 @@ def settle_engine(task_path, ticket, *, instance, ctx):
             return "running"
         try:
             from harness import run_loops
+            from services.adequacy import study_rules
             record["applied"] = run_loops.engine_applied(task_path, ctx, step, record)
+            record.pop(study_rules.KEY, None)
             tasks.settle_engine(task_path, ticket, record, "ended")
         finally:
             ctx.mutation_lock.release()

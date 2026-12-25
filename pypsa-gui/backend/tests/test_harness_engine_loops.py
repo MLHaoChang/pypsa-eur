@@ -25,7 +25,12 @@ import pytest
 from fastapi import HTTPException
 from harness import continuation, job_adapters, runner as harness_runner
 from services import dirty_state, run_envelope, run_gates, run_profiles
-from services.adequacy import coupling, coupling_loop_runner, margin_loop_runner
+from services.adequacy import (
+    coupling,
+    coupling_loop_runner,
+    margin_loop_runner,
+    study_rules,
+)
 from services.pypsa_service import PyPSAService
 from tests.test_assistant_tasks_study_brief import (  # noqa: F401
     baseline,
@@ -728,6 +733,24 @@ def test_a_user_edit_while_the_loop_runs_settles_not_applied(
     assert stage_of(record)["reason"] == "inputs_changed"
     assert engine_steps(record)[0]["result"]["loop"]["applied"] is False
     assert not [r for r in record["run"].get("ledger", []) if r.get("loop") == "engine"]
+
+
+@pytest.mark.parametrize("cls", ["Link", "Store"])
+@pytest.mark.parametrize("marked", [True, False])
+def test_a_loop_in_a_project_with_stages_is_applied_when_it_ran_under_todays_rules(
+    granted, ok, loops, monkeypatch, cls, marked
+):
+    """E4-26: the step's copy of the loop's record keeps the rules the loop ran
+    under, so a loop of today is applied in a project with a staged link or
+    store, and one from before those rules is not. The step does not store them."""
+    ctx().network.meta["vintage_bounds"] = {cls: {"x": {"2030": {"p_nom_max": 1.0}}}}
+    with_rules(monkeypatch, engine_rule())
+    loops.finish_with(status="met", **(study_rules.mark() if marked else {}))
+    task, path, _ = granted()
+    record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    loop = engine_steps(record)[0]["result"]["loop"]
+    assert loop["applied"] is marked
+    assert study_rules.KEY not in loop
 
 
 def test_restore_defaults_to_base(granted, ok, loops, monkeypatch):
