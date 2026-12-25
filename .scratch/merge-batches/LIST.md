@@ -22,8 +22,8 @@ Each batch contains the ones above it. Builders merge a batch only when the merg
 | 39 | #3435 | ae27dd89 | #3342 #3345 #3358 #3362 | **live since 06:49Z**, master 00cbaa0a; removals checked |
 | 40 | #3438 | b3283388 | #3309 #3360 #3363 #3372 #3375 #3376 #3402 | **live since 08:01Z**, master 9a5bf2d7; removals checked |
 | 41 | #3440 | 71cf98c7 | #3177 #3227 #3294 #3310 | **live since 08:17Z**, master 4b5717fd; removals checked |
-| 42 | #3441 | bdf96443 | #3080 #3099 #3131 #3133 #3159 #3436 | full test runs (run 51751979929); removals checked; lands next |
-| 43 | #3442 | 72c9889d | #3115 #3128 #3158 #3239 #3371 | full test runs (run 51754088520); removals checked; lands after #3441 |
+| 42 | #3441 | 072a6b75 | #3080 #3099 #3131 #3133 #3159 #3436 | full test runs (run 51764701639); removals checked; lands next |
+| 43 | #3442 | d8830586 | #3115 #3128 #3158 #3239 #3371 | full test runs (run 51764706211); removals checked; lands after #3441 |
 
 A batch lands when its full test is green on exactly the content that goes live: `git merge-tree --write-tree origin/master <head>` equals the head's own tree (SAME-TREE-1). Then premerge from a new checkout of master. A real failure in master's own run stops the next landing until it is explained.
 
@@ -33,15 +33,15 @@ State of 25 December, 03:25Z. The version is the branch's head; every branch pas
 
 | Batch | Branch | Exact version | Members | Open |
 |---|---|---|---|---|
-| 44 | 88 | fd9e90a3 | #3270 #3377 | #3377 @8f7fd290: four renewals (what changed since 293986ae: the workbook's verdict sentence, the page journeys' words, a declaration) |
-| 45 | 89 | 4c5e1bfa | #3077 #3323 #3354 #3366 |  |
-| 46 | 90 | 71fc028f | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
-| 47 | 91 | 20980871 | #3219 #3261 #3357 #3386 | complete |
-| 48 | 92 | e615025e | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
-| 49 | 93 | 8d8f7b60 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
-| 50 | 94 | c8882436 | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | 444bde46 | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
-| 52 | 96 | 2bd4d90c | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
+| 44 | 88 | 2de419dd | #3270 #3377 | #3377 @8f7fd290: four renewals (what changed since 293986ae: the workbook's verdict sentence, the page journeys' words, a declaration) |
+| 45 | 89 | 244e7240 | #3077 #3323 #3354 #3366 |  |
+| 46 | 90 | 14d895a5 | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
+| 47 | 91 | 1a40b9bc | #3219 #3261 #3357 #3386 | complete |
+| 48 | 92 | e5206e6a | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
+| 49 | 93 | 1f3eb6ae | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
+| 50 | 94 | 56576642 | #3180 #3344 #3353 #3359 #3413 |  |
+| 51 | 95 | cba0ceef | #3085 #3188 #3395 #3414 | tests of 375 files are green; joins to be read: #3085 with #3359, and #3395 |
+| 52 | 96 | f29eea37 | #3081 | starts here; same tests; the join in solver_service.py and commit 6aba3fef (typed_topology.py) are to be read |
 
 ## Next steps, in order
 
@@ -71,3 +71,5 @@ A landing may stop the run on master that is still going; the newest one counts 
 Every PR that lands in a batch carries the label `lands-in-batch` and gets its full test only there. #3367 and #3369 land in the same batch. The first group of 28 December follows FINISH-FIRST-1: approved changes first.
 
 To settle before batches 49 and 50: a reviewer reads 512af31c and e096e4a1 (batch 49: three test files record their solve inside the project, needed since #3153; tests only). Batch 50 lacks the guide page load.critical_load.md, so tests/test_catalogue_guide.py fails there.
+
+Batches 42 and 43 are tested a second time with the same content: #3436 had brought master at batch 37 in, so premerge found two merge bases and counted batches 38 to 41 as changes on both sides. Master at batch 41 is now merged in. Before opening a batch PR, check that `git merge-base --all origin/master <head>` prints one commit; with more, compare the deletions against each.
