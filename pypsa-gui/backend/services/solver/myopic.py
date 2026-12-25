@@ -21,9 +21,8 @@ import threading
 import pandas as pd
 
 from services.pypsa_service import PyPSAService
-from services.solver import inactive_parts
+from services.solver import built_rings, inactive_parts
 from services.solver.assumptions import (
-    _compute_loss_atol,
     _normalise_dynamic_indexes,
     resolve_branch_outages,
 )
@@ -32,6 +31,7 @@ from services.solver.diagnostics import (
     _log_cost_decomposition_post_solve,
     _log_sclopf_post_solve,
 )
+from services.solver.link_ports import ensure_link_port_frames
 from services.solver.objective import (
     _a_broken_budget_is_a_failure,
     _no_solution_is_a_failure,
@@ -339,6 +339,10 @@ def _freeze_period_capacities(n, period, undo_actions, phase) -> int:
                 f"Period {period}: recovered {recovered} {comp_class} p_nom_opt value(s) "
                 f"from linopy solution (multi-port Link safeguard)."
             )
+        if comp_class in built_rings.LINES:
+            # The next periods see the line at this size, so with its impedance.
+            sizes = {(comp_class, name): float(mw) for name, mw in opt_vals.items()}
+            undo_actions.append(("call", built_rings.fix(n, sizes)))
         df.loc[names, pf] = opt_vals
         df.loc[names, ext_col] = False
         undo_actions.append(("col", attr, pf, names, orig_pnom))
@@ -846,6 +850,7 @@ def _run_myopic_foresight(
                 ) if do_sclopf_this_iter else network.optimize(
                     snapshots=sns,
                     solver_name=cfg.solver_name,
+                    transmission_losses=bool(cfg.transmission_losses),
                     multi_investment_periods=True,
                     extra_functionality=extra_fn,
                     log_fn=str(tmp_log),
@@ -868,6 +873,7 @@ def _run_myopic_foresight(
                 op_status, op_condition = network.optimize(
                     snapshots=sns,
                     solver_name=cfg.solver_name,
+                    transmission_losses=bool(cfg.transmission_losses),
                     extra_functionality=extra_fn,
                     log_fn=str(tmp_log),
                     solver_options=merged_solver_options,
@@ -875,6 +881,9 @@ def _run_myopic_foresight(
                     **uc_kwargs,
                 )
             _rescale_results_for_objective(network)
+            op_status, op_condition = _no_solution_is_a_failure(network, op_status, op_condition, phase)
+            if op_status != "ok" and "limit" in str(op_condition):
+                return op_status, op_condition, iteration_undo
             if op_status != "ok":
                 phase(
                     f"Myopic period {current_period} is operationally INFEASIBLE "
@@ -968,22 +977,7 @@ def _run_myopic_foresight(
             f"solving {full_n} snapshot(s) "
             f"({full_n - future_n} hourly + {future_n} aggregated future)."
         )
-        tl_kwarg = _compute_loss_atol(network) if cfg.transmission_losses else False
-        try:
-            if do_sclopf_this_iter:
-                status, condition = secured_solve(sns, iter_outages, current_period, f"Myopic [{i}/{len(periods)}]")
-            else:
-                status, condition = network.optimize(
-                    snapshots=sns,
-                    solver_name=cfg.solver_name,
-                    transmission_losses=tl_kwarg,
-                    multi_investment_periods=True,
-                    extra_functionality=extra_fn,
-                    log_fn=str(tmp_log),
-                    solver_options=merged_solver_options,
-                    assign_all_duals=True,
-                    **uc_kwargs,
-                )
+        def _checked(status: str, condition: str) -> tuple[str, str]:
             # A limit stop with no incumbent fails the iteration (the check below).
             status, condition = _no_solution_is_a_failure(network, status, condition, phase)
             status, condition = _a_broken_budget_is_a_failure(network, cfg, status, condition, phase)
@@ -991,6 +985,31 @@ def _run_myopic_foresight(
             # the next myopic iteration starts (each iteration sets the
             # scale fresh via the extra_functionality wrapper).
             _rescale_results_for_objective(network)
+            return status, condition
+
+        try:
+            if do_sclopf_this_iter:
+                status, condition = _checked(
+                    *secured_solve(sns, iter_outages, current_period, f"Myopic [{i}/{len(periods)}]"))
+            else:
+                def _solve_once(sns=sns) -> tuple[str, str]:
+                    _check_stop(stop_event, phase, "before the next solve")
+                    ensure_link_port_frames(network)
+                    return _checked(*network.optimize(
+                        snapshots=sns,
+                        solver_name=cfg.solver_name,
+                        transmission_losses=bool(cfg.transmission_losses),
+                        multi_investment_periods=True,
+                        extra_functionality=extra_fn,
+                        log_fn=str(tmp_log),
+                        solver_options=merged_solver_options,
+                        assign_all_duals=True,
+                        **uc_kwargs,
+                    ))
+
+                status, condition = built_rings.size(
+                    network, sns, _solve_once, phase, label=str(current_period),
+                    rounding=built_rings.rounding(network, cfg, merged_solver_options))
             # Accumulate the per-period LP objective so the OUTER worker can
             # surface the FULL HORIZON total. Without this, `n.objective` at
             # the end of the myopic loop reflects only the FINAL period's

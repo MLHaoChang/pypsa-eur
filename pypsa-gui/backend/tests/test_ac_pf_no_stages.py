@@ -164,6 +164,10 @@ READS_FOR_GRIDSPINE = {
     ("gridspine/drivers/campus_study.py", "prepare_campus"): _CAMPUS,
     ("gridspine/drivers/campus_study.py", "_unchanged_project"): _CAMPUS,
     ("services/campus_island_sync.py", "_network_and_layout"): _CAMPUS,
+    (
+        "services/campus_island_cuts.py",
+        "refresh_ratings",
+    ): "the sizes for the campus file, no flow",
     ("services/campus_electrical_service.py", "_write_island_tables"): _CAMPUS,
     (
         "services/campus_electrical_service.py",

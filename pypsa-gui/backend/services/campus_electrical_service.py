@@ -186,7 +186,7 @@ SOLVER_CONFIG_FILE = "solver_config.json"
 MAX_CAMPUS_BYTES = 1_000_000
 MAX_LIBRARY_BYTES = 1_000_000
 DEFAULTS = {"k": 3, "pf": None, "profile": "eu_rfg_dcc_ce", "margin": 0.2, "n_minus_1": True, "invest": True,
-            "pcc_switchgear_by_operator": False, "pcc_tap_control": "campus"}
+            "pcc_switchgear_by_operator": False, "pcc_tap_control": "campus", "cable_derating": 0.8}
 #: Who moves the PCC transformer's on-load taps (plan C15; the engine's ``PCC_TAP_CONTROL``).
 PCC_TAP_CONTROL = ("campus", "grid_operator")
 
@@ -353,13 +353,15 @@ FILTER_NO_SCAN = "the harmonic scan of this run did not complete, so no filter i
 #: What a filter design, its basis or its stored tables raise when they cannot be read or computed (a
 #: ``ContractError`` is a ValueError): the stage and the reads catch these by name, never every exception.
 FILTER_READ_ERRORS = (OSError, ValueError, LookupError, TypeError, ArithmeticError)
-#: An indicative (IEEE 519 unknown) set is shown with its note only, never with figures to build from (W1).
-FILTER_INDICATIVE_SHOWN = ("candidate", "kind", "bus", "verdict", "spectrum", "note", "label")
+#: An indicative (IEEE 519 unknown, or a limit not judged) set is shown with its note and which limits it
+#: fails, never with figures to build from (W1).
+FILTER_INDICATIVE_SHOWN = ("candidate", "kind", "bus", "verdict", "tdd_verdict", "voltage_verdict", "resonance_verdict",
+                           "duty_verdict", "spectrum", "note", "not_judged", "label")
 
 
 def filter_state(rows: pd.DataFrame) -> str:
     """A design's named state from its rows' verdicts: a chosen set; else an indicative best (IEEE 519
-    unknown); else the status row's (no filter needed, not evaluated); else no candidate passes."""
+    unknown, or a limit not judged); else the status row's (no filter needed, not evaluated); else no candidate passes."""
     verdicts = set(rows["verdict"])
     if "chosen" in verdicts:
         return "chosen"
@@ -571,7 +573,7 @@ def _ssti_screens(run: Path, profile: str, profile_dirs) -> None:
             "subsync": {"verdict": out.subsync_verdict,
                         "clearance_hz": out.clearance_hz,
                         **cited(out.subsync_clearance), "notes": list(out.subsync.notes)},
-            "label": ss.LABEL}
+            "label": ss.LABEL, **out.unstated}
     if out.bands:  # DC study-chain 08: only with torsional modes, so a campus without them keeps its bytes
         meta["bands"] = out.bands
     (run / SSTI_SCREENS_META).write_text(json.dumps(meta))
@@ -662,6 +664,36 @@ def _tie_open(run: Path) -> bool:
     spec = cs._run_campus_spec(run)
     pcc = ((spec or {}).get("campus") or {}).get("pcc") or {}
     return pcc.get("tie_normally_open") is True
+
+
+#: The note of an outage check from before an open connection was left unjudged, and of a run whose campus file
+#: does not say whether the connection is open.
+OPEN_TIE_NOT_RECORDED = ("The connection to the grid is normally open, and this campus run is from before the outage "
+                         "check took that into account: rerun the campus study.")
+CAMPUS_UNREADABLE = "The campus file of this run cannot be read: rerun the campus study."
+
+
+def planning_not_judged(run: Path, meta: dict) -> str | None:
+    """Why the outage check ``meta`` of ``run`` is no result: its connection is normally open (the run's own
+    campus file) and the check does not say so, or that file cannot be read. None when it counts."""
+    try:
+        open_ = (cs._run_campus_spec(run)["campus"].get("pcc") or {}).get("tie_normally_open", False)
+    except (ContractError, OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError):
+        return CAMPUS_UNREADABLE
+    if not isinstance(open_, bool):
+        return CAMPUS_UNREADABLE
+    reason = meta.get("not_judged_reason")
+    return OPEN_TIE_NOT_RECORDED if open_ and not (isinstance(reason, str) and reason.strip()) else None
+
+
+def _planning_results(run: Path) -> dict | None:
+    """The outage check for ``get_state`` (``_gc03_results``); one that is no result (``planning_not_judged``)
+    reads "unknown" with the reason, without its figures."""
+    out = _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV})
+    if out is None or out["verdict"] == "error":
+        return out
+    why = planning_not_judged(run, out)
+    return {"verdict": "unknown", "not_judged_reason": why, "rows": []} if why else out
 
 
 def _strength(run: Path, profile: str, profile_dirs) -> None:
@@ -777,6 +809,13 @@ def _scan_note(note: str) -> str:
     return note[:1].upper() + note[1:]
 
 
+def _no_repeat(row: dict) -> dict:
+    """A resonance row without the note that no normal case was given: the scan's own notes say it once."""
+    if isinstance(row.get("note"), str) and hs.NO_NORMAL in row["note"]:
+        row["note"] = "; ".join(x for x in row["note"].split("; ") if x != hs.NO_NORMAL) or None
+    return row
+
+
 def _harmonic_scan_results(run: Path) -> dict | None:
     """The scan for ``get_state``: ``{error}`` when it could not run, else its
     meta with the resonance rows and the envelope (h, |Z| max, X min and max);
@@ -790,7 +829,7 @@ def _harmonic_scan_results(run: Path) -> dict | None:
     env = pd.read_csv(run / cs.HARMONIC_ENVELOPE_CSV)
     meta = json.loads(meta.read_text())
     return {**meta, "notes": [_scan_note(n) for n in meta.get("notes") or []],
-            "resonance": _read_csv(run / cs.HARMONIC_RESONANCE_CSV) or [],
+            "resonance": [_no_repeat(r) for r in _read_csv(run / cs.HARMONIC_RESONANCE_CSV) or []],
             "envelope": _records(env[["h", "z_max_ohm", "x_min_ohm", "x_max_ohm"]])}
 
 
@@ -855,7 +894,7 @@ def _harmonic_filter_results(run: Path) -> dict | None:
     or tables do not read (``_read_filter_design``; a run published while it is read is read again once),
     else its state with the candidate rows, the branches, the re-scan rows, the chosen set's envelope and
     ``record_sha256``, the record the rows were read with (for ``harmonic_filter_freshness``). A run whose
-    best is indicative (IEEE 519 unknown) shows every row with its note only (``FILTER_INDICATIVE_SHOWN``)
+    best is indicative (IEEE 519 unknown, or a limit not judged) shows every row with its note only (``FILTER_INDICATIVE_SHOWN``)
     and no branches or re-scan rows. None for a run from before the design was a stage."""
     error = _filter_error(run)
     if error is not None:
@@ -918,10 +957,13 @@ FILTER_DESIGN_FAILED = "no harmonic filter exported: the filter design did not c
 FILTER_EXPORT_STALE = "harmonic filter: these bundles were written with another filter design; run the study again"
 
 
-def filter_known_only(design: dict) -> str | None:
-    """The note of a design sized while harmonic sources had no inputs (``hf.KNOWN_ONLY`` or ``hf.NONE_KNOWN``, and their names)."""
+def filter_open_reason(design: dict) -> str | None:
+    """Why no set of a design can be chosen: the harmonic sources without inputs (``hf.KNOWN_ONLY`` or
+    ``hf.NONE_KNOWN``, and their names) and what could not be judged (``not_judged``, E6-02), or None."""
     parts = (p for r in design["rows"] for p in str(r.get("note") or "").split("; "))
-    return next((p for p in parts if p.startswith((hf.KNOWN_ONLY, hf.NONE_KNOWN))), None)
+    sources = next((p for p in parts if p.startswith((hf.KNOWN_ONLY, hf.NONE_KNOWN))), None)
+    judged = next((str(r["not_judged"]) for r in design["rows"] if r["verdict"] == "unknown" and r.get("not_judged")), None)
+    return ". ".join(filter(None, [sources, judged])) or None
 
 
 def harmonic_filter_export_note(run: Path, written: dict | None = None, missing: str | None = None) -> str | None:
@@ -943,7 +985,7 @@ def harmonic_filter_export_note(run: Path, written: dict | None = None, missing:
     if written is not None and written.get("record_sha256") != design["record_sha256"]:
         return FILTER_EXPORT_STALE
     if design["state"] != "chosen":
-        return FILTER_NONE_EXPORTED.format(why=filter_known_only(design) or design["state"])
+        return FILTER_NONE_EXPORTED.format(why=filter_open_reason(design) or design["state"])
     try:  # the set as the bundle steps read it; one that does not read is not known (GK A (61) P1)
         q = [b.q_mvar for b in hfe.chosen_branches(design["rows"], design["branches"])]
     except ContractError:
@@ -1213,7 +1255,9 @@ def _split_says(as_is: str, with_measures: str, second: str) -> str:
 def _links_reason(run: Path, results: dict) -> dict:
     """``results`` with what the app shows where two links may be one connection (``cs.UNSTATED``):
     ``links_reason``, the reason once, and on each compliance row that rests on them ``links_note``, the row's
-    own short sentence, and ``as_drawn``, its figures. The tables keep their full sentences; a run without such
+    own short sentence, and ``as_drawn``, its figures. ``not_judged`` is the bare reason on a compliance, sizing,
+    investment or unresolved row, ``open_links`` the pairs, on the filter design; ``bays_as_drawn``, the short
+    note of switchgear with a bay per link. The tables keep their full sentences; a run without such
     links is unchanged."""
     path = run / cs.CAMPUS_MANIFEST
     unstated = json.loads(path.read_text()).get(cs.UNSTATED) if path.is_file() else None
@@ -1227,6 +1271,21 @@ def _links_reason(run: Path, results: dict) -> dict:
             if any(x.startswith((cs.UNJUDGED_NOTE, cs.SPLIT_FAIL_NOTE)) for x in said):
                 r["links_note"] = _split_says(r["status_as_is"], r["status_with_measures"], second)
                 r["as_drawn"] = said[1].partition(cs.AS_DRAWN)[2]
+    for table, column in (("compliance", "detail"), ("compliance_invested", "detail_with_measures"),
+                          ("transformers", "note"), ("investment", "reason"), ("unresolved", "reason")):
+        for r in results.get(table) or []:
+            said = str(r.get(column) or "")
+            if said.startswith(cs.UNJUDGED_NOTE):          # a compliance detail goes on with the row's own figures
+                why = cs.unstated_reason(unstated) if column.startswith("detail") else said.removeprefix(cs.UNJUDGED_NOTE)
+                # with switches a transformer can have a reason of its own there
+                r["not_judged"] = " ".join(x for x in (r.get("not_judged"), why) if x)
+    for r in results.get("investment") or []:
+        note = f"{cs.SPLIT_BAYS_NOTE}{results['links_reason']}"
+        if str(r.get("reason") or "").startswith(note):    # the reason itself stands once, below the table
+            r["bays_as_drawn"] = f"{cs.SPLIT_BAYS_NOTE.rstrip(': ')}{r['reason'].removeprefix(note)}."
+    design = results.get("harmonic_filter") or {}
+    if any(str(r.get("note") or "").startswith(cs.UNJUDGED_NOTE) for r in design.get("rows") or []):
+        design["open_links"] = [list(p) for p in dict.fromkeys(map(tuple, unstated.values()))]
     return results
 
 
@@ -1318,7 +1377,7 @@ def _results(run: Path):
         # GC-08: the SSTI UIF screen and the sub-synchronous scan (``_ssti_screens_results``).
         "ssti_screens": _ssti_screens_results(run),
         # GC-03: the planning-criteria screen (TRGC 15) and SCR/ESCR/WSCR per PoC and stage.
-        "planning": _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV}),
+        "planning": _planning_results(run),
         "strength": _gc03_results(run, STRENGTH_META, STRENGTH_ERROR,
                                   {"rows": cs.STRENGTH_CSV, "groups": cs.STRENGTH_GROUPS_CSV}),
         # LOAD-PF-1: the checks again at a lower load power factor and at 1.0; no rows when every load's was given.
@@ -1540,13 +1599,28 @@ UNSTATED_NOT_RECORDED = ("The project does not say whether two of its links are 
                          "from before that was checked: rerun the campus study.")
 
 
+def _or_out_of_date(check):
+    """``check`` of an older run, answering True (out of date) when anything keeps it from reading the run: the page
+    must open, and a new run is what repairs it."""
+    @functools.wraps(check)
+    def asked(run: Path, *args) -> bool:
+        try:
+            return check(run, *args)
+        except Exception:  # noqa: BLE001
+            logger.warning("campus run %s cannot be checked by %s: it reads as out of date", run, check.__name__, exc_info=True)
+            return True
+    return asked
+
+
 @functools.lru_cache(maxsize=64)
+@_or_out_of_date
 def _unstated_in_run(run: Path, network_sha256: str, campus_sha256: str) -> bool:
     """``cs.run_unstated`` found a pair; kept per run, network and campus file (the two digests)."""
     with _netcdf_lock():
         return bool(cs.run_unstated(run))
 
 
+@_or_out_of_date
 def unstated_not_recorded(run: Path) -> bool:
     """The run has two links that may be one connection and does not say so: its results are from before the
     check, so a pass among them does not count. Reads the project once per run."""
@@ -1562,12 +1636,14 @@ def unstated_not_recorded(run: Path) -> bool:
 
 
 @functools.lru_cache(maxsize=64)
+@_or_out_of_date
 def _unbuilt_in_run(run: Path, *digests: str) -> bool:
     """``cs.counted_unbuilt`` found a unit; kept per run, its manifest, hourly table and project (the digests)."""
     with _netcdf_lock():
         return bool(cs.counted_unbuilt(run))
 
 
+@_or_out_of_date
 def _counted_unbuilt(run: Path) -> bool:
     """The run gave a unit that its solve did not build a fault current, a reactive power and a bay."""
     files = [run / cs.CAMPUS_MANIFEST, run / cs.HOURLY_CSV, run / cs.CAMPUS_YAML]
@@ -1580,28 +1656,34 @@ class RunUnreadable(RuntimeError):
     """Whether the campus run still matches the project cannot be told: a file it is compared with is missing."""
 
 
-# What `run_changes` names: the campus run's inputs moved, the project's grid code moved, or the run kept no
-# readable record of the grid code it was held to.
+# What `run_changes` names: the campus run's inputs moved, the run is from before the app calculated what it does
+# now (`_older_checks`), the project's grid code moved, or the run kept no readable record of the grid code it was
+# held to.
 RUN_INPUTS_CHANGED = "inputs"
+RUN_CHOSEN_HOURS = "chosen_hours"
+RUN_LINKS_UNCHECKED = "links_unchecked"
+RUN_UNIT_NOT_BUILT = "unit_not_built"
+RUN_CABLE_FULL_CURRENT = "cable_full_current"
 RUN_GRID_CODE_CHANGED = "grid_code"
 RUN_GRID_CODE_UNKNOWN = "grid_code_unknown"
 
 
-def run_files_present(project) -> bool:
+def run_files_present(project, d: Path | None = None) -> bool:
     """Whether every file ``_stale`` compares is there. It reads "fresh" when one is missing, so a reader that
-    must not take unknown for current asks this first."""
-    d = campus_dir(project)
+    must not take unknown for current asks this first. ``d``: the campus folder, the project's own by default."""
+    d = d or campus_dir(project)
     return all(p.is_file() for p in (d / "run" / cs.CAMPUS_MANIFEST, d / CAMPUS_FILE,
                                      project_registry.project_dir(project) / NETWORK_FILE))
 
 
 def run_changes(project) -> tuple[str, ...]:
-    """What moved since the campus run (the ``RUN_*`` names above), () when it still matches the project. Raises
+    """Why the campus run is out of date (the ``RUN_*`` names above), () when it still matches the project. Raises
     ``RunUnreadable`` when a file the check reads is missing."""
     if not run_files_present(project):
         raise RunUnreadable("the campus run's manifest, the campus file or the network is missing")
     d = campus_dir(project)
-    out = [RUN_INPUTS_CHANGED] if _stale(project, d) else []
+    out = [RUN_INPUTS_CHANGED] if _inputs_changed(project, d) else []
+    out += _older_checks(d)
     if _profile_used(d / "run") is None:
         out.append(RUN_GRID_CODE_UNKNOWN)
     elif _grid_code_changed(project, d):
@@ -1617,19 +1699,29 @@ def _judged_chosen_hours_only(d: Path) -> bool:
     return not (run / cs.HOURS_JSON).is_file() or out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
 
 
+def _older_checks(d: Path) -> list[str]:
+    """What the app calculates now and the run does not, though none of its inputs moved."""
+    run = d / "run"
+    return [name for name, applies in ((RUN_CHOSEN_HOURS, _judged_chosen_hours_only(d)),
+                                       (RUN_LINKS_UNCHECKED, unstated_not_recorded(run)),
+                                       (RUN_UNIT_NOT_BUILT, _counted_unbuilt(run)),
+                                       (RUN_CABLE_FULL_CURRENT, _cable_bought_at_full_current(d))) if applies]
+
+
 def _stale(project, d: Path) -> bool:
+    return run_files_present(project, d) and (_inputs_changed(project, d) or bool(_older_checks(d)))
+
+
+def _inputs_changed(project, d: Path) -> bool:
+    """Something the run was made from has moved since. The files are there (``run_files_present``)."""
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
     nc = project_registry.project_dir(project) / NETWORK_FILE
-    if not manifest.is_file() or not campus.is_file() or not nc.is_file():
-        return False
     try:
         nc = solved_network(project) or nc      # the run the campus reads now (DC coherence 04)
     except HTTPException:
         return True                             # the study's run is served but its file is not readable
-    m = json.loads(manifest.read_text())        # first: a run whose manifest cannot be read is not just out of date
-    if _judged_chosen_hours_only(d):
-        return True
+    m = json.loads(manifest.read_text())
     try:
         text = yaml.safe_dump(load_yaml(campus.read_bytes()), sort_keys=False)
     except yaml.YAMLError:
@@ -1646,7 +1738,14 @@ def _stale(project, d: Path) -> bool:
         Pin("island_settings", campus_island_sync.used_by_run(d / "run"),
             lambda: campus_island_sync.fingerprint(_island_paths(project)[0])),
         *_running_rule_pins(d / "run"),
-    ]) or unstated_not_recorded(manifest.parent) or _counted_unbuilt(manifest.parent)
+    ])
+
+
+def _cable_bought_at_full_current(d: Path) -> bool:
+    """The run bought a library cable before ``cable_derating`` was a setting, so at 100 % of its rated current."""
+    saved = d / SETTINGS_FILE
+    return saved.is_file() and "cable_derating" not in json.loads(saved.read_text()) and any(
+        r.get("kind") == "cable" and r.get("status") == "chosen" for r in _read_csv(d / "run" / cs.INVESTMENT_CSV) or [])
 
 
 def _harmonic_rule_pins(run: Path) -> list[Pin]:
@@ -1804,9 +1903,13 @@ def get_state(project) -> dict:
     hfilter = (results or {}).get("harmonic_filter")
     if hfilter and not (d / "run" / HARMONIC_FILTER_ERROR).is_file():  # a design that ran: its record's freshness
         hfilter.update(harmonic_filter_freshness(project, d / "run", hfilter.get("record_sha256")))
+    owed = _owner_unresolved(source)
+    not_judged = sum(str(u["reason"]).startswith(cs.UNJUDGED_NOTE) for u in owed)
     return {
         "owner_assets_count": len(owner_assets),
-        "owner_assets_unresolved": len(_owner_unresolved(source)),
+        "owner_assets_unresolved": len(owed),
+        # Those of them that are open only because two links may be one connection.
+        **({"owner_assets_not_judged": not_judged} if not_judged else {}),
         "owner_assets_method": method if owner_assets else None,
         "campus_yaml": campus.read_text(encoding="utf-8", errors="replace") if campus.is_file() else None,
         # {element name: kind}: what a load of the file is when the file does not state its load_kind.
@@ -2468,6 +2571,9 @@ def _settings(raw: dict, known: dict, project=None) -> dict:
     if s["pcc_tap_control"] not in PCC_TAP_CONTROL:
         raise HTTPException(status_code=422, detail=f"pcc_tap_control must be one of {list(PCC_TAP_CONTROL)}, "
                                                     f"got {s['pcc_tap_control']!r}")
+    share = s["cable_derating"]
+    if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 < share <= 1:
+        raise HTTPException(status_code=422, detail=f"cable_derating must be above 0 and at most 1, got {share}")
     return s
 
 
@@ -3364,6 +3470,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
     published = d / "run"
     work = d / _RUN_PARTIAL
     criteria = SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"])
+    cables = cs.CableAssumptions(derating=float(s["cable_derating"]))
     profile_dirs = (grid_codes_dir(project),)
     total = len(RUN_STAGES) if s["invest"] else len(RUN_STAGES) - 1
 
@@ -3403,7 +3510,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                 from services.equipment_schedule import RATINGS_LIBRARY_FILE
                 kept = work / RATINGS_LIBRARY_FILE
                 kept.write_bytes(_effective_library(d).read_bytes())
-                cs.rate_campus(work, kept, criteria=criteria)
+                cs.rate_campus(work, kept, criteria=criteria, cables=cables)
                 (work / PROFILE_USED_FILE).write_text(json.dumps(
                     {"profile": s["profile"], "sha256": profile_fingerprint(project, s["profile"])}))
                 stage("harmonic_scan")
@@ -3441,7 +3548,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None, hour_progre
                     cs.invest_campus(published, used if overridden or (d / LIBRARY_FILE).is_file() else None,
                                      criteria=criteria, profile=s["profile"], pf=s["pf"],
                                      profile_dirs=profile_dirs, pcc_switchgear=not s["pcc_switchgear_by_operator"],
-                                     pcc_tap_control=s["pcc_tap_control"])
+                                     pcc_tap_control=s["pcc_tap_control"], cables=cables)
                     (published / COST_BASIS_FILE).write_text(json.dumps(basis))
                 except ContractError as exc:
                     _clear_investment(published)       # never half a purchase beside the new sizing
@@ -3631,7 +3738,7 @@ def _milp_results(milp_dir: Path):
     if not summary.is_file():
         return None
     meta = json.loads(summary.read_text())
-    return {
+    return _links_reason(milp_dir, {
         "investment": _read_csv(milp_dir / cs.INVESTMENT_CSV),
         "taps": _read_csv(milp_dir / cs.INVEST_TAPS_CSV),
         "cost": _read_csv(milp_dir / cs.COST_CSV),
@@ -3641,7 +3748,7 @@ def _milp_results(milp_dir: Path):
         "summary": meta["summary"],
         "fallback": meta["fallback"],
         "stop": meta["summary"]["stop"],
-    }
+    })
 
 
 def _milp_solve_rules() -> dict[str, int]:
@@ -3831,7 +3938,8 @@ def start_milp_job(project, settings: dict) -> dict:
         record["message"] = "starting: the least-cost pick is re-solved as the warm start"
         kw = {"criteria": SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"]), "profile": s["profile"],
               "pf": s["pf"], "profile_dirs": (grid_codes_dir(project),),
-              "pcc_switchgear": not s["pcc_switchgear_by_operator"], "pcc_tap_control": s["pcc_tap_control"]}
+              "pcc_switchgear": not s["pcc_switchgear_by_operator"], "pcc_tap_control": s["pcc_tap_control"],
+              "cables": cs.CableAssumptions(derating=float(s["cable_derating"]))}
         ctx = contextvars.copy_context()
         thread = threading.Thread(target=lambda: ctx.run(_run_milp_job, record, milp_dir, kw), daemon=True,
                                   name=THREAD_NAME)

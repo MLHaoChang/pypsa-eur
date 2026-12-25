@@ -200,7 +200,7 @@ def start_coupling_loop(
 
     from services.adequacy.coupling import MAX_LOOP_SOLVES, run_coupling_loop
     from services.adequacy.lever_text import format_lever_value
-    from services.adequacy.grid_connection import battery_field
+    from services.adequacy.grid_connection import battery_field, plan_batteries_field
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
@@ -530,6 +530,7 @@ def start_coupling_loop(
         "iterations": [],
         "final": None,
         "nearest": None,
+        "not_decided": None,
         "verdict": None,
         "warning": with_loads_off(
             MC_WARNING_V1 + " " + LOOP_WARNING_V1 + sized_on + missing_note(no_data),
@@ -834,6 +835,9 @@ def start_coupling_loop(
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields((res or {}).get("nearest"), (res or {}).get("final")),
+                **plan_batteries_field(
+                    record, (res or {}).get("nearest"), (res or {}).get("final")
+                ),
                 eps_star=eps_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],
@@ -842,7 +846,9 @@ def start_coupling_loop(
                 # not put the plan back can be named rather than merely
                 # denied (12e shipped-code review, S1).
                 base_restore_status=_restore_word[0],
-                verdict=_verdict_copy(
+                not_decided=(res or {}).get("not_decided"),
+                verdict=(res or {}).get("not_decided")
+                or _verdict_copy(
                     status,
                     eps_star,
                     (res or {}).get("iterations"),

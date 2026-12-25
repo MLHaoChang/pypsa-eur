@@ -521,6 +521,20 @@ def with_periodized_cost_defaults(
         revert()
 
 
+def statistics_view(n):
+    """
+    A private copy of `n` (`static_private_copy`) whose `statistics` price a
+    start-up or shut-down cost as the solve's objective did
+    (`process_uc.weight_starts`). Every reader of `statistics()` or
+    `statistics.opex` goes through it, or through `periodized_cost_view`.
+    """
+    from services.solver.process_uc import weight_starts
+
+    view = static_private_copy(n)
+    weight_starts(view)
+    return view
+
+
 @contextmanager
 def periodized_cost_view(
     n, cfg: "SolverConfig", *, for_back_calculation: bool = False,
@@ -542,10 +556,13 @@ def periodized_cost_view(
     inside the solve's own fill, or of another view) inherits that state, so
     the scaling is never applied twice.
 
+    The view's start-ups and shut-downs carry their snapshot weight
+    (`statistics_view`): read their number from `n`.
+
     See `fill_periodized_cost_defaults` for what the fill does and what
     ``for_back_calculation`` widens.
     """
-    view = static_private_copy(n)
+    view = statistics_view(n)
     inherited = fom_is_scaled(n)
     if inherited:
         _mark_fom_scaled(view)

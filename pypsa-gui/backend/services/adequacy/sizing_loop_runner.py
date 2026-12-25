@@ -63,7 +63,8 @@ from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import _flagged, floors_from_envelope
-from services.solver import inactive_parts, open_branches
+from services.solver import built_rings, inactive_parts, open_branches
+from services.solver.run_deadline import one_run
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import (
     hours_in,
@@ -621,9 +622,8 @@ def _freeze(n, link: str, size_mva: float) -> None:
     n.links.at[link, "pq_p_cap_mw"] = size_mva * pu
 
 
-def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
+def _prepare(n, cfg, undo: list) -> dict:
     """The project solve's pre-LP transforms on the private copy `n`, and the `n.optimize` keywords it would pass.
-    `frozen` maps a link held at a size to that size, which its connection schedule is read against.
     Each transform's restore goes on `undo`: the modelling assumptions register their VOLL and DSR slacks in the
     open project's transient rows, and only their restore clears them."""
     from services import fuel_curve
@@ -642,10 +642,10 @@ def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
         n, getattr(cfg, "commercial", None), solve_strategy="full",
         multi_period=bool(getattr(cfg, "multi_investment_periods", False)),
         inflation=ss.rates_in_force(cfg).inflation).undo)
-    undo.append(apply_energization(n, frozen))
+    undo.append(apply_energization(n))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
-        kw["transmission_losses"] = ss._compute_loss_atol(n)
+        kw["transmission_losses"] = True
     return kw
 
 
@@ -726,15 +726,15 @@ def _mip_note(n, cfg, *, time_limit: bool) -> str | None:
     return None
 
 
-def _classify_mip(n, cfg, condition: str, info: dict) -> tuple[str, str]:
+def _classify_mip(n, cfg, condition: str, info: dict, status: str = "ok") -> tuple[str, str]:
     """`(status, condition)` of a binary-UC solve PyPSA returned "ok" (GK A U5). A MIP stopped by its time limit
-    passes only on an incumbent (a finite objective), as "optimal" with the stop in `info["mip"]`; with none it
+    passes only on an incumbent ("ok" with a finite objective, `stopped_solves`), as "optimal" with the stop in `info["mip"]`; with none it
     is a failed round. A gap that binds is named in `info["mip"]` too. Other solves pass through."""
     if info.get("uc") != UC_BINARY:
         return "ok", condition
     if condition == "time_limit":
         limit = float(getattr(cfg, "mip_time_limit_s", 0) or 0)
-        if not math.isfinite(float(n.objective)):
+        if status != "ok" or not math.isfinite(float(n.objective)):
             return "warning", f"no feasible solution before the {limit:g} s MIP time limit"
         info["mip"] = _mip_note(n, cfg, time_limit=True)
         return "ok", "optimal"
@@ -794,25 +794,29 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     own = undo is None
     undo = [] if own else undo
     vintages = dict(_frozen_vintage_store())
+    from services.solver.objective import _rescale_results_for_objective
+
     try:
         watcher.arm()
-        # The sizes the solve is held to, which a connection schedule is read against.
-        held = dict(frozen)
-        if bool(n.links.at[inp.link, "p_nom_extendable"]) and math.isfinite(_set_size(n, inp.link)):
-            held.setdefault(inp.link, _set_size(n, inp.link))
-        kw = _prepare(n, cfg, undo, held)
+        kw = _prepare(n, cfg, undo)
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
-            status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
-        watcher.disarm()
-        # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does: every
-        # round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
-        from services.solver.objective import _rescale_results_for_objective
+            def solve():
+                ensure_link_port_frames(n)
+                got = n.optimize(solver_name=solver_name, **kw, **uc_kw)
+                # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does:
+                # every round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
+                _rescale_results_for_objective(n)
+                return got
 
-        _rescale_results_for_objective(n)
-        if status != "ok":
+            undo.append(built_rings.give(n, built_rings.held_sizes(n)))
+            status, condition = built_rings.size(
+                n, n.snapshots, solve, lambda text: logger.info("sizing loop: %s", text),
+                rounding=built_rings.rounding(n, cfg, solver_options or {}))
+        watcher.disarm()
+        if status != "ok" and not (condition == "time_limit" and info["uc"] == UC_BINARY):
             return {"status": status, "condition": condition, "info": info}
-        status, condition = _classify_mip(n, cfg, condition, info)
+        status, condition = _classify_mip(n, cfg, condition, info, status)
         if status != "ok":
             return {"status": status, "condition": condition, "info": info, "kind": KIND_MIP_NO_INCUMBENT}
         if info["uc"] != UC_NONE:
@@ -1167,6 +1171,7 @@ def _bess_check(n, inp, state, sizes) -> dict | None:
 # ── the loop ────────────────────────────────────────────────────────────────
 
 
+@one_run()
 def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_ROUNDS,
                freeze_after: int = sl.FREEZE_AFTER, stop_event=None, on_iteration=None, solver_name: str = "highs",
                solver_options: dict | None = None, solve=None, storage_dir=None, initial_cuts=None) -> dict:

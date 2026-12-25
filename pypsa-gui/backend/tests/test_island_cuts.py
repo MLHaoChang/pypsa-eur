@@ -102,13 +102,14 @@ def test_a_cut_of_an_unknown_kind_is_refused():
 
 from services.solver.island import _cut_coefficients as island_cut_coefficients  # noqa: E402
 from services.solver.island import cut_estimates  # noqa: E402
+from services.solver_service import SolverConfig  # noqa: E402
 from tests.test_island_rows import _a, _genset  # noqa: E402
 
 
-def _estimate(cut, n=None, units=None):
+def _estimate(cut, n=None, units=None, cfg=None):
     n = n if n is not None else _hub(load=10.0)
     island = _seamless(units or _units())
-    (row,) = cut_estimates(n, island, [cut])
+    (row,) = cut_estimates(n, island, [cut], cfg or SolverConfig())
     return row
 
 
@@ -151,7 +152,7 @@ def test_a_cut_with_every_candidate_built_later_has_no_estimate_and_says_why():
     n.storage_units.at["bess", "build_year"] = 2040
     row = _estimate({**_cut("headroom_up", 12.0, period=2030), "current": 10.0}, n=n, units=units)
     assert row["candidate"] is None and row["estimate"] is None and row["added_mw"] is None
-    assert row["label"] == "no estimate: no unit that the solve can enlarge adds up headroom in 2030"
+    assert row["label"] == "No estimate: no unit that the solve can enlarge adds up headroom in 2030."
 
 
 def test_the_cheapest_candidate_wins():
@@ -188,6 +189,141 @@ def test_a_spinning_gensets_headroom_is_credited_at_its_load_step(p_min_pu, step
     assert row["estimate"] == pytest.approx(10.0 * 2.0 / coef)
 
 
+@pytest.mark.parametrize("kind, short, mw", [("inertia", 10.0, 10.0 / 1.875), ("headroom_up", 4.0, 20.0)])
+def test_a_genset_priced_by_its_purchase_cost_is_not_free(kind, short, mw):
+    """E1-12: a genset at 581,394.90 per MW, 7 % and 25 years pays
+    581,394.90 x 0.0858105 = 49,889.8 per MW and year; its capital_cost
+    column stays 0. 5.33 MW are 266,079 per year, 20 MW 997,796."""
+    n = _hub(load=10.0)
+    n.storage_units.at["bess", "p_nom_extendable"] = False
+    n.add("Generator", "g", bus="site", p_nom_extendable=True, overnight_cost=581_394.90, discount_rate=0.07,
+          lifetime=25.0, marginal_cost=1000.0)
+    units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(0.3), load_step_max_pct=_a(20.0))})
+    row = _estimate({**_cut(kind, 12.5 + short), "current": 12.5}, n=n, units=units)
+    assert (row["candidate"], row["added_mw"]) == ("g", pytest.approx(mw))
+    assert row["estimate"] == pytest.approx(mw * 581_394.90 * 0.07 / (1 - 1.07**-25))
+
+
+def test_the_cheapest_unit_is_the_cheapest_whatever_way_it_is_priced():
+    """The genset's purchase cost makes it dearer than the battery at 100 per
+    MW and year; its empty capital_cost column named it cheapest."""
+    n = _hub(load=10.0)
+    n.add("Generator", "g", bus="site", p_nom_extendable=True, overnight_cost=581_394.90, discount_rate=0.07,
+          lifetime=25.0, marginal_cost=1000.0)
+    units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(0.3))})
+    row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n, units=units)
+    assert (row["candidate"], row["estimate"]) == ("bess", pytest.approx(1000.0))
+
+
+def test_the_estimate_counts_the_fixed_yearly_costs():
+    n = _hub(load=10.0)
+    n.storage_units.at["bess", "fom_cost"] = 7.0
+    row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n)
+    assert row["estimate"] == pytest.approx(10.0 * 107.0)
+
+
+def _two(first=None, second=None, **bess):
+    """The battery at 100 per MW and year and the spinning gensets given; the
+    inertia cut is 12.5 MW·s short: 10 MW of battery, 6.667 MW of genset."""
+    n = _hub(load=10.0)
+    for column, value in bess.items():
+        n.storage_units.at["bess", column] = value
+    gensets = {}
+    for name, costs in (("g", first), ("h", second)):
+        if costs is not None:
+            n.add("Generator", name, bus="site", p_nom_extendable=True, marginal_cost=1000.0)
+            for column, value in costs.items():  # n.add would read an empty cost as 0
+                n.generators.at[name, column] = value
+            gensets[name] = _genset(spinning=True, p_min_pu=_a(0.3))
+    return _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n, units=_units(gensets=gensets))
+
+
+def test_a_blank_rate_and_life_come_from_the_projects_settings():
+    n = _hub(load=10.0)
+    n.storage_units.at["bess", "overnight_cost"] = 1000.0
+    row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n,
+                    cfg=SolverConfig(discount_rate=0.0, default_lifetime=10))
+    assert row["estimate"] == pytest.approx(10.0 * 1000.0 / 10)
+
+
+def test_a_unit_without_a_cost_is_named_but_never_the_cheapest_while_another_has_one():
+    row = _two({"capital_cost": 0.0})
+    assert (row["candidate"], row["estimate"], row["added_mw"]) == ("bess", pytest.approx(1000.0), pytest.approx(10.0))
+    free = "No cost is entered for “G”, so the solve counts it as free."
+    assert row["estimate_note"] == free
+    none = _two({"capital_cost": 0.0}, capital_cost=0.0)
+    assert none["candidate"] in ("g", "bess") and none["estimate"] is None and none["added_mw"] > 0.0
+    assert "“G”" in none["estimate_note"] and "“BESS”" in none["estimate_note"]
+    assert none["estimate_note"].endswith("so the solve counts them as free.")
+    assert _two({"capital_cost": 120.0})["estimate_note"] == ""
+
+
+@pytest.mark.parametrize("unknown", [{"capital_cost": float("nan")}, {"overnight_cost": float("inf")}])
+@pytest.mark.parametrize("g_first", [True, False])
+def test_an_unknown_cost_never_wins(unknown, g_first):
+    known = {"capital_cost": 120.0}
+    row = _two(*((unknown, known) if g_first else (known, unknown)))
+    assert (row["candidate"], row["estimate"]) == ("h" if g_first else "g", pytest.approx(800.0))
+    assert row["estimate_note"] == (f"The cost of “{'G' if g_first else 'H'}” can't be worked out, so it is left out. "
+                                    "Check its cost inputs.")
+
+
+def test_when_no_unit_is_left_the_note_names_them_and_says_why():
+    """A genset with its minimum output at its maximum has no upward room."""
+    n = _hub(load=10.0)
+    n.storage_units.at["bess", "capital_cost"] = float("nan")
+    n.add("Generator", "g", bus="site", p_nom_extendable=True, capital_cost=1.0, marginal_cost=1000.0,
+          p_max_pu=0.3)
+    units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(0.3))})
+    row = _estimate({**_cut("headroom_up", 12.0), "current": 10.0}, n=n, units=units)
+    assert (row["candidate"], row["added_mw"], row["estimate"]) == (None, None, None)
+    assert row["estimate_note"] == ("The cost of “BESS” can't be worked out, so it is left out. Check its cost inputs. "
+                                    "No estimate: “G” adds nothing to this cut.")
+    n.storage_units.at["bess", "capital_cost"] = 100.0
+    row = _estimate({**_cut("headroom_up", 12.0), "current": 10.0}, n=n, units=units)
+    assert (row["candidate"], row["estimate_note"]) == ("bess", "")
+
+
+def test_a_purchase_cost_of_zero_is_a_cost_of_zero_not_an_unknown_one():
+    row = _two({"overnight_cost": 0.0})
+    assert (row["candidate"], row["estimate"]) == ("g", 0.0)
+    assert row["estimate_note"] == ""                             # typed, so it is no missing input
+
+
+def test_several_units_are_named_in_the_plural_and_five_at_most():
+    n = _hub(load=10.0)
+    n.storage_units.at["bess", "p_nom_extendable"] = False
+    names = [f"g{i}" for i in range(7)]
+    for name in names:
+        n.add("Generator", name, bus="site", p_nom_extendable=True, capital_cost=1.0, marginal_cost=1000.0, p_max_pu=0.3)
+    units = _units(gensets={name: _genset(spinning=True, p_min_pu=_a(0.3)) for name in names})
+    cut = {**_cut("headroom_up", 12.0), "current": 10.0}
+    shown = "“G0”, “G1”, “G2”, “G3”, “G4” and 2 more"
+    row = _estimate(cut, n=n, units=units)
+    assert row["estimate_note"] == row["label"] == f"No estimate: {shown} add nothing to this cut."
+    n.generators["p_max_pu"] = 1.0
+    n.generators["capital_cost"] = float("nan")
+    assert _estimate(cut, n=n, units=units)["estimate_note"] == (
+        f"The cost of {shown} can't be worked out, so they are left out. Check their cost inputs.")
+
+
+def test_a_class_whose_costs_cannot_be_read_leaves_its_units_out(monkeypatch):
+    from services.solver import periodized_costs
+
+    real = periodized_costs.periodized_capital_costs
+    monkeypatch.setattr(periodized_costs, "periodized_capital_costs",
+                        lambda n, cfg: {k: v for k, v in real(n, cfg).items() if k != "generators"})
+    row = _two({"capital_cost": 1.0})
+    assert (row["candidate"], row["estimate_note"]) == (
+        "bess", "The cost of “G” can't be worked out, so it is left out. Check its cost inputs.")
+
+
+def test_more_than_the_unit_may_still_grow_is_said():
+    assert _two(p_nom_max=15.0, p_nom_opt=5.0)["estimate_note"] == ""
+    assert _two(p_nom_max=14.0, p_nom_opt=5.0)["estimate_note"] == (
+        "“BESS” can only grow by 9 MW more, so it can't meet this cut alone.")
+
+
 def test_a_cold_genset_gives_no_inertia_at_the_instant_and_is_no_candidate():
     n = _hub(load=10.0)
     n.add("Generator", "g", bus="site", p_nom_extendable=True, capital_cost=1.0, marginal_cost=1000.0)
@@ -196,12 +332,14 @@ def test_a_cold_genset_gives_no_inertia_at_the_instant_and_is_no_candidate():
 
 
 def test_a_met_cut_costs_nothing_and_one_without_a_candidate_says_so():
-    assert _estimate({**_cut("inertia", 10.0), "current": 12.5})["estimate"] == 0.0  # see also below
+    met = _estimate({**_cut("inertia", 10.0), "current": 12.5})  # see also below
+    assert (met["estimate"], met["added_mw"], met["estimate_note"]) == (0.0, 0.0, "")
     n = _hub(load=10.0)
     n.storage_units.at["bess", "p_nom_extendable"] = False
     row = _estimate({**_cut("inertia", 25.0), "current": 12.5}, n=n)
     assert row["candidate"] is None and row["estimate"] is None
-    assert row["label"] == "no estimate: no unit that the solve can enlarge adds inertia"
+    assert row["estimate_note"] == "No estimate: no unit that the solve can enlarge adds inertia."
+    assert row["label"] == row["estimate_note"]
 
 
 # ── the applied cuts ride on the sidecar the solve reads (owner QB) ─────────

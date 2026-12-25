@@ -1,0 +1,3 @@
+* Fix(pypsa-gui): The cost per MWh of a unit now holds everything the solve paid to run it. The no-load fuel of a fuel curve, the O&M cost per running hour, the stand-by cost and the start-up and shut-down costs were missing in the scenario comparison, Results → Economics, the asset results and the cost of hydrogen and ammonia. A 6 MW genset with a fuel curve read as EUR 192.0/MWh; it now reads as EUR 225.2/MWh. Units without such costs do not change.
+
+* Fix(pypsa-gui): In the scenario comparison and the results workbook, a plant that is paid for but produces nothing now has no cost per MWh: the comparison shows "Not available (no output)" and the workbook an empty cell with a note. Before, it read as EUR 0.00/MWh, as if it was the cheapest source.

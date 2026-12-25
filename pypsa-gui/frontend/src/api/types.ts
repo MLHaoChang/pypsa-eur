@@ -911,6 +911,8 @@ export interface CompareStudy {
   ens_cap_permyriad: number | null
   // Expected loss of load, h per year; the worst period's on a staged plan.
   mc_lole_h: number | null
+  // How the study counts the batteries, in its own words; empty without one.
+  battery_notes?: string[]
   // True on a pass, false on any other verdict, null when no goal was set.
   certified: boolean | null
   // 'pass', 'fail' or 'inconclusive' (not decided); null when no goal was set.
@@ -1056,6 +1058,8 @@ export interface CarrierEconomics {
   lost_load_cost_meur?: CarrierPeriodValue
   capex_meur: CarrierPeriodValue
   dispatch_gwh: CarrierPeriodValue
+  // null without output (a cost per MWh does not exist, so never 0) and when
+  // opex_meur is null; a period without output has no entry in by_period.
   lcoe_eur_per_mwh: CarrierPeriodValue | null
   // Grid-to-process shortfall at its lost-production value: lost revenue, not
   // part of opex_meur. null when the carrier has none, or (flagged

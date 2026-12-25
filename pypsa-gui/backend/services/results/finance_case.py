@@ -2235,8 +2235,12 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
 
     `switched_off_beside` 1: a switched-off part that is not the owner's no longer changes the case; the owner's own
     are in `owner_assets_digest`. `years_in_service` 1: an asset is in service in the periods the solve has it in,
-    also without a build year or a lifetime (E1-47, E1-49). Never raises (what it cannot read is version 0); the
-    caller holds the network lock."""
+    also without a build year or a lifetime (E1-47, E1-49). `running_costs` 1: the case counts start-up costs weighted
+    like the objective (E5-06) and the opex sensitivity moves a generator's or a link's stand-by and fuel-curve costs
+    (E5-05). Never raises (what it cannot read is version 0); the caller holds the network lock."""
+    from services.fuel_curve import running_costs
+    from services.solver.process_uc import counts_starts
+
     def off() -> bool:
         vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
         entries = vf.get("asset_owners") if isinstance(vf, dict) else None
@@ -2246,7 +2250,8 @@ def network_rules(n, commercial=None, finance=None) -> dict[str, int]:
                    for name in df.index.difference(in_the_run(df).index))
 
     out: dict[str, int] = {}
-    for rule, touches in (("switched_off_beside", off), ("years_in_service", lambda: reads_otherwise(n))):
+    for rule, touches in (("switched_off_beside", off), ("years_in_service", lambda: reads_otherwise(n)),
+                          ("running_costs", lambda: counts_starts(n) or running_costs(n))):
         try:
             if touches():
                 out[rule] = 1

@@ -108,6 +108,8 @@ def test_the_review_asks_for_the_data_not_for_draws(unknown):
         if f["id"] == "certification_inconclusive"
     ]
     assert "met by only one of the two results" in finding["title"]
+    summary = review_report(report.model_dump(mode="json"))["summary"]
+    assert summary["undecided_by_battery"] is True
     assert (
         "Enter the outage data of “grid_import”: it has none."
         in finding["recommendation"]
@@ -168,15 +170,15 @@ def test_the_readers_carry_the_treatment(unknown):
 
 def test_results_that_keep_the_batteries_help_say_so():
     from services.adequacy.engine_revision import battery_note_field
-    from services.adequacy.grid_connection import MARGIN_NOTE
+    from services.adequacy.grid_connection import SWEEP_NOTE
 
     n = _hub(True)
-    assert battery_note_field(n, MARGIN_NOTE) == {"battery_note": MARGIN_NOTE}
+    assert battery_note_field(n, SWEEP_NOTE) == {"battery_note": SWEEP_NOTE}
     n.remove("StorageUnit", "bess")
-    assert battery_note_field(n, MARGIN_NOTE) == {}
+    assert battery_note_field(n, SWEEP_NOTE) == {}
     islanded = _hub(True)
     islanded.links["p_nom"] = 0.0
-    assert battery_note_field(islanded, MARGIN_NOTE) == {}
+    assert battery_note_field(islanded, SWEEP_NOTE) == {}
 
 
 def test_a_ups_alone_gets_no_sentence_on_the_grid_area():
@@ -240,6 +242,100 @@ def test_a_damaged_second_figure_is_left_out_and_the_notes_stay(beside):
     assert not [k for k in rows if "the control" in k or "batteries' help" in k]
 
 
+# ── owed from the second pass on #3126 ──────────────────────────────────────
+
+
+def test_an_area_holds_every_link_of_its_own_and_names_the_ones_without_data():
+    from tests.test_energy_hub_zonal_areas import _freeze, two_grid_hub
+
+    n = two_grid_hub(a2=True)
+    z = _freeze(n).zonal_inputs
+    names = [u.name for u in z.hub.units]
+    assert [{names[i] for i in a.import_idx} for a in z.areas] == [
+        {"link:poc_a", "link:poc_a2"},
+        {"link:poc_b"},
+    ]
+    assert [a.firm_links for a in z.areas] == [(), ()]
+    n = two_grid_hub(a2=True)
+    n.links.loc["poc_a2", ["outage_rate_value", "mttr_hours"]] = float("nan")
+    z = _freeze(n).zonal_inputs
+    names = [u.name for u in z.hub.units]
+    assert [names[i] for i in z.areas[0].import_idx] == ["link:poc_a"]
+    assert [a.firm_links for a in z.areas] == [("poc_a2",), ()]
+
+
+def test_the_figure_beside_holds_the_critical_feeder_too():
+    # The site's critical bus hangs on one feeder that is out 2 % of the year, whatever the battery does.
+    n = _hub(True, 30.0)
+    n.add("Bus", "hall", carrier="AC")
+    n.add("Load", "it", bus="hall", p_set=1.0)
+    n.add("Link", "feeder", bus0="site", bus1="hall", carrier="AC", p_nom=5.0, outage_rate_value=0.02,
+          outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    n.buses["eh_critical"] = n.buses.index == "hall"
+    _r, cert = _certificate(n, 3.0)
+    own = 0.02 * 8760.0
+    beside = cert["batteries"]["beside"]
+    assert beside["id"] == "battery_help"
+    assert own * 0.99 < beside["lole_h_per_year"] < cert["mc_lole_h"]
+
+
+def test_the_simulations_goal_names_the_second_figure():
+    from services.adequacy.mc_loop_runner import _goal_block
+    from tests.test_adequacy_grid_connection import _hidden
+
+    goal = {"value": 2.0, "source": "project"}
+    out = _goal_block(_hidden(3.0, [2.8, 3.2], 1.0, [0.9, 1.1]), goal, 2.0)
+    assert out["verdict"] == "not_confident"
+    assert "met by only one of the two results" in out["settle_reason"]
+    assert out["settle_draws"] is None
+    assert out["undecided_by_battery"] is True
+    plain = _goal_block(_hidden(3.0, [2.8, 3.2], 2.9, [2.7, 3.1]), goal, 2.0)
+    assert plain["verdict"] == "miss" and "undecided_by_battery" not in plain
+
+
+def test_a_finished_loop_says_how_the_plan_it_shows_counts_its_batteries():
+    from services.adequacy.coupling import _mc_block
+    from services.adequacy.grid_connection import plan_batteries_field
+
+    def row(batteries):
+        m = (
+            {"lole_hours": 1.0, "batteries": batteries}
+            if batteries
+            else {"lole_hours": 1.0}
+        )
+        return {"mc": _mc_block(m)}
+
+    start, built = {"notes": ["start"]}, {"notes": ["built"]}
+    assert plan_batteries_field({}, None, row(built)) == {"batteries": built}
+    assert plan_batteries_field({"batteries": start}, row(built), row(start)) == {
+        "batteries": built
+    }
+    # The plan it shows has none left, and a loop without any plan keeps what it said at the start.
+    assert plan_batteries_field({"batteries": start}, None, row(None)) == {
+        "batteries": None
+    }
+    assert plan_batteries_field({"batteries": start}, None, None) == {}
+    assert plan_batteries_field({}, None, row(None)) == {}
+
+
+@pytest.mark.parametrize("use, said", [("held", True), ("connection_unknown", True), ("controlled", False), ("off_grid", False)])  # fmt: skip
+def test_the_studys_failure_rows_say_that_the_batteries_help_in_every_outage(use, said):
+    from services.adequacy.grid_connection import SWEEP_NOTE, helped_everywhere_field
+
+    out = helped_everywhere_field({"uses": [{"battery": "b", "use": use}]})
+    assert out == ({"battery_note": SWEEP_NOTE} if said else {})
+    assert (
+        helped_everywhere_field(None) == helped_everywhere_field({"uses": None}) == {}
+    )
+
+
+@pytest.mark.parametrize("uses", [5, True, float("nan"), "held", {"use": "held"}, [["held"]], [None, 3]])  # fmt: skip
+def test_a_damaged_record_of_the_batteries_adds_no_note_to_the_failure_rows(uses):
+    from services.adequacy.grid_connection import helped_everywhere_field
+
+    assert helped_everywhere_field({"uses": uses}) == {}
+
+
 # ── each period of a staged plan (E4-11) against both results ───────────────
 
 
@@ -292,3 +388,37 @@ def test_the_simulations_goal_reads_both_results_in_each_period():
     assert "only one of the two results" in out["settle_reason"]
     assert run(3.6, 3.2)["verdict"] == "miss" and run(2.0, 1.0)["verdict"] == "pass"
     assert run(3.6, 2.4, unknown=False)["verdict"] == "miss"
+
+
+def test_a_period_is_compared_with_its_own_second_result():
+    """GK A2 on #3126: the second result of the whole horizon in its place would read as a miss."""
+    from services.adequacy.lole_verdict import plan_verdict
+    from tests.test_staged_goal import _stage
+
+    def rows(early, late):
+        by = {"2030": _stage(5, early), "2035": _stage(10, late)}
+        hours = sum(r["lole_hours"] for r in by.values())
+        ci = [sum(r["lole_ci"][k] for r in by.values()) for k in (0, 1)]
+        return {"lole_hours": hours, "lole_ci": ci, "by_period": by}
+
+    beside = {"id": "battery_help", **rows(2.0, 2.4)}
+    batteries = {"connection_unknown": [{"cause": "no_link"}], "beside": beside}
+    m = {**rows(2.8, 3.6), "n_samples": 400, "batteries": batteries}
+    out = plan_verdict(m, 15 * 3.0, 2000, both=True)
+    assert out["verdict"] == "not_confident"
+    assert out["worst_stage"]["period"] == "2035"
+    assert [s["verdict"] for s in out["stages"]] == ["pass", "not_confident"]
+
+
+def test_several_batteries_with_a_control_get_a_reason_and_no_hours():
+    """E4-60: the hours would depend on which battery is the fullest."""
+    n = _hub(link_data=True, relief_control="automatic", relief_protects='["grid_import"]', relief_response_s=1.0,
+             relief_failure_on_demand=0.01, relief_source="site test")  # fmt: skip
+    n.add("StorageUnit", "second", bus="site", carrier="battery", p_nom=5.0, max_hours=2.0)  # fmt: skip
+    report, cert = _certificate(n, 350.0)
+    section = report.sections["certification"]
+    assert section.status == "not_established"
+    assert section.note.startswith(
+        "Not decided: this site has more than one battery, and at least one (“bess”)"
+    )
+    assert "mc_lole_h" not in (cert or {}) and "verdict" not in (cert or {})
