@@ -33,14 +33,14 @@ State of 25 December, 02:00Z. The version is the branch's head; every branch pas
 | 41 | 85 | 8161c5c9 | #3177 #3227 #3294 #3310 |  |
 | 42 | 86 | 42639754 | #3080 #3099 #3131 #3133 #3159 |  |
 | 43 | 87 | 76152ba3 | #3115 #3128 #3158 #3239 #3371 |  |
-| 44 | 88 | 6188009b | #3270 #3377 | #3377 @9e721221: one more commit coming (page journeys accept the new verdict words), then four one-line renewals |
-| 45 | 89 | 44506692 | #3077 #3323 #3354 #3366 |  |
-| 46 | 90 | 6bd7ef9b | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
-| 47 | 91 | 667a95ab | #3219 #3261 #3357 #3386 | second pass (17) on #3219 and #3261 |
-| 48 | 92 | d0611ce7 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | second pass (17) on six |
-| 49 | 93 | 687fcbb9 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
-| 50 | 94 | 70c7ade9 | #3180 #3344 #3353 #3359 #3413 |  |
-| 51 | 95 | 843146a5 | #3085 | starts here; the join with #3359 is to be read by GK A2 |
+| 44 | 88 | 05d2f0f2 | #3270 #3377 | #3377 @8f7fd290: four renewals (what changed since 293986ae: the workbook's verdict sentence, the page journeys' words, a declaration) |
+| 45 | 89 | dba12127 | #3077 #3323 #3354 #3366 |  |
+| 46 | 90 | 1dc28128 | #3142 #3197 #3199 #3204 #3212 #3215 | second pass (18) reads the join |
+| 47 | 91 | f04cbf02 | #3219 #3261 #3357 #3386 | second pass (17) on #3219 and #3261 |
+| 48 | 92 | a8acd9d1 | #3143 #3166 #3168 #3192 #3193 #3194 #3195 | complete |
+| 49 | 93 | caaf2847 | #3068 #3072 #3153 #3379 #3393 #3409 #3410 |  |
+| 50 | 94 | ef62c2ea | #3180 #3344 #3353 #3359 #3413 |  |
+| 51 | 95 | dc1dfe61 | #3085 | starts here; the join with #3359 is to be read by GK A2 |
 
 ## Next steps, in order
 
@@ -49,11 +49,12 @@ State of 25 December, 02:00Z. The version is the branch's head; every branch pas
 
 ## Not in a batch yet
 
-- Ready for the next batch: #3414 (tests only), #3365 #3384 #3397 (after #3351)
-- One verdict short: #3188, #3399, #3401 (after #3374), #3404 (after #3277 and others), #3411, #3421 (test guard; three gate reviewers), #3081, #3291, #3395
-- Heads coming: #3060 · #3092 · #3186 · #3238 (joins the cable rule; not in 94) · #3374 · #3389 #3396 #3408 · #3392 · #3416 (joins #3396's clock) · #3418 (after #3411) · #3419 · #3420 (after #3374) · #3422 (after #3320) · #3383 (after #3291)
+- Ready for the next batch: #3414 (tests only), #3081, #3395 (after #3354), #3365 #3384 #3397 (after #3351)
+- One verdict short: #3188, #3399, #3401 (after #3374), #3404 (after #3277 and others), #3411, #3421 (test guard; three gate reviewers), #3291, #3418 (after #3411), #3060, #3186 (set its base to master)
+- Heads coming: #3092 · #3238 (joins the cable rule; not in 94) · #3374 · #3389 #3396 #3408 · #3392 · #3416 (joins #3396's clock) · #3419 · #3420 (after #3374) · #3422 (after #3320) · #3383 (after #3291)
 - After #3277: #3299 with #3230 and E4-32 · #3368 #3378 #3385 #3404 · #3324 · #3314 #3328 #3331 #3343 · #3295 #3317 #3390 #3391. #3277 and #3312 wait for the engine gatekeeper.
 - Approved, waiting for another PR: #3276 (after #3243), #3304, #3301 #3334, #3320, #3218 #3247 #3382, #3290 with #3352, #3267 #3296, #3188 #3224 #3256 #3272
+- #3427 (after #3195): not before the owner has seen its table of figures
 - #3067, #3082, #3065, #3086
 
 ## Engine revision numbers
