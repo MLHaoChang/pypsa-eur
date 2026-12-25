@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import cached_property
 from itertools import combinations_with_replacement
 from typing import Any
 
@@ -148,21 +149,33 @@ def branches(n, period, units, starts: set[str], loads: set[str]) -> dict[Branch
             seen.add(bus)
             todo.append(bus)
     out = {way: ends for way, ends in out.items() if ends[0] in seen}
-    while True:
-        count: dict[str, int] = {}
-        for ends in out.values():
-            for bus in set(ends):
-                count[bus] = count.get(bus, 0) + 1
-        dead = {bus for bus, many in count.items() if many == 1} - here
-        kept: dict[Branch, Ends] = {}
-        for way, (a, *to) in out.items():
+    out = {way: ends for way, ends in out.items() if len(set(ends)) > 1}
+    # Dead ends, from the outside in: each branch goes once.
+    at: dict[str, set[Branch]] = {}
+    for way, ends in out.items():
+        for bus in ends:
+            at.setdefault(bus, set()).add(way)
+    todo = [bus for bus, ways in at.items() if len(ways) == 1 and bus not in here]
+    drawn: dict[Branch, set[str]] = {}
+    while todo:
+        bus = todo.pop()
+        if not at[bus]:
+            continue
+        (way,) = at[bus]
+        a, *to = out[way]
+        if bus != a and _draws(n, way, bus):
             # What a link draws at a further bus isn't dropped there: nothing serves it, so the link can't run.
-            to = [b for b in to if b not in dead or _draws(n, way, b)]
-            if a not in dead and any(b != a and b not in dead for b in to):
-                kept[way] = (a, *to)
-        if kept == out:
-            return out
-        out = kept
+            drawn.setdefault(way, set()).add(bus)
+        elif bus != a:
+            at[bus].clear()
+            to.remove(bus)
+            out[way] = (a, *to)
+        if bus == a or drawn.get(way, set()).issuperset(to):
+            for end in out.pop(way):
+                at[end].discard(way)
+                if len(at[end]) == 1 and end not in here:
+                    todo.append(end)
+    return out
 
 
 def _draws(n, way: Branch, bus: str) -> bool:
@@ -244,8 +257,8 @@ class _Ways:
     def _first(self, name: str) -> pd.Series:
         return self.kept[name][self.ends["Link", name][1]]
 
-    def reached(self, starts: set[str]) -> set[str]:
-        """Every bus that power from ``starts`` can get to in some hour."""
+    @cached_property
+    def _onward(self) -> dict[str, set[str]]:
         onward: dict[str, set[str]] = {}
         for way, (a, *to) in self.ends.items():
             for b in to:
@@ -254,9 +267,13 @@ class _Ways:
             b = to[0]
             if (self.into(way, a) > 0).any():
                 onward.setdefault(b, set()).add(a)
+        return onward
+
+    def reached(self, starts: set[str]) -> set[str]:
+        """Every bus that power from ``starts`` can get to in some hour."""
         seen, todo = set(starts), list(starts)
         while todo:
-            for bus in onward.get(todo.pop(), set()) - seen:
+            for bus in self._onward.get(todo.pop(), set()) - seen:
                 seen.add(bus)
                 todo.append(bus)
         return seen
@@ -373,6 +390,23 @@ def _case(n, m, hours: _Hours, case, end: str, units, power, k: int):
 
 #: Hours in one portion of ``_least``: a model twice as long takes more than twice the time.
 PORTION = 1000
+#: The most ways to lose the k units over the buses with gensets: each one is a model part of its own.
+MOST_CASES = 100
+
+
+def _still_time(done: str) -> None:
+    """Stop where the run's time is up. ``done``: how far it came."""
+    from services.solver.island import IslandRefusal
+
+    if run_deadline.left() > 0:
+        return
+    exc = IslandRefusal(
+        f"the run reached its time limit of {run_deadline.length():g} s while working out what the "
+        f"batteries have to give in each hour ({done})"
+    )
+    exc.done = done
+    exc.condition = "time_limit"  # no bad input, as if the solver had stopped
+    raise exc
 
 
 def _least(
@@ -382,33 +416,22 @@ def _least(
     no answer. No hour depends on another one here, so this goes in portions."""
     import linopy
 
-    from services.solver.island import IslandRefusal
-
     free = {bus: ([], math.inf) for bus in power}
     out: dict[str, list[np.ndarray]] = {end: [] for end in cases}
     for at in range(0, len(hours.coord), PORTION):
         part = hours.part(slice(at, at + PORTION))
         m = linopy.Model()
-        outputs = {
-            end: _case(n, m, part, case, end, units, free, k)[0]
-            for end, case in cases.items()
-        }
+        done = f"{at} of {len(hours.coord)} different hours done"
+        outputs = {}
+        for end, case in cases.items():
+            _still_time(done)
+            outputs[end] = _case(n, m, part, case, end, units, free, k)[0]
         m.add_objective(sum(1 * v.sum() for v in outputs.values()))
+        _still_time(done)
         left = run_deadline.left()
         limit = {"time_limit": left} if math.isfinite(left) else {}
-        if left > 0:
-            status, _condition = m.solve(
-                solver_name="highs", output_flag=False, **limit
-            )
-        if run_deadline.left() <= 0:
-            done = f"{at} of {len(hours.coord)} different hours done"
-            exc = IslandRefusal(
-                f"the run reached its time limit of {run_deadline.length():g} s while working out what the "
-                f"batteries have to give in each hour ({done})"
-            )
-            exc.done = done
-            exc.condition = "time_limit"  # no bad input, as if the solver had stopped
-            raise exc
+        status, _condition = m.solve(solver_name="highs", output_flag=False, **limit)
+        _still_time(done)
         if status != "ok":
             return None
         for end, v in outputs.items():
@@ -470,6 +493,7 @@ def add_rows(
     may differ from hour to hour, with what is stored. Where the gensets, links and lines have fixed sizes as well,
     that least is worked out beforehand (``_least``), and the solve only holds the storages to it."""
     from services.solver.island import (
+        IslandRefusal,
         _dense,
         _genset_out,
         _Lin,
@@ -563,6 +587,13 @@ def add_rows(
         covered = lambda bus, j: (  # noqa: E731
             not chosen[bus] or bool((fixed[bus] >= j * unit[bus] - 1e-9).all())
         )
+        many = math.comb(len(at_genset) + k - 1, k)
+        if many > MOST_CASES:
+            raise IslandRefusal(
+                f"{k} lost units over {len(at_genset)} buses with generators give {many} cases, and the island "
+                f"limits count at most {MOST_CASES}. Lower the number of units that may be lost, or put the "
+                "generators on fewer buses."
+            )
         for picked in combinations_with_replacement(sorted(at_genset), k):
             case = {bus: picked.count(bus) for bus in dict.fromkeys(picked)}
             open_ = [bus for bus, j in case.items() if not covered(bus, j)]
@@ -591,10 +622,8 @@ def add_rows(
     hours = _Hours(n, coord, ways, need, fixed, chosen, lossy)
     cases = {}
     for i, case in enumerate(lost):
-        end = tag if case is None else f"-lost-{'+'.join(map(str, case))}" + tag
-        if case is not None and len({*case.values()}) > 1:
-            end = f"-{i}{end}"  # two of one bus and one of another, and the reverse
-        cases[end] = case
+        # The number tells apart two of one bus and one of another from the reverse, and buses with a "+" in the name.
+        cases[tag if case is None else f"-lost-{i}-{'+'.join(case)}{tag}"] = case
 
     least = None
     if (
@@ -607,6 +636,7 @@ def add_rows(
     for end, case in cases.items():
         name = "" if case is None else end[: len(end) - len(tag)]
         if least is None:
+            _still_time(f"{len(out)} of {len(cases)} cases done")
             deficit, stored = _case(n, m, hours, case, end, unit, power, k)
             if which is not None:
                 deficit = _every_hour(deficit, which, every)
@@ -733,6 +763,7 @@ def supply_at_the_gensets(n, sns_p, period, units, critical, gensets) -> float:
     """What these gensets have to give in the hour of the peak when they serve every critical load alone, with the
     losses on the way: what a fuel tank has to hold power for. Neither their own size nor a rating limits it, and
     parallel ways split for the lowest loss. A critical load that they can't reach counts without a loss."""
+    from scipy import sparse
     from scipy.optimize import linprog
 
     from services.solver.island import _dense
@@ -776,24 +807,22 @@ def supply_at_the_gensets(n, sns_p, period, units, critical, gensets) -> float:
             columns.append({a: -0.5, b: -0.5})
     first = len(columns)
     columns += [{buses[bus]: 1.0} for bus in sorted(starts & there)]
-    balance = np.zeros((len(buses), len(columns)))
-    for j, column in enumerate(columns):
-        for i, value in column.items():
-            balance[i, j] += value
+    entries = [(i, j, -v) for j, col in enumerate(columns) for i, v in col.items()]
     wanted = np.zeros(len(buses))
     for x in critical:
         if (bus := str(n.loads.at[x, "bus"])) in buses:
             wanted[buses[bus]] += need[x]
-    rows, limits = [-balance], [-wanted]
+    limits, row = [-wanted], len(buses)
     for flow, loss, slope, less in lossy:
-        segments = np.zeros((len(slope), len(columns)))
-        segments[:, flow] = segments[:, flow + 1] = slope
-        segments[:, loss] = -1.0
-        rows.append(segments)
+        for i, s in enumerate(slope, start=row):
+            entries += [(i, flow, s), (i, flow + 1, s), (i, loss, -1.0)]
+        row += len(slope)
         limits.append(less)
+    i, j, values = zip(*entries, strict=True)
+    rows = sparse.csr_array((values, (i, j)), shape=(row, len(columns)))
     cost = np.zeros(len(columns))
     cost[first:] = 1.0
-    found = linprog(cost, A_ub=np.vstack(rows), b_ub=np.concatenate(limits))
+    found = linprog(cost, A_ub=rows, b_ub=np.concatenate(limits))
     if not found.success:
         # More would be lost on the way than arrives.
         return math.inf

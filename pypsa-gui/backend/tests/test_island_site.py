@@ -456,9 +456,9 @@ def test_the_short_ways_to_the_same_plan(losses, monkeypatch):
         without.setattr(island_site, "_least", lambda *_: None)
         *found, model = plan()
         assert tuple(found) == same and hours(model) == 10
-        used = abs(model.solution["Island-line-lost-hall"]).max().item()
+        used = abs(model.solution["Island-line-lost-1-hall"]).max().item()
         if losses:
-            used += model.solution["Island-line-loss-lost-hall"].max().item()
+            used += model.solution["Island-line-loss-lost-1-hall"].max().item()
         assert used == pytest.approx(4.0, abs=TOL)  # the feeder at its rating
         without.setattr(
             island_site, "_alike", lambda n, sns, *_: (sns, np.arange(len(sns)))
@@ -608,3 +608,123 @@ def test_a_damaged_study_reads_as_unreadable(facts, fits):
     from services.solver.island import _facts_readable
 
     assert _facts_readable({"only_in_the_sum": facts}) is fits
+
+
+def _chain(lines: int):
+    """A generator at one end, 10 MW of critical load at the other."""
+    n = _net(bess=False, hours=1)
+    buses = ["site", *(f"n{i}" for i in range(lines))]
+    n.add("Bus", buses[1:])
+    n.buses["v_nom"] = 20.0
+    n.add(
+        "Line",
+        [f"l{i}" for i in range(lines)],
+        bus0=buses[:-1],
+        bus1=buses[1:],
+        x=0.001,
+        r=1e-5,
+        s_nom=100.0,
+    )
+    n.loads["bus"] = buses[-1]
+    n.add("Generator", "g", bus="site", p_nom=20.0, marginal_cost=1.0)
+    return n
+
+
+def test_a_long_feeder_that_leads_nowhere_goes_in_one_pass(monkeypatch):
+    n = _chain(40)
+    n.add("Bus", ["x", "y"])
+    n.add("Link", "two-ways", bus0="n39", bus1="x", bus2="y", efficiency2=1.0)
+    asked = []
+    draws = island_site._draws
+    monkeypatch.setattr(island_site, "_draws", lambda *a: asked.append(a) or draws(*a))
+    assert island_site.branches(n, None, (), {"site"}, set()) == {}
+    assert len(asked) == 42  # each branch at each of its ends once
+    assert len(island_site.branches(n, None, (), {"site"}, {"y"})) == 41
+    assert island_site.branches(n, None, (), {"n39"}, {"y"}) == {
+        ("Link", "two-ways"): ("n39", "y")
+    }
+
+
+def test_a_link_that_only_draws_at_its_further_bus_is_no_way_there():
+    n = _behind()
+    n.add("Bus", ["x", "y"])
+    ports = {"bus0": "hall", "bus1": "x", "bus2": "y", "efficiency2": -0.5}
+    n.add("Link", "pump", **ports)
+    ends = island_site.branches(n, None, (), {"site"}, {"hall"})
+    assert list(ends) == [("Link", "feeder")]
+
+
+def test_the_supply_over_a_few_thousand_lines_stays_small():
+    """A full matrix grows with the square of the lines, to gigabytes here."""
+    import tracemalloc
+
+    line_losses.install()
+    n = _chain(3000)
+    n.optimize.create_model(transmission_losses=True)
+    tracemalloc.start()
+    supply = island_site.supply_at_the_gensets(
+        n, n.snapshots, None, ("g",), ["crit"], ["g"]
+    )
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert 10.0 < supply < 11.0 and peak < 300e6
+
+
+@pytest.mark.parametrize("buses, k, fits", [(14, 2, False), (13, 2, True)])
+def test_the_ways_to_lose_the_units_have_a_limit(buses, k, fits, monkeypatch):
+    """Two units over 13 buses are 91 cases, over 14 buses 105."""
+    made = []
+    monkeypatch.setattr(
+        island_site, "_least", lambda *a: made.append(len(a[2])) or None
+    )
+    monkeypatch.setattr(
+        island_site, "_case", lambda *a: (_ for _ in ()).throw(StopIteration)
+    )
+    n = _behind(gensets=[(f"g{i}", 30.0) for i in range(buses)])
+    names = [f"g{i}" for i in range(buses)]
+    for name in names[1:]:
+        n.add("Bus", f"b-{name}")
+        n.add("Link", name + "-in", bus0=f"b-{name}", bus1="site", p_nom=100.0)
+        n.generators.loc[name, "bus"] = f"b-{name}"
+    rows = island_extra_functionality(_with(*names, k=k))
+    with pytest.raises(StopIteration if fits else IslandRefusal) as stopped:
+        n.optimize(solver_name="highs", extra_functionality=rows)
+    if fits:
+        assert made == [92]
+    else:
+        assert "give 105 cases" in str(stopped.value) and not made
+
+
+def test_two_cases_do_not_share_a_name():
+    """The buses "a", "b" and "a+b" with two units lost: a and b, and twice a+b's largest."""
+    n = _behind(gensets=[(g, 20.0) for g in ("a", "b", "c")], max_hours=8.0)
+    n.add("Bus", ["a", "b", "a+b"])
+    for name, bus in (("a", "a"), ("b", "b"), ("c", "a+b")):
+        n.generators.loc[name, "bus"] = bus
+        n.add("Link", f"in-{name}", bus0=bus, bus1="site", p_nom=100.0)
+    n = _solve(n, _with("a", "b", "c", k=2))
+    cases = [c for c in n.model.variables if c.startswith("Island-deficit-lost")]
+    assert len(cases) == 6
+
+
+def test_the_time_is_read_before_every_case(monkeypatch):
+    from services.solver import run_deadline
+
+    n = _two_halls()
+    n.optimize(solver_name="highs")
+    n.storage_units["p_nom_opt"] = 12.1
+    seen = []
+    case = island_site._case
+    now = [0.0]
+    monkeypatch.setattr(run_deadline, "_now", lambda: now[0])
+
+    def slow(*a):
+        seen.append(a[4])
+        now[0] += 30.0
+        return case(*a)
+
+    monkeypatch.setattr(island_site, "_case", slow)
+    with run_deadline.one_run(50.0):
+        out = island_survival.survival(n, _with("a", "b", "c", k=1))
+    assert out["state"] == island_survival.NOT_EVALUATED and len(seen) == 2
+    assert "time limit of 50 s" in out["reason"]
