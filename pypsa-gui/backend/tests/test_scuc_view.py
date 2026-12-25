@@ -234,3 +234,21 @@ def test_an_unreadable_count_reads_as_zero():
         (0, 0),
     ]
     assert out["rows"] == 12
+
+
+@pytest.mark.parametrize(
+    "odd", [float("nan"), float("inf"), 10**400, "\ud800", [1], {"a": 1}, None, -1]
+)
+def test_a_damaged_record_of_a_project_file_still_gives_an_answer(odd):
+    n = _fleet()
+    part = {"component": odd, "name": odd, "kind": odd}
+    build = dict.fromkeys(("window", "snapshots", "rows", "build_s", "solve_s"), odd)
+    n.meta["scuc"] = {
+        "response_min": odd,
+        "contingencies": [part, odd],
+        "not_covered": [part, odd],
+        "builds": [build, odd],
+    }
+    json.dumps(_record(n), allow_nan=False, ensure_ascii=False).encode()
+    n.meta["scuc"] = dict.fromkeys(n.meta["scuc"], odd)
+    json.dumps(_record(n), allow_nan=False, ensure_ascii=False).encode()

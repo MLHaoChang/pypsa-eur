@@ -287,7 +287,7 @@ export interface SolverConfig {
   reserve_spinning_duration_min?: number | null
   /** Cover the loss of a unit (DC chain 22, `services/solver/scuc.py`): off by default. */
   scuc?: boolean
-  /** Generator, StorageUnit or Link names whose loss is covered; empty = the largest of each. */
+  /** Generator, StorageUnit or Link names whose loss is covered; empty = every on/off unit, battery and grid import. */
   scuc_contingencies?: string[]
   /** Minutes the rest of the fleet has to make up the loss; null = 10. */
   scuc_response_min?: number | null

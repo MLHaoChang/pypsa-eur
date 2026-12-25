@@ -298,8 +298,8 @@ class SolverConfig:
     reserve_spinning_response_min: float | None = None
     reserve_spinning_duration_min: float | None = None
     # ── Generator-contingency SCUC (DC study chain 22) ────────────────────
-    # Off by default. When on, each listed contingency (empty = the largest
-    # committable unit, the largest responding battery, the grid import) must
+    # Off by default. When on, each listed contingency (empty = every
+    # committable unit, every responding battery, the grid import) must
     # be covered by the others' response within `scuc_response_min` minutes
     # (`services/solver/scuc.py`).
     scuc: bool = False

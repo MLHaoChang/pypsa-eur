@@ -1,4 +1,4 @@
-"""`GET /api/results/scuc`: the generator-contingency SCUC result of the run the results pages serve (DC study
+"""`GET /api/results/scuc/links`: the Links the setting's picker offers. `GET /api/results/scuc`: the generator-contingency SCUC result of the run the results pages serve (DC study
 chain 22, PR B), from `services/solver/scuc_view.py`.
 
 Read only: it takes no mutation lock, writes nothing and solves nothing. Like the other results readers, it
@@ -24,6 +24,20 @@ router = APIRouter()
 NO_RUN = (
     "The last run left no results to read. Run again to see which losses it covers."
 )
+
+
+@router.get("/scuc/links")
+def get_scuc_links() -> dict:
+    """The Links whose loss Losses to cover can name: grid imports, and units or batteries built as a Link; and the
+    storage that is no battery."""
+    from services.network_read import ctx_read
+    from services.pypsa_service import PyPSAService
+    from services.solver.scuc import other_storage, pickable_links
+
+    return ctx_read(
+        PyPSAService.get_active_context(),
+        lambda n: {"links": pickable_links(n), "storage": other_storage(n)},
+    )
 
 
 @router.get("/scuc")

@@ -129,6 +129,29 @@ describe('Cover the loss of a unit card', () => {
     expect(text(card)).not.toContain('Not run yet')
   })
 
+  it('names what the run does not cover, five at first', async () => {
+    const not_covered = ['PV', 'Wind', 'GT 1', 'GT 2', 'GT 3', 'GT 4', 'GT 5'].map(name => ({ kind: 'Unit', name }))
+    api.get.mockResolvedValue(payload({ not_covered }))
+    renderIt()
+    const line = text(await screen.findByTestId('scuc-not-covered'))
+    expect(line).toContain('Not covered: Unit PV, Unit Wind, Unit GT 1, Unit GT 2, Unit GT 3 and 2 more.')
+    expect(line).toContain('together with all the others: only the picked ones are then covered.')
+    expect(line).not.toContain('cannot be picked')
+    cleanup()
+    api.get.mockResolvedValue(payload({ not_covered: [{ kind: 'Energy store', name: 'Tank' }] }))
+    renderIt()
+    expect(text(await screen.findByTestId('scuc-not-covered'))).toMatch(/hold no reserve\. An energy store cannot be picked\.$/)
+    cleanup()
+    api.get.mockResolvedValue(payload({ not_covered: [{ kind: 'Energy store', name: 'Tank' }, { kind: 'Unit', name: 'PV' }] }))
+    renderIt()
+    expect(text(await screen.findByTestId('scuc-not-covered'))).toContain('are then covered. An energy store cannot be picked.')
+    cleanup()
+    api.get.mockResolvedValue(payload({ not_covered: [] }))
+    renderIt()
+    await screen.findByTestId('scuc-losses')
+    expect(screen.queryByTestId('scuc-not-covered')).toBeNull()
+  })
+
   it.each([
     ['with the last run\'s figures', () => payload({ out_of_date: true })],
     ['with none', () => ({ title: 'Cover the loss of a unit', on: true, out_of_date: true })],

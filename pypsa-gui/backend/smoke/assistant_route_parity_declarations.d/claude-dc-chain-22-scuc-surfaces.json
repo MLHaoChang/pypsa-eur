@@ -5,6 +5,12 @@
    "path": "/api/results/scuc",
    "reason": "ui-pointer",
    "decision": "SCUC-CHAT-1"
+  },
+  {
+   "method": "GET",
+   "path": "/api/results/scuc/links",
+   "reason": "ui-pointer",
+   "decision": "SCUC-CHAT-1"
   }
  ]
 }

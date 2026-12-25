@@ -26,6 +26,7 @@ from services.solver import (
     committable_ramp,
     module_units,
     ramp_limits,
+    scuc,
     stopped_solves,
     whole_numbers,
 )
@@ -247,6 +248,8 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
+    # E1-52: only the loss of the largest unit and battery was covered, also where it stayed off.
+    "unit_loss_cover": (1, scuc.cover_grew),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
     "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),

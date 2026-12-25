@@ -333,7 +333,7 @@ SETTINGS: tuple[Setting, ...] = (
         _s(
             "scuc",
             "Cover the loss of a unit",
-            "Keep enough response online that losing the largest unit, battery or grid import is covered.",
+            "Keep enough response online that losing any one on/off unit, battery or grid import is covered.",
             kind="bool",
             aliases=("SCUC", "N-1 generation", "security-constrained unit commitment"),
         ),
@@ -347,7 +347,7 @@ SETTINGS: tuple[Setting, ...] = (
         _s(
             "scuc_contingencies",
             "Losses to cover",
-            "The units, batteries or grid links whose loss must be covered. Empty: the largest of each.",
+            "The units, batteries or grid links whose loss must be covered. Empty: every on/off unit, battery and grid import.",
             kind="list",
             depth="advanced",
         ),

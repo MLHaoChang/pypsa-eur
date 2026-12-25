@@ -9,7 +9,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from services.solver import scuc
+from services.solver import scuc, scuc_view, solve_rules
 from services.solver.operational import run_windows
 from services.solver.runtime import ValidationRefused
 from services.solver_service import SolverConfig, build_lp_chain
@@ -113,17 +113,19 @@ def test_the_lp_chain_carries_the_rows():
 # ── the contingency list ────────────────────────────────────────────────────
 
 
-def test_the_automatic_list_names_every_tied_largest_unit():
+def test_the_automatic_list_names_every_on_off_unit():
     n = _fleet()
     n.add("Generator", "small", bus="site", carrier="gas", committable=True, p_nom=10.0)
+    n.add("Generator", "none", bus="site", carrier="gas", committable=True, p_nom=0.0)
     assert scuc.auto_contingencies(n) == [
         ("Generator", "g1"),
         ("Generator", "g2"),
         ("Generator", "g3"),
+        ("Generator", "small"),
     ]
 
 
-def test_an_extendable_unit_is_sized_by_its_finite_p_nom_max():
+def test_a_unit_the_run_can_build_is_listed_at_any_size():
     n = _fleet(units=1)
     n.add(
         "Generator",
@@ -143,11 +145,24 @@ def test_an_extendable_unit_is_sized_by_its_finite_p_nom_max():
         committable=True,
         p_nom=40.0,
         p_nom_extendable=True,
-    )  # p_nom_max = inf: sized by p_nom
-    assert scuc.auto_contingencies(n) == [("Generator", "big")]
+    )
+    n.add(
+        "Generator",
+        "never",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom_extendable=True,
+        p_nom_max=0.0,
+    )
+    assert scuc.auto_contingencies(n) == [
+        ("Generator", "big"),
+        ("Generator", "g1"),
+        ("Generator", "open"),
+    ]
 
 
-def test_the_largest_battery_and_the_grid_import_are_listed():
+def test_every_battery_and_the_grid_import_are_listed():
     n = _fleet(units=1)
     for name, p in (("bess-a", 20.0), ("bess-b", 30.0)):
         n.add(
@@ -158,6 +173,7 @@ def test_the_largest_battery_and_the_grid_import_are_listed():
     n.links.loc["poc", "eh_role"] = "grid_import"
     assert scuc.auto_contingencies(n) == [
         ("Generator", "g1"),
+        ("StorageUnit", "bess-a"),
         ("StorageUnit", "bess-b"),
         ("Link", "poc"),
     ]
@@ -183,7 +199,7 @@ OFF = {
 @pytest.mark.parametrize("kind", OFF)
 @pytest.mark.parametrize("named", [False, True])
 def test_a_switched_off_part_is_no_loss_to_cover(kind, named):
-    """Unnamed, the largest one in service is covered; named, the run says that it covers no such loss."""
+    """Unnamed, those in service are covered; named, the run says that it covers no such loss."""
     without, n = _with_an_import(), _with_an_import()
     n.add(kind, "off", active=False, **OFF[kind])
     if kind == "Link":
@@ -751,6 +767,30 @@ def test_an_unbounded_committable_extendable_unit_holds_nothing():
     assert "open" not in set(n.model.variables[scuc._AUX_G].indexes["name"])
 
 
+def _row(m, i, t) -> tuple[dict[int, float], float]:
+    """``({variable label: coefficient}, right-hand side)`` of a loss's row, with what the fleet can still add
+    (``_AUX_T``) put in by its own definition."""
+
+    def terms(c):
+        out: dict[int, float] = {}
+        for v, k in zip(
+            c.vars.sel(snapshot=t).values.ravel(),
+            c.coeffs.sel(snapshot=t).values.ravel(),
+            strict=True,
+        ):
+            if v >= 0:
+                out[int(v)] = out.get(int(v), 0.0) + float(k)
+        return out, float(c.rhs.sel(snapshot=t))
+
+    row, rhs = terms(m.constraints[f"{scuc.ROW}-{i}"])
+    spare, held = terms(m.constraints[scuc._AUX_T])
+    label = int(m.variables[scuc._AUX_T].labels.sel(snapshot=t).item())
+    assert row[label] == spare[label] == 1.0
+    return {
+        v: row.get(v, 0.0) - spare.get(v, 0.0) for v in {*row, *spare} - {label}
+    }, rhs - held
+
+
 def test_the_operating_reserve_requirement_is_on_the_row():
     n = _fleet()
     n.add("Carrier", "solar")
@@ -767,16 +807,13 @@ def test_the_operating_reserve_requirement_is_on_the_row():
     q: queue.SimpleQueue = queue.SimpleQueue()
     n.optimize.create_model()
     scuc._wrap_with_scuc(n, None, cfg, q)(n, n.snapshots)
-    c = n.model.constraints[f"{scuc.ROW}-0"]
     t = n.snapshots[0]
+    coef, rhs = _row(n.model, 0, t)
     gp = n.model.variables["Generator-p"].labels.sel(snapshot=t)
-    row = c.vars.sel(snapshot=t).values.ravel()
-    co = c.coeffs.sel(snapshot=t).values.ravel()
-    coef = {
-        g: float(co[row == gp.sel(name=g).item()].sum()) for g in ("pv", "wt", "g1")
-    }
-    assert coef == pytest.approx({"pv": -0.3, "wt": -0.4, "g1": -1.0})
-    assert float(c.rhs.sel(snapshot=t)) == pytest.approx(0.2 * LOAD)
+    assert {
+        g: coef.get(gp.sel(name=g).item(), 0.0) for g in ("pv", "wt", "g1")
+    } == pytest.approx({"pv": -0.3, "wt": -0.4, "g1": -1.0})
+    assert rhs == pytest.approx(0.2 * LOAD)
     log = []
     while not q.empty():
         log.append(str(q.get_nowait()))
@@ -788,7 +825,7 @@ def test_without_the_reserve_the_row_has_no_requirement():
     q: queue.SimpleQueue = queue.SimpleQueue()
     n.optimize.create_model()
     scuc._wrap_with_scuc(n, None, SolverConfig(**ON), q)(n, n.snapshots)
-    assert float(n.model.constraints[f"{scuc.ROW}-0"].rhs.isel(snapshot=0)) == 0.0
+    assert _row(n.model, 0, n.snapshots[0])[1] == 0.0
     log = []
     while not q.empty():
         log.append(str(q.get_nowait()))
@@ -854,16 +891,12 @@ def test_a_generator_and_a_battery_may_share_a_name():
     rows = [str(c) for c in m.constraints if str(c).startswith(scuc.ROW)]
     listed = n.meta[scuc.META_KEY]["contingencies"]
     i = listed.index({"component": "Generator", "name": "x"})
-    c = m.constraints[f"{scuc.ROW}-{i}"]
     t = n.snapshots[0]
-    terms = c.vars.sel(snapshot=t).values.ravel()
+    coef, _ = _row(m, i, t)
     su = m.variables[scuc._AUX_S].labels.sel(name="x", snapshot=t).item()
     gen = m.variables[scuc._AUX_G].labels.sel(name="x", snapshot=t).item()
-    co = c.coeffs.sel(snapshot=t).values.ravel()
-    assert (
-        float(co[terms == su].sum()) == 1.0
-    )  # the battery still responds to the generator's loss
-    assert float(co[terms == gen].sum()) == 0.0  # the lost generator does not
+    # The battery still responds to the generator's loss, the lost generator does not.
+    assert (coef[su], coef[gen]) == (1.0, 0.0)
     assert rows
 
 
@@ -913,3 +946,362 @@ def test_the_refusals_read_as_the_user_sees_them():
     ]:
         assert "SCUC" not in text and "'" not in text and "; got" not in text
         assert not any(c in text for c in ("Generator", "StorageUnit", "Link"))
+
+
+# ── every unit that runs is covered (E1-52) ─────────────────────────────────
+
+
+def _covered(n) -> bool:
+    """Whether, in every hour, the units still running can make up the loss of any one of them."""
+    p, on = n.generators_t.p, n.generators_t.status
+    size = n.generators["p_nom"]
+    for g in p.columns:
+        others = [x for x in p.columns if x != g]
+        head = (on[others] * size[others] - p[others]).sum(axis=1)
+        if (head < p[g] - 1e-6).any():
+            return False
+    return True
+
+
+def _two_periods(big=True):
+    """Three units of 60 MW in both periods, and one of 80 MW from 2040 that is dear and stays off."""
+    n = pypsa.Network()
+    hours = pd.date_range("2030-01-01", periods=4, freq="h")
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], hours]))
+    n.investment_periods = [2030, 2040]
+    n.add("Carrier", "gas")
+    n.add("Bus", "site")
+    n.add("Load", "dc", bus="site", p_set=LOAD)
+    unit = {
+        "bus": "site",
+        "carrier": "gas",
+        "committable": True,
+        "p_min_pu": 0.3,
+        "stand_by_cost": 100.0,
+        "lifetime": 50.0,
+    }
+    for i in range(3):
+        n.add(
+            "Generator",
+            f"g{i + 1}",
+            p_nom=UNIT,
+            marginal_cost=50.0 + i,
+            build_year=2030,
+            **unit,
+        )
+    if big:
+        n.add(
+            "Generator", "big", p_nom=80.0, marginal_cost=90.0, build_year=2040, **unit
+        )
+    return n
+
+
+@pytest.mark.parametrize("big", [False, True])
+def test_a_larger_unit_of_a_later_period_leaves_no_loss_uncovered(big):
+    n = _two_periods(big)
+    _solve(n, ON, multi_investment_periods=True)
+    running = n.generators_t.status.sum(axis=1).groupby(level=0).min()
+    assert running.to_dict() == {2030: 3, 2040: 3}
+    assert _covered(n)
+    # Four rows in each period for each of the three units, and the later one's in its own period only.
+    assert n.meta[scuc.META_KEY]["builds"][0]["rows"] == 24 + (4 if big else 0)
+
+
+def test_the_largest_unit_that_stays_off_leaves_no_loss_uncovered():
+    n = _fleet()
+    n.add(
+        "Generator",
+        "big",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom=80.0,
+        p_min_pu=0.3,
+        marginal_cost=90.0,
+        stand_by_cost=100.0,
+    )
+    _solve(n, ON)
+    assert n.generators_t.status["big"].max() == 0
+    assert _covered(n)
+
+
+def test_the_loss_of_the_battery_that_runs_is_covered():
+    """The larger battery is empty: only the smaller one can be lost."""
+
+    def net():
+        n = _fleet(units=2, load=50.0)
+        for name, size, energy in (("large", 50.0, 0.0), ("small", 30.0, 60.0)):
+            n.add(
+                "StorageUnit",
+                name,
+                bus="site",
+                carrier="battery",
+                p_nom=size,
+                max_hours=2.0,
+                inflow=0.0,
+                cyclic_state_of_charge=False,
+                state_of_charge_initial=energy,
+                p_min_pu=0.0,
+            )
+        return n
+
+    n = net()
+    _solve(n, ON)
+    p, on = n.generators_t.p, n.generators_t.status
+    head = (on * UNIT - p).sum(axis=1)
+    assert n.storage_units_t.p["small"].max() > 1.0
+    assert (head >= n.storage_units_t.p["small"] - 1e-6).all()
+    assert ("StorageUnit", "small") in scuc.auto_contingencies(n)
+
+
+def test_a_unit_of_modules_is_one_loss():
+    n = _fleet(units=2)
+    n.add(
+        "Generator",
+        "modules",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom_extendable=True,
+        p_nom_mod=20.0,
+        p_nom_max=60.0,
+        capital_cost=1.0,
+    )
+    assert [x for _, x in scuc.auto_contingencies(n)] == ["g1", "g2", "modules"]
+
+
+def test_what_is_not_covered_is_named():
+    n = _with_an_import()
+    n.add("Carrier", "solar")
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=20.0)
+    n.add("Generator", "always on", bus="site", carrier="gas", p_nom=10.0)
+    n.add("Generator", "switched off", bus="site", p_nom=10.0, active=False)
+    n.add("Generator", "__voll_dc", bus="site", carrier="load", p_nom=1e6)
+    # behind the grid import, whose loss is covered
+    n.add("Generator", "far pv", bus="grid", carrier="solar", p_nom=20.0)
+    n.add("Generator", "no size", bus="site", carrier="solar", p_nom=0.0)
+    n.add("StorageUnit", "no battery", bus="site", carrier="battery", p_nom=0.0)
+    n.add("Link", "own feeder", bus0="site", bus1="grid", p_nom=1.0)
+    want = [("Generator", "always on"), ("Generator", "pv")]
+    assert scuc.not_covered(n) == want
+    assert ("StorageUnit", "no battery") not in scuc.auto_contingencies(n)
+    _solve(n, ON)
+    held = n.meta[scuc.META_KEY]["not_covered"]
+    assert [(x["component"], x["name"]) for x in held] == want
+    assert scuc_view.read(n)["not_covered"] == [
+        {"kind": "Unit", "name": "always on"},
+        {"kind": "Unit", "name": "pv"},
+    ]
+    _solve(n, {**ON, "scuc_contingencies": ["g1"]})
+    assert scuc_view.read(n)["not_covered"] == []
+
+
+@pytest.mark.parametrize("held", [None, "x", [1, None], 5])
+def test_a_record_from_before_names_nothing_that_is_not_covered(held):
+    n = _fleet()
+    n.meta[scuc.META_KEY] = {"contingencies": [], "not_covered": held}
+    assert scuc_view.read(n)["not_covered"] == []
+
+
+def test_a_plan_from_before_is_out_of_date_where_the_list_grew():
+    def reached(n, **cfg):
+        return "unit_loss_cover" in solve_rules.touching(
+            n, SolverConfig(**{**ON, **cfg})
+        )
+
+    n = _fleet()
+    assert not reached(n)  # equal units: every one was on the list
+    n.add("Generator", "small", bus="site", carrier="gas", committable=True, p_nom=10.0)
+    assert reached(n)
+    assert not reached(n, scuc=False)
+    assert not reached(n, scuc_contingencies=["g1"])
+    n.generators.loc["small", "active"] = False
+    assert not reached(n)
+    for name, size in (("a", 5.0), ("b", 6.0)):
+        n.add("StorageUnit", name, bus="site", carrier="battery", p_nom=size)
+    assert reached(n)
+
+
+def _with_supplies(on_off: bool = True) -> pypsa.Network:
+    """Three gensets beside supplies of every other kind; the fuel cell with or without on/off decisions."""
+    n = _with_an_import()
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Bus", "cell", carrier="battery")
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Generator", "h2 supply", bus="h2", p_nom=200.0, marginal_cost=1.0)
+    n.add(
+        "Link",
+        "fuel cell",
+        bus0="h2",
+        bus1="heat",
+        bus2="site",
+        efficiency=0.3,
+        efficiency2=0.5,
+        p_nom=100.0,
+        committable=on_off,
+    )
+    n.add("Load", "warmth", bus="heat", p_set=0.0)
+    n.add("Generator", "cooler", bus="heat", p_nom=99.0, p_min_pu=-1.0, p_max_pu=0.0)
+    n.add("Generator", "boiler", bus="heat", carrier="gas", p_nom=9.0, committable=True)
+    n.add("Link", "electrolyser", bus0="site", bus1="h2", p_nom=5.0, committable=True)
+    n.add("Generator", "river", bus="site", carrier="ror", p_nom=9.0)
+    n.add("Generator", "offtake", bus="site", p_nom=9.0, sign=-1.0)
+    n.add("StorageUnit", "pumped", bus="site", carrier="PHS", p_nom=15.0, max_hours=6.0)
+    n.add("Store", "cells", bus="cell", e_nom=40.0)
+    n.add("Store", "tank", bus="site", e_nom=1.0)
+    n.add("Store", "h2 tank", bus="h2", e_nom=1.0)
+    n.add("Link", "charge", bus0="site", bus1="cell", p_nom=20.0)
+    n.add("Link", "discharge", bus0="cell", bus1="site", p_nom=20.0)
+    n.add("Link", "two-way", bus0="site", bus1="cell", p_nom=20.0, p_min_pu=-1.0)
+    n.add("Link", "off", bus0="h2", bus1="site", p_nom=20.0, active=False)
+    n.add("Link", "no size", bus0="h2", bus1="site")
+    return n
+
+
+def test_a_unit_built_as_a_link_is_covered_and_the_other_supplies_are_named():
+    n = _with_supplies()
+    names = [x for _, x in scuc.auto_contingencies(n)]
+    assert names == ["g1", "g2", "g3", "bess", "fuel cell", "poc"]
+    rest = [
+        ("Generator", "river"),
+        ("StorageUnit", "pumped"),
+        ("Store", "tank"),
+        ("Link", "discharge"),
+        ("Link", "two-way"),
+    ]
+    assert scuc.not_covered(n) == rest
+    assert ("Link", "fuel cell") in scuc.not_covered(_with_supplies(on_off=False))
+    _solve(n, ON)
+    page = scuc_view.read(n)
+    assert {"kind": "Unit", "name": "fuel cell"} in page["losses"]
+    assert {"kind": "Grid link", "name": "poc"} in page["losses"]
+    kinds = ["Unit", "Storage", "Energy store", "Battery", "Battery"]
+    assert [x["kind"] for x in page["not_covered"]] == kinds
+    assert [(x["kind"], x["name"]) for x in scuc.pickable_links(n)] == [
+        ("Battery", "discharge"),
+        ("Unit", "fuel cell"),
+        ("Battery", "two-way"),
+        ("Grid link", "poc"),
+    ]
+
+
+def test_a_fuel_bus_that_does_not_say_what_it_carries_is_no_site():
+    n = _fleet()
+    n.add("Bus", "fuel")
+    n.add("Generator", "supply", bus="fuel", carrier="gas", p_nom=9.0)
+    n.add("Link", "turbine", bus0="fuel", bus1="site", p_nom=9.0)
+    assert scuc.not_covered(n) == [("Link", "turbine")]
+
+
+@pytest.mark.parametrize("named", [[], ["fuel cell"]])
+def test_the_loss_of_a_unit_built_as_a_link_is_what_it_gives_the_site(named):
+    """The electric output is the third port; the first gives heat, which no unit has to make up."""
+    n = _fleet()
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Generator", "h2 supply", bus="h2", p_nom=200.0, marginal_cost=1.0)
+    n.add("Generator", "cooler", bus="heat", p_nom=99.0, p_min_pu=-1.0, p_max_pu=0.0)
+    ports = {"bus0": "h2", "bus1": "heat", "bus2": "site"}
+    sizes = {"efficiency": 0.3, "efficiency2": 0.5, "p_nom": 100.0}
+    n.add("Link", "fuel cell", **ports, **sizes, committable=True)
+    _solve(n, {**ON, "scuc_contingencies": named})
+    gives = -n.links_t.p2["fuel cell"]
+    assert gives.max() > 1.0
+    spare = (n.generators_t.status[["g1", "g2", "g3"]] * n.generators.p_nom).sum(axis=1)
+    spare = spare[gives.index] - n.generators_t.p[["g1", "g2", "g3"]].sum(axis=1)
+    assert (spare >= gives - 1e-6).all()
+
+
+def test_the_loss_of_a_two_way_battery_link_is_its_discharge():
+    n = _fleet(load=50.0)
+    n.add("Bus", "cell", carrier="battery")
+    n.add("Store", "cells", bus="cell", e_nom=400.0, e_initial=400.0)
+    n.add("Link", "two-way", bus0="site", bus1="cell", p_nom=40.0, p_min_pu=-1.0)
+    _solve(n, {**ON, "scuc_contingencies": ["two-way"]})
+    gives = -n.links_t.p0["two-way"]
+    assert gives.max() > 1.0
+    units = ["g1", "g2", "g3"]
+    on = (n.generators_t.status[units] * n.generators.p_nom[units]).sum(axis=1)
+    assert (on - n.generators_t.p[units].sum(axis=1) >= gives - 1e-6).all()
+
+
+def test_a_plan_from_before_is_out_of_date_where_a_link_counts_differently():
+    def reached(n, *named):
+        cfg = SolverConfig(**{**ON, "scuc_contingencies": list(named)})
+        return "unit_loss_cover" in solve_rules.touching(n, cfg)
+
+    n = _with_an_import()
+    assert not reached(n) and not reached(n, "poc")
+    n.add("Generator", "boiler", bus="site", p_nom=70.0, committable=True)
+    assert reached(n) and not reached(n, "g1")
+    n = _with_supplies()
+    assert reached(n) and reached(n, "fuel cell") and reached(n, "two-way")
+    assert not reached(n, "discharge")
+
+
+def test_the_picker_reads_the_links_of_the_project(client, install_network):
+    install_network(_with_supplies())
+    answer = client.get("/api/results/scuc/links")
+    assert answer.status_code == 200
+    assert {"kind": "Unit", "name": "fuel cell"} in answer.json()["links"]
+    assert answer.json()["storage"] == ["pumped"]
+
+
+def test_an_efficiency_that_varies_by_the_hour_counts_as_supply():
+    n = _fleet()
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Link", "turbine", bus0="h2", bus1="site", p_nom=9.0, efficiency=0.0)
+    assert scuc.supply_links(n) == []
+    n.links_t.efficiency["turbine"] = [0.0, 0.0, 0.4, 0.0]
+    assert scuc.supply_links(n) == ["turbine"]
+    n.links.loc["turbine", ["bus0", "bus1"]] = ["site", "h2"]  # it takes power
+    assert scuc.supply_links(n) == []
+    n.links_t.p_min_pu["turbine"] = [0.0, -1.0, 0.0, 0.0]  # and gives it for an hour
+    assert scuc.supply_links(n) == ["turbine"]
+
+
+def _named_by_voltage() -> pypsa.Network:
+    """The site and the grid on buses whose carrier the app does not know."""
+    n = _with_an_import()
+    n.buses["carrier"] = "33 kV"
+    n.links.loc["poc", "p_nom"] = 50.0
+    n.generators.loc["far", ["p_nom", "marginal_cost"]] = [50.0, 1.0]
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=20.0)
+    return n
+
+
+def test_a_carrier_the_app_does_not_know_hides_no_loss():
+    n = _named_by_voltage()
+    assert [x for _, x in scuc.auto_contingencies(n)] == ["g1", "g2", "g3", "poc"]
+    assert scuc.not_covered(n) == [("Generator", "pv"), ("StorageUnit", "bess")]
+    n.buses.loc["site", "carrier"] = "heat"  # known not to be electric
+    assert [x for _, x in scuc.auto_contingencies(n)] == ["poc"]
+    n = _fleet()
+    n.add("Bus", "tank", carrier="fluid 7")
+    n.add("Link", "turbine", bus0="tank", bus1="site", p_nom=9.0, committable=True)
+    n.add("Link", "maker", bus0="site", bus1="tank", p_nom=9.0, committable=True)
+    assert [x for _, x in scuc.auto_contingencies(n)][-1] == "turbine"
+
+
+@pytest.mark.parametrize("carrier", ["33 kV", "heat"])
+def test_the_loss_of_an_import_is_what_it_gives_whatever_its_bus_is_called(carrier):
+    n = _named_by_voltage()
+    n.buses.loc["site", "carrier"] = carrier
+    n.optimize.create_model()
+    sns = n.snapshots
+    scuc.add_rows(n, sns, [("Link", "poc")], 10.0, None)
+    n.model.remove_constraints(f"{scuc.ROW}-0")  # nothing here can respond
+    loss = n.model.variables[f"{scuc._AUX_L}-poc"]
+    n.model.add_constraints(n.model["Link-p"].sel(name="poc") == 50.0, name="full")
+    n.model.objective = n.model.objective.expression + loss.sum()
+    n.model.solve(solver_name="highs", output_flag=False)
+    assert loss.solution.min() == pytest.approx(50.0)
+
+
+def test_a_site_with_an_unknown_carrier_gets_no_plan_that_leaves_the_import_uncovered():
+    """The gensets hold no response there yet (issue 34), so nothing can cover the import: no plan, and no plan that
+    reads as covered."""
+    n = _named_by_voltage()
+    fn = scuc._wrap_with_scuc(n, None, SolverConfig(**ON), queue.SimpleQueue())
+    status, condition = n.optimize(solver_name="highs", extra_functionality=fn)
+    assert (status, condition) == ("warning", "infeasible")
