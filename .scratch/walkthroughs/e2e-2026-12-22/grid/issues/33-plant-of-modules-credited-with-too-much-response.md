@@ -1,6 +1,6 @@
 # A plant of modules is credited with too much response
 
-Status: needs-info
+Status: done
 Severity: major
 Rank: A
 Review: GK A
@@ -22,6 +22,6 @@ For a unit with modules, PyPSA's status counts the modules that run (0 to 3). `s
 - The response of a plant is that of its running modules, in both places, for a fixed size and for a size to choose. The ramp rows read the same product.
 - Stored plans that this changes read out of date (`solve_rules`).
 
-## Open question (GK A, then the owner)
+## Answer (GK A)
 
-What is the loss of such a plant: the whole plant, as today, or one module? The owner's ruling UNIT-TRIP-1 says for the loss test off the grid that one unit decides.
+The loss of such a plant is one module that runs. Its other running modules respond, each as far as it can ramp.
