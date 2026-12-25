@@ -543,6 +543,18 @@ def test_a_study_without_front_is_masters():
         "The longest repair (100 h) is longer than the 8 h modelled at a time. "
         "It is cut off at the end. The yearly hours stay right on average."
     )
+    # What a verdict on one period needs (E4-11): one period, so no list and no worst period.
+    certified = report.sections["certification"].payload
+    assert certified["stages"] is None and certified["worst_stage"] is None
+    per_period = {"years", "event_h", "resolution_floor_h"}
+    assert all(per_period <= set(row) for row in certified["by_period"].values())
+    report.sections["certification"].payload = {
+        **{k: v for k, v in certified.items() if k not in ("stages", "worst_stage")},
+        "by_period": {
+            p: {k: v for k, v in row.items() if k not in per_period}
+            for p, row in certified["by_period"].items()
+        },
+    }
     # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
     # their basis. Pinned here by value; the digest sees master's form (the
     # held ΔEUE, no basis fields), so it still pins every field master wrote.

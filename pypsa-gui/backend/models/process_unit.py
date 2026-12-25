@@ -51,6 +51,8 @@ PROCESS_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
                   "sk_min_mva": "float_nonneg", "rx_max": "float_nonneg", "rx_min": "float_nonneg"},
     "Load": {"rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
              "harmonic_spectrum": "harmonic_spectrum"},
+    "StorageUnit": {"rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
+                    "harmonic_spectrum": "harmonic_spectrum"},
     "Store": {"delivery_interval_h": "float_nonneg"},
     "Link": {"eh_process": "bool", "criticality_tier": "tier", "throughput_unit": "text",
              "specific_energy_kwh_per_t": "float_nonneg", "rated_mva": "float_nonneg",

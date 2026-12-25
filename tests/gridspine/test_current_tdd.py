@@ -129,8 +129,70 @@ def test_an_even_order_is_judged_on_its_quarter_limit():
 def test_generation_equipment_takes_the_lowest_row_with_a_note():
     row = _one(sk=20.0 * 500, generation=[True])             # Isc/IL 500 would be 100-1000
     assert row["band"] == "<= 20" and row["tdd_limit_pct"] == 5.0
-    assert row["generation_units"] == ["U1"] and "generation equipment (U1)" in row["note"]
+    assert row["generation_units"] == ["U1"] and "site has generation: U1" in row["note"]
     assert _one(sk=20.0 * 500, generation=[math.nan])["band"] == "100-1000"
+
+
+def test_a_mixed_site_that_fails_only_through_the_strict_reading_says_so():
+    # Isc/IL 500: the ordinary row (100-1000) allows 12 % per order and 15 % TDD, the generation row 4 % and 5 %.
+    row = _one(sk=20.0 * 500, generation=[True])
+    assert row["verdict"] == "fail" and row["failing_orders"] == [5, 7]
+    assert row["own_row_band"] == "100-1000" and row["own_row_verdict"] == "pass"
+    assert row["reading_only_orders"] == [5, 7]
+    assert td.READING in row["note"] and f"so the site fails {td.READING_ONLY}" in row["note"]
+
+
+def test_only_the_orders_that_pass_the_ordinary_row_rest_on_the_reading():
+    # Order 5 at 14 % fails both rows, order 7 at 5 % only the strict one; TDD 14.87 % is under the ordinary 15 %.
+    row = _one(spectrum="5: 28, 7: 10", sk=20.0 * 500, generation=[True])
+    assert row["own_row_verdict"] == "fail" and row["reading_only_orders"] == [7]
+    assert f"order 7 above the limit {td.READING_ONLY}" in row["note"] and "so the site fails" not in row["note"]
+
+
+def test_no_order_rests_on_the_reading_when_the_ordinary_rows_tdd_fails():
+    # Isc/IL 500: orders 5 and 7 at 11.5 % pass the ordinary 12 %, but TDD 16.3 % is above its 15 %.
+    row = _one(spectrum="5: 23, 7: 23", sk=20.0 * 500, generation=[True])
+    assert row["own_row_verdict"] == "fail" and row["reading_only_orders"] == []
+    assert td.READING_ONLY not in row["note"]
+
+
+def test_generation_without_harmonic_inputs_sets_the_strictest_row_and_is_named():
+    units = _units(("U1", "PCC", 10.0, "", "5: 20, 7: 10"))
+    genset = {"PCC": ({"component": "Generator", "unit": "g1"},)}
+    row = td.tdd_table(units, {"PCC": 10000.0}, {"PCC": 20.0}, {"PCC": 33.0}, STD, generation_by_poc=genset).iloc[0]
+    assert row["band"] == "<= 20" and row["generation_units"] == ["Generator g1"]
+    assert row["no_input_units"] == [] and row["units"] == ["U1"]
+
+
+def test_a_tdd_only_fail_through_the_reading_names_its_worst_order():
+    # Orders 5, 7 and 11 under their strict limits (4, 4, 2 %), TDD sqrt(3.9^2 + 3.9^2) = 5.52 % above 5 %.
+    row = _one(spectrum="5: 7.8, 7: 7.8", sk=20.0 * 500, generation=[True])
+    assert row["verdict"] == "fail" and row["failing_orders"] == [] and row["reading_only_orders"] == [5]
+
+
+@pytest.mark.parametrize("sk, generation", [(20.0 * 500, None), (20.0 * 10, [True])])
+def test_a_site_on_its_own_row_has_no_reading_to_name(sk, generation):
+    row = _one(sk=sk, generation=generation)
+    assert row["own_row_band"] == row["band"] and row["own_row_verdict"] == row["verdict"]
+    assert row["reading_only_orders"] == [] and td.READING not in row["note"]
+
+
+def test_the_ordinary_row_is_unknown_while_a_unit_has_no_input():
+    units = _units(("U1", "PCC", 10.0, "", "5: 20"), ("U2", "PCC", None, "", None), generation=[True, False])
+    row = td.tdd_table(units, {"PCC": 10000.0}, {"PCC": 20.0}, {"PCC": 33.0}, STD).iloc[0]
+    assert row["verdict"] == "fail" and row["own_row_verdict"] == "unknown" and row["reading_only_orders"] == [5]
+
+
+def test_a_passing_site_with_generation_has_no_order_that_rests_on_the_reading():
+    row = _one(spectrum="5: 2, 7: 1", sk=20.0 * 500, generation=[True])
+    assert row["verdict"] == row["own_row_verdict"] == "pass" and row["reading_only_orders"] == []
+    assert td.READING_ONLY not in row["note"]
+
+
+def test_the_ordinary_row_stays_a_fail_while_a_unit_has_no_input():
+    units = _units(("U1", "PCC", 10.0, "", "5: 28"), ("U2", "PCC", None, "", None), generation=[True, False])
+    row = td.tdd_table(units, {"PCC": 10000.0}, {"PCC": 20.0}, {"PCC": 33.0}, STD).iloc[0]
+    assert row["own_row_verdict"] == "fail"
 
 
 # --- unknown and refused -----------------------------------------------------------

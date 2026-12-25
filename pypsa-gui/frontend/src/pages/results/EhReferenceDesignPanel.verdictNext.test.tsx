@@ -79,6 +79,13 @@ describe('certificationHeadline.next', () => {
     }
   })
 
+  it('supply without failure data holds the goal back → that sentence is the next step', () => {
+    const cert = { verdict: 'inconclusive', target_lole_h: 13 }
+    const said = { names: ['Solar 1'], text: 'Not decided. No data for Solar 1.' }
+    expect(certificationHeadline(report({ ...cert, no_failure_data: { ...said, holds: true } }))!.next).toBe(said.text)
+    expect(certificationHeadline(report({ ...cert, no_failure_data: said }))!.next).toBe(INCONCLUSIVE_NEXT)
+  })
+
   it('inconclusive held by a feeder bound → the feeder, not more draws (GK A F6\')', () => {
     const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['site_transformer'],

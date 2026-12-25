@@ -271,6 +271,7 @@ GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_s
                                     "rated_mva", "harmonic_source", "harmonic_spectrum",
                                     "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
 LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectrum"})
+STORAGE_UNIT_LAZY_COLUMNS = LOAD_LAZY_COLUMNS
 
 
 class LinkCreate(_AssumedRange):
@@ -550,6 +551,10 @@ class StorageUnitCreate(_AssumedRange):
     inv_energy_overnight: float | None = None
     inv_energy_lifetime: float | None = None
     inv_energy_fom_share: float | None = None
+    # The harmonic screen's inputs (E6-03), written only when sent (`STORAGE_UNIT_LAZY_COLUMNS`).
+    rated_mva: StrictFinite | None = None
+    harmonic_source: str | None = None
+    harmonic_spectrum: str | None = None
 
 
 class StoreCreate(_AssumedRange):
@@ -1281,8 +1286,15 @@ class CompareStudy(BaseModel):
     ens_cap_permyriad: float | None = None
     #: Expected loss of load, h per year (Monte Carlo).
     mc_lole_h: float | None = None
-    #: True on a pass verdict, False on a fail, None when no goal was set.
+    #: True on a pass verdict, False on any other, None when no goal was set.
     certified: bool | None = None
+    #: ``pass``, ``fail`` or ``inconclusive`` (not decided), None when no goal was set.
+    verdict: str | None = None
+    #: E4-11: the period of a staged plan the verdict comes from; ``mc_lole_h``
+    #: is then that period's, not the average.
+    worst_period: str | None = None
+    #: A period of the stored study cannot be read: no hours and no verdict.
+    periods_unreadable: bool = False
 
 
 class CompareState(BaseModel):
