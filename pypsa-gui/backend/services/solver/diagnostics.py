@@ -174,6 +174,8 @@ def _diagnose_infeasibility(network, config, log_queue,
     #     VoLL set (the configuration a reliability study is most likely to be
     #     in) it never fires at all.
     try:
+        from services.solver.margin_batteries import not_counted_text
+
         periods = (margin_targets or {}).get("periods") or {}
         margin = float((margin_targets or {}).get("margin", 0.0) or 0.0)
         for P, per in periods.items():
@@ -196,6 +198,8 @@ def _diagnose_infeasibility(network, config, log_queue,
                     "can meet that standard — raise a p_nom_max, add "
                     "candidate capacity, or lower the margin."
                 )
+                if text := not_counted_text(margin_targets, str(P)):
+                    emit(f"[INFEASIBLE]     {text}")
     except Exception:
         pass
 
@@ -1327,27 +1331,9 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
         )
 
 
-def _log_unbuilt_ring_lines_post_solve(network, phase) -> None:
-    """E1-42: name the candidate lines and transformers whose ring the solve kept closed though it built none."""
-    from services.solver.open_branches import named, unbuilt_in_a_ring
-
-    names = unbuilt_in_a_ring(network)
-    if not names:
-        return
-    one = len(names) == 1
-    was, them, rings = (
-        ("was", "it", "its ring") if one else ("were", "them", "their rings")
-    )
-    phase(
-        f"WARN: {named(names)} {was} not built (size 0), but the solve still counted {them} in {rings}. That can "
-        f"hold back the other lines of the {'ring' if one else 'rings'} and make the plan more expensive than "
-        f"needed. To check, delete {them} and run again."
-    )
-
-
 def _emit_core_post_solve_diagnostics(network, sns, current_period, phase) -> None:
     """
-    The SEVEN per-solve diagnostic loggers shared by the full-horizon and myopic
+    The SIX per-solve diagnostic loggers shared by the full-horizon and myopic
     paths: curtailment / storage / line / corridor / capacity / bus-balance /
     unbuilt lines in a ring.
 
@@ -1372,4 +1358,3 @@ def _emit_core_post_solve_diagnostics(network, sns, current_period, phase) -> No
     _log_corridor_summary_post_solve(network, sns, current_period, phase)
     _log_capacity_summary_post_solve(network, current_period, phase)
     _log_bus_balance_post_solve(network, sns, current_period, phase)
-    _log_unbuilt_ring_lines_post_solve(network, phase)

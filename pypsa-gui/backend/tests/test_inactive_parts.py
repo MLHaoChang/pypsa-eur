@@ -416,13 +416,16 @@ def test_every_solve_site_installs_the_wrapper(module):
 SOLVE_FUNCTIONS = {
     ("project_templates/_build.py", "_verify_feasible"),
     ("routers/clustering.py", "_build_busmap"),
+    ("services/ac_pf_service.py", "_make_slack"),
     ("services/adequacy/island_survival.py", "_solve"),
-    ("services/adequacy/sizing_loop_runner.py", "solve_once"),
+    ("services/adequacy/sizing_loop_runner.py", "solve"),
     ("services/solver/diagnostics.py", "_log_sclopf_post_solve"),
     ("services/solver/inactive_parts.py", "install"),
     ("services/solver/inactive_parts.py", "pypsa_topology"),
     ("services/solver/island.py", "_default_solve"),
     ("services/solver/myopic.py", "_run_myopic_foresight"),
+    ("services/solver/myopic.py", "secured_solve"),
+    ("services/solver/myopic.py", "_solve_once"),
     ("services/solver/open_branches.py", "define_voltage_law"),
     ("services/solver/operational.py", "run_windows"),
     ("services/solver/operational_gap.py", "reference"),
@@ -430,6 +433,7 @@ SOLVE_FUNCTIONS = {
     ("services/solver/pf_seed.py", "_seeded_pf"),
     ("services/solver/pf_seed.py", "_supplied"),
     ("services/solver/process_uc.py", "_solve_window"),
+    ("services/solver_service.py", "_solve_once"),
     ("services/solver_service.py", "run_simulation"),
     ("services/validation_service.py", "_check_sclopf"),
     ("services/workflow_tools.py", "_walk_digests"),
@@ -1238,8 +1242,8 @@ def test_the_ac_stage_names_the_slack_bus_the_flow_used(picked):
     n.add("Load", "load", bus="b", p_set=50.0, q_set=20.0)
     n.add("Line", "ab", bus0="a", bus1="b", x=20.0, r=2.0, s_nom=100.0)
     _solve(n)
-    n.buses["control"] = "PQ"  # as loaded: the pick then goes by p_nom
-    n.generators.loc["off", "p_nom"] = 990.0 if picked == "b" else 0.0
+    n.buses["control"] = "PQ"
+    n.buses.loc[picked, "control"] = "Slack"  # the pick then goes by this mark
     log: queue.Queue = queue.Queue()
     out = ac_pf_service.run_ac_pf_stage(n, SolverConfig(), log)
     lines = [str(line) for line in log.queue]

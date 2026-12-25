@@ -89,9 +89,11 @@ def _empty_network():
     return n
 
 
-def _store_into(store, payload, status="ok"):
+def _store_into(store, payload, status="ok", certification=None):
     sections = empty_section_map(default="skipped")
     sections["fmea_top"] = SectionState(status=status, payload=payload)
+    if certification is not None:
+        sections["certification"] = SectionState(status="ok", payload=certification)
     store_eh_report(
         store,
         ReferenceDesignReport(
@@ -142,6 +144,20 @@ def test_the_worksheet_serves_the_studys_rows_as_the_report_reads_them(study):
     # The study's prices stand, as they do in the panel and the report.
     assert out["voll_eur_per_mwh"] == 5000.0
     assert out["per_mode"][0]["name"] == "critical_feeder"
+
+
+def test_the_studys_rows_say_how_they_count_the_batteries(study, monkeypatch):
+    """BATTERY-RELIEF-2: they come from solves in which every battery helps, whatever its control."""
+    from services.adequacy.grid_connection import SWEEP_NOTE
+
+    assert "battery_note" not in R.get_fmea_modes()
+    held = {"uses": [{"battery": "b", "use": "held"}]}
+    store: dict = {}
+    _store_into(store, PAYLOAD, certification={"batteries": held})
+    for key, value in store.items():
+        monkeypatch.setitem(R._state, key, value)
+    out = R.get_fmea_modes()
+    assert out["source"] == "eh_study" and out["battery_note"] == SWEEP_NOTE
 
 
 def test_the_study_order_is_the_readers_not_a_criticality_sort(study):
