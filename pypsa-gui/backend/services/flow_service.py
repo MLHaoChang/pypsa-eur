@@ -111,7 +111,7 @@ _PIPELINE_ORDER = ("apply_pack", "ens_solve", *_OPTIONAL_STAGES, "assemble")
 _LEDGER_SECTIONS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("discount", "money year", "finance", "tariff", "escalation", "price",
       "investment case", "depreciation", "product value", "bidding zone", "charges",
-      "tax", "degradation"), "commercial"),
+      "tax", "degradation", "running cost"), "commercial"),
     # Island controls and their limits are asset behaviour (design §1.4 J16).
     (("island", "rocof", "frequency", "ride-through"), "assets"),
     (("poc", "connection", "fault level", "energization", "grid", "feeder",
@@ -840,7 +840,8 @@ def _holds(n, carriers: list[str], site_assets: list[tuple[str, str]]
     return rows, totals
 
 
-def _gather(n, config, *, template: dict | None, cache_key: str) -> _Facts:
+def _gather(n, config, *, template: dict | None, cache_key: str,
+            island: dict | None = None) -> _Facts:
     from services import dirty_state
     cap, connection = _connection(n, config, template)
     imports = list(cap.links)
@@ -887,7 +888,7 @@ def _gather(n, config, *, template: dict | None, cache_key: str) -> _Facts:
         commercial=commercial, finance=getattr(config, "finance", None),
         cfg_dict=cfg_dict, cfg_hash=cfg_hash, copy=copy,
         energization=_energization(n),
-        run_defaults=run_assumptions(n, config, template),
+        run_defaults=run_assumptions(n, config, template, island),
         **_money_years(n))
 
 
@@ -1297,13 +1298,15 @@ def study_chain_items(project_dir, *, name: str | None = None,
     all is that warning alone. The rows read ``study_chain.chain_state``
     with the probe the Expert route uses, so Guided and Expert show the same
     status and freshness. A project with nothing stored, or a store that
-    cannot be read, is never probed (the flow is polled). They never block."""
+    cannot be read, is never probed, nor is one whose stored stages read no
+    network (the flow is polled). They never block."""
     from services import study_chain
+    from services.study_chain import marking
 
     stored = study_chain.stored_state(project_dir)
     if stored == "none":
         return []
-    probe = (study_chain.network_probe(name, cache_key)
+    probe = (study_chain.stored_probe(project_dir, name, cache_key)
              if stored == "readable" and name and cache_key
              else study_chain.NetworkProbe())
     state = study_chain.chain_state(project_dir, probe)
@@ -1317,11 +1320,16 @@ def study_chain_items(project_dir, *, name: str | None = None,
                          "study_chain", "readiness", value="|".join(state["problems"])))
     if not state["readable"]:
         return out
-    for i, row in enumerate(state["stages"], start=1):
+    diagram = marking.open_diagram(name, cache_key) if name and cache_key else None
+    for i, row in enumerate(marking.shown(project_dir, state["stages"], diagram), start=1):
         status = row["status"]
         severity, words = _STAGE_WORDS[status]
         reason = ((row["attempt"] or {}).get("reason")
                   or (row["record"] or {}).get("reason") or "")
+        if row["state"]:  # a step the app does not track is not one the user forgot
+            words = f"{row['state'][0].lower()}{row['state'][1:]}."
+        elif (row["next_run"] or {}).get("text"):
+            words = words.replace("Run it again.", row["next_run"]["text"])
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
         if row["freshness"] == "unknown":
             if probe.note:
@@ -1786,8 +1794,13 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     # ledger rows they set, and their hash joins the readiness key.
     template = with_user_limits(read_template(project_dir), project_dir)
     scope = S.read_scope(project_dir, template)
+    from services.adequacy.island_config import project_island
+    try:
+        island = project_island(project_dir)
+    except ValueError:  # the settings' own readiness row says what is wrong
+        island = None
     deferred, issues, facts = preflight_validate(
-        lambda n, cfg: _gather(n, cfg, template=template, cache_key=cache_key))
+        lambda n, cfg: _gather(n, cfg, template=template, cache_key=cache_key, island=island))
     # The stored goal's site type (W3b-R) rides on the config the preflight read.
     if template is not None:
         from services.reliability_goal import stored_config
@@ -1978,6 +1991,11 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
     by_id["readiness"]["summary"] = f"{todo} to do, {check} to check"
     by_id["results"]["freshness"] = freshness
     by_id["results"].update(freshness_by_kind=by_kind, **rules_only)
+    if by_kind["optimisation"] == "uncompared":
+        from services.provenance_graph import runs
+
+        if runs.read(cached=True).island_unrecorded:
+            by_id["results"]["unchecked_reason"] = runs.ISLAND_UNRECORDED
 
     # Flow order: the rows are already in it. Islanded connection items are
     # still listed on their row but do not become notes.

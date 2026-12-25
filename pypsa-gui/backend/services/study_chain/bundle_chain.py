@@ -53,6 +53,7 @@ from typing import Any
 
 from services.solver.process_uc import STARTS_WEIGHTED, counts_starts
 from services.study_chain import bundle as B
+from services.study_chain import ram_stage
 from services.study_chain import record as R
 
 logger = logging.getLogger(__name__)
@@ -62,13 +63,10 @@ RAM_FILE = "scenario_bundle_ram.json"
 #: The RAM stage's skip reasons, each one sentence. Planning repeats the
 #: skipped stage's reason as its note, so each starts with NO_FLOOR_HELD
 #: (UX (48) on #2690).
-NO_FLOOR_HELD = "No firm floor is held"
+NO_FLOOR_HELD = ram_stage.NO_FLOOR_HELD
 RAM_NO_TARGET = R.RAM_NO_TARGET
-RAM_NO_DIAGRAM = f"{NO_FLOOR_HELD}: there is no reliability diagram for this network."
-RAM_NO_FLOOR = (
-    f"{NO_FLOOR_HELD}: every unit in the diagram would have to be assumed out "
-    "to meet the target."
-)
+RAM_NO_DIAGRAM = ram_stage.NO_DIAGRAM
+RAM_NO_FLOOR = ram_stage.NO_FLOOR
 RAM_NO_RECORD = f"{NO_FLOOR_HELD}: the RAM stage has no record."
 RAM_FLOOR_NONE = f"{NO_FLOOR_HELD}: the RAM record holds none."
 NO_RUNNER = "no runner yet"
@@ -228,42 +226,13 @@ def _ram_target(r: StageRun) -> tuple[float | None, dict[str, dict]]:
     return AV.availability_from_lole(float(lole)), judged
 
 
-def _no_floor_in(refused: Mapping) -> str:
-    """The skip reason naming every period that refuses the firm floor, and
-    the units whose missing outage data caused it."""
-    from services.adequacy import ram_exchange as X
-    from services.reports.evidence import _and
-
-    said = []
-    for p, why in refused.items():
-        rest = str(why)[len(X.FLEET_ALL_OUT) :].strip()
-        said.append(f"{p} {rest}" if rest else str(p))
-    return (
-        f"{NO_FLOOR_HELD}: in {_and(said)}, every unit in the diagram "
-        "would have to be assumed out to meet the target."
-    )
-
-
 def _run_ram(r: StageRun) -> None:
     """The fork's RAM exchange (module docstring)."""
-    from services.adequacy import ram_exchange as X
-    from services.adequacy.ram_inputs import (
-        maintenance_note,
-        mw_note_field,
-        not_modelled_note,
-        note_field,
-    )
-    from services.adequacy.activity import period_blocks
-    from services.adequacy.energization import has_flat_schedule
-    from services.adequacy.rbd import PeriodDiagramError, period_rbds
-    from services.reports.evidence import _and
-    from services.study_chain import availability as AV
+    from services.adequacy.ram_exchange import RamExchangeError
 
     target, judged = _ram_target(r)
 
-    counted = False
-
-    def skip(reason: str, by_period: dict | None = None) -> None:
+    def skip(reason: str, by_period: dict | None = None, counted: bool = False) -> None:
         # Recorded skipped with its reason, never failed: planning still runs,
         # with no floor, and the record says why (record.evaluate settles it).
         _record(
@@ -280,76 +249,19 @@ def _run_ram(r: StageRun) -> None:
     if target is None:
         return skip(RAM_NO_TARGET)
     n, _member_unused = _fork_network(r, notes=False)
-    counted = has_flat_schedule(n)
-    labels = [b[0] for b in period_blocks(n.snapshots)]
-    try:
-        models = period_rbds(n)
-    except PeriodDiagramError as exc:
-        logger.info("RAM stage skipped, no reliability diagram: %s", exc)
-        years = _and([str(p) for p in exc.causes])
-        return skip(
-            f"{NO_FLOOR_HELD}: there is no reliability diagram for {years}.",
-            AV.undrawn_periods(labels, exc.models, exc.causes, target=target),
-        )
-    except ValueError as exc:
-        # The cause is for the log, never the note (UX (48) on #2690, 1).
-        logger.info("RAM stage skipped, no reliability diagram: %s", exc)
-        listed = None
-        if labels != ["ALL"]:  # a staged network with no critical load at all
-            listed = AV.undrawn_periods(labels, {}, ())
-        return skip(RAM_NO_DIAGRAM, listed)
     artefact_id = f"{RAM_FILE}#{r.run_id}"
     try:
-        ex = X.constraints_out_by_period(n, models, target, artefact_id)
-    except (ValueError, X.RamExchangeError) as exc:
+        ex = ram_stage.exchange(n, target, artefact_id, r.run_id)
+    except ram_stage.NothingHeld as held:
+        return skip(held.reason, held.by_period, held.counted)
+    except (ValueError, RamExchangeError) as exc:
         raise StepRefused(f"the RAM exchange cannot be built: {exc}") from exc
-    by_period = X.by_period(ex)
-    if by_period is not None and ex["floor"]["refused"]:
-        logger.info("RAM stage skipped, no firm floor: %s", ex["floor"]["refused"])
-        return skip(_no_floor_in(ex["floor"]["refused_periods"]), by_period)
-    if ex["floor"]["refused"]:
-        # No floor can be handed on: skipped with the cause, never done
-        # without its floor (GK A (53) on #2690, 2).
-        refused = str(ex["floor"]["refused"])
-        logger.info("RAM stage skipped, no firm floor: %s", refused)
-        # The units with no outage data are a cause the user can act on.
-        head = " (no outage data for "
-        rest = refused[len(X.FLEET_ALL_OUT) :]
-        if rest.startswith(head) and rest.endswith(")"):
-            return skip(
-                f"{RAM_NO_FLOOR} There is no outage data for {rest[len(head) : -1]}."
-            )
-        return skip(RAM_NO_FLOOR)
     if r.stop_event.is_set():
         raise StepAborted()
-    # The exchange's diagram treats every member as independent: stored
-    # common-cause groups are named, never silently ignored (DC chain 72 1b).
-    cc_note = not_modelled_note(r.fork_dir)
-    # Nor does it read the stored maintenance windows (DC chain 72 2b).
-    mw_note = maintenance_note(r.fork_dir)
-    not_modelled = [
-        {"item": note, "provenance": "assumed", "moves_result": True}
-        for note in (cc_note, mw_note)
-        if note
-    ]
+    left_out, fields = ram_stage.not_modelled(r.fork_dir)
     table = (
         pathlib.Path(r.fork_dir) / RAM_FILE,
-        json.dumps(
-            {
-                "artefact_id": artefact_id,
-                "run_id": r.run_id,
-                "target_availability": target,
-                "floor": ex["floor"],
-                "check": ex["check"],
-                "rows": ex["rows"],
-                **({"by_period": by_period} if by_period is not None else {}),
-                **({R.SCHEDULE_KEY: True} if counted else {}),
-                "basis_note": X.BASIS_NOTE,
-                **note_field(cc_note),
-                **mw_note_field(mw_note),
-            },
-            indent=2,
-        ),
+        json.dumps({**ex.table, **fields}, indent=2),
     )
     _record(
         r.fork_dir,
@@ -358,11 +270,9 @@ def _run_ram(r: StageRun) -> None:
         ledger_keys=r.ledger_keys,
         network_fingerprint=r.network_fingerprint,
         artefacts=[{"kind": "table", "id": artefact_id, "label": "RAM exchange"}],
-        assumptions=B.assumptions(r.overrides) + not_modelled,
-        constraints_out=ex["rows"],
+        assumptions=B.assumptions(r.overrides) + left_out,
         judged=judged,
-        by_period=by_period,
-        schedule_counted=counted,
+        **ex.record,
     )
 
 
@@ -639,7 +549,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
             has_flat_schedule(ctx.network),
             start_costs=counts_starts(ctx.network),
             solve_rules=solve_rules.touching_in(ctx),
-            floor_rules=solve_rules.touching_with_a_margin(ctx),
+            floor_rules=lambda: solve_rules.touching_with_a_margin(ctx),
         ),
     )
 

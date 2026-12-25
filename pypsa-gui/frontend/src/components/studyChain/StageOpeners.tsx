@@ -2,8 +2,9 @@
 // definition for Guided's stepper rows and Expert's cards, so a stage has one entry point in both.
 import { openPowerQuality, openStageInputs, showResultsTab, STAGE_INPUT_HOME } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
-import type { StageRow } from '../../api/studyChain'
-import { CONTROL_CHAPTER, STAGE_VIEW, resultElsewhereWords, type Mode } from './stageChain'
+import type { StageRow, StageRun } from '../../api/studyChain'
+import { useProjectRun } from '../../hooks/useProjectRun'
+import { CONTROL_CHAPTER, RUN_AGAIN, STAGE_VIEW, resultElsewhereWords, type Mode } from './stageChain'
 
 interface Props {
   row: StageRow
@@ -23,13 +24,29 @@ export default function StageOpeners({ row, next, mode, controlInScope, holds, p
   const settings = part !== 'results'
   const results = part !== 'settings'
   const view = STAGE_VIEW[mode][row.stage]
+  const runs = row.next_run?.runs ?? []
+  const solve = row.status === 'out_of_date' ? RUN_AGAIN : 'Run the optimisation'
+  const first = (run: StageRun) => row.stage === next && part === 'all' && runs[0] === run
+  const busy = useProjectRun() != null
   return (
     <>
+      {results && runs.includes('optimisation') && (
+        <button type="button" data-testid={`stage-${row.stage}-run-again`} disabled={busy}
+          onClick={() => useUIStore.getState().requestDispatchSolve()}
+          className="text-link underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+          {first('optimisation') ? `Next: ${solve}` : solve} ›</button>
+      )}
+      {results && runs.includes('reliability_study') && (
+        <button type="button" data-testid={`stage-${row.stage}-study`}
+          onClick={() => showResultsTab('adequacy', { from: mode === 'expert' ? 'Study chain' : 'Results' })}
+          className="text-link underline underline-offset-2">
+          {first('reliability_study') ? 'Next: Reliability study' : 'Reliability study'} ›</button>
+      )}
       {settings && STAGE_INPUT_HOME[row.stage] && (
         <button type="button" data-testid={`stage-${row.stage}-inputs`}
           onClick={() => openStageInputs(row.stage, backLabel)}
           className="text-link underline underline-offset-2">
-          {row.stage === next && part === 'all' ? `Next: ${STAGE_INPUT_HOME[row.stage].label}` : STAGE_INPUT_HOME[row.stage].label} ›</button>
+          {row.stage === next && part === 'all' && !runs.length ? `Next: ${STAGE_INPUT_HOME[row.stage].label}` : STAGE_INPUT_HOME[row.stage].label} ›</button>
       )}
       {settings && row.stage === 'load' && (
         <button type="button" data-testid="stage-load-pq" onClick={() => openPowerQuality(backLabel)}

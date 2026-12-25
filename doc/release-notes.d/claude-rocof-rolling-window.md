@@ -1,0 +1,1 @@
+* Fix(gridspine): the island frequency check reads the rate of change of frequency over the steepest window anywhere in an event. It read only the first window, so a faster change later in the event passed unseen. Campus runs from before this version read as out of date, and their cuts are not applied until the campus study runs again.

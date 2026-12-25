@@ -24,6 +24,8 @@ from services import figure_words as FW
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.finance.irr_note import note_of, stored_notes
 from services.reports import formatting as F
+from services.study_chain import marking
+from services.study_chain.record import NEW_ROW
 
 INVESTMENT = "investment_case"
 ISLAND = "island"
@@ -230,6 +232,7 @@ def island_payload(source: dict | None) -> dict | None:
     if rec:
         out["gfm"] = {
             "state": gfm.get("state"), "status": rec.get("status"), "label": rec.get("label"),
+            **({"hours_limit": rec["hours_limit"]} if rec.get("hours_limit") else {}),
             "simulations": rec.get("simulations"), "max_simulations": rec.get("max_simulations"),
             "margin_pct": _pct(rec.get("margin")),
             "settings": rec.get("settings") or {}, "capacity": list(rec.get("capacity") or []),
@@ -303,6 +306,8 @@ def island_disclosures(payload: dict) -> list[str]:
     gfm = payload.get("gfm") or {}
     if gfm.get("status"):
         line = f"Islanding and control — {gfm.get('label') or 'heuristic screening'}: {_GFM_STATUS.get(gfm['status'], gfm['status'])}"
+        if gfm.get("hours_limit"):
+            line += f" {gfm['hours_limit']}"
         if gfm.get("state") == "stale":
             line += " (the campus run changed since; the settings are the last recommendation's)"
         out.append(line + ".")
@@ -883,6 +888,16 @@ STAGE_STATUS_WORDS = {"done": "Done", "skipped": "Skipped", "failed": "Failed", 
                       "unreadable": "Not available for this run"}
 
 
+#: The setting a study read, as its page names it (``SETTING_WORDS`` of ``stageChain.tsx``).
+_SETTING_WORDS = {
+    "study_settings:island": "the island settings have changed",
+    "study_settings:frequency_cuts": "the frequency cuts have changed",
+    "study_settings:frequency": "the site's grid frequency has changed",
+    "study_settings:connection_limits": "the connection limits have changed",
+    "study_settings:site": "the project's site data has changed",
+}
+
+
 def _because_words(code: str, label: dict[str, str]) -> str:
     """One cause of "out of date" as the stepper's clause (``becauseWords``)."""
     import re
@@ -895,6 +910,12 @@ def _because_words(code: str, label: dict[str, str]) -> str:
         return "an assumption it read has changed"
     if code.startswith("basis:"):
         return "a study-basis criterion it judged has changed"
+    if code == "sizes":
+        return "the unit sizes differ from the ones the study used"
+    if code.startswith("study_settings"):
+        return _SETTING_WORDS.get(code, "a reliability setting has changed")
+    if code == "study_rules":
+        return "an app update changed the reliability calculation"
     if code == "all_periods":
         return "its availability was not worked out for each investment period"
     if code == "connection_schedule":
@@ -907,25 +928,43 @@ def _because_words(code: str, label: dict[str, str]) -> str:
     return "an input it read has changed"
 
 
+def _status_words(st: dict) -> str:
+    """A stage's state as the page words it."""
+    return st.get("state") or STAGE_STATUS_WORDS.get(st["status"], "Not available for this run")
+
+
+def _added_words(names: list[str]) -> list[str]:
+    """The assumptions added since the stage ran, as the stepper names them (``addedWords``)."""
+    if len(names) < 2:
+        return [f"the assumption “{n}” was added after it ran" for n in names]
+    shown, more = [f"“{n}”" for n in names[:3]], len(names) - 3
+    listed = f"{', '.join(shown)} and {more} more" if more > 0 else f"{', '.join(shown[:-1])} and {shown[-1]}"
+    return [f"these assumptions were added after it ran: {listed}"]
+
+
 def _stage_note(row: dict, label: dict[str, str]) -> str:
     status = row.get("status")
     if status == "out_of_date":
+        added = [c.removeprefix(NEW_ROW) for c in row.get("stale_because") or [] if c.startswith(NEW_ROW)]
         causes = list(dict.fromkeys(_because_words(c, label) for c in row.get("stale_because") or []
-                                    if not (c.startswith("upstream:") and not c.endswith(":changed"))))
+                                    if not (c.startswith("upstream:") and not c.endswith(":changed"))
+                                    and not c.startswith(NEW_ROW))) + _added_words(added)
         waiting = list(dict.fromkeys(label.get(c.split(":")[1], c.split(":")[1]) for c in row.get("stale_because") or []
                                      if c.startswith("upstream:") and not c.endswith(":changed")))
         text = f"Out of date: {causes[0]}." if causes else "Out of date."
         text += "".join(f" {c[0].upper()}{c[1:]}." for c in causes[1:])
-        return text + (f" Waiting on: {', '.join(waiting)}." if waiting else "")
+        text += f" Waiting on: {', '.join(waiting)}." if waiting else ""
+        return text + (f" {asked}" if (asked := (row.get("next_run") or {}).get("text")) else "")
     if status == "skipped":
         reason = ((row.get("record") or {}).get("reason") or "").strip()
         return f"Skipped: {reason}" if reason else "Skipped."
-    if status == "failed":
+    if status == "failed" and not marking.covers(row):
         reason = ((row.get("attempt") or {}).get("reason") or "").strip()
         return f"Failed: {reason}" if reason else "Failed: the run did not finish."
     if status == "unreadable":
         return "Its stored result could not be read."
-    return ""
+    said = marking.covers(row) or (row.get("marking") or {}).get("line") or ""
+    return " ".join(said.splitlines())
 
 
 def study_stages_payload(chain: dict | None) -> dict | None:
@@ -940,7 +979,7 @@ def study_stages_payload(chain: dict | None) -> dict | None:
         record = row.get("record") if isinstance(row.get("record"), dict) else {}
         stages.append({
             "stage": row["stage"], "label": row.get("label") or row["stage"],
-            "status": row.get("status"), "freshness": row.get("freshness"),
+            "status": row.get("status"), "state": row.get("state"), "again": (row.get("next_run") or {}).get("text"), "freshness": row.get("freshness"),
             "ran_at": record.get("ran_at"), "note": _stage_note(row, label),
             "assumed": [{"item": a.get("item"), "value": a.get("value"), "unit": a.get("unit"),
                          "moves_result": bool(a.get("moves_result"))}
@@ -957,7 +996,7 @@ def study_method_table(payload: dict, source_path: str):
 
     rows = []
     for st in payload["stages"]:
-        status = STAGE_STATUS_WORDS.get(st["status"], "Not available for this run")
+        status = _status_words(st)
         ran = str(st["ran_at"])[:10] if st.get("ran_at") else ""
         rows.append([st["label"], status, ran, st["note"]])
     return EvidenceTable(table_id=STUDY_METHOD, columns=["Stage", "Status", "Ran", "Note"], rows=rows,
@@ -969,6 +1008,9 @@ def study_method_disclosures(payload: dict) -> list[str]:
     out = []
     if not payload["started"]:
         out.append("No study stage has run for this project yet.")
+    if any(st.get("state") == marking.UNTRACKED for st in payload["stages"]):
+        out.append(f"The app does not track the stages marked “{marking.UNTRACKED}”, so they stay open here even when "
+                   "they were run on their own pages.")
     out += [f"Study chain: {p}" for p in payload["problems"]]
     return out
 
@@ -979,7 +1021,7 @@ def study_limitations_payload(chain_payload: dict | None, run_assumed: list[dict
     freshness could not be compared (the network not open or busy); ``problems`` says the chain reported one."""
     if chain_payload is None:
         return None
-    gaps = [{"stage": st["label"], "status": STAGE_STATUS_WORDS.get(st["status"], "Not available for this run"),
+    gaps = [{"stage": st["label"], "status": _status_words(st),
              "note": st["note"]} for st in chain_payload["stages"] if st["status"] != "done"]
     assumed = [{"stage": st["label"], **a} for st in chain_payload["stages"] for a in st["assumed"]]
     assumed += [{"stage": "Study run", "item": r.get("label"), "value": r.get("shown"), "unit": None,
@@ -1632,19 +1674,21 @@ def study_recommendations_payload(stages: dict | None, limits: dict | None, ram_
     if stages is None or limits is None:
         return None
     findings: list[str] = []
-    done = [st["label"] for st in stages["stages"] if st["status"] == "done"]
+    done = [st["label"] + (f" ({said})" if (said := str(st.get("state") or "").removeprefix("Done, ")) else "")
+            for st in stages["stages"] if st["status"] == "done"]
     if done:
         findings.append("Recorded as done: " + ", ".join(done) + ".")
     for st in stages["stages"]:
         if st["status"] != "done":
-            findings.append(f"{st['label']}: {STAGE_STATUS_WORDS.get(st['status'], 'not available for this run')}"
-                            + (f" ({st['note']})" if st.get("note") else "") + ".")
-    ranked = sorted((st for st in stages["stages"] if st["status"] != "done"),
+            findings.append(f"{st['label']}: {_status_words(st)}"
+                            + (f". {st['note'].removesuffix('.')}" if st.get("note") else "") + ".")
+    ranked = sorted((st for st in stages["stages"] if st["status"] != "done" and st.get("state") != marking.UNTRACKED),
                     key=lambda st: _ACTION_RANK.get(st["status"], len(_ACTION_RANK)))
-    actions = [f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]
+    actions = [st["again"] if st.get("again") else
+               f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]
     actions += [f"Replace the assumed value of {F.fmt_text(a.get('item'))} ({a['stage']}) with a measured or "
                 "entered one." for a in limits["assumed"] if a.get("moves_result")]
-    open_items = [f"{g['stage']}: {g['note'] or 'not established'}." for g in limits["gaps"]]
+    open_items = [f"{g['stage']}: {(g['note'] or 'not established').removesuffix('.')}." for g in limits["gaps"]]
     open_items += [f"{n}: not established." for n in ram_missing]
     if limits.get("uncompared"):
         open_items.append("Freshness could not be compared for: " + ", ".join(limits["uncompared"]) + ".")

@@ -468,6 +468,7 @@ export default function App() {
             qc.invalidateQueries({ queryKey: nk(proj, 'results') })
             qc.invalidateQueries({ queryKey: nk(proj, 'simulationStatus') })
             qc.invalidateQueries({ queryKey: nk(proj, 'flow') })
+            qc.invalidateQueries({ queryKey: nk(proj, 'study-chain') })
           },
           (reason) => {
             useSimulationStore.getState().setStatus('failed')

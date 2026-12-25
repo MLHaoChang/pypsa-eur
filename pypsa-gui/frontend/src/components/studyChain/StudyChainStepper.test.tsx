@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import StudyChainStepper, { assumedCounts, outOfDateLines, nextStage, becauseWords, failedWords, FAILED_REASON_WORDS, STAGE_VIEW } from './StudyChainStepper'
+import { UNTRACKED_SENTENCE } from './stageChain'
 import * as nav from '../../layout/flowNavigation'
 import { studyChainApi, studyStagesApi, type AssumptionRow, type StageRow, type StageStatus, type StudyChainStages } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
@@ -59,12 +60,151 @@ describe('StudyChainStepper', () => {
     expect(outOfDateLines(row([]), label)).toEqual([])
     expect(outOfDateLines(row(['network']), label)).toEqual(['The network changed since it ran.'])
     expect(outOfDateLines(row(['ledger:x']), label)).toEqual(['An assumption it read has changed.'])
+    const added = (...names: string[]) => outOfDateLines(row(names.map(n => `ledger_new:${n}`)), label)
+    expect(added('PUE')).toEqual(['The assumption “PUE” was added after it ran.'])
+    expect(added('A', 'B')).toEqual(['These assumptions were added after it ran: “A” and “B”.'])
+    expect(added('A', 'B', 'C', 'D', 'E')).toEqual(['These assumptions were added after it ran: “A”, “B”, “C” and 2 more.'])
     expect(outOfDateLines(row(['basis:y']), label)).toEqual(['A study-basis criterion it judged has changed.'])
     expect(outOfDateLines(row(['connection_schedule']), label)).toEqual([
       'An app update corrected the availability, which left out the connection schedule. Run the RAM stage again.'])
     expect(outOfDateLines(row(['other']), label)).toEqual(['An input it read has changed.'])
     expect(outOfDateLines(row(['upstream:load:changed']), label)).toEqual(['Load ran again.'])
     expect(outOfDateLines(row(['upstream:load:out_of_date']), label)).toEqual(['Waiting on: load.'])
+  })
+
+  const notHere = (line: string | null = null) => ({ state: 'Not tracked yet', marking: { where: 'not_yet', line } })
+  const first = () => {
+    const data = chain({ inputs: 'done' })
+    data.stages.slice(1).forEach(s => Object.assign(s, notHere()))
+    return data
+  }
+
+  it('keeps the steps the app does not track behind one line, and says once why they stay open', async () => {
+    const data = first()
+    data.stages[0].covers = 'Covers the assumption rows.'
+    data.stages[3].marking = { where: 'elsewhere', line: 'Only in the copies.' }
+    mount(data)
+    const more = await screen.findByTestId('study-chain-more') as HTMLDetailsElement
+    expect(more.open).toBe(false)
+    expect(more.querySelector('summary')?.textContent).toBe('7 more steps, not tracked yet')
+    expect(within(more).getAllByRole('listitem', { hidden: true })).toHaveLength(7)
+    expect(more.contains(screen.getByTestId('stage-inputs'))).toBe(false)
+    expect(screen.getByTestId('stage-inputs-why').textContent).toBe('Covers the assumption rows.')
+    expect(within(more).getByTestId('stage-load').textContent).toContain('Not tracked yet')
+    expect(more.textContent).not.toContain('Not run')
+    expect(screen.queryByTestId('stage-load-why')).toBeNull()
+    expect(screen.getByTestId('stage-ram-why').textContent).toBe('Only in the copies.')
+    expect(screen.getAllByText(UNTRACKED_SENTENCE)).toHaveLength(1)
+    expect(screen.queryByText('Next')).toBeNull()
+  })
+
+  it('opens the list again once a second step is tracked, and keeps the reason', async () => {
+    const data = first()
+    data.stages[3] = { ...data.stages[3], state: null, marking: { where: 'here', line: null } }
+    mount(data)
+    await screen.findByTestId('study-chain-stepper')
+    expect(screen.queryByTestId('study-chain-more')).toBeNull()
+    expect(screen.getAllByText(UNTRACKED_SENTENCE)).toHaveLength(1)
+    expect(screen.getByTestId('stage-ram').textContent).toContain('Not run yet')
+  })
+
+  it('sends an out-of-date inputs step to the optimisation, not to the inputs', async () => {
+    const run = vi.fn()
+    const data = first()
+    data.stages[0] = { ...data.stages[0], status: 'out_of_date', state: null,
+      stale_because: ['ledger_new:PUE'], marking: { where: 'here', by: ['optimisation'], line: null },
+      next_run: { runs: ['optimisation'], text: 'Run the optimisation again.' } }
+    mount(data)
+    useUIStore.setState({ requestDispatchSolve: run } as never)
+    expect((await screen.findByTestId('stage-inputs-why')).textContent)
+      .toBe('The assumption “PUE” was added after it ran. Run the optimisation again.')
+    const again = screen.getByTestId('stage-inputs-run-again')
+    expect(again.textContent).toBe('Next: Run the optimisation again ›')
+    expect(screen.getByTestId('stage-inputs-inputs').textContent).toBe('Project inputs ›')
+    fireEvent.click(again)
+    expect(run).toHaveBeenCalledTimes(1)
+    cleanup()
+    // A "Three futures" copy marks its own records: its optimisation would not help.
+    data.stages[0].marking = { where: 'here', by: ['scenario_copy'], line: null }
+    data.stages[0].next_run = null
+    mount(data)
+    expect((await screen.findByTestId('stage-inputs-why')).textContent).toBe('The assumption “PUE” was added after it ran.')
+    expect(screen.queryByTestId('stage-inputs-run-again')).toBeNull()
+  })
+
+  const ram = (over: Partial<StageRow>, mode: 'guided' | 'expert' = 'guided') => {
+    const data = first()
+    data.stages[3] = { ...data.stages[3], state: null, marking: { where: 'here', by: ['reliability_study'], line: null },
+      next_run: { runs: ['reliability_study'], text: null }, ...over }
+    mount(data, mode)
+  }
+
+  it('sends a site without its reliability study to it, as the next step', async () => {
+    ram({})
+    const go = await screen.findByTestId('stage-ram-study')
+    expect(go.textContent).toBe('Next: Reliability study ›')
+    expect(within(screen.getByTestId('stage-ram')).queryByTestId('stage-ram-next')).toBeNull()
+    fireEvent.click(go)
+    expect(nav.showResultsTab).toHaveBeenCalledWith('adequacy', { from: 'Results' })
+  })
+
+  it('says beside "Done" when the study missed the goal or did not decide it', async () => {
+    const verdict = { state: 'missed' as const, line: 'Not certified: about 9.0 h/yr' }
+    ram({ status: 'done', marking: null, next_run: null, state: 'Done, goal missed', covers: `${verdict.line}. The firm floor fits.`,
+      record: { ran_at: '2026-01-01T00:00:00', verdict } })
+    const pill = await screen.findByText('Done, goal missed')
+    expect(pill.className).toContain('text-warn')
+    expect(screen.getByTestId('stage-ram-why').textContent).toBe('Not certified: about 9.0 h/yr. The firm floor fits.')
+    expect(screen.queryByTestId('stage-ram-study')).toBeNull()
+    cleanup()
+    ram({ status: 'done', marking: null, next_run: null, record: { verdict: { ...verdict, state: 'reached' } } })
+    expect(within(await screen.findByTestId('stage-ram')).getByText('Done').className).toContain('text-success')
+  })
+
+  it('shows what is missing after a study that could not finish the step, and not a failure', async () => {
+    const reason = 'The reliability study has run, but this step also needs the sizes of an optimisation: run it.'
+    ram({ status: 'failed', state: 'Not finished', covers: reason, attempt: { status: 'failed', reason },
+      next_run: { runs: ['optimisation', 'reliability_study'], text: null } })
+    expect((await screen.findByTestId('stage-ram-why')).textContent).toBe(reason)
+    expect(screen.getByTestId('stage-ram').textContent).toContain('Not finished')
+    expect(screen.getByTestId('stage-ram').textContent).not.toContain('Failed')
+    // the optimisation comes first
+    expect(screen.getByTestId('stage-ram-run-again').textContent).toBe('Next: Run the optimisation ›')
+    expect(screen.getByTestId('stage-ram-study').textContent).toBe('Reliability study ›')
+  })
+
+  it('names what changed since the study, and what to run', async () => {
+    ram({ status: 'out_of_date', stale_because: ['sizes', 'study_settings:island', 'study_settings:other', 'study_rules'],
+      next_run: { runs: ['reliability_study'], text: 'Run the reliability study again.' } })
+    expect((await screen.findByTestId('stage-ram-why')).textContent).toBe(
+      'The unit sizes differ from the ones the study used.The island settings have changed.A reliability setting has changed.'
+      + 'An app update changed the reliability calculation. Run the reliability study again.')
+    expect(screen.queryByTestId('stage-ram-run-again')).toBeNull()
+  })
+
+  it.each([['guided', 'on the Improve card'], ['expert', 'on the Scenarios page']] as const)(
+    'names only the place of the %s page for a step of the copies', async (mode, place) => {
+      const data = first()
+      data.stages[3].state = null
+      data.stages[3].marking = { where: 'here', line: null }
+      data.stages[4].marking = { where: 'elsewhere', line: 'Both places.',
+        lines: { guided: 'Only on the Improve card.', expert: 'Only on the Scenarios page.' } }
+      mount(data, mode)
+      expect((await screen.findByTestId('stage-planning-why')).textContent).toBe(`Only ${place}.`)
+    })
+
+  it('does not call a project without assumptions simply done', async () => {
+    const data = first()
+    data.stages[0].state = 'Done, nothing to check'
+    mount(data)
+    expect((await screen.findByTestId('stage-inputs')).textContent).toContain('Done, nothing to check')
+  })
+
+  it('never names an untracked step as the next one', () => {
+    const data = first()
+    expect(nextStage(data.stages)).toBeNull()
+    data.stages[2].marking = { where: 'here', line: null }
+    expect(nextStage(data.stages)).toBe('time_base')
   })
 
   it('splits the cause from the stages it waits on', async () => {

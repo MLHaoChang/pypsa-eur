@@ -52,7 +52,7 @@ describe('hub data hooks return named fields, never a spread query result', () =
     expect(Object.keys(result.current.study).sort()).toEqual(
       ['data', 'isError', 'isPending', 'refetch', 'running', 'study'])
     expect(Object.keys(result.current.template).sort()).toEqual(['isError', 'isPending', 'refetch', 'template'])
-    expect(Object.keys(result.current.review).sort()).toEqual(['review'])
+    expect(Object.keys(result.current.review).sort()).toEqual(['failed', 'reading', 'review'])
     // P30 (B8): `refetch` added for the panel's Retry (named, not spread).
     expect(Object.keys(result.current.readiness).sort()).toEqual(['isError', 'readiness', 'refetch'])
     expect(resultsApi.getEhReview).not.toHaveBeenCalled()

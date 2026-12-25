@@ -49,7 +49,7 @@ const NOTE_WORDS: Record<string, (a: string[]) => string> = {
   offtaker_is_default_external: a =>
     `The offtaker, ${externalWords(a[0])}, is also a default outside party: tariff items paid to it become flows to the offtaker.`,
   sold_ppa_export_double_count: a =>
-    `The site sells PPA ${a[0]} physically and also earns the export price on the same energy, so it is paid twice. Settle the PPA as financial, or let it change dispatch, in Contracts & PPAs.`,
+    `The site sells PPA ${a[0]} physically and also earns the export price on the same energy. The investment case does not count that energy twice.`,
   split_dropped: a =>
     `The saved split of ${streamLabel(a.join(':')).toLowerCase()} was dropped: one of its parties is gone.`,
   split_from_template: a =>
