@@ -245,6 +245,14 @@ def test_an_edit_during_the_study_leaves_it_out_of_date(case, study, what):
     row = _row(case)
     assert row["status"] == "out_of_date"
     assert row["record"]["inputs"]["study"]["sizes"]["Generator genset_new"] > 0
+    codes = {
+        "network": "network",
+        "size": R.SIZES_CODE,
+        "ledger": "ledger_new:New",
+        "goal": "basis:availability",
+        "settings": R.SETTINGS_CODE,
+    }
+    assert codes[what] in row["stale_because"]
 
 
 def _no_optimisation(case, _study):
@@ -445,9 +453,14 @@ def test_a_record_without_its_own_table_is_never_done(case, study, damage):
 
 
 @CENTRE
-def test_a_refused_record_keeps_the_last_table_and_the_study(case, study, monkeypatch):
-    study()
-    table = (case.folder / SR.TABLE_FILE).read_bytes()
+@pytest.mark.parametrize("before", [True, False], ids=["after a record", "first"])
+def test_a_refused_record_keeps_the_last_table_and_the_study(
+    case, study, monkeypatch, before
+):
+    path = case.folder / SR.TABLE_FILE
+    if before:
+        study()
+    table = path.read_bytes() if before else None
     kept = _row(case)["record"]
     real = R.build_record
 
@@ -458,7 +471,7 @@ def test_a_refused_record_keeps_the_last_table_and_the_study(case, study, monkey
 
     monkeypatch.setattr(R, "build_record", refuse)
     assert study(verdict="fail", lole=9.0)["status"] == "done"
-    assert (case.folder / SR.TABLE_FILE).read_bytes() == table
+    assert (path.read_bytes() if path.exists() else None) == table
     row = _row(case)
     assert (row["status"], row["record"]) == ("failed", kept)
     assert row["attempt"]["reason"] == SR.NO_EXCHANGE
