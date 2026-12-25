@@ -98,6 +98,16 @@ def campus_load_pf(spec) -> pd.DataFrame:
     return pd.DataFrame.from_dict(rows, orient="index", columns=list(CAMPUS_COLUMNS))
 
 
+def refuse_infinite_mvar(n) -> None:
+    """Refuse by name a switched-on load on an AC bus whose reactive demand is infinite in some hour: it states
+    something, but nothing a study can use. An empty (NaN) one is no demand."""
+    on_ac = _ac(n).reindex(n.loads["bus"], fill_value=True).to_numpy() & n.loads["active"].astype(bool).to_numpy()
+    endless = np.isinf(n.get_switchable_as_dense("Load", "q_set").astype(float)).any()
+    for name in n.loads.index[on_ac]:
+        if endless[name]:
+            raise ContractError(f"the reactive demand of load {clip(str(name))} is infinite; correct it in the project")
+
+
 def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The Mvar of every switched-on load on an AC bus in every hour, and ``MVAR_TABLE`` with where each came from.
 
@@ -131,15 +141,38 @@ def load_mvar(n, kinds=None, campus=None, imported=()) -> tuple[pd.DataFrame, pd
             pd.DataFrame(rows, columns=list(MVAR_TABLE)))
 
 
-def links_at_pf_one(n) -> list[str]:
-    """The Links that draw power from an AC bus into another carrier in the solved dispatch (an electrolyser, a
-    compressor). The campus study drafts each as a load at ``LOAD_PF``; PyPSA gives a Link no Mvar, so in the project's
-    own load flow it counts at power factor 1. The charger of a marked storage is a converter, not a load."""
-    ac = n.buses["carrier"].fillna("").astype(str).isin(["AC", ""])
+def _ac(n) -> pd.Series:
+    return n.buses["carrier"].fillna("").astype(str).isin(["AC", ""])
+
+
+def links_off_ac(n) -> list[str]:
+    """The Links from an AC bus to another carrier (an electrolyser, a compressor). The campus study drafts each as a
+    load at ``LOAD_PF``; PyPSA gives a Link no Mvar, so elsewhere it counts at power factor 1. The charger of a marked
+    storage is a converter, not a load."""
+    ac = _ac(n)
     chargers = set(n.stores["charger"].dropna()) if "charger" in n.stores else set()
+    return [x for x in n.links.index if x not in chargers and ac.get(n.links.at[x, "bus0"], False)
+            and not ac.get(n.links.at[x, "bus1"], True)]
+
+
+def links_at_pf_one(n) -> list[str]:
+    """``links_off_ac`` that draw power in the solved dispatch."""
     p0 = n.links_t["p0"]
-    return [x for x in n.links.index if x in p0 and x not in chargers and ac.get(n.links.at[x, "bus0"], False)
-            and not ac.get(n.links.at[x, "bus1"], True) and p0[x].max() > DRAWS_MW]
+    return [x for x in links_off_ac(n) if x in p0 and p0[x].max() > DRAWS_MW]
+
+
+def buses_behind(n, link, connections=()) -> set[str]:
+    """The AC buses that ``link`` (bus0 grid, bus1 campus) feeds: reached from its bus1 without passing its bus0, a
+    switched-off branch or one of the site's other grid ``connections`` (Links, by name)."""
+    ac, grid = _ac(n), n.links.at[link, "bus0"]
+    others = n.links.drop(index=[link, *n.links.index.intersection(list(connections)).drop(link, errors="ignore")])
+    ends = [(b0, b1) for frame in (n.lines, n.transformers, others)
+            for b0, b1, on in zip(frame["bus0"], frame["bus1"], frame["active"]) if on and ac.get(b0, False) and ac.get(b1, False)]
+    found, front = set(), {n.links.at[link, "bus1"]}
+    while front:
+        found |= front
+        front = {b for e in ends for a, b in (e, e[::-1]) if a in front} - found - {grid}
+    return found
 
 
 def stated_demands(n, imported=()) -> pd.DataFrame:

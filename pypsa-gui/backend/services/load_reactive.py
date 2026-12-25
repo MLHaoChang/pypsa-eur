@@ -13,6 +13,7 @@ import functools
 import json
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 
@@ -28,6 +29,10 @@ logger = logging.getLogger(__name__)
 
 #: The result state's keys: the table with its notes, and the campus file's power factors the flow ran with.
 RESULT_KEY, CAMPUS_KEY = "ac_pf_load_mvar", "ac_pf_campus_pf"
+#: `campus_electrical_service`'s SUBDIR and CAMPUS_FILE; that module is too heavy to import for a solve's input hash.
+CAMPUS_PATH = ("campus_electrical", "campus_input.yaml")
+#: So many loads a sentence names.
+NAMED = 5
 NO_RULE = "this build has no rule for loads without reactive power, so they count as power factor 1"
 
 
@@ -49,9 +54,7 @@ def _read_campus(path: str, _mtime: int, _size: int) -> pd.DataFrame:
 
 def _campus(folder: Path | None) -> pd.DataFrame | None:
     """What the campus file says of the loads; None without a file. A file that cannot be read raises."""
-    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
-
-    path = folder / SUBDIR / CAMPUS_FILE if folder else None
+    path = folder.joinpath(*CAMPUS_PATH) if folder else None
     if path is None or not path.is_file():
         return None
     st = path.stat()
@@ -170,6 +173,7 @@ def applied(n, ctx, phase):
         phase(
             f"Stage 2: {error[0].upper()}{error[1:]}; its power factors are not used."
         )
+    gl.refuse_infinite_mvar(n)
     kinds = _kinds(folder, n)
     q, table = gl.load_mvar(n, kinds, campus, _imported(folder))
     # each load's power factor were the campus file to say nothing of it: what `campus_changed` compares with
@@ -196,3 +200,169 @@ def applied(n, ctx, phase):
         }
     finally:
         n.loads_t["q_set"] = before
+
+
+# ── the converter sizing of a solve (`solver.pcs_statcom`) ───────────────────
+
+
+def mark_imported(n, project_dir) -> None:
+    """Write the proof of `_imported` into ``n``, a private copy whose solve will not see ``metadata.json``."""
+    names = n.loads.index.intersection(
+        _imported(Path(project_dir) if project_dir else None)
+    )
+    if gl is None or names.empty:
+        return
+    column = (
+        n.loads[gl.Q_SET_SOURCE]
+        if gl.Q_SET_SOURCE in n.loads
+        else pd.Series("", n.loads.index)
+    )
+    n.loads[gl.Q_SET_SOURCE] = column.where(~n.loads.index.isin(names), gl.FROM_FILE)
+
+
+def grown_q_set(n, factors) -> pd.DataFrame:
+    """``loads_t.q_set`` with the Mvar the project states grown as the MW are (``factors``: `load_scale_factors`), so
+    that a load keeps its power factor. The sizing's rows read it; a new frame, ``n`` is not changed."""
+    q = n.loads_t["q_set"]
+    static = n.loads["q_set"]
+    names = {col for _, col, *_ in factors if col in n.loads.index}
+    fixed = [x for x in names if x not in q and static[x]]
+    q = q.reindex(columns=[*q.columns, *fixed]).astype(float)
+    q[fixed] = static[fixed].to_numpy(dtype=float)
+    period = q.index.get_level_values(0)
+    for at, col, _, factor in factors:
+        if col in q:
+            q.loc[period == at, col] *= factor
+    return q
+
+
+def grown_tags(n, config) -> list[list]:
+    """The growth factors that `grown_q_set` applies to Mvar the project states, for the solve's fingerprint."""
+    from services.adequacy.demand import load_scale_factors
+
+    if isinstance(config, dict):
+        config = SimpleNamespace(**config)
+    q = n.get_switchable_as_dense("Load", "q_set").fillna(0.0)
+    has = set(q.columns[(q != 0.0).any()])
+    return [
+        [str(at), col, factor]
+        for at, col, _, factor in load_scale_factors(n, config)
+        if col in has
+    ]
+
+
+def _solve_folder() -> Path | None:
+    from services.pypsa_service import PyPSAService
+
+    return _folder(PyPSAService.solve_target_context())
+
+
+def _buses_behind(n, link: str) -> set[str]:
+    """`gl.buses_behind`, not walking into the grid through another connection the project marks (``eh_role``)."""
+    from models.energy_hub import EH_IMPORT_ROLES
+
+    role = n.links["eh_role"] if "eh_role" in n.links else pd.Series("", n.links.index)
+    marked = (
+        role.fillna("").astype(str).str.strip().isin([*EH_IMPORT_ROLES, "grid_export"])
+    )
+    return gl.buses_behind(n, link, n.links.index[marked])
+
+
+def behind(n, link: str) -> tuple[pd.Series, list[dict], str | None]:
+    """The Mvar per snapshot of the loads that ``link`` (bus0 grid, bus1 campus) feeds, on whichever AC bus behind it,
+    their rows (``gl.MVAR_TABLE``) and what could not be read, by the load flow's rule, for the project being solved."""
+    if gl is not None:
+        gl.refuse_infinite_mvar(n)
+    return _behind(n, link, _solve_folder())
+
+
+def _behind(
+    n, link: str, folder: Path | None
+) -> tuple[pd.Series, list[dict], str | None]:
+    buses = {n.links.at[link, "bus1"]} if gl is None else _buses_behind(n, link)
+    names = n.loads.index[n.loads["bus"].isin(buses)]
+    if gl is None:
+        return (
+            n.get_switchable_as_dense("Load", "q_set")[names].sum(axis=1),
+            [],
+            NO_RULE,
+        )
+    error = None
+    try:
+        campus = _campus(folder)
+    except Exception as exc:  # noqa: BLE001 - said beside the result, never silently the default
+        logger.warning("campus file not read for the converter sizing", exc_info=True)
+        campus, error = (
+            None,
+            f"the campus file could not be read ({type(exc).__name__})",
+        )
+    q, table = gl.load_mvar(n, _kinds(folder, n), campus, _imported(folder))
+    rows = table[table["load"].isin(names)]
+    return (
+        q[list(rows["load"])].sum(axis=1),
+        json.loads(rows.to_json(orient="records")),
+        error,
+    )
+
+
+def _named(items: list[str]) -> str:
+    """The items as a sentence lists them, at most `NAMED` of them."""
+    if len(items) > NAMED:
+        items = [*items[:NAMED], f"{len(items) - NAMED} more"]
+    return " and ".join([", ".join(items[:-1]), items[-1]] if items[1:] else items)
+
+
+def sizing_note(n, link: str, rows: list[dict], error: str | None) -> str | None:
+    """What a result of the converter sizing on ``link`` says of the reactive demand it was sized for: the assumed
+    power factors in ``rows`` (`behind`), then all that makes the sizes too small, and a campus file it could not
+    read. It follows a colon and has no full stop. None when all of it is stated and counted."""
+    if gl is None:
+        return NO_RULE
+    said = []
+    open_ = [r for r in rows if r["source"] == gl.DEFAULT]
+    if open_:
+        each = _named([f"“{r['load']}” {round(r['pf'], 3):g}" for r in open_])
+        said.append(
+            f"the power factor of {len(open_)} of {len(rows)} load{'' if len(rows) == 1 else 's'} behind the "
+            f"connection is assumed ({each})"
+        )
+    buses = _buses_behind(n, link)
+    links = [f"“{x}”" for x in gl.links_off_ac(n) if n.links.at[x, "bus0"] in buses]
+    at = n.loads["bus"]
+    far = [f"“{r['load']}”" for r in rows if at[r["load"]] != n.links.at[link, "bus1"]]
+    causes = []
+    if links:
+        causes.append(
+            f"{_named(links)} {'counts' if len(links) == 1 else 'count'} at power factor 1"
+        )
+    if far:
+        causes.append(
+            "the reactive power of the transformers and cables between the connection and "
+            f"{_named(far)} is not counted"
+        )
+    if causes:
+        said.append(
+            f"{', and '.join(causes)}, so the converters and the STATCOM can be too small"
+        )
+    if error:
+        said.append(f"{error}, so its power factors were not used")
+    said[1:] = [f"{x[0].upper()}{x[1:]}" for x in said[1:]]
+    return ". ".join(said) or None
+
+
+def solve_tags(n, link: str, folder: Path | None) -> list[list]:
+    """What the solve's input fingerprint must hold besides the network: the power factors that do not come from it,
+    and the loads the sizing did not count before LOAD-PF-2 because they stand on another bus than ``link``'s own."""
+    if gl is None:
+        return []
+    own = n.links.at[link, "bus1"]
+    try:
+        rows = _behind(n, link, folder)[1]
+    except Exception:  # noqa: BLE001 - a fingerprint is read all the time; the solve itself says what is wrong
+        logger.warning("loads not read for the solve's fingerprint", exc_info=True)
+        return [["unreadable"]]
+    return [
+        [r["load"], r["pf"]]
+        for r in rows
+        if r["source"] != gl.STATED or n.loads.at[r["load"], "bus"] != own
+    ]
