@@ -251,6 +251,47 @@ def test_a_run_sizes_the_campus_and_its_results_read_back(hub):
     assert state["results"] == res and state["settings"]["pf"] == 0.95 and not state["stale"]
 
 
+def test_the_sizing_judges_every_hour_and_reports_each_one(hub):
+    ce.draft(hub)
+    done = []
+    res = ce.run(hub, {"k": 1, "invest": False}, hour_progress=lambda *of: done.append(of))["results"]
+    assert res["hours"]["hours_total"] == res["hours"]["hours_judged"] == H and done[-1][0] == done[-1][1] and 1 < len(done) <= H
+    row = next(r for r in res["compliance"] if r["check"] == "transformer_loading")
+    assert (row["hours_judged"], row["hours_failing"], row["hours_unsolved"]) == (H, 0, 0)
+    # the reactive table lists the studied hours, not all of them
+    studied = ce.cs.study_hours(ce.campus_dir(hub) / "run")
+    assert {(r["period"], r["hour"]) for r in res["reactive"]} == set(zip(studied["period"], studied["hour"]))
+    assert len(studied) < H
+
+
+@pytest.mark.parametrize("older", ["no record", "no rule"])
+def test_a_run_that_judged_the_chosen_hours_only_is_out_of_date(hub, older):
+    ce.draft(hub)
+    assert ce.run(hub, {"k": 1, "invest": False})["chosen_hours_only"] is False
+    record = ce.campus_dir(hub) / "run" / ce.cs.HOURS_JSON
+    if older == "no record":
+        record.unlink()
+    else:
+        record.write_text(json.dumps({k: v for k, v in json.loads(record.read_text()).items() if k != "hours_rule"}))
+    state = ce.get_state(hub)
+    assert state["stale"] is True and state["chosen_hours_only"] is True
+    assert state["results"]["compliance"]
+    (record.parent / ce.cs.COMPLIANCE_CSV).unlink()       # a run without checks judged nothing
+    assert not ce._judged_chosen_hours_only(ce.campus_dir(hub))
+
+
+def test_a_stop_between_two_hours_keeps_the_earlier_run(hub):
+    ce.draft(hub)
+    before = ce.run(hub, {"k": 1, "invest": False})
+    seen = []
+    with pytest.raises(ce.CampusRunAborted):
+        ce.run(hub, {"k": 1, "invest": False, "margin": 0.3}, hour_progress=lambda *of: seen.append(of),
+               should_stop=lambda: len(seen) >= 2)
+    assert 2 <= len(seen) < H
+    after = ce.get_state(hub)
+    assert after["results"] == before["results"] and after["stale"] is False
+
+
 def _curve_profile(hub, name="with_curve"):
     """A published profile with a per-unit reactive capability curve (DC 15; generic values, SAGC-1)."""
     from gridspine.templates.grid_codes import load_grid_code
@@ -490,18 +531,71 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     assert ce.get_state(hub)["stale"]
 
 
+def _summary(text):
+    """A run's summary with ``text``'s rule and the others as they are now; any other ``text`` as it stands."""
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
+    from gridspine.static.island_sc import FAULT_RULE
+
+    now = {"running_rule": RUNNING_RULE, "fault_rule": FAULT_RULE, "event_rule": EVENT_RULE}
+    if "_rule" not in text:
+        return text
+    return json.dumps({**now, **{k: now[k] if v == "%s" else v for k, v in json.loads(text).items()}})
+
+
 @pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
 @pytest.mark.parametrize("text, stale", [
     ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
 def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
-    from gridspine.static.frequency import RUNNING_RULE
-
     ce.draft(hub)
     ce.run(hub, {"k": 1})
     assert not ce.get_state(hub)["stale"]
     path = ce.campus_dir(hub) / "run" / name
-    path.write_text(text.replace("%s", RUNNING_RULE))
+    path.write_text(_summary(text))
     assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("stored", [{}, {"event_rule": "older"}])
+def test_a_run_whose_frequency_events_were_judged_by_another_rule_is_stale(hub, stored):
+    from gridspine.static.frequency import RUNNING_RULE
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    run = ce.campus_dir(hub) / "run"
+    (run / ce.cs.ISLAND_STATIC_SUMMARY_JSON).write_text(_summary('{"running_rule": "%s"}'))
+    assert not ce.get_state(hub)["stale"]                     # the steady state has no events
+    (run / ce.cs.FREQ_SUMMARY_JSON).write_text(json.dumps({"running_rule": RUNNING_RULE, **stored}))
+    assert ce.get_state(hub)["stale"]
+
+
+@pytest.mark.parametrize("text, stale", [
+    ('{"fault_rule": "%s"}', False), ('{"fault_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+def test_a_run_whose_island_fault_currents_were_calculated_another_way_is_stale(hub, text, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert not ce.get_state(hub)["stale"]
+    path = ce.campus_dir(hub) / "run" / ce.cs.ISLAND_STATIC_SUMMARY_JSON
+    path.write_text(_summary(text))
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("kv, old_table, stale", [
+    (0.4, True, True), (1.0, True, True), (20.0, True, False), (0.4, False, False)])
+def test_a_run_with_the_earlier_minimum_at_low_voltage_is_stale(hub, kv, old_table, stale):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    path = ce.campus_dir(hub) / "run" / ce.cs.SHORT_CIRCUIT_CSV
+    table = pd.read_csv(path)
+    assert "ikss_min_end_ka" in table and not ce.get_state(hub)["stale"]
+    table.loc[0, "vn_kv"] = kv
+    (table.drop(columns="ikss_min_end_ka") if old_table else table).to_csv(path, index=False)
+    assert bool(ce.get_state(hub)["stale"]) is stale
+
+
+@pytest.mark.parametrize("text", ["", "bus\nA\n", "vn_kv\nlow\n"])
+def test_a_fault_table_that_cannot_be_read_counts_as_the_earlier_minimum(tmp_path, text):
+    assert ce._low_voltage_pins(tmp_path) == []
+    (tmp_path / ce.cs.SHORT_CIRCUIT_CSV).write_text(text)
+    assert ce.pin_stale("low-voltage-test", ce._low_voltage_pins(tmp_path))
 
 
 @pytest.mark.parametrize("settings, match", [

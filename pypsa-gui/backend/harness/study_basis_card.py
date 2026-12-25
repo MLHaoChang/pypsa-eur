@@ -3,7 +3,7 @@ DC study chain 38 (PR B): the cards of the study basis's write tools.
 
 ``set_study_criterion``, ``reset_study_criterion`` and ``set_study_boundary``
 each preview as a settings_edit card. The preview checks access and the DC
-template first (``chat_scope.dc_project``), then another user's project lock,
+template first (``chat_scope.chain_project``), then another user's project lock,
 then computes the basis the write would store (``chat_scope.planned_basis``,
 the service's own steps, no write). A call that would store nothing is
 refused (``empty_edit``). Every value the write stores is a row: the
@@ -64,9 +64,9 @@ CRITERION_CELLS = {"source": _words(SOURCE_WORDS)}
 
 
 def _project():
-    from services.study_chain.chat_scope import dc_project
+    from services.study_chain.chat_scope import chain_project
 
-    project = dc_project()  # access and the DC template first
+    project = chain_project()  # access and the DC template first
     records._refuse_foreign_lock(project)
     return project
 

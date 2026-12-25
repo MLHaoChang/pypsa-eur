@@ -116,7 +116,7 @@ def test_the_cash_replacement_row_is_the_schedule_escalated_by_capex():
     # No contingency on a replacement (the initial capex carries it).
     r2 = run_case(_case(_fin(contingency_share=0.1)), layers=LAYER)
     assert r2.op.replacement == pytest.approx(want, rel=1e-12)
-    assert float(r2.op.capex.sum()) == pytest.approx(1_760_000.0)
+    assert float(r2.op.capex.sum()) == pytest.approx(1_760_000.0 / 1.02)   # paid in 2029 (E5-24)
 
 
 def test_the_tax_vintages_read_the_schedule():

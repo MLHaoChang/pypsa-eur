@@ -87,7 +87,7 @@ def test_a_later_build_is_a_stage_with_its_own_cod(reset_backend):
         BESS_OVERNIGHT * 10 * 1.02 ** (2039 - 2030))
     assert sum(r.op.stage_capex) == pytest.approx(r.op.stage_capex[tl.index(2039)])
     pv = next(a for a in case.assets if a.name == "pv")
-    assert sum(r.op.capex) == pytest.approx(pv.overnight_cost)
+    assert sum(r.op.capex) == pytest.approx(pv.overnight_cost / 1.02)  # paid in 2029 (E5-24)
     assert "staged_capex_equity_funded" in r.flags
     assert r.op.status["capex"] == "ok"
 

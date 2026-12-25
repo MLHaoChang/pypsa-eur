@@ -8,10 +8,12 @@ import {
   designGoalKey, integratedDesignApi,
   type DesignGoalEdits, type GoalGroup, type GoalPage, type GoalPart, type GoalPlaceId, type GoalSource, type GoalTarget,
 } from '../../api/integratedDesign'
+import { formatApiDetail } from '../../api/client'
 import { simulationApi } from '../../api/simulation'
 import type { SolverConfig } from '../../api/types'
 import { AssumedChip, AssumedKey } from '../../components/AssumedChip'
 import { Btn } from '../../components/PageKit'
+import { siteTypeLabel } from '../../components/reliabilityGoal/SiteTypeSelect'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { invalidateReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { openCfeTarget, openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
@@ -24,6 +26,7 @@ export const GOAL_READ_FAILED = 'The goal could not be read.'
 export const GOAL_CHECK_FAILED = 'The change could not be checked, so it cannot be saved yet.'
 export const GOAL_CHECKING = 'Checking what you typed…'
 export const GOAL_PROPOSED = 'Nothing new to save: the proposed goal counts as it stands.'
+export const GOAL_OWN = 'Nothing new to save: your goal counts as it stands.'
 export const GOAL_SAVE_FAILED = 'The goal was not saved. Try again.'
 /** How long the page waits after a key before it asks the backend. */
 export const CHECK_AFTER_MS = 250
@@ -67,6 +70,12 @@ export function IntegratedGoal() {
   const project = useUIStore(s => s.currentProject)
   // What was typed for one project is never shown or saved in another.
   return project ? <GoalOf key={project} project={project} /> : null
+}
+
+/** The backend's own reason, where it refuses to answer for now (409); anything else has the page's own sentence. */
+const refusal = (error: unknown): string | null => {
+  const r = (error as { response?: { status?: number; data?: { detail?: unknown } } } | null)?.response
+  return r?.status === 409 ? formatApiDetail(r.data?.detail, GOAL_READ_FAILED) : null
 }
 
 function GoalOf({ project }: { project: string }) {
@@ -119,18 +128,19 @@ function GoalOf({ project }: { project: string }) {
     if (!stored.isError) return <p role="status" className="text-[12px] text-muted">Reading the goal…</p>
     return (
       <p role="status" className="flex flex-wrap items-center gap-2 text-[12px] text-warn">
-        {GOAL_READ_FAILED} <Btn onClick={() => void stored.refetch()}>Read it again</Btn>
+        {refusal(stored.error) ?? GOAL_READ_FAILED} <Btn onClick={() => void stored.refetch()}>Read it again</Btn>
       </p>
     )
   }
   const failed = !clean && asked === edits && checked.isError
   const wrong = settled && !readOnly && !save.isError && page.problem
-  const counts = page.groups.some(g => g.rows.some(r => r.on))
+  const ticked = page.groups.flatMap(g => g.rows.filter(r => r.on))
+  const own = ticked.every(r => r.source?.typed || r.source?.confirmed)
   const why = readOnly ? 'This project is read-only.'
     : save.isError ? GOAL_SAVE_FAILED
-      : failed ? GOAL_CHECK_FAILED
+      : failed ? [refusal(checked.error), GOAL_CHECK_FAILED].filter(Boolean).join(' ')
         : !settled ? GOAL_CHECKING : page.problem ? `Cannot be saved: ${page.problem.text}`
-          : !page.changed ? (save.isSuccess ? 'Saved.' : page.stored || !counts ? 'Nothing new to save.' : GOAL_PROPOSED)
+          : !page.changed ? (save.isSuccess ? 'Saved.' : page.stored || !ticked.length ? 'Nothing new to save.' : own ? GOAL_OWN : GOAL_PROPOSED)
             : `Not saved yet.${hasResult ? ' Saving makes the last result out of date.' : ''}`
   return (
     <IntegratedGoalView page={page} mode={mode} edits={edits} edit={edit} disabled={readOnly || save.isPending}
@@ -271,7 +281,7 @@ function Targets({ part, page, edits, edit, guided }: { part: GoalPart; page: Go
         <p><Btn disabled={locked} onClick={() => { edit({ rows: yes(open), make_up: yes(days) }); focusOn(part) }}>Confirm all proposed values</Btn></p>
       )}
       {bySiteType && (
-        <p className={note}>The site type decides the value marked “{bySiteType.text}”. <button type="button" className={link} onClick={OPEN.connection}>Site type ›</button></p>
+        <p className={note}>The site type “{siteTypeLabel(page.site_type)}” decides the value marked “{bySiteType.text}”. <button type="button" className={link} onClick={OPEN.connection}>Site type ›</button></p>
       )}
       {groups.some(g => g.make_up || g.rows.some(r => r.on && r.source)) && <div className="text-[10.5px]"><AssumedKey /></div>}
     </div>

@@ -18,10 +18,13 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
+import pandas as pd
+
 from services.solver import (
     always_on,
     candidate_start,
     committable_ramp,
+    module_units,
     ramp_limits,
     stopped_solves,
     whole_numbers,
@@ -53,6 +56,49 @@ def _limits_per_period(n, cfg) -> bool:
     return second_asset_of_a_kind(n, cfg) or stages_beside_a_size(n)
 
 
+def _power_flow_with_stages(n, cfg) -> bool:
+    """E3-11: a run of the AC power flow alone on a project with investment periods counted every branch in every one.
+    It is refused now, so only a stored one is reached."""
+    from services.period_utils import has_stages
+
+    return _setting(cfg, "mode") == "pf" and has_stages(n)
+
+
+def _n1_with_stages(n, cfg) -> bool:
+    """E3-13: a solve over several periods checked each with the outages of the last one's grid (refused now), and a
+    period that had nothing left to size was solved without N-1. A size limit per build period gives a period something
+    to size that this does not see: such a plan is marked too, though it was right."""
+    from services.period_utils import branches_change
+
+    if not (_setting(cfg, "sclopf") and _setting(cfg, "multi_investment_periods")):
+        return False
+    if _setting(cfg, "solve_strategy") != "myopic":
+        return branches_change(n)
+    ahead = (
+        _setting(cfg, "lf_aggregate_future")
+        and _setting(cfg, "sclopf_scope") != "current_period"
+    )
+    return (ahead and branches_change(n)) or _a_period_sizes_nothing(n)
+
+
+def _a_period_sizes_nothing(n) -> bool:
+    """Whether a period has no asset to size that comes into service in it: the ones before it are fixed by then."""
+    sizing: set = set()
+    for name in ("Generator", "Link", "Line", "Transformer", "StorageUnit", "Store"):
+        c = n.c[name]
+        if not len(c.extendables):
+            continue
+        in_service = pd.DataFrame(
+            {p: c.get_active_assets(p) for p in n.investment_periods}
+        ).loc[c.extendables]
+        sizing |= set(in_service[in_service.any(axis=1)].idxmax(axis=1))
+    return bool(set(n.investment_periods) - sizing)
+
+
+def _setting(cfg, name: str):
+    return cfg.get(name) if isinstance(cfg, dict) else getattr(cfg, name, None)
+
+
 def _co2_hourly_efficiency(n, cfg) -> bool:
     """E1-06: a CO2 price charges an hourly efficiency by the hour; a solve from before took one efficiency."""
     from services.co2_override import priced_by_hourly_efficiency
@@ -82,6 +128,38 @@ def _constant_load_growth(n, cfg) -> bool:
     return bool(scaled_constant_loads(n, cfg))
 
 
+def _schedule_on_sized_link(n, cfg) -> bool:
+    """E8-12: a solve from before did not hold a connection schedule in MW on a link that it sizes or builds in steps,
+    and neither did the binary check of its plan. An agreement with a fee per kW has the solve size a fixed link."""
+    import numpy as np
+
+    from services.adequacy import energization as en
+
+    held = [
+        link
+        for link in en.energized_links(n)
+        if bool(n.links.at[link, "active"])
+        and np.isfinite(en.energization_mw(n, link)).any()
+    ]
+    if any(
+        bool(n.links.at[link, "p_nom_extendable"]) or en.built_in_steps(n, link)
+        for link in held
+    ):
+        return True
+    commercial = getattr(cfg, "commercial", None)
+    if not held or not commercial:
+        return False
+    from services.commercial import lp_bindings
+
+    c = lp_bindings._parse(commercial)
+    return (
+        c.poc_link in held
+        and c.connection is not None
+        and c.connection.kind == "firm"
+        and c.connection.capacity_fee is not None
+    )
+
+
 def _converter_period_weights(n, cfg) -> bool:
     """Issue 39: a period-by-period solve charged converter and STATCOM sizes for one year of each period."""
     from services.solver.pcs_statcom import pcs_statcom_tags
@@ -93,6 +171,16 @@ def _converter_period_weights(n, cfg) -> bool:
     )
 
 
+def _shut_branch_opens_its_ring(n, cfg) -> bool:
+    """E1-41: a line or transformer that can carry nothing in an hour kept its ring closed, and the others with
+    it. The load flow after the solve let power through one that is not in a ring too."""
+    from services.solver.open_branches import by_opening, in_a_ring
+
+    if getattr(cfg, "run_ac_pf_after_lopf", False):
+        return any(gone for _hours, gone in by_opening(n, n.snapshots))
+    return bool(in_a_ring(n, n.snapshots))
+
+
 def _margin_counts_reach(n, cfg) -> bool:
     """E1-31: the reserve margin or the firm-power rule counted a supply that cannot reach a load."""
     from services.solver.adequacy import reach_changes_the_margin
@@ -100,17 +188,34 @@ def _margin_counts_reach(n, cfg) -> bool:
     return reach_changes_the_margin(n, cfg)
 
 
+def _margin_branch_limits(n, cfg) -> bool:
+    """Issue 07: the reserve margin counted more than the branches let through to the loads."""
+    from services.solver.adequacy import branch_limits_change_the_margin
+
+    return branch_limits_change_the_margin(n, cfg)
+
+
+def _margin_rings(n, cfg) -> bool:
+    """Issue 09: the reserve margin let power choose its way in a ring of lines."""
+    from services.solver.adequacy import ring_changes_the_margin
+
+    return ring_changes_the_margin(n, cfg)
+
+
 #: A decision study reads only the rules named in `services.study.run_hashes.STUDY_RULES` (E1-23): its options are one
-#: flat year with no growth, CO2 price, investment budget, limits per period or whole-number decision, so of these only
-#: the battery wear reaches them. A new rule that reaches such a year is added there too.
+#: flat year with no growth, CO2 price, investment budget, limits per period, connection schedule or whole-number
+#: decision, so of these only the battery wear reaches them. A new rule that reaches such a year is added there too.
 #: The scenario comparison asks each rule about the project, not about a scenario's own changes (stress, load growth,
 #: fuel price, mix): a rule that only such a change brings about would be missed.
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
     "budget_counts_additions": (1, _budget_counts_additions),
     "limits_per_period": (1, _limits_per_period),
+    "power_flow_with_stages": (1, _power_flow_with_stages),
+    "n1_with_stages": (1, _n1_with_stages),
     whole_numbers.RULE: (whole_numbers.VERSION, whole_numbers.touches),
     committable_ramp.RULE: (committable_ramp.VERSION, committable_ramp.touches),
+    module_units.RULE: (module_units.VERSION, module_units.touches),
     candidate_start.RULE: (candidate_start.VERSION, candidate_start.touches),
     ramp_limits.RULE: (ramp_limits.VERSION, ramp_limits.touches),
     always_on.RULE: (always_on.VERSION, always_on.touches),
@@ -118,11 +223,15 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "clean_energy_converter": (1, converters_reach),
     "co2_hourly_efficiency": (1, _co2_hourly_efficiency),
     "constant_load_growth": (1, _constant_load_growth),
+    "schedule_on_sized_link": (1, _schedule_on_sized_link),
     "electric_by_bus": (1, _electric_by_bus),
     "converter_period_weights": (1, _converter_period_weights),
     stopped_solves.RULE: (stopped_solves.VERSION, stopped_solves.touches),
     "battery_wear": (1, _cells_wear),
+    "shut_branch_opens_its_ring": (1, _shut_branch_opens_its_ring),
     "margin_counts_reach": (1, _margin_counts_reach),
+    "margin_branch_limits": (1, _margin_branch_limits),
+    "margin_rings": (1, _margin_rings),
 }
 
 
