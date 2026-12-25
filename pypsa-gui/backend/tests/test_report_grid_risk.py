@@ -317,9 +317,9 @@ def test_the_n_1_rows_say_what_stands_beside_their_tonnes(monkeypatch):
     rows = {r[0]: r for r in ev.tables[C.GRID_RISK].rows}
     notes = rows["– site_trafo out of service"][4].replace("\u00a0", " ")
     assert notes.startswith(
-        "all output lost: 1.25 kt/yr · if every outage lasted the repair time exactly: 0 t/yr; "
+        "all output lost: 1.25 kt/yr · if every repair took exactly the average time: 0 t/yr; "
     )
-    assert notes.endswith("though the period is taken to repeat")
+    assert notes.endswith("taken to repeat, so the figure can be too high or too low")
     assert "output lost" not in rows["– site_trafo_b out of service"][4]
 
 
@@ -369,10 +369,9 @@ def test_the_spread_of_the_repairs_is_named_as_assumed_where_the_line_stands(tra
     text = " ".join(
         _collect(grid_risk=_section(_network(trafo=trafo))).required_disclosures
     )
-    assert (f"{G.LABELS['n_1']} assumes that some repairs take longer" in text) is trafo
-    assert (
-        text.count("assumes that some repairs take longer") == trafo
-    )  # of no other line
+    assert (f"{G.LABELS['n_1']} assumes that the outages' lengths are spread" in text) is trafo
+    # Of no other line.
+    assert text.count("most outages are shorter than the average and a few") == trafo
 
 
 def test_the_disclosures_join_with_a_colon_never_an_em_dash(net, tmp_path):

@@ -52,8 +52,8 @@ const FLAG_WORDS: Record<string, string> = {
   lost_production_value_missing: 'no lost-production value',
   several_shortfall_products: 'several products, so the EUR cannot be given one value',
   feedstock_inventory_not_credited: 'feedstock tanks are not credited',
-  tank_standing_loss_counted: 'the standing loss of the tank is counted in full, so this is conservative',
-  tank_level_not_repeating: 'a tank ends the period at another level than it starts from, though the period is taken to repeat',
+  tank_standing_loss_counted: 'the standing loss of the tank is counted in full, so the real loss can be a little lower',
+  tank_level_not_repeating: 'a tank ends the period at another level than it starts from, though the period is taken to repeat, so the figure can be too high or too low',
   mttr_missing: 'no mean time to repair',
   lost_production_capture_stale: 'the network changed since the solve',
   role_from_name: 'the shortfall is read from its name',
@@ -166,6 +166,11 @@ function LineTile({ line, period, eurTarget, mode }: {
         </>
       )}
       <span className="text-[11px] text-muted">{SOURCE_WORDS[line.key]}</span>
+      {line.status !== 'missing' && cell?.t_per_year_at_mean_length != null && (
+        <span data-testid={`${id}-at-mean`} className="text-[11px] text-muted">
+          If every repair took exactly the average time: {fmtTonnesYear(cell.t_per_year_at_mean_length)}.
+        </span>
+      )}
       {isDemo(line) && <span data-testid={`${id}-demo`}><Tag tone="warn">demo</Tag></span>}
       {/* One link per destination: a missing line's "Missing: campus study run ›" already goes there. */}
       {(line.key === 'ride_through' || line.key === 'island') && line.status !== 'missing' && (
@@ -225,7 +230,7 @@ function stampWords(stamp: Record<string, string>): string {
 /** What stands beside an N-1 row's tonnes, in the report's words (`chapters.GRID_RISK_BESIDE_WORDS`). */
 export function besideWords(cell: Record<string, unknown> | undefined): string {
   return ([['gross_t_per_year', 'all output lost'],
-    ['t_per_year_at_mean_length', 'if every outage lasted the repair time exactly']] as const)
+    ['t_per_year_at_mean_length', 'if every repair took exactly the average time']] as const)
     .flatMap(([k, words]) => typeof cell?.[k] === 'number' ? [`${words}: ${fmtTonnesYear(cell[k])}`] : []).join(' · ')
 }
 

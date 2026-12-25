@@ -45,6 +45,19 @@ export interface ModesPayload {
   study_unsized?: Array<{ name: string; code: string; reason: string }> | null
 }
 
+/** The links without a size, a line for each reason in the words of the study's note (`sweep.unsized_text`). Only a size
+ *  that is not known yet needs the user. */
+export function unsizedLines(links: Array<{ name: string; code: string; reason: string }>) {
+  return ['size_not_known', 'not_built', 'no_capacity'].flatMap(code => {
+    const of = links.filter(l => l.code === code)
+    if (!of.length) return []
+    const open = code === 'size_not_known'
+    const reason = of.length > 1 ? of[0].reason.replace('build it', 'build them') : of[0].reason
+    return [{ code, open, lead: `${open ? 'Not tested' : 'Nothing to test'}, because ${reason}:`,
+      names: of.map(l => `“${l.name}”`), then: open ? ' Solve the plan, then run this again.' : '' }]
+  })
+}
+
 /**
  * The worksheet's ranking is meaningless without a VoLL: every criticality
  * is zero and modes with very different ΔEUE tie. Returns the notice to show,

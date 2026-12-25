@@ -214,6 +214,15 @@ describe('Grid risk to production (G2P-13)', () => {
     render(<GridRiskBody data={data([line('n_1', { status: 'missing', by_period: {}, rows })])} mode="expert" />)
     expect(screen.queryByTestId('grid-risk-row-n_1-trafo_a')).toBeNull()
   })
+  it.each(['guided', 'expert'] as const)('the N-1 tile says what it would be if every repair took the average time (%s)', mode => {
+    const by_period = { _: { ...cell(161, 7000), t_per_year_at_mean_length: 0 } }
+    const { unmount } = render(<GridRiskBody data={data([line('n_1', { by_period })])} mode={mode} />)
+    expect(screen.getByTestId('grid-risk-n_1-at-mean').textContent?.replace(/\u00a0/g, ' '))
+      .toBe('If every repair took exactly the average time: 0 t/yr.')
+    unmount()
+    render(<GridRiskBody data={data([line('n_1')])} mode={mode} />)
+    expect(screen.queryByTestId('grid-risk-n_1-at-mean')).toBeNull()
+  })
   it('a sub-row says all output lost and the average outage before its flags (E4-16)', () => {
     const n1 = line('n_1', {
       rows: [{ key: 'trafo_a', label: 'trafo_a out of service', flags: [],
@@ -221,8 +230,8 @@ describe('Grid risk to production (G2P-13)', () => {
     })
     render(<GridRiskBody data={data([n1])} mode="expert" />)
     expect(screen.getByTestId('grid-risk-row-n_1-trafo_a').children[5].textContent?.replace(/\u00a0/g, ' '))
-      .toBe('all output lost: 1.25 kt/yr · if every outage lasted the repair time exactly: 0 t/yr; '
-        + 'a tank ends the period at another level than it starts from, though the period is taken to repeat')
+      .toBe('all output lost: 1.25 kt/yr · if every repair took exactly the average time: 0 t/yr; '
+        + 'a tank ends the period at another level than it starts from, though the period is taken to repeat, so the figure can be too high or too low')
     expect(besideWords(cell(70, 7000) as unknown as Record<string, unknown>)).toBe('')
   })
   it('a lower-bound line says that some units are not known, in Expert and in Guided', () => {

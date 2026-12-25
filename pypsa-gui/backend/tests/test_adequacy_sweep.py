@@ -176,7 +176,7 @@ def test_a_link_the_solve_sized_gets_the_same_row_as_one_typed_in():
     n = _two_ties(_network())
     PyPSAService.set_network(n)
     assert S.class_b_unsized(n) == [{"name": "tie2", "code": S.SIZE_NOT_KNOWN,
-                                     "reason": "its size is not known: solve the plan first"}]
+                                     "reason": "the size is not known yet"}]
     assert run_simulation(_cfg(), n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(),
                           state_update=lambda **k: None)[0] == "ok"
     assert float(n.links.at["tie2", "p_nom_opt"]) == pytest.approx(LOAD_MW / 2)
@@ -217,7 +217,14 @@ def test_a_link_with_no_size_is_named_with_its_reason():
     assert codes() == {"tie2": S.NOT_BUILT, "empty": S.NO_CAPACITY}
     assert [c["meta"]["name"] for c in S.class_b_contingencies(n)] == ["tie"]
     assert S.unsized_text(S.class_b_unsized(n)) == (
-        "not tested: tie2 (the last solve did not build it) · empty (its capacity is 0 MW)")
+        "Nothing to test, because the last solve did not build it: “tie2”. "
+        "Nothing to test, because the capacity is 0 MW: “empty”")
+    many = [{"name": f"c{i}", "code": S.SIZE_NOT_KNOWN} for i in range(7)]
+    assert S.unsized_text(many) == (
+        "Not tested, because the size is not known yet: “c0”, “c1”, “c2”, “c3”, “c4” and 2 more. "
+        "Solve the plan, then run this again")
+    assert "did not build them: “c0”, “c1”" in S.unsized_text(
+        [{**e, "code": S.NOT_BUILT} for e in many])
     # With a basis no study reads as well: named for its size, never nowhere.
     n.links.at["empty", "outage_rate_basis"] = "EAF"
     assert codes()["empty"] == S.NO_CAPACITY and S.class_b_scan(n)[1] == []

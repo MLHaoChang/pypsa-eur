@@ -621,7 +621,9 @@ def _n_1(n, lost_load, periods) -> dict:
         k = _key(p)
         cells = [r["by_period"].get(k) or {} for r in rows]
         # One fold over every product of every row, in row order: never the sum of the row sums (float order).
-        by_period[k] = _cell(*_fold(p for c in cells for p in c.get("products", [])))
+        products = [p for c in cells for p in c.get("products", [])]
+        at_mean = _beside(products)["t_per_year_at_mean_length"]
+        by_period[k] = {**_cell(*_fold(products)), "t_per_year_at_mean_length": at_mean}
     return _line(
         "n_1",
         source_files=src,
@@ -631,7 +633,8 @@ def _n_1(n, lost_load, periods) -> dict:
         basis="the process-loss screen's expected outage loss per site transformer: events per year = year "
         "hours × outage rate / repair time, each event the mean undelivered tonnes over every start "
         "hour of the solved dispatch, with inventory credited. Assumed: the outages' lengths are spread around the "
-        "repair time, with the same chance of a repair in every hour, and the solved weeks repeat. What the units "
+        "repair time, with the same chance of a repair in every hour, so most outages are shorter than the average "
+        "and a few much longer, and the solved weeks repeat. What the units "
         "catch up later is not counted"
         + (
             f". It covers only the transformers listed. Not counted: {', '.join(skipped)} (no outage rate, "

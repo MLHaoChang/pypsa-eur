@@ -667,9 +667,9 @@ SIZE_NOT_KNOWN = "size_not_known"
 NOT_BUILT = "not_built"
 NO_CAPACITY = "no_capacity"
 _UNSIZED_WORDS = {
-    SIZE_NOT_KNOWN: "its size is not known: solve the plan first",
+    SIZE_NOT_KNOWN: "the size is not known yet",
     NOT_BUILT: "the last solve did not build it",
-    NO_CAPACITY: "its capacity is 0 MW",
+    NO_CAPACITY: "the capacity is 0 MW",
 }
 
 
@@ -708,8 +708,20 @@ def class_b_unsized(n) -> list[dict]:
 
 
 def unsized_text(entries) -> str:
-    """The Links of ``class_b_unsized`` in one phrase."""
-    return "not tested: " + " · ".join(f"{e['name']} ({e['reason']})" for e in entries)
+    """The Links of ``class_b_unsized``, a sentence for each reason (the tab's ``unsizedLines``)."""
+    from services.adequacy.demand import off_words
+
+    out = []
+    for code, reason in _UNSIZED_WORDS.items():
+        names = [e["name"] for e in entries if e["code"] == code]
+        if not names:
+            continue
+        if len(names) > 1:
+            reason = reason.replace("build it", "build them")
+        lead = "Not tested" if code == SIZE_NOT_KNOWN else "Nothing to test"
+        then = ". Solve the plan, then run this again" if code == SIZE_NOT_KNOWN else ""
+        out.append(f"{lead}, because {reason}: {off_words(names)}{then}")
+    return ". ".join(out)
 
 
 def _process_losses(network, contingencies, stop_event=None) -> dict[str, dict]:

@@ -521,7 +521,7 @@ def test_an_eh_report_names_a_link_without_a_size(stage, fixed):
     status, payload, note = st.sections["fmea_top"]
     assert status == ("ok" if fixed else "not_established")
     assert payload["unsized"] == [UNBUILT]
-    assert "not tested: spare (the last solve did not build it)" in note
+    assert ". Nothing to test, because the last solve did not build it: “spare”" in note
     assert "no Link carries occurrence data" not in note
 
 
@@ -541,7 +541,7 @@ def test_the_readiness_estimate_counts_a_link_that_has_no_size_yet():
     assert estimate(0, "no_capacity") == (
         0,
         "exact",
-        "no Class-B Link evaluated; not tested: spare (why)",
+        "no Class-B Link evaluated. Nothing to test, because the capacity is 0 MW: “spare”",
     )
 
 

@@ -637,9 +637,9 @@ GRID_RISK_FLAG_WORDS = {
     "lost_production_value_missing": "no lost-production value",
     "several_shortfall_products": "several products, so the EUR cannot be given one value",
     "feedstock_inventory_not_credited": "feedstock tanks are not credited",
-    "tank_standing_loss_counted": "the standing loss of the tank is counted in full, so this is conservative",
+    "tank_standing_loss_counted": "the standing loss of the tank is counted in full, so the real loss can be a little lower",
     "tank_level_not_repeating": "a tank ends the period at another level than it starts from, though the period is "
-                                "taken to repeat",
+                                "taken to repeat, so the figure can be too high or too low",
     "mttr_missing": "no mean time to repair",
     "lost_production_capture_stale": "the network changed since the solve",
     "role_from_name": "the shortfall is read from its name",
@@ -732,7 +732,7 @@ def _grid_risk_row_cell(c: Any) -> dict:
 
 #: The figures beside an N-1 row's tonnes, in the tab's words (`besideWords`).
 GRID_RISK_BESIDE_WORDS = {"gross_t_per_year": "all output lost",
-                          "t_per_year_at_mean_length": "if every outage lasted the repair time exactly"}
+                          "t_per_year_at_mean_length": "if every repair took exactly the average time"}
 
 
 def grid_risk_beside(cell: dict | None) -> str:
@@ -860,8 +860,8 @@ def grid_risk_disclosures(payload: dict) -> list[str]:
     partial = [f"{ln['label']} (some units are not known)" for ln in lines if ln["status"] == "partial"]
     if partial:
         out.append(f"{head}: lower bound for {' · '.join(partial)}.")
-    out += [f"{head}: {ln['label']} assumes that some repairs take longer than the average and others less: a repair is "
-            "equally likely to end in every hour." for ln in lines if ln.get("key") == "n_1" and ln["status"] != "missing"]
+    out += [f"{head}: {ln['label']} assumes that the outages' lengths are spread around the repair time, with the same "
+            "chance of a repair in every hour, so most outages are shorter than the average and a few much longer." for ln in lines if ln.get("key") == "n_1" and ln["status"] != "missing"]
     stale = [ln["label"] for ln in lines if ln["stale"]]
     if stale:
         out.append(f"{head}: out of date for {' · '.join(stale)} (the inputs changed since the run).")

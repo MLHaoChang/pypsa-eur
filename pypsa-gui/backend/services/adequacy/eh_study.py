@@ -1349,7 +1349,7 @@ def _stage_fmea_top(st: _Study) -> None:
     left_out_note = f"; {refused_list_text(refused)}" if refused else ""
     if unsized := sw.class_b_unsized(fcopy):
         named["unsized"] = unsized
-        left_out_note += f"; {sw.unsized_text(unsized)}"
+        left_out_note += f". {sw.unsized_text(unsized)}"
     if k == 0:
         if named:
             return _not_established(
@@ -1432,10 +1432,10 @@ def _stage_fmea_top(st: _Study) -> None:
         "class_a": _class_a_block(st, class_b_rows, top_n),
         **named,
     }
-    note = "; ".join(notes) + left_out_note
     status = "ok" if ranked else "not_established"
     if not ranked:
-        note += "; no contingency re-solve came back optimal"
+        notes.append("no contingency re-solve came back optimal")
+    note = "; ".join(notes) + left_out_note
     st.mark("fmea_top", "run", solves_charged=charged,
             note=f"{len(ranked)} ranked of {k}")
     st.sections["fmea_top"] = (status, payload, note)

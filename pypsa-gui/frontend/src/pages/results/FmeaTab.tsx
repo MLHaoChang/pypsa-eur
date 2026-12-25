@@ -31,6 +31,7 @@ import {
   unpricedModeCount,
   unpricedNote,
   setVollText,
+  unsizedLines,
   type WorksheetRow,
   type WorksheetSidecar,
   CRITICALITY_PER_YEAR_LABEL,
@@ -338,15 +339,16 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             {(modes as ModesPayload).sweep_error}
           </span>
         )}
-        {unsized.length > 0 && (
-          <span className="text-[10px] text-warn" data-testid="sweep-unsized">
-            Not tested: {(allUnsized ? unsized : unsized.slice(0, 5)).map(l => `${l.name} (${l.reason})`).join(' · ')}
-            {unsized.length > 5 && (
+        {unsizedLines(unsized).map(l => (
+          <span key={l.code} className={`text-[10px] ${l.open ? 'text-warn' : 'text-muted'}`} data-testid={`sweep-unsized-${l.code}`}>
+            {l.lead} {(allUnsized ? l.names : l.names.slice(0, 5)).join(', ')}
+            {!allUnsized && l.names.length > 5 && ` and ${l.names.length - 5} more`}.{l.then}
+            {l.names.length > 5 && (
               <button type="button" onClick={() => setAllUnsized(v => !v)} aria-expanded={allUnsized}
-                className="ml-1 underline">{allUnsized ? 'Show fewer' : `(${unsized.length - 5} more) Show all`}</button>
+                className="ml-1 underline">{allUnsized ? 'Show fewer' : 'Show all'}</button>
             )}
           </span>
-        )}
+        ))}
         <button onClick={exportCsv}
           className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-accent hover:text-accent transition-colors">
           <Download size={11} /> CSV

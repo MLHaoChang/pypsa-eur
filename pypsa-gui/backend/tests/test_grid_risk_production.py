@@ -263,6 +263,8 @@ def test_n_1_is_expected_outage_loss_of_the_site_transformer(net):
     assert [r["key"] for r in n1["rows"]] == ["site_trafo"]  # never the PoC import Link
     assert n1["by_period"]["_"]["t_per_year"] == pytest.approx(want)
     assert want > 0
+    at_mean = sum(p["lost_t_per_year_at_mean_length"] for p in ref["by_period"]["_"]["products"])
+    assert n1["by_period"]["_"]["t_per_year_at_mean_length"] == pytest.approx(at_mean)  # the tile says it
 
 
 def test_n_1_without_a_site_transformer_is_missing():
@@ -833,7 +835,8 @@ def test_each_site_transformer_is_a_row_with_its_own_fold_and_the_line_folds_the
         assert (
             cell["products"] == prods and cell["occurrence_per_year"] == 1.0
         )  # existing keys untouched
-    assert n1["by_period"]["_"] == _fold_ref(a + b)  # exact bits, as master computes it
+    line = {k: n1["by_period"]["_"][k] for k in ("t_per_year", "eur_per_year", "eur_flag")}
+    assert line == _fold_ref(a + b)  # exact bits, as master computes it
     assert G.LOWER_BOUND not in n1["flags"]  # no row is a lower bound
     rows = [r["by_period"]["_"] for r in n1["rows"]]
     assert n1["by_period"]["_"]["t_per_year"] == pytest.approx(
