@@ -443,7 +443,10 @@ def test_the_sheet_shows_a_cost_that_was_not_established_as_not_established(acti
     ws = _wb(_build(active, ["adequacy"]))[TITLES["adequacy"]]
     cell = _key(ws, "System cost excluding shed, discounted over the plan", HORIZON)
     assert cell == NOT_ESTABLISHED and cell not in (0, 0.0)
-    assert "no finite objective" in _text(ws)
+    assert (
+        "System cost excluding shed is not established: "
+        "the solve did not return a usable cost." in _text(ws)
+    )
 
 
 @pytest.mark.parametrize(
