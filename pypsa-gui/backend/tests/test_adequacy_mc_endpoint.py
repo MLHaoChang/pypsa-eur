@@ -1138,3 +1138,36 @@ def test_every_case_with_an_unknown_connection_is_simulated_with_both_battery_re
     assert len(beside) > 1 and all(told for told, _matters in beside)
     assert any(matters for _told, matters in beside)
     assert "stopped" not in str(result["goal"]["settle_reason"])
+
+
+@pytest.mark.parametrize(
+    "target, said",
+    [(8.76, "Not decided: the run was stopped before every case"), (None, None)],
+)
+def test_a_stop_between_the_two_cases_keeps_the_one_that_was_ready(
+    client, install_network, monkeypatch, target, said
+):
+    """Before, the whole result was lost, the finished case with it."""
+    from services.adequacy import enough_draws
+    from services.adequacy.mc import BatchStopped
+
+    rule, cases = enough_draws.draw_plan, []
+
+    def one_case(run, fleet=None, target=None, **kw):
+        if "either" in kw:
+            cases.append(fleet)
+            if len(cases) == 2:
+                raise BatchStopped
+        return rule(run, fleet, target, **kw) if fleet is not None else rule(run, **kw)
+
+    monkeypatch.setattr(enough_draws, "draw_plan", one_case)
+    result = _check(client, install_network, _ranged("g1"), target)
+    assert result["metrics"]["lole_hours"] is not None and len(cases) == 2
+    if said is None:
+        assert result["goal"] is None and result["metrics"]["stopped"] is True
+    else:
+        assert (
+            result["goal"]["verdict"] == "not_confident"
+            and result["goal"]["stopped"] is True
+        )
+        assert result["goal"]["undecided"].startswith(said)

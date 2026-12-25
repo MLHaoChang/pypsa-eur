@@ -403,11 +403,14 @@ def start_mc(
                 # units, which the capacity credits start from; its hours are
                 # shown, the bad end decides.
                 shown = metrics if several else None
-                if several:
-                    metrics = at({k: r.bad or r.good for k, (r, _key) in cases.items()})
-                metrics, goal, assumed = range_certificate.check(
-                    metrics, at, cases, alike=same, goal_of=goal_of,
-                    inputs=inputs, stop_event=stop_event, shown=shown)
+                try:
+                    if several:
+                        metrics = at({k: r.bad or r.good for k, (r, _key) in cases.items()})
+                    metrics, goal, assumed = range_certificate.check(
+                        metrics, at, cases, alike=same, goal_of=goal_of,
+                        inputs=inputs, stop_event=stop_event, shown=shown)
+                except BatchStopped:
+                    metrics, goal = range_certificate.stopped_short(metrics, shown, goal_of)
             goal, assumed, missing = range_certificate.hold_check(goal, assumed, no_data)
             write_if_current(
                 study_ctx, KEY, record,

@@ -114,7 +114,7 @@ def _goal_rows(cfg: Any, template: dict | None) -> list[dict]:
     goal = effective_goal(cfg if cfg is not None else {}, template)
     out: list[dict] = []
     for key, label in (
-        ("mc_draws", "Simulation runs per reliability check"),
+        ("mc_draws", "Simulation runs at the first look"),
         ("site_archetype", "Site type"),
     ):
         g = goal[key]

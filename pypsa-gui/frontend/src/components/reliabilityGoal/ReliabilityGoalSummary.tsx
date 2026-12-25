@@ -79,8 +79,8 @@ export function ReliabilityGoalSummary({ items, testId, requireTarget = false, m
       else if (it === 'ens') push(`ENS target ${goalWords(goal, 'ens_cap_permyriad')}`,
         goalIsDefault(goal, 'ens_cap_permyriad'))
       else if (it === 'draws') push(ranDraws != null && ranDraws !== goal.mc_draws.value
-        ? `${ranDraws.toLocaleString('en-GB')} draws in the last run · first look at ${firstLook(goal.mc_draws.value ?? MIN_FIRST_LOOK)} draws`
-        : `first look at ${firstLook(goal.mc_draws.value ?? MIN_FIRST_LOOK)} draws`, goalIsDefault(goal, 'mc_draws'))
+        ? `${ranDraws.toLocaleString('en-GB')} draws in the last run · first look at ${firstLook(goal.mc_draws.value ?? MIN_FIRST_LOOK).toLocaleString('en-GB')} draws`
+        : `first look at ${firstLook(goal.mc_draws.value ?? MIN_FIRST_LOOK).toLocaleString('en-GB')} draws`, goalIsDefault(goal, 'mc_draws'))
       // The studies draw until the goal is decided (E4-32): the goal's draws
       // are the first look, not the whole run.
       else if (it === 'mc_budget') push(mcBudget && mcBudget.max <= MAX_GOAL_DRAWS

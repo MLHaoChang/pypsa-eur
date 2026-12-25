@@ -339,3 +339,16 @@ def test_a_class_reads_as_its_key_does():
     """The closed asset card names the choice from its key (``rangeName`` in AssumedRangeNote.tsx)."""
     for key, c in A.CLASSES.items():
         assert c.label == key.replace("_", " ").capitalize()
+
+
+def test_a_bad_case_better_than_the_good_one_is_a_fault_not_a_verdict():
+    """GK A2 (14): both cases reach the goal, yet more outages gave fewer hours; the user is told."""
+
+    def upside_down(ends):
+        return 1.0 if ends["a"] == HIGH else 5.0
+
+    out, _ = _bracket(upside_down, {"a": _rng()}, 10.0, spread=0.1)
+    assert (out.verdict, out.cause) == ("inconclusive", "fault")
+    # Within the draws' own error, or with unlike stores, it can be true.
+    for more in ({"spread": 2.0}, {"spread": 0.1, "turn_all": True}):
+        assert _bracket(upside_down, {"a": _rng()}, 10.0, **more)[0].cause != "fault"

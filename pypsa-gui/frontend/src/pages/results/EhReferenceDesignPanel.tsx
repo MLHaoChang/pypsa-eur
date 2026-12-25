@@ -1795,7 +1795,7 @@ export function EhReferenceDesignPanel() {
                     data-testid="eh-certification-verdict"
                     data-verdict={cert.verdict}
                     className={verdictTone(cert.verdict)}
-                    title="MC LOLE certification (decision 2): certified only when the 95% CI upper bound is within the target"
+                    title="MC LOLE certification (decision 2): certified only when the whole range is within the target, with outages counted that are too rare to simulate"
                   >
                     {verdictWord(cert.verdict)}
                     {' '}({cert.verdict}

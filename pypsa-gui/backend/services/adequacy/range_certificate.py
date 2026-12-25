@@ -19,7 +19,12 @@ import numpy as np
 from services.adequacy import assumed_ranges as ranges
 from services.adequacy import joint_ends, range_text
 from services.adequacy.joint_ends import PLANTS
-from services.adequacy.lole_verdict import span, stages_at_both_ends, undecided_stages
+from services.adequacy.lole_verdict import (
+    CASE_MISSING,
+    span,
+    stages_at_both_ends,
+    undecided_stages,
+)
 
 #: Kinds of units turned alone at most; each costs two certificates. Past it no unit is named.
 MAX_TURNED = 12
@@ -27,17 +32,17 @@ MAX_TURNED = 12
 COMPONENTS = ("generators", "links", "storage_units", "stores")
 
 #: What an undecided case says about its own cause, taken from the case that is not decided.
+_OWN_REASONS = ("rare_outages", "rare_outages_held", "feeder_bound", "undecided")
 _REASONS = (
-    "rare_outages",
-    "rare_outages_held",
-    "feeder_bound",
-    "undecided",
+    *_OWN_REASONS,
     "goal",
     "limit_draws",
     "stopped",
     "resolution_floor_h",
     "undecided_by_battery",
 )
+
+_CASE_MISSING_TEXT = f"Not decided: {CASE_MISSING}. Run the study again to the end."
 
 
 #: What of a certificate the ends decide, whichever case's hours it shows.
@@ -344,6 +349,28 @@ def _open(goal: dict, why: str) -> dict:
     }
 
 
+def stopped_short(bad: dict, shown: dict | None, goal_of):
+    """``(metrics, goal)`` of the reliability check when a stop kept a case from being ready: the figures of ``bad``,
+    the case that was, and no verdict."""
+    goal = goal_of(bad)
+    metrics = bad if shown is None else _widened(shown, bad)
+    if goal is None:
+        return {**metrics, "stopped": True}, None
+    return metrics, _hours_of(_halted(goal), shown and goal_of(shown))
+
+
+def _halted(goal: dict) -> dict:
+    """``goal`` of the case that was ready, not decided; one that the stop itself left undecided says so already."""
+    if goal.get("stopped") and goal["verdict"] == "not_confident":
+        return goal
+    goal = {**_open(goal, CASE_MISSING), "stopped": True}
+    return {
+        **goal,
+        "undecided": _CASE_MISSING_TEXT,
+        **undecided_stages(goal, "not_confident"),
+    }
+
+
 def certify(st, once, fixed_plan) -> None:
     """The certificate at every case (``_certify``); a pass that counts supply without failure data as never failing is
     not decided (ASSUMED-RANGE-1)."""
@@ -368,6 +395,30 @@ def certify(st, once, fixed_plan) -> None:
     st.certified = False
     st.sections["certification"] = ("ok", payload, note)
     st.mark("mc_certify", "run", solves_charged=0, note="verdict inconclusive")
+
+
+def _keep_ready(st, payload: dict, note) -> None:
+    """The certificate of a study that was stopped between its cases: the bad case's figures, and no verdict."""
+    payload = dict(payload)
+    if payload["verdict"] is None:
+        note = f"{note}; {CASE_MISSING}"
+    elif not (payload.get("stopped") and payload["verdict"] == "inconclusive"):
+        for key in _OWN_REASONS:
+            payload.pop(key, None)
+        note = _CASE_MISSING_TEXT
+        payload.update(
+            verdict="inconclusive", confident=False, feeder_bound=None, undecided=note
+        )
+        payload.pop("undecided_by_battery", None)
+        if payload.get("goal"):
+            payload["goal"] = _halted(payload["goal"])
+        payload.update(undecided_stages(payload, "inconclusive"))
+    payload["stopped"] = True
+    st.mc_lole_h = payload["mc_lole_h"]
+    st.certified = None if payload["verdict"] is None else False
+    st.sections["certification"] = ("ok", payload, note)
+    st.aborted = True
+    st.mark("mc_certify", "aborted", note=note)
 
 
 def _undecided(said: dict) -> dict:
@@ -413,6 +464,7 @@ def _certify(st, once, fixed_plan) -> None:
     from services.adequacy.rare_outages import _stores, _stores_alike
 
     halted: list = []
+    ready: list = []
 
     def run(ends) -> dict:
         case = copy.copy(st)
@@ -426,6 +478,7 @@ def _certify(st, once, fixed_plan) -> None:
         if status != "ok":
             halted.append((case, status, payload, note))
             raise _NoFigure
+        ready.append((payload, note))
         return {**payload, "_note": note}
 
     turns = iter(range(2 * MAX_TURNED))
@@ -448,6 +501,8 @@ def _certify(st, once, fixed_plan) -> None:
             )
     except _NoFigure:
         case, *section = halted[-1]
+        if case.aborted and ready:
+            return _keep_ready(st, *ready[0])
         st.aborted = case.aborted
         st.sections["certification"] = tuple(section)
         return None
@@ -464,7 +519,7 @@ def _certify(st, once, fixed_plan) -> None:
         payload.update({k: case[k] for k in _REASONS if k in case})
         note = note if case is payload else good["_note"]
     elif verdict == "inconclusive":
-        for key in _REASONS[:4]:
+        for key in _OWN_REASONS:
             payload.pop(key, None)
         payload["feeder_bound"] = None
         if payload.get("goal"):

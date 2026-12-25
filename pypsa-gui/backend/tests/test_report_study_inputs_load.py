@@ -663,7 +663,7 @@ def test_the_assumptions_route_body_is_pinned_field_by_field(
             _row(
                 key="run:mc_draws",
                 stage="planning",
-                label="Simulation runs per reliability check",
+                label="Simulation runs at the first look",
                 shown="500 runs",
                 source="the engine default",
                 fix={

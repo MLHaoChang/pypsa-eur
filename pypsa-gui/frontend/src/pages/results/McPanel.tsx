@@ -155,6 +155,16 @@ export function mcGoalText(g: McGoalVerdict): string {
   return `${NATIVE_OUTCOME_WORDS.not_confident}: at or under the ${goal}, but not by enough to call it a pass${settle}`
 }
 
+/** What ended a run's drawing where the goal's own words don't say it; null when it drew to its end. */
+export function drawsNote(m: McMetrics, goal?: McGoalVerdict | null): string | null {
+  const drawn = `${m.n_samples.toLocaleString('en-GB')} draws`
+  if (m.stopped || goal?.stopped) return goal?.undecided ? null : `Stopped after ${drawn}`
+  if (m.precise === false) return `Not more precise after ${drawn}, the most there are`
+  // A run from before E4-32 stopped on the estimate's spread, with or without a goal.
+  return m.converged === false && m.precise === undefined && !goal?.range_h
+    ? 'draw cap reached before the target coefficient of variation' : null
+}
+
 /** Why the Expert verdict can differ from the Guided one (HOLISTIC-1, fleet
  *  note): MC samples the open network, where a sizable asset counts at its
  *  last solve's size (`copt.solved_capacity`), 0 MW before one; the Guided
@@ -319,12 +329,13 @@ export function EngineComparison({ adequacy, copt, mc }: {
   // A plan over several years reads per year in both rows, its interval too.
   const several = m != null && severalYears(m) != null
   const coptWorst = copt ? worstPeriod(copt.metrics) : null
-  const range = (ci: [number, number | null] | null | undefined, unit: string) => {
+  // `name`: with a goal the hours carry the range that decided it, not the usual 95 % interval (E4-32).
+  const range = (ci: [number, number | null] | null | undefined, unit: string, name = '95% CI') => {
     const text = ci && several
       ? ciRange([ci[0] / m!.horizon_years!, ci[1] === null ? null : ci[1] / m!.horizon_years!], `${unit}/yr`)
       : ciRange(ci)
     if (!text) return ''
-    return several ? `, 95% CI ${text}` : ` (${text})`
+    return several ? `, ${name} ${text}` : ` (${text})`
   }
   const floor = m?.resolution_floor_h
   const mcLole = m && (m.lole_hours > 0
@@ -334,7 +345,7 @@ export function EngineComparison({ adequacy, copt, mc }: {
     ? `EUE ${yearlyAverage(m.eue_mwh, 'MWh', m) ?? `${trim(m.eue_mwh)} MWh`}`
       + range(m.eue_ci, 'MWh')
       + ` · LOLE ${mcLole ?? loleStatement(m)}`
-      + range(m.lole_ci, 'h')
+      + range(m.lole_ci, 'h', mc?.result?.goal?.range_h ? 'range' : undefined)
     : null
 
   const rows: EngineRow[] = [
@@ -732,7 +743,7 @@ export function McPanel() {
                 </span>
                 {loleCi && (
                   <span className="text-[10px] text-muted font-mono" data-testid="mc-lole-ci">
-                    95% CI {loleCi} · n={m.n_samples}
+                    {result?.goal?.range_h ? 'Range' : '95% CI'} {loleCi} · n={m.n_samples}
                   </span>
                 )}
               </div>
@@ -775,9 +786,9 @@ export function McPanel() {
                   Shortfall: {result.assumed_ranges.figure}.
                 </span>
               )}
-              {m.converged === false && (
-                <span className="text-[10px] text-warn self-end">
-                  draw cap reached before the target coefficient of variation
+              {drawsNote(m, result?.goal) && (
+                <span data-testid="mc-draws-note" className="text-[10px] text-warn self-end">
+                  {drawsNote(m, result?.goal)}
                 </span>
               )}
             </div>

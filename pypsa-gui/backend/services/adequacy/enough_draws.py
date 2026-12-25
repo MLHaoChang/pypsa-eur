@@ -185,6 +185,7 @@ class PlanDraws:
         self._short_seen = 0
         self._sharp = False
         self._at = (0, 0.0, 0.0, None)
+        self._hours = None  # every draw's hours short per period, at the last look
         self._started = self._told = time.monotonic()
 
     def of_stage(self, k: int, target_h: float) -> PlanDraws:
@@ -259,6 +260,7 @@ class PlanDraws:
         self.verdict = verdict
 
     def _measure(self, hours) -> None:
+        self._hours = hours
         # What was drawn alone: also for the heaviest draw and the draws with a shortfall.
         drawn = sum(hours[k] * self._left[k] for k in self._only)
         n = len(drawn)
@@ -274,6 +276,16 @@ class PlanDraws:
             self._joint_h = self._joint(hours)
             return self._decide(self.line_h + self._joint_h)
         return verdict
+
+    def close(self) -> None:
+        """The run was stopped: what outages together may add belongs on the last look's range too, decided or not."""
+        if self.verdict is None and self.target is not None and self.looked:
+            self._joint_h = self._joint(self._hours)
+
+    @property
+    def open(self) -> bool:
+        """Whether anything judged here is still undecided."""
+        return self.verdict is None and not self.settled
 
     @property
     def joint_error(self) -> float:
@@ -446,6 +458,14 @@ class StageDraws:
     @property
     def looked(self) -> int:
         return self.plan.looked
+
+    @property
+    def open(self) -> bool:
+        return any(s.open for s in self.stages)
+
+    def close(self) -> None:
+        for plan in (*self.stages, self.plan):
+            plan.close()
 
     @property
     def rare(self) -> list[ro.RareOutage]:
@@ -628,9 +648,12 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
         plan = StageDraws(plan, float(target_h) / sum(years), years)
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=seeded(seed),
                    until=plan, batch=_batch(inputs), stop_event=stop_event)  # fmt: skip
-    stopped = plan.verdict is None and not plan.settled and stop_event is not None and stop_event.is_set()
-    if stopped and not (keep_stopped and plan.looked):
-        raise BatchStopped
+    # A period that is settled as a miss settles the plan; a stop then leaves the other periods open.
+    stopped = plan.open and stop_event is not None and stop_event.is_set()
+    if stopped:
+        if plan.verdict is None and not (keep_stopped and plan.looked):
+            raise BatchStopped
+        plan.close()
     if closed:
         res = cf.compose(res, list(closed), weights=inputs.weights, periods=inputs.periods)
     if target_h is None:

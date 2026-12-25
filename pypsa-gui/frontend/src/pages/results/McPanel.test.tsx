@@ -18,7 +18,7 @@ import { resultsApi } from '../../api/simulation'
 import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
 import {
   McPanel, blockerMessage, ciRange, loleStatement, elccShare, capMessage,
-  elccSize, elccShareBase, mcGoalText,
+  elccSize, elccShareBase, mcGoalText, drawsNote,
 } from './McPanel'
 import type {
   McMetrics, McStatus, ElccRow, ElccCandidatesPayload,
@@ -552,6 +552,25 @@ describe('mcGoalText', () => {
   })
 })
 
+describe('drawsNote', () => {
+  const m = { n_samples: 4000, converged: false } as never as McMetrics
+  const g = { target_lole_h: 3, target_source: 'stored' as const, verdict: 'miss' as const, confident: false,
+    settle_draws: null, settle_reason: null, range_h: [5, null] as [number, null] }
+  it('says what ended the drawing, once', () => {
+    expect(drawsNote({ ...m, converged: true, precise: true })).toBeNull()
+    expect(drawsNote({ ...m, precise: false })).toBe('Not more precise after 4,000 draws, the most there are')
+    expect(drawsNote({ ...m, precise: false, stopped: true })).toBe('Stopped after 4,000 draws')
+    expect(drawsNote(m, { ...g, stopped: true })).toBe('Stopped after 4,000 draws')
+    // The goal's own words say it already.
+    expect(drawsNote(m, { ...g, verdict: 'not_confident', undecided: 'Not decided: stopped', stopped: true })).toBeNull()
+    expect(drawsNote(m, g)).toBeNull()
+  })
+  it('keeps the old words for a run from before', () => {
+    expect(drawsNote(m)).toContain('draw cap reached')
+    expect(drawsNote(m, { ...g, range_h: undefined })).toContain('draw cap reached')
+  })
+})
+
 describe('elccSize', () => {
   it('says a vre figure is its peak and puts the installed MW beside it', () => {
     // A solve's size is what the solve chose, not something installed (GK B3 (3) 2).
@@ -709,6 +728,14 @@ describe('EngineComparison', () => {
       + ' · LOLE 12.5 h/yr on average (50 h over 4 years), storage not counted')
     expect(screen.getByTestId('cmp-value-mc').textContent).toContain('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
       + ', 95% CI 250–350 MWh/yr · LOLE 10 h/yr on average (40 h over 4 years), 95% CI 9–11 h/yr')
+    cleanup()
+    // With a goal the hours carry the range that decided it; a missed goal's is open at the top.
+    const goal = { ...DONE.result!.goal, target_lole_h: 3, verdict: 'miss', range_h: [36, null] }
+    vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, result: { ...over(DONE.result!, 40, { lole_ci: [36, null] }), goal } } as never)
+    await openPanel()
+    await screen.findByText(/300 MWh\/yr on average.*storage not counted/)
+    expect(screen.getByTestId('cmp-value-mc').textContent).toContain('(40 h over 4 years), range above 9 h/yr')
+    expect(screen.getByTestId('mc-lole-ci').textContent).toContain('Range above 36 h')
     cleanup()
     // No hour short in any draw: below what the draws can resolve, never 0.
     vi.mocked(resultsApi.getMc).mockResolvedValue(mc(0, { resolution_floor_h: 2, eue_ci: null, lole_ci: null }))

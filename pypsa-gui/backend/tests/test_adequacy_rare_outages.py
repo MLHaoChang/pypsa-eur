@@ -534,7 +534,7 @@ def test_the_reason_says_what_settles_it():
     text = R.rare_text([_line(drawn=5.58, need=2000)], 2000, 2000)
     assert "so rare that only about 6 of the 2,000 runs hold one." in text
     assert text.endswith(
-        "Raise the simulation runs per check to at least 2,000 to settle it."
+        "Run the study again to the end: at least 2,000 runs can settle it."
     )
     assert "about 1 of the 200 runs holds one" in R.rare_text(
         [_line(drawn=1.0)], 200, 2000

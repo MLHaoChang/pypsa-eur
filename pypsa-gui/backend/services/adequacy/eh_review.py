@@ -368,9 +368,13 @@ def review_report(report: dict, record: dict | None = None,
 
         need = rare_held["draws_needed"]
         draws = int(cert.get("draws") or 500)
-        acts = ([_action("run_eh_study", rerun.with_(mc={"draws": need}),
-                         f"set simulation runs per check to {need} (was {draws})")]
-                if need and need <= _MC_MAX_DRAWS else [])
+        acts = []
+        if cert.get("stopped"):
+            acts = [_action("run_eh_study", rerun.with_(),
+                            "run the study again and let it finish")]
+        elif "limit_draws" not in cert and need and need <= _MC_MAX_DRAWS:
+            acts = [_action("run_eh_study", rerun.with_(mc={"draws": need}),
+                            f"set simulation runs per check to {need} (was {draws})")]
         add("certification_inconclusive", "medium",
             "Certification not decided: the runs hold too few outages"
             + (f" {outages_of(rare_held['names'])}" if rare_held["names"] else ""),

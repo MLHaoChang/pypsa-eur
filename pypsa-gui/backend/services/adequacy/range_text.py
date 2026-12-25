@@ -128,6 +128,11 @@ def verdict_text(verdict: str | None, said: dict) -> str | None:
         if entered:
             parts.append(f"For {quoted(entered)} you entered no bad case. Enter one.")
         return " ".join(["Not decided.", *parts])
+    if said["cause"] == "fault":
+        return (
+            "Not decided. The bad case of the assumed failure data came out better than the good case. That is a fault "
+            "in the simulation: please report it."
+        )
     if said["cause"] == "not_looked" and not names:
         return f"Not decided. It depends on {together(plants)}. {_SPARE}"
     if said["cause"] == "not_looked":

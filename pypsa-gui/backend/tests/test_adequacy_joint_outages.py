@@ -722,7 +722,7 @@ def test_the_words():
         "which can be too much. "
         "The upper end of the range therefore counts what it may add: up to 0.876 h/yr, "
         "or more if the fuel runs out during an outage. "
-        "Raise the simulation runs per check to at least 6,000 to settle it."
+        "Run the study again to the end: at least 6,000 runs can settle it."
     )
     other = {**line, "name": "poc", "expected_draws": 0.2}
     text = rare_outages.rare_text([other, {**line, "expected_draws": 3.0}], 200, 2000)

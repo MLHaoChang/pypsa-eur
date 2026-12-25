@@ -278,6 +278,9 @@ export interface McMetrics {
   }>
   n_samples: number
   converged?: boolean
+  /** Without a goal (E4-32): whether the figure is as precise as asked, and whether a stop ended the drawing. */
+  precise?: boolean
+  stopped?: boolean
   /** "hours_per_year" only when the modelled horizon really is a year. */
   time_basis: string
   horizon_years?: number | null
@@ -349,6 +352,10 @@ export interface McGoalVerdict {
   /** Only one of the results with and without the batteries' help meets the goal, or the run stopped before the
    *  second one: `settle_reason` says which, and no draw count settles it. */
   undecided_by_battery?: boolean
+  /** E4-32: the range that decided the goal, over the horizon. */
+  range_h?: [number, number | null]
+  /** A stop ended the drawing before everything was decided. */
+  stopped?: boolean
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */

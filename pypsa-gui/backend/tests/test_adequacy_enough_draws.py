@@ -1006,3 +1006,52 @@ def test_each_combination_of_feeders_that_leaves_a_load_short_has_a_line():
     ) == pytest.approx(0.02 * 168 * 5.0)
     whole = {r.name: r for r in E._pocket_lines(hub)}
     assert set(whole) == {"a and b"}
+
+
+def _stopped_at(at, plan, goal, **kw):
+    """The plan drawn until its look at ``at`` draws, when the user stops it."""
+    stop = threading.Event()
+
+    class Until:
+        def __init__(self, plan):
+            self.plan = plan
+
+        def __getattr__(self, name):
+            return getattr(self.plan, name)
+
+        def __call__(self, hours):
+            last = self.plan(hours)
+            if self.plan.looked >= at:
+                stop.set()
+            return last
+
+    def simulate(inputs, areas, *, until=None, **more):
+        return _simulate(inputs, areas, until=until and Until(until), **more)
+
+    return E.draw_plan(simulate, plan, goal, stop_event=stop, keep_stopped=True, **kw)
+
+
+def test_a_stopped_runs_range_holds_what_units_out_together_may_add():
+    """Two units that each carry the load alone: at 1,000 draws none may have shown them out together."""
+    plan = _plan(units=((10.0, 0.004), (10.0, 0.004)), feeders=())
+    exact = 168 * 0.004**2
+    got = _stopped_at(1000, plan, 1.05 * exact)
+    assert got["goal"]["verdict"] == "not_confident" and got["goal"]["stopped"] is True
+    assert got["n_samples"] == 1000
+    low, high = got["goal"]["range_h"]
+    assert low <= exact <= high
+    assert got["lole_ci"] == got["goal"]["range_h"]
+
+
+def test_a_stop_after_one_period_missed_is_marked():
+    """The plan misses whatever the other period does; that one stays open, and the reader hears of the stop."""
+    plan, goal = _staged(5.0, 11.0), 15 * 1.02 * BOTH
+    got = _stopped_at(1000, plan, goal, every_stage=True)
+    words = [s["verdict"] for s in got["goal"]["stages"]]
+    assert (got["goal"]["verdict"], words) == ("miss", ["not_confident", "miss"])
+    assert got["goal"]["stopped"] is True
+    # A stop that comes with everything decided changes nothing.
+    whole = _draw(plan, 15 * 0.1 * BOTH, every_stage=True)
+    done = _stopped_at(whole["n_samples"], plan, 15 * 0.1 * BOTH, every_stage=True)
+    assert done["goal"] == whole["goal"] and "stopped" not in done["goal"]
+    assert [s["verdict"] for s in done["goal"]["stages"]] == ["miss", "miss"]

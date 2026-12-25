@@ -182,7 +182,7 @@ export function ReliabilityBullet({ lole: figure, target, ci: runs, stale, fresh
   /** The period of a staged plan the hours are for (E4-11). */
   period?: string | null
   lole: number; target: number | null; ci: [number, number | null] | null; stale: boolean; freshnessUnknown?: boolean
-  /** The verdict is held back by a feeder bound (GK A F6'): under the goal is not a pass. */
+  /** The verdict is not decided, by a feeder bound (GK A F6') or by the draws (E4-32): under the goal is not a pass. */
   feederBound?: boolean
   belowFloor?: boolean
   /** The figure counts supply without failure data as never failing, so under the goal is not a pass. */

@@ -82,6 +82,11 @@ OTHER_MISSING = (
 
 
 #: ... and where a staged plan was not judged in every stage.
+#: ``settle_reason`` of a plan that was stopped between the cases of its assumed failure data (``range_certificate``).
+CASE_MISSING = (
+    "the run was stopped before every case of the assumed failure data was ready"
+)
+
 STAGE_MISSING = "the simulation did not report every period"
 
 
@@ -582,8 +587,8 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
         return in_period(undecided_text(figures, target_h / years, 1.0), worst["period"])
     if goal.get("settle_reason") == STAGE_MISSING:
         return f"Not decided: {STAGE_MISSING}, so the goal could not be checked in each one."
-    if goal.get("settle_reason") == OTHER_MISSING:
-        return f"Not decided: {OTHER_MISSING}. Run the study again to the end."
+    if goal.get("settle_reason") in (OTHER_MISSING, CASE_MISSING):
+        return f"Not decided: {goal['settle_reason']}. Run the study again to the end."
     where = range_text({"range_h": [None if x is None else x / years for x in goal["range_h"]]}, 1.0)
     if goal.get("settle_reason") == ONE_OF_TWO:
         return (
@@ -606,7 +611,10 @@ def undecided_text(res: dict, target_h: float, years: float) -> str:
             else "Plan a little more supply, or allow more shortfall."
         )
     if goal.get("held_by_also") or goal.get("held_by"):
-        return head + _held_by_also({"held_by_also": (), **goal}).rstrip()
+        head += _held_by_also({"held_by_also": (), **goal}).rstrip()
+        if goal.get("stopped") and "joint" in goal.get("held_by_also", ()):
+            head += " Or run the study again to the end: more draws can show it."
+        return head
     return head + (
         "The estimate lies on the goal itself, so more draws would not decide it. "
         "Plan a little more supply, or allow more shortfall."

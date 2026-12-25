@@ -493,7 +493,7 @@ def study_verdict(res: dict, target_h: float | None, *, years: float,
 
     ran = f"{int(res['n_samples']):,} simulated draws"
     if target_h is None:
-        note = "no target_lole_h — LOLE reported, not certified"
+        note = "No reliability goal is set: the expected hours without supply are reported, not certified"
         if res.get("stopped"):
             note += f"; stopped after {ran}"
         elif not res.get("precise"):
@@ -579,6 +579,8 @@ def _judged_block(st: _Study, res: dict, target_h, years: float, weights, frozen
     from services.adequacy.rare_outages import rare_text
 
     goal, hi = res.get("goal") or {}, res["lole_ci"][1]
+    # Open at the top: a missed goal, or one that only one of two results misses.
+    hi = math.inf if hi is None else hi
     verdict, note = study_verdict(res, target_h, ens_met=st.ens_met, years=years)
     pockets = list(frozen.critical_pockets or [])
 
@@ -590,11 +592,13 @@ def _judged_block(st: _Study, res: dict, target_h, years: float, weights, frozen
             short=cf.parts_in((frozen.scope or {}).get("critical_parts"), pockets, weights, years))
 
     if not (goal.get("held_by") or "joint" in goal.get("held_by_also", ())):
-        verdict, note, feeder_bound = bounded(verdict, note, math.inf if hi is None else hi)
+        verdict, note, feeder_bound = bounded(verdict, note, hi)
         return {"verdict": verdict, "note": note, "feeder_bound": feeder_bound, "rare_held": None}
     lines = res["rare_outages"]
     held = deciding_outages(lines, hi - target_h)
     note = rare_text(held, int(res["n_samples"]), int(goal["limit_draws"]))
+    if goal.get("stopped"):
+        note = f"Stopped after {int(res['n_samples']):,} simulated draws. {note}"
     # What would withhold the pass without those lines is said first: more
     # draws would not bring it back.
     _, also, bound = bounded("pass", None, hi - sum(float(x["upper_h"]) for x in lines))

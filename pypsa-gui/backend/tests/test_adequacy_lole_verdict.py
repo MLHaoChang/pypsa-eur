@@ -320,6 +320,8 @@ _CHECK = "Check their outage data, or plan supply for such an outage."
         ({}, _AT_THE_END + "The estimate lies on the goal itself, so more draws would not decide it. Plan a little more supply, or allow more shortfall."),
         ({"held_by": ["grid"]}, _AT_THE_END + _RARE + _CHECK),
         ({"held_by_also": ["joint"]}, _AT_THE_END + _JOINT + _CHECK),
+        ({"held_by_also": ["joint"], "stopped": True, "draws": 4000}, _STOPPED + _JOINT + _CHECK + " Or run the study again to the end: more draws can show it."),
+        ({"held_by_also": ["start"], "stopped": True, "draws": 4000}, _STOPPED + _START.rstrip()),
         ({"held_by_also": ["start"]}, _AT_THE_END + _START.rstrip()),
         ({"held_by": ["grid"], "held_by_also": ["joint", "start"]}, _AT_THE_END + _RARE + _JOINT + _START + _CHECK),
     ],

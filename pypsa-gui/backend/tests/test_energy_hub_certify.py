@@ -123,7 +123,7 @@ def test_an_undecided_study_says_why_and_what_to_do(goal, note):
 ])
 def test_without_a_goal_there_is_no_verdict(said, tail):
     assert S.study_verdict({"n_samples": 1000, **said}, None, years=1.0) == (
-        None, "no target_lole_h — LOLE reported, not certified" + tail)
+        None, "No reliability goal is set: the expected hours without supply are reported, not certified" + tail)
 
 
 @pytest.mark.live_solve
@@ -398,3 +398,33 @@ def test_stored_ram_inputs_are_named_by_the_certification(
     # verdict it discloses is unchanged (GK A (56) G6).
     assert {k: v for k, v in noted.items() if k != field} == plain
     assert note in report.notes
+
+
+def test_a_rare_outage_holds_a_plan_whose_other_result_misses():
+    """One result is held back by an outage too rare to draw, the other misses: the range is open at the top."""
+    from types import SimpleNamespace
+
+    from services.adequacy.eh_study import _judged_block
+
+    line = {
+        "name": "grid",
+        "upper_h": 2.0,
+        "upper_h_per_year": 2.0,
+        "draws_needed": 400000,
+        "expected_draws": 9.0,
+    }
+    goal = {"verdict": "not_confident", "held_by": ["grid"], "limit_draws": 256000, "stopped": True,
+            "range_h": [1.0, None], "settle_draws": None, "settle_reason": "x"}  # fmt: skip
+    res = {
+        "n_samples": 4000,
+        "lole_hours": 1.5,
+        "lole_ci": [1.0, None],
+        "goal": goal,
+        "rare_outages": [line],
+    }
+    out = _judged_block(
+        SimpleNamespace(ens_met=None), res, 3.0, 1.0, [1.0], SimpleNamespace(critical_pockets=[], scope={}), [])  # fmt: skip
+    assert out["verdict"] == "inconclusive" and out["rare_held"]["names"] == ["grid"]
+    assert out["note"].startswith(
+        "Stopped after 4,000 simulated draws. An outage of “grid” is so rare"
+    )
