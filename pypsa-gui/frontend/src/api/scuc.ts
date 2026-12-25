@@ -22,9 +22,9 @@ export interface ScucPayload {
   /** True on every answer of an earlier run, with that run's figures or, when no reader can serve them, with none. */
   out_of_date?: boolean
   response_min?: number
-  /** `kind` is a plain noun: Unit, Battery or Grid link. */
+  /** `kind` is a plain noun: Unit, Battery, Storage, Energy store or Grid link. */
   losses?: { kind: string; name: string }[]
-  /** Units and batteries whose loss the run does not cover; empty when the losses were picked by name. */
+  /** Everything else that gives power to the site; empty when the losses were picked by name. */
   not_covered?: { kind: string; name: string }[]
   windows?: ScucWindow[]
   rows?: number
@@ -37,4 +37,8 @@ export const scucApi = {
   get: () =>
     client.get<ScucPayload>('/results/scuc', { skipErrorToast: true })
       .then(r => r.data),
+  /** The Links whose loss can be picked: grid imports, and units or batteries built as a Link. */
+  links: () =>
+    client.get<{ links: { kind: 'Unit' | 'Battery' | 'Grid link'; name: string }[] }>('/results/scuc/links', { skipErrorToast: true })
+      .then(r => r.data.links),
 }

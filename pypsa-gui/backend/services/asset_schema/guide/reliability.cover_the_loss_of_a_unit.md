@@ -2,7 +2,7 @@
 
 Keep enough response online that the site rides through the sudden loss of any one unit with on/off decisions, any one battery that can respond, or its grid import. In every hour, the units still running must be able to make up the lost output within the response time, on top of any operating reserve. The optimisation may run an extra unit to do so, which costs more fuel and standing time than plain unit commitment.
 
-The run can also take several times as long, most of all with many units of different sizes. Picking fewer losses makes it faster. In one example with five units and a battery, a quarter of a year took 441 s with every loss covered and 77 s with only the largest ones.
+The run can also take several times as long, most of all with many units of different sizes. With units of different sizes, a full year can take much longer. Picking fewer losses makes it faster. In one example with five units and a battery, a quarter of a year took 441 s with every loss covered and 77 s with only the largest ones.
 
 ## Example
 

@@ -14,6 +14,7 @@ import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { SolverConfig } from '../../api/types'
 import { networkApi } from '../../api/network'
+import { scucApi } from '../../api/scuc'
 import { plainNameOf } from '../../catalogue/displayPlainNames'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
@@ -42,12 +43,12 @@ function useLossOptions(): LossOption[] | null {
   const opts = { staleTime: 30_000 }
   const { data: gens } = useQuery({ queryKey: nk(project, 'generators'), queryFn: networkApi.getGenerators, ...opts })
   const { data: stores } = useQuery({ queryKey: nk(project, 'storage_units'), queryFn: networkApi.getStorageUnits, ...opts })
-  const { data: links } = useQuery({ queryKey: nk(project, 'links'), queryFn: networkApi.getLinks, ...opts })
+  const { data: links } = useQuery({ queryKey: nk(project, 'links', 'scuc'), queryFn: scucApi.links, ...opts })
   if (!gens || !stores || !links) return null
   return [
     ...gens.map(g => ({ kind: 'Unit' as const, name: g.name })),
     ...stores.map(s => ({ kind: 'Battery' as const, name: s.name })),
-    ...links.filter(l => l.eh_role === 'grid_import').map(l => ({ kind: 'Grid link' as const, name: l.name })),
+    ...links,
   ]
 }
 
@@ -88,7 +89,8 @@ export function ScucSettings({ draft, patch, onError }: {
       <p className="text-[10px] text-muted">
         Keep enough response online that the rest of the fleet covers the loss of any one of the Losses to
         cover within the response time. The run commits more units, so it costs more.
-        It can also take several times as long, most of all with many units of different sizes. Picking fewer
+        It can also take several times as long, most of all for a full
+        year and with many units of different sizes. Picking fewer
         losses makes it faster.
       </p>
       <fieldset disabled={!on} className="flex flex-col gap-1 disabled:opacity-60" data-testid="solver-scuc-losses">

@@ -103,6 +103,7 @@ export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload;
               {notCovered.length > SHOWN_AT_FIRST ? ` and ${notCovered.length - SHOWN_AT_FIRST} more` : ''}.
               The run has no on/off decision for them, or they hold no reserve. To cover one as well, pick
               it under Losses to cover together with all the others: only the picked ones are then covered.
+              {notCovered.some(l => l.kind === 'Energy store') ? ' An energy store cannot be picked.' : ''}
             </p>
           )}
           <p className="text-[11px] text-muted" data-testid="scuc-runtime">

@@ -1120,3 +1120,127 @@ def test_a_plan_from_before_is_out_of_date_where_the_list_grew():
     for name, size in (("a", 5.0), ("b", 6.0)):
         n.add("StorageUnit", name, bus="site", carrier="battery", p_nom=size)
     assert reached(n)
+
+
+def _with_supplies(on_off: bool = True) -> pypsa.Network:
+    """Three gensets beside supplies of every other kind; the fuel cell with or without on/off decisions."""
+    n = _with_an_import()
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Bus", "cell", carrier="battery")
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Generator", "h2 supply", bus="h2", p_nom=200.0, marginal_cost=1.0)
+    n.add(
+        "Link",
+        "fuel cell",
+        bus0="h2",
+        bus1="heat",
+        bus2="site",
+        efficiency=0.3,
+        efficiency2=0.5,
+        p_nom=100.0,
+        committable=on_off,
+    )
+    n.add("Load", "warmth", bus="heat", p_set=0.0)
+    n.add("Generator", "cooler", bus="heat", p_nom=99.0, p_min_pu=-1.0, p_max_pu=0.0)
+    n.add("Generator", "boiler", bus="heat", carrier="gas", p_nom=9.0, committable=True)
+    n.add("Link", "electrolyser", bus0="site", bus1="h2", p_nom=5.0, committable=True)
+    n.add("Generator", "river", bus="site", carrier="ror", p_nom=9.0)
+    n.add("Generator", "offtake", bus="site", p_nom=9.0, sign=-1.0)
+    n.add("StorageUnit", "pumped", bus="site", carrier="PHS", p_nom=15.0, max_hours=6.0)
+    n.add("Store", "cells", bus="cell", e_nom=40.0)
+    n.add("Store", "tank", bus="site", e_nom=1.0)
+    n.add("Store", "h2 tank", bus="h2", e_nom=1.0)
+    n.add("Link", "charge", bus0="site", bus1="cell", p_nom=20.0)
+    n.add("Link", "discharge", bus0="cell", bus1="site", p_nom=20.0)
+    n.add("Link", "two-way", bus0="site", bus1="cell", p_nom=20.0, p_min_pu=-1.0)
+    n.add("Link", "off", bus0="h2", bus1="site", p_nom=20.0, active=False)
+    n.add("Link", "no size", bus0="h2", bus1="site")
+    return n
+
+
+def test_a_unit_built_as_a_link_is_covered_and_the_other_supplies_are_named():
+    n = _with_supplies()
+    names = [x for _, x in scuc.auto_contingencies(n)]
+    assert names == ["g1", "g2", "g3", "bess", "fuel cell", "poc"]
+    rest = [
+        ("Generator", "river"),
+        ("StorageUnit", "pumped"),
+        ("Store", "tank"),
+        ("Link", "discharge"),
+        ("Link", "two-way"),
+    ]
+    assert scuc.not_covered(n) == rest
+    assert ("Link", "fuel cell") in scuc.not_covered(_with_supplies(on_off=False))
+    _solve(n, ON)
+    page = scuc_view.read(n)
+    assert {"kind": "Unit", "name": "fuel cell"} in page["losses"]
+    assert {"kind": "Grid link", "name": "poc"} in page["losses"]
+    kinds = ["Unit", "Storage", "Energy store", "Battery", "Battery"]
+    assert [x["kind"] for x in page["not_covered"]] == kinds
+    assert [(x["kind"], x["name"]) for x in scuc.pickable_links(n)] == [
+        ("Battery", "discharge"),
+        ("Unit", "fuel cell"),
+        ("Battery", "two-way"),
+        ("Grid link", "poc"),
+    ]
+
+
+def test_a_fuel_bus_that_does_not_say_what_it_carries_is_no_site():
+    n = _fleet()
+    n.add("Bus", "fuel")
+    n.add("Generator", "supply", bus="fuel", carrier="gas", p_nom=9.0)
+    n.add("Link", "turbine", bus0="fuel", bus1="site", p_nom=9.0)
+    assert scuc.not_covered(n) == [("Link", "turbine")]
+
+
+@pytest.mark.parametrize("named", [[], ["fuel cell"]])
+def test_the_loss_of_a_unit_built_as_a_link_is_what_it_gives_the_site(named):
+    """The electric output is the third port; the first gives heat, which no unit has to make up."""
+    n = _fleet()
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Generator", "h2 supply", bus="h2", p_nom=200.0, marginal_cost=1.0)
+    n.add("Generator", "cooler", bus="heat", p_nom=99.0, p_min_pu=-1.0, p_max_pu=0.0)
+    ports = {"bus0": "h2", "bus1": "heat", "bus2": "site"}
+    sizes = {"efficiency": 0.3, "efficiency2": 0.5, "p_nom": 100.0}
+    n.add("Link", "fuel cell", **ports, **sizes, committable=True)
+    _solve(n, {**ON, "scuc_contingencies": named})
+    gives = -n.links_t.p2["fuel cell"]
+    assert gives.max() > 1.0
+    spare = (n.generators_t.status[["g1", "g2", "g3"]] * n.generators.p_nom).sum(axis=1)
+    spare = spare[gives.index] - n.generators_t.p[["g1", "g2", "g3"]].sum(axis=1)
+    assert (spare >= gives - 1e-6).all()
+
+
+def test_the_loss_of_a_two_way_battery_link_is_its_discharge():
+    n = _fleet(load=50.0)
+    n.add("Bus", "cell", carrier="battery")
+    n.add("Store", "cells", bus="cell", e_nom=400.0, e_initial=400.0)
+    n.add("Link", "two-way", bus0="site", bus1="cell", p_nom=40.0, p_min_pu=-1.0)
+    _solve(n, {**ON, "scuc_contingencies": ["two-way"]})
+    gives = -n.links_t.p0["two-way"]
+    assert gives.max() > 1.0
+    units = ["g1", "g2", "g3"]
+    on = (n.generators_t.status[units] * n.generators.p_nom[units]).sum(axis=1)
+    assert (on - n.generators_t.p[units].sum(axis=1) >= gives - 1e-6).all()
+
+
+def test_a_plan_from_before_is_out_of_date_where_a_link_counts_differently():
+    def reached(n, *named):
+        cfg = SolverConfig(**{**ON, "scuc_contingencies": list(named)})
+        return "unit_loss_cover" in solve_rules.touching(n, cfg)
+
+    n = _with_an_import()
+    assert not reached(n) and not reached(n, "poc")
+    n.add("Generator", "boiler", bus="site", p_nom=70.0, committable=True)
+    assert reached(n) and not reached(n, "g1")
+    n = _with_supplies()
+    assert reached(n) and reached(n, "fuel cell") and reached(n, "two-way")
+    assert not reached(n, "discharge")
+
+
+def test_the_picker_reads_the_links_of_the_project(client, install_network):
+    install_network(_with_supplies())
+    answer = client.get("/api/results/scuc/links")
+    assert answer.status_code == 200
+    assert {"kind": "Unit", "name": "fuel cell"} in answer.json()["links"]

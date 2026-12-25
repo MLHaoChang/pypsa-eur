@@ -11,7 +11,9 @@ import { useUIStore } from '../../store/uiStore'
 import MODEL_NAMES from '../../catalogue/modelNames.generated.json'
 import { NONE_PICKED, OFF_REASON, RESPONSE_REFUSAL, SCUC_WORDS, SOME_PICKED, ScucSettings } from './ScucSettings'
 
-const net = vi.hoisted(() => ({ getGenerators: vi.fn(), getStorageUnits: vi.fn(), getLinks: vi.fn() }))
+const net = vi.hoisted(() => ({ getGenerators: vi.fn(), getStorageUnits: vi.fn() }))
+const scuc = vi.hoisted(() => ({ links: vi.fn() }))
+vi.mock('../../api/scuc', () => ({ scucApi: scuc }))
 vi.mock('../../api/network', async () => {
   const real = await vi.importActual<typeof import('../../api/network')>('../../api/network')
   return { ...real, networkApi: { ...real.networkApi, ...net } }
@@ -33,7 +35,7 @@ beforeEach(() => {
   useUIStore.setState({ currentProject: 'p', uiMode: 'expert' })
   net.getGenerators.mockResolvedValue([{ name: 'GT 3' }])
   net.getStorageUnits.mockResolvedValue([{ name: 'BESS A' }])
-  net.getLinks.mockResolvedValue([{ name: 'Import', eh_role: 'grid_import' }, { name: 'Heat pump', eh_role: null }])
+  scuc.links.mockResolvedValue([{ kind: 'Unit', name: 'Fuel cell' }, { kind: 'Grid link', name: 'Import' }])
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
@@ -49,14 +51,14 @@ describe('Cover the loss of a unit settings', () => {
     expect(block.textContent).not.toMatch(/scuc|solver_config|SCUC|contingenc/i)
   })
 
-  it('picks from the units, batteries and grid-import links only', async () => {
+  it('picks from the units, batteries and grid-import links', async () => {
     const { patch } = renderIt()
     await screen.findByText('GT 3')
     const box = screen.getByTestId('solver-scuc-losses')
     expect(box.textContent).toContain('Unit GT 3')
     expect(box.textContent).toContain('Battery BESS A')
     expect(box.textContent).toContain('Grid link Import')
-    expect(box.textContent).not.toContain('Heat pump')
+    expect(box.textContent).toContain('Unit Fuel cell')
     expect(screen.getByTestId('solver-scuc-none-picked').textContent).toBe(NONE_PICKED)
     expect(screen.queryByTestId('solver-scuc-some-picked')).toBeNull()
     fireEvent.click(screen.getByText('BESS A').closest('label')!.querySelector('input')!)
@@ -93,7 +95,7 @@ describe('Cover the loss of a unit settings', () => {
     await screen.findByText('GT 1')
     expect(screen.queryByText('GT 9')).toBeNull()
     const more = screen.getByTestId('solver-scuc-more')
-    expect(more.textContent).toBe('▸ (4 more) Show all')
+    expect(more.textContent).toBe('▸ (5 more) Show all')
     fireEvent.click(more)
     expect(screen.getByText('Import')).toBeTruthy()
     expect(more.textContent).toBe('▾ Show fewer')

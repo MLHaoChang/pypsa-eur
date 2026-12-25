@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from services.solver.scuc import META_KEY
+from services.solver.scuc import KIND, META_KEY
 
 TITLE = "Cover the loss of a unit"
 OFF = (
@@ -21,7 +21,8 @@ OFF = (
     "Reliability, then run again."
 )
 # One plain noun per contingency component; any other component reads as a plain "Asset", never its class name.
-KIND = {"Generator": "Unit", "StorageUnit": "Battery", "Link": "Grid link"}
+# A record names the noun itself where the part has another one than its component.
+KINDS = {*KIND.values(), "Storage", "Energy store"}
 OTHER = "Asset"
 
 
@@ -52,7 +53,12 @@ def _total(values: list[float | None]) -> float | None:
 
 def _named(parts: Any) -> list[dict[str, str]]:
     return [
-        {"kind": KIND.get(str(c.get("component")), OTHER), "name": str(c.get("name"))}
+        {
+            "kind": str(c.get("kind"))
+            if str(c.get("kind")) in KINDS
+            else KIND.get(str(c.get("component")), OTHER),
+            "name": str(c.get("name")),
+        }
         for c in (parts if isinstance(parts, list) else [])
         if isinstance(c, dict)
     ]
