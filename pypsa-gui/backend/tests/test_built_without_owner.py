@@ -409,6 +409,10 @@ def test_the_sentence_is_the_pages_own(case):
     assert without_owner_words(case["flags"]) == case["text"]
 
 
+def test_a_case_without_flags_says_nothing():
+    assert without_owner_words(None) is None
+
+
 def test_the_flag_holds_a_name_with_a_colon_and_a_whole_amount():
     assert without_owner_flag("a:b", "EUR", 11_627_898.4) == (
         "built_without_owner:a:b:EUR:11627898"
