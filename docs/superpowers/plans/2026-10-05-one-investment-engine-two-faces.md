@@ -306,6 +306,11 @@ builds the same report as before; the key is left out of the dump while None, so
 optional keyword `state=None` (whether the case is out of date, and what changed): the workbook then says so. Omitting
 it keeps the sheets as they were.
 
+**Additions (2026-12-22, CAMPUS-DEPR-1):** `ExtraOwnerAsset` gains the trailing keywords
+`voltage_kv: float | None = None`, a cable's rated voltage, from which the German pack takes its default useful life,
+and `only_plant: bool = False`, True for equipment that serves only a plant and so takes no default.
+None and False leave the asset as before. The case hash leaves both out: `source_hash` covers the files they come from.
+
 **Additions (2026-12-22, E6-13, #3208):** `ExtraOwnerAsset` gains the trailing
 keyword `stands_for: tuple[str, ...] = ()`: the names of the network elements the equipment was drawn from. When one of
 them has a cost of its own, the case says that the same equipment is counted twice; no cash line changes. With the

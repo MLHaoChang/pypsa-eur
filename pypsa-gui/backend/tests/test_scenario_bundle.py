@@ -864,10 +864,11 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid, monkeypatch
 # `ic_sensitivity._saved_key`) of each data-centre template, as master
 # (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit, and the second
 # version of the LCOE (`case_rules`, E5-02), which alone moved them from 48271a4a and 22aeaab8. The
-# rule `first_investment_money` (E5-24) alone moved them on, from 750fc3ee and aede56f4.
+# rule `first_investment_money` (E5-24) alone moved them on, from 750fc3ee and aede56f4. Then the German tax pack's own hash alone: the pack
+# gained the campus lives and the earlier declining-balance windows (with the old pack: f62e7423 and 118c8c49).
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "f62e7423d194cffab472346777e482b7",
-    "eh_datacenter_staged": "118c8c49345c7c4deb2bf131ff1e2ce4",
+    "eh_datacenter": "4dfb41f3d026f7658f04230ede14df41",
+    "eh_datacenter_staged": "6c66d783d4b1c0ee2e4cd97dae72ea5d",
 }
 
 
