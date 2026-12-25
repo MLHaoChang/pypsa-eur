@@ -44,6 +44,14 @@ def owner_assets_flags(project):
     ).flags
 
 
+def refused(results):
+    return {
+        k
+        for k, v in results.items()
+        if isinstance(v, dict) and v.get("error") == NOT_CALCULATED
+    }
+
+
 @pytest.mark.parametrize("position", ["closed", "open"])
 def test_a_campus_with_switches_runs_and_says_what_is_not_calculated(hub, position):
     ce.save_campus(hub, with_a_coupler(hub, position))
@@ -51,10 +59,11 @@ def test_a_campus_with_switches_runs_and_says_what_is_not_calculated(hub, positi
     assert out["transformers"] and out["short_circuit"] and out["selection"]
     assert out["not_calculated"] == (
         "This campus has switches. Not calculated yet: harmonics, voltage stability, voltage control, voltage dips "
-        "and restart, sub-synchronous screens, planning criteria, grid strength, purchases, equipment schedule, "
-        "PSS/E and PowerFactory files."
+        "and restart, sub-synchronous screens, planning criteria, grid strength, other load power factors, "
+        "purchases, equipment schedule, PSS/E and PowerFactory files."
     )
-    assert all(out[part]["error"] == NOT_CALCULATED for part in ce.CLOSED_PARTS)
+    # the sentence and the reset of an earlier run read CLOSED_PARTS: no part may refuse without being in it
+    assert refused(out) == set(ce.CLOSED_PARTS)
     assert (
         out["investment"] is None
         and out["cost"] is None
@@ -101,6 +110,7 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
     assert (
         before["harmonic_scan"].get("error") is None
         and before["investment"] is not None
+        and before["load_pf"]["rows"]
     )
     assert before["not_calculated"] is None and before["purchases"] is None
     assert campus_run_of(hub).needs[1] == "campus_run"
@@ -148,6 +158,8 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
         after["harmonic_scan"] == {"error": NOT_CALCULATED}
         and after["investment"] is None
     )
+    # the parts a run with switches refuses are the ones of the earlier run that were not shown
+    assert refused(state["results"]) == refused(after)
     assert campus_run_of(hub).needs[1] == "campus_closed"
     # and back again
     ce.save_campus(hub, plain)

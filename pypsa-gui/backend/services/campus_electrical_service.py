@@ -1326,7 +1326,8 @@ PURCHASES_ERROR = "purchases_error.json"
 CLOSED_PARTS = {"harmonic_scan": "harmonics", "harmonic_filter": "harmonics", "harmonic_emission": "harmonics",
                 "voltage_stability": "voltage stability", "voltage_control": "voltage control",
                 "dips_restart": "voltage dips and restart", "ssti_screens": "sub-synchronous screens",
-                "planning": "planning criteria", "strength": "grid strength", "purchases": "purchases"}
+                "planning": "planning criteria", "strength": "grid strength", "load_pf": "other load power factors",
+                "purchases": "purchases"}
 #: What refuses such a campus outside the results.
 CLOSED_BESIDE = ("equipment schedule", "PSS/E and PowerFactory files")
 
