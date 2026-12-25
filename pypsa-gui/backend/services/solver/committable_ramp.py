@@ -137,14 +137,15 @@ def _modules(g: pd.DataFrame) -> pd.Series:
 
 
 def units(n, comp: str = "Generator") -> pd.Index:
-    """The committable units of ``comp`` with a ramp limit set, but those sized without modules: the ones this
-    module covers."""
+    """The committable units of ``comp`` with a ramp limit set, but those sized without modules and those never
+    in service, which the model leaves out: the ones this module covers."""
     c = n.c[comp]
     g = c.static
     if g.empty or "committable" not in g.columns:
         return pd.Index([], name="name")
     limited = _has(c, _UP_LIMITS) | _has(c, _DOWN_LIMITS)
-    return g.index[_flag(g["committable"]) & ~_sized(g) & limited]
+    idle = g.index.isin(c.inactive_assets)
+    return g.index[_flag(g["committable"]) & ~_sized(g) & limited & ~idle]
 
 
 def _own_values(c, attr, names) -> pd.DataFrame:

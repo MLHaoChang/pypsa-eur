@@ -147,6 +147,7 @@ from services.solver import battery_wear as _battery_wear
 from services.solver import co2_cap as _co2_cap
 from services.solver import open_branches as _open_branches
 from services.solver import process_uc as _process_uc
+from services.solver import inactive_parts as _inactive_parts
 from services.solver import ramp_limits as _ramp_limits
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
 # the LP-terms wrapper, re-exported with the rest of the solver seams.
@@ -1625,6 +1626,8 @@ def run_simulation(
                                 rounding=_built_rings.rounding(network, config, merged_solver_options))
                             # Here, where an island's gensets are still marked as switched on and off.
                             status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
+                        if status in ("ok", "optimal"):
+                            _inactive_parts.zero_inactive_results(network)  # before anything below reads them
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
                         # Same post-solve diagnostics the myopic path emits,
                         # so full-horizon LPs are equally inspectable. Passes
@@ -1639,6 +1642,8 @@ def run_simulation(
                                 phase(f"Post-solve diagnostic failed: {exc}")
                     if use_myopic or use_rolling:
                         status, condition = _ramp_limits.broken_is_a_failure(network, status, condition, phase)
+                    if status in ("ok", "optimal"):
+                        _inactive_parts.zero_inactive_results(network)
                     # The mandatory binary operational check after a
                     # linearised (or year-base plain) plan with committable process units (design
                     # §2.3). On copies, before the restore so the solve-time
