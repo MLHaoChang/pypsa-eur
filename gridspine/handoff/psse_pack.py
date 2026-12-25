@@ -61,13 +61,18 @@ from gridspine.handoff.dyr_writer import (
 from gridspine.handoff.psse_system_cases import (
     ASSUMED,
     CONL_SPLIT,
+    GRID_CORNERS,
+    ISLANDED,
     QUANTITIES,
     SYSTEM_EVENT_CALLS,
-    SystemCase,
+    DispatchPoint,
+    case_grids,
     case_outputs,
+    check_caps,
     check_cases,
     dispatch_ids,
     not_held,
+    whole_gensets,
     write_system_scripts,
 )
 from gridspine.handoff.psspy_scripts import PENDING as PSSPY_NOTE
@@ -141,6 +146,8 @@ NO_DYNAMICS = (
 )
 #: the manifest's ``system_cases`` and ``dispatch_points``, repeated as a hashed file
 SYSTEM_JSON = "system_cases.json"
+#: the pack's .dyr as the system scripts read it
+SYSTEM_DYR = "dispatch_points.dyr"
 MANIFEST = "manifest.json"
 RESULTS_NOTE = (
     f"Each run_<case>.py writes <case>.out, <case>.csv and <case>.status.txt under "
@@ -394,6 +401,69 @@ def _shared_records(net) -> dict:
     }
 
 
+def _check_source(c, point) -> None:
+    """Refuse a playback whose series is not of its dispatch point's hour and solve."""
+    for name, what in (
+        ("period", "period"),
+        ("hour", "hour"),
+        ("network_sha256", "solve (network_sha256)"),
+    ):
+        mine, own = getattr(c.source, name), getattr(point, name)
+        if mine != own:
+            raise ContractError(
+                f"system case {c.case_id}: source.{name}: the series is of {what} {mine}, "
+                f"and dispatch point {c.dispatch_point} of {own}"
+            )
+
+
+def _check_corners(cases, dispatch_points) -> None:
+    """
+    Refuse an event that runs at one grid corner without saying why the other is
+    not run, and one that says so beside a case at that corner. An islanding that
+    leaves no load and no machine on the grid runs at the minimum corner only, and
+    :data:`ISLANDED` is the reason.
+    """
+    events = {}
+    for c in cases:
+        if _off_the_grid(c, dispatch_points[c.dispatch_point].campus.net):
+            for field, ok in (
+                ("grid_corner", c.grid_corner == "minimum"),
+                ("other_corner_not_run", not c.other_corner_not_run),
+            ):
+                if not ok:
+                    raise ContractError(
+                        f"system case {c.case_id}: {field}: an islanding runs at the "
+                        f"minimum corner only: {ISLANDED}"
+                    )
+            continue
+        event = (c.kind, c.dispatch_point, c.target, *c.params.items())
+        event += (c.clear_branch, c.playback, c.t_event_s, c.t_end_s)
+        events.setdefault(event, []).append(c)
+    for same in events.values():
+        both = {c.grid_corner for c in same} == set(GRID_CORNERS)
+        for c in same:
+            if both and c.other_corner_not_run:
+                raise ContractError(
+                    f"system case {c.case_id}: other_corner_not_run: a case at the "
+                    f"{_other(c)} corner is in this pack"
+                )
+            if not both and not c.other_corner_not_run:
+                raise ContractError(
+                    f"system case {c.case_id}: other_corner_not_run: no case runs this "
+                    f"event at the {_other(c)} corner; say why"
+                )
+
+
+def _other(c) -> str:
+    return next(corner for corner in GRID_CORNERS if corner != c.grid_corner)
+
+
+def _not_run(c, net) -> dict | None:
+    """The grid corner ``c``'s event is not run at, with the reason; None when a case runs there."""
+    why = ISLANDED if _off_the_grid(c, net) else c.other_corner_not_run
+    return {"grid_corner": _other(c), "not_run": why} if why else None
+
+
 def check_system_request(
     campus,
     case,
@@ -426,13 +496,16 @@ def check_system_request(
         return (), {}
     if not isinstance(dispatch_points, Mapping):
         raise ContractError(
-            "psse pack: dispatch_points must map each dispatch point to its hour "
-            f"campus, got {type(dispatch_points).__name__}"
+            "psse pack: dispatch_points must map each dispatch point to its "
+            f"DispatchPoint, got {type(dispatch_points).__name__}"
         )
-    cases = tuple(system_cases)
+    cases = check_caps(system_cases, dispatch_points, "psse pack")
+    for label, point in dispatch_points.items():
+        if not isinstance(point, DispatchPoint):
+            raise ContractError(
+                f"dispatch point {label}: {type(point).__name__} is not a DispatchPoint"
+            )
     for c in cases:
-        if not isinstance(c, SystemCase):
-            raise ContractError(f"{c!r} is not a SystemCase")
         if c.dispatch_point not in dispatch_points:
             raise ContractError(
                 f"system case {c.case_id}: dispatch_point: {c.dispatch_point!r} is not "
@@ -443,13 +516,15 @@ def check_system_request(
                 f"system case {c.case_id}: raw: {c.raw!r} is not "
                 f"{_dispatch_raw(c.dispatch_point)!r}, its dispatch point's RAW"
             )
+        if c.source is not None:
+            _check_source(c, dispatch_points[c.dispatch_point])
     unused = sorted(set(dispatch_points) - {c.dispatch_point for c in cases}, key=str)
     if unused:
         raise ContractError(
             f"psse pack: no system case uses dispatch point(s) {unused}"
         )
     own, ids, xdpp = _shared_records(campus.net), {}, source_reactances(sync_lines)
-    for label, point in dispatch_points.items():
+    for label, point in ((k, p.campus) for k, p in dispatch_points.items()):
         ids[_dispatch_raw(label)] = dispatch_ids(point, label)
         for what, records in _shared_records(point.net).items():
             differ = sorted(records ^ own[what], key=str)
@@ -461,7 +536,8 @@ def check_system_request(
         _write_dispatch_raw(
             point, label, os.devnull, case, xdpp
         )  # its own refusals, now
-    cases = check_cases(cases, dyr=f"{case}.dyr", ids=ids)
+    cases = check_cases(cases, dyr=SYSTEM_DYR, ids=ids)
+    _check_corners(cases, dispatch_points)
     records = machine_records(campus.net)
     following = set(_following(campus, records))
     recorded = _dyr_heads(sync_lines) | {
@@ -499,42 +575,82 @@ def _write_system(out, cases, dispatch_points, ids, dyr, title, xdpp) -> tuple:
     points = {}
     for label, point in dispatch_points.items():
         raw = _dispatch_raw(label)
-        _write_dispatch_raw(point, label, out / raw, title, xdpp)
+        _write_dispatch_raw(point.campus, label, out / raw, title, xdpp)
         points[label] = {
             "raw": raw,
             "sha256": file_sha256((out / raw).read_bytes()),
-            "not_held": not_held(point, xdpp),
+            "period": point.period,
+            "hour": point.hour,
+            "network_sha256": point.network_sha256,
+            "gensets": [dataclasses.asdict(g) for g in point.gensets],
+            "not_held": not_held(point.campus, xdpp) + whole_gensets(point),
         }
-    written = write_system_scripts(cases, out, dyr=dyr, ids=ids)
+    # the pack's .dyr under a fixed name: its own holds the campus's, which stays out of a script
+    (out / SYSTEM_DYR).write_bytes((out / dyr).read_bytes())
+    written = write_system_scripts(cases, out, dyr=SYSTEM_DYR, ids=ids)
     rows = {
         c.case_id: _case_row(
-            c, out, points[c.dispatch_point], dispatch_points[c.dispatch_point], ids
+            c,
+            out,
+            points[c.dispatch_point],
+            dispatch_points[c.dispatch_point].campus,
+            ids,
         )
         for c in cases
     }
-    new = [*ids, *(f for names in written.values() for f in names), SYSTEM_JSON]
+    new = [*ids, *(f for names in written.values() for f in names)]
+    new += [SYSTEM_DYR, SYSTEM_JSON]
     return new, {"dispatch_points": points, "system_cases": rows}
 
 
-def _still_supplied(net, opened) -> bool:
+def _off_the_grid(c, net) -> bool:
+    """Whether ``c`` opens a branch and leaves no load and no machine of ``net`` on the grid."""
+    if c.kind != "islanding":
+        return False
+    cut, held, _path = _opened(net, c.target)
+    return bool(cut) and not held
+
+
+def _opened(net, opened) -> tuple:
     """
-    Whether the grid still reaches every in-service bus with the RAW branch
-    ``opened`` open, so that opening it forms no island.
+    What the RAW branch ``opened`` leaves behind when it opens: the in-service
+    buses the grid no longer reaches; the buses it still reaches that hold an
+    in-service load or a machine other than the grid's own; and the branches of
+    a shortest other path between its two ends, empty when there is none.
     """
     raw = raw_elements(net)
     live = {b for b, (on, _kv) in raw.buses.items() if on}
     links = [
-        {i, j}
+        (i, j, ckt)
         for (i, j, ckt), on in raw.branches.items()
-        if on and (i, j, ckt) != opened and (j, i, ckt) != opened
+        if on and {i, j} <= live and (i, j, ckt) != opened and (j, i, ckt) != opened
     ]
-    reached = {b for (b, _), m in raw.machines.items() if m.kind == "swing" and m.on}
-    grown = True
-    while grown:
-        more = {b for link in links if link & reached for b in link & live} - reached
-        reached |= more
-        grown = bool(more)
-    return live <= reached
+
+    def paths(starts):
+        found, wave = {b: [] for b in starts}, list(starts)
+        for b in wave:
+            for link in links:
+                if b in link[:2]:
+                    (far,) = {*link[:2]} - {b}
+                    if far not in found:
+                        found[far] = [*found[b], link]
+                        wave.append(far)
+        return found
+
+    grid = {b for (b, _), m in raw.machines.items() if m.kind == "swing" and m.on}
+    reached = set(paths(grid & live))
+    holds = {b for (b, _), (on, _pl) in raw.loads.items() if on}
+    holds |= {b for (b, _), m in raw.machines.items() if m.on and m.kind != "swing"}
+    path = paths([opened[0]]).get(opened[1], [])
+    return sorted(live - reached), sorted(holds & reached), path
+
+
+#: Said of an opening that cuts no bus off; ``_event_name`` reads it.
+_NO_ISLAND = "forms no island"
+
+
+def _buses(nums) -> str:
+    return f"bus{'es' if len(nums) > 1 else ''} {', '.join(map(str, nums))}"
 
 
 def _case_notes(c, campus, ids) -> list:
@@ -542,11 +658,18 @@ def _case_notes(c, campus, ids) -> list:
     from gridspine.handoff.campus_bundle import steam_partner  # noqa: PLC0415 (cycle)
 
     notes = []
-    if c.kind == "islanding" and _still_supplied(campus.net, c.target):
-        notes.append(
-            f"opening branch {c.target} forms no island: another path still connects "
-            "every bus to the grid"
-        )
+    if c.kind == "islanding":
+        cut, held, path = _opened(campus.net, c.target)
+        other = f"branch {', '.join(map(str, path))}" if path else "another grid source"
+        if not cut:
+            notes.append(
+                f"opening {c.target} {_NO_ISLAND}; the site stays connected through {other}"
+            )
+        elif held:
+            notes.append(
+                f"opening {c.target} cuts off {_buses(cut)}; {_buses(held)} "
+                f"stay{'s' if len(held) == 1 else ''} connected to the grid"
+            )
     if c.kind == "unit_trip":
         machines = raw_elements(campus.net).machines
         name = machines[c.target].name
@@ -584,8 +707,11 @@ def _case_row(c, out, point, campus, ids) -> dict:
             for ch in c.channels
         ],
         "outputs": case_outputs(c),
+        "grid_corner": c.grid_corner,
+        "other_corner": _not_run(c, campus.net),
         "grid": [
-            dataclasses.asdict(g) | {"z1_pu": list(g.z1_pu)} for g in ids[c.raw].grids
+            dataclasses.asdict(g) | {"z1_pu": list(g.z1_pu)}
+            for g in case_grids(c, ids[c.raw])
         ],
         "playback": None,
         "assumed": [
@@ -599,6 +725,9 @@ def _case_row(c, out, point, campus, ids) -> dict:
             "file": c.playback_file,
             "sha256": file_sha256((out / c.playback_file).read_bytes()),
             "samples": len(c.playback),
+            # a step of its own: the dispatch point's load to the first sample
+            "first_step_mw": c.playback[0][1],
+            "source": dataclasses.asdict(c.source),
         }
     if c.kind in _LOAD_NOTES:
         row["load_change"] = _LOAD_NOTES[c.kind]
@@ -644,7 +773,7 @@ def write_psse_pack(
     other than the campus's declared one.
 
     ``system_cases`` (``psse_system_cases.SystemCase``, DC 47) come with
-    ``dispatch_points``, ``{label: hour campus}``: each label's network is
+    ``dispatch_points``, ``{label: DispatchPoint}``: each label's network is
     written to ``dp_<label>.raw``, the RAW its cases run on, with the pack's
     ``.dyr``. The manifest's ``system_cases`` and ``dispatch_points`` are
     present only then, and ``system_cases.json`` repeats them. The dispatch
@@ -837,7 +966,7 @@ def write_psse_pack(
         )
         files += new
         for label, point in dispatch_points.items():
-            notes = unequal_dispatch(point.net, plants)
+            notes = unequal_dispatch(point.campus.net, plants)
             if notes:
                 system["dispatch_points"][label]["plant_assumed"] = notes
         (out / SYSTEM_JSON).write_text(
@@ -921,6 +1050,13 @@ def _cell(v) -> str:
     return str(v).replace("|", "\\|")
 
 
+def _event_name(row) -> str:
+    """A case row's kind for a reader; an opening that forms no island is none."""
+    if row["kind"] == "islanding" and any(_NO_ISLAND in n for n in row["notes"]):
+        return "branch opening"
+    return row["kind"]
+
+
 def _system_readme(m) -> list:
     """The README's system-case sections; nothing without system cases."""
     if "system_cases" not in m:
@@ -930,11 +1066,11 @@ def _system_readme(m) -> list:
     lines = [
         "## System-event cases",
         "",
-        f"Each case runs on its own dispatch point's RAW with the pack's .dyr. Its script "
+        f"Each case runs on its own dispatch point's RAW with `{SYSTEM_DYR}`, the pack's .dyr under a fixed name. Its script "
         f"writes under `{RESULTS_DIR}/`; no check of the test battery judges these results.",
         "",
-        "| Case | Kind | RAW | Target | Parameters | Channels | Assumed inputs |",
-        "|---|---|---|---|---|---|---|",
+        "| Case | Kind | RAW | Grid corner | Target | Parameters | Channels | Assumed inputs |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for cid, c in cases.items():
         params = [f"{k} = {v:g}" for k, v in c["params"].items()]
@@ -945,16 +1081,27 @@ def _system_readme(m) -> list:
             params.append(
                 f"{p['samples']} samples from `{p['file']}` (SHA-256 {p['sha256']})"
             )
+            src = p["source"]
+            params.append(
+                f"load {src['load']}, period {src['period']} hour {src['hour']}, "
+                f"{src['length_s']:g} s from {src['start_s']:g} s of the {src['kind']} "
+                f"{src['digest']}; first sample {p['first_step_mw']:+g} MW"
+            )
         cells = [
             f"`run_{cid}.py`",
-            c["kind"],
+            _event_name(c),
             f"`{c['raw']}`",
+            c["grid_corner"],
             tuple(c["target"]) if len(c["target"]) > 1 else c["target"][0],
             "; ".join(params) or "none",
             ", ".join(f"{ch['name']} [{ch['unit']}]" for ch in c["channels"]),
             f"{len(c['assumed'])}, listed below" if c["assumed"] else "none",
         ]
         lines.append("| " + " | ".join(_cell(v) for v in cells) + " |")
+        if c["other_corner"]:
+            o = c["other_corner"]
+            blank = ["not run", *cells[1:3], o["grid_corner"], cells[4], o["not_run"]]
+            lines.append("| " + " | ".join(_cell(v) for v in blank) + " | | |")
     lines += [
         "",
         f"Every pu channel: {_BASE_UNVERIFIED}.",
@@ -969,16 +1116,22 @@ def _system_readme(m) -> list:
         "",
         "### Grid",
         "",
-        "The system cases run at the dispatch point's minimum short-circuit power Sk'' only: "
-        f"each script replaces the RAW's own grid impedance ({ZX_PU:g} pu) with the one below, "
-        "so behaviour that is worse on a strong grid (the stability of grid-forming "
-        "converters, fault current) is not covered.",
+        "Each case runs at the grid corner its row names, and each event at both corners "
+        "unless the table says why one is not run. An islanding that leaves no load and no "
+        "machine on the grid runs at the minimum corner only. The corner is the dispatch point's own "
+        "minimum or maximum short-circuit power Sk'', with the R/X and the voltage factor c of "
+        "that corner; "
+        f"each script replaces the RAW's own grid impedance ({ZX_PU:g} pu) with the one below. "
+        "Voltage and angle changes are usually worse on a weak grid; fault current and the "
+        "stability of grid-forming converters can be worse on a strong one.",
         "",
         *(
-            f"- `{raw}`, bus {g['bus']}, id '{g['mid']}': Sk'' {g['sk_mva']:g} MVA, R/X "
+            f"- `{raw}`, {corner} corner, bus {g['bus']}, id '{g['mid']}': Sk'' {g['sk_mva']:g} MVA, R/X "
             f"{g['r_over_x']:g}, c {g['c']:g}: Z1 = {g['z1_pu'][0]:.6g} + "
             f"j{g['z1_pu'][1]:.6g} pu on {g['mbase_mva']:g} MVA"
-            for raw, grid in {c["raw"]: c["grid"] for c in cases.values()}.items()
+            for (raw, corner), grid in {
+                (c["raw"], c["grid_corner"]): c["grid"] for c in cases.values()
+            }.items()
             for g in grid
         ),
         "",
@@ -992,8 +1145,9 @@ def _system_readme(m) -> list:
     if any(c["playback"] for c in cases.values()):
         lines += [
             "A playback is a zero-order hold: PL is set to each sample and held to the next; "
-            "the last sample holds to the end of the run. Samples are MW relative to the "
-            "dispatch point's load.",
+            "the last sample holds to the end of the run. Each sample is the series' MW minus "
+            "the target load's MW at the dispatch point, so the first sample is a step of its "
+            "own; the table gives it. The series is of the dispatch point's own hour and solve.",
             "",
         ]
     lines += [

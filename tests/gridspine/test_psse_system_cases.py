@@ -13,18 +13,25 @@ import pytest
 from gridspine.handoff import psse_system_cases as sc
 from gridspine.handoff.psse_system_cases import (
     MAX_PLAYBACK_SAMPLES,
+    MAX_REASON,
     MIN_PLAYBACK_DT_S,
     PLAYBACK_HEADER,
     QUANTITIES,
     SYSTEM_CHANNEL_CALLS,
     SYSTEM_EVENT_CALLS,
     SYSTEM_KIND_PARAMS,
+    DispatchPoint,
+    Genset,
+    GridMachine,
+    PlaybackSource,
     RawIds,
     SysChannel,
     SystemCase,
+    case_grids,
     check_targets,
     grid_source,
     playback_csv,
+    whole_gensets,
     write_system_scripts,
 )
 from gridspine.handoff.psspy_scripts import check_script
@@ -40,7 +47,19 @@ BP = SysChannel("bess_p_pu", 301, "B1")
 BQ = SysChannel("bess_q_pu", 301, "B1")
 FB = SysChannel("fdev_pu", 201)
 ALL = (ANG, SPD, PEL, PMC, EFD, BP, BQ, FB)
-GRID = grid_source("t", 1, "G", 250.0, 33.0, 500.0, 0.3)
+
+
+def grid_machine(bus=1, mid="G", kv=33.0, **data):
+    data = {
+        "s_sc_min_mva": 500.0,
+        "rx_min": 0.3,
+        "s_sc_max_mva": 1000.0,
+        "rx_max": 0.1,
+    } | data
+    return GridMachine("dp x", bus, mid, 250.0, kv, data)
+
+
+GRID = grid_machine()
 IDS = RawIds(
     buses=frozenset({1, 101, 201, 301}),
     machines=frozenset({(101, "1")}),
@@ -51,8 +70,12 @@ IDS = RawIds(
     bus_kv={1: 110.0, 101: 11.0, 201: 33.0, 301: 33.0},
     load_mw={(201, "1"): 10.0},
     grids=(GRID,),
+    load_units={(201, "1"): "DC"},
 )
 SERIES = ((0.0, 1.5), (0.02, 2.0), (0.04, -1.0))
+SOURCE = PlaybackSource(
+    "hires_window", "12" * 32, "34" * 32, 2030, 18, 0.0, 3600.0, "DC", 10.0
+)
 
 
 def case(kind="unit_trip", /, **kw):
@@ -60,7 +83,7 @@ def case(kind="unit_trip", /, **kw):
         "unit_trip": dict(target=(101, "1")),
         "bess_trip": dict(target=(301, "B1")),
         "load_step": dict(target=(201, "1"), params={"step_mw": -2.5}),
-        "load_playback": dict(target=(201, "1"), playback=SERIES),
+        "load_playback": dict(target=(201, "1"), playback=SERIES, source=SOURCE),
         "islanding": dict(target=(1, 201, "1")),
         "bus_fault": dict(
             target=(201,),
@@ -77,6 +100,7 @@ def case(kind="unit_trip", /, **kw):
         t_event_s=1.0,
         t_end_s=5.0,
         channels=ALL,
+        grid_corner="minimum",
     )
     args.update(base)
     args.update(kw)
@@ -860,45 +884,151 @@ def test_the_script_spacing_guard_keeps_its_tolerance(
     assert [e[1] for e in sets] == [1.0 + t for t, _ in series]
 
 
+def _source(**kw):
+    return dataclasses.replace(SOURCE, **kw)
+
+
+@pytest.mark.parametrize(
+    ("kw", "why"),
+    [
+        ({"hour": 18.0}, "hour: 18.0 is not a whole number"),
+        ({"period": "2030"}, "period: '2030' is not a whole number"),
+        ({"start_s": -1.0}, "start_s: .*is not a finite number of 0 or more"),
+        ({"dispatch_load_mw": -0.1}, "dispatch_load_mw: .*0 or more"),
+        ({"length_s": 0.0}, "length_s: .*is not above 0"),
+        ({"start_s": 1.0}, "length_s: .*runs past the end of the hour"),
+        ({"load": 5}, "load: .*is not a load's unit id"),
+        ({"load": ""}, "load: .*is not a load's unit id"),
+    ],
+)
+def test_a_playback_source_refuses_what_no_hour_holds(kw, why):
+    with pytest.raises(ContractError, match=why):
+        _source(**kw)
+
+
+def test_the_last_sample_lies_inside_the_sources_window():
+    """A zero-order hold: a window of L s has its last sample before L."""
+    case("load_playback", source=_source(length_s=0.05))
+    with pytest.raises(ContractError, match="last sample at 0.04 s is past the source"):
+        case("load_playback", source=_source(length_s=0.03))
+
+
+def test_a_reason_may_fill_its_line_and_no_more():
+    assert case(other_corner_not_run="x" * MAX_REASON)
+    with pytest.raises(ContractError, match="other_corner_not_run: .*at most 200"):
+        case(other_corner_not_run="x" * (MAX_REASON + 1))
+
+
+def test_only_a_running_genset_of_several_units_is_named_as_one_machine():
+    gensets = (
+        Genset("MANY", 4.0, 2, 3, 2.0),
+        Genset("ONE", 2.0, 1, 1, 2.0),
+        Genset("OFF", 0.0, 0, 3, 2.0),
+    )
+    point = DispatchPoint(2030, 18, "12" * 32, None, gensets)
+    assert [r["element"] for r in whole_gensets(point)] == ["MANY"]
+
+
 # --- the grid's source impedance (GK A (69) R1-R6) -----------------------------------------
 
 
-def test_the_grid_source_is_the_minimum_short_circuit_case_by_hand():
-    # |Z1| = 1.1 * 250 MVA / 500 MVA = 0.55 pu on MBASE; X = 0.55 / sqrt(1 + 0.3^2)
-    assert GRID.z1_pu == pytest.approx((0.15804133706148, 0.52680445687163), rel=1e-12)
-    assert (GRID.bus, GRID.mid, GRID.mbase_mva) == (1, "G", 250.0)
-    assert (GRID.sk_mva, GRID.r_over_x, GRID.c) == (500.0, 0.3, 1.1)
+# |Z1| = c * 250 MVA / Sk'' on MBASE, X = |Z1| / sqrt(1 + (R/X)^2), by hand
+MINIMUM = (0.15804133706148, 0.52680445687163)  # c 1.1, 500 MVA, R/X 0.3
+MAXIMUM = (0.02487592975525, 0.24875929755249)  # c 1.0, 1000 MVA, R/X 0.1
+
+
+@pytest.mark.parametrize(
+    ("corner", "kv", "want", "row"),
+    [
+        ("minimum", 33.0, MINIMUM, (500.0, 0.3, 1.1)),
+        ("maximum", 33.0, MAXIMUM, (1000.0, 0.1, 1.0)),
+        # c_min is 0.95 at low voltage
+        ("maximum", 0.4, (0.02363213326749, 0.23632133267487), (1000.0, 0.1, 0.95)),
+    ],
+)
+def test_the_grid_source_is_the_corners_own_case_by_hand(corner, kv, want, row):
+    g = grid_source(grid_machine(kv=kv), corner)
+    assert g.z1_pu == pytest.approx(want, rel=1e-12)
+    assert (g.bus, g.mid, g.mbase_mva) == (1, "G", 250.0)
+    assert (g.sk_mva, g.r_over_x, g.c) == row
 
 
 @pytest.mark.parametrize("bad", [None, float("nan"), float("inf"), 0.0, -1.0, "5"])
-@pytest.mark.parametrize("name", ["s_sc_min_mva", "rx_min"])
-def test_a_grid_source_without_its_data_is_refused(name, bad):
-    sk, rx = (bad, 0.3) if name == "s_sc_min_mva" else (500.0, bad)
-    with pytest.raises(ContractError, match=f"^dp x: {name} .* is not a finite number"):
-        grid_source("dp x", 1, "G", 100.0, 33.0, sk, rx)
+@pytest.mark.parametrize(
+    ("corner", "other", "name"),
+    [
+        ("minimum", "maximum", "s_sc_min_mva"),
+        ("minimum", "maximum", "rx_min"),
+        ("maximum", "minimum", "s_sc_max_mva"),
+        ("maximum", "minimum", "rx_max"),
+    ],
+)
+def test_a_corner_without_its_data_is_refused_and_the_other_is_not(
+    tmp_path, corner, other, name, bad
+):
+    ids = dataclasses.replace(IDS, grids=(GRID, grid_machine(201, "H", **{name: bad})))
+    why = f"^system case unit_trip: grid_corner {corner}: dp x: {name} .* is not a finite number"
+    with pytest.raises(ContractError, match=why):
+        written(tmp_path / "p", case(grid_corner=corner), ids={"dp_peak.raw": ids})
+    assert not (tmp_path / "p").exists()
+    assert len(case_grids(case(grid_corner=other), ids)) == 2
 
 
-def test_every_grid_machine_is_set_before_the_power_flow(tmp_path, monkeypatch):
-    second = grid_source("t", 201, "H", 250.0, 33.0, 800.0, 0.1)
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"s_sc_min_mva": 1e-310, "rx_min": 0.3},  # overflows: nan + j nan
+        {"s_sc_min_mva": 1e308, "rx_min": 1e160},  # underflows: X = 0
+    ],
+)
+def test_a_grid_strength_no_float_can_hold_is_refused(data):
+    with pytest.raises(ContractError, match="not two finite numbers > 0"):
+        grid_source(grid_machine(**data), "minimum")
+
+
+@pytest.mark.parametrize("bad", ["min", "Minimum", "", None, True, ["minimum"]])
+def test_an_unknown_grid_corner_is_refused(bad):
+    with pytest.raises(
+        ContractError, match="^system case unit_trip: grid_corner: unknown"
+    ):
+        case(grid_corner=bad)
+
+
+def test_a_case_must_name_its_grid_corner():
+    (f,) = [f for f in dataclasses.fields(SystemCase) if f.name == "grid_corner"]
+    assert f.default is f.default_factory is dataclasses.MISSING
+
+
+@pytest.mark.parametrize(
+    ("corner", "first"), [("minimum", MINIMUM), ("maximum", MAXIMUM)]
+)
+def test_every_grid_machine_is_set_before_the_power_flow(
+    tmp_path, monkeypatch, corner, first
+):
+    second = grid_machine(201, "H", s_sc_min_mva=800.0, s_sc_max_mva=900.0)
     ids = dataclasses.replace(IDS, grids=(GRID, second))
-    written(tmp_path, case(), ids={"dp_peak.raw": ids})
+    written(tmp_path, case(grid_corner=corner), ids={"dp_peak.raw": ids})
     log = run_script(tmp_path, "unit_trip", monkeypatch).log
     names = [e[0] for e in log]
     assert names[2:7] == [*["macdat", "machine_chng_2"] * 2, "fnsl"]
     default_i, default_f = -1, -9.9e9
-    assert [e[2:] for e in log if e[0] == "machine_chng_2"] == [
+    sets = [e[2:] for e in log if e[0] == "machine_chng_2"]
+    assert sets == [
         (
             g.bus,
             g.mid,
             [default_i] * 6,
             [default_f] * 7 + list(g.z1_pu) + [default_f] * 8,
         )
-        for g in (GRID, second)
+        for g in (grid_source(GRID, corner), grid_source(second, corner))
     ]
+    assert sets[0][3][7:9] == pytest.approx(first, rel=1e-12)
     assert [e[2:] for e in log if e[0] == "macdat"] == [
         (1, "G", "MBASE"),
         (201, "H", "MBASE"),
     ]
+    text = (tmp_path / "run_unit_trip.py").read_text()
+    assert f"at the {corner} grid corner" in text
 
 
 @pytest.mark.parametrize("macdat", [(1, 250.0), (0, 250.1), (0, 100.0)])
@@ -1063,8 +1193,10 @@ def test_a_load_change_never_takes_the_load_below_zero():
     deep = ((0.0, 1.0), (0.1, -10.5), (0.2, 2.0))
     with pytest.raises(ContractError, match="load_playback: playback: -10.5 MW on"):
         check_targets(case("load_playback", playback=deep), IDS)
+    of = dataclasses.replace(SOURCE, dispatch_load_mw=10.5)
     check_targets(
-        case("load_playback", playback=deep), _ids(load_mw={(201, "1"): 10.5})
+        case("load_playback", playback=deep, source=of),
+        _ids(load_mw={(201, "1"): 10.5}),
     )
 
 
