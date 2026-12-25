@@ -34,8 +34,10 @@ function renderIt(draft: Partial<SolverConfig> = {}) {
 beforeEach(() => {
   useUIStore.setState({ currentProject: 'p', uiMode: 'expert' })
   net.getGenerators.mockResolvedValue([{ name: 'GT 3' }])
-  net.getStorageUnits.mockResolvedValue([{ name: 'BESS A' }])
-  scuc.links.mockResolvedValue([{ kind: 'Unit', name: 'Fuel cell' }, { kind: 'Grid link', name: 'Import' }])
+  net.getStorageUnits.mockResolvedValue([{ name: 'BESS A' }, { name: 'Pumped' }])
+  scuc.links.mockResolvedValue({
+    links: [{ kind: 'Unit', name: 'Fuel cell' }, { kind: 'Grid link', name: 'Import' }], storage: ['Pumped'],
+  })
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
@@ -59,6 +61,7 @@ describe('Cover the loss of a unit settings', () => {
     expect(box.textContent).toContain('Battery BESS A')
     expect(box.textContent).toContain('Grid link Import')
     expect(box.textContent).toContain('Unit Fuel cell')
+    expect(box.textContent).toContain('Storage Pumped')
     expect(screen.getByTestId('solver-scuc-none-picked').textContent).toBe(NONE_PICKED)
     expect(screen.queryByTestId('solver-scuc-some-picked')).toBeNull()
     fireEvent.click(screen.getByText('BESS A').closest('label')!.querySelector('input')!)
@@ -95,7 +98,7 @@ describe('Cover the loss of a unit settings', () => {
     await screen.findByText('GT 1')
     expect(screen.queryByText('GT 9')).toBeNull()
     const more = screen.getByTestId('solver-scuc-more')
-    expect(more.textContent).toBe('▸ (5 more) Show all')
+    expect(more.textContent).toBe('▸ (6 more) Show all')
     fireEvent.click(more)
     expect(screen.getByText('Import')).toBeTruthy()
     expect(more.textContent).toBe('▾ Show fewer')

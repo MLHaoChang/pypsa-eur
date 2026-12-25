@@ -37,8 +37,9 @@ export const scucApi = {
   get: () =>
     client.get<ScucPayload>('/results/scuc', { skipErrorToast: true })
       .then(r => r.data),
-  /** The Links whose loss can be picked: grid imports, and units or batteries built as a Link. */
+  /** `links`: the Links whose loss can be picked: grid imports, and units or batteries built as a Link.
+   *  `storage`: the names of the storage units that are no battery. */
   links: () =>
-    client.get<{ links: { kind: 'Unit' | 'Battery' | 'Grid link'; name: string }[] }>('/results/scuc/links', { skipErrorToast: true })
-      .then(r => r.data.links),
+    client.get<{ links: { kind: 'Unit' | 'Battery' | 'Grid link'; name: string }[]; storage: string[] }>('/results/scuc/links')
+      .then(r => r.data),
 }

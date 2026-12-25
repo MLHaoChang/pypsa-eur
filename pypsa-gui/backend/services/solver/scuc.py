@@ -304,6 +304,12 @@ def _nouns(n, parts) -> list[str]:
     return [noun(comp, name) for comp, name in parts]
 
 
+def other_storage(n) -> list[str]:
+    """The StorageUnits that are no battery (pumped storage), which the picker calls Storage."""
+    batteries = _batteries(n, n.storage_units)
+    return sorted(set(map(str, n.storage_units.index)).difference(batteries))
+
+
 def pickable_links(n) -> list[dict[str, str]]:
     """The Links the picker of Losses to cover offers, each with its noun."""
     parts = [("Link", x) for x in [*supply_links(n), *_imports(_in_service(n, "Link"))]]

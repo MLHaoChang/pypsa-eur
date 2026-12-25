@@ -1244,6 +1244,7 @@ def test_the_picker_reads_the_links_of_the_project(client, install_network):
     answer = client.get("/api/results/scuc/links")
     assert answer.status_code == 200
     assert {"kind": "Unit", "name": "fuel cell"} in answer.json()["links"]
+    assert answer.json()["storage"] == ["pumped"]
 
 
 def test_an_efficiency_that_varies_by_the_hour_counts_as_supply():

@@ -35,7 +35,7 @@ export const OFF_REASON = `Turn on ${SCUC_WORDS.title} to set these.`
 export const RESPONSE_REFUSAL = `${SCUC_WORDS.response}: enter a number of minutes above 0.`
 
 /** One pickable loss: the same kind nouns as the Results card. */
-export interface LossOption { kind: 'Unit' | 'Battery' | 'Grid link'; name: string }
+export interface LossOption { kind: 'Unit' | 'Battery' | 'Storage' | 'Grid link'; name: string }
 
 /** The pickable losses, or null until all three lists have loaded (so no name reads "not in this network" early). */
 function useLossOptions(): LossOption[] | null {
@@ -47,8 +47,8 @@ function useLossOptions(): LossOption[] | null {
   if (!gens || !stores || !links) return null
   return [
     ...gens.map(g => ({ kind: 'Unit' as const, name: g.name })),
-    ...stores.map(s => ({ kind: 'Battery' as const, name: s.name })),
-    ...links,
+    ...stores.map(s => ({ kind: links.storage.includes(s.name) ? 'Storage' as const : 'Battery' as const, name: s.name })),
+    ...links.links,
   ]
 }
 

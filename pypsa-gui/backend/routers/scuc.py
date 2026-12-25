@@ -28,12 +28,16 @@ NO_RUN = (
 
 @router.get("/scuc/links")
 def get_scuc_links() -> dict:
-    """The Links whose loss Losses to cover can name: grid imports, and units or batteries built as a Link."""
+    """The Links whose loss Losses to cover can name: grid imports, and units or batteries built as a Link; and the
+    storage that is no battery."""
     from services.network_read import ctx_read
     from services.pypsa_service import PyPSAService
-    from services.solver.scuc import pickable_links
+    from services.solver.scuc import other_storage, pickable_links
 
-    return {"links": ctx_read(PyPSAService.get_active_context(), pickable_links)}
+    return ctx_read(
+        PyPSAService.get_active_context(),
+        lambda n: {"links": pickable_links(n), "storage": other_storage(n)},
+    )
 
 
 @router.get("/scuc")
