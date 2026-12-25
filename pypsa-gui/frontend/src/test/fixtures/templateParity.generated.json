@@ -1474,7 +1474,7 @@
      "dispatch": "uses"
     },
     "group": "general",
-    "guide": null,
+    "guide": "## What it means\n\nThis is how often a year the gas supply of the site fails, for all its machines on gas at once. It comes from your own record and counts only together with the hours without gas per failure. Left empty, the reliability runs use a good and a bad case for the country of the bus.\n\n## Example\n\nThe site lost its gas twice in ten years. The value is 0.2 per year.\n",
     "id": "bus.gas_supply_failures",
     "kind": "number",
     "legacy_group": "identity",
@@ -1508,7 +1508,7 @@
      "dispatch": "uses"
     },
     "group": "general",
-    "guide": null,
+    "guide": "## What it means\n\nThis is how long the site is without gas on average each time the supply fails. It comes from your own record and counts only together with the gas supply failures a year.\n\n## Example\n\nThe two failures took 6 and 10 hours. The value is 8 h.\n",
     "id": "bus.hours_without_gas_per_failure",
     "kind": "number",
     "legacy_group": "identity",
@@ -7227,7 +7227,7 @@
      "adequacy": "needs"
     },
     "group": "reliability",
-    "guide": null,
+    "guide": "## What it means\n\nThis is the length of the cable route from one end to the other. It counts only while the link has no failure data of its own and is set to a buried cable. A longer cable fails more often. Left empty, the good case assumes 1 km and the bad case 44 hours out of service a year.\n\n## Example\n\nA cable of 3 km is out of service about 6 hours a year in the good case and 16 hours in the bad one.\n",
     "id": "link.cable_length",
     "kind": "number",
     "legacy_group": "performance",
@@ -7265,7 +7265,7 @@
      "adequacy": "needs"
     },
     "group": "reliability",
-    "guide": null,
+    "guide": "## What it means\n\nThis says whether the cable runs in the same trench as another cable to the same loads, or ends on the same board. One fault can then stop both. The question is asked only for loads that must stay on and have several cables, and one answer counts for all of them. While it is shared or not known, a goal that is reached only because the cables fail independently is not decided.\n\n## Example\n\nTwo cables leave different boards and follow different streets. The answer is no.\n",
     "id": "link.shared_trench_or_board",
     "kind": "enum",
     "legacy_group": "performance",
@@ -11375,7 +11375,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "d00d86b6ef0434d3cef02c1c7abaf9864b6b2c82f92e1debc31214a9e10127e3"
+  "version": "089a5b28d467da227d41b720ba86bed102fea968bb76b0ffe4bafc7e4f749596"
  },
  "schemas": {
   "Bus": {
