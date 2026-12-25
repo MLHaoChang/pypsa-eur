@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { SolverConfig } from '../../api/types'
 import { useUIStore } from '../../store/uiStore'
 import MODEL_NAMES from '../../catalogue/modelNames.generated.json'
-import { NONE_PICKED, OFF_REASON, RESPONSE_REFUSAL, SCUC_WORDS, ScucSettings } from './ScucSettings'
+import { NONE_PICKED, OFF_REASON, RESPONSE_REFUSAL, SCUC_WORDS, SOME_PICKED, ScucSettings } from './ScucSettings'
 
 const net = vi.hoisted(() => ({ getGenerators: vi.fn(), getStorageUnits: vi.fn(), getLinks: vi.fn() }))
 vi.mock('../../api/network', async () => {
@@ -58,6 +58,7 @@ describe('Cover the loss of a unit settings', () => {
     expect(box.textContent).toContain('Grid link Import')
     expect(box.textContent).not.toContain('Heat pump')
     expect(screen.getByTestId('solver-scuc-none-picked').textContent).toBe(NONE_PICKED)
+    expect(screen.queryByTestId('solver-scuc-some-picked')).toBeNull()
     fireEvent.click(screen.getByText('BESS A').closest('label')!.querySelector('input')!)
     expect(patch).toHaveBeenCalledWith({ scuc_contingencies: ['BESS A'] })
   })
@@ -67,6 +68,8 @@ describe('Cover the loss of a unit settings', () => {
     expect(screen.queryByTestId('solver-scuc-gone')).toBeNull()  // not before the lists load
     await screen.findByText('BESS A')
     expect(screen.queryByTestId('solver-scuc-none-picked')).toBeNull()
+    expect(screen.getByTestId('solver-scuc-some-picked').textContent).toBe(SOME_PICKED)
+    expect(screen.getByTestId('solver-scuc').textContent).toContain('It can also take several times as long')
     expect(screen.getByTestId('solver-scuc-gone').textContent).toContain('Old unit')
     expect(screen.getByTestId('solver-scuc-gone').textContent).toContain('Not in this network: untick it to run.')
     expect(screen.getByTestId('solver-scuc').textContent).toContain('covers the loss of any one of the Losses to cover')

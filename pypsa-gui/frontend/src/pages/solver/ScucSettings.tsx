@@ -27,8 +27,9 @@ export const DEFAULT_RESPONSE_MIN = 10
 /** Pickable losses shown before "(N more) Show all" folds the rest. */
 export const SHOWN_AT_FIRST = 8
 /** The engine's automatic list (`scuc.auto_contingencies`): every on/off unit, battery and grid import. */
-export const NONE_PICKED = 
+export const NONE_PICKED =
   'None picked: every unit with on/off decisions, every battery and every grid import are covered, one at a time.'
+export const SOME_PICKED = 'Only the losses picked here are covered.'
 export const OFF_REASON = `Turn on ${SCUC_WORDS.title} to set these.`
 export const RESPONSE_REFUSAL = `${SCUC_WORDS.response}: enter a number of minutes above 0.`
 
@@ -87,6 +88,8 @@ export function ScucSettings({ draft, patch, onError }: {
       <p className="text-[10px] text-muted">
         Keep enough response online that the rest of the fleet covers the loss of any one of the Losses to
         cover within the response time. The run commits more units, so it costs more.
+        It can also take several times as long, most of all with many units of different sizes. Picking fewer
+        losses makes it faster.
       </p>
       <fieldset disabled={!on} className="flex flex-col gap-1 disabled:opacity-60" data-testid="solver-scuc-losses">
         <legend className="text-[10px] text-muted">{SCUC_WORDS.losses}</legend>
@@ -119,6 +122,9 @@ export function ScucSettings({ draft, patch, onError }: {
         )}
         {on && picked.length === 0 && (
           <p className="text-[10px] text-muted" data-testid="solver-scuc-none-picked">{NONE_PICKED}</p>
+        )}
+        {on && picked.length > 0 && (
+          <p className="text-[10px] text-muted" data-testid="solver-scuc-some-picked">{SOME_PICKED}</p>
         )}
       </fieldset>
       <label className="flex flex-col gap-1">

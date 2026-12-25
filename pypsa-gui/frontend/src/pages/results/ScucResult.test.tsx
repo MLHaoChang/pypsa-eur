@@ -135,6 +135,7 @@ describe('Cover the loss of a unit card', () => {
     renderIt()
     const line = text(await screen.findByTestId('scuc-not-covered'))
     expect(line).toContain('Not covered: Unit PV, Unit Wind, Unit GT 1, Unit GT 2, Unit GT 3 and 2 more.')
+    expect(line).toContain('together with all the others: only the picked ones are then covered.')
     cleanup()
     api.get.mockResolvedValue(payload({ not_covered: [] }))
     renderIt()
