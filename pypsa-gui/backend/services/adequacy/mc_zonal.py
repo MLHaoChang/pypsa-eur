@@ -766,20 +766,18 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
     """
     Per hour ``(P[C_h < x_h], E[max(x_h − C_h, 0)])`` for the fleet
     ``units``, once per threshold array in ``xs`` — the COPT surface's own
-    recipe (``copt._screen_block``): split the fleet, net the units beyond
-    ``K_EXACT`` at expectation and the rate-zero profiled ones at full
-    availability, convolve the two-state units, mix the profiled ones
-    exactly. Units with a per-period capacity series are evaluated block by
+    recipe (``copt._screen_block``): split the fleet, net the rate-zero
+    profiled units at full availability, convolve the two-state units, mix
+    the profiled ones per hour. Units with a per-period capacity series are evaluated block by
     block at their constant block capacity, as ``screening_analysis`` does.
     The split and the table depend on the fleet only, so they are built
     ONCE per block and every threshold is read off them.
     """
-    from services.adequacy.activity import block_capacity
     from services.adequacy.copt import (
+        block_fleet,
         build_copt,
         deterministic_output,
-        mixture_hourly,
-        netted_expectation,
+        mixture_surfaces,
         split_fleet,
     )
 
@@ -793,24 +791,14 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
     out = [(np.zeros(H, dtype=np.float64), np.zeros(H, dtype=np.float64))
            for _ in xs]
     for _label, start, end in blocks:
-        block_units = []
-        for u in units:
-            cs = getattr(u, "capacity_series", None)
-            cap = block_capacity(u.capacity_mw, cs, start, end)
-            if cap <= 0.0:
-                continue
-            prof = (None if u.profile is None
-                    else np.asarray(u.profile, dtype=np.float64)[start:end])
-            block_units.append(dataclasses.replace(
-                u, capacity_mw=cap, capacity_series=None, profile=prof))
         hb = end - start
-        split = split_fleet(block_units)
-        shift = (netted_expectation(split.netted, hb)
-                 + deterministic_output(split.deterministic, hb))
+        split = split_fleet(block_fleet(units, start, end))
+        shift = deterministic_output(split.deterministic, hb)
         dist = build_copt(list(split.table))
-        for x, (lolp, es) in zip(xs, out):
-            lolp[start:end], es[start:end] = mixture_hourly(
-                dist, x[start:end] - shift, split.mixed)
+        read = mixture_surfaces(
+            dist, [x[start:end] - shift for x in xs], split.mixed)
+        for (chance, short), (lolp, es) in zip(read, out):
+            lolp[start:end], es[start:end] = chance, short
     return out
 
 
@@ -891,7 +879,8 @@ def exact_import_metrics(z: ZonalInputs, *,
 
     where ``D_h = Σ_areas up_cm · min(Σ s_i·cap_i,h + firm_h,
     ratio_h·(C_grid,h − r_grid,h)⁺)``. Per area: every Link state
-    combination (2^m, m sampled Links in the area), the grid survival
+    combination (2^m, m sampled Links in the area; more where a Link stands for
+    several units, E4-56), the grid survival
     ``P[D ≥ j·δ] = P[C_grid ≥ r + j·δ/ratio]`` from the area's own COPT, the
     common-mode event (WP4) as a point mass at 0; areas are independent and
     convolved per hour. ``D`` is rounded DOWN to the level grid (≤ δ MW
@@ -899,7 +888,8 @@ def exact_import_metrics(z: ZonalInputs, *,
     MW on integer data). With no hub or grid storage this equals the MC's
     expected LOLE / EUE (pinned against a 4000-draw MC).
     """
-    from services.adequacy.copt import _availability_mw
+    from services.adequacy.copt import _availability_mw, unit_levels
+    from services.adequacy.plant_chain import same_units, states_at
 
     hub = z.hub
     H = hub.residual.size
@@ -911,10 +901,10 @@ def exact_import_metrics(z: ZonalInputs, *,
     for a in z.areas:
         firm = np.asarray(a.firm_import_mw, dtype=np.float64)
         firm_total = firm_total + firm
-        links = [(float(hub.units[i].q), _availability_mw(hub.units[i], H))
+        links = [(hub.units[i], _availability_mw(hub.units[i], H))
                  for i in a.import_idx]
         omax = float(firm.max(initial=0.0)) + sum(float(v.max(initial=0.0))
-                                                  for _q, v in links)
+                                                  for _u, v in links)
         total_max += omax
         specs.append((a, firm, links, omax))
     delta = max(1.0, total_max / float(max_levels)) if total_max > 0 else 1.0
@@ -926,10 +916,13 @@ def exact_import_metrics(z: ZonalInputs, *,
 
     # The import is rounded down only where it can take a value between two steps.
     rounded = any(
-        off_step(firm) or any(off_step(v) for _q, v in links)
+        off_step(firm) or any(off_step(v[start:end] * part) for u, v in links
+                              for start, end in same_units([u], hub.periods)
+                              for part, _p in states_at(u, start))
         or (a.grid is not None and (
             off_step(a.grid.residual)
-            or any(off_step(_availability_mw(u, H)) for u in a.grid.units)
+            or any(off_step(_availability_mw(u, H) * part)
+                   for u in a.grid.units for part, _p in unit_levels(u))
             or not np.isin(a.delivery_ratio, (0.0, 1.0)).all()))
         for a, firm, links, _omax in specs)
 
@@ -957,18 +950,20 @@ def exact_import_metrics(z: ZonalInputs, *,
                     # A dead Link (ratio 0) passes nothing: survival 0.
                     S[:, j] = np.where(finite, 1.0 - lp, 0.0)
         pk = np.zeros((H, L + 1), dtype=np.float64)
-        for bits in itertools.product((0, 1), repeat=len(links)):
-            p = 1.0
-            o = firm.copy()
-            for (q, avail), b in zip(links, bits):
-                p *= (1.0 - q) if b else q
-                if b:
-                    o = o + avail
-            if p <= 0.0:
-                continue
-            J = np.floor(o / delta + 1e-9).astype(np.int64)      # (H,)
-            capped = np.where(js[None, :] <= J[:, None], S, 0.0)  # (H, L+2)
-            pk += p * (capped[:, :-1] - capped[:, 1:])
+        for start, end in same_units([u for u, _ in links], hub.periods):
+            for found in itertools.product(
+                    *(states_at(u, start)[::-1] for u, _ in links)):
+                p = 1.0
+                o = firm[start:end].copy()
+                for (_u, avail), (part, chance) in zip(links, found):
+                    p *= chance
+                    if part:
+                        o = o + part * avail[start:end]
+                if p <= 0.0:
+                    continue
+                J = np.floor(o / delta + 1e-9).astype(np.int64)      # (h,)
+                capped = np.where(js[None, :] <= J[:, None], S[start:end], 0.0)
+                pk[start:end] += p * (capped[:, :-1] - capped[:, 1:])
         q_cm = _area_common_mode_q(a)
         if q_cm > 0.0:
             pk *= (1.0 - q_cm)

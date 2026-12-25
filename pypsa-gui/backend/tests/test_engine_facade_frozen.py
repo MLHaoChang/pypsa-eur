@@ -125,7 +125,8 @@ SIGNATURES: dict[str, str] = {
         "provenance: 'dict[str, Any] | None' = None, "
         "network_fingerprint: 'str | None' = None) -> 'InvestmentCaseReport'",
     "services.finance.export_xlsx.build_workbook":
-        "(report: 'InvestmentCaseReport', *, project: 'str | None' = None) -> 'bytes'",
+        "(report: 'InvestmentCaseReport', *, project: 'str | None' = None, "
+        "state: 'dict | None' = None) -> 'bytes'",
     "services.finance.packs.base.load_pack":
         "(jurisdiction: 'str', *, as_of: 'date') -> 'JurisdictionPack'",
     "services.library.items.resolve":
@@ -164,6 +165,11 @@ SIGNATURES: dict[str, str] = {
     "services.asset_schema.derive.apply_parts":
         "(n, component_class: 'str', name: 'str', parts: 'Mapping[str, Any]', *, "
         "discount_rate: 'float') -> 'None'",
+    "services.asset_schema.derive.effective_discount_rate":
+        "(asset_rate: 'Any', project: 'Rates | float') -> 'float'",
+    "services.asset_schema.derive.scale_purchase_cost":
+        "(n, component_class: 'str', name: 'str', factor: 'float', *, discount_rate: 'float') -> 'bool'",
+    "services.asset_schema.derive.upfront_zero_beside_yearly": "(row) -> 'bool'",
     "services.asset_schema.derive.has_parts":
         "(component_class: 'str', values: 'Mapping[str, Any]') -> 'bool'",
     "services.commercial.cost_rows.commercial_cost_terms":

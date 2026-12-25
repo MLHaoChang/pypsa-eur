@@ -120,6 +120,21 @@ def test_claim_tree_relinks_parent(session_local, org, admin, legacy_root_dir) -
         assert child.org_id == org.id
 
 
+@pytest.mark.parametrize(
+    "text", ["[" * 200_000 + "]" * 200_000, '{"parent_project": ' + "1" * 5_000 + "}"], ids=["nested", "huge number"]
+)
+def test_a_damaged_project_does_not_stop_the_claim_of_another(
+    session_local, org, admin, legacy_root_dir, text
+) -> None:
+    _write_legacy_project(legacy_root_dir, "Damaged")
+    (legacy_root_dir / "Damaged" / "metadata.json").write_text(text, encoding="utf-8")
+    _write_legacy_project(legacy_root_dir, "Root")
+
+    with session_local() as db:
+        result = claim_legacy_project(db, "Root", org.id, admin.id, [], include_descendants=True)
+
+        assert result.root.name == "Root"
+
 def test_claim_assigns_owner_and_members_on_root_only(
     session_local,
     org,

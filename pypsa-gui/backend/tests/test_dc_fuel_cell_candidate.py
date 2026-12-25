@@ -150,7 +150,7 @@ def test_pack_rows_carry_the_dea_sheet_values(tech, meur, life, fom, eta):
 
 
 def test_the_template_reads_the_new_pack():
-    assert T.TEMPLATE_PACK_VERSION == "2026-12-07"
+    assert T.TEMPLATE_PACK_VERSION == "2026-12-25"
 
 
 @pytest.mark.parametrize("tid", DC)
@@ -410,9 +410,11 @@ def test_the_finance_case_re_buys_the_stack_on_its_life_and_not_the_plant(
 def test_every_template_builds_the_same_network_on_the_new_pack(tid, monkeypatch):
     """Every 2026-12-04 row is unchanged and the fuel cell is off by default, so each template builds the network
     it built on 2026-12-04 (every frame, time series and weighting; `_digest`), and only the provenance stamps
-    move to 2026-12-07. The default sidecars do not change either."""
+    move to 2026-12-07. The default sidecars do not change either. (The gas engine's pack came later, E5-31.)"""
     from tests.test_energy_hub_template_staged import _digest
+    from tests.test_library_defaults_pack_gas_engine import before_the_engine
 
+    before_the_engine(monkeypatch, T)
     T.BUILDERS[
         tid
     ]()  # warm-up: the first ammonia build in a process differs from later ones (pre-existing)
@@ -598,9 +600,7 @@ def test_the_sofc_burns_gas_at_the_ccgts_price_so_one_edit_moves_both(monkeypatc
 
     ccgt, sofc = prices(build())
     assert sofc == pytest.approx(ccgt) and ccgt == pytest.approx(T.ccgt_fuel_price())
-    monkeypatch.setattr(
-        T, "GENSET_MARGINAL_EUR_PER_MWH", 2 * T.GENSET_MARGINAL_EUR_PER_MWH
-    )
+    monkeypatch.setattr(T, "GAS_PRICE_EUR_PER_MWH", 2 * T.GAS_PRICE_EUR_PER_MWH)
     ccgt2, sofc2 = prices(build())
     assert (ccgt2, sofc2) == pytest.approx((2 * ccgt, 2 * sofc))
     assert next(
@@ -626,11 +626,15 @@ def test_an_emissions_override_per_mwh_el_wins_over_the_fuel():
     )
 
 
-@pytest.mark.parametrize("kind", ["sofc", "pem"])
-def test_the_co2_limit_goal_solves_with_either_fuel_cell(kind):
-    """The fuel cell is linear, so the goal is not refused (unlike the CCGT): a cap at 95 % of the uncapped CO2
+@pytest.mark.parametrize("kind,share", [("sofc", 0.97), ("pem", 0.95)])
+def test_the_co2_limit_goal_solves_with_either_fuel_cell(kind, share):
+    """The fuel cell is linear, so the goal is not refused (unlike the CCGT): a cap below the uncapped CO2
     solves, holds, and buys the fuel cell, which the template's prices alone reject (its CO2 per MWh_el, 0.33 for
-    the SOFC and 0 for the PEM, is below the grid's 0.35 and the gensets')."""
+    the SOFC and 0 for the PEM, is below the grid's 0.35 and the gensets' 0.42).
+
+    The SOFC's cap is 97 %: since E5-31 the gensets are 48 % efficient, and 20 MW of SOFC saves at most
+    36,161 MWh x (0.4167 - 0.3333) + 139,039 MWh x (0.35 - 0.3333) = 5,300 t of 134,466 t, so 95 % is out of
+    reach (next test)."""
     free = _on("eh_datacenter", kind)
     _solve(free)
     uncapped = _co2(free)["total_tCO2"]
@@ -638,10 +642,23 @@ def test_the_co2_limit_goal_solves_with_either_fuel_cell(kind):
         0.0, abs=1e-6
     )
     n = _on("eh_datacenter", kind)
-    status, cond, _ = _solve_cfg(n, co2_limit_t_per_yr=0.95 * uncapped)
+    status, cond, _ = _solve_cfg(n, co2_limit_t_per_yr=share * uncapped)
     assert status in ("ok", "optimal"), cond
-    assert _co2(n)["total_tCO2"] <= 0.95 * uncapped * (1 + 1e-6)
+    assert _co2(n)["total_tCO2"] <= share * uncapped * (1 + 1e-6)
     assert n.generators.at["fuel_cell_new", "p_nom_opt"] > 0.1
+
+
+def test_a_co2_limit_the_sofc_cannot_reach_is_refused_with_the_least_figure():
+    """95 % of the uncapped CO2 is below what 20 MW of SOFC can do; the app says so and names the least."""
+    free = _on("eh_datacenter", "sofc")
+    _solve(free)
+    uncapped = _co2(free)["total_tCO2"]
+    status, _, state = _solve_cfg(
+        _on("eh_datacenter", "sofc"), co2_limit_t_per_yr=0.95 * uncapped
+    )
+    refusal = state["last_co2_cap"]["refusal"]
+    assert (status, refusal["code"]) == ("warning", "co2_cap_unreachable")
+    assert 0.95 * uncapped < refusal["least_t_per_yr"]["all"] < 0.97 * uncapped
 
 
 # ── GK A F5: the adequacy, reliability and reserve-margin engines see its outages ──
@@ -819,14 +836,19 @@ import json, sys
 from tests.test_dc_fuel_cell_candidate import T, _h, _heads
 from services import excel_workbook as X
 from services.asset_schema.fields import schema_payload
-from tests.test_energy_hub_template_staged import _without_technology
-# DC 21 M1: without the `eh_technology` label, master's export.
+from tests.test_energy_hub_template_staged import _without_technology, before_the_smoothing_mark
+# DC 21 M1: without the `eh_technology` label, master's export. E6-18: nor the smoothing mark.
 n = _without_technology(T.BUILDERS["eh_datacenter"]())
 def before(data):
     heads = _heads(data)
     heads["Links"].remove("Physical connection")  # which links are one connection: a column added since
+    heads["Loads"].remove("Power factor of this load")  # LOAD-PF-3: a field added since
     return heads
-print(json.dumps([_h(before(X.template_bytes())),
+before_the_smoothing_mark(n)
+blank = before(X.template_bytes())
+for sheet, mark in (("Stores", "Smoothing tier"), ("Stores", "Backup reserve"), ("Storage", "Smoothing tier")):
+    blank[sheet].remove(mark)
+print(json.dumps([_h(blank),
                   _h(before(X._write(n, None, template=False))),
                   _h(schema_payload("Generator"))]))
 """
@@ -852,10 +874,12 @@ def test_the_blank_template_the_default_export_and_the_schema_payload_are_master
     )
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
         # moved by #3198 (E6-03: the storage units' three harmonic columns, beside those of #3185 and #3211) and by #3126
-        # (the five relief columns of a storage unit and of a store)
-        "8b97851e325b293e",
-        "13aa36849b696b0b",
-        "75156e8292596c79",
+        # (the five relief columns of a storage unit and of a store), and by #3376, which gives those five
+        # a name and a form field, so that an export carries them too. Moved again by claude/turbine-upkeep, the
+        # O&M per MWh beside a fuel curve: without its column, and its words in two help texts, all three are the ones before.
+        "dd8bd5344b02e5e8",
+        "df79a918bd88bfc1",
+        "dc044008f9472c95",
     ]
 
 

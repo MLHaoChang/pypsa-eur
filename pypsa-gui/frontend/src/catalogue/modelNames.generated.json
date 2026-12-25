@@ -57,6 +57,7 @@
     "min_up_time": "Minimum up time",
     "mttr_hours": "Mean time to repair",
     "name": "Name",
+    "om_cost_per_mwh": "O&M per MWh",
     "om_cost_per_run_hour": "O&M per running hour",
     "outage_range": "Without failure data, assume",
     "outage_rate_basis": "Outage-rate basis",
@@ -186,6 +187,7 @@
     "carrier": "Carrier",
     "harmonic_source": "Harmonic source",
     "harmonic_spectrum": "Harmonic spectrum",
+    "load_pf": "Power factor of this load",
     "name": "Name",
     "p_set": "Demand",
     "q_set": "Reactive demand",
@@ -242,6 +244,11 @@
     "p_nom_max": "Largest size",
     "p_nom_min": "Smallest size",
     "rated_mva": "Rated apparent power",
+    "relief_control": "Automatic overload control",
+    "relief_failure_on_demand": "Fails to start",
+    "relief_protects": "Connections it watches",
+    "relief_response_s": "Starts within",
+    "relief_source": "Source",
     "repair_hours_bad": "Bad case: hours to repair",
     "repair_hours_good": "Good case: hours to repair",
     "standing_loss": "Standing loss",
@@ -272,6 +279,11 @@
     "outage_rate_basis": "Outage-rate basis",
     "outage_rate_value": "Forced-outage rate",
     "overnight_cost": "Overnight cost",
+    "relief_control": "Automatic overload control",
+    "relief_failure_on_demand": "Fails to start",
+    "relief_protects": "Connections it watches",
+    "relief_response_s": "Starts within",
+    "relief_source": "Source",
     "repair_hours_bad": "Bad case: hours to repair",
     "repair_hours_good": "Good case: hours to repair",
     "standing_loss": "Standing loss"
@@ -332,6 +344,7 @@
     "grid_code_profile": "Grid code"
   },
   "grid_study": {
+    "cable_derating": "Usable cable current",
     "control": "Control mode",
     "scenarios": "Island scenarios"
   },
