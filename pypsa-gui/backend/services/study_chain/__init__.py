@@ -27,10 +27,11 @@ reads as nothing stored.
 
 from __future__ import annotations
 
+import functools
 import time
 from dataclasses import dataclass, field
 from typing import Any
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from services import project_meta
 from services.study_chain import basis as B
@@ -70,8 +71,9 @@ class NetworkProbe:
     network: Any = field(default=None, compare=False, repr=False)
     #: The solve rules that reach it today (``solve_rules.touching``).
     solve_rules: dict = field(default_factory=dict, compare=False)
-    #: The same with the reserve margin that a firm floor adds (``solve_rules.touching_with_a_margin``).
-    floor_rules: dict = field(default_factory=dict, compare=False)
+    #: The same with the reserve margin that a firm floor adds (``solve_rules.touching_with_a_margin``), worked out
+    #: only when it is asked for: it takes seconds on a large network, and few records need it.
+    floor_rules: Callable[[], Mapping] = field(default=dict, compare=False)
 
     def matching(self, pinned: str) -> str | None:
         return (
@@ -206,7 +208,8 @@ def stored_probe(project_dir, name: str, registry_key: str) -> NetworkProbe:
     project, and the compare takes seconds on a large one)."""
     stored, _problem = project_meta.read_key_checked(project_dir, META_KEY)
     records, attempts, _problem = _parse(_without_design(stored))
-    if R.READS_NETWORK & {*records, *attempts}:
+    # An attempt is what its stage reads as, whatever its record holds.
+    if R.READS_NETWORK & (records.keys() - attempts.keys()):
         return network_probe(name, registry_key)
     ctx = _resident(name, registry_key)
     if ctx is None:
@@ -246,7 +249,9 @@ def context_probe(ctx) -> NetworkProbe:
         digests,
         network=ctx.network,
         solve_rules=solve_rules.touching_in(ctx),
-        floor_rules=solve_rules.touching_with_a_margin(ctx),
+        floor_rules=functools.cache(
+            functools.partial(solve_rules.touching_with_a_margin, ctx)
+        ),
         **has,
         start_costs=counts_starts(ctx.network),
     )

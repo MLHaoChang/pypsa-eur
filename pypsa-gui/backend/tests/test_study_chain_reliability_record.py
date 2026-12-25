@@ -457,3 +457,33 @@ def test_the_real_study_marks_it(case):
     assert row["record"]["verdict"]["state"] in R.VERDICTS
     floor = row["record"]["constraints_out"][0]
     assert floor["key"] == R.FIRM_FLOOR and math.isfinite(floor["value"])
+
+
+@CENTRE
+def test_reading_the_step_never_works_out_the_rules_of_a_held_floor(
+    case, study, monkeypatch
+):
+    """They take seconds on a large network, the pages poll this read, and only a planning record can need them."""
+    from services.solver import solve_rules
+
+    asked = []
+    monkeypatch.setattr(
+        solve_rules, "touching_with_a_margin", lambda ctx: asked.append(1) or {"x": 1}
+    )
+    study()
+    assert case.client.get(f"/api/projects/{case.name}/flow").status_code == 200
+    assert _row(case)["status"] == "done" and not asked
+    probe = study_chain.context_probe(case.ctx())
+    study_chain.record_stage(
+        case.folder, "planning", network_fingerprint=probe.fingerprint
+    )
+    rows = study_chain.chain_state(case.folder, probe)["stages"]
+    assert asked and "solve_rules" in rows[4]["stale_because"]
+
+
+@CENTRE
+def test_a_step_that_reads_its_attempt_compares_no_network(case, study, monkeypatch):
+    study()
+    study(status="error")
+    monkeypatch.setattr(study_chain, "network_probe", lambda *a: pytest.fail("read"))
+    assert _row(case)["status"] == "failed"

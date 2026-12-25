@@ -712,7 +712,7 @@ def evaluate(
     staged: bool = False,
     scheduled: bool = False,
     solve_rules: Mapping[str, int] | None = None,
-    floor_rules: Mapping[str, int] | None = None,
+    floor_rules: Callable[[], Mapping[str, int]] = dict,
     group: StageGroup = STUDY,
     files: Mapping[str, str | None] | None = None,
     pins: Mapping[str, str | None] | None = None,
@@ -743,7 +743,7 @@ def evaluate(
       them all (``ALL_ROWS``), a study-basis criterion it
       judged fingerprints differently (``basis:<id>``), the network it pinned differs
       from the current one, a stage that solves (``SOLVES``) ran before a rule
-      that reaches the network today (``solve_rules``; ``floor_rules`` too when
+      that reaches the network today (``solve_rules``; ``floor_rules``, called for them, too when
       the RAM stage handed on a firm floor), an upstream record differs from the one it pinned,
       or an upstream stage is not settled (not run, running, failed, out of
       date or unreadable). A skipped upstream is settled.
@@ -870,7 +870,7 @@ def evaluate(
             held = rec["inputs"].get("solve_rules", {})
             reached = {
                 **(solve_rules or {}),
-                **((floor_rules or {}) if has_floor and stage in SOLVES else {}),
+                **(floor_rules() if has_floor and stage in SOLVES else {}),
             }
             if any(held.get(k) != v for k, v in reached.items()):
                 because.append("solve_rules")
