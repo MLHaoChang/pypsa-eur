@@ -293,7 +293,7 @@ def _tag_columns(n) -> None:
 # Owner 2026-10-13: every candidate is priced from the pack through the asset
 # schema (overnight parts; PyPSA or `derive.apply_parts` annuitises them at
 # the pack's discount rate), never from an annualised literal.
-TEMPLATE_PACK_VERSION = "2026-12-07"
+TEMPLATE_PACK_VERSION = "2026-12-25"
 #: What every template's finance block and solve take off its nominal 7 % (`with_inflation`).
 INFLATION = 0.02
 
@@ -337,8 +337,9 @@ def genset_efficiency_row(technology: str) -> dict:
     return {"item": "genset efficiency", "value": f"{_pack_efficiency(technology):.0%} of the fuel's energy",
             "source": "assumed",
             "note": f"defaults pack {TEMPLATE_PACK_VERSION}, {technology}: a new unit's figure, used for the units that "
-                    "already stand too. It sets their fuel use and CO2, not their running cost, which is given per MWh "
-                    "of electricity"}
+                    "already stand too. It sets their fuel use and CO2, "
+                    + ("and their running cost with the gas price" if technology == "gas-genset" else
+                       "not their running cost, which is given per MWh of electricity")}
 
 
 def _genset_efficiency(load_spec) -> float:
@@ -347,8 +348,8 @@ def _genset_efficiency(load_spec) -> float:
     ``gas-genset.investment.efficiency`` (the row the candidates are priced from
     and the backup costing reads, ``services.adequacy.dc_backup``), else the
     ``GensetSpec`` default (assumed). The carrier's ``co2_emissions`` is per MWh
-    of fuel, so t/MWh_el = intensity x heat rate; the marginal cost stays per MWh
-    el (PyPSA prices the output)."""
+    of fuel, so t/MWh_el = intensity x heat rate; the marginal cost is the gas price
+    at the same efficiency (``genset_marginal_cost``)."""
     from models.flex_archetypes import GensetSpec
     from services.adequacy.dc_backup import EFFICIENCY_KEY
     from services.library.defaults_pack.loader import load_defaults_pack
@@ -370,9 +371,67 @@ CCGT_TECH = "ccgt"
 #: One CCGT module, MW. Assumed: a small combined cycle for a campus of this size; the candidate is
 #: built as 0 or 1 module (``p_nom_mod`` = ``p_nom_max``), so the size is a template input.
 CCGT_UNIT_MW = 20.0
-#: The gensets' marginal cost, EUR/MWh_el. The CCGT's fuel price is this at the pack's OCGT efficiency
-#: (`ccgt_fuel_price`), so both burn gas at one price.
-GENSET_MARGINAL_EUR_PER_MWH = 165.0
+#: The gas price, EUR per MWh of fuel (lower heating value), of every gas unit. Assumed: the 165 EUR/MWh_el the
+#: gensets were typed with, at the gas turbine's 0.41 they were priced as until pack 2026-12-25 (GAS-PRICE-ANCHOR-1).
+GAS_PRICE_EUR_PER_MWH = 67.65
+
+
+def genset_marginal_cost(load_spec=None) -> float:
+    """The gas gensets' marginal cost, EUR/MWh_el: the gas price over the efficiency their CO2 is counted with
+    (``_genset_efficiency``: the load spec's heat rate, else the pack's), plus the pack's variable O&M."""
+    return round(GAS_PRICE_EUR_PER_MWH / _genset_efficiency(load_spec) + _genset_vom(), 4)
+
+
+def _genset_vom() -> float:
+    """The gas engine's variable O&M, EUR/MWh_el."""
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value("gas-genset.investment.vom").value)
+
+
+def gas_price_row(load_spec=None, *, standing: bool = True) -> dict:
+    """The ledger row that says where the gas price comes from and what the gensets run at. ``standing``: the site
+    has existing gensets, whose efficiency is a new engine's unless the load spec types a heat rate."""
+    typed = bool(getattr(load_spec, "gensets", None))
+    of = ("the heat rate you entered" if typed else
+          f"the {100 * _genset_efficiency(load_spec):.0f} % efficiency of a new gas engine (defaults pack "
+          f"{TEMPLATE_PACK_VERSION})")
+    return {
+        "item": "gas price",
+        "value": f"{GAS_PRICE_EUR_PER_MWH:g} EUR/MWh of gas (lower heating value); the gensets run at "
+                 f"{genset_marginal_cost(load_spec):.4g} EUR/MWh of electricity",
+        "source": "assumed",
+        # 1.11 = 1 / 0.9: "1 NCV = 0.9 GCV" for natural gas (OECD/IEA/Eurostat, Energy Statistics Manual,
+        # Table A3.12, p. 183).
+        "note": "Not a published price: it follows from the 165 EUR/MWh of electricity that these templates assumed "
+                "before, at 41 % efficiency. To use your own contract price, divide it by the efficiency, add the "
+                "upkeep and enter the result as each genset's marginal cost. If your bill is per MWh on the higher "
+                "heating value, multiply the price by 1.11 first. The running cost here is this price at "
+                f"{of}"
+                + (", assumed for the existing gensets too" if standing and not typed else "")
+                + f", plus {_genset_vom():.2f} EUR/MWh of variable upkeep."}
+
+
+#: Methane that a gas engine leaves unburnt, g per GJ of fuel (Danish Energy Agency, sheet 51, "CH4"; a gas turbine
+#: has 1.7, sheet 52), and its warming as CO2 over 100 years (IPCC AR5). In no CO2 figure of the app.
+GENSET_CH4_G_PER_GJ = 315.0
+CH4_CO2_FACTOR = 28.0
+GAS_CO2_T_PER_MWH = 0.20  # of fuel: the "gas" carrier's
+
+
+def genset_methane_row(load_spec=None) -> dict:
+    """The ledger row that says what the CO2 figures leave out for a gas engine."""
+    fuel = 1.0 / _genset_efficiency(load_spec)
+    methane = GENSET_CH4_G_PER_GJ * 3.6 * CH4_CO2_FACTOR / 1e3 * fuel
+    co2 = 1e3 * GAS_CO2_T_PER_MWH * fuel
+    return {
+        "item": "methane of the gas gensets",
+        "value": f"not counted: about {methane:.0f} kg of CO2-equivalent per MWh of electricity",
+        "source": "assumed",
+        "note": f"The CO2 figures count CO2 only: about {co2:.0f} kg per MWh of electricity for the gensets. A gas "
+                "engine also lets some methane through unburnt, 315 g per GJ of fuel (Danish Energy Agency), counted "
+                f"here as 28 times its weight in CO2. Together that is about {co2 + methane:.0f} kg; a gas turbine at "
+                "41 % efficiency has about 488 kg."}
 
 
 def _ccgt_row(param: str) -> float:
@@ -382,11 +441,8 @@ def _ccgt_row(param: str) -> float:
 
 
 def ccgt_fuel_price() -> float:
-    """EUR per MWh of gas: the gensets' 165 EUR/MWh_el times the pack's OCGT efficiency (assumed)."""
-    from services.adequacy.dc_backup import EFFICIENCY_KEY
-    from services.library.defaults_pack.loader import load_defaults_pack
-
-    return GENSET_MARGINAL_EUR_PER_MWH * float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(EFFICIENCY_KEY).value)
+    """EUR per MWh of gas: every gas unit's (``GAS_PRICE_EUR_PER_MWH``, assumed)."""
+    return GAS_PRICE_EUR_PER_MWH
 
 
 def ccgt_heat_rate() -> tuple[float, float]:
@@ -396,6 +452,10 @@ def ccgt_heat_rate() -> tuple[float, float]:
     m, eta_full, eta_min = _ccgt_row("min_load"), _ccgt_row("efficiency"), _ccgt_row("efficiency_min_load")
     slope = (1.0 / eta_full - m / eta_min) / (1.0 - m)
     return 1.0 / eta_full - slope, slope
+
+
+#: How a turbine's variable O&M reaches the solve (`services.fuel_curve`).
+_VOM_NOTE = "The marginal cost is the fuel curve's slope x gas price plus this"
 
 
 def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
@@ -425,7 +485,7 @@ def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
           efficiency=_ccgt_row("efficiency"), **kw)
     gens = n.generators
     for col, val in ((fuel_curve.SLOPE, slope), (fuel_curve.NO_LOAD, no_load),
-                     (fuel_curve.PRICE, ccgt_fuel_price())):
+                     (fuel_curve.PRICE, ccgt_fuel_price()), (fuel_curve.OM_MWH, _ccgt_row("vom"))):
         if col not in gens.columns:
             gens[col] = np.nan
         gens.at[name, col] = val
@@ -455,8 +515,8 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
         row("ccgt_unit_mw", "CCGT module size", CCGT_UNIT_MW, "MW", "p_nom_mod",
             "a small combined cycle for a campus of this size; the candidate is built as 0 or 1 module"),
         row("ccgt_fuel_price", "CCGT gas price", round(ccgt_fuel_price(), 4), "EUR/MWh fuel", "fuel_price",
-            f"the gensets' {GENSET_MARGINAL_EUR_PER_MWH:g} EUR/MWh_el at the {pack} OCGT efficiency, so both "
-            "burn gas at one price"),
+            "the one gas price of every gas unit here, not a published one (see the gas price row). Enter your own "
+            "contract price in this field"),
         row("ccgt_heat_rate", "CCGT two-segment heat rate", f"{no_load:.4f} + {slope:.4f}",
             "MWh fuel per MW on + per MWh", "fuel_curve_slope",
             f"no-load fuel per MW while on plus a slope, through the {pack} full-load efficiency and the "
@@ -483,9 +543,8 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
             "component, drops a committable unit's status terms and takes another generator's p_nom (here the "
             "4 MW rooftop PV, under the 8 MW minimum load), so with ramp rows set the unit is never built or "
             "started. The pack's 15 %/min reaches full load within one 1 h snapshot (follow-up: issue 53)"),
-        row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", None,
-            "pack data only: the fuel curve owns the marginal cost (slope x gas price), so the variable O&M "
-            "(about 5 % of it) is left out of the dispatch cost"),
+        row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", "om_cost_per_mwh",
+            f"the {pack}'s value. {_VOM_NOTE}"),
         row("ccgt_co2_goal", "CCGT under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, the CCGT's fuel from its fuel curve, so "
             "the goal with the CCGT on is refused before the solve (follow-up issue 54: the cap counts fuel-curve CO2)"),
@@ -554,7 +613,7 @@ def _add_scgt(n, name: str, *, build_year: int | None = None) -> None:
           efficiency=_scgt_row("efficiency"), **kw)
     gens = n.generators
     for col, val in ((fuel_curve.SLOPE, slope), (fuel_curve.NO_LOAD, no_load),
-                     (fuel_curve.PRICE, ccgt_fuel_price()),
+                     (fuel_curve.PRICE, ccgt_fuel_price()), (fuel_curve.OM_MWH, _scgt_row("vom")),
                      (committable_ramp.RATE, _scgt_row("ramp")),
                      (committable_ramp.START_H, _scgt_row("start_time_warm"))):
         if col not in gens.columns:
@@ -585,7 +644,8 @@ def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
         row("scgt_unit_mw", "Gas turbine (simple cycle) module size", SCGT_UNIT_MW, "MW", "p_nom_mod",
             "an aeroderivative unit (the cited sheet gives 20-100 MW for these); built as 0 or 1 module"),
         row("scgt_fuel_price", "Gas turbine (simple cycle) gas price", round(ccgt_fuel_price(), 4),
-            "EUR/MWh fuel", "fuel_price", "the CCGT's gas price, so every gas unit burns gas at one price"),
+            "EUR/MWh fuel", "fuel_price", "the one gas price of every gas unit here, not a published one (see the gas "
+            "price row). Enter your own contract price in this field"),
         row("scgt_heat_rate", "Gas turbine (simple cycle) two-segment heat rate", f"{no_load:.4f} + {slope:.4f}",
             "MWh fuel per MW on + per MWh", "fuel_curve_slope",
             f"through the {pack} full-load efficiency and the efficiency at minimum stable load"),
@@ -611,8 +671,8 @@ def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
             f"1 − the {pack} warm start-up time ({_scgt_row('start_time_warm') * 60:g} min) over the 1 h snapshot: "
             "no output while starting, full output after. Every start is a warm start: PyPSA has no "
             f"state-dependent start (the cold start, {_scgt_row('start_time_cold') * 60:g} min, is pack data only)"),
-        row("scgt_vom", "Gas turbine (simple cycle) variable O&M", _scgt_row("vom"), "EUR/MWh", None,
-            "pack data only: the fuel curve owns the marginal cost (slope x gas price), as for the CCGT"),
+        row("scgt_vom", "Gas turbine (simple cycle) variable O&M", _scgt_row("vom"), "EUR/MWh", "om_cost_per_mwh",
+            f"the {pack}'s value. {_VOM_NOTE}"),
         row("scgt_co2_goal", "Gas turbine (simple cycle) under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, this unit's fuel from its fuel curve, so the "
             "goal with it on is refused before the solve"),
@@ -755,7 +815,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     """
     snaps = _week(planning)
     n = _base("Data Center Energy Hub", snaps)
-    for c, co2 in (("AC", 0.0), ("gas", 0.20), ("solar", 0.0),
+    for c, co2 in (("AC", 0.0), ("gas", GAS_CO2_T_PER_MWH), ("solar", 0.0),
                    ("battery", 0.0), ("grid", 0.35)):
         n.add("Carrier", c, co2_emissions=co2)
     n.add("Bus", "grid", v_nom=132.0, carrier="AC", x=0.0, y=0.0)
@@ -792,7 +852,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     for i in range(1, 5):
         g = f"genset_{i}"
         n.add("Generator", g, bus="dc_mv", carrier="gas", p_nom=10.0,
-              marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, efficiency=_genset_efficiency(load_spec))
+              marginal_cost=genset_marginal_cost(load_spec), efficiency=_genset_efficiency(load_spec))
         _outage(n, "generators", g, 0.03, 24.0)
     n.add("Generator", "rooftop_pv", bus="dc_mv", carrier="solar", p_nom=4.0,
           marginal_cost=0.0)
@@ -807,7 +867,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
 
     # Candidates the ENS-capped expansion may build, priced from the pack.
     n.add("Generator", "genset_new", bus="dc_mv", carrier="gas", p_nom=0.0,
-          p_nom_extendable=True, p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH,
+          p_nom_extendable=True, p_nom_max=40.0, marginal_cost=genset_marginal_cost(load_spec),
           efficiency=_genset_efficiency(load_spec))
     _price(n, "generators", "genset_new", "gas-genset")
     _outage(n, "generators", "genset_new", 0.03, 24.0)
@@ -839,6 +899,10 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.storage_units["eh_bess_role"] = ""
     n.storage_units.loc[["ups_battery", "bess_smoothing_new"], "eh_bess_role"] = "load_side"
     n.storage_units.at["bess_new", "eh_bess_role"] = "generation_side"
+    # The battery the sizing counts against the load swing and flicker (E6-18). Never the UPS: it is load side too,
+    # but its energy is for ride-through.
+    n.storage_units["smoothing_tier"] = 0.0
+    n.storage_units.at["bess_smoothing_new", "smoothing_tier"] = 1.0
     n.buses.at["grid", "eh_poc"] = True
     # SCR gate input at the PoC: a 250 MVA fault level. The inverter-based
     # capacity is not stated: the SCR gate derives it from the converter-coupled
@@ -1230,7 +1294,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
     for y in years:
         g, b = f"genset_new_{y}", f"bess_new_{y}"
         n.add("Generator", g, bus="dc_mv", carrier="gas", p_nom=0.0, p_nom_extendable=True,
-              p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, build_year=y,
+              p_nom_max=40.0, marginal_cost=genset_marginal_cost(load_spec), build_year=y,
               efficiency=_genset_efficiency(load_spec))
         _price(n, "generators", g, "gas-genset")
         _outage(n, "generators", g, 0.03, 24.0)
@@ -2230,11 +2294,12 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
             "study tie-connected operation.",
             "Class-C stress scenarios (dunkelflaute, heatwave) are "
             "preloaded for the FMEA sweep.",
-            "As shipped, this example currently fails its island frequency check in 2 of 10 island "
-            "hours: the largest load step and the loss of the largest battery at hours 45 and 69. "
-            "The island rows are off, so the plan is not sized for these events, and no diesel runs in "
-            "these hours. Keeping DIESEL_1 running at 0.9 MW makes both pass. Other hours without a "
-            "diesel cost the same, so a change of costs can move these hours.",
+            "As shipped, this example currently fails its island frequency check in 70 of its 168 "
+            "hours: the loss of a battery in 53 of them, the largest load step in 33 and the loss of the PV in 31 "
+            "(34 hours fail more than one). The island rows are off, so the plan is not sized for these events. "
+            "A battery counts only with the energy it has stored, and in 64 of these hours a battery is empty, "
+            "or full and unable to take up a surplus. Keeping DIESEL_1 running at 0.9 MW makes 20 of them pass; in the others no single diesel is enough. "
+            "Other hours without a diesel cost the same, so a change of costs can move these hours.",
             "After a solve the investment case compares the plan with the island as it stands "
             "today (the existing diesels, PV, wind and battery, no grid), re-solved without the "
             "candidates. The representative week stands for each of the "
@@ -3012,6 +3077,13 @@ _RAMP_ONLY_SITE = {
 }
 
 
+#: Said of the data centre's fault level (E6-18): it decides the flicker result.
+_FAULT_LEVEL_NOTE = dict.fromkeys(("eh_datacenter", "eh_datacenter_staged"), (
+    ". Very weak for 132 kV, and below the 3,000 MVA the app assumes at this voltage when no value is given. "
+    "The flicker result rests on it, and a low value is the safe side only there: for the switchgear a high one is. "
+    "Ask the grid operator for the minimum and the maximum fault level"))
+
+
 def grid_readiness_ledger(template_id: str) -> list[dict]:
     """The template's grid-readiness ledger rows (only the ramp row for a ``_RAMP_ONLY_SITE`` template)."""
     if template_id in _RAMP_ONLY_SITE:
@@ -3032,7 +3104,8 @@ def grid_readiness_ledger(template_id: str) -> list[dict]:
     if sk is not None:
         rows.append(_gr_row("fault_level", "Fault level at the connection point", sk, "MVA",
                             f"assumed: short-circuit power at the PoC ({bus}); the SCR and "
-                            "rapid-voltage-change screenings read it", "connection", "Bus", bus,
+                            "rapid-voltage-change screenings read it" + _FAULT_LEVEL_NOTE.get(template_id, ""),
+                            "connection", "Bus", bus,
                             "eh_sk_mva"))
     if lole is not None:
         rows.append(lole_goal_row(lole))
@@ -3131,6 +3204,8 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
             meta["ledger"] = [*meta["ledger"], *grid_readiness_ledger(template_id)]
     if template_id in _META_BUILT:
         _META_BUILT[template_id](meta)
+    if template_id in ("eh_datacenter", "eh_datacenter_staged"):
+        meta["ledger"] = [*meta.get("ledger", []), gas_price_row(load_spec), genset_methane_row(load_spec)]
     meta["ledger"] = [*meta.get("ledger", []), *outage_ledger(template_id)]
     meta["ledger"] = [*meta.get("ledger", []), *candidate_ledger(template_id, p, load_spec)]
     meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]

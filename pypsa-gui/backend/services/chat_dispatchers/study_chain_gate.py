@@ -59,6 +59,15 @@ def study_chain_gate(stage: str = "") -> dict:
         )
     record = row.get("record") or {}
     basis = {x["id"]: x["basis"] for x in rules}
+    mark = (
+        None
+        if row["status"] == R.DONE
+        else marking.of(
+            proj.directory,
+            stage,
+            draws_diagram(proj) if stage == marking.DIAGRAM_STAGE else None,
+        )
+    )
     return {
         "stage": stage,
         "passed": run_gates.passed(results),
@@ -72,13 +81,9 @@ def study_chain_gate(stage: str = "") -> dict:
             }
             for r in results
         ],
-        "marking": None
-        if row["status"] == R.DONE
-        else marking.of(
-            proj.directory,
-            stage,
-            draws_diagram(proj) if stage == marking.DIAGRAM_STAGE else None,
-        ),
+        "marking": mark,
+        "state": marking.state(row, mark),
+        "covers": marking.covers(row),
         "status": row["status"],
         "freshness": row["freshness"],
         "stale_because": row["stale_because"],

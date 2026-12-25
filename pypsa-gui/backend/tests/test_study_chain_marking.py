@@ -22,7 +22,7 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
 def test_the_stages_that_have_a_writer_and_the_ones_that_have_none():
     assert {s: marking.writers(s) for s in R.STAGES} == {
-        "inputs": ["scenario_copy"],
+        "inputs": ["optimisation", "scenario_copy"],
         "load": [],
         "time_base": [],
         "ram": ["scenario_copy"],
@@ -65,6 +65,7 @@ def test_no_other_module_records_a_study_stage():
             "services/integrated_design/store.py",  # the design's own steps, another group of stages
             "services/study_chain/bundle_chain.py",
             "services/study_chain/feedback_store.py",
+            "services/study_chain/run_record.py",
         }
     )
 
@@ -73,7 +74,7 @@ def test_no_other_module_records_a_study_stage():
     "stage, where, words",
     [
         ("load", "not_yet", "yet. This is"),
-        ("inputs", "elsewhere", "yet, only in the copies that “Three futures” makes"),
+        ("ram", "elsewhere", "yet, only in the copies that “Three futures” makes"),
         (
             "planning",
             "elsewhere",
@@ -122,13 +123,46 @@ def test_the_copies_are_no_way_to_a_reliability_study_without_its_diagram(
     # marking the bus is the user's to do
     assert ("a limit of the app, not of your inputs" in got["note"]) is drawn
     # the other stages of the copies do not need the diagram
-    assert marking.of(tmp_path, "inputs", drawn)["where"] == "elsewhere"
+    assert marking.of(tmp_path, "planning", drawn)["where"] == "elsewhere"
 
 
 @pytest.mark.parametrize("held", [{"co2": 1.0}, {}, "damaged"])
 def test_a_scenario_copy_marks_the_stages_that_have_a_runner(tmp_path, held):
     (tmp_path / "metadata.json").write_text(json.dumps({B.OVERRIDES_KEY: held}))
     assert marking.of(tmp_path, "ram") == {
-        "where": "here", "by": ["scenario_copy"], "reason": None, "note": None,
+        "where": "here", "by": ["scenario_copy"], "reason": None, "note": None, "line": None,
     }  # fmt: skip
     assert marking.of(tmp_path, "load")["where"] == "not_yet"
+
+
+def test_the_users_own_optimisation_marks_its_stages_on_every_project(tmp_path):
+    for template in [*TEMPLATES, "eh_site"]:
+        (tmp_path / "eh_template.json").write_text(json.dumps({"id": template}))
+        assert marking.of(tmp_path, "inputs") == {
+            "where": "here", "by": ["optimisation"], "reason": None, "note": None, "line": None,
+        }  # fmt: skip
+
+
+def test_the_line_on_the_page_says_only_what_the_state_does_not(tmp_path):
+    line = lambda stage, *drawn: marking.of(tmp_path, stage, *drawn)["line"]  # noqa: E731
+    (tmp_path / "eh_template.json").write_text('{"id": "eh_datacenter"}')
+    assert line("load") is None
+    assert line("ram").startswith("The app tracks this step only in the copies that")
+    assert line("ram", False) == (
+        "The app can't track this step yet: its diagram needs one bus marked “Critical bus”, with one source."
+    )
+
+
+def test_a_step_that_can_be_marked_here_is_open_and_not_untracked(tmp_path):
+    rows = [{"stage": s, "status": "not_run"} for s in ("ram", "load")]
+    states = lambda: [r["state"] for r in marking.shown(tmp_path, rows)]  # noqa: E731
+    assert states() == ["Not tracked yet"] * 2
+    (tmp_path / "metadata.json").write_text(json.dumps({B.OVERRIDES_KEY: {}}))
+    assert states() == [None, "Not tracked yet"]
+
+
+def test_only_the_inputs_say_what_a_done_step_covers():
+    done = {"status": "done", "record": {"inputs": {"ledger": {"a": 1}}}}
+    assert marking.covers({**done, "stage": "inputs"}).startswith("Covers the")
+    assert marking.covers({**done, "stage": "ram"}) is None
+    assert marking.covers({**done, "stage": "inputs", "status": "not_run"}) is None

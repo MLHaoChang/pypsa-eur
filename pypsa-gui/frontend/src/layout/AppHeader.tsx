@@ -37,7 +37,7 @@ import { useRunGate } from '../hooks/useRunGate'
 import { useVerdictStudyEntry } from '../hooks/useVerdictStudyEntry'
 import { useGoalStudy } from '../pages/hubDesign/useGoalStudy'
 import { RULES_CHANGED_SENTENCE, useOnlyRulesChanged } from '../hooks/useOnlyRulesChanged'
-import { staleKindsSentence, uncheckedKindsSentence, useStaleRunKinds, useUncheckedRunKinds } from '../hooks/useStaleRunKinds'
+import { staleKindsSentence, uncheckedKindsSentence, useStaleRunKinds, useUncheckedReason, useUncheckedRunKinds } from '../hooks/useStaleRunKinds'
 import { openFlowTarget, openSectionInExpert, openThreeFutures } from './flowNavigation'
 import { componentLabel } from '../utils/componentLabels'
 import { signFirstEuro } from '../utils/format'
@@ -676,10 +676,11 @@ export default function AppHeader() {
   const staleKinds = useStaleRunKinds()
   const rulesOnly = useOnlyRulesChanged() && !staleKinds.includes('Study')
   const uncheckedKinds = useUncheckedRunKinds()
+  const uncheckedReason = useUncheckedReason()
   // "Out of date" and "unchecked" are separate words: an unchecked kind is never read as current (PG-04b).
   const staleText = [
     staleKinds.length ? (rulesOnly ? RULES_CHANGED_SENTENCE : staleKindsSentence(staleKinds)) : '',
-    uncheckedKinds.length ? uncheckedKindsSentence(uncheckedKinds) : '',
+    uncheckedKinds.length ? uncheckedKindsSentence(uncheckedKinds, uncheckedReason) : '',
   ].filter(Boolean).join(' ')
 
   // SSE cleanup ref — close the stream on Abort / unmount so a long-lived
@@ -783,6 +784,7 @@ export default function AppHeader() {
           qcRef.invalidateQueries({ queryKey: nk(proj, 'simulationStatus') })
           // The header's "(n out of date)" reads the flow's freshness; a solve makes it fresh (pg 13).
           qcRef.invalidateQueries({ queryKey: nk(proj, 'flow') })
+          qcRef.invalidateQueries({ queryKey: nk(proj, 'study-chain') })
           // Say it finished and where the answer is (UX assessment Q6). Open
           // Results only when nothing else is showing — the same rule the
           // failure branch uses, so a deliberately opened panel stays put.

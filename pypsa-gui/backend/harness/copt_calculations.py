@@ -150,20 +150,25 @@ def _basis_detail(refused):
 
 def source(ctx, entity, profile=PROFILE):
     from services.adequacy.copt_endpoint import build_copt_payload, screened_scope
+    from services.adequacy.island_config import project_island
     from services.adequacy.link_supply import fleet_side
     from services.adequacy.scope_statements import statement_texts
     from services.adequacy.occurrence import OutageBasisError, OutageRateError
+    from services.network_lengths import active_project_dir
     from services.pypsa_service import PyPSAService
 
     if entity != "network":
         raise ValueError("network_scope_required")
     n, cfg = ctx.network, ctx.solver_state.get("solver_config")
+    project_dir = active_project_dir()
     try:
         with PyPSAService.get_lock():
-            scope, inputs, zonal = screened_scope(n, cfg)
+            scope, inputs, zonal = screened_scope(n, cfg, project_island(project_dir))
             side = fleet_side(n, scope)
         units = inputs.units
-        payload = build_copt_payload(n, cfg, get_lock=PyPSAService.get_lock)
+        payload = build_copt_payload(
+            n, cfg, get_lock=PyPSAService.get_lock, project_dir=project_dir
+        )
     # Order matters (GK B (94), (106)): OutageBasisError is a subclass of
     # OutageRateError, so it must come first or every basis refusal reads as
     # a rate problem. With both causes on one network the basis wins:
@@ -193,13 +198,13 @@ def source(ctx, entity, profile=PROFILE):
         raise ValueError("copt_grid_sampled", app_figures(
             "The units behind the grid link have outages of their own, which this check does not recalculate."))
     if payload["fleet"]["delta_mw"] != DELTA_MW or any(
-        u.profile is not None or u.capacity_series is not None
+        u.shares or u.profile is not None or u.capacity_series is not None
         or (u.folded_constant is not None and u.folded_constant != 1)
         or abs(u.capacity_mw - round(u.capacity_mw)) >= GRID_TOLERANCE
         for u in units
     ) or _must_take_varies(side):
         raise ValueError("copt_conventions_not_reproduced", app_figures(
-            "This check recalculates only units of whole MW with the same size in every hour, and only must-take "
+            "This check recalculates only units of whole MW, one to a plant, with the same size in every hour, and only must-take "
             "output that does not change."))
     points = sum(int(round(u.capacity_mw)) for u in units) + 1
     if points * len(units) > COPT_WORK_BUDGET:
