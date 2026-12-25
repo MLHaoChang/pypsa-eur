@@ -42,3 +42,25 @@ real read tool (test_result_views.py). There is no chat tool for the design yet 
 drops the read route from not_via_chat; 3. the listing.
 - The design has its own lane in the solve queue: it waits for another design only, never for a study, and no study waits for
   it. So "the other says what it waits for" = nothing to wait for; check with UX: "You can run both at the same time."
+
+## State on 25 December 2026 (stopped by the coordinator: usage limit, go on only when told)
+
+Three stacked branches, pushed unfinished, no PR opened:
+1. `claude/integrated-design-ready` (on #3397), 2. `claude/integrated-design-chat` (on 1), 3. `claude/integrated-design-listed` (on 2).
+
+Done: two-part review of all three (standards and spec); every finding fixed or judged, each fix in 3 with a test.
+Pictures from the real app in `.scratch/integrated-design/shots-listed/` (3); the result in them is the page's example file.
+1: whole frontend suite 14,009 passed, 3 time limits under load (AppHeader.save, Prices), all pass alone.
+2: assistant tests 4,790 passed; 5 failures in test_harness_provider_parity because `requests` is not installed here.
+3: frontend tests of the touched areas pass, tsc clean before the last small commit (narrow panel, chip text; its 96 tests pass).
+
+Not done, in this order:
+- `tools/three.sh`: prepush, copy guard and extra tests of 1, 2 and 3, then tsc and the whole frontend suite of 3
+  (it was started and stopped; no result). The scripts expect the worktrees `list`, `chat` and `show` in the scratch folder.
+- Mutants per PR; survivors go into the PR text.
+- Draft PRs in this order. Say in 3: the headroom limit in test_result_views went from 3300 to 3400 (budget 3600); nothing
+  waits for another run except for a running solve; the intro of the old goal card changed (guide `hub_goal`).
+  Say in 2: a long part of the tool's answer (`inputs`, about 5,400 characters in the largest example) is cut by the
+  chat's own limit of 4,000, not by `more`.
+- Reviewers: 1 UX, GK app, second pass; 2 Security, GK app, second pass; 3 UX, GK app, second pass. 3 lands after batch 50.
+- Pictures again with `tools/listed.mjs` and `tools/shots.mjs`: vite must run on port 5173, the API refuses other origins.
