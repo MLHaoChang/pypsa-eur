@@ -177,7 +177,7 @@ def test_only_the_motors_are_named_as_the_reason_for_a_dearer_cable(
     tmp_path, monkeypatch, high, stated, says
 ):
     """The joint optimisation can choose a dearer one for another reason, and there can be no cable at all."""
-    lib = load_asset_library(_library(tmp_path, *THREE))
+    lib = _library(tmp_path, *THREE)
     monkeypatch.setattr(
         CI, "_cable_ith", lambda *a, stated=False: ends[1] if stated else ends[0]
     )
