@@ -476,6 +476,8 @@ export interface McStatus {
    *  headline metrics and whichever ELCC rows completed first. */
   status: 'running' | 'done' | 'failed' | 'aborted'
   result: McResult | null
+  /** Why a finished study states no hours; `result` is then null. */
+  not_decided?: string | null
   error: string | null
   started_at?: number
   finished_at?: number
@@ -604,6 +606,8 @@ export interface CouplingLoopPayload {
   final: CouplingIteration | null
   /** Adequacy loops 04: the cheapest not-confident iterate when `status` is `not_confident`; never the met plan. */
   nearest?: CouplingIteration | null
+  /** Why no plan can be judged at all: the study then has no nearest one. */
+  not_decided?: string | null
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */
@@ -740,6 +744,8 @@ export interface MarginLoopPayload {
   final: MarginIteration | null
   /** Adequacy loops 04: the cheapest not-confident iterate when `status` is `not_confident`; never the met plan. */
   nearest?: MarginIteration | null
+  /** Why no plan can be judged at all: the study then has no nearest one. */
+  not_decided?: string | null
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
   /** The supply counted as never failing: a met target then holds only if it never fails. */

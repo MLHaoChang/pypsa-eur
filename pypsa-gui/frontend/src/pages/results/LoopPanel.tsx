@@ -514,7 +514,7 @@ export function LoopPanel() {
                   data-testid="loop-status"
                   data-status={payload.status}
                 >
-                  {loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}
+                  {payload.not_decided ? 'Not decided' : loopStatusWord(payload.status, !!payload.no_failure_data)}{siteTakenText(payload.site_assumed)}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field
@@ -568,7 +568,7 @@ export function LoopPanel() {
               </div>
               <BatteryNote batteries={payload.batteries} unit="h" />
               <SiteAssumedNote rows={payload.site_assumed} settled={payload.sites_marked} />
-              {payload.status === 'not_confident' && (
+              {payload.status === 'not_confident' && !payload.not_decided && (
                 <p className="text-[10px] text-warn" data-testid="loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}
                 </p>
